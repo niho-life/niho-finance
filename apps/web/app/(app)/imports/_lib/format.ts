@@ -2,11 +2,18 @@ import type { ImportSource } from "@niho-finance/importers";
 
 /* Display helpers of the import screens, shared by server and client components. */
 
-export const IMPORT_SOURCE_LABELS: Readonly<Record<ImportSource, string>> = {
+const IMPORT_SOURCE_LABELS: Readonly<Record<ImportSource, string>> = {
   csv: "CSV",
   stripe: "Stripe",
   api: "銀行 API",
 };
+
+export function importSourceLabel(batch: {
+  source: ImportSource;
+  importer: string | null;
+}): string {
+  return batch.importer === "niho_app" ? "NIHO アプリ" : IMPORT_SOURCE_LABELS[batch.source];
+}
 
 const JAPAN_DATE = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Tokyo",

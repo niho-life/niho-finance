@@ -42,7 +42,7 @@ import {
   type WalletKind,
   type WalletTransactionStatus,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Prisma, WalletTransaction } from "@prisma/client";
+import { Prisma, type FiscalYear, type WalletTransaction } from "@prisma/client";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import {
@@ -54,7 +54,11 @@ import {
 import { voidJournalEntryWithOpenDate } from "./entries";
 import { SettingsError } from "./errors";
 import type { AfterImportHook } from "./imports";
-import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
+import {
+  postJournalEntryInTransaction,
+  voidJournalEntryInTransaction,
+  type ActorOptions,
+} from "./journal";
 import { loadRecurringSuggestItems } from "./recurring-post";
 import { loadActiveRules, parseRuleMatch } from "./rule-json";
 import {
@@ -73,7 +77,14 @@ import {
   type StatementsFilter,
   type TransferStatementInput,
 } from "./schemas";
-import { runInTransaction, type Tx } from "./transaction";
+import {
+  loadNihoAppStatementInfo,
+  type NihoAppCorrection,
+  type NihoAppStatementHint,
+} from "./niho-app-statements";
+import { nihoAppRevisionSchema } from "./niho-app-feed";
+import { isWalletMovement, nihoAppExternalId, nihoAppMovementData } from "./niho-app-sync";
+import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 export const STATEMENT_PAGE_SIZE = 50;
 /** Transfer candidates are within this many days of the line (15 §8). */
@@ -177,14 +188,17 @@ function assertNonZero(row: LockedRow): void {
   if (row.amount === 0n) throw new StatementError("ZERO_AMOUNT", ZERO_AMOUNT);
 }
 
-function lineOf(row: {
-  id: string;
-  walletId: string;
-  txnDate: Date;
-  amount: bigint;
-  descriptionRaw: string;
-  counterpartyRaw: string | null;
-}): StatementLine {
+function lineOf(
+  row: {
+    id: string;
+    walletId: string;
+    txnDate: Date;
+    amount: bigint;
+    descriptionRaw: string;
+    counterpartyRaw: string | null;
+  },
+  hint?: NihoAppStatementHint,
+): StatementLine {
   return {
     id: row.id,
     walletId: row.walletId,
@@ -192,6 +206,9 @@ function lineOf(row: {
     amount: row.amount,
     descriptionRaw: row.descriptionRaw,
     counterpartyRaw: row.counterpartyRaw,
+    nihoAppCategory: hint?.categoryKey,
+    suggestedTaxCategoryCode: hint?.taxCategoryCode,
+    salesRefund: hint?.salesRefund,
   };
 }
 
@@ -469,6 +486,7 @@ async function registerInTransaction(
   id: string,
   data: ParsedRegisterStatement,
   options: StatementWriteOptions,
+  entryDate?: CalendarDate,
 ): Promise<StatementSettleResult> {
   const row = requireRow(await lockRows(tx, [id]), id);
   assertPending(row);
@@ -487,16 +505,18 @@ async function registerInTransaction(
     ]);
   });
   const ruleId = await existingRuleId(tx, data.ruleId);
-  const txnDate = fromDbDate(row.txnDate);
+  const txnDate = entryDate ?? fromDbDate(row.txnDate);
   let posted: { id: string; no: number };
   try {
     const fiscalYear = await lockFiscalYearOn(tx, txnDate);
+    const { hints } = await loadNihoAppStatementInfo(tx, [row]);
     const entry: JournalEntryInput = buildStatementEntry(
       {
         walletId: row.walletId,
         sourceId: row.id,
         txnDate,
         amount: row.amount,
+        salesRefund: hints.get(row.id)?.salesRefund,
         description: data.description ?? (cut(row.descriptionRaw) || "明細"),
         partnerId: data.partnerId,
         lines,
@@ -522,6 +542,138 @@ async function registerInTransaction(
   );
   await countRuleHit(tx, ruleId);
   return { entry: { id: posted.id, no: posted.no }, transactionIds: [row.id] };
+}
+
+/**
+ * Confirms a proposal on a NIHO statement. The original entry and its lines are preserved.
+ * Any failure in the replacement also rolls back the reversal and the applied revision.
+ */
+export async function applyNihoAppCorrection(
+  db: Db,
+  id: string,
+  version: number,
+  options: StatementWriteOptions,
+): Promise<void> {
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "nihoApp");
+    const row = requireRow(await lockRows(tx, [id]), id);
+    const entryId = row.journalEntryId;
+    const record = await tx.nihoAppRecord.findUnique({ where: { walletTransactionId: id } });
+    const { corrections } = await loadNihoAppStatementInfo(tx, [row]);
+    const candidate = corrections.get(id);
+    const revision = nihoAppRevisionSchema.safeParse(record?.revision).data;
+    if (!record || !revision || !candidate || !entryId || candidate.version !== version) {
+      throw new SettingsError("訂正候補が変わりました。明細を読み込み直してください");
+    }
+    const original = await tx.journalEntry.findUniqueOrThrow({
+      where: { id: entryId },
+      select: { sourceKind: true, sourceId: true },
+    });
+    if (row.status !== "registered" || !ownsEntry(original, id)) {
+      throw new SettingsError("振替や照合済みの取引は、元の仕訳を確認して訂正してください");
+    }
+    if (!candidate.reversalDate) {
+      throw new SettingsError("訂正を登録できる会計期間を設定してください");
+    }
+    const reason = "NIHO アプリの記録の訂正";
+    await voidJournalEntryInTransaction(tx, entryId, {
+      reason,
+      date: candidate.reversalDate,
+      actor: options.actor,
+    });
+    const revisionFields = {
+      externalId: nihoAppExternalId(record.spotId, revision),
+      journalEntryId: null,
+      autoPosted: false,
+      ruleId: null,
+      suggestion: Prisma.DbNull,
+    };
+    let replacementId: string | null = null;
+    if (isWalletMovement(revision)) {
+      const date = candidate.replacement?.entryDate;
+      if (!date) throw new SettingsError("訂正を登録できる会計期間を設定してください");
+      const link = await tx.nihoAppWalletLink.findUnique({
+        where: { spotId_method: { spotId: record.spotId, method: revision.method } },
+        include: { wallet: { select: { isActive: true, kind: true } } },
+      });
+      if (
+        !link?.wallet.isActive ||
+        (revision.method === "cash" ? link.wallet.kind !== "cash" : link.wallet.kind !== "other")
+      ) {
+        throw new SettingsError("訂正先の口座を接続してください");
+      }
+      const revised = await tx.walletTransaction.update({
+        where: { id },
+        data: {
+          ...nihoAppMovementData(revision),
+          ...revisionFields,
+          walletId: link.walletId,
+          status: "pending",
+          settledAt: null,
+          ignoredReason: null,
+        },
+      });
+      const { hints } = await loadNihoAppStatementInfo(tx, [revised]);
+      const suggestion = suggest(lineOf(revised, hints.get(id)), {
+        ...(await loadSuggestBase(tx)),
+        candidates: [],
+      });
+      if (
+        suggestion.source !== "rule" ||
+        suggestion.mode !== "register" ||
+        !suggestion.accountId ||
+        !suggestion.taxCategoryCode ||
+        !isTaxCategoryCode(suggestion.taxCategoryCode)
+      ) {
+        throw new SettingsError("訂正後の取引の科目と税区分を設定 › ルール で指定してください");
+      }
+      const result = await registerInTransaction(
+        tx,
+        id,
+        {
+          description: suggestion.description,
+          partnerId: suggestion.partnerId,
+          ruleId: suggestion.ruleId,
+          lines: [
+            {
+              accountId: suggestion.accountId,
+              taxCategoryCode: suggestion.taxCategoryCode,
+              amount: null,
+              partnerId: null,
+              segmentId: suggestion.segmentId,
+              description: null,
+            },
+          ],
+        },
+        options,
+        date,
+      );
+      replacementId = result.entry.id;
+      await tx.journalEntry.update({
+        where: { id: entryId },
+        data: { replacedById: replacementId },
+      });
+    } else {
+      await tx.walletTransaction.update({
+        where: { id },
+        data: {
+          ...revisionFields,
+          status: "ignored",
+          ignoredReason: reason,
+          settledAt: new Date(),
+        },
+      });
+    }
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "wallet_transaction.niho_app_correction",
+      entity: "wallet_transaction",
+      entityId: id,
+      before: { journalEntryId: entryId },
+      after: { version, replacementId },
+      reason,
+    });
+  });
 }
 
 /**
@@ -1336,6 +1488,8 @@ export interface StatementRow {
   recurring: { id: string; name: string } | null;
   /** Transfer candidates of a pending line, nearest first (at most 5). */
   candidates: TransferCandidate[];
+  nihoAppHint?: NihoAppStatementHint | null;
+  nihoAppCorrection?: NihoAppCorrection | null;
   /** Why the automatic settlement on import failed (§11), while the line is pending. */
   error: string | null;
 }
@@ -1457,6 +1611,7 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
   const wallets = await db.wallet.findMany({
     select: { id: true, name: true, accountId: true, subAccountId: true },
   });
+  const { hints, corrections } = await loadNihoAppStatementInfo(db, rows);
   const pending = rows.filter((row) => row.status === "pending");
   const base = pending.length > 0 ? await loadSuggestBase(db) : null;
   // 定期取引の段 (21-cashflow §10.6): on the list only; the settlement on import (§11) never uses it.
@@ -1474,8 +1629,11 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
     const isPending = row.status === "pending";
     const own = candidates.get(row.id) ?? [];
     const match = row.rule ? parseRuleMatch(row.rule.match) : null;
+    const nihoAppHint = hints.get(row.id);
     const suggestion =
-      isPending && base ? suggest(lineOf(row), { ...base, candidates: own, recurring }) : null;
+      isPending && base
+        ? suggest(lineOf(row, nihoAppHint), { ...base, candidates: own, recurring })
+        : null;
     const recurringId = suggestion?.recurringItemId ?? null;
     return {
       id: row.id,
@@ -1505,6 +1663,8 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
         ? { id: recurringId, name: recurringNames.get(recurringId) ?? "定期取引" }
         : null,
       candidates: isPending ? own.slice(0, CANDIDATE_LIMIT) : [],
+      nihoAppHint: nihoAppHint ?? null,
+      nihoAppCorrection: corrections.get(row.id) ?? null,
       error: isPending ? storedError(row.suggestion) : null,
     };
   });
@@ -1716,13 +1876,14 @@ export async function settlePendingLines(
     db,
     rows.map((row) => ({ ...row, txnDate: fromDbDate(row.txnDate) })),
   );
+  const { hints } = await loadNihoAppStatementInfo(db, rows);
   const settled = new Set<string>();
   for (const row of rows) {
     if (settled.has(row.id)) continue;
     const own = (candidates.get(row.id) ?? []).filter(
       (candidate) => !(candidate.kind === "txn" && settled.has(candidate.id)),
     );
-    const suggestion = suggest(lineOf(row), { ...base, candidates: own });
+    const suggestion = suggest(lineOf(row, hints.get(row.id)), { ...base, candidates: own });
     if (options.storeSuggestion) {
       await db.walletTransaction.updateMany({
         where: { id: row.id, status: "pending" },
@@ -1734,9 +1895,14 @@ export async function settlePendingLines(
       (options.ruleId ? suggestion.ruleId === options.ruleId : suggestion.autoPost);
     if (!wins) continue;
     try {
-      const outcome = await runInTransaction(db, (tx) =>
-        settleBySuggestion(tx, row, suggestion, { actor: options.actor, autoPosted: true }),
-      );
+      const outcome = await runInTransaction(db, async (tx) => {
+        if (row.externalId.startsWith("niho_app:")) {
+          const fresh = (await lockRows(tx, [row.id])).get(row.id);
+          if (fresh?.externalId !== row.externalId || fresh.status !== "pending") return null;
+        }
+        return settleBySuggestion(tx, row, suggestion, { actor: options.actor, autoPosted: true });
+      });
+      if (!outcome) continue;
       for (const id of outcome.transactionIds) settled.add(id);
       if (outcome.status === "registered") result.registered += 1;
       else if (outcome.status === "transfer") result.transferred += 1;

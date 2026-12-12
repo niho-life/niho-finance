@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { FailuresTable, WarningsList } from "../_components/results";
-import { IMPORT_SOURCE_LABELS } from "../_lib/format";
+import { importSourceLabel } from "../_lib/format";
 
 export const metadata: Metadata = { title: "取込の結果" };
 
@@ -48,7 +48,7 @@ export default async function ImportBatchPage({ params }: PageProps<"/imports/[b
       ) : null}
       <dl className="mb-6 max-w-2xl">
         <Item label="口座">{batch.walletName}</Item>
-        <Item label="元">{IMPORT_SOURCE_LABELS[batch.source]}</Item>
+        <Item label="元">{importSourceLabel(batch)}</Item>
         {batch.source === "csv" ? (
           <Item label="ファイル名">{batch.originalName ?? "—"}</Item>
         ) : null}

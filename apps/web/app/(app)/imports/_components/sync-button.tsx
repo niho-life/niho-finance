@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Button, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { syncStripeAction } from "../actions";
+import { syncNihoAppAction, syncStripeAction } from "../actions";
 import { countsText } from "../_lib/format";
 
 /**
@@ -14,11 +14,13 @@ import { countsText } from "../_lib/format";
 export function SyncButton({
   walletId,
   walletName,
+  source = "stripe",
   variant = "secondary",
   size = "sm",
 }: {
   walletId: string;
   walletName: string;
+  source?: "stripe" | "nihoApp";
   variant?: ButtonVariant;
   size?: ButtonSize;
 }) {
@@ -28,7 +30,8 @@ export function SyncButton({
 
   function sync() {
     startTransition(async () => {
-      const result = await syncStripeAction(walletId);
+      const syncAction = source === "nihoApp" ? syncNihoAppAction : syncStripeAction;
+      const result = await syncAction(walletId);
       if (!result.ok) {
         toast(result.error, { tone: "error" });
       } else if (result.data.error) {

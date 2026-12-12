@@ -102,6 +102,7 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 
 | ジョブ | 周期（JST） | 内容 | 失敗のとき |
 | --- | --- | --- | --- |
+| `niho-app-sync` | 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | 取込履歴に失敗を残し、200 と `job.finished ok=false` を返す |
 | `stripe-sync` | 06:00 | 接続済みの Stripe 口座の balance transactions を明細化（12 §4） | 同期の失敗でも 200 を返し（12 §4.4）、`job.finished ok=false` を記録する |
 | `backup-export` | 03:00 | `exports/<日付>/<時刻>Z/` に、全テーブルの JSON スナップショット（復元用）・会計期間ごとの試算表・`book/`（S7 の書き出し: 設定と仕訳の JSON、仕訳 CSV、beancount、明細と証憑の索引。会社の登録後）・manifest（全ファイルの SHA-256）を、DB の同じ時点から書く | 同上 |
 | `calendar-notify` | 09:00 | 会計期間から `CalendarItem` を生成（冪等。規則から外れた未完了の項目は消す）し、7 日前・当日・超過の期限をメール。知らせる期限がない日も SMTP のログインまで確かめる（アプリパスワードの失効を期限の前に失敗として知らせる） | 同上 |
@@ -110,7 +111,9 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 
 - どのジョブも例外を外に投げず、`{"severity":"ERROR","event":"job.finished","job":"…","ok":false,…}` を 1 行で記録して HTTP 500 を返す。Scheduler は再試行しない（`--max-retry-attempts=0`）。
 - 受け渡しパッケージのタスクは画面のサービス（実行用のサービスアカウント `niho-finance-runner`）がキューに積む。そのために `scripts/gcp-bootstrap.sh access` がキューへの `roles/cloudtasks.enqueuer` と、Scheduler のサービスアカウントへの `roles/iam.serviceAccountUser`（タスクに OIDC を付ける actAs）を付ける。ダウンロードは画面が `packages/` の V4 署名付き URL（10 分）を作って 302 で渡す（署名は既存の `roles/iam.serviceAccountTokenCreator`、読み取りは既存の `roles/storage.objectViewer`）。費用はタスク数件で 0 円。
-- 手で動かす: `scripts/run-job.sh mail-check|backup|calendar|stripe-sync`。ジョブ用サービスは内部からしか受けないので、Cloud Tasks のキュー（`niho-finance-manual`、再試行なし）から Scheduler と同じサービスアカウントの OIDC で呼び、`job.finished` のログを待って結果を出す。Scheduler のジョブは `gcloud scheduler jobs run <name> --location <リージョン>` でも動く。
+- 手で動かす: `scripts/run-job.sh mail-check|backup|calendar|stripe-sync|niho-app-sync`。ジョブ用サービスは内部からしか受けないので、Cloud Tasks のキュー（`niho-finance-manual`、再試行なし）から Scheduler と同じサービスアカウントの OIDC で呼び、`job.finished` のログを待って結果を出す。Scheduler のジョブは `gcloud scheduler jobs run <name> --location <リージョン>` でも動く。
+
+NIHO アプリ連携は、非公開の配備設定に `NIHO_FINANCE_NIHO_APP_FEED_URL`、`NIHO_FINANCE_NIHO_APP_EVIDENCE_URL`、`NIHO_FINANCE_NIHO_APP_AUDIENCE` を入れ、連携元で実行サービスアカウントを許可してから口座を接続する。画面からの手動同期とジョブには同じ実行サービスアカウントを使う。
 
 ## 7. バックアップと復元
 

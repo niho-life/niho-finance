@@ -49,6 +49,7 @@ export interface RuleMatch {
   descriptionContains: string | null;
   descriptionRegex: string | null;
   counterpartyContains: string | null;
+  nihoAppCategory?: string | null;
   /** Bounds of |amount|, inclusive. */
   amountMin: Money | null;
   amountMax: Money | null;
@@ -86,6 +87,9 @@ export interface StatementLine {
   amount: Money;
   descriptionRaw: string;
   counterpartyRaw: string | null;
+  nihoAppCategory?: string | null;
+  suggestedTaxCategoryCode?: string | null;
+  salesRefund?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -157,6 +161,7 @@ export function hasRuleCondition(match: RuleMatch): boolean {
     !isBlank(match.descriptionContains) ||
     !isBlank(match.descriptionRegex) ||
     !isBlank(match.counterpartyContains) ||
+    !isBlank(match.nihoAppCategory ?? null) ||
     match.amountMin !== null ||
     match.amountMax !== null ||
     match.sign !== null
@@ -174,6 +179,7 @@ export function matchesRule(
 ): boolean {
   const { match } = rule;
   if (!hasRuleCondition(match)) return false;
+  if (match.nihoAppCategory && match.nihoAppCategory !== line.nihoAppCategory) return false;
   if (rule.walletId !== null && rule.walletId !== line.walletId) return false;
   if (match.sign === "in" && !(line.amount > 0n)) return false;
   if (match.sign === "out" && !(line.amount < 0n)) return false;
@@ -216,8 +222,8 @@ export function compareRules(
 export type StatementDirection = "in" | "out";
 
 /** 入金 (amount ≥ 0 counts as in) or 出金. */
-export function statementDirection(amount: Money): StatementDirection {
-  return amount < 0n ? "out" : "in";
+export function statementDirection(amount: Money, salesRefund = false): StatementDirection {
+  return amount < 0n && !salesRefund ? "out" : "in";
 }
 
 /**
@@ -504,7 +510,7 @@ function fill(
   context: SuggestContext,
   walletAccountIds: ReadonlySet<string>,
 ): void {
-  const direction = statementDirection(line.amount);
+  const direction = statementDirection(line.amount, line.salesRefund);
   const { sources } = suggestion;
   if (suggestion.accountId === null && fields.accountId) {
     const account = context.accounts.get(fields.accountId);
@@ -601,7 +607,7 @@ function matchRecurring(
 ): SuggestRecurringItem | null {
   const items = context.recurring ?? [];
   if (items.length === 0) return null;
-  const direction = statementDirection(line.amount);
+  const direction = statementDirection(line.amount, line.salesRefund);
   const range = {
     after: addDays(line.txnDate, -(RECURRING_MATCH_DAYS + 1)),
     through: addDays(line.txnDate, RECURRING_MATCH_DAYS),
@@ -695,6 +701,16 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
   } else if (recurring) {
     applyRecurring(suggestion, recurring, line, context, walletAccountIds);
   } else {
+    if (line.suggestedTaxCategoryCode) {
+      fill(
+        suggestion,
+        { taxCategoryCode: line.suggestedTaxCategoryCode },
+        "default",
+        line,
+        context,
+        walletAccountIds,
+      );
+    }
     const item = historyItem(line, context);
     if (item?.mode === "transfer") {
       const target = transferTarget(item.transferToWalletId, line, context);
@@ -712,6 +728,17 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
     }
   }
   if (suggestion.mode !== "register") return suggestion;
+
+  if (line.suggestedTaxCategoryCode) {
+    fill(
+      suggestion,
+      { taxCategoryCode: line.suggestedTaxCategoryCode },
+      "default",
+      line,
+      context,
+      walletAccountIds,
+    );
+  }
 
   // 5. 取引先の既定: the partner chosen so far, else the one named in the text.
   const partner =
@@ -772,6 +799,7 @@ export function describeRuleMatch(match: RuleMatch): string {
   const parts: string[] = [];
   if (!isBlank(match.descriptionContains)) parts.push(`摘要に「${match.descriptionContains}」`);
   if (!isBlank(match.descriptionRegex)) parts.push(`摘要が /${match.descriptionRegex}/`);
+  if (match.nihoAppCategory) parts.push(`NIHO アプリの区分「${match.nihoAppCategory}」`);
   if (!isBlank(match.counterpartyContains)) parts.push(`振込人に「${match.counterpartyContains}」`);
   if (match.sign) parts.push(match.sign === "in" ? "入金" : "出金");
   const { amountMin: min, amountMax: max } = match;

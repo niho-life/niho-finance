@@ -30,7 +30,10 @@ async function importerLabels(
   wallets: readonly WalletSettings[],
 ): Promise<Map<string, string | null>> {
   const importable = new Map(
-    (await listImportableWallets(prisma)).map((wallet) => [wallet.id, wallet]),
+    (await listImportableWallets(prisma, { includeCash: true })).map((wallet) => [
+      wallet.id,
+      wallet,
+    ]),
   );
   const labels = new Map<string, string | null>();
   for (const wallet of wallets) {
@@ -41,6 +44,11 @@ async function importerLabels(
         ? listed.connected
         : (await getStripeAccountLink(prisma, wallet.id)) !== null;
       labels.set(wallet.id, stripeImporterLabel(connected));
+    } else if (importable.get(wallet.id)?.nihoApp || wallet.kind === "cash") {
+      labels.set(
+        wallet.id,
+        importable.get(wallet.id)?.nihoApp ? "NIHO アプリ接続済み" : "NIHO アプリ未接続",
+      );
     } else {
       labels.set(
         wallet.id,

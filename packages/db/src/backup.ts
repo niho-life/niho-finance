@@ -55,6 +55,7 @@ export const BACKUP_TABLES = [
   { table: "sub_account", model: "SubAccount" },
   { table: "memo_tag", model: "MemoTag" },
   { table: "wallet", model: "Wallet" },
+  { table: "niho_app_wallet_link", model: "NihoAppWalletLink" },
   { table: "stripe_account_link", model: "StripeAccountLink" },
   { table: "rule", model: "Rule" },
   { table: "journal_entry", model: "JournalEntry" },
@@ -68,6 +69,7 @@ export const BACKUP_TABLES = [
   { table: "payroll_year_end_declaration", model: "PayrollYearEndDeclaration" },
   { table: "payroll_year_end", model: "PayrollYearEnd" },
   { table: "wallet_transaction", model: "WalletTransaction" },
+  { table: "niho_app_record", model: "NihoAppRecord" },
   { table: "recurring_invoice", model: "RecurringInvoice" },
   { table: "invoice", model: "Invoice" },
   // A receipt points at its invoice and at the stored PDF (document), so it comes after both.

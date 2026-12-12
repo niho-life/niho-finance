@@ -68,8 +68,10 @@ export function amountOf(row: { amount: string }): bigint {
   return BigInt(row.amount);
 }
 
-export function directionOf(row: { amount: string }): StatementDirection {
-  return statementDirection(amountOf(row));
+export function directionOf(
+  row: Pick<ClientStatementRow, "amount" | "nihoAppHint">,
+): StatementDirection {
+  return statementDirection(amountOf(row), row.nihoAppHint?.salesRefund);
 }
 
 /** 「12,340」 for money in, 「−12,340」 (U+2212) for money out; never red (05 §3). */

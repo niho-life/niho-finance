@@ -1,10 +1,14 @@
 "use client";
 
+import { displayDate, getTaxCategory } from "@niho-finance/ledger";
 import Link from "next/link";
-import type { KeyboardEvent, Ref } from "react";
+import { useState, useTransition, type KeyboardEvent, type Ref } from "react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useToast } from "@/components/ui/toast";
 import type { ActionError } from "@/lib/action-types";
 import { entryNo } from "@/lib/format";
+import { applyNihoAppCorrectionAction } from "../actions";
 import { RowMenu, type MenuItem } from "./row-menu";
 import {
   amountOf,
@@ -223,6 +227,90 @@ function RowErrors({ error, stored }: { error: ActionError | null; stored: strin
   );
 }
 
+function NihoAppCorrectionPreview({ row }: { row: ClientStatementRow }) {
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  const correction = row.nihoAppCorrection;
+  if (!correction || !row.entry) return null;
+  const { replacement, reversalDate, version } = correction;
+  const canConfirm =
+    row.status === "registered" &&
+    row.entry.ownsEntry &&
+    reversalDate &&
+    (!replacement || replacement.entryDate);
+  const label = replacement ? "訂正を登録" : "取消を登録";
+  const tax = replacement?.taxCategoryCode
+    ? getTaxCategory(replacement.taxCategoryCode)?.name
+    : null;
+  return (
+    <details className="w-full min-w-0 text-[13px]">
+      <summary className="cursor-pointer font-bold">訂正あり</summary>
+      <div className="mt-1 space-y-1 pl-4 text-muted">
+        <p>
+          反対仕訳候補 {reversalDate ? displayDate(reversalDate) : "会計期間を確認"} ·{" "}
+          {signedAmount(-amountOf(row))} 円
+        </p>
+        {replacement ? (
+          <p>
+            新しい仕訳候補{" "}
+            {replacement.entryDate ? displayDate(replacement.entryDate) : "会計期間を確認"}
+            {" · "}
+            {signedAmount(BigInt(replacement.amount))} 円 · {replacement.description}
+            {replacement.walletName ? ` · ${replacement.walletName}` : ""}
+            {tax ? ` · ${tax}` : ""}
+          </p>
+        ) : (
+          <p>NIHO アプリで取り消されています</p>
+        )}
+        {canConfirm ? (
+          <Button
+            size="sm"
+            onClick={() => {
+              setError(null);
+              setOpen(true);
+            }}
+          >
+            {label}
+          </Button>
+        ) : (
+          <Link
+            className="font-bold underline underline-offset-4"
+            href={`/entries/${row.entry.id}`}
+          >
+            元の仕訳を確認
+          </Link>
+        )}
+        <ConfirmDialog
+          open={open}
+          title={label}
+          confirmLabel={label}
+          pending={pending}
+          error={error}
+          onCancel={() => setOpen(false)}
+          onConfirm={() =>
+            startTransition(async () => {
+              const result = await applyNihoAppCorrectionAction(row.id, version);
+              if (result.ok) {
+                setOpen(false);
+                toast("NIHO アプリの訂正を反映しました");
+              } else setError(result.error);
+            })
+          }
+        >
+          <p>
+            {entryNo(row.entry.no)} の反対仕訳 {signedAmount(-amountOf(row))} 円を登録します。
+          </p>
+          {replacement ? (
+            <p>訂正後の仕訳 {signedAmount(replacement.amount)} 円も登録します。</p>
+          ) : null}
+        </ConfirmDialog>
+      </div>
+    </details>
+  );
+}
+
 /** The result of a settled row (15 §3): 「No. 12 · 地代家賃」 / 「無視（理由）」 and its notes. */
 function SettledResult({ row, handlers }: { row: ClientStatementRow; handlers: RowHandlers }) {
   const entry = row.entry;
@@ -246,6 +334,7 @@ function SettledResult({ row, handlers }: { row: ClientStatementRow; handlers: R
           {entry.replacedByNo ? `→ ${entryNo(entry.replacedByNo)} に訂正` : "取消済み"}
         </span>
       ) : null}
+      <NihoAppCorrectionPreview row={row} />
       {row.autoPosted ? <span className="text-[12px] text-muted">ルールで自動登録</span> : null}
       {row.status === "registered" && amountOf(row) < 0n && !row.hasDocument ? (
         <NoDocumentChip row={row} handlers={handlers} />
@@ -281,7 +370,13 @@ export function StatementRowView({
   const date = shortDate(row.txnDate, thisYear);
   const [year, monthDay] = date.length > 5 ? [date.slice(0, 4), date.slice(5)] : [null, date];
   const primary = draft ? (amountOf(row) === 0n ? "ignore" : draft.mode) : null;
-  const where = `${date} ${row.descriptionRaw} ${signedAmount(row.amount)}`;
+  const sourceCategory = row.nihoAppHint?.categoryName;
+  const sourceTaxCode = row.nihoAppHint?.taxCategoryCode;
+  const sourceTax = sourceTaxCode ? getTaxCategory(sourceTaxCode)?.name : null;
+  const where = `${date} ${row.descriptionRaw}
+            {row.nihoAppHint?.categoryName ? (
+              <span className="ml-2 text-[12px] text-muted">{row.nihoAppHint.categoryName}</span>
+            ) : null} ${signedAmount(row.amount)}`;
 
   return (
     <div
@@ -313,6 +408,11 @@ export function StatementRowView({
           <span className="num mr-2 text-[12px] text-muted lg:hidden">{date}</span>
           {row.descriptionRaw}
         </span>
+        {sourceCategory || sourceTax ? (
+          <span className="block text-[12px] text-muted">
+            {[sourceCategory, sourceTax].filter(Boolean).join(" · ")}
+          </span>
+        ) : null}
         <span className="block text-[12px] text-muted">
           {row.walletActive ? row.walletName : `${row.walletName}（無効）`}
           {row.counterpartyRaw ? ` · 振込人: ${row.counterpartyRaw}` : ""}

@@ -15,7 +15,7 @@ import { db } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { RowLink } from "./_components/row-link";
 import { SyncButton } from "./_components/sync-button";
-import { firstLine, IMPORT_SOURCE_LABELS } from "./_lib/format";
+import { firstLine, importSourceLabel } from "./_lib/format";
 import { importerLabel } from "./_lib/labels";
 
 export const metadata: Metadata = { title: "明細の取込" };
@@ -42,7 +42,7 @@ const SYNC_AFTER_BATCH_MS = 60_000;
  */
 function lastImport(wallet: ImportableWallet): { at: Date; text: string; failed: boolean } | null {
   const batch = wallet.lastBatch;
-  const synced = wallet.stripe?.lastSyncedAt ?? null;
+  const synced = wallet.nihoApp?.lastSyncedAt ?? wallet.stripe?.lastSyncedAt ?? null;
   if (synced && (!batch || synced.getTime() - batch.executedAt.getTime() > SYNC_AFTER_BATCH_MS)) {
     return { at: synced, text: "新規 0 件", failed: false };
   }
@@ -65,6 +65,16 @@ function LastImport({ wallet }: { wallet: ImportableWallet }) {
 
 /** 操作: CSV を取り込む (bank / card / other), 同期 or 接続する (Stripe). */
 function WalletAction({ wallet }: { wallet: ImportableWallet }) {
+  if (wallet.nihoApp) {
+    return <SyncButton walletId={wallet.id} walletName={wallet.name} source="nihoApp" />;
+  }
+  if (wallet.kind === "cash") {
+    return (
+      <ButtonLink href={`/imports/wallets/${wallet.id}`} size="sm">
+        接続する
+      </ButtonLink>
+    );
+  }
   if (!wallet.stripe) {
     return (
       <ButtonLink href={`/imports/csv?wallet=${wallet.id}`} size="sm">
@@ -198,7 +208,7 @@ function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
               </Link>
             </Td>
             <Td sm="hide" className="text-muted">
-              {IMPORT_SOURCE_LABELS[batch.source]}
+              {importSourceLabel(batch)}
             </Td>
             <Td sm="hide" className="truncate text-[13px]">
               <span title={batchSubject(batch)}>{batchSubject(batch)}</span>
@@ -214,8 +224,8 @@ function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
               data-sm="full"
               className="num min-w-0 truncate text-[12px] text-muted md:hidden"
             >
-              {IMPORT_SOURCE_LABELS[batch.source]} · {batchSubject(batch)} · 新規{" "}
-              {batch.importedCount}・重複 {batch.duplicateCount}・失敗 {batch.failedCount}
+              {importSourceLabel(batch)} · {batchSubject(batch)} · 新規 {batch.importedCount}・重複{" "}
+              {batch.duplicateCount}・失敗 {batch.failedCount}
             </span>
           </TableRow>
         );
@@ -227,7 +237,7 @@ function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
 /** 明細の取込 (12-imports §1.1): the importable wallets and the latest 20 imports. */
 export default async function ImportsPage() {
   const prisma = await db();
-  const wallets = await listImportableWallets(prisma);
+  const wallets = await listImportableWallets(prisma, { includeCash: true });
   const batches = await listImportBatches(prisma, { limit: 20 });
 
   return (

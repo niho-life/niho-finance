@@ -1505,6 +1505,7 @@ export const ruleMatchSchema = z
     descriptionContains: optionalText("摘要に含む", 100),
     descriptionRegex: ruleRegexField,
     counterpartyContains: optionalText("振込人に含む", 100),
+    nihoAppCategory: optionalText("NIHO アプリの区分キー", 128),
     amountMin: optionalPositiveYen("金額の下限"),
     amountMax: optionalPositiveYen("金額の上限"),
     sign: ruleSignField,
@@ -1521,6 +1522,7 @@ export const ruleMatchSchema = z
       match.descriptionContains,
       match.descriptionRegex,
       match.counterpartyContains,
+      match.nihoAppCategory,
       match.amountMin,
       match.amountMax,
       match.sign,
@@ -1533,7 +1535,9 @@ export const ruleMatchSchema = z
       });
     }
   })
-  .transform((match): RuleMatch => match);
+  .transform(({ nihoAppCategory, ...match }): RuleMatch =>
+    nihoAppCategory ? { ...match, nihoAppCategory } : match,
+  );
 export type RuleMatchInput = z.input<typeof ruleMatchSchema>;
 
 /** 動作 of a rule; the fields another mode does not use are dropped. */

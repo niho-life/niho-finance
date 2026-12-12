@@ -36,7 +36,11 @@ export function stripeImporterLabel(connected: boolean): string {
 }
 
 /** 取込形式 as the list of importable wallets shows it (12-imports §1.1). */
-export function importerLabel(wallet: Pick<ImportableWallet, "importer" | "stripe">): string {
+export function importerLabel(
+  wallet: Pick<ImportableWallet, "importer" | "stripe" | "kind" | "nihoApp">,
+): string {
+  if (wallet.nihoApp) return "NIHO アプリ接続済み";
+  if (wallet.kind === "cash") return "未接続";
   return wallet.stripe
     ? stripeImporterLabel(wallet.stripe.connected)
     : csvImporterLabel(wallet.importer);

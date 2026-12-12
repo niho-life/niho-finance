@@ -214,8 +214,9 @@ access() {
   gcp iam service-accounts add-iam-policy-binding "$SCHEDULER_SA_EMAIL" \
     --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/iam.serviceAccountUser > /dev/null
   ensure_scheduler_job niho-finance-stripe-sync "0 6 * * *" /api/jobs/stripe-sync > /dev/null
+  ensure_scheduler_job niho-finance-niho-app-sync "0 6 * * *" /api/jobs/niho-app-sync > /dev/null
   local job
-  for job in niho-finance-backup-export niho-finance-calendar-notify niho-finance-stripe-sync; do
+  for job in niho-finance-niho-app-sync niho-finance-backup-export niho-finance-calendar-notify niho-finance-stripe-sync; do
     if [[ "$(gcp scheduler jobs describe "$job" --location "$GCP_REGION" --format='value(state)')" == PAUSED ]]; then
       gcp scheduler jobs resume "$job" --location "$GCP_REGION" > /dev/null
       log "scheduler: resumed $job"

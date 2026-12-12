@@ -198,6 +198,7 @@ enum DocumentSource {
   email
   stripe
   generated
+  niho_app
 
   @@map("document_source")
 }
@@ -569,6 +570,7 @@ model Wallet {
   subAccount             SubAccount?         @relation(fields: [subAccountId], references: [id])
   defaultSegment         Segment?            @relation(fields: [defaultSegmentId], references: [id])
   stripeAccount          StripeAccountLink?
+  nihoAppLink            NihoAppWalletLink?
   transactions           WalletTransaction[]
   importBatches          ImportBatch[]
   rules                  Rule[]
@@ -595,6 +597,37 @@ model StripeAccountLink {
   wallet Wallet @relation(fields: [walletId], references: [id])
 
   @@map("stripe_account_link")
+}
+
+/// Connection settings and checkpoints for the NIHO accounting feed.
+model NihoAppWalletLink {
+  walletId     String    @id @map("wallet_id")
+  spotId       String    @map("spot_id")
+  method       String
+  cursor       Json?
+  lastSyncedAt DateTime? @map("last_synced_at") @db.Timestamptz(6)
+  id           String    @unique
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@unique([spotId, method])
+  @@map("niho_app_wallet_link")
+}
+
+/// Latest accepted revision. Registered statement lines retain their applied revision.
+model NihoAppRecord {
+  spotId              String   @map("spot_id")
+  recordId            String   @map("record_id")
+  version             Int
+  revision            Json
+  stripeIds           String[] @default([]) @map("stripe_ids")
+  walletTransactionId String?  @unique @map("wallet_transaction_id")
+
+  walletTransaction WalletTransaction? @relation(fields: [walletTransactionId], references: [id])
+
+  @@id([spotId, recordId])
+  @@index([stripeIds], type: Gin)
+  @@map("niho_app_record")
 }
 
 /// One imported statement line. Never deleted: handled lines are `ignored` instead.
@@ -636,6 +669,7 @@ model WalletTransaction {
   importBatch     ImportBatch?     @relation(fields: [importBatchId], references: [id])
   journalEntry    JournalEntry?    @relation(fields: [journalEntryId], references: [id])
   documentLinks   DocumentLink[]
+  nihoAppRecord   NihoAppRecord?
   rule            Rule?            @relation(fields: [ruleId], references: [id])
   expensePayments ExpensePayment[]
 
@@ -687,7 +721,7 @@ model Rule {
   name      String?
   /// null = every wallet
   walletId  String?   @map("wallet_id")
-  /// descriptionContains / descriptionRegex / amountMin / amountMax / sign / counterpartyContains
+  /// descriptionContains / descriptionRegex / amountMin / amountMax / sign / counterpartyContains / nihoAppCategory
   match     Json
   /// mode (register / transfer / ignore / suggest), accountId, taxCategoryCode, partnerId, segmentId, ...
   action    Json
