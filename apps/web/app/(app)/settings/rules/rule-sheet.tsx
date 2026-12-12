@@ -155,6 +155,7 @@ export function RuleSheet({
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
 
+  const accountSign = values.sign === "out" && values.nihoAppCategory ? "" : values.sign;
   const matchKey = JSON.stringify([
     values.walletId,
     values.descriptionContains,
@@ -207,7 +208,7 @@ export function RuleSheet({
   function changeAccount(accountId: string) {
     const account = options.accounts.find((item) => item.id === accountId);
     const code = account?.defaultTaxCategoryCode;
-    const fits = values.sign ? taxFits(code, values.sign) : Boolean(code);
+    const fits = accountSign ? taxFits(code, accountSign) : Boolean(code);
     setValues((current) => ({
       ...current,
       accountId,
@@ -281,7 +282,7 @@ export function RuleSheet({
     (wallet) =>
       (wallet.isActive && wallet.id !== values.walletId) || wallet.id === values.transferToWalletId,
   );
-  const groups = accountGroups(values.nihoAppCategory ? "" : values.sign, options);
+  const groups = accountGroups(accountSign, options);
 
   return (
     <Sheet

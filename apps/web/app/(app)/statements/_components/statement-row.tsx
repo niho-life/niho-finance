@@ -373,10 +373,9 @@ export function StatementRowView({
   const sourceCategory = row.nihoAppHint?.categoryName;
   const sourceTaxCode = row.nihoAppHint?.taxCategoryCode;
   const sourceTax = sourceTaxCode ? getTaxCategory(sourceTaxCode)?.name : null;
-  const where = `${date} ${row.descriptionRaw}
-            {row.nihoAppHint?.categoryName ? (
-              <span className="ml-2 text-[12px] text-muted">{row.nihoAppHint.categoryName}</span>
-            ) : null} ${signedAmount(row.amount)}`;
+  const where = [date, row.descriptionRaw, sourceCategory, signedAmount(row.amount)]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div

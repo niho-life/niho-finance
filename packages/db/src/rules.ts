@@ -195,7 +195,10 @@ async function assertRuleReferences(tx: Tx, rule: RuleValues): Promise<void> {
       select: { accountId: true },
     });
     const walletAccountIds = new Set(wallets.map((wallet) => wallet.accountId));
-    const directions: StatementDirection[] = rule.match.sign ? [rule.match.sign] : ["in", "out"];
+    const { sign, nihoAppCategory } = rule.match;
+    // A NIHO outflow can be a sales refund. Settlement checks the matched line's actual direction.
+    const directions: StatementDirection[] =
+      sign && !(sign === "out" && nihoAppCategory) ? [sign] : ["in", "out"];
     if (
       !directions.some((direction) => allowedStatementAccount(account, direction, walletAccountIds))
     ) {

@@ -198,18 +198,20 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     const revenue = await db.account.findUniqueOrThrow({ where: { code: "4010" } });
     const segment = await db.segment.findFirstOrThrow({ where: { code: "kamakura" } });
     const match = { nihoAppCategory: "fictional_admission" };
-    const rule = await createRule(
+    const action = {
+      mode: "register" as const,
+      accountId: revenue.id,
+      taxCategoryCode: "sales_10",
+      segmentId: segment.id,
+    };
+    const saleRule = await createRule(
       db,
-      {
-        walletId: cash.id,
-        match,
-        action: {
-          mode: "register",
-          accountId: revenue.id,
-          taxCategoryCode: "sales_10",
-          segmentId: segment.id,
-        },
-      },
+      { walletId: cash.id, match: { ...match, sign: "in" }, action },
+      { actor },
+    );
+    const refundRule = await createRule(
+      db,
+      { walletId: cash.id, match: { ...match, sign: "out" }, action },
       { actor },
     );
     expect(await countRuleMatches(db, { walletId: cash.id, match })).toEqual({
@@ -217,10 +219,12 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
       inflow: 1_100n,
       outflow: 220n,
     });
-    expect(await applyRuleToPending(db, rule.id, { actor })).toMatchObject({
-      registered: 2,
-      failed: [],
-    });
+    for (const rule of [saleRule, refundRule]) {
+      expect(await applyRuleToPending(db, rule.id, { actor })).toMatchObject({
+        registered: 1,
+        failed: [],
+      });
+    }
     const posted = (await sourceLine("fixture_sale")).journalEntryId!;
     const originalLines = await db.journalLine.findMany({ where: { journalEntryId: posted } });
     expect(originalLines).toContainEqual(
