@@ -31,6 +31,7 @@ const storedMatchSchema = z.object({
   descriptionContains: text,
   descriptionRegex: text,
   counterpartyContains: text,
+  nihoAppCategory: text.optional(),
   amountMin: yen,
   amountMax: yen,
   sign: z
@@ -68,6 +69,7 @@ export function ruleMatchToJson(match: RuleMatch): Prisma.InputJsonObject {
     descriptionContains: match.descriptionContains,
     descriptionRegex: match.descriptionRegex,
     counterpartyContains: match.counterpartyContains,
+    ...(match.nihoAppCategory ? { nihoAppCategory: match.nihoAppCategory } : {}),
     amountMin: match.amountMin === null ? null : match.amountMin.toString(),
     amountMax: match.amountMax === null ? null : match.amountMax.toString(),
     sign: match.sign,

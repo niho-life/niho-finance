@@ -2,6 +2,8 @@
 
 import {
   getPrismaClient,
+  removeNihoAppWalletLink,
+  saveNihoAppWalletLink,
   importCsv,
   settleAfterImport,
   MAX_CSV_FILE_BYTES,
@@ -23,6 +25,7 @@ import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { keepImportFileAsDocument } from "@/lib/documents/import-evidence";
+import { runNihoAppSync } from "@/lib/niho-app/sync";
 import type { CsvImported, CsvPreviewView, StripeSyncView } from "./_lib/types";
 
 /*
@@ -225,6 +228,47 @@ export async function syncStripeAction(walletId: string): Promise<ActionResult<S
         { walletId: parseId(walletId) },
         { ...(await by()), afterImport: settleAfterImport },
       ),
+    ({ batchId, importedCount, duplicateCount, failedCount, error }) => ({
+      batchId,
+      importedCount,
+      duplicateCount,
+      failedCount,
+      error,
+    }),
+  );
+}
+
+export async function saveNihoAppLinkAction(
+  walletId: string,
+  spotId: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      saveNihoAppWalletLink(
+        prisma(),
+        { walletId: parseId(walletId), spotId: z.string().parse(spotId) },
+        await by(),
+      ),
+    () => null,
+  );
+}
+
+export async function removeNihoAppLinkAction(walletId: string): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => removeNihoAppWalletLink(prisma(), parseId(walletId), await by()),
+    () => null,
+  );
+}
+
+export async function syncNihoAppAction(walletId: string): Promise<ActionResult<StripeSyncView>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => runNihoAppSync(prisma(), await actor(), parseId(walletId)),
     ({ batchId, importedCount, duplicateCount, failedCount, error }) => ({
       batchId,
       importedCount,

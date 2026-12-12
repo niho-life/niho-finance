@@ -14,6 +14,7 @@ export interface RuleFormValues {
   descriptionContains: string;
   descriptionRegex: string;
   counterpartyContains: string;
+  nihoAppCategory?: string;
   amountMin: string;
   amountMax: string;
   /** "" = both. */
@@ -97,6 +98,7 @@ export function toClientRule(rule: RuleRow): ClientRule {
       descriptionContains: text(rule.match.descriptionContains),
       descriptionRegex: text(rule.match.descriptionRegex),
       counterpartyContains: text(rule.match.counterpartyContains),
+      nihoAppCategory: text(rule.match.nihoAppCategory),
       amountMin: yen(rule.match.amountMin),
       amountMax: yen(rule.match.amountMax),
       sign: rule.match.sign ?? "",

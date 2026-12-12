@@ -86,6 +86,7 @@ export interface ImportableWallet {
   /** Stripe wallets only. */
   stripe: { connected: boolean; lastSyncedAt: Date | null } | null;
   lastBatch: ImportBatchSummary | null;
+  nihoApp?: { lastSyncedAt: Date | null };
 }
 
 /** A parsed line in the preview. Amounts stay `bigint`: the web layer turns them into text. */
@@ -267,9 +268,14 @@ function readGenericCsvConfig(value: Prisma.JsonValue): GenericCsvConfig | null 
 
 const importableWalletInclude = {
   stripeAccount: { select: { lastSyncedAt: true } },
+  nihoAppLink: { select: { method: true, lastSyncedAt: true } },
 } as const satisfies Prisma.WalletInclude;
 
 type ImportableWalletRow = Prisma.WalletGetPayload<{ include: typeof importableWalletInclude }>;
+
+function matchesNihoAppMethod(kind: WalletKind, method: string | undefined): boolean {
+  return (kind === "cash" && method === "cash") || (kind === "other" && method === "paypay");
+}
 
 function toImportableWallet(
   row: ImportableWalletRow,
@@ -289,6 +295,9 @@ function toImportableWallet(
           }
         : null,
     lastBatch,
+    ...(row.nihoAppLink && matchesNihoAppMethod(row.kind, row.nihoAppLink.method)
+      ? { nihoApp: { lastSyncedAt: row.nihoAppLink.lastSyncedAt } }
+      : {}),
   };
 }
 
@@ -302,11 +311,17 @@ async function loadImportableWallet(db: Db, walletId: string): Promise<Importabl
 
 /**
  * The wallets the import screen lists (12-imports §1.1): active bank, card, Stripe and other
- * wallets (cash and 役員立替 are entered by hand), with their format and latest batch.
+ * wallets, with their format and latest batch. NIHO app setup also lists cash wallets.
  */
-export async function listImportableWallets(db: Db): Promise<ImportableWallet[]> {
+export async function listImportableWallets(
+  db: Db,
+  { includeCash = false }: { includeCash?: boolean } = {},
+): Promise<ImportableWallet[]> {
+  const kinds = includeCash
+    ? [...IMPORTABLE_WALLET_KINDS, "cash" as const]
+    : [...IMPORTABLE_WALLET_KINDS];
   const rows = await db.wallet.findMany({
-    where: { isActive: true, kind: { in: [...IMPORTABLE_WALLET_KINDS] } },
+    where: { isActive: true, kind: { in: kinds } },
     orderBy: { id: "asc" },
     include: importableWalletInclude,
   });

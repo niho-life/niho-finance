@@ -40,6 +40,7 @@ export interface StatementEntryInput {
   txnDate: CalendarDate;
   /** Signed, ≠ 0: money into the wallet is positive. */
   amount: Money;
+  salesRefund?: boolean;
   description: string;
   partnerId: string | null;
   /** One line, or several (分割, §9); their sum is |amount|. */
@@ -179,7 +180,11 @@ export function buildStatementEntry(
 ): JournalEntryInput {
   const problems = new Problems();
   const tags = [...(input.memoTagIds ?? [])];
-  const direction = statementDirection(input.amount);
+  const flow = statementDirection(input.amount);
+  const direction = statementDirection(input.amount, input.salesRefund);
+  if (input.salesRefund && flow !== "out") {
+    problems.add({ code: "INVALID_AMOUNT", message: "売上の返金額は出金額で入力してください" });
+  }
   const walletAccountIds = walletAccountIdsOf(context.wallets.values());
   const wallet = findWallet(input.walletId, context, problems);
   if (input.amount === 0n) {
@@ -192,7 +197,7 @@ export function buildStatementEntry(
     problems.add({ code: "TOO_FEW_LINES", message: "行を 1 行以上入れてください", field: "lines" });
   }
 
-  const side: Side = direction === "out" ? "debit" : "credit";
+  const side: Side = flow === "out" ? "debit" : "credit";
   let total = 0n;
   let taxLineTotal = 0n;
   const accountLines: JournalLineInput[] = [];
@@ -259,7 +264,7 @@ export function buildStatementEntry(
   }
 
   const walletLine = plainLine(
-    direction === "out" ? "credit" : "debit",
+    flow === "out" ? "credit" : "debit",
     {
       accountId: wallet.accountId,
       subAccountId: wallet.subAccountId,
@@ -285,7 +290,7 @@ export function buildStatementEntry(
     sourceKind: "wallet_txn",
     sourceId: input.sourceId,
     lines:
-      direction === "out"
+      flow === "out"
         ? [...accountLines, ...taxLines, walletLine]
         : [walletLine, ...accountLines, ...taxLines],
   };

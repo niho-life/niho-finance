@@ -38,6 +38,7 @@ const FIELD_PATHS: Readonly<Record<string, string>> = {
   descriptionContains: "match.descriptionContains",
   descriptionRegex: "match.descriptionRegex",
   counterpartyContains: "match.counterpartyContains",
+  nihoAppCategory: "match.nihoAppCategory",
   amountMin: "match.amountMin",
   amountMax: "match.amountMax",
   sign: "match.sign",
@@ -90,6 +91,7 @@ function payload(values: RuleFormValues) {
       descriptionContains: values.descriptionContains,
       descriptionRegex: values.descriptionRegex,
       counterpartyContains: values.counterpartyContains,
+      nihoAppCategory: values.nihoAppCategory ?? "",
       amountMin: values.amountMin,
       amountMax: values.amountMax,
       sign: values.sign,
@@ -153,11 +155,13 @@ export function RuleSheet({
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
 
+  const accountSign = values.sign === "out" && values.nihoAppCategory ? "" : values.sign;
   const matchKey = JSON.stringify([
     values.walletId,
     values.descriptionContains,
     values.descriptionRegex,
     values.counterpartyContains,
+    values.nihoAppCategory ?? "",
     values.amountMin,
     values.amountMax,
     values.sign,
@@ -170,6 +174,7 @@ export function RuleSheet({
       descriptionContains,
       descriptionRegex,
       counterpartyContains,
+      nihoAppCategory,
       amountMin,
       amountMax,
       sign,
@@ -181,6 +186,7 @@ export function RuleSheet({
           descriptionContains,
           descriptionRegex,
           counterpartyContains,
+          nihoAppCategory,
           amountMin,
           amountMax,
           sign,
@@ -202,7 +208,7 @@ export function RuleSheet({
   function changeAccount(accountId: string) {
     const account = options.accounts.find((item) => item.id === accountId);
     const code = account?.defaultTaxCategoryCode;
-    const fits = values.sign ? taxFits(code, values.sign) : Boolean(code);
+    const fits = accountSign ? taxFits(code, accountSign) : Boolean(code);
     setValues((current) => ({
       ...current,
       accountId,
@@ -276,7 +282,7 @@ export function RuleSheet({
     (wallet) =>
       (wallet.isActive && wallet.id !== values.walletId) || wallet.id === values.transferToWalletId,
   );
-  const groups = accountGroups(values.sign, options);
+  const groups = accountGroups(accountSign, options);
 
   return (
     <Sheet
@@ -394,6 +400,19 @@ export function RuleSheet({
               maxLength={100}
               onChange={(event) => set("counterpartyContains", event.currentTarget.value)}
               {...control("counterpartyContains")}
+            />
+          </FormField>
+          <FormField
+            label="NIHO アプリの区分キー"
+            htmlFor={`${id}-nihoAppCategory`}
+            error={fieldError("nihoAppCategory")}
+          >
+            <Input
+              id={`${id}-nihoAppCategory`}
+              value={values.nihoAppCategory ?? ""}
+              maxLength={128}
+              onChange={(event) => set("nihoAppCategory", event.currentTarget.value)}
+              {...control("nihoAppCategory")}
             />
           </FormField>
           <div className="grid grid-cols-2 gap-3">

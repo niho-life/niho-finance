@@ -36,6 +36,7 @@ import {
   type RuleUpdateInput,
 } from "./schemas";
 import { settlePendingLines, type AutoSettleResult } from "./statements";
+import { loadNihoAppStatementInfo } from "./niho-app-statements";
 import { runInTransaction, type Tx } from "./transaction";
 
 export { loadActiveRules } from "./rule-json";
@@ -194,7 +195,10 @@ async function assertRuleReferences(tx: Tx, rule: RuleValues): Promise<void> {
       select: { accountId: true },
     });
     const walletAccountIds = new Set(wallets.map((wallet) => wallet.accountId));
-    const directions: StatementDirection[] = rule.match.sign ? [rule.match.sign] : ["in", "out"];
+    const { sign, nihoAppCategory } = rule.match;
+    // A NIHO outflow can be a sales refund. Settlement checks the matched line's actual direction.
+    const directions: StatementDirection[] =
+      sign && !(sign === "out" && nihoAppCategory) ? [sign] : ["in", "out"];
     if (
       !directions.some((direction) => allowedStatementAccount(account, direction, walletAccountIds))
     ) {
@@ -429,7 +433,11 @@ export async function countRuleMatches(
   const walletId = input.walletId ? input.walletId : null;
   const rule = { walletId, match: parsed.data };
   const result = { ...empty };
-  for (const row of await pendingLinesOfActiveWallets(db, walletId)) {
+  const pending = await pendingLinesOfActiveWallets(db, walletId);
+  const hints = parsed.data.nihoAppCategory
+    ? (await loadNihoAppStatementInfo(db, pending)).hints
+    : null;
+  for (const row of pending) {
     const line = {
       id: row.id,
       walletId: row.walletId,
@@ -437,6 +445,7 @@ export async function countRuleMatches(
       amount: row.amount,
       descriptionRaw: row.descriptionRaw,
       counterpartyRaw: row.counterpartyRaw,
+      nihoAppCategory: hints?.get(row.id)?.categoryKey,
     };
     if (!matchesRule(rule, line)) continue;
     result.count += 1;
@@ -467,7 +476,11 @@ export async function applyRuleToPending(
   }
   const result: AutoSettleResult = { registered: 0, transferred: 0, ignored: 0, failed: [] };
   if (rule.action.mode === "suggest") return result;
-  const lines = (await pendingLinesOfActiveWallets(db, rule.walletId)).filter((line) =>
+  const pending = await pendingLinesOfActiveWallets(db, rule.walletId);
+  const hints = rule.match.nihoAppCategory
+    ? (await loadNihoAppStatementInfo(db, pending)).hints
+    : null;
+  const lines = pending.filter((line) =>
     matchesRule(rule, {
       id: line.id,
       walletId: line.walletId,
@@ -475,6 +488,7 @@ export async function applyRuleToPending(
       amount: line.amount,
       descriptionRaw: line.descriptionRaw,
       counterpartyRaw: line.counterpartyRaw,
+      nihoAppCategory: hints?.get(line.id)?.categoryKey,
     }),
   );
   const settled = await settlePendingLines(db, lines, {

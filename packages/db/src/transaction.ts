@@ -30,6 +30,7 @@ const LOCK_KEYS = {
   users: 7_301_006,
   /** 立替精算: making (or turning back on) 未払金〔立替精算〕 on the first submission (23 §5.1). */
   expenses: 7_301_007,
+  nihoApp: 7_301_008,
 } as const;
 
 export type SettingsLock = keyof typeof LOCK_KEYS;

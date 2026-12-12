@@ -18,6 +18,7 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { countsText, firstLine, formatJapanDate } from "../../_lib/format";
 import { csvFormatOptions, isCsvFormatKey, isCsvWalletKind } from "../../_lib/labels";
 import { ImporterForm } from "./importer-form";
+import { NihoAppLinkForm } from "./niho-app-link-form";
 import { StripeLinkActions, StripeLinkForm } from "./stripe-forms";
 
 export const metadata: Metadata = { title: "取込の設定" };
@@ -125,12 +126,12 @@ export default async function WalletImportSettingsPage({
   const back = { href: "/imports", label: "明細の取込" };
   const meta = `${wallet.name}（${WALLET_KIND_LABELS[wallet.kind]}）`;
 
-  if (wallet.kind !== "stripe" && !csvWallet) {
+  if (wallet.kind !== "stripe" && wallet.kind !== "cash" && !csvWallet) {
     return (
       <>
         <PageHeader title="取込の設定" meta={meta} back={back} />
         <EmptyState
-          title="この口座は取り込みません（現金・役員立替は手入力）"
+          title="この口座は手入力です"
           description="取引の登録で、口座を選んで入力します"
           action={
             <ButtonLink href="/entries/new?type=expense" size="sm">
@@ -187,7 +188,9 @@ export default async function WalletImportSettingsPage({
     );
   }
 
-  const importable = (await listImportableWallets(prisma)).find((item) => item.id === wallet.id);
+  const importable = (await listImportableWallets(prisma, { includeCash: true })).find(
+    (item) => item.id === wallet.id,
+  );
   const saved = importable?.importer ?? null;
   const importer = isCsvFormatKey(saved) ? saved : null;
   const formats = csvFormatOptions()
@@ -200,19 +203,39 @@ export default async function WalletImportSettingsPage({
         meta={meta}
         back={back}
         actions={
-          <ButtonLink href={`/imports/csv?wallet=${wallet.id}`} size="sm">
-            CSV を取り込む
-          </ButtonLink>
+          csvWallet ? (
+            <ButtonLink href={`/imports/csv?wallet=${wallet.id}`} size="sm">
+              CSV を取り込む
+            </ButtonLink>
+          ) : undefined
         }
       />
-      <Section id="csv-importer" title="取込形式">
-        <ImporterForm
-          walletId={wallet.id}
-          formats={formats}
-          importer={importer}
-          config={importable?.importerConfig ?? null}
-        />
-      </Section>
+      {csvWallet && (
+        <Section id="csv-importer" title="取込形式">
+          <ImporterForm
+            walletId={wallet.id}
+            formats={formats}
+            importer={importer}
+            config={importable?.importerConfig ?? null}
+          />
+        </Section>
+      )}
+      {(wallet.kind === "cash" || wallet.kind === "other") && (
+        <Section id="niho-app-link" title="NIHO アプリの接続">
+          <NihoAppLinkForm
+            walletId={wallet.id}
+            walletName={wallet.name}
+            method={wallet.kind === "cash" ? "現金" : "PayPay"}
+            status={
+              importable?.nihoApp
+                ? importable.nihoApp.lastSyncedAt
+                  ? `最終同期 ${formatDateTime(importable.nihoApp.lastSyncedAt)}`
+                  : "接続済み"
+                : null
+            }
+          />
+        </Section>
+      )}
     </>
   );
 }

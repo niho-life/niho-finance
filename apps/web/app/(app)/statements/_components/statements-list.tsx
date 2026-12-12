@@ -330,7 +330,8 @@ export function StatementsList({
       initial: {
         ...emptyRuleValues(),
         walletId: row.walletId,
-        descriptionContains: ruleKeyText(row.descriptionRaw),
+        descriptionContains: row.nihoAppHint?.categoryKey ? "" : ruleKeyText(row.descriptionRaw),
+        nihoAppCategory: row.nihoAppHint?.categoryKey ?? "",
         sign: amountOf(row) < 0n ? "out" : "in",
         mode: draft.mode,
         accountId: draft.mode === "register" ? draft.accountId : "",

@@ -688,6 +688,7 @@ export {
   listWalletTransactions,
   loadStatementDocuments,
   registerWalletTransaction,
+  applyNihoAppCorrection,
   reopenWalletTransaction,
   settleAfterImport,
   settleImportedWalletTransactions,
@@ -810,3 +811,6 @@ export {
   type SearchHit,
   type SearchKind,
 } from "./search";
+
+export * from "./niho-app-feed";
+export * from "./niho-app-sync";

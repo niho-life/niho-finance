@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  applyNihoAppCorrection,
   getPrismaClient,
   ignoreWalletTransaction,
   loadStatementDocuments,
@@ -240,4 +241,22 @@ export async function loadStatementDocumentsAction(
       inbox: result.data.inbox.map(documentItem),
     },
   };
+}
+
+export async function applyNihoAppCorrectionAction(
+  id: string,
+  version: number,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      applyNihoAppCorrection(
+        prisma(),
+        parseId(id),
+        z.number().int().positive().parse(version),
+        await by(),
+      ),
+    () => null,
+  );
 }

@@ -26,7 +26,14 @@ export const DOCUMENT_KIND_LABELS: Readonly<Record<DocumentKind, string>> = {
   other: "その他",
 };
 
-export const DOCUMENT_SOURCES = ["upload", "camera", "email", "stripe", "generated"] as const;
+export const DOCUMENT_SOURCES = [
+  "upload",
+  "camera",
+  "email",
+  "stripe",
+  "generated",
+  "niho_app",
+] as const;
 export type DocumentSource = (typeof DOCUMENT_SOURCES)[number];
 
 export const DOCUMENT_SOURCE_LABELS: Readonly<Record<DocumentSource, string>> = {
@@ -35,6 +42,7 @@ export const DOCUMENT_SOURCE_LABELS: Readonly<Record<DocumentSource, string>> = 
   email: "メール",
   stripe: "Stripe",
   generated: "生成",
+  niho_app: "NIHO アプリ",
 };
 
 export const DOCUMENT_STATUSES = ["inbox", "linked", "voided"] as const;

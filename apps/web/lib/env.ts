@@ -57,6 +57,9 @@ const environmentSchema = z.object({
   NIHO_FINANCE_JOB_URL: optionalText,
   /** The service account whose OIDC token the task carries (the scheduler's, 12-imports §5). */
   NIHO_FINANCE_JOB_SERVICE_ACCOUNT: optionalText,
+  NIHO_FINANCE_NIHO_APP_FEED_URL: optionalText,
+  NIHO_FINANCE_NIHO_APP_EVIDENCE_URL: optionalText,
+  NIHO_FINANCE_NIHO_APP_AUDIENCE: optionalText,
 });
 
 export type AppEnv = z.infer<typeof environmentSchema>;
