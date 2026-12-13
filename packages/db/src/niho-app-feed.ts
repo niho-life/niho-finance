@@ -52,7 +52,7 @@ const movement = z
       .regex(/^T\d{13}$/)
       .nullable()
       .default(null),
-    evidence: z.array(evidenceSchema).max(20).default([]),
+    evidence: z.array(evidenceSchema).default([]),
   })
   .refine((item) => item.taxAmountYen === null || item.taxAmountYen <= item.amountYen)
   .transform((item) => (item.type === "expense" ? item : { ...item, counterparty: null }));

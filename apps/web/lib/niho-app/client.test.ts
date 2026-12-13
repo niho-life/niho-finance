@@ -45,17 +45,15 @@ describe("NIHO app client", () => {
             qualifiedInvoiceNumber: null,
             description: "備品の購入",
             counterpartyName: "架空商店",
-            evidence: [
-              {
-                id: "fictional-original",
-                sha256: "a".repeat(64),
-                receiptForm: "ELECTRONIC",
-                documentType: "INVOICE",
-                receivedOn: "2072-06-01",
-                sizeBytes: 22,
-                contentType: "application/pdf",
-              },
-            ],
+            evidence: Array.from({ length: 21 }, (_, index) => ({
+              id: `fictional-original-${index + 1}`,
+              sha256: "a".repeat(64),
+              receiptForm: "ELECTRONIC",
+              documentType: "INVOICE",
+              receivedOn: "2072-06-01",
+              sizeBytes: 22,
+              contentType: "application/pdf",
+            })),
           },
           {
             id: "fictional-old",
@@ -101,10 +99,16 @@ describe("NIHO app client", () => {
       method: "paypay",
       counterparty: "架空商店",
       taxCategoryCode: "purchase_out",
-      evidence: [
-        { id: "fictional-original", kind: "invoice_in", receiptMethod: "electronic", byteSize: 22 },
-      ],
     });
+    expect(result.records[1]).toHaveProperty(
+      "evidence.20",
+      expect.objectContaining({
+        id: "fictional-original-21",
+        kind: "invoice_in",
+        receiptMethod: "electronic",
+        byteSize: 22,
+      }),
+    );
     expect(result.records.slice(2)).toEqual([
       { recordId: "fictional-old", version: 8, kind: "cancelled" },
       { recordId: "fictional-canceled", version: 7, kind: "cancelled" },
