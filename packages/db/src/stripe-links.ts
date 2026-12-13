@@ -396,7 +396,18 @@ export async function syncStripeWallet(
   const createdGte = syncStartOf(cursor, wallet.openingBalanceDate);
   let fetched: { transactions: StripeBalanceTransaction[]; newest: SyncCursor | null };
   try {
-    const source = options.source ?? createStripeBalanceTransactionSource({ apiKey });
+    const accounting = options.source
+      ? null
+      : await db.nihoAppAccountingWallet.findUnique({
+          where: { walletId: wallet.id },
+          select: { paymentMethod: true },
+        });
+    const source =
+      options.source ??
+      createStripeBalanceTransactionSource({
+        apiKey,
+        includeAccountingReferences: accounting?.paymentMethod === "STRIPE",
+      });
     fetched = await fetchBalanceTransactions(
       source,
       createdGte === undefined ? {} : { createdGte },

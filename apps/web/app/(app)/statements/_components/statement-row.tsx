@@ -320,6 +320,13 @@ export function StatementRowView({
         {row.note ? (
           <span className="block text-[12px] break-words text-muted">メモ: {row.note}</span>
         ) : null}
+        {row.nihoAppCorrection ? (
+          <span className="block text-[12px] font-bold">
+            {row.nihoAppCorrection.status === "cancellation"
+              ? "NIHO アプリで取消 · 反対仕訳を確認"
+              : `NIHO アプリで訂正${row.nihoAppCorrection.amountYen === null ? "" : ` · 訂正後 ${row.nihoAppCorrection.amountYen.toLocaleString("ja-JP")} 円`}`}
+          </span>
+        ) : null}
       </span>
       <span role="cell" data-area="amount" className="num text-right whitespace-nowrap">
         {signedAmount(row.amount)}

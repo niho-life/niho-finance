@@ -103,6 +103,7 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 | ジョブ | 周期（JST） | 内容 | 失敗のとき |
 | --- | --- | --- | --- |
 | `stripe-sync` | 06:00 | 接続済みの Stripe 口座の balance transactions を明細化（12 §4） | 同期の失敗でも 200 を返し（12 §4.4）、`job.finished ok=false` を記録する |
+| `niho-app-sync` | 06:00 | NIHO アプリで会計連携を有効にした直営拠点の明細・証憑を取得（12 §4.5） | 同期できなかった理由を取込履歴に保存し、応答は 200 |
 | `backup-export` | 03:00 | `exports/<日付>/<時刻>Z/` に、全テーブルの JSON スナップショット（復元用）・会計期間ごとの試算表・`book/`（S7 の書き出し: 設定と仕訳の JSON、仕訳 CSV、beancount、明細と証憑の索引。会社の登録後）・manifest（全ファイルの SHA-256）を、DB の同じ時点から書く | 同上 |
 | `calendar-notify` | 09:00 | 会計期間から `CalendarItem` を生成（冪等。規則から外れた未完了の項目は消す）し、7 日前・当日・超過の期限をメール。知らせる期限がない日も SMTP のログインまで確かめる（アプリパスワードの失効を期限の前に失敗として知らせる） | 同上 |
 | `mail-check` | 手動だけ | 「送信の確認」を 1 通送る（アプリパスワードを入れた・更新したとき） | 同上 |
@@ -110,7 +111,7 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 
 - どのジョブも例外を外に投げず、`{"severity":"ERROR","event":"job.finished","job":"…","ok":false,…}` を 1 行で記録して HTTP 500 を返す。Scheduler は再試行しない（`--max-retry-attempts=0`）。
 - 受け渡しパッケージのタスクは画面のサービス（実行用のサービスアカウント `niho-finance-runner`）がキューに積む。そのために `scripts/gcp-bootstrap.sh access` がキューへの `roles/cloudtasks.enqueuer` と、Scheduler のサービスアカウントへの `roles/iam.serviceAccountUser`（タスクに OIDC を付ける actAs）を付ける。ダウンロードは画面が `packages/` の V4 署名付き URL（10 分）を作って 302 で渡す（署名は既存の `roles/iam.serviceAccountTokenCreator`、読み取りは既存の `roles/storage.objectViewer`）。費用はタスク数件で 0 円。
-- 手で動かす: `scripts/run-job.sh mail-check|backup|calendar|stripe-sync`。ジョブ用サービスは内部からしか受けないので、Cloud Tasks のキュー（`niho-finance-manual`、再試行なし）から Scheduler と同じサービスアカウントの OIDC で呼び、`job.finished` のログを待って結果を出す。Scheduler のジョブは `gcloud scheduler jobs run <name> --location <リージョン>` でも動く。
+- 手で動かす: `scripts/run-job.sh mail-check|backup|calendar|stripe-sync|niho-app-sync`。ジョブ用サービスは内部からしか受けないので、Cloud Tasks のキュー（`niho-finance-manual`、再試行なし）から Scheduler と同じサービスアカウントの OIDC で呼び、`job.finished` のログを待って結果を出す。Scheduler のジョブは `gcloud scheduler jobs run <name> --location <リージョン>` でも動く。
 
 ## 7. バックアップと復元
 
@@ -153,3 +154,7 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 4. 証明書が出るまで待つ（数分〜1 時間）。`scripts/deploy.env` の `APP_URL` にその URL を書き、`scripts/deploy.sh --no-build` でメールに載る URL を、`scripts/gcp-bootstrap.sh access` で証憑バケットの CORS を更新する
 
 IAP はサービスに掛かっているので、独自ドメイン経由でも `run.app` 経由でも同じ許可リストで通る。
+
+NIHO アプリ連携を使う環境では、共有しない配備設定に `NIHO_APP_ACCOUNTING_ORIGIN` と
+`NIHO_APP_ACCOUNTING_AUDIENCE` を設定する。実行サービスアカウントがアプリ側と一致すること、
+対象の会計主体と切替日が確定していることを確認して口座を紐づける。

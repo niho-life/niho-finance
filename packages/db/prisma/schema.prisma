@@ -569,6 +569,7 @@ model Wallet {
   subAccount             SubAccount?         @relation(fields: [subAccountId], references: [id])
   defaultSegment         Segment?            @relation(fields: [defaultSegmentId], references: [id])
   stripeAccount          StripeAccountLink?
+  nihoAppAccountingWallet NihoAppAccountingWallet?
   transactions           WalletTransaction[]
   importBatches          ImportBatch[]
   rules                  Rule[]
@@ -595,6 +596,45 @@ model StripeAccountLink {
   wallet Wallet @relation(fields: [walletId], references: [id])
 
   @@map("stripe_account_link")
+}
+
+/// Private source scope and the last fully imported page sequence.
+model NihoAppAccountingSpot {
+  spotId     String  @id @map("spot_id")
+  checkpoint String?
+  continuation String?
+  wallets    NihoAppAccountingWallet[]
+  records    NihoAppAccountingRecord[]
+
+  @@map("niho_app_accounting_spot")
+}
+
+model NihoAppAccountingWallet {
+  walletId      String @id @map("wallet_id")
+  spotId        String @map("spot_id")
+  paymentMethod String @map("payment_method")
+  wallet        Wallet @relation(fields: [walletId], references: [id])
+  spot          NihoAppAccountingSpot @relation(fields: [spotId], references: [spotId])
+
+  @@unique([spotId, paymentMethod])
+  @@map("niho_app_accounting_wallet")
+}
+
+/// The source revision and its current statement row. Posted journals are never replaced.
+model NihoAppAccountingRecord {
+  spotId              String @map("spot_id")
+  sourceKind          String @map("source_kind")
+  sourceId            String @map("source_id")
+  revision            Int
+  walletTransactionId String? @map("wallet_transaction_id")
+  current             Json
+  needsCorrection     Boolean @default(false) @map("needs_correction")
+  spot                NihoAppAccountingSpot @relation(fields: [spotId], references: [spotId])
+  walletTransaction   WalletTransaction? @relation(fields: [walletTransactionId], references: [id], onDelete: Restrict)
+
+  @@id([spotId, sourceKind, sourceId])
+  @@index([walletTransactionId])
+  @@map("niho_app_accounting_record")
 }
 
 /// One imported statement line. Never deleted: handled lines are `ignored` instead.
@@ -638,6 +678,7 @@ model WalletTransaction {
   documentLinks   DocumentLink[]
   rule            Rule?            @relation(fields: [ruleId], references: [id])
   expensePayments ExpensePayment[]
+  nihoAppAccountingRecords NihoAppAccountingRecord[]
 
   @@unique([walletId, externalId])
   @@index([walletId, status, txnDate])

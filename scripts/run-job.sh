@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one job of the jobs service now and prints its result (docs/ops/deploy.md §6).
-#   scripts/run-job.sh mail-check | backup | calendar | stripe-sync
+#   scripts/run-job.sh mail-check | backup | calendar | stripe-sync | niho-app-sync
 # The jobs service only takes internal callers, so the request goes through a Cloud Tasks queue
 # with the scheduler's OIDC identity (like Cloud Scheduler does); then the job's `job.finished`
 # log line is awaited (up to 5 minutes). Needs scripts/deploy.env and a gcloud login.
@@ -13,7 +13,8 @@ case "${1:-}" in
   backup) job=backup-export ;;
   calendar) job=calendar-notify ;;
   stripe-sync) job=stripe-sync ;;
-  *) die "usage: $0 mail-check|backup|calendar|stripe-sync" ;;
+  niho-app-sync) job=niho-app-sync ;;
+  *) die "usage: $0 mail-check|backup|calendar|stripe-sync|niho-app-sync" ;;
 esac
 path="$1"
 jobs_url="$(service_url "$JOBS_SERVICE")"
