@@ -347,6 +347,13 @@ export function WalletsTable({
                   >
                     {wallet.importerLabel}
                   </Link>
+                ) : wallet.isActive ? (
+                  <Link
+                    href={`/imports/wallets/${wallet.id}`}
+                    className="text-muted underline-offset-4 hover:text-text hover:underline"
+                  >
+                    取込の設定
+                  </Link>
                 ) : (
                   <span className="text-muted">—</span>
                 )}

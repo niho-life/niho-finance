@@ -1,5 +1,7 @@
 import {
+  getNihoAppAccountingWallet,
   getStripeAccountLink,
+  nihoAppAccountingWalletMethods,
   listImportableWallets,
   listWallets,
   type StripeAccountLinkSettings,
@@ -18,6 +20,7 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { countsText, firstLine, formatJapanDate } from "../../_lib/format";
 import { csvFormatOptions, isCsvFormatKey, isCsvWalletKind } from "../../_lib/labels";
 import { ImporterForm } from "./importer-form";
+import { NihoAppAccountingForm } from "./niho-app-form";
 import { StripeLinkActions, StripeLinkForm } from "./stripe-forms";
 
 export const metadata: Metadata = { title: "取込の設定" };
@@ -125,22 +128,6 @@ export default async function WalletImportSettingsPage({
   const back = { href: "/imports", label: "明細の取込" };
   const meta = `${wallet.name}（${WALLET_KIND_LABELS[wallet.kind]}）`;
 
-  if (wallet.kind !== "stripe" && !csvWallet) {
-    return (
-      <>
-        <PageHeader title="取込の設定" meta={meta} back={back} />
-        <EmptyState
-          title="この口座は取り込みません（現金・役員立替は手入力）"
-          description="取引の登録で、口座を選んで入力します"
-          action={
-            <ButtonLink href="/entries/new?type=expense" size="sm">
-              取引を登録
-            </ButtonLink>
-          }
-        />
-      </>
-    );
-  }
   if (!wallet.isActive) {
     return (
       <>
@@ -154,6 +141,27 @@ export default async function WalletImportSettingsPage({
             </ButtonLink>
           }
         />
+      </>
+    );
+  }
+
+  const nihoAppLink = await getNihoAppAccountingWallet(prisma, wallet.id);
+  const methods = nihoAppAccountingWalletMethods(wallet.kind);
+  const nihoApp = methods.length ? (
+    <Section id="niho-app-accounting" title="NIHO アプリ連携">
+      <NihoAppAccountingForm
+        walletId={wallet.id}
+        methods={methods}
+        connected={nihoAppLink?.paymentMethod ?? null}
+      />
+    </Section>
+  ) : null;
+
+  if (wallet.kind !== "stripe" && !csvWallet) {
+    return (
+      <>
+        <PageHeader title="取込の設定" meta={meta} back={back} />
+        {nihoApp}
       </>
     );
   }
@@ -183,6 +191,7 @@ export default async function WalletImportSettingsPage({
             </p>
           )}
         </Section>
+        {link ? nihoApp : null}
       </>
     );
   }
@@ -213,6 +222,7 @@ export default async function WalletImportSettingsPage({
           config={importable?.importerConfig ?? null}
         />
       </Section>
+      {nihoApp}
     </>
   );
 }

@@ -1336,6 +1336,7 @@ export interface StatementRow {
   recurring: { id: string; name: string } | null;
   /** Transfer candidates of a pending line, nearest first (at most 5). */
   candidates: TransferCandidate[];
+  nihoAppCorrection?: { status: "replacement" | "cancellation"; amountYen: number | null };
   /** Why the automatic settlement on import failed (§11), while the line is pending. */
   error: string | null;
 }
@@ -1383,6 +1384,11 @@ const listInclude = {
         },
       },
     },
+  },
+  nihoAppAccountingRecords: {
+    where: { needsCorrection: true },
+    select: { current: true },
+    take: 1,
   },
   _count: { select: { documentLinks: true } },
 } as const;
@@ -1477,6 +1483,9 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
     const suggestion =
       isPending && base ? suggest(lineOf(row), { ...base, candidates: own, recurring }) : null;
     const recurringId = suggestion?.recurringItemId ?? null;
+    const current = row.nihoAppAccountingRecords[0]?.current;
+    const correction =
+      current && typeof current === "object" && !Array.isArray(current) ? current : null;
     return {
       id: row.id,
       walletId: row.walletId,
@@ -1490,6 +1499,19 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
       status: row.status,
       note: row.note,
       ignoredReason: row.ignoredReason,
+      ...(correction
+        ? {
+            nihoAppCorrection: {
+              status: correction.status === "UPSERT" ? "replacement" : "cancellation",
+              amountYen:
+                typeof correction.amountYen === "number"
+                  ? correction.type === "EXPENSE"
+                    ? -correction.amountYen
+                    : correction.amountYen
+                  : null,
+            },
+          }
+        : {}),
       autoPosted: row.autoPosted,
       settledAt: row.settledAt,
       rule: row.rule

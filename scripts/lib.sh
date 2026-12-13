@@ -71,6 +71,12 @@ service_env_vars() {
     "NIHO_FINANCE_DOCUMENTS_BUCKET=$DOCUMENTS_BUCKET"
     "NIHO_FINANCE_BACKUP_BUCKET=$BACKUPS_BUCKET"
   )
+  if [[ -n "${NIHO_APP_ACCOUNTING_ORIGIN:-}" && -n "${NIHO_APP_ACCOUNTING_AUDIENCE:-}" ]]; then
+    vars+=(
+      "NIHO_APP_ACCOUNTING_ORIGIN=$NIHO_APP_ACCOUNTING_ORIGIN"
+      "NIHO_APP_ACCOUNTING_AUDIENCE=$NIHO_APP_ACCOUNTING_AUDIENCE"
+    )
+  fi
   if [[ "$service" == web ]]; then
     vars+=("NIHO_FINANCE_IAP_AUDIENCE=$(iap_audience)")
     # 受け渡しパッケージ (14-reports §16.4): a large package is a Cloud Tasks task to the jobs

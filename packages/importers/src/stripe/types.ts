@@ -31,6 +31,8 @@ export interface StripeBalanceTransaction {
   status: string;
   /** ID of the object the transaction comes from (charge, refund, payout, …). */
   source: string | null;
+  sourcePaymentIntentId?: string;
+  sourceInvoiceId?: string;
   fee_details: StripeFeeDetail[];
 }
 

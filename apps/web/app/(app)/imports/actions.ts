@@ -234,3 +234,46 @@ export async function syncStripeAction(walletId: string): Promise<ActionResult<S
     }),
   );
 }
+
+export async function saveNihoAppAccountingAction(input: {
+  walletId: string;
+  spotId: string;
+  paymentMethod: string;
+}): Promise<ActionResult<null>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const { saveNihoAppAccountingWallet } = await import("@niho-finance/db");
+      await saveNihoAppAccountingWallet(prisma(), {
+        walletId: parseId(input.walletId),
+        spotId: input.spotId.trim(),
+        paymentMethod: input.paymentMethod,
+        actor: await actor(),
+      });
+    },
+    () => null,
+  );
+}
+
+export async function syncNihoAppWalletAction(
+  walletId: string,
+): Promise<ActionResult<{ message: string }>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const { syncNihoAppAccounting } = await import("@/lib/jobs/niho-app-accounting-sync");
+      const outcomes = await syncNihoAppAccounting({
+        db: prisma(),
+        actor: await actor(),
+        walletId: parseId(walletId),
+      });
+      return (
+        outcomes.find(({ error }) => error !== null)?.error ??
+        (outcomes.length ? "会計記録の同期が完了しました" : "NIHO アプリとの連携を設定してください")
+      );
+    },
+    (message) => ({ message }),
+  );
+}
