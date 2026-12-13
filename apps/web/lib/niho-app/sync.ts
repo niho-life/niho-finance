@@ -22,8 +22,7 @@ export function nihoAppOptions(
   const feed =
     client ??
     createNihoAppClient({
-      feedUrl: env.NIHO_FINANCE_NIHO_APP_FEED_URL,
-      evidenceUrl: env.NIHO_FINANCE_NIHO_APP_EVIDENCE_URL,
+      apiOrigin: env.NIHO_FINANCE_NIHO_APP_API_ORIGIN,
       audience: env.NIHO_FINANCE_NIHO_APP_AUDIENCE,
     });
 
@@ -40,8 +39,6 @@ export function nihoAppOptions(
     if (existing) return existing.id;
     const bytes = await feed.readEvidence({
       spotId,
-      recordId: movement.recordId,
-      version: movement.version,
       evidenceId: evidence.id,
       byteSize: evidence.byteSize,
     });

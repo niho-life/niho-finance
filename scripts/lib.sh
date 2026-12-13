@@ -72,7 +72,7 @@ service_env_vars() {
     "NIHO_FINANCE_BACKUP_BUCKET=$BACKUPS_BUCKET"
   )
   local niho_app_setting
-  for niho_app_setting in NIHO_FINANCE_NIHO_APP_FEED_URL NIHO_FINANCE_NIHO_APP_EVIDENCE_URL NIHO_FINANCE_NIHO_APP_AUDIENCE; do
+  for niho_app_setting in NIHO_FINANCE_NIHO_APP_API_ORIGIN NIHO_FINANCE_NIHO_APP_AUDIENCE; do
     if [[ -n "${!niho_app_setting:-}" ]]; then
       vars+=("$niho_app_setting=${!niho_app_setting}")
     fi

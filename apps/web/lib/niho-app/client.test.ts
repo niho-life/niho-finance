@@ -1,87 +1,167 @@
 import { describe, expect, it, vi } from "vitest";
 import { createNihoAppClient } from "./client";
 
-const config = {
-  feedUrl: "https://finance-fixture.invalid/records",
-  evidenceUrl: "https://finance-fixture.invalid/evidence",
-  audience: "fixture-api",
-};
+const config = { apiOrigin: "https://api.example.test", audience: "fixture-audience" };
 
-describe("NIHO app feed client", () => {
-  it("uses the configured audience and a stable cursor, and strips extraneous response fields", async () => {
-    const fakeFetch = vi.fn<typeof fetch>().mockResolvedValue(
+describe("NIHO app client", () => {
+  it("consumes the producer page and preserves original metadata without retaining member fields", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
       Response.json({
-        records: [
+        items: [
           {
-            kind: "movement",
-            type: "sale",
-            method: "cash",
-            recordId: "fixture_sale",
-            version: 1,
-            cursor: { changedAt: "2072-06-01T04:00:00.000Z", changeId: "change_2" },
+            id: "fictional-income",
+            number: 2,
+            recordedAt: "2072-06-01T04:00:00.000Z",
+            status: "UPSERT",
+            action: "CORRECT",
+            type: "OTHER_INCOME",
             occurredAt: "2072-06-01T03:00:00.000Z",
+            categoryKey: "other_income",
+            categoryName: "収入",
             amountYen: 1100,
-            counterparty: "架空の購入者",
-            unrecognizedField: "fixture-private",
+            currency: "JPY",
+            paymentMethod: "CASH",
+            taxTreatment: "STANDARD",
+            taxAmountYen: 100,
+            qualifiedInvoiceNumber: null,
+            description: null,
+            counterpartyName: "除去する名前",
+            memberId: "fictional-member",
+            evidence: [],
           },
+          {
+            id: "fictional-expense",
+            number: 1,
+            status: "UPSERT",
+            type: "EXPENSE",
+            occurredAt: "2072-06-01T03:00:00.000Z",
+            categoryKey: "supplies",
+            categoryName: "消耗品",
+            amountYen: 550,
+            currency: "JPY",
+            paymentMethod: "PAYPAY",
+            taxTreatment: "OUT_OF_SCOPE",
+            taxAmountYen: 0,
+            qualifiedInvoiceNumber: null,
+            description: "備品の購入",
+            counterpartyName: "架空商店",
+            evidence: Array.from({ length: 21 }, (_, index) => ({
+              id: `fictional-original-${index + 1}`,
+              sha256: "a".repeat(64),
+              receiptForm: "ELECTRONIC",
+              documentType: "INVOICE",
+              receivedOn: "2072-06-01",
+              sizeBytes: 22,
+              contentType: "application/pdf",
+            })),
+          },
+          {
+            id: "fictional-old",
+            number: 8,
+            recordedAt: "2072-06-01T04:01:00.000Z",
+            status: "OUT_OF_SCOPE",
+          },
+          { id: "fictional-canceled", number: 7, status: "CANCELED" },
         ],
-        hasMore: false,
+        nextCursor: "opaque-following",
+        checkpoint: null,
       }),
     );
-    const idToken = vi.fn<() => Promise<string>>().mockResolvedValue("fixture-id-token");
-    const client = createNihoAppClient(config, { fetch: fakeFetch, idToken });
+    const idToken = vi.fn<() => Promise<string>>().mockResolvedValue("fixture-bearer");
+    const client = createNihoAppClient(config, { fetch, idToken });
     const result = await client.readPage({
-      spotId: "fixture_spot",
-      changedSince: "2072-05-25T00:00:00.000Z",
-      after: { changedAt: "2072-06-01T04:00:00.000Z", changeId: "change_1" },
+      spotId: "fictional-spot",
+      cursor: "opaque=previous&value",
     });
-    expect(idToken).toHaveBeenCalledWith("fixture-api");
-    const [url, request] = fakeFetch.mock.calls[0]!;
-    expect(url instanceof URL ? url.searchParams.get("afterChangeId") : null).toBe("change_1");
+    expect(idToken).toHaveBeenCalledWith("fixture-audience");
+    const [url, request] = fetch.mock.calls[0] ?? [];
+    expect(url instanceof URL && url.pathname).toBe(
+      "/api/internal/finance-accounting/spots/fictional-spot/changes",
+    );
+    expect(url instanceof URL && url.searchParams.get("cursor")).toBe("opaque=previous&value");
     expect(request).toMatchObject({
+      headers: { authorization: "Bearer fixture-bearer" },
       redirect: "error",
-      headers: { authorization: "Bearer fixture-id-token" },
     });
-    expect(result.records[0]).toMatchObject({ counterparty: null, amountYen: 1100 });
-    expect(result.records[0]).not.toHaveProperty("unrecognizedField");
+    expect(result.nextCursor).toBe("opaque-following");
+    expect(result.records[0]).toMatchObject({
+      recordId: "fictional-income",
+      version: 2,
+      kind: "movement",
+      type: "income",
+      method: "cash",
+      counterparty: null,
+      taxCategoryCode: "sales_10",
+    });
+    expect(result.records[0]).not.toHaveProperty("memberId");
+    expect(result.records[1]).toMatchObject({
+      type: "expense",
+      method: "paypay",
+      counterparty: "架空商店",
+      taxCategoryCode: "purchase_out",
+    });
+    expect(result.records[1]).toHaveProperty(
+      "evidence.20",
+      expect.objectContaining({
+        id: "fictional-original-21",
+        kind: "invoice_in",
+        receiptMethod: "electronic",
+        byteSize: 22,
+      }),
+    );
+    expect(result.records.slice(2)).toEqual([
+      { recordId: "fictional-old", version: 8, kind: "cancelled" },
+      { recordId: "fictional-canceled", version: 7, kind: "cancelled" },
+    ]);
   });
 
-  it("does not send credentials to an evidence URL on another origin", async () => {
-    const fakeFetch = vi.fn<typeof fetch>();
-    const idToken = vi.fn<() => Promise<string>>().mockResolvedValue("fixture-id-token");
-    const client = createNihoAppClient(
-      { ...config, evidenceUrl: "https://other-fixture.invalid/file" },
-      {
-        fetch: fakeFetch,
-        idToken,
-      },
-    );
+  it("addresses the evidence by spot and original ID and enforces the size limit", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response("larger than expected"));
+    const client = createNihoAppClient(config, {
+      fetch,
+      idToken: () => Promise.resolve("fictional-token"),
+    });
     await expect(
       client.readEvidence({
-        spotId: "fixture_spot",
-        recordId: "fixture_record",
-        version: 1,
-        evidenceId: "fixture_document",
-        byteSize: 32,
+        spotId: "fictional-spot",
+        evidenceId: "fictional-original",
+        byteSize: 8,
       }),
-    ).rejects.toMatchObject({ reason: "config" });
-    expect(fakeFetch).not.toHaveBeenCalled();
+    ).rejects.toMatchObject({ reason: "evidence" });
+    const [url] = fetch.mock.calls[0] ?? [];
+    expect(url instanceof URL && url.pathname).toBe(
+      "/api/internal/finance-accounting/spots/fictional-spot/evidence/fictional-original",
+    );
+    expect(url instanceof URL && url.search).toBe("");
+  });
+
+  it("does not request a token for an invalid API origin", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const idToken = vi.fn<() => Promise<string>>();
+    const client = createNihoAppClient(
+      { ...config, apiOrigin: "https://api.example.test/redirect" },
+      { fetch, idToken },
+    );
+    await expect(client.readPage({ spotId: "fictional-spot", cursor: null })).rejects.toMatchObject(
+      { reason: "config" },
+    );
+    expect(fetch).not.toHaveBeenCalled();
     expect(idToken).not.toHaveBeenCalled();
   });
 
-  it("rejects an evidence body larger than the declared byte count", async () => {
+  it("reports a stale cursor instead of silently rereading a changed scope", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response(null, { status: 400 }));
     const client = createNihoAppClient(config, {
-      fetch: vi.fn<typeof fetch>().mockResolvedValue(new Response("large")),
-      idToken: () => Promise.resolve("fixture-id-token"),
+      fetch,
+      idToken: () => Promise.resolve("fictional-token"),
     });
     await expect(
-      client.readEvidence({
-        spotId: "fixture_spot",
-        recordId: "fixture_record",
-        version: 1,
-        evidenceId: "fixture_document",
-        byteSize: 3,
-      }),
-    ).rejects.toMatchObject({ reason: "evidence" });
+      client.readPage({ spotId: "fictional-spot", cursor: "old-cursor" }),
+    ).rejects.toMatchObject({ reason: "cursor" });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,14 +1,17 @@
 import {
   NihoAppSyncError,
+  nihoAppIdSchema,
+  nihoAppCursorSchema,
   nihoAppPageSchema,
   NIHO_APP_PAGE_SIZE,
   type NihoAppFeed,
+  type NihoAppRevision,
 } from "@niho-finance/db";
+import { z } from "zod";
 import { Compute } from "google-auth-library";
 
 interface ClientConfig {
-  feedUrl?: string;
-  evidenceUrl?: string;
+  apiOrigin?: string;
   audience?: string;
 }
 
@@ -17,14 +20,125 @@ interface ClientOptions {
   idToken?: (audience: string) => Promise<string>;
 }
 
-function endpoint(value: string | undefined): URL {
+const identity = { id: nihoAppIdSchema, number: z.number().int().positive() };
+const originalSchema = z.object({
+  id: nihoAppIdSchema,
+  sha256: z.string(),
+  receiptForm: z.enum(["PAPER", "ELECTRONIC"]),
+  documentType: z.enum(["RECEIPT", "INVOICE", "DELIVERY_NOTE", "OTHER"]),
+  receivedOn: z.iso.date(),
+  sizeBytes: z.number().int().positive(),
+  contentType: z.string(),
+});
+const movementSchema = z.object({
+  ...identity,
+  status: z.literal("UPSERT"),
+  type: z.enum(["OTHER_INCOME", "EXPENSE"]),
+  occurredAt: z.iso.datetime(),
+  categoryKey: z.string(),
+  categoryName: z.string(),
+  amountYen: z.number().int().positive(),
+  currency: z.literal("JPY"),
+  paymentMethod: z.enum(["CASH", "PAYPAY", "CARD", "BANK_TRANSFER", "OTHER"]),
+  counterpartyName: z.string().nullable(),
+  description: z.string().nullable(),
+  taxTreatment: z.string().nullable(),
+  taxAmountYen: z.number().int().nonnegative().nullable(),
+  qualifiedInvoiceNumber: z.string().nullable(),
+  evidence: z.array(originalSchema),
+});
+const pageSchema = z.object({
+  items: z
+    .array(
+      z.union([
+        movementSchema,
+        z.object({ ...identity, status: z.enum(["CANCELED", "OUT_OF_SCOPE"]) }),
+      ]),
+    )
+    .max(NIHO_APP_PAGE_SIZE),
+  nextCursor: nihoAppCursorSchema.nullable(),
+  checkpoint: nihoAppCursorSchema.nullable(),
+});
+
+type Movement = z.infer<typeof movementSchema>;
+
+const paymentMethods = {
+  CASH: "cash",
+  PAYPAY: "paypay",
+  BANK_TRANSFER: "bank_transfer",
+  CARD: "other",
+  OTHER: "other",
+} as const;
+
+function taxCategory(item: Movement) {
+  const side = item.type === "EXPENSE" ? "purchase" : "sales";
+  switch (item.taxTreatment) {
+    case "OUT_OF_SCOPE":
+      return `${side}_out`;
+    case "EXEMPT":
+      return `${side}_exempt`;
+    // The upstream rate alone cannot establish the category for deductible purchases.
+    case "STANDARD":
+      return side === "sales" || item.qualifiedInvoiceNumber ? `${side}_10` : null;
+    case "REDUCED":
+      return side === "sales" || item.qualifiedInvoiceNumber ? `${side}_8r` : null;
+    case null:
+    default:
+      return null;
+  }
+}
+
+function revision(item: z.infer<typeof pageSchema>["items"][number]) {
+  const identity = { recordId: item.id, version: item.number };
+  if (item.status !== "UPSERT") return { ...identity, kind: "cancelled" as const };
+  return {
+    ...identity,
+    kind: "movement" as const,
+    type: item.type === "EXPENSE" ? ("expense" as const) : ("income" as const),
+    method: paymentMethods[item.paymentMethod],
+    categoryKey: item.categoryKey,
+    categoryName: item.categoryName,
+    occurredAt: item.occurredAt,
+    amountYen: item.amountYen,
+    description: item.description?.trim() || null,
+    counterparty: item.type === "EXPENSE" ? item.counterpartyName?.trim() || null : null,
+    taxCategoryCode: taxCategory(item),
+    taxAmountYen: item.taxAmountYen,
+    invoiceRegistrationNumber: item.qualifiedInvoiceNumber,
+    evidence: item.evidence.map((original) => ({
+      id: original.id,
+      sha256: original.sha256,
+      byteSize: original.sizeBytes,
+      mime: original.contentType,
+      kind:
+        original.documentType === "RECEIPT"
+          ? "receipt"
+          : original.documentType === "INVOICE"
+            ? item.type === "EXPENSE"
+              ? "invoice_in"
+              : "invoice_out"
+            : "other",
+      receivedOn: original.receivedOn,
+      receiptMethod: original.receiptForm === "PAPER" ? "paper" : "electronic",
+    })),
+  } satisfies NihoAppRevision;
+}
+
+function origin(value: string | undefined): URL {
   let url: URL;
   try {
     url = new URL(value ?? "");
   } catch {
     throw new NihoAppSyncError("config");
   }
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== "/"
+  ) {
     throw new NihoAppSyncError("config");
   }
   return url;
@@ -58,7 +172,15 @@ export function createNihoAppClient(config: ClientConfig, options: ClientOptions
   let issuedAt = 0;
   const getToken = options.idToken ?? ((audience) => new Compute().fetchIdToken(audience));
 
-  async function get(url: URL, accept: string) {
+  function spotUrl(spotId: string, path: string) {
+    if (!nihoAppIdSchema.safeParse(spotId).success) throw new NihoAppSyncError("config");
+    return new URL(
+      `/api/internal/finance-accounting/spots/${spotId}/${path}`,
+      origin(config.apiOrigin),
+    );
+  }
+
+  async function get(url: URL, accept: string, hasCursor = false) {
     const audience = config.audience;
     if (!audience) throw new NihoAppSyncError("config");
     // Metadata issues an hour-long token. Refresh before expiry in a long initial sync.
@@ -83,48 +205,42 @@ export function createNihoAppClient(config: ClientConfig, options: ClientOptions
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
+      if (response.status === 400 && hasCursor) throw new NihoAppSyncError("cursor");
       const denied = [401, 403, 404].includes(response.status);
       throw new NihoAppSyncError(denied ? "auth" : "network");
     }
     return response;
   }
 
-  const readPage: NihoAppFeed["readPage"] = async ({ spotId, changedSince, after }) => {
-    const url = endpoint(config.feedUrl);
-    url.searchParams.set("spotId", spotId);
+  const readPage: NihoAppFeed["readPage"] = async ({ spotId, cursor }) => {
+    const url = spotUrl(spotId, "changes");
     url.searchParams.set("limit", String(NIHO_APP_PAGE_SIZE));
-    if (changedSince) url.searchParams.set("changedSince", changedSince);
-    if (after) {
-      url.searchParams.set("afterChangedAt", after.changedAt);
-      url.searchParams.set("afterChangeId", after.changeId);
-    }
-    const body = await readBytes(await get(url, "application/json"), 2 * 1024 * 1024, "response");
+    if (cursor) url.searchParams.set("cursor", cursor);
+    const response = await get(url, "application/json", cursor !== null);
+    const body = await readBytes(response, 2 * 1024 * 1024, "response");
     let data: unknown;
     try {
       data = JSON.parse(body.toString("utf8"));
     } catch {
       throw new NihoAppSyncError("response");
     }
-    const page = nihoAppPageSchema.safeParse(data);
+    const page = pageSchema.safeParse(data);
     if (!page.success) throw new NihoAppSyncError("response");
-    return page.data;
+    const normalized = nihoAppPageSchema.safeParse({
+      records: page.data.items.map(revision),
+      nextCursor: page.data.nextCursor,
+      checkpoint: page.data.checkpoint,
+    });
+    if (!normalized.success) throw new NihoAppSyncError("response");
+    return normalized.data;
   };
 
-  async function readEvidence(input: {
-    spotId: string;
-    recordId: string;
-    version: number;
-    evidenceId: string;
-    byteSize: number;
-  }) {
-    const feed = endpoint(config.feedUrl);
-    const url = endpoint(config.evidenceUrl);
-    if (url.origin !== feed.origin) throw new NihoAppSyncError("config");
-    url.searchParams.set("spotId", input.spotId);
-    url.searchParams.set("recordId", input.recordId);
-    url.searchParams.set("version", String(input.version));
-    url.searchParams.set("evidenceId", input.evidenceId);
+  async function readEvidence(input: { spotId: string; evidenceId: string; byteSize: number }) {
+    if (!nihoAppIdSchema.safeParse(input.evidenceId).success)
+      throw new NihoAppSyncError("evidence");
+    const url = spotUrl(input.spotId, `evidence/${input.evidenceId}`);
     return readBytes(await get(url, "application/octet-stream"), input.byteSize, "evidence");
   }
+
   return { readPage, readEvidence };
 }

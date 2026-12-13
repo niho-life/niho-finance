@@ -113,7 +113,7 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 - 受け渡しパッケージのタスクは画面のサービス（実行用のサービスアカウント `niho-finance-runner`）がキューに積む。そのために `scripts/gcp-bootstrap.sh access` がキューへの `roles/cloudtasks.enqueuer` と、Scheduler のサービスアカウントへの `roles/iam.serviceAccountUser`（タスクに OIDC を付ける actAs）を付ける。ダウンロードは画面が `packages/` の V4 署名付き URL（10 分）を作って 302 で渡す（署名は既存の `roles/iam.serviceAccountTokenCreator`、読み取りは既存の `roles/storage.objectViewer`）。費用はタスク数件で 0 円。
 - 手で動かす: `scripts/run-job.sh mail-check|backup|calendar|stripe-sync|niho-app-sync`。ジョブ用サービスは内部からしか受けないので、Cloud Tasks のキュー（`niho-finance-manual`、再試行なし）から Scheduler と同じサービスアカウントの OIDC で呼び、`job.finished` のログを待って結果を出す。Scheduler のジョブは `gcloud scheduler jobs run <name> --location <リージョン>` でも動く。
 
-NIHO アプリ連携は、非公開の配備設定に `NIHO_FINANCE_NIHO_APP_FEED_URL`、`NIHO_FINANCE_NIHO_APP_EVIDENCE_URL`、`NIHO_FINANCE_NIHO_APP_AUDIENCE` を入れ、連携元で実行サービスアカウントを許可してから口座を接続する。画面からの手動同期とジョブには同じ実行サービスアカウントを使う。
+NIHO アプリ連携は、非公開の配備設定に `NIHO_FINANCE_NIHO_APP_API_ORIGIN` と `NIHO_FINANCE_NIHO_APP_AUDIENCE` を入れ、連携元で実行サービスアカウントを許可してから口座を接続する。画面からの手動同期とジョブには同じ実行サービスアカウントを使う。
 
 ## 7. バックアップと復元
 

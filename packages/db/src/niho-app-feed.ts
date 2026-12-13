@@ -15,8 +15,7 @@ const classification = {
   categoryName: text(100).nullable().default(null),
   taxCategoryCode: text(100).nullable().default(null),
 };
-export const nihoAppCursorSchema = z.object({ changedAt: timestamp, changeId: nihoAppIdSchema });
-export type NihoAppCursor = z.infer<typeof nihoAppCursorSchema>;
+export const nihoAppCursorSchema = z.string().min(1).max(4096);
 
 const evidenceSchema = z.object({
   id: nihoAppIdSchema,
@@ -35,7 +34,6 @@ export type NihoAppEvidence = z.infer<typeof evidenceSchema>;
 const revision = {
   recordId: nihoAppIdSchema,
   version: z.number().int().min(1).max(2_147_483_647),
-  cursor: nihoAppCursorSchema,
 };
 const movement = z
   .object({
@@ -46,7 +44,7 @@ const movement = z
     method: z.enum(["cash", "paypay", "bank_transfer", "other"]),
     occurredAt: timestamp,
     amountYen: z.number().int().positive(),
-    description: text(500).nullable().default(null),
+    description: text(2000).nullable().default(null),
     counterparty: text(200).nullable().default(null),
     taxAmountYen: z.number().int().nonnegative().nullable().default(null),
     invoiceRegistrationNumber: z
@@ -54,7 +52,7 @@ const movement = z
       .regex(/^T\d{13}$/)
       .nullable()
       .default(null),
-    evidence: z.array(evidenceSchema).max(20).default([]),
+    evidence: z.array(evidenceSchema).default([]),
   })
   .refine((item) => item.taxAmountYen === null || item.taxAmountYen <= item.amountYen)
   .transform((item) => (item.type === "expense" ? item : { ...item, counterparty: null }));
@@ -97,29 +95,19 @@ export type NihoAppMovement = Extract<NihoAppRevision, { kind: "movement" }>;
 export type NihoAppStripeRevision = Extract<NihoAppRevision, { kind: "stripe" }>;
 
 export const NIHO_APP_PAGE_SIZE = 50;
-export const nihoAppPageSchema = z.object({
-  records: z.array(nihoAppRevisionSchema).max(NIHO_APP_PAGE_SIZE),
-  hasMore: z.boolean(),
-});
+export const nihoAppPageSchema = z
+  .object({
+    records: z.array(nihoAppRevisionSchema).max(NIHO_APP_PAGE_SIZE),
+    nextCursor: nihoAppCursorSchema.nullable(),
+    checkpoint: nihoAppCursorSchema.nullable(),
+  })
+  .refine(({ nextCursor, checkpoint }) => (nextCursor === null) !== (checkpoint === null));
 
 export interface NihoAppFeed {
   readPage: (request: {
     spotId: string;
-    changedSince: string | null;
-    after: NihoAppCursor | null;
+    cursor: string | null;
   }) => Promise<z.infer<typeof nihoAppPageSchema>>;
-}
-
-function orderedTimestamp(text: string): string {
-  const [date = "", fraction = ""] = text.slice(0, -1).split(".");
-  return date + "." + fraction.padEnd(9, "0");
-}
-
-export function compareNihoAppCursors(a: NihoAppCursor, b: NihoAppCursor): number {
-  const left = orderedTimestamp(a.changedAt);
-  const right = orderedTimestamp(b.changedAt);
-  if (left !== right) return left < right ? -1 : 1;
-  return a.changeId < b.changeId ? -1 : Number(a.changeId > b.changeId);
 }
 
 export function nihoAppStripeIds(item: NihoAppStripeRevision): string[] {
