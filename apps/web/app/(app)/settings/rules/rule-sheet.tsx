@@ -36,6 +36,7 @@ const FIELD_PATHS: Readonly<Record<string, string>> = {
   name: "name",
   walletId: "walletId",
   descriptionContains: "match.descriptionContains",
+  nihoAppCategoryKey: "match.nihoAppCategoryKey",
   descriptionRegex: "match.descriptionRegex",
   counterpartyContains: "match.counterpartyContains",
   amountMin: "match.amountMin",
@@ -88,6 +89,7 @@ function payload(values: RuleFormValues) {
     walletId: values.walletId,
     match: {
       descriptionContains: values.descriptionContains,
+      nihoAppCategoryKey: values.nihoAppCategoryKey,
       descriptionRegex: values.descriptionRegex,
       counterpartyContains: values.counterpartyContains,
       amountMin: values.amountMin,
@@ -155,6 +157,7 @@ export function RuleSheet({
 
   const matchKey = JSON.stringify([
     values.walletId,
+    values.nihoAppCategoryKey,
     values.descriptionContains,
     values.descriptionRegex,
     values.counterpartyContains,
@@ -167,6 +170,7 @@ export function RuleSheet({
     let live = true;
     const [
       walletId,
+      nihoAppCategoryKey,
       descriptionContains,
       descriptionRegex,
       counterpartyContains,
@@ -179,6 +183,7 @@ export function RuleSheet({
         walletId: walletId ?? "",
         match: {
           descriptionContains,
+          nihoAppCategoryKey,
           descriptionRegex,
           counterpartyContains,
           amountMin,
@@ -355,6 +360,34 @@ export function RuleSheet({
           <legend className="pr-2 text-[13px] font-extrabold">
             条件（1 つ以上・すべてに一致）
           </legend>
+          {(Boolean(options.nihoAppCategories?.length) || values.nihoAppCategoryKey) && (
+            <FormField
+              label="NIHO アプリの会計区分"
+              htmlFor={`${id}-nihoAppCategoryKey`}
+              error={fieldError("nihoAppCategoryKey")}
+            >
+              <Select
+                id={`${id}-nihoAppCategoryKey`}
+                value={values.nihoAppCategoryKey}
+                onChange={(event) => set("nihoAppCategoryKey", event.currentTarget.value)}
+              >
+                <option value="">指定なし</option>
+                {values.nihoAppCategoryKey &&
+                  !options.nihoAppCategories?.some(
+                    ({ key }) => key === values.nihoAppCategoryKey,
+                  ) && (
+                    <option value={values.nihoAppCategoryKey}>
+                      設定済みの区分（現在の明細なし）
+                    </option>
+                  )}
+                {options.nihoAppCategories?.map(({ key, name }) => (
+                  <option key={key} value={key}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          )}
           <FormField
             label="摘要に含む"
             htmlFor={`${id}-descriptionContains`}

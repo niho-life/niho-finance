@@ -1,4 +1,8 @@
-import { listRules, loadEntryFormOptions } from "@niho-finance/db";
+import {
+  listNihoAppAccountingRuleCategories,
+  listRules,
+  loadEntryFormOptions,
+} from "@niho-finance/db";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
@@ -22,7 +26,10 @@ export default async function RulesPage() {
       rule.action.transferToWalletId,
     ].flatMap((id) => (id ? [id] : [])),
   );
-  const options = await loadEntryFormOptions(prisma, { includeIds: referenced });
+  const [options, nihoAppCategories] = await Promise.all([
+    loadEntryFormOptions(prisma, { includeIds: referenced }),
+    listNihoAppAccountingRuleCategories(prisma),
+  ]);
   return (
     <>
       <PageHeader title="ルール" back={{ href: "/settings", label: "設定" }} />
@@ -34,6 +41,7 @@ export default async function RulesPage() {
           partners: options.partners,
           segments: options.segments,
           wallets: options.wallets,
+          nihoAppCategories,
         }}
       />
     </>

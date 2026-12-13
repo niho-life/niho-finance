@@ -1502,6 +1502,7 @@ const ruleRegexField = orNull(
 /** 条件 of a rule: at least one, all AND. Amounts are |金額| in whole yen. */
 export const ruleMatchSchema = z
   .object({
+    nihoAppCategoryKey: optionalText("NIHO アプリの会計区分", 100),
     descriptionContains: optionalText("摘要に含む", 100),
     descriptionRegex: ruleRegexField,
     counterpartyContains: optionalText("振込人に含む", 100),
@@ -1518,6 +1519,7 @@ export const ruleMatchSchema = z
       });
     }
     const conditions = [
+      match.nihoAppCategoryKey,
       match.descriptionContains,
       match.descriptionRegex,
       match.counterpartyContains,

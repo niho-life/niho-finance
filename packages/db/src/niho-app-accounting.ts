@@ -3,7 +3,12 @@ import { appendAuditLog, toAuditJson } from "./audit";
 import { linkDocument } from "./documents";
 import { newId } from "./ids";
 import { SettingsError } from "./errors";
-import type { NihoAppAccountingItem, NihoAppAccountingPage } from "./niho-app-accounting-contract";
+import {
+  nihoAppAccountingPageSchema,
+  type NihoAppAccountingItem,
+  type NihoAppAccountingPage,
+} from "./niho-app-accounting-contract";
+import { reopenWalletTransaction } from "./statements";
 
 const IMPORTER = "niho_app";
 const JAPAN_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -39,10 +44,11 @@ function jstDate(instant: Date) {
   return new Date(`${shifted.toISOString().slice(0, 10)}T00:00:00Z`);
 }
 
-function cashLine(item: ActiveItem, key: SourceKey, walletId: string, batchId: string) {
+function cashLine(item: ActiveItem, key: SourceKey, walletId: string, batchId: string | null) {
   if (item.amountYen === null) throw new Error("取込対象の金額がありません");
   const direction = !item.kind && item.type === "EXPENSE" ? -1n : 1n;
   const occurredAt = new Date(item.occurredAt);
+  const taxConfirmed = item.kind ? item.tax !== null : item.taxTreatment !== null;
   return {
     walletId,
     importBatchId: batchId,
@@ -53,8 +59,11 @@ function cashLine(item: ActiveItem, key: SourceKey, walletId: string, batchId: s
     descriptionRaw: (!item.kind && item.description) || item.categoryName || "NIHO アプリの取引",
     counterpartyRaw: !item.kind ? item.counterpartyName : null,
     category: item.categoryKey,
+    nihoAppCategoryKey: taxConfirmed ? item.categoryKey : null,
+    nihoAppCategoryName: taxConfirmed ? item.categoryName : null,
     raw: toAuditJson({
       importer: IMPORTER,
+      direction: !item.kind && item.type === "EXPENSE" ? "purchase" : "sales",
       categoryKey: item.categoryKey,
       tax: item.kind
         ? item.tax
@@ -107,9 +116,22 @@ async function stripeHints(tx: Tx, walletTransactionId: string) {
       },
     ];
   });
+  const first = hints[0];
+  const firstTax = first && JSON.stringify(first.tax);
+  const confirmed =
+    first &&
+    typeof first.categoryKey === "string" &&
+    typeof first.categoryName === "string" &&
+    first.tax !== null &&
+    typeof first.tax === "object" &&
+    hints.every(
+      (hint) => hint.categoryKey === first.categoryKey && JSON.stringify(hint.tax) === firstTax,
+    );
   await tx.$executeRaw`
     UPDATE "wallet_transaction"
-    SET raw = jsonb_set(COALESCE(raw, '{}'::jsonb), '{nihoAppAccounting}', ${JSON.stringify(hints)}::jsonb, true)
+    SET raw = jsonb_set(COALESCE(raw, '{}'::jsonb), '{nihoAppAccounting}', ${JSON.stringify(hints)}::jsonb, true),
+        niho_app_category_key = ${confirmed ? first.categoryKey : null},
+        niho_app_category_name = ${confirmed ? first.categoryName : null}
     WHERE id = ${walletTransactionId}
   `;
 }
@@ -391,6 +413,21 @@ export function nihoAppAccountingWalletMethods(kind: string) {
   return METHODS_BY_WALLET_KIND[kind] ?? [];
 }
 
+export async function listNihoAppAccountingRuleCategories(db: PrismaClient) {
+  const rows = await db.walletTransaction.findMany({
+    where: { nihoAppCategoryKey: { not: null }, nihoAppCategoryName: { not: null } },
+    distinct: ["nihoAppCategoryKey"],
+    select: { nihoAppCategoryKey: true, nihoAppCategoryName: true },
+    orderBy: [{ nihoAppCategoryKey: "asc" }, { txnDate: "desc" }],
+    take: 300,
+  });
+  return rows.flatMap(({ nihoAppCategoryKey, nihoAppCategoryName }) =>
+    nihoAppCategoryKey && nihoAppCategoryName
+      ? [{ key: nihoAppCategoryKey, name: nihoAppCategoryName }]
+      : [],
+  );
+}
+
 export async function getNihoAppAccountingWallet(db: PrismaClient, walletId: string) {
   return db.nihoAppAccountingWallet.findUnique({
     where: { walletId },
@@ -404,21 +441,142 @@ export async function resetNihoAppAccountingPosition(
 ) {
   await db.$transaction(async (tx) => {
     const link = await tx.nihoAppAccountingWallet.findUnique({
-      where: { walletId }, select: { spotId: true },
+      where: { walletId },
+      select: { spotId: true },
     });
     if (!link) throw new SettingsError("対象口座はNIHO アプリと連携していません");
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${NIHO_APP_LOCK}::int4, hashtext(${link.spotId}))`;
     const freshLink = await tx.nihoAppAccountingWallet.findUnique({
-      where: { walletId }, select: { spotId: true },
+      where: { walletId },
+      select: { spotId: true },
     });
-    if (freshLink?.spotId !== link.spotId) throw new SettingsError("口座の連携設定を確認してください");
+    if (freshLink?.spotId !== link.spotId)
+      throw new SettingsError("口座の連携設定を確認してください");
     await tx.nihoAppAccountingSpot.update({
       where: { spotId: link.spotId },
       data: { checkpoint: null, continuation: null, syncGeneration: { increment: 1 } },
     });
     await appendAuditLog(tx, {
-      actor, action: "wallet.niho_app_sync_reset", entity: "wallet", entityId: walletId,
+      actor,
+      action: "wallet.niho_app_sync_reset",
+      entity: "wallet",
+      entityId: walletId,
     });
+  });
+}
+
+export async function applyNihoAppAccountingCorrection(
+  db: PrismaClient,
+  input: { id: string; expectedRevision: number; reason: string; actor: string },
+) {
+  if (!input.reason.trim())
+    throw new SettingsError("訂正の理由を入力してください", { field: "reason" });
+  return db.$transaction(async (tx) => {
+    const pending = await tx.nihoAppAccountingRecord.findFirst({
+      where: { walletTransactionId: input.id, needsCorrection: true },
+    });
+    if (!pending) throw new SettingsError("この訂正は処理済みです");
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${NIHO_APP_LOCK}::int4, hashtext(${pending.spotId}))`;
+    const scope = {
+      spotId: pending.spotId,
+      sourceKind: pending.sourceKind,
+      sourceId: pending.sourceId,
+    };
+    const record = await tx.nihoAppAccountingRecord.findUnique({
+      where: { spotId_sourceKind_sourceId: scope },
+    });
+    if (
+      !record?.needsCorrection ||
+      record.revision !== input.expectedRevision ||
+      record.walletTransactionId !== input.id
+    ) {
+      throw new SettingsError("新しい訂正があります。明細を読み込み直してください");
+    }
+    const parsed = nihoAppAccountingPageSchema.safeParse({
+      items: [record.current],
+      nextCursor: null,
+      checkpoint: "correction",
+    });
+    const item = parsed.success ? parsed.data.items[0] : undefined;
+    const old = await tx.walletTransaction.findUniqueOrThrow({ where: { id: input.id } });
+    if (
+      !item ||
+      !old.externalId.startsWith(IMPORTED_ID_PREFIX) ||
+      (item.status === "UPSERT" && item.kind && item.stripe)
+    ) {
+      throw new SettingsError("元の連携記録を確認してください");
+    }
+    const destination =
+      item.status === "UPSERT"
+        ? await tx.nihoAppAccountingWallet.findFirst({
+            where: {
+              spotId: record.spotId,
+              paymentMethod: item.paymentMethod ?? "",
+              wallet: { isActive: true },
+            },
+            select: { walletId: true },
+          })
+        : null;
+    if (item.status === "UPSERT" && !destination)
+      throw new SettingsError("訂正後の決済手段に対応する口座を設定してください");
+    const reopened =
+      old.status === "pending"
+        ? { reopenedIds: [input.id], reversal: null }
+        : await reopenWalletTransaction(
+            tx,
+            input.id,
+            { reason: input.reason },
+            { actor: input.actor, applySourceCorrection: true },
+          );
+    if (item.status === "UPSERT" && destination) {
+      const fields = cashLine(
+        item,
+        scope,
+        destination.walletId,
+        old.walletId === destination.walletId ? old.importBatchId : null,
+      );
+      const correctionDate = reopened.reversal
+        ? new Date(reopened.reversal.entryDate + "T00:00:00Z")
+        : null;
+      await tx.walletTransaction.update({
+        where: { id: input.id },
+        data: {
+          ...fields,
+          txnDate:
+            correctionDate && correctionDate > fields.txnDate ? correctionDate : fields.txnDate,
+          nihoAppCategoryKey: null,
+          nihoAppCategoryName: null,
+          suggestion: Prisma.DbNull,
+        },
+      });
+    } else {
+      await tx.walletTransaction.update({
+        where: { id: input.id },
+        data: {
+          status: "ignored",
+          ignoredReason: SOURCE_CANCELLATION,
+          nihoAppCategoryKey: null,
+          nihoAppCategoryName: null,
+        },
+      });
+    }
+    await tx.nihoAppAccountingRecord.update({
+      where: { spotId_sourceKind_sourceId: scope },
+      data: { needsCorrection: false },
+    });
+    await appendAuditLog(tx, {
+      actor: input.actor,
+      action: "wallet_transaction.niho_app_correction_applied",
+      entity: "wallet_transaction",
+      entityId: input.id,
+      reason: input.reason,
+      after: {
+        revision: record.revision,
+        status: item.status,
+        reversalId: reopened.reversal?.id ?? null,
+      },
+    });
+    return reopened;
   });
 }
 

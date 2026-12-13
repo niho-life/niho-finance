@@ -822,10 +822,12 @@ export {
   finishNihoAppAccountingBatch,
   importNihoAppAccountingPage,
   listNihoAppAccountingSpots,
+  listNihoAppAccountingRuleCategories,
   startNihoAppAccountingBatch,
 } from "./niho-app-accounting";
 export {
   getNihoAppAccountingWallet,
+  applyNihoAppAccountingCorrection,
   nihoAppAccountingWalletMethods,
   resetNihoAppAccountingPosition,
   saveNihoAppAccountingWallet,

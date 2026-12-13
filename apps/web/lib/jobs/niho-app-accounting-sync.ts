@@ -4,6 +4,7 @@ import {
   importNihoAppAccountingPage,
   listNihoAppAccountingSpots,
   startNihoAppAccountingBatch,
+  settleImportedWalletTransactions,
   type NihoAppAccountingEvidence,
   type PrismaClient,
 } from "@niho-finance/db";
@@ -116,6 +117,21 @@ export async function syncNihoAppAccounting(options: {
       }
       if (cursor !== null) {
         error = "同期の続きは次回の実行で読み込みます";
+      } else {
+        const pending = await db.walletTransaction.findMany({
+          where: {
+            walletId: { in: [...batchIds.keys()] },
+            status: "pending",
+            nihoAppCategoryKey: { not: null },
+          },
+          select: { id: true },
+          orderBy: [{ txnDate: "asc" }, { id: "asc" }],
+        });
+        await settleImportedWalletTransactions(
+          db,
+          pending.map(({ id }) => id),
+          { actor, nihoAppRulesOnly: true },
+        );
       }
     } catch (cause) {
       error = readableFailure(cause);

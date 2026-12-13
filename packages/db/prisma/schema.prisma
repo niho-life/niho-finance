@@ -654,6 +654,8 @@ model WalletTransaction {
   balanceAfter    BigInt?                 @map("balance_after")
   /// The source's own classification (Stripe `reporting_category`, 全銀 取引区分, card 支払方法)
   category        String?
+  nihoAppCategoryKey String? @map("niho_app_category_key")
+  nihoAppCategoryName String? @map("niho_app_category_name")
   /// The original row: CSV cells, or the Stripe balance transaction (`source` as its ID)
   raw             Json?
   /// Unique within the wallet (CSV row hash or Stripe balance transaction ID)

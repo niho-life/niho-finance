@@ -437,6 +437,7 @@ export async function countRuleMatches(
       amount: row.amount,
       descriptionRaw: row.descriptionRaw,
       counterpartyRaw: row.counterpartyRaw,
+      nihoAppCategoryKey: row.nihoAppCategoryKey,
     };
     if (!matchesRule(rule, line)) continue;
     result.count += 1;
@@ -475,6 +476,7 @@ export async function applyRuleToPending(
       amount: line.amount,
       descriptionRaw: line.descriptionRaw,
       counterpartyRaw: line.counterpartyRaw,
+      nihoAppCategoryKey: line.nihoAppCategoryKey,
     }),
   );
   const settled = await settlePendingLines(db, lines, {

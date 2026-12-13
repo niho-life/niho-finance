@@ -46,6 +46,7 @@ export type RuleSign = "in" | "out";
 
 /** The conditions of a rule (15 §10); `null` = not set. All set conditions must hold (AND). */
 export interface RuleMatch {
+  nihoAppCategoryKey?: string | null;
   descriptionContains: string | null;
   descriptionRegex: string | null;
   counterpartyContains: string | null;
@@ -79,6 +80,7 @@ export interface SuggestRule {
 
 /** One statement line (明細) as `suggest` and `matchesRule` see it. */
 export interface StatementLine {
+  nihoAppCategoryKey?: string | null;
   id: string;
   walletId: string;
   txnDate: CalendarDate;
@@ -154,6 +156,7 @@ function isBlank(value: string | null): boolean {
 /** Whether a rule has at least one condition (a rule without any never matches). */
 export function hasRuleCondition(match: RuleMatch): boolean {
   return (
+    !isBlank(match.nihoAppCategoryKey ?? null) ||
     !isBlank(match.descriptionContains) ||
     !isBlank(match.descriptionRegex) ||
     !isBlank(match.counterpartyContains) ||
@@ -175,6 +178,8 @@ export function matchesRule(
   const { match } = rule;
   if (!hasRuleCondition(match)) return false;
   if (rule.walletId !== null && rule.walletId !== line.walletId) return false;
+  if (match.nihoAppCategoryKey && line.nihoAppCategoryKey !== match.nihoAppCategoryKey)
+    return false;
   if (match.sign === "in" && !(line.amount > 0n)) return false;
   if (match.sign === "out" && !(line.amount < 0n)) return false;
   const size = abs(line.amount);
@@ -770,6 +775,7 @@ export interface RuleNames {
 /** 「摘要に「カクウフドウサン」 · 出金 · 50,000〜100,000」. */
 export function describeRuleMatch(match: RuleMatch): string {
   const parts: string[] = [];
+  if (match.nihoAppCategoryKey) parts.push("NIHO アプリの会計区分");
   if (!isBlank(match.descriptionContains)) parts.push(`摘要に「${match.descriptionContains}」`);
   if (!isBlank(match.descriptionRegex)) parts.push(`摘要が /${match.descriptionRegex}/`);
   if (!isBlank(match.counterpartyContains)) parts.push(`振込人に「${match.counterpartyContains}」`);

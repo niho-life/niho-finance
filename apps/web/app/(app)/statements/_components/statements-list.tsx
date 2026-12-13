@@ -561,12 +561,16 @@ export function StatementsList({
   function confirmReopen() {
     const row = reopenRow;
     if (!row) return;
-    if (voids && reason.trim() === "") {
+    const correction = row.nihoAppCorrection;
+    if ((voids || correction) && reason.trim() === "") {
       setDialogError("理由を入力してください");
       return;
     }
     startDialog(async () => {
-      const result = await reopenStatementAction(row.id, { reason });
+      const result = await reopenStatementAction(row.id, {
+        reason,
+        sourceRevision: correction?.revision,
+      });
       if (!result.ok) {
         setDialogError(result.fieldErrors.reason ?? result.error);
         return;
@@ -580,9 +584,13 @@ export function StatementsList({
       focusRow(next);
       const reversal = result.data.reversal;
       toast(
-        reversal
-          ? `未処理に戻しました（反対仕訳 ${entryNo(reversal.no)}・${displayDate(reversal.entryDate)} 付）`
-          : "未処理に戻しました",
+        correction
+          ? correction.status === "cancellation"
+            ? "NIHO アプリの取消を反映しました"
+            : "訂正後の内容を未処理に戻しました"
+          : reversal
+            ? `未処理に戻しました（反対仕訳 ${entryNo(reversal.no)}・${displayDate(reversal.entryDate)} 付）`
+            : "未処理に戻しました",
       );
       router.refresh();
     });
@@ -633,7 +641,7 @@ export function StatementsList({
             ]
           : [
               {
-                label: "未処理に戻す",
+                label: row.nihoAppCorrection ? "NIHO アプリの訂正を確認" : "未処理に戻す",
                 onSelect: () => setDialog({ kind: "reopen", rowId: row.id }),
               },
             ]),
@@ -866,10 +874,10 @@ export function StatementsList({
 
       <ConfirmDialog
         open={dialog?.kind === "reopen" && reopenRow !== null}
-        title="未処理に戻します"
-        confirmLabel="未処理に戻す"
+        title={reopenRow?.nihoAppCorrection ? "NIHO アプリの訂正を確認する" : "未処理に戻します"}
+        confirmLabel={reopenRow?.nihoAppCorrection ? "訂正を反映する" : "未処理に戻す"}
         pending={dialogPending}
-        error={voids ? null : dialogError}
+        error={voids || reopenRow?.nihoAppCorrection ? null : dialogError}
         onCancel={() => closeDialog(reopenRow?.id)}
         onConfirm={confirmReopen}
       >
@@ -898,13 +906,22 @@ export function StatementsList({
             ) : (
               <p>この明細を未処理に戻します。</p>
             )}
-            {reopenRow.status !== "ignored" ? (
+            {reopenRow.nihoAppCorrection && (
+              <p className="mt-2">
+                {reopenRow.nihoAppCorrection.status === "cancellation"
+                  ? "NIHO アプリで取り消された明細を取消として処理します。"
+                  : "訂正後の金額と取引内容を未処理の明細に反映します。確認後、明細から登録できます。"}
+              </p>
+            )}
+            {reopenRow.status !== "ignored" || reopenRow.nihoAppCorrection ? (
               <div className="mt-3">
                 <FormField
                   label="理由"
                   htmlFor="statement-reopen-reason"
-                  required={voids}
-                  error={voids ? (dialogError ?? undefined) : undefined}
+                  required={voids || Boolean(reopenRow.nihoAppCorrection)}
+                  error={
+                    voids || reopenRow.nihoAppCorrection ? (dialogError ?? undefined) : undefined
+                  }
                 >
                   <Textarea
                     id="statement-reopen-reason"

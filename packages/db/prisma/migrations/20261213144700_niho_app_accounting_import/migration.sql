@@ -1,3 +1,7 @@
+ALTER TABLE "wallet_transaction"
+  ADD COLUMN "niho_app_category_key" TEXT,
+  ADD COLUMN "niho_app_category_name" TEXT;
+
 CREATE TABLE "niho_app_accounting_spot" (
     "spot_id" TEXT NOT NULL,
     "checkpoint" TEXT,

@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  applyNihoAppAccountingCorrection,
   getPrismaClient,
   ignoreWalletTransaction,
   loadStatementDocuments,
@@ -10,7 +11,6 @@ import {
   updateWalletTransactionNote,
   type IgnoreStatementInput,
   type RegisterStatementInput,
-  type ReopenStatementInput,
   type StatementNoteInput,
   type StatementSettleResult,
   type TransferStatementInput,
@@ -138,13 +138,22 @@ export async function reopenStatementAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(
-    async () =>
-      reopenWalletTransaction(
-        prisma(),
-        parseId(id),
-        valuesSchema.parse(values) as ReopenStatementInput,
-        await by(),
-      ),
+    async () => {
+      const statementId = parseId(id);
+      const input = valuesSchema.parse(values);
+      if (input.sourceRevision !== undefined) {
+        const correction = z
+          .object({ sourceRevision: z.int().positive(), reason: z.string().trim().min(1).max(500) })
+          .parse(input);
+        return applyNihoAppAccountingCorrection(prisma(), {
+          id: statementId,
+          expectedRevision: correction.sourceRevision,
+          reason: correction.reason,
+          actor: await actor(),
+        });
+      }
+      return reopenWalletTransaction(prisma(), statementId, input, await by());
+    },
     (result) => ({
       reopenedIds: result.reopenedIds,
       reversal: result.reversal

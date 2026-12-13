@@ -16,9 +16,11 @@ import {
   descriptionKey,
   displayDate,
   formatYen,
+  getTaxCategory,
   isTaxCategoryCode,
   LedgerValidationError,
   normalizeText,
+  resolveTaxRule,
   statementEntryInputLine,
   suggest,
   TAX_LINE_ACCOUNT_CODES,
@@ -184,6 +186,7 @@ function lineOf(row: {
   amount: bigint;
   descriptionRaw: string;
   counterpartyRaw: string | null;
+  nihoAppCategoryKey: string | null;
 }): StatementLine {
   return {
     id: row.id,
@@ -192,6 +195,7 @@ function lineOf(row: {
     amount: row.amount,
     descriptionRaw: row.descriptionRaw,
     counterpartyRaw: row.counterpartyRaw,
+    nihoAppCategoryKey: row.nihoAppCategoryKey,
   };
 }
 
@@ -840,7 +844,7 @@ export async function reopenWalletTransaction(
   db: Db,
   id: string,
   input: ReopenStatementInput,
-  options: ActorOptions,
+  options: ActorOptions & { applySourceCorrection?: boolean },
 ): Promise<ReopenResult> {
   const data = reopenStatementSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -860,6 +864,15 @@ export async function reopenWalletTransaction(
       : [];
     const rows = await lockRows(tx, [id, ...siblings.map((sibling) => sibling.id)]);
     const row = requireRow(rows, id);
+    if (
+      !options.applySourceCorrection &&
+      (await tx.nihoAppAccountingRecord.findFirst({
+        where: { walletTransactionId: id, needsCorrection: true },
+        select: { sourceId: true },
+      }))
+    ) {
+      throw new SettingsError("NIHO アプリの訂正内容を確認してから反映してください");
+    }
     if (row.status === "pending") {
       throw new StatementError(
         "STATEMENT_NOT_SETTLED",
@@ -1336,7 +1349,11 @@ export interface StatementRow {
   recurring: { id: string; name: string } | null;
   /** Transfer candidates of a pending line, nearest first (at most 5). */
   candidates: TransferCandidate[];
-  nihoAppCorrection?: { status: "replacement" | "cancellation"; amountYen: number | null };
+  nihoAppCorrection?: {
+    status: "replacement" | "cancellation";
+    amountYen: number | null;
+    revision: number;
+  };
   /** Why the automatic settlement on import failed (§11), while the line is pending. */
   error: string | null;
 }
@@ -1387,7 +1404,7 @@ const listInclude = {
   },
   nihoAppAccountingRecords: {
     where: { needsCorrection: true },
-    select: { current: true },
+    select: { current: true, revision: true },
     take: 1,
   },
   _count: { select: { documentLinks: true } },
@@ -1483,7 +1500,8 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
     const suggestion =
       isPending && base ? suggest(lineOf(row), { ...base, candidates: own, recurring }) : null;
     const recurringId = suggestion?.recurringItemId ?? null;
-    const current = row.nihoAppAccountingRecords[0]?.current;
+    const sourceCorrection = row.nihoAppAccountingRecords[0];
+    const current = sourceCorrection?.current;
     const correction =
       current && typeof current === "object" && !Array.isArray(current) ? current : null;
     return {
@@ -1499,9 +1517,10 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
       status: row.status,
       note: row.note,
       ignoredReason: row.ignoredReason,
-      ...(correction
+      ...(correction && sourceCorrection
         ? {
             nihoAppCorrection: {
+              revision: sourceCorrection.revision,
               status: correction.status === "UPSERT" ? "replacement" : "cancellation",
               amountYen:
                 typeof correction.amountYen === "number"
@@ -1654,6 +1673,48 @@ function failureMessage(error: LedgerValidationError | SettingsError): string {
   return [...new Set(error.errors.map((item) => item.message))].join(" / ");
 }
 
+async function checkNihoAppRuleTax(tx: Tx, row: PendingRow, taxCategoryCode: string) {
+  const raw = row.raw;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    throw new SettingsError("NIHO アプリの税区分を確認してください");
+  const [stripeHint] = Array.isArray(raw.nihoAppAccounting) ? raw.nihoAppAccounting : [];
+  const appTax =
+    stripeHint && typeof stripeHint === "object" && !Array.isArray(stripeHint)
+      ? stripeHint.tax
+      : raw.tax;
+  if (!appTax || typeof appTax !== "object" || Array.isArray(appTax))
+    throw new SettingsError("NIHO アプリの税区分を確認してください");
+  const category = getTaxCategory(taxCategoryCode);
+  const direction = stripeHint || raw.direction === "sales" ? "sales" : "purchase";
+  const treatment = appTax.treatment;
+  const kind =
+    treatment === "STANDARD" || treatment === "REDUCED"
+      ? "taxable"
+      : treatment === "EXEMPT"
+        ? "exempt"
+        : treatment === "OUT_OF_SCOPE"
+          ? "out_of_scope"
+          : null;
+  if (!category || !kind || category.kind !== kind || category.direction !== direction) {
+    throw new SettingsError("NIHO アプリで確認した税区分とルールの税区分が異なります");
+  }
+  if (kind !== "taxable") return;
+  if (
+    direction === "purchase" &&
+    (typeof appTax.qualifiedInvoiceNumber !== "string" ||
+      !/^T[0-9]{13}$/.test(appTax.qualifiedInvoiceNumber) ||
+      taxCategoryCode.endsWith("_ni"))
+  ) {
+    throw new SettingsError("仕入のインボイスを確認してから登録してください");
+  }
+  const taxRule = resolveTaxRule(taxCategoryCode, fromDbDate(row.txnDate), await loadTaxRules(tx));
+  const confirmedRate =
+    typeof appTax.ratePercent === "number" ? appTax.ratePercent : treatment === "REDUCED" ? 8 : 10;
+  if (taxRule?.ratePercent !== confirmedRate) {
+    throw new SettingsError("NIHO アプリで確認した税率とルールの税率が異なります");
+  }
+}
+
 /** Settles one line the way its winning rule says, in the caller's transaction. */
 async function settleBySuggestion(
   tx: Tx,
@@ -1667,6 +1728,7 @@ async function settleBySuggestion(
       if (!suggestion.accountId || !taxCategoryCode || !isTaxCategoryCode(taxCategoryCode)) {
         throw new SettingsError("ルールの科目か税区分が使えません。設定 › ルール で直してください");
       }
+      if (row.nihoAppCategoryKey) await checkNihoAppRuleTax(tx, row, taxCategoryCode);
       const result = await registerInTransaction(
         tx,
         row.id,
@@ -1729,11 +1791,14 @@ async function settleBySuggestion(
 export async function settlePendingLines(
   db: Db,
   rows: readonly PendingRow[],
-  options: ActorOptions & { storeSuggestion: boolean; ruleId?: string },
+  options: ActorOptions & { storeSuggestion: boolean; ruleId?: string; nihoAppRulesOnly?: boolean },
 ): Promise<AutoSettleResult> {
   const result: AutoSettleResult = { registered: 0, transferred: 0, ignored: 0, failed: [] };
   if (rows.length === 0) return result;
   const base = await loadSuggestBase(db);
+  if (options.nihoAppRulesOnly) {
+    base.rules = base.rules.filter((rule) => rule.match.nihoAppCategoryKey);
+  }
   const candidates = await candidatesFor(
     db,
     rows.map((row) => ({ ...row, txnDate: fromDbDate(row.txnDate) })),
@@ -1787,13 +1852,13 @@ export async function settlePendingLines(
 export async function settleImportedWalletTransactions(
   db: Db,
   ids: readonly string[],
-  options: ActorOptions,
+  options: ActorOptions & { nihoAppRulesOnly?: boolean },
 ): Promise<AutoSettleResult> {
   const rows = await db.walletTransaction.findMany({
     where: { id: { in: [...new Set(ids)] }, status: "pending" },
     orderBy: [{ txnDate: "asc" }, { id: "asc" }],
   });
-  return settlePendingLines(db, rows, { actor: options.actor, storeSuggestion: true });
+  return settlePendingLines(db, rows, { ...options, storeSuggestion: !options.nihoAppRulesOnly });
 }
 
 // ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ export interface RuleFormValues {
   name: string;
   /** "" = every wallet. */
   walletId: string;
+  nihoAppCategoryKey: string;
   descriptionContains: string;
   descriptionRegex: string;
   counterpartyContains: string;
@@ -50,12 +51,13 @@ export interface ClientRule {
 export type RuleSheetOptions = Pick<
   EntryFormOptions,
   "accounts" | "taxCategories" | "partners" | "segments" | "wallets"
->;
+> & { nihoAppCategories?: readonly { key: string; name: string }[] };
 
 export function emptyRuleValues(): RuleFormValues {
   return {
     name: "",
     walletId: "",
+    nihoAppCategoryKey: "",
     descriptionContains: "",
     descriptionRegex: "",
     counterpartyContains: "",
@@ -94,6 +96,7 @@ export function toClientRule(rule: RuleRow): ClientRule {
     values: {
       name: text(rule.name),
       walletId: text(rule.walletId),
+      nihoAppCategoryKey: text(rule.match.nihoAppCategoryKey ?? null),
       descriptionContains: text(rule.match.descriptionContains),
       descriptionRegex: text(rule.match.descriptionRegex),
       counterpartyContains: text(rule.match.counterpartyContains),

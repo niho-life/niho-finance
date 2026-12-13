@@ -28,6 +28,7 @@ const yen = z
   .transform((value) => (value === null || value === undefined ? null : BigInt(value)));
 
 const storedMatchSchema = z.object({
+  nihoAppCategoryKey: text,
   descriptionContains: text,
   descriptionRegex: text,
   counterpartyContains: text,
@@ -65,6 +66,7 @@ export function parseRuleAction(json: Prisma.JsonValue): RuleAction | null {
 
 export function ruleMatchToJson(match: RuleMatch): Prisma.InputJsonObject {
   return {
+    nihoAppCategoryKey: match.nihoAppCategoryKey ?? null,
     descriptionContains: match.descriptionContains,
     descriptionRegex: match.descriptionRegex,
     counterpartyContains: match.counterpartyContains,
