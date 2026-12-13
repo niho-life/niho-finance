@@ -129,7 +129,7 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
         amount: 2_500n,
         descriptionRaw: "決済",
         category: "charge",
-        raw: { source: "ch_Fixture92" },
+        raw: { source: "ch_Fixture92", paymentIntentId: "pi_Fixture92" },
       },
     });
     const sale = revision();
@@ -147,7 +147,7 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     const stripeHint = revision({
       kind: "stripe",
       recordId: "fixture_stripe",
-      chargeId: "ch_Fixture92",
+      paymentIntentId: "pi_Fixture92",
       amountYen: 9_999_999,
     });
     const fixtures = [sale, expense, pending, refund, stripeHint];
@@ -200,6 +200,27 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
       taxCategoryCode: "sales_10",
       segmentId: segment.id,
     };
+    const stripeRule = await createRule(
+      db,
+      {
+        walletId: stripe.id,
+        match,
+        action: { ...action, taxCategoryCode: "sales_8r" },
+      },
+      { actor },
+    );
+    const mismatch = await applyRuleToPending(db, stripeRule.id, { actor });
+    expect(mismatch.registered).toBe(0);
+    expect(mismatch.failed).toEqual([
+      {
+        id: stripeRow.id,
+        message: "ルールの税区分が NIHO アプリの税区分と一致しません",
+      },
+    ]);
+    expect(await getWalletTransaction(db, stripeRow.id)).toMatchObject({
+      status: "pending",
+      amount: 2_500n,
+    });
     const saleRule = await createRule(
       db,
       { walletId: cash.id, match: { ...match, sign: "in" }, action },

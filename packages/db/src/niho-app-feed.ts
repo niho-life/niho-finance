@@ -80,9 +80,19 @@ const stripe = z
       .max(128)
       .nullable()
       .default(null),
+    invoiceId: z
+      .string()
+      .regex(/^in_[A-Za-z0-9]+$/)
+      .max(128)
+      .nullable()
+      .default(null),
   })
   .refine(
-    (item) => item.chargeId !== null || item.paymentIntentId !== null || item.refundId !== null,
+    (item) =>
+      item.chargeId !== null ||
+      item.paymentIntentId !== null ||
+      item.refundId !== null ||
+      item.invoiceId !== null,
   );
 
 export const nihoAppRevisionSchema = z.union([
@@ -112,7 +122,9 @@ export interface NihoAppFeed {
 
 export function nihoAppStripeIds(item: NihoAppStripeRevision): string[] {
   if (item.refundId) return [item.refundId];
-  return [item.chargeId, item.paymentIntentId].filter((id): id is string => id !== null);
+  return [item.chargeId, item.paymentIntentId, item.invoiceId].filter(
+    (id): id is string => id !== null,
+  );
 }
 
 export function nihoAppSignedYen(item: NihoAppMovement): bigint {

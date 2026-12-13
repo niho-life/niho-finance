@@ -21,6 +21,8 @@ interface ClientOptions {
 }
 
 const identity = { id: nihoAppIdSchema, number: z.number().int().positive() };
+const billingKind = z.enum(["BILLING_SALE", "BILLING_REFUND"]);
+const paymentMethodSchema = z.enum(["CASH", "PAYPAY", "CARD", "BANK_TRANSFER", "OTHER"]);
 const originalSchema = z.object({
   id: nihoAppIdSchema,
   sha256: z.string(),
@@ -39,7 +41,7 @@ const movementSchema = z.object({
   categoryName: z.string(),
   amountYen: z.number().int().positive(),
   currency: z.literal("JPY"),
-  paymentMethod: z.enum(["CASH", "PAYPAY", "CARD", "BANK_TRANSFER", "OTHER"]),
+  paymentMethod: paymentMethodSchema,
   counterpartyName: z.string().nullable(),
   description: z.string().nullable(),
   taxTreatment: z.string().nullable(),
@@ -47,12 +49,57 @@ const movementSchema = z.object({
   qualifiedInvoiceNumber: z.string().nullable(),
   evidence: z.array(originalSchema),
 });
+const billingMovementSchema = z
+  .object({
+    ...identity,
+    kind: billingKind,
+    status: z.literal("UPSERT"),
+    occurredAt: z.iso.datetime(),
+    categoryKey: z.string().nullable(),
+    categoryName: z.string().nullable(),
+    currency: z.literal("JPY"),
+    tax: z
+      .object({
+        treatment: z.string(),
+        ratePercent: z.number().int(),
+      })
+      .nullable(),
+  })
+  .and(
+    z.union([
+      z.object({
+        paymentMethod: paymentMethodSchema,
+        amountYen: z.number().int().refine(Number.isSafeInteger),
+        stripe: z.null(),
+      }),
+      z.object({
+        paymentMethod: z.literal("STRIPE"),
+        amountYen: z.null(),
+        stripe: z.object({
+          chargeId: z.string().nullable(),
+          paymentIntentId: z.string().nullable(),
+          refundId: z.string().nullable(),
+          invoiceId: z.string().nullable(),
+        }),
+      }),
+    ]),
+  )
+  .refine((item) => {
+    if (item.kind === "BILLING_REFUND") {
+      return item.stripe ? item.stripe.refundId !== null : item.amountYen < 0;
+    }
+    return item.stripe ? item.stripe.refundId === null : item.amountYen > 0;
+  });
 const pageSchema = z.object({
   items: z
     .array(
       z.union([
         movementSchema,
-        z.object({ ...identity, status: z.enum(["CANCELED", "OUT_OF_SCOPE"]) }),
+        billingMovementSchema,
+        z.object({
+          ...identity,
+          status: z.enum(["CANCELED", "OUT_OF_SCOPE"]),
+        }),
       ]),
     )
     .max(NIHO_APP_PAGE_SIZE),
@@ -88,9 +135,34 @@ function taxCategory(item: Movement) {
   }
 }
 
+function billingTaxCategory(tax: z.infer<typeof billingMovementSchema>["tax"]) {
+  if (tax?.treatment === "STANDARD" && tax.ratePercent === 10) return "sales_10";
+  if (tax?.treatment === "REDUCED" && tax.ratePercent === 8) return "sales_8r";
+  if (tax?.treatment === "EXEMPT" && tax.ratePercent === 0) return "sales_exempt";
+  if (tax?.treatment === "OUT_OF_SCOPE" && tax.ratePercent === 0) return "sales_out";
+  return null;
+}
+
 function revision(item: z.infer<typeof pageSchema>["items"][number]) {
   const identity = { recordId: item.id, version: item.number };
   if (item.status !== "UPSERT") return { ...identity, kind: "cancelled" as const };
+  if ("kind" in item) {
+    const classification = {
+      ...identity,
+      categoryKey: item.categoryKey,
+      categoryName: item.categoryName,
+      taxCategoryCode: billingTaxCategory(item.tax),
+    };
+    if (item.stripe) return { ...classification, ...item.stripe, kind: "stripe" as const };
+    return {
+      ...classification,
+      kind: "movement" as const,
+      type: item.kind === "BILLING_REFUND" ? ("refund" as const) : ("sale" as const),
+      method: paymentMethods[item.paymentMethod],
+      occurredAt: item.occurredAt,
+      amountYen: Math.abs(item.amountYen),
+    };
+  }
   return {
     ...identity,
     kind: "movement" as const,
