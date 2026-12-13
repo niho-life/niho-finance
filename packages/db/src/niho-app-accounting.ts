@@ -213,6 +213,7 @@ export async function importNihoAppAccountingPage(params: {
   db: PrismaClient;
   spotId: string;
   expectedCheckpoint: string | null;
+  expectedGeneration: number;
   expectedContinuation: string | null;
   page: NihoAppAccountingPage;
   actor: string;
@@ -226,6 +227,7 @@ export async function importNihoAppAccountingPage(params: {
       include: { wallets: { where: { wallet: { isActive: true } } } },
     });
     if (
+      spot.syncGeneration !== params.expectedGeneration ||
       spot.checkpoint !== params.expectedCheckpoint ||
       spot.continuation !== params.expectedContinuation
     )
@@ -396,6 +398,30 @@ export async function getNihoAppAccountingWallet(db: PrismaClient, walletId: str
   });
 }
 
+export async function resetNihoAppAccountingPosition(
+  db: PrismaClient,
+  { walletId, actor }: { walletId: string; actor: string },
+) {
+  await db.$transaction(async (tx) => {
+    const link = await tx.nihoAppAccountingWallet.findUnique({
+      where: { walletId }, select: { spotId: true },
+    });
+    if (!link) throw new SettingsError("対象口座はNIHO アプリと連携していません");
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${NIHO_APP_LOCK}::int4, hashtext(${link.spotId}))`;
+    const freshLink = await tx.nihoAppAccountingWallet.findUnique({
+      where: { walletId }, select: { spotId: true },
+    });
+    if (freshLink?.spotId !== link.spotId) throw new SettingsError("口座の連携設定を確認してください");
+    await tx.nihoAppAccountingSpot.update({
+      where: { spotId: link.spotId },
+      data: { checkpoint: null, continuation: null, syncGeneration: { increment: 1 } },
+    });
+    await appendAuditLog(tx, {
+      actor, action: "wallet.niho_app_sync_reset", entity: "wallet", entityId: walletId,
+    });
+  });
+}
+
 export async function saveNihoAppAccountingWallet(
   db: PrismaClient,
   input: { walletId: string; spotId: string; paymentMethod: string; actor: string },
@@ -424,7 +450,7 @@ export async function saveNihoAppAccountingWallet(
     await tx.nihoAppAccountingSpot.upsert({
       where: { spotId: input.spotId },
       create: { spotId: input.spotId },
-      update: { checkpoint: null, continuation: null },
+      update: { checkpoint: null, continuation: null, syncGeneration: { increment: 1 } },
     });
     await tx.nihoAppAccountingWallet.create({
       data: { walletId: input.walletId, spotId: input.spotId, paymentMethod: input.paymentMethod },

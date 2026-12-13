@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createWallet,
   getWalletTransaction,
+  resetNihoAppAccountingPosition,
   importNihoAppAccountingPage,
   registerWalletTransaction,
   newId,
@@ -33,6 +34,27 @@ const sale: NihoAppAccountingItem = {
 };
 
 describe.skipIf(!hasTestDatabase)("NIHO アプリの会計同期", () => {
+  it("resets the cursor without deleting imports and rejects a response held by the previous sync", async () => {
+    const db = testPrisma();
+    const spotId = `fixture-${newId()}`;
+    const wallet = await createWallet(db, { name: `現金 ${newId()}`, kind: "cash" }, { actor });
+    await saveNihoAppAccountingWallet(db, { walletId: wallet.id, spotId, paymentMethod: "CASH", actor });
+    const batch = await startNihoAppAccountingBatch(db, wallet.id, actor);
+    const page = { items: [sale], nextCursor: null, checkpoint: "initial" };
+    const options = {
+      db, spotId, actor, batchIds: new Map([[wallet.id, batch.id]]), documentIds: new Map(),
+      expectedCheckpoint: null, expectedContinuation: null, page,
+    };
+    await importNihoAppAccountingPage({ ...options, expectedGeneration: 0 });
+    await resetNihoAppAccountingPosition(db, { walletId: wallet.id, actor });
+    expect(await db.nihoAppAccountingSpot.findUnique({ where: { spotId } })).toMatchObject({
+      checkpoint: null, continuation: null, syncGeneration: 1,
+    });
+    await expect(importNihoAppAccountingPage({ ...options, expectedGeneration: 0 })).rejects.toThrow("別の同期");
+    expect(await importNihoAppAccountingPage({ ...options, expectedGeneration: 1 })).toMatchObject({ duplicateCount: 1 });
+    expect(await db.walletTransaction.count({ where: { walletId: wallet.id } })).toBe(1);
+  });
+
   it("resumes a page sequence, keeps one mutable pending row, and records a cancellation", async () => {
     const db = testPrisma();
     const spotId = `fixture-${newId()}`;
@@ -53,6 +75,7 @@ describe.skipIf(!hasTestDatabase)("NIHO アプリの会計同期", () => {
     };
     await importNihoAppAccountingPage({
       ...options,
+      expectedGeneration: 0,
       expectedCheckpoint: null,
       expectedContinuation: null,
       page: { items: [sale], nextCursor: "page-2", checkpoint: null },
@@ -64,6 +87,7 @@ describe.skipIf(!hasTestDatabase)("NIHO アプリの会計同期", () => {
     const corrected = { ...sale, number: 2, amountYen: 2000 };
     const result = await importNihoAppAccountingPage({
       ...options,
+      expectedGeneration: 0,
       expectedCheckpoint: null,
       expectedContinuation: "page-2",
       page: { items: [sale, corrected], nextCursor: null, checkpoint: "checked-2" },
@@ -79,6 +103,7 @@ describe.skipIf(!hasTestDatabase)("NIHO アプリの会計同期", () => {
 
     await importNihoAppAccountingPage({
       ...options,
+      expectedGeneration: 0,
       expectedCheckpoint: "checked-2",
       expectedContinuation: null,
       page: {
@@ -120,6 +145,7 @@ describe.skipIf(!hasTestDatabase)("NIHO アプリの会計同期", () => {
     };
     await importNihoAppAccountingPage({
       ...options,
+      expectedGeneration: 0,
       expectedCheckpoint: null,
       expectedContinuation: null,
       page: { items: [sale], nextCursor: null, checkpoint: "checked-1" },
@@ -148,6 +174,7 @@ describe.skipIf(!hasTestDatabase)("NIHO アプリの会計同期", () => {
     );
     const corrected = await importNihoAppAccountingPage({
       ...options,
+      expectedGeneration: 0,
       expectedCheckpoint: "checked-1",
       expectedContinuation: null,
       page: {
@@ -207,6 +234,7 @@ describe.skipIf(!hasTestDatabase)("NIHO アプリの会計同期", () => {
       actor,
       batchIds: new Map([[wallet.id, batch.id]]),
       documentIds: new Map(),
+      expectedGeneration: 0,
       expectedCheckpoint: null,
       expectedContinuation: null,
       page: {
@@ -247,6 +275,7 @@ describe.skipIf(!hasTestDatabase)("NIHO アプリの会計同期", () => {
         actor,
         batchIds: new Map([[wallet.id, batch.id]]),
         documentIds: new Map(),
+        expectedGeneration: 0,
         expectedCheckpoint: checkpoint,
         expectedContinuation: null,
         page,

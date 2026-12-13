@@ -602,6 +602,7 @@ model StripeAccountLink {
 model NihoAppAccountingSpot {
   spotId     String  @id @map("spot_id")
   checkpoint String?
+  syncGeneration Int @default(0) @map("sync_generation")
   continuation String?
   wallets    NihoAppAccountingWallet[]
   records    NihoAppAccountingRecord[]

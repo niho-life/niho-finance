@@ -1,6 +1,7 @@
 CREATE TABLE "niho_app_accounting_spot" (
     "spot_id" TEXT NOT NULL,
     "checkpoint" TEXT,
+    "sync_generation" INTEGER NOT NULL DEFAULT 0,
     "continuation" TEXT,
     CONSTRAINT "niho_app_accounting_spot_pkey" PRIMARY KEY ("spot_id")
 );

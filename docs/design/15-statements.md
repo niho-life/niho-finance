@@ -132,6 +132,8 @@
 
 ## 11. 取込時の自動登録
 
+- NIHO アプリで開始日や範囲を変更したときは対象口座の取込画面から同期位置を初期化できる。初期化は同じ拠点のすべての連携口座に適用し、その世代の同期を止める。取込済みの明細・仕訳・証憑を保持し、現在の範囲から取込を再開する。
+
 - `settleImportedWalletTransactions(db, txnIds, { actor })`: 取り込んだ直後の未処理の明細に対して、推定を計算して `suggestion` に保存し、`autoPost` のルールが勝った明細を 登録 / 振替 / 無視 で片付ける（`ruleId`・`autoPosted = true`・`settledAt`。ルールの `hitCount` と `lastHitAt` を進める）。振替は相手口座の未処理の候補があれば結び、なければ相手口座だけで登録する。失敗（締め済み・セグメントなし・税率の規則なし …）は未処理のまま残し、`suggestion.error` に理由を入れて返す（`{ registered, transferred, ignored, failed: [{ id, message }] }`）。
 - 呼び出しは S4 の取込の差し込み点 `afterImport`（[12 §6.3](12-imports.md)）に `settleAfterImport` を渡して行う（CSV の取込・Stripe の同期の画面と、日次の Stripe 同期のジョブ）。取込と同じトランザクションの中で動くが、ルールで片付けられない明細（締め・セグメント・税率の規則 …）は理由つきで未処理に残すだけで、取込は失敗させない。
 - 自動登録した明細は未処理に出ず、処理済みのタブで「ルールで自動登録」（`by=rule`）で絞り込める。

@@ -277,3 +277,15 @@ export async function syncNihoAppWalletAction(
     (message) => ({ message }),
   );
 }
+
+export async function resetNihoAppWalletAction(walletId: string): Promise<ActionResult<null>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const { resetNihoAppAccountingPosition } = await import("@niho-finance/db");
+      await resetNihoAppAccountingPosition(prisma(), { walletId: parseId(walletId), actor: await actor() });
+    },
+    () => null,
+  );
+}

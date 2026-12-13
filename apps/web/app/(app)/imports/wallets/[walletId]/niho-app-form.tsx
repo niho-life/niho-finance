@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { saveNihoAppAccountingAction, syncNihoAppWalletAction } from "../../actions";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { resetNihoAppWalletAction, saveNihoAppAccountingAction, syncNihoAppWalletAction } from "../../actions";
 
 const paymentMethodLabels: Readonly<Record<string, string>> = {
   CASH: "現金",
@@ -27,6 +28,8 @@ export function NihoAppAccountingForm({
   const fieldId = useId();
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,14 +55,30 @@ export function NihoAppAccountingForm({
     });
   }
 
+  function reset() {
+    startTransition(async () => {
+      const result = await resetNihoAppWalletAction(walletId);
+      if (!result.ok) {
+        setResetError(result.error);
+        return;
+      }
+      setConfirmReset(false);
+      setMessage("同期位置を初期化しました。次回は現在の対象期間の先頭から読み込みます");
+      router.refresh();
+    });
+  }
+
   return (
     <div className="grid max-w-xl gap-3">
       {connected ? (
         <>
           <p className="text-[14px]">連携済み · {paymentMethodLabels[connected] ?? connected}</p>
-          <div>
+          <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={sync} disabled={pending}>
               {pending ? "同期中…" : "同期する"}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmReset(true)} disabled={pending}>
+              同期位置を初期化
             </Button>
           </div>
         </>
@@ -101,6 +120,20 @@ export function NihoAppAccountingForm({
           {message}
         </p>
       ) : null}
+      <ConfirmDialog
+        open={confirmReset}
+        title="拠点の同期位置を初期化する"
+        confirmLabel="初期化する"
+        pending={pending}
+        error={resetError}
+        onConfirm={reset}
+        onCancel={() => {
+          setConfirmReset(false);
+          setResetError(null);
+        }}
+      >
+        NIHO アプリで対象拠点と開始日を確認してください。同じ拠点の連携口座は、次回の同期で対象期間の先頭から読み直します。保存済みの明細・仕訳・証憑は保持します。
+      </ConfirmDialog>
     </div>
   );
 }

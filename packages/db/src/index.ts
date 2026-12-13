@@ -827,5 +827,6 @@ export {
 export {
   getNihoAppAccountingWallet,
   nihoAppAccountingWalletMethods,
+  resetNihoAppAccountingPosition,
   saveNihoAppAccountingWallet,
 } from "./niho-app-accounting";

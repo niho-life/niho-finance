@@ -95,6 +95,7 @@ export async function syncNihoAppAccounting(options: {
           db,
           spotId: scope.spotId,
           expectedCheckpoint: scope.checkpoint,
+          expectedGeneration: scope.syncGeneration,
           expectedContinuation,
           page,
           actor,
