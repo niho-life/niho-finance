@@ -20,6 +20,7 @@ export interface NihoAppStatementHint {
   categoryKey: string | null;
   categoryName: string | null;
   taxCategoryCode: string | null;
+  billing: boolean;
   salesRefund: boolean;
 }
 
@@ -45,7 +46,7 @@ function stripeIds(row: Statement): string[] {
     Array.isArray(row.raw)
   )
     return [];
-  const { source, paymentIntentId } = row.raw;
+  const { source, paymentIntentId, invoiceId } = row.raw;
   if (row.category === "refund" || row.category === "payment_refund") {
     return typeof source === "string" && source.startsWith("re_") ? [source] : [];
   }
@@ -55,6 +56,7 @@ function stripeIds(row: Statement): string[] {
     ...(typeof paymentIntentId === "string" && paymentIntentId.startsWith("pi_")
       ? [paymentIntentId]
       : []),
+    ...(typeof invoiceId === "string" && invoiceId.startsWith("in_") ? [invoiceId] : []),
   ];
 }
 
@@ -64,6 +66,7 @@ function hintOf(revision: NihoAppRevision): NihoAppStatementHint | null {
     categoryKey: revision.categoryKey,
     categoryName: revision.categoryName,
     taxCategoryCode: revision.taxCategoryCode,
+    billing: revision.kind === "stripe" || revision.type === "sale" || revision.type === "refund",
     salesRefund: revision.kind === "movement" ? revision.type === "refund" : !!revision.refundId,
   };
 }
@@ -120,16 +123,25 @@ export async function loadNihoAppStatementInfo(db: Db, rows: readonly Statement[
       const matches = stripeHints.get(id);
       if (!matches?.length) continue;
       const [first] = matches;
-      if (
-        first &&
-        matches.every(
+      if (first) {
+        const agree = matches.every(
           (match) =>
             match.categoryKey === first.categoryKey &&
             match.taxCategoryCode === first.taxCategoryCode,
-        )
-      )
-        hints.set(rowId, first);
-      // A charge ID is more specific than a payment intent ID.
+        );
+        hints.set(
+          rowId,
+          agree
+            ? first
+            : {
+                ...first,
+                categoryKey: null,
+                categoryName: null,
+                taxCategoryCode: null,
+              },
+        );
+      }
+      // Prefer a charge ID, then a payment intent ID, then an invoice ID.
       break;
     }
   }

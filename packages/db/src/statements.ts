@@ -510,13 +510,22 @@ async function registerInTransaction(
   try {
     const fiscalYear = await lockFiscalYearOn(tx, txnDate);
     const { hints } = await loadNihoAppStatementInfo(tx, [row]);
+    const hint = hints.get(row.id);
+    if ((options.autoPosted || entryDate) && hint?.billing) {
+      if (!hint.taxCategoryCode) {
+        throw new SettingsError("NIHO アプリの税区分を確認してから取引を登録してください");
+      }
+      if (lines.some((line) => line.taxCategoryCode !== hint.taxCategoryCode)) {
+        throw new SettingsError("ルールの税区分が NIHO アプリの税区分と一致しません");
+      }
+    }
     const entry: JournalEntryInput = buildStatementEntry(
       {
         walletId: row.walletId,
         sourceId: row.id,
         txnDate,
         amount: row.amount,
-        salesRefund: hints.get(row.id)?.salesRefund,
+        salesRefund: hint?.salesRefund,
         description: data.description ?? (cut(row.descriptionRaw) || "明細"),
         partnerId: data.partnerId,
         lines,

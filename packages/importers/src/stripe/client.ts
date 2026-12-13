@@ -15,19 +15,37 @@ export function createStripeBalanceTransactionSource(options: {
     maxNetworkRetries: 2,
     ...(options.stripeAccount ? { stripeAccount: options.stripeAccount } : {}),
   });
+  let canExpandSource = true;
   return {
     async list({ createdGte, startingAfter, limit }) {
-      const page = await stripe.balanceTransactions.list({
+      const params = {
         limit,
         ...(createdGte === undefined ? {} : { created: { gte: createdGte } }),
         ...(startingAfter === undefined ? {} : { starting_after: startingAfter }),
-      });
+      };
+      const page = await (canExpandSource
+        ? stripe.balanceTransactions
+            .list({ ...params, expand: ["data.source"] })
+            .catch((error: unknown) => {
+              if (!(error instanceof Stripe.errors.StripePermissionError)) throw error;
+              canExpandSource = false;
+              return stripe.balanceTransactions.list(params);
+            })
+        : stripe.balanceTransactions.list(params));
       return { data: page.data.map(toBalanceTransaction), hasMore: page.has_more };
     },
   };
 }
 
-/** The SDK object as listed, with `source` reduced to its ID (the stored `raw`). */
+/** Retain only reconciliation IDs from the expanded source. */
 function toBalanceTransaction(bt: Stripe.BalanceTransaction): StripeBalanceTransaction {
-  return { ...bt, source: sourceIdOf(bt.source) };
+  const source = bt.source;
+  const aliases =
+    source && typeof source === "object" && source.object === "charge"
+      ? {
+          paymentIntentId: sourceIdOf(source.payment_intent),
+          invoiceId: "invoice" in source ? sourceIdOf(source.invoice) : null,
+        }
+      : {};
+  return { ...bt, ...aliases, source: sourceIdOf(source) };
 }

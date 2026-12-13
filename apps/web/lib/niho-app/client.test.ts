@@ -115,6 +115,98 @@ describe("NIHO app client", () => {
     ]);
   });
 
+  it("imports signed manual sales and refunds and preserves only reconciliation IDs for Stripe", async () => {
+    const shared = {
+      kind: "BILLING_SALE",
+      number: 1,
+      status: "UPSERT",
+      occurredAt: "2072-06-01T03:00:00.000Z",
+      categoryKey: "DROPIN",
+      categoryName: "ドロップイン",
+      currency: "JPY",
+      tax: { treatment: "STANDARD", ratePercent: 10 },
+      amountYen: 1100,
+      paymentMethod: "CASH",
+      stripe: null,
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      Response.json({
+        items: [
+          { ...shared, id: "sale" },
+          {
+            ...shared,
+            id: "refund",
+            kind: "BILLING_REFUND",
+            amountYen: -540,
+            paymentMethod: "PAYPAY",
+            tax: { treatment: "REDUCED", ratePercent: 8 },
+          },
+          { ...shared, id: "unknown-tax", tax: { treatment: "STANDARD", ratePercent: 8 } },
+          {
+            ...shared,
+            id: "stripe-sale",
+            amountYen: null,
+            paymentMethod: "STRIPE",
+            stripe: {
+              chargeId: null,
+              paymentIntentId: "pi_Test",
+              refundId: null,
+              invoiceId: "in_Test",
+            },
+          },
+          {
+            ...shared,
+            id: "stripe-refund",
+            kind: "BILLING_REFUND",
+            amountYen: null,
+            paymentMethod: "STRIPE",
+            stripe: {
+              chargeId: "ch_Test",
+              paymentIntentId: "pi_Test",
+              refundId: "re_Test",
+              invoiceId: null,
+            },
+          },
+          { id: "sale", kind: "BILLING_SALE", number: 2, status: "OUT_OF_SCOPE" },
+        ],
+        nextCursor: null,
+        checkpoint: "fixture-complete",
+      }),
+    );
+    const client = createNihoAppClient(config, {
+      fetch,
+      idToken: () => Promise.resolve("fixture-token"),
+    });
+    const { records } = await client.readPage({ spotId: "fixture-spot", cursor: null });
+    expect(records).toMatchObject([
+      {
+        kind: "movement",
+        type: "sale",
+        method: "cash",
+        amountYen: 1100,
+        taxCategoryCode: "sales_10",
+      },
+      {
+        kind: "movement",
+        type: "refund",
+        method: "paypay",
+        amountYen: 540,
+        taxCategoryCode: "sales_8r",
+      },
+      { kind: "movement", taxCategoryCode: null },
+      {
+        kind: "stripe",
+        paymentIntentId: "pi_Test",
+        invoiceId: "in_Test",
+        taxCategoryCode: "sales_10",
+      },
+      { kind: "stripe", refundId: "re_Test" },
+      { kind: "cancelled", recordId: "sale", version: 2 },
+    ]);
+    expect(records[3]).not.toHaveProperty("amountYen");
+    expect(records[4]).not.toHaveProperty("amountYen");
+  });
+
   it("addresses the evidence by spot and original ID and enforces the size limit", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
