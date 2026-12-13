@@ -86,9 +86,9 @@ const billingMovementSchema = z
   )
   .refine((item) => {
     if (item.kind === "BILLING_REFUND") {
-      return item.stripe ? item.stripe.refundId != null : item.amountYen < 0;
+      return item.stripe ? item.stripe.refundId !== null : item.amountYen < 0;
     }
-    return item.stripe ? item.stripe.refundId == null : item.amountYen > 0;
+    return item.stripe ? item.stripe.refundId === null : item.amountYen > 0;
   });
 const pageSchema = z.object({
   items: z

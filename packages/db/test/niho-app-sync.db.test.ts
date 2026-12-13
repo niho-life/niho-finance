@@ -209,10 +209,14 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
       },
       { actor },
     );
-    expect(await applyRuleToPending(db, stripeRule.id, { actor })).toMatchObject({
-      registered: 0,
-      failed: [{ id: stripeRow.id, message: expect.stringContaining("税区分") }],
-    });
+    const mismatch = await applyRuleToPending(db, stripeRule.id, { actor });
+    expect(mismatch.registered).toBe(0);
+    expect(mismatch.failed).toEqual([
+      {
+        id: stripeRow.id,
+        message: "ルールの税区分が NIHO アプリの税区分と一致しません",
+      },
+    ]);
     expect(await getWalletTransaction(db, stripeRow.id)).toMatchObject({
       status: "pending",
       amount: 2_500n,
