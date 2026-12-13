@@ -23,7 +23,6 @@ it("rejects the wrong evidence bytes before storing a document", async () => {
     method: "cash",
     recordId: "fixture_expense",
     version: 1,
-    cursor: { changedAt: "2072-06-01T04:00:00.000Z", changeId: "fixture_change" },
     occurredAt: "2072-06-01T03:00:00.000Z",
     amountYen: 500,
   });

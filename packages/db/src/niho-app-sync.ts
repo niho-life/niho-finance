@@ -8,7 +8,6 @@ import { newId } from "./ids";
 import type { ImportOutcome } from "./imports";
 import type { ActorOptions } from "./journal";
 import {
-  compareNihoAppCursors,
   NIHO_APP_IMPORTER,
   nihoAppCursorSchema,
   nihoAppDescription,
@@ -16,7 +15,6 @@ import {
   nihoAppPageSchema,
   nihoAppSignedYen,
   nihoAppStripeIds,
-  type NihoAppCursor,
   type NihoAppEvidence,
   type NihoAppFeed,
   type NihoAppMovement,
@@ -24,15 +22,13 @@ import {
 } from "./niho-app-feed";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
-const DAY_MS = 86_400_000;
-const OVERLAP_DAYS = 7;
 const CONNECTION_CHANGED = "口座の接続が変わりました。もう一度同期してください";
 const SYNC_FAILED = "同期を完了できませんでした。時間をおいてもう一度同期してください";
 const INVALID_PAGE = "NIHO アプリから受け取った明細の形式を確認してください";
 const MISSING_WALLET = "現金または PayPay の取込口座を設定してから同期してください";
 
 export class NihoAppSyncError extends Error {
-  constructor(readonly reason: "config" | "auth" | "network" | "response" | "evidence") {
+  constructor(readonly reason: "config" | "auth" | "network" | "response" | "evidence" | "cursor") {
     super("NIHO app sync failed");
   }
 }
@@ -42,6 +38,7 @@ const errorMessages: Record<NihoAppSyncError["reason"], string> = {
   auth: "NIHO アプリに接続できません。連携の認証と対象拠点を確認してください",
   network: "NIHO アプリと通信できません。時間をおいてもう一度同期してください",
   response: INVALID_PAGE,
+  cursor: "連携設定と開始日を確認し、口座の接続を設定し直してください",
   evidence: "証憑の原本を確認できません。NIHO アプリの証憑を確認してから同期してください",
 };
 
@@ -126,21 +123,8 @@ function eligibleLinks(spotId?: string) {
   } satisfies Prisma.NihoAppWalletLinkWhereInput;
 }
 
-function cursorOf(link: NihoAppWalletLink): NihoAppCursor | null {
+function cursorOf(link: NihoAppWalletLink): string | null {
   return nihoAppCursorSchema.safeParse(link.cursor).data ?? null;
-}
-
-function later(left: NihoAppCursor | null, right: NihoAppCursor): NihoAppCursor {
-  return left && compareNihoAppCursors(left, right) > 0 ? left : right;
-}
-
-function replayFrom(links: NihoAppWalletLink[]): string | null {
-  const cursors = links.map(cursorOf);
-  if (cursors.some((cursor) => cursor === null)) return null;
-  const oldest = Math.min(
-    ...cursors.flatMap((cursor) => (cursor ? [Date.parse(cursor.changedAt)] : [])),
-  );
-  return new Date(oldest - OVERLAP_DAYS * DAY_MS).toISOString();
 }
 
 export function nihoAppExternalId(spotId: string, item: NihoAppRevision): string {
@@ -279,7 +263,7 @@ async function syncChange(
   }
 
   const update = await runInTransaction(db, async (tx) => {
-    const current = await assertCurrentLinks(tx, spotId, snapshot);
+    await assertCurrentLinks(tx, spotId, snapshot);
     const stored = await tx.nihoAppRecord.findUnique({ where });
     const previous = await lockMovement(tx, stored?.walletTransactionId ?? null);
     const walletId = destination ? destination.walletId : (previous?.walletId ?? first.walletId);
@@ -373,13 +357,6 @@ async function syncChange(
         });
       }
     }
-    for (const link of current) {
-      const saved = cursorOf(link);
-      const cursor = later(saved, item.cursor);
-      if (cursor !== saved) {
-        await tx.nihoAppWalletLink.update({ where: { walletId: link.walletId }, data: { cursor } });
-      }
-    }
     return next;
   });
   byWallet.set(update.walletId, update);
@@ -451,6 +428,26 @@ async function finish(
   });
 }
 
+async function savePageCursor(
+  db: Db,
+  spotId: string,
+  links: NihoAppWalletLink[],
+  cursor: string,
+): Promise<NihoAppWalletLink[]> {
+  return runInTransaction(db, async (tx) => {
+    const current = await assertCurrentLinks(tx, spotId, links);
+    const expected = new Map(links.map((link) => [link.id, cursorOf(link)]));
+    if (current.some((link) => cursorOf(link) !== expected.get(link.id))) {
+      throw new SettingsError(CONNECTION_CHANGED);
+    }
+    await tx.nihoAppWalletLink.updateMany({
+      where: { id: { in: links.map((link) => link.id) } },
+      data: { cursor },
+    });
+    return links.map((link) => ({ ...link, cursor }));
+  });
+}
+
 async function syncSpot(
   db: Db,
   spotId: string,
@@ -460,23 +457,26 @@ async function syncSpot(
   const startedAt = new Date();
   const byWallet = new Map<string, ImportOutcome>();
   try {
-    const changedSince = replayFrom(links);
-    let after: NihoAppCursor | null = null;
+    let snapshot = links;
+    const saved = links[0] ? cursorOf(links[0]) : null;
+    let cursor = links.every((link) => cursorOf(link) === saved) ? saved : null;
+    const visited = new Set([cursor]);
+
     for (;;) {
-      const page = nihoAppPageSchema.safeParse(
-        await options.feed.readPage({ spotId, changedSince, after }),
-      );
-      if (!page.success || (page.data.hasMore && page.data.records.length === 0)) {
-        throw new NihoAppSyncError("response");
+      const page = nihoAppPageSchema.safeParse(await options.feed.readPage({ spotId, cursor }));
+      if (!page.success) throw new NihoAppSyncError("response");
+      const { nextCursor, checkpoint, records } = page.data;
+      if (nextCursor && visited.has(nextCursor)) throw new NihoAppSyncError("response");
+      for (const item of records) await syncChange(db, snapshot, spotId, item, byWallet, options);
+
+      if (checkpoint !== null) {
+        await savePageCursor(db, spotId, snapshot, checkpoint);
+        break;
       }
-      for (const item of page.data.records) {
-        if (after && compareNihoAppCursors(after, item.cursor) >= 0) {
-          throw new NihoAppSyncError("response");
-        }
-        await syncChange(db, links, spotId, item, byWallet, options);
-        after = item.cursor;
-      }
-      if (!page.data.hasMore) break;
+      if (nextCursor === null) throw new NihoAppSyncError("response");
+      snapshot = await savePageCursor(db, spotId, snapshot, nextCursor);
+      visited.add(nextCursor);
+      cursor = nextCursor;
     }
     return await finish(db, spotId, links, byWallet, options.actor, null, startedAt);
   } catch (error) {

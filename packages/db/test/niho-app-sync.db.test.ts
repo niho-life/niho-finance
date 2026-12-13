@@ -35,7 +35,7 @@ const proof: NihoAppEvidence = {
   receiptMethod: "electronic",
 };
 
-function revision(number: number, overrides: Record<string, unknown> = {}): NihoAppRevision {
+function revision(overrides: Record<string, unknown> = {}): NihoAppRevision {
   return nihoAppRevisionSchema.parse({
     kind: "movement",
     method: "cash",
@@ -47,10 +47,6 @@ function revision(number: number, overrides: Record<string, unknown> = {}): Niho
     categoryKey: "fictional_admission",
     categoryName: "入場料",
     taxCategoryCode: "sales_10",
-    cursor: {
-      changedAt: `2072-05-01T01:${String(number).padStart(2, "0")}:00.000Z`,
-      changeId: `fixture_${number}`,
-    },
     ...overrides,
   });
 }
@@ -82,13 +78,13 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
   afterAll(() => db?.$disconnect());
 
   async function sync(records: NihoAppRevision[]) {
-    const readPage = vi.fn(({ after }: { after: { changeId: string } | null }) => {
-      const index = after
-        ? records.findIndex((item) => item.cursor.changeId === after.changeId) + 1
-        : 0;
+    const readPage = vi.fn(({ cursor }: { cursor: string | null }) => {
+      const offset = cursor?.startsWith("page-") ? Number(cursor.slice(5)) : 0;
+      const hasMore = offset + 2 < records.length;
       return Promise.resolve({
-        records: records.slice(index, index + 2),
-        hasMore: index + 2 < records.length,
+        records: records.slice(offset, offset + 2),
+        nextCursor: hasMore ? `page-${offset + 2}` : null,
+        checkpoint: hasMore ? null : "completed",
       });
     });
     const saveEvidence = vi.fn(async () => {
@@ -136,8 +132,8 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
         raw: { source: "ch_Fixture92" },
       },
     });
-    const sale = revision(1);
-    const expense = revision(2, {
+    const sale = revision();
+    const expense = revision({
       type: "expense",
       recordId: "fixture_expense",
       amountYen: 900,
@@ -146,9 +142,9 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
       taxCategoryCode: "purchase_10",
       counterparty: "架空商店",
     });
-    const pending = revision(3, { method: "paypay", recordId: "fixture_paypay", amountYen: 550 });
-    const refund = revision(4, { type: "refund", recordId: "fixture_refund", amountYen: 220 });
-    const stripeHint = revision(5, {
+    const pending = revision({ method: "paypay", recordId: "fixture_paypay", amountYen: 550 });
+    const refund = revision({ type: "refund", recordId: "fixture_refund", amountYen: 220 });
+    const stripeHint = revision({
       kind: "stripe",
       recordId: "fixture_stripe",
       chargeId: "ch_Fixture92",
@@ -169,7 +165,7 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     });
     expect(next.readPage).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ changedSince: "2072-04-24T01:05:00.000Z" }),
+      expect.objectContaining({ cursor: "completed" }),
     );
     expect(next.saveEvidence).not.toHaveBeenCalled();
 
@@ -245,15 +241,15 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
       data: { lockedThrough: toDbDate("2072-04-30") },
     });
 
-    const newer = revision(6, { version: 2, amountYen: 2_200 });
-    const moved = revision(7, {
+    const newer = revision({ version: 2, amountYen: 2_200 });
+    const moved = revision({
       version: 2,
       method: "paypay",
       recordId: "fixture_paypay",
       amountYen: 600,
     });
-    const cancelled = revision(8, { version: 2, kind: "cancelled", recordId: "fixture_expense" });
-    const cancelPosted = revision(9, { version: 2, kind: "cancelled", recordId: "fixture_refund" });
+    const cancelled = revision({ version: 2, kind: "cancelled", recordId: "fixture_expense" });
+    const cancelPosted = revision({ version: 2, kind: "cancelled", recordId: "fixture_refund" });
     expect(
       (await sync([...fixtures, newer, moved, cancelled, cancelPosted])).outcome.error,
     ).toBeNull();
@@ -292,6 +288,81 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
       journalEntryId: null,
     });
     expect((await getWalletTransaction(db, saleLine.id))?.nihoAppCorrection).toBeNull();
+  });
+
+  it("resumes after a completed page, including empty pages, without skipping a failed request", async () => {
+    const first = await syncNihoAppWallet(db, cash.id, {
+      actor,
+      feed: {
+        readPage: vi
+          .fn()
+          .mockResolvedValueOnce({
+            records: [],
+            nextCursor: "after-filtered-records",
+            checkpoint: null,
+          })
+          .mockRejectedValueOnce(new NihoAppSyncError("network")),
+      },
+      saveEvidence: vi.fn(),
+    });
+    expect(first.failedCount).toBe(1);
+    const link = await db.nihoAppWalletLink.findUniqueOrThrow({ where: { walletId: cash.id } });
+    expect(link.cursor).toBe("after-filtered-records");
+
+    const readPage = vi.fn().mockResolvedValue({
+      records: [],
+      nextCursor: null,
+      checkpoint: "new-checkpoint",
+    });
+    const resumed = await syncNihoAppWallet(db, cash.id, {
+      actor,
+      feed: { readPage },
+      saveEvidence: vi.fn(),
+    });
+    expect(resumed.error).toBeNull();
+    expect(readPage).toHaveBeenCalledWith({ spotId, cursor: "after-filtered-records" });
+    const links = await db.nihoAppWalletLink.findMany({ where: { spotId } });
+    expect(links.map(({ cursor }) => cursor)).toEqual(["new-checkpoint", "new-checkpoint"]);
+  });
+
+  it("keeps the checkpoint advanced by another run", async () => {
+    let advance: (() => void) | undefined;
+    let waitForRead: (() => void) | undefined;
+    const readStarted = new Promise<void>((resolve) => {
+      waitForRead = resolve;
+    });
+    const finishOldRead = new Promise<void>((resolve) => {
+      advance = resolve;
+    });
+    const stale = syncNihoAppWallet(db, cash.id, {
+      actor,
+      feed: {
+        readPage: async () => {
+          waitForRead?.();
+          await finishOldRead;
+          return { records: [], nextCursor: null, checkpoint: "older-checkpoint" };
+        },
+      },
+      saveEvidence: vi.fn(),
+    });
+    await readStarted;
+    const newer = await syncNihoAppWallet(db, cash.id, {
+      actor,
+      feed: {
+        readPage: () =>
+          Promise.resolve({
+            records: [],
+            nextCursor: null,
+            checkpoint: "concurrent-checkpoint",
+          }),
+      },
+      saveEvidence: vi.fn(),
+    });
+    advance?.();
+    expect(newer.error).toBeNull();
+    expect((await stale).failedCount).toBe(1);
+    const stored = await db.nihoAppWalletLink.findUniqueOrThrow({ where: { walletId: cash.id } });
+    expect(stored.cursor).toBe("concurrent-checkpoint");
   });
 
   it("keeps the checkpoint and records a failed batch when the source is unavailable", async () => {
