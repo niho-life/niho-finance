@@ -87,6 +87,8 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 3. `niho-finance` と `niho-finance-jobs` を新しいイメージで配備（env と Secret も毎回渡す）
 4. ブラウザで画面の `/api/health` を開き、`db: true` と `iap: "verified"`（IAP の署名を検証できた = 書き込みが通る）と `gitSha` を確かめる
 
+Cloud Build のソースアーカイブはファイル権限を保持するため、migrate イメージは実行ユーザー `node` が `/app/scripts/db` を読めるよう Dockerfile で権限を正規化し、`migrate.sh` と `grants.sql` の読取可否を build 時に確認する。
+
 配備の記録は Cloud Run のリビジョン履歴で足ります（06 §7）。migration は expand → contract（列の削除は配備の 1 つ後）。
 
 ## 5. 認証と actor

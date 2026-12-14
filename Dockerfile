@@ -56,5 +56,8 @@ FROM deps AS migrate
 ENV NODE_ENV=production
 COPY packages/db ./packages/db
 COPY scripts/db ./scripts/db
+# Cloud Build can preserve restrictive modes from its source archive. The job runs as `node`.
+RUN chmod -R a+rX /app/scripts/db
 USER node
+RUN test -r /app/scripts/db/migrate.sh && test -r /app/scripts/db/grants.sql
 CMD ["bash", "/app/scripts/db/migrate.sh"]
