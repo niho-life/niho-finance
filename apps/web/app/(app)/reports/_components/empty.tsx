@@ -6,10 +6,10 @@ import { PageHeader } from "@/components/ui/page-header";
 export function NoFiscalYear() {
   return (
     <>
-      <PageHeader title="報告" />
+      <PageHeader title="会計帳簿" />
       <EmptyState
         title="会計期間がありません"
-        description="会計期間を作ると、報告を表示します。"
+        description="会計期間を作ると、会計帳簿を表示します。"
         action={
           <ButtonLink href="/settings/fiscal-years" size="sm">
             会計期間を作る

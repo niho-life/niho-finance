@@ -1,7 +1,7 @@
 import type { DocumentHistoryEntry } from "@niho-finance/db";
 import { DOCUMENT_AUDIT_ACTION_LABELS } from "@niho-finance/ledger";
 import { JsonPair } from "@/components/ui/json-pair";
-import { formatDateTime } from "@/lib/format";
+import { displayActor, formatDateTime } from "@/lib/format";
 
 const ACTION_LABELS: Readonly<Record<string, string>> = DOCUMENT_AUDIT_ACTION_LABELS;
 
@@ -41,7 +41,7 @@ export function DocumentHistory({ rows }: { rows: readonly DocumentHistoryEntry[
                   <span className="text-right font-bold md:text-left">
                     {ACTION_LABELS[row.action] ?? row.action}
                   </span>
-                  <span className="truncate text-[13px] text-muted">{row.actor}</span>
+                  <span className="truncate text-[13px] text-muted">{displayActor(row.actor)}</span>
                   <span className="text-[13px] break-words md:col-auto">{row.reason ?? "—"}</span>
                 </summary>
                 <div className="px-3.5 pb-3">

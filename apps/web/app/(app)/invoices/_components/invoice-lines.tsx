@@ -404,7 +404,7 @@ export function RevenueFieldset({
           >
             {options.revenueAccounts.map((account) => (
               <option key={account.id} value={account.id}>
-                {account.code} {account.name}
+                {account.name}
                 {account.isActive ? "" : "（無効）"}
               </option>
             ))}

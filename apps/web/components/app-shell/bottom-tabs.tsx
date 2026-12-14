@@ -41,7 +41,7 @@ function Tab({ item, active }: { item: TabItem; active: boolean }) {
 const BAR =
   "fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-surface px-1.5 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden";
 
-/** 閲覧 on phones: 報告 / 書き出し only (23 §3.4). */
+/** 閲覧 on phones: 会計帳簿 / 書き出し only (23 §3.4). */
 function ViewerTabs({ pathname }: { pathname: string }) {
   return (
     <nav aria-label="メイン" className={`${BAR} grid-cols-2`}>
@@ -53,7 +53,7 @@ function ViewerTabs({ pathname }: { pathname: string }) {
 }
 
 /**
- * Phone navigation under 768px: ホーム / 明細 / 証憑を撮影 (the camera, 10 §1.1) / 報告 / その他. その他
+ * Phone navigation under 768px: ホーム / 明細 / 証憑を撮影 (the camera, 10 §1.1) / 会計帳簿 / その他. その他
  * is current on its own sections, `/search` and `/more` (`isMorePath`, 10 §1); 証憑 too, as the
  * centre tab opens the camera and the list is reached through その他.
  */

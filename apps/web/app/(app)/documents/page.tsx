@@ -6,8 +6,6 @@ import {
   listUnreadInboxDocuments,
   loadReadingStates,
   searchDocuments,
-  summarizeApiUsage,
-  todayInJapan,
 } from "@niho-finance/db";
 import {
   DOCUMENT_TAB_LABELS,
@@ -15,7 +13,6 @@ import {
   formatYenInput,
   type DocumentTab,
 } from "@niho-finance/ledger";
-import { estimatedCostPerDocumentNanoUsd, formatUsd } from "@niho-finance/reader";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonClass, ButtonLink } from "@/components/ui/button";
@@ -23,7 +20,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { readerStatus } from "@/lib/reader/config";
-import { japanMonthRange } from "@/lib/reader/month";
 import { appEnv } from "@/lib/env";
 import { EmailForwarding } from "./_components/email-evidence";
 import { BulkReader } from "./_components/bulk-reader";
@@ -145,15 +141,14 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   const clearHref = documentsHref({ tab });
   const conditions = { ...filters, page: 1 };
 
-  // 読み取り (20-reader §10.2): the inbox's まとめて読み取る and this month's readings, and the
-  // reading state of each listed document.
+  // 読み取り (20-reader §10.2): the inbox's まとめて読み取る and the reading state of each listed
+  // document. Usage and cost are shown in 設定 › 証憑の規程.
   const readingStates = await loadReadingStates(
     prisma,
     result.rows.map((row) => row.id),
   );
   const reader = readerStatus();
-  let bulk: { ids: string[]; total: number; costPerDocument: string } | null = null;
-  let readingUsage: string | null = null;
+  let bulk: { ids: string[]; total: number } | null = null;
   if (tab === "inbox") {
     if (reader.model !== null) {
       const total = await countUnreadInboxDocuments(prisma);
@@ -162,15 +157,7 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
       bulk = {
         ids: unread.map((document) => document.id),
         total,
-        costPerDocument: formatUsd(estimatedCostPerDocumentNanoUsd(reader.model)),
       };
-    }
-    const usage = await summarizeApiUsage(prisma, {
-      service: "reader",
-      ...japanMonthRange(todayInJapan()),
-    });
-    if (usage.count > 0) {
-      readingUsage = `今月の読み取り ${usage.count.toLocaleString("ja-JP")} 件 · 約 ${formatUsd(usage.costNanoUsd)}`;
     }
   }
 
@@ -180,10 +167,7 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
       <PageHeader title="証憑" />
       <Uploader />
       {mailAddress ? <EmailForwarding address={mailAddress} /> : null}
-      {bulk ? (
-        <BulkReader ids={bulk.ids} total={bulk.total} costPerDocument={bulk.costPerDocument} />
-      ) : null}
-      {readingUsage ? <p className="num mb-3 text-[12px] text-muted">{readingUsage}</p> : null}
+      {bulk ? <BulkReader ids={bulk.ids} total={bulk.total} /> : null}
       <nav aria-label="証憑のタブ" className="mb-3 flex flex-wrap gap-1.5">
         {DOCUMENT_TABS.map((item) => {
           const active = item === tab;

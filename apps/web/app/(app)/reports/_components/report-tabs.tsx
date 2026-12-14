@@ -9,7 +9,7 @@ import { REPORT_TAB_LABELS, REPORT_TABS, type ReportTab } from "../_lib/tabs";
  */
 export function ReportTabs({ current, period }: { current: ReportTab; period: ReportPeriod }) {
   return (
-    <nav aria-label="報告の種類" className="-mx-4 mb-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+    <nav aria-label="会計帳簿の種類" className="-mx-4 mb-4 overflow-x-auto px-4 md:mx-0 md:px-0">
       <ul className="flex w-max min-w-full gap-1.5 md:gap-0.5 md:border-b md:border-border">
         {REPORT_TABS.map((tab) => {
           const active = tab === current;

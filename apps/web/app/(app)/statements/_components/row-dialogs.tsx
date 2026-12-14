@@ -146,7 +146,7 @@ export function EditDialog({
               <optgroup key={group.kind} label={ACCOUNT_KIND_LABELS[group.kind]}>
                 {group.accounts.map((account) => (
                   <option key={account.id} value={account.id}>
-                    {account.code} {account.name}
+                    {account.name}
                   </option>
                 ))}
               </optgroup>

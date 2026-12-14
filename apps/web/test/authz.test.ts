@@ -13,7 +13,7 @@ function user(role: UserRole, state: "registered" | "first_owner" = "registered"
 const unregistered: CurrentUser = { email: "someone@example.com", state: "unregistered" };
 
 describe("viewerMayOpen", () => {
-  it("opens 報告, 書き出し and the refusal page, and the pages under them", () => {
+  it("opens 会計帳簿, 書き出し and the refusal page, and the pages under them", () => {
     for (const path of [
       "/reports",
       "/reports/journal",
@@ -51,7 +51,7 @@ describe("proxyDecision", () => {
     }
   });
 
-  it("sends 閲覧 from / to 報告 and refuses the other screens with the role page", () => {
+  it("sends 閲覧 from / to 会計帳簿 and refuses the other screens with the role page", () => {
     const viewer = user("viewer");
     expect(proxyDecision(page("/"), viewer)).toEqual({ kind: "redirect", location: "/reports" });
     expect(proxyDecision(page("/reports/trial-balance"), viewer)).toEqual({ kind: "next" });

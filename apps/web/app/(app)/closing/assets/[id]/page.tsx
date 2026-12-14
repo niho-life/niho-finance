@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import {
+  displayActor,
   formatAmountDisplay,
   formatDate,
   formatDateTime,
@@ -243,7 +244,7 @@ function History({ rows }: { rows: readonly FixedAssetHistoryRow[] }) {
                   <span className="text-right font-bold md:text-left">
                     {OPERATIONS[row.action] ?? "変更"}
                   </span>
-                  <span className="truncate text-[13px] text-muted">{row.actor}</span>
+                  <span className="truncate text-[13px] text-muted">{displayActor(row.actor)}</span>
                   <span className="text-[13px] break-words">{row.reason ?? "—"}</span>
                 </summary>
                 <div className="px-3.5 pb-3">
@@ -313,7 +314,7 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
                 accounts={accounts.map((account) => ({
                   id: account.id,
                   code: account.code,
-                  label: `${account.code} ${account.name}${account.isActive ? "" : "（無効）"}`,
+                  label: `${account.name}${account.isActive ? "" : "（無効）"}`,
                   propertyTaxDefault: propertyTaxDefault(account.code),
                 }))}
                 assetTypes={ASSET_TYPE_OPTIONS}

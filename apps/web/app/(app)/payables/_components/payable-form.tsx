@@ -413,7 +413,8 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
             <option value="">選んでください</option>
             {model.accounts.map((account) => (
               <option key={account.id} value={account.id}>
-                {account.code} {account.name}
+                {account.name}
+                {account.isActive ? "" : "（無効）"}
               </option>
             ))}
           </Select>

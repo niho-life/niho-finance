@@ -203,7 +203,7 @@ export function readingView(input: {
     return { ...emptyView(documentId), state: "empty", message: DESCRIPTION, canRead };
   }
 
-  const heading = `${formatDateTime(proposal.readAt)} · ${proposal.model}`;
+  const heading = formatDateTime(proposal.readAt);
   const notice = reader.invalidReason;
   if (proposal.status === "failed") {
     return {

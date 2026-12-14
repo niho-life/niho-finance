@@ -1,10 +1,13 @@
-import { getRecordsPolicy } from "@niho-finance/db";
+import { getRecordsPolicy, summarizeApiUsage, todayInJapan } from "@niho-finance/db";
 import { dateParts, type CalendarDate } from "@niho-finance/ledger";
+import { estimatedCostPerDocumentNanoUsd, formatUsd } from "@niho-finance/reader";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { POLICY_VERSION, renderPolicyBlocks, type PolicyBlock } from "@/lib/documents/policy";
 import { formatDate } from "@/lib/format";
+import { readerStatus } from "@/lib/reader/config";
+import { japanMonthRange } from "@/lib/reader/month";
 import { PolicyForm } from "./policy-form";
 import { PrintButton } from "./print-button";
 
@@ -91,7 +94,14 @@ const SUPPORTS = [
  * backs the policy, and the whole text with the company and the people filled in, printable.
  */
 export default async function DocumentsPolicyPage() {
-  const policy = await getRecordsPolicy(await db());
+  const prisma = await db();
+  const [policy, usage] = await Promise.all([
+    getRecordsPolicy(prisma),
+    summarizeApiUsage(prisma, { service: "reader", ...japanMonthRange(todayInJapan()) }),
+  ]);
+  const reader = readerStatus();
+  const costPerDocument =
+    reader.model === null ? null : formatUsd(estimatedCostPerDocumentNanoUsd(reader.model));
   const blocks = renderPolicyBlocks({
     company: policy.companyName,
     manager: policy.manager,
@@ -136,6 +146,28 @@ export default async function DocumentsPolicyPage() {
         }}
         representative={policy.representative}
       />
+
+      <section aria-labelledby="document-reading-usage" className="mt-8">
+        <h2 id="document-reading-usage" className="mb-2 text-[15px] font-extrabold">
+          読み取りの利用状況
+        </h2>
+        <ul className="overflow-hidden rounded-card border border-border">
+          <li className="grid gap-x-4 gap-y-0.5 border-b border-border px-3.5 py-2.5 text-[14px] md:grid-cols-[180px_minmax(0,1fr)]">
+            <span className="font-bold">今月の読み取り</span>
+            <span className="num">
+              {usage.count.toLocaleString("ja-JP")} 件 · 約 {formatUsd(usage.costNanoUsd)}
+            </span>
+          </li>
+          <li className="grid gap-x-4 gap-y-0.5 px-3.5 py-2.5 text-[14px] md:grid-cols-[180px_minmax(0,1fr)]">
+            <span className="font-bold">一件あたりの目安</span>
+            <span className="num">
+              {costPerDocument === null
+                ? "読み取りを設定すると表示されます"
+                : `約 ${costPerDocument}`}
+            </span>
+          </li>
+        </ul>
+      </section>
 
       <section aria-labelledby="policy-support" className="mt-8">
         <h2 id="policy-support" className="mb-2 text-[15px] font-extrabold">

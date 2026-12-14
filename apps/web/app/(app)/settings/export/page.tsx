@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
-import { formatPeriod } from "@/lib/format";
+import { displayActor, formatPeriod } from "@/lib/format";
 import { formatDateTime, segmentName } from "../../reports/_lib/format";
 import { JournalExportForm } from "./_components/journal-export-form";
 import { EXPORT_ERRORS, EXPORT_FORMAT_LABELS, EXPORT_KIND_LABELS } from "./labels";
@@ -235,7 +235,7 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
                         {segment}
                       </Td>
                       <Td sm="hide" className="truncate text-[13px] text-muted">
-                        {row.actor}
+                        {displayActor(row.actor)}
                       </Td>
                     </TableRow>
                   );

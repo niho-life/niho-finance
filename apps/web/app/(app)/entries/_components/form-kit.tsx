@@ -150,8 +150,8 @@ export function TaxCategoryOptions({
   );
 }
 
-export function accountLabel(account: { code: string; name: string; isActive: boolean }): string {
-  return `${account.code} ${account.name}${account.isActive ? "" : "（無効）"}`;
+export function accountLabel(account: { name: string; isActive: boolean }): string {
+  return `${account.name}${account.isActive ? "" : "（無効）"}`;
 }
 
 export function partnerLabel(partner: { name: string; isActive: boolean }): string {
