@@ -22,7 +22,7 @@ const spec = readFileSync(
   "utf8",
 );
 
-/** The rows of the first table after `marker`, as [群, 項目…] (the items are joined by `・`). */
+/** The rows of the first table after `marker`, as [群, 項目…]. */
 function tableAfter(marker: string): [string, string[]][] {
   const start = spec.indexOf(marker);
   expect(start, marker).toBeGreaterThanOrEqual(0);
@@ -36,7 +36,7 @@ function tableAfter(marker: string): [string, string[]][] {
       .slice(1, -1)
       .split("|")
       .map((cell) => cell.trim());
-    rows.push([group, items.split("・")]);
+    rows.push([group, items.split("、")]);
   }
   return rows;
 }

@@ -371,7 +371,7 @@ export const draftInvoicesTodo: HomeTodoSource = async (db, today) => {
       badge: String(total),
       tone: "count",
       label: "発行する請求書",
-      href: "/invoices?status=draft",
+      href: "/invoices?type=invoice&status=draft",
     },
   ];
 };

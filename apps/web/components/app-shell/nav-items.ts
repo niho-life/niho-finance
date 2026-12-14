@@ -58,7 +58,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     key: "work",
     label: "業務",
     items: [
-      { key: "invoices", label: "請求", href: "/invoices", match: ["/payables"] },
+      { key: "invoices", label: "請求・見積", href: "/invoices", match: ["/payables"] },
       { key: "payroll", label: "給与", href: "/payroll" },
       { key: "expenses", label: "立替精算", href: "/expenses" },
     ],

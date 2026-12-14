@@ -6,7 +6,7 @@ import {
 } from "@niho-finance/ledger";
 import Link from "next/link";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { formatAmountDisplay, formatDate, formatYenDisplay } from "@/lib/format";
+import { formatAmountDisplay, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { detailHref, documentName } from "./list-query";
 
 const COLUMNS = {
@@ -50,20 +50,22 @@ function StatusText({ row }: { row: InvoiceListRow }) {
 export function InvoicesTable({
   rows,
   listQuery,
+  showSending = false,
 }: {
   rows: readonly InvoiceListRow[];
   /** The list's query, carried to the detail so that 戻る keeps the filters. */
   listQuery: string;
+  showSending?: boolean;
 }) {
   return (
-    <Table label="請求の一覧" minWidth={960}>
+    <Table label="書類一覧" minWidth={960}>
       <TableHead {...COLUMNS}>
         <Th>番号</Th>
         <Th>種別</Th>
         <Th>取引先</Th>
         <Th>件名</Th>
-        <Th>発行日</Th>
-        <Th>期限</Th>
+        <Th>{showSending ? "送付日時" : "発行日"}</Th>
+        <Th>{showSending ? "宛先" : "期限"}</Th>
         <Th align="right">金額（円）</Th>
         <Th align="right">残高（円）</Th>
         <Th>状態</Th>
@@ -99,12 +101,26 @@ export function InvoicesTable({
             <span className="block text-[12px] md:hidden">
               <StatusText row={row} />
             </span>
+            {showSending && row.sentAt ? (
+              <span className="block break-all text-[12px] text-muted md:hidden">
+                {formatDateTime(row.sentAt)}
+                {row.sentTo ? ` · ${row.sentTo}` : ""}
+              </span>
+            ) : null}
           </Td>
           <Td sm="hide" className="num text-[13px]">
-            {formatDate(row.issueDate)}
+            {showSending && row.sentAt ? formatDateTime(row.sentAt) : formatDate(row.issueDate)}
           </Td>
           <Td sm="hide" className="num text-[13px]">
-            {row.docType === "delivery" ? "—" : formatDate(row.dueDate)}
+            {showSending ? (
+              <span className="block truncate" title={row.sentTo ?? undefined}>
+                {row.sentTo || "—"}
+              </span>
+            ) : row.docType === "delivery" ? (
+              "—"
+            ) : (
+              formatDate(row.dueDate)
+            )}
           </Td>
           <Td align="right" className="font-bold">
             {formatYenDisplay(row.total)}

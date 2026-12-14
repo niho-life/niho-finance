@@ -1167,6 +1167,20 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(await ids({ q: "draft", status: "all" })).toEqual([]);
     expect(await ids({}, 2, 2)).toEqual([c.id, b.id]);
     expect(await ids({}, 99, 3)).toEqual([b.id]);
+
+    expect(await ids({ type: "all", status: "sent" })).toEqual([d.id]);
+    expect(await ids({ type: "all", status: "unsent" })).toEqual([a.id, q.id, b.id, e.id]);
+    await markInvoiceSent(prisma, e.id, { sentTo: "paid@example.com" }, options);
+    const sent = await listInvoices(
+      prisma,
+      { type: "all", status: "sent", partner: partner.id },
+      1,
+      { today },
+    );
+    const paidAndSent = sent.rows.find((row) => row.id === e.id);
+    expect(paidAndSent).toMatchObject({ status: "paid", sentTo: "paid@example.com" });
+    expect(paidAndSent?.sentAt).toBeInstanceOf(Date);
+    expect(await ids({ type: "all", status: "unsent" })).toEqual([a.id, q.id, b.id]);
   });
 
   it("records the history of a document in the audit log", async () => {

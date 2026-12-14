@@ -15,11 +15,12 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { db } from "@/lib/data";
 import { formatDate } from "@/lib/format";
+import { CreateInvoiceMenu } from "./_components/create-invoice-menu";
 import { InvoicesFilter } from "./_components/invoices-filter";
 import { InvoicesTable } from "./_components/invoices-table";
 import { invoicesQuery } from "./_components/list-query";
 
-export const metadata: Metadata = { title: "請求" };
+export const metadata: Metadata = { title: "請求・見積" };
 
 /** 請求 (18 §7): 見積書・納品書・請求書, the overdue invoices first, narrowed by the URL. */
 export default async function InvoicesPage({ searchParams }: PageProps<"/invoices">) {
@@ -33,31 +34,18 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
     includeIds: filters.partner ? [filters.partner] : [],
   });
   const narrowed = Boolean(
-    filters.type !== "invoice" || filters.status !== "open" || filters.partner || filters.q,
+    filters.type !== "all" || filters.status !== "active" || filters.partner || filters.q,
   );
   const listQuery = invoicesQuery({ ...filters, page: result.page });
-  const create = (
-    <>
-      <ButtonLink href="/invoices/new?type=invoice" size="sm">
-        請求書を作る
-      </ButtonLink>
-      <ButtonLink href="/invoices/new?type=quote" size="sm">
-        見積書を作る
-      </ButtonLink>
-    </>
-  );
-
   return (
     <>
       <PageHeader
-        title="請求"
+        title="請求・見積"
+        back={{ href: "/", label: "ホーム" }}
         meta={fiscalYear ? `第 ${fiscalYear.no} 期` : undefined}
         actions={
           <>
-            {create}
-            <ButtonLink href="/invoices/new?type=delivery" size="sm">
-              納品書を作る
-            </ButtonLink>
+            <CreateInvoiceMenu list={listQuery} />
             <ButtonLink href="/invoices/settings" size="sm" variant="ghost">
               設定を開く
             </ButtonLink>
@@ -109,11 +97,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
             }
           />
         ) : (
-          <EmptyState
-            title="請求書がありません"
-            description="見積書か請求書から作ります"
-            action={create}
-          />
+          <EmptyState title="書類がありません" action={<CreateInvoiceMenu />} />
         )
       ) : (
         <>
@@ -123,7 +107,11 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
               件だけを出しています。取引先や状態で絞り込んでください
             </p>
           ) : null}
-          <InvoicesTable rows={result.rows} listQuery={listQuery} />
+          <InvoicesTable
+            rows={result.rows}
+            listQuery={listQuery}
+            showSending={filters.status === "sent"}
+          />
           <Pagination
             page={result.page}
             pageCount={result.pageCount}
