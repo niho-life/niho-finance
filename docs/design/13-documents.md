@@ -1,35 +1,35 @@
 # 13. 証憑（S6 の画面仕様）
 
-[05 画面と体験](05-ui-ux.md) §2.4 と [03 法令対応](03-compliance.md) §3 の詳細。S6（Issue #7）で作る「証憑」の画面（受信箱・検索・詳細・紐づけ・無効化・差し替え）、設定の「証憑の規程」、ファイルの保存層（GCS とローカル）、索引簿の書き出し、電子帳簿保存法の文書（事務処理規程・要件対応表・操作説明書）を定めます。読み取り（#18）、請求書 PDF の生成（#16）、証憑 zip の書き出し（S7 #8）、GCS バケットの作成（S8 #9）は範囲外です。
+[05 画面と体験](05-ui-ux.md) §2.6 と [03 法令対応](03-compliance.md) §3 の詳細。証憑のアップロード・保管・検索・詳細・紐づけ・無効化・差し替え、設定の「証憑の規程」、ファイルの保存層、索引簿の書き出し、電子帳簿保存法の文書を定めます。要対応の未処理証憑と帳簿の保管一覧は別の入口にし、原本と台帳の関係は保ちます。
 
 ## 1. 方針と不変条件
 
-- 証憑は電子取引データ（電子帳簿保存法 7 条）の保存庫。ファイル本体は GCS（本番）またはローカルのフォルダ（開発）に置き、`Document` 行がメタデータ（検索の 3 項目・SHA-256・形式・大きさ・保存者・保存日時）を持つ。
-- 追記のみ。`Document` は DELETE できず、`storage_key` / `sha256` / `byte_size` / `mime` は変えられない（S1 のガード）。誤った証憑は「無効」（理由と日時を残し、ファイルも紐づけも残す）、差し替えは新しい行＋ `supersedesId`。無効は戻せない。
+- 証憑は電子取引データ（電子帳簿保存法 7 条）の保存庫。ファイル本体は GCS（本番）またはローカルのフォルダ（開発）に置き、Document 行が検索項目・SHA-256・形式・大きさ・保存者・保存日時を持つ。
+- 追記のみ。Document は削除できず、storage_key / sha256 / byte_size / mime は変えられない。誤った証憑は「無効」（理由と日時を残し、ファイルも紐づけも残す）、差し替えは新しい行と supersedesId で表す。無効は戻せない。
 - 真実性の措置は事務処理規程方式。タイムスタンプは使わない（[03 §3.2](03-compliance.md)）。システム側は SHA-256 の記録・追記のみ・監査ログで規程を裏づける。
-- 検索要件（取引年月日・取引金額・取引先。日付と金額は範囲、2 項目以上の組み合わせ）は v1 から満たす。3 項目は保存時には任意にし、どれかが空のものを「未整理」と呼ぶ。受信箱は「手を入れる必要がある証憑」= 紐づけがないもの、または未整理のもの（無効と、取込の CSV を除く）で、月次で空にする（[07 §2](07-operations.md)、規程 第 10 条）。取込の CSV（S4 の `ImportBatch.documentId`）は、取引が明細の各行（日付・金額・相手）なので未整理にも数えない。
+- 検索要件（取引年月日・取引金額・取引先。日付と金額は範囲、2 項目以上の組み合わせ）は v1 から満たす。3 項目は保存時には任意にし、どれかが空のものは「未整理」とする。未整理または未紐づけの有効な証憑は「要対応 › 記録」に出す。帳簿の証憑一覧には全件・無効・検索結果を保管する。取込 CSV は明細の各行が日付・金額・相手を持つため未整理には数えない。
 - 同じファイル（SHA-256 が同じ）の再アップロードは新しい行を作らず、無効でない既存の証憑に結ぶ。
-- 監査ログの action: `document.create` / `document.update` / `document.link` / `document.unlink` / `document.void` / `document.export` / `records_policy.save`。
-- 金額は税込の整数円（`BigInt`）、日付は暦日。内部の識別子は画面に出さないが、証憑 ID（ULID）だけは索引簿と詳細の脚注に出す。紙の原本（封筒）と電子の証憑を対応づける鍵になるため。
+- 監査ログの action: document.create / document.update / document.link / document.unlink / document.void / document.export / records_policy.save。
+- 金額は税込の整数円、日付は暦日。内部の識別子・SHA-256・読み取りモデル名・費用は通常画面に出さない。必要な証跡は索引 CSV と詳細情報に残す。
 
 ## 2. ルートと殻
 
 | ルート | 画面 |
 | --- | --- |
-| `/documents` | 受信箱 / すべて / 無効（`tab`）。アップロード・検索・一覧 |
-| `/documents/[id]` | 詳細（プレビュー・項目・紐づけ・候補・無効化・差し替え・履歴） |
-| `/settings/documents-policy` | 証憑の規程 |
-| `POST /api/documents/prepare` | 重複の判定と送信先の発行 |
-| `POST /api/documents/complete` | 送信済みファイルの検証と登録 |
-| `PUT /api/documents/upload` | ローカル保存の受け口（保存先がローカルのときだけ） |
-| `GET /api/documents/[id]/file` | ファイル本体（GCS は署名付き URL へ 302、ローカルは本体を返す） |
-| `GET /api/documents/index.csv` | 索引簿 |
+| /record?type=evidence | 証憑を預ける。アップロード・撮影 |
+| /actions?category=record&source=document | 未整理・未紐づけ証憑の作業 |
+| /books?tab=evidence | 証憑のすべて・無効・検索 |
+| /books/evidence/[id] | 証憑詳細 |
+| /settings/documents-policy | 証憑の規程 |
+| POST /api/documents/prepare | 重複の判定と送信先の発行 |
+| POST /api/documents/complete | 送信済みファイルの検証と登録 |
+| PUT /api/documents/upload | ローカル保存の受け口 |
+| GET /api/documents/[id]/file | ファイル本体 |
+| GET /api/documents/index.csv | 索引簿 |
 
-- 左ナビの「証憑」を `/documents` に有効化する。スマホの下タブ中央（カメラ。primary の丸いボタン、名前は「証憑を撮影」）は、押すとカメラが開く。撮った写真は保存され、その証憑の詳細が開く（[10 §1.1](10-settings-and-setup.md)）。スマホの一覧へは、その他 › 証憑から入る。
-- 設定の索引の「証憑の規程」を `/settings/documents-policy` に有効化する（要約は「未制定」か「施行日 yyyy/mm/dd」）。
-- ホームの「やること」の「受信箱の証憑 n 件」は、S7 の差し込み口 `inboxDocumentsTodo` が `countInboxDocuments` で数えて `/documents` へ結ぶ（S7 が先に入ったので S6 で結線した）。
+旧 /documents の未処理タブは要対応へ転送し、tab=all / tab=voided と検索条件は帳簿 › 証憑へ移す。/documents/[id] は同じ ID の帳簿 › 証憑詳細へ転送する。証憑を預ける操作は＋ 記録するから開く。検索項目と条件は転送後も維持する。
 
-## 3. 一覧 `/documents`
+## 3. 帳簿 › 証憑 `/books?tab=evidence`
 
 ### 3.1 アップロード
 
@@ -39,22 +39,24 @@
 - 進捗は一覧の上の小さな表（ファイル名 ・ 状態: 計算中 / 送信中 / 登録中 / 保存済み / 保存済みのファイルと同じ / エラー（理由））。終わったら失敗と重複の行だけ残す。
 - `source` は「撮影」からは `camera`、それ以外は `upload`。`kind` の初期値は CSV → `statement`、それ以外 → `receipt`（詳細で変える）。
 
-### 3.2 タブと検索
+### 3.2 帳簿の一覧と検索
 
-- チップ: 受信箱 (n) / すべて (n) / 無効 (n)。`tab=inbox|all|voided`（既定 `inbox`）。件数は検索条件に関わらず全体。受信箱は「未紐づけ、または紐づけ済みでも未整理（取引年月日・金額・取引先のどれかが空）」で無効を含まない。「すべて」は無効も含む。
-- 検索（GET フォーム。URL の検索パラメータが正で、再読み込みや共有で同じ結果になる）: 取引年月日の範囲（`from` `to`）、金額の範囲（`amountMin` `amountMax`。3 桁区切り可）、取引先（`partner`: 文字。取引先マスタの名前と自由入力の取引先名の部分一致。datalist に有効な取引先）、種別（`kind`）、キーワード（`q`: ファイル名・メモ・取引先名の部分一致）、`page`。select の変更で自動送信（小さな client component）、「検索」ボタンでも送れる。「条件を消す」。
-- 条件は AND。未整理（日付や金額が空）の証憑は、その項目に条件があるときは出ない。
-- 結果の上に「n 件」と「索引簿を書き出す」（`/api/documents/index.csv` に同じ条件を付けたリンク）。
+帳簿 › 証憑のタブは すべて / 無効。未整理・未紐づけだけを片付ける作業は要対応 › 記録に置く。タブの URL は tab=all|voided（既定 all）。件数は検索条件に関わらず全体。
+
+- 検索（GET フォーム。URL の検索パラメータが正）: 取引年月日の範囲（from / to）、金額の範囲（amountMin / amountMax）、取引先（partner）、種別（kind）、キーワード（q: ファイル名・メモ・取引先名）、page。条件は AND。「条件を消す」で全件に戻す。条件は検索結果・索引簿の書き出しへ引き継ぐ。
+- 未整理（日付・金額・取引先のどれかが空）の証憑は、その項目に条件があるときは結果に出ない。
+- 結果の上に n 件と「索引簿を書き出す」を置く。
+- 未整理・未紐づけ証憑の同額・近い日付候補を行としてまとめるかどうかは 15 §2 の候補規則に従う。保管一覧で候補だけを出す場合も、自動紐づけはしない。
 
 ### 3.3 表
 
 - PC の列: 取引年月日 ・ 種別 ・ 取引先 ・ 金額（円） ・ ファイル ・ 紐づけ ・ 状態。行全体が詳細へのリンク（キーボードで到達できる）。
 - 未整理（日付・金額・取引先のどれかが空）は、その空の列に「未整理」（muted）。紐づけは「仕訳 n · 明細 m」（0 のものは出さない）か「—」。状態は 未紐づけ / 紐づけ済み / 無効（理由）。無効の行は muted。
-- 並び: 受信箱は保存日時の降順。すべて・無効は取引年月日の降順（空は先頭）、同日は保存日時の降順。50 件ごとに「前へ / 次へ」。
+- 並び: 帳簿のすべて・無効は取引年月日の降順（空は先頭）、同日は保存日時の降順。50 件ごとに「前へ / 次へ」。要対応の作業順は [05 §2.2](05-ui-ux.md) に従う。
 - スマホは 2 段: ファイル名・取引年月日 / 取引先・金額。
-- 空のとき: 受信箱「受信箱は空です。すべてのタブで検索できます」、すべて「証憑がありません。領収書や請求書をアップロードするか、スマホで撮影します」。
+- 空のとき: 要対応「記録する証憑はありません」、すべて「証憑がありません。領収書や請求書をアップロードするか、スマホで撮影します」。
 
-## 4. 詳細 `/documents/[id]`
+## 4. 詳細 `/books/evidence/[id]`
 
 - PageHeader: 題名はファイル名（なければ種別）、meta に「領収書 · 2026/11/07 10:12 に owner が保存 · 撮影」。戻るは一覧へ。
 - 状態の帯（該当するものだけ）: 「無効（2026/11/08 · 理由: …）」。「差し替え済み → （新しいファイル名）」（リンク）。差し替え後の側には「（元のファイル名）の差し替え」（リンク）。
@@ -62,11 +64,12 @@
 - 配置: PC は 2 列（左にプレビュー、右 380px に項目と操作）。スマホは縦（プレビューは高さ 50vh まで）。
 - プレビュー: 画像は `<img>`、PDF は `<iframe>`、それ以外（HEIC・CSV）は「この形式はプレビューできません」。下に「ファイルを開く」（新しいタブ。`/api/documents/[id]/file`）、大きさ、形式を表示する。SHA-256 と証憑 ID は「保存・読み取り情報」に畳み、監査・検索に必要な値を残す。
 - 項目（一覧の中の直接編集と同じ部品。blur / Enter で保存、右上に 保存中 / 保存済み / エラー）: 種別（select）、取引年月日（date）、金額（`MoneyInput`。0 以上）、取引先（select: 有効な取引先＋「その他（名前を入力）」）、取引先名（「その他」のときだけ。文字）、登録番号（T + 13 桁。形式と検査用数字を検証）、メモ。無効の証憑は読み取り専用で、帯に「無効にした証憑は変えられません。正しいファイルは新しい証憑として保存します」（無効の証憑は差し替えられない）。
-- 紐づけ: 「取込 · 架空カード · 2026/11/01 – 2026/11/30 · 12 件」（`/imports/[id]` へのリンク。取込の CSV のとき。外せない）、「仕訳 No. 12 · 2026/11/05 · クラウドサービス利用料 · 1,650」（`/entries/[id]` へのリンク）、「明細 架空カード · 2026/11/07 · AMAZON · 3,980」、「請求書 INV-2026-0001」。各行に「外す」（ConfirmDialog。理由なし）。
-- 候補「同じ金額・近い日付」: 金額があるとき、|金額| が同じで日付が取引年月日 ±7 日（取引年月日が空なら保存日の 30 日前〜保存日）の 明細（未処理を先に、登録済みも）と 仕訳（登録済み。反対仕訳と取消済みを除く。金額は借方合計）を各 10 件まで、日付の近い順。すでに紐づく相手は除き、ほかの証憑（無効を除く）がすでに紐づく相手は「証憑あり」と示して後ろに並べる。行に「紐づける」（primary・sm）。
+- 紐づけ: 「取込 · 架空カード · 2026/11/01 – 2026/11/30 · 12 件」（`/imports/[id]` へのリンク。取込の CSV のとき。外せない）、「仕訳 No. 12 · 2026/11/05 · クラウドサービス利用料 · 1,650」（`/books/transactions/[id]` へのリンク）、「明細 架空カード · 2026/11/07 · AMAZON · 3,980」、「請求書 INV-2026-0001」。各行に「外す」（ConfirmDialog。理由なし）。
+- 要対応で明細と一緒に候補表示する条件・日付の意味は [15 §2](15-statements.md) に統一する。証憑の取引年月日と明細の取引日を比べ、決済日・引落日は別扱いにする。候補を確定するのは利用者で、自動で紐づけない。
+- 詳細の候補一覧には通常候補と参考候補を分けて表示する。名称差や ±3 日を超える日付差は、差分が見える形で優先度を下げる。「明細をすべて見る」から期間外の明細や手数料・合算・分割がある明細も人が選べる。
 - 金額が空のとき（撮ったばかりの領収書）: 候補「近い日付の未処理の明細」として、取引年月日 ±7 日（空なら保存日の 7 日前〜翌日）の未処理の明細を金額を問わず日付の近い順に 10 件出す（仕訳は出さない）。見出しの下に「金額を入れると、同じ金額の明細と取引に絞り込めます」。紐づけると日付・金額が明細から埋まる。これで「カメラのタブ → 撮影 → 紐づける」の 3 操作で明細に結べる（受け入れ条件）。
 - 紐づけると、証憑の取引年月日・金額・取引先が空なら相手から埋める（明細: 日付と |金額|、振込人名があれば取引先名。仕訳: 日付と借方合計、行の取引先が 1 つならその取引先）。埋めた項目は `document.update` として別に監査ログに残る。
-- 「この証憑から取引を登録」（secondary。無効の証憑には出さない）: `/entries/new` に証憑 ID を渡す。保存済みの証憑項目を読み取り提案より優先し、保存済みの値がない項目には、初期選択できる読み取り値（取引年月日・金額・取引先・メモ）を渡す。取引先は登録済みなら ID、未登録なら候補名を表示し、登録は自動で行わない。単一税率の推定税区分と登録番号の有無も手がかりとして渡す。利用者が収入・支出フォームで内容を確認・編集して取引を登録する。
+- 「この証憑から取引を登録」（secondary。無効の証憑には出さない）: `/record?type=expense` に証憑 ID を渡す。保存済みの証憑項目を読み取り提案より優先し、保存済みの値がない項目には、初期選択できる読み取り値（取引年月日・金額・取引先・メモ）を渡す。取引先は登録済みなら ID、未登録なら候補名を表示し、登録は自動で行わない。単一税率の推定税区分と登録番号の有無も手がかりとして渡す。利用者が収入・支出フォームで内容を確認・編集して取引を登録する。
 - 証憑から登録した取引は、同じトランザクション内で仕訳・証憑の紐づけ・証憑の取引年月日・金額・取引先・メモを確定する。取引の値を証憑に反映し、変更があれば `document.update`、紐づけは `document.link` として監査ログに残す。読み取り自体は証憑項目や帳簿を変更しない。明細から計上する確認画面は既存の `ExpenseReview` を使う。
 - 「無効にする」（ghost・文字色 danger）→ ConfirmDialog（`variant: "danger"`）: 理由（必須・200 字）。「紐づけは残り、検索にも理由つきで出ます。ファイルは消えません」。ボタンは「無効にする」。終わったら同じページに留まり帯が出る。
 - 「差し替える」→ ダイアログ: 理由（必須）とファイル（1 つ）。送信の流れは §3.1 と同じで、`complete` に `supersedesId` と `reason` を渡す。新しい証憑は元の項目（種別・取引年月日・金額・取引先・登録番号・メモ）と紐づけを引き継ぎ、元は「差し替え: 理由」で無効になる。終わったら新しい証憑へ移動。
@@ -95,7 +98,7 @@
 - `POST /api/documents/prepare` `{ sha256, mime, byteSize, originalName, source }` → `{ kind: "duplicate", documentId }`（無効でない同じ SHA-256 がある）| `{ kind: "upload", key, url, method: "PUT", headers, mime, expiresAt }`（`mime` は正規化した形式。PUT の `Content-Type` と `complete` の `mime` に使う）。形式・大きさ・ファイル名（200 字）の検査はここで行い、違反は 400。
 - `POST /api/documents/complete` `{ key, sha256, mime, byteSize, originalName, source, kind?, supersedesId?, reason?, link?: { kind, id } }` → `{ documentId, duplicate }`。サーバーは `stat` で大きさ、`read` で SHA-256 と先頭バイトを確かめ（合わなければ 400。オブジェクトはそのまま）、`registerDocument`（`supersedesId` があれば `replaceDocument`、`link` があれば同じトランザクションで `linkDocument`）を呼ぶ。
 - `GET /api/documents/[id]/file` → GCS は 302、ローカルは本体。`Cache-Control: private, no-store`、`Content-Disposition: inline; filename*=UTF-8''…`、`X-Content-Type-Options: nosniff`。無効の証憑も開ける。見つからなければ 404。
-- `GET /api/documents/index.csv?tab&from&to&amountMin&amountMax&partner&kind&q` → `text/csv; charset=utf-8`、先頭に BOM、CRLF。列: 証憑ID, 取引年月日, 取引金額, 取引先, 登録番号, 種別, 状態, 無効の理由, 仕訳番号（`第1期 No.12 / 第1期 No.15`）, 明細（`架空カード 2026/11/07 3,980 / …`）, ファイル名, 形式, SHA-256, 保存日時, 保存者, メモ。`tab` の既定は `all`。監査ログ `document.export`（after に条件と件数）。
+- `GET /api/documents/index.csv?tab&from&to&amountMin&amountMax&partner&kind&q` → `text/csv; charset=utf-8`、先頭に BOM、CRLF。列: 証憑ID, 取引年月日, 取引金額, 取引先, 登録番号, 種別, 状態, 無効の理由, 仕訳番号（`第1期 No.12 / 第1期 No.15`）, 明細（`架空カード 2026/11/07 3,980 / …`）, ファイル名, 形式, SHA-256, 保存日時, 保存者, メモ。`tab` は `all` または `voided`。監査ログ `document.export`（after に条件と件数）。
 - 同一オリジンの fetch だけを受ける: `POST` は `Content-Type: application/json` 以外を 415、`Sec-Fetch-Site: cross-site` を 403。認証は S8 の IAP（ローカルは無認証）。
 - 失敗は `{ error: "利用者向けの文" }` と 4xx。想定外は 500 と汎用の文。
 
@@ -110,7 +113,7 @@
 ### 8.2 `packages/ledger/src/documents.ts`（純粋）
 
 - `DOCUMENT_KINDS` / `DOCUMENT_KIND_LABELS`（領収書 / 受領した請求書 / 発行した請求書の写し / 契約書 / 明細書 / その他）、`DOCUMENT_SOURCES` / `DOCUMENT_SOURCE_LABELS`（アップロード / 撮影 / メール / Stripe / 生成）、`DOCUMENT_STATUSES` / `DOCUMENT_STATUS_LABELS`（未紐づけ / 紐づけ済み / 無効）、`DOCUMENT_LINK_KINDS`（`journal_entry` / `wallet_transaction` / `invoice`）と `DOCUMENT_LINK_KIND_LABELS`（仕訳 / 明細 / 請求書）、`DOCUMENT_AUDIT_ACTION_LABELS`（§1 の action → 保存 / 変更 / 紐づけ / 紐づけを外す / 無効 / 索引簿の書き出し / 規程の保存）。
-- `DOCUMENT_TABS` / `DOCUMENT_TAB_LABELS`（受信箱 / すべて / 無効）、`isUnsortedDocument({ txnDate, amount, partnerId, partnerName })`（未整理の定義）。
+- `DOCUMENT_TABS` / `DOCUMENT_TAB_LABELS`（すべて / 無効）。要対応の作業対象は別の集計条件、`isUnsortedDocument({ txnDate, amount, partnerId, partnerName })`（未整理の定義）。
 - `DOCUMENT_CANDIDATE_WINDOW_DAYS = 7`、`DOCUMENT_UNDATED_CANDIDATE_DAYS = 30`、`DOCUMENT_CANDIDATE_LIMIT = 10`、`DOCUMENT_MAX_BYTES = 20 * 1024 * 1024`、`ACCEPTED_DOCUMENT_MIMES`、`normalizeDocumentMime(type, filename)`（受け付けない形式は `null`。`image/jpg` や Android の CSV の別名も受ける）、`extensionForMime(mime)`、`isPreviewableMime(mime)`。
 - `toCsv(rows)`（RFC 4180 の引用、CRLF、先頭 BOM。`=` `+` `-` `@` などで始まる文字のセルは式として解釈されないよう引用して `'` を付ける）、`DOCUMENT_INDEX_COLUMNS`、`documentIndexCells(row)`（1 行分のセル。取引金額は区切りなしの整数、保存日時は JST の `yyyy/mm/dd hh:mm:ss`）。
 - テスト: ラベルの網羅、CSV の引用（カンマ・引用符・改行・先頭の `=`）、MIME の正規化と拡張子。
@@ -126,11 +129,11 @@
 | `updateDocument(db, input, { actor })` | 種別・取引年月日・金額（0 以上）・取引先 ID（存在と有効を確認。入ると取引先名は消す）・取引先名・登録番号・メモ。省略した項目は変えない。無効は拒否。変更がなければ書かない。`document.update`（before / after） |
 | `voidDocument(db, { id, reason }, { actor })` | `status = voided`、`voidedAt`、`voidReason`。紐づけは残す。二重の無効化は拒否。`document.void`（reason） |
 | `replaceDocument(db, { id, replacement, reason }, { actor })` | 1 トランザクション: 新しい行（`supersedesId = id`。元の項目を引き継ぎ、`replacement` にある項目はそれを優先）→ 紐づけを複製（それぞれ `document.link`）→ メール添付との関連も新しい証憑へ移し、メール原本の監査履歴に残す → 元を無効（理由「差し替え: …」）。元が無効なら拒否。同じ SHA-256 の重複判定は `registerDocument` と同じ。戻り値は新しい証憑 |
-| `linkDocument(db, { kind, id, documentId }, { actor })` | 対象（仕訳 / 明細 / 請求書）の存在を確認し `DocumentLink` を作る。`inbox` → `linked`。空の項目を相手から埋める（§4）。すでにあれば何もしない。無効は拒否。`document.link`（after: 対象の要約） |
-| `unlinkDocument(db, { kind, id, documentId }, { actor })` | 行を消し、紐づけが 0 になったら `linked` → `inbox`。`document.unlink`（before: 対象の要約） |
+| `linkDocument(db, { kind, id, documentId }, { actor })` | 対象（仕訳 / 明細 / 請求書）の存在を確認し `DocumentLink` を作る。`unlinked` → `linked`。空の項目を相手から埋める（§4）。すでにあれば何もしない。無効は拒否。`document.link`（after: 対象の要約） |
+| `unlinkDocument(db, { kind, id, documentId }, { actor })` | 行を消し、紐づけが 0 になったら `linked` → `unlinked`。`document.unlink`（before: 対象の要約） |
 | `listDocumentLinks(db, { kind, id })` | 対象に紐づく証憑（無効も理由つきで）。`entries/[id]` と S5 の行が使う |
 | `searchDocuments(db, filters, { page, pageSize = 50 })` | §3.2 の条件。`{ rows, total, page, pageSize }`。行: id・種別・取引年月日・金額・取引先名・ファイル名・形式・状態・無効の理由・紐づけの件数（仕訳 / 明細 / 請求書）・保存日時 |
-| `countDocuments(db)` / `countInboxDocuments(db)` | タブの件数 `{ inbox, all, voided }` / ホーム用。受信箱は §3.2 の定義 |
+| `countDocuments(db)` | 帳簿のタブ件数 `{ all, voided }`。要対応は action center の source data から集計する |
 | `attachImportBatchDocument(db, { batchId, documentId }, { actor })` / `findImportBatchDocument(db, batchId)` | 取込の CSV を証憑にして `ImportBatch.documentId` を結び、`fileBytes` を空にする。証憑は紐づけ済みになり、空の日付は明細の最終日、空の取引先は口座名で埋める（`document.update`）。差し替えでは新しい証憑に移る |
 | `getDocumentFile(db, id)` | `GET /api/documents/[id]/file` が使う保存先・形式・ファイル名（無効も） |
 | `getDocumentDetail(db, id)` | 項目・取引先名・紐づけ（仕訳: 期・No.・日付・摘要・金額・状態。明細: 口座・日付・金額・摘要・状態。請求書: 番号）・差し替えの前後（id・ファイル名）・履歴（監査ログの at / actor / action / reason / before / after） |
@@ -152,11 +155,11 @@
 - S5（#6）: `linkDocument` / `unlinkDocument` / `listDocumentLinks` / `findLinkCandidates`。明細からのアップロードは `Uploader`（`_components/uploader.tsx`）に `link={{ kind: "wallet_transaction", id }}` を渡すと `complete` で同時に紐づく。
 - #16 請求: `registerDocument({ source: "generated", kind: "invoice_out" })` と `kind: "invoice"` の紐づけ。
 - #18 読み取り: `updateDocument` と `Document.extraction`。詳細の項目の欄に「提案」を足す。
-- S7（#8）: ホームの「やること」（`inboxDocumentsTodo` → `countInboxDocuments`）と書き出しの証憑一式（`buildDocumentsArchive` の `fetchFile` → `getDocumentStorage().read`）は S6 で結線済み。zip は今はメモリ上で作るので、年に数百件・1 件 1 MB を超える量になったら書き出しを分割するかストリームにする。
+- S7（#8）: ホームの「要対応の要約」と書き出しの証憑一式（`buildDocumentsArchive` の `fetchFile` → `getDocumentStorage().read`）は S6 で結線済み。zip は今はメモリ上で作るので、年に数百件・1 件 1 MB を超える量になったら書き出しを分割するかストリームにする。
 
 ## 10. 文書
 
-- `docs/ops/electronic-records-policy.md`: 事務処理規程の雛形（国税庁の「法人の例」に、このシステムの無効化・差し替え・監査ログ・受信箱を当てはめたもの）。実物（商号と責任者を入れて制定したもの）は設定 › 証憑の規程 に保存し、印刷したものを非公開側に置く。
+- `docs/ops/electronic-records-policy.md`: 事務処理規程の雛形（国税庁の「法人の例」に、このシステムの無効化・差し替え・監査ログ・要対応を当てはめたもの）。実物（商号と責任者を入れて制定したもの）は設定 › 証憑の規程 に保存し、印刷したものを非公開側に置く。
 - `docs/ops/electronic-records-compliance.md`: 要件対応表（施行規則 → 機能 → 証跡）と、システム関係書類（概要書・仕様書・操作説明書・事務手続書類）の所在。
 - `docs/ops/documents-operations.md`: 操作説明書（アップロード・整理・紐づけ・無効化・差し替え・索引簿・月次の手順）。
 - `docs/ops/README.md`: 運用文書の索引。
@@ -165,7 +168,7 @@
 
 Issue #7 の条件に加えて:
 
-- バケットを設定しない（ローカル保存の）状態で GCS なしに、アップロード → 受信箱 → 詳細 → 紐づけ → 索引簿の書き出しまで通る。
+- バケットを設定しない（ローカル保存の）状態で GCS なしに、アップロード → 要対応 → 証憑詳細 → 紐づけ → 索引簿の書き出しまで通る。
 - 同じファイルを 2 回アップロードすると 2 回目は送信されず、既存の証憑が開く。
 - 無効にした証憑が「すべて」「無効」で理由つきで出て、項目は変えられず、ファイルは開ける。
 - 候補の「紐づける」で証憑の空の項目が相手から埋まり、監査ログに `document.link` と `document.update` が残る。
@@ -174,9 +177,9 @@ Issue #7 の条件に加えて:
 
 ## 10. 読み取り後の経費確認
 
-受信箱で自動読み取りの準備中、処理中、失敗と提案の状態を確認する。証憑の詳細で原本と提案を確認し、取引年月日と金額が得られれば明細・仕訳の候補を探す。候補が複数ある場合は経理担当者が確認する。
+要対応で自動読み取りの準備中、処理中、失敗と提案の状態を確認する。証憑の詳細で原本と提案を確認し、取引年月日と金額が得られれば明細・仕訳の候補を探す。候補が複数ある場合は経理担当者が確認する。発生日が締め前の期間にある「明細待ち」は月次・決算の締め確認にも表示し、既存仕訳への紐づけ、支払済みとして発生日で記録、未決済として未払計上、または理由つきの非計上として解決する。締め済みの期間なら、締めを戻す手順を案内し、別の月へ自動で計上しない。
 
-経理担当者が明細・科目・税区分を指定して「明細から計上する」を押した時点で、証憑項目、明細の登録、仕訳、証憑の紐づけをまとめて保存する。現在の証憑に紐づけ済みの未処理支出明細も、この確認フォームの選択肢に含める（候補一覧には二重に出さない）。登録済みの取引には原本を付ける。現金や役員立替などは既存の支出入力を使う。支払明細がまだ届かない証憑は受信箱に残し、未払請求書は支払予定へ渡す。
+経理担当者が明細・科目・税区分を指定して「明細から計上する」を押した時点で、証憑項目、明細の登録、仕訳、証憑の紐づけをまとめて保存する。現在の証憑に紐づけ済みの未処理支出明細も、この確認フォームの選択肢に含める（候補一覧には二重に出さない）。登録済みの取引には原本を付ける。現金や役員立替などは既存の支出入力を使う。支払明細がまだ届かない証憑は「明細待ち」に置き、未払請求書は支払予定へ渡す。税区分は証憑の取引年月日に基づいて提案し、利用者が確認して確定する。
 
 ## 11. メール転送
 
