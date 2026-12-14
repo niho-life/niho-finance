@@ -157,6 +157,10 @@ function toCompanySettings(row: Company): CompanySettings {
   };
 }
 
+function companyAuditSnapshot({ invoiceSealImage, ...settings }: Company) {
+  return settings;
+}
+
 function companyData(input: CompanyInput) {
   const data = companyInputSchema.parse(input);
   return {
@@ -202,7 +206,7 @@ export async function createCompany(
       action: "company.create",
       entity: "company",
       entityId: row.id,
-      after: row,
+      after: companyAuditSnapshot(row),
     });
     return toCompanySettings(row);
   });
@@ -239,8 +243,8 @@ export async function updateCompany(
       action: "company.update",
       entity: "company",
       entityId: row.id,
-      before: current,
-      after: row,
+      before: companyAuditSnapshot(current),
+      after: companyAuditSnapshot(row),
     });
     return toCompanySettings(row);
   });

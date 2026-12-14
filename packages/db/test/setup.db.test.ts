@@ -211,12 +211,26 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       updateCompany(prisma, { ...COMPANY, foundedOn: "2026-11-05" }, { actor }),
     );
     expect(foundedOn).toMatchObject({ field: "foundedOn" });
-    const renamed = await updateCompany(
-      prisma,
-      { ...COMPANY, representative: "代表取締役 架空 花子" },
-      { actor },
-    );
-    expect(renamed.representative).toBe("代表取締役 架空 花子");
+    const company = await prisma.company.findFirstOrThrow();
+    const seal =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=";
+    const representative = "代表取締役 架空 花子";
+    await prisma.company.update({ where: { id: company.id }, data: { invoiceSealImage: seal } });
+    try {
+      const renamed = await updateCompany(prisma, { ...COMPANY, representative }, { actor });
+      expect(renamed.representative).toBe(representative);
+      const log = await prisma.auditLog.findFirstOrThrow({
+        where: {
+          entityId: company.id,
+          action: "company.update",
+          after: { path: ["representative"], equals: representative },
+        },
+      });
+      expect(log.before).not.toHaveProperty("invoiceSealImage");
+      expect(log.after).not.toHaveProperty("invoiceSealImage");
+    } finally {
+      await prisma.company.update({ where: { id: company.id }, data: { invoiceSealImage: null } });
+    }
   });
 
   it("Step 3 creates the standard data once (idempotent)", async () => {
