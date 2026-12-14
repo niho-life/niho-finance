@@ -935,6 +935,7 @@ model Invoice {
   /// Per type and fiscal year (e.g. INV-2026-0001). Never changes on reissue
   number               String
   partnerId            String         @map("partner_id")
+  recipientContactName String?        @map("recipient_contact_name")
   issueDate            DateTime       @map("issue_date") @db.Date
   dueDate              DateTime?      @map("due_date") @db.Date
   title                String?
@@ -952,7 +953,7 @@ model Invoice {
   /// 備考 printed on the document
   note                 String?
   issuerSnapshot       Json?          @map("issuer_snapshot")
-  /// Recipient (name, address) copied on issue
+  /// Recipient (name, address and contact name) copied on issue
   recipientSnapshot    Json?          @map("recipient_snapshot")
   status               InvoiceStatus  @default(draft)
   /// Converted from (quote → delivery → invoice), or the preceding quote of a revision.

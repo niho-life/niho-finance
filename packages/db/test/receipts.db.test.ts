@@ -231,6 +231,45 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
     expect(page.rows.find((item) => item.id === invoice.id)?.receipt?.number).toBe("RC-2067-0001");
   });
 
+  it("inherits, overrides and clears the recipient contact on each receipt", async () => {
+    const invoice = await paid({ recipientContactName: "架空請求担当" });
+    const section = await getInvoiceReceipts(prisma, invoice.id, { today: TODAY });
+    expect(section?.defaults.recipientContactName).toBe("架空請求担当");
+
+    const inherited = await issueOn(invoice.id);
+    expect((await getReceiptPdfData(prisma, invoice.id))?.recipient.contactName).toBe(
+      "架空請求担当",
+    );
+    await voidReceipt(prisma, inherited.id, { reason: "担当者の変更" }, options);
+
+    const overridden = await issueReceipt(
+      prisma,
+      invoice.id,
+      { issueDate: TODAY, recipientContactName: "　架空入金担当 " },
+      { ...options, today: TODAY },
+    );
+    expect((await getReceiptPdfData(prisma, invoice.id))?.recipient.contactName).toBe(
+      "架空入金担当",
+    );
+    const audit = await prisma.auditLog.findFirst({
+      where: { entityId: overridden.id, action: "receipt.issue" },
+    });
+    expect(audit?.after).toMatchObject({ recipientSnapshot: { contactName: "架空入金担当" } });
+    await voidReceipt(prisma, overridden.id, { reason: "担当者名の削除" }, options);
+
+    await issueReceipt(
+      prisma,
+      invoice.id,
+      { issueDate: TODAY, recipientContactName: null },
+      { ...options, today: TODAY },
+    );
+    expect((await getReceiptPdfData(prisma, invoice.id))?.recipient.contactName).toBeNull();
+    const previous = await getReceiptPdfData(prisma, invoice.id, { receiptId: overridden.id });
+    expect(previous?.recipient.contactName).toBe("架空入金担当");
+    const invoiceDetail = await getInvoiceDetail(prisma, invoice.id, { today: TODAY });
+    expect(invoiceDetail?.recipient.contactName).toBe("架空請求担当");
+  });
+
   it("checks the issue date: after the last payment, not after today, in a fiscal year", async () => {
     const invoice = await paid();
     expect(settingsError(await rejectionOf(issueOn(invoice.id, "2067-06-19")))).toEqual({
@@ -374,7 +413,11 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
     const after = await getReceiptPdfData(prisma, invoice.id);
     expect(after?.issuer).toEqual(before?.issuer);
     expect(after?.issuer.name).toBe(company.name);
-    expect(after?.recipient).toEqual({ name: "架空受領株式会社", address: "架空県架空市 1-2-3" });
+    expect(after?.recipient).toEqual({
+      name: "架空受領株式会社",
+      address: "架空県架空市 1-2-3",
+      contactName: null,
+    });
     expect(after).toMatchObject({
       receipt: { id: receipt.id, amount: 110_000n },
       invoice: { id: invoice.id, number: invoice.number, title: "架空アプリの保守" },

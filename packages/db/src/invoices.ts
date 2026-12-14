@@ -217,6 +217,7 @@ export interface InvoiceIssuerSnapshot {
 export interface InvoiceRecipientSnapshot {
   name: string;
   address: string | null;
+  contactName: string | null;
 }
 
 /** Internal (recurring invoices and receipts): the JSON of a column. */
@@ -269,7 +270,11 @@ export function issuerAuditSnapshot({ sealImage, ...issuer }: InvoiceIssuerSnaps
 export function readRecipientSnapshot(
   value: Prisma.JsonValue | null,
 ): InvoiceRecipientSnapshot | null {
-  return isRecord(value) ? (value as unknown as InvoiceRecipientSnapshot) : null;
+  if (!isRecord(value)) return null;
+  return {
+    ...(value as unknown as InvoiceRecipientSnapshot),
+    contactName: typeof value.contactName === "string" ? value.contactName : null,
+  };
 }
 
 /** The stored 振込先 (`Company.bankAccountForInvoice`), normalized; `null` when none. */
@@ -857,6 +862,7 @@ export interface InvoiceRecipientView {
   partnerId: string;
   name: string;
   address: string | null;
+  contactName: string | null;
   /** The partner's email: the default destination of 送付済みにする. */
   email: string | null;
   partnerIsActive: boolean;
@@ -1135,6 +1141,7 @@ export async function getInvoiceDetail(
     partnerId: row.partnerId,
     name: recipientCopy?.name ?? row.partner.name,
     address: recipientCopy ? recipientCopy.address : row.partner.address,
+    contactName: row.issuedAt ? (recipientCopy?.contactName ?? null) : row.recipientContactName,
     email: row.partner.email,
     partnerIsActive: row.partner.isActive,
   };
@@ -1478,6 +1485,7 @@ export interface InvoiceLineFormValues {
 export interface InvoiceDraftFormValues {
   docType: InvoiceDocType;
   partnerId: string;
+  recipientContactName: string;
   title: string;
   issueDate: string;
   dueDate: string;
@@ -1524,6 +1532,10 @@ export async function loadInvoiceDraftInput(
     values: {
       docType: row.docType,
       partnerId: row.partnerId,
+      recipientContactName:
+        (row.issuedAt
+          ? readRecipientSnapshot(row.recipientSnapshot)?.contactName
+          : row.recipientContactName) ?? "",
       title: row.title ?? "",
       issueDate: fromDbDate(row.issueDate),
       dueDate: dueDate ?? "",
@@ -1773,6 +1785,7 @@ export async function getInvoiceSettings(db: Db): Promise<InvoiceSettings> {
 
 interface DraftFields {
   partnerId: string;
+  recipientContactName?: string | null;
   title: string | null;
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
@@ -1930,6 +1943,7 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
   });
   return {
     partnerId: partner.id,
+    recipientContactName: data.recipientContactName ?? null,
     title: data.title,
     issueDate: toDbDate(data.issueDate),
     dueDate: docType === "delivery" || data.dueDate === null ? null : toDbDate(data.dueDate),
@@ -2025,6 +2039,7 @@ function assertDraft(row: Invoice, notDraft: { issued: string; void: string }): 
 
 const BODY_KEYS = [
   "partnerId",
+  "recipientContactName",
   "title",
   "issueDate",
   "dueDate",
@@ -2052,7 +2067,13 @@ export async function updateInvoiceDraft(
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
     assertDraft(current, { issued: ISSUED_NOT_EDITABLE, void: VOID_NOT_EDITABLE });
-    const body = await draftBody(tx, current.docType, data);
+    const body = await draftBody(tx, current.docType, {
+      ...data,
+      recipientContactName:
+        data.recipientContactName === undefined && data.partnerId === current.partnerId
+          ? current.recipientContactName
+          : data.recipientContactName,
+    });
     const pick = (row: Record<string, unknown>) =>
       Object.fromEntries(BODY_KEYS.map((key) => [key, row[key]]));
     if (stableJson(pick(current)) === stableJson(pick(body))) return toRecord(current);
@@ -2185,6 +2206,7 @@ export async function issueInvoice(
     const recipientSnapshot: InvoiceRecipientSnapshot = {
       name: partner.name,
       address: partner.address,
+      contactName: current.recipientContactName,
     };
 
     let journalEntryId: string | null = null;

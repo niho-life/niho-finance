@@ -349,7 +349,11 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       qualified: false,
       bankAccount: null,
     });
-    expect(row.recipientSnapshot).toEqual({ name: "架空デザイン合同会社", address: null });
+    expect(row.recipientSnapshot).toEqual({
+      name: "架空デザイン合同会社",
+      address: null,
+      contactName: null,
+    });
 
     const entry = await prisma.journalEntry.findUniqueOrThrow({
       where: { id: result.journalEntryId ?? "" },
@@ -488,6 +492,9 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       prisma.$executeRaw`UPDATE "invoice" SET "total" = 1 WHERE "id" = ${result.id}`,
     ).rejects.toThrow(/its body is immutable/);
     await expect(
+      prisma.$executeRaw`UPDATE "invoice" SET "recipient_contact_name" = '架空担当' WHERE "id" = ${result.id}`,
+    ).rejects.toThrow(/its body is immutable/);
+    await expect(
       prisma.$executeRaw`UPDATE "invoice" SET "status" = 'draft' WHERE "id" = ${result.id}`,
     ).rejects.toThrow(/cannot go back to draft/);
     await expect(
@@ -552,6 +559,35 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(
       settingsError(await rejectionOf(issueInvoice(prisma, draft.id, options))).message,
     ).toMatch(/無効の書類は発行できません/);
+  });
+
+  it("records edits and removal of the addressee contact without other changes", async () => {
+    const input = draftInput({ docType: "quote" });
+    const draft = await createInvoiceDraft(prisma, input, options);
+    await updateInvoiceDraft(
+      prisma,
+      draft.id,
+      { ...input, recipientContactName: "　架空受付 " },
+      options,
+    );
+    expect((await loadInvoiceDraftInput(prisma, draft.id))?.values.recipientContactName).toBe(
+      "架空受付",
+    );
+    await updateInvoiceDraft(prisma, draft.id, input, options);
+    const view = { today: "2051-06-15" } as const;
+    expect(await getInvoiceDetail(prisma, draft.id, view)).toMatchObject({
+      recipient: { contactName: "架空受付" },
+    });
+    await updateInvoiceDraft(prisma, draft.id, { ...input, recipientContactName: "　" }, options);
+    expect(await getInvoiceDetail(prisma, draft.id, view)).toMatchObject({
+      recipient: { contactName: null },
+    });
+    const history = await loadInvoiceHistory(prisma, draft.id);
+    expect(history.map((row) => row.action)).toEqual([
+      "invoice.create",
+      "invoice.update",
+      "invoice.update",
+    ]);
   });
 
   it("validates the form: quantities, sales categories, dates, partners and accounts", async () => {
@@ -912,10 +948,20 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       field: "sourceInvoiceId",
     });
 
-    const quote = await issued({ docType: "quote", issueDate: "2051-08-01" });
+    const quote = await issued({
+      docType: "quote",
+      issueDate: "2051-08-01",
+      recipientContactName: "架空担当",
+    });
+    const source = await loadInvoiceDraftInput(prisma, quote.id);
+    expect(source?.values.recipientContactName).toBe("架空担当");
     const invoice = await createInvoiceDraft(
       prisma,
-      draftInput({ issueDate: "2051-08-10", sourceInvoiceId: quote.id }),
+      draftInput({
+        issueDate: "2051-08-10",
+        sourceInvoiceId: quote.id,
+        recipientContactName: source?.values.recipientContactName,
+      }),
       options,
     );
     const delivery = await createInvoiceDraft(
@@ -937,6 +983,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     });
 
     const quoteDetail = await getInvoiceDetail(prisma, quote.id, { today: "2051-08-10" });
+    expect(quoteDetail?.recipient.contactName).toBe("架空担当");
     expect(quoteDetail?.actions.convertTo).toEqual(["delivery", "invoice"]);
     expect(quoteDetail?.convertedTo.map((ref) => ref.id)).toEqual([invoice.id, delivery.id]);
     await discardInvoiceDraft(prisma, delivery.id, options);
@@ -945,6 +992,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       { id: invoice.id, docType: "invoice", number: issuedInvoice.number, status: "issued" },
     ]);
     const invoiceDetail = await getInvoiceDetail(prisma, invoice.id, { today: "2051-08-10" });
+    expect(invoiceDetail?.recipient.contactName).toBe("架空担当");
     expect(invoiceDetail?.source).toEqual({
       id: quote.id,
       docType: "quote",
@@ -953,7 +1001,6 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     });
 
     // The form values of a document (edit / conversion / copy), lines as text.
-    const source = await loadInvoiceDraftInput(prisma, quote.id);
     expect(source).toMatchObject({ docType: "quote", number: quote.number, status: "issued" });
     expect(source?.values.lines.map((line) => [line.quantity, line.unitPrice])).toEqual([
       ["1", "100000"],
@@ -1501,6 +1548,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       docType: "quote",
       issueDate: "2052-09-18",
       title: "当初の見積",
+      recipientContactName: "架空担当",
     });
     await markInvoiceSent(prisma, original.id, { sentTo: "billing@example.com" }, options);
     const copy = (
@@ -1521,7 +1569,13 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     await attachInvoicePdf(prisma, original.id, { documentId: copy.id }, options);
     const originalBefore = await prisma.invoice.findUniqueOrThrow({ where: { id: original.id } });
 
-    const input = draftInput({ docType: "quote", issueDate: today, title: "修正後の見積" });
+    const originalInput = await loadInvoiceDraftInput(prisma, original.id);
+    const input = draftInput({
+      docType: "quote",
+      issueDate: today,
+      title: "修正後の見積",
+      recipientContactName: originalInput?.values.recipientContactName,
+    });
     const candidates = await Promise.allSettled([
       createQuoteRevisionDraft(prisma, original.id, input, options),
       createQuoteRevisionDraft(prisma, original.id, input, options),
@@ -1529,6 +1583,9 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(candidates.filter((candidate) => candidate.status === "rejected")).toHaveLength(1);
     const draft = candidates.find((candidate) => candidate.status === "fulfilled")?.value;
     if (!draft) throw new Error("Expected one revision draft");
+    expect((await loadInvoiceDraftInput(prisma, draft.id))?.values.recipientContactName).toBe(
+      "架空担当",
+    );
     expect((await loadInvoiceDraftInput(prisma, original.id))?.revisionDraftId).toBe(draft.id);
     expect(await getInvoiceDetail(prisma, original.id, { today })).toMatchObject({
       status: "sent",

@@ -4,6 +4,7 @@ import {
   displayDate,
   isCalendarDate,
   RECEIPT_PROVISO_MAX,
+  RECIPIENT_CONTACT_NAME_MAX,
   receiptDateProblem,
   type CalendarDate,
 } from "@niho-finance/ledger";
@@ -12,10 +13,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { FormField, Input, Textarea } from "@/components/ui/form";
+import { describedBy, FormField, Input, Textarea } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
+import { recipientAddressee } from "@/lib/recipient-addressee";
 import { issueReceiptAction, saveReceiptPdfAction, voidReceiptAction } from "../actions";
 
 /** A receipt as the section shows it (amounts formatted). */
@@ -47,11 +49,12 @@ export interface ReceiptSectionModel {
     amountText: string;
     /** 宛名 without 「様」. */
     recipientName: string;
+    recipientContactName: string | null;
     stampHelp: string | null;
   };
 }
 
-const FIELDS = new Set(["issueDate", "proviso"]);
+const FIELDS = new Set(["issueDate", "proviso", "recipientContactName"]);
 
 function pdfHref(invoiceId: string, receipt: ReceiptRowModel, voided: boolean): string {
   const base = `/invoices/${invoiceId}/receipt/pdf`;
@@ -69,19 +72,27 @@ function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
   const [open, setOpen] = useState(false);
   const [issueDate, setIssueDate] = useState<string>(model.today);
   const [proviso, setProviso] = useState(model.defaults.proviso);
+  const [recipientContactName, setRecipientContactName] = useState(
+    model.defaults.recipientContactName ?? "",
+  );
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
 
   function openSheet() {
     setIssueDate(model.today);
     setProviso(model.defaults.proviso);
+    setRecipientContactName(model.defaults.recipientContactName ?? "");
     setError(null);
     setOpen(true);
   }
 
   function submit() {
     startTransition(async () => {
-      const result = await issueReceiptAction(model.invoiceId, { issueDate, proviso });
+      const result = await issueReceiptAction(model.invoiceId, {
+        issueDate,
+        proviso,
+        recipientContactName: recipientContactName || null,
+      });
       if (!result.ok) {
         setError(result);
         return;
@@ -100,6 +111,7 @@ function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
 
   const fieldError = (field: string) => error?.fieldErrors[field];
   const alerts = formLevelErrors(error, (field) => FIELDS.has(field));
+  const addressee = recipientAddressee(model.defaults.recipientName, recipientContactName, "様");
   const dateProblem =
     isCalendarDate(issueDate) && model.defaults.receivedOn
       ? receiptDateProblem(issueDate, model.defaults.receivedOn, model.today)
@@ -137,6 +149,27 @@ function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
               ))}
             </div>
           ) : null}
+          <div className="grid min-w-0 gap-2">
+            <div>
+              <p className="text-[12px] font-bold text-muted">取引先</p>
+              <p className="text-[14px] break-words">{model.defaults.recipientName}</p>
+            </div>
+            <FormField
+              label="担当者名（任意）"
+              htmlFor={`${id}-recipient-contact-name`}
+              error={fieldError("recipientContactName")}
+            >
+              <Input
+                id={`${id}-recipient-contact-name`}
+                value={recipientContactName}
+                maxLength={RECIPIENT_CONTACT_NAME_MAX}
+                {...describedBy(`${id}-recipient-contact-name`, {
+                  error: fieldError("recipientContactName"),
+                })}
+                onChange={(event) => setRecipientContactName(event.currentTarget.value)}
+              />
+            </FormField>
+          </div>
           <FormField
             label="発行日"
             htmlFor={`${id}-issue-date`}
@@ -179,7 +212,10 @@ function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
           ) : null}
           <div aria-live="polite" className="rounded-lg border border-border px-3 py-2.5">
             <p className="text-[12px] font-bold text-muted">見本</p>
-            <p className="text-[15px] font-bold break-words">{model.defaults.recipientName} 様</p>
+            <p className="text-[15px] font-bold break-words">{addressee.name}</p>
+            {addressee.contactLine ? (
+              <p className="text-[13px] break-words">{addressee.contactLine}</p>
+            ) : null}
             <p className="num text-[18px] font-extrabold">¥ {model.defaults.amountText} -</p>
             <p className="text-[13px] break-words">
               但し {proviso.trim() === "" ? model.defaults.proviso : proviso.trim()}

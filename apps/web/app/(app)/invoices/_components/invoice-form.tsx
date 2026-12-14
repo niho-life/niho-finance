@@ -15,6 +15,7 @@ import {
   isCalendarDate,
   parseQuantity,
   parseYenInput,
+  RECIPIENT_CONTACT_NAME_MAX,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
 import Link from "next/link";
@@ -22,10 +23,11 @@ import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { FormField, Input, Select, Textarea } from "@/components/ui/form";
+import { describedBy, FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { formatYenDisplay } from "@/lib/format";
+import { recipientAddressee } from "@/lib/recipient-addressee";
 import { draftDocument } from "../_lib/draft-document";
 import { defaultRevenueAccountId, defaultSegmentId, draftLineTotals } from "../_lib/line-totals";
 import {
@@ -52,6 +54,7 @@ type LineDraft = EditorLine & InvoiceLineFormValues;
 
 interface FormDraft {
   partnerId: string;
+  recipientContactName: string;
   title: string;
   issueDate: string;
   dueDate: string;
@@ -66,6 +69,7 @@ interface FormDraft {
 
 const HEADER_FIELDS = new Set([
   "partnerId",
+  "recipientContactName",
   "title",
   "issueDate",
   "dueDate",
@@ -139,6 +143,7 @@ export function InvoiceForm({
     const revenueAccountId = initial.revenueAccountId || defaultAccount(initial.partnerId);
     return {
       partnerId: initial.partnerId,
+      recipientContactName: initial.recipientContactName,
       title: initial.title,
       issueDate: initial.issueDate,
       dueDate: initial.dueDate,
@@ -170,6 +175,7 @@ export function InvoiceForm({
       : defaultAccount(partnerId);
     change({
       partnerId,
+      recipientContactName: draft.partnerId ? "" : draft.recipientContactName,
       revenueAccountId,
       segmentId: draft.edited.segmentId
         ? draft.segmentId
@@ -199,6 +205,7 @@ export function InvoiceForm({
     taxRules: options.taxRules,
   });
   const partner = partners.get(draft.partnerId);
+  const addressee = recipientAddressee(partner?.name ?? "", draft.recipientContactName, "御中");
   const checklist = issueDate
     ? invoiceChecklist({
         issuer: options.issuer,
@@ -235,6 +242,7 @@ export function InvoiceForm({
   const values: InvoiceDraftFormValues = {
     docType,
     partnerId: draft.partnerId,
+    recipientContactName: draft.recipientContactName,
     title: draft.title,
     issueDate: draft.issueDate,
     dueDate: docType === "delivery" ? "" : draft.dueDate,
@@ -436,47 +444,67 @@ export function InvoiceForm({
           ) : null}
 
           <section aria-label="基本情報" className="grid min-w-0 gap-3 sm:grid-cols-2">
-            <FormField
-              label="取引先"
-              htmlFor={field("partner")}
-              required
-              error={fieldError("partnerId")}
-              help={
-                <Link href="/settings/partners" className="font-bold underline underline-offset-4">
-                  取引先を追加
-                </Link>
-              }
-            >
-              <Input
-                type="search"
-                aria-label="取引先を名前で検索"
-                placeholder="取引先を名前で検索"
-                value={search}
-                onChange={(event) => setSearch(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    document.getElementById(field("partner"))?.focus();
-                  }
-                }}
-              />
-              <Select
-                id={field("partner")}
-                value={draft.partnerId}
-                aria-invalid={fieldError("partnerId") ? true : undefined}
-                onChange={(event) => changePartner(event.currentTarget.value)}
+            <div className="grid min-w-0 gap-3">
+              <FormField
+                label="取引先"
+                htmlFor={field("partner")}
+                required
+                error={fieldError("partnerId")}
+                help={
+                  <Link
+                    href="/settings/partners"
+                    className="font-bold underline underline-offset-4"
+                  >
+                    取引先を追加
+                  </Link>
+                }
               >
-                <option value="">選んでください</option>
-                {matchingPartners.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.isActive ? item.name : `${item.name}（無効）`}
-                  </option>
-                ))}
-              </Select>
-              {matchingPartners.length === 0 ? (
-                <p className="text-[12px] text-muted">該当する取引先がありません</p>
-              ) : null}
-            </FormField>
+                <Input
+                  type="search"
+                  aria-label="取引先を名前で検索"
+                  placeholder="取引先を名前で検索"
+                  value={search}
+                  onChange={(event) => setSearch(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      document.getElementById(field("partner"))?.focus();
+                    }
+                  }}
+                />
+                <Select
+                  id={field("partner")}
+                  value={draft.partnerId}
+                  aria-invalid={fieldError("partnerId") ? true : undefined}
+                  onChange={(event) => changePartner(event.currentTarget.value)}
+                >
+                  <option value="">選んでください</option>
+                  {matchingPartners.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.isActive ? item.name : `${item.name}（無効）`}
+                    </option>
+                  ))}
+                </Select>
+                {matchingPartners.length === 0 ? (
+                  <p className="text-[12px] text-muted">該当する取引先がありません</p>
+                ) : null}
+              </FormField>
+              <FormField
+                label="担当者名（任意）"
+                htmlFor={field("recipient-contact-name")}
+                error={fieldError("recipientContactName")}
+              >
+                <Input
+                  id={field("recipient-contact-name")}
+                  value={draft.recipientContactName}
+                  maxLength={RECIPIENT_CONTACT_NAME_MAX}
+                  {...describedBy(field("recipient-contact-name"), {
+                    error: fieldError("recipientContactName"),
+                  })}
+                  onChange={(event) => change({ recipientContactName: event.currentTarget.value })}
+                />
+              </FormField>
+            </div>
             <FormField label="件名" htmlFor={field("title")} error={fieldError("title")}>
               <Input
                 id={field("title")}
@@ -628,7 +656,10 @@ export function InvoiceForm({
       >
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
           <dt className="text-muted">宛名</dt>
-          <dd className="break-words">{partner?.name}</dd>
+          <dd className="break-words">
+            <div>{addressee.name}</div>
+            {addressee.contactLine ? <div>{addressee.contactLine}</div> : null}
+          </dd>
           <dt className="text-muted">発行日</dt>
           <dd className="num">{issueDate ? displayDate(issueDate) : "—"}</dd>
           <dt className="text-muted">合計（税込）</dt>

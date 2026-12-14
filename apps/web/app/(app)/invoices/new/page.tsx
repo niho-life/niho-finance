@@ -30,6 +30,7 @@ function blankValues(docType: InvoiceDocType, today: CalendarDate): InvoiceDraft
   return {
     docType,
     partnerId: "",
+    recipientContactName: "",
     title: "",
     issueDate: today,
     dueDate: defaultDueDate(docType, today) ?? "",

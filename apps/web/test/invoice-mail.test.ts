@@ -35,6 +35,7 @@ function source(overrides: Partial<InvoiceMailSource> = {}): InvoiceMailSource {
       partnerId: "p",
       name: "架空デザイン合同会社",
       address: null,
+      contactName: "架空担当",
       email: "billing@example.com",
       partnerIsActive: true,
     },

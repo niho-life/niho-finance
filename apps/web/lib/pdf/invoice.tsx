@@ -12,7 +12,9 @@ import {
 } from "@niho-finance/ledger";
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
+import { recipientAddressee } from "../recipient-addressee";
 import { formatPdfDateTime } from "./document";
+import { japaneseLineBreaks } from "./font";
 import { renderPdf } from "./render";
 import { PDF_COLORS, pdfStyles } from "./styles";
 import { PdfCell, PdfRow, PdfTable } from "./table";
@@ -43,6 +45,56 @@ export type InvoicePdfData = Pick<
   | "total"
   | "voidReason"
 >;
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function addresseeLineBreaks(word: string): string[] {
+  return japaneseLineBreaks(word).flatMap((part) => {
+    // Long unbroken names need extra break opportunities within the narrow address column.
+    if (part.length <= 20) return [part];
+    const breaks: string[] = [];
+    for (const { segment } of graphemes.segment(part)) {
+      if (breaks.length > 0) breaks.push("");
+      breaks.push(segment);
+    }
+    return breaks;
+  });
+}
+
+export function PdfAddressee({
+  recipient,
+  organizationHonorific,
+}: {
+  recipient: Pick<InvoicePdfData["recipient"], "name" | "contactName">;
+  organizationHonorific: "御中" | "様";
+}) {
+  const addressee = recipientAddressee(
+    recipient.name,
+    recipient.contactName,
+    organizationHonorific,
+  );
+  return (
+    <>
+      <Text
+        hyphenationCallback={addresseeLineBreaks}
+        style={{
+          fontSize: 13,
+          fontWeight: 700,
+          borderBottomWidth: 0.75,
+          borderBottomColor: PDF_COLORS.text,
+          paddingBottom: 3,
+        }}
+      >
+        {addressee.name}
+      </Text>
+      {addressee.contactLine ? (
+        <Text hyphenationCallback={addresseeLineBreaks} style={{ marginTop: 3 }}>
+          {addressee.contactLine}
+        </Text>
+      ) : null}
+    </>
+  );
+}
 
 export function PdfIssuerSeal({ source }: { source: string }) {
   return (
@@ -231,17 +283,7 @@ export function InvoicePdf({
 
         <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 24 }}>
           <View style={{ width: "54%" }}>
-            <Text
-              style={{
-                fontSize: 13,
-                fontWeight: 700,
-                borderBottomWidth: 0.75,
-                borderBottomColor: PDF_COLORS.text,
-                paddingBottom: 3,
-              }}
-            >
-              {recipient.name} 御中
-            </Text>
+            <PdfAddressee recipient={recipient} organizationHonorific="御中" />
             {recipient.address ? (
               <View style={{ marginTop: 3 }}>
                 <Small muted>{recipient.address}</Small>
