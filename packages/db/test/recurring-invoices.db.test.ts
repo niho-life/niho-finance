@@ -205,7 +205,7 @@ describe.skipIf(!hasTestDatabase)("recurring invoices (定期請求)", () => {
           "subtotal_by_rate", "tax_by_rate", "total", "status", "recurring_invoice_id",
           "recurring_month", now()
         FROM "invoice" WHERE "id" = ${made.id}`,
-    ).rejects.toThrow(/Key \(recurring_invoice_id, recurring_month\)=.* already exists/);
+    ).rejects.toThrow(/Raw query failed\. Code: `23505`[\s\S]*invoice_recurring_month_key/);
     // Rows without a recurring invoice are not constrained, and the pair is set together.
     await expect(
       prisma.$executeRaw`UPDATE "invoice" SET "recurring_month" = NULL WHERE "id" = ${made.id}`,
