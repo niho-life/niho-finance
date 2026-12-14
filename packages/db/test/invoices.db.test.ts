@@ -25,6 +25,9 @@ import {
   markInvoiceSent,
   newId,
   recordInvoicePayment,
+  cancelIncomingDeposit,
+  getDepositAllocationResult,
+  reconcileIncomingDeposit,
   registerDocument,
   SettingsError,
   toDbDate,
@@ -34,6 +37,8 @@ import {
   updateInvoiceSettings,
   correctJournalEntry,
   getJournalEntryDetail,
+  getManualOpenTrade,
+  postSimpleEntry,
   reopenWalletTransaction,
   voidInvoice,
   voidJournalEntry,
@@ -1729,5 +1734,149 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect((await voidInvoice(prisma, invoice.id, { reason: "宛名の誤り" }, options)).status).toBe(
       "void",
     );
+  });
+  it("reconciles multiple invoices atomically, preserves the remaining deposit, and reverses one allocation", async () => {
+    const a = await issued({ issueDate: "2052-06-01", dueDate: "2052-07-31" });
+    const b = await issued({ issueDate: "2052-06-02", dueDate: "2052-07-31" });
+    const bank = await statementLine(150_000n, "2052-06-25");
+    const entries = await prisma.journalEntry.count();
+    const lines = [
+      { kind: "invoice", id: a.id, applied: "100000", expectedBalance: String(a.total) },
+      { kind: "invoice", id: b.id, applied: "45000", expectedBalance: String(b.total) },
+    ];
+    await expect(
+      reconcileIncomingDeposit(
+        prisma,
+        bank.id,
+        {
+          expectedRemaining: "150000",
+          fee: "440",
+          allocations: [lines[0], { ...lines[1], expectedBalance: "10" }],
+        },
+        options,
+      ),
+    ).rejects.toThrow("未入金額が変わりました");
+    expect(await prisma.journalEntry.count()).toBe(entries);
+    expect(await prisma.depositAllocation.count({ where: { statementId: bank.id } })).toBe(0);
+    const input = { expectedRemaining: "150000", fee: "440", allocations: lines };
+    const attempts = await Promise.allSettled([
+      reconcileIncomingDeposit(prisma, bank.id, input, options),
+      reconcileIncomingDeposit(prisma, bank.id, input, options),
+    ]);
+    const success = attempts.find((r) => r.status === "fulfilled");
+    expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    if (!success || success.status !== "fulfilled") throw new Error("missing result");
+    expect(success.value.remaining).toBe(5_440n);
+    const result = await getDepositAllocationResult(prisma, bank.id, success.value.groupId);
+    expect(result?.rows).toHaveLength(2);
+    expect(result?.rows.reduce((sum, row) => sum + row.fee, 0n)).toBe(440n);
+    expect(result?.deposit.remaining).toBe(5_440n);
+    await expect(
+      reopenWalletTransaction(prisma, bank.id, { reason: "組み直す" }, options),
+    ).rejects.toThrow("入金照合");
+    const payment = (await storedPayments(b.id))[0]!;
+    await cancelIncomingDeposit(
+      prisma,
+      bank.id,
+      { journalEntryId: payment.journalEntryId, reason: "配分先の修正" },
+      options,
+    );
+    expect((await getInvoiceDetail(prisma, b.id, { today: "2052-06-25" }))?.balance).toBe(b.total);
+    expect(
+      (await getDepositAllocationResult(prisma, bank.id, success.value.groupId))?.deposit.remaining,
+    ).toBe(50_440n);
+    expect(
+      (await prisma.walletTransaction.findUniqueOrThrow({ where: { id: bank.id } })).status,
+    ).toBe("registered");
+    expect(
+      (
+        await prisma.journalEntry.findUniqueOrThrow({
+          where: { id: payment.journalEntryId },
+          include: { reversal: true },
+        })
+      ).reversal,
+    ).not.toBeNull();
+    const first = (await storedPayments(a.id))[0]!;
+    await cancelIncomingDeposit(
+      prisma,
+      bank.id,
+      { journalEntryId: first.journalEntryId, reason: "配分を戻す" },
+      options,
+    );
+    expect(
+      (await prisma.walletTransaction.findUniqueOrThrow({ where: { id: bank.id } })).status,
+    ).toBe("pending");
+  });
+  it("continues a partial deposit across a manual receivable and an invoice", async () => {
+    const invoice = await issued({ issueDate: "2052-06-02" });
+    const posted = await postSimpleEntry(
+      prisma,
+      {
+        type: "income",
+        timing: "later",
+        entryDate: "2052-06-01",
+        dueDate: "2052-07-01",
+        amount: "11000",
+        accountId: refs.account("4040"),
+        taxCategoryCode: "sales_10",
+        partnerId,
+        segmentId: refs.segment("contract"),
+        description: "手入力の架空取引",
+      },
+      options,
+    );
+    const trade = await prisma.manualOpenTrade.findUniqueOrThrow({
+      where: { journalEntryId: posted.id },
+    });
+    const bank = await statementLine(20000n, "2052-06-25");
+    const first = await reconcileIncomingDeposit(
+      prisma,
+      bank.id,
+      {
+        expectedRemaining: "20000",
+        fee: "440",
+        allocations: [{ kind: "trade", id: trade.id, applied: "4400", expectedBalance: "11000" }],
+      },
+      options,
+    );
+    expect(first.remaining).toBe(16040n);
+    const second = await reconcileIncomingDeposit(
+      prisma,
+      bank.id,
+      {
+        expectedRemaining: "16040",
+        fee: "0",
+        allocations: [
+          { kind: "trade", id: trade.id, applied: "6600", expectedBalance: "6600" },
+          {
+            kind: "invoice",
+            id: invoice.id,
+            applied: "9440",
+            expectedBalance: String(invoice.total),
+          },
+        ],
+      },
+      options,
+    );
+    expect(second.remaining).toBe(0n);
+    expect((await getManualOpenTrade(prisma, trade.id))?.balance).toBe(0n);
+    const result = await getDepositAllocationResult(prisma, bank.id, first.groupId);
+    expect(result?.rows[0]?.fee).toBe(440n);
+    await cancelIncomingDeposit(
+      prisma,
+      bank.id,
+      {
+        journalEntryId: result?.rows[0]?.journalEntryId,
+        reason: "先の配分の取消",
+      },
+      options,
+    );
+    expect((await getManualOpenTrade(prisma, trade.id))?.balance).toBe(4400n);
+    expect(
+      (await getDepositAllocationResult(prisma, bank.id, second.groupId))?.deposit.remaining,
+    ).toBe(3960n);
+    expect(
+      (await prisma.walletTransaction.findUniqueOrThrow({ where: { id: bank.id } })).status,
+    ).toBe("registered");
   });
 });

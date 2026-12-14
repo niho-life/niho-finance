@@ -263,9 +263,9 @@ export default async function ImportsPage() {
         ) : (
           <EmptyState
             title="取り込める口座がありません"
-            description="設定 › 口座 で銀行・カード・Stripe を登録します"
+            description="口座を登録すると、この画面で明細を取り込めます"
             action={
-              <ButtonLink href="/settings/wallets" size="sm">
+              <ButtonLink href="/settings/wallets?from=imports" size="sm">
                 口座を登録
               </ButtonLink>
             }

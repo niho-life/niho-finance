@@ -35,6 +35,7 @@ const valuesSchema = z.record(z.string(), z.unknown());
 export interface PostedEntry {
   id: string;
   no: number;
+  openTradeId?: string;
 }
 
 async function write<T, R>(
@@ -63,7 +64,11 @@ export async function postSimpleEntryAction(
         ? postSimpleEntryWithDocument(prisma(), input, parseId(documentId), options)
         : postSimpleEntry(prisma(), input, options);
     },
-    (entry) => ({ id: entry.id, no: entry.no }),
+    (entry) => ({
+      id: entry.id,
+      no: entry.no,
+      ...(entry.openTradeId ? { openTradeId: entry.openTradeId } : {}),
+    }),
   );
 }
 

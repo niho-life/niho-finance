@@ -514,6 +514,8 @@ model Partner {
   recurringInvoices  RecurringInvoice[]
   expenseClaims      ExpenseClaim[]
 
+  manualOpenTrades ManualOpenTrade[]
+
   @@map("partner")
 }
 
@@ -677,10 +679,32 @@ model WalletTransaction {
   rule            Rule?            @relation(fields: [ruleId], references: [id])
   expensePayments ExpensePayment[]
 
+  manualTradeSettlements ManualOpenTradeSettlement[]
+
+  depositAllocations DepositAllocation[]
+
   @@unique([walletId, externalId])
   @@index([walletId, status, txnDate])
   @@index([status, txnDate])
   @@map("wallet_transaction")
+}
+
+/// Allocated bank amount of one deposit settlement. A cancellation leaves the original row and journal.
+model DepositAllocation {
+  journalEntryId String    @id @map("journal_entry_id")
+  statementId    String    @map("statement_id")
+  groupId        String    @map("group_id")
+  amount         BigInt
+  fee            BigInt    @default(0)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(6)
+
+  journal   JournalEntry      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  statement WalletTransaction @relation(fields: [statementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([statementId, cancelledAt], map: "deposit_allocation_statement_idx")
+  @@index([groupId], map: "deposit_allocation_group_idx")
+  @@map("deposit_allocation")
 }
 
 model ImportBatch {
@@ -787,6 +811,13 @@ model JournalEntry {
   payables                Document[]          @relation("PayableEntry")
   payrollYearEnds         PayrollYearEnd[]    @relation("PayrollYearEndSettlement")
 
+  manualOpenTrade       ManualOpenTrade?           @relation("ManualOpenTradeEntry")
+  manualOpenTradeCancel ManualOpenTrade?           @relation("ManualOpenTradeCancel")
+  manualTradeSettlement ManualOpenTradeSettlement? @relation("ManualTradeSettlementEntry")
+  manualTradeReversal   ManualOpenTradeSettlement? @relation("ManualTradeSettlementReversal")
+
+  depositAllocation DepositAllocation?
+
   @@unique([fiscalYearId, no])
   @@index([fiscalYearId, entryDate])
   @@index([sourceKind, sourceId])
@@ -837,6 +868,52 @@ model JournalLineMemoTag {
 
   @@id([journalLineId, memoTagId])
   @@map("journal_line_memo_tag")
+}
+
+enum ManualOpenTradeDirection {
+  receivable
+  payable
+
+  @@map("manual_open_trade_direction")
+}
+
+/// Trade accrued through 取引入力. Its source and cancel entries are retained permanently.
+model ManualOpenTrade {
+  id             String                   @id
+  direction      ManualOpenTradeDirection
+  journalEntryId String                   @unique @map("journal_entry_id")
+  partnerId      String                   @map("partner_id")
+  dueDate        DateTime                 @map("due_date") @db.Date
+  amount         BigInt
+  balance        BigInt
+  cancelEntryId  String?                  @unique @map("cancel_entry_id")
+
+  journalEntry JournalEntry                @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  partner      Partner                     @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelEntry  JournalEntry?               @relation("ManualOpenTradeCancel", fields: [cancelEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settlements  ManualOpenTradeSettlement[]
+
+  @@index([direction, dueDate])
+  @@map("manual_open_trade")
+}
+
+/// An immutable posting linked to a trade. Reversing it restores the trade's balance.
+model ManualOpenTradeSettlement {
+  id              String  @id
+  tradeId         String  @map("trade_id")
+  journalEntryId  String  @unique @map("journal_entry_id")
+  amount          BigInt
+  statementLineId String? @map("statement_line_id")
+  reversalEntryId String? @unique @map("reversal_entry_id")
+
+  trade         ManualOpenTrade    @relation(fields: [tradeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journalEntry  JournalEntry       @relation("ManualTradeSettlementEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  statementLine WalletTransaction? @relation(fields: [statementLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversalEntry JournalEntry?      @relation("ManualTradeSettlementReversal", fields: [reversalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tradeId])
+  @@index([statementLineId])
+  @@map("manual_open_trade_settlement")
 }
 
 // ---------------------------------------------------------------------------

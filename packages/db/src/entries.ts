@@ -7,6 +7,7 @@
  */
 import {
   allowedSimpleEntryAccount,
+  buildDetailedSimpleEntry,
   buildSimpleEntry,
   buildVoucherEntry,
   CORPORATE_SEGMENT_CODE,
@@ -15,6 +16,7 @@ import {
   firstOpenDate,
   isLocked,
   LedgerValidationError,
+  sum,
   type AccountGroup,
   type AccountingMethod,
   type AccountKind,
@@ -39,7 +41,9 @@ import {
 import type { FiscalYear, Prisma } from "@prisma/client";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import { linkDocument } from "./documents";
 import { SettingsError } from "./errors";
+import { newId } from "./ids";
 import {
   JournalEntryNotFoundError,
   loadStoredEntry,
@@ -336,29 +340,115 @@ export async function loadSimpleEntryContext(
   };
 }
 
-/**
- * Posts 収入 / 支出 / 振替 (11 §4.1–§4.3): the tax-inclusive amount is split by the fiscal year's
- * accounting method (仮受・仮払消費税 in tax-exclusive years). Errors name the form field (`field`).
- */
+export type PostedSimpleEntry = StoredJournalEntry & { openTradeId?: string };
+
+async function lockAvailableEvidence(tx: Tx, documentId: string): Promise<void> {
+  const locked = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "document" WHERE "id" = ${documentId} FOR UPDATE`;
+  const evidence = locked.length
+    ? await tx.document.findUnique({
+        where: { id: documentId },
+        select: {
+          status: true,
+          payableEntry: { select: { status: true } },
+          links: {
+            where: {
+              OR: [
+                { journalEntry: { status: "posted" } },
+                { invoice: { isNot: null } },
+                { walletTransaction: { journalEntry: { status: "posted" } } },
+              ],
+            },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      })
+    : null;
+  if (!evidence || evidence.status === "voided") {
+    throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
+  }
+  if (evidence.payableEntry?.status === "posted" || evidence.links.length > 0) {
+    throw new SettingsError(
+      "この証憑から取引は登録済みです。証憑の画面で既存の取引を確認してください",
+      {
+        field: "documentId",
+      },
+    );
+  }
+}
+
+/** Posts settled or accrued 収入 / 支出 and 振替. Evidence and an accrual are saved atomically. */
 export async function postSimpleEntry(
   db: Db,
   input: SimpleEntryFormInput,
   options: ActorOptions,
-): Promise<StoredJournalEntry> {
+): Promise<PostedSimpleEntry> {
   const data = simpleEntrySchema.parse(input);
   return runInTransaction(db, async (tx) => {
-    let entry: JournalEntryInput | undefined;
+    const flow = data.type === "transfer" ? null : data;
+    const tradeId = flow?.timing === "later" ? newId() : undefined;
+    if (flow?.documentId) await lockAvailableEvidence(tx, flow.documentId);
+    if (tradeId && flow?.partnerId) {
+      const activePartner = await tx.partner.findFirst({
+        where: { id: flow.partnerId, isActive: true },
+        select: { id: true },
+      });
+      if (!activePartner) {
+        throw new SettingsError("有効な取引先を選んでください", { field: "partnerId" });
+      }
+    }
+    let journal: JournalEntryInput | undefined;
     try {
       const fiscalYear = await lockFiscalYearOn(tx, data.entryDate);
-      entry = buildSimpleEntry(data, await loadSimpleEntryContext(tx, fiscalYear));
-      return await postJournalEntryInTransaction(
+      const context = await loadSimpleEntryContext(tx, fiscalYear);
+      journal =
+        data.type === "transfer"
+          ? buildSimpleEntry(data, context)
+          : buildDetailedSimpleEntry(data, context);
+      const entry = await postJournalEntryInTransaction(
         tx,
-        { ...entry, fiscalYearId: fiscalYear.id },
+        { ...journal, fiscalYearId: fiscalYear.id, ...(tradeId ? { sourceId: tradeId } : {}) },
         options,
       );
+      if (!flow) return entry;
+      const amount = flow.amount + sum(flow.detailLines.map((line) => line.amount));
+      if (flow.documentId) {
+        await linkDocument(
+          tx,
+          { kind: "journal_entry", id: entry.id, documentId: flow.documentId },
+          {
+            ...options,
+            transactionAmount: amount,
+          },
+        );
+      }
+      if (!tradeId || !flow.partnerId || !flow.dueDate) return entry;
+      const trade = await tx.manualOpenTrade.create({
+        data: {
+          id: tradeId,
+          direction: flow.type === "income" ? "receivable" : "payable",
+          journalEntryId: entry.id,
+          dueDate: toDbDate(flow.dueDate),
+          partnerId: flow.partnerId,
+          amount,
+          balance: amount,
+        },
+      });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        action: "manual_open_trade.create",
+        entity: "manual_open_trade",
+        entityId: trade.id,
+        after: trade,
+      });
+      return { ...entry, openTradeId: trade.id };
     } catch (error) {
       if (error instanceof LedgerValidationError) {
-        throw withFields(error, simpleField(data, entry), { dropLineNo: true });
+        if (flow?.detailLines.length) {
+          throw withFields(error, headerField);
+        }
+        throw withFields(error, simpleField(data, journal), { dropLineNo: true });
       }
       throw error;
     }
@@ -463,7 +553,7 @@ const OWNED_SOURCE_KINDS: ReadonlySet<SourceKind> = new Set(["invoice", "expense
 
 export interface VoidOwnerOptions {
   /** The module voiding its own entry (e.g. `invoice` from `invoices.ts`); screens leave it out. */
-  owner?: SourceKind;
+  owner?: SourceKind | "manual_open_trade";
 }
 
 /** Why an entry posted by the invoices cannot be voided or corrected on the transaction screen. */
@@ -474,9 +564,27 @@ function invoiceEntryMessage(number: string | null): string {
 
 async function ownedEntryProblem(
   db: Db,
-  entry: { sourceKind: SourceKind; sourceId: string | null },
-  owner: SourceKind | undefined,
+  entry: { id: string; sourceKind: SourceKind; sourceId: string | null },
+  owner: VoidOwnerOptions["owner"],
 ): Promise<string | null> {
+  if (
+    owner !== "manual_open_trade" &&
+    (entry.sourceKind === "manual" || entry.sourceKind === "wallet_txn")
+  ) {
+    const [trade, settlement] = await Promise.all([
+      db.manualOpenTrade.findUnique({
+        where: { journalEntryId: entry.id },
+        select: { direction: true },
+      }),
+      db.manualOpenTradeSettlement.findUnique({
+        where: { journalEntryId: entry.id },
+        select: { id: true },
+      }),
+    ]);
+    if (trade || settlement) {
+      return "後日入出金の仕訳です。取消は入金確認または支払で行ってください";
+    }
+  }
   if (!OWNED_SOURCE_KINDS.has(entry.sourceKind) || entry.sourceKind === owner) return null;
   if (entry.sourceKind === "expense") {
     return "立替精算 から作った仕訳です。取消は 立替精算 の画面で、立替精算を取り消すか支払を取り消して行います";
@@ -497,7 +605,7 @@ async function lockForReversal(
   tx: Tx,
   entryId: string,
   alsoDate?: CalendarDate,
-  owner?: SourceKind,
+  owner?: VoidOwnerOptions["owner"],
 ): Promise<ReversalTarget> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "journal_entry" WHERE "id" = ${entryId} FOR UPDATE`;
@@ -505,6 +613,7 @@ async function lockForReversal(
   const original = await tx.journalEntry.findUniqueOrThrow({
     where: { id: entryId },
     select: {
+      id: true,
       status: true,
       kind: true,
       entryDate: true,
@@ -872,6 +981,7 @@ export interface JournalEntryDetail {
   replacedBy: EntryRef | null;
   /** The entries this one corrects. */
   replaces: EntryRef[];
+  manualTrade: { id: string; direction: "receivable" | "payable" } | null;
   /** On or before the fiscal year's close (締め済み). */
   isLocked: boolean;
   firstOpenDate: CalendarDate | null;
@@ -882,6 +992,10 @@ export interface JournalEntryDetail {
 }
 
 const detailInclude = {
+  manualOpenTrade: { select: { id: true, direction: true } },
+  manualTradeSettlement: { select: { trade: { select: { id: true, direction: true } } } },
+  manualOpenTradeCancel: { select: { id: true, direction: true } },
+  manualTradeReversal: { select: { trade: { select: { id: true, direction: true } } } },
   fiscalYear: true,
   lines: {
     orderBy: { lineNo: "asc" },
@@ -970,6 +1084,12 @@ export async function getJournalEntryDetail(
     reversal: row.reversal ? toEntryRef(row.reversal) : null,
     replacedBy: row.replacedBy ? toEntryRef(row.replacedBy) : null,
     replaces: row.replaces.map(toEntryRef),
+    manualTrade:
+      row.manualOpenTrade ??
+      row.manualTradeSettlement?.trade ??
+      row.manualOpenTradeCancel ??
+      row.manualTradeReversal?.trade ??
+      null,
     isLocked: isLocked(entryDate, period),
     firstOpenDate: firstOpenDate(period),
     reversalDate: owned ? null : plan.date,

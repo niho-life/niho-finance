@@ -62,7 +62,8 @@ export async function postSimpleEntryWithDocument(
 ) {
   return runInTransaction(db, async (tx) => {
     await unpostedEvidence(tx, documentId);
-    const entry = await postSimpleEntry(tx, input, options);
+    const entryInput = input.type === "transfer" ? input : { ...input, documentId: undefined };
+    const entry = await postSimpleEntry(tx, entryInput, options);
     await linkDocument(tx, { documentId, kind: "journal_entry", id: entry.id }, options);
     return entry;
   });
