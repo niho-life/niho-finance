@@ -2,26 +2,44 @@ import { daysBetween, isCalendarDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
-import { getDocumentDetail, linkDocument, type DocumentDetail } from "./documents";
+import { getDocumentDetail, linkDocument, type DocumentDetail, updateDocument } from "./documents";
 import { postSimpleEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { applyDocumentReading, buildReadingProposal, type ReadingProposal } from "./reading";
-import { type SimpleEntryFormInput } from "./schemas";
+import { simpleEntrySchema, type SimpleEntryFormInput } from "./schemas";
 import { registerWalletTransaction } from "./statements";
 import { runInTransaction, type Tx } from "./transaction";
 
 export function expenseEvidenceDetails(detail: DocumentDetail, proposal: ReadingProposal | null) {
-  const accepted = (field: "txnDate" | "amount" | "partner") =>
-    proposal?.rows.find((row) => row.field === field && row.defaultChecked);
+  const accepted = (
+    field: "txnDate" | "amount" | "partner" | "note" | "invoiceRegistrationNumber",
+  ) =>
+    proposal?.status === "proposed"
+      ? proposal.rows.find((row) => row.field === field && row.defaultChecked)
+      : undefined;
   const date = detail.txnDate ?? accepted("txnDate")?.proposed;
   const acceptedAmount = accepted("amount")?.proposed;
   const amount = detail.amount ?? (acceptedAmount ? BigInt(acceptedAmount) : null);
-  const partner = accepted("partner");
+  const partner =
+    detail.partnerId === null && detail.partnerName === null ? accepted("partner") : undefined;
+  const registrationNumber =
+    detail.invoiceRegistrationNumber ?? accepted("invoiceRegistrationNumber")?.proposed ?? null;
+  const taxCategoryCode =
+    proposal?.status === "proposed" && proposal.rates.length === 1
+      ? (proposal.rates[0]?.estimatedTaxCategory ?? undefined)
+      : undefined;
   return {
     date: date && isCalendarDate(date) ? date : undefined,
     amount: amount && amount > 0n ? amount : undefined,
     partnerId: detail.partnerId ?? (partner?.partnerMatch ? partner.proposed : null),
-    partnerName: detail.displayPartnerName ?? partner?.proposedLabel ?? null,
+    partnerName:
+      detail.partnerId === null && !partner?.partnerMatch
+        ? (detail.displayPartnerName ?? partner?.proposedLabel ?? null)
+        : null,
+    note: detail.note ?? accepted("note")?.proposed ?? undefined,
+    taxCategoryCode,
+    registrationNumberPresent:
+      registrationNumber === null ? (proposal?.status === "proposed" ? false : null) : true,
   };
 }
 
@@ -61,10 +79,35 @@ export async function postSimpleEntryWithDocument(
   options: { actor: string },
 ) {
   return runInTransaction(db, async (tx) => {
-    await unpostedEvidence(tx, documentId);
+    const evidence = await unpostedEvidence(tx, documentId);
+    const proposal = await buildReadingProposal(tx, documentId);
+    const draft = expenseEvidenceDetails(evidence, proposal);
+    const parsedInput = simpleEntrySchema.parse(input);
     const entryInput = input.type === "transfer" ? input : { ...input, documentId: undefined };
     const entry = await postSimpleEntry(tx, entryInput, options);
-    await linkDocument(tx, { documentId, kind: "journal_entry", id: entry.id }, options);
+    const transactionAmount =
+      parsedInput.type === "transfer"
+        ? parsedInput.amount + (parsedInput.fee ?? 0n)
+        : parsedInput.amount +
+          parsedInput.detailLines.reduce((total, line) => total + line.amount, 0n);
+    await updateDocument(
+      tx,
+      {
+        id: documentId,
+        txnDate: parsedInput.entryDate,
+        amount: transactionAmount.toString(),
+        ...(parsedInput.type !== "transfer" && parsedInput.partnerId
+          ? { partnerId: parsedInput.partnerId }
+          : { partnerId: null, partnerName: draft.partnerName }),
+        note: parsedInput.description,
+      },
+      options,
+    );
+    await linkDocument(
+      tx,
+      { documentId, kind: "journal_entry", id: entry.id },
+      { ...options, transactionAmount },
+    );
     return entry;
   });
 }

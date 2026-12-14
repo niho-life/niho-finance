@@ -116,6 +116,12 @@ function newEntryHref(
   if (draft.date) params.set("date", draft.date);
   if (draft.amount) params.set("amount", draft.amount.toString());
   if (draft.partnerId) params.set("partner", draft.partnerId);
+  if (draft.partnerName && !draft.partnerId) params.set("partnerName", draft.partnerName);
+  if (draft.note) params.set("description", draft.note);
+  if (draft.taxCategoryCode) params.set("tax", draft.taxCategoryCode);
+  if (draft.registrationNumberPresent !== null) {
+    params.set("registered", draft.registrationNumberPresent ? "1" : "0");
+  }
   params.set("document", detail.id);
   return `/entries/new?${params.toString()}`;
 }
