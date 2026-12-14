@@ -12,7 +12,6 @@ import {
 } from "@niho-finance/ledger";
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
-import { formatPdfDateTime } from "./document";
 import { renderPdf } from "./render";
 import { PDF_COLORS, pdfStyles } from "./styles";
 import { PdfCell, PdfRow, PdfTable } from "./table";
@@ -20,9 +19,9 @@ import { PdfCell, PdfRow, PdfTable } from "./table";
 /**
  * 見積書・納品書・請求書の PDF (18-invoicing §9.2, §11) on the PDF base of S7 (Noto Sans JP,
  * `PdfTable`). Drawn from what the document stores: the copies of the issuer and the recipient once
- * issued, the totals per rate as saved (never recomputed), so the PDF of an issued document is the
- * same whenever it is drawn. A 適格請求書 carries the registration number and the tax per rate; a
- * 区分記載請求書 the tax-inclusive amount per rate (the tax only as 「うち消費税相当額」).
+ * issued and the totals per rate as saved (never recomputed). A 適格請求書 carries the registration
+ * number and the tax per rate. A 区分記載請求書 carries the tax-inclusive amount per rate (the tax
+ * only as 「うち消費税相当額」).
  */
 export type InvoicePdfData = Pick<
   InvoiceDetail,
@@ -201,13 +200,7 @@ function StateNotice({ invoice }: { invoice: InvoicePdfData }) {
   );
 }
 
-export function InvoicePdf({
-  invoice,
-  exportedAt = new Date(),
-}: {
-  invoice: InvoicePdfData;
-  exportedAt?: Date;
-}) {
+export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
   const typeLabel = INVOICE_DOC_TYPE_LABELS[invoice.docType];
   const dueLabel = INVOICE_DUE_DATE_LABELS[invoice.docType];
   const number = invoiceNumberLabel(invoice.number);
@@ -374,29 +367,14 @@ export function InvoicePdf({
             <Text>{invoice.note}</Text>
           </View>
         ) : null}
-
-        <View style={pdfStyles.footer} fixed>
-          <Text>
-            {typeLabel} {number} · 出力日時 {formatPdfDateTime(exportedAt)}
-          </Text>
-          <Text render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages} ページ`} />
-        </View>
       </Page>
     </Document>
   );
 }
 
 /** The PDF bytes of a document (fonts registered on the first call). */
-export async function renderInvoicePdf(
-  invoice: InvoicePdfData,
-  options: { exportedAt?: Date } = {},
-): Promise<Uint8Array> {
-  return renderPdf(
-    createElement(InvoicePdf, {
-      invoice,
-      ...(options.exportedAt ? { exportedAt: options.exportedAt } : {}),
-    }),
-  );
+export async function renderInvoicePdf(invoice: InvoicePdfData): Promise<Uint8Array> {
+  return renderPdf(createElement(InvoicePdf, { invoice }));
 }
 
 /** Characters a file name cannot carry on Windows / macOS (the NIHO app's receipts drop the same). */
