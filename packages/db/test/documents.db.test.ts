@@ -189,19 +189,54 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
     expect(expenseEvidenceDetails(saved, proposal)).toMatchObject({
       date: "2040-05-05",
       amount: 1_100n,
-      partnerId: null,
-      partnerName: "保存済み取引先候補",
+      partner: { kind: "candidate", name: "保存済み取引先候補" },
       note: "保存済みメモ",
       taxCategoryCode: "purchase_10",
       registrationNumberPresent: true,
+    });
+
+    const registeredPartner = await register({ partnerId: cloud.id });
+    expect(expenseEvidenceDetails(registeredPartner, null)).toMatchObject({
+      partner: { kind: "registered", id: cloud.id, name: cloud.name },
+    });
+    const conflictingProposal = {
+      ...proposal,
+      rows: proposal.rows.map((row) =>
+        row.field === "partner" ? { ...row, proposed: design.id, proposedLabel: design.name } : row,
+      ),
+    };
+    expect(expenseEvidenceDetails(registeredPartner, conflictingProposal)).toMatchObject({
+      partner: { kind: "registered", id: cloud.id, name: cloud.name },
+    });
+
+    const matchedProposal = await register();
+    expect(expenseEvidenceDetails(matchedProposal, proposal)).toMatchObject({
+      partner: { kind: "registered", id: cloud.id, name: cloud.name },
+    });
+
+    const unmatchedProposal = {
+      ...proposal,
+      rows: proposal.rows.map((row) =>
+        row.field === "partner"
+          ? {
+              ...row,
+              proposed: "架空の発行者",
+              proposedLabel: "架空の発行者",
+              partnerMatch: null,
+            }
+          : row,
+      ),
+    };
+    const unmatchedEvidence = await register();
+    expect(expenseEvidenceDetails(unmatchedEvidence, unmatchedProposal)).toMatchObject({
+      partner: { kind: "candidate", name: "架空の発行者" },
     });
 
     const unread = await register();
     expect(expenseEvidenceDetails(unread, { ...proposal, status: "failed" })).toMatchObject({
       date: undefined,
       amount: undefined,
-      partnerId: null,
-      partnerName: null,
+      partner: { kind: "none" },
       note: undefined,
       taxCategoryCode: undefined,
       registrationNumberPresent: null,
