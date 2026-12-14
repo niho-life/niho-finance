@@ -5,7 +5,7 @@ import { formatByteSize } from "./list-query";
 /**
  * プレビュー (13 §4): images in `<img>`, PDF in an `<iframe>`, other formats (HEIC, CSV) only as a
  * file. Under it: 「ファイルを開く」, the size and format. Identifiers and the reading model stay in
- * the collapsed 「詳細情報」 section.
+ * the collapsed 「保存・読み取り情報」 section.
  */
 export function DocumentPreview({
   id,
@@ -78,7 +78,9 @@ export function DocumentPreview({
         </span>
       </div>
       <details className="mt-2 text-[12px] text-muted">
-        <summary className="cursor-pointer font-medium">詳細情報</summary>
+        <summary className="min-h-11 cursor-pointer py-3 font-medium focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          保存・読み取り情報
+        </summary>
         <dl className="mt-2 flex flex-col gap-1">
           <div className="min-w-0">
             <dt className="inline font-bold">SHA-256</dt>{" "}

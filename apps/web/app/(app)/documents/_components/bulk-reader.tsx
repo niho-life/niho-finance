@@ -33,11 +33,14 @@ function summary(read: number, needsReview: number, failed: number): string {
 export function BulkReader({
   ids,
   total,
+  estimate,
 }: {
   /** The unread inbox documents to read now, oldest first (at most 20). */
   ids: readonly string[];
   /** All unread inbox documents. */
   total: number;
+  /** Estimated cost for this batch, based on the configured reader model. */
+  estimate: { batch: string; perDocument: string } | null;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -133,6 +136,12 @@ export function BulkReader({
           <p className="mt-2 text-[13px] text-muted">
             読み取っていない {total.toLocaleString("ja-JP")} 件のうち、保存の古い順に {count}{" "}
             件です（1 回に {count} 件まで）。
+          </p>
+        ) : null}
+        {estimate ? (
+          <p className="mt-2 text-[13px] text-muted">
+            費用の目安：約 {estimate.batch}（1 件あたり約 {estimate.perDocument}
+            ）。実際の費用はファイルの内容や読み取り量で変わります。
           </p>
         ) : null}
       </ConfirmDialog>

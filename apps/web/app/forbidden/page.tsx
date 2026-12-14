@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "この画面は開けません" };
 
 /** Why the screen is refused (`proxy.ts` rewrites here with the reason). */
 const REASONS = {
-  role: "閲覧の役割で開けるのは 報告 と 書き出し だけです",
+  role: "閲覧の役割で開けるのは 会計帳簿 と 書き出し だけです",
   unregistered: UNREGISTERED_USER_MESSAGE,
   unverified: new ActorError().message,
 } as const;
@@ -22,7 +22,7 @@ function isReason(value: unknown): value is Reason {
 
 /**
  * 権限の画面 (23-users-and-expenses §3.3): outside the app frame, without navigation. 閲覧 gets the
- * way back to 報告.
+ * way back to 会計帳簿.
  */
 export default async function ForbiddenPage({ searchParams }: PageProps<"/forbidden">) {
   const { reason } = await searchParams;
@@ -48,7 +48,7 @@ export default async function ForbiddenPage({ searchParams }: PageProps<"/forbid
           {shown === "role" ? (
             <div className="mt-1">
               <ButtonLink href="/reports" variant="primary">
-                報告へ
+                会計帳簿へ
               </ButtonLink>
             </div>
           ) : null}

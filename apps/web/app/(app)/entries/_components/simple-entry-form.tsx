@@ -480,7 +480,7 @@ export function SimpleEntryForm({
   const wallets = options.wallets.filter((wallet) => wallet.isActive);
   const accountChoiceList = lookups.choices.map((account) => ({
     value: account.id,
-    label: accountLabel(account),
+    label: accountLabel(account, lookups.choices),
   }));
   const partnerChoiceList = options.partners.map((partner) => ({
     value: partner.id,
@@ -567,7 +567,7 @@ export function SimpleEntryForm({
                 <optgroup label="科目">
                   {lookups.counterAccounts.map((account) => (
                     <option key={account.id} value={`account:${account.id}`}>
-                      {accountLabel(account)}
+                      {accountLabel(account, lookups.counterAccounts)}
                     </option>
                   ))}
                 </optgroup>
