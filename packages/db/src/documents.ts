@@ -828,6 +828,10 @@ export async function replaceDocument(
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     const importCount = await tx.importBatch.count({ where: { documentId: original.id } });
+    const emailAttachments = await tx.documentEmailAttachment.findMany({
+      where: { documentId: original.id },
+      select: { emailId: true },
+    });
     const voidReason = `差し替え: ${data.reason}`;
     const row = await tx.document.create({
       data: {
@@ -875,6 +879,22 @@ export async function replaceDocument(
       });
       const target = await loadLinkTargetOf(tx, link);
       await audit(tx, options, { action: "document.link", entityId: row.id, after: target });
+    }
+    if (emailAttachments.length > 0) {
+      await tx.documentEmailAttachment.updateMany({
+        where: { documentId: original.id },
+        data: { documentId: row.id },
+      });
+      for (const { emailId } of emailAttachments) {
+        await appendAuditLog(tx, {
+          actor: options.actor,
+          action: "document.email_attachment",
+          entity: "document",
+          entityId: emailId,
+          before: { documentId: original.id },
+          after: { documentId: row.id },
+        });
+      }
     }
     // An import's file moves to the replacement too (the batch keeps pointing at a valid file).
     for (const batch of await tx.importBatch.findMany({

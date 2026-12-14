@@ -28,6 +28,17 @@ function clean(text: string, limit: number) {
   );
 }
 
+/** Inline PDFs can be receipts; related inline images are usually body decoration. */
+export function isInlineDecorativeImage(input: {
+  mime: string | null;
+  related: boolean;
+  disposition: string | null | undefined;
+}) {
+  return (
+    input.mime?.startsWith("image/") === true && (input.related || input.disposition === "inline")
+  );
+}
+
 async function stageOriginal(
   db: Db,
   storage: DocumentStorage,
@@ -138,8 +149,16 @@ export async function importEvidenceEmail(
   for (const attachment of originalMessage
     ? [...message.attachments, ...envelope.attachments.filter((part) => part !== forwarded[0])]
     : message.attachments) {
-    if (attachment.related || attachment.disposition === "inline") continue;
     const mime = normalizeDocumentMime(attachment.mimeType, attachment.filename);
+    if (
+      isInlineDecorativeImage({
+        mime,
+        related: attachment.related,
+        disposition: attachment.disposition,
+      })
+    ) {
+      continue;
+    }
     const bytes =
       typeof attachment.content === "string"
         ? new TextEncoder().encode(attachment.content)
