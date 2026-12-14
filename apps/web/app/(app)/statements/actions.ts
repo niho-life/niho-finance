@@ -5,6 +5,10 @@ import {
   getPrismaClient,
   ignoreWalletTransaction,
   loadStatementDocuments,
+  loadNihoAppSalesStatement,
+  prepareNihoAppSalesFee,
+  saveNihoAppSalesPayout,
+  registerNihoAppSalesStatement,
   registerWalletTransaction,
   reopenWalletTransaction,
   setNihoAppBankMatch,
@@ -278,6 +282,75 @@ export async function setNihoAppBankMatchAction(
           .regex(/^niho_app:[0-9a-f]{64}:\d+$/)
           .nullable()
           .parse(key),
+        await by(),
+      ),
+    () => null,
+  );
+}
+
+export async function loadNihoAppSalesStatementAction(
+  id: string,
+): Promise<ActionResult<Awaited<ReturnType<typeof loadNihoAppSalesStatement>>>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(() => loadNihoAppSalesStatement(prisma(), parseId(id)));
+}
+
+export async function registerNihoAppSalesStatementAction(
+  id: string,
+  token: string,
+): Promise<ActionResult<SettledStatement>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      registerNihoAppSalesStatement(
+        prisma(),
+        parseId(id),
+        z
+          .string()
+          .regex(/^[0-9a-f]{64}$/)
+          .parse(token),
+        await by(),
+      ),
+    (result) => result,
+  );
+}
+
+export async function saveNihoAppSalesPayoutAction(
+  id: string,
+  selected: string[],
+  complete: boolean,
+) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      saveNihoAppSalesPayout(
+        prisma(),
+        parseId(id),
+        z.array(z.string()).parse(selected).map(parseId),
+        z.boolean().parse(complete),
+        await by(),
+      ),
+    (result) => result,
+  );
+}
+
+export async function prepareNihoAppSalesFeeAction(id: string, amount: string) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      prepareNihoAppSalesFee(
+        prisma(),
+        parseId(id),
+        BigInt(
+          z
+            .string()
+            .regex(/^[1-9]\d{0,18}$/)
+            .parse(amount),
+        ),
         await by(),
       ),
     () => null,

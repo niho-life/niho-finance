@@ -1,11 +1,19 @@
 import { addDays, daysBetween, type CalendarDate } from "@niho-finance/ledger";
-import type { NihoAppRecord, Prisma, WalletKind, WalletTransaction } from "@prisma/client";
+import type {
+  NihoAppRecord,
+  NihoAppSalesGroup,
+  Prisma,
+  WalletKind,
+  WalletTransaction,
+} from "@prisma/client";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { linkDocument, unlinkDocument } from "./documents";
 import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
 import { isNihoAppMatchMovement, nihoAppDescription, nihoAppRevisionSchema } from "./niho-app-feed";
+import { nihoAppSalesPeriod } from "./niho-app-sales";
+import { ensureNihoAppSalesGroup, projectNihoAppSalesStatement } from "./niho-app-sales-statements";
 import { applyNihoAppMovement, isWalletMovement, nihoAppExternalId } from "./niho-app-sync";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -157,9 +165,14 @@ export async function setNihoAppBankMatch(
       const where = { spotId_recordId: { spotId: current.spotId, recordId: current.recordId } };
       const revision = nihoAppRevisionSchema.parse(current.revision);
       let walletTransactionId = current.walletTransactionId;
-      if (isWalletMovement(revision)) {
+      const period =
+        revision.kind === "movement" ? nihoAppSalesPeriod(current.spotId, revision) : null;
+      const movement = isWalletMovement(revision) ? revision : null;
+      const method = period?.method ?? movement?.method;
+      let salesGroup: NihoAppSalesGroup | null = null;
+      if (method) {
         const link = await tx.nihoAppWalletLink.findUnique({
-          where: { spotId_method: { spotId: current.spotId, method: revision.method } },
+          where: { spotId_method: { spotId: current.spotId, method } },
           include: { wallet: { select: { isActive: true } } },
         });
         if (!link?.wallet.isActive)
@@ -167,16 +180,18 @@ export async function setNihoAppBankMatch(
         const previous = walletTransactionId
           ? await tx.walletTransaction.findUnique({ where: { id: walletTransactionId } })
           : null;
-        walletTransactionId = await applyNihoAppMovement(
-          tx,
-          current.spotId,
-          revision,
-          previous,
-          link.walletId,
-          previous?.importBatchId ?? null,
-          current.matchDocumentIds,
-          options.actor,
-        );
+        if (period) salesGroup = await ensureNihoAppSalesGroup(tx, period, link.walletId);
+        else if (movement)
+          walletTransactionId = await applyNihoAppMovement(
+            tx,
+            current.spotId,
+            movement,
+            previous,
+            link.walletId,
+            previous?.importBatchId ?? null,
+            current.matchDocumentIds,
+            options.actor,
+          );
       }
       await tx.nihoAppRecord.update({
         where,
@@ -185,8 +200,13 @@ export async function setNihoAppBankMatch(
           matchedVersion: null,
           matchedDocumentLinkIds: [],
           walletTransactionId,
+          ...(salesGroup
+            ? { salesGroupId: salesGroup.id, salesDocumentIds: current.matchDocumentIds }
+            : {}),
         },
       });
+      if (salesGroup?.ready)
+        await projectNihoAppSalesStatement(tx, salesGroup, null, options.actor);
     }
     if (next) {
       const links = await tx.documentLink.findMany({

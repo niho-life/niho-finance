@@ -1,19 +1,24 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  applyNihoAppCorrection,
   applyRuleToPending,
-  countRuleMatches,
   createRule,
   createWallet,
   getWalletTransaction,
+  loadNihoAppSalesHandover,
+  loadNihoAppSalesStatement,
   NihoAppSyncError,
   nihoAppRevisionSchema,
+  prepareNihoAppSalesFee,
   registerDocument,
+  registerNihoAppSalesStatement,
+  registerWalletTransaction,
+  saveNihoAppSalesPayout,
   saveNihoAppWalletLink,
   setNihoAppBankMatch,
   syncNihoAppWallet,
   toDbDate,
+  transferWalletTransaction,
   type NihoAppEvidence,
   type NihoAppRevision,
   type WalletSettings,
@@ -121,6 +126,20 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     ).walletTransaction!;
   }
 
+  async function salesLine(recordId: string) {
+    const record = await db.nihoAppRecord.findUniqueOrThrow({
+      where: { spotId_recordId: { spotId, recordId } },
+      include: { salesGroup: { include: { draft: true, posted: true } } },
+    });
+    return (record.salesGroup?.draft ?? record.salesGroup?.posted)!;
+  }
+
+  async function postSales(id: string) {
+    const view = await loadNihoAppSalesStatement(db, id);
+    expect(view.token).toBeTruthy();
+    return (await registerNihoAppSalesStatement(db, id, view.token!, { actor })).entry!;
+  }
+
   it("imports evidence and signs, replays safely, preserves Stripe amounts, and confirms revisions in open periods", async () => {
     const stripeRow = await db.walletTransaction.create({
       data: {
@@ -171,10 +190,12 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     );
     expect(next.saveEvidence).not.toHaveBeenCalled();
 
-    const saleLine = await sourceLine("fixture_sale");
-    expect(saleLine).toMatchObject({ amount: 1_100n, status: "pending", journalEntryId: null });
+    const saleLine = await salesLine("fixture_sale");
+    expect(await sourceLine("fixture_sale")).toBeNull();
+    expect(saleLine).toMatchObject({ amount: 880n, status: "pending", journalEntryId: null });
     expect(saleLine.txnDate).toEqual(toDbDate("2076-04-30"));
-    expect(await sourceLine("fixture_paypay")).toMatchObject({ amount: 550n, walletId: paypay.id });
+    expect(await salesLine("fixture_refund")).toMatchObject({ id: saleLine.id });
+    expect(await salesLine("fixture_paypay")).toMatchObject({ amount: 550n, walletId: paypay.id });
     const expenseLine = await sourceLine("fixture_expense");
     expect(expenseLine).toMatchObject({
       amount: -900n,
@@ -223,48 +244,36 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
       status: "pending",
       amount: 2_500n,
     });
-    const saleRule = await createRule(
-      db,
-      { walletId: cash.id, match: { ...match, sign: "in" }, action },
-      { actor },
-    );
-    const refundRule = await createRule(
-      db,
-      { walletId: cash.id, match: { ...match, sign: "out" }, action },
-      { actor },
-    );
-    expect(await countRuleMatches(db, { walletId: cash.id, match })).toEqual({
-      count: 2,
-      inflow: 1_100n,
-      outflow: 220n,
-    });
-    for (const rule of [saleRule, refundRule]) {
-      expect(await applyRuleToPending(db, rule.id, { actor })).toMatchObject({
-        registered: 1,
-        failed: [],
-      });
-    }
-    const posted = (await sourceLine("fixture_sale")).journalEntryId!;
+    await createRule(db, { walletId: cash.id, match, action }, { actor });
+    const posted = (await postSales(saleLine.id)).id;
     const originalLines = await db.journalLine.findMany({ where: { journalEntryId: posted } });
     expect(originalLines).toContainEqual(
       expect.objectContaining({ accountId: revenue.id, side: "credit" }),
     );
-    const refundPosted = (await sourceLine("fixture_refund")).journalEntryId!;
-    expect(
-      await db.journalLine.findMany({ where: { journalEntryId: refundPosted } }),
-    ).toContainEqual(
-      expect.objectContaining({
-        accountId: revenue.id,
-        side: "debit",
-        taxCategoryCode: "sales_10",
-      }),
+
+    expect((await sync([revision({ version: 2, amountYen: 1_200 })])).outcome.error).toBeNull();
+    const openCorrection = await salesLine("fixture_sale");
+    expect(await loadNihoAppSalesStatement(db, openCorrection.id)).toMatchObject({
+      effect: "replace",
+      date: "2076-04-30",
+    });
+    const replacement = await postSales(openCorrection.id);
+    expect(await db.journalEntry.findUnique({ where: { id: posted } })).toMatchObject({
+      status: "voided",
+      replacedById: replacement.id,
+    });
+    expect(await db.journalLine.findMany({ where: { journalEntryId: posted } })).toEqual(
+      originalLines,
     );
+    expect(await db.journalEntry.findFirst({ where: { reversalOfId: posted } })).toMatchObject({
+      entryDate: toDbDate("2076-04-30"),
+    });
     await db.fiscalYear.update({
       where: { id: yearId },
       data: { lockedThrough: toDbDate("2076-04-30") },
     });
 
-    const newer = revision({ version: 2, amountYen: 2_200 });
+    const newer = revision({ version: 3, amountYen: 2_200 });
     const moved = revision({
       version: 2,
       method: "paypay",
@@ -276,41 +285,199 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     expect(
       (await sync([...fixtures, newer, moved, cancelled, cancelPosted])).outcome.error,
     ).toBeNull();
-    expect(await sourceLine("fixture_paypay")).toMatchObject({ amount: 600n, status: "pending" });
+    expect(await salesLine("fixture_paypay")).toMatchObject({ amount: 600n, status: "pending" });
     expect(await sourceLine("fixture_expense")).toMatchObject({ status: "ignored" });
-    expect(await sourceLine("fixture_sale")).toMatchObject({
-      amount: 1_100n,
-      journalEntryId: posted,
+    const difference = await salesLine("fixture_sale");
+    expect(difference).toMatchObject({ amount: 1_220n, status: "pending" });
+    expect(await loadNihoAppSalesStatement(db, difference.id)).toMatchObject({
+      effect: "difference",
+      date: "2076-05-01",
     });
-    expect(await getWalletTransaction(db, saleLine.id)).toMatchObject({
-      nihoAppCorrection: {
-        version: 2,
-        reversalDate: "2076-05-01",
-        replacement: { amount: "2200", entryDate: "2076-05-01" },
+    await postSales(difference.id);
+    expect(await db.journalEntry.findUnique({ where: { id: replacement.id } })).toMatchObject({
+      status: "posted",
+    });
+    expect(
+      await loadNihoAppSalesHandover(db, yearId, { from: "2076-04-01", to: "2077-03-31" }),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ journalNo: replacement.no, amount: "1200", state: "内訳" }),
+        expect.objectContaining({ journalNo: replacement.no, amount: "1100", state: "訂正前" }),
+      ]),
+    );
+  });
+
+  it("posts one PayPay journal for the month with separate tax buckets and no duplicate mail income", async () => {
+    const revenue = await db.account.findUniqueOrThrow({ where: { code: "4010" } });
+    const segment = await db.segment.findFirstOrThrow({ where: { code: "kamakura" } });
+    for (const [category, tax] of [
+      ["fixture_normal", "sales_10"],
+      ["fixture_reduced", "sales_8r"],
+    ] as const) {
+      await createRule(
+        db,
+        {
+          walletId: paypay.id,
+          match: { nihoAppCategory: category },
+          action: {
+            mode: "register",
+            accountId: revenue.id,
+            taxCategoryCode: tax,
+            segmentId: segment.id,
+          },
+        },
+        { actor },
+      );
+    }
+    const ordinary = revision({
+      recordId: "fixture_paypay_month_normal",
+      method: "paypay",
+      occurredAt: "2076-06-30T14:59:00.000Z",
+      amountYen: 1_100,
+      categoryKey: "fixture_normal",
+    });
+    const mail = revision({
+      recordId: "fixture_paypay_mail",
+      method: "paypay",
+      occurredAt: "2076-06-01T01:00:00.000Z",
+      amountYen: 540,
+      categoryKey: null,
+      categoryName: null,
+      taxCategoryCode: null,
+    });
+    expect((await sync([ordinary, mail])).outcome.error).toBeNull();
+    const group = await salesLine(ordinary.recordId);
+    const reduced = revision({
+      ...mail,
+      recordId: "fixture_paypay_month_reduced",
+      categoryKey: "fixture_reduced",
+      taxCategoryCode: "sales_8r",
+    });
+    expect(
+      (await sync([reduced, revision({ recordId: mail.recordId, kind: "cancelled", version: 2 })]))
+        .outcome.error,
+    ).toBeNull();
+    expect(await salesLine(reduced.recordId)).toMatchObject({
+      id: group.id,
+      amount: 1_640n,
+      txnDate: toDbDate("2076-06-30"),
+    });
+    const posted = await postSales(group.id);
+    const lines = await db.journalLine.findMany({ where: { journalEntryId: posted.id } });
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          accountId: revenue.id,
+          side: "credit",
+          taxCategoryCode: "sales_10",
+          amount: 1_100n,
+        }),
+        expect.objectContaining({
+          accountId: revenue.id,
+          side: "credit",
+          taxCategoryCode: "sales_8r",
+          amount: 540n,
+        }),
+      ]),
+    );
+  });
+
+  it("settles a booking only after provisional revenue has been replaced by the confirmed gross", async () => {
+    const clearing = await db.account.findUniqueOrThrow({ where: { code: "1250" } });
+    const booking = await createWallet(
+      db,
+      { name: "架空予約サイト精算", kind: "other", accountId: clearing.id },
+      { actor },
+    );
+    const bank = await createWallet(db, { name: "架空予約サイト入金", kind: "bank" }, { actor });
+    await saveNihoAppWalletLink(
+      db,
+      { walletId: booking.id, spotId, settlement: "spacemarket" },
+      { actor },
+    );
+    const revenue = await db.account.findUniqueOrThrow({ where: { code: "4010" } });
+    const fee = await db.account.findUniqueOrThrow({ where: { code: "5400" } });
+    const segment = await db.segment.findFirstOrThrow({ where: { code: "kamakura" } });
+    await createRule(
+      db,
+      {
+        walletId: booking.id,
+        match: { nihoAppCategory: "fixture_booking" },
+        action: {
+          mode: "register",
+          accountId: revenue.id,
+          taxCategoryCode: "sales_10",
+          segmentId: segment.id,
+        },
+      },
+      { actor },
+    );
+    const provisional = revision({
+      method: "other",
+      recordId: "fixture_booking_provisional",
+      amountYen: 8_000,
+      occurredAt: "2076-06-03T10:00:00.000Z",
+      categoryKey: "fixture_booking",
+      evidence: [proof],
+      booking: { provider: "spacemarket", usageMonth: "2076-05-01", status: "provisional" },
+    });
+    expect((await sync([provisional])).outcome.error).toBeNull();
+    const line = await salesLine(provisional.recordId);
+    expect(line).toMatchObject({ txnDate: toDbDate("2076-05-31"), amount: 8_000n });
+    expect((await loadNihoAppSalesStatement(db, line.id)).details[0]?.documentIds).toHaveLength(1);
+    const bankId = "fixture-booking-payout";
+    await db.walletTransaction.create({
+      data: {
+        id: bankId,
+        externalId: bankId,
+        walletId: bank.id,
+        txnDate: toDbDate("2076-06-10"),
+        descriptionRaw: "予約売上振込",
+        amount: 9_200n,
       },
     });
-    await expect(applyNihoAppCorrection(db, saleLine.id, 1, { actor })).rejects.toThrow(
-      "訂正候補が変わりました",
+    await transferWalletTransaction(db, bankId, { counterpart: `wallet:${booking.id}` }, { actor });
+    expect(await saveNihoAppSalesPayout(db, line.id, [bankId], true, { actor })).toMatchObject({
+      isProvisional: true,
+      amount: null,
+    });
+    const [reversal, confirmed] = [
+      revision({
+        ...provisional,
+        recordId: "fixture_booking_reversal",
+        type: "refund",
+        correctsRecordId: provisional.recordId,
+        evidence: [],
+      }),
+      revision({
+        ...provisional,
+        recordId: "fixture_booking_final",
+        amountYen: 10_000,
+        booking: { provider: "spacemarket", usageMonth: "2076-05-01", status: "final" },
+        evidence: [],
+      }),
+    ] as const;
+    expect((await sync([reversal, confirmed])).outcome.error).toBeNull();
+    expect(await salesLine(confirmed.recordId)).toMatchObject({ id: line.id, amount: 10_000n });
+    const posted = await postSales(line.id);
+    expect((await loadNihoAppSalesStatement(db, line.id)).payout).toMatchObject({
+      isProvisional: false,
+      amount: "800",
+      salesPending: false,
+    });
+    const feeId = await prepareNihoAppSalesFee(db, line.id, 800n, { actor });
+    await registerWalletTransaction(
+      db,
+      feeId,
+      { lines: [{ accountId: fee.id, taxCategoryCode: "purchase_10", segmentId: segment.id }] },
+      { actor },
     );
-    await applyNihoAppCorrection(db, saleLine.id, 2, { actor });
-    await applyNihoAppCorrection(db, (await sourceLine("fixture_refund")).id, 2, { actor });
-    const corrected = await sourceLine("fixture_sale");
-    expect(corrected).toMatchObject({ amount: 2_200n, status: "registered" });
-    expect(await db.journalEntry.findUnique({ where: { id: posted } })).toMatchObject({
-      status: "voided",
-      replacedById: corrected.journalEntryId,
+    expect((await loadNihoAppSalesStatement(db, line.id)).payout).toMatchObject({
+      feePosted: true,
     });
-    expect(await db.journalLine.findMany({ where: { journalEntryId: posted } })).toEqual(
-      originalLines,
+    expect(await db.journalLine.findMany({ where: { journalEntryId: posted.id } })).toContainEqual(
+      expect.objectContaining({ accountId: clearing.id, side: "debit", amount: 10_000n }),
     );
-    expect(await db.journalEntry.findFirst({ where: { reversalOfId: posted } })).toMatchObject({
-      entryDate: toDbDate("2076-05-01"),
-    });
-    expect(await sourceLine("fixture_refund")).toMatchObject({
-      status: "ignored",
-      journalEntryId: null,
-    });
-    expect((await getWalletTransaction(db, saleLine.id))?.nihoAppCorrection).toBeNull();
   });
 
   it("resumes after a completed page, including empty pages, without skipping a failed request", async () => {
@@ -345,7 +512,8 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     expect(resumed.error).toBeNull();
     expect(readPage).toHaveBeenCalledWith({ spotId, cursor: "after-filtered-records" });
     const links = await db.nihoAppWalletLink.findMany({ where: { spotId } });
-    expect(links.map(({ cursor }) => cursor)).toEqual(["new-checkpoint", "new-checkpoint"]);
+    expect(links).toHaveLength(3);
+    expect(new Set(links.map(({ cursor }) => cursor))).toEqual(new Set(["new-checkpoint"]));
   });
 
   it("enriches only a chosen bank statement and flags later source changes", async () => {

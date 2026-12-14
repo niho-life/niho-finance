@@ -524,6 +524,7 @@ type DocumentRow = Prisma.DocumentGetPayload<{ select: typeof documentSelect }>;
 export async function loadDocumentsForArchive(
   db: Db,
   range: { from: CalendarDate; to: CalendarDate },
+  extraDocumentIds: readonly string[] = [],
 ): Promise<ArchiveDocument[]> {
   const from = toDbDate(range.from);
   const to = toDbDate(range.to);
@@ -533,6 +534,7 @@ export async function loadDocumentsForArchive(
       OR: [
         { txnDate: { gte: from, lte: to } },
         { txnDate: null, uploadedAt: { gte: from, lte: uploadedTo } },
+        ...(extraDocumentIds.length ? [{ id: { in: [...extraDocumentIds] } }] : []),
       ],
     },
     select: documentSelect,

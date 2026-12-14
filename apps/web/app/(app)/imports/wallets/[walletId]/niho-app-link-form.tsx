@@ -3,7 +3,7 @@
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { describedBy, FormField, Input } from "@/components/ui/form";
+import { describedBy, FormField, Input, Select } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { SyncButton } from "../../_components/sync-button";
 import { removeNihoAppLinkAction, saveNihoAppLinkAction } from "../../actions";
@@ -22,6 +22,7 @@ export function NihoAppLinkForm({
   const id = useId();
   const toast = useToast();
   const [spotId, setSpotId] = useState("");
+  const [settlement, setSettlement] = useState(method);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -29,7 +30,7 @@ export function NihoAppLinkForm({
   return (
     <div className="max-w-lg space-y-3">
       <p className="text-sm text-muted">
-        {method} · {status ?? "未接続"}
+        {method === "cash" ? `現金 · ${status ?? "未接続"}` : (status ?? "未接続")}
       </p>
       <form
         className="space-y-3"
@@ -37,7 +38,11 @@ export function NihoAppLinkForm({
           event.preventDefault();
           setError(null);
           startTransition(async () => {
-            const result = await saveNihoAppLinkAction(walletId, spotId);
+            const result = await saveNihoAppLinkAction(
+              walletId,
+              spotId,
+              method === "cash" ? undefined : settlement,
+            );
             if (result.ok) {
               setSpotId("");
               toast("NIHO アプリに接続しました");
@@ -45,6 +50,20 @@ export function NihoAppLinkForm({
           });
         }}
       >
+        {method !== "cash" ? (
+          <FormField label="受取方法" htmlFor={`${id}-method`}>
+            <Select
+              id={`${id}-method`}
+              value={settlement}
+              onChange={(event) => setSettlement(event.target.value)}
+              disabled={pending}
+            >
+              <option value="paypay">PayPay</option>
+              <option value="spacemarket">スペースマーケット</option>
+              <option value="instabase">インスタベース</option>
+            </Select>
+          </FormField>
+        ) : null}
         <FormField label="拠点 ID" htmlFor={id} required error={error ?? undefined}>
           <Input
             id={id}

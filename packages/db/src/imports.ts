@@ -86,7 +86,7 @@ export interface ImportableWallet {
   /** Stripe wallets only. */
   stripe: { connected: boolean; lastSyncedAt: Date | null } | null;
   lastBatch: ImportBatchSummary | null;
-  nihoApp?: { lastSyncedAt: Date | null };
+  nihoApp?: { lastSyncedAt: Date | null; method?: string };
 }
 
 /** A parsed line in the preview. Amounts stay `bigint`: the web layer turns them into text. */
@@ -274,7 +274,11 @@ const importableWalletInclude = {
 type ImportableWalletRow = Prisma.WalletGetPayload<{ include: typeof importableWalletInclude }>;
 
 function matchesNihoAppMethod(kind: WalletKind, method: string | undefined): boolean {
-  return (kind === "cash" && method === "cash") || (kind === "other" && method === "paypay");
+  return (
+    (kind === "cash" && method === "cash") ||
+    (kind === "other" &&
+      (method === "paypay" || method === "spacemarket" || method === "instabase"))
+  );
 }
 
 function toImportableWallet(
@@ -296,7 +300,7 @@ function toImportableWallet(
         : null,
     lastBatch,
     ...(row.nihoAppLink && matchesNihoAppMethod(row.kind, row.nihoAppLink.method)
-      ? { nihoApp: { lastSyncedAt: row.nihoAppLink.lastSyncedAt } }
+      ? { nihoApp: { lastSyncedAt: row.nihoAppLink.lastSyncedAt, method: row.nihoAppLink.method } }
       : {}),
   };
 }

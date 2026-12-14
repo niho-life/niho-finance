@@ -35,6 +35,13 @@ const revision = {
   recordId: nihoAppIdSchema,
   version: z.number().int().min(1).max(2_147_483_647),
 };
+export const NIHO_APP_BOOKING_PROVIDERS = ["spacemarket", "instabase"] as const;
+export const nihoAppBookingSchema = z.object({
+  provider: z.enum(NIHO_APP_BOOKING_PROVIDERS),
+  usageMonth: z.iso.date().refine((day) => day.endsWith("-01")),
+  status: z.enum(["provisional", "final"]),
+});
+
 const movement = z
   .object({
     ...revision,
@@ -42,6 +49,8 @@ const movement = z
     kind: z.literal("movement"),
     type: z.enum(["sale", "refund", "income", "expense"]),
     method: z.enum(["cash", "paypay", "bank_transfer", "other"]),
+    booking: nihoAppBookingSchema.optional(),
+    correctsRecordId: nihoAppIdSchema.nullable().optional(),
     occurredAt: timestamp,
     amountYen: z.number().int().positive(),
     description: text(2000).nullable().default(null),

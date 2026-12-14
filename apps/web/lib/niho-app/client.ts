@@ -57,6 +57,14 @@ const billingMovementSchema = z
     occurredAt: z.iso.datetime(),
     categoryKey: z.string().nullable(),
     categoryName: z.string().nullable(),
+    correctsEntryId: nihoAppIdSchema.nullable().optional(),
+    externalBooking: z
+      .object({
+        providerKind: z.enum(["SPACEMARKET", "INSTABASE", "CUSTOM"]),
+        usageMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+        status: z.enum(["PROVISIONAL", "CONFIRMED"]),
+      })
+      .optional(),
     currency: z.literal("JPY"),
     tax: z
       .object({
@@ -154,6 +162,13 @@ function revision(item: z.infer<typeof pageSchema>["items"][number]) {
       taxCategoryCode: billingTaxCategory(item.tax),
     };
     if (item.stripe) return { ...classification, ...item.stripe, kind: "stripe" as const };
+    const external = item.externalBooking;
+    const provider =
+      external?.providerKind === "SPACEMARKET"
+        ? "spacemarket"
+        : external?.providerKind === "INSTABASE"
+          ? "instabase"
+          : null;
     return {
       ...classification,
       kind: "movement" as const,
@@ -161,6 +176,17 @@ function revision(item: z.infer<typeof pageSchema>["items"][number]) {
       method: paymentMethods[item.paymentMethod],
       occurredAt: item.occurredAt,
       amountYen: Math.abs(item.amountYen),
+      ...(external && provider
+        ? {
+            booking: {
+              provider,
+              usageMonth: `${external.usageMonth}-01`,
+              status:
+                external.status === "CONFIRMED" ? ("final" as const) : ("provisional" as const),
+            },
+            correctsRecordId: item.correctsEntryId ?? null,
+          }
+        : {}),
     };
   }
   return {
