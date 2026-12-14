@@ -28,6 +28,24 @@ const OPERATIONS: Readonly<Record<string, string>> = {
 const GRID =
   "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 md:grid-cols-[136px_156px_minmax(0,0.8fr)_minmax(0,1.2fr)]";
 
+function sending(row: InvoiceHistoryRow) {
+  if (
+    row.action !== "invoice.send" ||
+    !row.after ||
+    typeof row.after !== "object" ||
+    Array.isArray(row.after)
+  ) {
+    return null;
+  }
+  return {
+    operation: typeof row.after.mailSubject === "string" ? "メールで送付" : "送付を記録",
+    recipient:
+      typeof row.after.sentTo === "string" && row.after.sentTo
+        ? row.after.sentTo
+        : "宛先の記録なし",
+  };
+}
+
 /** 履歴 (18 §9.5): the audit log, oldest first. A row opens to its before / after. */
 export function InvoiceHistory({ rows }: { rows: readonly InvoiceHistoryRow[] }) {
   return (
@@ -46,27 +64,32 @@ export function InvoiceHistory({ rows }: { rows: readonly InvoiceHistoryRow[] })
             <span>日時</span>
             <span>操作</span>
             <span>実行者</span>
-            <span>理由</span>
+            <span>詳細</span>
           </li>
-          {rows.map((row) => (
-            <li key={row.id} className="border-b border-border last:border-b-0">
-              <details>
-                <summary
-                  className={`${GRID} cursor-pointer list-none px-3.5 py-2.5 text-[14px] hover:bg-black/[0.02] [&::-webkit-details-marker]:hidden`}
-                >
-                  <span className="num text-[13px] text-muted">{formatDateTime(row.at)}</span>
-                  <span className="text-right font-bold md:text-left">
-                    {OPERATIONS[row.action] ?? "その他"}
-                  </span>
-                  <span className="truncate text-[13px] text-muted">{row.actor}</span>
-                  <span className="text-[13px] break-words">{row.reason ?? "—"}</span>
-                </summary>
-                <div className="px-3.5 pb-3">
-                  <JsonPair before={row.before} after={row.after} />
-                </div>
-              </details>
-            </li>
-          ))}
+          {rows.map((row) => {
+            const sent = sending(row);
+            return (
+              <li key={row.id} className="border-b border-border last:border-b-0">
+                <details>
+                  <summary
+                    className={`${GRID} cursor-pointer list-none px-3.5 py-2.5 text-[14px] hover:bg-black/[0.02] [&::-webkit-details-marker]:hidden`}
+                  >
+                    <span className="num text-[13px] text-muted">{formatDateTime(row.at)}</span>
+                    <span className="text-right font-bold md:text-left">
+                      {sent?.operation ?? OPERATIONS[row.action] ?? "その他"}
+                    </span>
+                    <span className="truncate text-[13px] text-muted">{row.actor}</span>
+                    <span className="text-[13px] break-all">
+                      {sent?.recipient ?? row.reason ?? "—"}
+                    </span>
+                  </summary>
+                  <div className="px-3.5 pb-3">
+                    <JsonPair before={row.before} after={row.after} />
+                  </div>
+                </details>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

@@ -960,21 +960,31 @@ export const invoiceSettingsSchema = z
   );
 export type InvoiceSettingsInput = z.input<typeof invoiceSettingsSchema>;
 
-/** 種別 of the list: 請求書 (default) / 見積書 / 納品書 / すべて. */
+/** 種別 of the list: すべて (default) / 請求書 / 見積書 / 納品書. */
 export const INVOICE_TYPE_FILTERS = ["invoice", "quote", "delivery", "all"] as const;
 export type InvoiceTypeFilter = (typeof INVOICE_TYPE_FILTERS)[number];
 
 /**
- * 状態 of the list: 未完了 (default: 下書き・発行済み・送付済み) / 下書き / 発行済み (送付済みを含む) /
- * 入金済み / 無効 / すべて.
+ * The visible default excludes void documents. The older open and issued filters retain their
+ * meaning for existing links and callers.
  */
-export const INVOICE_STATUS_FILTERS = ["open", "draft", "issued", "paid", "void", "all"] as const;
+export const INVOICE_STATUS_FILTERS = [
+  "active",
+  "open",
+  "draft",
+  "issued",
+  "unsent",
+  "sent",
+  "paid",
+  "void",
+  "all",
+] as const;
 export type InvoiceStatusFilter = (typeof INVOICE_STATUS_FILTERS)[number];
 
 /** `/invoices?type&status&partner&q&page` (18 §7). */
 export const invoicesFilterSchema = z.object({
-  type: lenient<InvoiceTypeFilter>(z.enum(INVOICE_TYPE_FILTERS), "invoice"),
-  status: lenient<InvoiceStatusFilter>(z.enum(INVOICE_STATUS_FILTERS), "open"),
+  type: lenient<InvoiceTypeFilter>(z.enum(INVOICE_TYPE_FILTERS), "all"),
+  status: lenient<InvoiceStatusFilter>(z.enum(INVOICE_STATUS_FILTERS), "active"),
   partner: filterId,
   /** 番号 and 件名, partial match. */
   q: lenient<string | null>(z.string().trim().min(1).max(100), null),

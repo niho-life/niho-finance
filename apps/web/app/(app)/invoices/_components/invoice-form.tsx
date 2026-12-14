@@ -12,18 +12,25 @@ import {
   INVOICE_DUE_DATE_LABELS,
   invoiceChecklist,
   isCalendarDate,
+  parseQuantity,
+  parseYenInput,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
+import { formatYenDisplay } from "@/lib/format";
+import { draftDocument } from "../_lib/draft-document";
 import { defaultRevenueAccountId, defaultSegmentId, draftLineTotals } from "../_lib/line-totals";
-import { createInvoiceDraftAction, updateInvoiceDraftAction } from "../actions";
-import { InvoiceChecklistView } from "./invoice-checklist";
+import { createInvoiceDraftAction, issueInvoiceAction, updateInvoiceDraftAction } from "../actions";
+import { InvoiceLivePreview } from "./invoice-live-preview";
+import { detailHref } from "./list-query";
+import { useDraftNavigation } from "./use-draft-navigation";
 import {
   blankEditorLine,
   InvoiceLinesEditor,
@@ -82,6 +89,7 @@ export function InvoiceForm({
   options,
   initial,
   sourceNote,
+  listQuery = "",
 }: {
   mode: InvoiceFormMode;
   docType: InvoiceDocType;
@@ -89,12 +97,21 @@ export function InvoiceForm({
   initial: InvoiceDraftFormValues;
   /** 「見積書 QT-… から作成」 for a conversion. */
   sourceNote?: string | null;
+  listQuery?: string;
 }) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
+  const [dirty, setDirty] = useState(false);
+  const [search, setSearch] = useState("");
+  const [previewOnly, setPreviewOnly] = useState(false);
+  const [showAccounting, setShowAccounting] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [persistedId, setPersistedId] = useState(mode.kind === "edit" ? mode.id : null);
+  const navigation = useDraftNavigation(dirty);
   const isInvoice = docType === "invoice";
   const dueLabel = INVOICE_DUE_DATE_LABELS[docType];
 
@@ -126,7 +143,11 @@ export function InvoiceForm({
     };
   });
 
-  const change = (patch: Partial<FormDraft>) => setDraft({ ...draft, ...patch });
+  function change(patch: Partial<FormDraft>) {
+    setDirty(true);
+    setError(null);
+    setDraft({ ...draft, ...patch });
+  }
 
   function changePartner(partnerId: string) {
     const revenueAccountId = draft.edited.revenueAccountId
@@ -149,9 +170,7 @@ export function InvoiceForm({
   }
 
   function changeLines(lines: EditorLine[]) {
-    // Adding or removing a line moves the indexes the errors name: they are cleared.
-    if (lines.length !== draft.lines.length) setError(null);
-    setDraft({
+    change({
       ...draft,
       lines: lines.map((line) => ({ ...line, date: line.date ?? "" })),
     });
@@ -185,6 +204,10 @@ export function InvoiceForm({
   let issueDateHelp: string | null = null;
   if (issueDate && !fiscalYear) {
     issueDateHelp = `${displayDate(issueDate)} を含む会計期間がありません。保存はできますが、発行には会計期間が要ります`;
+  } else if (isInvoice && fiscalYear?.status === "closed") {
+    issueDateHelp = "決算を確定した会計期間には発行できません";
+  } else if (isInvoice && fiscalYear?.status === "closing") {
+    issueDateHelp = "決算整理中の会計期間には発行できません。発行日を変えてください";
   } else if (
     isInvoice &&
     issueDate &&
@@ -194,37 +217,128 @@ export function InvoiceForm({
     issueDateHelp = `${displayDate(fiscalYear.lockedThrough)} までは締めています。この発行日では発行できません`;
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = {
-      docType,
-      partnerId: draft.partnerId,
-      title: draft.title,
-      issueDate: draft.issueDate,
-      dueDate: docType === "delivery" ? "" : draft.dueDate,
-      pricesIncludeTax: draft.pricesIncludeTax,
-      note: draft.note,
-      revenueAccountId: isInvoice ? draft.revenueAccountId : "",
-      segmentId: isInvoice ? draft.segmentId : "",
-      sourceInvoiceId: initial.sourceInvoiceId,
-      lines: draft.lines.map(({ key: _key, ...line }) => line),
-    };
+  const values: InvoiceDraftFormValues = {
+    docType,
+    partnerId: draft.partnerId,
+    title: draft.title,
+    issueDate: draft.issueDate,
+    dueDate: docType === "delivery" ? "" : draft.dueDate,
+    pricesIncludeTax: draft.pricesIncludeTax,
+    note: draft.note,
+    revenueAccountId: isInvoice ? draft.revenueAccountId : "",
+    segmentId: isInvoice ? draft.segmentId : "",
+    sourceInvoiceId: initial.sourceInvoiceId,
+    lines: draft.lines.map(({ key: _key, ...line }) => line),
+  };
+  const preview =
+    issueDate && totals
+      ? draftDocument(
+          {
+            ...values,
+            title: values.title.trim() || null,
+            note: values.note.trim() || null,
+            issueDate,
+            dueDate: isCalendarDate(values.dueDate) ? values.dueDate : null,
+            lines: draft.lines.flatMap((line, index) => {
+              const input = parsed[index];
+              return input
+                ? [
+                    {
+                      ...input,
+                      date: isCalendarDate(line.date) ? line.date : null,
+                      name: line.name.trim() || "（品名未入力）",
+                      unit: line.unit.trim() || null,
+                    },
+                  ]
+                : [];
+            }),
+          },
+          options,
+          partner,
+          totals,
+        )
+      : null;
+
+  const reviewErrors: Record<string, string> = {};
+  if (!partner?.isActive) reviewErrors.partnerId = "有効な取引先を選んでください";
+  if (!issueDate || issueDateHelp)
+    reviewErrors.issueDate = issueDateHelp ?? "発行日を入力してください";
+  if (draft.dueDate && issueDate && draft.dueDate < issueDate) {
+    reviewErrors.dueDate = "期限は発行日以後にしてください";
+  }
+  draft.lines.forEach((line, index) => {
+    const key = `lines.${index}`;
+    if (!line.name.trim()) reviewErrors[`${key}.name`] = "品名を入力してください";
+    if (parseQuantity(line.quantity) === null)
+      reviewErrors[`${key}.quantity`] = "数量を確認してください（0 より大きく、小数 2 桁まで）";
+    if (parseYenInput(line.unitPrice, { allowNegative: true }) === null)
+      reviewErrors[`${key}.unitPrice`] = "単価を円の整数で入力してください";
+  });
+  const issuanceProblems =
+    checklist?.items.filter(
+      (item) => item.state === "error" && (item.key === "issuer" || item.key === "amounts"),
+    ) ?? [];
+  const ready = Object.keys(reviewErrors).length === 0 && checklist?.ready === true;
+
+  function review() {
+    setChecking(true);
+    if (!ready) {
+      setPreviewOnly(false);
+      requestAnimationFrame(() => {
+        const form = document.getElementById(`${id}-form`);
+        form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      });
+      return;
+    }
+    setReviewOpen(true);
+  }
+
+  function save(thenIssue: boolean) {
+    if (pending) return;
     startTransition(async () => {
-      const result =
-        mode.kind === "edit"
-          ? await updateInvoiceDraftAction(mode.id, values)
-          : await createInvoiceDraftAction(values);
+      const result = persistedId
+        ? await updateInvoiceDraftAction(persistedId, values)
+        : await createInvoiceDraftAction(values);
       if (!result.ok) {
         setError(result);
+        setReviewOpen(false);
+        setPreviewOnly(false);
         return;
       }
+
+      setPersistedId(result.data.id);
+      setDirty(false);
       setError(null);
-      toast(mode.kind === "edit" ? "保存しました" : "下書きを保存しました");
-      router.push(`/invoices/${result.data.id}`);
+      if (thenIssue) {
+        const issued = await issueInvoiceAction(result.data.id);
+        if (!issued.ok) {
+          setError(issued);
+          setReviewOpen(false);
+          setPreviewOnly(false);
+          toast("下書きは保存されました。発行できなかった理由を確認してください", {
+            tone: "error",
+          });
+          return;
+        }
+        toast(
+          issued.data.pdfDocumentId
+            ? "書類を発行しました"
+            : "書類を発行しました。詳細から PDF を証憑に保存できます",
+        );
+      } else {
+        toast("下書きを保存しました");
+      }
+      router.push(detailHref(result.data.id, listQuery));
     });
   }
 
-  const fieldError = (field: string) => error?.fieldErrors[field];
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    save(false);
+  }
+
+  const fieldError = (name: string) =>
+    error?.fieldErrors[name] ?? (checking ? reviewErrors[name] : undefined);
   const shows = (field: string) => {
     if (HEADER_FIELDS.has(field)) {
       if (field === "dueDate") return dueLabel !== null;
@@ -237,104 +351,186 @@ export function InvoiceForm({
   const alerts = formLevelErrors(error, shows);
   const field = (name: string) => `${id}-${name}`;
 
-  return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-6">
-      {sourceNote ? (
-        <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">{sourceNote}</p>
+  const matchingPartners = options.partners.filter(
+    (item) =>
+      item.id === draft.partnerId ||
+      item.name
+        .normalize("NFKC")
+        .toLocaleLowerCase("ja")
+        .includes(search.trim().normalize("NFKC").toLocaleLowerCase("ja")),
+  );
+  const accountingError = Boolean(fieldError("revenueAccountId") || fieldError("segmentId"));
+  const priceControls = (
+    <label className="flex flex-wrap items-center gap-1.5 text-[12px] font-bold text-muted">
+      単価の税
+      <Select
+        id={field("prices")}
+        value={draft.pricesIncludeTax ? "inclusive" : "exclusive"}
+        onChange={(event) =>
+          change({ pricesIncludeTax: event.currentTarget.value === "inclusive" })
+        }
+        aria-invalid={fieldError("pricesIncludeTax") ? true : undefined}
+      >
+        <option value="exclusive">税抜</option>
+        <option value="inclusive">税込</option>
+      </Select>
+      {fieldError("pricesIncludeTax") ? (
+        <span role="alert" className="text-danger">
+          {fieldError("pricesIncludeTax")}
+        </span>
       ) : null}
-      {alerts.length > 0 ? (
-        <div role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
-          {alerts.map((message) => (
-            <p key={message}>{message}</p>
-          ))}
-        </div>
-      ) : null}
+    </label>
+  );
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_168px_168px_128px]">
-        <FormField
-          label="取引先"
-          htmlFor={field("partner")}
-          required
-          error={fieldError("partnerId")}
-          help={
-            <Link href="/settings/partners" className="font-bold underline underline-offset-4">
-              取引先を追加
-            </Link>
-          }
+  return (
+    <form id={field("form")} onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <div className="flex gap-2 xl:hidden" role="group" aria-label="作成画面の表示">
+        <Button
+          size="sm"
+          variant={previewOnly ? "secondary" : "primary"}
+          aria-pressed={!previewOnly}
+          onClick={() => setPreviewOnly(false)}
         >
-          <Select
-            id={field("partner")}
-            value={draft.partnerId}
-            aria-invalid={fieldError("partnerId") ? true : undefined}
-            onChange={(event) => changePartner(event.currentTarget.value)}
-          >
-            <option value="">選んでください</option>
-            {options.partners.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.isActive ? item.name : `${item.name}（無効）`}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <FormField label="件名" htmlFor={field("title")} error={fieldError("title")}>
-          <Input
-            id={field("title")}
-            value={draft.title}
-            maxLength={200}
-            aria-invalid={fieldError("title") ? true : undefined}
-            onChange={(event) => change({ title: event.currentTarget.value })}
-          />
-        </FormField>
-        <FormField
-          label="発行日"
-          htmlFor={field("issue-date")}
-          required
-          error={fieldError("issueDate")}
-          help={issueDateHelp}
+          入力
+        </Button>
+        <Button
+          size="sm"
+          variant={previewOnly ? "primary" : "secondary"}
+          aria-pressed={previewOnly}
+          onClick={() => setPreviewOnly(true)}
         >
-          <Input
-            id={field("issue-date")}
-            type="date"
-            value={draft.issueDate}
-            aria-invalid={fieldError("issueDate") ? true : undefined}
-            onChange={(event) => changeIssueDate(event.currentTarget.value)}
-          />
-        </FormField>
-        {dueLabel ? (
-          <FormField label={dueLabel} htmlFor={field("due-date")} error={fieldError("dueDate")}>
-            <Input
-              id={field("due-date")}
-              type="date"
-              value={draft.dueDate}
-              aria-invalid={fieldError("dueDate") ? true : undefined}
-              onChange={(event) =>
-                change({
-                  dueDate: event.currentTarget.value,
-                  edited: { ...draft.edited, dueDate: true },
-                })
+          仕上がり
+        </Button>
+      </div>
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className={`min-w-0 flex-col gap-5 ${previewOnly ? "hidden xl:flex" : "flex"}`}>
+          {sourceNote ? (
+            <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">{sourceNote}</p>
+          ) : null}
+          {alerts.length > 0 ? (
+            <div
+              role="alert"
+              className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger"
+            >
+              {alerts.map((message) => (
+                <p key={message}>{message}</p>
+              ))}
+            </div>
+          ) : null}
+
+          <section aria-label="基本情報" className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <FormField
+              label="取引先"
+              htmlFor={field("partner")}
+              required
+              error={fieldError("partnerId")}
+              help={
+                <Link href="/settings/partners" className="font-bold underline underline-offset-4">
+                  取引先を追加
+                </Link>
               }
-            />
-          </FormField>
-        ) : (
-          <div aria-hidden="true" className="hidden lg:block" />
-        )}
-        <FormField
-          label="単価の税"
-          htmlFor={field("prices")}
-          error={fieldError("pricesIncludeTax")}
-        >
-          <Select
-            id={field("prices")}
-            value={draft.pricesIncludeTax ? "inclusive" : "exclusive"}
-            onChange={(event) =>
-              change({ pricesIncludeTax: event.currentTarget.value === "inclusive" })
-            }
-          >
-            <option value="exclusive">税抜</option>
-            <option value="inclusive">税込</option>
-          </Select>
-        </FormField>
-        <div className="md:col-span-2 lg:col-span-5">
+            >
+              <Input
+                type="search"
+                aria-label="取引先を名前で検索"
+                placeholder="取引先を名前で検索"
+                value={search}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    document.getElementById(field("partner"))?.focus();
+                  }
+                }}
+              />
+              <Select
+                id={field("partner")}
+                value={draft.partnerId}
+                aria-invalid={fieldError("partnerId") ? true : undefined}
+                onChange={(event) => changePartner(event.currentTarget.value)}
+              >
+                <option value="">選んでください</option>
+                {matchingPartners.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.isActive ? item.name : `${item.name}（無効）`}
+                  </option>
+                ))}
+              </Select>
+              {matchingPartners.length === 0 ? (
+                <p className="text-[12px] text-muted">該当する取引先がありません</p>
+              ) : null}
+            </FormField>
+            <FormField label="件名" htmlFor={field("title")} error={fieldError("title")}>
+              <Input
+                id={field("title")}
+                value={draft.title}
+                maxLength={200}
+                aria-invalid={fieldError("title") ? true : undefined}
+                onChange={(event) => change({ title: event.currentTarget.value })}
+              />
+            </FormField>
+            <FormField
+              label="発行日"
+              htmlFor={field("issue-date")}
+              required
+              error={fieldError("issueDate")}
+              help={issueDateHelp}
+            >
+              <Input
+                id={field("issue-date")}
+                type="date"
+                value={draft.issueDate}
+                aria-invalid={fieldError("issueDate") ? true : undefined}
+                onChange={(event) => changeIssueDate(event.currentTarget.value)}
+              />
+            </FormField>
+            {dueLabel ? (
+              <FormField label={dueLabel} htmlFor={field("due-date")} error={fieldError("dueDate")}>
+                <Input
+                  id={field("due-date")}
+                  type="date"
+                  value={draft.dueDate}
+                  aria-invalid={fieldError("dueDate") ? true : undefined}
+                  onChange={(event) =>
+                    change({
+                      dueDate: event.currentTarget.value,
+                      edited: { ...draft.edited, dueDate: true },
+                    })
+                  }
+                />
+              </FormField>
+            ) : null}
+          </section>
+
+          <InvoiceLinesEditor
+            idPrefix={id}
+            lines={draft.lines}
+            onLinesChange={changeLines}
+            parsed={parsed}
+            taxCategories={options.taxCategories}
+            pricesIncludeTax={draft.pricesIncludeTax}
+            withDate
+            compact
+            controls={priceControls}
+            fieldError={fieldError}
+            ruleProblems={ruleProblems}
+          />
+
+          <InvoiceTotalsSummary
+            totals={totals}
+            pricesIncludeTax={draft.pricesIncludeTax}
+            hasDate={issueDate !== null}
+            incomplete={incomplete}
+            noDateText="発行日を入れると集計します"
+          />
+
+          {checking && issuanceProblems.length > 0 ? (
+            <ul role="alert" className="space-y-1 text-[13px] text-danger">
+              {issuanceProblems.map((item) => (
+                <li key={item.key}>{item.detail}</li>
+              ))}
+            </ul>
+          ) : null}
           <FormField
             label="備考"
             htmlFor={field("note")}
@@ -349,66 +545,101 @@ export function InvoiceForm({
               onChange={(event) => change({ note: event.currentTarget.value })}
             />
           </FormField>
+
+          {isInvoice ? (
+            <details
+              open={showAccounting || accountingError}
+              onToggle={(event) => {
+                if (!accountingError) setShowAccounting(event.currentTarget.open);
+              }}
+              className="rounded-lg border border-border px-3 py-2.5"
+            >
+              <summary className="cursor-pointer text-[14px] font-bold">会計設定</summary>
+              <div className="mt-3">
+                <RevenueFieldset
+                  idPrefix={id}
+                  options={options}
+                  revenueAccountId={draft.revenueAccountId}
+                  segmentId={draft.segmentId}
+                  onAccountChange={(revenueAccountId) =>
+                    change({
+                      revenueAccountId,
+                      segmentId: draft.edited.segmentId
+                        ? draft.segmentId
+                        : defaultSegment(revenueAccountId, draft.partnerId),
+                      edited: { ...draft.edited, revenueAccountId: true },
+                    })
+                  }
+                  onSegmentChange={(segmentId) =>
+                    change({ segmentId, edited: { ...draft.edited, segmentId: true } })
+                  }
+                  fieldError={fieldError}
+                />
+              </div>
+            </details>
+          ) : null}
+        </div>
+
+        <div className={`min-w-0 xl:block ${previewOnly ? "block" : "hidden"}`}>
+          <InvoiceLivePreview document={preview} values={values} pending={pending} />
         </div>
       </div>
 
-      {isInvoice ? (
-        <RevenueFieldset
-          idPrefix={id}
-          options={options}
-          revenueAccountId={draft.revenueAccountId}
-          segmentId={draft.segmentId}
-          onAccountChange={(revenueAccountId) =>
-            change({
-              revenueAccountId,
-              segmentId: draft.edited.segmentId
-                ? draft.segmentId
-                : defaultSegment(revenueAccountId, draft.partnerId),
-              edited: { ...draft.edited, revenueAccountId: true },
-            })
-          }
-          onSegmentChange={(segmentId) =>
-            change({ segmentId, edited: { ...draft.edited, segmentId: true } })
-          }
-          fieldError={fieldError}
-        />
-      ) : null}
-
-      <InvoiceLinesEditor
-        idPrefix={id}
-        lines={draft.lines}
-        onLinesChange={changeLines}
-        parsed={parsed}
-        taxCategories={options.taxCategories}
-        pricesIncludeTax={draft.pricesIncludeTax}
-        withDate
-        fieldError={fieldError}
-        ruleProblems={ruleProblems}
-      />
-
-      <InvoiceTotalsSummary
-        totals={totals}
-        pricesIncludeTax={draft.pricesIncludeTax}
-        hasDate={issueDate !== null}
-        incomplete={incomplete}
-        noDateText="発行日を入れると集計します"
-      />
-
-      {checklist ? (
-        <InvoiceChecklistView
-          checklist={checklist}
-          note="不備があっても下書きは保存できます。不備がなくなると詳細から発行できます"
-        />
-      ) : null}
-
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <span className="text-[12px] text-muted">
-          {INVOICE_DOC_TYPE_LABELS[docType]}の下書きとして保存します。番号は発行の時点で付きます
+      <div className="sticky bottom-[calc(63px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface py-3 md:bottom-0">
+        <span className="num text-[14px] font-bold">
+          合計（税込）{totals ? `${formatYenDisplay(totals.total)} 円` : "—"}
         </span>
-        <Button type="submit" variant="primary" disabled={pending}>
-          {pending ? "保存中…" : "保存"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={pending}>
+            {pending ? "処理中…" : "下書きを保存"}
+          </Button>
+          <Button variant="primary" disabled={pending} onClick={review}>
+            発行内容を確認
+          </Button>
+        </div>
       </div>
+
+      <ConfirmDialog
+        open={reviewOpen}
+        title={`${INVOICE_DOC_TYPE_LABELS[docType]}の発行内容`}
+        confirmLabel="発行"
+        pending={pending}
+        onConfirm={() => save(true)}
+        onCancel={() => setReviewOpen(false)}
+      >
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+          <dt className="text-muted">宛名</dt>
+          <dd className="break-words">{partner?.name}</dd>
+          <dt className="text-muted">発行日</dt>
+          <dd className="num">{issueDate ? displayDate(issueDate) : "—"}</dd>
+          <dt className="text-muted">合計（税込）</dt>
+          <dd className="num">{totals ? `${formatYenDisplay(totals.total)} 円` : "—"}</dd>
+          <dt className="text-muted">番号</dt>
+          <dd>発行時に確定します</dd>
+        </dl>
+        {isInvoice && totals && issueDate ? (
+          <p className="mt-3">
+            {displayDate(issueDate)} 付で売掛金 {formatYenDisplay(totals.total)}{" "}
+            円と売上を計上します。
+          </p>
+        ) : null}
+        <p className="mt-2 text-[13px] text-muted">
+          発行した書類の内容は確定します。宛先への送付は発行後に操作できます。
+        </p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={navigation.destination !== null}
+        title="未保存の入力があります"
+        confirmLabel="移動する"
+        onCancel={navigation.cancelNavigation}
+        onConfirm={() => {
+          if (navigation.destination) router.push(navigation.destination);
+          navigation.cancelNavigation();
+        }}
+      >
+        <p>移動すると編集中の内容が失われます。残すには下書きを保存してください。</p>
+      </ConfirmDialog>
     </form>
   );
 }

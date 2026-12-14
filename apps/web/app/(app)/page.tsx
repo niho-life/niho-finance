@@ -24,6 +24,7 @@ import { FirstMonthGuide } from "./_components/first-month-guide";
 import { CashCard } from "./_home/cash-card";
 import { CashflowCard } from "./_home/cashflow-card";
 import { profitFigures, segmentBars } from "./_home/figures";
+import { HomeInvoicesCard } from "./_home/invoices-card";
 import { parseProfitPeriod, ProfitCard } from "./_home/profit-card";
 import { TodoCard, type TodoRow } from "./_home/todo-card";
 import { owedSummary } from "./_home/wallet-cards";
@@ -107,6 +108,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
         meta={`${formatMonth(asOf)}${shell.fiscalYearNo ? ` · 第${shell.fiscalYearNo}期` : ""}`}
       />
       <FirstMonthGuide />
+      <HomeInvoicesCard prisma={prisma} />
       <div className={GRID}>
         <CashCard
           href={

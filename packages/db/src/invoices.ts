@@ -576,6 +576,8 @@ export interface InvoiceListRow {
   /** 残高 (請求書 only). */
   balance: Money | null;
   status: InvoiceStatus;
+  sentAt: Date | null;
+  sentTo: string | null;
   overdue: boolean;
   overdueDays: number;
   /** The first document converted from this one (「→ 請求書 INV-…」). */
@@ -617,9 +619,12 @@ export interface InvoicePage {
 }
 
 const STATUS_FILTERS: Readonly<Record<InvoiceStatusFilter, readonly InvoiceStatus[] | null>> = {
+  active: ["draft", "issued", "sent", "paid"],
   open: ["draft", "issued", "sent"],
   draft: ["draft"],
   issued: ["issued", "sent"],
+  unsent: ["issued", "paid"],
+  sent: ["issued", "sent", "paid"],
   paid: ["paid"],
   void: ["void"],
   all: null,
@@ -631,6 +636,8 @@ function invoicesWhere(filters: InvoiceListFilters): Prisma.InvoiceWhereInput {
   if (type !== "all") and.push({ docType: type });
   const statuses = STATUS_FILTERS[filters.status ?? "open"];
   if (statuses) and.push({ status: { in: [...statuses] } });
+  if (filters.status === "unsent") and.push({ sentAt: null });
+  if (filters.status === "sent") and.push({ sentAt: { not: null } });
   if (filters.partner) and.push({ partnerId: filters.partner });
   if (filters.q) {
     and.push({
@@ -700,6 +707,8 @@ function toListRow(row: ListInvoiceRow, today: CalendarDate): InvoiceListRow {
     total: row.total,
     balance: balanceOf(row),
     status: row.status,
+    sentAt: row.sentAt,
+    sentTo: row.sentTo,
     ...overdueOf(row, today),
     convertedTo: row.convertedTo[0] ?? null,
     recurring: recurringRefOf(row),
@@ -720,9 +729,12 @@ export async function listInvoices(
   options: { today: CalendarDate; pageSize?: number },
 ): Promise<InvoicePage> {
   const pageSize = options.pageSize ?? INVOICE_PAGE_SIZE;
+  const bySent = filters.status === "sent";
   const rows = await db.invoice.findMany({
     where: invoicesWhere(filters),
-    orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+    orderBy: bySent
+      ? [{ sentAt: "desc" }, { id: "desc" }]
+      : [{ issueDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     take: INVOICE_LIST_LIMIT + 1,
     include: listInclude,
   });
@@ -731,7 +743,7 @@ export async function listInvoices(
   const overdue = listed
     .filter((row) => row.overdue)
     .sort((a, b) => ((a.dueDate ?? "") < (b.dueDate ?? "") ? -1 : a.dueDate === b.dueDate ? 0 : 1));
-  const ordered = [...overdue, ...listed.filter((row) => !row.overdue)];
+  const ordered = bySent ? listed : [...overdue, ...listed.filter((row) => !row.overdue)];
   const pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
   const current = Math.min(Math.max(1, Math.trunc(page) || 1), pageCount);
   return {
@@ -741,6 +753,42 @@ export async function listInvoices(
     pageSize,
     pageCount,
     truncated,
+  };
+}
+
+const HOME_INVOICE_STATUSES = ["draft", "unsent", "sent"] as const;
+
+/** The counts use the same predicates as the linked lists. Only a few summaries are read. */
+export async function loadInvoiceHome(db: Db) {
+  const [recent, counts] = await Promise.all([
+    db.invoice.findMany({
+      where: invoicesWhere({ type: "all", status: "active" }),
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: 4,
+      select: {
+        id: true,
+        docType: true,
+        number: true,
+        title: true,
+        total: true,
+        status: true,
+        recipientSnapshot: true,
+        partner: { select: { name: true } },
+      },
+    }),
+    Promise.all(
+      HOME_INVOICE_STATUSES.map(async (status) => ({
+        status,
+        count: await db.invoice.count({ where: invoicesWhere({ type: "all", status }) }),
+      })),
+    ),
+  ]);
+  return {
+    recent: recent.map(({ recipientSnapshot, partner, ...row }) => ({
+      ...row,
+      partnerName: readRecipientSnapshot(recipientSnapshot)?.name ?? partner.name,
+    })),
+    counts,
   };
 }
 

@@ -22,7 +22,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { DocTypeSwitch } from "../_components/doc-type-switch";
 import { InvoiceForm } from "../_components/invoice-form";
-import { documentName } from "../_components/list-query";
+import { detailHref, documentName, listContext, listHref } from "../_components/list-query";
 
 export const metadata: Metadata = { title: "書類の作成" };
 
@@ -54,6 +54,7 @@ function param(value: string | string[] | undefined): string | null {
  */
 export default async function NewInvoicePage({ searchParams }: PageProps<"/invoices/new">) {
   const query = await searchParams;
+  const listQuery = listContext(query.list);
   const typeParam = isInvoiceDocType(param(query.type))
     ? (param(query.type) as InvoiceDocType)
     : null;
@@ -65,18 +66,20 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
   let docType: InvoiceDocType = typeParam ?? "invoice";
   let initial = blankValues(docType, today);
   let sourceNote: string | null = null;
-  let back = { href: "/invoices", label: "請求" };
+  let back = { href: listHref(listQuery), label: "請求・見積" };
 
   if (fromId) {
     const source = await loadInvoiceDraftInput(prisma, fromId);
     if (!source) notFound();
     const to =
-      typeParam && canConvertInvoice(source.docType, typeParam)
-        ? typeParam
-        : INVOICE_CONVERSIONS[source.docType][0];
+      query.type === undefined
+        ? INVOICE_CONVERSIONS[source.docType][0]
+        : typeParam && canConvertInvoice(source.docType, typeParam)
+          ? typeParam
+          : null;
     const issued =
       source.status === "issued" || source.status === "sent" || source.status === "paid";
-    back = { href: `/invoices/${source.id}`, label: documentName(source) };
+    back = { href: detailHref(source.id, listQuery), label: documentName(source) };
     if (!to || !issued) {
       return (
         <>
@@ -89,7 +92,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
             }
             description="見積書から納品書・請求書を、納品書から請求書を、発行した書類から作れます"
             action={
-              <ButtonLink href={`/invoices/${source.id}`} size="sm">
+              <ButtonLink href={back.href} size="sm">
                 元の書類へ戻る
               </ButtonLink>
             }
@@ -121,7 +124,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
       sourceInvoiceId: "",
       note,
     };
-    back = { href: `/invoices/${source.id}`, label: documentName(source) };
+    back = { href: detailHref(source.id, listQuery), label: documentName(source) };
     sourceNote = `${documentName(source)} を複製します`;
   }
 
@@ -133,7 +136,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
   return (
     <>
       <PageHeader title={`${INVOICE_DOC_TYPE_LABELS[docType]}の作成`} back={back} />
-      {plain ? <DocTypeSwitch current={docType} /> : null}
+      {plain ? <DocTypeSwitch current={docType} list={listQuery} /> : null}
       <InvoiceForm
         key={`${docType}-${fromId ?? ""}-${copyId ?? ""}`}
         mode={{ kind: "new" }}
@@ -141,6 +144,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
         options={options}
         initial={initial}
         sourceNote={sourceNote}
+        listQuery={listQuery}
       />
     </>
   );

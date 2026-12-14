@@ -219,7 +219,7 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
         badge: "1",
         tone: "count",
         label: "発行する請求書",
-        href: "/invoices?status=draft",
+        href: "/invoices?type=invoice&status=draft",
       });
     });
   });

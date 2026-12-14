@@ -90,13 +90,16 @@ function deny(minimum: MinimumRole, role: UserRole | null, reason: ForbiddenReas
  * viewer) and returns the actor's email; throws `ForbiddenError` otherwise. A first owner is
  * registered here (`user.create`, 「最初の利用者を管理者として登録」) before anything else is written.
  */
-export async function authorize(minimum: MinimumRole): Promise<string> {
+export async function authorize(
+  minimum: MinimumRole,
+  options: { registerFirstOwner?: boolean } = {},
+): Promise<string> {
   const user = await currentUser();
   if (user.state === "unregistered") deny(minimum, null, "unregistered");
   if (!roleAtLeast(user.role, minimum)) {
     deny(minimum, user.role, user.role === "viewer" ? "viewer" : "owner_only");
   }
-  if (user.state === "first_owner") {
+  if (user.state === "first_owner" && options.registerFirstOwner !== false) {
     try {
       await registerFirstOwner(getPrismaClient(), user.email, { actor: user.email });
     } catch (error) {
@@ -143,10 +146,10 @@ export function routeDenialMessage(error: ActorError): string {
  */
 export async function authorizeRoute(
   minimum: MinimumRole,
-  options: { json?: boolean } = {},
+  options: { json?: boolean; registerFirstOwner?: boolean } = {},
 ): Promise<Response | null> {
   try {
-    await authorize(minimum);
+    await authorize(minimum, options);
     return null;
   } catch (error) {
     if (!(error instanceof ActorError)) throw error;

@@ -52,6 +52,8 @@ export function InvoiceLinesEditor({
   taxCategories,
   pricesIncludeTax,
   withDate,
+  compact = false,
+  controls,
   fieldError,
   ruleProblems,
 }: {
@@ -64,11 +66,14 @@ export function InvoiceLinesEditor({
   pricesIncludeTax: boolean;
   /** A document's lines have a date (取引年月日); a template's do not. */
   withDate: boolean;
+  compact?: boolean;
+  controls?: React.ReactNode;
   fieldError: (field: string) => string | undefined;
   ruleProblems: ReadonlyMap<number, string>;
 }) {
   const nextKey = useRef(0);
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [showExtras, setShowExtras] = useState(false);
 
   useEffect(() => {
     if (!focusId) return;
@@ -97,31 +102,52 @@ export function InvoiceLinesEditor({
     onLinesChange(lines.filter((line) => line.key !== key));
   }
 
-  const grid = withDate ? DATED_GRID : UNDATED_GRID;
+  const extrasHaveErrors = lines.some((_, index) =>
+    Boolean(fieldError(`lines.${index}.unit`) || fieldError(`lines.${index}.date`)),
+  );
+  const withUnit = !compact || showExtras || extrasHaveErrors;
+  const showDate = withDate && withUnit;
+  const grid = compact ? "" : withDate ? DATED_GRID : UNDATED_GRID;
   return (
     <section aria-labelledby={`${idPrefix}-lines`} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h2 id={`${idPrefix}-lines`} className="text-[15px] font-extrabold">
-          行
+          明細
         </h2>
         <p className="text-[12px] text-muted">
           {pricesIncludeTax ? "単価は税込で入れます" : "単価は税抜で入れます"}
           。値引きは単価をマイナスにします
         </p>
       </div>
-      <div
-        aria-hidden="true"
-        className={`hidden rounded-t-lg bg-surface-2 px-3 py-2 text-[11px] font-bold text-muted lg:grid ${grid} lg:gap-x-2.5`}
-      >
-        {withDate ? <span>日付</span> : null}
-        <span>品名</span>
-        <span className="text-right">数量</span>
-        <span>単位</span>
-        <span className="text-right">単価（円）</span>
-        <span>税区分</span>
-        <span className="text-right">金額（円）</span>
-        <span />
+      <div className="flex flex-wrap items-center gap-2">
+        {controls}
+        {compact ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={withUnit}
+            onClick={() => setShowExtras(!showExtras)}
+            disabled={extrasHaveErrors}
+          >
+            {withUnit ? "日付・単位を隠す" : "日付・単位を表示"}
+          </Button>
+        ) : null}
       </div>
+      {!compact ? (
+        <div
+          aria-hidden="true"
+          className={`hidden rounded-t-lg bg-surface-2 px-3 py-2 text-[11px] font-bold text-muted lg:grid ${grid} lg:gap-x-2.5`}
+        >
+          {withDate ? <span>日付</span> : null}
+          <span>品名</span>
+          <span className="text-right">数量</span>
+          <span>単位</span>
+          <span className="text-right">単価（円）</span>
+          <span>税区分</span>
+          <span className="text-right">金額（円）</span>
+          <span />
+        </div>
+      ) : null}
       <ol className="flex flex-col">
         {lines.map((line, index) => {
           const at = `${idPrefix}-line-${line.key}`;
@@ -131,7 +157,10 @@ export function InvoiceLinesEditor({
           const lineError = (name: string) => fieldError(`lines.${index}.${name}`);
           const taxProblem = lineError("taxCategoryCode") ?? ruleProblems.get(index);
           const label = (text: string, htmlFor: string) => (
-            <label htmlFor={htmlFor} className="text-[11px] font-bold text-muted lg:sr-only">
+            <label
+              htmlFor={htmlFor}
+              className={`text-[11px] font-bold text-muted ${compact ? "" : "lg:sr-only"}`}
+            >
               {row} 行目の{text}
             </label>
           );
@@ -144,12 +173,10 @@ export function InvoiceLinesEditor({
           return (
             <li
               key={line.key}
-              className={`grid grid-cols-2 gap-x-2.5 gap-y-2 border-b border-border px-3 py-3 md:grid-cols-6 ${grid} lg:items-start`}
+              className={`grid grid-cols-2 gap-x-2.5 gap-y-2 border-b border-border px-3 py-3 ${compact ? "sm:grid-cols-3" : "md:grid-cols-6"} ${grid} lg:items-start`}
             >
               <div
-                className={`col-span-2 flex min-w-0 flex-col gap-1 ${
-                  withDate ? "md:col-span-4" : "md:col-span-6"
-                } lg:col-span-1`}
+                className={`flex min-w-0 flex-col gap-1 ${compact ? "col-span-full" : withDate ? "col-span-2 md:col-span-4 lg:col-span-1" : "col-span-2 md:col-span-6 lg:col-span-1"}`}
               >
                 {label("品名", `${at}-name`)}
                 <input
@@ -162,8 +189,10 @@ export function InvoiceLinesEditor({
                 />
                 {errorText(lineError("name"))}
               </div>
-              {withDate ? (
-                <div className="flex min-w-0 flex-col gap-1 md:col-span-2 lg:order-first lg:col-span-1">
+              {showDate ? (
+                <div
+                  className={`flex min-w-0 flex-col gap-1 ${compact ? "" : "md:col-span-2 lg:order-first lg:col-span-1"}`}
+                >
                   {label("日付（任意）", `${at}-date`)}
                   <input
                     id={`${at}-date`}
@@ -191,19 +220,21 @@ export function InvoiceLinesEditor({
                 />
                 {errorText(lineError("quantity"))}
               </div>
-              <div className="flex min-w-0 flex-col gap-1">
-                {label("単位", `${at}-unit`)}
-                <input
-                  id={`${at}-unit`}
-                  className="control"
-                  value={line.unit}
-                  maxLength={20}
-                  placeholder="式"
-                  aria-invalid={lineError("unit") ? true : undefined}
-                  onChange={(event) => changeLine(line.key, { unit: event.currentTarget.value })}
-                />
-                {errorText(lineError("unit"))}
-              </div>
+              {withUnit ? (
+                <div className="flex min-w-0 flex-col gap-1">
+                  {label("単位", `${at}-unit`)}
+                  <input
+                    id={`${at}-unit`}
+                    className="control"
+                    value={line.unit}
+                    maxLength={20}
+                    placeholder="式"
+                    aria-invalid={lineError("unit") ? true : undefined}
+                    onChange={(event) => changeLine(line.key, { unit: event.currentTarget.value })}
+                  />
+                  {errorText(lineError("unit"))}
+                </div>
+              ) : null}
               <div className="flex min-w-0 flex-col gap-1">
                 {label("単価（円）", `${at}-price`)}
                 <MoneyInput
@@ -235,7 +266,7 @@ export function InvoiceLinesEditor({
                 {errorText(taxProblem)}
               </div>
               <div className="flex min-w-0 flex-col gap-1 lg:justify-center">
-                <span className="text-[11px] font-bold text-muted lg:sr-only">
+                <span className={`text-[11px] font-bold text-muted ${compact ? "" : "lg:sr-only"}`}>
                   {row} 行目の金額（円）
                 </span>
                 <span className="num min-h-10 content-center text-right text-[14px] font-bold">

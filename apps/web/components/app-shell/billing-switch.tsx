@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const SECTIONS = [
-  { key: "invoices", label: "請求書", href: "/invoices" },
+  { key: "invoices", label: "書類一覧", href: "/invoices" },
   { key: "recurring", label: "定期請求", href: "/invoices/recurring" },
   { key: "payables", label: "支払", href: "/payables" },
 ] as const;
@@ -15,7 +15,7 @@ export type BillingSection = (typeof SECTIONS)[number]["key"];
  */
 export function BillingSwitch({ current }: { current: BillingSection }) {
   return (
-    <nav aria-label="請求の切り替え" className="mb-4">
+    <nav aria-label="請求・見積の切り替え" className="mb-4">
       <ul className="inline-flex flex-wrap gap-1 rounded-[10px] bg-track p-1">
         {SECTIONS.map((section) => {
           const active = section.key === current;

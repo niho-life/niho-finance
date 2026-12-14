@@ -232,6 +232,7 @@ export {
   loadInvoiceDraftInput,
   loadInvoiceFormOptions,
   loadInvoiceHistory,
+  loadInvoiceHome,
   loadInvoicesForDeposit,
   markInvoiceSent,
   recordInvoicePayment,

@@ -88,7 +88,7 @@ export function DueList({ rows }: { rows: readonly DueRowModel[] }) {
         {
           ...(result.data.failed > 0 ? { tone: "error" as const } : {}),
           ...(result.data.created > 0
-            ? { link: { href: "/invoices?status=draft", label: "下書きの一覧" } }
+            ? { link: { href: "/invoices?type=invoice&status=draft", label: "下書きの一覧" } }
             : {}),
         },
       );
