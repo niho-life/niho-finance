@@ -1,17 +1,26 @@
-import { loadInvoiceDraftInput, loadInvoiceFormOptions } from "@niho-finance/db";
-import { INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
+import {
+  canReviseQuote,
+  loadInvoiceDraftInput,
+  loadInvoiceFormOptions,
+  todayInJapan,
+} from "@niho-finance/db";
+import { defaultDueDate, INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { InvoiceForm } from "../../_components/invoice-form";
-import { detailHref, listContext } from "../../_components/list-query";
+import {
+  detailHref,
+  documentName,
+  editInvoiceHref,
+  listContext,
+} from "../../_components/list-query";
 
-export const metadata: Metadata = { title: "下書きの編集" };
+export const metadata: Metadata = { title: "書類の編集" };
 
 /**
- * 編集 of a draft (18 §8). An issued (or void) document is never edited: back to its detail, whose
- * band says how to correct it (void and copy).
+ * 編集 of a draft or a quote revision (18 §8). Opening the editor does not create a draft.
  */
 export default async function EditInvoicePage({
   params,
@@ -23,20 +32,34 @@ export default async function EditInvoicePage({
   const prisma = await db();
   const source = await loadInvoiceDraftInput(prisma, id);
   if (!source) notFound();
-  if (source.status !== "draft") redirect(`${back}${listQuery ? "&" : "?"}blocked=edit`);
-  const { values } = source;
+  const revise = canReviseQuote(source);
+  if (source.status !== "draft" && !revise) redirect(`${back}${listQuery ? "&" : "?"}blocked=edit`);
+  if (revise && source.revisionDraftId)
+    redirect(editInvoiceHref(source.revisionDraftId, listQuery));
+
+  const values = { ...source.values };
+  if (revise) {
+    const today = todayInJapan();
+    values.issueDate = today;
+    if (values.dueDate && values.dueDate < today) {
+      values.dueDate = defaultDueDate("quote", today) ?? "";
+    }
+    values.sourceInvoiceId = "";
+  }
   const options = await loadInvoiceFormOptions(prisma, {
     includeIds: [values.partnerId, values.revenueAccountId, values.segmentId].filter(Boolean),
   });
   const typeLabel = INVOICE_DOC_TYPE_LABELS[source.docType];
+  const revisionSource = revise ? source : source.revisionSource;
   return (
     <>
       <PageHeader
-        title={`${typeLabel}（下書き）の編集`}
-        back={{ href: back, label: `${typeLabel}（下書き）` }}
+        title={revisionSource ? "見積書の修正版を編集" : `${typeLabel}（下書き）の編集`}
+        back={{ href: back, label: documentName(source) }}
       />
       <InvoiceForm
-        mode={{ kind: "edit", id }}
+        mode={revise ? { kind: "revision", sourceId: id } : { kind: "edit", id }}
+        revisionSource={revisionSource}
         docType={source.docType}
         options={options}
         initial={values}

@@ -3,6 +3,7 @@
 import {
   cancelInvoicePayment,
   createInvoiceDraft,
+  createQuoteRevisionDraft,
   discardInvoiceDraft,
   getPrismaClient,
   issueInvoice,
@@ -17,6 +18,7 @@ import {
   voidReceipt,
   type CancelInvoicePaymentInput,
   type InvoiceDraftInput,
+  type InvoiceDraftUpdateInput,
   type InvoicePaymentInput,
   type InvoiceRecord,
   type InvoiceSendInput,
@@ -108,6 +110,24 @@ export async function createInvoiceDraftAction(
   return write(
     async () =>
       createInvoiceDraft(prisma(), valuesSchema.parse(values) as InvoiceDraftInput, await by()),
+    saved,
+  );
+}
+
+export async function createQuoteRevisionDraftAction(
+  sourceId: string,
+  values: unknown,
+): Promise<ActionResult<SavedInvoice>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      createQuoteRevisionDraft(
+        prisma(),
+        parseId(sourceId),
+        valuesSchema.parse(values) as InvoiceDraftUpdateInput,
+        await by(),
+      ),
     saved,
   );
 }

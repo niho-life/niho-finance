@@ -218,8 +218,10 @@ export {
 export { newId } from "./ids";
 export {
   attachInvoicePdf,
+  canReviseQuote,
   cancelInvoicePayment,
   createInvoiceDraft,
+  createQuoteRevisionDraft,
   discardInvoiceDraft,
   getInvoiceDetail,
   getInvoiceSettings,

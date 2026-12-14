@@ -953,7 +953,7 @@ model Invoice {
   /// Recipient (name, address) copied on issue
   recipientSnapshot    Json?          @map("recipient_snapshot")
   status               InvoiceStatus  @default(draft)
-  /// Converted from (quote → delivery → invoice)
+  /// Converted from (quote → delivery → invoice), or the preceding quote of a revision.
   sourceInvoiceId      String?        @map("source_invoice_id")
   pdfDocumentId        String?        @map("pdf_document_id")
   journalEntryId       String?        @map("journal_entry_id")
