@@ -25,6 +25,7 @@ import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
 import { postSimpleEntryAction } from "../actions";
+import { defaultSimpleEntryCounterpart } from "./default-counterpart";
 import { defaultEntryDate } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
 import {
@@ -264,7 +265,6 @@ export function SimpleEntryForm({
     };
   }
 
-  const firstWallet = options.wallets.find((wallet) => wallet.isActive);
   const initialEdited: Edited = {
     accountId: Boolean(initial?.accountId),
     taxCategoryCode: Boolean(initial?.taxCategoryCode),
@@ -276,13 +276,7 @@ export function SimpleEntryForm({
       {
         entryDate: initial?.entryDate ?? defaultEntryDate(today, options.fiscalYears),
         description: initial?.description ?? "",
-        counterpart:
-          initial?.counterpart ??
-          (firstWallet
-            ? `wallet:${firstWallet.id}`
-            : lookups.counterAccounts[0]
-              ? `account:${lookups.counterAccounts[0].id}`
-              : ""),
+        counterpart: defaultSimpleEntryCounterpart(options.wallets, initial?.counterpart),
         accountId: initial?.accountId ?? "",
         amount: initial?.amount ?? "",
         taxCategoryCode: initial?.taxCategoryCode || text.defaultTax,
