@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIHO finance 画面の整理（モック）</title>
+<style>
+:root{
+  --bg:#fff;--surface-2:#f7f7f5;--track:#efefed;--text:#1f1f1f;--muted:#6b6b6b;--muted-2:#9b9b9b;
+  --border:#e9e9e7;--border-2:#d6d6d3;--primary:#4b9e5e;--primary-ink:#2f7a41;--primary-soft:#e9f4ec;
+  --danger:#c8463c;--danger-soft:#fbecea;--warn:#b7791f;--warn-soft:#fbf3e3;
+  --note:#2f6feb;--note-soft:#eef3fe;--radius:12px;--radius-s:8px;
+  --shadow-2:0 8px 24px rgba(0,0,0,.1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;font-size:15px;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
+
+/* ---------- mock bar (not part of the app) ---------- */
+.mockbar{position:sticky;top:0;z-index:50;height:48px;display:flex;align-items:center;gap:6px;padding:0 14px;background:#1f1f1f;color:#fff;font-size:13px;overflow-x:auto}
+.mockbar b{margin-right:10px;white-space:nowrap}
+.mockbar button{background:transparent;border:0;color:#cfcfcf;padding:6px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.mockbar button[aria-pressed="true"]{background:#fff;color:#1f1f1f}
+.mockbar .sp{flex:1}
+.mockbar label{display:flex;align-items:center;gap:6px;color:#cfcfcf;white-space:nowrap;cursor:pointer}
+
+/* ---------- app shell ---------- */
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:calc(100vh - 48px)}
+body.notes-on .app{grid-template-columns:232px minmax(0,1fr) 300px}
+.side{background:var(--surface-2);border-right:1px solid var(--border);padding:16px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:48px;height:calc(100vh - 48px)}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 12px}
+.brand .logo{width:30px;height:30px;border-radius:50%;background:var(--primary-soft);display:grid;place-items:center;color:var(--primary-ink);font-weight:700;font-size:13px}
+.brand .t{font-weight:600;font-size:15px;line-height:1.2}
+.brand .s{font-size:12px;color:var(--muted)}
+.record-btn{display:flex;align-items:center;justify-content:center;gap:8px;height:40px;border:0;border-radius:10px;background:var(--primary);color:#fff;font-weight:600;cursor:pointer;margin:0 4px 6px;position:relative}
+.record-btn:hover{background:var(--primary-ink)}
+.search{display:flex;align-items:center;gap:8px;height:34px;margin:0 4px 8px;padding:0 10px;border:1px solid var(--border);background:#fff;border-radius:9px;color:var(--muted);font-size:14px}
+.search kbd{margin-left:auto;font-family:inherit;font-size:12px;border:1px solid var(--border-2);border-radius:5px;padding:0 5px}
+.nav a{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:8px;text-decoration:none;color:var(--text);font-size:14.5px;cursor:pointer}
+.nav a:hover{background:var(--track)}
+.nav a[aria-current="page"]{background:#fff;box-shadow:0 0 0 1px var(--border);font-weight:600}
+.nav a .cnt{margin-left:auto;font-size:12px;min-width:22px;height:20px;border-radius:10px;background:var(--primary);color:#fff;display:grid;place-items:center;padding:0 6px;font-variant-numeric:tabular-nums}
+.nav a .cnt.quiet{background:var(--track);color:var(--muted)}
+.nav hr{border:0;border-top:1px solid var(--border);margin:6px 8px}
+.nav svg,.ico{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.side .foot{margin-top:auto}
+
+/* record menu */
+.menu{position:absolute;left:4px;top:46px;width:280px;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-2);padding:6px;z-index:30;display:none;text-align:left;color:var(--text);font-weight:400}
+.menu.open{display:block}
+.menu button{display:flex;gap:12px;align-items:flex-start;width:100%;padding:9px 10px;border:0;background:none;border-radius:8px;cursor:pointer;text-align:left}
+.menu button:hover{background:var(--surface-2)}
+.menu .mt{font-weight:600;font-size:14px}
+.menu .md{font-size:12.5px;color:var(--muted);margin-top:1px}
+.menu hr{border:0;border-top:1px solid var(--border);margin:4px 6px}
+
+/* ---------- main ---------- */
+.main{padding:26px 36px 120px;min-width:0}
+.screen{display:none}
+.screen.on{display:block}
+.ph{display:flex;align-items:flex-end;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.ph .back{font-size:13px;color:var(--muted);display:block;margin-bottom:4px;cursor:pointer}
+.ph h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.01em}
+.ph .meta{font-size:13px;color:var(--muted);margin-left:4px}
+.ph .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+.btn{height:36px;padding:0 14px;border-radius:9px;border:1px solid var(--border-2);background:#fff;cursor:pointer;font-size:14px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--primary-ink)}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted)}
+.btn.sm{height:30px;padding:0 10px;font-size:13px;border-radius:8px}
+.card{border:1px solid var(--border);border-radius:var(--radius);background:#fff}
+.sec-t{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--border-2);background:#fff;font-size:13.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--text);border-color:var(--text);color:#fff}
+.chip .c{font-variant-numeric:tabular-nums;opacity:.75}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:11px;font-size:12px;background:var(--track);color:var(--muted);white-space:nowrap}
+.tag.ok{background:var(--primary-soft);color:var(--primary-ink)}
+.tag.warn{background:var(--warn-soft);color:var(--warn)}
+.tag.bad{background:var(--danger-soft);color:var(--danger)}
+.tag.dot{background:#fff;border:1px dashed var(--border-2)}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t th{font-size:12.5px;color:var(--muted);font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.t td{padding:6px 10px;height:46px;border-bottom:1px solid var(--border);vertical-align:middle}
+table.t tr:last-child td{border-bottom:0}
+table.t td:last-child{white-space:nowrap}
+table.t tbody tr:hover td{background:#fcfcfb}
+
+/* ---------- notes ---------- */
+.notes{display:none;border-left:1px solid var(--border);background:#fbfcff;padding:22px 18px;position:sticky;top:48px;height:calc(100vh - 48px);overflow:auto}
+body.notes-on .notes{display:block}
+.notes h2{font-size:13px;margin:0 0 4px;color:var(--note)}
+.notes p.lead{font-size:12.5px;color:var(--muted);margin:0 0 14px}
+.notes ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.notes li{display:grid;grid-template-columns:22px 1fr;gap:8px;font-size:13px;line-height:1.55}
+.notes li b{display:block;font-size:13px}
+.notes li .was{color:var(--muted);font-size:12.5px}
+.pin{display:none;width:20px;height:20px;border-radius:50%;background:var(--note);color:#fff;font-size:11.5px;font-weight:700;place-items:center;flex:none;font-style:normal;vertical-align:middle}
+body.notes-on .pin{display:inline-grid}
+.notes .pin{display:inline-grid}
+
+/* ---------- home ---------- */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:20px}
+.tile{border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;background:#fff;cursor:pointer;text-align:left;display:flex;gap:12px;align-items:center}
+.tile:hover{border-color:var(--border-2);background:var(--surface-2)}
+.tile .ic{width:36px;height:36px;border-radius:10px;background:var(--primary-soft);color:var(--primary-ink);display:grid;place-items:center;flex:none}
+.tile .tt{font-weight:600;font-size:14.5px}
+.tile .td{font-size:12.5px;color:var(--muted)}
+.tile.drop{border-style:dashed;background:#fff}
+.big{font-size:32px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.big small{font-size:15px;font-weight:500;margin-left:2px}
+.acct{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-top:1px solid var(--border);font-size:14px}
+.todo a{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid var(--border);text-decoration:none;cursor:pointer;font-size:14px}
+.todo a:first-child{border-top:0}
+.todo a:hover{background:var(--surface-2)}
+.todo .n{min-width:28px;height:24px;border-radius:12px;background:var(--track);display:grid;place-items:center;font-weight:600;font-size:13px;font-variant-numeric:tabular-nums}
+.todo .n.hot{background:var(--primary-soft);color:var(--primary-ink)}
+.todo .n.late{background:var(--warn-soft);color:var(--warn)}
+.todo .chev{margin-left:auto;color:var(--muted-2)}
+.todo .lbl{min-width:0}
+.todo .lbl small{display:block;font-size:12.5px;color:var(--muted);margin-top:1px}
+.pl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+.pl .k{font-size:12.5px;color:var(--muted)}
+.pl .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.setup{padding:20px 22px}
+.steps{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column}
+.steps li{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--border)}
+.steps .s{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--border-2);display:grid;place-items:center;font-size:12px;color:var(--muted);flex:none}
+.steps li.done .s{background:var(--primary);border-color:var(--primary);color:#fff}
+.steps li.done .st{color:var(--muted)}
+.steps .st{font-weight:600;font-size:14.5px}
+.steps .sd{font-size:12.5px;color:var(--muted)}
+.steps .btn{margin-left:auto}
+.seg{display:inline-flex;background:var(--track);border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:none;height:28px;padding:0 12px;border-radius:7px;font-size:13px;cursor:pointer;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600}
+
+/* ---------- expense form ---------- */
+.exp{display:grid;grid-template-columns:minmax(260px,.8fr) minmax(0,1.2fr);gap:24px;align-items:start}
+.receipt-pane{position:sticky;top:72px}
+.paper{background:#fff;border:1px solid var(--border);border-radius:10px;padding:22px 22px 26px;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.paper .h{text-align:center;font-size:17px;letter-spacing:.3em;margin-bottom:12px}
+.paper .r{display:flex;justify-content:space-between;padding:2px 0}
+.paper hr{border:0;border-top:1px dashed var(--border-2);margin:8px 0}
+.paper .tot{font-size:17px;font-weight:700}
+.read-badge{display:flex;gap:8px;align-items:center;margin:10px 0 0;font-size:12.5px;color:var(--primary-ink)}
+.fld{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.fld>label,.fld>.lb{font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
+.fld .help{font-size:12.5px;color:var(--muted)}
+.inp{height:40px;border:1px solid var(--border-2);border-radius:9px;padding:0 12px;background:#fff;width:100%}
+.inp:focus{outline:2px solid var(--primary);outline-offset:-1px;border-color:var(--primary)}
+.inp.amt{text-align:right;font-variant-numeric:tabular-nums;font-size:17px;font-weight:600}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.read{font-size:11.5px;color:var(--primary-ink);background:var(--primary-soft);border-radius:8px;padding:1px 7px;font-weight:500}
+.paygrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.pay{border:1px solid var(--border-2);border-radius:10px;background:#fff;padding:10px 10px 9px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;min-height:74px}
+.pay:hover{background:var(--surface-2)}
+.pay .pt{font-weight:600;font-size:13.5px;line-height:1.35}
+.pay .pd{font-size:11.5px;color:var(--muted);line-height:1.35}
+.pay[aria-pressed="true"]{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary) inset;background:var(--primary-soft)}
+.cond{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:-6px 0 16px;background:#fff;font-size:13.5px}
+.cond .cand{display:flex;align-items:center;gap:10px}
+.combo{position:relative}
+.combo .list{position:absolute;left:0;right:0;top:44px;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-2);max-height:260px;overflow:auto;z-index:20;display:none;padding:4px}
+.combo .list.open{display:block}
+.combo .opt{padding:8px 10px;border-radius:7px;cursor:pointer;display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.combo .opt:hover,.combo .opt.act{background:var(--surface-2)}
+.combo .opt span{color:var(--muted);font-size:12.5px}
+details.more{border-top:1px solid var(--border);padding-top:12px;margin-top:4px}
+details.more summary{cursor:pointer;font-size:13.5px;color:var(--muted);list-style:none;display:flex;align-items:center;gap:6px}
+details.more summary::before{content:"›";display:inline-block;transition:transform .15s}
+details.more[open] summary::before{transform:rotate(90deg)}
+.jr{margin-top:12px;font-size:13.5px}
+.jr td{height:36px}
+.sticky-foot{position:sticky;bottom:0;margin-top:22px;background:rgba(255,255,255,.96);backdrop-filter:blur(6px);border-top:1px solid var(--border);padding:12px 0;display:flex;align-items:center;gap:10px}
+.sticky-foot .sum{font-size:14px}
+.sticky-foot .sum b{font-variant-numeric:tabular-nums}
+.sticky-foot .sp{flex:1}
+
+/* ---------- inbox ---------- */
+.ibx-row{display:grid;grid-template-columns:28px 92px minmax(0,1fr) 120px minmax(0,1fr) 170px;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid var(--border);transition:opacity .25s, max-height .3s, padding .3s;max-height:140px;overflow:hidden}
+.ibx-row:first-child{border-top:0}
+.ibx-row.sel{background:#fbfbfa;box-shadow:inset 3px 0 0 var(--primary)}
+.ibx-row.done{opacity:0;max-height:0;padding-top:0;padding-bottom:0;border-top-color:transparent}
+.ibx-row .ty{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--track);color:var(--muted)}
+.ibx-row .ty.pair{background:var(--primary-soft);color:var(--primary-ink)}
+.ibx-row .d{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ibx-row .w{font-weight:600;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ibx-row .w2{font-size:12.5px;color:var(--muted);margin-top:2px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ibx-row .a{font-size:15px;font-weight:600}
+.ibx-row .est{display:flex;gap:6px;flex-wrap:wrap}
+.ibx-row .act{display:flex;gap:6px;justify-content:flex-end}
+.est .tag{background:#fff;border:1px solid var(--border-2);color:var(--text)}
+.est .tag.guess{border-style:dashed}
+.kbd-help{font-size:12.5px;color:var(--muted);margin-top:10px}
+.kbd-help kbd{font-family:inherit;border:1px solid var(--border-2);border-radius:5px;padding:0 5px;font-size:11.5px;background:#fff}
+
+/* ---------- sales / payables ---------- */
+.split{display:grid;grid-template-columns:180px minmax(0,1fr);gap:22px;align-items:start}
+.queue{display:flex;flex-direction:column;gap:2px;position:sticky;top:72px}
+.queue button{display:flex;align-items:center;justify-content:space-between;height:36px;padding:0 10px;border-radius:8px;border:0;background:none;cursor:pointer;font-size:14px;text-align:left}
+.queue button:hover{background:var(--surface-2)}
+.queue button[aria-pressed="true"]{background:var(--surface-2);font-weight:600}
+.queue .c{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.queue .c.late{color:var(--warn);font-weight:600}
+.queue .qsum{padding:4px 10px 12px;font-size:12.5px;color:var(--muted)}
+.queue .qsum b{display:block;font-size:20px;color:var(--text);font-variant-numeric:tabular-nums}
+.queue hr{border:0;border-top:1px solid var(--border);margin:6px 4px}
+.filters{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.filters .inp{height:34px;width:auto;font-size:14px}
+.filters select.inp{padding-right:28px}
+
+/* ---------- invoice form ---------- */
+.inv{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.65fr);gap:24px;align-items:start}
+.lines{width:100%;border-collapse:collapse;font-size:14px}
+.lines th{font-size:12.5px;color:var(--muted);font-weight:500;text-align:left;padding:6px 6px;border-bottom:1px solid var(--border)}
+.lines td{padding:6px 4px;border-bottom:1px solid var(--border)}
+.lines input,.lines select{height:36px;border:1px solid var(--border);border-radius:8px;padding:0 8px;width:100%;background:#fff;min-width:0}
+.lines select{padding:0 4px}
+.lines input:focus,.lines select:focus{outline:2px solid var(--primary);outline-offset:-1px}
+.lines .r input{text-align:right;font-variant-numeric:tabular-nums}
+.lines .x{border:0;background:none;color:var(--muted-2);cursor:pointer;font-size:16px}
+.pv{position:sticky;top:72px}
+.sheet{border:1px solid var(--border);border-radius:6px;padding:28px 26px;background:#fff;font-size:11.5px;aspect-ratio:1/1.414;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.sheet h3{text-align:center;letter-spacing:.4em;font-size:17px;margin:0 0 18px}
+.sheet .to{font-size:13px;border-bottom:1px solid var(--text);display:inline-block;padding:0 24px 3px 0;margin-bottom:6px}
+.sheet table{width:100%;border-collapse:collapse;margin-top:12px}
+.sheet th,.sheet td{border-bottom:1px solid var(--border);padding:5px 4px;text-align:left}
+.sheet th{background:var(--surface-2);font-weight:500}
+.sheet .tot{display:flex;justify-content:space-between;font-size:15px;font-weight:700;border:1px solid var(--text);padding:7px 10px;margin:10px 0 0;width:60%}
+
+/* ---------- mobile ---------- */
+.phones{display:flex;gap:36px;flex-wrap:wrap}
+.phone{width:360px;height:740px;border:10px solid #1f1f1f;border-radius:44px;overflow:hidden;position:relative;background:#fff;display:flex;flex-direction:column}
+.phone .pbody{flex:1;overflow:auto;padding:18px 16px 90px}
+.phone .ptabs{position:absolute;left:0;right:0;bottom:0;height:74px;border-top:1px solid var(--border);background:#fff;display:grid;grid-template-columns:repeat(5,1fr);align-items:start;padding-top:8px}
+.phone .ptabs div{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;color:var(--muted)}
+.phone .ptabs div.on{color:var(--text);font-weight:600}
+.phone .ptabs .plus{width:46px;height:46px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;margin-top:-18px;box-shadow:0 4px 12px rgba(75,158,94,.35)}
+.cap{font-size:13px;color:var(--muted);margin:10px 0 0;text-align:center}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:#1f1f1f;color:#fff;padding:11px 16px;border-radius:10px;font-size:14px;display:flex;gap:14px;align-items:center;opacity:0;pointer-events:none;transition:.2s;z-index:60}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+.toast button{background:none;border:0;color:#9fd5ab;font-weight:600;cursor:pointer}
+
+@media (max-width:1440px){
+  body.notes-on .app{grid-template-columns:232px minmax(0,1fr)}
+  body.notes-on .notes{position:fixed;right:12px;top:60px;width:300px;height:auto;max-height:calc(100vh - 80px);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-2);z-index:40}
+  .paygrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+
+<!-- SVG icons -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol>
+  <symbol id="i-sales" viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 12h6M10 16h6"/></symbol>
+  <symbol id="i-exp" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+  <symbol id="i-pay" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2"/><path d="M8 7h8M8 11h6"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/></symbol>
+  <symbol id="i-yen" viewBox="0 0 24 24"><path d="m7 4 5 7 5-7M12 11v9M8 13h8M8 16.5h8"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 10 12 4l9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
+</svg>
+
+<div class="mockbar" role="toolbar" aria-label="モックの画面">
+  <b>NIHO finance 画面の整理（モック）</b>
+  <button data-go="home" aria-pressed="true">ホーム</button>
+  <button data-go="expense">経費を記録</button>
+  <button data-go="inbox">受信箱</button>
+  <button data-go="sales">売上・請求</button>
+  <button data-go="invoice">請求書の作成</button>
+  <button data-go="payables">経費・支払</button>
+  <button data-go="mobile">スマホ</button>
+  <span class="sp"></span>
+  <label><input type="checkbox" id="notesToggle"> 変更点を表示</label>
+</div>
+
+<div class="app">
+  <!-- ================= side nav ================= -->
+  <aside class="side">
+    <div class="brand"><div class="logo">N</div><div><div class="t">NIHO finance</div><div class="s">NIHO株式会社 · 第1期</div></div></div>
+    <div style="position:relative">
+      <button class="record-btn" id="recordBtn" aria-haspopup="menu" aria-expanded="false" style="width:calc(100% - 8px)"><svg class="ico"><use href="#i-plus"/></svg>記録する <i class="pin" style="margin-left:4px">1</i></button>
+      <div class="menu" id="recordMenu" role="menu">
+        <button role="menuitem" data-go="expense"><svg class="ico"><use href="#i-exp"/></svg><div><div class="mt">経費</div><div class="md">払ったお金。領収書を入れると読み取ります</div></div></button>
+        <button role="menuitem" data-go="expense" data-kind="income"><svg class="ico"><use href="#i-yen"/></svg><div><div class="mt">売上・収入</div><div class="md">請求書を出さない売上・利息など</div></div></button>
+        <button role="menuitem" data-go="invoice"><svg class="ico"><use href="#i-sales"/></svg><div><div class="mt">請求書・見積書</div><div class="md">作って発行・送付。入金は売上・請求で確認</div></div></button>
+        <button role="menuitem" data-go="inbox"><svg class="ico"><use href="#i-up"/></svg><div><div class="mt">証憑を預ける</div><div class="md">PDF・写真をまとめて。後で受信箱で記録</div></div></button>
+        <hr>
+        <button role="menuitem"><svg class="ico"><use href="#i-swap"/></svg><div><div class="mt">振替・伝票</div><div class="md">口座間の移動、複数行の仕訳</div></div></button>
+      </div>
+    </div>
+    <div class="search"><svg class="ico"><use href="#i-search"/></svg>検索<kbd>/</kbd></div>
+    <nav class="nav" aria-label="メイン">
+      <a data-go="home" aria-current="page"><svg><use href="#i-home"/></svg>ホーム</a>
+      <a data-go="inbox"><svg><use href="#i-inbox"/></svg>受信箱<span class="cnt" id="navInboxCnt">8</span></a>
+      <hr>
+      <a data-go="sales"><svg><use href="#i-sales"/></svg>売上・請求<span class="cnt quiet">3</span></a>
+      <a data-go="payables"><svg><use href="#i-exp"/></svg>経費・支払<span class="cnt quiet">2</span></a>
+      <a><svg><use href="#i-pay"/></svg>給与</a>
+      <hr>
+      <a><svg><use href="#i-book"/></svg>帳簿</a>
+      <a><svg><use href="#i-cal"/></svg>月次・決算<span class="cnt quiet">1</span></a>
+      <i class="pin" style="margin:6px 10px">2</i>
+    </nav>
+    <nav class="nav foot" aria-label="設定"><a><svg><use href="#i-set"/></svg>設定</a></nav>
+  </aside>
+
+  <!-- ================= main ================= -->
+  <main class="main">
+
+    <!-- ===== HOME ===== -->
+    <section class="screen on" data-screen="home">
+      <div class="ph">
+        <div><h1>ホーム <span class="meta">2027年1月 · 第1期</span></h1></div>
+        <div class="acts"><div class="seg" role="group" aria-label="モックの状態"><button data-home="run" aria-pressed="true">運用中</button><button data-home="first" aria-pressed="false">はじめの月（口座 0 件）</button></div></div>
+      </div>
+
+      <div class="tiles">
+        <button class="tile" data-go="expense"><span class="ic"><svg class="ico"><use href="#i-exp"/></svg></span><span><div class="tt">経費を記録</div><div class="td">何で払ったかを選ぶだけ</div></span></button>
+        <button class="tile" data-go="invoice"><span class="ic"><svg class="ico"><use href="#i-sales"/></svg></span><span><div class="tt">請求書を作る</div><div class="td">見積書・納品書も</div></span></button>
+        <button class="tile" data-go="expense" data-kind="income"><span class="ic"><svg class="ico"><use href="#i-yen"/></svg></span><span><div class="tt">売上を記録</div><div class="td">請求書なしの入金</div></span></button>
+        <button class="tile drop" data-go="inbox"><span class="ic" style="background:var(--track);color:var(--muted)"><svg class="ico"><use href="#i-up"/></svg></span><span><div class="tt">証憑をドロップ</div><div class="td">PDF・写真。受信箱に入ります</div></span></button>
+      </div>
+
+      <!-- running state -->
+      <div id="homeRun">
+        <div class="grid2">
+          <div style="display:flex;flex-direction:column;gap:20px">
+            <div class="card" style="padding:18px 20px">
+              <p class="sec-t">現預金</p>
+              <div class="big">1,333,300<small>円</small></div>
+              <div class="muted small" style="margin:2px 0 12px">2027/01/14 時点 · 最終同期 09:12</div>
+              <div class="acct"><span>普通預金（サンプル銀行）</span><span class="num">1,284,500</span></div>
+              <div class="acct"><span>Stripe <span class="tag">入金待ち</span></span><span class="num">36,800</span></div>
+              <div class="acct"><span>現金</span><span class="num">12,000</span></div>
+              <div class="acct muted"><span>カードの未払 · 役員立替</span><span class="num">−71,600</span></div>
+            </div>
+            <div class="card" style="padding:18px 20px">
+              <div style="display:flex;align-items:center"><p class="sec-t" style="margin:0">損益</p><div class="seg" style="margin-left:auto"><button aria-pressed="true">今月</button><button aria-pressed="false">今期</button></div></div>
+              <div class="pl">
+                <div><div class="k">売上</div><div class="v">440,000</div></div>
+                <div><div class="k">費用</div><div class="v">186,350</div></div>
+                <div><div class="k">利益</div><div class="v" style="color:var(--primary-ink)">253,650</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="card todo" style="align-self:start">
+            <div style="padding:14px 14px 6px"><p class="sec-t" style="margin:0">やること</p></div>
+            <a data-go="inbox"><span class="n hot">8</span><span class="lbl">受信箱を片付ける<small>明細 4 · 証憑 3 · 請求書 1</small></span><span class="chev">›</span></a>
+            <a data-go="sales"><span class="n">1</span><span class="lbl">送付待ちの請求書</span><span class="chev">›</span></a>
+            <a data-go="sales"><span class="n late">1</span><span class="lbl">入金期日を過ぎた請求<small>サンプル商事</small></span><span class="chev">›</span></a>
+            <a data-go="payables"><span class="n">1</span><span class="lbl">7 日以内の支払<small>55,000円</small></span><span class="chev">›</span></a>
+            <a><span class="n late">1</span><span class="lbl">期限切れの届出<small>月次・決算 › 期限</small></span><span class="chev">›</span></a>
+          </div>
+        </div>
+      </div>
+
+      <!-- first month state -->
+      <div id="homeFirst" hidden>
+        <div class="card setup">
+          <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;font-size:17px">はじめの手順</h2><span class="muted small">2 / 5 済み</span><i class="pin">3</i></div>
+          <p class="muted small" style="margin:6px 0 0">口座をつなぐと、明細が毎日受信箱に届きます。つなぐ前でも、現金と役員の立替で経費は記録できます。</p>
+          <ol class="steps">
+            <li class="done"><span class="s">✓</span><div><div class="st">事業所と会計期間</div><div class="sd">第1期 · 設定済み</div></div></li>
+            <li class="done"><span class="s">✓</span><div><div class="st">現金と役員立替の口座</div><div class="sd">代表が個人のお金で払った経費はここに入ります</div></div></li>
+            <li><span class="s">3</span><div><div class="st">銀行・カードをつなぐ</div><div class="sd">API で毎日、または CSV を取り込む</div></div><button class="btn sm primary">口座をつなぐ</button></li>
+            <li><span class="s">4</span><div><div class="st">手元の領収書を預ける</div><div class="sd">まとめてドロップ。読み取りが済んだら受信箱で記録</div></div><button class="btn sm" data-go="inbox">証憑を預ける</button></li>
+            <li><span class="s">5</span><div><div class="st">最初の経費を記録</div><div class="sd">設立前後の費用（創立費・開業費）も同じ画面から</div></div><button class="btn sm" data-go="expense">経費を記録</button></li>
+          </ol>
+        </div>
+        <div class="card" style="padding:16px 20px;margin-top:20px;display:flex;align-items:center;gap:14px">
+          <div class="muted">記録が始まると、ここに現預金・損益・資金繰りが出ます。</div>
+        </div>
+        <div class="card todo" style="margin-top:20px">
+          <div style="padding:14px 14px 6px"><p class="sec-t" style="margin:0">やること</p></div>
+          <a data-go="inbox"><span class="n hot">2</span><span class="lbl">受信箱の証憑</span><span class="chev">›</span></a>
+          <a><span class="n late">4</span><span class="lbl">期限切れの届出<small>月次・決算 › 期限</small></span><span class="chev">›</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== EXPENSE ===== -->
+    <section class="screen" data-screen="expense">
+      <div class="ph">
+        <div><span class="back" data-go="home">‹ ホーム</span><h1 id="expTitle">経費を記録</h1></div>
+        <div class="acts"><div class="seg" role="group" aria-label="種類"><button aria-pressed="true" data-kind="expense">経費</button><button aria-pressed="false" data-kind="income">売上・収入</button><button aria-pressed="false">振替</button><button aria-pressed="false">伝票</button></div></div>
+      </div>
+      <div class="exp">
+        <div class="receipt-pane">
+          <div class="paper" aria-label="領収書の原本（架空）">
+            <div class="h">領収書</div>
+            <div class="r"><span>NIHO株式会社 様</span><span>2027/01/12</span></div>
+            <hr>
+            <div class="r"><span>コピー用紙 A4</span><span>1,800</span></div>
+            <div class="r"><span>クリアファイル 10枚</span><span>1,200</span></div>
+            <hr>
+            <div class="r"><span>10% 対象</span><span>3,000</span></div>
+            <div class="r"><span>消費税 10%</span><span>300</span></div>
+            <div class="r tot"><span>合計</span><span>¥3,300</span></div>
+            <hr>
+            <div class="r"><span>サンプル文具店</span></div>
+            <div class="r"><span>登録番号 T0000000000000</span></div>
+          </div>
+          <div class="read-badge"><svg class="ico"><use href="#i-link"/></svg>読み取った値を入れました（緑の印）。違うところだけ直してください。<i class="pin">5</i></div>
+          <div style="display:flex;gap:8px;margin-top:10px"><button class="btn sm">差し替える</button><button class="btn sm ghost">原本を外す</button></div>
+        </div>
+
+        <form class="exp-form" onsubmit="return false">
+          <div class="fld">
+            <div class="lb">何で払った？ <i class="pin">1</i><i class="pin">2</i></div>
+            <div class="paygrid" role="radiogroup" aria-label="何で払った">
+              <button type="button" class="pay" data-pay="company" aria-pressed="false"><span class="pt">会社の口座・カード</span><span class="pd">明細と組みます</span></button>
+              <button type="button" class="pay" data-pay="cash" aria-pressed="false"><span class="pt">現金</span><span class="pd">会社の現金から</span></button>
+              <button type="button" class="pay" data-pay="officer" aria-pressed="true"><span class="pt">自分のお金</span><span class="pd">役員の立替</span></button>
+              <button type="button" class="pay" data-pay="staff" aria-pressed="false"><span class="pt">社員の立替</span><span class="pd">後で精算します</span></button>
+              <button type="button" class="pay" data-pay="unpaid" aria-pressed="false"><span class="pt">まだ払っていない</span><span class="pd">請求書・後払い</span></button>
+            </div>
+          </div>
+
+          <div class="cond" id="condCompany" hidden>
+            <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><span class="small muted">口座</span><select class="inp" style="height:34px;width:auto"><option>サンプルカード</option><option>普通預金（サンプル銀行）</option></select><i class="pin">6</i></div>
+            <div class="cand"><svg class="ico" style="color:var(--primary)"><use href="#i-link"/></svg><span><b>01/12 サンプル文具店 −3,300</b> <span class="muted small">サンプルカードの明細と金額・日付が一致</span></span></div>
+            <div class="small muted" style="margin-top:6px">明細がまだ届いていないときは「明細を待つ」で受信箱に残し、届いたら組みます（二重に記帳しません）。</div>
+          </div>
+          <div class="cond" id="condStaff" hidden>
+            <div class="row2"><div><div class="small muted" style="margin-bottom:4px">立て替えた人</div><select class="inp"><option>山田 花子（業務委託）</option><option>佐藤 一郎（社員）</option></select></div><div class="small muted" style="align-self:end">立替精算の未払に入り、経費・支払 › 立替の未払 から支払います。</div></div>
+          </div>
+          <div class="cond" id="condUnpaid" hidden>
+            <div class="row2"><div><div class="small muted" style="margin-bottom:4px">支払期日</div><input class="inp" value="2027/01/31"></div><div class="small muted" style="align-self:end">支払予定に入り、期日の 7 日前からホームのやることに出ます。</div></div>
+          </div>
+
+          <div class="row2">
+            <div class="fld"><label>日付 <span class="read">読み取り</span></label><input class="inp" value="2027/01/12"></div>
+            <div class="fld"><label>金額（税込・円） <span class="read">読み取り</span></label><input class="inp amt" id="amt" value="3,300" inputmode="numeric"></div>
+          </div>
+          <div class="fld"><label>支払先 <span class="read">読み取り</span></label><input class="inp" value="サンプル文具店"><span class="help">取引先に登録されていない名前は、記録と一緒に登録します</span></div>
+
+          <div class="fld">
+            <label for="acctInput">何に使った？ <i class="pin">3</i></label>
+            <div class="combo">
+              <input class="inp" id="acctInput" value="消耗品費" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="acctList">
+              <div class="list" id="acctList" role="listbox"></div>
+            </div>
+            <div class="chips" id="recentAccts" style="margin-top:2px"></div>
+          </div>
+          <div class="fld"><label>メモ <span class="read">読み取り</span></label><input class="inp" value="コピー用紙・クリアファイル"></div>
+          <div class="fld">
+            <div class="lb">事業</div>
+            <div class="chips" role="radiogroup" id="segChips">
+              <button type="button" class="chip" aria-pressed="false">プラットフォーム</button>
+              <button type="button" class="chip" aria-pressed="false">鎌倉</button>
+              <button type="button" class="chip" aria-pressed="false">受託</button>
+              <button type="button" class="chip" aria-pressed="true">共通</button>
+            </div>
+          </div>
+
+          <details class="more">
+            <summary>詳細（税区分・内訳・仕訳） <i class="pin">4</i></summary>
+            <div class="row2" style="margin-top:12px">
+              <div class="fld"><label>税区分</label><select class="inp"><option>課税仕入 10%（科目と登録番号から自動）</option><option>課税仕入 10%（インボイスなし）</option><option>課税仕入 8%（軽減）</option><option>非課税仕入</option><option>不課税仕入</option></select></div>
+              <div class="fld"><label>内訳</label><button type="button" class="btn" style="height:40px">内訳を追加</button></div>
+            </div>
+            <table class="t jr" aria-label="仕訳のプレビュー">
+              <thead><tr><th>借方</th><th class="num">金額</th><th>貸方</th><th class="num">金額</th></tr></thead>
+              <tbody><tr><td id="jrDr">消耗品費</td><td class="num jrAmt">3,300</td><td id="jrCr">役員立替（役員借入金）</td><td class="num jrAmt">3,300</td></tr></tbody>
+            </table>
+          </details>
+
+          <div class="sticky-foot">
+            <div class="sum" id="expSum"><b>3,300円</b> を <b>消耗品費</b> として、<b>役員の立替</b>で記録します</div>
+            <span class="sp"></span>
+            <button type="button" class="btn" id="expNext">記録して次へ</button>
+            <button type="button" class="btn primary" id="expSave">経費を記録</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ===== INBOX ===== -->
+    <section class="screen" data-screen="inbox">
+      <div class="ph">
+        <div><h1>受信箱 <span class="meta" id="inboxMeta">8 件</span></h1></div>
+        <div class="acts"><button class="btn"><svg class="ico"><use href="#i-up"/></svg>証憑を預ける</button><button class="btn">明細を取り込む</button></div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap">
+        <div class="chips" role="group" aria-label="絞り込み" id="ibxFilter">
+          <button class="chip" aria-pressed="true" data-f="all">すべて <span class="c">8</span></button>
+          <button class="chip" aria-pressed="false" data-f="stmt">明細 <span class="c">4</span></button>
+          <button class="chip" aria-pressed="false" data-f="doc">証憑 <span class="c">3</span></button>
+          <button class="chip" aria-pressed="false" data-f="bill">請求書 <span class="c">1</span></button>
+          <button class="chip" aria-pressed="false" data-f="check">要確認 <span class="c">1</span></button>
+        </div>
+        <i class="pin">1</i>
+        <span style="flex:1"></span>
+        <input class="inp" style="height:34px;width:240px" placeholder="摘要・取引先・金額で探す">
+      </div>
+      <div class="card" id="ibxList">
+        <div class="ibx-row sel" data-t="stmt doc">
+          <span class="ty pair" title="明細と証憑"><svg class="ico"><use href="#i-link"/></svg></span>
+          <span class="d">01/12</span>
+          <div style="min-width:0"><div class="w">サンプル文具店 <i class="pin">2</i></div><div class="w2"><span class="tag ok">領収書と明細がそろっています</span>サンプルカード</div></div>
+          <span class="a num">−3,300</span>
+          <div class="est"><span class="tag">消耗品費</span><span class="tag guess">共通</span></div>
+          <div class="act"><button class="btn sm primary" data-done>記録</button></div>
+        </div>
+        <div class="ibx-row" data-t="stmt">
+          <span class="ty"><svg class="ico"><use href="#i-bank"/></svg></span>
+          <span class="d">01/10</span>
+          <div style="min-width:0"><div class="w">架空クラウド株式会社</div><div class="w2">サンプルカード · <span>証憑なし</span></div></div>
+          <span class="a num">−1,650</span>
+          <div class="est"><span class="tag">ソフトウェア利用料</span><span class="tag">プラットフォーム</span><span class="tag ok">ルール</span></div>
+          <div class="act"><button class="btn sm primary" data-done>記録</button></div>
+        </div>
+        <div class="ibx-row" data-t="doc">
+          <span class="ty"><svg class="ico"><use href="#i-doc"/></svg></span>
+          <span class="d">01/09</span>
+          <div style="min-width:0"><div class="w">例カフェ 領収書</div><div class="w2">読み取り済み · 明細はありません</div></div>
+          <span class="a num">−1,200</span>
+          <div class="est"><span class="tag guess">会議費</span><span class="tag guess">鎌倉</span></div>
+          <div class="act"><button class="btn sm" data-done>現金</button><button class="btn sm" data-done>役員立替</button><button class="btn sm ghost">明細を待つ</button></div>
+        </div>
+        <div class="ibx-row" data-t="bill">
+          <span class="ty"><svg class="ico"><use href="#i-sales"/></svg></span>
+          <span class="d">01/08</span>
+          <div style="min-width:0"><div class="w">サンプル設計事務所 請求書</div><div class="w2">期日 2027/01/31 · メールで受信</div></div>
+          <span class="a num">−55,000</span>
+          <div class="est"><span class="tag guess">外注費</span><span class="tag guess">受託</span></div>
+          <div class="act"><button class="btn sm primary" data-done>支払予定に入れる</button></div>
+        </div>
+        <div class="ibx-row" data-t="stmt">
+          <span class="ty pair"><svg class="ico"><use href="#i-link"/></svg></span>
+          <span class="d">01/08</span>
+          <div style="min-width:0"><div class="w">振込 サンプル商事</div><div class="w2"><span class="tag ok">請求書 INV-2027-0003 と一致</span>普通預金</div></div>
+          <span class="a num">110,000</span>
+          <div class="est"><span class="tag">売掛金の入金</span></div>
+          <div class="act"><button class="btn sm primary" data-done>入金に充てる</button></div>
+        </div>
+        <div class="ibx-row" data-t="stmt">
+          <span class="ty"><svg class="ico"><use href="#i-swap"/></svg></span>
+          <span class="d">01/05</span>
+          <div style="min-width:0"><div class="w">カード引落 サンプルカード</div><div class="w2">普通預金 → サンプルカード</div></div>
+          <span class="a num">−48,200</span>
+          <div class="est"><span class="tag">振替</span></div>
+          <div class="act"><button class="btn sm primary" data-done>振替</button><button class="btn sm ghost" data-done>無視</button></div>
+        </div>
+        <div class="ibx-row" data-t="doc check">
+          <span class="ty" style="background:var(--warn-soft);color:var(--warn)"><svg class="ico"><use href="#i-warn"/></svg></span>
+          <span class="d">01/04</span>
+          <div style="min-width:0"><div class="w">scan_0104.jpg</div><div class="w2"><span class="tag warn">要確認</span>金額が読み取れませんでした</div></div>
+          <span class="a num muted">—</span>
+          <div class="est"></div>
+          <div class="act"><button class="btn sm">開いて入力</button></div>
+        </div>
+        <div class="ibx-row" data-t="doc">
+          <span class="ty"><svg class="ico"><use href="#i-doc"/></svg></span>
+          <span class="d">01/03</span>
+          <div style="min-width:0"><div class="w">例タクシー 領収書</div><div class="w2">読み取り済み · 明細はありません</div></div>
+          <span class="a num">−2,480</span>
+          <div class="est"><span class="tag guess">旅費交通費</span><span class="tag guess">共通</span></div>
+          <div class="act"><button class="btn sm" data-done>現金</button><button class="btn sm" data-done>役員立替</button><button class="btn sm ghost">明細を待つ</button></div>
+        </div>
+      </div>
+      <div class="kbd-help"><kbd>↑</kbd><kbd>↓</kbd> 移動　<kbd>Enter</kbd> 記録　<kbd>E</kbd> 開いて直す　<kbd>W</kbd> 明細を待つ　<kbd>I</kbd> 無視 <i class="pin">3</i></div>
+    </section>
+
+    <!-- ===== SALES ===== -->
+    <section class="screen" data-screen="sales">
+      <div class="ph">
+        <div><h1>売上・請求 <span class="meta">第1期</span></h1></div>
+        <div class="acts"><button class="btn ghost">書類の設定</button><button class="btn primary" data-go="invoice">請求書を作る</button></div>
+      </div>
+      <div class="split">
+        <div class="queue" role="group" aria-label="状態">
+          <div class="qsum">入金待ちの合計<b>330,000円</b></div>
+          <button aria-pressed="false">下書き<span class="c">1</span></button>
+          <button aria-pressed="false">送付待ち<span class="c">1</span></button>
+          <button aria-pressed="true">入金待ち<span class="c">3</span></button>
+          <button aria-pressed="false">期日超過<span class="c late">1</span></button>
+          <button aria-pressed="false">入金済み<span class="c">12</span></button>
+          <hr>
+          <button aria-pressed="false">すべて<span class="c">19</span></button>
+          <button aria-pressed="false">定期請求<span class="c">2</span></button>
+          <div style="padding:6px 4px"><i class="pin">2</i></div>
+        </div>
+        <div>
+          <div class="filters">
+            <select class="inp"><option>すべての種別</option><option>請求書</option><option>見積書</option><option>納品書</option><option>領収書</option></select>
+            <input class="inp" placeholder="取引先・番号・件名" style="width:260px">
+            <select class="inp"><option>今期</option><option>今月</option><option>前月</option></select>
+            <i class="pin" style="align-self:center">1</i>
+          </div>
+          <div class="card">
+            <table class="t">
+              <thead><tr><th>取引先・件名</th><th>期日</th><th class="num">金額（円）</th><th>状態</th><th style="text-align:right">次の操作 <i class="pin">3</i></th></tr></thead>
+              <tbody>
+                <tr><td><b>サンプル商事株式会社</b><div class="muted small">INV-2027-0004 · 1月分 運営支援</div></td><td>2027/01/10</td><td class="num"><b>110,000</b></td><td><span class="tag bad">期日超過 4 日</span></td><td style="text-align:right"><button class="btn sm ghost">催促</button><button class="btn sm primary">入金を確認</button></td></tr>
+                <tr><td><b>例の森株式会社</b><div class="muted small">INV-2027-0005 · 体験イベント 2 回</div></td><td>2027/01/31</td><td class="num"><b>88,000</b></td><td><span class="tag">送付済み 01/06</span></td><td style="text-align:right"><button class="btn sm primary">入金を確認</button></td></tr>
+                <tr><td><b>架空デザイン合同会社</b><div class="muted small">INV-2027-0006 · 受託開発 第 2 期</div></td><td>2027/02/28</td><td class="num"><b>132,000</b></td><td><span class="tag">送付済み 01/12</span></td><td style="text-align:right"><button class="btn sm primary">入金を確認</button></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted small" style="margin-top:14px">「入金を確認」は明細から入金を選んで充てます。1 件の入金を複数の請求に分けるのも同じ画面（#116 の配分）。見積書の行は「請求書にする」、下書きの行は「発行内容を確認」、送付待ちの行は「送付」が次の操作になります。<i class="pin">4</i></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== INVOICE NEW ===== -->
+    <section class="screen" data-screen="invoice">
+      <div class="ph">
+        <div><span class="back" data-go="sales">‹ 売上・請求</span><h1>請求書の作成</h1></div>
+        <div class="acts"><div class="seg"><button aria-pressed="true">請求書</button><button aria-pressed="false">見積書</button><button aria-pressed="false">納品書</button><button aria-pressed="false">領収書</button></div></div>
+      </div>
+      <div class="inv">
+        <form onsubmit="return false">
+          <div class="row2">
+            <div class="fld"><label>取引先 <span class="muted small" style="font-weight:400">必須</span> <i class="pin">1</i></label>
+              <input class="inp" value="サンプル商事株式会社" id="invTo"><span class="help">名前で探す。ない名前は「＋ 新しい取引先」でその場で登録</span></div>
+            <div class="fld"><label>担当者</label><input class="inp" value="経理ご担当 様"></div>
+          </div>
+          <div class="fld"><label>件名</label><input class="inp" value="2月分 運営支援" id="invSubj"></div>
+          <div class="row2">
+            <div class="fld"><label>発行日</label><input class="inp" value="2027/01/14"></div>
+            <div class="fld"><label>支払期限</label><input class="inp" value="2027/02/28"></div>
+          </div>
+          <div class="fld">
+            <div class="lb">明細 <span class="muted small" style="font-weight:400">単価は税抜</span> <i class="pin">2</i></div>
+            <table class="lines" id="lines">
+              <thead><tr><th style="width:33%">品名</th><th style="width:9%">数量</th><th style="width:9%">単位</th><th style="width:17%">単価</th><th style="width:15%">税率</th><th style="width:14%;text-align:right">金額</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn sm" id="addLine">＋ 行を追加</button><button type="button" class="btn sm ghost">＋ 値引き</button></div>
+          </div>
+          <div class="fld"><label>備考</label><textarea class="inp" style="height:72px;padding:10px 12px">お振込手数料はご負担ください。</textarea><span class="help">書類に印字します</span></div>
+          <details class="more"><summary>会計の設定（科目・事業）</summary><div class="row2" style="margin-top:12px"><div class="fld"><label>売上の科目</label><select class="inp"><option>売上高 受託開発</option><option>売上高 プラットフォーム</option></select></div><div class="fld"><label>事業</label><select class="inp"><option>受託</option><option>プラットフォーム</option></select></div></div></details>
+          <div class="sticky-foot">
+            <div class="sum">合計（税込）<b id="invTotal">0円</b> <span class="muted small" id="invTax"></span> <i class="pin">3</i></div>
+            <span class="sp"></span>
+            <button type="button" class="btn">下書きを保存</button>
+            <button type="button" class="btn primary">発行内容を確認</button>
+          </div>
+        </form>
+        <div class="pv">
+          <div class="sheet" aria-label="書類のプレビュー">
+            <h3>請求書</h3>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start">
+              <div><div class="to" id="pvTo">サンプル商事株式会社 御中</div><div>件名 <span id="pvSubj"></span></div></div>
+              <div style="text-align:right;line-height:1.7">番号 発行時に確定<br>発行日 2027/01/14<br>支払期限 2027/02/28<br><b>NIHO株式会社</b></div>
+            </div>
+            <div class="tot"><span>ご請求金額</span><span id="pvTotal">0円</span></div>
+            <table><thead><tr><th>品名</th><th style="text-align:right">数量</th><th style="text-align:right">単価</th><th style="text-align:right">金額</th></tr></thead><tbody id="pvLines"></tbody></table>
+            <div style="text-align:right;margin-top:8px;line-height:1.7" id="pvTax"></div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end"><button class="btn sm">拡大する</button><button class="btn sm">PDF を書き出す</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== PAYABLES ===== -->
+    <section class="screen" data-screen="payables">
+      <div class="ph">
+        <div><h1>経費・支払 <span class="meta">第1期</span></h1></div>
+        <div class="acts"><button class="btn primary" data-go="expense">経費を記録</button></div>
+      </div>
+      <div class="split">
+        <div class="queue" role="group" aria-label="状態">
+          <div class="qsum">支払予定の合計<b>63,800円</b></div>
+          <button aria-pressed="true">支払予定<span class="c">2</span></button>
+          <button aria-pressed="false">期日超過<span class="c">0</span></button>
+          <button aria-pressed="false">立替の未払<span class="c">1</span></button>
+          <hr>
+          <button aria-pressed="false">記録済み<span class="c">46</span></button>
+          <button aria-pressed="false">証憑なし<span class="c">5</span></button>
+          <button aria-pressed="false">すべて<span class="c">49</span></button>
+          <div style="padding:6px 4px"><i class="pin">1</i></div>
+        </div>
+        <div>
+          <div class="filters">
+            <input class="inp" placeholder="支払先・科目・メモ" style="width:260px">
+            <select class="inp"><option>すべての支払方法</option><option>会社の口座・カード</option><option>現金</option><option>役員の立替</option><option>社員の立替</option><option>未払</option></select>
+            <select class="inp"><option>今期</option><option>今月</option></select>
+          </div>
+          <div class="card">
+            <table class="t">
+              <thead><tr><th>期日</th><th>支払先</th><th>科目</th><th>支払方法 <i class="pin">2</i></th><th class="num">金額（円）</th><th>証憑</th><th style="text-align:right"></th></tr></thead>
+              <tbody>
+                <tr><td>2027/01/31</td><td><b>サンプル設計事務所</b><div class="muted small">請求書 · 01/08 受信</div></td><td>外注費</td><td><span class="tag">未払</span></td><td class="num"><b>55,000</b></td><td><span class="tag ok">あり</span></td><td style="text-align:right"><button class="btn sm primary">支払を記録</button></td></tr>
+                <tr><td>2027/01/25</td><td><b>山田 花子</b><div class="muted small">立替 2 件</div></td><td>旅費交通費 ほか</td><td><span class="tag">社員の立替</span></td><td class="num"><b>8,800</b></td><td><span class="tag ok">あり</span></td><td style="text-align:right"><button class="btn sm primary">精算を記録</button></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="sec-t" style="margin-top:22px">最近の記録</p>
+          <div class="card">
+            <table class="t">
+              <tbody>
+                <tr><td class="muted" style="width:110px">2027/01/12</td><td>サンプル文具店</td><td>消耗品費</td><td><span class="tag">役員の立替</span></td><td class="num">3,300</td><td><span class="tag ok">あり</span></td></tr>
+                <tr><td class="muted">2027/01/10</td><td>架空クラウド株式会社</td><td>ソフトウェア利用料</td><td><span class="tag">サンプルカード</span></td><td class="num">1,650</td><td><span class="tag warn">なし</span></td></tr>
+                <tr><td class="muted">2027/01/09</td><td>例カフェ</td><td>会議費</td><td><span class="tag">現金</span></td><td class="num">1,200</td><td><span class="tag ok">あり</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== MOBILE ===== -->
+    <section class="screen" data-screen="mobile">
+      <div class="ph"><div><h1>スマホ</h1></div></div>
+      <div class="phones">
+        <div>
+          <div class="phone">
+            <div class="pbody">
+              <div style="font-size:12.5px;color:var(--muted)">2027年1月 · 第1期</div>
+              <div style="font-size:20px;font-weight:700;margin:2px 0 14px">ホーム</div>
+              <div class="card" style="padding:14px 16px"><div class="muted small">現預金</div><div class="big" style="font-size:28px">1,333,300<small>円</small></div><div class="muted small">01/14 09:12 時点</div></div>
+              <div class="card todo" style="margin-top:12px">
+                <a><span class="n hot">8</span><span class="lbl">受信箱を片付ける</span><span class="chev">›</span></a>
+                <a><span class="n late">1</span><span class="lbl">入金期日を過ぎた請求</span><span class="chev">›</span></a>
+                <a><span class="n">1</span><span class="lbl">7 日以内の支払</span><span class="chev">›</span></a>
+              </div>
+              <div class="card" style="padding:14px 16px;margin-top:12px"><div class="muted small">今月の損益</div><div style="display:flex;justify-content:space-between;margin-top:6px;font-variant-numeric:tabular-nums"><span>売上 <b>440,000</b></span><span>利益 <b>253,650</b></span></div></div>
+            </div>
+            <div class="ptabs"><div class="on"><svg class="ico"><use href="#i-home"/></svg>ホーム</div><div><svg class="ico"><use href="#i-inbox"/></svg>受信箱</div><div><span class="plus"><svg class="ico"><use href="#i-plus"/></svg></span></div><div><svg class="ico"><use href="#i-book"/></svg>帳簿</div><div><svg class="ico"><use href="#i-set"/></svg>その他</div></div>
+          </div>
+          <p class="cap">下タブ: ホーム / 受信箱 / ＋ / 帳簿 / その他 <i class="pin">1</i></p>
+        </div>
+        <div>
+          <div class="phone">
+            <div class="pbody">
+              <div style="font-size:20px;font-weight:700;margin:0 0 12px">経費を記録</div>
+              <div style="height:180px;border-radius:12px;background:#2b2b2b;display:grid;place-items:center;color:#ddd;font-size:13px;position:relative">
+                <div style="width:120px;height:150px;background:#fff;border-radius:4px;opacity:.9"></div>
+                <span style="position:absolute;bottom:8px;left:10px;font-size:12px">読み取り済み</span>
+              </div>
+              <div style="margin:14px 0 6px;font-weight:600;font-size:13.5px">何で払った？</div>
+              <div class="chips">
+                <button class="chip" aria-pressed="false">会社のカード</button>
+                <button class="chip" aria-pressed="false">現金</button>
+                <button class="chip" aria-pressed="true">自分のお金</button>
+                <button class="chip" aria-pressed="false">まだ払っていない</button>
+              </div>
+              <div style="margin-top:14px;display:flex;flex-direction:column;gap:0" class="card">
+                <div class="acct" style="border-top:0;padding:10px 14px"><span class="muted">金額</span><b class="num">3,300</b></div>
+                <div class="acct" style="padding:10px 14px"><span class="muted">支払先</span><span>サンプル文具店</span></div>
+                <div class="acct" style="padding:10px 14px"><span class="muted">何に使った？</span><span>消耗品費 ›</span></div>
+                <div class="acct" style="padding:10px 14px"><span class="muted">日付</span><span>2027/01/12</span></div>
+              </div>
+              <button class="btn primary" style="width:100%;height:46px;margin-top:16px;justify-content:center">経費を記録</button>
+            </div>
+            <div class="ptabs"><div><svg class="ico"><use href="#i-home"/></svg>ホーム</div><div><svg class="ico"><use href="#i-inbox"/></svg>受信箱</div><div><span class="plus"><svg class="ico"><use href="#i-cam"/></svg></span></div><div><svg class="ico"><use href="#i-book"/></svg>帳簿</div><div><svg class="ico"><use href="#i-set"/></svg>その他</div></div>
+          </div>
+          <p class="cap">＋ は撮影が先頭。撮って「何で払った？」を選ぶだけ <i class="pin">2</i></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= notes ================= -->
+  <aside class="notes" aria-label="変更点" id="notes"></aside>
+</div>
+
+<div class="toast" id="toast" role="status"><span id="toastMsg">記録しました</span><button id="toastUndo">取消</button></div>
+
+<script>
+const NOTES = {
+  home: {
+    t: "ホーム",
+    lead: "入口を「やりたいこと」で並べ、空のときは次の一歩だけを出す。",
+    items: [
+      ["＋ 記録する をナビの一番上に", "経費・売上・請求書・証憑の入口を 1 つに。", "いま: 取引入力・証憑・立替精算・支払・明細に散らばる"],
+      ["ナビ 12 → 8 項目、名前 = 画面名", "受信箱 / 売上・請求 / 経費・支払 / 帳簿 / 月次・決算。", "いま: 取引入力→画面は「取引」、会計帳簿→「報告」"],
+      ["口座 0 件の間ははじめの手順を最上段に", "右上で「はじめの月」に切り替えて確認。空のグラフは出さない。", "いま: 手順は最下部に畳まれ、0 円のグラフが大きく出る"],
+      ["やることは件数と同じ条件の一覧へ", "受信箱は明細・証憑・請求書の内訳つき。期限切れは 1 行に。", "#114 の集約はそのまま"]
+    ]
+  },
+  expense: {
+    t: "経費を記録",
+    lead: "最初に「何で払った？」を聞き、科目・口座・仕訳は結果として見せる。上の 5 つを押すと、足す項目と仕訳が変わる。",
+    items: [
+      ["最初の質問は「何で払った？」", "支払方法から支払元を決める（freee の「役員資金」と同じ考え方）。", "いま: 入出金状況 → 支払元（科目の一覧）"],
+      ["現金と役員の立替はいつも選べる", "口座 0 件でも。支払元の初期値を負債の科目にしない。", "いま: 口座 0 件だと初期値が「買掛金」。入出金済みでも未払で記帳されうる"],
+      ["科目は入力補完＋最近使ったチップ", "名前と用途の説明で探す。コードは出さない。費用の科目だけ。", "いま: コードつき 60 項目超の select。資産・負債も並ぶ"],
+      ["税区分・内訳・仕訳は「詳細」に", "税区分は科目と登録番号の有無から自動。免税の期は出さない。", "いま: 12 種の税区分を毎回選ぶ"],
+      ["原本を横に、読み取りの値を全部入れる", "読み取った項目に印。支払先・メモも引き継ぐ。", "いま: 証憑から開いても日付と金額だけ"],
+      ["会社の口座・カードは明細と組む", "明細があればその明細で記録、なければ「明細を待つ」。二重記帳しない。", "#128 の確定の仕方と同じ"]
+    ]
+  },
+  inbox: {
+    t: "受信箱",
+    lead: "片付ける対象を 1 か所に。押すと行が消えて次に進む（「記録」「現金」「振替」などを押してみる）。",
+    items: [
+      ["明細・証憑・届いた請求書を 1 つに", "絞り込みはチップ 1 段。", "いま: 明細の未処理と証憑の受信箱と支払が別の画面"],
+      ["同じ金額・近い日付は 1 行に組む", "「領収書と明細がそろっています」。確定は人。", "いま: 明細と証憑を別々に開いて紐づける"],
+      ["1 行に推定と主な操作 1 つ", "ルール一致は実線、推定は点線（05 §2.2 のまま）。キーボードで片付く。", "いま: 証憑は詳細で「提案を保存」→「この証憑から取引を登録」→ 取引の画面"],
+      ["内部の情報は出さない", "SHA-256・証憑 ID・モデル名・読み取り費用は詳細と設定へ。", "いま: 証憑の詳細と一覧に出ている"]
+    ]
+  },
+  sales: {
+    t: "売上・請求",
+    lead: "請求・見積と入金確認を 1 画面に。状態のキューで「次にやること」から絞る。",
+    items: [
+      ["タブ 3 段 → キュー 1 つ＋種別の select", "下書き / 送付待ち / 入金待ち / 期日超過 / 入金済み。", "いま: 書類一覧|定期請求|支払 / 種別 / 状態 の 3 段＋絞り込むボタン"],
+      ["入金確認はこの画面の「入金待ち」", "ナビの「入金確認」はなくなる。", "いま: 請求・見積と入金確認が別のナビ"],
+      ["行ごとに次の操作", "送付・入金を確認・請求書にする・催促メールを作る。", "#118 の送付・計上・入金の区別に乗せる"],
+      ["「支払」はこの画面から外す", "受け取った請求書は 経費・支払 へ。", "いま: 支払が請求・見積の切替の中にある"]
+    ]
+  },
+  invoice: {
+    t: "請求書の作成",
+    lead: "明細を表の行に。入力すると右のプレビューと合計が変わる。",
+    items: [
+      ["取引先は入力補完 1 欄", "新しい取引先もその場で。", "いま: 検索欄と select の二重＋「取引先を追加」"],
+      ["明細は表の行", "品名・数量・単位・単価・税率・金額を 1 行に。", "いま: 「1 行目の品名」「1 行目の数量」…の縦積み（1 行 約 150px）"],
+      ["合計は下端とプレビューの 2 か所", "", "いま: 明細の下・プレビュー・下端の 3 か所"]
+    ]
+  },
+  payables: {
+    t: "経費・支払",
+    lead: "記録した経費・支払予定・立替精算を 1 画面に。",
+    items: [
+      ["経費・支払・立替を 1 画面のキューで", "支払予定 / 期日超過 / 立替の未払 / 記録済み / 証憑なし。", "いま: 支払と立替精算が別のナビ、記録した経費は取引の一覧の中"],
+      ["支払方法の列で見分ける", "会社の口座・カード / 現金 / 役員の立替 / 社員の立替 / 未払。", "受領 PDF からの支払予定（#119）もここに着く"]
+    ]
+  },
+  mobile: {
+    t: "スマホ",
+    lead: "スマホの仕事は「残高を見る」「受信箱を片付ける」「レシートを撮る」の 3 つのまま。",
+    items: [
+      ["下タブ ホーム / 受信箱 / ＋ / 帳簿 / その他", "", "いま: ホーム / 明細 / 撮影 / 報告 / その他"],
+      ["＋ は撮影が先頭", "撮る → 何で払った？ → 経費を記録。読み取りが済んでいれば 2 操作。", "いま: 撮影 → 証憑の詳細 → 提案を保存 → 取引の登録"]
+    ]
+  }
+};
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+let current = "home";
+
+function go(name, opts = {}) {
+  current = name;
+  $$(".screen").forEach(s => s.classList.toggle("on", s.dataset.screen === name));
+  $$(".mockbar [data-go]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.go === name)));
+  const navKey = { home: "home", inbox: "inbox", sales: "sales", invoice: "sales", expense: null, payables: "payables", mobile: null }[name];
+  $$(".nav a").forEach(a => { if (a.dataset.go === navKey) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  if (name === "expense") setKind(opts.kind || "expense");
+  renderNotes();
+  closeMenu();
+  window.scrollTo(0, 0);
+}
+
+document.addEventListener("click", e => {
+  const g = e.target.closest("[data-go]");
+  if (g) { e.preventDefault(); go(g.dataset.go, { kind: g.dataset.kind }); }
+});
+
+/* notes */
+function renderNotes() {
+  const n = NOTES[current];
+  $("#notes").innerHTML = `<h2>変更点 · ${n.t}</h2><p class="lead">${n.lead}</p><ol>` +
+    n.items.map((it, i) => `<li><i class="pin">${i + 1}</i><div><b>${it[0]}</b>${it[1] ? it[1] + "<br>" : ""}<span class="was">${it[2]}</span></div></li>`).join("") + "</ol>";
+}
+const nt = $("#notesToggle");
+nt.checked = window.innerWidth >= 1400;
+document.body.classList.toggle("notes-on", nt.checked);
+nt.addEventListener("change", () => document.body.classList.toggle("notes-on", nt.checked));
+
+/* record menu */
+const rb = $("#recordBtn"), rm = $("#recordMenu");
+function closeMenu() { rm.classList.remove("open"); rb.setAttribute("aria-expanded", "false"); }
+rb.addEventListener("click", e => { e.stopPropagation(); const o = !rm.classList.contains("open"); rm.classList.toggle("open", o); rb.setAttribute("aria-expanded", String(o)); });
+document.addEventListener("click", e => { if (!e.target.closest("#recordMenu") && !e.target.closest("#recordBtn")) closeMenu(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
+
+/* home state */
+$$("[data-home]").forEach(b => b.addEventListener("click", () => {
+  $$("[data-home]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  const first = b.dataset.home === "first";
+  $("#homeRun").hidden = first; $("#homeFirst").hidden = !first;
+}));
+
+/* expense form */
+const ACCTS = [
+  ["消耗品費", "10 万円未満の備品・文具"], ["通信費", "電話・ネット・郵送"], ["ソフトウェア利用料", "SaaS・アプリの月額"],
+  ["会議費", "打合せの飲食"], ["交際費", "接待・贈答"], ["旅費交通費", "電車・タクシー・宿泊"], ["地代家賃", "事務所・駐車場"],
+  ["水道光熱費", "電気・ガス・水道"], ["広告宣伝費", "広告・チラシ"], ["支払手数料", "振込・決済の手数料"], ["外注費", "制作・開発の外注"],
+  ["業務委託費", "業務委託の報酬"], ["新聞図書費", "本・資料"], ["諸会費", "会費・組合費"], ["租税公課", "印紙・登録免許税"],
+  ["保険料", "損害保険"], ["修繕費", "修理"], ["福利厚生費", "健康診断・慶弔"], ["雑費", "どれにも当たらないもの"]
+];
+const RECENT = ["消耗品費", "ソフトウェア利用料", "会議費", "旅費交通費", "通信費"];
+const PAY = {
+  company: { cr: "未払金（サンプルカード）", label: "サンプルカード", btn: "この明細で記録", msg: "明細と組んで記録しました" },
+  cash: { cr: "現金", label: "現金", btn: "経費を記録", msg: "経費を記録しました" },
+  officer: { cr: "役員立替（役員借入金）", label: "役員の立替", btn: "経費を記録", msg: "経費を記録しました" },
+  staff: { cr: "未払金（立替精算 · 山田 花子）", label: "山田 花子さんの立替", btn: "立替を記録", msg: "立替を記録しました" },
+  unpaid: { cr: "未払金（サンプル文具店）", label: "後払い（期日 2027/01/31）", btn: "支払予定に入れる", msg: "支払予定に入れました" }
+};
+let pay = "officer";
+const acctInput = $("#acctInput"), acctList = $("#acctList");
+function renderRecent() {
+  $("#recentAccts").innerHTML = RECENT.map(a => `<button type="button" class="chip" aria-pressed="${a === acctInput.value}">${a}</button>`).join("");
+}
+function renderList(q = "") {
+  const hits = ACCTS.filter(([n, h]) => !q || n.includes(q) || h.includes(q));
+  acctList.innerHTML = hits.length ? hits.map(([n, h], i) => `<div class="opt${i === 0 ? " act" : ""}" role="option" data-v="${n}">${n}<span>${h}</span></div>`).join("")
+    : `<div class="opt muted">見つかりません。「詳細」から資産・負債の科目も選べます</div>`;
+}
+acctInput.addEventListener("focus", () => { renderList(""); acctList.classList.add("open"); acctInput.select(); });
+acctInput.addEventListener("input", () => { renderList(acctInput.value.trim()); acctList.classList.add("open"); });
+acctInput.addEventListener("keydown", e => {
+  if (e.key === "Enter") { const a = $(".opt.act", acctList); if (a && a.dataset.v) pick(a.dataset.v); e.preventDefault(); }
+  if (e.key === "Escape") acctList.classList.remove("open");
+});
+acctList.addEventListener("mousedown", e => { const o = e.target.closest(".opt"); if (o && o.dataset.v) { e.preventDefault(); pick(o.dataset.v); } });
+acctInput.addEventListener("blur", () => setTimeout(() => acctList.classList.remove("open"), 120));
+$("#recentAccts").addEventListener("click", e => { const c = e.target.closest(".chip"); if (c) pick(c.textContent); });
+function pick(v) { acctInput.value = v; acctList.classList.remove("open"); renderRecent(); updateExp(); }
+
+$$(".pay").forEach(b => b.addEventListener("click", () => { pay = b.dataset.pay; $$(".pay").forEach(x => x.setAttribute("aria-pressed", String(x === b))); updateExp(); }));
+$$("#segChips .chip").forEach(c => c.addEventListener("click", () => $$("#segChips .chip").forEach(x => x.setAttribute("aria-pressed", String(x === c)))));
+$("#amt").addEventListener("input", updateExp);
+
+function fmt(n) { return n.toLocaleString("ja-JP"); }
+function amtVal() { return parseInt(($("#amt").value || "0").replace(/[^\d]/g, ""), 10) || 0; }
+let kind = "expense";
+function setKind(k) {
+  kind = k;
+  $$('.seg [data-kind]').forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === k)));
+  $("#expTitle").textContent = k === "income" ? "売上・収入を記録" : "経費を記録";
+  updateExp();
+}
+$$('.seg [data-kind]').forEach(b => b.addEventListener("click", () => setKind(b.dataset.kind)));
+function updateExp() {
+  const p = PAY[pay], a = amtVal(), acct = acctInput.value || "（科目）";
+  $("#condCompany").hidden = pay !== "company";
+  $("#condStaff").hidden = pay !== "staff";
+  $("#condUnpaid").hidden = pay !== "unpaid";
+  $("#jrDr").textContent = acct;
+  $("#jrCr").textContent = p.cr;
+  $$(".jrAmt").forEach(td => td.textContent = fmt(a));
+  $("#expSum").innerHTML = `<b>${fmt(a)}円</b> を <b>${acct}</b> として、<b>${p.label}</b>で記録します`;
+  $("#expSave").textContent = p.btn;
+}
+renderRecent(); updateExp();
+
+/* toast */
+let undoFn = null, toastTimer = null;
+function toast(msg, undo) {
+  $("#toastMsg").textContent = msg; undoFn = undo;
+  $("#toast").classList.add("on"); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("#toast").classList.remove("on"), 5000);
+}
+$("#toastUndo").addEventListener("click", () => { if (undoFn) undoFn(); $("#toast").classList.remove("on"); });
+$("#expSave").addEventListener("click", () => toast(PAY[pay].msg, null));
+$("#expNext").addEventListener("click", () => toast("記録しました · 受信箱の次の証憑を開きます", null));
+
+/* inbox */
+let inboxCount = 8;
+function setInboxCount() { $("#inboxMeta").textContent = inboxCount + " 件"; $("#navInboxCnt").textContent = inboxCount; }
+$("#ibxList").addEventListener("click", e => {
+  const b = e.target.closest("[data-done]"); if (!b) return;
+  const row = b.closest(".ibx-row"); if (row.classList.contains("done")) return;
+  row.classList.add("done"); row.classList.remove("sel"); inboxCount--; setInboxCount();
+  const next = row.nextElementSibling; if (next) { $$(".ibx-row", $("#ibxList")).forEach(r => r.classList.remove("sel")); next.classList.add("sel"); }
+  const MSG = { "記録": "記録しました", "現金": "現金で記録しました", "役員立替": "役員の立替で記録しました", "支払予定に入れる": "支払予定に入れました", "入金に充てる": "入金に充てました", "振替": "振替で記録しました", "無視": "無視にしました" };
+  toast(MSG[b.textContent.trim()] || "記録しました", () => { row.classList.remove("done"); inboxCount++; setInboxCount(); });
+});
+$("#ibxList").addEventListener("click", e => {
+  const r = e.target.closest(".ibx-row"); if (!r || e.target.closest("button")) return;
+  $$(".ibx-row", $("#ibxList")).forEach(x => x.classList.toggle("sel", x === r));
+});
+$$("#ibxFilter .chip").forEach(c => c.addEventListener("click", () => {
+  $$("#ibxFilter .chip").forEach(x => x.setAttribute("aria-pressed", String(x === c)));
+  const f = c.dataset.f;
+  $$(".ibx-row", $("#ibxList")).forEach(r => { r.style.display = (f === "all" || r.dataset.t.split(" ").includes(f)) ? "" : "none"; });
+}));
+document.addEventListener("keydown", e => {
+  if (current !== "inbox" || e.target.closest("input,textarea,select")) return;
+  const rows = $$(".ibx-row:not(.done)", $("#ibxList")).filter(r => r.style.display !== "none");
+  let i = rows.findIndex(r => r.classList.contains("sel"));
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); i = Math.max(0, Math.min(rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+    rows.forEach((r, j) => r.classList.toggle("sel", j === i)); rows[i] && rows[i].scrollIntoView({ block: "nearest" });
+  }
+  if (e.key === "Enter" && rows[i]) { const b = $("[data-done]", rows[i]); if (b) b.click(); }
+});
+
+/* invoice */
+const lines = [
+  { name: "運営支援（2月分）", qty: 1, unit: "式", price: 100000, rate: 10 },
+  { name: "体験イベントの進行", qty: 2, unit: "回", price: 10000, rate: 10 }
+];
+function renderLines() {
+  $("#lines tbody").innerHTML = lines.map((l, i) => `<tr data-i="${i}">
+    <td><input data-k="name" value="${l.name}" aria-label="${i + 1} 行目の品名"></td>
+    <td class="r"><input data-k="qty" value="${l.qty}" inputmode="numeric" aria-label="${i + 1} 行目の数量"></td>
+    <td><input data-k="unit" value="${l.unit}" aria-label="${i + 1} 行目の単位"></td>
+    <td class="r"><input data-k="price" value="${fmt(l.price)}" inputmode="numeric" aria-label="${i + 1} 行目の単価"></td>
+    <td><select data-k="rate" aria-label="${i + 1} 行目の税率"><option value="10"${l.rate === 10 ? " selected" : ""}>10%</option><option value="8"${l.rate === 8 ? " selected" : ""}>8%（軽減）</option><option value="0"${l.rate === 0 ? " selected" : ""}>対象外</option></select></td>
+    <td class="num">${fmt(l.qty * l.price)}</td>
+    <td><button type="button" class="x" aria-label="${i + 1} 行目を削除" data-del="${i}">×</button></td></tr>`).join("");
+  calcInv();
+}
+function calcInv() {
+  const byRate = {};
+  lines.forEach(l => { byRate[l.rate] = (byRate[l.rate] || 0) + l.qty * l.price; });
+  let sub = 0, tax = 0;
+  Object.entries(byRate).forEach(([r, v]) => { sub += v; tax += Math.floor(v * Number(r) / 100); });
+  const total = sub + tax;
+  $("#invTotal").textContent = fmt(total) + "円";
+  $("#invTax").textContent = `うち消費税 ${fmt(tax)}円`;
+  $("#pvTotal").textContent = fmt(total) + "円";
+  $("#pvLines").innerHTML = lines.map(l => `<tr><td>${l.name}</td><td style="text-align:right">${l.qty} ${l.unit}</td><td style="text-align:right">${fmt(l.price)}</td><td style="text-align:right">${fmt(l.qty * l.price)}</td></tr>`).join("");
+  $("#pvTax").innerHTML = Object.entries(byRate).map(([r, v]) => r === "0" ? `対象外 ${fmt(v)}円` : `${r}% 対象 ${fmt(v)}円 · 消費税 ${fmt(Math.floor(v * Number(r) / 100))}円`).join("<br>");
+  $("#pvTo").textContent = $("#invTo").value + " 御中";
+  $("#pvSubj").textContent = $("#invSubj").value;
+}
+$("#lines").addEventListener("input", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+  const l = lines[+tr.dataset.i], k = e.target.dataset.k;
+  if (k === "qty" || k === "price") l[k] = parseInt(e.target.value.replace(/[^\d]/g, ""), 10) || 0;
+  else if (k === "rate") l.rate = Number(e.target.value);
+  else l[k] = e.target.value;
+  $("td.num", tr).textContent = fmt(l.qty * l.price);
+  calcInv();
+});
+$("#lines").addEventListener("change", e => { if (e.target.dataset.k === "rate") { lines[+e.target.closest("tr").dataset.i].rate = Number(e.target.value); calcInv(); } });
+$("#lines").addEventListener("click", e => { const d = e.target.closest("[data-del]"); if (d) { lines.splice(+d.dataset.del, 1); renderLines(); } });
+$("#addLine").addEventListener("click", () => { lines.push({ name: "", qty: 1, unit: "", price: 0, rate: 10 }); renderLines(); $$("#lines tbody tr").pop().querySelector("input").focus(); });
+$("#invTo").addEventListener("input", calcInv); $("#invSubj").addEventListener("input", calcInv);
+renderLines();
+
+renderNotes();
+const hash = location.hash.slice(1); if (NOTES[hash]) go(hash);
+</script>
+</body>
+</html>
