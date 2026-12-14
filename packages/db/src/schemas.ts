@@ -593,16 +593,19 @@ export function optionalPositiveYen(label: string) {
 }
 
 /** 入金先 / 支払元: `wallet:<id>` or `account:<id>` (one select with two optgroups, 11 §4.1). */
+function parseCounterpart(text: string, label: string): Conversion<EntryCounterpart> {
+  const match = /^(wallet|account):(\S{1,64})$/.exec(text);
+  const id = match?.[2];
+  if (!match || !id) return problem(`${label}が正しくありません`);
+  return ok(
+    match[1] === "wallet" ? { kind: "wallet", walletId: id } : { kind: "account", accountId: id },
+  );
+}
+
 function counterpartField(label: string) {
-  return fromText(label, (text): Conversion<EntryCounterpart> => {
-    if (text === "") return problem(`${label}を選んでください`);
-    const match = /^(wallet|account):(\S{1,64})$/.exec(text);
-    const id = match?.[2];
-    if (!match || !id) return problem(`${label}が正しくありません`);
-    return ok(
-      match[1] === "wallet" ? { kind: "wallet", walletId: id } : { kind: "account", accountId: id },
-    );
-  });
+  return fromText(label, (text) =>
+    text === "" ? problem(`${label}を選んでください`) : parseCounterpart(text, label),
+  );
 }
 
 /** Tag ids (a row of checkboxes): an array, one id or nothing. Duplicates are dropped. */
@@ -639,16 +642,17 @@ function checkSimpleEntryTiming(
     dueDate: CalendarDate | null;
     entryDate: CalendarDate;
     partnerId: string | null;
-    counterpart: string | null;
+    counterpart: EntryCounterpart | null;
   },
   ctx: z.RefinementCtx,
+  label: string,
 ): void {
   if (input.timing === "settled") {
     if (!input.counterpart)
       ctx.addIssue({
         code: "custom",
         path: ["counterpart"],
-        message: "入金先または支払元を選んでください",
+        message: `${label}を選んでください`,
       });
     return;
   }
@@ -663,8 +667,6 @@ function checkSimpleEntryTiming(
   }
 }
 
-const optionalCounterpartField = optionalText("入出金口座", 72);
-
 /** 収入 (11 §4.1). The amount is tax-inclusive. */
 const incomeEntryFields = z.object({
   type: z.literal("income"),
@@ -672,7 +674,6 @@ const incomeEntryFields = z.object({
   description: entryDescriptionField,
   timing: z.enum(["settled", "later"]).default("settled"),
   dueDate: optionalDate("期日"),
-  counterpart: optionalCounterpartField,
   documentId: optionalIdField("証憑"),
   detailLines: z
     .array(simpleEntryDetailSchema)
@@ -688,21 +689,18 @@ const incomeEntryFields = z.object({
 
 /** The settled counterpart is required only when the transaction has already settled. */
 function flowEntrySchema<T extends "income" | "expense">(type: T, label: string) {
-  const parsedCounterpart = counterpartField(label);
+  const counterpart = orNull(
+    fromText(label, (text): Conversion<EntryCounterpart | null> =>
+      text === "" ? ok(null) : parseCounterpart(text, label),
+    ),
+  );
   return incomeEntryFields
-    .extend({ type: z.literal(type) })
-    .superRefine(checkSimpleEntryTiming)
-    .transform((input, ctx) => {
-      if (input.timing === "later") return { ...input, counterpart: null };
-      const result = parsedCounterpart.safeParse(input.counterpart);
-      if (result.success) return { ...input, counterpart: result.data };
-      ctx.addIssue({
-        code: "custom",
-        path: ["counterpart"],
-        message: result.error.issues[0]?.message ?? `${label}を選んでください`,
-      });
-      return z.NEVER;
-    });
+    .extend({ type: z.literal(type), counterpart })
+    .superRefine((input, ctx) => checkSimpleEntryTiming(input, ctx, label))
+    .transform((input) => ({
+      ...input,
+      counterpart: input.timing === "later" ? null : input.counterpart,
+    }));
 }
 
 export const incomeEntrySchema = flowEntrySchema("income", "入金先");
