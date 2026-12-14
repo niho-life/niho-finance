@@ -1,5 +1,6 @@
 import { UNREGISTERED_USER_MESSAGE } from "@niho-finance/db";
 import type { Metadata } from "next";
+import { BrandMark } from "@/components/app-shell/brand-mark";
 import { ButtonLink } from "@/components/ui/button";
 import { ActorError } from "@/lib/actor";
 import { appEnv } from "@/lib/env";
@@ -30,9 +31,7 @@ export default async function ForbiddenPage({ searchParams }: PageProps<"/forbid
     <main className="min-h-dvh px-4 pt-10 pb-16 md:px-8">
       <div className="mx-auto flex w-full max-w-[560px] flex-col gap-5">
         <div className="flex items-center gap-2.5 font-extrabold">
-          <span aria-hidden="true" className="relative size-[26px] shrink-0 rounded-lg bg-primary">
-            <span className="absolute inset-[7px] rounded bg-accent" />
-          </span>
+          <BrandMark />
           NIHO finance
         </div>
         <div className="flex flex-col gap-3 rounded-card border border-border bg-surface px-5 py-6">

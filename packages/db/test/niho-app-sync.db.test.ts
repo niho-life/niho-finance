@@ -31,7 +31,7 @@ const proof: NihoAppEvidence = {
   byteSize: file.length,
   mime: "application/pdf",
   kind: "receipt",
-  receivedOn: "2072-05-01",
+  receivedOn: "2076-05-01",
   receiptMethod: "electronic",
 };
 
@@ -42,7 +42,7 @@ function revision(overrides: Record<string, unknown> = {}): NihoAppRevision {
     recordId: "fixture_sale",
     version: 1,
     type: "sale",
-    occurredAt: "2072-04-29T17:00:00.000Z",
+    occurredAt: "2076-04-29T17:00:00.000Z",
     amountYen: 1_100,
     categoryKey: "fictional_admission",
     categoryName: "入場料",
@@ -70,8 +70,9 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     stripe = await createWallet(db, { name: "架空店 Stripe", kind: "stripe" }, { actor });
     await saveNihoAppWalletLink(db, { walletId: cash.id, spotId }, { actor });
     await saveNihoAppWalletLink(db, { walletId: paypay.id, spotId }, { actor });
+    // Keep this period clear of the fixed-assets suite's 2072–2074 projections in the shared book.
     yearId = (
-      await createFiscalYear(db, { no: 72, startDate: "2072-04-01", endDate: "2073-03-31" })
+      await createFiscalYear(db, { no: 76, startDate: "2076-04-01", endDate: "2077-03-31" })
     ).id;
   });
 
@@ -91,7 +92,7 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
       const { document } = await registerDocument(
         db,
         {
-          storageKey: "documents/2072/05/fixture.pdf",
+          storageKey: "documents/2076/05/fixture.pdf",
           sha256,
           byteSize: file.length,
           mime: "application/pdf",
@@ -125,7 +126,7 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
         id: "stripe-fixture-92",
         walletId: stripe.id,
         externalId: "txn_Fixture92",
-        txnDate: toDbDate("2072-04-30"),
+        txnDate: toDbDate("2076-04-30"),
         amount: 2_500n,
         descriptionRaw: "決済",
         category: "charge",
@@ -171,7 +172,7 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
 
     const saleLine = await sourceLine("fixture_sale");
     expect(saleLine).toMatchObject({ amount: 1_100n, status: "pending", journalEntryId: null });
-    expect(saleLine.txnDate).toEqual(toDbDate("2072-04-30"));
+    expect(saleLine.txnDate).toEqual(toDbDate("2076-04-30"));
     expect(await sourceLine("fixture_paypay")).toMatchObject({ amount: 550n, walletId: paypay.id });
     const expenseLine = await sourceLine("fixture_expense");
     expect(expenseLine).toMatchObject({
@@ -259,7 +260,7 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     );
     await db.fiscalYear.update({
       where: { id: yearId },
-      data: { lockedThrough: toDbDate("2072-04-30") },
+      data: { lockedThrough: toDbDate("2076-04-30") },
     });
 
     const newer = revision({ version: 2, amountYen: 2_200 });
@@ -283,8 +284,8 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     expect(await getWalletTransaction(db, saleLine.id)).toMatchObject({
       nihoAppCorrection: {
         version: 2,
-        reversalDate: "2072-05-01",
-        replacement: { amount: "2200", entryDate: "2072-05-01" },
+        reversalDate: "2076-05-01",
+        replacement: { amount: "2200", entryDate: "2076-05-01" },
       },
     });
     await expect(applyNihoAppCorrection(db, saleLine.id, 1, { actor })).rejects.toThrow(
@@ -302,7 +303,7 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
       originalLines,
     );
     expect(await db.journalEntry.findFirst({ where: { reversalOfId: posted } })).toMatchObject({
-      entryDate: toDbDate("2072-05-01"),
+      entryDate: toDbDate("2076-05-01"),
     });
     expect(await sourceLine("fixture_refund")).toMatchObject({
       status: "ignored",
