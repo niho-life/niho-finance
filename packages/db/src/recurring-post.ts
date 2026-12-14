@@ -516,6 +516,7 @@ export const recurringDueTodo: HomeTodoSource = async (db, today) => {
   return [
     {
       key: "recurring-due",
+      count,
       badge: String(count),
       tone: "count",
       label: "定期取引を登録する",

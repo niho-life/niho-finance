@@ -48,13 +48,7 @@ const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
 };
 
 /** Switch between existing screens that share one task-oriented navigation area. */
-export function SectionTabs({
-  section,
-  current,
-}: {
-  section: Section;
-  current: string;
-}) {
+export function SectionTabs({ section, current }: { section: Section; current: string }) {
   const group = TABS[section];
   return (
     <nav

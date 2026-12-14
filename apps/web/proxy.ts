@@ -60,7 +60,8 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
       // their requested pathname, so 閲覧 is allowed into 帳簿 while work screens stay refused.
       pathname:
         legacyTarget?.searchParams.get("action") === "import" ||
-        (request.nextUrl.pathname === "/books" && request.nextUrl.searchParams.get("action") === "import")
+        (request.nextUrl.pathname === "/books" &&
+          request.nextUrl.searchParams.get("action") === "import")
           ? "/imports"
           : (legacyTarget?.pathname ?? request.nextUrl.pathname),
       searchParams: legacyTarget?.searchParams ?? request.nextUrl.searchParams,

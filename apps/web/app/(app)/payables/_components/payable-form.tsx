@@ -26,6 +26,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay } from "@/lib/format";
+import { accountLabel } from "../../entries/_components/form-kit";
 import { paymentTermsHelp } from "../_lib/view";
 import { registerPayableAction, savePaymentTermsAction } from "../actions";
 
@@ -413,8 +414,7 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
             <option value="">選んでください</option>
             {model.accounts.map((account) => (
               <option key={account.id} value={account.id}>
-                {account.name}
-                {account.isActive ? "" : "（無効）"}
+                {accountLabel(account, model.accounts)}
               </option>
             ))}
           </Select>

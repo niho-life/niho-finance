@@ -420,12 +420,12 @@ describe.skipIf(!hasTestDatabase)("registering recurring items (21 §10)", () =>
     const refused = await rejectionOf(post(imported.id, "2082-05", "45,000"));
     expect(refused).toBeInstanceOf(SettingsError);
     expect((refused as Error).message).toBe("この口座は明細から登録します。明細を開いてください");
-    expect(await countDueRecurringOccurrences(prisma, TODAY)).toBe(
-      (await listDueRecurringOccurrences(prisma, TODAY)).length,
-    );
+    const dueCount = await countDueRecurringOccurrences(prisma, TODAY);
+    expect(dueCount).toBe((await listDueRecurringOccurrences(prisma, TODAY)).length);
     expect(await recurringDueTodo(prisma, TODAY)).toEqual([
       expect.objectContaining({
         key: "recurring-due",
+        count: dueCount,
         tone: "count",
         label: "定期取引を登録する",
         href: "/settings/recurring/due",

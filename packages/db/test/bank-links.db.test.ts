@@ -578,6 +578,7 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
     expect(todos).toEqual([
       {
         key: "bank-reconnect",
+        count: mine.length,
         badge: String(mine.length),
         tone: "warn",
         label: "銀行 API の再接続",
@@ -828,6 +829,7 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
     expect(await bankReconnectTodo(prisma, "2026-11-30")).toEqual([
       {
         key: "bank-reconnect",
+        count,
         badge: String(count),
         tone: "warn",
         label: "銀行 API の再接続",
@@ -1021,6 +1023,13 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
   });
 
   it("syncs every connected bank wallet and reports each one", async () => {
+    // The prior test exercises reauthorization. Establish this wallet's connected state here so
+    // the bulk-sync assertions do not depend on that test's cleanup or execution order.
+    await saveBankAuthorization(
+      prisma,
+      { walletId: refusedId, env: "sunabar", tokens: null },
+      { actor },
+    );
     const asleep = await connectedWallet("架空銀行 API 休止");
     await setWalletActive(prisma, { id: asleep, isActive: false }, { actor });
     const outcomes = await syncAllBankWallets(prisma, {

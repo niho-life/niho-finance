@@ -10,6 +10,11 @@ import { simpleEntrySchema, type SimpleEntryFormInput } from "./schemas";
 import { registerWalletTransaction } from "./statements";
 import { runInTransaction, type Tx } from "./transaction";
 
+type EvidencePartner =
+  | { kind: "registered"; id: string; name: string | null }
+  | { kind: "candidate"; name: string }
+  | { kind: "none" };
+
 export function expenseEvidenceDetails(detail: DocumentDetail, proposal: ReadingProposal | null) {
   const accepted = (
     field: "txnDate" | "amount" | "partner" | "note" | "invoiceRegistrationNumber",
@@ -28,14 +33,27 @@ export function expenseEvidenceDetails(detail: DocumentDetail, proposal: Reading
     proposal?.status === "proposed" && proposal.rates.length === 1
       ? (proposal.rates[0]?.estimatedTaxCategory ?? undefined)
       : undefined;
+  let evidencePartner: EvidencePartner;
+  if (detail.partnerId) {
+    evidencePartner = {
+      kind: "registered",
+      id: detail.partnerId,
+      name: detail.displayPartnerName,
+    };
+  } else if (partner?.partnerMatch && partner.proposed) {
+    evidencePartner = {
+      kind: "registered",
+      id: partner.proposed,
+      name: partner.proposedLabel,
+    };
+  } else {
+    const name = detail.displayPartnerName ?? partner?.proposedLabel ?? null;
+    evidencePartner = name ? { kind: "candidate", name } : { kind: "none" };
+  }
   return {
     date: date && isCalendarDate(date) ? date : undefined,
     amount: amount && amount > 0n ? amount : undefined,
-    partnerId: detail.partnerId ?? (partner?.partnerMatch ? partner.proposed : null),
-    partnerName:
-      detail.partnerId === null && !partner?.partnerMatch
-        ? (detail.displayPartnerName ?? partner?.proposedLabel ?? null)
-        : null,
+    partner: evidencePartner,
     note: detail.note ?? accepted("note")?.proposed ?? undefined,
     taxCategoryCode,
     registrationNumberPresent:
@@ -98,7 +116,10 @@ export async function postSimpleEntryWithDocument(
         amount: transactionAmount.toString(),
         ...(parsedInput.type !== "transfer" && parsedInput.partnerId
           ? { partnerId: parsedInput.partnerId }
-          : { partnerId: null, partnerName: draft.partnerName }),
+          : {
+              partnerId: null,
+              partnerName: draft.partner.kind === "candidate" ? draft.partner.name : null,
+            }),
         note: parsedInput.description,
       },
       options,
@@ -118,6 +139,7 @@ const confirmSchema = z.object({
   date: z.string().refine(isCalendarDate),
   amount: z.string().regex(/^\d{1,15}$/),
   partner: z.string().min(1).max(200),
+  partnerId: z.string().min(1).max(64).nullable(),
   readAt: z.string().max(40),
   segmentId: z.string().min(1).max(64),
   accountId: z.string().min(1).max(64),
@@ -135,6 +157,8 @@ export async function postStatementWithDocument(
     const detail = await unpostedEvidence(tx, form.documentId);
     const proposal = await buildReadingProposal(tx, form.documentId);
     const draft = expenseEvidenceDetails(detail, proposal);
+    const partnerName = draft.partner.kind === "none" ? null : draft.partner.name;
+    const partnerId = draft.partner.kind === "registered" ? draft.partner.id : null;
     if (
       detail.links.some(
         (link) => link.kind === "wallet_transaction" && link.id !== form.statementId,
@@ -145,7 +169,8 @@ export async function postStatementWithDocument(
     if (
       draft.date !== form.date ||
       draft.amount !== BigInt(form.amount) ||
-      draft.partnerName !== form.partner ||
+      partnerName !== form.partner ||
+      partnerId !== form.partnerId ||
       (proposal?.readAt.toISOString() ?? "") !== form.readAt
     ) {
       throw new SettingsError("証憑の項目が変わりました。読み込み直して内容を確認してください");
@@ -182,7 +207,7 @@ export async function postStatementWithDocument(
       tx,
       form.statementId,
       {
-        partnerId: draft.partnerId,
+        partnerId,
         lines: [
           {
             accountId: form.accountId,

@@ -394,7 +394,7 @@ export function FixedAssetForm({
               <optgroup label="科目">
                 {lookups.payFrom.map((option) => (
                   <option key={option.id} value={`account:${option.id}`}>
-                    {accountLabel(option)}
+                    {accountLabel(option, lookups.payFrom)}
                   </option>
                 ))}
               </optgroup>
@@ -414,7 +414,7 @@ export function FixedAssetForm({
               <option value="">選んでください</option>
               {lookups.assetAccounts.map((option) => (
                 <option key={option.id} value={option.id}>
-                  {accountLabel(option)}
+                  {accountLabel(option, lookups.assetAccounts)}
                 </option>
               ))}
             </Select>

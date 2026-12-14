@@ -77,7 +77,11 @@ export function legacyNavigationTarget(url: URL): URL | null {
     return target(url, `/sales/invoices${path.slice("/invoices".length)}`);
   }
   if (path === "/receivables") {
-    return setTab(target(url, "/sales"), "receivables");
+    const result = setTab(target(url, "/sales"), "receivables");
+    if (url.searchParams.get("tab") === "statements") {
+      result.searchParams.set("view", "statements");
+    }
+    return result;
   }
   if (path.startsWith("/receivables/")) {
     return target(url, `/sales/receivables${path.slice("/receivables".length)}`);
@@ -180,8 +184,17 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
   }
 
   if (path === "/sales") {
-    const result = target(url, url.searchParams.get("tab") === "receivables" ? "/receivables" : "/invoices");
+    const result = target(
+      url,
+      url.searchParams.get("tab") === "receivables" ? "/receivables" : "/invoices",
+    );
+    const showStatements =
+      result.pathname === "/receivables" && url.searchParams.get("view") === "statements";
     result.searchParams.delete("tab");
+    if (showStatements) {
+      result.searchParams.delete("view");
+      result.searchParams.set("tab", "statements");
+    }
     return result;
   }
   if (path.startsWith("/sales/invoices/")) {

@@ -29,6 +29,7 @@ import {
   formatYenDisplay,
   walletLabel,
 } from "@/lib/format";
+import { accountLabel } from "../../../entries/_components/form-kit";
 import { Band, EntryLink, Facts } from "../../_components/parts";
 import { DisposeAssetSheet, EditAssetSheet, VoidAssetButton } from "../_components/asset-actions";
 import { depreciableAccounts, methodLabel } from "../_components/asset-kit";
@@ -314,7 +315,7 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
                 accounts={accounts.map((account) => ({
                   id: account.id,
                   code: account.code,
-                  label: `${account.name}${account.isActive ? "" : "（無効）"}`,
+                  label: accountLabel(account, accounts),
                   propertyTaxDefault: propertyTaxDefault(account.code),
                 }))}
                 assetTypes={ASSET_TYPE_OPTIONS}

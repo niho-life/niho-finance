@@ -87,12 +87,7 @@ export function SideNav({
         <>
           <ul className="flex grow flex-col gap-0.5">
             {NAV_ITEMS.map((item) => (
-              <NavLink
-                key={item.key}
-                item={item}
-                pathname={pathname}
-                pendingCount={pendingCount}
-              />
+              <NavLink key={item.key} item={item} pathname={pathname} pendingCount={pendingCount} />
             ))}
           </ul>
           <ul className="mt-3 border-t border-border pt-2">

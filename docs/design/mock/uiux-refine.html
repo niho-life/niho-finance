@@ -451,7 +451,7 @@ details.more[open] summary::before{transform:rotate(90deg)}
           <div class="cond" id="condCompany" hidden>
             <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><span class="small muted">口座</span><select class="inp" style="height:34px;width:auto"><option>サンプルカード</option><option>普通預金（サンプル銀行）</option></select><i class="pin">6</i></div>
             <div class="cand"><svg class="ico" style="color:var(--primary)"><use href="#i-link"/></svg><span><b>01/12 サンプル文具店 −3,300</b> <span class="muted small">サンプルカードの明細と金額・日付が一致</span></span></div>
-            <div class="small muted" style="margin-top:6px">明細がまだ届いていないときは「明細を待つ」で要対応の「待機中」に移し、届いたら組みます（二重に記帳しません）。</div>
+            <div class="small muted" style="margin-top:6px">明細がまだ届いていないときは「明細を待つ」で「明細待ち」に移します。締め前に未解決分を確認し、届いた明細は既存の記録と照合します（二重に記帳しません）。</div>
           </div>
           <div class="cond" id="condStaff" hidden>
             <div class="row2"><div><div class="small muted" style="margin-bottom:4px">立て替えた人</div><select class="inp"><option>山田 花子（業務委託）</option><option>佐藤 一郎（社員）</option></select></div><div class="small muted" style="align-self:end">立替精算の未払に入り、経費・支払 › 立替の未払 から支払います。</div></div>
@@ -520,7 +520,7 @@ details.more[open] summary::before{transform:rotate(90deg)}
           <button class="chip" aria-pressed="false" data-f="sales">請求・入金 <span class="c">2</span></button>
           <button class="chip" aria-pressed="false" data-f="pay">支払 <span class="c">1</span></button>
           <button class="chip" aria-pressed="false" data-f="due">期限 <span class="c">1</span></button>
-          <button class="chip wait" aria-pressed="false" data-f="wait" title="件数に数えない">待機中 <span class="c">2</span></button>
+          <button class="chip wait" aria-pressed="false" data-f="wait" title="通常の要対応件数には含めない。締め前に確認">明細待ち <span class="c">2</span></button>
         </div>
         <i class="pin">1</i>
         <span style="flex:1"></span>
@@ -861,7 +861,7 @@ const NOTES = {
       ["科目は入力補完＋最近使ったチップ", "名前と用途の説明で探す。コードは出さない。費用の科目だけ。", "いま: コードつき 60 項目超の select。資産・負債も並ぶ"],
       ["税区分・内訳・仕訳は「詳細」に", "税区分は科目と登録番号の有無から自動。免税の期は出さない。", "いま: 12 種の税区分を毎回選ぶ"],
       ["原本を横に、読み取りの値を全部入れる", "読み取った項目に印。支払先・メモも引き継ぐ。", "いま: 証憑から開いても日付と金額だけ"],
-      ["会社の口座・カードは明細と組む", "明細があればその明細で記録、なければ「明細を待つ」で要対応の待機中へ。二重記帳しない。", "#128 の確定の仕方と同じ"]
+      ["会社の口座・カードは明細と組む", "明細があればその明細で記録、なければ「明細待ち」へ。締め前に未解決分を確認し、二重記帳しない。", "#128 の確定の仕方と同じ"]
     ]
   },
   inbox: {
@@ -870,7 +870,7 @@ const NOTES = {
     items: [
       ["要対応は 1 か所", "明細・証憑・届いた請求書の記録、請求書の送付と期日超過、期日の近い支払、届出の期限。絞り込みはチップ 1 段。", "いま: 明細の未処理・証憑の受信箱・ホームのやること・支払が別々"],
       ["並びは急ぐ順", "期限・期日を過ぎたものが先頭。行の主な操作で、その場で片付く。", "月末に「記録」が 0 件なら締められる（決算の手順 1・2）"],
-      ["待つしかないものは数えない", "「明細を待つ」にした証憑は「待機中」へ。ルールで自動に記録した明細も入れない。", ""],
+      ["明細待ちは別に管理", "通常の要対応件数からは分け、締め前は対象月の未解決分を「締め前の経費を確認」にまとめる。全件を解決するまで締めない。", ""],
       ["同じ金額・近い日付は 1 行に組む", "「領収書と明細がそろっています」。確定は人。推定は点線、ルール一致は実線（05 §2.2）。", "いま: 明細と証憑を別々に開いて紐づける"],
       ["内部の情報は出さない", "SHA-256・証憑 ID・モデル名・読み取り費用は詳細と設定へ。", "いま: 証憑の詳細と一覧に出ている"]
     ]

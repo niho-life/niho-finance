@@ -115,8 +115,11 @@ function newEntryHref(
   const params = new URLSearchParams({ type: "expense" });
   if (draft.date) params.set("date", draft.date);
   if (draft.amount) params.set("amount", draft.amount.toString());
-  if (draft.partnerId) params.set("partner", draft.partnerId);
-  if (draft.partnerName && !draft.partnerId) params.set("partnerName", draft.partnerName);
+  if (draft.partner.kind === "registered") {
+    params.set("partner", draft.partner.id);
+  } else if (draft.partner.kind === "candidate") {
+    params.set("partnerName", draft.partner.name);
+  }
   if (draft.note) params.set("description", draft.note);
   if (draft.taxCategoryCode) params.set("tax", draft.taxCategoryCode);
   if (draft.registrationNumberPresent !== null) {
@@ -300,6 +303,8 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
       ({ code }) =>
         code === "duplicate" || code === "rates_sum" || code === "rate_tax" || code === "currency",
     ) || (proposal?.rates.length ?? 0) > 1;
+  const partnerName = draft.partner.kind === "none" ? null : draft.partner.name;
+  const partnerId = draft.partner.kind === "registered" ? draft.partner.id : null;
   let expenseReview: ExpenseReviewProps | null = null;
   if (
     canRecordEmail &&
@@ -308,7 +313,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
     !hasPayable &&
     draft.date &&
     draft.amount &&
-    draft.partnerName &&
+    partnerName &&
     outbound.length
   ) {
     const [accounts, taxes, statement, inbox, segments] = await Promise.all([
@@ -324,7 +329,8 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
       documentId: detail.id,
       date: draft.date,
       amount: draft.amount.toString(),
-      partner: draft.partnerName,
+      partner: partnerName,
+      partnerId,
       lines: outbound.map((line) => ({
         value: line.id,
         label: `${formatDate(line.txnDate)} · ${line.walletName} · ${line.description}`,

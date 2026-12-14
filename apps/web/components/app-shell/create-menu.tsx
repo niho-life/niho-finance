@@ -8,7 +8,10 @@ type CreateItem = { label: string; href: string };
 const EXPENSE: CreateItem = { label: "経費", href: "/record?type=expense" };
 const INCOME: CreateItem = { label: "売上・収入", href: "/record?type=income" };
 const INVOICE: CreateItem = { label: "請求書・見積書", href: "/sales/invoices/new" };
-const EVIDENCE: CreateItem = { label: "証憑を預ける", href: "/actions?tab=record&source=documents" };
+const EVIDENCE: CreateItem = {
+  label: "証憑を預ける",
+  href: "/actions?tab=record&source=documents",
+};
 const TRANSFER: CreateItem = { label: "振替・伝票", href: "/record?type=transfer" };
 const DESKTOP_ITEMS: readonly CreateItem[] = [EXPENSE, INCOME, INVOICE, EVIDENCE, TRANSFER];
 const PHONE_ITEMS: readonly CreateItem[] = [EVIDENCE, EXPENSE, INCOME, INVOICE, TRANSFER];
@@ -45,7 +48,10 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
             : "flex min-h-12 w-full flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         }
       >
-        <span aria-hidden="true" className={variant === "sidebar" ? "text-xl leading-none" : "text-2xl leading-none"}>
+        <span
+          aria-hidden="true"
+          className={variant === "sidebar" ? "text-xl leading-none" : "text-2xl leading-none"}
+        >
           ＋
         </span>
         <span className={variant === "sidebar" ? "text-[10px] lg:text-sm" : undefined}>

@@ -147,7 +147,7 @@ export default async function DocumentsPolicyPage() {
         representative={policy.representative}
       />
 
-      <section aria-labelledby="document-reading-usage" className="mt-8">
+      <section aria-labelledby="document-reading-usage" className="mt-8 print:hidden">
         <h2 id="document-reading-usage" className="mb-2 text-[15px] font-extrabold">
           読み取りの利用状況
         </h2>

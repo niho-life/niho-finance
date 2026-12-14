@@ -46,7 +46,7 @@ function Section({
 /**
  * 設定 › 書き出しとバックアップ (14-reports §10): one GET form per export; 「書き出す」 downloads the
  * file (`/settings/export/download`). Every download is in the audit log and in 最近の書き出し.
- * 閲覧 sees the exports of the books only (freee・弥生・beancount, 23 §3.4), with the way back to 報告.
+ * 閲覧 sees the exports of the books only (freee・弥生・beancount, 23 §3.4), with the way back to 会計帳簿.
  */
 export default async function ExportSettingsPage({ searchParams }: PageProps<"/settings/export">) {
   const { error } = await searchParams;
@@ -69,7 +69,11 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
     <>
       <PageHeader
         title={viewer ? "書き出し" : "書き出しとバックアップ"}
-        back={viewer ? { href: "/books?tab=reports", label: "帳簿" } : { href: "/settings", label: "設定" }}
+        back={
+          viewer
+            ? { href: "/books?tab=reports", label: "帳簿" }
+            : { href: "/settings", label: "設定" }
+        }
       />
       {errorMessage ? (
         <p role="alert" className="mb-4 rounded-card bg-warn-soft px-4 py-3 text-[14px] text-warn">
@@ -198,7 +202,7 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
             {recent.length === 0 ? (
               <EmptyState
                 title="書き出しの記録はまだありません"
-                description="報告の「CSV」「PDF」やこのページの「書き出す」で書き出すと、ここに残ります。"
+                description="会計帳簿の「CSV」「PDF」やこのページの「書き出す」で書き出すと、ここに残ります。"
                 action={
                   <ButtonLink href="/books?tab=reports" size="sm">
                     帳簿を開く

@@ -6,6 +6,8 @@ import {
   listUnreadInboxDocuments,
   loadReadingStates,
   searchDocuments,
+  summarizeApiUsage,
+  todayInJapan,
 } from "@niho-finance/db";
 import {
   DOCUMENT_TAB_LABELS,
@@ -13,6 +15,7 @@ import {
   formatYenInput,
   type DocumentTab,
 } from "@niho-finance/ledger";
+import { estimatedCostPerDocumentNanoUsd, formatUsd } from "@niho-finance/reader";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
@@ -21,6 +24,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { readerStatus } from "@/lib/reader/config";
+import { japanMonthRange } from "@/lib/reader/month";
 import { appEnv } from "@/lib/env";
 import { EmailForwarding } from "./_components/email-evidence";
 import { BulkReader } from "./_components/bulk-reader";
@@ -69,7 +73,10 @@ const BULK_READ_LIMIT = 20;
 
 /** The empty tab: what is missing and what to do next (05-ui-ux §3.1). */
 const EMPTY_STATES: Readonly<Record<DocumentTab, { title: string; description: string }>> = {
-  inbox: { title: "未整理の証憑はありません", description: "保存した証憑は「すべて」のタブで検索できます" },
+  inbox: {
+    title: "未整理の証憑はありません",
+    description: "保存した証憑は「すべて」のタブで検索できます",
+  },
   all: {
     title: "証憑がありません",
     description: "領収書や請求書を保存するか、スマホで撮影します",
@@ -143,21 +150,39 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   const conditions = { ...filters, page: 1 };
 
   // 読み取り (20-reader §10.2): the inbox's まとめて読み取る and the reading state of each listed
-  // document. Usage and cost are shown in 設定 › 証憑の規程.
+  // document. The inbox shows this month's summary; settings keeps the detailed usage view.
   const readingStates = await loadReadingStates(
     prisma,
     result.rows.map((row) => row.id),
   );
   const reader = readerStatus();
-  let bulk: { ids: string[]; total: number } | null = null;
+  const usage =
+    tab === "inbox"
+      ? await summarizeApiUsage(prisma, {
+          service: "reader",
+          ...japanMonthRange(todayInJapan()),
+        })
+      : null;
+  let bulk: {
+    ids: string[];
+    total: number;
+    estimate: { batch: string; perDocument: string } | null;
+  } | null = null;
   if (tab === "inbox") {
     if (reader.model !== null) {
       const total = await countUnreadInboxDocuments(prisma);
       const unread =
         total > 0 ? await listUnreadInboxDocuments(prisma, { limit: BULK_READ_LIMIT }) : [];
+      const perDocumentNanoUsd = estimatedCostPerDocumentNanoUsd(reader.model);
       bulk = {
         ids: unread.map((document) => document.id),
         total,
+        estimate: unread.length
+          ? {
+              batch: formatUsd(perDocumentNanoUsd * BigInt(unread.length)),
+              perDocument: formatUsd(perDocumentNanoUsd),
+            }
+          : null,
       };
     }
   }
@@ -165,11 +190,26 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   const mailAddress = appEnv().NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS;
   return (
     <>
-      <SectionTabs section={tab === "inbox" ? "actions" : "books"} current={tab === "inbox" ? "documents" : "evidence"} />
+      <SectionTabs
+        section={tab === "inbox" ? "actions" : "books"}
+        current={tab === "inbox" ? "documents" : "evidence"}
+      />
       <PageHeader title="証憑" />
       <Uploader />
       {mailAddress ? <EmailForwarding address={mailAddress} /> : null}
-      {bulk ? <BulkReader ids={bulk.ids} total={bulk.total} /> : null}
+      {bulk ? <BulkReader ids={bulk.ids} total={bulk.total} estimate={bulk.estimate} /> : null}
+      {usage && usage.count > 0 ? (
+        <p className="mb-3 text-[12px] text-muted">
+          今月の読み取り {usage.count.toLocaleString("ja-JP")} 件 · 約{" "}
+          {formatUsd(usage.costNanoUsd)} ·{" "}
+          <Link
+            href="/settings/documents-policy"
+            className="font-semibold underline underline-offset-4"
+          >
+            利用状況
+          </Link>
+        </p>
+      ) : null}
       <nav aria-label="証憑のタブ" className="mb-3 flex flex-wrap gap-1.5">
         {DOCUMENT_TABS.map((item) => {
           const active = item === tab;
