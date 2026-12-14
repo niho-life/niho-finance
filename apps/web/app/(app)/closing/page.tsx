@@ -22,7 +22,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
-import { displayActor, formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
+import { formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
 import { AccrualSheet, type AccrualAccountOption } from "./_components/accrual-sheet";
 import { CheckToggle } from "./_components/check-toggle";
 import { CloseYearButton } from "./_components/close-year-button";
@@ -126,7 +126,7 @@ function StateBand({ checklist }: { checklist: YearEndChecklist }) {
 }
 
 function checkRecord(record: { at: string; actor: string } | null) {
-  return record ? { actor: displayActor(record.actor), at: formatDateTime(record.at) } : null;
+  return record ? { actor: record.actor, at: formatDateTime(record.at) } : null;
 }
 
 const WAIT_FOR_START = "決算整理を始めると計上できます";
