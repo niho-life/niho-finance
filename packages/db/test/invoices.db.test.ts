@@ -7,6 +7,7 @@ import {
   attachInvoicePdf,
   cancelInvoicePayment,
   createInvoiceDraft,
+  createQuoteRevisionDraft,
   describeAuditTargets,
   discardInvoiceDraft,
   fromDbDate,
@@ -1450,6 +1451,106 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       status: "paid",
       sentTo: "billing@example.com",
       mailSubject: "請求書（再送）",
+    });
+  });
+
+  it("resumes one quote revision and only supersedes the sent original on issue", async () => {
+    const today = "2052-09-19";
+    const original = await issued({
+      docType: "quote",
+      issueDate: "2052-09-18",
+      title: "当初の見積",
+    });
+    await markInvoiceSent(prisma, original.id, { sentTo: "billing@example.com" }, options);
+    const copy = (
+      await registerDocument(
+        prisma,
+        {
+          storageKey: `documents/2052/09/${newId()}.pdf`,
+          sha256: randomBytes(32).toString("hex"),
+          mime: "application/pdf",
+          byteSize: 2_048,
+          originalName: "当初の見積.pdf",
+          source: "generated",
+          kind: "other",
+        },
+        options,
+      )
+    ).document;
+    await attachInvoicePdf(prisma, original.id, { documentId: copy.id }, options);
+    const originalBefore = await prisma.invoice.findUniqueOrThrow({ where: { id: original.id } });
+
+    const input = draftInput({ docType: "quote", issueDate: today, title: "修正後の見積" });
+    const candidates = await Promise.allSettled([
+      createQuoteRevisionDraft(prisma, original.id, input, options),
+      createQuoteRevisionDraft(prisma, original.id, input, options),
+    ]);
+    expect(candidates.filter((candidate) => candidate.status === "rejected")).toHaveLength(1);
+    const draft = candidates.find((candidate) => candidate.status === "fulfilled")?.value;
+    if (!draft) throw new Error("Expected one revision draft");
+    expect((await loadInvoiceDraftInput(prisma, original.id))?.revisionDraftId).toBe(draft.id);
+    expect(await getInvoiceDetail(prisma, original.id, { today })).toMatchObject({
+      status: "sent",
+      actions: { canEdit: true },
+      convertedTo: [],
+      revision: { id: draft.id, status: "draft" },
+    });
+
+    await discardInvoiceDraft(prisma, draft.id, options);
+    expect(await getInvoiceDetail(prisma, original.id, { today })).toMatchObject({
+      status: "sent",
+      revision: null,
+    });
+    const pending = await createQuoteRevisionDraft(prisma, original.id, input, options);
+    const revision = await issueInvoice(prisma, pending.id, options);
+    expect(revision.number).not.toBe(original.number);
+    expect(await getInvoiceDetail(prisma, revision.id, { today })).toMatchObject({
+      status: "issued",
+      title: "修正後の見積",
+      sentAt: null,
+      sentTo: null,
+      source: null,
+      revisionSource: { id: original.id, status: "void" },
+      journalEntry: null,
+    });
+    expect(await getInvoiceDetail(prisma, original.id, { today })).toMatchObject({
+      status: "void",
+      revision: { id: revision.id, status: "issued" },
+      voidReason: `修正版 ${revision.number} を発行`,
+    });
+    const originalAfter = await prisma.invoice.findUniqueOrThrow({ where: { id: original.id } });
+    expect(originalAfter).toMatchObject({
+      number: originalBefore.number,
+      title: originalBefore.title,
+      lines: originalBefore.lines,
+      issuerSnapshot: originalBefore.issuerSnapshot,
+      recipientSnapshot: originalBefore.recipientSnapshot,
+      sentAt: originalBefore.sentAt,
+      sentTo: originalBefore.sentTo,
+      pdfDocumentId: copy.id,
+    });
+    expect((await loadInvoiceHistory(prisma, original.id)).map((row) => row.action)).toContain(
+      "invoice.void",
+    );
+  });
+
+  it("keeps the original valid on a failed issue and blocks a revision of a void quote", async () => {
+    const original = await issued({ docType: "quote", issueDate: "2052-09-20" });
+    const input = draftInput({ docType: "quote", issueDate: "2099-01-01" });
+    const draft = await createQuoteRevisionDraft(prisma, original.id, input, options);
+    await expect(issueInvoice(prisma, draft.id, options)).rejects.toThrow();
+    expect(await prisma.invoice.findUniqueOrThrow({ where: { id: original.id } })).toMatchObject({
+      status: "issued",
+    });
+
+    await updateInvoiceDraft(prisma, draft.id, { ...input, issueDate: "2052-09-21" }, options);
+    await voidInvoice(prisma, original.id, { reason: "取り下げ" }, options);
+    await expect(issueInvoice(prisma, draft.id, options)).rejects.toThrow(
+      "元の見積書が無効になったため",
+    );
+    expect(await getInvoiceDetail(prisma, draft.id, { today: "2052-09-21" })).toMatchObject({
+      status: "draft",
+      actions: { canIssue: false },
     });
   });
 

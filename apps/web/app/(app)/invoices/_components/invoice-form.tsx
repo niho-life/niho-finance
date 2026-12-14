@@ -4,6 +4,7 @@ import type {
   InvoiceDraftFormValues,
   InvoiceFormOptions,
   InvoiceLineFormValues,
+  InvoiceRef,
 } from "@niho-finance/db";
 import {
   defaultDueDate,
@@ -27,7 +28,12 @@ import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { formatYenDisplay } from "@/lib/format";
 import { draftDocument } from "../_lib/draft-document";
 import { defaultRevenueAccountId, defaultSegmentId, draftLineTotals } from "../_lib/line-totals";
-import { createInvoiceDraftAction, issueInvoiceAction, updateInvoiceDraftAction } from "../actions";
+import {
+  createInvoiceDraftAction,
+  createQuoteRevisionDraftAction,
+  issueInvoiceAction,
+  updateInvoiceDraftAction,
+} from "../actions";
 import { InvoiceLivePreview } from "./invoice-live-preview";
 import { detailHref } from "./list-query";
 import { useDraftNavigation } from "./use-draft-navigation";
@@ -39,7 +45,8 @@ import {
   type EditorLine,
 } from "./invoice-lines";
 
-export type InvoiceFormMode = { kind: "new" } | { kind: "edit"; id: string };
+export type InvoiceFormMode =
+  { kind: "new" } | { kind: "edit"; id: string } | { kind: "revision"; sourceId: string };
 
 type LineDraft = EditorLine & InvoiceLineFormValues;
 
@@ -89,6 +96,7 @@ export function InvoiceForm({
   options,
   initial,
   sourceNote,
+  revisionSource,
   listQuery = "",
 }: {
   mode: InvoiceFormMode;
@@ -97,6 +105,7 @@ export function InvoiceForm({
   initial: InvoiceDraftFormValues;
   /** 「見積書 QT-… から作成」 for a conversion. */
   sourceNote?: string | null;
+  revisionSource?: InvoiceRef | null;
   listQuery?: string;
 }) {
   const id = useId();
@@ -113,6 +122,12 @@ export function InvoiceForm({
   const [persistedId, setPersistedId] = useState(mode.kind === "edit" ? mode.id : null);
   const navigation = useDraftNavigation(dirty);
   const isInvoice = docType === "invoice";
+  const revisionUnavailable = revisionSource?.status === "void";
+  const editorNote = revisionSource
+    ? revisionUnavailable
+      ? `元の見積書 ${revisionSource.number} は無効です。この修正版は発行できません。`
+      : `見積書 ${revisionSource.number} の修正版です。元の見積書は修正版の発行まで有効です。`
+    : sourceNote;
   const dueLabel = INVOICE_DUE_DATE_LABELS[docType];
 
   const partners = new Map(options.partners.map((partner) => [partner.id, partner]));
@@ -296,9 +311,11 @@ export function InvoiceForm({
   function save(thenIssue: boolean) {
     if (pending) return;
     startTransition(async () => {
-      const result = persistedId
-        ? await updateInvoiceDraftAction(persistedId, values)
-        : await createInvoiceDraftAction(values);
+      let result;
+      if (persistedId) result = await updateInvoiceDraftAction(persistedId, values);
+      else if (mode.kind === "revision")
+        result = await createQuoteRevisionDraftAction(mode.sourceId, values);
+      else result = await createInvoiceDraftAction(values);
       if (!result.ok) {
         setError(result);
         setReviewOpen(false);
@@ -404,8 +421,8 @@ export function InvoiceForm({
       </div>
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className={`min-w-0 flex-col gap-5 ${previewOnly ? "hidden xl:flex" : "flex"}`}>
-          {sourceNote ? (
-            <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">{sourceNote}</p>
+          {editorNote ? (
+            <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">{editorNote}</p>
           ) : null}
           {alerts.length > 0 ? (
             <div
@@ -593,7 +610,7 @@ export function InvoiceForm({
           <Button type="submit" disabled={pending}>
             {pending ? "処理中…" : "下書きを保存"}
           </Button>
-          <Button variant="primary" disabled={pending} onClick={review}>
+          <Button variant="primary" disabled={pending || revisionUnavailable} onClick={review}>
             発行内容を確認
           </Button>
         </div>
@@ -601,8 +618,10 @@ export function InvoiceForm({
 
       <ConfirmDialog
         open={reviewOpen}
-        title={`${INVOICE_DOC_TYPE_LABELS[docType]}の発行内容`}
-        confirmLabel="発行"
+        title={
+          revisionSource ? "修正版の発行内容" : `${INVOICE_DOC_TYPE_LABELS[docType]}の発行内容`
+        }
+        confirmLabel={revisionSource ? "修正版を発行" : "発行"}
         pending={pending}
         onConfirm={() => save(true)}
         onCancel={() => setReviewOpen(false)}
@@ -624,7 +643,10 @@ export function InvoiceForm({
           </p>
         ) : null}
         <p className="mt-2 text-[13px] text-muted">
-          発行した書類の内容は確定します。宛先への送付は発行後に操作できます。
+          {revisionSource
+            ? `修正版を発行すると元の見積書 ${revisionSource.number} を無効にします。`
+            : "発行した書類の内容は確定します。"}
+          宛先への送付は発行後に操作できます。
         </p>
       </ConfirmDialog>
 

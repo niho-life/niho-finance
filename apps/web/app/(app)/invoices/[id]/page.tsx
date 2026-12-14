@@ -217,7 +217,9 @@ function Bands({ detail, blockedEdit }: { detail: InvoiceDetail; blockedEdit: bo
 
 function RelatedDocuments({ detail, list }: { detail: InvoiceDetail; list: string }) {
   const conversions = detail.actions.convertTo;
-  if (!detail.source && !detail.convertedTo.length && !conversions.length) return null;
+  const { source, revisionSource, revision, convertedTo } = detail;
+  if (!source && !revisionSource && !revision && !convertedTo.length && !conversions.length)
+    return null;
   return (
     <section
       aria-labelledby="invoice-related"
@@ -226,14 +228,25 @@ function RelatedDocuments({ detail, list }: { detail: InvoiceDetail; list: strin
       <h2 id="invoice-related" className="mb-2 text-[15px] font-extrabold">
         関連書類
       </h2>
-      {detail.source ? (
+      {source ? (
         <p className="mb-2 text-[13px]">
-          変換元 <DocumentLink document={detail.source} list={list} />
+          変換元 <DocumentLink document={source} list={list} />
         </p>
       ) : null}
-      {detail.convertedTo.length ? (
+      {revisionSource ? (
+        <p className="mb-2 text-[13px]">
+          改訂元 <DocumentLink document={revisionSource} list={list} />
+        </p>
+      ) : null}
+      {revision ? (
+        <p className="mb-2 text-[13px]">
+          修正版 <DocumentLink document={revision} list={list} /> ·{" "}
+          {INVOICE_STATUS_LABELS[revision.status]}
+        </p>
+      ) : null}
+      {convertedTo.length ? (
         <ul aria-label="作成した書類" className="mb-2 space-y-1 text-[13px]">
-          {detail.convertedTo.map((document) => (
+          {convertedTo.map((document) => (
             <li key={document.id}>
               <DocumentLink document={document} list={list} /> ·{" "}
               {INVOICE_STATUS_LABELS[document.status]}
@@ -312,6 +325,7 @@ export default async function InvoiceDetailPage({
     totalText: formatYenDisplay(detail.total),
     issueDate: detail.issueDate,
     plannedNumber: detail.plannedNumber,
+    revisionSourceNumber: detail.revisionSource?.number,
     qualified: detail.qualified,
     receivableNo:
       detail.journalEntry && !detail.journalEntry.voided ? detail.journalEntry.no : null,

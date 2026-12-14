@@ -41,6 +41,11 @@ export function detailHref(id: string, listQuery: string): string {
   return listQuery ? `/invoices/${id}?list=${encodeURIComponent(listQuery)}` : `/invoices/${id}`;
 }
 
+export function editInvoiceHref(id: string, listQuery: string): string {
+  const path = `/invoices/${id}/edit`;
+  return listQuery ? `${path}?list=${encodeURIComponent(listQuery)}` : path;
+}
+
 export function newInvoiceHref(options: {
   type?: InvoiceDocType;
   from?: string;

@@ -16,7 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError, type ActionResult } from "@/lib/action-types";
 import { entryNo } from "@/lib/format";
 import type { SentInvoiceMail } from "../_lib/mail";
-import { newInvoiceHref } from "./list-query";
+import { editInvoiceHref, newInvoiceHref } from "./list-query";
 import {
   discardInvoiceDraftAction,
   issueInvoiceAction,
@@ -41,6 +41,7 @@ export interface InvoiceOperationsModel {
   issueDate: CalendarDate;
   /** The number the issue would give now (drafts). */
   plannedNumber: string | null;
+  revisionSourceNumber?: string;
   qualified: boolean;
   /** The 売掛金 entry an invoice's void reverses. */
   receivableNo: number | null;
@@ -110,15 +111,16 @@ function IssueButton({ model }: { model: InvoiceOperationsModel }) {
   const toast = useToast();
   const dialog = useDialog();
   const typeLabel = INVOICE_DOC_TYPE_LABELS[model.docType];
+  const issueLabel = model.revisionSourceNumber ? "修正版を発行" : "発行";
   return (
     <>
       <Button variant="primary" size="sm" disabled={!model.canIssue} onClick={dialog.show}>
-        発行
+        {issueLabel}
       </Button>
       <ConfirmDialog
         open={dialog.open}
-        title={`${typeLabel}を発行します`}
-        confirmLabel="発行"
+        title={model.revisionSourceNumber ? "修正版を発行します" : `${typeLabel}を発行します`}
+        confirmLabel={issueLabel}
         pending={dialog.pending}
         error={formLevelErrors(dialog.error, () => false).join(" / ") || null}
         onCancel={dialog.close}
@@ -158,7 +160,11 @@ function IssueButton({ model }: { model: InvoiceOperationsModel }) {
             <span className="num font-bold">{model.totalText}</span> 円 / 売上 を計上します。
           </p>
         ) : null}
-        <p className="mt-2 text-[13px] text-muted">発行した書類は書き換えられません。</p>
+        <p className="mt-2 text-[13px] text-muted">
+          {model.revisionSourceNumber
+            ? `修正版を発行すると元の見積書 ${model.revisionSourceNumber} を無効にします。宛先への送付は発行後に操作できます。`
+            : "発行した書類は書き換えられません。"}
+        </p>
       </ConfirmDialog>
     </>
   );
@@ -472,10 +478,7 @@ export function InvoiceOperations({ model }: { model: InvoiceOperationsModel }) 
   return (
     <>
       {model.canEdit ? (
-        <ButtonLink
-          href={`/invoices/${model.id}/edit${model.listQuery ? `?list=${encodeURIComponent(model.listQuery)}` : ""}`}
-          size="sm"
-        >
+        <ButtonLink href={editInvoiceHref(model.id, model.listQuery)} size="sm">
           編集する
         </ButtonLink>
       ) : null}

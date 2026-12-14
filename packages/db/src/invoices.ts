@@ -129,6 +129,7 @@ const NOT_FOUND = "書類が見つかりません。画面を読み込み直し�
 const DISCARD_REASON = "下書きを破棄";
 const ISSUED_NOT_EDITABLE = "発行済みのため編集できません。直すには無効にして複製します";
 const VOID_NOT_EDITABLE = "無効の書類は編集できません。複製して新しい下書きを作ります";
+const QUOTE_REVISION_BLOCKED = "元の見積書が無効になったため、修正版は発行できません";
 
 /** Ledger errors about the date of the entry (the issue date, the payment date). */
 const DATE_CODES: ReadonlySet<LedgerErrorCode> = new Set([
@@ -440,8 +441,16 @@ function toRecord(row: Invoice): InvoiceRecord {
 
 const refSelect = { id: true, docType: true, number: true, status: true } as const;
 
-/** A conversion counts unless it is a discarded draft (void without ever being issued). */
-const CONVERSION_IN_FORCE = { NOT: { status: "void", issuedAt: null } } as const;
+/** A related document counts unless it is a discarded draft (void without ever being issued). */
+const RELATED_IN_FORCE = { NOT: { status: "void", issuedAt: null } } as const;
+const QUOTE_REVISION_DRAFT = { docType: "quote", status: "draft" } as const;
+
+export function canReviseQuote({
+  docType,
+  status,
+}: Pick<InvoiceRef, "docType" | "status">): boolean {
+  return docType === "quote" && (status === "issued" || status === "sent");
+}
 
 function overdueOf(
   row: Pick<Invoice, "docType" | "status" | "dueDate">,
@@ -666,7 +675,7 @@ const receiptInForce = {
 const listInclude = {
   partner: { select: { name: true } },
   convertedTo: {
-    where: CONVERSION_IN_FORCE,
+    where: { ...RELATED_IN_FORCE, docType: { not: "quote" } },
     orderBy: { createdAt: "asc" },
     take: 1,
     select: refSelect,
@@ -933,6 +942,9 @@ export interface InvoiceDetail {
   source: InvoiceRef | null;
   /** 変換先 (discarded drafts left out). */
   convertedTo: InvoiceRef[];
+  /** 改訂元 and the immediate 修正版, including its draft if saved. */
+  revisionSource: InvoiceRef | null;
+  revision: InvoiceRef | null;
   /** 売掛金 / 売上 of an issued invoice. */
   journalEntry: InvoiceEntryRef | null;
   /** 記載事項の確認 (drafts only). */
@@ -961,7 +973,7 @@ const detailInclude = {
   segment: { select: { id: true, code: true, name: true } },
   sourceInvoice: { select: refSelect },
   convertedTo: {
-    where: CONVERSION_IN_FORCE,
+    where: RELATED_IN_FORCE,
     orderBy: { createdAt: "asc" },
     select: refSelect,
   },
@@ -1021,6 +1033,7 @@ function invoiceActions(input: {
 }): InvoiceActions {
   const { docType, status } = input;
   const draft = status === "draft";
+  const canEdit = draft || canReviseQuote(input);
   const open = status === "issued" || status === "sent";
   const isVoid = status === "void";
   const notEditable = isVoid ? VOID_NOT_EDITABLE : ISSUED_NOT_EDITABLE;
@@ -1053,7 +1066,7 @@ function invoiceActions(input: {
   else if (receiptBlocked) cancelPayment = receiptBlocked;
 
   return {
-    canEdit: draft,
+    canEdit,
     canIssue: draft && input.issueProblem === null,
     canDiscard: draft,
     canSend,
@@ -1062,7 +1075,7 @@ function invoiceActions(input: {
     canCancelPayment: cancelPayment === null,
     canMakeRecurring: docType === "invoice" && ISSUED_STATUSES.includes(status),
     blocked: {
-      edit: draft ? null : notEditable,
+      edit: canEdit ? null : notEditable,
       issue: draft ? input.issueProblem : null,
       discard: draft ? null : "破棄できるのは下書きだけです。発行済みの書類は無効にします",
       send,
@@ -1089,6 +1102,7 @@ export async function getInvoiceDetail(
   if (!row) return null;
   const issueDate = fromDbDate(row.issueDate);
   const draft = row.status === "draft";
+  const revisionSource = row.docType === "quote" ? row.sourceInvoice : null;
 
   const issuerCopy = readIssuerSnapshot(row.issuerSnapshot);
   const recipientCopy = readRecipientSnapshot(row.recipientSnapshot);
@@ -1196,6 +1210,7 @@ export async function getInvoiceDetail(
           .filter((item) => item.state === "error")
           .map((item) => item.detail)
           .join(" / ");
+    if (revisionSource && !canReviseQuote(revisionSource)) issueProblem = QUOTE_REVISION_BLOCKED;
   }
 
   const lastPaid = inForce.reduce<CalendarDate | null>(
@@ -1229,8 +1244,10 @@ export async function getInvoiceDetail(
     ...overdueOf(row, options.today),
     paidOn: row.status === "paid" ? lastPaid : null,
     payments,
-    source: row.sourceInvoice,
-    convertedTo: row.convertedTo,
+    source: revisionSource ? null : row.sourceInvoice,
+    convertedTo: row.convertedTo.filter((related) => related.docType !== "quote"),
+    revisionSource,
+    revision: row.convertedTo.find((related) => related.docType === "quote") ?? null,
     journalEntry: row.journalEntry
       ? {
           id: row.journalEntry.id,
@@ -1462,6 +1479,8 @@ export interface InvoiceDraftFormValues {
 /** A document whose body fills a form: edited (a draft), converted (`from`) or copied (`copy`). */
 export interface InvoiceDraftSource extends InvoiceRef {
   values: InvoiceDraftFormValues;
+  revisionSource: InvoiceRef | null;
+  revisionDraftId: string | null;
 }
 
 /**
@@ -1473,7 +1492,13 @@ export async function loadInvoiceDraftInput(
   db: Db,
   id: string,
 ): Promise<InvoiceDraftSource | null> {
-  const row = await db.invoice.findUnique({ where: { id } });
+  const row = await db.invoice.findUnique({
+    where: { id },
+    include: {
+      sourceInvoice: { select: refSelect },
+      convertedTo: { where: QUOTE_REVISION_DRAFT, take: 1, select: { id: true } },
+    },
+  });
   if (!row) return null;
   const dueDate = fromDbDateOrNull(row.dueDate);
   return {
@@ -1481,6 +1506,8 @@ export async function loadInvoiceDraftInput(
     docType: row.docType,
     number: row.number,
     status: row.status,
+    revisionSource: row.docType === "quote" ? row.sourceInvoice : null,
+    revisionDraftId: row.convertedTo[0]?.id ?? null,
     values: {
       docType: row.docType,
       partnerId: row.partnerId,
@@ -1911,7 +1938,36 @@ export async function createInvoiceDraft(
   options: ActorOptions,
 ): Promise<InvoiceRecord> {
   const data = invoiceDraftSchema.parse(input);
-  return runInTransaction(db, async (tx) => insertInvoiceDraft(tx, data, options));
+  return runInTransaction(db, async (tx) => {
+    if (data.sourceInvoiceId) await assertConvertible(tx, data.sourceInvoiceId, data.docType);
+    return insertInvoiceDraft(tx, data, options);
+  });
+}
+
+/** The original stays in force until this draft is issued. Serialize creation on its row. */
+export async function createQuoteRevisionDraft(
+  db: Db,
+  sourceId: string,
+  input: InvoiceDraftUpdateInput,
+  options: ActorOptions,
+): Promise<InvoiceRecord> {
+  const data = invoiceDraftUpdateSchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    const source = await lockInvoice(tx, sourceId);
+    if (!canReviseQuote(source))
+      throw new SettingsError("発行済み・送付済みの見積書を選んでください");
+    const existing = await tx.invoice.findFirst({
+      where: { ...QUOTE_REVISION_DRAFT, sourceInvoiceId: source.id },
+      select: { id: true },
+    });
+    if (existing)
+      throw new SettingsError("修正版の下書きがあります。元の見積書から編集し直してください");
+    return insertInvoiceDraft(
+      tx,
+      { ...data, docType: "quote", sourceInvoiceId: source.id },
+      options,
+    );
+  });
 }
 
 /**
@@ -1926,7 +1982,6 @@ export async function insertInvoiceDraft(
   options: ActorOptions,
   recurring: { recurringInvoiceId: string; recurringMonth: RecurringMonth } | null = null,
 ): Promise<InvoiceRecord> {
-  if (data.sourceInvoiceId) await assertConvertible(tx, data.sourceInvoiceId, data.docType);
   const body = await draftBody(tx, data.docType, data);
   const id = newId();
   const row = await tx.invoice.create({
@@ -2067,6 +2122,12 @@ export async function issueInvoice(
       void: "無効の書類は発行できません。複製して新しい下書きから発行します",
     });
     const docType = current.docType;
+    const revisionSource =
+      docType === "quote" && current.sourceInvoiceId
+        ? await lockInvoice(tx, current.sourceInvoiceId)
+        : null;
+    if (revisionSource && !canReviseQuote(revisionSource))
+      throw new SettingsError(QUOTE_REVISION_BLOCKED);
     const issueDate = fromDbDate(current.issueDate);
     await lockNumbering(tx, docType);
     const fiscalYear = await lockFiscalYearFor(tx, issueDate, "issueDate");
@@ -2191,8 +2252,12 @@ export async function issueInvoice(
         total: row.total,
         issuerSnapshot,
         recipientSnapshot,
+        ...(revisionSource ? { revisionSourceId: revisionSource.id } : {}),
       },
     });
+    if (revisionSource) {
+      await voidInvoice(tx, revisionSource.id, { reason: `修正版 ${number} を発行` }, options);
+    }
     return toRecord(row);
   });
 }
