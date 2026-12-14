@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import {
+  displayActor,
   formatAmountDisplay,
   formatDate,
   formatDateTime,
@@ -28,6 +29,7 @@ import {
   formatYenDisplay,
   walletLabel,
 } from "@/lib/format";
+import { accountLabel } from "../../../entries/_components/form-kit";
 import { Band, EntryLink, Facts } from "../../_components/parts";
 import { DisposeAssetSheet, EditAssetSheet, VoidAssetButton } from "../_components/asset-actions";
 import { depreciableAccounts, methodLabel } from "../_components/asset-kit";
@@ -243,7 +245,7 @@ function History({ rows }: { rows: readonly FixedAssetHistoryRow[] }) {
                   <span className="text-right font-bold md:text-left">
                     {OPERATIONS[row.action] ?? "変更"}
                   </span>
-                  <span className="truncate text-[13px] text-muted">{row.actor}</span>
+                  <span className="truncate text-[13px] text-muted">{displayActor(row.actor)}</span>
                   <span className="text-[13px] break-words">{row.reason ?? "—"}</span>
                 </summary>
                 <div className="px-3.5 pb-3">
@@ -313,7 +315,7 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
                 accounts={accounts.map((account) => ({
                   id: account.id,
                   code: account.code,
-                  label: `${account.code} ${account.name}${account.isActive ? "" : "（無効）"}`,
+                  label: accountLabel(account, accounts),
                   propertyTaxDefault: propertyTaxDefault(account.code),
                 }))}
                 assetTypes={ASSET_TYPE_OPTIONS}

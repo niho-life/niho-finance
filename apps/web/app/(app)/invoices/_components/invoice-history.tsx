@@ -1,6 +1,6 @@
 import type { InvoiceHistoryRow } from "@niho-finance/db";
 import { JsonPair } from "@/components/ui/json-pair";
-import { formatDateTime } from "@/lib/format";
+import { displayActor, formatDateTime } from "@/lib/format";
 
 /**
  * The operations of the history (18 §9.5): a document's, its receipts' (§15.4) and a 定期請求's
@@ -78,7 +78,9 @@ export function InvoiceHistory({ rows }: { rows: readonly InvoiceHistoryRow[] })
                     <span className="text-right font-bold md:text-left">
                       {sent?.operation ?? OPERATIONS[row.action] ?? "その他"}
                     </span>
-                    <span className="truncate text-[13px] text-muted">{row.actor}</span>
+                    <span className="truncate text-[13px] text-muted">
+                      {displayActor(row.actor)}
+                    </span>
                     <span className="text-[13px] break-all">
                       {sent?.recipient ?? row.reason ?? "—"}
                     </span>

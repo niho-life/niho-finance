@@ -9,7 +9,7 @@ import { ConditionForm } from "./condition-form";
 import { ReportTabs } from "./report-tabs";
 
 /**
- * The frame of every tab (14-reports §2): 「報告」 with 第 n 期, the conditions, 「CSV」「PDF」 for
+ * The frame of every tab (14-reports §2): 「会計帳簿」 with 第 n 期, the conditions, 「CSV」「PDF」 for
  * the tab as it is shown, and the tab row.
  */
 export function ReportsFrame({
@@ -59,7 +59,7 @@ export function ReportsFrame({
   return (
     <>
       <PageHeader
-        title="報告"
+        title="会計帳簿"
         meta={meta ?? fiscalYearLabel(period)}
         actions={
           <>

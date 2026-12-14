@@ -16,7 +16,7 @@ import { EntriesFilter, type PeriodPresets } from "./_components/entries-filter"
 import { EntriesTable } from "./_components/entries-table";
 import { entriesQuery } from "./_components/list-query";
 
-export const metadata: Metadata = { title: "取引" };
+export const metadata: Metadata = { title: "取引入力" };
 
 function monthOf(date: CalendarDate): { from: CalendarDate; to: CalendarDate } {
   const { year, month } = dateParts(date);
@@ -78,7 +78,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
   return (
     <>
       <PageHeader
-        title="取引"
+        title="取引入力"
         meta={fiscalYear ? `第 ${fiscalYear.no} 期` : undefined}
         actions={
           <>

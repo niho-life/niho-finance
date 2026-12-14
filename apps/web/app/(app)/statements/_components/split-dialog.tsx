@@ -7,6 +7,7 @@ import { FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { formLevelErrors, type ActionError, type ActionResult } from "@/lib/action-types";
 import { formatYenDisplay } from "@/lib/format";
+import { accountLabel } from "../../entries/_components/form-kit";
 import { TaxCategoryOptions } from "../../entries/_components/form-kit";
 import type { SettledStatement } from "../actions";
 import { DialogAlert, Modal } from "./modal";
@@ -244,7 +245,7 @@ export function SplitDialog({
                     <optgroup key={group.kind} label={ACCOUNT_KIND_LABELS[group.kind]}>
                       {group.accounts.map((account) => (
                         <option key={account.id} value={account.id}>
-                          {account.code} {account.name}
+                          {accountLabel(account, group.accounts)}
                         </option>
                       ))}
                     </optgroup>

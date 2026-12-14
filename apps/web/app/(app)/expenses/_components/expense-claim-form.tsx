@@ -299,7 +299,7 @@ export function ExpenseClaimForm({
             <option value="">選んでください</option>
             {accounts.map((account) => (
               <option key={account.id} value={account.id}>
-                {accountLabel(account)}
+                {accountLabel(account, accounts)}
               </option>
             ))}
           </Select>

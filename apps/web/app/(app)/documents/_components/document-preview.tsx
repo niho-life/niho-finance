@@ -4,8 +4,8 @@ import { formatByteSize } from "./list-query";
 
 /**
  * プレビュー (13 §4): images in `<img>`, PDF in an `<iframe>`, other formats (HEIC, CSV) only as a
- * file. Under it: 「ファイルを開く」, the size, the format, the SHA-256 (the ground for tamper
- * detection) and the document ID (the key between paper originals and the stored files).
+ * file. Under it: 「ファイルを開く」, the size and format. Identifiers and the reading model stay in
+ * the collapsed 「保存・読み取り情報」 section.
  */
 export function DocumentPreview({
   id,
@@ -13,6 +13,7 @@ export function DocumentPreview({
   mime,
   byteSize,
   sha256,
+  readModel,
   emailText,
 }: {
   id: string;
@@ -20,6 +21,7 @@ export function DocumentPreview({
   mime: string;
   byteSize: number;
   sha256: string;
+  readModel?: string | null;
   emailText?: string;
 }) {
   const fileHref = `/api/documents/${id}/file`;
@@ -75,20 +77,31 @@ export function DocumentPreview({
           {formatByteSize(byteSize)} · {format}
         </span>
       </div>
-      <dl className="mt-2 flex flex-col gap-1 text-[12px] text-muted">
-        <div className="min-w-0">
-          <dt className="inline font-bold">SHA-256</dt>{" "}
-          <dd className="inline">
-            <code className="num break-all">{sha256}</code>
-          </dd>
-        </div>
-        <div className="text-[11px] text-muted">
-          <dt className="inline">証憑 ID</dt>{" "}
-          <dd className="inline">
-            <code className="num break-all">{id}</code>
-          </dd>
-        </div>
-      </dl>
+      <details className="mt-2 text-[12px] text-muted">
+        <summary className="min-h-11 cursor-pointer py-3 font-medium focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          保存・読み取り情報
+        </summary>
+        <dl className="mt-2 flex flex-col gap-1">
+          <div className="min-w-0">
+            <dt className="inline font-bold">SHA-256</dt>{" "}
+            <dd className="inline">
+              <code className="num break-all">{sha256}</code>
+            </dd>
+          </div>
+          <div>
+            <dt className="inline font-bold">証憑 ID</dt>{" "}
+            <dd className="inline">
+              <code className="num break-all">{id}</code>
+            </dd>
+          </div>
+          {readModel ? (
+            <div>
+              <dt className="inline font-bold">読み取りモデル</dt>{" "}
+              <dd className="inline">{readModel}</dd>
+            </div>
+          ) : null}
+        </dl>
+      </details>
     </section>
   );
 }

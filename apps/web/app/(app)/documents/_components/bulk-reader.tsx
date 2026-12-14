@@ -25,22 +25,22 @@ function summary(read: number, needsReview: number, failed: number): string {
 
 /**
  * 受信箱の一括読み取り (20-reader §10.2): 「読み取っていない証憑 n 件」 and まとめて読み取る. After a
- * confirmation with the estimated cost, the browser reads the documents one by one (oldest
- * first, at most `ids.length` = 20 at a time) with `readDocumentAction`; 止める stops before the
+ * confirmation, the browser reads the documents one by one (oldest first, at most `ids.length` = 20
+ * at a time) with `readDocumentAction`; 止める stops before the
  * next one. A reading only stores a proposal: the items stay as they are. Leaving the page stops
  * the run the same way.
  */
 export function BulkReader({
   ids,
   total,
-  costPerDocument,
+  estimate,
 }: {
   /** The unread inbox documents to read now, oldest first (at most 20). */
   ids: readonly string[];
   /** All unread inbox documents. */
   total: number;
-  /** 「$0.0007」 */
-  costPerDocument: string;
+  /** Estimated cost for this batch, based on the configured reader model. */
+  estimate: { batch: string; perDocument: string } | null;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -131,14 +131,17 @@ export function BulkReader({
         onCancel={() => setAsking(false)}
         onConfirm={() => void run()}
       >
-        <p>
-          1 件あたり約 <span className="num">{costPerDocument}</span>
-          。読み取った内容は提案として入り、項目は変わりません。
-        </p>
+        <p>読み取った内容は提案として入り、証憑の項目は変わりません。</p>
         {total > count ? (
           <p className="mt-2 text-[13px] text-muted">
             読み取っていない {total.toLocaleString("ja-JP")} 件のうち、保存の古い順に {count}{" "}
             件です（1 回に {count} 件まで）。
+          </p>
+        ) : null}
+        {estimate ? (
+          <p className="mt-2 text-[13px] text-muted">
+            費用の目安：約 {estimate.batch}（1 件あたり約 {estimate.perDocument}
+            ）。実際の費用はファイルの内容や読み取り量で変わります。
           </p>
         ) : null}
       </ConfirmDialog>

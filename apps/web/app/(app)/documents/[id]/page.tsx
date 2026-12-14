@@ -412,6 +412,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
           mime={detail.mime}
           byteSize={detail.byteSize}
           sha256={detail.sha256}
+          readModel={proposal?.model ?? null}
           {...(email ? { emailText: email.previewText } : {})}
         />
         <div className="flex min-w-0 flex-col gap-6">

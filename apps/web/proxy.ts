@@ -8,7 +8,7 @@ import { firstRequestTiming, type RequestTiming } from "@/lib/startup";
 /*
  * The early refusal of the screens (23-users-and-expenses §3.3), before every page, RSC request,
  * Server Action and route: the actor is verified as `lib/actor.ts` does (IAP) and looked up once in
- * `app_user`. 未登録 and 閲覧 outside 報告 / 書き出し see `/forbidden`; the real checks are in each
+ * `app_user`. 未登録 and 閲覧 outside 会計帳簿 / 書き出し see `/forbidden`; the real checks are in each
  * Server Action and route (`lib/authz.ts`). Node runtime (the Next 16 default): Prisma is used here.
  */
 

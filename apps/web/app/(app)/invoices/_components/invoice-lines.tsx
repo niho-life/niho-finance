@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { FormField, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { formatYenDisplay } from "@/lib/format";
+import { accountLabel } from "../../entries/_components/form-kit";
 
 /**
  * The parts the form of a document (18 §8) and the form of a 定期請求 (18 §14.5) share: the lines
@@ -404,8 +405,7 @@ export function RevenueFieldset({
           >
             {options.revenueAccounts.map((account) => (
               <option key={account.id} value={account.id}>
-                {account.code} {account.name}
-                {account.isActive ? "" : "（無効）"}
+                {accountLabel(account, options.revenueAccounts)}
               </option>
             ))}
           </Select>

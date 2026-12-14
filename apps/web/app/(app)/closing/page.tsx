@@ -196,7 +196,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     )
     .map((account) => ({
       id: account.id,
-      label: `${account.code} ${account.name}`,
+      label: account.name,
       kind: account.kind === "revenue" ? "revenue" : "expense",
       defaultSegmentId: account.defaultSegmentId,
     }));

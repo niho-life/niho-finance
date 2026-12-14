@@ -15,7 +15,7 @@ const querySchema = z.string().max(100);
 
 /** 全体検索 of the palette (10 §7): per kind the first 5 hits and the count. Reads only. */
 export async function searchAction(q: string): Promise<ActionResult<SearchView>> {
-  // 閲覧 sees 報告 and 書き出し only (23 §3.4): searching the books is for 経理 and 管理者.
+  // 閲覧 sees 会計帳簿 and 書き出し only (23 §3.4): searching the books is for 経理 and 管理者.
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   const result = await attempt(() => searchAll(getPrismaClient(), querySchema.parse(q)));

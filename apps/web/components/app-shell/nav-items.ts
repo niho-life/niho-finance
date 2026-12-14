@@ -71,13 +71,13 @@ export const NAV_GROUPS: readonly NavGroup[] = [
 /** 設定: outside the groups, at the bottom of the navigation and last in その他 (10 §1). */
 export const SETTINGS_NAV_ITEM: NavItem = { key: "settings", label: "設定", href: "/settings" };
 
-/** 閲覧 opens 報告 and the exports of the books only, without groups (23-users-and-expenses §3.4). */
+/** 閲覧 opens 会計帳簿 and the exports of the books only, without groups (23-users-and-expenses §3.4). */
 export const VIEWER_NAV_ITEMS: readonly NavItem[] = [
   REPORTS,
   { key: "export", label: "書き出し", href: "/settings/export" },
 ];
 
-/** The phone tabs around 証憑を撮影 and その他 (10 §1): ホーム / 明細 / 撮影 / 報告 / その他. */
+/** The phone tabs around 証憑を撮影 and その他 (10 §1): ホーム / 明細 / 撮影 / 会計帳簿 / その他. */
 export const BOTTOM_TAB_ITEMS = [HOME, STATEMENTS, REPORTS] as const;
 
 /** 明細の取込 opens from 明細 on PC; on phones it is the first row of その他 › 日々 (10 §1). */

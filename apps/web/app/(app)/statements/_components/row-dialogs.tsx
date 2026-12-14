@@ -7,6 +7,7 @@ import { describedBy, FormField, Input, Select, Textarea } from "@/components/ui
 import { MoneyInput } from "@/components/ui/money-input";
 import type { FieldErrors } from "@/lib/action-types";
 import { entryNo } from "@/lib/format";
+import { accountLabel } from "../../entries/_components/form-kit";
 import { TaxCategoryOptions } from "../../entries/_components/form-kit";
 import { noteStatementAction } from "../actions";
 import { DialogLink, Modal } from "./modal";
@@ -146,7 +147,7 @@ export function EditDialog({
               <optgroup key={group.kind} label={ACCOUNT_KIND_LABELS[group.kind]}>
                 {group.accounts.map((account) => (
                   <option key={account.id} value={account.id}>
-                    {account.code} {account.name}
+                    {accountLabel(account, group.accounts)}
                   </option>
                 ))}
               </optgroup>

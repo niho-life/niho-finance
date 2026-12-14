@@ -30,7 +30,7 @@ export function Brand({
 
 /**
  * The app frame (10 §1): the 216px side navigation from 1024px, the 76px rail from 768px, the bottom
- * tabs on phones. `viewer`: 閲覧 sees 報告 and 書き出し only (23 §3.4).
+ * tabs on phones. `viewer`: 閲覧 sees 会計帳簿 and 書き出し only (23 §3.4).
  */
 export function AppShell({
   companyName,
