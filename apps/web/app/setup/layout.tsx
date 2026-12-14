@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { BrandMark } from "@/components/app-shell/brand-mark";
 
 export const metadata: Metadata = { title: "初期設定" };
 
@@ -9,9 +10,7 @@ export default function SetupLayout({ children }: { children: ReactNode }) {
     <div className="min-h-dvh px-4 pt-6 pb-16 md:px-8 md:pt-10">
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6">
         <div className="flex items-center gap-2.5 font-extrabold">
-          <span aria-hidden="true" className="relative size-[26px] shrink-0 rounded-lg bg-primary">
-            <span className="absolute inset-[7px] rounded bg-accent" />
-          </span>
+          <BrandMark />
           NIHO finance
           <span className="text-[13px] font-semibold text-muted">初期設定</span>
         </div>

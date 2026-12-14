@@ -15,7 +15,7 @@
   | （最下部） | 設定 |
 
 - **左ナビ（1024px 以上）**: 幅 216px。上から順に次のものを置く。
-  - ブランド: NIHO finance と、その下に会社名・第 n 期。
+  - ブランド: 26px のがま口の印（`/icons/icon.svg`）と NIHO finance、その下に会社名・第 n 期。初期設定と権限の案内でも同じ印を添える。印は装飾として読み上げから外す。
   - 検索の入口（§7.1）。
   - 4 つの群。群の見出しは 11px の薄い字で、押せない。
   - 設定。サイドバーの下端に寄せる。
@@ -55,7 +55,7 @@
 - **マニフェスト** `public/app.webmanifest`（静的ファイル。`GET /app.webmanifest`）
   - 名前は「NIHO finance」、`lang: "ja"`。`id`・`start_url`・`scope` は `/`（ホーム）。
   - 背景色とテーマ色は白 `#ffffff`（D14）。
-  - アイコンは `public/icons/` の 192px・512px と maskable の 512px。緑（primary）の地に白の印で、原本は `icon.svg`。
+  - アイコンは `public/icons/icon.svg` のがま口から生成する。ブラウザのタブとマニフェストの `any` に使う PNG（192px・512px）は透明地。maskable（512px）は白地で、323px に縮小した原本を中央に置き、がま口全体を安全域の円に収める。
 - **表示**: `display: "browser"` と `display_override: ["standalone"]`
   - Chrome（Android・PC）は `display_override` を読み、standalone の窓で開く。
   - iOS の Safari は `display_override` を読まない。`browser` なので Safari のタブで開く。理由は下の IAP の項。
@@ -64,7 +64,7 @@
   - IAP は、クッキーのない要求をすべて Google のサインインへの 302 で返す（本番で確認、2026-10-29）。クッキーなしでは manifest が読めず、インストールできない。
   - Next の `app/manifest.ts` は、Vercel の preview でしか `use-credentials` を付けない。そのため使わない。
 - **iOS のメタ**
-  - 出すもの: `apple-touch-icon`（180px）、`apple-mobile-web-app-title`、status bar の `default`、`format-detection: telephone=no`（金額の数字を電話番号のリンクにしない）。
+  - 出すもの: `apple-touch-icon`（180px の白地に、145px に縮小した原本を中央配置）、`apple-mobile-web-app-title`、status bar の `default`、`format-detection: telephone=no`（金額の数字を電話番号のリンクにしない）。
   - 出さないもの: `apple-mobile-web-app-capable`。iOS 16.4〜18 ではこれがあると Web アプリの窓で開くため。
 - **Service Worker** `public/sw.js`（scope `/`）は帳簿をキャッシュしない
   - Cache Storage に置くのは `/offline.html` の 1 件だけ。activate のときに他のキャッシュを消す。

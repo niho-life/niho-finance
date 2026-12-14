@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { BottomTabs } from "./bottom-tabs";
+import { BrandMark } from "./brand-mark";
 import { SearchLauncher } from "./search/search-launcher";
 import { SideNav } from "./side-nav";
 
@@ -15,9 +16,7 @@ export function Brand({
     .join(" · ");
   return (
     <div className="flex items-center justify-center gap-2.5 pt-1.5 pb-[18px] font-extrabold lg:justify-start lg:px-2.5">
-      <span aria-hidden="true" className="relative size-[26px] shrink-0 rounded-lg bg-primary">
-        <span className="absolute inset-[7px] rounded bg-accent" />
-      </span>
+      <BrandMark />
       {/* The rail (768–1023px) shows the mark only; the name stays for screen readers (10 §1). */}
       <span className="sr-only min-w-0 lg:not-sr-only">
         NIHO finance
