@@ -1,0 +1,70 @@
+import { z } from "zod";
+import { DOCUMENT_MAX_BYTES } from "@niho-finance/ledger";
+import { appEnv } from "@/lib/env";
+import { JOB_ACTOR, type JobContext } from "@/lib/jobs/run";
+import { logEvent } from "@/lib/log";
+import { getDocumentStorage } from "@/lib/storage";
+import { sha256Hex } from "@/lib/storage/save";
+import { scheduleAutomaticReading } from "@/lib/reader/automatic";
+import { importEvidenceEmail } from "./import";
+
+const retryResult = z.object({ quarantined: z.boolean() });
+const deliveryKeys = z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(12);
+
+export async function importEvidenceMailInbox({ prisma }: JobContext) {
+  const { NIHO_FINANCE_EVIDENCE_MAIL_URL: url, NIHO_FINANCE_EVIDENCE_MAIL_TOKEN: token } = appEnv();
+  if (!url || !token) return { received: 0, skipped: "unconfigured" };
+  const origin = new URL(url).origin;
+  async function request(path: string, method = "GET") {
+    return fetch(origin + path, {
+      method,
+      headers: { authorization: `Bearer ${token}` },
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+  const listing = await request("/pending");
+  if (!listing.ok) throw new Error("証憑メールの受信箱を取得できません");
+  const pending = deliveryKeys.parse(await listing.json());
+  let received = 0;
+  let failed = 0;
+  for (const id of pending) {
+    try {
+      const path = `/pending/${id}`;
+      const inbox = await request(path);
+      if (inbox.status === 404) continue;
+      if (!inbox.ok) throw new Error("could not read staging message");
+      const channel = inbox.headers.get("x-evidence-mail-channel");
+      if (channel !== "manual" && channel !== "automatic")
+        throw new Error("unknown evidence mail channel");
+      if (Number(inbox.headers.get("content-length") ?? 0) > DOCUMENT_MAX_BYTES)
+        throw new Error("oversized staging message");
+      const raw = new Uint8Array(await inbox.arrayBuffer());
+      if (sha256Hex(raw) !== id) throw new Error("staging message hash mismatch");
+      const imported = await importEvidenceEmail(
+        prisma,
+        getDocumentStorage(),
+        raw,
+        channel,
+        JOB_ACTOR,
+      );
+      for (const file of imported.attachments) await scheduleAutomaticReading(file.id, file.mime);
+      if (!(await request(path, "DELETE")).ok)
+        throw new Error("failed to acknowledge staged email");
+      received++;
+    } catch {
+      // Bound retries without discarding the original or blocking later deliveries.
+      const retry = await request(`/pending/${id}/retry`, "POST").catch(() => null);
+      const retryState = retryResult.safeParse(await retry?.json().catch(() => null));
+      const quarantined = retry?.ok === true && retryState.success && retryState.data.quarantined;
+      logEvent("ERROR", "document.email_import_failed", { delivery: id, quarantined });
+      failed++;
+    }
+  }
+  if (failed)
+    throw new Error(
+      `証憑メール ${failed} 件を取り込めませんでした。原本は中継バケットに残っています`,
+    );
+  return { received, failed };
+}

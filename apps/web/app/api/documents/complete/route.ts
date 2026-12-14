@@ -1,4 +1,5 @@
 import {
+  attachEmailDocument,
   getPrismaClient,
   linkDocument,
   registerDocument,
@@ -63,6 +64,8 @@ export async function POST(request: Request): Promise<Response> {
       if (body.link) {
         await linkDocument(tx, { ...body.link, documentId: result.document.id }, by);
       }
+      if (body.emailOriginalId)
+        await attachEmailDocument(tx, body.emailOriginalId, result.document.id, by.actor);
       return result;
     });
     if (!saved.duplicate) {

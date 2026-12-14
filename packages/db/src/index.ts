@@ -830,3 +830,4 @@ export {
   postSimpleEntryWithDocument,
   postStatementWithDocument,
 } from "./document-expenses";
+export { attachEmailDocument, documentEmailDetails } from "./document-email";

@@ -150,6 +150,7 @@ export const ACCEPTED_DOCUMENT_MIMES = [
   "image/heic",
   "image/heif",
   "application/pdf",
+  "message/rfc822",
   "text/csv",
 ] as const;
 export type DocumentMime = (typeof ACCEPTED_DOCUMENT_MIMES)[number];
@@ -167,6 +168,7 @@ const EXTENSION_BY_MIME: Readonly<Record<DocumentMime, string>> = {
   "image/heic": "heic",
   "image/heif": "heif",
   "application/pdf": "pdf",
+  "message/rfc822": "eml",
   "text/csv": "csv",
 };
 
@@ -178,6 +180,7 @@ const MIME_BY_EXTENSION: Readonly<Record<string, DocumentMime>> = {
   heic: "image/heic",
   heif: "image/heif",
   pdf: "application/pdf",
+  eml: "message/rfc822",
   csv: "text/csv",
 };
 

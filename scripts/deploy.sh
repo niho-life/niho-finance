@@ -66,6 +66,11 @@ gcp run jobs deploy "$MIGRATE_JOB" \
 deploy_service() {
   local service="$1" role="$2"
   shift 2
+  local secrets="$SECRETS"
+  if [[ "$role" == jobs && -n "${EVIDENCE_MAIL_URL:-}" ]]; then
+    [[ -n "${EVIDENCE_MAIL_TOKEN_SECRET:-}" ]] || die "EVIDENCE_MAIL_TOKEN_SECRET is required"
+    secrets+=",NIHO_FINANCE_EVIDENCE_MAIL_TOKEN=$EVIDENCE_MAIL_TOKEN_SECRET:latest"
+  fi
   log "deploy $service ($role) with $IMAGE:$TAG"
   gcp run deploy "$service" \
     --region "$GCP_REGION" \
@@ -76,7 +81,7 @@ deploy_service() {
     --cpu 1 --memory 1Gi --cpu-boost \
     --add-cloudsql-instances "$CONNECTION" \
     --network "$VPC_NETWORK" --subnet "$VPC_SUBNET" --vpc-egress private-ranges-only \
-    --set-secrets "$SECRETS" \
+    --set-secrets "$secrets" \
     --set-env-vars "$(service_env_vars "$role" "$TAG")" \
     --labels "$COST_LABEL" \
     "$@"

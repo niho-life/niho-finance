@@ -18,6 +18,7 @@ import {
   findDocumentBySha256,
   findImportBatchDocument,
   findLinkCandidates,
+  attachEmailDocument,
   getDocumentDetail,
   getDocumentFile,
   getRecordsPolicy,
@@ -194,6 +195,48 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
         voided: before.voided,
       });
       expect(await countInboxDocuments(prisma)).toBe(inboxBefore + 1);
+    });
+
+    it("keeps mail originals searchable through a confirmed attachment without duplicating inbox candidates", async () => {
+      const mail = await register({ mime: "message/rfc822", source: "email", kind: "other" });
+      await prisma.documentEmail.create({
+        data: {
+          documentId: mail.id,
+          messageKey: mail.sha256,
+          previewText: "購入案内",
+          needsOriginal: true,
+        },
+      });
+      expect(
+        (
+          await searchDocuments(prisma, documentSearchSchema.parse({ tab: "inbox" }), {
+            pageSize: 100,
+          })
+        ).rows.some((row) => row.id === mail.id),
+      ).toBe(true);
+      const file = await register({
+        txnDate: "2026-11-09",
+        amount: "67183",
+        partnerName: "架空証憑テスト店",
+      });
+      await attachEmailDocument(prisma, mail.id, file.id, actor);
+      await attachEmailDocument(prisma, mail.id, file.id, actor);
+      expect(await prisma.documentEmailAttachment.count({ where: { emailId: mail.id } })).toBe(1);
+      const inbox = await searchDocuments(prisma, documentSearchSchema.parse({ tab: "inbox" }), {
+        pageSize: 100,
+      });
+      expect(inbox.rows.some((row) => row.id === mail.id)).toBe(false);
+      const matched = await searchDocuments(
+        prisma,
+        documentSearchSchema.parse({
+          tab: "all",
+          from: "2026-11-09",
+          amountMin: "67183",
+          amountMax: "67183",
+          partner: "架空証憑テスト店",
+        }),
+      );
+      expect(matched.rows.map((row) => row.id)).toEqual(expect.arrayContaining([file.id, mail.id]));
     });
 
     it("returns the existing document for the same file and writes nothing", async () => {

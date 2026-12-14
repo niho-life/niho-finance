@@ -1142,7 +1142,8 @@ export async function listDocumentLinks(
  * never the file of an import (its statement lines are its transactions). The inbox tab and both
  * counts use this one condition.
  */
-const INBOX_WHERE: Prisma.DocumentWhereInput = {
+export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
+  NOT: { emailReception: { attachments: { some: { document: { status: { not: "voided" } } } } } },
   importBatches: { none: {} },
   OR: [
     { status: "inbox" },
@@ -1163,18 +1164,31 @@ function documentWhere(
   tab: DocumentTab,
 ): Prisma.DocumentWhereInput {
   const and: Prisma.DocumentWhereInput[] = [];
-  if (tab === "inbox") and.push(INBOX_WHERE);
+  if (tab === "inbox") and.push(DOCUMENT_INBOX_WHERE);
   if (tab === "voided") and.push({ status: "voided" });
-  if (filters.from !== null) and.push({ txnDate: { gte: toDbDate(filters.from) } });
-  if (filters.to !== null) and.push({ txnDate: { lte: toDbDate(filters.to) } });
-  if (filters.amountMin !== null) and.push({ amount: { gte: filters.amountMin } });
-  if (filters.amountMax !== null) and.push({ amount: { lte: filters.amountMax } });
-  if (filters.kind !== null) and.push({ kind: filters.kind });
+  const facts: Prisma.DocumentWhereInput[] = [];
+  if (filters.from !== null) facts.push({ txnDate: { gte: toDbDate(filters.from) } });
+  if (filters.to !== null) facts.push({ txnDate: { lte: toDbDate(filters.to) } });
+  if (filters.amountMin !== null) facts.push({ amount: { gte: filters.amountMin } });
+  if (filters.amountMax !== null) facts.push({ amount: { lte: filters.amountMax } });
   if (filters.partner !== null) {
-    and.push({
+    facts.push({
       OR: [
         { partner: { name: containsText(filters.partner) } },
         { partnerName: containsText(filters.partner) },
+      ],
+    });
+  }
+  if (filters.kind !== null) and.push({ kind: filters.kind });
+  if (facts.length) {
+    and.push({
+      OR: [
+        { AND: facts },
+        {
+          emailReception: {
+            attachments: { some: { document: { status: { not: "voided" }, AND: facts } } },
+          },
+        },
       ],
     });
   }
@@ -1260,7 +1274,7 @@ export async function searchDocuments(
 
 /** Counts of the tabs, whatever the search conditions (13 §3.2). */
 export async function countDocuments(db: Db): Promise<DocumentCounts> {
-  const inbox = await db.document.count({ where: INBOX_WHERE });
+  const inbox = await db.document.count({ where: DOCUMENT_INBOX_WHERE });
   const voided = await db.document.count({ where: { status: "voided" } });
   const all = await db.document.count();
   return { inbox, all, voided };
@@ -1268,7 +1282,7 @@ export async function countDocuments(db: Db): Promise<DocumentCounts> {
 
 /** Documents in the inbox (the home of S7): the same as `countDocuments().inbox`. */
 export async function countInboxDocuments(db: Db): Promise<number> {
-  return db.document.count({ where: INBOX_WHERE });
+  return db.document.count({ where: DOCUMENT_INBOX_WHERE });
 }
 
 function candidateOrder<T extends { daysApart: number; date: CalendarDate; id: string }>(

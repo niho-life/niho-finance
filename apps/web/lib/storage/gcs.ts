@@ -102,7 +102,10 @@ export function createGcsDocumentStorage(options: GcsDocumentStorageOptions): Do
         version: "v4",
         action: "read",
         expires: clock().getTime() + READ_URL_SECONDS * 1000,
-        responseDisposition: contentDisposition("inline", filename),
+        responseDisposition: contentDisposition(
+          mime === "message/rfc822" ? "attachment" : "inline",
+          filename,
+        ),
         responseType: mime,
       });
       return new Response(null, {

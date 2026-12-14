@@ -1,0 +1,185 @@
+import {
+  appendAuditLog,
+  attachEmailDocument,
+  findDocumentBySha256,
+  registerDocument,
+  runInTransaction,
+  type Db,
+  type DocumentRegisterInput,
+} from "@niho-finance/db";
+import { DOCUMENT_MAX_BYTES, extensionForMime, normalizeDocumentMime } from "@niho-finance/ledger";
+import PostalMime from "postal-mime";
+import { matchesDeclaredMime, sniffDocumentMime } from "@/lib/storage/mime";
+import { sha256Hex } from "@/lib/storage/save";
+import { StoredFileExistsError, type DocumentStorage } from "@/lib/storage/types";
+
+const TEXT_LIMIT = 6_000;
+export type EvidenceMailChannel = "automatic" | "manual";
+type StagedOriginal = DocumentRegisterInput & { sha256: string };
+
+function clean(text: string, limit: number) {
+  return (
+    text
+      // eslint-disable-next-line no-control-regex -- MIME headers and previews may contain binary controls
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+      .trim()
+      .slice(0, limit)
+      .replace(/[\uD800-\uDBFF]$/, "")
+  );
+}
+
+async function stageOriginal(
+  db: Db,
+  storage: DocumentStorage,
+  content: { bytes: Uint8Array; mime: string; name: string; kind: "other" | "receipt" },
+): Promise<StagedOriginal | null> {
+  const { bytes, mime, kind } = content;
+  const sha256 = sha256Hex(bytes);
+  const original = await findDocumentBySha256(db, sha256);
+  if (!original && kind === "receipt") {
+    // An invalidated receipt is never silently put back in the inbox by email.
+    const invalidated = await db.document.findFirst({
+      where: { sha256, status: "voided" },
+      select: { id: true },
+    });
+    if (invalidated) return null;
+  }
+  const storageKey = `documents/email/${sha256}.${extensionForMime(mime)}`;
+  try {
+    await storage.write(storageKey, bytes, mime);
+  } catch (error) {
+    if (
+      !(error instanceof StoredFileExistsError) ||
+      sha256Hex(await storage.read(storageKey)) !== sha256
+    )
+      throw error;
+  }
+  return {
+    storageKey,
+    sha256,
+    mime,
+    byteSize: bytes.byteLength,
+    originalName: content.name,
+    source: "email",
+    kind,
+  };
+}
+
+async function previousResult(db: Db, messageKey: string) {
+  const previous = await db.documentEmail.findUnique({
+    where: { messageKey },
+    select: {
+      documentId: true,
+      attachments: { select: { document: { select: { id: true, mime: true } } } },
+    },
+  });
+  return (
+    previous && {
+      id: previous.documentId,
+      attachments: previous.attachments.map(({ document }) => document),
+      duplicate: true,
+    }
+  );
+}
+
+export async function importEvidenceEmail(
+  db: Db,
+  storage: DocumentStorage,
+  raw: Uint8Array,
+  channel: EvidenceMailChannel,
+  actor: string,
+) {
+  if (!raw.byteLength || raw.byteLength > DOCUMENT_MAX_BYTES)
+    throw new Error("証憑メールの容量が範囲外です");
+  const message = await PostalMime.parse(raw, { maxNestingDepth: 20, maxHeadersSize: 64 * 1024 });
+  const from = message.from?.address?.toLowerCase();
+  if (!from) throw new Error("証憑メールの送信元を確認できません");
+  const messageId = message.messageId?.trim();
+  const messageKey =
+    messageId && /^<[^<>\s]{1,512}>$/.test(messageId)
+      ? sha256Hex(Buffer.from(`${from}\n${messageId}`))
+      : sha256Hex(raw);
+  const subject = clean(message.subject || "領収書メール", 190).replace(/[\r\n]/g, " ");
+  // The application renders only text. HTML anchors are detected independently of the preview.
+  const html = message.html ?? "";
+  const fallback = html
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<\/(?:p|li|div|tr)>|<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
+    .replaceAll("&nbsp;", " ")
+    .replaceAll("&yen;", "¥")
+    .replaceAll("&amp;", "&");
+  const text = clean(message.text || fallback, TEXT_LIMIT);
+  const alreadyImported = await previousResult(db, messageKey);
+  if (alreadyImported) return alreadyImported;
+  const original = await stageOriginal(db, storage, {
+    bytes: raw,
+    mime: "message/rfc822",
+    name: subject + ".eml",
+    kind: "other",
+  });
+  if (!original) throw new Error("メール原本を準備できませんでした");
+  const stagedFiles = new Map<string, StagedOriginal>();
+  let skippedAttachments = 0;
+  for (const attachment of message.attachments) {
+    if (attachment.related || attachment.disposition === "inline") continue;
+    const mime = normalizeDocumentMime(attachment.mimeType, attachment.filename);
+    const bytes =
+      typeof attachment.content === "string"
+        ? new TextEncoder().encode(attachment.content)
+        : new Uint8Array(attachment.content);
+    if (
+      !mime ||
+      !(mime === "application/pdf" || mime.startsWith("image/")) ||
+      bytes.byteLength > DOCUMENT_MAX_BYTES ||
+      !matchesDeclaredMime(mime, sniffDocumentMime(bytes))
+    ) {
+      skippedAttachments++;
+      continue;
+    }
+    const staged = await stageOriginal(db, storage, {
+      bytes,
+      mime,
+      kind: "receipt",
+      name: clean(attachment.filename ?? `添付.${extensionForMime(mime)}`, 200),
+    });
+    if (staged) stagedFiles.set(staged.sha256, staged);
+    else skippedAttachments++;
+  }
+
+  return runInTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`evidence-mail:${messageKey}`}))::text AS "locked"`;
+    const previous = await previousResult(tx, messageKey);
+    if (previous) return previous;
+    const {
+      document: { id },
+    } = await registerDocument(tx, original, { actor });
+    const attachments = new Map<string, { id: string; mime: string }>();
+    for (const staged of stagedFiles.values()) {
+      const { document: file } = await registerDocument(tx, staged, { actor });
+      attachments.set(file.id, { id: file.id, mime: file.mime });
+    }
+    const possibleLinkOnly =
+      /@(?:[a-z0-9.-]+\.)?amazon\.(?:co\.jp|com)$/i.test(from) ||
+      (!/[\d０-９][\d０-９,，.．]*\s*(?:円|JPY)|[¥￥]\s*[\d０-９]/i.test(text) &&
+        /https?:/i.test(text + html));
+    await tx.documentEmail.create({
+      data: {
+        documentId: id,
+        messageKey,
+        previewText: text,
+        needsOriginal: !attachments.size && (possibleLinkOnly || skippedAttachments > 0),
+        skippedAttachments,
+      },
+    });
+    for (const file of attachments.values()) await attachEmailDocument(tx, id, file.id, actor);
+    await appendAuditLog(tx, {
+      entity: "document",
+      entityId: id,
+      actor,
+      action: "document.email_received",
+      after: { channel, attachmentCount: attachments.size, skippedAttachments },
+    });
+    return { id, attachments: [...attachments.values()], duplicate: false };
+  });
+}

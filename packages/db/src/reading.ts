@@ -54,6 +54,7 @@ import { recordApiUsage, type ApiUsageCall } from "./api-usage";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { updateDocument, type DocumentDetail } from "./documents";
+import { DOCUMENT_INBOX_WHERE } from "./documents";
 import { loadTaxRules } from "./entries";
 import { SettingsError } from "./errors";
 import {
@@ -211,7 +212,8 @@ export interface ReadingProposal {
 }
 
 /** 一覧の状態の欄: 提案あり / 要確認 / 読み取れず, and 保存済み when nothing is left to save. */
-export type ReadingState = "queued" | "reading" | "proposed" | "needs_review" | "failed" | "saved";
+export type ReadingState =
+  "awaiting_original" | "queued" | "reading" | "proposed" | "needs_review" | "failed" | "saved";
 
 export interface UnreadInboxDocument {
   id: string;
@@ -736,26 +738,22 @@ export async function findReadingDuplicates(
  * The inbox of S6: not voided, unlinked or unsorted, never the file of an import. The same
  * condition as `INBOX_WHERE` of `documents.ts` (`countInboxDocuments`).
  */
-const INBOX_WHERE: Prisma.DocumentWhereInput = {
-  importBatches: { none: {} },
-  OR: [
-    { status: "inbox" },
-    {
-      status: "linked",
-      OR: [{ txnDate: null }, { amount: null }, { partnerId: null, partnerName: null }],
-    },
-  ],
-};
-
 /** Inbox documents the provider can read and that were never read (failed readings count as read). */
-const UNREAD_INBOX_WHERE: Prisma.DocumentWhereInput = {
-  AND: [
-    INBOX_WHERE,
-    { mime: { in: [...READABLE_MIMES] } },
-    { extraction: { equals: Prisma.AnyNull } },
-    { autoReadQueuedAt: null },
-  ],
-};
+function unreadInboxWhere(): Prisma.DocumentWhereInput {
+  return {
+    AND: [
+      DOCUMENT_INBOX_WHERE,
+      { mime: { in: [...READABLE_MIMES] } },
+      { extraction: { equals: Prisma.AnyNull } },
+      {
+        OR: [
+          { autoReadQueuedAt: null },
+          { autoReadQueuedAt: { lte: new Date(Date.now() - 5 * 60_000) } },
+        ],
+      },
+    ],
+  };
+}
 
 /** 受信箱の一括読み取り (20-reader §10.2): oldest upload first. */
 export async function listUnreadInboxDocuments(
@@ -763,7 +761,7 @@ export async function listUnreadInboxDocuments(
   options: { limit: number },
 ): Promise<UnreadInboxDocument[]> {
   return db.document.findMany({
-    where: UNREAD_INBOX_WHERE,
+    where: unreadInboxWhere(),
     orderBy: [{ uploadedAt: "asc" }, { id: "asc" }],
     take: Math.max(1, Math.trunc(options.limit)),
     select: { id: true, originalName: true, mime: true },
@@ -771,7 +769,7 @@ export async function listUnreadInboxDocuments(
 }
 
 export async function countUnreadInboxDocuments(db: Db): Promise<number> {
-  return db.document.count({ where: UNREAD_INBOX_WHERE });
+  return db.document.count({ where: unreadInboxWhere() });
 }
 
 /** The reading state of each read document of `ids` (unread ones are absent). */
@@ -788,11 +786,25 @@ export async function loadReadingStates(
       autoReadQueuedAt: true,
       autoReadError: true,
       readLeaseUntil: true,
+      emailReception: {
+        select: {
+          needsOriginal: true,
+          attachments: {
+            where: { document: { status: { not: "voided" } } },
+            select: { documentId: true },
+            take: 1,
+          },
+        },
+      },
     },
   });
   let partners: MatchablePartner[] | null = null;
   for (const document of documents) {
     const extraction = parseDocumentExtraction(document.extraction);
+    if (document.emailReception?.needsOriginal && !document.emailReception.attachments.length) {
+      states.set(document.id, "awaiting_original");
+      continue;
+    }
     if (document.readLeaseUntil && document.readLeaseUntil.getTime() > Date.now()) {
       states.set(document.id, "reading");
       continue;

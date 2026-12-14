@@ -8,6 +8,7 @@ import {
   loadReadingStates,
   searchDocuments,
   documentSearchSchema,
+  documentEmailDetails,
   findLinkCandidates,
   getDocumentDetail,
   listPartners,
@@ -39,6 +40,7 @@ import { DocumentPreview } from "../_components/document-preview";
 import { LinkCandidates, type CandidateView } from "../_components/link-candidates";
 import { documentTitle } from "../_components/list-query";
 import { ReadingSection } from "../_components/reading-section";
+import { EmailEvidenceAttachments } from "../_components/email-evidence";
 import { ExpenseReview, type ExpenseReviewProps } from "../_components/expense-review";
 import { ReplaceDocumentButton } from "../_components/replace-document";
 import { VoidDocumentButton } from "../_components/void-document";
@@ -175,12 +177,22 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   const detail = await getDocumentDetail(prisma, id);
   if (!detail) notFound();
   const voided = detail.status === "voided";
-  const [proposal, readingStates] = await Promise.all([
+  const [proposal, readingStates, emailDetails] = await Promise.all([
     buildReadingProposal(prisma, detail.id),
     loadReadingStates(prisma, [detail.id]),
+    detail.source === "email" || detail.mime !== "message/rfc822"
+      ? documentEmailDetails(prisma, detail.id)
+      : null,
   ]);
   const readingState = readingStates.get(detail.id);
   const draft = expenseEvidenceDetails(detail, proposal);
+  const email = emailDetails?.email;
+  const attachments =
+    email?.attachments
+      .filter(({ document }) => document.status !== "voided")
+      .map(({ document }) => document) ?? [];
+  const awaitingOriginal = Boolean(email?.needsOriginal && !attachments.length);
+  const canRecordEmail = !email || (!awaitingOriginal && attachments.length === 0);
   const candidates = voided
     ? null
     : await findLinkCandidates(prisma, {
@@ -192,7 +204,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   // can be registered as unpaid; a registered one opens its payable.
   const payable = await loadDocumentPayableStatus(prisma, detail.id);
   const payableKind = detail.kind === "invoice_in" || detail.status === "inbox" || detail.unsorted;
-  const canRegisterPayable = Boolean(payable?.canRegister) && payableKind;
+  const canRegisterPayable = Boolean(payable?.canRegister) && payableKind && canRecordEmail;
   const hasPayable = (payable?.state ?? null) !== null;
   const partners = (await listPartners(prisma))
     .filter((partner) => partner.isActive || partner.id === detail.partnerId)
@@ -253,6 +265,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
     ) || (proposal?.rates.length ?? 0) > 1;
   let expenseReview: ExpenseReviewProps | null = null;
   if (
+    canRecordEmail &&
     !hasEntry &&
     !complex &&
     !hasPayable &&
@@ -330,9 +343,11 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
                   未払として登録
                 </ButtonLink>
               ) : null}
-              <ButtonLink href={newEntryHref(detail, draft)} size="sm">
-                この証憑から取引を登録
-              </ButtonLink>
+              {canRecordEmail ? (
+                <ButtonLink href={newEntryHref(detail, draft)} size="sm">
+                  この証憑から取引を登録
+                </ButtonLink>
+              ) : null}
               <ReplaceDocumentButton documentId={detail.id} title={title} />
               <VoidDocumentButton documentId={detail.id} title={title} />
             </>
@@ -359,8 +374,26 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
           mime={detail.mime}
           byteSize={detail.byteSize}
           sha256={detail.sha256}
+          {...(email ? { emailText: email.previewText } : {})}
         />
         <div className="flex min-w-0 flex-col gap-6">
+          {email && !voided ? (
+            <EmailEvidenceAttachments
+              id={detail.id}
+              awaiting={awaitingOriginal}
+              skipped={email.skippedAttachments}
+              attachments={attachments}
+            />
+          ) : null}
+          {emailDetails?.sources.map((source) => (
+            <Link
+              key={source.id}
+              href={`/documents/${source.id}`}
+              className="text-[13px] font-bold underline underline-offset-4"
+            >
+              元のメールを開く
+            </Link>
+          ))}
           {expenseReview ? <ExpenseReview key={detail.id} {...expenseReview} /> : null}
           <ReadingSection
             documentId={detail.id}
@@ -384,7 +417,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
             links={[...detail.importBatches.map(importLinkView), ...detail.links.map(linkView)]}
             canUnlink={!voided}
           />
-          {candidates ? (
+          {candidates && canRecordEmail ? (
             <LinkCandidates
               documentId={detail.id}
               basis={candidates.basis}
