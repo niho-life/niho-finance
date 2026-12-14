@@ -356,7 +356,7 @@ export function SimpleEntryForm({
       };
     }),
   );
-  const nextDetail = useRef(0);
+  const nextDetail = useRef(initial?.detailLines?.length ?? 0);
 
   function addDetail(deduction: boolean) {
     const key = nextDetail.current++;
@@ -451,8 +451,8 @@ export function SimpleEntryForm({
     if (evidence.txnDate) setDateChanged(true);
   }
 
-  function saveWaitingExpense() {
-    if (!guidedPayment?.walletId) return;
+  async function persistWaitingExpense(): Promise<ExpenseWaitListRow | null> {
+    if (!guidedPayment?.walletId) return null;
     const form = {
       type: "expense",
       ...draft,
@@ -462,32 +462,39 @@ export function SimpleEntryForm({
       documentId: pendingLink?.id ?? "",
       detailLines: details.map(detailValues),
     };
+    const saved = await saveExpenseWaitAction({
+      requestId,
+      walletId: guidedPayment.walletId,
+      form,
+      partnerName: evidenceHints.partnerNameCandidate ?? null,
+      documentId: pendingLink?.id ?? null,
+    });
+    if (!saved.ok) {
+      setError(saved);
+      return null;
+    }
+    const loaded = await loadExpenseWaitCandidatesAction(saved.data.id);
+    if (!loaded.ok || !loaded.data) {
+      setFlowMessage(loaded.ok ? "保存しました。待機中一覧から確認できます" : loaded.error);
+      return null;
+    }
+    setError(null);
+    setWait(loaded.data);
+    return loaded.data;
+  }
+
+  function saveWaitingExpense() {
+    if (!guidedPayment?.walletId) return;
     setFlowMessage(null);
     startTransition(async () => {
-      const saved = await saveExpenseWaitAction({
-        requestId,
-        walletId: guidedPayment.walletId,
-        form,
-        partnerName: evidenceHints.partnerNameCandidate ?? null,
-        documentId: pendingLink?.id ?? null,
-      });
-      if (!saved.ok) {
-        setError(saved);
-        return;
-      }
-      const loaded = await loadExpenseWaitCandidatesAction(saved.data.id);
-      if (!loaded.ok || !loaded.data) {
-        setFlowMessage(loaded.ok ? "保存しました。待機中一覧から確認できます" : loaded.error);
-        return;
-      }
-      setError(null);
-      setWait(loaded.data);
+      const loaded = await persistWaitingExpense();
+      if (!loaded) return;
       setFlowMessage(
-        loaded.data.candidates.length
+        loaded.candidates.length
           ? "候補が見つかりました。明細を確認して記録してください"
           : "仕訳はまだ作成せず、明細を待機中にしました",
       );
-      if (!loaded.data.candidates.length) router.push("/actions?tab=waiting");
+      if (!loaded.candidates.length) router.push("/actions?tab=waiting");
     });
   }
 
@@ -495,13 +502,23 @@ export function SimpleEntryForm({
     if (!wait) return;
     setFlowMessage(null);
     startTransition(async () => {
-      const result = await registerExpenseWaitFromStatementAction(wait.id, statementId);
+      const latest = await persistWaitingExpense();
+      if (!latest) return;
+      if (!latest.candidates.some((candidate) => candidate.id === statementId)) {
+        setFlowMessage("入力内容を保存し、候補を更新しました。表示された明細を選び直してください");
+        return;
+      }
+      const result = await registerExpenseWaitFromStatementAction(latest.id, statementId);
       if (!result.ok) {
         setError(result);
         return;
       }
       setWait(null);
-      setMatched({ entryId: result.data.entryId, entryNo: result.data.entryNo, waitId: wait.id });
+      setMatched({
+        entryId: result.data.entryId,
+        entryNo: result.data.entryNo,
+        waitId: latest.id,
+      });
       setUndoSeconds(5);
       setFlowMessage(`仕訳 ${entryNo(result.data.entryNo)} で記録しました`);
     });

@@ -177,7 +177,7 @@ function CancelForm({
           onChange={(event) => setReason(event.currentTarget.value)}
         />
       </label>
-      <Button size="sm" variant="ghost" disabled={disabled || !reason.trim()}>
+      <Button type="submit" size="sm" variant="ghost" disabled={disabled || !reason.trim()}>
         取消
       </Button>
     </form>
