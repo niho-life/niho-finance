@@ -1,6 +1,8 @@
 import type { HomeTodo } from "@niho-finance/db";
+import type { CalendarDate } from "@niho-finance/ledger";
 import Link from "next/link";
 import { HomeCard } from "./card";
+import { formatDate } from "@/lib/format";
 
 /** A row of 「やること」: S7's sources (`HOME_TODO_SOURCES`) and S2's setup rows. */
 export interface TodoRow {
@@ -9,6 +11,7 @@ export interface TodoRow {
   tone: HomeTodo["tone"];
   label: string;
   href: string | null;
+  dueDate?: CalendarDate;
 }
 
 const BADGE: Readonly<Record<HomeTodo["tone"], string>> = {
@@ -45,12 +48,58 @@ function RowContent({ row }: { row: TodoRow }) {
 export function TodoCard({
   rows,
   className = "",
+  title = "やること",
+  summary = false,
 }: {
   rows: readonly TodoRow[];
   className?: string;
+  title?: string;
+  summary?: boolean;
 }) {
+  const total = rows.reduce(
+    (count, row) => count + (row.tone === "date" ? 1 : Number(row.badge)),
+    0,
+  );
+  const urgent = rows
+    .filter((row): row is TodoRow & { dueDate: CalendarDate } => row.dueDate !== undefined)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.key.localeCompare(b.key))
+    .slice(0, 3);
+
   return (
-    <HomeCard id="home-todo" title="やること" className={className}>
+    <HomeCard
+      id="home-todo"
+      title={title}
+      aside={summary ? `${total} 件` : undefined}
+      className={className}
+    >
+      {summary && urgent.length > 0 ? (
+        <div className="mb-2.5 border-b border-border pb-2.5">
+          <p className="mb-1 text-[12px] font-bold text-muted">期限の近い項目</p>
+          <ul className="flex flex-col">
+            {urgent.map((row) => (
+              <li key={row.key}>
+                {row.href ? (
+                  <Link
+                    href={row.href}
+                    className="flex min-h-9 items-center gap-2 rounded-md px-1 py-1 text-[13px] hover:bg-black/[0.02]"
+                  >
+                    <span className="num shrink-0 text-muted">{formatDate(row.dueDate)}</span>
+                    <span className="min-w-0 flex-1">{row.label}</span>
+                    <span aria-hidden="true" className="text-muted-2">
+                      ›
+                    </span>
+                  </Link>
+                ) : (
+                  <div className="flex min-h-9 items-center gap-2 px-1 py-1 text-[13px]">
+                    <span className="num shrink-0 text-muted">{formatDate(row.dueDate)}</span>
+                    <span className="min-w-0 flex-1">{row.label}</span>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {rows.length === 0 ? (
         <p className="py-1 text-[14px] text-muted">今日やることはありません</p>
       ) : (

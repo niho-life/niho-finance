@@ -42,6 +42,7 @@ export const metadata: Metadata = { title: "ホーム" };
  */
 const GRID =
   "grid gap-3.5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr_auto] lg:[grid-template-areas:'cash_todo'_'profit_todo'_'cashflow_cashflow']";
+const REPORT_GRID = "grid gap-3.5 lg:grid-cols-2";
 
 /**
  * ホーム (14-reports §9): how much money there is now, how this month or this year goes (`pl`), and
@@ -55,6 +56,9 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const shell = await loadShell();
   const source = await loadReportSource(prisma);
   const today = todayInJapan();
+  const hasPostedEntries = source.entries.some((entry) => entry.status === "posted");
+  const hasActiveWallets = source.wallets.some((wallet) => wallet.isActive);
+  const prioritizeGuide = !hasActiveWallets || !hasPostedEntries;
   const fiscalYear = fiscalYearOn(source.fiscalYears, today);
   const asOf = fiscalYear && today < fiscalYear.startDate ? fiscalYear.startDate : today;
   const resolve = (query: Parameters<typeof resolveReportPeriod>[0]) =>
@@ -64,18 +68,21 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const cashPeriod: ReportPeriod | null = fiscalYear
     ? resolve({ fy: fiscalYear.no, period: "custom", from: fiscalYear.startDate, to: asOf })
     : null;
-  const cash = cashPeriod
-    ? buildCashReport(source, cashPeriod, await loadWalletStatus(prisma, { through: asOf }))
-    : null;
+  const cash =
+    hasPostedEntries && cashPeriod
+      ? buildCashReport(source, cashPeriod, await loadWalletStatus(prisma, { through: asOf }))
+      : null;
   // 損益 of the chosen period only.
   const period = resolve({ period: profitPeriod });
   const todos = await loadHomeTodos(prisma, today);
   // 資金繰り（90 日）from the same day as 現預金 (21-cashflow §5).
-  const forecast = buildCashflowForecast(
-    source,
-    await loadCashflowInputs(prisma, { start: asOf, days: CASHFLOW_DAYS }),
-    { start: asOf, days: CASHFLOW_DAYS },
-  );
+  const forecast = hasPostedEntries
+    ? buildCashflowForecast(
+        source,
+        await loadCashflowInputs(prisma, { start: asOf, days: CASHFLOW_DAYS }),
+        { start: asOf, days: CASHFLOW_DAYS },
+      )
+    : null;
 
   const rows: TodoRow[] = todos.map((todo) => ({
     key: todo.key,
@@ -83,6 +90,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     tone: todo.tone,
     label: todo.label,
     href: todo.href,
+    dueDate: todo.dueDate,
   }));
 
   return (
@@ -99,39 +107,54 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           </>
         }
       />
+      {prioritizeGuide ? <FirstMonthGuide forceOpen /> : null}
+      {prioritizeGuide ? <TodoCard rows={rows} title="要対応" summary className="mb-3.5" /> : null}
       <DefaultWalletsPrompt className="mb-3.5" />
-      <div className={GRID}>
-        <CashCard
-          href={
-            cashPeriod
-              ? `/reports/cash?${new URLSearchParams(periodSearchParams(cashPeriod)).toString()}`
-              : undefined
-          }
-          total={cash?.total ?? 0n}
-          asOf={asOf}
-          owed={cash ? owedSummary(cash.otherWallets) : null}
-          wallets={cash?.wallets ?? []}
-          className="lg:[grid-area:cash]"
-        />
-        <TodoCard rows={rows} className="lg:self-start lg:[grid-area:todo]" />
-        {period ? (
-          <ProfitCard
-            period={profitPeriod}
-            periodLabel={
-              profitPeriod === "year"
-                ? `第${period.fiscalYear.no}期 ${formatPeriod(period.from, period.to)}`
-                : formatPeriod(period.from, period.to)
+      {hasPostedEntries ? (
+        <div className={prioritizeGuide ? REPORT_GRID : GRID}>
+          <CashCard
+            href={
+              cashPeriod
+                ? `/reports/cash?${new URLSearchParams(periodSearchParams(cashPeriod)).toString()}`
+                : undefined
             }
-            figures={profitFigures(buildTrialBalance(source, period), source)}
-            bars={segmentBars(buildSegmentReport(source, period))}
-            className="lg:self-start lg:[grid-area:profit]"
+            total={cash?.total ?? 0n}
+            asOf={asOf}
+            owed={cash ? owedSummary(cash.otherWallets) : null}
+            wallets={cash?.wallets ?? []}
+            className={prioritizeGuide ? "lg:row-span-1" : "lg:[grid-area:cash]"}
           />
-        ) : null}
-        <CashflowCard forecast={forecast} className="lg:[grid-area:cashflow]" />
-      </div>
+          {!prioritizeGuide ? (
+            <TodoCard rows={rows} className="lg:self-start lg:[grid-area:todo]" />
+          ) : null}
+          {period ? (
+            <ProfitCard
+              period={profitPeriod}
+              periodLabel={
+                profitPeriod === "year"
+                  ? `第${period.fiscalYear.no}期 ${formatPeriod(period.from, period.to)}`
+                  : formatPeriod(period.from, period.to)
+              }
+              figures={profitFigures(buildTrialBalance(source, period), source)}
+              bars={segmentBars(buildSegmentReport(source, period))}
+              className={prioritizeGuide ? "lg:self-start" : "lg:self-start lg:[grid-area:profit]"}
+            />
+          ) : null}
+          {forecast ? (
+            <CashflowCard
+              forecast={forecast}
+              className={prioritizeGuide ? "lg:col-span-2" : "lg:[grid-area:cashflow]"}
+            />
+          ) : null}
+        </div>
+      ) : (
+        <p className="mb-3.5 rounded-xl border border-border px-5 py-4 text-[14px] text-muted">
+          記録が始まると、ここに現預金・損益・資金繰りが出ます
+        </p>
+      )}
       <div className="mt-3.5">
         <HomeInvoicesCard prisma={prisma} />
-        <FirstMonthGuide />
+        {!prioritizeGuide ? <FirstMonthGuide /> : null}
       </div>
     </>
   );

@@ -228,12 +228,19 @@ function DoneStep({ step }: { step: GuideStepView }) {
  * (the fold of inactive rows, 10 §2), and 畳む / 開く. Shown again after everything is done, it lists
  * every step done with 「閉じる」.
  */
-export function FirstMonthGuideCard({ guide }: { guide: GuideView }) {
+export function FirstMonthGuideCard({
+  guide,
+  forceOpen = false,
+}: {
+  guide: GuideView;
+  forceOpen?: boolean;
+}) {
   const id = useId();
   const headingId = `${id}-heading`;
   const bodyId = `${id}-body`;
   const doneListId = `${id}-done`;
-  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, openOnServer);
+  const storedCollapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, openOnServer);
+  const collapsed = forceOpen ? false : storedCollapsed;
   const [showDone, setShowDone] = useState(false);
   const openSteps = guide.steps.filter((step) => !step.done);
   const doneSteps = guide.steps.filter((step) => step.done);
@@ -253,16 +260,18 @@ export function FirstMonthGuideCard({ guide }: { guide: GuideView }) {
             {guide.total} 項目中 {guide.doneCount} 項目済み
           </span>
         </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="shrink-0"
-          aria-expanded={!collapsed}
-          aria-controls={bodyId}
-          onClick={() => writeCollapsed(!collapsed)}
-        >
-          {collapsed ? "開く" : "畳む"}
-        </Button>
+        {forceOpen ? null : (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="shrink-0"
+            aria-expanded={!collapsed}
+            aria-controls={bodyId}
+            onClick={() => writeCollapsed(!collapsed)}
+          >
+            {collapsed ? "開く" : "畳む"}
+          </Button>
+        )}
       </div>
 
       <div id={bodyId} hidden={collapsed} className="mt-2">

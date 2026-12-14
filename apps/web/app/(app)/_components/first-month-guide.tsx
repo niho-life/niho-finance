@@ -31,24 +31,9 @@ function toGuideView(guide: Guide): GuideView {
   };
 }
 
-/**
- * 初月のガイド「はじめの手順」(10 §3.1, 14 §9): below the daily dashboard, until every step is done
- * (or again after 設定 › 事業所 「ホームに表示する」). Derived on every render.
- */
-export async function FirstMonthGuide() {
+/** The guide is moved to the top and kept open while the book has no account or posted entry. */
+export async function FirstMonthGuide({ forceOpen = false }: { forceOpen?: boolean }) {
   const guide = await loadFirstMonthGuide(await db(), todayInJapan());
-  if (!guide?.visible) return null;
-  return (
-    <details className="rounded-xl border border-border px-4 py-3">
-      <summary className="cursor-pointer font-bold">
-        はじめの手順{" "}
-        <span className="ml-2 text-[13px] font-normal text-muted">
-          {guide.doneCount} / {guide.total} 項目済み
-        </span>
-      </summary>
-      <div className="mt-3">
-        <FirstMonthGuideCard guide={toGuideView(guide)} />
-      </div>
-    </details>
-  );
+  if (!guide || (!guide.visible && !forceOpen)) return null;
+  return <FirstMonthGuideCard guide={toGuideView(guide)} forceOpen={forceOpen} />;
 }
