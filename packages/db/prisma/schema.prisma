@@ -627,10 +627,19 @@ model NihoAppRecord {
   stripeIds           String[] @default([]) @map("stripe_ids")
   walletTransactionId String?  @unique @map("wallet_transaction_id")
 
-  walletTransaction WalletTransaction? @relation(fields: [walletTransactionId], references: [id])
+  matchAmount            BigInt?   @map("match_amount")
+  matchDate              DateTime? @map("match_date") @db.Date
+  matchDocumentIds       String[]  @default([]) @map("match_document_ids")
+  matchedTransactionId   String?   @unique @map("matched_transaction_id")
+  matchedVersion         Int?      @map("matched_version")
+  matchedDocumentLinkIds String[]  @default([]) @map("matched_document_link_ids")
+
+  walletTransaction  WalletTransaction? @relation(fields: [walletTransactionId], references: [id])
+  matchedTransaction WalletTransaction? @relation("NihoAppBankMatch", fields: [matchedTransactionId], references: [id])
 
   @@id([spotId, recordId])
   @@index([stripeIds], type: Gin)
+  @@index([matchAmount, matchDate])
   @@map("niho_app_record")
 }
 
@@ -669,13 +678,14 @@ model WalletTransaction {
   autoPosted      Boolean                 @default(false) @map("auto_posted")
   note            String?
 
-  wallet          Wallet           @relation(fields: [walletId], references: [id])
-  importBatch     ImportBatch?     @relation(fields: [importBatchId], references: [id])
-  journalEntry    JournalEntry?    @relation(fields: [journalEntryId], references: [id])
-  documentLinks   DocumentLink[]
-  nihoAppRecord   NihoAppRecord?
-  rule            Rule?            @relation(fields: [ruleId], references: [id])
-  expensePayments ExpensePayment[]
+  wallet           Wallet           @relation(fields: [walletId], references: [id])
+  importBatch      ImportBatch?     @relation(fields: [importBatchId], references: [id])
+  journalEntry     JournalEntry?    @relation(fields: [journalEntryId], references: [id])
+  documentLinks    DocumentLink[]
+  nihoAppRecord    NihoAppRecord?
+  nihoAppBankMatch NihoAppRecord?   @relation("NihoAppBankMatch")
+  rule             Rule?            @relation(fields: [ruleId], references: [id])
+  expensePayments  ExpensePayment[]
 
   @@unique([walletId, externalId])
   @@index([walletId, status, txnDate])

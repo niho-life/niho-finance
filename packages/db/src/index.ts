@@ -216,6 +216,7 @@ export {
   type DepreciableAssetsReturnDeadline,
 } from "./fixed-assets";
 export { newId } from "./ids";
+export { setNihoAppBankMatch, type NihoAppBankCandidate } from "./niho-app-bank-matches";
 export {
   attachInvoicePdf,
   canReviseQuote,

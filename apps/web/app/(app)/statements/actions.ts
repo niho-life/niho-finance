@@ -7,6 +7,7 @@ import {
   loadStatementDocuments,
   registerWalletTransaction,
   reopenWalletTransaction,
+  setNihoAppBankMatch,
   transferWalletTransaction,
   updateWalletTransactionNote,
   type IgnoreStatementInput,
@@ -255,6 +256,28 @@ export async function applyNihoAppCorrectionAction(
         prisma(),
         parseId(id),
         z.number().int().positive().parse(version),
+        await by(),
+      ),
+    () => null,
+  );
+}
+
+export async function setNihoAppBankMatchAction(
+  id: string,
+  key: string | null,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      setNihoAppBankMatch(
+        prisma(),
+        parseId(id),
+        z
+          .string()
+          .regex(/^niho_app:[0-9a-f]{64}:\d+$/)
+          .nullable()
+          .parse(key),
         await by(),
       ),
     () => null,
