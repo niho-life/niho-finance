@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { BottomTabs } from "./bottom-tabs";
 import { BrandMark } from "./brand-mark";
+import { CreateMenu } from "./create-menu";
 import { SearchLauncher } from "./search/search-launcher";
 import { SideNav } from "./side-nav";
 
@@ -30,16 +31,18 @@ export function Brand({
 
 /**
  * The app frame (10 §1): the 216px side navigation from 1024px, the 76px rail from 768px, the bottom
- * tabs on phones. `viewer`: 閲覧 sees 会計帳簿 and 書き出し only (23 §3.4).
+ * tabs on phones. `viewer`: 閲覧 sees 帳簿 and 書き出し only (23 §3.4).
  */
 export function AppShell({
   companyName,
   fiscalYearNo,
+  pendingCount = 0,
   viewer = false,
   children,
 }: {
   companyName: string | null;
   fiscalYearNo: number | null;
+  pendingCount?: number;
   viewer?: boolean;
   children: ReactNode;
 }) {
@@ -47,13 +50,14 @@ export function AppShell({
     <div className="min-h-dvh md:grid md:grid-cols-[76px_minmax(0,1fr)] lg:grid-cols-[216px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-border bg-surface-2 px-2 py-[18px] md:flex lg:px-3">
         <Brand companyName={companyName} fiscalYearNo={fiscalYearNo} />
+        {viewer ? null : <CreateMenu variant="sidebar" />}
         {viewer ? null : <SearchLauncher />}
-        <SideNav viewer={viewer} />
+        <SideNav viewer={viewer} pendingCount={pendingCount} />
       </aside>
       <main className="min-w-0 px-4 pt-5 pb-[calc(96px+env(safe-area-inset-bottom))] md:px-7 md:pt-[22px] md:pb-10">
         <div className="mx-auto w-full max-w-[1080px]">{children}</div>
       </main>
-      <BottomTabs viewer={viewer} />
+      <BottomTabs viewer={viewer} pendingCount={pendingCount} />
     </div>
   );
 }

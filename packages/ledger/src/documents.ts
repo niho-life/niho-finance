@@ -62,7 +62,7 @@ export const DOCUMENT_TABS = ["inbox", "all", "voided"] as const;
 export type DocumentTab = (typeof DOCUMENT_TABS)[number];
 
 export const DOCUMENT_TAB_LABELS: Readonly<Record<DocumentTab, string>> = {
-  inbox: "受信箱",
+  inbox: "未整理",
   all: "すべて",
   voided: "無効",
 };

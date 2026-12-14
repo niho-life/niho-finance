@@ -6,6 +6,7 @@ import {
 } from "@niho-finance/db";
 import { dateParts } from "@niho-finance/ledger";
 import type { Metadata } from "next";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -55,6 +56,10 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
 
   return (
     <>
+      <SectionTabs
+        section={filters.status === "pending" ? "actions" : "books"}
+        current="statements"
+      />
       <PageHeader
         title="明細"
         meta={`未処理 ${page.pendingTotal.toLocaleString("ja-JP")} 件`}

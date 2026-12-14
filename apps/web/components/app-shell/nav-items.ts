@@ -4,18 +4,15 @@ export interface NavItem {
   key: NavIconName;
   label: string;
   href: string;
-  /** Other paths where the item is the current one (請求: 支払 too, 25 §5). */
+  /** Other paths where this item is the current one (legacy paths redirect to the new URL). */
   match?: readonly string[];
+  /** Show the number of items that still need action. Only 要対応 uses this. */
+  showCount?: boolean;
+  /** A thin separator before this item on the narrow PC rail. */
+  railSeparator?: boolean;
 }
 
-export type NavGroupKey = "daily" | "view" | "work" | "yearly";
-
-/** A group of the navigation; its key names the heading's element id. */
-export interface NavGroup {
-  key: NavGroupKey;
-  label: string;
-  items: readonly NavItem[];
-}
+export type NavGroupKey = "sales" | "expenses" | "payroll" | "closing";
 
 /** A row of その他 on phones: the section and what it holds, in one line. */
 export interface MoreItem {
@@ -31,94 +28,108 @@ export interface MoreGroup {
 }
 
 const HOME: NavItem = { key: "home", label: "ホーム", href: "/" };
-const STATEMENTS: NavItem = { key: "statements", label: "明細", href: "/statements" };
-const REPORTS: NavItem = { key: "reports", label: "会計帳簿", href: "/reports" };
+const ACTIONS: NavItem = {
+  key: "statements",
+  label: "要対応",
+  href: "/actions",
+  match: ["/statements", "/documents"],
+  showCount: true,
+};
+const SALES: NavItem = {
+  key: "invoices",
+  label: "売上・請求",
+  href: "/sales",
+  match: ["/invoices", "/receivables"],
+  railSeparator: true,
+};
+const EXPENSES: NavItem = {
+  key: "expenses",
+  label: "経費・支払",
+  href: "/expenses",
+  match: ["/payables"],
+};
+const PAYROLL: NavItem = { key: "payroll", label: "給与", href: "/payroll" };
+const BOOKS: NavItem = {
+  key: "reports",
+  label: "帳簿",
+  href: "/books",
+  match: ["/entries", "/reports", "/imports"],
+  railSeparator: true,
+};
+const CLOSING: NavItem = {
+  key: "closing",
+  label: "月次・決算",
+  href: "/closing",
+  match: ["/calendar"],
+  railSeparator: true,
+};
 
-/**
- * The navigation by how often it is used (10 §1, 05 §1); within a group, in the order of the daily
- * work. The table of 10 §1 is the source (test/nav-items.test.ts).
- */
-export const NAV_GROUPS: readonly NavGroup[] = [
-  {
-    key: "daily",
-    label: "日々",
-    items: [
-      HOME,
-      STATEMENTS,
-      { key: "entries", label: "取引入力", href: "/entries" },
-      { key: "documents", label: "証憑", href: "/documents" },
-    ],
-  },
-  {
-    key: "view",
-    label: "見る",
-    items: [REPORTS, { key: "calendar", label: "期限", href: "/calendar" }],
-  },
-  {
-    key: "work",
-    label: "業務",
-    items: [
-      { key: "invoices", label: "請求・見積", href: "/invoices" },
-      { key: "receivables", label: "入金確認", href: "/receivables" },
-      { key: "payables", label: "支払", href: "/payables" },
-      { key: "payroll", label: "給与", href: "/payroll" },
-      { key: "expenses", label: "立替精算", href: "/expenses" },
-    ],
-  },
-  { key: "yearly", label: "年次", items: [{ key: "closing", label: "決算", href: "/closing" }] },
+/** The PC navigation after the fixed 「＋ 記録する」 action, in display order. */
+export const NAV_ITEMS: readonly NavItem[] = [
+  HOME,
+  ACTIONS,
+  SALES,
+  EXPENSES,
+  PAYROLL,
+  BOOKS,
+  CLOSING,
 ];
 
-/** 設定: outside the groups, at the bottom of the navigation and last in その他 (10 §1). */
+/** 設定: outside the main list, at the bottom of the navigation and last in その他. */
 export const SETTINGS_NAV_ITEM: NavItem = { key: "settings", label: "設定", href: "/settings" };
 
-/** 閲覧 opens 会計帳簿 and the exports of the books only, without groups (23-users-and-expenses §3.4). */
+/** 閲覧 opens 帳簿 and the exports only (23 §3.4). */
 export const VIEWER_NAV_ITEMS: readonly NavItem[] = [
-  REPORTS,
+  { ...BOOKS, href: "/books?tab=reports" },
   { key: "export", label: "書き出し", href: "/settings/export" },
 ];
 
-/** The phone tabs around 証憑を撮影 and その他 (10 §1): ホーム / 明細 / 撮影 / 会計帳簿 / その他. */
-export const BOTTOM_TAB_ITEMS = [HOME, STATEMENTS, REPORTS] as const;
+/** Phone tabs (10 §1): ホーム / 要対応 / ＋ / 帳簿 / その他. */
+export const BOTTOM_TAB_ITEMS = [HOME, ACTIONS, BOOKS] as const;
 
-/** 明細の取込 opens from 明細 on PC; on phones it is the first row of その他 › 日々 (10 §1). */
-const IMPORTS = { label: "明細の取込", href: "/imports" };
+/** What each row of その他 holds. Subsections keep their current task-oriented destination. */
+export const MORE_GROUPS: readonly MoreGroup[] = [
+  {
+    key: "sales",
+    label: "売上・請求",
+    items: [
+      { label: "請求書・見積書", href: "/sales?tab=invoices", summary: "書類の作成と送付" },
+      { label: "入金待ち", href: "/sales?tab=receivables", summary: "請求の入金状況" },
+    ],
+  },
+  {
+    key: "expenses",
+    label: "経費・支払",
+    items: [
+      { label: "支払予定", href: "/expenses?tab=payables", summary: "受領した請求書と支払期日" },
+      { label: "立替精算", href: "/expenses?tab=claims", summary: "立替の提出と支払" },
+    ],
+  },
+  {
+    key: "payroll",
+    label: "給与",
+    items: [{ label: "給与", href: "/payroll", summary: "給与の記録と支払" }],
+  },
+  {
+    key: "closing",
+    label: "月次・決算",
+    items: [
+      { label: "期限", href: "/closing?tab=deadlines", summary: "申告・届出・納付" },
+      { label: "月次・決算", href: "/closing?tab=monthly", summary: "月次確認と決算整理" },
+    ],
+  },
+];
 
-/** What each row of その他 holds (by href). */
-const MORE_SUMMARIES: Readonly<Record<string, string>> = {
-  "/imports": "銀行・カードの CSV と Stripe の同期",
-  "/entries": "仕訳の一覧・登録・訂正",
-  "/documents": "受信箱・検索・索引簿",
-  "/calendar": "申告・届出・納付の期限と完了の記録",
-  "/invoices": "見積・納品・請求と入金の消込",
-  "/payables": "受領した請求書の未払と支払期日",
-  "/receivables": "請求の入金待ち・入金状況",
-  "/payroll": "従業員・支給・給与明細・納付",
-  "/expenses": "社員・業務委託の立替の提出と支払",
-  "/closing": "決算整理・固定資産・締め",
-  "/settings": "事業所・会計期間・勘定科目・口座 …",
+/** 設定, last in その他. */
+export const MORE_SETTINGS_ITEM: MoreItem = {
+  label: SETTINGS_NAV_ITEM.label,
+  href: SETTINGS_NAV_ITEM.href,
+  summary: "事業所・会計期間・口座・取引先など",
 };
 
-function moreItem({ label, href }: { label: string; href: string }): MoreItem {
-  return { label, href, summary: MORE_SUMMARIES[href] ?? "" };
-}
-
-const BOTTOM_TAB_HREFS: readonly string[] = BOTTOM_TAB_ITEMS.map((item) => item.href);
-
-/** その他 (10 §1): the same groups without the bottom tabs' sections, 明細の取込 first in 日々. */
-export const MORE_GROUPS: readonly MoreGroup[] = NAV_GROUPS.map((group) => ({
-  key: group.key,
-  label: group.label,
-  items: [
-    ...(group.key === "daily" ? [IMPORTS] : []),
-    ...group.items.filter((item) => !BOTTOM_TAB_HREFS.includes(item.href)),
-  ].map(moreItem),
-})).filter((group) => group.items.length > 0);
-
-/** 設定, last in その他 after the groups. */
-export const MORE_SETTINGS_ITEM: MoreItem = moreItem(SETTINGS_NAV_ITEM);
-
 export function isActivePath(pathname: string, href: string): boolean {
-  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+  const path = href.split("?", 1)[0];
+  return path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`);
 }
 
 /** The item is the current one: its own path or one of `match`. */
@@ -126,7 +137,7 @@ export function isActiveItem(pathname: string, item: { href: string; match?: rea
   return [item.href, ...(item.match ?? [])].some((path) => isActivePath(pathname, path));
 }
 
-/** その他 itself, 検索 (its form is at the top of その他, 10 §7.1) and every section it lists. */
+/** その他 itself, search, and every section it lists. */
 const MORE_PATHS: readonly string[] = [
   "/more",
   "/search",
@@ -134,7 +145,7 @@ const MORE_PATHS: readonly string[] = [
   MORE_SETTINGS_ITEM.href,
 ];
 
-/** The phone tab その他 is the current one here (10 §1). */
+/** The phone tab その他 is current on its sections, `/search` and `/more`. */
 export function isMorePath(pathname: string): boolean {
   return MORE_PATHS.some((path) => isActivePath(pathname, path));
 }

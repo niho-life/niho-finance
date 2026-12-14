@@ -7,6 +7,7 @@ import {
 } from "@niho-finance/db";
 import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
 import type { Metadata } from "next";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -16,7 +17,7 @@ import { EntriesFilter, type PeriodPresets } from "./_components/entries-filter"
 import { EntriesTable } from "./_components/entries-table";
 import { entriesQuery } from "./_components/list-query";
 
-export const metadata: Metadata = { title: "取引入力" };
+export const metadata: Metadata = { title: "取引" };
 
 function monthOf(date: CalendarDate): { from: CalendarDate; to: CalendarDate } {
   const { year, month } = dateParts(date);
@@ -77,8 +78,9 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
 
   return (
     <>
+      <SectionTabs section="books" current="transactions" />
       <PageHeader
-        title="取引入力"
+        title="取引"
         meta={fiscalYear ? `第 ${fiscalYear.no} 期` : undefined}
         actions={
           <>

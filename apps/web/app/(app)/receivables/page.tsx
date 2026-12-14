@@ -6,6 +6,7 @@ import {
 } from "@niho-finance/db";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -49,6 +50,7 @@ export default async function ReceivablesPage({ searchParams }: PageProps<"/rece
   ]);
   return (
     <>
+      <SectionTabs section="sales" current="receivables" />
       <PageHeader title="入金確認" back={{ href: "/", label: "ホーム" }} />
       <nav aria-label="入金状況" className="mb-4 flex flex-wrap gap-2">
         {views.map((view) => (

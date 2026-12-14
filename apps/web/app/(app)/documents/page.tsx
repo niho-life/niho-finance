@@ -18,6 +18,7 @@ import {
 import { estimatedCostPerDocumentNanoUsd, formatUsd } from "@niho-finance/reader";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { buttonClass, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -72,7 +73,10 @@ const BULK_READ_LIMIT = 20;
 
 /** The empty tab: what is missing and what to do next (05-ui-ux §3.1). */
 const EMPTY_STATES: Readonly<Record<DocumentTab, { title: string; description: string }>> = {
-  inbox: { title: "受信箱は空です", description: "保存した証憑は「すべて」のタブで検索できます" },
+  inbox: {
+    title: "未整理の証憑はありません",
+    description: "保存した証憑は「すべて」のタブで検索できます",
+  },
   all: {
     title: "証憑がありません",
     description: "領収書や請求書を保存するか、スマホで撮影します",
@@ -186,6 +190,10 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   const mailAddress = appEnv().NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS;
   return (
     <>
+      <SectionTabs
+        section={tab === "inbox" ? "actions" : "books"}
+        current={tab === "inbox" ? "documents" : "evidence"}
+      />
       <PageHeader title="証憑" />
       <Uploader />
       {mailAddress ? <EmailForwarding address={mailAddress} /> : null}

@@ -168,11 +168,12 @@ export async function authorizeRoute(
 // Screens (proxy.ts, 23 §3.3)
 // ---------------------------------------------------------------------------
 
-/** What 閲覧 may open: 会計帳簿, the exports of the books, and the page that says no. */
+/** What 閲覧 may open: the reports tab in 帳簿, book exports, and the refusal page. */
 const VIEWER_PATHS = ["/reports", "/settings/export", "/forbidden"] as const;
 
-/** True for `/reports`, `/settings/export` and `/forbidden`, and the pages under them. */
-export function viewerMayOpen(pathname: string): boolean {
+/** True for `/books?tab=reports`, legacy `/reports`, exports, the refusal page and their pages. */
+export function viewerMayOpen(pathname: string, searchParams?: URLSearchParams): boolean {
+  if (pathname === "/books") return searchParams?.get("tab") === "reports";
   return VIEWER_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
@@ -181,7 +182,7 @@ export type ForbiddenPageReason = "role" | "unregistered" | "unverified";
 
 export type ProxyDecision =
   | { kind: "next" }
-  | { kind: "redirect"; location: "/reports" }
+  | { kind: "redirect"; location: "/books?tab=reports" }
   /** The page `/forbidden?reason=…` with this status. */
   | { kind: "forbidden_page"; reason: ForbiddenPageReason; status: 401 | 403 }
   /** A Server Action or an API request: only the status and one line of text. */
@@ -189,6 +190,8 @@ export type ProxyDecision =
 
 export interface ProxyRequest {
   pathname: string;
+  /** Query needed for the role-limited 帳簿 view. */
+  searchParams?: URLSearchParams;
   /** A Server Action call (`POST` with the `Next-Action` header). */
   serverAction: boolean;
 }
@@ -203,7 +206,7 @@ function wantsNoPage(request: ProxyRequest): boolean {
 
 /**
  * The proxy's decision (pure, 23 §3.3): `user` is `null` when the actor could not be verified.
- * 未登録 and 閲覧 outside their pages see `/forbidden`; 閲覧's `/` goes to 会計帳簿; Server Actions and
+ * 未登録 and 閲覧 outside their pages see `/forbidden`; 閲覧's `/` goes to 帳簿; Server Actions and
  * the APIs get a bare 403 (401 unverified). 管理者・経理・最初の管理者 go through.
  */
 export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): ProxyDecision {
@@ -224,8 +227,8 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
   if (request.serverAction) {
     return { kind: "refuse", status: 403, message: VIEWER_CANNOT_WRITE_MESSAGE };
   }
-  if (request.pathname === "/") return { kind: "redirect", location: "/reports" };
-  if (viewerMayOpen(request.pathname)) return { kind: "next" };
+  if (request.pathname === "/") return { kind: "redirect", location: "/books?tab=reports" };
+  if (viewerMayOpen(request.pathname, request.searchParams)) return { kind: "next" };
   return wantsNoPage(request)
     ? { kind: "refuse", status: 403, message: VIEWER_CANNOT_WRITE_MESSAGE }
     : { kind: "forbidden_page", reason: "role", status: 403 };

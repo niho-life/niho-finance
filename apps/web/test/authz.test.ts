@@ -13,7 +13,7 @@ function user(role: UserRole, state: "registered" | "first_owner" = "registered"
 const unregistered: CurrentUser = { email: "someone@example.com", state: "unregistered" };
 
 describe("viewerMayOpen", () => {
-  it("opens 会計帳簿, 書き出し and the refusal page, and the pages under them", () => {
+  it("opens the reports tab in 帳簿, 書き出し and the refusal page", () => {
     for (const path of [
       "/reports",
       "/reports/journal",
@@ -24,11 +24,13 @@ describe("viewerMayOpen", () => {
     ]) {
       expect(viewerMayOpen(path), path).toBe(true);
     }
+    expect(viewerMayOpen("/books", new URLSearchParams("tab=reports"))).toBe(true);
   });
 
   it("opens nothing else", () => {
     for (const path of [
       "/",
+      "/books",
       "/entries",
       "/settings",
       "/settings/users",
@@ -39,6 +41,8 @@ describe("viewerMayOpen", () => {
     ]) {
       expect(viewerMayOpen(path), path).toBe(false);
     }
+    expect(viewerMayOpen("/books", new URLSearchParams("tab=transactions"))).toBe(false);
+    expect(viewerMayOpen("/books/transactions/entry-1")).toBe(false);
   });
 });
 
@@ -51,9 +55,18 @@ describe("proxyDecision", () => {
     }
   });
 
-  it("sends 閲覧 from / to 会計帳簿 and refuses the other screens with the role page", () => {
+  it("sends 閲覧 from / to 帳簿 and refuses the other screens with the role page", () => {
     const viewer = user("viewer");
-    expect(proxyDecision(page("/"), viewer)).toEqual({ kind: "redirect", location: "/reports" });
+    expect(proxyDecision(page("/"), viewer)).toEqual({
+      kind: "redirect",
+      location: "/books?tab=reports",
+    });
+    expect(
+      proxyDecision(
+        { ...page("/books"), searchParams: new URLSearchParams("tab=reports") },
+        viewer,
+      ),
+    ).toEqual({ kind: "next" });
     expect(proxyDecision(page("/reports/trial-balance"), viewer)).toEqual({ kind: "next" });
     expect(proxyDecision(page("/settings/export"), viewer)).toEqual({ kind: "next" });
     expect(proxyDecision(page("/entries"), viewer)).toEqual({

@@ -4,11 +4,12 @@ import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
 import { logEvent } from "@/lib/log";
 import { firstRequestTiming, type RequestTiming } from "@/lib/startup";
+import { canonicalNavigationRewrite, legacyNavigationTarget } from "@/lib/navigation-routes";
 
 /*
  * The early refusal of the screens (23-users-and-expenses §3.3), before every page, RSC request,
  * Server Action and route: the actor is verified as `lib/actor.ts` does (IAP) and looked up once in
- * `app_user`. 未登録 and 閲覧 outside 会計帳簿 / 書き出し see `/forbidden`; the real checks are in each
+ * `app_user`. 未登録 and 閲覧 outside 帳簿 / 書き出し see `/forbidden`; the real checks are in each
  * Server Action and route (`lib/authz.ts`). Node runtime (the Next 16 default): Prisma is used here.
  */
 
@@ -30,6 +31,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 async function decide(request: NextRequest, timing: RequestTiming | null): Promise<NextResponse> {
+  const legacyTarget =
+    request.method === "GET" || request.method === "HEAD"
+      ? legacyNavigationTarget(request.nextUrl)
+      : null;
   let user: CurrentUser | null;
   try {
     const email = await actorFromHeaders(request.headers);
@@ -51,14 +56,26 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
 
   const decision = proxyDecision(
     {
-      pathname: request.nextUrl.pathname,
+      // Check the destination's role before redirecting an old URL. Canonical rewrites below keep
+      // their requested pathname, so 閲覧 is allowed into 帳簿 while work screens stay refused.
+      pathname:
+        legacyTarget?.searchParams.get("action") === "import" ||
+        (request.nextUrl.pathname === "/books" &&
+          request.nextUrl.searchParams.get("action") === "import")
+          ? "/imports"
+          : (legacyTarget?.pathname ?? request.nextUrl.pathname),
+      searchParams: legacyTarget?.searchParams ?? request.nextUrl.searchParams,
       serverAction: request.method === "POST" && request.headers.has("next-action"),
     },
     user,
   );
   switch (decision.kind) {
-    case "next":
+    case "next": {
+      if (legacyTarget) return NextResponse.redirect(legacyTarget);
+      const internalTarget = canonicalNavigationRewrite(request.nextUrl);
+      if (internalTarget) return NextResponse.rewrite(internalTarget);
       return NextResponse.next();
+    }
     case "redirect":
       return NextResponse.redirect(new URL(decision.location, request.url));
     case "forbidden_page": {
