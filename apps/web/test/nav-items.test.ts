@@ -9,7 +9,7 @@ import {
   SETTINGS_NAV_ITEM,
 } from "@/components/app-shell/nav-items";
 
-/* These tests cover the current route behavior; design docs may describe a later navigation. */
+/* #137 defines the target IA; current routes stay tested here until #143 implements it. */
 
 describe("navigation", () => {
   it("keeps desktop destinations unique", () => {
