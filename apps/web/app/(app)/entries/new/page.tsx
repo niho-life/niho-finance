@@ -96,6 +96,10 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     date,
     amount,
     partner,
+    partnerName: partnerNameParam,
+    description: descriptionParam,
+    tax: taxParam,
+    registered: registeredParam,
     counterpart: counterpartParam,
     document: documentParam,
     template: templateParam,
@@ -129,6 +133,23 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   if (partnerId && options.partners.some((item) => item.id === partnerId)) {
     initial.partnerId = partnerId;
   }
+  const partnerName = queryText(partnerNameParam, 200);
+  if (partnerName) initial.partnerNameCandidate = partnerName;
+  const description = queryText(descriptionParam, 1_000);
+  if (description) {
+    initial.description = description.slice(0, 200);
+    initial.descriptionTruncated = description.length > 200;
+  }
+  const taxCategoryCode = queryText(taxParam, 64);
+  const suggestedTaxCategory = options.taxCategories.find(
+    (category) =>
+      category.code === taxCategoryCode &&
+      (category.direction === "purchase" || category.direction === "none"),
+  );
+  if (suggestedTaxCategory) initial.taxCategoryCode = suggestedTaxCategory.code;
+  const registered = queryText(registeredParam, 1);
+  if (registered === "1") initial.registrationNumberPresent = true;
+  if (registered === "0") initial.registrationNumberPresent = false;
   const counterpart = queryText(counterpartParam, 64);
   if (counterpart?.startsWith("wallet:")) {
     const walletId = counterpart.slice("wallet:".length);
@@ -180,6 +201,11 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
             initial.entryDate,
             initial.amount,
             initial.partnerId,
+            initial.partnerNameCandidate,
+            initial.description,
+            initial.taxCategoryCode,
+            initial.registrationNumberPresent,
+            initial.descriptionTruncated,
             initial.counterpart,
           ].join("|")}
           type={entryType}

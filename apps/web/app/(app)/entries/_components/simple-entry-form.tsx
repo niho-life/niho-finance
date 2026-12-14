@@ -180,6 +180,10 @@ export interface SimpleEntryInitial {
   counterpart?: string;
   accountId?: string;
   taxCategoryCode?: string;
+  /** The unmatched read or saved free-text vendor name; shown as a candidate, never auto-created. */
+  partnerNameCandidate?: string;
+  registrationNumberPresent?: boolean;
+  descriptionTruncated?: boolean;
   segmentId?: string;
   description?: string;
 }
@@ -198,8 +202,9 @@ export function SimpleEntryForm({
   candidates: EntryCandidates;
   today: CalendarDate;
   /**
-   * First values from 「この証憑から取引を登録」 (date, amount, partner) or 「テンプレートから」
-   * (21-cashflow §10.7: the recurring item's wallet, account, tax, partner, segment, amount, name).
+   * First values from 「この証憑から取引を登録」 (date, amount, partner, memo, tax hint) or
+   * 「テンプレートから」 (21-cashflow §10.7: the recurring item's wallet, account, tax, partner,
+   * segment, amount, name).
    */
   initial?: SimpleEntryInitial;
   /** The document to link to the entry once it is registered (13 §4). */
@@ -594,6 +599,9 @@ export function SimpleEntryForm({
             <ChoiceOptions choices={partnerChoiceList} recent={candidates.recentPartnerIds} />
           </Select>
         </FormField>
+        {initial?.partnerNameCandidate && !draft.partnerId ? (
+          <p className="-mt-3 text-[12px] text-muted">取引先候補: {initial.partnerNameCandidate}</p>
+        ) : null}
         <FormField
           label={text.account}
           htmlFor={`${id}-account`}
@@ -627,9 +635,14 @@ export function SimpleEntryForm({
           htmlFor={`${id}-tax`}
           required
           error={fieldError("taxCategoryCode")}
-          help={
-            taxNote?.warn ? <span className="font-bold text-warn">{taxNote.text}</span> : undefined
-          }
+          help={(() => {
+            if (taxNote?.warn) return <span className="font-bold text-warn">{taxNote.text}</span>;
+            if (initial?.registrationNumberPresent === true)
+              return "証憑から登録番号を読み取りました。税区分を確認してください";
+            if (initial?.registrationNumberPresent === false)
+              return "登録番号を確認できませんでした。原本も確認してください";
+            return undefined;
+          })()}
         >
           <Select
             id={`${id}-tax`}
@@ -646,6 +659,11 @@ export function SimpleEntryForm({
           htmlFor={`${id}-description`}
           required
           error={fieldError("description")}
+          help={
+            initial?.descriptionTruncated
+              ? "証憑のメモが 200 字を超えるため、先頭 200 字を候補にしています"
+              : undefined
+          }
           className="md:col-span-2"
         >
           <Input

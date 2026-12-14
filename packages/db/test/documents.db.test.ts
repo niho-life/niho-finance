@@ -16,6 +16,7 @@ import {
   countInboxDocuments,
   documentSearchSchema,
   exportDocumentIndex,
+  expenseEvidenceDetails,
   findDocumentBySha256,
   findImportBatchDocument,
   findLinkCandidates,
@@ -27,6 +28,7 @@ import {
   loadDocumentIndex,
   newId,
   postJournalEntry,
+  postSimpleEntryWithDocument,
   registerDocument,
   replaceDocument,
   saveRecordsPolicy,
@@ -40,6 +42,7 @@ import {
   voidJournalEntry,
   type DocumentRegisterInput,
   type DocumentSearchInput,
+  type ReadingProposal,
 } from "../src";
 import { SEED_COMPANY } from "../src/seed";
 import { hasTestDatabase } from "./support/database";
@@ -105,6 +108,140 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
     for (const row of rows) expect(row.actor).toBe(actor);
     return rows.map((row) => row.action);
   }
+
+  it("uses the posted entry values to complete and link its document", async () => {
+    const document = await register({
+      txnDate: "2040-05-05",
+      amount: 1_000n,
+      partnerId: cloud.id,
+      note: "読み取り時の摘要",
+    });
+
+    const entry = await postSimpleEntryWithDocument(
+      prisma,
+      {
+        type: "expense",
+        entryDate: "2040-05-06",
+        description: "確定した摘要",
+        counterpart: `wallet:${card.id}`,
+        accountId: refs.account("5320"),
+        amount: "1,200",
+        taxCategoryCode: "purchase_10",
+        segmentId: refs.segment("corporate"),
+        partnerId: design.id,
+      },
+      document.id,
+      { actor },
+    );
+
+    const completed = await getDocumentDetail(prisma, document.id);
+    expect(entry.status).toBe("posted");
+    expect(completed).toMatchObject({
+      status: "linked",
+      txnDate: "2040-05-06",
+      amount: 1_200n,
+      partnerId: design.id,
+      partnerName: null,
+      note: "確定した摘要",
+      unsorted: false,
+      links: [{ kind: "journal_entry", id: entry.id }],
+    });
+    expect(await actionsOf(document.id)).toEqual([
+      "document.create",
+      "document.update",
+      "document.link",
+    ]);
+  });
+
+  it("prefers saved document fields and only uses default checked reading proposals", async () => {
+    const saved = await register({
+      txnDate: "2040-05-05",
+      amount: 1_100n,
+      partnerName: "保存済み取引先候補",
+      note: "保存済みメモ",
+    });
+    const proposal = {
+      status: "proposed",
+      rows: [
+        {
+          field: "txnDate",
+          proposed: "2040-05-10",
+          defaultChecked: true,
+        },
+        { field: "amount", proposed: "1200", defaultChecked: true },
+        {
+          field: "partner",
+          proposed: cloud.id,
+          proposedLabel: cloud.name,
+          partnerMatch: "name",
+          defaultChecked: true,
+        },
+        { field: "note", proposed: "読み取りメモ", defaultChecked: true },
+        {
+          field: "invoiceRegistrationNumber",
+          proposed: "T1234567890123",
+          defaultChecked: true,
+        },
+      ],
+      rates: [{ estimatedTaxCategory: "purchase_10" }],
+    } as unknown as ReadingProposal;
+
+    expect(expenseEvidenceDetails(saved, proposal)).toMatchObject({
+      date: "2040-05-05",
+      amount: 1_100n,
+      partner: { kind: "candidate", name: "保存済み取引先候補" },
+      note: "保存済みメモ",
+      taxCategoryCode: "purchase_10",
+      registrationNumberPresent: true,
+    });
+
+    const registeredPartner = await register({ partnerId: cloud.id });
+    expect(expenseEvidenceDetails(registeredPartner, null)).toMatchObject({
+      partner: { kind: "registered", id: cloud.id, name: cloud.name },
+    });
+    const conflictingProposal = {
+      ...proposal,
+      rows: proposal.rows.map((row) =>
+        row.field === "partner" ? { ...row, proposed: design.id, proposedLabel: design.name } : row,
+      ),
+    };
+    expect(expenseEvidenceDetails(registeredPartner, conflictingProposal)).toMatchObject({
+      partner: { kind: "registered", id: cloud.id, name: cloud.name },
+    });
+
+    const matchedProposal = await register();
+    expect(expenseEvidenceDetails(matchedProposal, proposal)).toMatchObject({
+      partner: { kind: "registered", id: cloud.id, name: cloud.name },
+    });
+
+    const unmatchedProposal = {
+      ...proposal,
+      rows: proposal.rows.map((row) =>
+        row.field === "partner"
+          ? {
+              ...row,
+              proposed: "架空の発行者",
+              proposedLabel: "架空の発行者",
+              partnerMatch: null,
+            }
+          : row,
+      ),
+    };
+    const unmatchedEvidence = await register();
+    expect(expenseEvidenceDetails(unmatchedEvidence, unmatchedProposal)).toMatchObject({
+      partner: { kind: "candidate", name: "架空の発行者" },
+    });
+
+    const unread = await register();
+    expect(expenseEvidenceDetails(unread, { ...proposal, status: "failed" })).toMatchObject({
+      date: undefined,
+      amount: undefined,
+      partner: { kind: "none" },
+      note: undefined,
+      taxCategoryCode: undefined,
+      registrationNumberPresent: null,
+    });
+  });
 
   async function statementLine(
     wallet: Wallet,
