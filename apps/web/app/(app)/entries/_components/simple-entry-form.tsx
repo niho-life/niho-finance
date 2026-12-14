@@ -4,6 +4,7 @@ import type {
   EntryCandidates,
   EntryFormOptions,
   ExpenseFormOptions,
+  ExpenseWaitDraft,
   ExpenseWaitListRow,
 } from "@niho-finance/db";
 import {
@@ -32,11 +33,13 @@ import { DefaultWalletsButton } from "@/components/wallets/default-wallets-butto
 import { Uploader } from "../../documents/_components/uploader";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
+import { actionHref } from "@/lib/action-center-view";
 import { postSimpleEntryAction } from "../actions";
 import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
 import {
   loadExpenseWaitCandidatesAction,
   registerExpenseWaitFromStatementAction,
+  recordExpenseWaitAction,
   saveExpenseWaitAction,
   undoExpenseWaitMatchAction,
 } from "../../expenses/waiting/actions";
@@ -227,6 +230,8 @@ export function SimpleEntryForm({
   initial,
   linkDocument,
   guidedPayment,
+  waitResolution,
+  returnNext,
   evidenceChoices = [],
   onEvidenceChange,
 }: {
@@ -245,6 +250,8 @@ export function SimpleEntryForm({
   linkDocument?: { id: string; name: string };
   /** The five-route expense screen fixes the payment method chosen above the form. */
   guidedPayment?: GuidedExpensePayment;
+  waitResolution?: Pick<ExpenseWaitDraft, "id" | "documentId" | "updatedAt">;
+  returnNext?: string;
   evidenceChoices?: readonly ExpenseFormOptions["inboxDocuments"][number][];
   onEvidenceChange?: (evidence: ExpenseEvidenceSelection | null) => void;
 }) {
@@ -304,7 +311,9 @@ export function SimpleEntryForm({
       ...draft,
       accountId,
       taxCategoryCode:
-        exempt || !edited.taxCategoryCode ? (tax ?? draft.taxCategoryCode) : draft.taxCategoryCode,
+        (exempt && !waitResolution) || !edited.taxCategoryCode
+          ? (tax ?? draft.taxCategoryCode)
+          : draft.taxCategoryCode,
       segmentId: edited.segmentId ? draft.segmentId : (segment ?? ""),
     };
   }
@@ -443,7 +452,7 @@ export function SimpleEntryForm({
     });
     const amount = evidence.amount === null ? null : BigInt(evidence.amount);
     change({
-      ...(evidence.txnDate ? { entryDate: evidence.txnDate } : {}),
+      ...(evidence.txnDate && !waitResolution ? { entryDate: evidence.txnDate } : {}),
       ...(amount !== null && amount > 0n ? { amount: formatYenInput(amount) } : {}),
       partnerId,
       ...(evidence.description ? { description: evidence.description.slice(0, 200) } : {}),
@@ -494,7 +503,7 @@ export function SimpleEntryForm({
           ? "候補が見つかりました。明細を確認して記録してください"
           : "仕訳はまだ作成せず、明細を待機中にしました",
       );
-      if (!loaded.candidates.length) router.push("/actions?tab=waiting");
+      if (!loaded.candidates.length) router.push("/actions?category=waiting");
     });
   }
 
@@ -631,6 +640,33 @@ export function SimpleEntryForm({
       dueDate: later ? dueDate : "",
       detailLines: details.map(detailValues),
     };
+    const method = guidedPayment?.kind;
+    if (waitResolution && method) {
+      startTransition(async () => {
+        const { id, updatedAt, documentId } = waitResolution;
+        const result = await recordExpenseWaitAction({ id, updatedAt }, method, {
+          ...values,
+          documentId: pendingLink?.id ?? documentId ?? "",
+        });
+        if (!result.ok) {
+          setError(result);
+          return;
+        }
+        toast(`${entryNo(result.data.no)} を記録し、会社明細待ちを終了しました`, {
+          link: result.data.openTradeId
+            ? { href: `/expenses/payables/manual/${result.data.openTradeId}`, label: "支払を開く" }
+            : { href: `/entries/${result.data.id}`, label: "仕訳を開く" },
+        });
+        router.replace(
+          actionHref({
+            category: "waiting",
+            item: `wait:${id}`,
+            ...(returnNext ? { next: returnNext } : {}),
+          }),
+        );
+      });
+      return;
+    }
     startTransition(async () => {
       const result = await postSimpleEntryAction(values, pendingLink?.id);
       if (!result.ok) {
@@ -778,7 +814,8 @@ export function SimpleEntryForm({
           }}
           fiscalYears={options.fiscalYears}
           error={fieldError("entryDate")}
-          periodHint={dateChanged}
+          periodHint={Boolean(waitResolution) || dateChanged}
+          readOnly={Boolean(waitResolution)}
         />
         {later ? (
           <FormField
@@ -1145,7 +1182,7 @@ export function SimpleEntryForm({
           ) : null}
         </div>
       </details>
-      {guidedPayment ? (
+      {guidedPayment && !waitResolution?.documentId ? (
         <section aria-labelledby={`${id}-evidence`} className="flex flex-col gap-2">
           <h2 id={`${id}-evidence`} className="text-[12px] font-bold text-muted">
             証憑
@@ -1241,7 +1278,7 @@ export function SimpleEntryForm({
             </p>
           )}
           <div className="mt-3">
-            <ButtonLink href="/actions?tab=waiting" size="sm" variant="secondary">
+            <ButtonLink href="/actions?category=waiting" size="sm" variant="secondary">
               待機中の経費を開く
             </ButtonLink>
           </div>
@@ -1251,6 +1288,12 @@ export function SimpleEntryForm({
         <div className="flex justify-end border-t border-border pt-4">
           <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
             {pending ? "候補を確認中…" : "候補を確認"}
+          </Button>
+        </div>
+      ) : waitResolution ? (
+        <div className="flex justify-end border-t border-border pt-4">
+          <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
+            {pending ? "記録中…" : "選んだ支払方法で記録する"}
           </Button>
         </div>
       ) : later ? (

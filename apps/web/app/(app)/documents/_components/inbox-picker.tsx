@@ -23,7 +23,7 @@ export interface InboxDocument {
 }
 
 /**
- * 受信箱から選ぶ (13 §9, 取引の詳細): the inbox in a sheet, the documents of the entry's amount
+ * 要対応の証憑から選ぶ (13 §9, 取引の詳細): the inbox in a sheet, the documents of the entry's amount
  * first, each with 「紐づける」. The sheet stays open to link more than one.
  */
 export function InboxPicker({
@@ -80,17 +80,17 @@ export function InboxPicker({
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}>
-        受信箱から選ぶ
+        要対応の証憑から選ぶ
       </Button>
       {open ? (
         <Sheet
           open
           onClose={() => setOpen(false)}
-          title="受信箱から選ぶ"
+          title="要対応の証憑から選ぶ"
           description="この取引と同じ金額の証憑を先に並べています"
         >
           {documents.length === 0 ? (
-            <p className="text-[14px] text-muted">受信箱は空です</p>
+            <p className="text-[14px] text-muted">要対応の証憑はありません</p>
           ) : (
             <ul className="-mx-1 flex flex-col">
               {documents.map((item) => (

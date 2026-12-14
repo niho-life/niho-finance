@@ -91,7 +91,11 @@ export function WaitingExpenseQueue({ rows }: { rows: readonly ExpenseWaitListRo
         </div>
       ) : null}
       {items.map((row) => (
-        <article key={row.id} className="rounded-card border border-border bg-surface p-4">
+        <article
+          key={row.id}
+          id={`wait-${row.id}`}
+          className="rounded-card border border-border bg-surface p-4"
+        >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="break-words text-base font-bold">{row.description}</h2>
@@ -132,7 +136,7 @@ export function WaitingExpenseQueue({ rows }: { rows: readonly ExpenseWaitListRo
           )}
           <div className="mt-4">
             <ButtonLink
-              href={`/record?type=expense&wait=${encodeURIComponent(row.id)}`}
+              href={`/record?type=expense&wait=${encodeURIComponent(row.id)}&payment=company`}
               size="sm"
               variant="secondary"
             >

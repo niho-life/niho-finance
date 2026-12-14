@@ -355,13 +355,17 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
           ),
         };
       case "documents":
-        // 受信箱 of S6: the documents screen is where they are linked or voided.
+        // 要対応 › 記録 shows unresolved evidence.
         return step.state === "done"
           ? {}
           : {
               actions: (
-                <ButtonLink href="/documents" variant="secondary" size="sm">
-                  証憑の受信箱を開く
+                <ButtonLink
+                  href="/actions?category=record&source=document"
+                  variant="secondary"
+                  size="sm"
+                >
+                  証憑の要対応を開く
                 </ButtonLink>
               ),
             };
@@ -371,7 +375,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
           ? {}
           : {
               actions: (
-                <ButtonLink href="/statements" variant="secondary" size="sm">
+                <ButtonLink href="/actions?source=statement" variant="secondary" size="sm">
                   明細を片付ける
                 </ButtonLink>
               ),

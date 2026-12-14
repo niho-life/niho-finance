@@ -8,7 +8,8 @@ import {
 import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  countInboxDocuments,
+  countPendingWalletTransactions,
+  fromDbDate,
   cancelYearEnd,
   closeFiscalYearThrough,
   closeYear,
@@ -37,6 +38,7 @@ import {
   voidYearEndEntry,
   type SimpleEntryFormInput,
 } from "../src";
+import { countActionEvidence } from "../src/documents";
 import { hasTestDatabase } from "./support/database";
 import { rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
@@ -495,11 +497,9 @@ describe.skipIf(!hasTestDatabase)("year-end closing (決算)", () => {
     expect((audit[2]?.after as Record<string, unknown>).accruals).toBeNull();
 
     const checklist = await loadYearEndChecklist(prisma, year.id, { today });
-    // Steps 1 and 2 are S5's pending lines and S6's inbox, shared by the whole test database.
-    const inbox = await countInboxDocuments(prisma);
-    const pending = await prisma.walletTransaction.count({
-      where: { status: "pending", txnDate: { lte: year.endDate } },
-    });
+    // Steps 1 and 2 share the action center eligibility. The close limits statement dates.
+    const inbox = await countActionEvidence(prisma);
+    const pending = await countPendingWalletTransactions(prisma, fromDbDate(year.endDate));
     expect(checklist.steps.map((step) => [step.no, step.state])).toEqual([
       [1, pending === 0 ? "done" : "todo"],
       [2, inbox === 0 ? "done" : "todo"],

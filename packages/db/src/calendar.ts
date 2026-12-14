@@ -13,7 +13,6 @@ import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { DEADLINE_WINDOW_DAYS } from "./reports-query";
 import { getCompany, listFiscalYears, type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -446,6 +445,8 @@ export async function markCalendarItemsNotified(
 // The calendar screen (24): the list, 完了にする / 未完了に戻す
 // ---------------------------------------------------------------------------
 
+export const DEADLINE_WINDOW_DAYS = 7;
+
 /** A deadline as the calendar screen shows it. */
 export interface CalendarListItem {
   id: string;
@@ -475,7 +476,9 @@ export interface CalendarGroup {
  * A payment deadline a pay run added (22 §7.1): no fiscal year, a `payroll.` rule key of a payment.
  * The 賞与支払届 a bonus run adds (`payroll.bonus_report.*`, §10.4) is a filing: completed here.
  */
-function isPayrollItem(row: Pick<CalendarItem, "fiscalYearId" | "ruleKey">): boolean {
+export function isPayrollCalendarItem(
+  row: Pick<CalendarItem, "fiscalYearId" | "ruleKey">,
+): boolean {
   return row.fiscalYearId === null && paymentCategoryOfRuleKey(row.ruleKey ?? "") !== null;
 }
 
@@ -488,7 +491,7 @@ function toListItem(row: CalendarItem): CalendarListItem {
     dueDate: fromDbDate(row.dueDate),
     completedAt: row.completedAt,
     completedBy: row.completedBy,
-    managedBy: isPayrollItem(row) ? "payroll" : "calendar",
+    managedBy: isPayrollCalendarItem(row) ? "payroll" : "calendar",
   };
 }
 
@@ -569,7 +572,7 @@ async function setCalendarItemCompleted(
     if (!row) throw new SettingsError(CALENDAR_ITEM_NOT_FOUND);
     // A payroll payment is completed by registering it on the payroll screen, which posts the
     // entry (22 §7): completing or reopening it here would put the schedule and the ledger apart.
-    if (isPayrollItem(row)) {
+    if (isPayrollCalendarItem(row)) {
       throw new SettingsError(`「${row.title}」は給与の画面で納付を記録します`);
     }
     // Already so (another tab, a second click): nothing to write, nothing to log.

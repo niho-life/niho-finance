@@ -49,6 +49,7 @@ export function DateField({
   error,
   help,
   periodHint = true,
+  readOnly = false,
 }: {
   id: string;
   value: string;
@@ -63,6 +64,7 @@ export function DateField({
    * server says why when the entry is sent (11 §4).
    */
   periodHint?: boolean;
+  readOnly?: boolean;
 }) {
   const problem = error || !periodHint ? null : dateProblem(value, fiscalYears);
   return (
@@ -71,6 +73,7 @@ export function DateField({
         id={id}
         type="date"
         required
+        readOnly={readOnly}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value as CalendarDate | "")}
       />

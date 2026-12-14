@@ -17,6 +17,7 @@ import {
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Form from "next/form";
+import { redirect } from "next/navigation";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -106,7 +107,9 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     registered: registeredParam,
     counterpart: counterpartParam,
     document: documentParam,
+    payment,
     wait: waitParam,
+    returnNext: returnNextParam,
     template: templateParam,
   } = await searchParams;
   const prisma = await db();
@@ -167,6 +170,12 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   const waitId = queryText(waitParam, 64);
   const waitDraft =
     entryType === "expense" && waitId ? await getExpenseWaitDraft(prisma, waitId) : null;
+  if (waitParam !== undefined && !waitDraft) redirect("/actions?category=waiting");
+  const returnNextCandidate = queryText(returnNextParam, 96);
+  const returnNext =
+    returnNextCandidate && /^wait:[a-zA-Z0-9_-]{1,64}$/u.test(returnNextCandidate)
+      ? returnNextCandidate
+      : undefined;
   if (waitDraft) {
     initial.entryDate = waitDraft.form.entryDate;
     initial.amount = formatYenInput(BigInt(waitDraft.form.amount));
@@ -239,16 +248,22 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     <>
       <PageHeader
         title={entryType === "expense" ? "経費を記録" : "取引の登録"}
-        back={{ href: "/entries", label: "取引" }}
-      />
-      <EntryTypeSwitch
-        current={entryType}
-        aside={
-          templates.length > 0 ? (
-            <TemplatePicker templates={templates} current={template?.recurringItemId ?? null} />
-          ) : undefined
+        back={
+          waitDraft
+            ? { href: "/actions?category=waiting", label: "待機中" }
+            : { href: "/entries", label: "取引" }
         }
       />
+      {waitDraft ? null : (
+        <EntryTypeSwitch
+          current={entryType}
+          aside={
+            templates.length > 0 ? (
+              <TemplatePicker templates={templates} current={template?.recurringItemId ?? null} />
+            ) : undefined
+          }
+        />
+      )}
       {entryType === "voucher" ? (
         <VoucherForm
           key={dateParam ?? "voucher"}
@@ -276,6 +291,10 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           sourceEvidence={sourceEvidence}
           defaultClaimantId={defaultClaimantId}
           waitDraft={waitDraft}
+          returnNext={returnNext}
+          initialPayment={
+            payment === "company" || payment === "cash" || payment === "owner" ? payment : null
+          }
         />
       ) : (
         <SimpleEntryForm

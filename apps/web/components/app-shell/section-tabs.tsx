@@ -6,15 +6,7 @@ type SectionTab = { key: string; label: string; href: string };
 const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
   actions: {
     label: "要対応の種類",
-    items: [
-      { key: "statements", label: "明細", href: "/actions?tab=record" },
-      {
-        key: "documents",
-        label: "証憑",
-        href: "/actions?tab=record&source=documents",
-      },
-      { key: "waiting", label: "待機中", href: "/actions?tab=waiting" },
-    ],
+    items: [{ key: "all", label: "要対応に戻る", href: "/actions" }],
   },
   books: {
     label: "帳簿の種類",

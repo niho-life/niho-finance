@@ -10,7 +10,7 @@ const INCOME: CreateItem = { label: "売上・収入", href: "/record?type=incom
 const INVOICE: CreateItem = { label: "請求書・見積書", href: "/sales/invoices/new" };
 const EVIDENCE: CreateItem = {
   label: "証憑を預ける",
-  href: "/actions?tab=record&source=documents",
+  href: "/actions?upload=1",
 };
 const TRANSFER: CreateItem = { label: "振替・伝票", href: "/record?type=transfer" };
 const DESKTOP_ITEMS: readonly CreateItem[] = [EXPENSE, INCOME, INVOICE, EVIDENCE, TRANSFER];

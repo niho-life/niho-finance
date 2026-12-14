@@ -1179,6 +1179,15 @@ export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
   ],
 };
 
+/** Unsorted or unlinked evidence that is not already assigned to a waiting expense. */
+export const ACTION_EVIDENCE_WHERE: Prisma.DocumentWhereInput = {
+  AND: [DOCUMENT_INBOX_WHERE, { expenseWaits: { none: { status: "waiting" } } }],
+};
+
+export function countActionEvidence(db: Db): Promise<number> {
+  return db.document.count({ where: ACTION_EVIDENCE_WHERE });
+}
+
 function containsText(text: string) {
   return { contains: text, mode: "insensitive" as const };
 }

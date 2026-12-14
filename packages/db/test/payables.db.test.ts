@@ -20,7 +20,7 @@ import {
   listPayablesForCashflow,
   loadCashflowInputs,
   loadDocumentPayableStatus,
-  loadHomeTodos,
+  loadActionCenter,
   loadPayableCandidates,
   loadPayableFormOptions,
   loadPayableHistory,
@@ -873,26 +873,24 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
       label,
     });
 
-    // The home: due within 7 days (or overdue: warn). Counted against the list's numbers.
-    const expectTodo = async (today: CalendarDate) => {
+    const expectAction = async (today: CalendarDate) => {
       const summary = (await listPayables(prisma, {}, 1, { today })).summary;
       const due = await countPayablesDue(prisma, { today });
       expect(due.count).toBe(summary.dueSoon.count + summary.overdue.count);
-      expect(due.overdueCount).toBe(summary.overdue.count);
-      const todo = (await loadHomeTodos(prisma, today)).find((row) => row.key === "payables-due");
-      return { due, todo };
+      const { items } = await loadActionCenter(prisma, today);
+      expect(items.filter((row) => row.key.startsWith("payable:"))).toHaveLength(due.count);
+      const action = items.find((row) => row.key === `payable:${document.id}`);
+      return { due, action };
     };
-    const soon = await expectTodo("2056-12-14");
-    expect(soon.due.count).toBeGreaterThanOrEqual(1);
-    expect(soon.todo).toMatchObject({
-      badge: String(soon.due.count),
-      label: "7 日以内に支払う請求",
-      href: "/payables",
-      tone: soon.due.overdueCount > 0 ? "warn" : "count",
+    expect((await expectAction("2056-12-14")).action).toMatchObject({
+      category: "payment",
+      dueDate: "2056-12-20",
+      amount: -66_000n,
+      href: `/expenses/payables/${document.id}`,
     });
-    const late = await expectTodo("2056-12-21");
+    const late = await expectAction("2056-12-21");
     expect(late.due.overdueCount).toBeGreaterThanOrEqual(1);
-    expect(late.todo?.tone).toBe("warn");
+    expect(late.action).toBeDefined();
 
     // Paid: out of the forecast and the home.
     await payPayable(
@@ -902,7 +900,7 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
       options,
     );
     expect((await listPayablesForCashflow(prisma)).some((row) => row.label === label)).toBe(false);
-    expect((await expectTodo("2056-12-21")).due.count).toBe(late.due.count - 1);
+    expect((await expectAction("2056-12-21")).due.count).toBe(late.due.count - 1);
   });
 
   it("moves the payable with a replaced document and keeps its history", async () => {

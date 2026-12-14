@@ -2,9 +2,7 @@ import {
   getCompany,
   getPrismaClient,
   getSetupProgress,
-  countInboxDocuments,
-  countPendingWalletTransactions,
-  loadHomeTodos,
+  loadActionCenter,
   loadCurrentFiscalYear,
   todayInJapan,
   type PrismaClient,
@@ -24,20 +22,10 @@ export async function db(): Promise<PrismaClient> {
 
 export const loadSetupProgress = cache(async () => getSetupProgress(await db()));
 
-/** Shared for the app shell's badge and the home summary during one request. */
-export const loadHomeActionItems = cache(async (today: ReturnType<typeof todayInJapan>) =>
-  loadHomeTodos(await db(), today),
+/** A request shares one action collection across the shell, home and action center. */
+export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) =>
+  loadActionCenter(await db(), today),
 );
-
-/** Count the two action lists currently bundled under 要対応 (statements and unlinked evidence). */
-export const loadActionBadgeCount = cache(async () => {
-  const prisma = await db();
-  const [statements, evidence] = await Promise.all([
-    countPendingWalletTransactions(prisma),
-    countInboxDocuments(prisma),
-  ]);
-  return statements + evidence;
-});
 
 /** The app needs the setup's steps 1–3 (事業所・会計期間・勘定科目); otherwise the wizard opens. */
 export async function requireSetupReady(): Promise<void> {

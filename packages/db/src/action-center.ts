@@ -1,0 +1,631 @@
+import {
+  addDays,
+  daysBetween,
+  DOCUMENT_KIND_LABELS,
+  PAYABLE_DUE_SOON_DAYS,
+  type CalendarDate,
+} from "@niho-finance/ledger";
+import type { Db } from "./audit";
+import { DEADLINE_WINDOW_DAYS, isPayrollCalendarItem } from "./calendar";
+import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
+import { ACTION_EVIDENCE_WHERE } from "./documents";
+import { listExpenseWaits } from "./expense-waits";
+import { listActionInvoices } from "./invoices";
+import { listManualOpenTrades } from "./manual-trades";
+import { listDuePayables } from "./payables";
+import { loadReadingStates, type ReadingState } from "./reading";
+import { listDueRecurringInvoices } from "./recurring-invoices";
+import { listDueRecurringOccurrences } from "./recurring-post";
+import { listStatementDeposits, matchesDepositPartner } from "./statement-deposits";
+
+import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
+
+export const ACTION_CATEGORY_LABELS = {
+  record: "記録",
+  sales: "請求・入金",
+  payment: "支払",
+  deadline: "期限",
+} as const;
+
+export type ActionCategory = keyof typeof ACTION_CATEGORY_LABELS;
+
+type ActionKind =
+  | "statement"
+  | "document"
+  | "receivedInvoice"
+  | "deposit"
+  | "invoice"
+  | "payment"
+  | "deadline"
+  | "problem"
+  | "waiting";
+
+export interface ActionItem {
+  key: string;
+  category: ActionCategory;
+  kind: ActionKind;
+  date: CalendarDate | null;
+  dueDate?: CalendarDate | null;
+  title: string;
+  partner?: string | null | undefined;
+  detail?: string | null;
+  status: string;
+  tone?: "ok" | "warn" | "danger";
+  amount?: bigint | null;
+  label: string;
+  href?: string;
+  statementId?: string;
+  documentId?: string;
+  waitId?: string;
+  calendarId?: string;
+  walletId?: string;
+  canRecordReceipt?: boolean;
+  evidence?: EvidenceCandidate[];
+}
+
+interface NamedAmount {
+  id: string;
+  date: CalendarDate | null;
+  amount: bigint | null;
+  partner: string | null;
+}
+
+interface EvidenceCandidate {
+  id: string;
+  date: CalendarDate;
+  amount: bigint;
+  title: string | null;
+  partner: string | null;
+  samePartner: boolean;
+  days: number;
+}
+
+function normalizedPartner(name: string | null) {
+  return name?.normalize("NFKC").trim().replace(/\s+/gu, " ") ?? "";
+}
+
+/** The two sides are unique within the entire candidate graph, before filtering the list. */
+export function matchActionEvidence<T extends NamedAmount & { title: string | null }>(
+  statements: readonly NamedAmount[],
+  documents: readonly T[],
+) {
+  const amounts = new Map<bigint, T[]>();
+  for (const document of documents) {
+    if (document.amount === null || document.amount <= 0n || !document.date) continue;
+    const bucket = amounts.get(document.amount) ?? [];
+    bucket.push(document);
+    amounts.set(document.amount, bucket);
+  }
+  const candidates = new Map<string, EvidenceCandidate[]>();
+  const linksPerDocument = new Map<string, number>();
+  for (const line of statements) {
+    const date = line.date;
+    if (line.amount === null || line.amount === 0n || !date) continue;
+    const amount = line.amount < 0n ? -line.amount : line.amount;
+    const name = normalizedPartner(line.partner);
+    const matches = (amounts.get(amount) ?? [])
+      .flatMap((document) => {
+        if (!document.date) return [];
+        const days = Math.abs(daysBetween(date, document.date));
+        if (days > 7) return [];
+        if (days <= 3)
+          linksPerDocument.set(document.id, (linksPerDocument.get(document.id) ?? 0) + 1);
+        return [
+          {
+            id: document.id,
+            date: document.date,
+            amount,
+            title: document.title,
+            partner: document.partner,
+            samePartner: name !== "" && name === normalizedPartner(document.partner),
+            days,
+          },
+        ];
+      })
+      .sort(
+        (a, b) =>
+          Number(a.days > 3) - Number(b.days > 3) ||
+          Number(b.samePartner) - Number(a.samePartner) ||
+          a.days - b.days ||
+          a.id.localeCompare(b.id),
+      );
+    if (matches.length) candidates.set(line.id, matches);
+  }
+  const pairs = new Map<string, EvidenceCandidate>();
+  for (const [line, options] of candidates) {
+    const regular = options.filter((option) => option.days <= 3);
+    const only = regular[0];
+    if (regular.length === 1 && only && linksPerDocument.get(only.id) === 1) pairs.set(line, only);
+  }
+  return { candidates, pairs };
+}
+
+export function summarizeActionItems(items: readonly ActionItem[]) {
+  const counts: Record<ActionCategory, number> = { record: 0, sales: 0, payment: 0, deadline: 0 };
+  for (const item of items) counts[item.category] += 1;
+  return { total: items.length, counts, urgent: items.slice(0, 3) };
+}
+
+function compareActionItems(a: ActionItem, b: ActionItem) {
+  if (a.dueDate !== b.dueDate) {
+    if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+    if (a.dueDate || b.dueDate) return a.dueDate ? -1 : 1;
+  }
+  return (b.date ?? "").localeCompare(a.date ?? "") || a.key.localeCompare(b.key);
+}
+
+const READING_LABELS: Record<ReadingState, string> = {
+  awaiting_original: "原本の保存待ち",
+  queued: "読み取り準備中",
+  reading: "読み取り中",
+  proposed: "読み取り済み",
+  needs_review: "読み取りを要確認",
+  failed: "読み取れませんでした",
+  saved: "読み取り済み",
+};
+
+export async function loadActionCenter(db: Db, today: CalendarDate) {
+  const soon = addDays(today, PAYABLE_DUE_SOON_DAYS);
+  const [
+    lines,
+    documents,
+    waits,
+    deposits,
+    invoices,
+    payables,
+    manualSales,
+    manualPayments,
+    claims,
+    deadlines,
+    wallets,
+    recurringInvoices,
+    recurringEntries,
+  ] = await Promise.all([
+    db.walletTransaction.findMany({
+      where: PENDING_STATEMENT_WORK_WHERE,
+      select: {
+        id: true,
+        txnDate: true,
+        amount: true,
+        descriptionRaw: true,
+        counterpartyRaw: true,
+        walletId: true,
+        wallet: { select: { name: true } },
+        _count: {
+          select: { documentLinks: { where: { document: { status: { not: "voided" } } } } },
+        },
+      },
+    }),
+    db.document.findMany({
+      where: ACTION_EVIDENCE_WHERE,
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        txnDate: true,
+        amount: true,
+        partnerName: true,
+        partner: { select: { name: true } },
+        originalName: true,
+        uploadedAt: true,
+        note: true,
+        payableDueDate: true,
+        payableEntry: { select: { status: true } },
+        emailReception: { select: { needsOriginal: true } },
+      },
+    }),
+    listExpenseWaits(db, { limit: null }),
+    listStatementDeposits(db, {}),
+    listActionInvoices(db, today),
+    listDuePayables(db, today),
+    listManualOpenTrades(db, "receivable", { status: "late", today }),
+    listManualOpenTrades(db, "payable"),
+    db.expenseClaim.findMany({
+      where: { status: "submitted", journalEntry: { status: "posted" } },
+      select: {
+        id: true,
+        spentOn: true,
+        description: true,
+        amount: true,
+        documentId: true,
+        claimant: { select: { id: true, name: true, email: true } },
+        partner: { select: { name: true } },
+        account: { select: { name: true } },
+      },
+    }),
+    db.calendarItem.findMany({
+      where: {
+        completedAt: null,
+        dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) },
+      },
+      select: {
+        id: true,
+        title: true,
+        dueDate: true,
+        note: true,
+        fiscalYearId: true,
+        ruleKey: true,
+      },
+    }),
+    db.wallet.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        bankApiStatus: true,
+        importBatches: {
+          take: 1,
+          orderBy: [{ executedAt: "desc" }, { id: "desc" }],
+          select: { id: true, error: true, executedAt: true },
+        },
+      },
+    }),
+    listDueRecurringInvoices(db, { today }),
+    listDueRecurringOccurrences(db, today),
+  ]);
+  const waitingLines = new Map<string, typeof waits>();
+  for (const row of waits) {
+    for (const candidate of row.candidates) {
+      const options = waitingLines.get(candidate.id) ?? [];
+      options.push(row);
+      waitingLines.set(candidate.id, options);
+    }
+  }
+  const states = await loadReadingStates(
+    db,
+    documents.map((document) => document.id),
+  );
+
+  const invoiceTargets = invoices.filter((invoice) => (invoice.balance ?? 0n) > 0n);
+  const matchedDeposits = new Map(
+    deposits.flatMap((deposit) => {
+      // The existing deposit review makes the final choice of receivables and revalidates the balance.
+      const target =
+        invoiceTargets.find((invoice) => matchesDepositPartner(deposit, invoice.partnerName)) ??
+        manualSales.find((trade) => matchesDepositPartner(deposit, trade.partner.name));
+      const partial = deposit.remaining < deposit.amount;
+      return target || partial
+        ? [
+            [
+              deposit.id,
+              {
+                ...deposit,
+                partial,
+                target: target?.id,
+              },
+            ] as const,
+          ]
+        : [];
+    }),
+  );
+
+  const { candidates, pairs } = matchActionEvidence(
+    lines
+      .filter(
+        (line) =>
+          !line._count.documentLinks && !matchedDeposits.has(line.id) && !waitingLines.has(line.id),
+      )
+      .map((line) => ({
+        ...line,
+        date: fromDbDate(line.txnDate),
+        partner: line.counterpartyRaw,
+      })),
+    documents
+      .filter(
+        (doc) =>
+          doc.status === "inbox" &&
+          doc.kind !== "invoice_in" &&
+          doc.payableEntry?.status !== "posted" &&
+          states.get(doc.id) !== "awaiting_original",
+      )
+      .map((doc) => ({
+        id: doc.id,
+        date: fromDbDateOrNull(doc.txnDate),
+        amount: doc.amount,
+        title: doc.originalName,
+        partner: doc.partner?.name ?? doc.partnerName,
+      })),
+  );
+  const pairedDocuments = new Set([...pairs.values()].map((pair) => pair.id));
+  const candidateDocuments = new Set(
+    [...candidates.values()].flatMap((options) => options.map((item) => item.id)),
+  );
+  const items: ActionItem[] = [];
+  for (const line of lines) {
+    if (matchedDeposits.has(line.id)) continue;
+    const pair = pairs.get(line.id);
+    const waitsForLine = waitingLines.get(line.id) ?? [];
+    const wait = waitsForLine.length === 1 ? waitsForLine[0] : undefined;
+    items.push({
+      key: `statement:${line.id}`,
+      kind: "statement",
+      category: "record",
+      date: fromDbDate(line.txnDate),
+      title: line.descriptionRaw,
+      partner: line.counterpartyRaw,
+      detail: line.wallet.name,
+      amount: line.amount,
+      status: waitsForLine.length
+        ? "待機中の経費に一致する明細"
+        : pair
+          ? "領収書と明細がそろっています"
+          : candidates.has(line.id)
+            ? "証憑の候補を確認"
+            : line._count.documentLinks
+              ? "証憑あり"
+              : line.amount < 0n
+                ? "証憑なし"
+                : "未処理",
+      ...(pair || waitsForLine.length ? { tone: "ok" } : {}),
+      label: waitsForLine.length ? "照合を確認" : pair ? "組み合わせを確認" : "記録",
+      statementId: line.id,
+      walletId: line.walletId,
+      ...(pair ? { documentId: pair.id } : {}),
+      ...(wait ? { waitId: wait.id } : {}),
+      ...(waitsForLine.length
+        ? { href: wait ? `/expenses/waiting#wait-${wait.id}` : "/expenses/waiting" }
+        : {}),
+      evidence: candidates.get(line.id) ?? [],
+    });
+  }
+  for (const document of documents) {
+    if (pairedDocuments.has(document.id)) continue;
+    const state = states.get(document.id);
+    const date = fromDbDateOrNull(document.txnDate);
+    const receive = document.kind === "invoice_in";
+    const canSetPayable =
+      receive &&
+      document.status === "inbox" &&
+      !document.emailReception?.needsOriginal &&
+      document.payableEntry?.status !== "posted" &&
+      state !== "failed" &&
+      state !== "needs_review";
+    const needsInput =
+      !date || document.amount === null || !(document.partner || document.partnerName);
+    const isReading = state === "queued" || state === "reading";
+    items.push({
+      key: `document:${document.id}`,
+      kind: receive ? "receivedInvoice" : "document",
+      category: "record",
+      date: date ?? todayInJapan(document.uploadedAt),
+      title: document.note || document.originalName || DOCUMENT_KIND_LABELS[document.kind],
+      partner: document.partner?.name ?? document.partnerName,
+      detail: document.emailReception ? "メールで受信" : null,
+      status: candidateDocuments.has(document.id)
+        ? "明細の候補を確認"
+        : state
+          ? READING_LABELS[state]
+          : needsInput
+            ? "未整理"
+            : "未紐づけ",
+      ...(state === "failed" || state === "needs_review" ? { tone: "warn" } : {}),
+      ...(receive ? { dueDate: fromDbDateOrNull(document.payableDueDate) } : {}),
+      amount:
+        document.amount !== null && (receive || document.kind === "receipt")
+          ? -document.amount
+          : document.amount,
+      label: canSetPayable
+        ? "未払として登録"
+        : state === "awaiting_original"
+          ? "原本を確認"
+          : !isReading && (needsInput || state === "failed" || state === "needs_review")
+            ? "開いて入力"
+            : "証憑を確認",
+      href: canSetPayable
+        ? `/expenses/payables/new?document=${document.id}`
+        : `/books/evidence/${document.id}`,
+      documentId: document.id,
+      canRecordReceipt:
+        document.kind === "receipt" &&
+        document.status === "inbox" &&
+        (!needsInput || state === "proposed") &&
+        !candidateDocuments.has(document.id) &&
+        !isReading &&
+        state !== "awaiting_original" &&
+        state !== "failed" &&
+        state !== "needs_review",
+    });
+  }
+  const pendingIds = new Set(lines.map((line) => line.id));
+  for (const deposit of matchedDeposits.values()) {
+    items.push({
+      key: `deposit:${deposit.id}`,
+      kind: "deposit",
+      category: "sales",
+      date: deposit.date,
+      title: deposit.description,
+      partner: deposit.counterparty,
+      detail: deposit.walletName,
+      walletId: deposit.walletId,
+      amount: deposit.remaining,
+      ...(pendingIds.has(deposit.id) ? { statementId: deposit.id } : {}),
+      status: deposit.partial ? "一部照合" : "売掛金の入金候補",
+      label: "入金に充てる",
+      href: `/sales/invoices/apply?statement=${deposit.id}&from=receivables${deposit.target ? `&target=${deposit.target}` : ""}`,
+    });
+  }
+  for (const invoice of invoices) {
+    const draft = invoice.docType === "invoice" && invoice.status === "draft";
+    const unsent = (invoice.status === "issued" || invoice.status === "paid") && !invoice.sentAt;
+    const overdue = invoice.overdue && (invoice.balance ?? 0n) > 0n;
+    if (!draft && !unsent && !overdue) continue;
+    const href = `/sales/invoices/${invoice.id}`;
+    items.push({
+      key: `invoice:${invoice.id}`,
+      kind: "invoice",
+      category: "sales",
+      date: invoice.issueDate,
+      dueDate: draft
+        ? null
+        : invoice.docType === "invoice" && invoice.status !== "paid"
+          ? invoice.dueDate
+          : null,
+      title: invoice.title || (draft ? "請求書の下書き" : invoice.number),
+      partner: invoice.partnerName,
+      detail: draft ? null : invoice.number,
+      amount: overdue ? invoice.balance : invoice.total,
+      status: overdue
+        ? unsent
+          ? "期限超過・送付待ち"
+          : "入金期限超過"
+        : draft
+          ? "下書き"
+          : "送付待ち",
+      label: draft ? "発行内容を確認" : unsent ? "送付を確認" : "入金を確認",
+      href: draft
+        ? `${href}/edit`
+        : unsent
+          ? `${href}#invoice-sending`
+          : `/sales?tab=receivables&view=statements&target=${invoice.id}`,
+    });
+  }
+  for (const payable of payables) {
+    items.push({
+      key: `payable:${payable.documentId}`,
+      kind: "payment",
+      category: "payment",
+      date: payable.invoiceDate,
+      dueDate: payable.dueDate,
+      title: payable.title,
+      partner: payable.partnerName,
+      amount: -payable.remaining,
+      status: payable.paid > 0n ? "一部支払" : "支払予定",
+      label: "支払を確認",
+      href: `/expenses/payables/${payable.documentId}`,
+    });
+  }
+  for (const [category, trades] of [
+    ["sales", manualSales],
+    ["payment", manualPayments],
+  ] as const) {
+    for (const trade of trades) {
+      const dueDate = fromDbDate(trade.dueDate);
+      if (dueDate > soon || trade.journalEntry.status !== "posted") continue;
+      const sale = category === "sales";
+      items.push({
+        key: `trade:${trade.id}`,
+        kind: sale ? "invoice" : "payment",
+        category,
+        date: fromDbDate(trade.journalEntry.entryDate),
+        dueDate,
+        title: trade.journalEntry.description,
+        partner: trade.partner.name,
+        amount: sale ? trade.balance : -trade.balance,
+        status: sale ? "入金期限超過" : "支払予定",
+        label: sale ? "入金を確認" : "支払を確認",
+        href: sale
+          ? `/sales/receivables/manual/${trade.id}`
+          : `/expenses/payables/manual/${trade.id}`,
+      });
+    }
+  }
+  for (const claim of claims) {
+    items.push({
+      key: `claim:${claim.id}`,
+      kind: "payment",
+      category: "payment",
+      date: fromDbDate(claim.spentOn),
+      title: claim.description,
+      partner: claim.partner?.name,
+      detail: claim.claimant.name ?? claim.claimant.email,
+      amount: -claim.amount,
+      status: "立替未精算",
+      label: "精算を記録",
+      href: `/expenses?tab=claims#claimant-${claim.claimant.id}`,
+    });
+  }
+  for (const item of deadlines) {
+    const dueDate = fromDbDate(item.dueDate);
+    const payroll = isPayrollCalendarItem(item);
+    items.push({
+      key: `deadline:${item.id}`,
+      kind: "deadline",
+      category: "deadline",
+      date: dueDate,
+      dueDate,
+      title: item.title,
+      detail: item.note,
+      status: "未完了",
+      label: payroll ? "給与を開く" : "完了にする",
+      ...(payroll ? { href: "/payroll" } : { calendarId: item.id, href: "/closing?tab=deadlines" }),
+    });
+  }
+  for (const wallet of wallets) {
+    if (wallet.kind === "bank" && wallet.bankApiStatus === "reauth_required") {
+      items.push({
+        key: `bank:${wallet.id}`,
+        kind: "problem",
+        category: "record",
+        date: null,
+        title: wallet.name,
+        status: "銀行との再接続が必要",
+        tone: "warn",
+        label: "再接続する",
+        href: `/settings/wallets/${wallet.id}/bank`,
+      });
+    }
+    const latest = wallet.importBatches[0];
+    if (latest?.error) {
+      items.push({
+        key: `import:${latest.id}`,
+        kind: "problem",
+        category: "record",
+        date: todayInJapan(latest.executedAt),
+        title: wallet.name,
+        detail: latest.error,
+        status: "明細の取込エラー",
+        tone: "warn",
+        label: "エラーを確認",
+        href: `/books/statements/imports/${latest.id}`,
+      });
+    }
+  }
+  for (const item of recurringInvoices) {
+    items.push({
+      key: `recurring-invoice:${item.key}`,
+      kind: "invoice",
+      category: "sales",
+      date: item.date,
+      dueDate: item.date,
+      title: item.title || item.name,
+      partner: item.partnerName,
+      amount: item.total,
+      status: "定期請求を作成",
+      label: "下書きを作成",
+      href: "/sales/invoices/recurring/due",
+    });
+  }
+  for (const item of recurringEntries) {
+    items.push({
+      key: `recurring-entry:${item.key}`,
+      kind: "statement",
+      category: "record",
+      date: item.date,
+      dueDate: item.date,
+      title: item.name,
+      detail: item.walletName,
+      amount: item.type === "expense" ? -item.amount : item.amount,
+      status: "定期取引を登録",
+      label: "登録内容を確認",
+      href: "/settings/recurring/due",
+    });
+  }
+  items.sort(compareActionItems);
+  const waiting: ActionItem[] = waits.map((wait) => ({
+    key: `wait:${wait.id}`,
+    kind: "waiting",
+    category: "record",
+    date: wait.spentOn,
+    title: wait.description,
+    partner: wait.partnerName,
+    detail: wait.walletName,
+    amount: -BigInt(wait.amount),
+    status: wait.candidates.length ? "照合候補あり" : "明細待ち",
+    label: "今すぐ記録",
+    href: `/record?type=expense&wait=${wait.id}`,
+    walletId: wait.walletId,
+    waitId: wait.id,
+  }));
+  return { items, waiting, ...summarizeActionItems(items) };
+}

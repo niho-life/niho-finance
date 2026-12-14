@@ -240,7 +240,7 @@ function stepText(key: FirstMonthStepKey, facts: FirstMonthFacts): StepText {
     case "recurring":
       return {
         title: "定期取引の登録（家賃・役員報酬）",
-        description: "家賃や役員報酬など毎月の支払いを登録すると、予定日に「やること」に出ます",
+        description: "家賃や役員報酬など毎月の支払いを登録すると、予定日に「要対応」の記録に出ます",
         href: "/settings/recurring",
         cta: "登録する",
       };

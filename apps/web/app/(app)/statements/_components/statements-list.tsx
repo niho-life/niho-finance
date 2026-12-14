@@ -33,6 +33,7 @@ import {
   amountOf,
   buildLookups,
   initialDraft,
+  transferInput,
   primaryPlan,
   registerInput,
   reversalDateOf,
@@ -256,23 +257,13 @@ export function StatementsList({
     draft: RowDraft,
     input: { counterpart: string; fee: string },
   ) {
-    const fromRule =
-      !draft.edited &&
-      row.suggestion?.source === "rule" &&
-      row.suggestion.mode === "transfer" &&
-      (input.counterpart === draft.counterpart ||
-        input.counterpart === `wallet:${draft.transferToWalletId}`);
     const alsoHide = input.counterpart.startsWith("txn:")
       ? [input.counterpart.slice("txn:".length)]
       : [];
     settle(
       row,
       () =>
-        transferStatementAction(row.id, {
-          counterpart: input.counterpart,
-          fee: input.fee,
-          ruleId: fromRule ? (row.suggestion?.ruleId ?? "") : "",
-        }),
+        transferStatementAction(row.id, transferInput(row, draft, input.counterpart, input.fee)),
       transferred,
       alsoHide,
     );

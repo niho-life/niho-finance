@@ -342,7 +342,7 @@ export async function loadSimpleEntryContext(
 
 export type PostedSimpleEntry = StoredJournalEntry & { openTradeId?: string };
 
-async function lockAvailableEvidence(tx: Tx, documentId: string): Promise<void> {
+export async function lockAvailableEvidence(tx: Tx, documentId: string): Promise<void> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "document" WHERE "id" = ${documentId} FOR UPDATE`;
   const evidence = locked.length

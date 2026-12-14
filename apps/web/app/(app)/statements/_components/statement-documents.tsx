@@ -186,11 +186,11 @@ export function StatementDocumentsSheet({
 
       <section aria-labelledby="statement-documents-inbox" className="mt-5">
         <h3 id="statement-documents-inbox" className="mb-1 text-[13px] font-bold text-muted">
-          受信箱から選ぶ
+          要対応の証憑から選ぶ
         </h3>
         <p className="mb-1 text-[12px] text-muted">同じ金額・近い日付の証憑を先に並べます</p>
         {view && view.inbox.length === 0 ? (
-          <p className="py-2 text-[13px] text-muted">受信箱に証憑はありません</p>
+          <p className="py-2 text-[13px] text-muted">要対応の証憑はありません</p>
         ) : (
           <ul>
             {view?.inbox.map((item) => (
@@ -242,7 +242,7 @@ export function StatementDocumentsSheet({
       >
         <p>
           「{unlinking?.title}
-          」とこの明細の紐づけを外します。証憑は残り、ほかに紐づけがなければ受信箱に戻ります。
+          」とこの明細の紐づけを外します。証憑は残り、ほかに紐づけがなければ要対応に戻ります。
         </p>
       </ConfirmDialog>
     </Sheet>

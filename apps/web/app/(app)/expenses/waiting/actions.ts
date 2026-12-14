@@ -5,6 +5,8 @@ import {
   getPrismaClient,
   loadExpenseWaitCandidates,
   registerExpenseWaitFromStatement,
+  recordExpenseWait,
+  type SimpleEntryFormInput,
   saveExpenseWait,
   undoExpenseWaitMatch,
 } from "@niho-finance/db";
@@ -68,6 +70,29 @@ export async function registerExpenseWaitFromStatementAction(
         await by(),
       ),
     ({ entry }) => ({ entryId: entry.id, entryNo: entry.no }),
+  );
+}
+
+const paymentSchema = z.enum(["cash", "owner", "unpaid"]);
+const entryValuesSchema = z.record(z.string(), z.unknown());
+
+export async function recordExpenseWaitAction(
+  reference: { id: string; updatedAt: string },
+  method: unknown,
+  values: unknown,
+): Promise<ActionResult<{ id: string; no: number; openTradeId?: string }>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      recordExpenseWait(
+        getPrismaClient(),
+        { id: parseId(reference.id), updatedAt: z.iso.datetime().parse(reference.updatedAt) },
+        paymentSchema.parse(method),
+        entryValuesSchema.parse(values) as SimpleEntryFormInput,
+        await by(),
+      ),
+    ({ id, no, openTradeId }) => ({ id, no, ...(openTradeId ? { openTradeId } : {}) }),
   );
 }
 

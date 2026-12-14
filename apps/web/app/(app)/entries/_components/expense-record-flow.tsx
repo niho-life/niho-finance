@@ -79,6 +79,8 @@ export function ExpenseRecordFlow({
   sourceEvidence,
   defaultClaimantId,
   waitDraft,
+  returnNext,
+  initialPayment = null,
 }: {
   options: ExpenseFormOptions;
   candidates: EntryCandidates;
@@ -87,6 +89,8 @@ export function ExpenseRecordFlow({
   sourceEvidence?: ExpenseEvidenceSelection | null;
   defaultClaimantId: string;
   waitDraft?: ExpenseWaitDraft | null;
+  returnNext?: string;
+  initialPayment?: Method | null;
 }) {
   const [evidence, setEvidence] = useState<ExpenseEvidenceSelection | null>(sourceEvidence ?? null);
   const [formInitial, setFormInitial] = useState(initial);
@@ -94,13 +98,18 @@ export function ExpenseRecordFlow({
     ? options.entry.wallets.find((wallet) => wallet.id === initial.counterpart?.slice(7))
     : undefined;
   const [method, setMethod] = useState<Method | null>(() =>
-    waitDraft || initialWallet?.kind === "bank" || initialWallet?.kind === "card"
-      ? "company"
-      : initialWallet?.kind === "cash"
-        ? "cash"
-        : initialWallet?.kind === "owner"
-          ? "owner"
-          : null,
+    waitDraft
+      ? initialPayment === "company"
+        ? "company"
+        : null
+      : (initialPayment ??
+        (initialWallet?.kind === "bank" || initialWallet?.kind === "card"
+          ? "company"
+          : initialWallet?.kind === "cash"
+            ? "cash"
+            : initialWallet?.kind === "owner"
+              ? "owner"
+              : null)),
   );
   const initialCompanyId =
     waitDraft?.walletId ??
@@ -165,9 +174,17 @@ export function ExpenseRecordFlow({
       documentName: next.title,
     }));
   }
+  const claimAmount = waitDraft
+    ? formatYenInput(
+        waitDraft.form.detailLines.reduce(
+          (total, line) => total + BigInt(line.amount),
+          BigInt(waitDraft.form.amount),
+        ),
+      )
+    : formInitial.amount;
   const claimInitial: ExpenseClaimInitial = {
     ...(formInitial.entryDate ? { spentOn: formInitial.entryDate } : {}),
-    ...(formInitial.amount ? { amount: formInitial.amount } : {}),
+    ...(claimAmount ? { amount: claimAmount } : {}),
     ...(formInitial.description ? { description: formInitial.description } : {}),
     ...(formInitial.accountId ? { accountId: formInitial.accountId } : {}),
     ...(formInitial.taxCategoryCode ? { taxCategoryCode: formInitial.taxCategoryCode } : {}),
@@ -176,7 +193,7 @@ export function ExpenseRecordFlow({
     ...(formInitial.partnerNameCandidate
       ? { partnerNameCandidate: formInitial.partnerNameCandidate }
       : {}),
-    ...(evidence?.description && evidence.description.length > 60
+    ...((formInitial.description?.length ?? 0) > 60
       ? { descriptionTruncated: true }
       : formInitial.descriptionTruncated
         ? { descriptionTruncated: true }
@@ -206,11 +223,17 @@ export function ExpenseRecordFlow({
           <EvidencePreview evidence={evidence} />
         ) : (
           <div className="rounded-card border border-dashed border-border px-4 py-8 text-center text-sm text-muted">
-            証憑があれば、右側のフォームから預けるか受信箱から選べます
+            証憑があれば、右側のフォームから預けるか要対応の証憑から選べます
           </div>
         )}
       </aside>
       <section className="min-w-0" aria-labelledby="expense-method-title">
+        {waitDraft && method !== "company" ? (
+          <p className="mb-4 rounded-lg bg-surface-2 px-3.5 py-2.5 text-sm">
+            支払方法を選び、内容を確認して記録すると、会社明細待ちを終了します。
+            会社の口座・カードで支払った場合は、明細と照合して記録します。
+          </p>
+        ) : null}
         {!method ? (
           <>
             <h2 id="expense-method-title" className="mb-3 text-base font-bold">
@@ -236,11 +259,9 @@ export function ExpenseRecordFlow({
               <h2 id="expense-method-title" className="text-base font-bold">
                 {METHODS.find((item) => item.key === method)?.title}
               </h2>
-              {!waitDraft ? (
-                <Button size="sm" variant="ghost" onClick={() => setMethod(null)}>
-                  支払方法を選び直す
-                </Button>
-              ) : null}
+              <Button size="sm" variant="ghost" onClick={() => setMethod(null)}>
+                支払方法を選び直す
+              </Button>
             </div>
             {method === "company" ? (
               companyWallets.length ? (
@@ -277,6 +298,8 @@ export function ExpenseRecordFlow({
                   ownerWalletId={ownerWalletId || null}
                   today={today}
                   initial={claimInitial}
+                  waitResolution={waitDraft ?? undefined}
+                  returnNext={returnNext}
                   candidates={candidates}
                   onEvidenceChange={handleEvidenceChange}
                 />
@@ -296,6 +319,8 @@ export function ExpenseRecordFlow({
                   initial={flowInitial}
                   linkDocument={evidenceLink}
                   onEvidenceChange={handleEvidenceChange}
+                  waitResolution={waitDraft ?? undefined}
+                  returnNext={returnNext}
                   guidedPayment={{
                     kind: method,
                     walletId: method === "cash" ? cashWalletId : ownerWalletId,
@@ -339,6 +364,8 @@ export function ExpenseRecordFlow({
                 linkDocument={evidenceLink}
                 onEvidenceChange={handleEvidenceChange}
                 guidedPayment={{ kind: "unpaid" }}
+                waitResolution={waitDraft ?? undefined}
+                returnNext={returnNext}
                 evidenceChoices={options.inboxDocuments}
               />
             )}

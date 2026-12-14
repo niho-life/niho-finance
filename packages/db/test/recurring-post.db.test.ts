@@ -15,7 +15,7 @@ import {
   listRecurringEntryTemplates,
   listRecurringItems,
   postRecurringOccurrence,
-  recurringDueTodo,
+  loadActionCenter,
   recurringEntryTemplate,
   registerWalletTransaction,
   SettingsError,
@@ -422,15 +422,8 @@ describe.skipIf(!hasTestDatabase)("registering recurring items (21 §10)", () =>
     expect((refused as Error).message).toBe("この口座は明細から登録します。明細を開いてください");
     const dueCount = await countDueRecurringOccurrences(prisma, TODAY);
     expect(dueCount).toBe((await listDueRecurringOccurrences(prisma, TODAY)).length);
-    expect(await recurringDueTodo(prisma, TODAY)).toEqual([
-      expect.objectContaining({
-        key: "recurring-due",
-        count: dueCount,
-        tone: "count",
-        label: "定期取引を登録する",
-        href: "/settings/recurring/due",
-      }),
-    ]);
+    const { items } = await loadActionCenter(prisma, TODAY);
+    expect(items.filter((row) => row.key.startsWith("recurring-entry:"))).toHaveLength(dueCount);
   });
 
   it("posts a 振替 to the other wallet, chosen as the item's account", async () => {

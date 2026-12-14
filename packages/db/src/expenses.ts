@@ -7,7 +7,7 @@
  * (DB triggers). Locks: the claims (id order) → the payment → the statement line → the fiscal year.
  */
 import {
-  buildSimpleEntry,
+  buildDetailedSimpleEntry,
   displayDate,
   formatYen,
   isLocked,
@@ -22,6 +22,7 @@ import {
   type LedgerErrorCode,
   type Money,
   type SimpleEntryContext,
+  type SimpleEntryDetail,
 } from "@niho-finance/ledger";
 import { Prisma, type ExpenseClaim, type ExpensePayment, type FiscalYear } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
@@ -30,6 +31,7 @@ import { linkDocument, searchDocuments, type DocumentListRow } from "./documents
 import {
   loadEntryFormOptions,
   loadSimpleEntryContext,
+  lockAvailableEvidence,
   lockFiscalYearOn,
   voidJournalEntryWithOpenDate,
   type EntryFormAccount,
@@ -691,12 +693,17 @@ export async function loadExpensePaymentCandidates(
 // ---------------------------------------------------------------------------
 
 /**
- * The accrual entry: 支出 (`buildSimpleEntry`, 支払元 = the account 未払金) with 〔立替精算〕 on the
+ * The accrual entry: 支出 (`buildDetailedSimpleEntry`, 支払元 = the account 未払金) with 〔立替精算〕 on the
  * credit line. 未払金 is also the account of the card wallets, which 支出 keeps for them: here it is
  * the counterpart on purpose, so those wallets are left out of the build, and the chosen account is
  * checked against every wallet first (the same accounts as 支出). The partner is the shop's: it
  * stays on the expense line, not on the payable (owed to the claimant, not the shop).
  */
+interface RetainedExpenseDetails {
+  detailLines: readonly SimpleEntryDetail[];
+  memoTagIds: readonly string[];
+}
+
 function buildAccrualEntry(
   data: ParsedExpenseClaimSubmit,
   refs: {
@@ -705,6 +712,7 @@ function buildAccrualEntry(
     payableAccountId: string;
     subAccountId: string;
     context: SimpleEntryContext;
+    retained?: RetainedExpenseDetails;
   },
 ): JournalEntryInput {
   const { context, payableAccountId } = refs;
@@ -720,20 +728,34 @@ function buildAccrualEntry(
       field: "accountId",
     });
   }
+  const details = refs.retained?.detailLines ?? [];
+  const walletAccounts = walletAccountIdsOf(context.wallets.values());
+  for (const [index, detail] of details.entries()) {
+    const saved = context.accounts.get(detail.accountId);
+    if (saved && isReservedAccount(saved, walletAccounts)) {
+      problems.push({
+        code: "ACCOUNT_NOT_ALLOWED",
+        message: `内訳の勘定科目「${saved.code} ${saved.name}」はここでは選べません`,
+        field: `detailLines.${index}.accountId`,
+      });
+    }
+  }
   const wallets = new Map(
     [...context.wallets].filter(([, wallet]) => wallet.accountId !== payableAccountId),
   );
   const description = `立替精算 ${refs.claimantName} ${data.description}`;
   let built: JournalEntryInput | undefined;
   try {
-    built = buildSimpleEntry(
+    built = buildDetailedSimpleEntry(
       {
         type: "expense",
         entryDate: data.spentOn,
         description,
         counterpart: { kind: "account", accountId: payableAccountId },
         accountId: data.accountId,
-        amount: data.amount,
+        amount: data.amount - sum(details.map((item) => item.amount)),
+        detailLines: details,
+        memoTagIds: refs.retained?.memoTagIds ?? [],
         taxCategoryCode: data.taxCategoryCode,
         segmentId: data.segmentId,
         partnerId: data.partnerId,
@@ -745,15 +767,14 @@ function buildAccrualEntry(
     problems.push(...error.errors.filter((item) => !(reserved && item.field === "accountId")));
   }
   if (problems.length > 0 || !built) throw new LedgerValidationError(problems);
-  // The 支払元 line: 未払金 on the credit side (the chosen account is on the debit side).
-  const isPayable = (line: (typeof built.lines)[number]) =>
-    line.side === "credit" && line.accountId === payableAccountId;
+  // The existing detail builder puts the expense's one payable counterpart last.
+  const payableLine = built.lines.length - 1;
   return {
     ...built,
     sourceKind: "expense",
     sourceId: refs.claimId,
-    lines: built.lines.map((line) =>
-      isPayable(line) ? { ...line, subAccountId: refs.subAccountId, partnerId: null } : line,
+    lines: built.lines.map((line, index) =>
+      index === payableLine ? { ...line, subAccountId: refs.subAccountId, partnerId: null } : line,
     ),
   };
 }
@@ -774,6 +795,7 @@ export async function submitExpenseClaim(
   db: Db,
   input: ExpenseClaimSubmitInput,
   options: ActorOptions,
+  retained?: RetainedExpenseDetails,
 ): Promise<SubmitExpenseClaimResult> {
   const data = expenseClaimSubmitSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -784,6 +806,10 @@ export async function submitExpenseClaim(
       });
     }
     if (data.documentId) {
+      // Match the document → fiscal-year order used by simple postings.
+      if (retained) await lockAvailableEvidence(tx, data.documentId);
+      else
+        await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${data.documentId} FOR UPDATE`;
       const document = await tx.document.findUnique({
         where: { id: data.documentId },
         select: { status: true },
@@ -813,6 +839,7 @@ export async function submitExpenseClaim(
         payableAccountId: payable.id,
         subAccountId,
         context: await loadSimpleEntryContext(tx, fiscalYear),
+        ...(retained ? { retained } : {}),
       });
       posted = await postJournalEntryInTransaction(
         tx,
@@ -845,7 +872,7 @@ export async function submitExpenseClaim(
       await linkDocument(
         tx,
         { kind: "journal_entry", id: posted.id, documentId: data.documentId },
-        options,
+        retained ? { ...options, transactionAmount: data.amount } : options,
       );
     }
     await appendAuditLog(tx, {

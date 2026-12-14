@@ -61,8 +61,8 @@ export function EditDialog({
   /** 反映: keep as the row's draft. */
   onApply: (draft: RowDraft) => void;
   onRegister: (draft: RowDraft) => void;
-  onSplit: (draft: RowDraft) => void;
-  onRule: (draft: RowDraft) => void;
+  onSplit?: (draft: RowDraft) => void;
+  onRule?: (draft: RowDraft) => void;
 }) {
   const id = useId();
   const direction = directionOf(row);
@@ -101,10 +101,14 @@ export function EditDialog({
       }}
       footer={
         <>
-          <span className="mr-auto flex gap-2">
-            <DialogLink onClick={() => onSplit(result())}>分割</DialogLink>
-            <DialogLink onClick={() => onRule(result())}>ルールにする</DialogLink>
-          </span>
+          {onSplit || onRule ? (
+            <span className="mr-auto flex gap-2">
+              {onSplit ? <DialogLink onClick={() => onSplit(result())}>分割</DialogLink> : null}
+              {onRule ? (
+                <DialogLink onClick={() => onRule(result())}>ルールにする</DialogLink>
+              ) : null}
+            </span>
+          ) : null}
           <Button variant="ghost" onClick={onCancel}>
             キャンセル
           </Button>

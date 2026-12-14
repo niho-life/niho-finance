@@ -57,7 +57,7 @@ function ChosenDocument({ document }: { document: PayableFormDocument }) {
   );
 }
 
-/** 候補 (25 §7.1): 受信箱か受領した請求書で、支払の登録がないもの, newest first. */
+/** 候補 (25 §7.1): 要対応の証憑か受領した請求書で、支払の登録がないもの, newest first. */
 function Candidates({ options }: { options: PayableFormOptions }) {
   if (options.candidates.length === 0) {
     return (
@@ -78,7 +78,7 @@ function Candidates({ options }: { options: PayableFormOptions }) {
         受領した請求書を選ぶ
       </h2>
       <p className="mb-3 text-[13px] text-muted">
-        受信箱の証憑と受領した請求書のうち、まだ登録していないものを新しい順に出します。ないときは
+        要対応の証憑と受領した請求書のうち、まだ登録していないものを新しい順に出します。ないときは
         証憑 に保存してから選びます
       </p>
       <ul className="overflow-hidden rounded-card border border-border bg-surface">

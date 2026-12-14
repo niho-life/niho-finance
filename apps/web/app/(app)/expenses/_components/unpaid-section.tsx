@@ -369,7 +369,11 @@ export function UnpaidSection({
   return (
     <div className="flex flex-col gap-5">
       {groups.map((item) => (
-        <div key={item.claimantId} className="flex flex-col gap-2">
+        <div
+          key={item.claimantId}
+          id={`claimant-${item.claimantId}`}
+          className="flex flex-col gap-2"
+        >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="text-[14px] font-extrabold">{item.claimantName}</h3>
             <span className="num text-[13px] text-muted">
