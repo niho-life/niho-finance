@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError, type ActionResult } from "@/lib/action-types";
 import { entryNo } from "@/lib/format";
 import type { SentInvoiceMail } from "../_lib/mail";
+import { newInvoiceHref } from "./list-query";
 import {
   discardInvoiceDraftAction,
   issueInvoiceAction,
@@ -53,7 +54,7 @@ export interface InvoiceOperationsModel {
   canCopy: boolean;
   /** 「この内容で定期請求を作る」 (18 §14.5): an issued, sent or paid invoice. */
   canMakeRecurring: boolean;
-  convertTo: InvoiceDocType[];
+  listQuery: string;
   /** メールで送付 (18 §11): the form's defaults and the attachment's name; `null` for drafts and void. */
   mail: { to: string; subject: string; text: string; attachmentName: string } | null;
 }
@@ -221,9 +222,11 @@ function SendButton({ model }: { model: InvoiceOperationsModel }) {
 function MailButton({
   model,
   mail,
+  sent,
 }: {
   model: InvoiceOperationsModel;
   mail: NonNullable<InvoiceOperationsModel["mail"]>;
+  sent: boolean;
 }) {
   const id = useId();
   const router = useRouter();
@@ -235,8 +238,8 @@ function MailButton({
   const fields = new Set(["to", "subject", "text"]);
   return (
     <>
-      <Button size="sm" onClick={dialog.show}>
-        メールで送付
+      <Button size="sm" variant={sent ? "secondary" : "primary"} onClick={dialog.show}>
+        {sent ? "メールで再送" : "メールで送付"}
       </Button>
       <ConfirmDialog
         open={dialog.open}
@@ -450,24 +453,39 @@ function DiscardButton({ model }: { model: InvoiceOperationsModel }) {
  * its conversions, 送付済みにする, 複製 and 無効にする; a void one 複製. The page shows 入金を登録
  * (the sheet) before these for an invoice.
  */
+export function InvoiceSendingActions({
+  model,
+  sent,
+}: {
+  model: InvoiceOperationsModel;
+  sent: boolean;
+}) {
+  return (
+    <>
+      {model.mail ? <MailButton model={model} mail={model.mail} sent={sent} /> : null}
+      {model.canSend ? <SendButton model={model} /> : null}
+    </>
+  );
+}
+
 export function InvoiceOperations({ model }: { model: InvoiceOperationsModel }) {
   return (
     <>
       {model.canEdit ? (
-        <ButtonLink href={`/invoices/${model.id}/edit`} size="sm">
-          編集
+        <ButtonLink
+          href={`/invoices/${model.id}/edit${model.listQuery ? `?list=${encodeURIComponent(model.listQuery)}` : ""}`}
+          size="sm"
+        >
+          編集する
         </ButtonLink>
       ) : null}
       {model.isDraft ? <IssueButton model={model} /> : null}
-      {model.convertTo.map((type) => (
-        <ButtonLink key={type} href={`/invoices/new?type=${type}&from=${model.id}`} size="sm">
-          {INVOICE_DOC_TYPE_LABELS[type]}を作る
-        </ButtonLink>
-      ))}
-      {model.mail ? <MailButton model={model} mail={model.mail} /> : null}
-      {model.canSend ? <SendButton model={model} /> : null}
       {model.canCopy ? (
-        <ButtonLink href={`/invoices/new?copy=${model.id}`} size="sm" variant="ghost">
+        <ButtonLink
+          href={newInvoiceHref({ copy: model.id, list: model.listQuery })}
+          size="sm"
+          variant="ghost"
+        >
           複製
         </ButtonLink>
       ) : null}

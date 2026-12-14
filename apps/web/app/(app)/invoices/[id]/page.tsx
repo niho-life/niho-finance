@@ -8,28 +8,42 @@ import {
   type InvoiceDetail,
   type InvoiceRef,
 } from "@niho-finance/db";
-import { formatYen, INVOICE_STATUS_LABELS, type CalendarDate } from "@niho-finance/ledger";
+import {
+  formatYen,
+  INVOICE_DOC_TYPE_LABELS,
+  INVOICE_STATUS_LABELS,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { buttonClass } from "@/components/ui/button";
+import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
-import { entryNo, formatDate, formatYenDisplay } from "@/lib/format";
-import { InvoiceChecklistView } from "../_components/invoice-checklist";
+import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { InvoiceDocument } from "../_components/invoice-document";
 import { InvoiceHistory } from "../_components/invoice-history";
-import { InvoiceOperations, type InvoiceOperationsModel } from "../_components/invoice-operations";
-import { documentName, listHref } from "../_components/list-query";
+import {
+  InvoiceOperations,
+  InvoiceSendingActions,
+  type InvoiceOperationsModel,
+} from "../_components/invoice-operations";
+import {
+  detailHref,
+  documentName,
+  listContext,
+  listHref,
+  newInvoiceHref,
+} from "../_components/list-query";
 import { RecordPaymentButton, type PaymentSheetModel } from "../_components/payment-controls";
 import { PaymentsSection } from "../_components/payments-section";
 import { ReceiptSection, type ReceiptSectionModel } from "../_components/receipt-section";
 import { SavePdfButton } from "../_components/save-pdf-button";
 import { buildInvoiceMailDraft } from "../_lib/mail-draft";
 
-export const metadata: Metadata = { title: "請求の詳細" };
+export const metadata: Metadata = { title: "請求・見積の詳細" };
 
 function Band({ tone = "muted", children }: { tone?: "muted" | "warn"; children: ReactNode }) {
   return (
@@ -43,9 +57,9 @@ function Band({ tone = "muted", children }: { tone?: "muted" | "warn"; children:
   );
 }
 
-function DocumentLink({ document }: { document: InvoiceRef }) {
+function DocumentLink({ document, list }: { document: InvoiceRef; list: string }) {
   return (
-    <Link href={`/invoices/${document.id}`} className="font-bold underline underline-offset-4">
+    <Link href={detailHref(document.id, list)} className="font-bold underline underline-offset-4">
       {documentName(document)}
     </Link>
   );
@@ -164,21 +178,6 @@ function Bands({ detail, blockedEdit }: { detail: InvoiceDetail; blockedEdit: bo
       </Band>,
     );
   }
-  if (detail.source) {
-    bands.push(
-      <Band key="source">
-        <DocumentLink document={detail.source} /> から作成
-      </Band>,
-    );
-  }
-  for (const converted of detail.convertedTo) {
-    bands.push(
-      <Band key={`converted-${converted.id}`}>
-        → <DocumentLink document={converted} />
-        {converted.status === "void" ? "（無効）" : ""}
-      </Band>,
-    );
-  }
   if (detail.journalEntry && detail.status !== "void") {
     bands.push(
       detail.journalEntry.voided ? (
@@ -216,6 +215,45 @@ function Bands({ detail, blockedEdit }: { detail: InvoiceDetail; blockedEdit: bo
   return <div className="mb-4 flex flex-col gap-2">{bands}</div>;
 }
 
+function RelatedDocuments({ detail, list }: { detail: InvoiceDetail; list: string }) {
+  const conversions = detail.actions.convertTo;
+  if (!detail.source && !detail.convertedTo.length && !conversions.length) return null;
+  return (
+    <section
+      aria-labelledby="invoice-related"
+      className="mb-4 rounded-card border border-border p-4"
+    >
+      <h2 id="invoice-related" className="mb-2 text-[15px] font-extrabold">
+        関連書類
+      </h2>
+      {detail.source ? (
+        <p className="mb-2 text-[13px]">
+          変換元 <DocumentLink document={detail.source} list={list} />
+        </p>
+      ) : null}
+      {detail.convertedTo.length ? (
+        <ul aria-label="作成した書類" className="mb-2 space-y-1 text-[13px]">
+          {detail.convertedTo.map((document) => (
+            <li key={document.id}>
+              <DocumentLink document={document} list={list} /> ·{" "}
+              {INVOICE_STATUS_LABELS[document.status]}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {conversions.length ? (
+        <div className="flex flex-wrap gap-2">
+          {conversions.map((type) => (
+            <ButtonLink key={type} href={newInvoiceHref({ type, from: detail.id, list })} size="sm">
+              {INVOICE_DOC_TYPE_LABELS[type]}を作る
+            </ButtonLink>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 /** 請求の詳細 (18 §9): the bands, the document, the operations, the payments and the history. */
 export default async function InvoiceDetailPage({
   params,
@@ -223,6 +261,7 @@ export default async function InvoiceDetailPage({
 }: PageProps<"/invoices/[id]">) {
   const { id } = await params;
   const query = await searchParams;
+  const listQuery = listContext(query.list);
   const prisma = await db();
   const today = todayInJapan();
   const detail = await getInvoiceDetail(prisma, id, { today });
@@ -284,7 +323,7 @@ export default async function InvoiceDetailPage({
     canVoid: actions.canVoid,
     canCopy: detail.status !== "draft",
     canMakeRecurring: actions.canMakeRecurring,
-    convertTo: actions.convertTo,
+    listQuery,
     mail:
       detail.status === "draft" || detail.status === "void"
         ? null
@@ -327,7 +366,7 @@ export default async function InvoiceDetailPage({
       <PageHeader
         title={name}
         meta={meta}
-        back={{ href: listHref(query.list), label: "請求" }}
+        back={{ href: listHref(listQuery), label: "書類一覧" }}
         actions={
           <>
             {paymentModel ? <RecordPaymentButton model={paymentModel} /> : null}
@@ -341,19 +380,46 @@ export default async function InvoiceDetailPage({
             >
               PDF を開く
             </a>
+            <a
+              href={`/invoices/${detail.id}/pdf?download=1`}
+              className={buttonClass({ size: "sm" })}
+            >
+              PDFを書き出す
+            </a>
           </>
         }
       />
       <Bands detail={detail} blockedEdit={query.blocked === "edit"} />
-      <InvoiceDocument detail={detail} />
-      {detail.checklist ? (
-        <div className="mt-6">
-          <InvoiceChecklistView
-            checklist={detail.checklist}
-            note="不備があるうちは発行できません。編集で直してください"
-          />
-        </div>
+      {issued && detail.status !== "void" ? (
+        <section
+          aria-labelledby="invoice-sending"
+          className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-card border border-border p-4"
+        >
+          <div className="min-w-0">
+            <h2 id="invoice-sending" className="text-[15px] font-extrabold">
+              {detail.sentAt ? "送付済み" : "未送付"}
+            </h2>
+            {detail.sentAt ? (
+              <>
+                <p className="num mt-1 break-words text-[13px] text-muted">
+                  {formatDateTime(detail.sentAt)} · 宛先 {detail.sentTo || "記録なし"}
+                </p>
+                <Link
+                  href="/invoices?status=sent"
+                  className="text-[13px] font-bold text-primary-ink underline underline-offset-4"
+                >
+                  送付済み一覧を見る
+                </Link>
+              </>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <InvoiceSendingActions model={operations} sent={detail.sentAt !== null} />
+          </div>
+        </section>
       ) : null}
+      <RelatedDocuments detail={detail} list={listQuery} />
+      <InvoiceDocument detail={detail} />
       {detail.docType === "invoice" && issued ? <PaymentsSection detail={detail} /> : null}
       {receiptModel ? <ReceiptSection model={receiptModel} /> : null}
       <InvoiceHistory rows={history} />
