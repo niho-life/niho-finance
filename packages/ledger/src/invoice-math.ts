@@ -34,6 +34,9 @@ import type { JournalEntryInput, JournalLineInput } from "./types";
 export const INVOICE_DOC_TYPES = ["quote", "delivery", "invoice"] as const;
 export type InvoiceDocType = (typeof INVOICE_DOC_TYPES)[number];
 
+/** 担当者名 on a customer document (18 §16). */
+export const RECIPIENT_CONTACT_NAME_MAX = 100;
+
 export const INVOICE_DOC_TYPE_LABELS: Readonly<Record<InvoiceDocType, string>> = {
   quote: "見積書",
   delivery: "納品書",

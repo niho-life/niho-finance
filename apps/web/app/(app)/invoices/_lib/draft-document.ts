@@ -14,6 +14,7 @@ import type { InvoicePdfData } from "@/lib/pdf/invoice";
 
 export interface DraftDocumentInput {
   docType: InvoiceDocType;
+  recipientContactName?: string | null;
   title: string | null;
   note: string | null;
   issueDate: CalendarDate;
@@ -70,6 +71,7 @@ export function draftDocument(
       partnerId: partner?.id ?? "",
       name: partner?.name ?? "",
       address: partner?.address ?? null,
+      contactName: input.recipientContactName?.trim() || null,
       email: partner?.email ?? null,
       partnerIsActive: partner?.isActive ?? false,
     },

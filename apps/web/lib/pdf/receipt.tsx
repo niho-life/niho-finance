@@ -2,15 +2,21 @@ import type { ReceiptPdfData } from "@niho-finance/db";
 import { formatYen } from "@niho-finance/ledger";
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
-import { japaneseDate, PdfIssuerSeal, RateRows, recipientForFileName } from "./invoice";
+import {
+  japaneseDate,
+  PdfAddressee,
+  PdfIssuerSeal,
+  RateRows,
+  recipientForFileName,
+} from "./invoice";
 import { renderPdf } from "./render";
 import { PDF_COLORS, pdfStyles } from "./styles";
 import { PdfCell, PdfRow, PdfTable } from "./table";
 
 /**
  * 領収書の PDF (18-invoicing §15.2) on the PDF base of the invoices: A4, one page, drawn from the
- * copies on the receipt only (the recipient, the issuer and the totals per rate of the invoice when
- * it was issued). The documents customers receive follow the NIHO app's receipts: 「2026年12月15日」,
+ * recipient and issuer snapshots on the receipt, and the totals per rate copied from the invoice.
+ * The documents customers receive follow the NIHO app's receipts: 「2026年12月15日」,
  * 「¥ 138,622 -」, 「<宛名> 様」. A 適格請求書's receipt carries the registration number and the tax
  * per rate. A 区分記載's receipt carries the tax-inclusive amount per rate with 「うち消費税相当額」.
  */
@@ -76,17 +82,7 @@ export function ReceiptPdf({ data }: { data: ReceiptPdfData }) {
 
         <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 24 }}>
           <View style={{ width: "56%" }}>
-            <Text
-              style={{
-                fontSize: 13,
-                fontWeight: 700,
-                borderBottomWidth: 0.75,
-                borderBottomColor: PDF_COLORS.text,
-                paddingBottom: 3,
-              }}
-            >
-              {recipient.name} 様
-            </Text>
+            <PdfAddressee recipient={recipient} organizationHonorific="様" />
             <View style={{ marginTop: 8, gap: 2 }}>
               {invoice.title ? (
                 <Text>

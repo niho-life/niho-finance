@@ -364,6 +364,7 @@ export default async function InvoiceDetailPage({
           // The 見本 in the sheet repeats the PDF's 「¥ … -」, so the ASCII `-` stays (05-ui-ux §3.1).
           amountText: formatYen(receipts.defaults.amount),
           recipientName: receipts.defaults.recipientName,
+          recipientContactName: receipts.defaults.recipientContactName,
           stampHelp: receipts.defaults.stampHelp,
         },
       }

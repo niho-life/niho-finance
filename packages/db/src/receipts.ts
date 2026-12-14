@@ -156,6 +156,7 @@ export interface InvoiceReceipts {
     amount: Money;
     /** 宛名 without 「様」. */
     recipientName: string;
+    recipientContactName: string | null;
     /** 「紙に印刷して渡すときは収入印紙が要ります（5 万円以上）」 at or above 50,000 円 without tax. */
     stampHelp: string | null;
   };
@@ -178,6 +179,7 @@ export async function getInvoiceReceipts(
   const current = receipts.find((receipt) => !receipt.voided) ?? null;
   const paid = invoice.docType === "invoice" && invoice.status === "paid";
   const problem = issueProblem(invoice, today);
+  const recipient = readRecipientSnapshot(invoice.recipientSnapshot);
   return {
     invoiceId,
     // A void receipt stays in view after its payment was cancelled (18 §15.4).
@@ -191,7 +193,8 @@ export async function getInvoiceReceipts(
       proviso: defaultReceiptProviso(invoice.title),
       receivedOn: lastPaidOn(invoice),
       amount: invoice.total,
-      recipientName: readRecipientSnapshot(invoice.recipientSnapshot)?.name ?? "",
+      recipientName: recipient?.name ?? "",
+      recipientContactName: recipient?.contactName ?? null,
       stampHelp: receiptStampNote(storedRates(invoice)) === null ? null : RECEIPT_STAMP_HELP,
     },
   };
@@ -333,9 +336,9 @@ export async function issueReceipt(
     }
     const dateProblem = receiptDateProblem(data.issueDate, receivedOn, today);
     if (dateProblem) throw new SettingsError(dateProblem, { field: "issueDate" });
-    const recipient = readRecipientSnapshot(invoice.recipientSnapshot);
+    const invoiceRecipient = readRecipientSnapshot(invoice.recipientSnapshot);
     const invoiceIssuer = readIssuerSnapshot(invoice.issuerSnapshot);
-    if (!recipient || !invoiceIssuer) {
+    if (!invoiceRecipient || !invoiceIssuer) {
       throw new SettingsError(
         "請求書の宛名と発行者の写しがありません。画面を読み込み直してください",
       );
@@ -363,7 +366,13 @@ export async function issueReceipt(
           receivedOn: toDbDate(receivedOn),
           amount: invoice.total,
           proviso: data.proviso ?? defaultReceiptProviso(invoice.title),
-          recipientSnapshot: json(recipient),
+          recipientSnapshot: json({
+            ...invoiceRecipient,
+            contactName:
+              data.recipientContactName === undefined
+                ? invoiceRecipient.contactName
+                : data.recipientContactName,
+          }),
           issuerSnapshot: json(issuer),
           subtotalByRate: json(invoice.subtotalByRate),
           taxByRate: json(invoice.taxByRate),

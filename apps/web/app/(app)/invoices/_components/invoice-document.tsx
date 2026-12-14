@@ -10,6 +10,7 @@ import Image from "next/image";
 import type { ReactNode } from "react";
 import { formatDate } from "@/lib/format";
 import type { InvoicePdfData } from "@/lib/pdf/invoice";
+import { recipientAddressee } from "@/lib/recipient-addressee";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -105,6 +106,7 @@ export function InvoiceDocument({
     ? "md:grid-cols-[76px_minmax(0,1fr)_64px_52px_96px_76px_104px]"
     : "md:grid-cols-[minmax(0,1fr)_64px_52px_96px_76px_104px]";
   const { issuer, recipient } = detail;
+  const addressee = recipientAddressee(recipient.name, recipient.contactName, "御中");
   const desktopCell = compact ? "hidden" : "hidden md:block";
   const mobileCell = compact ? "" : "md:hidden";
 
@@ -123,8 +125,11 @@ export function InvoiceDocument({
       >
         <div className={compact ? "min-w-0" : "min-w-0 md:max-w-[52%]"}>
           <p className="border-b border-text pb-1 text-[17px] font-bold break-words">
-            {recipient.name ? `${recipient.name} 御中` : "宛名未入力"}
+            {addressee.name || "宛名未入力"}
           </p>
+          {addressee.contactLine ? (
+            <p className="mt-1 text-[13px] break-words">{addressee.contactLine}</p>
+          ) : null}
           {recipient.address ? (
             <p className="mt-1 text-[13px] break-words text-muted">{recipient.address}</p>
           ) : null}

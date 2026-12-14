@@ -38,6 +38,7 @@ import {
   PARTNER_KINDS,
   paymentTermsProblem,
   RECEIPT_PROVISO_MAX,
+  RECIPIENT_CONTACT_NAME_MAX,
   RECURRING_INVOICE_FREQUENCIES,
   recurringInvoiceDueRuleProblem,
   RULE_MODES,
@@ -801,6 +802,19 @@ const salesTaxCategoryField = fromText("税区分", (text): Conversion<SalesTaxC
   isSalesTaxCategoryCode(text) ? ok(text) : problem("税区分は売上の税区分から選んでください"),
 );
 
+const recipientContactNameField = z
+  .string({ error: "担当者名の形式が正しくありません" })
+  .refine(
+    (value) => !value.includes("\0") && !/[\r\n\u2028\u2029]/u.test(value),
+    "担当者名は1行で入力してください",
+  )
+  .trim()
+  .max(RECIPIENT_CONTACT_NAME_MAX, {
+    error: `担当者名は ${RECIPIENT_CONTACT_NAME_MAX} 文字以内にしてください`,
+  })
+  .transform((value) => value || null)
+  .nullish();
+
 /** The longest 件名・品名・備考 of an invoice; a recurring invoice's draft is held to them too (18 §14.3). */
 export const INVOICE_TEXT_MAX = { title: 200, lineName: 200, note: 1000 } as const;
 
@@ -821,6 +835,7 @@ export type ParsedInvoiceLine = z.output<typeof invoiceLineSchema>;
 /** The body of a draft, shared by the new and the edit forms (18 §8). */
 const invoiceDraftFields = {
   partnerId: idField("取引先"),
+  recipientContactName: recipientContactNameField,
   title: optionalText("件名", INVOICE_TEXT_MAX.title),
   issueDate: requiredDate("発行日"),
   /** 支払期限 (請求書) / 有効期限 (見積書); a delivery note has none. */
@@ -1088,6 +1103,7 @@ export type RecurringInvoiceDraftsInput = z.input<typeof recurringInvoiceDraftsS
 export const receiptIssueSchema = z.object({
   issueDate: requiredDate("発行日"),
   proviso: optionalText("但し書き", RECEIPT_PROVISO_MAX),
+  recipientContactName: recipientContactNameField,
 });
 export type ReceiptIssueInput = z.input<typeof receiptIssueSchema>;
 

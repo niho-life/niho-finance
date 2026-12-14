@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeInvoiceSeal } from "@/lib/invoice-seal";
 import { renderInvoicePdf } from "@/lib/pdf/invoice";
 import { receiptPdfFileNames, renderReceiptPdf } from "@/lib/pdf/receipt";
+import { recipientAddressee } from "@/lib/recipient-addressee";
 
 /** A fictional receipt of a 適格請求書 (10% and 8%, 18 §3.2's fixture), issued on 2026-12-15. */
 function receiptData(overrides: Partial<ReceiptPdfData["receipt"]> = {}): ReceiptPdfData {
@@ -30,7 +31,7 @@ function receiptData(overrides: Partial<ReceiptPdfData["receipt"]> = {}): Receip
       number: "INV-2026-0001",
       title: "架空サイトの開発",
     },
-    recipient: { name: "架空デザイン合同会社", address: "架空県架空市 1-2-3" },
+    recipient: { name: "架空デザイン合同会社", address: "架空県架空市 1-2-3", contactName: null },
     issuer: {
       name: "架空商会株式会社",
       address: "架空県架空町 4-5-6",
@@ -89,6 +90,7 @@ it("normalizes and embeds a PNG seal in invoices and receipts", async () => {
   const png = await normalizeInvoiceSeal(file(new Uint8Array(raw)));
   expect(await sharp(png).metadata()).toMatchObject({ width: 240, height: 240, hasAlpha: true });
   const receipt = receiptData();
+  receipt.recipient.contactName = "架空担当";
   receipt.issuer.sealImage = `data:image/png;base64,${png.toString("base64")}`;
   const receiptPdf = await renderReceiptPdf(receipt);
   const invoicePdf = await renderInvoicePdf({
@@ -142,10 +144,48 @@ describe("receipt PDF (18 §15.2)", () => {
     expect(header(bytes)).toBe("%PDF-");
   }, 30_000);
 
+  it.each(["架空担当者".repeat(20), "W".repeat(100)])(
+    "fits a long addressee on one A4 page",
+    async (contactName) => {
+      const data = receiptData();
+      data.recipient.name = "架空デザイン".repeat(15);
+      data.recipient.contactName = contactName;
+      const pdf = await renderReceiptPdf(data);
+      expect(
+        Buffer.from(pdf)
+          .toString("latin1")
+          .match(/\/Type\s*\/Page\b/g),
+      ).toHaveLength(1);
+    },
+    30_000,
+  );
+
   it("names the files like the NIHO app's receipts", () => {
     expect(receiptPdfFileNames(receiptData())).toEqual({
       fileName: "RC-2026-0001.pdf",
       utf8FileName: "20261215-架空デザイン合同会社様_領収書_RC-2026-0001.pdf",
+    });
+  });
+});
+
+describe("document addressee", () => {
+  it("addresses the contact without repeating the honorific", () => {
+    for (const contact of ["　架空担当 ", "架空担当様"]) {
+      expect(recipientAddressee("架空デザイン合同会社", contact, "御中")).toEqual({
+        name: "架空デザイン合同会社",
+        contactLine: "ご担当　架空担当様",
+      });
+    }
+  });
+
+  it("uses the document's organization honorific when the contact is blank", () => {
+    expect(recipientAddressee("架空デザイン合同会社", "　", "御中")).toEqual({
+      name: "架空デザイン合同会社 御中",
+      contactLine: null,
+    });
+    expect(recipientAddressee("架空デザイン合同会社", null, "様")).toEqual({
+      name: "架空デザイン合同会社 様",
+      contactLine: null,
     });
   });
 });
