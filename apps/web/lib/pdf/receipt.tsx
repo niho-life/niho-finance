@@ -2,7 +2,6 @@ import type { ReceiptPdfData } from "@niho-finance/db";
 import { formatYen } from "@niho-finance/ledger";
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
-import { formatPdfDateTime } from "./document";
 import {
   japaneseDate,
   PdfAddressee,
@@ -18,9 +17,8 @@ import { PdfCell, PdfRow, PdfTable } from "./table";
  * 領収書の PDF (18-invoicing §15.2) on the PDF base of the invoices: A4, one page, drawn from the
  * recipient and issuer snapshots on the receipt, and the totals per rate copied from the invoice.
  * The documents customers receive follow the NIHO app's receipts: 「2026年12月15日」,
- * 「¥ 138,622 -」, 「<宛名> 様」. A 適格請求書's receipt
- * carries the registration number and the tax per rate; a 区分記載's the tax-inclusive amount per
- * rate with 「うち消費税相当額」.
+ * 「¥ 138,622 -」, 「<宛名> 様」. A 適格請求書's receipt carries the registration number and the tax
+ * per rate. A 区分記載's receipt carries the tax-inclusive amount per rate with 「うち消費税相当額」.
  */
 
 const AMOUNT_WIDTH = 98;
@@ -57,13 +55,7 @@ function VoidNotice({ reason }: { reason: string | null }) {
   );
 }
 
-export function ReceiptPdf({
-  data,
-  exportedAt = new Date(),
-}: {
-  data: ReceiptPdfData;
-  exportedAt?: Date;
-}) {
+export function ReceiptPdf({ data }: { data: ReceiptPdfData }) {
   const { receipt, invoice, recipient, issuer } = data;
   return (
     <Document
@@ -166,29 +158,14 @@ export function ReceiptPdf({
             ) : null}
           </View>
         </View>
-
-        <View style={pdfStyles.footer} fixed>
-          <Text>
-            領収書 {receipt.number} · 出力日時 {formatPdfDateTime(exportedAt)}
-          </Text>
-          <Text>1 / 1 ページ</Text>
-        </View>
       </Page>
     </Document>
   );
 }
 
 /** The PDF bytes of a receipt (fonts registered on the first call). */
-export async function renderReceiptPdf(
-  data: ReceiptPdfData,
-  options: { exportedAt?: Date } = {},
-): Promise<Uint8Array> {
-  return renderPdf(
-    createElement(ReceiptPdf, {
-      data,
-      ...(options.exportedAt ? { exportedAt: options.exportedAt } : {}),
-    }),
-  );
+export async function renderReceiptPdf(data: ReceiptPdfData): Promise<Uint8Array> {
+  return renderPdf(createElement(ReceiptPdf, { data }));
 }
 
 /**
