@@ -13,17 +13,27 @@ export function DocumentPreview({
   mime,
   byteSize,
   sha256,
+  emailText,
 }: {
   id: string;
   title: string;
   mime: string;
   byteSize: number;
   sha256: string;
+  emailText?: string;
 }) {
   const fileHref = `/api/documents/${id}/file`;
   const format = (extensionForMime(mime) ?? mime).toUpperCase();
   let preview: ReactNode;
-  if (!isPreviewableMime(mime)) {
+  if (mime === "message/rfc822") {
+    preview = emailText ? (
+      <p className="max-h-[65vh] overflow-auto whitespace-pre-wrap break-all p-4 text-[13px]">
+        {emailText}
+      </p>
+    ) : (
+      <p className="p-4 text-[13px] text-muted">メール本文は原本ファイルで確認できます</p>
+    );
+  } else if (!isPreviewableMime(mime)) {
     preview = (
       <p className="px-4 py-10 text-center text-[14px] text-muted">
         この形式はプレビューできません
@@ -59,7 +69,7 @@ export function DocumentPreview({
           rel="noopener"
           className="font-bold underline underline-offset-4"
         >
-          ファイルを開く
+          {mime === "message/rfc822" ? "元のメールをダウンロード" : "ファイルを開く"}
         </a>
         <span className="num text-muted">
           {formatByteSize(byteSize)} · {format}

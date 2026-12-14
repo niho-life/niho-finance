@@ -4,6 +4,7 @@ import {
   correctJournalEntry,
   getPrismaClient,
   postSimpleEntry,
+  postSimpleEntryWithDocument,
   postVoucherEntry,
   voidJournalEntryWithOpenDate,
   type CorrectEntryInput,
@@ -49,12 +50,20 @@ async function write<T, R>(
 }
 
 /** 収入 / 支出 / 振替. */
-export async function postSimpleEntryAction(values: unknown): Promise<ActionResult<PostedEntry>> {
+export async function postSimpleEntryAction(
+  values: unknown,
+  documentId?: string,
+): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(
-    async () =>
-      postSimpleEntry(prisma(), valuesSchema.parse(values) as SimpleEntryFormInput, await by()),
+    async () => {
+      const input = valuesSchema.parse(values) as SimpleEntryFormInput;
+      const options = await by();
+      return documentId
+        ? postSimpleEntryWithDocument(prisma(), input, parseId(documentId), options)
+        : postSimpleEntry(prisma(), input, options);
+    },
     (entry) => ({
       id: entry.id,
       no: entry.no,

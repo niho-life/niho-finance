@@ -37,6 +37,11 @@ fi
 CONNECTION="$(cloudsql_connection_name)"
 SECRETS="DATABASE_URL=$SECRET_DATABASE_URL:latest,NIHO_FINANCE_SMTP_PASSWORD=$SECRET_SMTP_PASSWORD:latest"
 SECRETS+="$(stripe_key_secrets)"
+if [[ -n "${READER_API_SECRET:-}" ]]; then
+  SECRETS+=",ANTHROPIC_API_KEY=$READER_API_SECRET:latest"
+elif [[ "${NIHO_FINANCE_AUTO_READ_BUDGET_CENTS:-0}" != 0 ]]; then
+  die "READER_API_SECRET is required when automatic reading is enabled"
+fi
 WEB_URL="$(service_url "$WEB_SERVICE")"
 JOBS_URL="$(service_url "$JOBS_SERVICE")"
 
@@ -61,6 +66,11 @@ gcp run jobs deploy "$MIGRATE_JOB" \
 deploy_service() {
   local service="$1" role="$2"
   shift 2
+  local secrets="$SECRETS"
+  if [[ "$role" == jobs && -n "${EVIDENCE_MAIL_URL:-}" ]]; then
+    [[ -n "${EVIDENCE_MAIL_TOKEN_SECRET:-}" ]] || die "EVIDENCE_MAIL_TOKEN_SECRET is required"
+    secrets+=",NIHO_FINANCE_EVIDENCE_MAIL_TOKEN=$EVIDENCE_MAIL_TOKEN_SECRET:latest"
+  fi
   log "deploy $service ($role) with $IMAGE:$TAG"
   gcp run deploy "$service" \
     --region "$GCP_REGION" \
@@ -71,7 +81,7 @@ deploy_service() {
     --cpu 1 --memory 1Gi --cpu-boost \
     --add-cloudsql-instances "$CONNECTION" \
     --network "$VPC_NETWORK" --subnet "$VPC_SUBNET" --vpc-egress private-ranges-only \
-    --set-secrets "$SECRETS" \
+    --set-secrets "$secrets" \
     --set-env-vars "$(service_env_vars "$role" "$TAG")" \
     --labels "$COST_LABEL" \
     "$@"

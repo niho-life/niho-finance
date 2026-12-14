@@ -156,3 +156,17 @@ NIHO アプリ連携は、非公開の配備設定に `NIHO_FINANCE_NIHO_APP_API
 4. 証明書が出るまで待つ（数分〜1 時間）。`scripts/deploy.env` の `APP_URL` にその URL を書き、`scripts/deploy.sh --no-build` でメールに載る URL を、`scripts/gcp-bootstrap.sh access` で証憑バケットの CORS を更新する
 
 IAP はサービスに掛かっているので、独自ドメイン経由でも `run.app` 経由でも同じ許可リストで通る。
+
+### 証憑の自動読み取り
+
+有効にするには、Cloud Run の実行アカウントからアクセスできる既存の Reader 用 Secret Manager のシークレット名を `READER_API_SECRET` に指定します。`NIHO_FINANCE_AUTO_READ_BUDGET_CENTS=100` は月 $1 の例です。既定の `0` では自動読み取りは無効です。原本保存後のタスクは既存の内部ジョブサービスで実行し、使用量は証憑の受信箱で確認できます。鍵や書類を公開リポジトリに記録しません。
+
+### 証憑メールの受信
+
+`ops/evidence-mail/wrangler.example.toml` をひな形に、受信用サブドメインの Email Routing と R2 の非公開バケットを使います。通常ドメインの MX は変更しません。Worker に `MANUAL_ADDRESS`（証憑で表示する宛先）、`MANUAL_SENDERS`（確認済み転送元をカンマ区切り）、`FORWARD_ADDRESS`（Gmail フィルタ専用の推測困難な別宛先）、`FORWARDER`（Gmail 自動転送元のアドレス）、`INGEST_TOKEN`（32文字以上のランダムなトークン）を設定し、二つの宛先を同じ Worker に結びます。受入確認で Gmail の転送エンベロープの形式と Cloudflare の DMARC 結果を確かめます。
+
+Cloud Run 側は `EVIDENCE_MAIL_ADDRESS`、`EVIDENCE_MAIL_URL`、`EVIDENCE_MAIL_TOKEN_SECRET` を deploy.env に設定します。Cloud Run ジョブだけに Worker と同じトークンを Secret Manager から渡し、アプリ側の OIDC と内部 ingress を維持します。既存の `gcp-bootstrap.sh access` は設定がある場合、5分ごとの受信ジョブを追加します。手動確認には `scripts/run-job.sh evidence-mail` を使います。
+
+Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケットの `verification/` の最新の確認メールを取得して確認コードを Gmail 設定に入力します。コードはログや Issue に残しません。対象の送信元と件名をフィルタに設定し、全体転送は無効にした状態で、転送した証憑が受信箱に現れることを確かめます。一時バケットは `verification/` に短いライフサイクルを設定できます。`pending/` は取込後にアプリが削除します。未取込の受信原本を保持するため、`pending/` に期限での削除は設定しません。
+
+取込に3回失敗した配送は非公開バケットの `failed/` へ移し、後続の取込を継続します。エラーの配送ハッシュをログで確認し、原因の解消後に該当原本を `pending/` に戻して取り込みます。

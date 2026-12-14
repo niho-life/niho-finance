@@ -1681,6 +1681,20 @@ export async function registerPayable(
   const data = payableRegisterSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const document = await lockDocumentRow(tx, data.documentId);
+    if (document.mime === "message/rfc822") {
+      const mail = await tx.documentEmail.findUnique({
+        where: { documentId: document.id },
+        select: {
+          needsOriginal: true,
+          attachments: { where: { document: { status: { not: "voided" } } }, take: 1 },
+        },
+      });
+      if (mail && (mail.needsOriginal || mail.attachments.length)) {
+        throw new SettingsError("メールに対応する請求書の証憑から登録してください", {
+          field: "documentId",
+        });
+      }
+    }
     const { problem } = await registrationProblem(tx, document);
     if (problem) throw new SettingsError(problem, { field: "documentId" });
 

@@ -416,10 +416,9 @@ export function SimpleEntryForm({
       timing,
       dueDate: later ? dueDate : "",
       detailLines: details.map(detailValues),
-      documentId: pendingLink?.id,
     };
     startTransition(async () => {
-      const result = await postSimpleEntryAction(values);
+      const result = await postSimpleEntryAction(values, pendingLink?.id);
       if (!result.ok) {
         setError(result);
         return;
@@ -428,7 +427,8 @@ export function SimpleEntryForm({
       const no = entryNo(result.data.no);
       if (result.data.openTradeId) {
         const target = type === "income" ? "/receivables" : "/payables";
-        toast(`${no} を登録しました`);
+        if (pendingLink) setPendingLink(null);
+        toast(pendingLink ? `${no} を登録し、証憑を紐づけました` : `${no} を登録しました`);
         router.push(`${target}?registered=${result.data.openTradeId}`);
         return;
       }

@@ -124,7 +124,13 @@ function withNormalizedMime(body: unknown): unknown {
 }
 
 /** `POST /api/documents/prepare` (`PrepareRequest` in `api-types.ts`). */
-export const prepareRequestSchema = z.preprocess(withNormalizedMime, documentFileSchema);
+export const prepareRequestSchema = z.preprocess(
+  withNormalizedMime,
+  documentFileSchema.refine(
+    ({ mime }) => mime !== "message/rfc822",
+    "メール原本は転送で取り込んでください",
+  ),
+);
 
 /**
  * `POST /api/documents/complete` (`CompleteRequest` in `api-types.ts`): the prepared upload, plus a
@@ -132,16 +138,19 @@ export const prepareRequestSchema = z.preprocess(withNormalizedMime, documentFil
  */
 export const completeRequestSchema = z.preprocess(
   withNormalizedMime,
-  documentFileSchema.extend({
-    key: requiredText("送信先", 300).refine(isSafeDocumentKey, {
-      error: "送信先が正しくありません。もう一度アップロードしてください",
-    }),
-    /** Defaults to 明細書 for CSV, 領収書 otherwise. Ignored for a replacement (inherited). */
-    kind: optionalEnumField("種別", DOCUMENT_KINDS),
-    supersedesId: optionalIdField("差し替える証憑"),
-    reason: optionalText("理由", 200),
-    link: z
-      .object({ kind: enumField("紐づける先", DOCUMENT_LINK_KINDS), id: idField("紐づける先") })
-      .nullish(),
-  }),
+  documentFileSchema
+    .extend({
+      key: requiredText("送信先", 300).refine(isSafeDocumentKey, {
+        error: "送信先が正しくありません。もう一度アップロードしてください",
+      }),
+      /** Defaults to 明細書 for CSV, 領収書 otherwise. Ignored for a replacement (inherited). */
+      kind: optionalEnumField("種別", DOCUMENT_KINDS),
+      supersedesId: optionalIdField("差し替える証憑"),
+      emailOriginalId: optionalIdField("受信メール"),
+      reason: optionalText("理由", 200),
+      link: z
+        .object({ kind: enumField("紐づける先", DOCUMENT_LINK_KINDS), id: idField("紐づける先") })
+        .nullish(),
+    })
+    .refine(({ mime }) => mime !== "message/rfc822", "メール原本は転送で取り込んでください"),
 );

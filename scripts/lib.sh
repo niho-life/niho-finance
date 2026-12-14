@@ -70,6 +70,7 @@ service_env_vars() {
     "NIHO_FINANCE_SMTP_USER=$SMTP_USER"
     "NIHO_FINANCE_DOCUMENTS_BUCKET=$DOCUMENTS_BUCKET"
     "NIHO_FINANCE_BACKUP_BUCKET=$BACKUPS_BUCKET"
+    "NIHO_FINANCE_AUTO_READ_BUDGET_CENTS=${NIHO_FINANCE_AUTO_READ_BUDGET_CENTS:-0}"
   )
   local niho_app_setting
   for niho_app_setting in NIHO_FINANCE_NIHO_APP_API_ORIGIN NIHO_FINANCE_NIHO_APP_AUDIENCE; do
@@ -79,6 +80,7 @@ service_env_vars() {
   done
   if [[ "$service" == web ]]; then
     vars+=("NIHO_FINANCE_IAP_AUDIENCE=$(iap_audience)")
+    [[ -z "${EVIDENCE_MAIL_ADDRESS:-}" ]] || vars+=("NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS=$EVIDENCE_MAIL_ADDRESS")
     # 受け渡しパッケージ (14-reports §16.4): a large package is a Cloud Tasks task to the jobs
     # service, with the scheduler's OIDC identity (audience = the jobs service's URL).
     vars+=(
@@ -89,9 +91,12 @@ service_env_vars() {
   else
     # The scheduler's OIDC token (12-imports §5): its audience is the jobs service's URL.
     vars+=(
+      "NIHO_FINANCE_TASKS_QUEUE=projects/$GCP_PROJECT/locations/$GCP_REGION/queues/$TASKS_QUEUE"
+      "NIHO_FINANCE_JOB_URL=$(service_url "$JOBS_SERVICE")"
       "NIHO_FINANCE_JOB_AUDIENCE=$(service_url "$JOBS_SERVICE")"
       "NIHO_FINANCE_JOB_SERVICE_ACCOUNT=$SCHEDULER_SA_EMAIL"
     )
+    [[ -z "${EVIDENCE_MAIL_URL:-}" ]] || vars+=("NIHO_FINANCE_EVIDENCE_MAIL_URL=$EVIDENCE_MAIL_URL")
   fi
   local joined
   joined="$(IFS='|'; printf '%s' "${vars[*]}")"

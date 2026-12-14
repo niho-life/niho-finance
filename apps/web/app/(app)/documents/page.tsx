@@ -24,6 +24,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { readerStatus } from "@/lib/reader/config";
 import { japanMonthRange } from "@/lib/reader/month";
+import { appEnv } from "@/lib/env";
+import { EmailForwarding } from "./_components/email-evidence";
 import { BulkReader } from "./_components/bulk-reader";
 import { DocumentsSearch, type SearchValues } from "./_components/documents-search";
 import { DocumentsTable } from "./_components/documents-table";
@@ -172,10 +174,12 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
     }
   }
 
+  const mailAddress = appEnv().NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS;
   return (
     <>
       <PageHeader title="証憑" />
       <Uploader />
+      {mailAddress ? <EmailForwarding address={mailAddress} /> : null}
       {bulk ? (
         <BulkReader ids={bulk.ids} total={bulk.total} costPerDocument={bulk.costPerDocument} />
       ) : null}
