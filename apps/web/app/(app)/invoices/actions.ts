@@ -10,6 +10,7 @@ import {
   markInvoiceSent,
   recordInvoicePayment,
   SettingsError,
+  updateInvoiceBuildingName,
   updateInvoiceDraft,
   updateInvoiceSettings,
   voidInvoice,
@@ -262,6 +263,15 @@ export async function cancelInvoicePaymentAction(
         await by(),
       ),
     saved,
+  );
+}
+
+export async function saveInvoiceBuildingNameAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => updateInvoiceBuildingName(prisma(), formInput(formData), await by()),
+    () => null,
   );
 }
 

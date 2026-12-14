@@ -145,6 +145,7 @@ export function InvoiceDocument({
           <div className="text-[13px]">
             <p className="text-[15px] font-bold break-words">{issuer.name ?? "（商号が未設定）"}</p>
             {issuer.address ? <p className="break-words">{issuer.address}</p> : null}
+            {issuer.buildingName ? <p className="break-words">{issuer.buildingName}</p> : null}
             {issuer.representative ? <p>{issuer.representative}</p> : null}
             {issuer.qualified && issuer.invoiceRegistrationNumber ? (
               <p className="num">登録番号 {issuer.invoiceRegistrationNumber}</p>

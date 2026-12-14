@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { BankAccountForm } from "../_components/bank-account-form";
+import { InvoiceBuildingNameForm } from "../_components/invoice-building-name-form";
 
 export const metadata: Metadata = { title: "請求の設定" };
 
@@ -19,8 +20,7 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * 請求の設定 (18 §10): the issuer as the documents print it (read here; changed in 設定 › 事業所)
- * and the 振込先.
+ * 請求の設定 (18 §10): company details, the building name printed below the address, and 振込先.
  */
 export default async function InvoiceSettingsPage() {
   const settings = await getInvoiceSettings(await db());
@@ -55,6 +55,9 @@ export default async function InvoiceSettingsPage() {
             事業所がまだ登録されていません。設定 › 事業所 で登録してください
           </p>
         )}
+        {issuer ? (
+          <InvoiceBuildingNameForm key={issuer.buildingName} initial={issuer.buildingName} />
+        ) : null}
       </section>
       <section aria-labelledby="bank-account">
         <h2 id="bank-account" className="mb-3 text-[15px] font-extrabold">

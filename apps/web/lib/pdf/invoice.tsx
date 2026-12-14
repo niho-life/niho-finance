@@ -269,6 +269,7 @@ export function InvoicePdf({
                 {issuer.name ?? "（商号が未設定）"}
               </Text>
               {issuer.address ? <Small>{issuer.address}</Small> : null}
+              {issuer.buildingName ? <Small>{issuer.buildingName}</Small> : null}
               {issuer.representative ? <Small>{issuer.representative}</Small> : null}
               {invoice.qualified && issuer.invoiceRegistrationNumber ? (
                 <Text style={{ marginTop: 2 }}>登録番号 {issuer.invoiceRegistrationNumber}</Text>

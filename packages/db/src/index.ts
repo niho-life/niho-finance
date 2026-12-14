@@ -236,6 +236,7 @@ export {
   loadInvoicesForDeposit,
   markInvoiceSent,
   recordInvoicePayment,
+  updateInvoiceBuildingName,
   updateInvoiceDraft,
   updateInvoiceSettings,
   voidInvoice,

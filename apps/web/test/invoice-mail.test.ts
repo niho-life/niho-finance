@@ -11,6 +11,7 @@ function source(overrides: Partial<InvoiceMailSource> = {}): InvoiceMailSource {
   const issuer: InvoiceDetail["issuer"] = {
     name: "架空商会株式会社",
     address: null,
+    buildingName: null,
     representative: null,
     invoiceRegistrationNumber: null,
     invoiceRegisteredOn: null,
