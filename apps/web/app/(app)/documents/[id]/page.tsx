@@ -40,8 +40,9 @@ import { DocumentPreview } from "../_components/document-preview";
 import { LinkCandidates, type CandidateView } from "../_components/link-candidates";
 import { documentTitle } from "../_components/list-query";
 import { ReadingSection } from "../_components/reading-section";
-import { EmailEvidenceAttachments } from "../_components/email-evidence";
 import { ExpenseReview, type ExpenseReviewProps } from "../_components/expense-review";
+import { ReadingProgress } from "../_components/reading-progress";
+import { EmailEvidenceAttachments } from "../_components/email-evidence";
 import { ReplaceDocumentButton } from "../_components/replace-document";
 import { VoidDocumentButton } from "../_components/void-document";
 
@@ -253,10 +254,40 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
     amount: formatYenDisplay(entry.amount),
     note: candidateNote(null, entry.documentCount),
   }));
-  const outbound =
-    candidates?.walletTransactions.filter(
-      (line) => line.status === "pending" && line.amount < 0n,
-    ) ?? [];
+  const outboundById = new Map(
+    (candidates?.walletTransactions ?? [])
+      .filter((line) => line.status === "pending" && line.amount < 0n)
+      .map(
+        (line) =>
+          [
+            line.id,
+            {
+              id: line.id,
+              txnDate: line.txnDate,
+              walletName: line.walletName,
+              description: line.description,
+            },
+          ] as const,
+      ),
+  );
+  if (!voided) {
+    for (const link of detail.links) {
+      if (
+        link.kind === "wallet_transaction" &&
+        link.status === "pending" &&
+        link.amount < 0n &&
+        !outboundById.has(link.id)
+      ) {
+        outboundById.set(link.id, {
+          id: link.id,
+          txnDate: link.txnDate,
+          walletName: link.walletName,
+          description: link.description,
+        });
+      }
+    }
+  }
+  const outbound = [...outboundById.values()];
   const hasEntry = detail.links.some((link) => link.kind === "journal_entry");
   const complex =
     proposal?.issues.some(
@@ -356,12 +387,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
       />
       <Bands detail={detail} />
       {readingState === "queued" || readingState === "reading" ? (
-        <div className="mb-4">
-          <Band>
-            {readingState === "queued" ? "自動読み取りを待っています" : "証憑を読み取り中です"}
-            。原本は保存済みです。
-          </Band>
-        </div>
+        <ReadingProgress state={readingState} />
       ) : readingState === "failed" && !proposal ? (
         <div className="mb-4">
           <Band>自動読み取りが完了していません。手動で読み取るか、項目を入力してください。</Band>

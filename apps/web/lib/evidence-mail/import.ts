@@ -153,7 +153,7 @@ export async function importEvidenceEmail(
     if (
       isInlineDecorativeImage({
         mime,
-        related: attachment.related,
+        related: attachment.related ?? false,
         disposition: attachment.disposition,
       })
     ) {
