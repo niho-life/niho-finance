@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
+import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
 import { postSimpleEntryAction } from "../actions";
@@ -536,36 +537,47 @@ export function SimpleEntryForm({
             />
           </FormField>
         ) : (
-          <FormField
-            label={text.counterpart}
-            htmlFor={`${id}-counterpart`}
-            required
-            error={fieldError("counterpart")}
-          >
-            <Select
-              id={`${id}-counterpart`}
-              value={draft.counterpart}
-              onChange={(event) => change({ counterpart: event.currentTarget.value })}
+          <>
+            <FormField
+              label={text.counterpart}
+              htmlFor={`${id}-counterpart`}
+              required
+              error={fieldError("counterpart")}
             >
-              {draft.counterpart === "" ? <option value="">選んでください</option> : null}
-              {wallets.length > 0 ? (
-                <optgroup label="口座">
-                  {wallets.map((wallet) => (
-                    <option key={wallet.id} value={`wallet:${wallet.id}`}>
-                      {walletLabel(wallet)}
+              <Select
+                id={`${id}-counterpart`}
+                value={draft.counterpart}
+                onChange={(event) => change({ counterpart: event.currentTarget.value })}
+              >
+                {draft.counterpart === "" ? <option value="">選んでください</option> : null}
+                {wallets.length > 0 ? (
+                  <optgroup label="口座">
+                    {wallets.map((wallet) => (
+                      <option key={wallet.id} value={`wallet:${wallet.id}`}>
+                        {walletLabel(wallet)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                <optgroup label="科目">
+                  {lookups.counterAccounts.map((account) => (
+                    <option key={account.id} value={`account:${account.id}`}>
+                      {accountLabel(account)}
                     </option>
                   ))}
                 </optgroup>
-              ) : null}
-              <optgroup label="科目">
-                {lookups.counterAccounts.map((account) => (
-                  <option key={account.id} value={`account:${account.id}`}>
-                    {accountLabel(account)}
-                  </option>
-                ))}
-              </optgroup>
-            </Select>
-          </FormField>
+              </Select>
+            </FormField>
+            {type === "expense" &&
+            !["cash", "owner"].every((kind) =>
+              options.wallets.some((wallet) => wallet.kind === kind && wallet.isActive),
+            ) ? (
+              <DefaultWalletsButton
+                variant="secondary"
+                onCreated={({ cashWalletId }) => change({ counterpart: `wallet:${cashWalletId}` })}
+              />
+            ) : null}
+          </>
         )}
         <FormField
           label="取引先"

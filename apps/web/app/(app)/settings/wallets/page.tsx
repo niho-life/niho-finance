@@ -10,6 +10,7 @@ import {
   type WalletSettings,
 } from "@niho-finance/db";
 import type { Metadata } from "next";
+import { DefaultWalletsPrompt } from "@/components/wallets/default-wallets-prompt";
 import {
   csvImporterLabel,
   isCsvWalletKind,
@@ -81,6 +82,10 @@ export default async function WalletsPage({ searchParams }: PageProps<"/settings
             ? { href: "/imports", label: "明細の取込" }
             : { href: "/settings", label: "設定" }
         }
+      />
+      <DefaultWalletsPrompt
+        wallets={wallets.map(({ kind, isActive }) => ({ kind, isActive }))}
+        className="mb-4"
       />
       <WalletsTable
         wallets={wallets.map((wallet) => ({

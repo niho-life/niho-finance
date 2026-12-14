@@ -19,6 +19,7 @@ import {
 import type { Metadata } from "next";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
+import { DefaultWalletsPrompt } from "@/components/wallets/default-wallets-prompt";
 import { db, loadShell, requireSetupReady } from "@/lib/data";
 import { formatMonth, formatPeriod } from "@/lib/format";
 import { FirstMonthGuide } from "./_components/first-month-guide";
@@ -98,6 +99,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           </>
         }
       />
+      <DefaultWalletsPrompt className="mb-3.5" />
       <div className={GRID}>
         <CashCard
           href={

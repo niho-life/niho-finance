@@ -15,6 +15,9 @@ export default async function NewExpenseClaimPage() {
   const prisma = await db();
   const options = await loadExpenseFormOptions(prisma);
   const self = options.claimants.find((claimant) => claimant.email === user.email);
+  const ownerWallet = options.entry.wallets.find(
+    (wallet) => wallet.kind === "owner" && wallet.isActive,
+  );
   return (
     <>
       <PageHeader title="立替を出す" back={{ href: "/expenses", label: "立替精算" }} />
@@ -42,6 +45,7 @@ export default async function NewExpenseClaimPage() {
           amount: row.amount === null ? null : formatYenDisplay(row.amount),
           partner: row.partnerName,
         }))}
+        ownerWalletId={ownerWallet?.id ?? null}
         today={todayInJapan()}
       />
     </>

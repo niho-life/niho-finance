@@ -9,6 +9,7 @@ import {
   parseYenInput,
   splitTaxInclusive,
 } from "@niho-finance/ledger";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useMemo, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -95,6 +96,7 @@ export function ExpenseClaimForm({
   options,
   accounts,
   inbox,
+  ownerWalletId,
   today,
 }: {
   claimants: readonly ClaimantOption[];
@@ -103,6 +105,7 @@ export function ExpenseClaimForm({
   /** What 支出 offers (`loadExpenseFormOptions().expenseAccounts`). */
   accounts: readonly EntryFormAccount[];
   inbox: readonly InboxDocumentView[];
+  ownerWalletId: string | null;
   today: string;
 }) {
   const id = useId();
@@ -415,7 +418,25 @@ export function ExpenseClaimForm({
         ) : null}
       </section>
 
-      <p className="text-[12px] text-muted">役員の立替は 明細 › 役員立替 で登録します。</p>
+      <p className="text-[12px] text-muted">
+        役員が自分のお金で支払った経費は{" "}
+        {ownerWalletId ? (
+          <Link
+            href={`/entries/new?type=expense&counterpart=wallet:${ownerWalletId}`}
+            className="font-bold text-text underline underline-offset-4"
+          >
+            役員立替を支払元にして取引を登録
+          </Link>
+        ) : (
+          <Link
+            href="/settings/wallets#default-wallets"
+            className="font-bold text-text underline underline-offset-4"
+          >
+            現金と役員立替を作る
+          </Link>
+        )}
+        。
+      </p>
       <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
         <Button type="submit" variant="primary" disabled={pending}>
           {pending ? "提出中…" : "提出"}
