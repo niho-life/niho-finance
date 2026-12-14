@@ -76,6 +76,7 @@ import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import {
   cancelInvoicePaymentSchema,
+  invoiceBuildingNameSchema,
   invoiceDraftSchema,
   invoiceDraftUpdateSchema,
   invoicePaymentSchema,
@@ -197,6 +198,8 @@ export interface StoredInvoicePayment {
 export interface InvoiceIssuerSnapshot {
   name: string;
   address: string | null;
+  /** Older issued documents lack this key. */
+  buildingName?: string | null;
   representative: string | null;
   /** Only on a 適格請求書; `null` on a 区分記載請求書. */
   invoiceRegistrationNumber: string | null;
@@ -536,6 +539,7 @@ async function lockFiscalYearFor(tx: Tx, date: CalendarDate, field: string): Pro
 interface CompanyIssuer extends InvoiceIssuer {
   name: string;
   address: string | null;
+  buildingName: string | null;
   representative: string | null;
   bankAccount: InvoiceBankAccount | null;
 }
@@ -546,6 +550,7 @@ async function loadIssuer(db: Db): Promise<CompanyIssuer | null> {
   return {
     name: company.name,
     address: company.address,
+    buildingName: company.invoiceBuildingName,
     representative: company.representative,
     invoiceRegistrationNumber: company.invoiceRegistrationNumber,
     invoiceRegisteredOn: fromDbDateOrNull(company.invoiceRegisteredOn),
@@ -818,6 +823,7 @@ export interface InvoiceRateRow extends InvoiceRateTotal {
 export interface InvoiceIssuerView {
   name: string | null;
   address: string | null;
+  buildingName: string | null;
   representative: string | null;
   /** Shown only on a 適格請求書. */
   invoiceRegistrationNumber: string | null;
@@ -1089,10 +1095,11 @@ export async function getInvoiceDetail(
   const company = issuerCopy ? null : await loadIssuer(db);
   const qualified = issuerCopy?.qualified ?? isQualifiedInvoice(company, issueDate);
   const issuer: InvoiceIssuerView = issuerCopy
-    ? { ...issuerCopy }
+    ? { ...issuerCopy, buildingName: issuerCopy.buildingName ?? null }
     : {
         name: company?.name ?? null,
         address: company?.address ?? null,
+        buildingName: company?.buildingName ?? null,
         representative: company?.representative ?? null,
         invoiceRegistrationNumber: qualified ? (company?.invoiceRegistrationNumber ?? null) : null,
         invoiceRegisteredOn: qualified ? (company?.invoiceRegisteredOn ?? null) : null,
@@ -1264,6 +1271,7 @@ export async function getInvoiceDetail(
 export interface InvoiceIssuerInfo {
   name: string;
   address: string | null;
+  buildingName: string | null;
   representative: string | null;
   invoiceRegistrationNumber: string | null;
   invoiceRegisteredOn: CalendarDate | null;
@@ -1411,6 +1419,7 @@ export async function loadInvoiceFormOptions(
       ? {
           name: issuer.name,
           address: issuer.address,
+          buildingName: issuer.buildingName,
           representative: issuer.representative,
           invoiceRegistrationNumber: issuer.invoiceRegistrationNumber,
           invoiceRegisteredOn: issuer.invoiceRegisteredOn,
@@ -1704,7 +1713,7 @@ export async function loadInvoiceHistory(db: Db, invoiceId: string): Promise<Inv
   }));
 }
 
-/** 請求の設定 (18 §10): the issuer (read only here) and the 振込先. */
+/** 請求の設定 (18 §10): the issuer on the document and the 振込先. */
 export interface InvoiceSettings {
   /** `null` before the company is registered. */
   issuer: InvoiceIssuerInfo | null;
@@ -2091,6 +2100,7 @@ export async function issueInvoice(
     const issuerSnapshot: InvoiceIssuerSnapshot = {
       name: company.name,
       address: company.address,
+      buildingName: company.buildingName,
       representative: company.representative,
       invoiceRegistrationNumber: qualified ? company.invoiceRegistrationNumber : null,
       invoiceRegisteredOn: qualified ? company.invoiceRegisteredOn : null,
@@ -2640,6 +2650,31 @@ export async function attachInvoicePdf(
 // ---------------------------------------------------------------------------
 // Writes: 請求の設定 (18 §10)
 // ---------------------------------------------------------------------------
+
+export async function updateInvoiceBuildingName(
+  db: Db,
+  input: unknown,
+  options: ActorOptions,
+): Promise<void> {
+  const { buildingName } = invoiceBuildingNameSchema.parse(input);
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    const company = await requireCompanyRow(tx);
+    if (company.invoiceBuildingName === buildingName) return;
+    await tx.company.update({
+      where: { id: company.id },
+      data: { invoiceBuildingName: buildingName },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "company.update",
+      entity: "company",
+      entityId: company.id,
+      before: { invoiceBuildingName: company.invoiceBuildingName },
+      after: { invoiceBuildingName: buildingName },
+    });
+  });
+}
 
 /**
  * Saves the 振込先 printed on invoices (`Company.bankAccountForInvoice`). Issued invoices keep the

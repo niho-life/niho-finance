@@ -26,6 +26,7 @@ import {
   registerDocument,
   SettingsError,
   toDbDate,
+  updateInvoiceBuildingName,
   updateInvoiceDraft,
   updateInvoiceSettings,
   correctJournalEntry,
@@ -338,6 +339,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(row.issuerSnapshot).toEqual({
       name: company.name,
       address: company.address,
+      buildingName: null,
       representative: company.representative,
       invoiceRegistrationNumber: null,
       invoiceRegisteredOn: null,
@@ -1074,6 +1076,47 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         data: { invoiceRegistrationNumber: null, invoiceRegisteredOn: null },
       });
     }
+  });
+
+  it("uses the building name on drafts and preserves the value on issue", async () => {
+    const date = "2051-09-04";
+    const original = await getInvoiceSettings(prisma);
+    const quote = await createInvoiceDraft(
+      prisma,
+      draftInput({ docType: "quote", issueDate: date }),
+      options,
+    );
+    const buildingName = "架空交流センター";
+
+    await expect(
+      updateInvoiceBuildingName(prisma, { buildingName: "別館\n二階" }, options),
+    ).rejects.toThrow(/施設・建物名は1行で入力してください/);
+    await updateInvoiceBuildingName(prisma, { buildingName: ` ${buildingName} ` }, options);
+    expect(await getInvoiceSettings(prisma)).toEqual({
+      ...original,
+      issuer: { ...original.issuer, buildingName },
+    });
+    expect((await loadInvoiceFormOptions(prisma)).issuer?.buildingName).toBe(buildingName);
+    expect((await getInvoiceDetail(prisma, quote.id, { today: date }))?.issuer.buildingName).toBe(
+      buildingName,
+    );
+
+    await issueInvoice(prisma, quote.id, options);
+    await updateInvoiceBuildingName(prisma, { buildingName: "" }, options);
+    expect(await getInvoiceSettings(prisma)).toEqual(original);
+    expect((await getInvoiceDetail(prisma, quote.id, { today: date }))?.issuer.buildingName).toBe(
+      buildingName,
+    );
+    expect(
+      await prisma.auditLog.findFirst({
+        where: {
+          actor,
+          entity: "company",
+          entityId: company.id,
+          after: { equals: { invoiceBuildingName: buildingName } },
+        },
+      }),
+    ).toMatchObject({ action: "company.update", before: { invoiceBuildingName: null } });
   });
 
   it("refuses to issue on a closed date or outside the fiscal years, naming the issue date", async () => {

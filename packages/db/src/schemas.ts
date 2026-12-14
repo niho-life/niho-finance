@@ -960,6 +960,13 @@ export const invoiceSettingsSchema = z
   );
 export type InvoiceSettingsInput = z.input<typeof invoiceSettingsSchema>;
 
+export const invoiceBuildingNameSchema = z.object({
+  buildingName: optionalText("施設・建物名", 100).refine(
+    (value) => value === null || !/[\r\n\u2028\u2029]/.test(value),
+    "施設・建物名は1行で入力してください",
+  ),
+});
+
 /** 種別 of the list: すべて (default) / 請求書 / 見積書 / 納品書. */
 export const INVOICE_TYPE_FILTERS = ["invoice", "quote", "delivery", "all"] as const;
 export type InvoiceTypeFilter = (typeof INVOICE_TYPE_FILTERS)[number];
