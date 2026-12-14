@@ -22,6 +22,7 @@ import { countPayablesDue } from "./payables";
 import { recurringInvoicesDueTodo } from "./recurring-invoices";
 import { recurringDueTodo } from "./recurring-post";
 import { requireCompanyRow } from "./settings";
+import { listStatementDeposits } from "./statement-deposits";
 import { countPendingWalletTransactions } from "./statements";
 
 const entrySelect = {
@@ -296,13 +297,28 @@ export const inboxDocumentsTodo: HomeTodoSource = async (db) => {
  * included (then `warn`); opens the list of 支払.
  */
 export const payablesDueSoonTodo: HomeTodoSource = async (db, today) => {
-  const due = await countPayablesDue(db, { today, days: PAYABLE_DUE_SOON_DAYS });
-  if (due.count === 0) return [];
+  const [due, manual] = await Promise.all([
+    countPayablesDue(db, { today, days: PAYABLE_DUE_SOON_DAYS }),
+    db.manualOpenTrade.findMany({
+      where: {
+        direction: "payable",
+        balance: { gt: 0n },
+        cancelEntryId: null,
+        dueDate: { lte: toDbDate(addDays(today, PAYABLE_DUE_SOON_DAYS)) },
+      },
+      select: { dueDate: true },
+    }),
+  ]);
+  const count = due.count + manual.length;
+  if (count === 0) return [];
   return [
     {
       key: "payables-due",
-      badge: String(due.count),
-      tone: due.overdueCount > 0 ? "warn" : "count",
+      badge: String(count),
+      tone:
+        due.overdueCount > 0 || manual.some((trade) => fromDbDate(trade.dueDate) < today)
+          ? "warn"
+          : "count",
       label: "7 日以内に支払う請求",
       href: "/payables",
     },
@@ -403,7 +419,18 @@ export const failedImportsTodo: HomeTodoSource = async (db) => {
 };
 
 export const overdueReceivablesTodo: HomeTodoSource = async (db, today) => {
-  const count = await countOverdueReceivableInvoices(db, today);
+  const [invoices, manual] = await Promise.all([
+    countOverdueReceivableInvoices(db, today),
+    db.manualOpenTrade.count({
+      where: {
+        direction: "receivable",
+        balance: { gt: 0n },
+        cancelEntryId: null,
+        dueDate: { lt: toDbDate(today) },
+      },
+    }),
+  ]);
+  const count = invoices + manual;
   return count
     ? [
         {
@@ -432,10 +459,26 @@ export const unsentInvoicesTodo: HomeTodoSource = async (db) => {
     : [];
 };
 
+export const partialDepositsTodo: HomeTodoSource = async (db) => {
+  const rows = await listStatementDeposits(db, { partialOnly: true });
+  return rows.length
+    ? [
+        {
+          key: "partial-deposits",
+          badge: String(rows.length),
+          tone: "count",
+          label: "一部照合の入金",
+          href: "/receivables?tab=statements&view=partial",
+        },
+      ]
+    : [];
+};
+
 /** The order of 「やること」 (14-reports §9). */
 export const HOME_TODO_SOURCES: readonly HomeTodoSource[] = [
   overdueReceivablesTodo,
   pendingStatementsTodo,
+  partialDepositsTodo,
   unsentInvoicesTodo,
   inboxDocumentsTodo,
   bankReconnectTodo,

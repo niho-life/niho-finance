@@ -25,6 +25,7 @@ import {
   loadWalletStatus,
   overdueReceivablesTodo,
   pendingStatementsTodo,
+  partialDepositsTodo,
   recordExport,
   recurringDueTodo,
   recurringInvoicesDueTodo,
@@ -158,6 +159,7 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     expect(HOME_TODO_SOURCES).toEqual([
       overdueReceivablesTodo,
       pendingStatementsTodo,
+      partialDepositsTodo,
       unsentInvoicesTodo,
       inboxDocumentsTodo,
       bankReconnectTodo,

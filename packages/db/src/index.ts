@@ -609,6 +609,9 @@ export {
 export type { PrismaClient } from "@prisma/client";
 export {
   bankReconnectTodo,
+  failedImportsTodo,
+  overdueReceivablesTodo,
+  unsentInvoicesTodo,
   DEADLINE_WINDOW_DAYS,
   EXPORT_AUDIT_ACTION,
   HOME_TODO_SOURCES,
@@ -621,6 +624,7 @@ export {
   loadWalletStatus,
   payablesDueSoonTodo,
   pendingStatementsTodo,
+  partialDepositsTodo,
   recordExport,
   upcomingDeadlinesTodo,
   draftInvoicesTodo,
@@ -835,3 +839,10 @@ export {
   type ManualOpenTradeSummary,
   type ManualTradeSettlementInput,
 } from "./manual-trades";
+
+export { getDepositAllocationResult, listStatementDeposits } from "./statement-deposits";
+export {
+  cancelIncomingDeposit,
+  loadDepositReview,
+  reconcileIncomingDeposit,
+} from "./reconcile-incoming";

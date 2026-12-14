@@ -69,6 +69,7 @@ export const BACKUP_TABLES = [
   { table: "payroll_year_end_declaration", model: "PayrollYearEndDeclaration" },
   { table: "payroll_year_end", model: "PayrollYearEnd" },
   { table: "wallet_transaction", model: "WalletTransaction" },
+  { table: "deposit_allocation", model: "DepositAllocation" },
   { table: "manual_open_trade", model: "ManualOpenTrade" },
   { table: "manual_open_trade_settlement", model: "ManualOpenTradeSettlement" },
   { table: "niho_app_record", model: "NihoAppRecord" },

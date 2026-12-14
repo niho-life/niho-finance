@@ -681,10 +681,30 @@ model WalletTransaction {
 
   manualTradeSettlements ManualOpenTradeSettlement[]
 
+  depositAllocations DepositAllocation[]
+
   @@unique([walletId, externalId])
   @@index([walletId, status, txnDate])
   @@index([status, txnDate])
   @@map("wallet_transaction")
+}
+
+/// Allocated bank amount of one deposit settlement. A cancellation leaves the original row and journal.
+model DepositAllocation {
+  journalEntryId String    @id @map("journal_entry_id")
+  statementId    String    @map("statement_id")
+  groupId        String    @map("group_id")
+  amount         BigInt
+  fee            BigInt    @default(0)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(6)
+
+  journal   JournalEntry      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  statement WalletTransaction @relation(fields: [statementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([statementId, cancelledAt], map: "deposit_allocation_statement_idx")
+  @@index([groupId], map: "deposit_allocation_group_idx")
+  @@map("deposit_allocation")
 }
 
 model ImportBatch {
@@ -795,6 +815,8 @@ model JournalEntry {
   manualOpenTradeCancel ManualOpenTrade?           @relation("ManualOpenTradeCancel")
   manualTradeSettlement ManualOpenTradeSettlement? @relation("ManualTradeSettlementEntry")
   manualTradeReversal   ManualOpenTradeSettlement? @relation("ManualTradeSettlementReversal")
+
+  depositAllocation DepositAllocation?
 
   @@unique([fiscalYearId, no])
   @@index([fiscalYearId, entryDate])

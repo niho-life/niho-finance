@@ -15,7 +15,13 @@ import { runInTransaction, type Tx } from "./transaction";
 
 export type { ManualOpenTradeDirection };
 
-const journalSummary = { id: true, no: true, entryDate: true, description: true } as const;
+const journalSummary = {
+  id: true,
+  no: true,
+  entryDate: true,
+  description: true,
+  status: true,
+} as const;
 const tradeSummary = {
   journalEntry: { select: journalSummary },
   partner: { select: { name: true } },
@@ -106,6 +112,8 @@ export interface ManualTradeSettlementInput {
   fee?: Money;
   /** When supplied, the caller owns the statement row and its status within the same transaction. */
   statementLineId?: string;
+  /** Used only by the reconciliation service after it has locked and checked this line. */
+  allocateStatement?: true;
 }
 
 export async function postManualTradeSettlementInTransaction(
@@ -129,9 +137,16 @@ export async function postManualTradeSettlementInTransaction(
       where: { id: input.statementLineId },
       select: { walletId: true, status: true, txnDate: true, amount: true },
     });
+    const continuingAllocation =
+      line?.status === "registered" &&
+      incoming &&
+      input.allocateStatement === true &&
+      (await tx.depositAllocation.count({
+        where: { statementId: input.statementLineId, cancelledAt: null },
+      })) > 0;
     if (
       !line ||
-      line.status !== "pending" ||
+      (line.status !== "pending" && !continuingAllocation) ||
       line.walletId !== input.walletId ||
       fromDbDate(line.txnDate) !== input.paidOn ||
       (incoming ? line.amount : -line.amount) < input.amount
@@ -142,7 +157,8 @@ export async function postManualTradeSettlementInTransaction(
       where: { tradeId: trade.id, statementLineId: input.statementLineId, reversalEntryId: null },
       select: { id: true },
     });
-    if (duplicate) throw new SettingsError("この明細はこの取引に割り当て済みです");
+    if (duplicate && !continuingAllocation)
+      throw new SettingsError("この明細はこの取引に割り当て済みです");
   }
 
   const id = newId();

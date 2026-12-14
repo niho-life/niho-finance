@@ -64,6 +64,7 @@ import {
 import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "@prisma/client";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import { cancelDepositAllocation } from "./statement-deposits";
 import { linkDocument } from "./documents";
 import {
   loadSimpleEntryContext,
@@ -293,7 +294,7 @@ function paymentAmounts(payment: StoredInvoicePayment): InvoicePaymentAmounts {
 }
 
 /** 残高 of an invoice; `null` for quotes and delivery notes (18 §1). */
-function balanceOf(row: Pick<Invoice, "docType" | "total" | "payments">): Money | null {
+export function balanceOf(row: Pick<Invoice, "docType" | "total" | "payments">): Money | null {
   if (row.docType !== "invoice") return null;
   return invoiceBalance(row.total, readPayments(row.payments).map(paymentAmounts));
 }
@@ -1657,6 +1658,7 @@ export async function loadDepositCandidates(
 /** An invoice a statement line can pay (18 §9.4: 明細から「この請求に充てる」). */
 export interface InvoiceForDeposit {
   id: string;
+  partnerId: string;
   number: string;
   partnerName: string;
   title: string | null;
@@ -1667,6 +1669,45 @@ export interface InvoiceForDeposit {
   /** 残高 − 入金額: the shortfall (a fee or a partial payment). */
   difference: Money;
   overdue: boolean;
+}
+
+export async function listReceivableInvoiceTargets(
+  db: Db,
+  depositDate: CalendarDate,
+  today: CalendarDate,
+) {
+  const rows = await db.invoice.findMany({
+    where: { ...receivableInvoiceWhere(today, "open"), issueDate: { lte: toDbDate(depositDate) } },
+    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
+    select: {
+      id: true,
+      docType: true,
+      number: true,
+      total: true,
+      payments: true,
+      title: true,
+      dueDate: true,
+      partnerId: true,
+      partner: { select: { name: true, nameKana: true } },
+    },
+  });
+  return rows.flatMap((row) => {
+    const balance = balanceOf(row);
+    return balance && balance > 0n
+      ? [
+          {
+            id: row.id,
+            number: row.number,
+            partnerId: row.partnerId,
+            partnerName: row.partner.name,
+            partnerKana: row.partner.nameKana,
+            title: row.title,
+            dueDate: fromDbDateOrNull(row.dueDate),
+            balance,
+          },
+        ]
+      : [];
+  });
 }
 
 /** A deposit of the statement and the invoices it can pay. */
@@ -1744,6 +1785,7 @@ export async function loadInvoicesForDeposit(
       return [
         {
           id: invoice.id,
+          partnerId: invoice.partnerId,
           number: invoice.number,
           partnerName: recipient?.name ?? invoice.partner.name,
           title: invoice.title,
@@ -2512,30 +2554,7 @@ export async function recordInvoicePayment(
   const data = invoicePaymentSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
-    if (current.docType !== "invoice") {
-      throw new SettingsError("入金を登録できるのは請求書だけです");
-    }
-    switch (current.status) {
-      case "draft":
-        throw new SettingsError("下書きには入金を登録できません。先に発行してください");
-      case "void":
-        throw new SettingsError("無効の書類には入金を登録できません");
-      case "paid":
-        throw new SettingsError("入金済みのため残高はありません。画面を読み込み直してください");
-      case "issued":
-      case "sent":
-        break;
-    }
-    if (current.journalEntryId) {
-      const receivable = await tx.journalEntry.findUnique({
-        where: { id: current.journalEntryId },
-        select: { no: true, status: true },
-      });
-      if (receivable?.status === "voided") {
-        throw new SettingsError(voidedReceivableMessage(receivable.no));
-      }
-    }
-
+    await assertInvoicePayable(tx, current);
     let { paidOn, walletId, amount } = data;
     const fee = data.fee;
     let statementLineId: string | null = null;
@@ -2565,85 +2584,142 @@ export async function recordInvoicePayment(
       statementLineId = line.id;
     }
 
-    if (paidOn < fromDbDate(current.issueDate)) {
-      throw new SettingsError("入金日は発行日以後にしてください", { field: "paidOn" });
-    }
-    const payments = readPayments(current.payments);
-    const balance = invoiceBalance(current.total, payments.map(paymentAmounts));
-    if (amount + fee > balance) {
-      throw new SettingsError(`入金額と手数料の合計が残高 ${formatYen(balance)} 円を超えています`, {
-        field: "amount",
-      });
-    }
-
-    const fiscalYear = await lockFiscalYearFor(tx, paidOn, "paidOn");
-    const recipient = readRecipientSnapshot(current.recipientSnapshot);
-    const partnerName =
-      recipient?.name ??
-      (await tx.partner.findUniqueOrThrow({ where: { id: current.partnerId } })).name;
-    let entry: JournalEntryInput | undefined;
-    let journalEntryId: string;
-    try {
-      entry = buildInvoicePaymentEntry(
-        {
-          invoiceId: id,
-          number: current.number,
-          partnerId: current.partnerId,
-          partnerName,
-          paidOn,
-          walletId,
-          amount,
-          fee,
-          segmentId: current.segmentId,
-        },
-        await loadSimpleEntryContext(tx, fiscalYear),
-      );
-      const posted = await postJournalEntryInTransaction(
-        tx,
-        { ...entry, fiscalYearId: fiscalYear.id },
-        options,
-      );
-      journalEntryId = posted.id;
-    } catch (error) {
-      if (error instanceof LedgerValidationError) {
-        throw withLedgerFields(error, paymentField(entry));
-      }
-      throw error;
-    }
-
+    const result = await postInvoicePaymentInTransaction(
+      tx,
+      current,
+      {
+        paidOn,
+        walletId,
+        amount,
+        fee,
+        statementLineId,
+      },
+      options,
+    );
     if (statementLineId) {
-      await settleWalletTransactionWithEntry(tx, statementLineId, journalEntryId, options);
+      await settleWalletTransactionWithEntry(tx, statementLineId, result.journalEntryId, options);
     }
-
-    const payment: StoredInvoicePayment = {
-      id: newId(),
-      paidOn,
-      walletId,
-      walletTransactionId: statementLineId,
-      amount: amount.toString(),
-      fee: fee.toString(),
-      journalEntryId,
-      createdAt: new Date().toISOString(),
-      createdBy: options.actor,
-      cancelledAt: null,
-      cancelReason: null,
-      reversalEntryId: null,
-    };
-    const next = [...payments, payment];
-    const remaining = invoiceBalance(current.total, next.map(paymentAmounts));
-    const row = await tx.invoice.update({
-      where: { id },
-      data: { payments: json(next), status: remaining === 0n ? "paid" : current.status },
-    });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "invoice.pay",
-      entity: "invoice",
-      entityId: id,
-      after: payment,
-    });
-    return toRecord(row);
+    return result.invoice;
   });
+}
+
+export async function assertInvoicePayable(tx: Tx, current: Invoice): Promise<void> {
+  if (current.docType !== "invoice") {
+    throw new SettingsError("入金を登録できるのは請求書だけです");
+  }
+  switch (current.status) {
+    case "draft":
+      throw new SettingsError("下書きには入金を登録できません。先に発行してください");
+    case "void":
+      throw new SettingsError("無効の書類には入金を登録できません");
+    case "paid":
+      throw new SettingsError("入金済みのため残高はありません。画面を読み込み直してください");
+    case "issued":
+    case "sent":
+      break;
+  }
+  if (current.journalEntryId) {
+    const receivable = await tx.journalEntry.findUnique({
+      where: { id: current.journalEntryId },
+      select: { no: true, status: true },
+    });
+    if (receivable?.status === "voided") {
+      throw new SettingsError(voidedReceivableMessage(receivable.no));
+    }
+  }
+}
+
+export interface InvoicePaymentPosting {
+  paidOn: CalendarDate;
+  walletId: string;
+  amount: Money;
+  fee: Money;
+  statementLineId: string | null;
+}
+
+/** Records one allocation on the locked invoice. The caller owns the statement state. */
+export async function postInvoicePaymentInTransaction(
+  tx: Tx,
+  current: Invoice,
+  data: InvoicePaymentPosting,
+  options: ActorOptions,
+) {
+  const id = current.id;
+  const { paidOn, walletId, amount, fee, statementLineId } = data;
+  if (paidOn < fromDbDate(current.issueDate)) {
+    throw new SettingsError("入金日は発行日以後にしてください", { field: "paidOn" });
+  }
+  const payments = readPayments(current.payments);
+  const balance = invoiceBalance(current.total, payments.map(paymentAmounts));
+  if (amount + fee > balance) {
+    throw new SettingsError(`入金額と手数料の合計が残高 ${formatYen(balance)} 円を超えています`, {
+      field: "amount",
+    });
+  }
+
+  const fiscalYear = await lockFiscalYearFor(tx, paidOn, "paidOn");
+  const recipient = readRecipientSnapshot(current.recipientSnapshot);
+  const partnerName =
+    recipient?.name ??
+    (await tx.partner.findUniqueOrThrow({ where: { id: current.partnerId } })).name;
+  let entry: JournalEntryInput | undefined;
+  let journalEntryId: string;
+  try {
+    entry = buildInvoicePaymentEntry(
+      {
+        invoiceId: id,
+        number: current.number,
+        partnerId: current.partnerId,
+        partnerName,
+        paidOn,
+        walletId,
+        amount,
+        fee,
+        segmentId: current.segmentId,
+      },
+      await loadSimpleEntryContext(tx, fiscalYear),
+    );
+    const posted = await postJournalEntryInTransaction(
+      tx,
+      { ...entry, fiscalYearId: fiscalYear.id },
+      options,
+    );
+    journalEntryId = posted.id;
+  } catch (error) {
+    if (error instanceof LedgerValidationError) {
+      throw withLedgerFields(error, paymentField(entry));
+    }
+    throw error;
+  }
+
+  const payment: StoredInvoicePayment = {
+    id: newId(),
+    paidOn,
+    walletId,
+    walletTransactionId: statementLineId,
+    amount: amount.toString(),
+    fee: fee.toString(),
+    journalEntryId,
+    createdAt: new Date().toISOString(),
+    createdBy: options.actor,
+    cancelledAt: null,
+    cancelReason: null,
+    reversalEntryId: null,
+  };
+  const next = [...payments, payment];
+  const remaining = invoiceBalance(current.total, next.map(paymentAmounts));
+  const row = await tx.invoice.update({
+    where: { id },
+    data: { payments: json(next), status: remaining === 0n ? "paid" : current.status },
+  });
+  await appendAuditLog(tx, {
+    actor: options.actor,
+    action: "invoice.pay",
+    entity: "invoice",
+    entityId: id,
+    after: payment,
+  });
+  return { invoice: toRecord(row), journalEntryId };
 }
 
 /**
@@ -2690,7 +2766,15 @@ export async function cancelInvoicePayment(
       reversalEntryId = reversal.id;
     }
 
-    if (line && line.status === "registered" && line.journalEntryId === payment.journalEntryId) {
+    const cancelledAllocation = line
+      ? await cancelDepositAllocation(tx, payment.journalEntryId, options)
+      : false;
+    if (
+      !cancelledAllocation &&
+      line &&
+      line.status === "registered" &&
+      line.journalEntryId === payment.journalEntryId
+    ) {
       await tx.walletTransaction.update({
         where: { id: line.id },
         data: { status: "pending", journalEntryId: null, settledAt: null },

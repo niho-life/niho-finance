@@ -4,7 +4,6 @@ import Link from "next/link";
 import { ActorError } from "@/lib/actor";
 import { currentUser } from "@/lib/authz";
 import { formatYenDisplay } from "@/lib/format";
-import { CreateInvoiceMenu } from "../invoices/_components/create-invoice-menu";
 import { documentName } from "../invoices/_components/list-query";
 import { HomeCard } from "./card";
 
@@ -21,12 +20,7 @@ export async function HomeInvoicesCard({ prisma }: { prisma: Db }) {
 
   const { counts, recent } = await loadInvoiceHome(prisma);
   return (
-    <HomeCard
-      id="home-invoices"
-      title="請求・見積"
-      controls={<CreateInvoiceMenu />}
-      className="mb-3.5"
-    >
+    <HomeCard id="home-invoices" title="請求・見積" className="mb-3.5">
       <nav
         className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]"
         aria-label="書類の一覧"

@@ -25,6 +25,7 @@ import { FirstMonthGuide } from "./_components/first-month-guide";
 import { CashCard } from "./_home/cash-card";
 import { CashflowCard } from "./_home/cashflow-card";
 import { profitFigures, segmentBars } from "./_home/figures";
+import { CreateInvoiceMenu } from "./invoices/_components/create-invoice-menu";
 import { HomeInvoicesCard } from "./_home/invoices-card";
 import { parseProfitPeriod, ProfitCard } from "./_home/profit-card";
 import { TodoCard, type TodoRow } from "./_home/todo-card";
@@ -89,9 +90,12 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
         title="ホーム"
         meta={`${formatMonth(asOf)}${shell.fiscalYearNo ? ` · 第${shell.fiscalYearNo}期` : ""}`}
         actions={
-          <ButtonLink href="/entries/new" variant="primary">
-            取引を登録
-          </ButtonLink>
+          <>
+            <CreateInvoiceMenu />
+            <ButtonLink href="/entries/new" variant="primary">
+              取引を登録
+            </ButtonLink>
+          </>
         }
       />
       <div className={GRID}>

@@ -167,7 +167,11 @@ export async function ManualTradePage({
                     </span>
                   ) : settlement.statementLineId ? (
                     <Link
-                      href="/statements?status=registered"
+                      href={
+                        item.direction === "receivable"
+                          ? `/invoices/apply?statement=${settlement.statementLineId}&from=receivables`
+                          : "/statements?status=registered"
+                      }
                       className="underline underline-offset-4"
                     >
                       明細を開く

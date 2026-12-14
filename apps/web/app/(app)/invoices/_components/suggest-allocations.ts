@@ -1,0 +1,29 @@
+export interface SuggestedAllocation {
+  id: string;
+  balance: string;
+  matchesPartner: boolean;
+}
+
+export function suggestAllocations<T extends SuggestedAllocation>(
+  candidates: readonly T[],
+  remaining: bigint,
+  targetId?: string,
+): string[] {
+  const samePartner = candidates.filter(({ matchesPartner }) => matchesPartner);
+  const exact = samePartner.filter(({ balance }) => BigInt(balance) === remaining);
+  if (targetId) {
+    return exact.some(({ id }) => id === targetId) ? [targetId] : [];
+  }
+  if (exact.length === 1) return [exact[0]!.id];
+  if (exact.length > 1) return [];
+  const pairs: string[][] = [];
+  for (const [index, candidate] of samePartner.entries()) {
+    for (const other of samePartner.slice(index + 1)) {
+      if (BigInt(candidate.balance) + BigInt(other.balance) === remaining) {
+        pairs.push([candidate.id, other.id]);
+      }
+      if (pairs.length > 1) return [];
+    }
+  }
+  return pairs[0] ?? [];
+}
