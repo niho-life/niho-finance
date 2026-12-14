@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   BACKUP_TABLES,

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { READABLE_MIMES } from "@niho-finance/reader";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "./prisma";
 import type { Db } from "./audit";
 import { runInTransaction } from "./transaction";
 

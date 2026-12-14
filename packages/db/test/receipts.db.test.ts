@@ -1,5 +1,5 @@
 import type { CalendarDate } from "@niho-finance/ledger";
-import type { Company, PrismaClient } from "@prisma/client";
+import type { Company, PrismaClient } from "../src/prisma";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -208,7 +208,7 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
           "proviso", "recipient_snapshot", "issuer_snapshot", "subtotal_by_rate", "tax_by_rate",
           "issued_by"
         FROM "receipt" WHERE "id" = ${receipt.id}`,
-    ).rejects.toThrow(/Key \(invoice_id\)=\(\w+\) already exists/);
+    ).rejects.toThrow(/Raw query failed\. Code: `23505`[\s\S]*receipt_invoice_in_force_key/);
 
     // The next invoice's receipt takes the next number; the custom 但し書き is kept.
     const other = await paid({ title: "" });

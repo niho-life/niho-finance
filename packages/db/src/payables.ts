@@ -60,7 +60,7 @@ import {
   type WalletKind,
 } from "@niho-finance/ledger";
 import type { CashflowInvoice } from "@niho-finance/reports";
-import type { Document, FiscalYear, Partner, Prisma } from "@prisma/client";
+import type { Document, FiscalYear, Partner, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { linkDocument, updateDocument } from "./documents";

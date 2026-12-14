@@ -12,7 +12,7 @@ import {
   type AuditEntity,
   type CalendarDate,
 } from "@niho-finance/ledger";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "./prisma";
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { ruleDisplayName } from "./rule-json";

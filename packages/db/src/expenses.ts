@@ -23,7 +23,7 @@ import {
   type Money,
   type SimpleEntryContext,
 } from "@niho-finance/ledger";
-import { Prisma, type ExpenseClaim, type ExpensePayment, type FiscalYear } from "@prisma/client";
+import { Prisma, type ExpenseClaim, type ExpensePayment, type FiscalYear } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { linkDocument, searchDocuments, type DocumentListRow } from "./documents";

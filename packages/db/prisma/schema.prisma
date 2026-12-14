@@ -8,12 +8,19 @@
 //   live in the hand-written migration `*_ledger_guards`.
 
 generator client {
-  provider = "prisma-client-js"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+generator backupModels {
+  provider = "tsx prisma/generate-backup-models.ts"
+  output   = "../src/generated/backup"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 // ---------------------------------------------------------------------------

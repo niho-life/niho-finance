@@ -5,7 +5,7 @@
  * checked by hand and 「ホームに表示する」 are stored, on `Company.setupGuide`.
  */
 import type { CalendarDate } from "@niho-finance/ledger";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { calendarItemStatus, listCalendarItems } from "./calendar";

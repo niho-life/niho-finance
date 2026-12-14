@@ -6,7 +6,7 @@ import {
   STANDARD_TAX_RATE_RULES,
   TAX_CATEGORIES,
 } from "@niho-finance/ledger";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {

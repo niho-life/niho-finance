@@ -102,7 +102,7 @@ import type {
   PayrollYearEnd,
   PayrollYearEndDeclaration,
   Prisma,
-} from "@prisma/client";
+} from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";

@@ -48,7 +48,7 @@ import {
   type RegistrationStatusAtDate,
   type StoredReading,
 } from "@niho-finance/reader";
-import { Prisma, type Partner } from "@prisma/client";
+import { Prisma, type Partner } from "./prisma";
 import { z } from "zod";
 import { recordApiUsage, type ApiUsageCall } from "./api-usage";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";

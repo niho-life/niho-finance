@@ -4,7 +4,7 @@ import {
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
-import type { ManualOpenTradeDirection, Prisma } from "@prisma/client";
+import type { ManualOpenTradeDirection, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { loadSimpleEntryContext, lockFiscalYearOn, voidJournalEntryWithOpenDate } from "./entries";

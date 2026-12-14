@@ -1,5 +1,5 @@
 import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
-import type { Company, FiscalYear, PrismaClient } from "@prisma/client";
+import type { Company, FiscalYear, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import { createHash, randomBytes } from "node:crypto";

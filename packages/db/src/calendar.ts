@@ -8,7 +8,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import { paymentCategoryOfRuleKey } from "@niho-finance/payroll";
-import type { CalendarItem, CalendarItemKind } from "@prisma/client";
+import type { CalendarItem, CalendarItemKind } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";

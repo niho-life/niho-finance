@@ -51,7 +51,7 @@ import {
   type SourceKind,
   type WalletKind,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Prisma } from "@prisma/client";
+import type { FiscalYear, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import {
   checkYearEndStart,

@@ -5,7 +5,7 @@
  */
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { ArchiveDocument } from "@niho-finance/reports";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull } from "./dates";
 import type { DocumentIndexRecord } from "./documents";

@@ -43,7 +43,7 @@ import {
   type SalesTaxCategoryCode,
   type TaxRateRule,
 } from "@niho-finance/ledger";
-import type { Prisma, RecurringInvoice } from "@prisma/client";
+import type { Prisma, RecurringInvoice } from "./prisma";
 import { ZodError } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";

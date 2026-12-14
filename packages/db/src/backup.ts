@@ -1,7 +1,8 @@
 import type { CalendarDate } from "@niho-finance/ledger";
-import { Prisma, type PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "./prisma";
 import { toAuditJson, type Db } from "./audit";
 import { fromDbDate } from "./dates";
+import { backupModels } from "./generated/backup/models";
 import { loadTrialBalance } from "./queries";
 
 /*
@@ -9,7 +10,7 @@ import { loadTrialBalance } from "./queries";
  * table name, rows keyed by the column names, in primary key order) and the trial balance of every
  * fiscal year. `restoreBackupSnapshot` loads a snapshot into an empty, migrated database through
  * the ledger guards, so a restored book obeys the same rules as the original. Column names and
- * types come from the Prisma schema (`Prisma.dmmf`); only the table order is written down here.
+ * types come from model metadata generated from the Prisma schema; only the table order is written down here.
  */
 
 /** A JSON value as written to the export files. */
@@ -128,7 +129,7 @@ let tableSpecs: BackupTableSpec[] | undefined;
 /** The tables of `BACKUP_TABLES` with their columns, checked against the Prisma schema. */
 export function backupTableSpecs(): BackupTableSpec[] {
   if (tableSpecs) return tableSpecs;
-  const models = new Map(Prisma.dmmf.datamodel.models.map((model) => [model.name, model]));
+  const models = new Map(backupModels.map((model) => [model.name, model]));
   const listed = new Set<string>(BACKUP_TABLES.map((entry) => entry.model));
   const unlisted = [...models.keys()].filter((name) => !listed.has(name));
   if (unlisted.length > 0) {

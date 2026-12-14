@@ -24,7 +24,7 @@ Prisma schema、migration、仕訳の登録・取消（`postJournalEntry` / `voi
 | ファイル / コマンド | 内容 |
 | --- | --- |
 | `src/calendar.ts` | 期限の暦（07 §4）。規則 `CALENDAR_RULES` から会計期間ごとの `CalendarItem` を作る純粋関数 `buildCalendarItems`、冪等な同期 `syncCalendarItems`（未完了の項目を規則に合わせて作る・直す・規則から外れたら消す〔監査ログ `calendar_item.delete`〕。完了済みは触らない。源泉所得税などの納付は給与が作る）、通知の選択 `selectCalendarNotices`（7 日前・当日・超過を 1 回ずつ。`lastNotifiedOn` で抑止）と `markCalendarItemsNotified`。日付は名目（土日祝で動かさない）。期限の画面（24）の一覧 `listCalendarItems`（会計期間ごとに未完了と完了）、表示の状態 `calendarItemStatus`、完了の記録と取り消し `completeCalendarItem` / `reopenCalendarItem`（監査ログ `calendar_item.complete` / `.reopen`。給与の納付の期限は給与の画面で記録するので断る） |
-| `src/backup.ts` | 日次エクスポート。`exportBackupSnapshot`（全テーブルを表名・列名のキーで、主キー順。bigint は文字列、日付は ISO）、`trialBalancesForBackup`（会計期間ごとの試算表）、両方を 1 つの REPEATABLE READ で読む `exportBackup`、空の DB への `restoreBackupSnapshot`（台帳のガードを通す: 仕訳は posted で入れて同じトランザクションで行を足し、取消と差し替えのリンクは後から更新）。表の順は `BACKUP_TABLES`（外部キーの順）、列の名前と型は `Prisma.dmmf` から取る。モデルを足したら `BACKUP_TABLES` にも足す（足さないとエクスポートが失敗する） |
+| `src/backup.ts` | 日次エクスポート。`exportBackupSnapshot`（全テーブルを表名・列名のキーで、主キー順。bigint は文字列、日付は ISO）、`trialBalancesForBackup`（会計期間ごとの試算表）、両方を 1 つの REPEATABLE READ で読む `exportBackup`、空の DB への `restoreBackupSnapshot`（台帳のガードを通す: 仕訳は posted で入れて同じトランザクションで行を足し、取消と差し替えのリンクは後から更新）。表の順は `BACKUP_TABLES`（外部キーの順）、列の名前と型は Prisma の generator が出力するモデル定義から取る。モデルを足したら `BACKUP_TABLES` にも足す（足さないとエクスポートが失敗する） |
 | `npm run db:restore -- <フォルダ>`（ルートから） | `scripts/restore-snapshot.ts`。`snapshot.json`・`trial-balance.json`（・`manifest.json`）のあるフォルダを `DATABASE_URL` の空の DB に復元し、試算表を再計算して突き合わせる。一致すれば `restore: OK` で exit 0、違えば差分の要点を出して exit 1。`manifest.json` があれば SHA-256 を先に確かめる |
 
 書き込みの関数は `(db, input, { actor })` の形で、入力を Zod で検証し、規則に反すると `SettingsError`（`message` と `field`）を投げます。
@@ -49,7 +49,9 @@ Prisma schema、migration、仕訳の登録・取消（`postJournalEntry` / `voi
 
 取込は仕訳を作らず、明細を `pending` で入れるだけです。CSV の読み取りと Stripe の変換は `@niho-finance/importers`（DB を知らない）が受け持ちます。監査ログの action は `import_batch.import`・`import_batch.sync`・`wallet.update_importer`・`stripe_account_link.create` / `.update` / `.delete`、銀行 API の `wallet.authorize_bank` / `.connect_bank` / `.disconnect_bank` / `.require_bank_reauth` で、スナップショットに `fileBytes`・明細の `raw`・鍵・銀行のトークンと口座 ID は入れません。
 
-## migration
+## 生成と migration
+
+`npm ci` の postinstall は、Prisma Client とバックアップ用のモデル定義を `src/generated/` に生成します。手動で再生成するときは、リポジトリ直下で `npm run db:generate` を実行します。Prisma CLI は `prisma.config.ts` から接続先を取得し、生成には `DATABASE_URL` は不要です。
 
 migration は 2 種類を併用します。
 
@@ -59,9 +61,9 @@ migration は 2 種類を併用します。
 | 手書き | `npx prisma migrate dev --create-only --name <name>`（`packages/db` で）で空の migration を作り、SQL を書く | トリガー・関数・CHECK 制約など Prisma が表せないもの |
 
 - 生成 migration も、適用前に確かめたいときは `--create-only` を付けて SQL を読んでから `npm run db:migrate` で適用します。
-- 手書きのトリガー・関数・CHECK 制約は Prisma の差分の対象外なので、後の `migrate dev` で消されません（`prisma migrate diff --from-url ... --to-schema-datamodel prisma/schema.prisma` が空になることで確かめられます）。代わりに、トリガーが参照する列を変えるときは、トリガーを直す migration も自分で足します。
+- 手書きのトリガー・関数・CHECK 制約は Prisma の差分の対象外なので、後の `migrate dev` で消されません（`npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` が空になることで確かめられます）。代わりに、トリガーが参照する列を変えるときは、トリガーを直す migration も自分で足します。
 - 適用済みの migration は書き換えません。直すときは新しい migration を足します。
-- 本番・CI は `prisma migrate deploy`（`npm run db:migrate`）だけを使います。`migrate dev` と `migrate reset` はローカル専用です。
+- 本番・CI は `prisma migrate deploy`（`npm run db:migrate`）だけを使います。`migrate dev` と `migrate reset` はローカル専用です。`npm run db:migrate:dev` と `npm run db:reset` は成功後にクライアントを再生成します。`npm run db:reset` は続けて seed を実行します。
 
 ### 台帳のガード（`*_ledger_guards`）
 

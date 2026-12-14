@@ -30,9 +30,9 @@ if [[ -n "${NIHO_FINANCE_APP_DATABASE_URL:-}" ]]; then
     "  CREATE ROLE niho_finance_app LOGIN NOCREATEDB NOCREATEROLE;" \
     "END IF; END \$\$;" \
     "ALTER ROLE niho_finance_app WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD '${password}';" \
-    | npx --no-install prisma db execute --stdin --url "$DATABASE_URL" > /dev/null
+    | npx --no-install prisma db execute --stdin > /dev/null
 fi
 
 echo "[migrate] grants"
-npx --no-install prisma db execute --file /app/scripts/db/grants.sql --url "$DATABASE_URL"
+npx --no-install prisma db execute --file /app/scripts/db/grants.sql
 echo "[migrate] done"

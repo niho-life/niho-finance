@@ -5,7 +5,7 @@ import {
   type CalendarDate,
   type TrialBalance,
 } from "@niho-finance/ledger";
-import type { FiscalYear, PrismaClient } from "@prisma/client";
+import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   countInboxDocuments,

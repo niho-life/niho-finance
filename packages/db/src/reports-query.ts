@@ -13,7 +13,7 @@ import type {
   ReportSource,
   WalletStatus,
 } from "@niho-finance/reports";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { countInboxDocuments } from "./documents";

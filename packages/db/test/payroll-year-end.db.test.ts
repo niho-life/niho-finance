@@ -25,7 +25,7 @@ import {
   type PayrollBonusItem,
   type YearEndDeclaration,
 } from "@niho-finance/payroll";
-import type { FiscalYear, Prisma, PrismaClient } from "@prisma/client";
+import type { FiscalYear, Prisma, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
