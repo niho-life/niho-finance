@@ -199,7 +199,10 @@ export function createLocalDocumentStorage(
           ...FILE_RESPONSE_HEADERS,
           "Content-Type": mime,
           "Content-Length": String(bytes.byteLength),
-          "Content-Disposition": contentDisposition("inline", filename),
+          "Content-Disposition": contentDisposition(
+            mime === "message/rfc822" ? "attachment" : "inline",
+            filename,
+          ),
         },
       });
     },

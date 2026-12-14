@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  attachEmailDocument,
   getPrismaClient,
   linkDocument,
   postStatementWithDocument,
@@ -106,4 +107,16 @@ export async function postEvidenceStatementAction(values: unknown): Promise<Acti
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(async () => postStatementWithDocument(prisma(), values, await by()), nothing);
+}
+
+export async function attachEmailDocumentAction(
+  emailId: string,
+  documentId: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => attachEmailDocument(prisma(), parseId(emailId), parseId(documentId), await actor()),
+    nothing,
+  );
 }

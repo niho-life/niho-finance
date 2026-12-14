@@ -117,6 +117,7 @@ describe("document file formats", () => {
       "heic",
       "heif",
       "pdf",
+      "eml",
       "csv",
     ]);
     expect(extensionForMime("image/gif")).toBeNull();

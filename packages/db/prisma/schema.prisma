@@ -884,16 +884,18 @@ model Document {
   createdAt                 DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partner       Partner?       @relation(fields: [partnerId], references: [id])
-  supersedes    Document?      @relation("Supersession", fields: [supersedesId], references: [id])
-  supersededBy  Document[]     @relation("Supersession")
-  payableEntry  JournalEntry?  @relation("PayableEntry", fields: [payableEntryId], references: [id])
-  payableWallet Wallet?        @relation("PayableWallet", fields: [payableWalletId], references: [id])
-  links         DocumentLink[]
-  importBatches ImportBatch[]
-  invoicePdfs   Invoice[]
-  receiptPdfs   Receipt[]
-  expenseClaims ExpenseClaim[]
+  partner          Partner?                  @relation(fields: [partnerId], references: [id])
+  supersedes       Document?                 @relation("Supersession", fields: [supersedesId], references: [id])
+  supersededBy     Document[]                @relation("Supersession")
+  payableEntry     JournalEntry?             @relation("PayableEntry", fields: [payableEntryId], references: [id])
+  payableWallet    Wallet?                   @relation("PayableWallet", fields: [payableWalletId], references: [id])
+  links            DocumentLink[]
+  importBatches    ImportBatch[]
+  invoicePdfs      Invoice[]
+  receiptPdfs      Receipt[]
+  expenseClaims    ExpenseClaim[]
+  emailReception   DocumentEmail?
+  emailAttachments DocumentEmailAttachment[]
 
   /// Readings of this document (20-reader §9)
   apiUsages ExternalApiUsage[]
@@ -906,6 +908,29 @@ model Document {
 }
 
 /// Many-to-many between documents and entries / statement lines / invoices (exactly one target).
+model DocumentEmail {
+  documentId         String                    @id @map("document_id")
+  messageKey         String                    @unique @map("message_key")
+  previewText        String                    @map("preview_text")
+  needsOriginal      Boolean                   @map("needs_original")
+  skippedAttachments Int                       @default(0) @map("skipped_attachments")
+  document           Document                  @relation(fields: [documentId], references: [id])
+  attachments        DocumentEmailAttachment[]
+
+  @@map("document_email")
+}
+
+model DocumentEmailAttachment {
+  emailId    String        @map("email_id")
+  documentId String        @map("document_id")
+  email      DocumentEmail @relation(fields: [emailId], references: [documentId])
+  document   Document      @relation(fields: [documentId], references: [id])
+
+  @@id([emailId, documentId])
+  @@index([documentId])
+  @@map("document_email_attachment")
+}
+
 model DocumentLink {
   id                  String   @id
   documentId          String   @map("document_id")

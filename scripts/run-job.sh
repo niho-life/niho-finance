@@ -14,7 +14,8 @@ case "${1:-}" in
   calendar) job=calendar-notify ;;
   stripe-sync) job=stripe-sync ;;
   niho-app-sync) job=niho-app-sync ;;
-  *) die "usage: $0 mail-check|backup|calendar|stripe-sync|niho-app-sync" ;;
+  evidence-mail) job=evidence-mail ;;
+  *) die "usage: $0 mail-check|backup|calendar|stripe-sync|niho-app-sync|evidence-mail" ;;
 esac
 path="$1"
 jobs_url="$(service_url "$JOBS_SERVICE")"

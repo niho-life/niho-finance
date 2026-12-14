@@ -11,6 +11,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
   attachImportBatchDocument,
+  attachEmailDocument,
   countDocuments,
   countInboxDocuments,
   documentSearchSchema,
@@ -194,6 +195,48 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
         voided: before.voided,
       });
       expect(await countInboxDocuments(prisma)).toBe(inboxBefore + 1);
+    });
+
+    it("keeps mail originals searchable through a confirmed attachment without duplicating inbox candidates", async () => {
+      const mail = await register({ mime: "message/rfc822", source: "email", kind: "other" });
+      await prisma.documentEmail.create({
+        data: {
+          documentId: mail.id,
+          messageKey: mail.sha256,
+          previewText: "購入案内",
+          needsOriginal: true,
+        },
+      });
+      expect(
+        (
+          await searchDocuments(prisma, documentSearchSchema.parse({ tab: "inbox" }), {
+            pageSize: 100,
+          })
+        ).rows.some((row) => row.id === mail.id),
+      ).toBe(true);
+      const file = await register({
+        txnDate: "2026-11-09",
+        amount: "67183",
+        partnerName: "架空証憑テスト店",
+      });
+      await attachEmailDocument(prisma, mail.id, file.id, actor);
+      await attachEmailDocument(prisma, mail.id, file.id, actor);
+      expect(await prisma.documentEmailAttachment.count({ where: { emailId: mail.id } })).toBe(1);
+      const inbox = await searchDocuments(prisma, documentSearchSchema.parse({ tab: "inbox" }), {
+        pageSize: 100,
+      });
+      expect(inbox.rows.some((row) => row.id === mail.id)).toBe(false);
+      const matched = await searchDocuments(
+        prisma,
+        documentSearchSchema.parse({
+          tab: "all",
+          from: "2026-11-09",
+          amountMin: "67183",
+          amountMax: "67183",
+          partner: "架空証憑テスト店",
+        }),
+      );
+      expect(matched.rows.map((row) => row.id)).toEqual(expect.arrayContaining([file.id, mail.id]));
     });
 
     it("returns the existing document for the same file and writes nothing", async () => {
@@ -1077,6 +1120,62 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
   });
 
   describe("replacement", () => {
+    it("keeps the email source attached to a replaced receipt", async () => {
+      const mail = await register({
+        source: "email",
+        kind: "other",
+        mime: "message/rfc822",
+        originalName: "purchase.eml",
+      });
+      await prisma.documentEmail.create({
+        data: {
+          documentId: mail.id,
+          messageKey: mail.sha256,
+          previewText: "購入案内",
+          needsOriginal: false,
+        },
+      });
+      const original = await register({ source: "email", originalName: "receipt-v1.pdf" });
+      await attachEmailDocument(prisma, mail.id, original.id, actor);
+
+      const replacement = (
+        await replaceDocument(
+          prisma,
+          {
+            id: original.id,
+            reason: "正しい領収書に差し替え",
+            replacement: {
+              storageKey: `documents/2040/08/${newId()}.pdf`,
+              sha256: newSha256(),
+              mime: "application/pdf",
+              byteSize: 12_001,
+              originalName: "receipt-v2.pdf",
+              source: "email",
+            },
+          },
+          { actor },
+        )
+      ).document;
+
+      expect(
+        await prisma.documentEmailAttachment.findMany({
+          where: { emailId: mail.id },
+          select: { documentId: true },
+        }),
+      ).toEqual([{ documentId: replacement.id }]);
+      expect(
+        await prisma.auditLog.findMany({
+          where: { entityId: mail.id, action: "document.email_attachment" },
+          select: { before: true, after: true },
+        }),
+      ).toEqual(
+        expect.arrayContaining([
+          { before: null, after: { documentId: original.id } },
+          { before: { documentId: original.id }, after: { documentId: replacement.id } },
+        ]),
+      );
+    });
+
     it("inherits the items and the links, voids the original and chains", async () => {
       const line = await statementLine(card, "2040-08-05", -9_900n);
       const entry = await postExpense("2040-08-05", 9_900n);

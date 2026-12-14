@@ -29,6 +29,20 @@ async function unpostedEvidence(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${id} FOR UPDATE`;
   const detail = await getDocumentDetail(tx, id);
   if (!detail || detail.status === "voided") throw new SettingsError("有効な証憑を選んでください");
+  const email = await tx.documentEmail.findUnique({
+    where: { documentId: id },
+    select: {
+      needsOriginal: true,
+      attachments: {
+        where: { document: { status: { not: "voided" } } },
+        take: 1,
+        select: { documentId: true },
+      },
+    },
+  });
+  if (email && (email.needsOriginal || email.attachments.length)) {
+    throw new SettingsError("メールに対応する領収書または支払い明細書から登録してください");
+  }
   const postedLink = await tx.documentLink.findFirst({
     where: {
       documentId: id,
@@ -77,6 +91,13 @@ export async function postStatementWithDocument(
     const detail = await unpostedEvidence(tx, form.documentId);
     const proposal = await buildReadingProposal(tx, form.documentId);
     const draft = expenseEvidenceDetails(detail, proposal);
+    if (
+      detail.links.some(
+        (link) => link.kind === "wallet_transaction" && link.id !== form.statementId,
+      )
+    ) {
+      throw new SettingsError("別の明細に紐づいています。先に紐づけを確認してください");
+    }
     if (
       draft.date !== form.date ||
       draft.amount !== BigInt(form.amount) ||
