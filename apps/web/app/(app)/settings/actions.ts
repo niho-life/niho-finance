@@ -10,6 +10,7 @@ import {
   createSubAccount,
   createTaxRateRule,
   createWallet,
+  ensureDefaultWallets,
   getPrismaClient,
   previewFiscalYearClose,
   setAccountActive,
@@ -324,6 +325,17 @@ export async function createWalletAction(formData: FormData): Promise<ActionResu
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(async () => createWallet(prisma(), formInput(formData), await by()), nothing);
+}
+
+export async function ensureDefaultWalletsAction(): Promise<
+  ActionResult<{ cashWalletId: string; ownerWalletId: string }>
+> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => ensureDefaultWallets(prisma(), await by()),
+    ({ cash, owner }) => ({ cashWalletId: cash.id, ownerWalletId: owner.id }),
+  );
 }
 
 export async function updateWalletAction(id: string, formData: FormData): Promise<ActionResult> {

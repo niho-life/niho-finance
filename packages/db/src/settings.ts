@@ -1352,35 +1352,88 @@ export async function setWalletActive(
   return runInTransaction(db, async (tx) => {
     const current = await tx.wallet.findUnique({ where: { id: data.id }, include: walletInclude });
     if (!current) throw new SettingsError("口座が見つかりません。画面を読み込み直してください");
-    if (current.isActive === data.isActive) return toWalletSettings(current);
-    if (data.isActive) {
-      const account = await tx.account.findUniqueOrThrow({ where: { id: current.accountId } });
-      if (!account.isActive) {
-        throw new SettingsError(
-          `勘定科目「${account.name}」が無効です。先に 設定 › 勘定科目 で有効にしてください`,
-        );
-      }
-    }
-    if (current.subAccountId) {
-      await tx.subAccount.update({
-        where: { id: current.subAccountId },
-        data: { isActive: data.isActive },
-      });
-    }
-    const row = await tx.wallet.update({
-      where: { id: current.id },
-      data: { isActive: data.isActive },
-      include: walletInclude,
-    });
-    await audit(tx, options, {
-      action: data.isActive ? "wallet.activate" : "wallet.deactivate",
-      entity: "wallet",
-      entityId: row.id,
-      before: walletSnapshot(current),
-      after: walletSnapshot(row),
-    });
-    return toWalletSettings(row);
+    return setWalletActiveInTransaction(tx, current, data.isActive, options);
   });
+}
+
+/** Ensures the active standard cash and owner wallets, returning both. */
+export async function ensureDefaultWallets(
+  db: Db,
+  options: WriteOptions,
+): Promise<{ cash: WalletSettings; owner: WalletSettings }> {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "walletDefaults");
+
+    async function ensureKind(kind: "cash" | "owner"): Promise<WalletSettings> {
+      const active = await tx.wallet.findFirst({
+        where: { kind, isActive: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        include: walletInclude,
+      });
+      if (active) return toWalletSettings(active);
+
+      const inactive = await tx.wallet.findFirst({
+        where: { kind, isActive: false },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        include: walletInclude,
+      });
+      if (inactive) return setWalletActiveInTransaction(tx, inactive, true, options);
+
+      const account = await resolveWalletAccount(tx, kind, null);
+      const baseName = WALLET_KIND_LABELS[kind];
+      let name = baseName;
+      for (let suffix = 2; ; suffix += 1) {
+        const duplicate = await tx.subAccount.findUnique({
+          where: { accountId_name: { accountId: account.id, name } },
+          select: { id: true },
+        });
+        if (!duplicate) break;
+        name = `${baseName} ${suffix}`;
+      }
+      return createWalletInTransaction(tx, { name, kind }, options);
+    }
+
+    const cash = await ensureKind("cash");
+    const owner = await ensureKind("owner");
+    return { cash, owner };
+  });
+}
+
+/** The shared audited transition used by settings and standard-wallet setup. */
+async function setWalletActiveInTransaction(
+  tx: Tx,
+  current: WalletRow,
+  isActive: boolean,
+  options: WriteOptions,
+): Promise<WalletSettings> {
+  if (current.isActive === isActive) return toWalletSettings(current);
+  if (isActive) {
+    const account = await tx.account.findUniqueOrThrow({ where: { id: current.accountId } });
+    if (!account.isActive) {
+      throw new SettingsError(
+        `勘定科目「${account.name}」が無効です。先に 設定 › 勘定科目 で有効にしてください`,
+      );
+    }
+  }
+  if (current.subAccountId) {
+    await tx.subAccount.update({
+      where: { id: current.subAccountId },
+      data: { isActive },
+    });
+  }
+  const row = await tx.wallet.update({
+    where: { id: current.id },
+    data: { isActive },
+    include: walletInclude,
+  });
+  await audit(tx, options, {
+    action: isActive ? "wallet.activate" : "wallet.deactivate",
+    entity: "wallet",
+    entityId: row.id,
+    before: walletSnapshot(current),
+    after: walletSnapshot(row),
+  });
+  return toWalletSettings(row);
 }
 
 // ---------------------------------------------------------------------------

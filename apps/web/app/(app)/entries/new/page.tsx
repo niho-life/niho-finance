@@ -96,6 +96,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     date,
     amount,
     partner,
+    counterpart: counterpartParam,
     document: documentParam,
     template: templateParam,
   } = await searchParams;
@@ -127,6 +128,13 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   const partnerId = queryText(partner, 64);
   if (partnerId && options.partners.some((item) => item.id === partnerId)) {
     initial.partnerId = partnerId;
+  }
+  const counterpart = queryText(counterpartParam, 64);
+  if (counterpart?.startsWith("wallet:")) {
+    const walletId = counterpart.slice("wallet:".length);
+    if (options.wallets.some((wallet) => wallet.id === walletId && wallet.isActive)) {
+      initial.counterpart = counterpart;
+    }
   }
   const documentId = queryText(documentParam, 64);
   const simple = entryType === "income" || entryType === "expense";
@@ -172,6 +180,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
             initial.entryDate,
             initial.amount,
             initial.partnerId,
+            initial.counterpart,
           ].join("|")}
           type={entryType}
           options={options}
