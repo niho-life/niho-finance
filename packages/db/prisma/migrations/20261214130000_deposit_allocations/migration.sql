@@ -1,3 +1,7 @@
+-- A residual deposit can be allocated to the same manual trade again.
+-- The trade/statement locks and the expected remaining amount guard retries.
+DROP INDEX "manual_open_trade_settlement_active_statement_key";
+
 CREATE TABLE "deposit_allocation" (
     "journal_entry_id" TEXT NOT NULL,
     "statement_id" TEXT NOT NULL,
