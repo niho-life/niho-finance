@@ -1,4 +1,9 @@
-import { listReceivableInvoices, todayInJapan } from "@niho-finance/db";
+import {
+  getManualOpenTrade,
+  listManualOpenTrades,
+  listReceivableInvoices,
+  todayInJapan,
+} from "@niho-finance/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
@@ -7,6 +12,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
+import { ManualTradeList } from "../_manual-trades/view";
 import { documentName } from "../invoices/_components/list-query";
 
 export const metadata: Metadata = { title: "入金確認" };
@@ -22,11 +28,17 @@ export default async function ReceivablesPage({ searchParams }: PageProps<"/rece
   const status = params.status === "late" || params.status === "paid" ? params.status : "open";
   const pageNumber =
     typeof params.page === "string" && /^\d{1,8}$/.test(params.page) ? Number(params.page) : 1;
-  const result = await listReceivableInvoices(await db(), {
-    status,
-    page: pageNumber,
-    today: todayInJapan(),
-  });
+  const prisma = await db();
+  const today = todayInJapan();
+  const registeredId =
+    typeof params.registered === "string" && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(params.registered)
+      ? params.registered
+      : null;
+  const [result, manualTrades, registered] = await Promise.all([
+    listReceivableInvoices(prisma, { status, page: pageNumber, today }),
+    listManualOpenTrades(prisma, "receivable", { status, today }),
+    registeredId ? getManualOpenTrade(prisma, registeredId) : null,
+  ]);
   return (
     <>
       <PageHeader title="入金確認" back={{ href: "/", label: "ホーム" }} />
@@ -43,16 +55,22 @@ export default async function ReceivablesPage({ searchParams }: PageProps<"/rece
           </ButtonLink>
         ))}
       </nav>
+      <ManualTradeList
+        items={manualTrades}
+        registered={registered?.direction === "receivable" ? registered : null}
+      />
       {result.rows.length === 0 ? (
-        <EmptyState
-          title={
-            status === "paid"
-              ? "入金済みの請求はありません"
-              : status === "late"
-                ? "期限を過ぎた入金はありません"
-                : "入金待ちの請求はありません"
-          }
-        />
+        manualTrades.length > 0 ? null : (
+          <EmptyState
+            title={
+              status === "paid"
+                ? "入金済みの請求はありません"
+                : status === "late"
+                  ? "期限を過ぎた入金はありません"
+                  : "入金待ちの請求はありません"
+            }
+          />
+        )
       ) : (
         <ul
           className="divide-y divide-border rounded-xl border border-border"

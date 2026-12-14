@@ -820,3 +820,18 @@ export {
 
 export * from "./niho-app-feed";
 export * from "./niho-app-sync";
+
+export {
+  cancelManualOpenTrade,
+  cancelManualTradeSettlement,
+  cancelManualTradeSettlementInTransaction,
+  getManualOpenTrade,
+  listManualOpenTrades,
+  listPendingManualOpenTrades,
+  postManualTradeSettlement,
+  postManualTradeSettlementInTransaction,
+  type ManualOpenTradeDetail,
+  type ManualOpenTradeDirection,
+  type ManualOpenTradeSummary,
+  type ManualTradeSettlementInput,
+} from "./manual-trades";

@@ -625,13 +625,59 @@ const memoTagIdsField = z
 
 const entryDateField = requiredDate("日付");
 const entryDescriptionField = requiredText("摘要", 200);
+const simpleEntryDetailSchema = z.object({
+  accountId: idField("科目"),
+  amount: signedYen("金額"),
+  taxCategoryCode: taxCategoryCodeField(),
+  segmentId: optionalIdField("セグメント"),
+  memoTagIds: memoTagIdsField,
+});
+
+function checkSimpleEntryTiming(
+  input: {
+    timing: "settled" | "later";
+    dueDate: CalendarDate | null;
+    entryDate: CalendarDate;
+    partnerId: string | null;
+    counterpart: string | null;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (input.timing === "settled") {
+    if (!input.counterpart)
+      ctx.addIssue({
+        code: "custom",
+        path: ["counterpart"],
+        message: "入金先または支払元を選んでください",
+      });
+    return;
+  }
+  if (!input.partnerId)
+    ctx.addIssue({ code: "custom", path: ["partnerId"], message: "取引先を選んでください" });
+  if (!input.dueDate || input.dueDate < input.entryDate) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["dueDate"],
+      message: input.dueDate ? "期日は発生日以後にしてください" : "期日を入力してください",
+    });
+  }
+}
+
+const optionalCounterpartField = optionalText("入出金口座", 72);
 
 /** 収入 (11 §4.1). The amount is tax-inclusive. */
-export const incomeEntrySchema = z.object({
+const incomeEntryFields = z.object({
   type: z.literal("income"),
   entryDate: entryDateField,
   description: entryDescriptionField,
-  counterpart: counterpartField("入金先"),
+  timing: z.enum(["settled", "later"]).default("settled"),
+  dueDate: optionalDate("期日"),
+  counterpart: optionalCounterpartField,
+  documentId: optionalIdField("証憑"),
+  detailLines: z
+    .array(simpleEntryDetailSchema)
+    .max(40, { error: "内訳は 40 行まで追加できます" })
+    .default([]),
   accountId: idField("科目"),
   amount: positiveYen("金額"),
   taxCategoryCode: taxCategoryCodeField(),
@@ -640,11 +686,27 @@ export const incomeEntrySchema = z.object({
   memoTagIds: memoTagIdsField,
 });
 
-/** 支出 (11 §4.2). */
-export const expenseEntrySchema = incomeEntrySchema.extend({
-  type: z.literal("expense"),
-  counterpart: counterpartField("支払元"),
-});
+/** The settled counterpart is required only when the transaction has already settled. */
+function flowEntrySchema<T extends "income" | "expense">(type: T, label: string) {
+  const parsedCounterpart = counterpartField(label);
+  return incomeEntryFields
+    .extend({ type: z.literal(type) })
+    .superRefine(checkSimpleEntryTiming)
+    .transform((input, ctx) => {
+      if (input.timing === "later") return { ...input, counterpart: null };
+      const result = parsedCounterpart.safeParse(input.counterpart);
+      if (result.success) return { ...input, counterpart: result.data };
+      ctx.addIssue({
+        code: "custom",
+        path: ["counterpart"],
+        message: result.error.issues[0]?.message ?? `${label}を選んでください`,
+      });
+      return z.NEVER;
+    });
+}
+
+export const incomeEntrySchema = flowEntrySchema("income", "入金先");
+export const expenseEntrySchema = flowEntrySchema("expense", "支払元");
 
 /** 振替 (11 §4.3): between two wallets, with an optional fee. */
 export const transferEntrySchema = z.object({

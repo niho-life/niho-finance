@@ -1192,7 +1192,7 @@ const NOT_REGISTERED: Prisma.DocumentWhereInput = {
 
 async function registrationProblem(
   db: Db,
-  document: Pick<Document, "status" | "payableEntryId">,
+  document: Pick<Document, "id" | "status" | "payableEntryId">,
 ): Promise<{ problem: string | null; registered: boolean }> {
   if (document.status === "voided") {
     return {
@@ -1211,6 +1211,19 @@ async function registrationProblem(
         registered: true,
       };
     }
+  }
+  const manualTradeLink = await db.documentLink.findFirst({
+    where: {
+      documentId: document.id,
+      journalEntry: { status: "posted", manualOpenTrade: { isNot: null } },
+    },
+    select: { id: true },
+  });
+  if (manualTradeLink) {
+    return {
+      problem: "この証憑は後日入出金として登録済みです。入金確認または支払で開いてください",
+      registered: false,
+    };
   }
   return { problem: null, registered: false };
 }
@@ -1237,6 +1250,9 @@ export async function loadPayableFormOptions(
         { status: { not: "voided" } },
         { OR: [{ kind: "invoice_in" }, { status: "inbox" }] },
         NOT_REGISTERED,
+        {
+          links: { none: { journalEntry: { status: "posted", manualOpenTrade: { isNot: null } } } },
+        },
       ],
     },
     orderBy: [{ uploadedAt: "desc" }, { id: "desc" }],

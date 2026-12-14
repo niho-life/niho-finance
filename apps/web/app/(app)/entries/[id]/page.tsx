@@ -19,6 +19,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatDateTime } from "@/lib/format";
+import { manualTradeHref } from "../../_manual-trades/view";
 import { EntryDocuments } from "../../documents/_components/entry-documents";
 import { EntryHistory } from "../_components/entry-history";
 import { EntryLinesTable } from "../_components/entry-lines-table";
@@ -115,6 +116,18 @@ function Bands({ detail, blocked }: { detail: JournalEntryDetail; blocked: boole
             立替精算を開く
           </Link>
         ) : null}
+      </Band>,
+    );
+  }
+  if (detail.manualTrade) {
+    bands.push(
+      <Band key="manual-trade">
+        <Link
+          className="font-bold underline underline-offset-4"
+          href={manualTradeHref(detail.manualTrade.direction, detail.manualTrade.id)}
+        >
+          {detail.manualTrade.direction === "receivable" ? "入金予定を開く" : "支払予定を開く"}
+        </Link>
       </Band>,
     );
   }

@@ -828,6 +828,23 @@ export function buildInvoicePaymentEntry(
   input: InvoicePaymentEntryInput,
   context: SimpleEntryContext,
 ): JournalEntryInput {
+  return buildReceivablePaymentEntry(
+    {
+      ...input,
+      description: `入金 ${input.number} ${input.partnerName}`,
+      sourceKind: "invoice",
+      sourceId: input.invoiceId,
+    },
+    context,
+  );
+}
+
+/** Post against 売掛金, including fees deducted from the received amount. */
+export function buildReceivablePaymentEntry(
+  input: Omit<InvoicePaymentEntryInput, "invoiceId" | "number" | "partnerName"> &
+    Pick<JournalEntryInput, "description" | "sourceKind" | "sourceId">,
+  context: SimpleEntryContext,
+): JournalEntryInput {
   const errors: LedgerError[] = [];
   if (input.amount <= 0n) {
     errors.push({
@@ -933,10 +950,10 @@ export function buildInvoicePaymentEntry(
   });
   return {
     entryDate: input.paidOn,
-    description: `入金 ${input.number} ${input.partnerName}`,
+    description: input.description,
     kind: "normal",
-    sourceKind: "invoice",
-    sourceId: input.invoiceId,
+    sourceKind: input.sourceKind,
+    ...(input.sourceId ? { sourceId: input.sourceId } : {}),
     lines,
   };
 }
