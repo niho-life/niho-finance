@@ -10,6 +10,7 @@
  * the number's advisory lock → the statement line's row → the fiscal year's row (taken by
  * `lockFiscalYearOn` and `postJournalEntryInTransaction`).
  */
+import { createHash } from "node:crypto";
 import {
   buildInvoiceIssueEntry,
   buildInvoicePaymentEntry,
@@ -45,7 +46,6 @@ import {
   type FiscalYearStatus,
   type InvoiceChecklist,
   type InvoiceDocType,
-  type InvoiceIssuer,
   type InvoiceLineAmountInput,
   type InvoicePaymentAmounts,
   type InvoiceRateTotal,
@@ -201,6 +201,8 @@ export interface InvoiceIssuerSnapshot {
   address: string | null;
   /** Older issued documents lack this key. */
   buildingName?: string | null;
+  /** PNG data URI. Absent on documents issued without a registered seal. */
+  sealImage?: string;
   representative: string | null;
   /** Only on a 適格請求書; `null` on a 区分記載請求書. */
   invoiceRegistrationNumber: string | null;
@@ -252,6 +254,16 @@ export function readPayments(value: Prisma.JsonValue | null): StoredInvoicePayme
 
 export function readIssuerSnapshot(value: Prisma.JsonValue | null): InvoiceIssuerSnapshot | null {
   return isRecord(value) ? (value as unknown as InvoiceIssuerSnapshot) : null;
+}
+
+function sealImageHash(sealImage: string | null): string | null {
+  if (!sealImage) return null;
+  const base64 = sealImage.slice("data:image/png;base64,".length);
+  return createHash("sha256").update(base64, "base64").digest("hex");
+}
+
+export function issuerAuditSnapshot({ sealImage, ...issuer }: InvoiceIssuerSnapshot) {
+  return sealImage ? { ...issuer, sealImageSha256: sealImageHash(sealImage) } : issuer;
 }
 
 export function readRecipientSnapshot(
@@ -545,11 +557,7 @@ async function lockFiscalYearFor(tx: Tx, date: CalendarDate, field: string): Pro
   }
 }
 
-interface CompanyIssuer extends InvoiceIssuer {
-  name: string;
-  address: string | null;
-  buildingName: string | null;
-  representative: string | null;
+interface CompanyIssuer extends InvoiceIssuerInfo {
   bankAccount: InvoiceBankAccount | null;
 }
 
@@ -560,6 +568,7 @@ async function loadIssuer(db: Db): Promise<CompanyIssuer | null> {
     name: company.name,
     address: company.address,
     buildingName: company.invoiceBuildingName,
+    sealImage: company.invoiceSealImage ?? undefined,
     representative: company.representative,
     invoiceRegistrationNumber: company.invoiceRegistrationNumber,
     invoiceRegisteredOn: fromDbDateOrNull(company.invoiceRegisteredOn),
@@ -833,6 +842,7 @@ export interface InvoiceIssuerView {
   name: string | null;
   address: string | null;
   buildingName: string | null;
+  sealImage?: string;
   representative: string | null;
   /** Shown only on a 適格請求書. */
   invoiceRegistrationNumber: string | null;
@@ -1114,6 +1124,7 @@ export async function getInvoiceDetail(
         name: company?.name ?? null,
         address: company?.address ?? null,
         buildingName: company?.buildingName ?? null,
+        sealImage: company?.sealImage,
         representative: company?.representative ?? null,
         invoiceRegistrationNumber: qualified ? (company?.invoiceRegistrationNumber ?? null) : null,
         invoiceRegisteredOn: qualified ? (company?.invoiceRegisteredOn ?? null) : null,
@@ -1289,6 +1300,7 @@ export interface InvoiceIssuerInfo {
   name: string;
   address: string | null;
   buildingName: string | null;
+  sealImage?: string;
   representative: string | null;
   invoiceRegistrationNumber: string | null;
   invoiceRegisteredOn: CalendarDate | null;
@@ -1437,6 +1449,7 @@ export async function loadInvoiceFormOptions(
           name: issuer.name,
           address: issuer.address,
           buildingName: issuer.buildingName,
+          sealImage: issuer.sealImage,
           representative: issuer.representative,
           invoiceRegistrationNumber: issuer.invoiceRegistrationNumber,
           invoiceRegisteredOn: issuer.invoiceRegisteredOn,
@@ -2162,6 +2175,7 @@ export async function issueInvoice(
       name: company.name,
       address: company.address,
       buildingName: company.buildingName,
+      sealImage: company.sealImage,
       representative: company.representative,
       invoiceRegistrationNumber: qualified ? company.invoiceRegistrationNumber : null,
       invoiceRegisteredOn: qualified ? company.invoiceRegisteredOn : null,
@@ -2250,7 +2264,7 @@ export async function issueInvoice(
         issuedAt: row.issuedAt,
         journalEntryId,
         total: row.total,
-        issuerSnapshot,
+        issuerSnapshot: issuerAuditSnapshot(issuerSnapshot),
         recipientSnapshot,
         ...(revisionSource ? { revisionSourceId: revisionSource.id } : {}),
       },
@@ -2737,6 +2751,32 @@ export async function updateInvoiceBuildingName(
       entityId: company.id,
       before: { invoiceBuildingName: company.invoiceBuildingName },
       after: { invoiceBuildingName: buildingName },
+    });
+  });
+}
+
+/** Saves the normalized PNG for future issues. Document snapshots already contain their own copy. */
+export async function updateInvoiceSeal(
+  db: Db,
+  png: Uint8Array | null,
+  options: ActorOptions,
+): Promise<void> {
+  const sealImage = png ? `data:image/png;base64,${Buffer.from(png).toString("base64")}` : null;
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    const company = await requireCompanyRow(tx);
+    if (company.invoiceSealImage === sealImage) return;
+    await tx.company.update({
+      where: { id: company.id },
+      data: { invoiceSealImage: sealImage },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "company.update",
+      entity: "company",
+      entityId: company.id,
+      before: { sealImageSha256: sealImageHash(company.invoiceSealImage) },
+      after: { sealImageSha256: sealImageHash(sealImage) },
     });
   });
 }

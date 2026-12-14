@@ -2,7 +2,7 @@ import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
 import type { Company, FiscalYear, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   attachInvoicePdf,
   cancelInvoicePayment,
@@ -29,6 +29,7 @@ import {
   toDbDate,
   updateInvoiceBuildingName,
   updateInvoiceDraft,
+  updateInvoiceSeal,
   updateInvoiceSettings,
   correctJournalEntry,
   getJournalEntryDetail,
@@ -1118,6 +1119,40 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         },
       }),
     ).toMatchObject({ action: "company.update", before: { invoiceBuildingName: null } });
+  });
+
+  it("uses the current seal on drafts and freezes it on issue", async () => {
+    const date = "2051-09-04";
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const sealImage = `data:image/png;base64,${png.toString("base64")}`;
+    const quote = await createInvoiceDraft(
+      prisma,
+      draftInput({ docType: "quote", issueDate: date }),
+      options,
+    );
+    const readSeal = async () =>
+      (await getInvoiceDetail(prisma, quote.id, { today: date }))?.issuer.sealImage;
+    expect(await readSeal()).toBeUndefined();
+    await updateInvoiceSeal(prisma, png, options);
+    try {
+      expect(await readSeal()).toBe(sealImage);
+      expect((await loadInvoiceFormOptions(prisma)).issuer?.sealImage).toBe(sealImage);
+      await issueInvoice(prisma, quote.id, options);
+    } finally {
+      await updateInvoiceSeal(prisma, null, options);
+    }
+    expect((await getInvoiceSettings(prisma)).issuer?.sealImage).toBeUndefined();
+    expect(await readSeal()).toBe(sealImage);
+    const log = await prisma.auditLog.findFirstOrThrow({
+      where: { entityId: quote.id, action: "invoice.issue" },
+    });
+    expect(log.after).toMatchObject({
+      issuerSnapshot: { sealImageSha256: createHash("sha256").update(png).digest("hex") },
+    });
+    expect(JSON.stringify(log.after)).not.toContain(sealImage);
   });
 
   it("refuses to issue on a closed date or outside the fiscal years, naming the issue date", async () => {

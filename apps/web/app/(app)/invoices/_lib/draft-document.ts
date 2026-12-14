@@ -57,6 +57,7 @@ export function draftDocument(
       name: options.issuer?.name ?? null,
       address: options.issuer?.address ?? null,
       buildingName: options.issuer?.buildingName ?? null,
+      sealImage: options.issuer?.sealImage,
       representative: options.issuer?.representative ?? null,
       invoiceRegistrationNumber: qualified
         ? (options.issuer?.invoiceRegistrationNumber ?? null)

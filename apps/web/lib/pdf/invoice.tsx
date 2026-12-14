@@ -10,7 +10,7 @@ import {
   type CalendarDate,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
-import { Document, Page, Text, View } from "@react-pdf/renderer";
+import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
 import { formatPdfDateTime } from "./document";
 import { renderPdf } from "./render";
@@ -43,6 +43,21 @@ export type InvoicePdfData = Pick<
   | "total"
   | "voidReason"
 >;
+
+export function PdfIssuerSeal({ source }: { source: string }) {
+  return (
+    <Image
+      src={source}
+      style={{
+        width: "18mm",
+        height: "18mm",
+        marginTop: 6,
+        objectFit: "contain",
+        objectPosition: "right top",
+      }}
+    />
+  );
+}
 
 /** The amount the top of the document leads with. */
 const TOTAL_LABELS: Readonly<Record<InvoiceDocType, string>> = {
@@ -264,7 +279,7 @@ export function InvoicePdf({
                 value={invoice.dueDate ? japaneseDate(invoice.dueDate) : "—"}
               />
             ) : null}
-            <View style={{ marginTop: 10, alignItems: "flex-end" }}>
+            <View style={{ marginTop: 10, alignItems: "flex-end" }} wrap={false}>
               <Text style={{ fontWeight: 700, fontSize: 11 }}>
                 {issuer.name ?? "（商号が未設定）"}
               </Text>
@@ -274,6 +289,7 @@ export function InvoicePdf({
               {invoice.qualified && issuer.invoiceRegistrationNumber ? (
                 <Text style={{ marginTop: 2 }}>登録番号 {issuer.invoiceRegistrationNumber}</Text>
               ) : null}
+              {issuer.sealImage ? <PdfIssuerSeal source={issuer.sealImage} /> : null}
             </View>
           </View>
         </View>

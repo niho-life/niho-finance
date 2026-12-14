@@ -29,6 +29,8 @@ import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
   fiscalYearOn,
+  getInvoiceSettings,
+  issuerAuditSnapshot,
   json,
   lockInvoice,
   noFiscalYearMessage,
@@ -332,12 +334,17 @@ export async function issueReceipt(
     const dateProblem = receiptDateProblem(data.issueDate, receivedOn, today);
     if (dateProblem) throw new SettingsError(dateProblem, { field: "issueDate" });
     const recipient = readRecipientSnapshot(invoice.recipientSnapshot);
-    const issuer = readIssuerSnapshot(invoice.issuerSnapshot);
-    if (!recipient || !issuer) {
+    const invoiceIssuer = readIssuerSnapshot(invoice.issuerSnapshot);
+    if (!recipient || !invoiceIssuer) {
       throw new SettingsError(
         "請求書の宛名と発行者の写しがありません。画面を読み込み直してください",
       );
     }
+    const settings = await getInvoiceSettings(tx);
+    const issuer: InvoiceIssuerSnapshot = {
+      ...invoiceIssuer,
+      sealImage: settings.issuer?.sealImage,
+    };
 
     await lockNumbering(tx);
     const fiscalYear = await fiscalYearOn(tx, data.issueDate);
@@ -376,7 +383,7 @@ export async function issueReceipt(
       action: "receipt.issue",
       entity: "receipt",
       entityId: row.id,
-      after: row,
+      after: { ...row, issuerSnapshot: issuerAuditSnapshot(issuer) },
     });
     return toView(row);
   });
