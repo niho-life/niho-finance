@@ -606,7 +606,7 @@ export {
   type UserRecord,
   type UserRole,
 } from "./users";
-export type { PrismaClient } from "@prisma/client";
+export type { PrismaClient } from "./prisma";
 export {
   bankReconnectTodo,
   failedImportsTodo,

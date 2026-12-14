@@ -42,7 +42,7 @@ import {
   type WalletKind,
   type WalletTransactionStatus,
 } from "@niho-finance/ledger";
-import { Prisma, type FiscalYear, type WalletTransaction } from "@prisma/client";
+import { Prisma, type FiscalYear, type WalletTransaction } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import {

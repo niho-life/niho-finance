@@ -14,7 +14,7 @@ import {
   type RuleMatch,
   type Side,
 } from "@niho-finance/ledger";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "./prisma";
 import { appendAuditLog } from "./audit";
 import { bootstrapStandardData } from "./bootstrap";
 import { CALENDAR_RULES } from "./calendar";

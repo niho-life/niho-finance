@@ -4,7 +4,7 @@ import {
   buildTrialBalance,
   resolveReportPeriod,
 } from "@niho-finance/reports";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   bankReconnectTodo,

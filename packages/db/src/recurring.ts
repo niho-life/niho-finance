@@ -18,7 +18,7 @@ import {
   type CashflowInvoice,
   type CashflowRecurringItem,
 } from "@niho-finance/reports";
-import type { Prisma, RecurrenceFrequency, RecurringItem, Wallet } from "@prisma/client";
+import type { Prisma, RecurrenceFrequency, RecurringItem, Wallet } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { SettingsError } from "./errors";

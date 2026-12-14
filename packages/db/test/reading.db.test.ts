@@ -14,7 +14,7 @@ import {
   type ProviderUsage,
   type ReaderProvider,
 } from "@niho-finance/reader";
-import type { Partner, PrismaClient } from "@prisma/client";
+import type { Partner, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   applyDocumentReading,

@@ -47,7 +47,7 @@ import type {
   Prisma,
   Segment,
   TaxRateRule as TaxRateRuleRow,
-} from "@prisma/client";
+} from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { isUniqueViolation, SettingsError } from "./errors";

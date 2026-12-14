@@ -35,7 +35,7 @@ import {
   type SimpleEntryInput,
   type SuggestRecurringItem,
 } from "@niho-finance/ledger";
-import type { Prisma, RecurringItem } from "@prisma/client";
+import type { Prisma, RecurringItem } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import {

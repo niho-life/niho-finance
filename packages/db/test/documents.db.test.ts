@@ -6,7 +6,7 @@ import {
   type CalendarDate,
   type JournalLineInput,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Partner, PrismaClient, Wallet } from "@prisma/client";
+import type { FiscalYear, Partner, PrismaClient, Wallet } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {

@@ -26,7 +26,7 @@ import {
   type EntryStatus,
   type Money,
 } from "@niho-finance/ledger";
-import type { Company, Document, Prisma, WalletTransactionStatus } from "@prisma/client";
+import type { Company, Document, Prisma, WalletTransactionStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";

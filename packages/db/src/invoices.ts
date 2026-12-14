@@ -61,7 +61,7 @@ import {
   type TaxRateRule,
   type WalletKind,
 } from "@niho-finance/ledger";
-import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "@prisma/client";
+import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { cancelDepositAllocation } from "./statement-deposits";

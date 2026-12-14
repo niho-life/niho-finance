@@ -15,7 +15,7 @@ import {
   type RuleNames,
   type StatementDirection,
 } from "@niho-finance/ledger";
-import type { Rule } from "@prisma/client";
+import type { Rule } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { SettingsError } from "./errors";

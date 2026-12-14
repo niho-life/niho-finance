@@ -4,7 +4,7 @@ import {
   payableHistoryLabel,
   type CalendarDate,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Partner, PrismaClient } from "@prisma/client";
+import type { FiscalYear, Partner, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {

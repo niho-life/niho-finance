@@ -9,7 +9,7 @@ import {
   type TrialBalance,
   type WalletKind,
 } from "@niho-finance/ledger";
-import type { FiscalYear } from "@prisma/client";
+import type { FiscalYear } from "./prisma";
 import type { Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 

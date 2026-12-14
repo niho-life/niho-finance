@@ -29,7 +29,7 @@ import {
   type Money,
   type WalletKind,
 } from "@niho-finance/ledger";
-import { Prisma, type Wallet } from "@prisma/client";
+import { Prisma, type Wallet } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { isUniqueViolation, SettingsError } from "./errors";

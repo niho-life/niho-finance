@@ -16,7 +16,7 @@ import {
   type WalletTransactionDraft,
 } from "@niho-finance/importers";
 import type { CalendarDate } from "@niho-finance/ledger";
-import type { Prisma, Wallet } from "@prisma/client";
+import type { Prisma, Wallet } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { loadRootEnv } from "./env";

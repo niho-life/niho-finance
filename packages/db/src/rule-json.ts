@@ -10,7 +10,7 @@ import {
   type RuleMatch,
   type SuggestRule,
 } from "@niho-finance/ledger";
-import type { Prisma, Rule } from "@prisma/client";
+import type { Prisma, Rule } from "./prisma";
 import { z } from "zod";
 import type { Db } from "./audit";
 

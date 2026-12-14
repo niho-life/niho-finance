@@ -29,7 +29,7 @@ packages/db        Prisma schema と migration、仕訳の登録・取消と監�
 
 ## 開発
 
-前提: Node.js 22 以上、Docker（`docker compose`）。
+前提: Node.js 22.12 以上、Docker（`docker compose`）。
 
 ```sh
 npm ci                     # 依存の導入（Prisma Client も生成する）

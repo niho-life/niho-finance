@@ -5,7 +5,7 @@
  * transaction under the `users` advisory lock, keeps one active 管理者 at least and is in the audit
  * log (entity `user`). Rows are never deleted (無効にする) and an email never changes.
  */
-import type { User } from "@prisma/client";
+import type { User } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";

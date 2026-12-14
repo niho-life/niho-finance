@@ -4,7 +4,7 @@ import type {
   ConsumptionTaxMethod,
   FiscalYearStatus,
 } from "@niho-finance/ledger";
-import type { FiscalYear, PrismaClient } from "@prisma/client";
+import type { FiscalYear, PrismaClient } from "../../src/prisma";
 import type { Db } from "../../src/audit";
 import { toDbDate } from "../../src/dates";
 import { newId } from "../../src/ids";

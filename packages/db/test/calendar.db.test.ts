@@ -1,5 +1,5 @@
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
-import type { CalendarItem, PrismaClient } from "@prisma/client";
+import type { CalendarItem, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildCalendarItems,

@@ -31,6 +31,10 @@ npm workspaces。コマンドは `npm -C <dir> ...`。
 | テスト | Vitest（単体・不変条件・ゴールデン）、Playwright（主要導線の最小限） | |
 | ログ | pino → Cloud Logging | |
 
+`packages/db` は Prisma ORM 7 と PostgreSQL driver adapter（`pg`）を使う。Prisma Client は `prisma-client` generator で `packages/db/src/generated/prisma` に生成し、アプリの import は `src/prisma.ts` に集約する。DB 接続は `createPrismaClient()` に集約し、渡された URL も含めて `niho_finance` の DB 名ガードを通す。各プロセスで共有する pool は最大 3 接続、接続待ちは 10 秒とする。これは Cloud Run 1 vCPU における Prisma 6 の既定 pool 上限と、トランザクションの最大待ち時間に合わせた値である。バックアップは generator が出力する完全なモデル定義を使い、列・主キー・自己参照の情報を検証する。Prisma の更新でデータベース schema や既存 migration は変更しない。
+
+Prisma CLI と seed 用の `tsx` は migrate コンテナで実行するため実行時依存にする。生成にだけ使うgenerator helperや開発ツールはmigrateイメージに残さず、生成後に `npm prune --omit=dev` で除く。CI の本番依存監査はこの実行時依存セットを確認する。
+
 ## 3. 実行環境
 
 | 環境 | 場所 | 用途 |

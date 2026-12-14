@@ -1,6 +1,6 @@
 import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
 import { CSV_FORMAT_KEYS } from "@niho-finance/importers";
-import type { PrismaClient, Wallet } from "@prisma/client";
+import type { PrismaClient, Wallet } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   countDueRecurringOccurrences,

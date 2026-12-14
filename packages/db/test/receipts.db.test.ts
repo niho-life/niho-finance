@@ -1,5 +1,5 @@
 import type { CalendarDate } from "@niho-finance/ledger";
-import type { Company, PrismaClient } from "@prisma/client";
+import type { Company, PrismaClient } from "../src/prisma";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {

@@ -1,5 +1,5 @@
 import { type CalendarDate, type Money } from "@niho-finance/ledger";
-import { type Prisma } from "@prisma/client";
+import { type Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";

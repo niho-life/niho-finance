@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../../src/prisma";
 import { afterAll } from "vitest";
 import { createPrismaClient } from "../../src/client";
 import { hasTestDatabase } from "./database";

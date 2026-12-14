@@ -1,5 +1,5 @@
 import { firstOpenDate, type CalendarDate } from "@niho-finance/ledger";
-import type { WalletTransaction } from "@prisma/client";
+import type { WalletTransaction } from "./prisma";
 import type { Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import {
