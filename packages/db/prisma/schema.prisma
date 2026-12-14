@@ -862,6 +862,11 @@ model Document {
   partnerName               String?        @map("partner_name")
   invoiceRegistrationNumber String?        @map("invoice_registration_number")
   extraction                Json?
+  autoReadQueuedAt          DateTime?      @map("auto_read_queued_at") @db.Timestamptz(6)
+  autoReadError             String?        @map("auto_read_error")
+  readLeaseId               String?        @map("read_lease_id")
+  readLeaseUntil            DateTime?      @map("read_lease_until") @db.Timestamptz(6)
+  autoReadReservation       BigInt?        @map("auto_read_reservation")
   status                    DocumentStatus @default(inbox)
   /// A replacement points to the document it supersedes (the old one becomes `voided`)
   supersedesId              String?        @map("supersedes_id")

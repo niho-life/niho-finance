@@ -15,6 +15,8 @@ import {
   listWalletTransactions,
   loadStatementDocuments,
   registerDocument,
+  postStatementWithDocument,
+  newId,
   registerWalletTransaction,
   reopenWalletTransaction,
   setWalletActive,
@@ -126,6 +128,59 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
         ...overrides,
       },
     ],
+  });
+
+  it("posts a reviewed document with one card entry and links both in the same transaction", async () => {
+    const txnDate = "2061-06-20";
+    const lineId = await addLine(card, txnDate, -2_620n, "架空のカード購入");
+    const docId = newId();
+    const { document } = await registerDocument(
+      prisma,
+      {
+        storageKey: `documents/2061/06/${docId}.pdf`,
+        sha256: createHash("sha256").update(docId).digest("hex"),
+        mime: "application/pdf",
+        byteSize: 100,
+        source: "upload",
+        kind: "receipt",
+        amount: 2_620n,
+        txnDate,
+        partnerName: "架空商店",
+      },
+      { actor },
+    );
+    const values = {
+      documentId: document.id,
+      statementId: lineId,
+      date: txnDate,
+      amount: "2620",
+      accountId: refs.account("5330"),
+      taxCategoryCode: "purchase_10",
+      segmentId: refs.segment("corporate"),
+      partner: "架空商店",
+      readAt: "",
+    };
+    await expect(
+      postStatementWithDocument(prisma, { ...values, amount: "2621" }, { actor }),
+    ).rejects.toThrow();
+    expect(await prisma.documentLink.count({ where: { documentId: document.id } })).toBe(0);
+    const results = await Promise.allSettled([
+      postStatementWithDocument(prisma, values, { actor }),
+      postStatementWithDocument(prisma, values, { actor }),
+    ]);
+    const failures = results.flatMap((result) =>
+      result.status === "rejected" ? [String(result.reason)] : [],
+    );
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+      failures.join("\n"),
+    ).toHaveLength(1);
+    const line = await getWalletTransaction(prisma, lineId);
+    expect(line).toMatchObject({ status: "registered", hasDocument: true });
+    expect(await prisma.documentLink.findMany({ where: { documentId: document.id } })).toHaveLength(
+      2,
+    );
+    expect(await prisma.journalEntry.count({ where: { sourceId: lineId } })).toBe(1);
   });
 
   async function linesOf(entryId: string) {

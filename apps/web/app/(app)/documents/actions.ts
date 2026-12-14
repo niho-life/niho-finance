@@ -3,6 +3,7 @@
 import {
   getPrismaClient,
   linkDocument,
+  postStatementWithDocument,
   unlinkDocument,
   updateDocument,
   voidDocument,
@@ -99,4 +100,10 @@ export async function unlinkDocumentAction(values: DocumentLinkValues): Promise<
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(async () => unlinkDocument(prisma(), values, await by()), nothing);
+}
+
+export async function postEvidenceStatementAction(values: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(async () => postStatementWithDocument(prisma(), values, await by()), nothing);
 }

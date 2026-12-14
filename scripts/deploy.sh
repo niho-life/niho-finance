@@ -37,6 +37,11 @@ fi
 CONNECTION="$(cloudsql_connection_name)"
 SECRETS="DATABASE_URL=$SECRET_DATABASE_URL:latest,NIHO_FINANCE_SMTP_PASSWORD=$SECRET_SMTP_PASSWORD:latest"
 SECRETS+="$(stripe_key_secrets)"
+if [[ -n "${READER_API_SECRET:-}" ]]; then
+  SECRETS+=",ANTHROPIC_API_KEY=$READER_API_SECRET:latest"
+elif [[ "${NIHO_FINANCE_AUTO_READ_BUDGET_CENTS:-0}" != 0 ]]; then
+  die "READER_API_SECRET is required when automatic reading is enabled"
+fi
 WEB_URL="$(service_url "$WEB_SERVICE")"
 JOBS_URL="$(service_url "$JOBS_SERVICE")"
 

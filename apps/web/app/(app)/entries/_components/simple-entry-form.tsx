@@ -19,7 +19,6 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
-import { linkDocumentAction } from "../../documents/actions";
 import { postSimpleEntryAction } from "../actions";
 import { defaultEntryDate } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
@@ -316,7 +315,7 @@ export function SimpleEntryForm({
   function send(keepGoing: boolean) {
     const values = { type, ...draft };
     startTransition(async () => {
-      const result = await postSimpleEntryAction(values);
+      const result = await postSimpleEntryAction(values, pendingLink?.id);
       if (!result.ok) {
         setError(result);
         return;
@@ -326,19 +325,7 @@ export function SimpleEntryForm({
       const link = keepGoing ? { link: { href: `/entries/${result.data.id}`, label: "開く" } } : {};
       if (pendingLink) {
         setPendingLink(null);
-        const linked = await linkDocumentAction({
-          kind: "journal_entry",
-          id: result.data.id,
-          documentId: pendingLink.id,
-        });
-        // A failed link is told, and the entry still opens: it is registered.
-        if (linked.ok) toast(`${no} を登録し、証憑を紐づけました`, link);
-        else {
-          toast(`${no} を登録しました。証憑は紐づけられませんでした（${linked.error}）`, {
-            tone: "error",
-            ...link,
-          });
-        }
+        toast(`${no} を登録し、証憑を紐づけました`, link);
       } else {
         toast(`${no} を登録しました`, link);
       }

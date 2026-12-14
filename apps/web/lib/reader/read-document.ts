@@ -1,11 +1,13 @@
 import {
+  claimDocumentReading,
+  finishDocumentReading,
   getPrismaClient,
   performDocumentReading,
   SettingsError,
   todayInJapan,
   type DocumentReadingResult,
 } from "@niho-finance/db";
-import { ReaderError } from "@niho-finance/reader";
+import { ReaderError, type ReaderProvider } from "@niho-finance/reader";
 import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
 import { getNtaLookup, getReader } from "./config";
 
@@ -23,6 +25,7 @@ export async function readDocumentForActor(
   documentId: string,
   actor: string,
 ): Promise<DocumentReadingResult> {
+  const prisma = getPrismaClient();
   let reader;
   try {
     reader = getReader();
@@ -32,6 +35,21 @@ export async function readDocumentForActor(
     throw error;
   }
   if (!reader) throw new SettingsError(NOT_CONFIGURED);
+  const lease = await claimDocumentReading(prisma, documentId);
+  if (!lease) throw new SettingsError("証憑を読み取れません。処理中の場合は少し待ってください");
+  try {
+    return await readWithLease(documentId, actor, reader, lease);
+  } finally {
+    await finishDocumentReading(prisma, documentId, lease, null);
+  }
+}
+
+export async function readWithLease(
+  documentId: string,
+  actor: string,
+  reader: ReaderProvider,
+  leaseId: string,
+): Promise<DocumentReadingResult> {
   const storage = getDocumentStorage();
   try {
     return await performDocumentReading(
@@ -42,7 +60,7 @@ export async function readDocumentForActor(
         registry: getNtaLookup(),
         today: todayInJapan(),
       },
-      { documentId },
+      { documentId, leaseId },
       { actor },
     );
   } catch (error) {

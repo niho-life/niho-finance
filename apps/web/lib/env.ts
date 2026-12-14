@@ -53,6 +53,10 @@ const environmentSchema = z.object({
    * 受け渡しパッケージ, 14-reports §16.4). Unset locally: the screen runs the job itself.
    */
   NIHO_FINANCE_TASKS_QUEUE: optionalText,
+  NIHO_FINANCE_AUTO_READ_BUDGET_CENTS: z.preprocess(
+    unsetIfBlank,
+    z.coerce.number().int().min(0).max(100_000).default(0),
+  ),
   /** The jobs service's URL (the task's target and its OIDC audience). */
   NIHO_FINANCE_JOB_URL: optionalText,
   /** The service account whose OIDC token the task carries (the scheduler's, 12-imports §5). */

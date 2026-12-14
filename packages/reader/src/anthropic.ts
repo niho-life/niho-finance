@@ -63,6 +63,7 @@ export function createAnthropicReader(options: {
   model: ReaderModel;
   /** Injected in tests; built from `apiKey` otherwise. */
   client?: Anthropic;
+  automatic?: boolean;
 }): ReaderProvider {
   const client =
     options.client ??
@@ -78,24 +79,39 @@ export function createAnthropicReader(options: {
     async read({ bytes, mime }) {
       assertReadable({ bytes, mime });
       let message: Anthropic.Message;
+      const system = READER_SYSTEM_PROMPT;
+      const messages: Anthropic.MessageParam[] = [
+        {
+          role: "user",
+          content: [sourceBlock(bytes, mime), { type: "text", text: READER_INSTRUCTION }],
+        },
+      ];
       try {
+        // Counting is free and includes the page images as well as text. Leave margin for the output schema.
+        if (options.automatic) {
+          const count = await client.messages.countTokens(
+            { model, system, messages },
+            { maxRetries: 0 },
+          );
+          if (count.input_tokens > 20_000) {
+            throw new ReaderError(
+              "too_large",
+              "ページ数または文字量が多いため、自動では読み取れません",
+            );
+          }
+        }
         message = await client.messages.create(
           {
             model,
             max_tokens: READER_MAX_TOKENS,
-            system: READER_SYSTEM_PROMPT,
-            messages: [
-              {
-                role: "user",
-                content: [sourceBlock(bytes, mime), { type: "text", text: READER_INSTRUCTION }],
-              },
-            ],
+            system,
+            messages,
             output_config: {
               effort: "medium",
               format: { type: "json_schema", schema: READING_JSON_SCHEMA },
             },
           },
-          { timeout: READER_TIMEOUT_MS },
+          { timeout: READER_TIMEOUT_MS, ...(options.automatic ? { maxRetries: 0 } : {}) },
         );
       } catch (error) {
         throw wrapApiError(error);

@@ -1,5 +1,13 @@
 import {
   buildReadingProposal,
+  expenseEvidenceDetails,
+  getWalletTransaction,
+  listAccountOptions,
+  listTaxCategoryOptions,
+  listSegmentOptions,
+  loadReadingStates,
+  searchDocuments,
+  documentSearchSchema,
   findLinkCandidates,
   getDocumentDetail,
   listPartners,
@@ -31,6 +39,8 @@ import { DocumentPreview } from "../_components/document-preview";
 import { LinkCandidates, type CandidateView } from "../_components/link-candidates";
 import { documentTitle } from "../_components/list-query";
 import { ReadingSection } from "../_components/reading-section";
+import { ExpenseReview, type ExpenseReviewProps } from "../_components/expense-review";
+import { ReadingProgress } from "../_components/reading-progress";
 import { ReplaceDocumentButton } from "../_components/replace-document";
 import { VoidDocumentButton } from "../_components/void-document";
 
@@ -96,11 +106,14 @@ function importLinkView(batch: DocumentDetail["importBatches"][number]): LinkVie
 }
 
 /** 「この証憑から取引を登録」: the 支出 form with the document's items (empty ones left out). */
-function newEntryHref(detail: DocumentDetail): string {
+function newEntryHref(
+  detail: DocumentDetail,
+  draft: ReturnType<typeof expenseEvidenceDetails>,
+): string {
   const params = new URLSearchParams({ type: "expense" });
-  if (detail.txnDate) params.set("date", detail.txnDate);
-  if (detail.amount !== null && detail.amount > 0n) params.set("amount", detail.amount.toString());
-  if (detail.partnerId) params.set("partner", detail.partnerId);
+  if (draft.date) params.set("date", draft.date);
+  if (draft.amount) params.set("amount", draft.amount.toString());
+  if (draft.partnerId) params.set("partner", draft.partnerId);
   params.set("document", detail.id);
   return `/entries/new?${params.toString()}`;
 }
@@ -163,7 +176,19 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   const detail = await getDocumentDetail(prisma, id);
   if (!detail) notFound();
   const voided = detail.status === "voided";
-  const candidates = voided ? null : await findLinkCandidates(prisma, { documentId: detail.id });
+  const [proposal, readingStates] = await Promise.all([
+    buildReadingProposal(prisma, detail.id),
+    loadReadingStates(prisma, [detail.id]),
+  ]);
+  const readingState = readingStates.get(detail.id);
+  const draft = expenseEvidenceDetails(detail, proposal);
+  const candidates = voided
+    ? null
+    : await findLinkCandidates(prisma, {
+        documentId: detail.id,
+        ...(draft.date ? { suggestedDate: draft.date } : {}),
+        ...(draft.amount ? { suggestedAmount: draft.amount } : {}),
+      });
   // 支払 (25 §5): a received invoice (or one still in the inbox) without a registration in force
   // can be registered as unpaid; a registered one opens its payable.
   const payable = await loadDocumentPayableStatus(prisma, detail.id);
@@ -217,8 +242,93 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
     amount: formatYenDisplay(entry.amount),
     note: candidateNote(null, entry.documentCount),
   }));
-  // 読み取り (20-reader §10.1): the stored proposal, and whether a provider can read again.
-  const proposal = await buildReadingProposal(prisma, detail.id);
+  const outboundById = new Map(
+    (candidates?.walletTransactions ?? [])
+      .filter((line) => line.status === "pending" && line.amount < 0n)
+      .map(
+        (line) =>
+          [
+            line.id,
+            {
+              id: line.id,
+              txnDate: line.txnDate,
+              walletName: line.walletName,
+              description: line.description,
+            },
+          ] as const,
+      ),
+  );
+  if (!voided) {
+    for (const link of detail.links) {
+      if (
+        link.kind === "wallet_transaction" &&
+        link.status === "pending" &&
+        link.amount < 0n &&
+        !outboundById.has(link.id)
+      ) {
+        outboundById.set(link.id, {
+          id: link.id,
+          txnDate: link.txnDate,
+          walletName: link.walletName,
+          description: link.description,
+        });
+      }
+    }
+  }
+  const outbound = [...outboundById.values()];
+  const hasEntry = detail.links.some((link) => link.kind === "journal_entry");
+  const complex =
+    proposal?.issues.some(
+      ({ code }) =>
+        code === "duplicate" || code === "rates_sum" || code === "rate_tax" || code === "currency",
+    ) || (proposal?.rates.length ?? 0) > 1;
+  let expenseReview: ExpenseReviewProps | null = null;
+  if (
+    !hasEntry &&
+    !complex &&
+    !hasPayable &&
+    draft.date &&
+    draft.amount &&
+    draft.partnerName &&
+    outbound.length
+  ) {
+    const [accounts, taxes, statement, inbox, segments] = await Promise.all([
+      listAccountOptions(prisma, { kinds: ["expense", "asset"] }),
+      listTaxCategoryOptions(prisma, { directions: ["purchase", "none"] }),
+      outbound.length === 1 ? getWalletTransaction(prisma, outbound[0]!.id) : null,
+      searchDocuments(prisma, documentSearchSchema.parse({ tab: "inbox" }), { pageSize: 2 }),
+      listSegmentOptions(prisma),
+    ]);
+    const suggestion = statement?.suggestion;
+    const next = inbox.rows.find((row) => row.id !== detail.id);
+    expenseReview = {
+      documentId: detail.id,
+      date: draft.date,
+      amount: draft.amount.toString(),
+      partner: draft.partnerName,
+      lines: outbound.map((line) => ({
+        value: line.id,
+        label: `${formatDate(line.txnDate)} · ${line.walletName} · ${line.description}`,
+      })),
+      accounts,
+      taxes,
+      segments,
+      segmentId: suggestion?.segmentId ?? (segments.length === 1 ? (segments[0]?.value ?? "") : ""),
+      readAt: proposal?.readAt.toISOString() ?? "",
+      accountId:
+        suggestion?.mode === "register" && suggestion.sources.account !== "default"
+          ? (suggestion.accountId ?? "")
+          : "",
+      taxCategoryCode:
+        proposal?.rates[0]?.estimatedTaxCategory ??
+        (suggestion?.mode === "register" ? (suggestion.taxCategoryCode ?? "") : ""),
+      hasExistingCandidates: Boolean(
+        candidates?.journalEntries.length ||
+        candidates?.walletTransactions.some((line) => line.status === "registered"),
+      ),
+      nextHref: next ? `/documents/${next.id}` : "/documents",
+    };
+  }
   // 提案を保存 makes the saved items equal to the proposal: 項目 starts over from them then, and
   // not on every edit of a cell (which would take the focus away while tabbing through).
   const appliedKey = (proposal?.rows ?? [])
@@ -251,7 +361,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
                   未払として登録
                 </ButtonLink>
               ) : null}
-              <ButtonLink href={newEntryHref(detail)} size="sm">
+              <ButtonLink href={newEntryHref(detail, draft)} size="sm">
                 この証憑から取引を登録
               </ButtonLink>
               <ReplaceDocumentButton documentId={detail.id} title={title} />
@@ -261,6 +371,13 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
         }
       />
       <Bands detail={detail} />
+      {readingState === "queued" || readingState === "reading" ? (
+        <ReadingProgress state={readingState} />
+      ) : readingState === "failed" && !proposal ? (
+        <div className="mb-4">
+          <Band>自動読み取りが完了していません。手動で読み取るか、項目を入力してください。</Band>
+        </div>
+      ) : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
         <DocumentPreview
           id={detail.id}
@@ -270,6 +387,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
           sha256={detail.sha256}
         />
         <div className="flex min-w-0 flex-col gap-6">
+          {expenseReview ? <ExpenseReview key={detail.id} {...expenseReview} /> : null}
           <ReadingSection
             documentId={detail.id}
             mime={detail.mime}
