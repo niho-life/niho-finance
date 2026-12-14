@@ -1,12 +1,39 @@
+/** Remove comments and mask quoted properties before reading RFC 8601 method separators. */
+function authenticationFields(value: string) {
+  if (/[\r\n]/.test(value)) return null;
+  let visible = "";
+  let comments = 0;
+  let quoted = false;
+  let escaped = false;
+  for (const character of value) {
+    if (escaped) {
+      escaped = false;
+    } else if (comments > 0 || quoted) {
+      if (character === "\\") escaped = true;
+      else if (quoted && character === '"') quoted = false;
+      else if (!quoted && character === "(") comments++;
+      else if (!quoted && character === ")") comments--;
+    } else if (character === "(") {
+      comments = 1;
+      visible += " ";
+    } else if (character === '"') {
+      quoted = true;
+      visible += '"';
+    } else if (character === ")" || character === "\\") {
+      return null;
+    } else {
+      visible += character;
+    }
+  }
+  if (comments || quoted || escaped) return null;
+  return visible.split(";").map((field) => field.trim().toLowerCase());
+}
+
 /** The first field is prepended by our receiving MX. An SMTP caller cannot supply that field. */
 export function authenticatedFrom(headers: readonly { key: string; value: string }[]) {
   const first = headers.find(({ key }) => key === "authentication-results")?.value;
-  if (!first) return false;
-  // Comments are allowed by RFC 8601; remove them before interpreting a method result.
-  // Reject nested or otherwise complex comments that this parser cannot disambiguate.
-  const value = first.replace(/\([^()]*\)/g, "");
-  if (/[()\r\n"\\]/.test(value)) return false;
-  const fields = value.split(";").map((field) => field.trim().toLowerCase());
+  const fields = first && authenticationFields(first);
+  if (!fields) return false;
   if (!/^mx\.cloudflare\.net(?:\s+1)?$/.test(fields[0] ?? "")) return false;
   const results = fields.filter((field) => /^dmarc\s*=/.test(field));
   return results.length === 1 && /^dmarc\s*=\s*pass(?:\s|$)/.test(results[0] ?? "");

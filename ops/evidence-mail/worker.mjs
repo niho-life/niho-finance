@@ -27,27 +27,44 @@ export default {
     }
     const raw = await new Response(message.raw).arrayBuffer();
     const mail = await PostalMime.parse(raw, { maxNestingDepth: 20, maxHeadersSize: 64 * 1024 });
+    const recipient = message.to.toLowerCase();
+    const from = mail.from?.address?.toLowerCase();
+    const manualAddress = env.MANUAL_ADDRESS?.toLowerCase();
+    const forwardAddress = env.FORWARD_ADDRESS?.toLowerCase();
+    const manualSenders = (env.MANUAL_SENDERS ?? "")
+      .toLowerCase()
+      .split(",")
+      .map((sender) => sender.trim());
+    const authenticated = authenticatedFrom(mail.headers);
     const kind = classifyEnvelope(
       {
-        recipient: message.to.toLowerCase(),
-        from: mail.from?.address?.toLowerCase(),
+        recipient,
+        from,
         subject: mail.subject ?? "",
         via: message.from.toLowerCase(),
-        authenticated: authenticatedFrom(mail.headers),
+        authenticated,
       },
       {
-        forwardAddress: env.FORWARD_ADDRESS?.toLowerCase(),
-        manualAddress: env.MANUAL_ADDRESS?.toLowerCase(),
+        forwardAddress,
+        manualAddress,
         forwarder: env.FORWARDER?.toLowerCase(),
-        manualSenders: (env.MANUAL_SENDERS ?? "")
-          .toLowerCase()
-          .split(",")
-          .map((from) => from.trim()),
+        manualSenders,
       },
     );
     if (!kind) {
+      const results = mail.headers.find(({ key }) => key === "authentication-results")?.value;
+      console.warn("evidence_mail_route_rejected", {
+        manualAddress: recipient === manualAddress,
+        forwardAddress: recipient === forwardAddress,
+        allowedManualSender: Boolean(from && manualSenders.includes(from)),
+        hasAuthentication: Boolean(results),
+        mxAuthentication: /^mx\.cloudflare\.net\b/i.test(results ?? ""),
+        dmarc:
+          results?.match(/\bdmarc\s*=\s*(pass|fail|none|temperror|permerror)\b/i)?.[1] ?? "unknown",
+        authenticated,
+      });
       // A malformed/non-receipt automatic copy must not bounce back into the user's Gmail.
-      if (message.to.toLowerCase() !== env.FORWARD_ADDRESS?.toLowerCase()) {
+      if (recipient !== forwardAddress) {
         message.setReject("This message does not match an authorized evidence route.");
       }
       return;
