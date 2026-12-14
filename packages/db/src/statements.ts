@@ -1028,6 +1028,12 @@ export async function reopenWalletTransaction(
         "この明細は未処理です。画面を読み込み直してください",
       );
     }
+    if (await tx.depositAllocation.count({ where: { statementId: row.id, cancelledAt: null } })) {
+      throw new StatementError(
+        "INVOICE_PAYMENT",
+        "この明細は入金照合の画面で配分を取り消してください",
+      );
+    }
     if (row.journalEntryId !== entryId) {
       throw new StatementError(
         "STATEMENT_NOT_SETTLED",
@@ -1492,6 +1498,7 @@ export interface StatementRow {
   /** A document is linked to the line (S6); 出金 without one shows 「証憑なし」. */
   hasDocument: boolean;
   entry: StatementEntrySummary | null;
+  hasDepositAllocation?: boolean;
   /** The chips of a pending line (computed on every read); `null` for settled lines. */
   suggestion: Suggestion | null;
   /** The recurring item the suggestion came from (「定期取引 家賃」, 21-cashflow §10.6). */
@@ -1548,7 +1555,7 @@ const listInclude = {
       },
     },
   },
-  _count: { select: { documentLinks: true } },
+  _count: { select: { documentLinks: true, depositAllocations: { where: { cancelledAt: null } } } },
 } as const;
 
 type ListRow = Prisma.WalletTransactionGetPayload<{ include: typeof listInclude }>;
@@ -1667,6 +1674,7 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
           }
         : null,
       hasDocument: row._count.documentLinks > 0,
+      hasDepositAllocation: row._count.depositAllocations > 0,
       entry: entrySummary(row, wallets),
       suggestion,
       recurring: recurringId

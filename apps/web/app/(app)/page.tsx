@@ -17,13 +17,15 @@ import {
   type ReportPeriod,
 } from "@niho-finance/reports";
 import type { Metadata } from "next";
+import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
-import { db, loadSetupProgress, loadShell, requireSetupReady } from "@/lib/data";
+import { db, loadShell, requireSetupReady } from "@/lib/data";
 import { formatMonth, formatPeriod } from "@/lib/format";
 import { FirstMonthGuide } from "./_components/first-month-guide";
 import { CashCard } from "./_home/cash-card";
 import { CashflowCard } from "./_home/cashflow-card";
 import { profitFigures, segmentBars } from "./_home/figures";
+import { CreateInvoiceMenu } from "./invoices/_components/create-invoice-menu";
 import { HomeInvoicesCard } from "./_home/invoices-card";
 import { parseProfitPeriod, ProfitCard } from "./_home/profit-card";
 import { TodoCard, type TodoRow } from "./_home/todo-card";
@@ -50,7 +52,6 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const profitPeriod = parseProfitPeriod((await searchParams).pl);
   const prisma = await db();
   const shell = await loadShell();
-  const progress = await loadSetupProgress();
   const source = await loadReportSource(prisma);
   const today = todayInJapan();
   const fiscalYear = fiscalYearOn(source.fiscalYears, today);
@@ -82,33 +83,21 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     label: todo.label,
     href: todo.href,
   }));
-  if (progress.skipped.wallets) {
-    rows.push({
-      key: "setup-wallets",
-      badge: null,
-      tone: "warn",
-      label: "口座がまだありません。銀行や役員立替を登録します",
-      href: "/settings/wallets",
-    });
-  }
-  if (progress.skipped.opening) {
-    rows.push({
-      key: "setup-opening",
-      badge: null,
-      tone: "warn",
-      label: "開始仕訳（資本金の払込・創立費）がまだありません",
-      href: "/setup?step=opening",
-    });
-  }
 
   return (
     <>
       <PageHeader
         title="ホーム"
         meta={`${formatMonth(asOf)}${shell.fiscalYearNo ? ` · 第${shell.fiscalYearNo}期` : ""}`}
+        actions={
+          <>
+            <CreateInvoiceMenu />
+            <ButtonLink href="/entries/new" variant="primary">
+              取引を登録
+            </ButtonLink>
+          </>
+        }
       />
-      <FirstMonthGuide />
-      <HomeInvoicesCard prisma={prisma} />
       <div className={GRID}>
         <CashCard
           href={
@@ -137,6 +126,10 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           />
         ) : null}
         <CashflowCard forecast={forecast} className="lg:[grid-area:cashflow]" />
+      </div>
+      <div className="mt-3.5">
+        <HomeInvoicesCard prisma={prisma} />
+        <FirstMonthGuide />
       </div>
     </>
   );

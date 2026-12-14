@@ -1,10 +1,14 @@
 import {
+  fromDbDate,
+  getManualOpenTrade,
+  listManualOpenTrades,
   listPartners,
   listPayables,
   payablesFilterSchema,
   todayInJapan,
   type PayableTotals,
 } from "@niho-finance/db";
+import { addDays } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import { BillingSwitch } from "@/components/app-shell/billing-switch";
 import { ButtonLink } from "@/components/ui/button";
@@ -13,6 +17,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { db } from "@/lib/data";
 import { formatYenDisplay } from "@/lib/format";
+import { ManualTradeList } from "../_manual-trades/view";
 import { PayablesFilter } from "./_components/payables-filter";
 import { PayablesTable } from "./_components/payables-table";
 import { payablesQuery } from "./_lib/view";
@@ -49,11 +54,26 @@ function Figure({
  * them 未払の合計・7 日以内に支払う・期限超過 (over every open payable).
  */
 export default async function PayablesPage({ searchParams }: PageProps<"/payables">) {
-  const filters = payablesFilterSchema.parse(await searchParams);
+  const params = await searchParams;
+  const filters = payablesFilterSchema.parse(params);
   const prisma = await db();
   const today = todayInJapan();
-  const result = await listPayables(prisma, filters, filters.page, { today });
-  const partners = (await listPartners(prisma)).filter(
+  const registeredId =
+    typeof params.registered === "string" && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(params.registered)
+      ? params.registered
+      : null;
+  const [result, allPartners, manualTrades, openManualTrades, registered] = await Promise.all([
+    listPayables(prisma, filters, filters.page, { today }),
+    listPartners(prisma),
+    listManualOpenTrades(prisma, "payable", {
+      status: filters.status,
+      partnerId: filters.partner,
+      query: filters.q,
+    }),
+    listManualOpenTrades(prisma, "payable"),
+    registeredId ? getManualOpenTrade(prisma, registeredId) : null,
+  ]);
+  const partners = allPartners.filter(
     (partner) => partner.isActive || partner.id === filters.partner,
   );
   const narrowed = Boolean(
@@ -61,6 +81,17 @@ export default async function PayablesPage({ searchParams }: PageProps<"/payable
   );
   const listQuery = payablesQuery({ ...filters, page: result.page });
   const { summary } = result;
+  const dueSoon = addDays(today, 7);
+  for (const trade of openManualTrades) {
+    const due = fromDbDate(trade.dueDate);
+    summary.open.amount += trade.balance;
+    summary.open.count++;
+    const bucket = due < today ? summary.overdue : due <= dueSoon ? summary.dueSoon : null;
+    if (bucket) {
+      bucket.amount += trade.balance;
+      bucket.count++;
+    }
+  }
   const create = (
     <ButtonLink href="/payables/new" size="sm" variant="primary">
       受領した請求書を登録
@@ -94,8 +125,14 @@ export default async function PayablesPage({ searchParams }: PageProps<"/payable
         }))}
         filtered={narrowed}
       />
+      <ManualTradeList
+        items={manualTrades}
+        registered={registered?.direction === "payable" ? registered : null}
+      />
       {result.total === 0 ? (
-        filters.status !== "open" || filters.partner || filters.q ? (
+        manualTrades.length > 0 ? null : filters.status !== "open" ||
+          filters.partner ||
+          filters.q ? (
           <EmptyState
             title="条件に合う支払はありません"
             description="絞り込みを変えるか、外してください"

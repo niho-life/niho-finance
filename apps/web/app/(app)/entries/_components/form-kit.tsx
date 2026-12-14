@@ -45,6 +45,7 @@ export function DateField({
   value,
   onChange,
   fiscalYears,
+  label = "日付",
   error,
   help,
   periodHint = true,
@@ -53,6 +54,7 @@ export function DateField({
   value: string;
   onChange: (value: CalendarDate | "") => void;
   fiscalYears: readonly EntryFormFiscalYear[];
+  label?: string;
   error?: string | undefined;
   help?: ReactNode;
   /**
@@ -64,7 +66,7 @@ export function DateField({
 }) {
   const problem = error || !periodHint ? null : dateProblem(value, fiscalYears);
   return (
-    <FormField label="日付" htmlFor={id} required error={error} help={problem ?? help}>
+    <FormField label={label} htmlFor={id} required error={error} help={problem ?? help}>
       <Input
         id={id}
         type="date"

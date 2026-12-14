@@ -593,16 +593,19 @@ export function optionalPositiveYen(label: string) {
 }
 
 /** 入金先 / 支払元: `wallet:<id>` or `account:<id>` (one select with two optgroups, 11 §4.1). */
+function parseCounterpart(text: string, label: string): Conversion<EntryCounterpart> {
+  const match = /^(wallet|account):(\S{1,64})$/.exec(text);
+  const id = match?.[2];
+  if (!match || !id) return problem(`${label}が正しくありません`);
+  return ok(
+    match[1] === "wallet" ? { kind: "wallet", walletId: id } : { kind: "account", accountId: id },
+  );
+}
+
 function counterpartField(label: string) {
-  return fromText(label, (text): Conversion<EntryCounterpart> => {
-    if (text === "") return problem(`${label}を選んでください`);
-    const match = /^(wallet|account):(\S{1,64})$/.exec(text);
-    const id = match?.[2];
-    if (!match || !id) return problem(`${label}が正しくありません`);
-    return ok(
-      match[1] === "wallet" ? { kind: "wallet", walletId: id } : { kind: "account", accountId: id },
-    );
-  });
+  return fromText(label, (text) =>
+    text === "" ? problem(`${label}を選んでください`) : parseCounterpart(text, label),
+  );
 }
 
 /** Tag ids (a row of checkboxes): an array, one id or nothing. Duplicates are dropped. */
@@ -625,13 +628,57 @@ const memoTagIdsField = z
 
 const entryDateField = requiredDate("日付");
 const entryDescriptionField = requiredText("摘要", 200);
+const simpleEntryDetailSchema = z.object({
+  accountId: idField("科目"),
+  amount: signedYen("金額"),
+  taxCategoryCode: taxCategoryCodeField(),
+  segmentId: optionalIdField("セグメント"),
+  memoTagIds: memoTagIdsField,
+});
+
+function checkSimpleEntryTiming(
+  input: {
+    timing: "settled" | "later";
+    dueDate: CalendarDate | null;
+    entryDate: CalendarDate;
+    partnerId: string | null;
+    counterpart: EntryCounterpart | null;
+  },
+  ctx: z.RefinementCtx,
+  label: string,
+): void {
+  if (input.timing === "settled") {
+    if (!input.counterpart)
+      ctx.addIssue({
+        code: "custom",
+        path: ["counterpart"],
+        message: `${label}を選んでください`,
+      });
+    return;
+  }
+  if (!input.partnerId)
+    ctx.addIssue({ code: "custom", path: ["partnerId"], message: "取引先を選んでください" });
+  if (!input.dueDate || input.dueDate < input.entryDate) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["dueDate"],
+      message: input.dueDate ? "期日は発生日以後にしてください" : "期日を入力してください",
+    });
+  }
+}
 
 /** 収入 (11 §4.1). The amount is tax-inclusive. */
-export const incomeEntrySchema = z.object({
+const incomeEntryFields = z.object({
   type: z.literal("income"),
   entryDate: entryDateField,
   description: entryDescriptionField,
-  counterpart: counterpartField("入金先"),
+  timing: z.enum(["settled", "later"]).default("settled"),
+  dueDate: optionalDate("期日"),
+  documentId: optionalIdField("証憑"),
+  detailLines: z
+    .array(simpleEntryDetailSchema)
+    .max(40, { error: "内訳は 40 行まで追加できます" })
+    .default([]),
   accountId: idField("科目"),
   amount: positiveYen("金額"),
   taxCategoryCode: taxCategoryCodeField(),
@@ -640,11 +687,24 @@ export const incomeEntrySchema = z.object({
   memoTagIds: memoTagIdsField,
 });
 
-/** 支出 (11 §4.2). */
-export const expenseEntrySchema = incomeEntrySchema.extend({
-  type: z.literal("expense"),
-  counterpart: counterpartField("支払元"),
-});
+/** The settled counterpart is required only when the transaction has already settled. */
+function flowEntrySchema<T extends "income" | "expense">(type: T, label: string) {
+  const counterpart = orNull(
+    fromText(label, (text): Conversion<EntryCounterpart | null> =>
+      text === "" ? ok(null) : parseCounterpart(text, label),
+    ),
+  );
+  return incomeEntryFields
+    .extend({ type: z.literal(type), counterpart })
+    .superRefine((input, ctx) => checkSimpleEntryTiming(input, ctx, label))
+    .transform((input) => ({
+      ...input,
+      counterpart: input.timing === "later" ? null : input.counterpart,
+    }));
+}
+
+export const incomeEntrySchema = flowEntrySchema("income", "入金先");
+export const expenseEntrySchema = flowEntrySchema("expense", "支払元");
 
 /** 振替 (11 §4.3): between two wallets, with an optional fee. */
 export const transferEntrySchema = z.object({

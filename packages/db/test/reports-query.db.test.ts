@@ -12,6 +12,7 @@ import {
   countInboxDocuments,
   createInvoiceDraft,
   draftInvoicesTodo,
+  failedImportsTodo,
   HOME_TODO_SOURCES,
   inboxDocumentsTodo,
   listRecentExports,
@@ -22,7 +23,9 @@ import {
   loadReportSource,
   loadTrialBalance,
   loadWalletStatus,
+  overdueReceivablesTodo,
   pendingStatementsTodo,
+  partialDepositsTodo,
   recordExport,
   recurringDueTodo,
   recurringInvoicesDueTodo,
@@ -30,6 +33,7 @@ import {
   TRANSACTION_OPTIONS,
   payablesDueSoonTodo,
   upcomingDeadlinesTodo,
+  unsentInvoicesTodo,
   type InvoiceDraftInput,
 } from "../src";
 import { SEED_FISCAL_YEAR } from "../src/seed";
@@ -153,9 +157,13 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
 
   it("lists the draft invoices and keeps the sources in the order of 14 §9", async () => {
     expect(HOME_TODO_SOURCES).toEqual([
+      overdueReceivablesTodo,
       pendingStatementsTodo,
+      partialDepositsTodo,
+      unsentInvoicesTodo,
       inboxDocumentsTodo,
       bankReconnectTodo,
+      failedImportsTodo,
       upcomingDeadlinesTodo,
       payablesDueSoonTodo,
       recurringInvoicesDueTodo,

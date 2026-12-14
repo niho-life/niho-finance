@@ -68,6 +68,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
       <FilterBar filters={filters} page={page} narrowed={narrowed} />
       <StatementsList
         key={listQuery}
+        listQuery={listQuery}
         rows={rows}
         status={filters.status}
         options={{

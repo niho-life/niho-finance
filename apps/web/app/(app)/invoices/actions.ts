@@ -19,6 +19,8 @@ import {
   type CancelInvoicePaymentInput,
   type InvoiceDraftInput,
   type InvoiceDraftUpdateInput,
+  cancelIncomingDeposit,
+  reconcileIncomingDeposit,
   type InvoicePaymentInput,
   type InvoiceRecord,
   type InvoiceSendInput,
@@ -284,6 +286,27 @@ export async function cancelInvoicePaymentAction(
         await by(),
       ),
     saved,
+  );
+}
+
+export async function reconcileDepositAction(
+  id: string,
+  values: unknown,
+): Promise<ActionResult<{ groupId: string }>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => reconcileIncomingDeposit(prisma(), parseId(id), values, await by()),
+    ({ groupId }) => ({ groupId }),
+  );
+}
+
+export async function cancelDepositAction(id: string, values: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => cancelIncomingDeposit(prisma(), parseId(id), values, await by()),
+    () => null,
   );
 }
 

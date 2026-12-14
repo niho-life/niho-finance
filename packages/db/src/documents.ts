@@ -938,7 +938,7 @@ async function loadLinkTargetOf(
 export async function linkDocument(
   db: Db,
   input: DocumentLinkInput,
-  options: WriteOptions,
+  options: WriteOptions & { transactionAmount?: Money },
 ): Promise<DocumentDetail> {
   const data = documentLinkSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -975,7 +975,12 @@ export async function linkDocument(
     if (row.status === "inbox") {
       row = await tx.document.update({ where: { id: row.id }, data: { status: "linked" } });
     }
-    const fill = fillPatch(row, target.fill);
+    const fill = fillPatch(
+      row,
+      options.transactionAmount === undefined
+        ? target.fill
+        : { ...target.fill, amount: options.transactionAmount },
+    );
     if (fill) {
       const filled = await tx.document.update({ where: { id: row.id }, data: fill });
       await audit(tx, options, {

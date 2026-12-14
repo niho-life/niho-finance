@@ -4,7 +4,6 @@ import Link from "next/link";
 import { ActorError } from "@/lib/actor";
 import { currentUser } from "@/lib/authz";
 import { formatYenDisplay } from "@/lib/format";
-import { CreateInvoiceMenu } from "../invoices/_components/create-invoice-menu";
 import { documentName } from "../invoices/_components/list-query";
 import { HomeCard } from "./card";
 
@@ -21,12 +20,7 @@ export async function HomeInvoicesCard({ prisma }: { prisma: Db }) {
 
   const { counts, recent } = await loadInvoiceHome(prisma);
   return (
-    <HomeCard
-      id="home-invoices"
-      title="請求・見積"
-      controls={<CreateInvoiceMenu />}
-      className="mb-3.5"
-    >
+    <HomeCard id="home-invoices" title="請求・見積" className="mb-3.5">
       <nav
         className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]"
         aria-label="書類の一覧"
@@ -37,19 +31,21 @@ export async function HomeInvoicesCard({ prisma }: { prisma: Db }) {
         >
           書類一覧を開く
         </Link>
-        {counts.map(({ status, count }) => (
-          <Link
-            key={status}
-            href={`/invoices?status=${status}`}
-            className="py-2 text-muted hover:text-text"
-          >
-            {STATE_LABELS[status]}{" "}
-            <span className="num">
-              {Math.min(count, INVOICE_LIST_LIMIT).toLocaleString("ja-JP")} 件
-              {count > INVOICE_LIST_LIMIT ? "以上" : ""}
-            </span>
-          </Link>
-        ))}
+        {counts
+          .filter(({ status }) => status !== "unsent")
+          .map(({ status, count }) => (
+            <Link
+              key={status}
+              href={`/invoices?status=${status}`}
+              className="py-2 text-muted hover:text-text"
+            >
+              {STATE_LABELS[status]}{" "}
+              <span className="num">
+                {Math.min(count, INVOICE_LIST_LIMIT).toLocaleString("ja-JP")} 件
+                {count > INVOICE_LIST_LIMIT ? "以上" : ""}
+              </span>
+            </Link>
+          ))}
       </nav>
       {recent.length > 0 ? (
         <ul className="mt-1 text-[13px]" aria-label="最近の書類">
