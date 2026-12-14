@@ -26,6 +26,7 @@ import { FirstMonthGuide } from "./_components/first-month-guide";
 import { CashCard } from "./_home/cash-card";
 import { CashflowCard } from "./_home/cashflow-card";
 import { profitFigures, segmentBars } from "./_home/figures";
+import { classifyHomeState } from "./_home/home-state";
 import { CreateInvoiceMenu } from "./invoices/_components/create-invoice-menu";
 import { HomeInvoicesCard } from "./_home/invoices-card";
 import { parseProfitPeriod, ProfitCard } from "./_home/profit-card";
@@ -56,9 +57,10 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const shell = await loadShell();
   const source = await loadReportSource(prisma);
   const today = todayInJapan();
-  const hasPostedEntries = source.entries.some((entry) => entry.status === "posted");
-  const hasActiveWallets = source.wallets.some((wallet) => wallet.isActive);
-  const prioritizeGuide = !hasActiveWallets || !hasPostedEntries;
+  const homeState = classifyHomeState({
+    hasPostedEntries: source.entries.some((entry) => entry.status === "posted"),
+    hasActiveWallets: source.wallets.some((wallet) => wallet.isActive),
+  });
   const fiscalYear = fiscalYearOn(source.fiscalYears, today);
   const asOf = fiscalYear && today < fiscalYear.startDate ? fiscalYear.startDate : today;
   const resolve = (query: Parameters<typeof resolveReportPeriod>[0]) =>
@@ -69,23 +71,25 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     ? resolve({ fy: fiscalYear.no, period: "custom", from: fiscalYear.startDate, to: asOf })
     : null;
   const cash =
-    hasPostedEntries && cashPeriod
+    homeState !== "empty" && cashPeriod
       ? buildCashReport(source, cashPeriod, await loadWalletStatus(prisma, { through: asOf }))
       : null;
   // 損益 of the chosen period only.
   const period = resolve({ period: profitPeriod });
   const todos = await loadHomeTodos(prisma, today);
   // 資金繰り（90 日）from the same day as 現預金 (21-cashflow §5).
-  const forecast = hasPostedEntries
-    ? buildCashflowForecast(
-        source,
-        await loadCashflowInputs(prisma, { start: asOf, days: CASHFLOW_DAYS }),
-        { start: asOf, days: CASHFLOW_DAYS },
-      )
-    : null;
+  const forecast =
+    homeState !== "empty"
+      ? buildCashflowForecast(
+          source,
+          await loadCashflowInputs(prisma, { start: asOf, days: CASHFLOW_DAYS }),
+          { start: asOf, days: CASHFLOW_DAYS },
+        )
+      : null;
 
   const rows: TodoRow[] = todos.map((todo) => ({
     key: todo.key,
+    count: todo.count,
     badge: todo.badge,
     tone: todo.tone,
     label: todo.label,
@@ -107,11 +111,13 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           </>
         }
       />
-      {prioritizeGuide ? <FirstMonthGuide forceOpen /> : null}
-      {prioritizeGuide ? <TodoCard rows={rows} title="要対応" summary className="mb-3.5" /> : null}
-      <DefaultWalletsPrompt className="mb-3.5" />
-      {hasPostedEntries ? (
-        <div className={prioritizeGuide ? REPORT_GRID : GRID}>
+      {homeState !== "normal" ? <FirstMonthGuide forceOpen /> : null}
+      {homeState !== "normal" ? (
+        <TodoCard rows={rows} title="要対応" summary className="mb-3.5" />
+      ) : null}
+      {homeState === "normal" ? <DefaultWalletsPrompt className="mb-3.5" /> : null}
+      {homeState !== "empty" ? (
+        <div className={homeState === "setup" ? REPORT_GRID : GRID}>
           <CashCard
             href={
               cashPeriod
@@ -122,9 +128,9 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
             asOf={asOf}
             owed={cash ? owedSummary(cash.otherWallets) : null}
             wallets={cash?.wallets ?? []}
-            className={prioritizeGuide ? "lg:row-span-1" : "lg:[grid-area:cash]"}
+            className={homeState === "setup" ? "lg:row-span-1" : "lg:[grid-area:cash]"}
           />
-          {!prioritizeGuide ? (
+          {homeState === "normal" ? (
             <TodoCard rows={rows} className="lg:self-start lg:[grid-area:todo]" />
           ) : null}
           {period ? (
@@ -137,13 +143,15 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
               }
               figures={profitFigures(buildTrialBalance(source, period), source)}
               bars={segmentBars(buildSegmentReport(source, period))}
-              className={prioritizeGuide ? "lg:self-start" : "lg:self-start lg:[grid-area:profit]"}
+              className={
+                homeState === "setup" ? "lg:self-start" : "lg:self-start lg:[grid-area:profit]"
+              }
             />
           ) : null}
           {forecast ? (
             <CashflowCard
               forecast={forecast}
-              className={prioritizeGuide ? "lg:col-span-2" : "lg:[grid-area:cashflow]"}
+              className={homeState === "setup" ? "lg:col-span-2" : "lg:[grid-area:cashflow]"}
             />
           ) : null}
         </div>
@@ -154,7 +162,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
       )}
       <div className="mt-3.5">
         <HomeInvoicesCard prisma={prisma} />
-        {!prioritizeGuide ? <FirstMonthGuide /> : null}
+        {homeState === "normal" ? <FirstMonthGuide /> : null}
       </div>
     </>
   );

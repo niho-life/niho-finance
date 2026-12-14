@@ -2,6 +2,7 @@ import { loadFirstMonthGuide, todayInJapan, type FirstMonthGuide as Guide } from
 import { db } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { FirstMonthGuideCard, type GuideView } from "./first-month-guide-client";
+import { shouldRenderFirstMonthGuide } from "./first-month-guide-visibility";
 
 /** What the card shows, as plain values (no Date or bigint crosses to the client). */
 function toGuideView(guide: Guide): GuideView {
@@ -34,6 +35,6 @@ function toGuideView(guide: Guide): GuideView {
 /** The guide is moved to the top and kept open while the book has no account or posted entry. */
 export async function FirstMonthGuide({ forceOpen = false }: { forceOpen?: boolean }) {
   const guide = await loadFirstMonthGuide(await db(), todayInJapan());
-  if (!guide || (!guide.visible && !forceOpen)) return null;
-  return <FirstMonthGuideCard guide={toGuideView(guide)} forceOpen={forceOpen} />;
+  if (!guide || !shouldRenderFirstMonthGuide(guide, forceOpen)) return null;
+  return <FirstMonthGuideCard guide={toGuideView(guide)} forceOpen={forceOpen && !guide.allDone} />;
 }

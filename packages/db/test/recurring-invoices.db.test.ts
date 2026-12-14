@@ -475,6 +475,7 @@ describe.skipIf(!hasTestDatabase)("recurring invoices (定期請求)", () => {
     expect(await recurringInvoicesDueTodo(prisma, TODAY)).toEqual([
       {
         key: "recurring-invoices-due",
+        count,
         badge: String(count),
         tone: "count",
         label: "定期請求の下書きを作る",

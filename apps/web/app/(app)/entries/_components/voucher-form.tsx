@@ -382,7 +382,7 @@ export function VoucherForm({
 
   const accountChoiceList = options.accounts.map((account) => ({
     value: account.id,
-    label: accountLabel(account),
+    label: accountLabel(account, options.accounts),
   }));
   const partnerChoiceList = options.partners.map((partner) => ({
     value: partner.id,

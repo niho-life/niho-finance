@@ -245,6 +245,8 @@ export async function loadWalletStatus(
 export interface HomeTodo {
   /** Stable key (React). */
   key: string;
+  /** Number of actionable items represented by this row; date rows each represent one deadline. */
+  count: number;
   /** The badge: a count (`"23"`) or a date (`"1/12"`). */
   badge: string;
   tone: "count" | "warn" | "date";
@@ -266,6 +268,7 @@ export const pendingStatementsTodo: HomeTodoSource = async (db) => {
   return [
     {
       key: "pending-statements",
+      count,
       badge: String(count),
       tone: "count",
       label: "未処理の明細",
@@ -284,6 +287,7 @@ export const inboxDocumentsTodo: HomeTodoSource = async (db) => {
   return [
     {
       key: "inbox-documents",
+      count,
       badge: String(count),
       tone: "warn",
       label: "受信箱の証憑",
@@ -314,6 +318,7 @@ export const payablesDueSoonTodo: HomeTodoSource = async (db, today) => {
   return [
     {
       key: "payables-due",
+      count,
       badge: String(count),
       tone:
         due.overdueCount > 0 || manual.some((trade) => fromDbDate(trade.dueDate) < today)
@@ -339,6 +344,7 @@ export const upcomingDeadlinesTodo: HomeTodoSource = async (db, today) => {
     const [, month, day] = dueDate.split("-");
     return {
       key: `deadline:${item.id}`,
+      count: 1,
       badge: `${Number(month)}/${Number(day)}`,
       tone: "date",
       label: dueDate < today ? `${item.title}（期限切れ）` : item.title,
@@ -363,6 +369,7 @@ export const bankReconnectTodo: HomeTodoSource = async (db) => {
   return [
     {
       key: "bank-reconnect",
+      count: wallets.length,
       badge: String(wallets.length),
       tone: "warn",
       label: "銀行 API の再接続",
@@ -384,6 +391,7 @@ export const draftInvoicesTodo: HomeTodoSource = async (db, today) => {
   return [
     {
       key: "draft-invoices",
+      count: total,
       badge: String(total),
       tone: "count",
       label: "発行する請求書",
@@ -409,6 +417,7 @@ export const failedImportsTodo: HomeTodoSource = async (db) => {
     ? [
         {
           key: "failed-imports",
+          count,
           badge: String(count),
           tone: "warn",
           label: "明細の取込エラー",
@@ -435,6 +444,7 @@ export const overdueReceivablesTodo: HomeTodoSource = async (db, today) => {
     ? [
         {
           key: "receivables-overdue",
+          count,
           badge: String(count),
           tone: "warn",
           label: "期限を過ぎた入金",
@@ -450,6 +460,7 @@ export const unsentInvoicesTodo: HomeTodoSource = async (db) => {
     ? [
         {
           key: "unsent-invoices",
+          count,
           badge: String(count),
           tone: "count",
           label: "送付待ちの書類",
@@ -465,6 +476,7 @@ export const partialDepositsTodo: HomeTodoSource = async (db) => {
     ? [
         {
           key: "partial-deposits",
+          count: rows.length,
           badge: String(rows.length),
           tone: "count",
           label: "一部照合の入金",

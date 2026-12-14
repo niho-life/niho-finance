@@ -214,7 +214,7 @@ export async function exportReport(request: Request): Promise<Response> {
   const tab = url.searchParams.get("report");
   const format = url.searchParams.get("format");
   if (!isReportTab(tab) || !isExportFormat(format)) {
-    return notFound("書き出す報告が見つかりません。報告の画面の「CSV」「PDF」から書き出します。");
+    return notFound("書き出す帳簿が見つかりません。会計帳簿の「CSV」「PDF」から書き出します。");
   }
 
   const source = await loadReportSource(prisma);
@@ -233,7 +233,7 @@ export async function exportReport(request: Request): Promise<Response> {
     (start) => loadCashflowInputs(prisma, { start, days: CASHFLOW_DAYS }),
   );
   if (!output) {
-    return notFound("この条件では書き出す行がありません。報告の画面で条件を確かめてください。");
+    return notFound("この条件では書き出す行がありません。会計帳簿で条件を確かめてください。");
   }
 
   const response = await respond(output, format, source, period, tab);

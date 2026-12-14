@@ -139,6 +139,7 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     const taxReturn = CALENDAR_RULES.find((rule) => rule.key === "annual.tax-return")?.title;
     const near = (await loadHomeTodos(prisma, "2027-05-28")).filter((row) => row.tone === "date");
     expect(near.find((row) => row.dueDate === "2027-05-31")).toMatchObject({
+      count: 1,
       badge: "5/31",
       label: taxReturn,
       href: "/calendar",
@@ -150,7 +151,10 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
       `${taxReturn}（期限切れ）`,
     );
     const custom = await loadHomeTodos(prisma, "2026-12-15", [
-      () => Promise.resolve([{ key: "x", badge: "3", tone: "count", label: "テスト", href: "/x" }]),
+      () =>
+        Promise.resolve([
+          { key: "x", count: 3, badge: "3", tone: "count", label: "テスト", href: "/x" },
+        ]),
     ]);
     expect(custom.map((row) => row.key)).toEqual(["x"]);
   });
@@ -224,6 +228,7 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
       const rows = await loadHomeTodos(tx, today);
       expect(rows.find((row) => row.key === "draft-invoices")).toEqual({
         key: "draft-invoices",
+        count: 1,
         badge: "1",
         tone: "count",
         label: "発行する請求書",
