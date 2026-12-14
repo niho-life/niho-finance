@@ -63,6 +63,8 @@ export const BACKUP_TABLES = [
   { table: "journal_line_memo_tag", model: "JournalLineMemoTag" },
   // A document points at its payable's entry (25-payables §8.1), so it comes after the journal.
   { table: "document", model: "Document" },
+  { table: "document_email", model: "DocumentEmail" },
+  { table: "document_email_attachment", model: "DocumentEmailAttachment" },
   { table: "import_batch", model: "ImportBatch" },
   { table: "payroll_run", model: "PayrollRun" },
   { table: "payroll_bonus_run", model: "PayrollBonusRun" },

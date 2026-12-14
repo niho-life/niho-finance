@@ -91,7 +91,21 @@ export async function importEvidenceEmail(
 ) {
   if (!raw.byteLength || raw.byteLength > DOCUMENT_MAX_BYTES)
     throw new Error("証憑メールの容量が範囲外です");
-  const message = await PostalMime.parse(raw, { maxNestingDepth: 20, maxHeadersSize: 64 * 1024 });
+  const mimeOptions = {
+    maxNestingDepth: 20,
+    maxHeadersSize: 64 * 1024,
+    maxPartCount: 200,
+    forceRfc822Attachments: true,
+  };
+  const envelope = await PostalMime.parse(raw, mimeOptions);
+  // Gmail's “forward as attachment” wraps the original in a single RFC 822 part.
+  const forwarded = envelope.attachments.filter(({ mimeType }) => mimeType === "message/rfc822");
+  const forwardedContent = forwarded[0]?.content;
+  const originalMessage =
+    channel === "manual" && forwarded.length === 1 && forwardedContent
+      ? await PostalMime.parse(forwardedContent, mimeOptions)
+      : null;
+  const message = originalMessage ?? envelope;
   const from = message.from?.address?.toLowerCase();
   if (!from) throw new Error("証憑メールの送信元を確認できません");
   const messageId = message.messageId?.trim();
@@ -121,7 +135,9 @@ export async function importEvidenceEmail(
   if (!original) throw new Error("メール原本を準備できませんでした");
   const stagedFiles = new Map<string, StagedOriginal>();
   let skippedAttachments = 0;
-  for (const attachment of message.attachments) {
+  for (const attachment of originalMessage
+    ? [...message.attachments, ...envelope.attachments.filter((part) => part !== forwarded[0])]
+    : message.attachments) {
     if (attachment.related || attachment.disposition === "inline") continue;
     const mime = normalizeDocumentMime(attachment.mimeType, attachment.filename);
     const bytes =
