@@ -37,19 +37,21 @@ export async function HomeInvoicesCard({ prisma }: { prisma: Db }) {
         >
           書類一覧を開く
         </Link>
-        {counts.map(({ status, count }) => (
-          <Link
-            key={status}
-            href={`/invoices?status=${status}`}
-            className="py-2 text-muted hover:text-text"
-          >
-            {STATE_LABELS[status]}{" "}
-            <span className="num">
-              {Math.min(count, INVOICE_LIST_LIMIT).toLocaleString("ja-JP")} 件
-              {count > INVOICE_LIST_LIMIT ? "以上" : ""}
-            </span>
-          </Link>
-        ))}
+        {counts
+          .filter(({ status }) => status !== "unsent")
+          .map(({ status, count }) => (
+            <Link
+              key={status}
+              href={`/invoices?status=${status}`}
+              className="py-2 text-muted hover:text-text"
+            >
+              {STATE_LABELS[status]}{" "}
+              <span className="num">
+                {Math.min(count, INVOICE_LIST_LIMIT).toLocaleString("ja-JP")} 件
+                {count > INVOICE_LIST_LIMIT ? "以上" : ""}
+              </span>
+            </Link>
+          ))}
       </nav>
       {recent.length > 0 ? (
         <ul className="mt-1 text-[13px]" aria-label="最近の書類">

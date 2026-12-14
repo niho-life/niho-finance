@@ -235,6 +235,7 @@ export {
   loadInvoiceFormOptions,
   loadInvoiceHistory,
   loadInvoiceHome,
+  listReceivableInvoices,
   loadInvoicesForDeposit,
   markInvoiceSent,
   recordInvoicePayment,

@@ -784,6 +784,47 @@ export async function listInvoices(
   };
 }
 
+/** The status and due-date predicates shared by 入金確認 and the home. */
+function receivableInvoiceWhere(
+  today: CalendarDate,
+  status: "open" | "late" | "paid",
+): Prisma.InvoiceWhereInput {
+  return {
+    docType: "invoice",
+    status: status === "paid" ? "paid" : { in: ["issued", "sent"] },
+    journalEntry: { is: { status: "posted" } },
+    ...(status === "late" ? { dueDate: { lt: toDbDate(today) } } : {}),
+  };
+}
+
+export function countOverdueReceivableInvoices(db: Db, today: CalendarDate) {
+  return db.invoice.count({ where: receivableInvoiceWhere(today, "late") });
+}
+
+export function countUnsentInvoices(db: Db) {
+  return db.invoice.count({ where: invoicesWhere({ type: "all", status: "unsent" }) });
+}
+
+/** Independently of sending, select issued invoices by outstanding/paid status and due date. */
+export async function listReceivableInvoices(
+  db: Db,
+  options: { today: CalendarDate; status: "open" | "late" | "paid"; page: number },
+) {
+  const where = receivableInvoiceWhere(options.today, options.status);
+  const pageSize = INVOICE_PAGE_SIZE;
+  const total = await db.invoice.count({ where });
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(pageCount, Math.max(1, options.page));
+  const rows = await db.invoice.findMany({
+    where,
+    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { issueDate: "asc" }, { id: "asc" }],
+    include: listInclude,
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+  });
+  return { rows: rows.map((row) => toListRow(row, options.today)), total, page, pageCount };
+}
+
 const HOME_INVOICE_STATUSES = ["draft", "unsent", "sent"] as const;
 
 /** The counts use the same predicates as the linked lists. Only a few summaries are read. */

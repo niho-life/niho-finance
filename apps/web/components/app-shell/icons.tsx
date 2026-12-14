@@ -8,6 +8,8 @@ export type NavIconName =
   | "reports"
   | "calendar"
   | "invoices"
+  | "receivables"
+  | "payables"
   | "payroll"
   | "expenses"
   | "closing"
@@ -43,6 +45,8 @@ const PATHS: Record<NavIconName | "camera" | "more", ReactNode> = {
       <path d="M8 9h8M8 13h5" />
     </>
   ),
+  receivables: <path d="M4 7h16v13H4zM8 10l4 4 4-4m-4-5v9" />,
+  payables: <path d="M4 7h16v13H4zM8 13l4-4 4 4m-4 4V9" />,
   payroll: (
     <>
       <path d="M3 6h18v12H3z" />

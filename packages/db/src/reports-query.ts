@@ -17,7 +17,7 @@ import type { Prisma } from "@prisma/client";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { countInboxDocuments } from "./documents";
-import { listInvoices } from "./invoices";
+import { countOverdueReceivableInvoices, countUnsentInvoices, listInvoices } from "./invoices";
 import { countPayablesDue } from "./payables";
 import { recurringInvoicesDueTodo } from "./recurring-invoices";
 import { recurringDueTodo } from "./recurring-post";
@@ -376,11 +376,70 @@ export const draftInvoicesTodo: HomeTodoSource = async (db, today) => {
   ];
 };
 
+/** Failed latest imports need attention even when there are no pending statement rows. */
+export const failedImportsTodo: HomeTodoSource = async (db) => {
+  const wallets = await db.wallet.findMany({
+    where: { isActive: true },
+    select: {
+      importBatches: {
+        take: 1,
+        orderBy: [{ executedAt: "desc" }, { id: "desc" }],
+        select: { error: true },
+      },
+    },
+  });
+  const count = wallets.filter(({ importBatches }) => importBatches[0]?.error).length;
+  return count
+    ? [
+        {
+          key: "failed-imports",
+          badge: String(count),
+          tone: "warn",
+          label: "明細の取込エラー",
+          href: "/imports",
+        },
+      ]
+    : [];
+};
+
+export const overdueReceivablesTodo: HomeTodoSource = async (db, today) => {
+  const count = await countOverdueReceivableInvoices(db, today);
+  return count
+    ? [
+        {
+          key: "receivables-overdue",
+          badge: String(count),
+          tone: "warn",
+          label: "期限を過ぎた入金",
+          href: "/receivables?status=late",
+        },
+      ]
+    : [];
+};
+
+export const unsentInvoicesTodo: HomeTodoSource = async (db) => {
+  const count = await countUnsentInvoices(db);
+  return count
+    ? [
+        {
+          key: "unsent-invoices",
+          badge: String(count),
+          tone: "count",
+          label: "送付待ちの書類",
+          href: "/invoices?status=unsent",
+        },
+      ]
+    : [];
+};
+
 /** The order of 「やること」 (14-reports §9). */
 export const HOME_TODO_SOURCES: readonly HomeTodoSource[] = [
+  overdueReceivablesTodo,
   pendingStatementsTodo,
+  unsentInvoicesTodo,
   inboxDocumentsTodo,
   bankReconnectTodo,
+  failedImportsTodo,
   upcomingDeadlinesTodo,
   // 7 日以内に支払う請求 n 件 (25-payables §8.3)
   payablesDueSoonTodo,
