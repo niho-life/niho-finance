@@ -31,7 +31,7 @@ function clean(text: string, limit: number) {
 /** Inline PDFs can be receipts; related inline images are usually body decoration. */
 export function isInlineDecorativeImage(input: {
   mime: string | null;
-  related: boolean;
+  related?: boolean;
   disposition: string | null | undefined;
 }) {
   return (
@@ -153,7 +153,7 @@ export async function importEvidenceEmail(
     if (
       isInlineDecorativeImage({
         mime,
-        related: attachment.related ?? false,
+        related: attachment.related,
         disposition: attachment.disposition,
       })
     ) {

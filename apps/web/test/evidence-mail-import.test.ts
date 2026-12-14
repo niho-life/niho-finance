@@ -20,4 +20,8 @@ describe("mail receipt attachments", () => {
       isInlineDecorativeImage({ mime: "image/jpeg", related: false, disposition: "attachment" }),
     ).toBe(false);
   });
+
+  it("skips inline images when the parser omits related metadata", () => {
+    expect(isInlineDecorativeImage({ mime: "image/png", disposition: "inline" })).toBe(true);
+  });
 });
