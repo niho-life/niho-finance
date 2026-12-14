@@ -46,7 +46,8 @@ describe("proxyDecision", () => {
   it("lets 管理者, 経理 and the first user through", () => {
     for (const current of [user("owner"), user("accountant"), user("owner", "first_owner")]) {
       expect(proxyDecision(page("/entries"), current)).toEqual({ kind: "next" });
-      expect(proxyDecision(action("/settings"), current)).toEqual({ kind: "next" });
+      expect(proxyDecision(page("/settings/company"), current)).toEqual({ kind: "next" });
+      expect(proxyDecision(action("/settings/company"), current)).toEqual({ kind: "next" });
     }
   });
 
@@ -65,6 +66,10 @@ describe("proxyDecision", () => {
   it("answers 閲覧's Server Actions and APIs with a bare 403", () => {
     const viewer = user("viewer");
     expect(proxyDecision(action("/reports"), viewer)).toMatchObject({
+      kind: "refuse",
+      status: 403,
+    });
+    expect(proxyDecision(action("/settings/company"), viewer)).toMatchObject({
       kind: "refuse",
       status: 403,
     });

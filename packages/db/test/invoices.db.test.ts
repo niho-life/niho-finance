@@ -11,6 +11,7 @@ import {
   describeAuditTargets,
   discardInvoiceDraft,
   fromDbDate,
+  getCompany,
   getDocumentDetail,
   getInvoiceDetail,
   getInvoiceSettings,
@@ -1080,7 +1081,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     }
   });
 
-  it("uses the building name on drafts and preserves the value on issue", async () => {
+  it("reads the building or department name in company settings and freezes it on issue", async () => {
     const date = "2051-09-04";
     const original = await getInvoiceSettings(prisma);
     const quote = await createInvoiceDraft(
@@ -1088,12 +1089,16 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       draftInput({ docType: "quote", issueDate: date }),
       options,
     );
-    const buildingName = "架空交流センター";
+    const buildingName = "架空交流センター 総務部";
 
     await expect(
       updateInvoiceBuildingName(prisma, { buildingName: "別館\n二階" }, options),
-    ).rejects.toThrow(/施設・建物名は1行で入力してください/);
+    ).rejects.toThrow(/建物名・部署名は1行で入力してください/);
     await updateInvoiceBuildingName(prisma, { buildingName: ` ${buildingName} ` }, options);
+    expect(await getCompany(prisma)).toMatchObject({
+      address: original.issuer?.address,
+      invoiceBuildingName: buildingName,
+    });
     expect(await getInvoiceSettings(prisma)).toEqual({
       ...original,
       issuer: { ...original.issuer, buildingName },
@@ -1105,6 +1110,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
 
     await issueInvoice(prisma, quote.id, options);
     await updateInvoiceBuildingName(prisma, { buildingName: "" }, options);
+    expect(await getCompany(prisma)).toMatchObject({ invoiceBuildingName: null });
     expect(await getInvoiceSettings(prisma)).toEqual(original);
     expect((await getInvoiceDetail(prisma, quote.id, { today: date }))?.issuer.buildingName).toBe(
       buildingName,
