@@ -276,7 +276,7 @@ export function SimpleEntryForm({
     taxCategoryCode: Boolean(initial?.taxCategoryCode),
     segmentId: Boolean(initial?.segmentId),
   };
-  const [edited, setEdited] = useState<Edited>(initialEdited);
+  const edited = useRef<Edited>(initialEdited);
   const [draft, setDraft] = useState<Draft>(() =>
     withDefaults(
       {
@@ -327,9 +327,9 @@ export function SimpleEntryForm({
   const [pendingLink, setPendingLink] = useState(linkDocument ?? null);
 
   function change(patch: Partial<Draft>, by?: keyof Edited) {
-    const nextEdited = by ? { ...edited, [by]: true } : edited;
-    if (by) setEdited(nextEdited);
-    setDraft(withDefaults({ ...draft, ...patch }, nextEdited));
+    const nextEdited = by ? { ...edited.current, [by]: true } : edited.current;
+    edited.current = nextEdited;
+    setDraft((current) => withDefaults({ ...current, ...patch }, nextEdited));
   }
 
   const fieldError = (field: keyof Draft | "dueDate") => error?.fieldErrors[field];
@@ -439,7 +439,7 @@ export function SimpleEntryForm({
         setDetails([]);
         // The type, the date and the 支払元 / 入金先 stay; the rest starts over (11 §4.5).
         const none: Edited = { accountId: false, taxCategoryCode: false, segmentId: false };
-        setEdited(none);
+        edited.current = none;
         setDraft((current) =>
           withDefaults(
             {
