@@ -1,0 +1,178 @@
+import type { InvoiceStatusFilter, SalesQueue, SalesType } from "@niho-finance/db";
+import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
+
+export const SALES_QUEUES = [
+  ["draft", "下書き"],
+  ["unsent", "送付待ち"],
+  ["receivable", "入金待ち"],
+  ["overdue", "期日超過"],
+  ["paid", "入金済み"],
+  ["all", "すべて"],
+] as const satisfies readonly (readonly [SalesQueue, string])[];
+
+export const SALES_TYPES = [
+  ["all", "すべての種別"],
+  ["invoice", "請求書"],
+  ["quote", "見積書"],
+  ["delivery", "納品書"],
+  ["receipt", "領収書"],
+] as const satisfies readonly (readonly [SalesType, string])[];
+
+export const SALES_PERIODS = [
+  ["fiscal", "今期"],
+  ["month", "今月"],
+  ["previous", "前月"],
+  ["all", "すべての期間"],
+] as const;
+
+export const SALE_SEND_LIMIT = 50;
+
+export const LEGACY_INVOICE_STATES = {
+  active: "有効な書類",
+  open: "未入金の書類",
+  draft: "下書き",
+  issued: "発行済み・送付済み",
+  unsent: "未送付の書類",
+  sent: "送付済み",
+  paid: "入金済み",
+  void: "無効",
+  all: "すべての書類",
+} satisfies Record<InvoiceStatusFilter, string>;
+
+type SalesPeriod = (typeof SALES_PERIODS)[number][0];
+type SearchParams = Record<string, string | string[] | undefined>;
+
+export interface SalesQuery {
+  queue: SalesQueue;
+  type: SalesType;
+  period: SalesPeriod;
+  q: string | null;
+  page: number;
+  partner: string | null;
+  status?: InvoiceStatusFilter;
+  tab?: "statements";
+  target?: string;
+  view?: "partial";
+  registered?: string;
+}
+
+function oneOf<T extends string>(
+  value: unknown,
+  options: readonly (readonly [T, string])[],
+  fallback: T,
+): T {
+  return options.find(([key]) => key === value)?.[0] ?? fallback;
+}
+
+function id(value: unknown): string | undefined {
+  return typeof value === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(value) ? value : undefined;
+}
+
+export function parseSalesQuery(params: SearchParams): SalesQuery {
+  const queue = oneOf(params.queue, SALES_QUEUES, params.tab === "invoices" ? "all" : "receivable");
+  const q = typeof params.q === "string" ? params.q.trim() : "";
+  const page =
+    typeof params.page === "string" && /^\d{1,8}$/.test(params.page) ? Number(params.page) : 1;
+  const status =
+    typeof params.status === "string" && Object.hasOwn(LEGACY_INVOICE_STATES, params.status)
+      ? (params.status as InvoiceStatusFilter)
+      : undefined;
+  const tab = queue === "receivable" && params.tab === "statements" ? "statements" : undefined;
+  const target = tab ? id(params.target) : undefined;
+  const view = tab && params.view === "partial" ? "partial" : undefined;
+  const registered = id(params.registered);
+  return {
+    queue,
+    type: oneOf(params.type, SALES_TYPES, "all"),
+    period: oneOf(params.period, SALES_PERIODS, "fiscal"),
+    q: q && q.length <= 100 ? q : null,
+    page: Math.max(1, page),
+    partner: id(params.partner) ?? null,
+    ...(queue === "all" && status ? { status } : {}),
+    ...(tab ? { tab } : {}),
+    ...(target ? { target } : {}),
+    ...(view ? { view } : {}),
+    ...(registered ? { registered } : {}),
+  };
+}
+
+export function salesQuery(query: Partial<SalesQuery>): string {
+  const params = new URLSearchParams();
+  if (query.queue) params.set("queue", query.queue);
+  if (query.type && query.type !== "all") params.set("type", query.type);
+  if (query.period && query.period !== "fiscal") params.set("period", query.period);
+  if (query.q) params.set("q", query.q);
+  if (query.partner) params.set("partner", query.partner);
+  if (query.status) params.set("status", query.status);
+  if (query.tab) params.set("tab", query.tab);
+  if (query.target) params.set("target", query.target);
+  if (query.view) params.set("view", query.view);
+  if (query.page && query.page > 1) params.set("page", String(query.page));
+  if (query.registered) params.set("registered", query.registered);
+  return params.toString();
+}
+
+export function salesHref(query: Partial<SalesQuery> = {}): string {
+  const search = salesQuery(query);
+  return search ? `/sales?${search}` : "/sales";
+}
+
+export function invoiceListRedirect(params: SearchParams): string {
+  const query = parseSalesQuery({ ...params, queue: "all", period: "all" });
+  // Pre-sales links defaulted to active documents and used no issue-date range.
+  return salesHref({
+    ...query,
+    type: query.type === "receipt" ? "all" : query.type,
+    status: query.status ?? "active",
+  });
+}
+
+export function receivablesListRedirect(params: SearchParams): string {
+  const queue =
+    params.tab === "statements"
+      ? "receivable"
+      : params.status === "late"
+        ? "overdue"
+        : params.status === "paid"
+          ? "paid"
+          : "receivable";
+  return salesHref(parseSalesQuery({ ...params, queue, period: "all" }));
+}
+
+export function salesListHref(list: unknown): string {
+  if (typeof list !== "string" || list.length > 1_000 || list.length === 0) return "/sales";
+  const params = new URLSearchParams(list);
+  const values = Object.fromEntries(params);
+  return params.has("queue") ? salesHref(parseSalesQuery(values)) : invoiceListRedirect(values);
+}
+
+function monthOf(date: CalendarDate) {
+  const { year, month } = dateParts(date);
+  const to = lastDayOfMonth(year, month);
+  return { from: `${to.slice(0, 8)}01` as CalendarDate, to };
+}
+
+export function salesPeriod(
+  period: SalesPeriod,
+  today: CalendarDate,
+  fiscal: { startDate: CalendarDate; endDate: CalendarDate } | null,
+): { from?: CalendarDate; to?: CalendarDate } {
+  switch (period) {
+    case "fiscal":
+      return fiscal ? { from: fiscal.startDate, to: fiscal.endDate } : {};
+    case "month":
+      return monthOf(today);
+    case "previous":
+      return monthOf(addDays(monthOf(today).from, -1));
+    case "all":
+      return {};
+  }
+}
+
+/** Keep the order reviewed by the owner, and reject an invalid or oversized selection. */
+export function reviewedSaleIds(value: unknown): string[] {
+  const values = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+  if (values.length === 0 || values.length > SALE_SEND_LIMIT) return [];
+  const ids = values.map(id);
+  return ids.every((candidate) => candidate !== undefined) ? [...new Set(ids)] : [];
+}

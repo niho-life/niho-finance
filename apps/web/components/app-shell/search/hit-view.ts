@@ -207,10 +207,9 @@ export function moreHref(
     case "partner":
       return withQuery("/settings/partners", { q });
     case "invoice":
-      // The list's 種類 defaults to 請求書: 見積書・納品書 are hits too.
       return query.amount !== null
         ? searchHref({ q, kind })
-        : withQuery("/invoices", { type: "all", status: "all", q });
+        : withQuery("/sales", { queue: "all", period: "all", status: "all", q });
   }
 }
 

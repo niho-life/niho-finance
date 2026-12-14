@@ -1,8 +1,6 @@
 import { listRecurringInvoices, todayInJapan } from "@niho-finance/db";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BillingSwitch } from "@/components/app-shell/billing-switch";
-import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -32,9 +30,12 @@ export default async function RecurringInvoicesPage() {
 
   return (
     <>
-      <SectionTabs section="sales" current="invoices" />
-      <PageHeader title="定期請求" meta={`有効 ${list.activeCount} 件`} actions={add} />
-      <BillingSwitch current="recurring" />
+      <PageHeader
+        back={{ href: "/sales", label: "売上・請求" }}
+        title="定期請求"
+        meta={`有効 ${list.activeCount} 件`}
+        actions={add}
+      />
       {list.dueCount > 0 ? (
         <p className="mb-4 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
           予定日が来た定期請求があります。

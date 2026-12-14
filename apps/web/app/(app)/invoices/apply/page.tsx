@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { DepositForm } from "../_components/deposit-form";
+import { salesListHref } from "@/lib/sales-query";
 import { CancelDepositButton } from "../_components/deposit-result";
 
 export const metadata: Metadata = { title: "入金明細の照合" };
@@ -27,7 +28,8 @@ export default async function ApplyDepositPage({ searchParams }: PageProps<"/inv
   if (!statement) notFound();
   const group = queryId(params.result);
   const target = queryId(params.target);
-  const viaReceivables = params.from === "receivables";
+  const fromSales = params.from === "sales";
+  const viaReceivables = fromSales || params.from === "receivables";
   const backSearch = new URLSearchParams({ tab: "statements" });
   if (target) backSearch.set("target", target);
   const statementFilters =
@@ -40,15 +42,19 @@ export default async function ApplyDepositPage({ searchParams }: PageProps<"/inv
     if (value) kept.set(key, value);
   }
   if (params.view === "partial") backSearch.set("view", "partial");
-  const back = viaReceivables
-    ? `/receivables?${backSearch}`
-    : kept.size
-      ? `/statements?${kept}`
-      : "/statements";
+  const back = fromSales
+    ? salesListHref(params.list)
+    : viaReceivables
+      ? `/receivables?${backSearch}`
+      : kept.size
+        ? `/statements?${kept}`
+        : "/statements";
   const query = new URLSearchParams({ statement });
-  if (viaReceivables) query.set("from", "receivables");
+  if (viaReceivables) query.set("from", fromSales ? "sales" : "receivables");
   if (target) query.set("target", target);
-  if (kept.size) query.set("list", kept.toString());
+  if (fromSales && typeof params.list === "string" && params.list.length <= 1000) {
+    query.set("list", params.list);
+  } else if (kept.size) query.set("list", kept.toString());
   if (params.view === "partial") query.set("view", "partial");
   const prisma = await db();
   const [review, result] = await Promise.all([
@@ -113,7 +119,7 @@ export default async function ApplyDepositPage({ searchParams }: PageProps<"/inv
             <ButtonLink
               size="sm"
               variant="primary"
-              href={`/invoices/apply?statement=${next.id}&from=receivables`}
+              href={`/invoices/apply?${new URLSearchParams({ ...Object.fromEntries(query), statement: next.id })}`}
             >
               次の明細を照合
             </ButtonLink>
@@ -137,7 +143,7 @@ export default async function ApplyDepositPage({ searchParams }: PageProps<"/inv
         <EmptyState
           title="この入金に配分できる取引がありません"
           action={
-            <ButtonLink href="/receivables" size="sm">
+            <ButtonLink href={back} size="sm">
               入金待ちを確認
             </ButtonLink>
           }

@@ -1,4 +1,5 @@
 import {
+  canResolveInvoiceMailAttempt,
   getInvoiceDetail,
   getInvoiceReceipts,
   loadDepositCandidates,
@@ -41,7 +42,7 @@ import { RecordPaymentButton, type PaymentSheetModel } from "../_components/paym
 import { PaymentsSection } from "../_components/payments-section";
 import { ReceiptSection, type ReceiptSectionModel } from "../_components/receipt-section";
 import { SavePdfButton } from "../_components/save-pdf-button";
-import { buildInvoiceMailDraft } from "../_lib/mail-draft";
+import { buildInvoiceMailDraft, buildInvoiceReminderDraft } from "../_lib/mail-draft";
 
 export const metadata: Metadata = { title: "請求・見積の詳細" };
 
@@ -315,6 +316,14 @@ export default async function InvoiceDetailPage({
     };
   }
 
+  const remind =
+    query.remind === "1" &&
+    detail.status === "sent" &&
+    detail.overdue &&
+    detail.balance !== null &&
+    detail.balance > 0n;
+  const unresolved =
+    detail.mailAttemptStatus === "processing" || detail.mailAttemptStatus === "uncertain";
   const operations: InvoiceOperationsModel = {
     id: detail.id,
     docType: detail.docType,
@@ -322,6 +331,13 @@ export default async function InvoiceDetailPage({
     partnerName: detail.recipient.name,
     partnerEmail: detail.recipient.email,
     sentTo: detail.sentTo,
+    sentAt: detail.sentAt?.toISOString() ?? null,
+    pdfDocumentId: detail.pdfDocumentId,
+    remind,
+    mailAttempt:
+      unresolved && detail.mailAttemptKey
+        ? { key: detail.mailAttemptKey, canResolve: canResolveInvoiceMailAttempt(detail) }
+        : null,
     totalText: formatYenDisplay(detail.total),
     issueDate: detail.issueDate,
     plannedNumber: detail.plannedNumber,
@@ -334,7 +350,7 @@ export default async function InvoiceDetailPage({
     isDraft: detail.status === "draft",
     canDiscard: actions.canDiscard,
     canSend: actions.canSend,
-    canVoid: actions.canVoid,
+    canVoid: actions.canVoid && !unresolved,
     canCopy: detail.status !== "draft",
     canMakeRecurring: actions.canMakeRecurring,
     listQuery,
@@ -342,7 +358,7 @@ export default async function InvoiceDetailPage({
       detail.status === "draft" || detail.status === "void"
         ? null
         : {
-            ...buildInvoiceMailDraft(detail),
+            ...(remind ? buildInvoiceReminderDraft(detail) : buildInvoiceMailDraft(detail)),
             attachmentName: invoicePdfFileNames(detail).utf8FileName,
           },
   };
@@ -381,7 +397,7 @@ export default async function InvoiceDetailPage({
       <PageHeader
         title={name}
         meta={meta}
-        back={{ href: listHref(listQuery), label: "書類一覧" }}
+        back={{ href: listHref(listQuery), label: "売上・請求" }}
         actions={
           <>
             {paymentModel ? <RecordPaymentButton model={paymentModel} /> : null}
@@ -407,12 +423,19 @@ export default async function InvoiceDetailPage({
       <Bands detail={detail} blockedEdit={query.blocked === "edit"} />
       {issued && detail.status !== "void" ? (
         <section
-          aria-labelledby="invoice-sending"
+          id="invoice-sending"
+          aria-labelledby="invoice-sending-title"
           className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-card border border-border p-4"
         >
           <div className="min-w-0">
-            <h2 id="invoice-sending" className="text-[15px] font-extrabold">
-              {detail.sentAt ? "送付済み" : "未送付"}
+            <h2 id="invoice-sending-title" className="text-[15px] font-extrabold">
+              {operations.mailAttempt
+                ? operations.mailAttempt.canResolve
+                  ? "結果確認中"
+                  : "送付処理中"
+                : detail.sentAt
+                  ? "送付済み"
+                  : "未送付"}
             </h2>
             {detail.sentAt ? (
               <>
@@ -420,7 +443,7 @@ export default async function InvoiceDetailPage({
                   {formatDateTime(detail.sentAt)} · 宛先 {detail.sentTo || "記録なし"}
                 </p>
                 <Link
-                  href="/invoices?status=sent"
+                  href="/sales?queue=all&period=all&status=sent"
                   className="text-[13px] font-bold text-primary-ink underline underline-offset-4"
                 >
                   送付済み一覧を見る

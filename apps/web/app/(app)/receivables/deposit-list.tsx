@@ -4,18 +4,11 @@ import { ButtonLink } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatDate, formatYenDisplay } from "@/lib/format";
+import { salesHref, salesQuery, type SalesQuery } from "@/lib/sales-query";
 
-export async function DepositList({
-  prisma,
-  target,
-  partial,
-  page,
-}: {
-  prisma: Db;
-  target?: string | undefined;
-  partial: boolean;
-  page: number;
-}) {
+export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQuery }) {
+  const { target, page } = query;
+  const partial = query.view === "partial";
   const [invoice, trade] = target
     ? await Promise.all([
         prisma.invoice.findUnique({
@@ -68,7 +61,7 @@ export async function DepositList({
           </span>
           <Link
             className="font-bold underline underline-offset-4"
-            href="/receivables?tab=statements"
+            href={salesHref({ ...query, target: undefined, view: undefined, page: 1 })}
           >
             絞り込みを外す
           </Link>
@@ -80,9 +73,12 @@ export async function DepositList({
           aria-label="入金明細"
         >
           {pageRows.map((deposit) => {
-            const query = new URLSearchParams({ statement: deposit.id, from: "receivables" });
-            if (target) query.set("target", target);
-            if (partial) query.set("view", "partial");
+            const apply = new URLSearchParams({
+              statement: deposit.id,
+              from: "sales",
+              list: salesQuery({ ...query, page: currentPage }),
+            });
+            if (target) apply.set("target", target);
             return (
               <li
                 key={deposit.id}
@@ -102,7 +98,7 @@ export async function DepositList({
                   ) : null}
                 </div>
                 <div className="col-start-2 justify-self-end sm:col-start-3 sm:row-start-1">
-                  <ButtonLink href={`/invoices/apply?${query}`} variant="primary" size="sm">
+                  <ButtonLink href={`/invoices/apply?${apply}`} variant="primary" size="sm">
                     照合する
                   </ButtonLink>
                 </div>
@@ -119,13 +115,7 @@ export async function DepositList({
         total={deposits.length}
         page={currentPage}
         pageCount={pageCount}
-        href={(next) => {
-          const query = new URLSearchParams({ tab: "statements" });
-          if (target) query.set("target", target);
-          if (partial) query.set("view", "partial");
-          if (next > 1) query.set("page", String(next));
-          return `/receivables?${query}`;
-        }}
+        href={(next) => salesHref({ ...query, page: next })}
       />
     </>
   );

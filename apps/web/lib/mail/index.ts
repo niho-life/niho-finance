@@ -1,7 +1,13 @@
 import { appEnv } from "../env";
 import { logEvent } from "../log";
 import { sendSmtp, verifySmtp, type SmtpSettings } from "./smtp";
-import type { MailCheckResult, MailEnv, MailMessage, MailResult } from "./types";
+import type {
+  MailCheckResult,
+  MailDeliveryFailure,
+  MailEnv,
+  MailMessage,
+  MailResult,
+} from "./types";
 
 export type {
   MailAttachment,
@@ -16,6 +22,26 @@ export const MAIL_SUBJECT_PREFIX = "[NIHO finance] ";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Only a refusal before delivery or an explicit negative SMTP response is safe to retry. */
+function smtpFailure(error: unknown): MailDeliveryFailure {
+  if (!error || typeof error !== "object") return "smtp_unknown";
+  const { code, command, responseCode } = error as {
+    code?: unknown;
+    command?: unknown;
+    responseCode?: unknown;
+  };
+  if (code === "EAUTH" || code === "EDNS" || code === "EENVELOPE") return "smtp_rejected";
+  if (
+    typeof responseCode === "number" &&
+    responseCode >= 400 &&
+    responseCode < 600 &&
+    (command === "MAIL FROM" || command === "RCPT TO" || command === "DATA")
+  ) {
+    return "smtp_rejected";
+  }
+  return "smtp_unknown";
 }
 
 type SmtpConfig = { ok: true; from: string; settings: SmtpSettings } | { ok: false; error: string };
@@ -51,11 +77,14 @@ function smtpConfig(env: MailEnv): SmtpConfig {
  * with what is wrong (setting names, never their values). `settings` defaults to `appEnv()`.
  */
 export async function sendMail(message: MailMessage, settings?: MailEnv): Promise<MailResult> {
+  const failure = (error: string, deliveryFailure: MailDeliveryFailure): MailResult =>
+    message.trackDelivery ? { ok: false, error, deliveryFailure } : { ok: false, error };
+  let smtpStarted = false;
   try {
     const env = settings ?? appEnv();
     const to = message.to ?? env.NIHO_FINANCE_MAIL_TO;
     if (to.length === 0) {
-      return { ok: false, error: "メールの宛先がありません（NIHO_FINANCE_MAIL_TO）" };
+      return failure("メールの宛先がありません（NIHO_FINANCE_MAIL_TO）", "before_smtp");
     }
     const subject =
       message.prefixSubject === false
@@ -77,17 +106,21 @@ export async function sendMail(message: MailMessage, settings?: MailEnv): Promis
     }
 
     const config = smtpConfig(env);
-    if (!config.ok) return config;
+    if (!config.ok) return failure(config.error, "before_smtp");
+    smtpStarted = true;
     const messageId = await sendSmtp(config.settings, {
       from: config.from,
       to,
       subject,
       text: message.text,
       attachments,
+      ...(message.trackDelivery ? { trackDelivery: true } : {}),
     });
     return { ok: true, transport: "smtp", messageId };
   } catch (error) {
-    return { ok: false, error: errorMessage(error) };
+    if (!message.trackDelivery) return { ok: false, error: errorMessage(error) };
+    const reason = smtpStarted ? smtpFailure(error) : "before_smtp";
+    return failure("メールの送付結果を確認してください", reason);
   }
 }
 

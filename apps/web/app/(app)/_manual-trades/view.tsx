@@ -79,9 +79,11 @@ export function ManualTradeList({
 export async function ManualTradePage({
   id,
   direction,
+  back,
 }: {
   id: string;
   direction: ManualOpenTradeDirection;
+  back?: string;
 }) {
   const prisma = await db();
   const [item, options] = await Promise.all([
@@ -102,7 +104,7 @@ export async function ManualTradePage({
         meta={item.partner.name}
         back={
           incoming
-            ? { href: "/receivables", label: "入金確認" }
+            ? { href: back ?? "/sales?queue=receivable", label: "売上・請求" }
             : { href: "/payables", label: "支払" }
         }
       />

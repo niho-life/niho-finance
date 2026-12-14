@@ -9,6 +9,8 @@ import {
   issueInvoice,
   issueReceipt,
   markInvoiceSent,
+  resolveInvoiceMailAttempt,
+  invoiceSendSchema,
   recordInvoicePayment,
   SettingsError,
   updateInvoiceDraft,
@@ -220,15 +222,56 @@ export async function sendInvoiceMailAction(
 ): Promise<ActionResult<SentInvoiceMail>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  return attempt(async () => {
+    const invoiceId = parseId(id);
+    const input = z
+      .object({
+        key: z.uuid(),
+        pdfDocumentId: z.string().max(64).nullable(),
+        sentAt: z.iso.datetime().nullable(),
+        to: z.string().max(1280),
+        subject: z.string().max(200),
+        text: z.string().max(5000),
+      })
+      .parse(values);
+    try {
+      return await sendInvoiceMail(
+        prisma(),
+        invoiceId,
+        input,
+        {
+          key: input.key,
+          pdfDocumentId: input.pdfDocumentId,
+          review: { mode: "detail", sentAt: input.sentAt },
+        },
+        await by(),
+      );
+    } finally {
+      revalidatePath("/sales");
+      revalidatePath(`/invoices/${invoiceId}`);
+    }
+  });
+}
+
+export async function resolveInvoiceMailAction(
+  id: string,
+  values: unknown,
+): Promise<ActionResult<null>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
   return write(
-    async () =>
-      sendInvoiceMail(
+    async () => {
+      const input = z.object({ key: z.uuid(), sent: z.boolean() }).parse(values);
+      const { sentTo } = invoiceSendSchema.parse(values);
+      await resolveInvoiceMailAttempt(
         prisma(),
         parseId(id),
-        valuesSchema.parse(values) as Parameters<typeof sendInvoiceMail>[2],
+        input.key,
+        input.sent ? { sent: true, sentTo } : { sent: false },
         await by(),
-      ),
-    (sent) => sent,
+      );
+    },
+    () => null,
   );
 }
 

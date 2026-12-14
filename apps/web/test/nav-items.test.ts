@@ -133,20 +133,24 @@ describe("navigation URL compatibility", () => {
       "/books/transactions/entry-1/correct",
     );
     expect(legacyNavigationTarget(url("/documents/doc-1"))?.pathname).toBe("/books/evidence/doc-1");
-    expect(legacyNavigationTarget(url("/invoices/inv-1/edit"))?.pathname).toBe(
-      "/sales/invoices/inv-1/edit",
+    for (const path of [
+      "/invoices/new",
+      "/invoices/inv-1",
+      "/invoices/inv-1/edit",
+      "/invoices/inv-1/pdf",
+      "/receivables/manual/trade-1",
+    ]) {
+      expect(legacyNavigationTarget(url(path)), path).toBeNull();
+    }
+    expect(legacyNavigationTarget(url("/invoices?type=quote&status=void"))?.toString()).toBe(
+      "https://finance.example/sales?queue=all&type=quote&period=all&status=void",
     );
     expect(legacyNavigationTarget(url("/receivables?from=home"))?.pathname).toBe("/sales");
     const statementTab = legacyNavigationTarget(
-      url("/receivables?tab=statements&from=invoice&target=inv-1"),
+      url("/receivables?tab=statements&view=partial&target=inv-1&page=3"),
     );
-    expect(statementTab?.pathname).toBe("/sales");
-    expect(statementTab?.searchParams.get("tab")).toBe("receivables");
-    expect(statementTab?.searchParams.get("view")).toBe("statements");
-    expect(statementTab?.searchParams.get("from")).toBe("invoice");
-    expect(statementTab?.searchParams.get("target")).toBe("inv-1");
-    expect(legacyNavigationTarget(url("/receivables/manual/trade-1"))?.pathname).toBe(
-      "/sales/receivables/manual/trade-1",
+    expect(statementTab?.toString()).toBe(
+      "https://finance.example/sales?queue=receivable&period=all&tab=statements&target=inv-1&view=partial&page=3",
     );
     expect(legacyNavigationTarget(url("/payables?page=2"))?.pathname).toBe("/expenses");
     expect(legacyNavigationTarget(url("/payables/apply?statement=st-1"))?.pathname).toBe(
@@ -184,16 +188,17 @@ describe("navigation URL compatibility", () => {
     expect(
       canonicalNavigationRewrite(url("/books?tab=evidence&state=voided"))?.searchParams.get("tab"),
     ).toBe("voided");
-    expect(canonicalNavigationRewrite(url("/sales?tab=receivables"))?.pathname).toBe(
-      "/receivables",
+    expect(canonicalNavigationRewrite(url("/sales?queue=receivable"))).toBeNull();
+    expect(canonicalNavigationRewrite(url("/sales/send?id=inv-1"))).toBeNull();
+    const statementTab = legacyNavigationTarget(
+      url("/sales?tab=receivables&view=statements&target=inv-1"),
     );
-    const statementTab = canonicalNavigationRewrite(
-      url("/sales?tab=receivables&view=statements&from=invoice&target=inv-1"),
+    expect(statementTab?.toString()).toBe(
+      "https://finance.example/sales?queue=receivable&period=all&tab=statements&target=inv-1",
     );
-    expect(statementTab?.pathname).toBe("/receivables");
-    expect(statementTab?.searchParams.get("tab")).toBe("statements");
-    expect(statementTab?.searchParams.get("from")).toBe("invoice");
-    expect(statementTab?.searchParams.get("target")).toBe("inv-1");
+    expect(
+      legacyNavigationTarget(url("/sales?tab=invoices&type=invoice"))?.searchParams.get("queue"),
+    ).toBe("all");
     expect(canonicalNavigationRewrite(url("/sales/invoices/new"))?.pathname).toBe("/invoices/new");
     expect(canonicalNavigationRewrite(url("/expenses?tab=payables"))?.pathname).toBe("/payables");
     expect(canonicalNavigationRewrite(url("/expenses/claims/new"))?.pathname).toBe("/expenses/new");

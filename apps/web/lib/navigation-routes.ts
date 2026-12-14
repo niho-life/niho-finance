@@ -1,3 +1,5 @@
+import { invoiceListRedirect, receivablesListRedirect } from "./sales-query";
+
 /**
  * Browser-facing routes from the task-oriented navigation (05 §1.2, 10 §1). The existing screens
  * stay in place for now: canonical URLs are internally rewritten to them, while old bookmarks are
@@ -100,22 +102,20 @@ export function legacyNavigationTarget(url: URL): URL | null {
     return result;
   }
 
-  if (path === "/invoices") {
-    const result = setTab(target(url, "/sales"), "invoices");
-    return result;
+  if (path === "/invoices" || (path === "/sales" && url.searchParams.get("tab") === "invoices")) {
+    return new URL(invoiceListRedirect(Object.fromEntries(url.searchParams)), url);
   }
-  if (path.startsWith("/invoices/")) {
-    return target(url, `/sales/invoices${path.slice("/invoices".length)}`);
-  }
-  if (path === "/receivables") {
-    const result = setTab(target(url, "/sales"), "receivables");
-    if (url.searchParams.get("tab") === "statements") {
-      result.searchParams.set("view", "statements");
+  if (
+    path === "/receivables" ||
+    (path === "/sales" && url.searchParams.get("tab") === "receivables")
+  ) {
+    const params = Object.fromEntries(url.searchParams);
+    if (path === "/sales") {
+      // URLs from before /sales became a screen used a synthetic view for deposits.
+      if (params.view === "statements") params.tab = "statements";
+      else delete params.tab;
     }
-    return result;
-  }
-  if (path.startsWith("/receivables/")) {
-    return target(url, `/sales/receivables${path.slice("/receivables".length)}`);
+    return new URL(receivablesListRedirect(params), url);
   }
 
   if (path === "/expenses" && !url.searchParams.has("tab")) {
@@ -203,20 +203,6 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
     return target(url, `/imports/${path.slice("/books/statements/imports/".length)}`);
   }
 
-  if (path === "/sales") {
-    const result = target(
-      url,
-      url.searchParams.get("tab") === "receivables" ? "/receivables" : "/invoices",
-    );
-    const showStatements =
-      result.pathname === "/receivables" && url.searchParams.get("view") === "statements";
-    result.searchParams.delete("tab");
-    if (showStatements) {
-      result.searchParams.delete("view");
-      result.searchParams.set("tab", "statements");
-    }
-    return result;
-  }
   if (path.startsWith("/sales/invoices/")) {
     return target(url, `/invoices${path.slice("/sales/invoices".length)}`);
   }
