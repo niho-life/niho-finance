@@ -1,0 +1,211 @@
+/**
+ * Browser-facing routes from the task-oriented navigation (05 §1.2, 10 §1). The existing screens
+ * stay in place for now: canonical URLs are internally rewritten to them, while old bookmarks are
+ * redirected to the canonical URL. Keeping the browser URL canonical lets links and aria-current
+ * describe the new navigation without duplicating the underlying screens.
+ */
+
+function target(url: URL, pathname: string): URL {
+  const result = new URL(url);
+  result.pathname = pathname;
+  return result;
+}
+
+function setTab(url: URL, tab: string): URL {
+  url.searchParams.set("tab", tab);
+  return url;
+}
+
+function removeParams(url: URL, names: readonly string[]): URL {
+  for (const name of names) url.searchParams.delete(name);
+  return url;
+}
+
+function isDocumentSearch(url: URL): boolean {
+  return ["from", "to", "amountMin", "amountMax", "partner", "kind", "q"].some((key) =>
+    (url.searchParams.get(key) ?? "").trim(),
+  );
+}
+
+/** The canonical destination for an old bookmark or in-app link, if it is part of the migration. */
+export function legacyNavigationTarget(url: URL): URL | null {
+  const path = url.pathname;
+
+  if (path === "/statements") {
+    const status = url.searchParams.get("status") ?? "pending";
+    return status === "pending"
+      ? setTab(target(url, "/actions"), "record")
+      : setTab(target(url, "/books"), "statements");
+  }
+  if (path === "/entries") return setTab(target(url, "/books"), "transactions");
+  if (path === "/entries/new") return target(url, "/record");
+  if (path.startsWith("/entries/")) {
+    return target(url, `/books/transactions${path.slice("/entries".length)}`);
+  }
+
+  if (path === "/documents") {
+    const oldTab = url.searchParams.get("tab") ?? "inbox";
+    if (oldTab === "inbox" && !isDocumentSearch(url)) {
+      const result = setTab(target(url, "/actions"), "record");
+      result.searchParams.set("source", "documents");
+      return result;
+    }
+    const result = setTab(target(url, "/books"), "evidence");
+    result.searchParams.set("state", oldTab === "voided" ? "voided" : "all");
+    result.searchParams.delete("tab");
+    result.searchParams.set("tab", "evidence");
+    return result;
+  }
+  if (path.startsWith("/documents/")) {
+    return target(url, `/books/evidence${path.slice("/documents".length)}`);
+  }
+
+  if (path === "/reports/export") return null;
+  if (path === "/reports" || path.startsWith("/reports/")) {
+    const report = path === "/reports" ? "trial-balance" : path.slice("/reports/".length);
+    if (report.includes("/")) return null;
+    const result = setTab(target(url, "/books"), "reports");
+    result.searchParams.set("report", report || "trial-balance");
+    return result;
+  }
+
+  if (path === "/invoices") {
+    const result = setTab(target(url, "/sales"), "invoices");
+    return result;
+  }
+  if (path.startsWith("/invoices/")) {
+    return target(url, `/sales/invoices${path.slice("/invoices".length)}`);
+  }
+  if (path === "/receivables") {
+    return setTab(target(url, "/sales"), "receivables");
+  }
+  if (path.startsWith("/receivables/")) {
+    return target(url, `/sales/receivables${path.slice("/receivables".length)}`);
+  }
+
+  if (path === "/expenses" && !url.searchParams.has("tab")) {
+    return setTab(target(url, "/expenses"), "claims");
+  }
+  if (path === "/payables") return setTab(target(url, "/expenses"), "payables");
+  if (path.startsWith("/payables/")) {
+    return target(url, `/expenses/payables${path.slice("/payables".length)}`);
+  }
+  if (path === "/expenses/new") return target(url, "/expenses/claims/new");
+
+  if (path === "/closing" && !url.searchParams.has("tab")) {
+    return setTab(target(url, "/closing"), "monthly");
+  }
+  if (path === "/calendar" || path.startsWith("/calendar/")) {
+    return setTab(target(url, "/closing"), "deadlines");
+  }
+
+  if (path === "/imports") {
+    const result = target(url, "/books");
+    result.searchParams.set("tab", "statements");
+    result.searchParams.set("action", "import");
+    return result;
+  }
+  if (path.startsWith("/imports/")) {
+    return target(url, `/books/statements/imports${path.slice("/imports".length)}`);
+  }
+
+  return null;
+}
+
+/** The existing screen that serves a canonical URL; the browser keeps the canonical URL. */
+export function canonicalNavigationRewrite(url: URL): URL | null {
+  const path = url.pathname;
+
+  if (path === "/actions") {
+    if (url.searchParams.get("source") === "documents") {
+      const result = target(url, "/documents");
+      result.searchParams.delete("source");
+      result.searchParams.delete("tab");
+      result.searchParams.set("tab", "inbox");
+      return result;
+    }
+    const result = target(url, "/statements");
+    result.searchParams.delete("tab");
+    if (!result.searchParams.has("status")) result.searchParams.set("status", "pending");
+    return result;
+  }
+
+  if (path === "/record") return target(url, "/entries/new");
+
+  if (path === "/books") {
+    const tab = url.searchParams.get("tab") ?? "transactions";
+    const result = target(url, "/entries");
+    switch (tab) {
+      case "statements":
+        result.pathname = url.searchParams.get("action") === "import" ? "/imports" : "/statements";
+        if (result.pathname === "/statements" && !result.searchParams.has("status")) {
+          result.searchParams.set("status", "registered");
+        }
+        break;
+      case "evidence":
+        result.pathname = "/documents";
+        break;
+      case "reports": {
+        const report = url.searchParams.get("report") ?? "trial-balance";
+        const allowed = new Set([
+          "trial-balance",
+          "monthly",
+          "segments",
+          "breakdown",
+          "cash",
+          "cashflow",
+          "journal",
+          "ledger",
+        ]);
+        result.pathname = `/reports/${allowed.has(report) ? report : "trial-balance"}`;
+        break;
+      }
+      default:
+        break;
+    }
+    removeParams(result, ["tab", "report", "state", "action"]);
+    if (tab === "evidence") {
+      result.searchParams.set("tab", url.searchParams.get("state") === "voided" ? "voided" : "all");
+    }
+    return result;
+  }
+  if (path.startsWith("/books/transactions/")) {
+    return target(url, `/entries/${path.slice("/books/transactions/".length)}`);
+  }
+  if (path.startsWith("/books/evidence/")) {
+    return target(url, `/documents/${path.slice("/books/evidence/".length)}`);
+  }
+  if (path.startsWith("/books/statements/imports/")) {
+    return target(url, `/imports/${path.slice("/books/statements/imports/".length)}`);
+  }
+
+  if (path === "/sales") {
+    const result = target(url, url.searchParams.get("tab") === "receivables" ? "/receivables" : "/invoices");
+    result.searchParams.delete("tab");
+    return result;
+  }
+  if (path.startsWith("/sales/invoices/")) {
+    return target(url, `/invoices${path.slice("/sales/invoices".length)}`);
+  }
+  if (path.startsWith("/sales/receivables/")) {
+    return target(url, `/receivables${path.slice("/sales/receivables".length)}`);
+  }
+
+  if (path === "/expenses" && url.searchParams.get("tab") === "payables") {
+    const result = target(url, "/payables");
+    result.searchParams.delete("tab");
+    return result;
+  }
+  if (path.startsWith("/expenses/payables/")) {
+    return target(url, `/payables${path.slice("/expenses/payables".length)}`);
+  }
+  if (path === "/expenses/claims/new") return target(url, "/expenses/new");
+
+  if (path === "/closing" && url.searchParams.get("tab") === "deadlines") {
+    const result = target(url, "/calendar");
+    result.searchParams.delete("tab");
+    return result;
+  }
+
+  return null;
+}

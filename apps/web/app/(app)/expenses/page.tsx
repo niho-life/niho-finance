@@ -7,6 +7,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -53,6 +54,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
 
   return (
     <>
+      <SectionTabs section="expenses" current="claims" />
       <PageHeader
         title="立替精算"
         meta={

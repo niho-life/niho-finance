@@ -18,6 +18,7 @@ import {
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -143,6 +144,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
   if (!found) {
     return (
       <>
+        <SectionTabs section="closing" current="monthly" />
         <PageHeader title="決算" />
         <EmptyState
           title="会計期間がありません"
@@ -401,6 +403,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
 
   return (
     <>
+      <SectionTabs section="closing" current="monthly" />
       <PageHeader
         title="決算"
         meta={`第 ${year.no} 期 · ${FISCAL_YEAR_STATUS_LABELS[year.status]}`}

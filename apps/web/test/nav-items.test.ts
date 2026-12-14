@@ -4,15 +4,16 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   BOTTOM_TAB_ITEMS,
+  isActiveItem,
   isActivePath,
   isMorePath,
   MORE_GROUPS,
   MORE_SETTINGS_ITEM,
-  NAV_GROUPS,
+  NAV_ITEMS,
   SETTINGS_NAV_ITEM,
+  VIEWER_NAV_ITEMS,
 } from "@/components/app-shell/nav-items";
-
-/* ナビの群 (10 §1): the tables of the design are the order of the side navigation and of その他. */
+import { canonicalNavigationRewrite, legacyNavigationTarget } from "@/lib/navigation-routes";
 
 const spec = readFileSync(
   path.resolve(
@@ -22,7 +23,7 @@ const spec = readFileSync(
   "utf8",
 );
 
-/** The rows of the first table after `marker`, as [群, 項目…]. */
+/** The rows of the first table after `marker`, as [group, items…]. */
 function tableAfter(marker: string): [string, string[]][] {
   const start = spec.indexOf(marker);
   expect(start, marker).toBeGreaterThanOrEqual(0);
@@ -42,17 +43,27 @@ function tableAfter(marker: string): [string, string[]][] {
 }
 
 const labels = (items: readonly { label: string }[]) => items.map((item) => item.label);
+const pathname = (value: string | null) => (value ? new URL(value).pathname : null);
 
-describe("navigation groups", () => {
-  it("follow the table of 10 §1, with 設定 at the bottom", () => {
+describe("navigation", () => {
+  it("matches the 10 §1 PC navigation table, with 設定 at the bottom", () => {
     expect(tableAfter("**ナビの群**")).toEqual([
-      ...NAV_GROUPS.map((group) => [group.label, labels(group.items)]),
+      ["通常", labels(NAV_ITEMS)],
       ["（最下部）", [SETTINGS_NAV_ITEM.label]],
+    ]);
+    expect(labels(NAV_ITEMS)).toEqual([
+      "ホーム",
+      "要対応",
+      "売上・請求",
+      "経費・支払",
+      "給与",
+      "帳簿",
+      "月次・決算",
     ]);
   });
 
-  it("その他 follows its table: the same groups without the bottom tabs, 設定 last", () => {
-    expect(tableAfter("「その他」（`/more`）")).toEqual([
+  it("matches the 10 §1 その他 sections and keeps a summary for every row", () => {
+    expect(tableAfter("**「その他」（`/more`）**")).toEqual([
       ...MORE_GROUPS.map((group) => [group.label, labels(group.items)]),
       ["（最後）", [MORE_SETTINGS_ITEM.label]],
     ]);
@@ -61,38 +72,107 @@ describe("navigation groups", () => {
     }
   });
 
-  it("reaches every section on phones: a bottom tab or a row of その他", () => {
-    const tabs = BOTTOM_TAB_ITEMS.map((item) => item.href);
-    const more = [...MORE_GROUPS.flatMap((group) => group.items), MORE_SETTINGS_ITEM].map(
-      (item) => item.href,
-    );
-    for (const item of [...NAV_GROUPS.flatMap((group) => group.items), SETTINGS_NAV_ITEM]) {
-      expect(tabs.includes(item.href) || more.includes(item.href), item.label).toBe(true);
-    }
+  it("uses the five phone destinations in order and counts only 要対応", () => {
+    expect(labels(BOTTOM_TAB_ITEMS)).toEqual(["ホーム", "要対応", "帳簿"]);
+    expect(NAV_ITEMS.filter((item) => item.showCount).map((item) => item.label)).toEqual([
+      "要対応",
+    ]);
+    expect(labels(VIEWER_NAV_ITEMS)).toEqual(["帳簿", "書き出し"]);
+    expect(VIEWER_NAV_ITEMS[0]?.href).toBe("/books?tab=reports");
   });
 
-  it("makes その他 the current tab on its sections, /more and /search", () => {
-    for (const pathname of [
+  it("makes その他 current on its sections and not on the bottom tabs", () => {
+    for (const path of [
       "/more",
       "/search",
-      "/documents",
-      "/documents/doc-1",
-      "/imports",
+      "/sales",
+      "/sales/invoices/inv-1",
+      "/expenses",
+      "/payroll",
       "/closing",
       "/settings/export",
     ]) {
-      expect(isMorePath(pathname), pathname).toBe(true);
+      expect(isMorePath(path), path).toBe(true);
     }
-    for (const pathname of ["/", "/statements", "/reports/trial-balance"]) {
-      expect(isMorePath(pathname), pathname).toBe(false);
+    for (const path of ["/", "/actions", "/books", "/books/transactions/entry-1"]) {
+      expect(isMorePath(path), path).toBe(false);
     }
   });
 
-  it("isActivePath: / only on itself, the others on their subpaths", () => {
+  it("marks each canonical route and nested screen as the current item", () => {
+    const books = NAV_ITEMS.find((item) => item.label === "帳簿");
+    const actions = NAV_ITEMS.find((item) => item.label === "要対応");
+    expect(books).toBeDefined();
+    expect(actions).toBeDefined();
+    expect(isActiveItem("/books/transactions/entry-1", books!)).toBe(true);
+    expect(isActiveItem("/actions", actions!)).toBe(true);
     expect(isActivePath("/", "/")).toBe(true);
-    expect(isActivePath("/entries", "/")).toBe(false);
-    expect(isActivePath("/entries", "/entries")).toBe(true);
-    expect(isActivePath("/entries/new", "/entries")).toBe(true);
     expect(isActivePath("/entries-old", "/entries")).toBe(false);
+  });
+});
+
+describe("navigation URL compatibility", () => {
+  const url = (path: string) => new URL(path, "https://finance.example");
+
+  it("redirects old task URLs and preserves their query conditions", () => {
+    expect(legacyNavigationTarget(url("/statements?wallet=w1&page=2"))?.toString()).toBe(
+      "https://finance.example/actions?wallet=w1&page=2&tab=record",
+    );
+    expect(legacyNavigationTarget(url("/entries/new?type=expense&date=2026-12-01"))?.toString()).toBe(
+      "https://finance.example/record?type=expense&date=2026-12-01",
+    );
+    expect(pathname(legacyNavigationTarget(url("/documents?tab=voided&q=receipt"))?.toString() ?? null)).toBe(
+      "/books",
+    );
+    expect(pathname(legacyNavigationTarget(url("/reports/trial-balance?period=month"))?.toString() ?? null)).toBe(
+      "/books",
+    );
+    expect(legacyNavigationTarget(url("/entries/entry-1/correct"))?.pathname).toBe(
+      "/books/transactions/entry-1/correct",
+    );
+    expect(legacyNavigationTarget(url("/documents/doc-1"))?.pathname).toBe(
+      "/books/evidence/doc-1",
+    );
+    expect(legacyNavigationTarget(url("/invoices/inv-1/edit"))?.pathname).toBe(
+      "/sales/invoices/inv-1/edit",
+    );
+    expect(legacyNavigationTarget(url("/receivables?from=home"))?.pathname).toBe("/sales");
+    expect(legacyNavigationTarget(url("/receivables/manual/trade-1"))?.pathname).toBe(
+      "/sales/receivables/manual/trade-1",
+    );
+    expect(legacyNavigationTarget(url("/payables?page=2"))?.pathname).toBe("/expenses");
+    expect(legacyNavigationTarget(url("/payables/apply?statement=st-1"))?.pathname).toBe(
+      "/expenses/payables/apply",
+    );
+    expect(legacyNavigationTarget(url("/expenses/new"))?.pathname).toBe("/expenses/claims/new");
+    expect(legacyNavigationTarget(url("/calendar?year=2026"))?.pathname).toBe("/closing");
+    expect(legacyNavigationTarget(url("/imports/csv"))?.pathname).toBe(
+      "/books/statements/imports/csv",
+    );
+    expect(legacyNavigationTarget(url("/expenses"))?.searchParams.get("tab")).toBe("claims");
+    expect(legacyNavigationTarget(url("/closing"))?.searchParams.get("tab")).toBe("monthly");
+  });
+
+  it("internally rewrites canonical screens to existing content without changing the URL", () => {
+    expect(canonicalNavigationRewrite(url("/actions?tab=record"))?.pathname).toBe("/statements");
+    expect(canonicalNavigationRewrite(url("/actions?tab=record&source=documents"))?.pathname).toBe(
+      "/documents",
+    );
+    expect(canonicalNavigationRewrite(url("/actions?tab=record&source=documents"))?.searchParams.get("tab")).toBe(
+      "inbox",
+    );
+    expect(canonicalNavigationRewrite(url("/record?type=expense"))?.pathname).toBe("/entries/new");
+    expect(canonicalNavigationRewrite(url("/books?tab=transactions"))?.pathname).toBe("/entries");
+    expect(canonicalNavigationRewrite(url("/books?tab=statements"))?.searchParams.get("status")).toBe(
+      "registered",
+    );
+    expect(canonicalNavigationRewrite(url("/books?tab=evidence&state=voided"))?.searchParams.get("tab")).toBe(
+      "voided",
+    );
+    expect(canonicalNavigationRewrite(url("/sales?tab=receivables"))?.pathname).toBe("/receivables");
+    expect(canonicalNavigationRewrite(url("/sales/invoices/new"))?.pathname).toBe("/invoices/new");
+    expect(canonicalNavigationRewrite(url("/expenses?tab=payables"))?.pathname).toBe("/payables");
+    expect(canonicalNavigationRewrite(url("/expenses/claims/new"))?.pathname).toBe("/expenses/new");
+    expect(canonicalNavigationRewrite(url("/closing?tab=deadlines"))?.pathname).toBe("/calendar");
   });
 });

@@ -1,6 +1,5 @@
 import {
   loadCashflowInputs,
-  loadHomeTodos,
   loadReportSource,
   loadWalletStatus,
   todayInJapan,
@@ -20,7 +19,7 @@ import type { Metadata } from "next";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { DefaultWalletsPrompt } from "@/components/wallets/default-wallets-prompt";
-import { db, loadShell, requireSetupReady } from "@/lib/data";
+import { db, loadHomeActionItems, loadShell, requireSetupReady } from "@/lib/data";
 import { formatMonth, formatPeriod } from "@/lib/format";
 import { FirstMonthGuide } from "./_components/first-month-guide";
 import { CashCard } from "./_home/cash-card";
@@ -74,7 +73,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
       : null;
   // 損益 of the chosen period only.
   const period = resolve({ period: profitPeriod });
-  const todos = await loadHomeTodos(prisma, today);
+  const todos = await loadHomeActionItems(today);
   // 資金繰り（90 日）from the same day as 現預金 (21-cashflow §5).
   const forecast = hasPostedEntries
     ? buildCashflowForecast(

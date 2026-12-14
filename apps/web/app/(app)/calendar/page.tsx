@@ -1,5 +1,6 @@
 import { listCalendarItems, todayInJapan } from "@niho-finance/db";
 import type { Metadata } from "next";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { CalendarSection } from "./_components/calendar-section";
@@ -18,6 +19,7 @@ export default async function CalendarPage() {
 
   return (
     <>
+      <SectionTabs section="closing" current="deadlines" />
       <PageHeader
         title="期限"
         meta={`未完了 ${open.length} 件${overdue > 0 ? `・期限切れ ${overdue} 件` : ""}`}

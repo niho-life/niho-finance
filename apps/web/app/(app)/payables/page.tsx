@@ -10,7 +10,7 @@ import {
 } from "@niho-finance/db";
 import { addDays } from "@niho-finance/ledger";
 import type { Metadata } from "next";
-import { BillingSwitch } from "@/components/app-shell/billing-switch";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -100,12 +100,12 @@ export default async function PayablesPage({ searchParams }: PageProps<"/payable
 
   return (
     <>
+      <SectionTabs section="expenses" current="payables" />
       <PageHeader
         title="支払"
         meta={`未払 ${summary.open.count} 件 · ${formatYenDisplay(summary.open.amount)} 円`}
         actions={create}
       />
-      <BillingSwitch current="payables" />
       <section aria-label="支払の集計" className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-3">
         <Figure label="未払の合計" totals={summary.open} />
         <Figure label="7 日以内に支払う" totals={summary.dueSoon} />

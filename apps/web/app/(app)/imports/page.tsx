@@ -7,6 +7,7 @@ import {
 import { WALLET_KIND_LABELS } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -242,6 +243,7 @@ export default async function ImportsPage() {
 
   return (
     <>
+      <SectionTabs section="books" current="statements" />
       <PageHeader
         title="明細の取込"
         actions={

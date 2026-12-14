@@ -69,7 +69,7 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
     <>
       <PageHeader
         title={viewer ? "書き出し" : "書き出しとバックアップ"}
-        back={viewer ? { href: "/reports", label: "報告" } : { href: "/settings", label: "設定" }}
+        back={viewer ? { href: "/books?tab=reports", label: "帳簿" } : { href: "/settings", label: "設定" }}
       />
       {errorMessage ? (
         <p role="alert" className="mb-4 rounded-card bg-warn-soft px-4 py-3 text-[14px] text-warn">
@@ -200,8 +200,8 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
                 title="書き出しの記録はまだありません"
                 description="報告の「CSV」「PDF」やこのページの「書き出す」で書き出すと、ここに残ります。"
                 action={
-                  <ButtonLink href="/reports" size="sm">
-                    報告を開く
+                  <ButtonLink href="/books?tab=reports" size="sm">
+                    帳簿を開く
                   </ButtonLink>
                 }
               />

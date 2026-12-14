@@ -1,5 +1,6 @@
 import type { ReportPeriod, ReportSource } from "@niho-finance/reports";
 import type { ReactNode } from "react";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { buttonClass } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { fiscalYearLabel } from "../_lib/format";
@@ -9,7 +10,7 @@ import { ConditionForm } from "./condition-form";
 import { ReportTabs } from "./report-tabs";
 
 /**
- * The frame of every tab (14-reports §2): 「会計帳簿」 with 第 n 期, the conditions, 「CSV」「PDF」 for
+ * The frame of every tab (14-reports §2): 「帳簿」 with 第 n 期, the conditions, 「CSV」「PDF」 for
  * the tab as it is shown, and the tab row.
  */
 export function ReportsFrame({
@@ -58,8 +59,9 @@ export function ReportsFrame({
   );
   return (
     <>
+      <SectionTabs section="books" current="reports" />
       <PageHeader
-        title="会計帳簿"
+        title="帳簿"
         meta={meta ?? fiscalYearLabel(period)}
         actions={
           <>

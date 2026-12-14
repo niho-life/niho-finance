@@ -9,6 +9,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BillingSwitch } from "@/components/app-shell/billing-switch";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -39,6 +40,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
   const listQuery = invoicesQuery({ ...filters, page: result.page });
   return (
     <>
+      <SectionTabs section="sales" current="invoices" />
       <PageHeader
         title="請求・見積"
         back={{ href: "/", label: "ホーム" }}

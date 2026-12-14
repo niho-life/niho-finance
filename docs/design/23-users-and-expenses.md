@@ -6,7 +6,7 @@ v1 は 1 人（IAP で認証したメール）で、許可された人は誰で�
 2. Server Action・route・画面の入口での認可（§3）
 3. 社員・業務委託の立替精算 `/expenses`（提出 → 支払 → 仕訳。§5・§6）
 
-承認の段階は作らない（1〜2 人の会社）。役員の立替は従来どおり S2 の口座「役員立替」で扱い、立替精算には載せない（[02](02-accounting-rules.md) §4）。税理士は「閲覧」で報告と帳簿の書き出しだけを見る（§7）。
+承認の段階は作らない（1〜2 人の会社）。役員の立替は従来どおり S2 の口座「役員立替」で扱い、立替精算には載せない（[02](02-accounting-rules.md) §4）。税理士は「閲覧」で帳簿の報告と書き出しだけを見る（§7）。
 
 ## 1. 役割
 
@@ -78,18 +78,18 @@ v1 は 1 人（IAP で認証したメール）で、許可された人は誰で�
 - App Router のレイアウトは画面の移動で再実行されない（Partial Rendering）ため、画面の制限は `apps/web/proxy.ts`（Next 16 の proxy。Node の実行環境）で行う。proxy は画面・RSC の読み込み・Server Action・route のすべての要求の前に走る。
 - proxy は actor と同じ検証で利用者を解決し（DB の `app_user` を 1 回引く）、
   - 未登録 → `/forbidden?reason=unregistered` に rewrite。
-  - 閲覧 → 許す path だけ通す: `/reports` とその下、`/settings/export` とその下、`/forbidden`。`/` は `/reports` へ redirect。ほかの画面は `/forbidden?reason=role` に rewrite。Server Action の POST（`Next-Action` 付き）と `/api/*` は 403 の本文だけ返す。
+  - 閲覧 → 許す path だけ通す: `/books?tab=reports`、旧 `/reports` とその下、`/settings/export` とその下、`/forbidden`。`/` は `/books?tab=reports` へ redirect。ほかの画面は `/forbidden?reason=role` に rewrite。Server Action の POST（`Next-Action` 付き）と `/api/*` は 403 の本文だけ返す。
   - 管理者・経理・最初の管理者 → そのまま通す。
   - 本番で IAP の署名がない・検証できない → `/forbidden?reason=unverified`（Server Action と `/api/*` は 401）。
   - 権限の画面は HTTP の status 200 で描かれる（Next は rewrite した画面を自分の status で描く。403 を返すには experimental の `forbidden()` が要るので使わない）。拒否は画面の中身で、求めた画面は何も描かない。
 - proxy の対象から外すもの: `/_next/*`、`/favicon.ico` などの静的ファイル、`/api/health`、`/api/jobs/*`。
 - proxy は「早めに断る」層で、本当の検査は §3.1・§3.2 の入口（Next の推奨どおり、データに近い所で検査する）。proxy が DB を引けないときは通さない（500）。
-- 権限の画面 `/forbidden`（アプリの殻の外。ナビなし）: 見出し「この画面は開けません」と理由（閲覧: 「閲覧の役割で開けるのは 報告 と 書き出し だけです」、未登録: §3.1 の文言、未検証: 「ログイン情報を確認できませんでした。画面を読み込み直してください」）、閲覧には「報告へ」のリンク。
+- 権限の画面 `/forbidden`（アプリの殻の外。ナビなし）: 見出し「この画面は開けません」と理由（閲覧: 「閲覧の役割で開けるのは 帳簿の報告 と 書き出し だけです」、未登録: §3.1 の文言、未検証: 「ログイン情報を確認できませんでした。画面を読み込み直してください」）、閲覧には「帳簿へ」のリンク。
 
 ### 3.4 殻とナビ
 
-- `(app)/layout.tsx` は役割を `AppShell` に渡す。閲覧の左ナビとスマホの下のタブは「報告」「書き出し」（`/settings/export`）だけ。
-- 書き出しの画面（`/settings/export`）は閲覧には「仕訳の書き出し」（freee・弥生）と「beancount」の節だけを出す（証憑・バックアップ・決算書と申告用データ・最近の書き出し〔ほかの人のメールが出る〕を出さない）。題名は「書き出し」、戻るは「報告」へ。
+- `(app)/layout.tsx` は役割を `AppShell` に渡す。閲覧の左ナビとスマホの下のタブは「帳簿」「書き出し」（`/settings/export`）だけ。帳簿から開けるのは報告タブ（`/books?tab=reports`）だけ。
+- 書き出しの画面（`/settings/export`）は閲覧には「仕訳の書き出し」（freee・弥生）と「beancount」の節だけを出す（証憑・バックアップ・決算書と申告用データ・最近の書き出し〔ほかの人のメールが出る〕を出さない）。題名は「書き出し」、戻るは「帳簿」へ。
 - 報告の中の取引へのリンク（仕訳帳・元帳の行）は閲覧には権限の画面になる。報告の画面は変えない（範囲外。§9）。
 
 ## 4. 利用者 `/settings/users`
