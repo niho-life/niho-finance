@@ -323,6 +323,7 @@ export const recurringInvoicesDueTodo: HomeTodoSource = async (db, today) => {
   return [
     {
       key: "recurring-invoices-due",
+      count,
       badge: String(count),
       tone: "count",
       label: "定期請求の下書きを作る",

@@ -13,6 +13,10 @@ const today: CalendarDate = "2026-11-20";
 
 /** A book just out of the setup wizard: nothing of the guide is done yet. */
 const NEW_BOOK: FirstMonthFacts = {
+  hasBankOrCardWallet: false,
+  hasDefaultWallets: false,
+  hasEvidence: false,
+  hasFirstExpense: false,
   hasImportBatch: false,
   stripe: { hasWallet: false, connected: false },
   activeRecurringCount: 0,
@@ -24,6 +28,10 @@ const NEW_BOOK: FirstMonthFacts = {
 const EMPTY: SetupGuideState = { checked: {}, shownAt: null };
 
 const ALL_DONE: FirstMonthFacts = {
+  hasBankOrCardWallet: true,
+  hasDefaultWallets: true,
+  hasEvidence: true,
+  hasFirstExpense: true,
   hasImportBatch: true,
   stripe: { hasWallet: true, connected: true },
   activeRecurringCount: 2,
@@ -54,10 +62,14 @@ function deadline(id: string, dueDate: CalendarDate, completed = false) {
 }
 
 describe("buildFirstMonthGuide (10 §3.1)", () => {
-  it("lists the six steps of a new book, none done, and shows the card", () => {
+  it("lists the ten steps of a new book, none done, and shows the card", () => {
     const guide = buildFirstMonthGuide(NEW_BOOK, EMPTY, today);
     expect(guide.steps.map((item) => item.key)).toEqual([...FIRST_MONTH_STEP_KEYS]);
     expect(guide.steps.map((item) => item.title)).toEqual([
+      "口座をつなぐ",
+      "現金・役員立替を確かめる",
+      "手元の領収書を預ける",
+      "最初の経費を記録する",
       "税務の届出",
       "明細の取込",
       "Stripe の接続",
@@ -65,7 +77,7 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
       "証憑の規程",
       "取引先の登録",
     ]);
-    expect(guide.total).toBe(6);
+    expect(guide.total).toBe(10);
     expect(guide.doneCount).toBe(0);
     expect(guide.allDone).toBe(false);
     expect(guide.shownAgain).toBe(false);
@@ -78,6 +90,10 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
       expect(item.description).not.toMatch(/[a-z]+[._][a-z]+/);
     }
     expect(guide.steps.map((item) => [item.href, item.cta])).toEqual([
+      ["/settings/wallets", "口座を登録する"],
+      ["/settings/wallets", "口座を確かめる"],
+      ["/documents", "領収書を預ける"],
+      ["/entries/new", "経費を記録する"],
       ["/calendar", "期限を見る"],
       ["/imports", "取り込む"],
       ["/settings/wallets", "口座を作る"],
@@ -85,6 +101,24 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
       ["/settings/documents-policy", "定める"],
       ["/settings/partners", "登録する"],
     ]);
+  });
+
+  it("marks the account, default wallets, evidence, and first expense from the book", () => {
+    const guide = buildFirstMonthGuide(
+      {
+        ...NEW_BOOK,
+        hasBankOrCardWallet: true,
+        hasDefaultWallets: true,
+        hasEvidence: true,
+        hasFirstExpense: true,
+      },
+      EMPTY,
+      today,
+    );
+    for (const key of ["account", "default-wallets", "evidence", "first-expense"] as const) {
+      expect(step(guide, key)).toMatchObject({ done: true, doneBy: "auto" });
+    }
+    expect(guide.doneCount).toBe(4);
   });
 
   it("marks the import, the policy and the recurring items done from the book", () => {
@@ -102,7 +136,15 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
     for (const key of ["import", "records-policy", "recurring"] as const) {
       expect(step(guide, key)).toMatchObject({ done: true, doneBy: "auto" });
     }
-    for (const key of ["filings", "stripe", "partners"] as const) {
+    for (const key of [
+      "account",
+      "default-wallets",
+      "evidence",
+      "first-expense",
+      "filings",
+      "stripe",
+      "partners",
+    ] as const) {
       expect(step(guide, key)).toMatchObject({ done: false, doneBy: null });
     }
     expect(guide.visible).toBe(true);
@@ -139,14 +181,25 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
 
   it("hides the card once every step is done, and shows it again after ホームに表示する", () => {
     const done = buildFirstMonthGuide(ALL_DONE, EMPTY, today);
-    expect(done).toMatchObject({ doneCount: 6, allDone: true, shownAgain: false, visible: false });
+    expect(done).toMatchObject({ doneCount: 10, allDone: true, shownAgain: false, visible: false });
 
     const byHand = buildFirstMonthGuide(
       NEW_BOOK,
-      checked("filings", "import", "stripe", "recurring", "records-policy", "partners"),
+      checked(
+        "account",
+        "default-wallets",
+        "evidence",
+        "first-expense",
+        "filings",
+        "import",
+        "stripe",
+        "recurring",
+        "records-policy",
+        "partners",
+      ),
       today,
     );
-    expect(byHand).toMatchObject({ doneCount: 6, allDone: true, visible: false });
+    expect(byHand).toMatchObject({ doneCount: 10, allDone: true, visible: false });
 
     const shown = buildFirstMonthGuide(
       ALL_DONE,

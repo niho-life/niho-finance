@@ -26,6 +26,7 @@ import { FirstMonthGuide } from "./_components/first-month-guide";
 import { CashCard } from "./_home/cash-card";
 import { CashflowCard } from "./_home/cashflow-card";
 import { profitFigures, segmentBars } from "./_home/figures";
+import { classifyHomeState } from "./_home/home-state";
 import { CreateInvoiceMenu } from "./invoices/_components/create-invoice-menu";
 import { HomeInvoicesCard } from "./_home/invoices-card";
 import { parseProfitPeriod, ProfitCard } from "./_home/profit-card";
@@ -42,6 +43,7 @@ export const metadata: Metadata = { title: "ホーム" };
  */
 const GRID =
   "grid gap-3.5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr_auto] lg:[grid-template-areas:'cash_todo'_'profit_todo'_'cashflow_cashflow']";
+const REPORT_GRID = "grid gap-3.5 lg:grid-cols-2";
 
 /**
  * ホーム (14-reports §9): how much money there is now, how this month or this year goes (`pl`), and
@@ -55,6 +57,10 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const shell = await loadShell();
   const source = await loadReportSource(prisma);
   const today = todayInJapan();
+  const homeState = classifyHomeState({
+    hasPostedEntries: source.entries.some((entry) => entry.status === "posted"),
+    hasActiveWallets: source.wallets.some((wallet) => wallet.isActive),
+  });
   const fiscalYear = fiscalYearOn(source.fiscalYears, today);
   const asOf = fiscalYear && today < fiscalYear.startDate ? fiscalYear.startDate : today;
   const resolve = (query: Parameters<typeof resolveReportPeriod>[0]) =>
@@ -64,25 +70,31 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const cashPeriod: ReportPeriod | null = fiscalYear
     ? resolve({ fy: fiscalYear.no, period: "custom", from: fiscalYear.startDate, to: asOf })
     : null;
-  const cash = cashPeriod
-    ? buildCashReport(source, cashPeriod, await loadWalletStatus(prisma, { through: asOf }))
-    : null;
+  const cash =
+    homeState !== "empty" && cashPeriod
+      ? buildCashReport(source, cashPeriod, await loadWalletStatus(prisma, { through: asOf }))
+      : null;
   // 損益 of the chosen period only.
   const period = resolve({ period: profitPeriod });
   const todos = await loadHomeTodos(prisma, today);
   // 資金繰り（90 日）from the same day as 現預金 (21-cashflow §5).
-  const forecast = buildCashflowForecast(
-    source,
-    await loadCashflowInputs(prisma, { start: asOf, days: CASHFLOW_DAYS }),
-    { start: asOf, days: CASHFLOW_DAYS },
-  );
+  const forecast =
+    homeState !== "empty"
+      ? buildCashflowForecast(
+          source,
+          await loadCashflowInputs(prisma, { start: asOf, days: CASHFLOW_DAYS }),
+          { start: asOf, days: CASHFLOW_DAYS },
+        )
+      : null;
 
   const rows: TodoRow[] = todos.map((todo) => ({
     key: todo.key,
+    count: todo.count,
     badge: todo.badge,
     tone: todo.tone,
     label: todo.label,
     href: todo.href,
+    dueDate: todo.dueDate,
   }));
 
   return (
@@ -99,39 +111,58 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           </>
         }
       />
-      <DefaultWalletsPrompt className="mb-3.5" />
-      <div className={GRID}>
-        <CashCard
-          href={
-            cashPeriod
-              ? `/reports/cash?${new URLSearchParams(periodSearchParams(cashPeriod)).toString()}`
-              : undefined
-          }
-          total={cash?.total ?? 0n}
-          asOf={asOf}
-          owed={cash ? owedSummary(cash.otherWallets) : null}
-          wallets={cash?.wallets ?? []}
-          className="lg:[grid-area:cash]"
-        />
-        <TodoCard rows={rows} className="lg:self-start lg:[grid-area:todo]" />
-        {period ? (
-          <ProfitCard
-            period={profitPeriod}
-            periodLabel={
-              profitPeriod === "year"
-                ? `第${period.fiscalYear.no}期 ${formatPeriod(period.from, period.to)}`
-                : formatPeriod(period.from, period.to)
+      {homeState !== "normal" ? <FirstMonthGuide forceOpen /> : null}
+      {homeState !== "normal" ? (
+        <TodoCard rows={rows} title="要対応" summary className="mb-3.5" />
+      ) : null}
+      {homeState === "normal" ? <DefaultWalletsPrompt className="mb-3.5" /> : null}
+      {homeState !== "empty" ? (
+        <div className={homeState === "setup" ? REPORT_GRID : GRID}>
+          <CashCard
+            href={
+              cashPeriod
+                ? `/reports/cash?${new URLSearchParams(periodSearchParams(cashPeriod)).toString()}`
+                : undefined
             }
-            figures={profitFigures(buildTrialBalance(source, period), source)}
-            bars={segmentBars(buildSegmentReport(source, period))}
-            className="lg:self-start lg:[grid-area:profit]"
+            total={cash?.total ?? 0n}
+            asOf={asOf}
+            owed={cash ? owedSummary(cash.otherWallets) : null}
+            wallets={cash?.wallets ?? []}
+            className={homeState === "setup" ? "lg:row-span-1" : "lg:[grid-area:cash]"}
           />
-        ) : null}
-        <CashflowCard forecast={forecast} className="lg:[grid-area:cashflow]" />
-      </div>
+          {homeState === "normal" ? (
+            <TodoCard rows={rows} className="lg:self-start lg:[grid-area:todo]" />
+          ) : null}
+          {period ? (
+            <ProfitCard
+              period={profitPeriod}
+              periodLabel={
+                profitPeriod === "year"
+                  ? `第${period.fiscalYear.no}期 ${formatPeriod(period.from, period.to)}`
+                  : formatPeriod(period.from, period.to)
+              }
+              figures={profitFigures(buildTrialBalance(source, period), source)}
+              bars={segmentBars(buildSegmentReport(source, period))}
+              className={
+                homeState === "setup" ? "lg:self-start" : "lg:self-start lg:[grid-area:profit]"
+              }
+            />
+          ) : null}
+          {forecast ? (
+            <CashflowCard
+              forecast={forecast}
+              className={homeState === "setup" ? "lg:col-span-2" : "lg:[grid-area:cashflow]"}
+            />
+          ) : null}
+        </div>
+      ) : (
+        <p className="mb-3.5 rounded-xl border border-border px-5 py-4 text-[14px] text-muted">
+          記録が始まると、ここに現預金・損益・資金繰りが出ます
+        </p>
+      )}
       <div className="mt-3.5">
         <HomeInvoicesCard prisma={prisma} />
-        <FirstMonthGuide />
+        {homeState === "normal" ? <FirstMonthGuide /> : null}
       </div>
     </>
   );

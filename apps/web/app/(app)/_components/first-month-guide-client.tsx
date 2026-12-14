@@ -139,6 +139,8 @@ const STATUS_CLASS: Readonly<Record<GuideStepView["deadlines"][number]["status"]
   open: "text-muted",
 };
 
+const PRIMARY_STEP_KEYS = new Set(["account", "default-wallets", "evidence", "first-expense"]);
+
 /** The open founding deadlines under 税務の届出 (each opens the calendar, 24 §1's state text). */
 function Deadlines({ step }: { step: GuideStepView }) {
   if (step.noDeadlinesYet) {
@@ -175,7 +177,7 @@ function Deadlines({ step }: { step: GuideStepView }) {
   );
 }
 
-function OpenStep({ step }: { step: GuideStepView }) {
+function OpenStep({ step, primary = false }: { step: GuideStepView; primary?: boolean }) {
   return (
     <li className="flex flex-col gap-2 border-b border-border py-3 first:pt-1 last:border-b-0 last:pb-1 sm:flex-row sm:items-start sm:gap-4">
       <div className="min-w-0 flex-1">
@@ -184,7 +186,7 @@ function OpenStep({ step }: { step: GuideStepView }) {
         {step.key === "filings" ? <Deadlines step={step} /> : null}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        <ButtonLink href={step.href} size="sm" variant="secondary">
+        <ButtonLink href={step.href} size="sm" variant={primary ? "primary" : "secondary"}>
           {step.cta}
         </ButtonLink>
         <ActionButton
@@ -228,16 +230,29 @@ function DoneStep({ step }: { step: GuideStepView }) {
  * (the fold of inactive rows, 10 §2), and 畳む / 開く. Shown again after everything is done, it lists
  * every step done with 「閉じる」.
  */
-export function FirstMonthGuideCard({ guide }: { guide: GuideView }) {
+export function FirstMonthGuideCard({
+  guide,
+  forceOpen = false,
+}: {
+  guide: GuideView;
+  forceOpen?: boolean;
+}) {
   const id = useId();
   const headingId = `${id}-heading`;
   const bodyId = `${id}-body`;
   const doneListId = `${id}-done`;
-  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, openOnServer);
+  const storedCollapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, openOnServer);
   const [showDone, setShowDone] = useState(false);
   const openSteps = guide.steps.filter((step) => !step.done);
   const doneSteps = guide.steps.filter((step) => step.done);
+  const firstOpenStepKey = openSteps[0]?.key;
+  const visibleOpenSteps = openSteps.filter(
+    (step) => PRIMARY_STEP_KEYS.has(step.key) || step.key === firstOpenStepKey,
+  );
+  const otherOpenSteps = openSteps.filter((step) => !visibleOpenSteps.includes(step));
   const closing = guide.shownAgain && guide.allDone;
+  const keepExpanded = forceOpen || closing;
+  const collapsed = keepExpanded ? false : storedCollapsed;
 
   return (
     <section
@@ -253,16 +268,18 @@ export function FirstMonthGuideCard({ guide }: { guide: GuideView }) {
             {guide.total} 項目中 {guide.doneCount} 項目済み
           </span>
         </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="shrink-0"
-          aria-expanded={!collapsed}
-          aria-controls={bodyId}
-          onClick={() => writeCollapsed(!collapsed)}
-        >
-          {collapsed ? "開く" : "畳む"}
-        </Button>
+        {keepExpanded ? null : (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="shrink-0"
+            aria-expanded={!collapsed}
+            aria-controls={bodyId}
+            onClick={() => writeCollapsed(!collapsed)}
+          >
+            {collapsed ? "開く" : "畳む"}
+          </Button>
+        )}
       </div>
 
       <div id={bodyId} hidden={collapsed} className="mt-2">
@@ -287,10 +304,22 @@ export function FirstMonthGuideCard({ guide }: { guide: GuideView }) {
         ) : (
           <>
             <ol aria-label="済んでいない手順" className="flex flex-col">
-              {openSteps.map((step) => (
-                <OpenStep key={step.key} step={step} />
+              {visibleOpenSteps.map((step) => (
+                <OpenStep key={step.key} step={step} primary={step.key === firstOpenStepKey} />
               ))}
             </ol>
+            {otherOpenSteps.length > 0 ? (
+              <details className="mt-1 border-t border-border pt-1">
+                <summary className="flex min-h-11 cursor-pointer items-center rounded-md px-1 text-[13px] font-bold text-muted hover:bg-black/[0.02]">
+                  そのほかの設定 {otherOpenSteps.length} 件を表示
+                </summary>
+                <ol aria-label="そのほかの設定" className="flex flex-col">
+                  {otherOpenSteps.map((step) => (
+                    <OpenStep key={step.key} step={step} primary={step.key === firstOpenStepKey} />
+                  ))}
+                </ol>
+              </details>
+            ) : null}
             {doneSteps.length > 0 ? (
               <div className="mt-2 border-t border-border pt-2">
                 <Button
