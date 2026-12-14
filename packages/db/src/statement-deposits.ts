@@ -206,9 +206,36 @@ export async function getDepositAllocationResult(db: Db, statementId: string, gr
         journalEntryId: true,
         amount: true,
         fee: true,
-        journal: { select: { id: true, description: true } },
+        journal: {
+          select: {
+            id: true,
+            description: true,
+            sourceKind: true,
+            sourceId: true,
+            manualTradeSettlement: { select: { trade: { select: { balance: true } } } },
+          },
+        },
       },
     }),
   ]);
-  return view && rows.length ? { deposit: view.deposit, rows } : null;
+  if (!view || !rows.length) return null;
+  const invoiceIds = rows.flatMap(({ journal }) =>
+    journal.sourceKind === "invoice" && journal.sourceId ? [journal.sourceId] : [],
+  );
+  const invoices = invoiceIds.length
+    ? await db.invoice.findMany({
+        where: { id: { in: invoiceIds } },
+        select: { id: true, status: true },
+      })
+    : [];
+  const statusByInvoice = new Map(invoices.map(({ id, status }) => [id, status]));
+  return {
+    deposit: view.deposit,
+    rows: rows.map((row) => ({
+      ...row,
+      paid: row.journal.manualTradeSettlement
+        ? row.journal.manualTradeSettlement.trade.balance === 0n
+        : statusByInvoice.get(row.journal.sourceId ?? "") === "paid",
+    })),
+  };
 }

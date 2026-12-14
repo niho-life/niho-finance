@@ -12,6 +12,7 @@ import { suggestAllocations } from "./suggest-allocations";
 
 type Choice = {
   id: string;
+  partnerId: string;
   kind: "invoice" | "trade";
   title: string;
   partnerName: string;

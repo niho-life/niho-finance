@@ -5,6 +5,7 @@ const row = (id: string, balance: string, matchesPartner = true) => ({
   id,
   balance,
   matchesPartner,
+  partnerId: "partner",
 });
 
 describe("deposit allocation suggestions", () => {
@@ -15,6 +16,9 @@ describe("deposit allocation suggestions", () => {
 
   it("suggests an unambiguous exact pair and leaves ambiguous allocations blank", () => {
     const rows = [row("a", "600"), row("b", "400")];
+    expect(suggestAllocations([rows[0]!, { ...rows[1]!, partnerId: "another" }], 1000n)).toEqual(
+      [],
+    );
     expect(suggestAllocations(rows, 1000n)).toEqual(["a", "b"]);
     expect(suggestAllocations([...rows, row("c", "400")], 1000n)).toEqual([]);
     expect(suggestAllocations([row("a", "1000"), row("b", "1000")], 1000n)).toEqual([]);

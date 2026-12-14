@@ -1,5 +1,6 @@
 export interface SuggestedAllocation {
   id: string;
+  partnerId: string;
   balance: string;
   matchesPartner: boolean;
 }
@@ -19,7 +20,10 @@ export function suggestAllocations<T extends SuggestedAllocation>(
   const pairs: string[][] = [];
   for (const [index, candidate] of samePartner.entries()) {
     for (const other of samePartner.slice(index + 1)) {
-      if (BigInt(candidate.balance) + BigInt(other.balance) === remaining) {
+      if (
+        candidate.partnerId === other.partnerId &&
+        BigInt(candidate.balance) + BigInt(other.balance) === remaining
+      ) {
         pairs.push([candidate.id, other.id]);
       }
       if (pairs.length > 1) return [];

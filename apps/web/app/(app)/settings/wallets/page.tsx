@@ -60,7 +60,8 @@ async function importerLabels(
 }
 
 /** 設定 › 口座: the list, and a sheet to add or edit (10 §4.5). */
-export default async function WalletsPage() {
+export default async function WalletsPage({ searchParams }: PageProps<"/settings/wallets">) {
+  const fromImports = (await searchParams).from === "imports";
   const prisma = await db();
   const wallets = await listWallets(prisma);
   const accounts = await listAccountOptions(prisma, { kinds: ["asset", "liability"] });
@@ -73,7 +74,14 @@ export default async function WalletsPage() {
   );
   return (
     <>
-      <PageHeader title="口座" back={{ href: "/settings", label: "設定" }} />
+      <PageHeader
+        title="口座"
+        back={
+          fromImports
+            ? { href: "/imports", label: "明細の取込" }
+            : { href: "/settings", label: "設定" }
+        }
+      />
       <WalletsTable
         wallets={wallets.map((wallet) => ({
           ...wallet,
@@ -84,6 +92,7 @@ export default async function WalletsPage() {
         accounts={accounts}
         segments={segments}
         foundedOn={company?.foundedOn ?? null}
+        fromImports={fromImports}
       />
     </>
   );

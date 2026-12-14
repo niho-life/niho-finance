@@ -98,6 +98,9 @@ export default async function ApplyDepositPage({ searchParams }: PageProps<"/inv
               <li key={row.journalEntryId} className="flex flex-wrap items-center gap-2 py-2">
                 <span className="min-w-0 flex-1 break-words">
                   {row.journal.description} · {yen(row.amount + row.fee)}
+                  <span className="ml-2 text-[13px] text-muted">
+                    {row.paid ? "入金済み" : "一部入金"}
+                  </span>
                 </span>
                 <ButtonLink href={`/entries/${row.journal.id}`} size="sm">
                   仕訳を見る
