@@ -163,6 +163,9 @@ describe("navigation URL compatibility", () => {
 
   it("internally rewrites canonical screens to existing content without changing the URL", () => {
     expect(canonicalNavigationRewrite(url("/actions?tab=record"))?.pathname).toBe("/statements");
+    expect(canonicalNavigationRewrite(url("/actions?tab=waiting"))?.pathname).toBe(
+      "/expenses/waiting",
+    );
     expect(canonicalNavigationRewrite(url("/actions?tab=record&source=documents"))?.pathname).toBe(
       "/documents",
     );

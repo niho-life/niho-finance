@@ -77,6 +77,10 @@ S1 の `postJournalEntry` / `voidJournalEntry`（`packages/db/src/journal.ts`）
 
 費用科目は候補補完で選ぶ。資産購入など費用以外の科目は「詳細」で開く。課税事業者の期は証憑の取引年月日（発生日）に有効な税区分を表示し、アップロード日や明細取込日では決めない。免税事業者の期は通常フォームで税区分を隠し、選んだ費用科目に設定された既定区分を保存する。取引詳細では保存された税区分を確認・修正できる。登録前に発生日・支払日・金額・支払方法・科目を確認し、貸借一致する仕訳を作る。支払・決済日は発生日と別に記録する。
 
+「明細を待つ」は仕訳や未払金を作らず、`ExpenseWait` として入力内容を保存する。要対応の件数には足さず、要対応 › 待機中に一覧する。口座・利用日・税込金額・取引先（任意）を照合キーとして保存し、科目・税区分・セグメント・内訳・摘要・タグ・証憑 ID も引き継ぐ。明細が到着したら同じ口座・金額で利用日 ±3 暦日の候補を示す。両方に取引先名があれば [15 §2.1](15-statements.md) の正規化後の完全一致だけを候補にする。候補は利用者が選び、明細の登録処理で仕訳を一度だけ作る。待機中の内容は手動で開き直して変更または取消できる。待機中の経費に合う明細を通常の登録操作で先に記帳しようとした場合は、二重計上を避けるため待機中一覧へ案内する。
+
+画面は日付・取引先・費用科目・税込金額・摘要を先に見せる。科目は名前と用途で検索する補完欄と最近使った科目のチップを使い、通常候補には費用科目だけを出す。資産・負債科目、税区分、内訳、控除、貸借一致する仕訳のプレビューは「詳細」に畳む。免税の期は税区分の選択を出さず科目の既定を保存する。証憑の読み取り値は出所が分かる印を付けて初期値にし、取引先と摘要も引き継ぐ。原本はフォームの左に表示し、アップロード・撮影・未整理の証憑から選べる。
+
 ### 4.3 振替
 
 - 出金元の口座 → 入金先の口座（どちらも口座だけ。同じ口座は拒否）、金額、日付、摘要（既定「振替」）、手数料（任意: 金額。科目は 支払手数料 5400 固定、税区分は科目の既定、セグメントは出金元の口座の既定か「共通」）。
@@ -159,6 +163,7 @@ S1 の `postJournalEntry` / `voidJournalEntry`（`packages/db/src/journal.ts`）
   - テスト: 貸借一致（任意の入力で）、税込 / 税抜 / 免税の 3 通りの行、振替の手数料、税率の規則がないときの失敗、伝票の税額。
 - `packages/db`
   - `src/entries.ts`: `listJournalEntries(db, filters, page)`（件数つき）、`getJournalEntryDetail(db, id)`（名前つきの行、連鎖、締めの状態、`firstOpenDate`）、`correctJournalEntry(db, id, { reason, replacement }, { actor })`、`voidJournalEntryWithOpenDate(db, id, { reason }, { actor })`（締め済みなら `firstOpenDate` を使う）、`loadEntryHistory(db, ids)`、`loadEntryFormOptions(db)`（口座・科目・税区分・セグメント・取引先・タグ・税率規則）。
+  - 待機中の経費は `ExpenseWait` に保存し、支払済み口座の支出を仕訳や未払金として先に計上しない。保存・変更・取消・明細との照合を同じトランザクションと監査ログで処理する。照合は未処理明細と待機中経費の両方をロックし、金額・口座・日付・取引先の候補条件を再検証してから既存の明細登録処理を呼ぶ。登録後は `walletTransactionId` と `journalEntryId` を一意に結び、再送では仕訳を追加しない。
   - `src/closing.ts`: `closeFiscalYearThrough`、`listCloseOptions(fiscalYear, today)`（月末日の候補）、`countEntriesBetween`。
   - `src/audit-query.ts`: `listAuditLog(db, filters, page)` と、対象の表示名を引く補助。
   - `src/schemas.ts`: `simpleEntrySchema`（種類ごと）、`voucherEntrySchema`、`voidEntrySchema`、`correctEntrySchema`、`closeFiscalYearSchema`、`entriesFilterSchema`、`auditLogFilterSchema`。

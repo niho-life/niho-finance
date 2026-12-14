@@ -1189,6 +1189,8 @@ export interface EntryFormAccount {
   defaultSegmentId: string | null;
   isCashLike: boolean;
   isActive: boolean;
+  /** Practical guidance for choosing this account; never an internal code. */
+  note?: string | null;
 }
 
 export interface EntryFormOptions {
@@ -1298,6 +1300,7 @@ export async function loadEntryFormOptions(
       defaultSegmentId: account.defaultSegmentId,
       isCashLike: account.isCashLike,
       isActive: account.isActive,
+      note: account.note,
     })),
     subAccounts,
     taxCategories,

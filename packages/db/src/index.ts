@@ -187,6 +187,19 @@ export {
   type VoidExpenseClaimResult,
 } from "./expenses";
 export {
+  cancelExpenseWait,
+  getExpenseWaitDraft,
+  listExpenseWaits,
+  loadExpenseWaitCandidates,
+  registerExpenseWaitFromStatement,
+  saveExpenseWait,
+  undoExpenseWaitMatch,
+  type ExpenseWaitCandidate,
+  type ExpenseWaitDraft,
+  type ExpenseWaitListRow,
+  type MatchedExpenseWait,
+} from "./expense-waits";
+export {
   ACQUISITION_CANDIDATE_LIMIT,
   disposeFixedAsset,
   FIXED_ASSET_STATUS_LABELS,
@@ -689,6 +702,7 @@ export {
   type RuleRow,
 } from "./rules";
 export {
+  EXPENSE_WAIT_MATCH_DAYS,
   countPendingByWallet,
   countPendingWalletTransactions,
   findTransferCandidates,
