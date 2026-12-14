@@ -43,7 +43,7 @@
   - 下タブ: アイコンの後ろに同じ薄い面を敷き、ラベルを太字＋本文の色にする。
   - 現在地でない項目: muted の色で、太字にしない。押せる項目は hover で薄い面を出す。
 - **キーボードと読み上げ**: Tab で上から順に、検索 → 群の順 → 設定と辿れる。群は見出しの名前を持つ一覧（`<ul aria-labelledby>`）にする。見出しを出さない幅でも、名前は読み上げに残す。
-- 閲覧の利用者のナビは 報告 / 書き出し の 2 項目だけで、群に分けない（23 §3.4）。
+- 閲覧の利用者のナビは 会計帳簿 / 書き出し の 2 項目だけで、群に分けない（23 §3.4）。
 - ホーム `/` は S7 まで仮置き。会社名・第 n 期・現預金の合計（仕訳だけから導出。試算表と一致する）・「設定」への導線。会社が未登録なら `/setup` へ redirect。
 - 色と字は `app/globals.css` のトークン（モック `docs/design/mock/v1.html` の値）。Tailwind 4。数値は `tabular-nums` で右揃え。
 - UI 部品（`apps/web/components/ui/`）: Button（primary / secondary / ghost / danger、sm / md）、Input、Select（native `<select>`）、Textarea、Checkbox、Switch、FormField（label・help・error を近接）、Table（行高 40px）、Sheet（右から出る編集面。PC は幅 400px、スマホは全面）、ConfirmDialog（native `<dialog>`。`variant: "danger"` あり。ボタンは結果の動詞）、Toast（下中央・5 秒）、EmptyState（状態と次の行動）、PageHeader。外部の UI ライブラリは入れない。`window.confirm` / `alert` は使わない。

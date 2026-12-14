@@ -1,6 +1,6 @@
-# 14. 報告と書き出し（S7 の画面仕様）
+# 14. 会計帳簿と書き出し（S7 の画面仕様）
 
-[05 画面と体験](05-ui-ux.md) §2.1・§2.5 と [04 外部連携](04-integrations.md) §8 の詳細。S7（Issue #8）で作る「報告」の 6 つのタブ、ホーム、設定の「書き出しとバックアップ」、他レーンが使う PDF の基盤（`apps/web/lib/pdf/`）を定めます。資金繰り（v2 #19）、消費税の集計と決算書（v2 #15）、残高の見通し、証憑そのものの保存（S6）は範囲外です。取引先別・タグ別・科目別の集計、取引先の詳細、月次推移の前年同月は v2 #50 で §15 に足しました。
+[05 画面と体験](05-ui-ux.md) §2.1・§2.5 と [04 外部連携](04-integrations.md) §8 の詳細。S7（Issue #8）で作る「会計帳簿」の 6 つのタブ、ホーム、設定の「書き出しとバックアップ」、他レーンが使う PDF の基盤（`apps/web/lib/pdf/`）を定めます。資金繰り（v2 #19）、消費税の集計と決算書（v2 #15）、残高の見通し、証憑そのものの保存（S6）は範囲外です。取引先別・タグ別・科目別の集計、取引先の詳細、月次推移の前年同月は v2 #50 で §15 に足しました。
 
 ## 1. 共通の決まり
 
@@ -30,7 +30,7 @@
 | `/reports/cash` | 現預金 |
 | `/reports/journal` | 仕訳帳 |
 | `/reports/ledger` | 総勘定元帳 |
-| `/reports/export`（GET） | 報告の CSV / PDF（`report`・`format` と §1 のパラメータ） |
+| `/reports/export`（GET） | 会計帳簿の CSV / PDF（`report`・`format` と §1 のパラメータ） |
 | `/settings/export` | 書き出しとバックアップ |
 | `/settings/export/download`（GET） | freee / 弥生 / beancount / 証憑 / バックアップの書き出し |
 | `/settings/partners/[id]` | 取引先の詳細（今期の収益・費用・未入金・未払。v2 #50、§15.5） |
@@ -38,7 +38,7 @@
 - 左ナビの「会計帳簿」と下タブの「会計帳簿」を `/reports` に有効化する。設定の索引の「書き出しとバックアップ」を `/settings/export` に向ける。
 - 会計帳簿の殻（全タブ共通）: PageHeader は題名「会計帳簿」、meta に「第 n 期 2026/11/02 – 2027/03/31」。右に条件の GET フォーム: 期（期が 2 つ以上あるときだけ select）、期間（今月 / 今期 / 任意 のセグメント型ボタン。任意のとき開始・終了の日付）、セグメント（全社 / 各セグメント）。select の変更で自動送信（`AutoSubmitSelect` 相当）、JS がなくても「表示」ボタンで送れる。その右に「CSV」「PDF」（現在のタブと条件で `/reports/export` へのリンク）。
 - タブの行: 試算表 / 月次推移 / セグメント損益 / 現預金 / 仕訳帳 / 総勘定元帳。v2 #19 が 現預金 と 仕訳帳 の間に「資金繰り」`/reports/cashflow` を足す（[21 §6](21-cashflow.md)。期間とセグメントの条件は効かない）。v2 #50 が セグメント損益 と 現預金 の間に「集計」`/reports/breakdown` を足す（§15）。タブのリンクは条件（`fy` `period` `from` `to` `segment`）を保つ。スマホは横スクロールのチップ。
-- ホームの損益の数字と「報告へ」は `/reports/trial-balance?period=month` / `?period=year` に飛ぶ。
+- ホームの損益の数字と「会計帳簿へ」は `/reports/trial-balance?period=month` / `?period=year` に飛ぶ。
 
 ## 3. 試算表 `/reports/trial-balance`
 
