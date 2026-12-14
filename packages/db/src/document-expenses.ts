@@ -1,0 +1,149 @@
+import { daysBetween, isCalendarDate } from "@niho-finance/ledger";
+import { z } from "zod";
+import type { Db } from "./audit";
+import { fromDbDate } from "./dates";
+import { getDocumentDetail, linkDocument, type DocumentDetail } from "./documents";
+import { postSimpleEntry } from "./entries";
+import { SettingsError } from "./errors";
+import { applyDocumentReading, buildReadingProposal, type ReadingProposal } from "./reading";
+import { type SimpleEntryFormInput } from "./schemas";
+import { registerWalletTransaction } from "./statements";
+import { runInTransaction, type Tx } from "./transaction";
+
+export function expenseEvidenceDetails(detail: DocumentDetail, proposal: ReadingProposal | null) {
+  const accepted = (field: "txnDate" | "amount" | "partner") =>
+    proposal?.rows.find((row) => row.field === field && row.defaultChecked);
+  const date = detail.txnDate ?? accepted("txnDate")?.proposed;
+  const acceptedAmount = accepted("amount")?.proposed;
+  const amount = detail.amount ?? (acceptedAmount ? BigInt(acceptedAmount) : null);
+  const partner = accepted("partner");
+  return {
+    date: date && isCalendarDate(date) ? date : undefined,
+    amount: amount && amount > 0n ? amount : undefined,
+    partnerId: detail.partnerId ?? (partner?.partnerMatch ? partner.proposed : null),
+    partnerName: detail.displayPartnerName ?? partner?.proposedLabel ?? null,
+  };
+}
+
+async function unpostedEvidence(tx: Tx, id: string) {
+  await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${id} FOR UPDATE`;
+  const detail = await getDocumentDetail(tx, id);
+  if (!detail || detail.status === "voided") throw new SettingsError("有効な証憑を選んでください");
+  const postedLink = await tx.documentLink.findFirst({
+    where: {
+      documentId: id,
+      OR: [{ journalEntry: { status: "posted" } }, { walletTransaction: { status: "registered" } }],
+    },
+    select: { id: true },
+  });
+  if (postedLink) throw new SettingsError("この証憑は登録済みの取引に紐づいています");
+  return detail;
+}
+
+export async function postSimpleEntryWithDocument(
+  db: Db,
+  input: SimpleEntryFormInput,
+  documentId: string,
+  options: { actor: string },
+) {
+  return runInTransaction(db, async (tx) => {
+    await unpostedEvidence(tx, documentId);
+    const entry = await postSimpleEntry(tx, input, options);
+    await linkDocument(tx, { documentId, kind: "journal_entry", id: entry.id }, options);
+    return entry;
+  });
+}
+
+const confirmSchema = z.object({
+  documentId: z.string().min(1).max(64),
+  statementId: z.string().min(1).max(64),
+  date: z.string().refine(isCalendarDate),
+  amount: z.string().regex(/^\d{1,15}$/),
+  partner: z.string().min(1).max(200),
+  readAt: z.string().max(40),
+  segmentId: z.string().min(1).max(64),
+  accountId: z.string().min(1).max(64),
+  taxCategoryCode: z.string().min(1).max(64),
+});
+
+/** Confirm a single, explicit expenditure. Statement and evidence changes commit together. */
+export async function postStatementWithDocument(
+  db: Db,
+  input: unknown,
+  options: { actor: string },
+) {
+  const form = confirmSchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    const detail = await unpostedEvidence(tx, form.documentId);
+    const proposal = await buildReadingProposal(tx, form.documentId);
+    const draft = expenseEvidenceDetails(detail, proposal);
+    if (
+      draft.date !== form.date ||
+      draft.amount !== BigInt(form.amount) ||
+      draft.partnerName !== form.partner ||
+      (proposal?.readAt.toISOString() ?? "") !== form.readAt
+    ) {
+      throw new SettingsError("証憑の項目が変わりました。読み込み直して内容を確認してください");
+    }
+    if (
+      proposal?.issues.some(
+        ({ code }) =>
+          code === "duplicate" ||
+          code === "rates_sum" ||
+          code === "rate_tax" ||
+          code === "currency",
+      ) ||
+      (proposal?.rates.length ?? 0) > 1
+    ) {
+      throw new SettingsError("重複候補または税の内訳を確認し、取引画面で登録してください");
+    }
+    await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${form.statementId} FOR UPDATE`;
+    const line = await tx.walletTransaction.findUnique({
+      where: { id: form.statementId },
+      select: { amount: true, txnDate: true, status: true },
+    });
+    if (
+      !line ||
+      line.status !== "pending" ||
+      line.amount !== -draft.amount ||
+      Math.abs(daysBetween(draft.date, fromDbDate(line.txnDate))) > 7
+    ) {
+      throw new SettingsError("証憑と明細の金額・日付・登録状況を確認してください");
+    }
+    const fields = proposal?.rows.filter((row) => row.defaultChecked).map((row) => row.field) ?? [];
+    if (fields.length)
+      await applyDocumentReading(tx, { documentId: form.documentId, fields }, options);
+    const posted = await registerWalletTransaction(
+      tx,
+      form.statementId,
+      {
+        partnerId: draft.partnerId,
+        lines: [
+          {
+            accountId: form.accountId,
+            taxCategoryCode: form.taxCategoryCode,
+            segmentId: form.segmentId,
+          },
+        ],
+      },
+      options,
+      draft.date,
+    );
+    await linkDocument(
+      tx,
+      { documentId: form.documentId, kind: "journal_entry", id: posted.entry.id },
+      options,
+    );
+    const alreadyLinked = detail.links.some(
+      (link) => link.kind === "wallet_transaction" && link.id === form.statementId,
+    );
+    if (!alreadyLinked) {
+      await linkDocument(
+        tx,
+        { documentId: form.documentId, kind: "wallet_transaction", id: form.statementId },
+        options,
+      );
+    }
+    return posted;
+  });
+}

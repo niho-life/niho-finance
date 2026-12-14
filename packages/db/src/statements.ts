@@ -696,10 +696,11 @@ export async function registerWalletTransaction(
   id: string,
   input: RegisterStatementInput,
   options: ActorOptions,
+  approvedEntryDate?: CalendarDate,
 ): Promise<StatementSettleResult> {
   const data = registerStatementSchema.parse(input);
   return runInTransaction(db, (tx) =>
-    registerInTransaction(tx, id, data, { actor: options.actor }),
+    registerInTransaction(tx, id, data, { actor: options.actor }, approvedEntryDate),
   );
 }
 

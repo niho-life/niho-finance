@@ -148,6 +148,7 @@ export interface DocumentReadingResult {
 
 export interface DocumentReadingRecord {
   documentId: string;
+  leaseId?: string;
   extraction: DocumentExtraction;
   /** The external calls of this reading (the provider's, the registry's). */
   usage: readonly ApiUsageCall[];
@@ -210,7 +211,7 @@ export interface ReadingProposal {
 }
 
 /** 一覧の状態の欄: 提案あり / 要確認 / 読み取れず, and 保存済み when nothing is left to save. */
-export type ReadingState = "proposed" | "needs_review" | "failed" | "saved";
+export type ReadingState = "queued" | "reading" | "proposed" | "needs_review" | "failed" | "saved";
 
 export interface UnreadInboxDocument {
   id: string;
@@ -752,6 +753,7 @@ const UNREAD_INBOX_WHERE: Prisma.DocumentWhereInput = {
     INBOX_WHERE,
     { mime: { in: [...READABLE_MIMES] } },
     { extraction: { equals: Prisma.AnyNull } },
+    { autoReadQueuedAt: null },
   ],
 };
 
@@ -781,12 +783,33 @@ export async function loadReadingStates(
   if (ids.length === 0) return states;
   const documents = await db.document.findMany({
     where: { id: { in: [...ids] } },
-    select: proposalDocumentSelect,
+    select: {
+      ...proposalDocumentSelect,
+      autoReadQueuedAt: true,
+      autoReadError: true,
+      readLeaseUntil: true,
+    },
   });
   let partners: MatchablePartner[] | null = null;
   for (const document of documents) {
     const extraction = parseDocumentExtraction(document.extraction);
-    if (!extraction) continue;
+    if (document.readLeaseUntil && document.readLeaseUntil.getTime() > Date.now()) {
+      states.set(document.id, "reading");
+      continue;
+    }
+    if (document.autoReadError) {
+      states.set(document.id, "failed");
+      continue;
+    }
+    if (!extraction) {
+      if (document.autoReadQueuedAt) {
+        states.set(
+          document.id,
+          Date.now() - document.autoReadQueuedAt.getTime() > 5 * 60_000 ? "failed" : "queued",
+        );
+      }
+      continue;
+    }
     if (extraction.status === "failed" || extraction.reading === null) {
       states.set(document.id, "failed");
       continue;
@@ -820,6 +843,19 @@ export async function recordDocumentReading(
   return runInTransaction(db, async (tx) => {
     const document = await lockProposalDocument(tx, input.documentId);
     if (document.status === "voided") throw new SettingsError(VOIDED_IS_NOT_READ);
+    if (input.leaseId) {
+      const lease = await tx.document.findUnique({
+        where: { id: input.documentId },
+        select: { readLeaseId: true, readLeaseUntil: true },
+      });
+      if (
+        lease?.readLeaseId !== input.leaseId ||
+        !lease.readLeaseUntil ||
+        lease.readLeaseUntil.getTime() <= Date.now()
+      ) {
+        throw new SettingsError("別の読み取りが進行しています");
+      }
+    }
 
     let extraction = parsed;
     const reading = readingOf(parsed);
@@ -866,7 +902,7 @@ export async function recordDocumentReading(
 export async function performDocumentReading(
   db: Db,
   deps: DocumentReadingDeps,
-  input: DocumentReadingInput,
+  input: DocumentReadingInput & { leaseId?: string },
   options: WriteOptions,
 ): Promise<DocumentReadingResult> {
   const { documentId } = documentReadingSchema.parse(input);
@@ -921,7 +957,13 @@ export async function performDocumentReading(
     };
     return recordDocumentReading(
       db,
-      { documentId, extraction, usage: [readerCall("failed", billed, error.message)], today },
+      {
+        documentId,
+        leaseId: input.leaseId,
+        extraction,
+        usage: [readerCall("failed", billed, error.message)],
+        today,
+      },
       options,
     );
   }
@@ -965,7 +1007,11 @@ export async function performDocumentReading(
     registryError,
     error: null,
   };
-  return recordDocumentReading(db, { documentId, extraction, usage: calls, today }, options);
+  return recordDocumentReading(
+    db,
+    { documentId, leaseId: input.leaseId, extraction, usage: calls, today },
+    options,
+  );
 }
 
 function notSelectable(field: ReadingProposalField, row: ProposalRow | undefined): SettingsError {

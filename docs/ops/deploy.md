@@ -156,3 +156,7 @@ NIHO アプリ連携は、非公開の配備設定に `NIHO_FINANCE_NIHO_APP_API
 4. 証明書が出るまで待つ（数分〜1 時間）。`scripts/deploy.env` の `APP_URL` にその URL を書き、`scripts/deploy.sh --no-build` でメールに載る URL を、`scripts/gcp-bootstrap.sh access` で証憑バケットの CORS を更新する
 
 IAP はサービスに掛かっているので、独自ドメイン経由でも `run.app` 経由でも同じ許可リストで通る。
+
+### 証憑の自動読み取り
+
+有効にするには、Cloud Run の実行アカウントからアクセスできる既存の Reader 用 Secret Manager のシークレット名を `READER_API_SECRET` に指定します。`NIHO_FINANCE_AUTO_READ_BUDGET_CENTS=100` は月 $1 の例です。既定の `0` では自動読み取りは無効です。原本保存後のタスクは既存の内部ジョブサービスで実行し、使用量は証憑の受信箱で確認できます。鍵や書類を公開リポジトリに記録しません。

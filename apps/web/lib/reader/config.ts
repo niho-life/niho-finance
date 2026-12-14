@@ -1,6 +1,7 @@
 import { loadRootEnv } from "@niho-finance/db";
 import { createNtaLookupFromEnv, ntaConfig, type NtaLookup } from "@niho-finance/importers";
 import {
+  createAnthropicReader,
   createReader,
   readerConfig,
   type ReaderModel,
@@ -29,6 +30,7 @@ export interface NtaStatus {
 
 const globalForReader = globalThis as typeof globalThis & {
   __nihoFinanceReader?: ReaderProvider;
+  __nihoFinanceAutoReader?: ReaderProvider;
   __nihoFinanceNtaLookup?: NtaLookup;
 };
 
@@ -71,4 +73,15 @@ export function getNtaLookup(): NtaLookup | null {
   const lookup = createNtaLookupFromEnv(process.env);
   if (lookup) globalForReader.__nihoFinanceNtaLookup = lookup;
   return lookup;
+}
+
+export function getAutoReader(): ReaderProvider | null {
+  loadRootEnv();
+  const config = readerConfig(process.env);
+  if (config.status !== "on") return null;
+  if (config.provider === "recorded") return getReader();
+  return (globalForReader.__nihoFinanceAutoReader ??= createAnthropicReader({
+    model: "claude-haiku-5-5",
+    automatic: true,
+  }));
 }

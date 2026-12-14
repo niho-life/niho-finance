@@ -18,6 +18,7 @@ import { actor } from "@/lib/actor";
 import { getDocumentStorage } from "@/lib/storage";
 import { verifyUploadedFile } from "@/lib/storage/save";
 import { authorizeRoute } from "@/lib/authz";
+import { scheduleAutomaticReading } from "@/lib/reader/automatic";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,9 @@ export async function POST(request: Request): Promise<Response> {
       }
       return result;
     });
+    if (!saved.duplicate) {
+      await scheduleAutomaticReading(saved.document.id, body.mime);
+    }
     revalidatePath("/", "layout");
     const response: CompleteResponse = {
       documentId: saved.document.id,

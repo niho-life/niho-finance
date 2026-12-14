@@ -1352,7 +1352,7 @@ function toLineCandidate({
  */
 export async function findLinkCandidates(
   db: Db,
-  input: { documentId: string },
+  input: { documentId: string; suggestedDate?: CalendarDate; suggestedAmount?: Money },
 ): Promise<DocumentLinkCandidates> {
   const document = await db.document.findUnique({
     where: { id: input.documentId },
@@ -1362,12 +1362,12 @@ export async function findLinkCandidates(
   if (document.status === "voided") {
     return { basis: "amount", walletTransactions: [], journalEntries: [] };
   }
-  const txnDate = fromDbDateOrNull(document.txnDate);
+  const txnDate = fromDbDateOrNull(document.txnDate) ?? input.suggestedDate ?? null;
   const center = txnDate ?? todayInJapan(document.uploadedAt);
   const linkedLines = document.links.flatMap((link) =>
     link.walletTransactionId ? [link.walletTransactionId] : [],
   );
-  const amount = document.amount;
+  const amount = document.amount ?? input.suggestedAmount ?? null;
 
   if (amount === null) {
     const from = txnDate
