@@ -8,6 +8,7 @@ import {
   payExpenseClaims,
   SettingsError,
   submitExpenseClaim,
+  submitExpenseClaimForWait,
   voidExpenseClaim,
   type ExpenseClaimSubmitInput,
   type ExpensePaymentInput,
@@ -98,17 +99,24 @@ export async function loadExpenseEvidenceAction(
 /** 提出 (23 §6): the accrual entry is posted on 利用日. */
 export async function submitExpenseClaimAction(
   values: unknown,
+  wait?: { id: string; updatedAt: string },
 ): Promise<ActionResult<PostedExpenseEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(
-    async () =>
-      submitExpenseClaim(
-        prisma(),
-        valuesSchema.parse(values) as ExpenseClaimSubmitInput,
-        await by(),
-      ),
-    (result) => ({ entryId: result.entry.id, entryNo: result.entry.no }),
+    async () => {
+      const input = valuesSchema.parse(values) as ExpenseClaimSubmitInput;
+      const options = await by();
+      return wait === undefined
+        ? (await submitExpenseClaim(prisma(), input, options)).entry
+        : submitExpenseClaimForWait(
+            prisma(),
+            { id: parseId(wait.id), updatedAt: z.iso.datetime().parse(wait.updatedAt) },
+            input,
+            options,
+          );
+    },
+    ({ id, no }) => ({ entryId: id, entryNo: no }),
   );
 }
 

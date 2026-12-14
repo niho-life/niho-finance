@@ -11,6 +11,7 @@
  * document's row → the statement line's row → the journal entry → the fiscal year's row.
  */
 import {
+  addDays,
   buildPayableEntry,
   buildPayablePaymentEntry,
   CORPORATE_SEGMENT_CODE,
@@ -858,6 +859,20 @@ export async function listPayables(
     pageSize,
     pageCount,
   };
+}
+
+/** Open payables due by today + 7 days, including overdue ones. */
+export async function listDuePayables(
+  db: Db,
+  today: CalendarDate,
+  days = PAYABLE_DUE_SOON_DAYS,
+): Promise<PayableListRow[]> {
+  const rows = await loadPayables(
+    db,
+    { ...IN_FORCE, payableDueDate: { lte: toDbDate(addDays(today, days)) } },
+    today,
+  );
+  return rows.filter((row) => isOpenPayableState(row.state)).map(toListRow);
 }
 
 /** 7 日以内に支払う請求 (the home's やること): open payables due by `today + days`, overdue ones included. */

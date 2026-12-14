@@ -66,7 +66,6 @@ import {
 } from "./invoices";
 import type { ActorOptions } from "./journal";
 import { RECURRING_DUE_DAYS } from "./recurring-post";
-import type { HomeTodoSource } from "./reports-query";
 import {
   INVOICE_TEXT_MAX,
   recurringInvoiceDraftSchema,
@@ -315,22 +314,6 @@ export async function countDueRecurringInvoices(
   const rows = await db.recurringInvoice.findMany({ where: { isActive: true } });
   return (await dueWithoutInvoice(db, rows, options.today)).length;
 }
-
-/** 定期請求の下書きを作る n 件 → `/invoices/recurring/due` (18 §14.4); nothing when none is due. */
-export const recurringInvoicesDueTodo: HomeTodoSource = async (db, today) => {
-  const count = await countDueRecurringInvoices(db, { today });
-  if (count === 0) return [];
-  return [
-    {
-      key: "recurring-invoices-due",
-      count,
-      badge: String(count),
-      tone: "count",
-      label: "定期請求の下書きを作る",
-      href: "/invoices/recurring/due",
-    },
-  ];
-};
 
 // ---------------------------------------------------------------------------
 // Reads: the list and the detail (18 §14.5)

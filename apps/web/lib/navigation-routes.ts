@@ -31,12 +31,42 @@ function isDocumentSearch(url: URL): boolean {
 export function legacyNavigationTarget(url: URL): URL | null {
   const path = url.pathname;
 
+  if (path === "/actions") {
+    const status = url.searchParams.get("status");
+    if (status === "registered" || status === "transfer" || status === "ignored") {
+      return setTab(removeParams(target(url, "/books"), ["category", "source"]), "statements");
+    }
+    const source = url.searchParams.get("source");
+    if (
+      source === "documents" &&
+      ["from", "to", "amountMin", "amountMax", "partner", "kind"].some((key) =>
+        (url.searchParams.get(key) ?? "").trim(),
+      )
+    ) {
+      return setTab(removeParams(target(url, "/books"), ["category", "source"]), "evidence");
+    }
+  }
+
   if (path === "/statements") {
     const status = url.searchParams.get("status") ?? "pending";
-    return status === "pending"
-      ? setTab(target(url, "/actions"), "record")
-      : setTab(target(url, "/books"), "statements");
+    if (status !== "pending") return setTab(target(url, "/books"), "statements");
+    const result = removeParams(target(url, "/actions"), ["status"]);
+    result.searchParams.set("category", "record");
+    result.searchParams.set("source", "statement");
+    return result;
   }
+  if (
+    path === "/books" &&
+    url.searchParams.get("tab") === "statements" &&
+    url.searchParams.get("status") === "pending" &&
+    url.searchParams.get("action") !== "import"
+  ) {
+    const result = removeParams(target(url, "/actions"), ["status", "tab"]);
+    result.searchParams.set("category", "record");
+    result.searchParams.set("source", "statement");
+    return result;
+  }
+
   if (path === "/entries") return setTab(target(url, "/books"), "transactions");
   if (path === "/entries/new") return target(url, "/record");
   if (path.startsWith("/entries/")) {
@@ -46,8 +76,9 @@ export function legacyNavigationTarget(url: URL): URL | null {
   if (path === "/documents") {
     const oldTab = url.searchParams.get("tab") ?? "inbox";
     if (oldTab === "inbox" && !isDocumentSearch(url)) {
-      const result = setTab(target(url, "/actions"), "record");
-      result.searchParams.set("source", "documents");
+      const result = removeParams(target(url, "/actions"), ["tab"]);
+      result.searchParams.set("category", "record");
+      result.searchParams.set("source", "document");
       return result;
     }
     const result = setTab(target(url, "/books"), "evidence");
@@ -120,22 +151,8 @@ export function legacyNavigationTarget(url: URL): URL | null {
 export function canonicalNavigationRewrite(url: URL): URL | null {
   const path = url.pathname;
 
-  if (path === "/actions") {
-    if (url.searchParams.get("tab") === "waiting") {
-      return target(url, "/expenses/waiting");
-    }
-    if (url.searchParams.get("source") === "documents") {
-      const result = target(url, "/documents");
-      result.searchParams.delete("source");
-      result.searchParams.delete("tab");
-      result.searchParams.set("tab", "inbox");
-      return result;
-    }
-    const result = target(url, "/statements");
-    result.searchParams.delete("tab");
-    if (!result.searchParams.has("status")) result.searchParams.set("status", "pending");
-    return result;
-  }
+  // The dedicated statement workflow retains batch actions, split, rules and undo.
+  if (path === "/actions/statements") return target(url, "/statements");
 
   if (path === "/record") return target(url, "/entries/new");
 

@@ -11,7 +11,7 @@ import type { PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   authorizeBankToken,
-  bankReconnectTodo,
+  loadActionCenter,
   connectBankAccount,
   createWallet,
   disconnectBankLink,
@@ -570,21 +570,13 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
     expect(reauthAudits).toMatchObject([
       { entity: "wallet", after: { status: "reauth_required", error: reason }, reason },
     ]);
-    // ホーム: one wallet to reconnect → its connection page.
-    const todos = await bankReconnectTodo(prisma, "2026-11-30");
-    const mine = await prisma.wallet.findMany({
-      where: { isActive: true, kind: "bank", bankApiStatus: "reauth_required" },
+    // Each wallet opens its own connection page from 要対応.
+    const { items } = await loadActionCenter(prisma, "2026-11-30");
+    expect(items.find((item) => item.key === `bank:${refusedId}`)).toMatchObject({
+      category: "record",
+      tone: "warn",
+      href: `/settings/wallets/${refusedId}/bank`,
     });
-    expect(todos).toEqual([
-      {
-        key: "bank-reconnect",
-        count: mine.length,
-        badge: String(mine.length),
-        tone: "warn",
-        label: "銀行 API の再接続",
-        href: mine.length === 1 ? `/settings/wallets/${refusedId}/bank` : "/settings/wallets",
-      },
-    ]);
 
     // Synced again (the daily job): the bank is not called, the failure is recorded again.
     const calls = ok.calls.length;
@@ -821,21 +813,19 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
     );
     expect((await walletRow(otherKey)).bankApiStatus).toBe("reauth_required");
 
-    // Two wallets (or more) to reconnect: ホーム goes to 設定 › 口座.
-    const count = await prisma.wallet.count({
+    // All wallets that need reauthorization get an individual recovery action.
+    const wallets = await prisma.wallet.findMany({
       where: { isActive: true, kind: "bank", bankApiStatus: "reauth_required" },
+      select: { id: true },
     });
-    expect(count).toBeGreaterThanOrEqual(2);
-    expect(await bankReconnectTodo(prisma, "2026-11-30")).toEqual([
-      {
-        key: "bank-reconnect",
-        count,
-        badge: String(count),
-        tone: "warn",
-        label: "銀行 API の再接続",
-        href: "/settings/wallets",
-      },
-    ]);
+    expect(wallets.length).toBeGreaterThanOrEqual(2);
+    const { items } = await loadActionCenter(prisma, "2026-11-30");
+    expect(
+      items
+        .filter((item) => item.key.startsWith("bank:"))
+        .map((item) => item.key)
+        .sort(),
+    ).toEqual(wallets.map((wallet) => `bank:${wallet.id}`).sort());
   });
 
   it("uses the tokens another sync stored when it refreshed first", async () => {

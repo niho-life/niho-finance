@@ -1,13 +1,9 @@
 import {
   countDocuments,
-  countUnreadInboxDocuments,
   documentSearchSchema,
   listPartners,
-  listUnreadInboxDocuments,
   loadReadingStates,
   searchDocuments,
-  summarizeApiUsage,
-  todayInJapan,
 } from "@niho-finance/db";
 import {
   DOCUMENT_TAB_LABELS,
@@ -15,7 +11,6 @@ import {
   formatYenInput,
   type DocumentTab,
 } from "@niho-finance/ledger";
-import { estimatedCostPerDocumentNanoUsd, formatUsd } from "@niho-finance/reader";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
@@ -23,11 +18,8 @@ import { buttonClass, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
-import { readerStatus } from "@/lib/reader/config";
-import { japanMonthRange } from "@/lib/reader/month";
 import { appEnv } from "@/lib/env";
 import { EmailForwarding } from "./_components/email-evidence";
-import { BulkReader } from "./_components/bulk-reader";
 import { DocumentsSearch, type SearchValues } from "./_components/documents-search";
 import { DocumentsTable } from "./_components/documents-table";
 import {
@@ -68,9 +60,6 @@ function searchValuesOf(
   return values;
 }
 
-/** まとめて読み取る reads at most this many documents at a time (cost and waiting, 20-reader §10.2). */
-const BULK_READ_LIMIT = 20;
-
 /** The empty tab: what is missing and what to do next (05-ui-ux §3.1). */
 const EMPTY_STATES: Readonly<Record<DocumentTab, { title: string; description: string }>> = {
   inbox: {
@@ -96,7 +85,7 @@ function chipClass(active: boolean): string {
 }
 
 /**
- * 証憑 (13 §3): 保存 (drop zone / camera), the tabs 受信箱・すべて・無効, the search (the URL's
+ * 証憑 (13 §3): 保存 (drop zone / camera), the tabs 要対応・すべて・無効, the search (the URL's
  * parameters are the truth) and the list, 50 per page. Conditions that do not parse are shown
  * above the form while the list shows the tab without conditions.
  */
@@ -149,43 +138,10 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   const clearHref = documentsHref({ tab });
   const conditions = { ...filters, page: 1 };
 
-  // 読み取り (20-reader §10.2): the inbox's まとめて読み取る and the reading state of each listed
-  // document. The inbox shows this month's summary; settings keeps the detailed usage view.
   const readingStates = await loadReadingStates(
     prisma,
     result.rows.map((row) => row.id),
   );
-  const reader = readerStatus();
-  const usage =
-    tab === "inbox"
-      ? await summarizeApiUsage(prisma, {
-          service: "reader",
-          ...japanMonthRange(todayInJapan()),
-        })
-      : null;
-  let bulk: {
-    ids: string[];
-    total: number;
-    estimate: { batch: string; perDocument: string } | null;
-  } | null = null;
-  if (tab === "inbox") {
-    if (reader.model !== null) {
-      const total = await countUnreadInboxDocuments(prisma);
-      const unread =
-        total > 0 ? await listUnreadInboxDocuments(prisma, { limit: BULK_READ_LIMIT }) : [];
-      const perDocumentNanoUsd = estimatedCostPerDocumentNanoUsd(reader.model);
-      bulk = {
-        ids: unread.map((document) => document.id),
-        total,
-        estimate: unread.length
-          ? {
-              batch: formatUsd(perDocumentNanoUsd * BigInt(unread.length)),
-              perDocument: formatUsd(perDocumentNanoUsd),
-            }
-          : null,
-      };
-    }
-  }
 
   const mailAddress = appEnv().NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS;
   return (
@@ -197,21 +153,14 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
       <PageHeader title="証憑" />
       <Uploader />
       {mailAddress ? <EmailForwarding address={mailAddress} /> : null}
-      {bulk ? <BulkReader ids={bulk.ids} total={bulk.total} estimate={bulk.estimate} /> : null}
-      {usage && usage.count > 0 ? (
-        <p className="mb-3 text-[12px] text-muted">
-          今月の読み取り {usage.count.toLocaleString("ja-JP")} 件 · 約{" "}
-          {formatUsd(usage.costNanoUsd)} ·{" "}
-          <Link
-            href="/settings/documents-policy"
-            className="font-semibold underline underline-offset-4"
-          >
-            利用状況
-          </Link>
-        </p>
-      ) : null}
       <nav aria-label="証憑のタブ" className="mb-3 flex flex-wrap gap-1.5">
-        {DOCUMENT_TABS.map((item) => {
+        <Link
+          href="/actions?category=record&source=document"
+          className={chipClass(tab === "inbox")}
+        >
+          要対応
+        </Link>
+        {DOCUMENT_TABS.filter((item) => item !== "inbox").map((item) => {
           const active = item === tab;
           return (
             <Link

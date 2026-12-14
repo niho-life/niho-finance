@@ -798,6 +798,21 @@ function receivableInvoiceWhere(
   };
 }
 
+/** Outstanding receivables (including matching targets), unsent documents and invoice drafts. */
+export async function listActionInvoices(db: Db, today: CalendarDate): Promise<InvoiceListRow[]> {
+  const rows = await db.invoice.findMany({
+    where: {
+      OR: [
+        receivableInvoiceWhere(today, "open"),
+        invoicesWhere({ type: "all", status: "unsent" }),
+        invoicesWhere({ type: "invoice", status: "draft" }),
+      ],
+    },
+    include: listInclude,
+  });
+  return rows.map((row) => toListRow(row, today));
+}
+
 export function countOverdueReceivableInvoices(db: Db, today: CalendarDate) {
   return db.invoice.count({ where: receivableInvoiceWhere(today, "late") });
 }

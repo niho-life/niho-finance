@@ -1798,6 +1798,25 @@ export async function listWalletTransactions(
   };
 }
 
+/** Shared scope for actionable pending imports and closing checklist step 1. */
+export const PENDING_STATEMENT_WORK_WHERE = {
+  status: "pending",
+  autoPosted: false,
+} satisfies Prisma.WalletTransactionWhereInput;
+
+/** Load suggestions only for the visible action-center statement rows. */
+export async function loadPendingStatementDetails(
+  db: Db,
+  ids: readonly string[],
+): Promise<StatementRow[]> {
+  if (!ids.length) return [];
+  const rows = await db.walletTransaction.findMany({
+    where: { ...PENDING_STATEMENT_WORK_WHERE, id: { in: [...ids] } },
+    include: listInclude,
+  });
+  return toRows(db, rows);
+}
+
 /** One statement line as a row of the list (with its suggestion when pending), or `null`. */
 export async function getWalletTransaction(db: Db, id: string): Promise<StatementRow | null> {
   const row = await db.walletTransaction.findUnique({ where: { id }, include: listInclude });
@@ -1806,9 +1825,14 @@ export async function getWalletTransaction(db: Db, id: string): Promise<Statemen
   return result ?? null;
 }
 
-/** Pending lines of every wallet: the home's 「やること」 (S7). */
-export async function countPendingWalletTransactions(db: Db): Promise<number> {
-  return db.walletTransaction.count({ where: { status: "pending" } });
+/** Pending lines of every wallet, optionally through the closing date. */
+export function countPendingWalletTransactions(db: Db, through?: CalendarDate): Promise<number> {
+  return db.walletTransaction.count({
+    where: {
+      ...PENDING_STATEMENT_WORK_WHERE,
+      ...(through ? { txnDate: { lte: toDbDate(through) } } : {}),
+    },
+  });
 }
 
 /** Pending lines per wallet id (wallets without any are left out). */

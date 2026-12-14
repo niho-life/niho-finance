@@ -116,7 +116,7 @@ describe("navigation URL compatibility", () => {
 
   it("redirects old task URLs and preserves their query conditions", () => {
     expect(legacyNavigationTarget(url("/statements?wallet=w1&page=2"))?.toString()).toBe(
-      "https://finance.example/actions?wallet=w1&page=2&tab=record",
+      "https://finance.example/actions?wallet=w1&page=2&category=record&source=statement",
     );
     expect(
       legacyNavigationTarget(url("/entries/new?type=expense&date=2026-12-01"))?.toString(),
@@ -162,18 +162,20 @@ describe("navigation URL compatibility", () => {
   });
 
   it("internally rewrites canonical screens to existing content without changing the URL", () => {
-    expect(canonicalNavigationRewrite(url("/actions?tab=record"))?.pathname).toBe("/statements");
-    expect(canonicalNavigationRewrite(url("/actions?tab=waiting"))?.pathname).toBe(
-      "/expenses/waiting",
-    );
-    expect(canonicalNavigationRewrite(url("/actions?tab=record&source=documents"))?.pathname).toBe(
-      "/documents",
-    );
     expect(
-      canonicalNavigationRewrite(url("/actions?tab=record&source=documents"))?.searchParams.get(
-        "tab",
-      ),
-    ).toBe("inbox");
+      legacyNavigationTarget(
+        url("/actions?tab=record&wallet=w1&status=registered"),
+      )?.searchParams.get("tab"),
+    ).toBe("statements");
+    expect(
+      legacyNavigationTarget(
+        url("/actions?tab=record&source=documents&amountMin=1000"),
+      )?.searchParams.get("amountMin"),
+    ).toBe("1000");
+    expect(canonicalNavigationRewrite(url("/actions?tab=record"))).toBeNull();
+    expect(canonicalNavigationRewrite(url("/actions?tab=waiting"))).toBeNull();
+    expect(canonicalNavigationRewrite(url("/actions?tab=record&source=documents"))).toBeNull();
+    expect(canonicalNavigationRewrite(url("/actions/statements"))?.pathname).toBe("/statements");
     expect(canonicalNavigationRewrite(url("/record?type=expense"))?.pathname).toBe("/entries/new");
     expect(canonicalNavigationRewrite(url("/books?tab=transactions"))?.pathname).toBe("/entries");
     expect(

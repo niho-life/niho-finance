@@ -17,7 +17,8 @@ Prisma schema、migration、仕訳の登録・取消（`postJournalEntry` / `voi
 
 | ファイル | 内容 |
 | --- | --- |
-| `src/reports-query.ts` | 報告の入力（`loadReportSource`: 設定と全仕訳）、口座の明細の状態（`loadWalletStatus`）、ホームの「やること」（`loadHomeTodos` と `HOME_TODO_SOURCES`。S5・S6・S8 が関数を足す）、書き出しの監査ログ（`recordExport` / `listRecentExports`）、証憑の索引とバックアップの入力（`loadDocumentsForArchive` / `loadBackupSource`）。集計そのものは `@niho-finance/reports` が行う |
+| `src/action-center.ts` | 要対応の行、分類別件数、待機中、ホームの急ぐ 3 件を同じ集合から取得する |
+| `src/reports-query.ts` | 報告の入力（`loadReportSource`: 設定と全仕訳）、口座の明細の状態（`loadWalletStatus`）、書き出しの監査ログ（`recordExport` / `listRecentExports`）、証憑の索引とバックアップの入力（`loadDocumentsForArchive` / `loadBackupSource`）。集計そのものは `@niho-finance/reports` が行う |
 
 ## 配備と運用（S8）
 

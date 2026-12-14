@@ -125,7 +125,7 @@ export function DocumentLinks({
             </p>
             <p className="mt-2 text-[13px] text-muted">
               証憑のファイルと項目、相手の記録はそのまま残ります。紐づけが 0
-              件になると受信箱に戻ります。
+              件になると要対応に戻ります。
             </p>
           </>
         ) : null}

@@ -739,10 +739,11 @@ export async function findReadingDuplicates(
  * condition as `INBOX_WHERE` of `documents.ts` (`countInboxDocuments`).
  */
 /** Inbox documents the provider can read and that were never read (failed readings count as read). */
-function unreadInboxWhere(): Prisma.DocumentWhereInput {
+function unreadInboxWhere(ids?: readonly string[]): Prisma.DocumentWhereInput {
   return {
     AND: [
       DOCUMENT_INBOX_WHERE,
+      ...(ids ? [{ id: { in: [...ids] } }] : []),
       { mime: { in: [...READABLE_MIMES] } },
       { extraction: { equals: Prisma.AnyNull } },
       {
@@ -758,18 +759,18 @@ function unreadInboxWhere(): Prisma.DocumentWhereInput {
 /** 受信箱の一括読み取り (20-reader §10.2): oldest upload first. */
 export async function listUnreadInboxDocuments(
   db: Db,
-  options: { limit: number },
+  options: { limit: number; ids?: readonly string[] },
 ): Promise<UnreadInboxDocument[]> {
   return db.document.findMany({
-    where: unreadInboxWhere(),
+    where: unreadInboxWhere(options.ids),
     orderBy: [{ uploadedAt: "asc" }, { id: "asc" }],
     take: Math.max(1, Math.trunc(options.limit)),
     select: { id: true, originalName: true, mime: true },
   });
 }
 
-export async function countUnreadInboxDocuments(db: Db): Promise<number> {
-  return db.document.count({ where: unreadInboxWhere() });
+export async function countUnreadInboxDocuments(db: Db, ids?: readonly string[]): Promise<number> {
+  return db.document.count({ where: unreadInboxWhere(ids) });
 }
 
 /** The reading state of each read document of `ids` (unread ones are absent). */

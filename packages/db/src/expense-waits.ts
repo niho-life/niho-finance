@@ -3,7 +3,8 @@ import { daysBetween, type CalendarDate } from "@niho-finance/ledger";
 import type { ExpenseWait, Prisma } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
-import { postSimpleEntry, voidJournalEntryWithOpenDate } from "./entries";
+import { lockAvailableEvidence, postSimpleEntry, voidJournalEntryWithOpenDate } from "./entries";
+import { submitExpenseClaim } from "./expenses";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
@@ -11,9 +12,13 @@ import {
   reopenWalletTransaction,
   settleWalletTransactionWithEntry,
 } from "./statements";
-import { expenseEntrySchema } from "./schemas";
+import {
+  expenseClaimSubmitSchema,
+  expenseEntrySchema,
+  type ExpenseClaimSubmitInput,
+  type SimpleEntryFormInput,
+} from "./schemas";
 import { runInTransaction, type Tx } from "./transaction";
-import type { SimpleEntryFormInput } from "./schemas";
 
 const waitSelect = {
   id: true,
@@ -33,6 +38,7 @@ const waitSelect = {
   cancelledAt: true,
   cancelReason: true,
   createdAt: true,
+  updatedAt: true,
   wallet: { select: { name: true } },
   document: { select: { originalName: true } },
 } satisfies Prisma.ExpenseWaitSelect;
@@ -63,6 +69,7 @@ export interface ExpenseWaitListRow {
 
 export interface ExpenseWaitDraft {
   id: string;
+  updatedAt: string;
   requestId: string;
   walletId: string;
   partnerName: string | null;
@@ -275,6 +282,12 @@ export async function saveExpenseWait(
   const documentId = values.documentId;
   return runInTransaction(db, async (tx) => {
     await activeWallet(tx, walletId);
+    // Serialize edits from the company-payment form with matching, cancellation and method changes.
+    await tx.$queryRaw`SELECT "id" FROM "expense_wait" WHERE "request_id" = ${requestId} FOR UPDATE`;
+    const previous = await tx.expenseWait.findUnique({ where: { requestId }, select: waitSelect });
+    if (previous && previous.status !== "waiting") {
+      throw new SettingsError("この経費はすでに処理済みです。要対応を開き直してください");
+    }
     let partnerName = rawName;
     if (values.expense.partnerId) {
       const partner = await tx.partner.findFirst({
@@ -285,6 +298,7 @@ export async function saveExpenseWait(
       partnerName = partner.name;
     }
     if (documentId) {
+      await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${documentId} FOR UPDATE`;
       const document = await tx.document.findUnique({
         where: { id: documentId },
         select: {
@@ -311,10 +325,6 @@ export async function saveExpenseWait(
       ) {
         throw new SettingsError("有効で未登録の証憑を選んでください", { field: "documentId" });
       }
-    }
-    const previous = await tx.expenseWait.findUnique({ where: { requestId }, select: waitSelect });
-    if (previous && previous.status !== "waiting") {
-      throw new SettingsError("この経費はすでに処理済みです。要対応を開き直してください");
     }
     if (documentId) {
       const used = await tx.expenseWait.findFirst({
@@ -343,6 +353,7 @@ export async function saveExpenseWait(
             description: values.expense.description,
             formData: toAuditJson(values.formData),
             documentId,
+            updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
           },
         })
       : await tx.expenseWait.create({
@@ -376,11 +387,14 @@ export async function saveExpenseWait(
 }
 
 /** The queued expenses and the pending lines that match them. Waiting rows never affect the badge. */
-export async function listExpenseWaits(db: Db): Promise<ExpenseWaitListRow[]> {
+export async function listExpenseWaits(
+  db: Db,
+  options: { limit?: number | null } = {},
+): Promise<ExpenseWaitListRow[]> {
   const rows = await db.expenseWait.findMany({
     where: { status: "waiting" },
     orderBy: [{ spentOn: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-    take: 100,
+    ...(options.limit === null ? {} : { take: options.limit ?? 100 }),
     select: waitSelect,
   });
   return Promise.all(
@@ -433,6 +447,7 @@ export async function getExpenseWaitDraft(db: Db, id: string): Promise<ExpenseWa
   const form = expenseEntrySchema.parse(row.formData);
   return {
     id: row.id,
+    updatedAt: row.updatedAt.toISOString(),
     requestId: row.requestId,
     walletId: row.walletId,
     partnerName: row.partnerName,
@@ -540,6 +555,38 @@ export async function registerExpenseWaitFromStatement(
   });
 }
 
+const WAIT_NOT_FOUND = "待機中の経費が見つかりません。画面を読み込み直してください";
+const RESOLVED_WAIT = "この経費はすでに処理済みです。要対応を開き直してください";
+
+async function lockExpenseWait(tx: Tx, id: string): Promise<ExpenseWait> {
+  await tx.$queryRaw`SELECT "id" FROM "expense_wait" WHERE "id" = ${id} FOR UPDATE`;
+  const row = await tx.expenseWait.findUnique({ where: { id } });
+  if (!row) throw new SettingsError(WAIT_NOT_FOUND);
+  return row;
+}
+
+async function cancelLockedWait(
+  tx: Tx,
+  row: ExpenseWait,
+  reason: string,
+  actor: string,
+  recordedEntry?: { id: string; no: number },
+) {
+  const updated = await tx.expenseWait.update({
+    where: { id: row.id },
+    data: { status: "cancelled", cancelledAt: new Date(), cancelReason: reason },
+  });
+  await appendAuditLog(tx, {
+    actor,
+    action: "expense_wait.cancel",
+    entity: "expense_wait",
+    entityId: row.id,
+    before: snapshot(row),
+    after: { ...snapshot(updated), ...(recordedEntry ? { recordedEntry } : {}) },
+    reason,
+  });
+}
+
 /** Cancel an item that is still waiting; its record remains in the audit history. */
 export async function cancelExpenseWait(
   db: Db,
@@ -551,26 +598,146 @@ export async function cancelExpenseWait(
   if (!cleanReason || cleanReason.length > 200)
     throw new SettingsError("取消の理由を 200 字以内で入力してください", { field: "reason" });
   await runInTransaction(db, async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "expense_wait" WHERE "id" = ${id} FOR UPDATE`;
-    const row = await tx.expenseWait.findUnique({ where: { id } });
-    if (!row) throw new SettingsError("待機中の経費が見つかりません。画面を読み込み直してください");
+    const row = await lockExpenseWait(tx, id);
     if (row.status === "cancelled") return;
     if (row.status !== "waiting")
       throw new SettingsError("照合済みの経費は、取引の画面で取消してください");
-    const updated = await tx.expenseWait.update({
-      where: { id },
-      data: { status: "cancelled", cancelledAt: new Date(), cancelReason: cleanReason },
-    });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "expense_wait.cancel",
-      entity: "expense_wait",
-      entityId: id,
-      before: snapshot(row),
-      after: snapshot(updated),
-      reason: cleanReason,
-    });
+    await cancelLockedWait(tx, row, cleanReason, options.actor);
   });
+}
+
+type AlternatePayment = "cash" | "owner" | "unpaid" | "employee";
+const METHOD_LABELS: Record<AlternatePayment, string> = {
+  cash: "現金",
+  owner: "役員立替",
+  unpaid: "未払",
+  employee: "社員立替",
+};
+
+type WaitReference = Pick<ExpenseWaitDraft, "id" | "updatedAt">;
+
+async function resolveByPosting<T extends { id: string; no: number }>(
+  db: Db,
+  reference: WaitReference,
+  method: AlternatePayment,
+  date: CalendarDate,
+  dateField: "entryDate" | "spentOn",
+  documentId: string | null,
+  options: { actor: string },
+  post: (tx: Tx, row: ExpenseWait) => Promise<T>,
+): Promise<T> {
+  return runInTransaction(db, async (tx) => {
+    const row = await lockExpenseWait(tx, reference.id);
+    if (row.status !== "waiting") throw new SettingsError(RESOLVED_WAIT);
+    if (row.updatedAt.toISOString() !== reference.updatedAt) {
+      throw new SettingsError("待機中の経費が更新されました。画面を読み込み直してください");
+    }
+    if (date !== fromDbDate(row.spentOn)) {
+      throw new SettingsError(
+        "待機中の経費と同じ利用日で記録してください。入力内容を読み直してください",
+        {
+          field: dateField,
+        },
+      );
+    }
+    if (row.documentId && documentId !== row.documentId) {
+      throw new SettingsError("待機中の経費で選んだ証憑を引き継いでください", {
+        field: "documentId",
+      });
+    }
+    if (documentId && !row.documentId) {
+      // A draft picking up a new document competes with any other wait that selects the same file.
+      await lockAvailableEvidence(tx, documentId);
+      const used = await tx.expenseWait.findFirst({
+        where: { documentId, id: { not: row.id }, status: { in: ["waiting", "matched"] } },
+        select: { id: true },
+      });
+      if (used) {
+        throw new SettingsError("この証憑は別の待機中経費に使われています", {
+          field: "documentId",
+        });
+      }
+    }
+    const entry = await post(tx, row);
+    await cancelLockedWait(
+      tx,
+      row,
+      `支払方法を${METHOD_LABELS[method]}に変更して記録`,
+      options.actor,
+      {
+        id: entry.id,
+        no: entry.no,
+      },
+    );
+    return entry;
+  });
+}
+
+/** Record a waiting expense using a confirmed cash wallet, owner advance or outstanding payable. */
+export async function recordExpenseWait(
+  db: Db,
+  reference: WaitReference,
+  method: Exclude<AlternatePayment, "employee">,
+  input: SimpleEntryFormInput,
+  options: { actor: string },
+) {
+  const data = expenseEntrySchema.parse(input);
+  return resolveByPosting(
+    db,
+    reference,
+    method,
+    data.entryDate,
+    "entryDate",
+    data.documentId,
+    options,
+    async (tx) => {
+      if (method === "unpaid") {
+        if (data.timing !== "later") {
+          throw new SettingsError("未払として記録するには、支払期日と取引先を選んでください", {
+            field: "dueDate",
+          });
+        }
+      } else {
+        const wallet =
+          data.counterpart?.kind === "wallet"
+            ? await tx.wallet.findUnique({
+                where: { id: data.counterpart.walletId },
+                select: { kind: true, isActive: true },
+              })
+            : null;
+        if (wallet?.kind !== method || !wallet.isActive) {
+          throw new SettingsError("選んだ支払方法に合う有効な口座を使ってください", {
+            field: "counterpart",
+          });
+        }
+      }
+      return postSimpleEntry(tx, input, options);
+    },
+  );
+}
+
+/** Preserve the waiting expense's breakdown and tags in the existing employee claim accrual. */
+export async function submitExpenseClaimForWait(
+  db: Db,
+  reference: WaitReference,
+  input: ExpenseClaimSubmitInput,
+  options: { actor: string },
+) {
+  const data = expenseClaimSubmitSchema.parse(input);
+  return resolveByPosting(
+    db,
+    reference,
+    "employee",
+    data.spentOn,
+    "spentOn",
+    data.documentId,
+    options,
+    async (tx, row) => {
+      const { detailLines, memoTagIds } = expenseEntrySchema.parse(row.formData);
+      const { entry } = await submitExpenseClaim(tx, input, options, { detailLines, memoTagIds });
+      return entry;
+    },
+  );
 }
 
 /** The five-second undo after matching: reverse the entry and return the line and wait to pending. */
