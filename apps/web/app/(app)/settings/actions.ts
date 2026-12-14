@@ -22,6 +22,7 @@ import {
   updateAccount,
   updateCompany,
   updateFiscalYear,
+  updateInvoiceBuildingName,
   updateMemoTag,
   updatePartner,
   updateSegment,
@@ -76,6 +77,15 @@ export async function saveCompanyAction(
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   return write(async () => updateCompany(prisma(), formInput(formData), await by()), nothing);
+}
+
+export async function saveInvoiceBuildingNameAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => updateInvoiceBuildingName(prisma(), formInput(formData), await by()),
+    nothing,
+  );
 }
 
 // 会計期間 -------------------------------------------------------------------

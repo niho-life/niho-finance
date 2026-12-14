@@ -134,6 +134,7 @@ export interface CompanySettings {
   nameKana: string | null;
   representative: string | null;
   address: string | null;
+  invoiceBuildingName: string | null;
   foundedOn: CalendarDate;
   /** 決算月 (stored as the first month of the fiscal year). */
   fiscalYearEndMonth: number;
@@ -149,6 +150,7 @@ function toCompanySettings(row: Company): CompanySettings {
     nameKana: row.nameKana,
     representative: row.representative,
     address: row.address,
+    invoiceBuildingName: row.invoiceBuildingName,
     foundedOn: fromDbDate(row.foundedOn),
     fiscalYearEndMonth: fiscalYearEndMonthFromStartMonth(row.fiscalYearStartMonth),
     corporateNumber: row.corporateNumber,

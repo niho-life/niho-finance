@@ -6,10 +6,11 @@ import { db } from "@/lib/data";
 import { toCompanyFormValues } from "@/lib/form-values";
 import { FirstMonthGuideSetting } from "@/app/(app)/_components/first-month-guide-setting";
 import { saveCompanyAction } from "../actions";
+import { InvoiceBuildingNameForm } from "./invoice-building-name-form";
 
 export const metadata: Metadata = { title: "事業所" };
 
-/** 設定 › 事業所: one form (10 §4.1). */
+/** 設定 › 事業所: company details and the line printed beneath the issuer's address (10 §4.1). */
 export default async function CompanySettingsPage() {
   const prisma = await db();
   const company = await getCompany(prisma);
@@ -29,6 +30,12 @@ export default async function CompanySettingsPage() {
           showRegisteredOn
           savedMessage="事業所を保存しました"
         />
+        <div className="mt-5 border-t border-border pt-5">
+          <InvoiceBuildingNameForm
+            key={company?.invoiceBuildingName}
+            initial={company?.invoiceBuildingName ?? null}
+          />
+        </div>
       </section>
       <FirstMonthGuideSetting />
     </>

@@ -6,7 +6,6 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { BankAccountForm } from "../_components/bank-account-form";
-import { InvoiceBuildingNameForm } from "../_components/invoice-building-name-form";
 import { InvoiceSealForm } from "../_components/invoice-seal-form";
 
 export const metadata: Metadata = { title: "請求の設定" };
@@ -45,6 +44,7 @@ export default async function InvoiceSettingsPage() {
           <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-border pt-3 text-[14px] md:grid-cols-[120px_minmax(0,1fr)]">
             <Item label="商号">{issuer.name}</Item>
             <Item label="住所">{issuer.address ?? "—"}</Item>
+            <Item label="建物名・部署名">{issuer.buildingName ?? "—"}</Item>
             <Item label="代表者">{issuer.representative ?? "—"}</Item>
             <Item label="登録番号">
               {issuer.invoiceRegistrationNumber ?? "なし（区分記載請求書として発行します）"}
@@ -56,9 +56,6 @@ export default async function InvoiceSettingsPage() {
             事業所がまだ登録されていません。設定 › 事業所 で登録してください
           </p>
         )}
-        {issuer ? (
-          <InvoiceBuildingNameForm key={issuer.buildingName} initial={issuer.buildingName} />
-        ) : null}
         {issuer ? <InvoiceSealForm initial={issuer.sealImage} /> : null}
       </section>
       <section aria-labelledby="bank-account">
