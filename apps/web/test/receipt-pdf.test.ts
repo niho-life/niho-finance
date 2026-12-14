@@ -121,9 +121,7 @@ it("normalizes and embeds a PNG seal in invoices and receipts", async () => {
 
 describe("receipt PDF (18 §15.2)", () => {
   it("draws a receipt in force and a void one", async () => {
-    const bytes = await renderReceiptPdf(receiptData(), {
-      exportedAt: new Date("2026-12-15T03:00:00Z"),
-    });
+    const bytes = await renderReceiptPdf(receiptData());
     expect(header(bytes)).toBe("%PDF-");
     expect(bytes.byteLength).toBeGreaterThan(2_000);
 
