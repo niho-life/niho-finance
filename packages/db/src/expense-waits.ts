@@ -360,14 +360,15 @@ export async function saveExpenseWait(
             createdBy: options.actor,
           },
         });
-    if (!previous || JSON.stringify(before) !== JSON.stringify(snapshot(row))) {
+    const after = snapshot(row);
+    if (!previous || JSON.stringify(toAuditJson(before)) !== JSON.stringify(toAuditJson(after))) {
       await appendAuditLog(tx, {
         actor: options.actor,
         action: previous ? "expense_wait.update" : "expense_wait.save",
         entity: "expense_wait",
         entityId: row.id,
         ...(before ? { before } : {}),
-        after: snapshot(row),
+        after,
       });
     }
     return { id: row.id, status: "waiting" };
