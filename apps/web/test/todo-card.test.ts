@@ -8,6 +8,7 @@ describe("home todo summary", () => {
     const rows: TodoRow[] = [
       {
         key: "deadline-later",
+        count: 1,
         badge: "12/20",
         tone: "date",
         label: "届出 B",
@@ -16,6 +17,7 @@ describe("home todo summary", () => {
       },
       {
         key: "pending-statements",
+        count: 3,
         badge: "3",
         tone: "count",
         label: "未処理の明細",
@@ -23,6 +25,7 @@ describe("home todo summary", () => {
       },
       {
         key: "deadline-sooner",
+        count: 1,
         badge: "12/18",
         tone: "date",
         label: "届出 A",
@@ -39,5 +42,37 @@ describe("home todo summary", () => {
     expect(html).toContain("期限の近い項目");
     expect(html.indexOf("2026/12/18")).toBeLessThan(html.indexOf("2026/12/20"));
     expect(html).toContain("未処理の明細");
+    expect((html.match(/2026\/12\/18/g) ?? []).length).toBe(1);
+  });
+
+  it("uses numeric counts and keeps the summary compact for many deadlines", () => {
+    const rows: TodoRow[] = [
+      {
+        key: "pending-statements",
+        count: 1_100,
+        badge: "1,100",
+        tone: "count",
+        label: "未処理の明細",
+        href: null,
+      },
+      ...[18, 19, 20, 21].map((day) => ({
+        key: `deadline-${day}`,
+        count: 1,
+        badge: `12/${day}`,
+        tone: "date" as const,
+        label: `届出 ${day}`,
+        href: "/calendar",
+        dueDate: `2026-12-${day}` as const,
+      })),
+    ];
+    const html = renderToStaticMarkup(
+      createElement(TodoCard, { title: "要対応", summary: true, rows }),
+    );
+
+    expect(html).toContain("1,104 件");
+    expect(html).toContain("1,100");
+    expect(html).toContain("ほか 1 件");
+    expect(html).not.toContain("NaN");
+    expect((html.match(/届出 18/g) ?? []).length).toBe(1);
   });
 });

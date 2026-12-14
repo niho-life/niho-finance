@@ -9,6 +9,7 @@ describe("screen labels", () => {
     const account = { code: "5330", name: "消耗品費", isActive: true };
     expect(accountLabel(account)).toBe("消耗品費");
     expect(accountLabel({ ...account, isActive: false })).toBe("消耗品費（無効）");
+    expect(accountLabel(account, [account, { ...account, code: "5340" }])).toBe("消耗品費（5330）");
     expect(displayActor("system")).toBe("自動");
     expect(displayActor("owner@example.test")).toBe("owner@example.test");
   });
@@ -31,7 +32,8 @@ describe("screen labels", () => {
 
     expect(start).toBeGreaterThanOrEqual(0);
     expect(html.slice(0, start)).not.toContain(sha256);
-    expect(details).toContain("詳細情報");
+    expect(details).toContain("保存・読み取り情報");
+    expect(details).toContain("min-h-11");
     expect(details).toContain(sha256);
     expect(details).toContain("doc-example-id");
     expect(details).toContain("reader-example-model");

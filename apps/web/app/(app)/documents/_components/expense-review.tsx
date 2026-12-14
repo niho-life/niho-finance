@@ -17,6 +17,7 @@ export interface ExpenseReviewProps {
   date: string;
   amount: string;
   partner: string;
+  partnerId: string | null;
   lines: Option[];
   accounts: Option[];
   taxes: Option[];
@@ -46,6 +47,7 @@ export function ExpenseReview(props: ExpenseReviewProps) {
         date: props.date,
         amount: props.amount,
         partner: props.partner,
+        partnerId: props.partnerId,
         readAt: props.readAt,
       });
       if (!result.ok) {

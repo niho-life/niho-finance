@@ -102,13 +102,14 @@
 | `records-policy` | 証憑の規程 | 規程の施行日がある（[13 §5](13-documents.md)） | `/settings/documents-policy` |
 | `partners` | 取引先の登録 | 有効な取引先が 1 件以上 | `/settings/partners` |
 
-- 最初の 4 項目を口座・支払元・証憑・経費の順に置き、その後に法定期限と 07 §1 の残りを置く。
+- 最初の 4 項目を口座・支払元・証憑・経費の順に置き、その後に法定期限と 07 §1 の残りを置く。初期状態では最初の 4 項目を見せ、残りの未完了項目は「そのほかの設定 n 件」に折り畳む。最初の未完了手順の CTA を主ボタンにする。
 - 判定は各レーンの読み出しを使い、結果は保存しない（描画のたびに導出）: 有効な `Wallet` の種類、無効でない領収書（`Document.kind = receipt`）の件数、費用科目を含む posted `JournalEntry` の有無、取込は `ImportBatch` の件数（取込の履歴 `listImportBatches` は Stripe と失敗した同期も含むため）、`listImportableWallets`（`stripe.connected`）、`countActiveRecurringItems`、`getRecordsPolicy().effectiveOn`、`listPartners`（有効）、`listCalendarItems`（第 1 期の `founding.*`）。
 - 各行: 項目の文・一行の説明・入口のリンク（結果の動詞: 「期限を見る」「取り込む」「接続する」「登録する」「定める」）と「済みにする」（ghost・sm）。手動の「済みにする」は、自動の判定が当てはまらない会社のため（Stripe を使わない、取引先がまだない、届出を出したが期限を完了にしていない など）。お金の動かない、すぐ戻せる操作なので確認ダイアログは出さない。
 - 届出の行の下に、未完了の `founding.*` の期限を近い順に最大 3 件（内容・期限の日付・状態の文〔[24 §1](24-calendar.md) の表〕。各行が `/closing?tab=deadlines`）。ほかにあれば「ほか n 件」。期限がまだない（会社を作った日の毎朝の同期の前）ときは「期限は毎朝 9 時の同期で作られます」。期限の完了は期限の画面で行う。
 - 見出しは「はじめの手順」、meta に「10 項目中 n 項目済み」。済んでいない項目だけを並べ、済んだ項目は下の「済み n 件を表示」で開く（無効の行の畳み方と同じ。§2）。開いた中で、手動で済みにした項目には「未了に戻す」（ghost・sm）。自動で済みの項目は戻せない（条件を満たしているため）。
 - 全部済むとカードは出ない。設定 › 事業所 の「はじめの手順」（§4.1）の「ホームに表示する」で、全部済んだ後も出せる。そのときは全項目を済みで並べ、「閉じる」で元に戻す。
-- 畳む: 見出しの右の「畳む」/「開く」（`aria-expanded`）。通常時の既定は開く。初期状態（有効な口座が 0 件、または登録済みの仕訳が 0 件）では常に開き、畳む操作を出さない。通常時に畳んだかどうかは端末ごとに覚える（`localStorage` のキー `niho-finance:first-month-guide`。読めない環境では毎回開く）。畳んだときは見出しと meta だけ。320px で項目の文と入口が欠けない。
+- 畳む: 見出しの右の「畳む」/「開く」（`aria-expanded`）。通常時の既定は開く。初期状態（有効な口座が 0 件、または posted 仕訳が 0 件）では未完了手順がある間は常に開き、畳む操作を出さない。全部済んだ後は初期状態でも固定表示しない。通常時に畳んだかどうかは端末ごとに覚える（`localStorage` のキー `niho-finance:first-month-guide`。読めない環境では毎回開く）。畳んだときは見出しと meta だけ。320px で項目の文と入口が欠けない。
+- 既存の会社にも新しい手順を現在の帳簿から適用する。新しい手順が未完了ならガイドが再表示される。会社ごとのデータ移行は行わず、手動チェックと自動判定はそのまま使う。
 - 保存: `Company.setupGuide`（jsonb `setup_guide`）に `{ checked: { <キー>: { at, by } }, shownAt: string | null }`。書き込みは 1 トランザクション（事業所の行のロック → 読む → 変える → 監査ログ）。監査ログは事業所の行に `setup.guide_check` / `setup.guide_uncheck` / `setup.guide_show` / `setup.guide_close`（before / after は `setupGuide`）で、監査ログの画面の絞り込み「初期設定」（`setup.*`）に入る。すでにその状態なら何も書かない。知らないキーは `SettingsError`。
 - 層: `packages/db/src/first-month.ts`（`loadFirstMonthGuide(db, today)` と書き込み 4 つ）、`apps/web/app/(app)/_components/first-month-guide.tsx`（ホームのカード。Server Component と、畳むためのクライアント部品）。ホームへの差し込みは 1 行。
 

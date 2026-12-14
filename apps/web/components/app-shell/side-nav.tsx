@@ -40,7 +40,7 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
 /**
  * The navigation of PC and tablets (10 §1): the 4 groups, then 設定 at the bottom. The group names
  * are shown from 1024px; in the rail a thin line separates the groups, and the name stays as the
- * list's name for screen readers. Only this part scrolls when the window is short. 閲覧 sees 報告
+ * list's name for screen readers. Only this part scrolls when the window is short. 閲覧 sees 会計帳簿
  * and 書き出し only, without groups (23 §3.4).
  */
 export function SideNav({ viewer = false }: { viewer?: boolean }) {

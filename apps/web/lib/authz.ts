@@ -168,7 +168,7 @@ export async function authorizeRoute(
 // Screens (proxy.ts, 23 §3.3)
 // ---------------------------------------------------------------------------
 
-/** What 閲覧 may open: 報告, the exports of the books, and the page that says no. */
+/** What 閲覧 may open: 会計帳簿, the exports of the books, and the page that says no. */
 const VIEWER_PATHS = ["/reports", "/settings/export", "/forbidden"] as const;
 
 /** True for `/reports`, `/settings/export` and `/forbidden`, and the pages under them. */
@@ -203,7 +203,7 @@ function wantsNoPage(request: ProxyRequest): boolean {
 
 /**
  * The proxy's decision (pure, 23 §3.3): `user` is `null` when the actor could not be verified.
- * 未登録 and 閲覧 outside their pages see `/forbidden`; 閲覧's `/` goes to 報告; Server Actions and
+ * 未登録 and 閲覧 outside their pages see `/forbidden`; 閲覧's `/` goes to 会計帳簿; Server Actions and
  * the APIs get a bare 403 (401 unverified). 管理者・経理・最初の管理者 go through.
  */
 export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): ProxyDecision {
