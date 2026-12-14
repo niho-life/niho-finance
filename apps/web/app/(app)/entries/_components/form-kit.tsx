@@ -1,6 +1,6 @@
 "use client";
 
-import type { EntryFormFiscalYear, EntryFormOptions } from "@niho-finance/db";
+import type { EntryFormAccount, EntryFormFiscalYear, EntryFormOptions } from "@niho-finance/db";
 import {
   displayDate,
   isCalendarDate,
@@ -8,7 +8,7 @@ import {
   type CalendarDate,
   type TaxDirection,
 } from "@niho-finance/ledger";
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input } from "@/components/ui/form";
 
@@ -199,6 +199,124 @@ export function ChoiceOptions({
   );
 }
 
+/** Expense accounts are the default; other usable kinds stay available under Details. */
+export function AccountAutocomplete({
+  id,
+  accounts,
+  value,
+  recent = [],
+  error,
+  onChange,
+}: {
+  id: string;
+  accounts: readonly EntryFormAccount[];
+  value: string;
+  recent?: readonly string[];
+  error?: string | undefined;
+  onChange: (id: string) => void;
+}) {
+  const selected = accounts.find((account) => account.id === value);
+  const [queryState, setQueryState] = useState({ accountId: value, text: selected?.name ?? "" });
+  const query = queryState.accountId === value ? queryState.text : (selected?.name ?? "");
+  const expenses = accounts.filter((account) => account.kind === "expense");
+  const otherAccounts = accounts.filter((account) => account.kind !== "expense");
+  const filter = (rows: readonly EntryFormAccount[]) => {
+    const needle = query.normalize("NFKC").trim().toLocaleLowerCase("ja");
+    return needle
+      ? rows.filter((account) =>
+          `${account.name} ${account.note ?? ""}`
+            .normalize("NFKC")
+            .toLocaleLowerCase("ja")
+            .includes(needle),
+        )
+      : rows;
+  };
+  const recentAccounts = useMemo(() => {
+    const byId = new Map(accounts.map((account) => [account.id, account]));
+    return recent.flatMap((accountId) => {
+      const account = byId.get(accountId);
+      return account ? [account] : [];
+    });
+  }, [accounts, recent]);
+
+  function choose(account: EntryFormAccount) {
+    onChange(account.id);
+    setQueryState({ accountId: account.id, text: account.name });
+  }
+
+  const options = (rows: readonly EntryFormAccount[]) =>
+    filter(rows).map((account) => (
+      <li key={account.id}>
+        <button
+          type="button"
+          role="option"
+          aria-selected={account.id === value}
+          className="flex min-h-10 w-full flex-col items-start rounded-md px-3 py-2 text-left text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary"
+          onClick={() => choose(account)}
+        >
+          <span>{account.name}</span>
+          {account.note ? <span className="text-[11px] text-muted">{account.note}</span> : null}
+        </button>
+      </li>
+    ));
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Input
+        id={id}
+        value={query}
+        aria-autocomplete="list"
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onChange={(event) => {
+          setQueryState({ accountId: "", text: event.currentTarget.value });
+          onChange("");
+        }}
+        placeholder="科目名・使い道で検索"
+      />
+      {recentAccounts.length ? (
+        <div className="flex flex-wrap gap-1.5" aria-label="最近使った科目">
+          {recentAccounts.map((account) => (
+            <button
+              key={account.id}
+              type="button"
+              className={`min-h-8 rounded-full border px-3 text-[12px] font-semibold ${account.id === value ? "border-text bg-track" : "border-border hover:border-border-2"}`}
+              onClick={() => choose(account)}
+            >
+              {account.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <ul
+        role="listbox"
+        aria-label="費用科目"
+        className="max-h-48 overflow-auto rounded-lg border border-border p-1"
+      >
+        {options(expenses).length ? (
+          options(expenses)
+        ) : (
+          <li className="px-3 py-2 text-xs text-muted">一致する費用科目はありません</li>
+        )}
+      </ul>
+      {otherAccounts.length ? (
+        <details className="text-[12px]">
+          <summary className="cursor-pointer font-semibold text-muted">
+            資産・負債の科目を表示
+          </summary>
+          <ul
+            role="listbox"
+            aria-label="資産・負債科目"
+            className="mt-1 max-h-48 overflow-auto rounded-lg border border-border p-1"
+          >
+            {options(otherAccounts)}
+          </ul>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * 「登録して開く」 and 「続けて登録」 of a new entry (11 §4.5). Both register. 続けて登録 is the
  * form's submit, marked for `entryFormKeyDown` (Cmd+Enter, Enter in the last field), and stays on
@@ -209,23 +327,27 @@ export function EntryFormActions({
   disabled = false,
   divider = true,
   onOpen,
+  openLabel = "登録して開く",
+  continueLabel = "続けて登録",
 }: {
   pending: boolean;
   /** Both buttons off (a 伝票 whose totals differ). */
   disabled?: boolean;
   divider?: boolean;
   onOpen: () => void;
+  openLabel?: string;
+  continueLabel?: string;
 }) {
   return (
     <div
       className={`flex flex-wrap justify-end gap-2 ${divider ? "border-t border-border pt-4" : ""}`}
     >
       <Button onClick={onOpen} disabled={pending || disabled}>
-        登録して開く
+        {openLabel}
       </Button>
       {/* `data-entry-continue`: CONTINUE_ATTRIBUTE of entry-keys.ts. */}
       <Button type="submit" variant="primary" disabled={pending || disabled} data-entry-continue="">
-        {pending ? "登録中…" : "続けて登録"}
+        {pending ? "登録中…" : continueLabel}
       </Button>
     </div>
   );

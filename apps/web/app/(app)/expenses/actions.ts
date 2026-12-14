@@ -2,15 +2,22 @@
 
 import {
   cancelExpensePayment,
+  getDocumentDetail,
   getPrismaClient,
   loadExpensePaymentCandidates,
   payExpenseClaims,
+  SettingsError,
   submitExpenseClaim,
   voidExpenseClaim,
   type ExpenseClaimSubmitInput,
   type ExpensePaymentInput,
 } from "@niho-finance/db";
-import { isCalendarDate, parseYenInput, type CalendarDate } from "@niho-finance/ledger";
+import {
+  DOCUMENT_KIND_LABELS,
+  isCalendarDate,
+  parseYenInput,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
@@ -47,6 +54,45 @@ export interface PostedExpenseEntry {
   /** The entry's id (取引の詳細) and number. */
   entryId: string;
   entryNo: number;
+}
+
+export interface ExpenseEvidenceSelection {
+  id: string;
+  title: string;
+  mime: string;
+  byteSize: number;
+  txnDate: CalendarDate | null;
+  amount: string | null;
+  partnerId: string | null;
+  partnerName: string | null;
+  description: string | null;
+  registrationNumberPresent: boolean | null;
+}
+
+/** Safe preview and OCR fields for an evidence file selected on the expense form. */
+export async function loadExpenseEvidenceAction(
+  id: string,
+): Promise<ActionResult<ExpenseEvidenceSelection>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    const document = await getDocumentDetail(prisma(), parseId(id));
+    if (!document || document.status === "voided") {
+      throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
+    }
+    return {
+      id: document.id,
+      title: document.originalName ?? DOCUMENT_KIND_LABELS[document.kind],
+      mime: document.mime,
+      byteSize: document.byteSize,
+      txnDate: document.txnDate,
+      amount: document.amount?.toString() ?? null,
+      partnerId: document.partnerId,
+      partnerName: document.displayPartnerName,
+      description: document.note,
+      registrationNumberPresent: document.invoiceRegistrationNumber ? true : null,
+    };
+  });
 }
 
 /** 提出 (23 §6): the accrual entry is posted on 利用日. */

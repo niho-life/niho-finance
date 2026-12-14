@@ -121,6 +121,9 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
   const path = url.pathname;
 
   if (path === "/actions") {
+    if (url.searchParams.get("tab") === "waiting") {
+      return target(url, "/expenses/waiting");
+    }
     if (url.searchParams.get("source") === "documents") {
       const result = target(url, "/documents");
       result.searchParams.delete("source");

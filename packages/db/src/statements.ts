@@ -107,6 +107,7 @@ export type StatementErrorCode =
   | "WALLET_INACTIVE"
   | "ZERO_AMOUNT"
   | "CANDIDATE_MISMATCH"
+  | "EXPENSE_WAIT"
   /** The line paid an invoice (請求, #16): it is reopened by cancelling that payment there. */
   | "INVOICE_PAYMENT"
   /** The line paid 立替精算 (#21): it is reopened by cancelling that payment there. */
@@ -130,6 +131,11 @@ const NOT_FOUND = "明細が見つかりません。画面を読み込み直し�
 const NOT_PENDING = "この明細は処理済みです。画面を読み込み直してください";
 const ZERO_AMOUNT = "金額が 0 円の明細は無視だけできます";
 const CANDIDATE_MISMATCH = "相手の明細と金額か日付が合いません。候補から選び直してください";
+export const EXPENSE_WAIT_MATCH_DAYS = 3;
+
+function normalizedExpensePartner(value: string | null): string {
+  return (value ?? "").normalize("NFKC").trim().replace(/\s+/gu, " ");
+}
 
 // ---------------------------------------------------------------------------
 // Shared: rows, locks and the ledger context
@@ -492,6 +498,30 @@ async function registerInTransaction(
   assertPending(row);
   assertWalletActive(row);
   assertNonZero(row);
+  const date = fromDbDate(row.txnDate);
+  const possibleWaits = await tx.expenseWait.findMany({
+    where: {
+      status: "waiting",
+      walletId: row.walletId,
+      amount: -row.amount,
+      spentOn: {
+        gte: toDbDate(addDays(date, -EXPENSE_WAIT_MATCH_DAYS)),
+        lte: toDbDate(addDays(date, EXPENSE_WAIT_MATCH_DAYS)),
+      },
+    },
+    select: { id: true, partnerName: true },
+  });
+  const matchingWait = possibleWaits.find((wait) => {
+    const waitPartner = normalizedExpensePartner(wait.partnerName);
+    const statementPartner = normalizedExpensePartner(row.counterpartyRaw);
+    return !waitPartner || !statementPartner || waitPartner === statementPartner;
+  });
+  if (matchingWait) {
+    throw new StatementError(
+      "EXPENSE_WAIT",
+      "この明細に合う待機中の経費があります。要対応 › 待機中で候補を確認してください",
+    );
+  }
   const size = abs(row.amount);
   const lines = data.lines.map((line, index) => {
     if (line.amount !== null) return { ...line, amount: line.amount };

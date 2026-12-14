@@ -522,6 +522,7 @@ model Partner {
   expenseClaims      ExpenseClaim[]
 
   manualOpenTrades ManualOpenTrade[]
+  expenseWaits     ExpenseWait[]
 
   @@map("partner")
 }
@@ -590,6 +591,7 @@ model Wallet {
   recurringItems         RecurringItem[]     @relation("RecurringItemWallet")
   recurringTransferItems RecurringItem[]     @relation("RecurringItemTransferWallet")
   expensePayments        ExpensePayment[]
+  expenseWaits           ExpenseWait[]
   payables               Document[]          @relation("PayableWallet")
 
   @@map("wallet")
@@ -685,6 +687,7 @@ model WalletTransaction {
   nihoAppRecord   NihoAppRecord?
   rule            Rule?            @relation(fields: [ruleId], references: [id])
   expensePayments ExpensePayment[]
+  expenseWait     ExpenseWait?
 
   manualTradeSettlements ManualOpenTradeSettlement[]
 
@@ -814,6 +817,7 @@ model JournalEntry {
   expenseClaims           ExpenseClaim[]      @relation("ExpenseClaimEntry")
   expenseClaimReversals   ExpenseClaim[]      @relation("ExpenseClaimReversal")
   expensePayments         ExpensePayment[]    @relation("ExpensePaymentEntry")
+  expenseWait             ExpenseWait?
   expensePaymentReversals ExpensePayment[]    @relation("ExpensePaymentReversal")
   payables                Document[]          @relation("PayableEntry")
   payrollYearEnds         PayrollYearEnd[]    @relation("PayrollYearEndSettlement")
@@ -978,6 +982,7 @@ model Document {
   invoicePdfs      Invoice[]
   receiptPdfs      Receipt[]
   expenseClaims    ExpenseClaim[]
+  expenseWaits     ExpenseWait[]
   emailReception   DocumentEmail?
   emailAttachments DocumentEmailAttachment[]
 
@@ -1436,6 +1441,14 @@ enum ExpenseClaimStatus {
   @@map("expense_claim_status")
 }
 
+enum ExpenseWaitStatus {
+  waiting
+  matched
+  cancelled
+
+  @@map("expense_wait_status")
+}
+
 /// One receipt a user paid for the company. Submitting posts 科目 / 未払金〔立替精算〕 on the day it
 /// was spent; paying posts 未払金〔立替精算〕 / 口座 (ExpensePayment). Never deleted: a claim is voided
 /// with a reversal (DB trigger); after the submission only the state columns change.
@@ -1517,6 +1530,43 @@ model ExpensePayment {
   @@index([claimantId])
   @@index([journalEntryId])
   @@map("expense_payment")
+}
+
+/// An unposted company-card/bank expense saved until its statement arrives. No journal or payable
+/// exists while `waiting`; selecting a matching line posts one entry and links both records.
+model ExpenseWait {
+  id                  String            @id
+  /// Idempotency key of the first save or match request.
+  requestId           String            @unique @map("request_id")
+  walletId            String            @map("wallet_id")
+  spentOn             DateTime          @map("spent_on") @db.Date
+  /// Whole yen, the total represented by `formData`.
+  amount              BigInt
+  partnerId           String?           @map("partner_id")
+  partnerName         String?           @map("partner_name")
+  description         String
+  /// Validated, string-valued simple expense form fields, including split lines and tags.
+  formData            Json              @map("form_data")
+  documentId          String?           @map("document_id")
+  status              ExpenseWaitStatus @default(waiting)
+  walletTransactionId String?           @unique @map("wallet_transaction_id")
+  journalEntryId      String?           @unique @map("journal_entry_id")
+  matchedAt           DateTime?         @map("matched_at") @db.Timestamptz(6)
+  cancelledAt         DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason        String?           @map("cancel_reason")
+  createdBy           String            @map("created_by")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  wallet            Wallet             @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  partner           Partner?           @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document          Document?          @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  walletTransaction WalletTransaction? @relation(fields: [walletTransactionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journalEntry      JournalEntry?      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([status, walletId, spentOn])
+  @@index([documentId])
+  @@map("expense_wait")
 }
 
 // ---------------------------------------------------------------------------

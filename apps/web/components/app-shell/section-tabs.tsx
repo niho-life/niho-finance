@@ -13,6 +13,7 @@ const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
         label: "証憑",
         href: "/actions?tab=record&source=documents",
       },
+      { key: "waiting", label: "待機中", href: "/actions?tab=waiting" },
     ],
   },
   books: {
