@@ -109,6 +109,51 @@ describe("sendMail", () => {
       expect.objectContaining({ host: "smtp.example.com", port: 465, secure: true }),
     );
   });
+
+  it.each([
+    [{ code: "EAUTH", command: "AUTH PLAIN" }, "smtp_rejected"],
+    [{ code: "EMESSAGE", command: "DATA", responseCode: 554 }, "smtp_rejected"],
+    [{ code: "ETIMEDOUT", command: "DATA" }, "smtp_unknown"],
+    [{ code: "ECONNECTION", command: "DATA" }, "smtp_unknown"],
+  ])("classifies only definite SMTP refusals when delivery is tracked", async (details, reason) => {
+    createTransport.mockReturnValue({
+      sendMail: vi.fn().mockRejectedValue(Object.assign(new Error("SMTP diagnostic"), details)),
+      close: vi.fn(),
+    });
+    await expect(
+      sendMail(
+        { subject: "s", text: "t", trackDelivery: true },
+        {
+          ...BASE,
+          NIHO_FINANCE_MAIL: "smtp",
+        },
+      ),
+    ).resolves.toEqual({
+      ok: false,
+      error: "メールの送付結果を確認してください",
+      deliveryFailure: reason,
+    });
+  });
+
+  it("treats partial delivery as uncertain so accepted recipients are not mailed twice", async () => {
+    createTransport.mockReturnValue({
+      sendMail: vi.fn().mockResolvedValue({
+        accepted: ["accepted@example.com"],
+        rejected: ["refused@example.com"],
+      }),
+      close: vi.fn(),
+    });
+    const result = await sendMail(
+      {
+        to: ["accepted@example.com", "refused@example.com"],
+        subject: "s",
+        text: "t",
+        trackDelivery: true,
+      },
+      { ...BASE, NIHO_FINANCE_MAIL: "smtp" },
+    );
+    expect(result).toMatchObject({ ok: false, deliveryFailure: "smtp_unknown" });
+  });
 });
 
 describe("checkMail", () => {

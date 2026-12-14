@@ -14,6 +14,7 @@ export interface SmtpMessage {
   subject: string;
   text: string;
   attachments: MailAttachment[];
+  trackDelivery?: boolean;
 }
 
 /** TLS from the start on 465, STARTTLS required on other ports; bounded waits. */
@@ -48,6 +49,9 @@ export async function sendSmtp(
         ...(attachment.contentType ? { contentType: attachment.contentType } : {}),
       })),
     });
+    if (message.trackDelivery && info.rejected.length > 0) {
+      throw new Error("一部の宛先の送付結果を確認してください");
+    }
     return info.messageId || null;
   } finally {
     transport.close();

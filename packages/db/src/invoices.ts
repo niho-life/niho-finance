@@ -659,7 +659,7 @@ const STATUS_FILTERS: Readonly<Record<InvoiceStatusFilter, readonly InvoiceStatu
   all: null,
 };
 
-function invoicesWhere(filters: InvoiceListFilters): Prisma.InvoiceWhereInput {
+export function invoicesWhere(filters: InvoiceListFilters): Prisma.InvoiceWhereInput {
   const and: Prisma.InvoiceWhereInput[] = [];
   const type = filters.type ?? "invoice";
   if (type !== "all") and.push({ docType: type });
@@ -1025,6 +1025,9 @@ export interface InvoiceDetail {
   /** The number the issue would give now (drafts only; not reserved). */
   plannedNumber: string | null;
   issuedAt: Date | null;
+  mailAttemptKey: Invoice["mailAttemptKey"];
+  mailAttemptStatus: Invoice["mailAttemptStatus"];
+  mailAttemptStartedAt: Invoice["mailAttemptStartedAt"];
   sentAt: Date | null;
   sentTo: string | null;
   voidedAt: Date | null;
@@ -1334,6 +1337,9 @@ export async function getInvoiceDetail(
     checklist,
     plannedNumber,
     issuedAt: row.issuedAt,
+    mailAttemptKey: row.mailAttemptKey,
+    mailAttemptStatus: row.mailAttemptStatus,
+    mailAttemptStartedAt: row.mailAttemptStartedAt,
     sentAt: row.sentAt,
     sentTo: row.sentTo,
     voidedAt: row.voidedAt,
@@ -2260,6 +2266,12 @@ export async function issueInvoice(
         : null;
     if (revisionSource && !canReviseQuote(revisionSource))
       throw new SettingsError(QUOTE_REVISION_BLOCKED);
+    if (
+      revisionSource?.mailAttemptStatus === "processing" ||
+      revisionSource?.mailAttemptStatus === "uncertain"
+    ) {
+      throw new SettingsError("元の見積書のメールの送付結果を確認してから発行してください");
+    }
     const issueDate = fromDbDate(current.issueDate);
     await lockNumbering(tx, docType);
     const fiscalYear = await lockFiscalYearFor(tx, issueDate, "issueDate");
@@ -2413,43 +2425,59 @@ export async function markInvoiceSent(
   const data = invoiceSendSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
-    let status: InvoiceStatus = current.status;
-    switch (current.status) {
-      case "draft":
-        throw new SettingsError("下書きは送付済みにできません。先に発行してください");
-      case "void":
-        throw new SettingsError("無効の書類は送付済みにできません");
-      case "paid":
-        // A paid document is marked sent once by hand; a mail (re)sending is always recorded.
-        if (current.sentAt !== null && data.mailSubject === null) {
-          throw new SettingsError("送付の記録があります。画面を読み込み直してください");
-        }
-        break;
-      case "issued":
-        status = "sent";
-        break;
-      case "sent":
-        break;
+    if (current.mailAttemptStatus === "processing" || current.mailAttemptStatus === "uncertain") {
+      throw new SettingsError("メールの送付結果を先に確認してください");
     }
-    const row = await tx.invoice.update({
-      where: { id },
-      data: { status, sentAt: new Date(), sentTo: data.sentTo },
-    });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "invoice.send",
-      entity: "invoice",
-      entityId: id,
-      before: { status: current.status, sentAt: current.sentAt, sentTo: current.sentTo },
-      after: {
-        status: row.status,
-        sentAt: row.sentAt,
-        sentTo: row.sentTo,
-        ...(data.mailSubject === null ? {} : { mailSubject: data.mailSubject }),
-      },
-    });
-    return toRecord(row);
+    return toRecord(await recordInvoiceSending(tx, current, data, options));
   });
+}
+
+export async function recordInvoiceSending(
+  tx: Tx,
+  current: Invoice,
+  data: { sentTo: string | null; mailSubject: string | null },
+  options: ActorOptions & { completeMailAttempt?: true },
+) {
+  if (current.status === "draft") {
+    throw new SettingsError("下書きは送付済みにできません。先に発行してください");
+  }
+  if (current.status === "void") throw new SettingsError("無効の書類は送付済みにできません");
+  if (
+    current.status === "paid" &&
+    current.sentAt !== null &&
+    data.mailSubject === null &&
+    !options.completeMailAttempt
+  ) {
+    throw new SettingsError("送付の記録があります。画面を読み込み直してください");
+  }
+  const row = await tx.invoice.update({
+    where: { id: current.id },
+    data: {
+      status: current.status === "issued" ? "sent" : current.status,
+      sentAt: new Date(),
+      sentTo: data.sentTo,
+      ...(options.completeMailAttempt
+        ? { mailAttemptStatus: "succeeded", mailAttemptError: null }
+        : {}),
+    },
+  });
+  await appendAuditLog(tx, {
+    actor: options.actor,
+    action: "invoice.send",
+    entity: "invoice",
+    entityId: current.id,
+    before: { status: current.status, sentAt: current.sentAt, sentTo: current.sentTo },
+    after: {
+      status: row.status,
+      sentAt: row.sentAt,
+      sentTo: row.sentTo,
+      ...(data.mailSubject === null ? {} : { mailSubject: data.mailSubject }),
+      ...(options.completeMailAttempt
+        ? { attemptKey: current.mailAttemptKey, attemptStatus: "succeeded" }
+        : {}),
+    },
+  });
+  return row;
 }
 
 /**
@@ -2495,6 +2523,9 @@ export async function voidInvoice(
     }
     if (current.status === "void") {
       throw new SettingsError("この書類はすでに無効です。画面を読み込み直してください");
+    }
+    if (current.mailAttemptStatus === "processing" || current.mailAttemptStatus === "uncertain") {
+      throw new SettingsError("メールの送付結果を確認してから無効にしてください");
     }
     await assertNoReceiptInForce(tx, id);
     const inForce = readPayments(current.payments).filter((payment) => !payment.cancelledAt);

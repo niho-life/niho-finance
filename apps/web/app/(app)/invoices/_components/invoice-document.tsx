@@ -112,6 +112,7 @@ export function InvoiceDocument({
 
   return (
     <article
+      id="invoice-document"
       aria-label={`${typeLabel}の内容`}
       className={`min-w-0 rounded-card border border-border bg-surface px-4 py-6 text-[14px] ${compact ? "" : "md:px-10 md:py-9"}`}
     >

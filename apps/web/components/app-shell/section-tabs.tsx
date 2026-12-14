@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-type Section = "actions" | "books" | "sales" | "expenses" | "closing";
+type Section = "actions" | "books" | "expenses" | "closing";
 type SectionTab = { key: string; label: string; href: string };
 
 const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
@@ -15,13 +15,6 @@ const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
       { key: "statements", label: "明細", href: "/books?tab=statements" },
       { key: "evidence", label: "証憑", href: "/books?tab=evidence" },
       { key: "reports", label: "報告", href: "/books?tab=reports" },
-    ],
-  },
-  sales: {
-    label: "売上・請求の種類",
-    items: [
-      { key: "invoices", label: "請求書・見積書", href: "/sales?tab=invoices" },
-      { key: "receivables", label: "入金待ち", href: "/sales?tab=receivables" },
     ],
   },
   expenses: {

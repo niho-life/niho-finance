@@ -17,6 +17,11 @@ import {
   getInvoiceSettings,
   issueInvoice,
   listInvoices,
+  listSales,
+  reserveInvoiceMail,
+  finishInvoiceMail,
+  resolveInvoiceMailAttempt,
+  issueReceipt,
   loadDepositCandidates,
   loadInvoiceDraftInput,
   loadInvoiceFormOptions,
@@ -1878,5 +1883,191 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(
       (await prisma.walletTransaction.findUniqueOrThrow({ where: { id: bank.id } })).status,
     ).toBe("registered");
+  });
+
+  it("separates sales queues and totals posted receivables without adding bank deposits", async () => {
+    const prefix = "売上キュー専用";
+    const base = { issueDate: "2051-10-01", dueDate: "2051-10-10" };
+    const send = (id: string) =>
+      markInvoiceSent(prisma, id, { sentTo: "test@example.com" }, options);
+    const unpaid = await issued({ ...base, title: `${prefix} 未送付` });
+    const draft = await createInvoiceDraft(
+      prisma,
+      draftInput({ ...base, title: `${prefix} 下書き` }),
+      options,
+    );
+    const dueToday = await issued({ ...base, title: `${prefix} 当日` });
+    await send(dueToday.id);
+    await recordInvoicePayment(
+      prisma,
+      dueToday.id,
+      payment({
+        paidOn: "2051-10-05",
+        amount: "1000",
+        fee: "100",
+      }),
+      options,
+    );
+    const late = await issued({ ...base, dueDate: "2051-10-09", title: `${prefix} 超過` });
+    await send(late.id);
+    const paid = await issued({ ...base, title: `${prefix} 入金済み` });
+    await send(paid.id);
+    await recordInvoicePayment(
+      prisma,
+      paid.id,
+      payment({
+        paidOn: "2051-10-08",
+        amount: String(paid.total),
+      }),
+      options,
+    );
+    const quote = await issued({ ...base, docType: "quote", title: `${prefix} 見積` });
+    await send(quote.id);
+    const delivery = await issued({
+      ...base,
+      docType: "delivery",
+      dueDate: "",
+      title: `${prefix} 納品`,
+    });
+    await send(delivery.id);
+    const voidedEntry = await issued({ ...base, title: `${prefix} 取消仕訳` });
+    await send(voidedEntry.id);
+    await voidJournalEntry(prisma, voidedEntry.journalEntryId ?? "", {
+      reason: "架空取引の訂正",
+      actor,
+    });
+    const receipt = await issueReceipt(
+      prisma,
+      paid.id,
+      {
+        issueDate: "2051-10-08",
+        proviso: `${prefix} 領収`,
+      },
+      { ...options, today: "2051-10-10" },
+    );
+    const manualEntry = await postSimpleEntry(
+      prisma,
+      {
+        type: "income",
+        timing: "later",
+        entryDate: "2051-10-01",
+        dueDate: base.dueDate,
+        amount: "11000",
+        accountId: refs.account("4040"),
+        taxCategoryCode: "sales_10",
+        partnerId,
+        segmentId: refs.segment("contract"),
+        description: `${prefix} 手入力`,
+      },
+      options,
+    );
+    const manual = await prisma.manualOpenTrade.findUniqueOrThrow({
+      where: { journalEntryId: manualEntry.id },
+    });
+    await statementLine(9_999_999n, "2051-10-09");
+    const filters = { today: "2051-10-10", type: "all", q: prefix, page: 1 } as const;
+    const receivable = await listSales(prisma, { ...filters, queue: "receivable" });
+    expect(receivable.rows.map((row) => row.id).sort()).toEqual([dueToday.id, manual.id].sort());
+    expect(receivable.outstanding).toBe(
+      unpaid.total + dueToday.total - 1_100n + late.total + manual.balance,
+    );
+    expect(receivable.counts).toMatchObject({
+      draft: 1,
+      unsent: 1,
+      receivable: 2,
+      overdue: 1,
+      paid: 1,
+    });
+    for (const [queue, expected] of [
+      ["draft", draft.id],
+      ["unsent", unpaid.id],
+      ["overdue", late.id],
+      ["paid", paid.id],
+    ] as const) {
+      expect((await listSales(prisma, { ...filters, queue })).rows.map((row) => row.id)).toEqual([
+        expected,
+      ]);
+    }
+    const onlyReceipts = await listSales(prisma, {
+      ...filters,
+      type: "receipt",
+      from: "2051-10-08",
+      to: "2051-10-08",
+      queue: "all",
+    });
+    expect(onlyReceipts.rows).toMatchObject([{ id: receipt.id, invoiceId: paid.id }]);
+    const byPartner = await listSales(prisma, {
+      ...filters,
+      type: "invoice",
+      q: "架空デザイン",
+      queue: "overdue",
+      from: "2051-10-01",
+      to: "2051-10-01",
+    });
+    expect(byPartner.rows.map((row) => row.id)).toEqual([late.id]);
+  });
+
+  it("serializes simultaneous send requests, blocks uncertain delivery, and audits safe retries", async () => {
+    const invoice = await issued({ title: "送付の競合テスト" });
+    const key = "8f3af271-d764-4947-98e3-fc72a1ecda15";
+    const otherKey = "b76a08bf-092f-4d60-9d95-53ab37a38913";
+    const request = { key, pdfDocumentId: null, review: { mode: "unsent" } } as const;
+    const results = await Promise.all([
+      reserveInvoiceMail(prisma, invoice.id, request, options),
+      reserveInvoiceMail(prisma, invoice.id, request, options),
+    ]);
+    expect(results.sort()).toEqual(["processing", "reserved"]);
+    await expect(
+      markInvoiceSent(prisma, invoice.id, { sentTo: "test@example.com" }, options),
+    ).rejects.toThrow("メールの送付結果");
+    await finishInvoiceMail(
+      prisma,
+      invoice.id,
+      key,
+      { status: "uncertain", error: "record_failed" },
+      options,
+    );
+    expect(
+      await reserveInvoiceMail(prisma, invoice.id, { ...request, key: otherKey }, options),
+    ).toBe("uncertain");
+    await expect(
+      resolveInvoiceMailAttempt(prisma, invoice.id, otherKey, { sent: false }, options),
+    ).rejects.toThrow("送付の状態が変わりました");
+    await resolveInvoiceMailAttempt(prisma, invoice.id, key, { sent: false }, options);
+    expect(
+      await reserveInvoiceMail(prisma, invoice.id, { ...request, key: otherKey }, options),
+    ).toBe("reserved");
+    await finishInvoiceMail(
+      prisma,
+      invoice.id,
+      otherKey,
+      {
+        status: "succeeded",
+        sentTo: "billing@example.com",
+        subject: "発行した書類",
+      },
+      options,
+    );
+    expect(await reserveInvoiceMail(prisma, invoice.id, request, options)).toBe("already_sent");
+    const stored = await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } });
+    expect(stored).toMatchObject({
+      status: "sent",
+      sentTo: "billing@example.com",
+      mailAttemptStatus: "succeeded",
+      mailAttemptError: null,
+    });
+    expect(stored.sentAt).toBeInstanceOf(Date);
+    const history = await loadInvoiceHistory(prisma, invoice.id);
+    const attempts = history.filter((row) => row.action === "invoice.mail_attempt");
+    expect(attempts.map((row) => row.after)).toMatchObject([
+      { status: "processing", error: null },
+      { status: "uncertain", error: "record_failed" },
+      { status: "failed", error: "verified_unsent" },
+      { status: "processing", error: null },
+    ]);
+    expect(history.find((row) => row.action === "invoice.send")?.after).toMatchObject({
+      attemptStatus: "succeeded",
+      mailSubject: "発行した書類",
+    });
   });
 });

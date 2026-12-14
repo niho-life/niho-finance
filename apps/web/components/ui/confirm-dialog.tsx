@@ -15,6 +15,7 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
   variant?: "default" | "danger";
   pending?: boolean;
+  confirmDisabled?: boolean;
   /** An error from the last attempt, shown in the dialog. */
   error?: string | null;
 }
@@ -34,6 +35,7 @@ export function ConfirmDialog({
   onCancel,
   variant = "default",
   pending = false,
+  confirmDisabled = false,
   error,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -74,7 +76,7 @@ export function ConfirmDialog({
             <Button
               variant={variant === "danger" ? "danger" : "primary"}
               onClick={onConfirm}
-              disabled={pending}
+              disabled={pending || confirmDisabled}
             >
               {pending ? "処理中…" : confirmLabel}
             </Button>

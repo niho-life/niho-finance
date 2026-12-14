@@ -1,0 +1,183 @@
+"use client";
+
+import { useState, useTransition, type FormEvent } from "react";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { FormField, Input, Textarea } from "@/components/ui/form";
+import type { ActionError } from "@/lib/action-types";
+import type { InvoiceMailOutcome } from "../../invoices/_lib/mail";
+import type { InvoiceMailDraft } from "../../invoices/_lib/mail-draft";
+import { sendSaleMailAction } from "./actions";
+
+export interface SaleMailReviewRow {
+  id: string;
+  label: string;
+  detailHref: string | null;
+  mail: (InvoiceMailDraft & { filename: string; pdfDocumentId: string | null }) | null;
+  outcome: InvoiceMailOutcome | null;
+}
+
+type Result =
+  InvoiceMailOutcome | { status: "sending" } | { status: "invalid"; error: ActionError };
+
+function resultLabel(result: Result): string {
+  switch (result.status) {
+    case "sending":
+      return "送付中";
+    case "sent":
+      return "送付しました";
+    case "already_sent":
+      return "送付済み";
+    case "processing":
+      return "送付処理中";
+    case "uncertain":
+      return "結果確認中。詳細で送付結果を確認してください";
+    case "unavailable":
+      return "一覧を読み込み直して書類の状態を確認してください";
+    case "logged":
+      return "開発設定のため、ログに記録しました";
+    case "retryable":
+      return result.message;
+    case "invalid":
+      return result.error.error;
+  }
+}
+
+export function SendReview({ rows, back }: { rows: SaleMailReviewRow[]; back: string }) {
+  const [results, setResults] = useState<Record<string, Result>>({});
+  const [pending, startTransition] = useTransition();
+  const eligible = rows.filter((row) => {
+    // The stored results from this confirmation take precedence over refreshed page data.
+    const result = results[row.id] ?? row.outcome;
+    return row.mail && (!result || ["retryable", "invalid", "logged"].includes(result.status));
+  });
+
+  function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const form = new FormData(event.currentTarget);
+    startTransition(async () => {
+      for (const row of eligible) {
+        if (!row.mail) continue;
+        setResults((state) => ({ ...state, [row.id]: { status: "sending" } }));
+        try {
+          const result = await sendSaleMailAction({
+            id: row.id,
+            key: crypto.randomUUID(),
+            pdfDocumentId: row.mail.pdfDocumentId,
+            mail: {
+              to: form.get(`${row.id}-to`),
+              subject: form.get(`${row.id}-subject`),
+              text: form.get(`${row.id}-text`),
+            },
+          });
+          setResults((state) => ({
+            ...state,
+            [row.id]: result.ok ? result.data : { status: "invalid", error: result },
+          }));
+        } catch {
+          setResults((state) => ({ ...state, [row.id]: { status: "uncertain" } }));
+        }
+      }
+    });
+  }
+
+  return (
+    <form onSubmit={send} noValidate>
+      <div className="space-y-3">
+        {rows.map((row) => {
+          const result = results[row.id] ?? row.outcome;
+          const editable = eligible.includes(row);
+          const errors = result?.status === "invalid" ? result.error.fieldErrors : {};
+          return (
+            <section
+              key={row.id}
+              className="rounded-card border border-border p-4"
+              aria-label={row.label}
+            >
+              <h2 className="font-bold break-words">{row.label}</h2>
+              {row.mail ? (
+                <a
+                  href={`/invoices/${row.id}/pdf`}
+                  target="_blank"
+                  rel="noopener"
+                  className="my-2 block text-sm font-bold break-words text-primary-ink underline underline-offset-4"
+                >
+                  PDF を確認 · {row.mail.filename}
+                </a>
+              ) : null}
+              {row.mail ? (
+                <fieldset
+                  disabled={pending || !editable}
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                >
+                  <FormField
+                    label="宛先"
+                    htmlFor={`${row.id}-to`}
+                    required
+                    error={errors["mail.to"]}
+                  >
+                    <Input
+                      name={`${row.id}-to`}
+                      id={`${row.id}-to`}
+                      defaultValue={row.mail.to}
+                      maxLength={1280}
+                    />
+                  </FormField>
+                  <FormField
+                    label="件名"
+                    htmlFor={`${row.id}-subject`}
+                    required
+                    error={errors["mail.subject"]}
+                  >
+                    <Input
+                      name={`${row.id}-subject`}
+                      id={`${row.id}-subject`}
+                      defaultValue={row.mail.subject}
+                      maxLength={200}
+                    />
+                  </FormField>
+                  <div className="sm:col-span-2">
+                    <FormField
+                      label="本文"
+                      htmlFor={`${row.id}-text`}
+                      required
+                      error={errors["mail.text"]}
+                    >
+                      <Textarea
+                        name={`${row.id}-text`}
+                        id={`${row.id}-text`}
+                        defaultValue={row.mail.text}
+                        rows={8}
+                        maxLength={5000}
+                      />
+                    </FormField>
+                  </div>
+                </fieldset>
+              ) : null}
+              {result ? (
+                <p role="status" className="mt-2 text-sm font-bold">
+                  {resultLabel(result)}
+                </p>
+              ) : null}
+              {result && row.detailHref ? (
+                <ButtonLink href={row.detailHref} size="sm" variant="ghost">
+                  詳細を開く
+                </ButtonLink>
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+      <div className="sticky bottom-16 mt-4 flex flex-wrap gap-2 border-t border-border bg-surface py-3 md:bottom-0">
+        {eligible.length || pending ? (
+          <Button type="submit" variant="primary" disabled={pending}>
+            {pending ? "送付しています" : `${eligible.length} 件を送付`}
+          </Button>
+        ) : null}
+        <ButtonLink href={back} variant="ghost">
+          一覧に戻る
+        </ButtonLink>
+      </div>
+    </form>
+  );
+}

@@ -22,6 +22,7 @@ import {
   issueInvoiceAction,
   markInvoiceSentAction,
   sendInvoiceMailAction,
+  resolveInvoiceMailAction,
   voidInvoiceAction,
   type IssuedInvoice,
 } from "../actions";
@@ -36,6 +37,10 @@ export interface InvoiceOperationsModel {
   /** The partner's email: the default destination of 送付済みにする. */
   partnerEmail: string | null;
   sentTo: string | null;
+  sentAt: string | null;
+  pdfDocumentId: string | null;
+  remind: boolean;
+  mailAttempt: { key: string; canResolve: boolean } | null;
   /** 合計, formatted (`138,622`). */
   totalText: string;
   issueDate: CalendarDate;
@@ -238,25 +243,43 @@ function MailButton({
   const router = useRouter();
   const toast = useToast();
   const dialog = useDialog();
+  const [key, setKey] = useState("");
   const [to, setTo] = useState(mail.to);
   const [subject, setSubject] = useState(mail.subject);
   const [text, setText] = useState(mail.text);
   const fields = new Set(["to", "subject", "text"]);
   return (
     <>
-      <Button size="sm" variant={sent ? "secondary" : "primary"} onClick={dialog.show}>
-        {sent ? "メールで再送" : "メールで送付"}
+      <Button
+        size="sm"
+        variant={sent && !model.remind ? "secondary" : "primary"}
+        onClick={() => {
+          setKey(crypto.randomUUID());
+          dialog.show();
+        }}
+      >
+        {model.remind ? "催促メールを送付" : sent ? "メールで再送" : "メールで送付"}
       </Button>
       <ConfirmDialog
         open={dialog.open}
-        title={`${model.name} をメールで送付します`}
+        title={
+          model.remind ? `${model.name} の入金を催促します` : `${model.name} をメールで送付します`
+        }
         confirmLabel="送付"
         pending={dialog.pending}
         error={formLevelErrors(dialog.error, (field) => fields.has(field)).join(" / ") || null}
         onCancel={dialog.close}
         onConfirm={() =>
           dialog.run(
-            () => sendInvoiceMailAction(model.id, { to, subject, text }),
+            () =>
+              sendInvoiceMailAction(model.id, {
+                key,
+                to,
+                subject,
+                text,
+                sentAt: model.sentAt,
+                pdfDocumentId: model.pdfDocumentId,
+              }),
             (sent: SentInvoiceMail) => {
               toast(
                 sent.recorded
@@ -282,7 +305,7 @@ function MailButton({
               multiple
               autoComplete="email"
               value={to}
-              maxLength={600}
+              maxLength={1280}
               onChange={(event) => setTo(event.currentTarget.value)}
             />
           </FormField>
@@ -459,6 +482,78 @@ function DiscardButton({ model }: { model: InvoiceOperationsModel }) {
  * its conversions, 送付済みにする, 複製 and 無効にする; a void one 複製. The page shows 入金を登録
  * (the sheet) before these for an invoice.
  */
+function ResolveMailAttempt({
+  model,
+  attempt,
+}: {
+  model: InvoiceOperationsModel;
+  attempt: NonNullable<InvoiceOperationsModel["mailAttempt"]>;
+}) {
+  const dialog = useDialog();
+  const router = useRouter();
+  const id = useId();
+  const [outcome, setOutcome] = useState<"" | "sent" | "unsent">("");
+  const [sentTo, setSentTo] = useState(model.partnerEmail ?? "");
+  return (
+    <>
+      <Button size="sm" onClick={dialog.show}>
+        送付結果を記録
+      </Button>
+      <ConfirmDialog
+        open={dialog.open}
+        title="確認した送付結果を記録します"
+        confirmLabel="記録する"
+        pending={dialog.pending}
+        confirmDisabled={outcome === ""}
+        error={dialog.error?.error ?? null}
+        onCancel={dialog.close}
+        onConfirm={() =>
+          dialog.run(
+            () =>
+              resolveInvoiceMailAction(model.id, {
+                key: attempt.key,
+                sent: outcome === "sent",
+                sentTo,
+              }),
+            () => router.refresh(),
+          )
+        }
+      >
+        <p className="mb-3">
+          送付記録を確認できた場合、またはどの宛先にも届いていないと確認できた場合に記録してください。
+        </p>
+        <FormField label="確認した結果" htmlFor={id}>
+          <select
+            id={id}
+            value={outcome}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setOutcome(value === "sent" || value === "unsent" ? value : "");
+            }}
+            className="h-9 rounded-lg border border-border bg-surface px-2 text-sm"
+          >
+            <option value="">選択してください</option>
+            <option value="sent">送付を確認した</option>
+            <option value="unsent">未送付を確認した</option>
+          </select>
+        </FormField>
+        {outcome === "sent" ? (
+          <div className="mt-3">
+            <FormField label="送付先（任意）" htmlFor={`${id}-to`}>
+              <Input
+                id={`${id}-to`}
+                maxLength={200}
+                value={sentTo}
+                onChange={(event) => setSentTo(event.currentTarget.value)}
+              />
+            </FormField>
+          </div>
+        ) : null}
+      </ConfirmDialog>
+    </>
+  );
+}
+
 export function InvoiceSendingActions({
   model,
   sent,
@@ -466,6 +561,11 @@ export function InvoiceSendingActions({
   model: InvoiceOperationsModel;
   sent: boolean;
 }) {
+  if (model.mailAttempt) {
+    return model.mailAttempt.canResolve ? (
+      <ResolveMailAttempt model={model} attempt={model.mailAttempt} />
+    ) : null;
+  }
   return (
     <>
       {model.mail ? <MailButton model={model} mail={model.mail} sent={sent} /> : null}

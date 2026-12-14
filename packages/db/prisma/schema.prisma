@@ -1046,57 +1046,81 @@ model DocumentLink {
 // Invoices and fixed assets (v2: main columns only)
 // ---------------------------------------------------------------------------
 
+enum InvoiceMailAttemptStatus {
+  processing
+  failed
+  uncertain
+  succeeded
+
+  @@map("invoice_mail_attempt_status")
+}
+
+enum InvoiceMailAttemptError {
+  before_smtp
+  smtp_rejected
+  smtp_unknown
+  record_failed
+  test_transport
+  verified_unsent
+
+  @@map("invoice_mail_attempt_error")
+}
+
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {
-  id                   String         @id
-  docType              InvoiceDocType @map("doc_type")
+  id                   String                    @id
+  docType              InvoiceDocType            @map("doc_type")
   /// Per type and fiscal year (e.g. INV-2026-0001). Never changes on reissue
   number               String
-  partnerId            String         @map("partner_id")
-  recipientContactName String?        @map("recipient_contact_name")
-  issueDate            DateTime       @map("issue_date") @db.Date
-  dueDate              DateTime?      @map("due_date") @db.Date
+  partnerId            String                    @map("partner_id")
+  recipientContactName String?                   @map("recipient_contact_name")
+  issueDate            DateTime                  @map("issue_date") @db.Date
+  dueDate              DateTime?                 @map("due_date") @db.Date
   title                String?
   /// Items: name, quantity, unit price, rate, tax category
   lines                Json
-  subtotalByRate       Json           @map("subtotal_by_rate")
-  taxByRate            Json           @map("tax_by_rate")
+  subtotalByRate       Json                      @map("subtotal_by_rate")
+  taxByRate            Json                      @map("tax_by_rate")
   total                BigInt
   /// Unit prices include the tax (税込) instead of excluding it (税抜)
-  pricesIncludeTax     Boolean        @default(false) @map("prices_include_tax")
+  pricesIncludeTax     Boolean                   @default(false) @map("prices_include_tax")
   /// Revenue account of an invoice (default 4040 売上高 受託開発); null for quotes and delivery notes
-  revenueAccountId     String?        @map("revenue_account_id")
+  revenueAccountId     String?                   @map("revenue_account_id")
   /// Segment of the revenue lines (default 受託); null for quotes and delivery notes
-  segmentId            String?        @map("segment_id")
+  segmentId            String?                   @map("segment_id")
   /// 備考 printed on the document
   note                 String?
-  issuerSnapshot       Json?          @map("issuer_snapshot")
+  issuerSnapshot       Json?                     @map("issuer_snapshot")
   /// Recipient (name, address and contact name) copied on issue
-  recipientSnapshot    Json?          @map("recipient_snapshot")
-  status               InvoiceStatus  @default(draft)
+  recipientSnapshot    Json?                     @map("recipient_snapshot")
+  status               InvoiceStatus             @default(draft)
   /// Converted from (quote → delivery → invoice), or the preceding quote of a revision.
-  sourceInvoiceId      String?        @map("source_invoice_id")
-  pdfDocumentId        String?        @map("pdf_document_id")
-  journalEntryId       String?        @map("journal_entry_id")
+  sourceInvoiceId      String?                   @map("source_invoice_id")
+  pdfDocumentId        String?                   @map("pdf_document_id")
+  journalEntryId       String?                   @map("journal_entry_id")
   payments             Json?
-  stripePaymentLinkUrl String?        @map("stripe_payment_link_url")
+  stripePaymentLinkUrl String?                   @map("stripe_payment_link_url")
   /// When the number was given (発行)
-  issuedAt             DateTime?      @map("issued_at") @db.Timestamptz(6)
+  issuedAt             DateTime?                 @map("issued_at") @db.Timestamptz(6)
   /// Last time it was marked sent (送付済み)
-  sentAt               DateTime?      @map("sent_at") @db.Timestamptz(6)
+  sentAt               DateTime?                 @map("sent_at") @db.Timestamptz(6)
   /// Where it was last sent (an email address or a note)
-  sentTo               String?        @map("sent_to")
+  sentTo               String?                   @map("sent_to")
+  mailAttemptKey       String?                   @map("mail_attempt_key")
+  mailAttemptStatus    InvoiceMailAttemptStatus? @map("mail_attempt_status")
+  mailAttemptStartedAt DateTime?                 @map("mail_attempt_started_at") @db.Timestamptz(6)
+  mailAttemptError     InvoiceMailAttemptError?  @map("mail_attempt_error")
   /// When it was voided or its draft discarded
-  voidedAt             DateTime?      @map("voided_at") @db.Timestamptz(6)
-  voidReason           String?        @map("void_reason")
+  voidedAt             DateTime?                 @map("voided_at") @db.Timestamptz(6)
+  voidReason           String?                   @map("void_reason")
   /// 定期請求 the draft was made from (18 §14.2); set on creation only, with `recurringMonth`
-  recurringInvoiceId   String?        @map("recurring_invoice_id")
+  recurringInvoiceId   String?                   @map("recurring_invoice_id")
   /// 月のキー (`YYYY-MM`) of the due date the draft was made for. One invoice per recurring invoice
   /// and month: the partial unique index `invoice_recurring_month_key` (written in the migration)
-  recurringMonth       String?        @map("recurring_month")
-  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  recurringMonth       String?                   @map("recurring_month")
+  createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   partner          Partner           @relation(fields: [partnerId], references: [id])
   revenueAccount   Account?          @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)

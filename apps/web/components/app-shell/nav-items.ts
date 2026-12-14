@@ -93,8 +93,8 @@ export const MORE_GROUPS: readonly MoreGroup[] = [
     key: "sales",
     label: "売上・請求",
     items: [
-      { label: "請求書・見積書", href: "/sales?tab=invoices", summary: "書類の作成と送付" },
-      { label: "入金待ち", href: "/sales?tab=receivables", summary: "請求の入金状況" },
+      { label: "請求書・見積書", href: "/sales?queue=all", summary: "書類の作成と送付" },
+      { label: "入金待ち", href: "/sales?queue=receivable", summary: "請求の入金状況" },
     ],
   },
   {

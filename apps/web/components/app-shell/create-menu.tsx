@@ -7,7 +7,7 @@ type CreateItem = { label: string; href: string };
 
 const EXPENSE: CreateItem = { label: "経費", href: "/record?type=expense" };
 const INCOME: CreateItem = { label: "売上・収入", href: "/record?type=income" };
-const INVOICE: CreateItem = { label: "請求書・見積書", href: "/sales/invoices/new" };
+const INVOICE: CreateItem = { label: "請求書・見積書", href: "/invoices/new" };
 const EVIDENCE: CreateItem = {
   label: "証憑を預ける",
   href: "/actions?upload=1",

@@ -11,6 +11,7 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   "invoice.update": "変更",
   "invoice.issue": "発行",
   "invoice.send": "送付",
+  "invoice.mail_attempt": "メール送付の確認",
   "invoice.pay": "入金",
   "invoice.cancel_payment": "入金の取消",
   "invoice.void": "無効",
@@ -39,11 +40,36 @@ function sending(row: InvoiceHistoryRow) {
   }
   return {
     operation: typeof row.after.mailSubject === "string" ? "メールで送付" : "送付を記録",
+    subject: typeof row.after.mailSubject === "string" ? row.after.mailSubject : null,
     recipient:
       typeof row.after.sentTo === "string" && row.after.sentTo
         ? row.after.sentTo
         : "宛先の記録なし",
   };
+}
+
+function mailAttemptLabel(row: InvoiceHistoryRow): string | null {
+  if (
+    row.action !== "invoice.mail_attempt" ||
+    !row.after ||
+    typeof row.after !== "object" ||
+    Array.isArray(row.after)
+  ) {
+    return null;
+  }
+  if (typeof row.after.status !== "string") return null;
+  switch (row.after.status) {
+    case "processing":
+      return "送付処理を開始";
+    case "failed":
+      if (row.after.error === "verified_unsent") return "未送付を確認";
+      if (row.after.error === "test_transport") return "開発設定でログに記録";
+      return "未送付";
+    case "uncertain":
+      return "結果確認中";
+    default:
+      return "メールの送付状況を更新";
+  }
 }
 
 /** 履歴 (18 §9.5): the audit log, oldest first. A row opens to its before / after. */
@@ -68,6 +94,13 @@ export function InvoiceHistory({ rows }: { rows: readonly InvoiceHistoryRow[] })
           </li>
           {rows.map((row) => {
             const sent = sending(row);
+            const mail = mailAttemptLabel(row);
+            const mailHistory =
+              sent &&
+              row.after &&
+              typeof row.after === "object" &&
+              !Array.isArray(row.after) &&
+              row.after.attemptStatus === "succeeded";
             return (
               <li key={row.id} className="border-b border-border last:border-b-0">
                 <details>
@@ -82,11 +115,17 @@ export function InvoiceHistory({ rows }: { rows: readonly InvoiceHistoryRow[] })
                       {displayActor(row.actor)}
                     </span>
                     <span className="text-[13px] break-all">
-                      {sent?.recipient ?? row.reason ?? "—"}
+                      {sent?.recipient ?? mail ?? row.reason ?? "—"}
                     </span>
                   </summary>
                   <div className="px-3.5 pb-3">
-                    <JsonPair before={row.before} after={row.after} />
+                    {mail ? (
+                      <p className="text-sm text-muted">{mail}</p>
+                    ) : mailHistory ? (
+                      <p className="text-sm text-muted">{sent.subject ?? sent.recipient}</p>
+                    ) : (
+                      <JsonPair before={row.before} after={row.after} />
+                    )}
                   </div>
                 </details>
               </li>
