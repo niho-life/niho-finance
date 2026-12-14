@@ -1,4 +1,4 @@
-import type { InvoiceBankAccount, InvoiceDetail, InvoiceRateRow } from "@niho-finance/db";
+import type { InvoiceBankAccount, InvoiceRateRow } from "@niho-finance/db";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
   formatYen,
@@ -8,6 +8,7 @@ import {
 } from "@niho-finance/ledger";
 import type { ReactNode } from "react";
 import { formatDate } from "@/lib/format";
+import type { InvoicePdfData } from "@/lib/pdf/invoice";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -85,7 +86,13 @@ function BankAccount({ account }: { account: InvoiceBankAccount }) {
  * the issuer (the copy once issued, the current settings for a draft), the lines, the totals per
  * rate as stored, the 振込先 and the note. Paper-like: white, thin rules, room around.
  */
-export function InvoiceDocument({ detail }: { detail: InvoiceDetail }) {
+export function InvoiceDocument({
+  detail,
+  compact = false,
+}: {
+  detail: InvoicePdfData;
+  compact?: boolean;
+}) {
   const typeLabel = INVOICE_DOC_TYPE_LABELS[detail.docType];
   const dueLabel = INVOICE_DUE_DATE_LABELS[detail.docType];
   const rateLabels = new Map<string, string>(
@@ -97,18 +104,25 @@ export function InvoiceDocument({ detail }: { detail: InvoiceDetail }) {
     ? "md:grid-cols-[76px_minmax(0,1fr)_64px_52px_96px_76px_104px]"
     : "md:grid-cols-[minmax(0,1fr)_64px_52px_96px_76px_104px]";
   const { issuer, recipient } = detail;
+  const desktopCell = compact ? "hidden" : "hidden md:block";
+  const mobileCell = compact ? "" : "md:hidden";
 
   return (
     <article
       aria-label={`${typeLabel}の内容`}
-      className="rounded-card border border-border bg-surface px-4 py-6 text-[14px] md:px-10 md:py-9"
+      className={`min-w-0 rounded-card border border-border bg-surface px-4 py-6 text-[14px] ${compact ? "" : "md:px-10 md:py-9"}`}
     >
+      {detail.status === "draft" ? (
+        <p className="mb-3 text-center text-[12px] font-bold text-muted">下書き</p>
+      ) : null}
       <h2 className="text-center text-[22px] font-extrabold tracking-[0.3em]">{typeLabel}</h2>
 
-      <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
-        <div className="min-w-0 md:max-w-[52%]">
+      <div
+        className={`mt-6 flex flex-col gap-6 ${compact ? "" : "md:flex-row md:items-start md:justify-between"}`}
+      >
+        <div className={compact ? "min-w-0" : "min-w-0 md:max-w-[52%]"}>
           <p className="border-b border-text pb-1 text-[17px] font-bold break-words">
-            {recipient.name} 御中
+            {recipient.name ? `${recipient.name} 御中` : "宛名未入力"}
           </p>
           {recipient.address ? (
             <p className="mt-1 text-[13px] break-words text-muted">{recipient.address}</p>
@@ -120,7 +134,9 @@ export function InvoiceDocument({ detail }: { detail: InvoiceDetail }) {
             </p>
           ) : null}
         </div>
-        <div className="flex min-w-0 flex-col gap-4 md:max-w-[44%] md:items-end md:text-right">
+        <div
+          className={`flex min-w-0 flex-col gap-4 ${compact ? "" : "md:max-w-[44%] md:items-end md:text-right"}`}
+        >
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-[13px] md:text-left">
             <Row label="番号">{invoiceNumberLabel(detail.number)}</Row>
             <Row label="発行日">{formatDate(detail.issueDate)}</Row>
@@ -138,57 +154,62 @@ export function InvoiceDocument({ detail }: { detail: InvoiceDetail }) {
       </div>
 
       <div role="table" aria-label="明細" className="mt-7 border-t border-text">
-        <div
-          role="row"
-          className={`hidden border-b border-border py-2 text-[11px] font-bold text-muted md:grid md:gap-x-3 ${lineGrid}`}
-        >
-          {dated ? <span role="columnheader">日付</span> : null}
-          <span role="columnheader">品名</span>
-          <span role="columnheader" className="text-right">
-            数量
-          </span>
-          <span role="columnheader">単位</span>
-          <span role="columnheader" className="text-right">
-            単価（円）
-          </span>
-          <span role="columnheader">税率</span>
-          <span role="columnheader" className="text-right">
-            金額（円）
-          </span>
-        </div>
+        {!compact ? (
+          <div
+            role="row"
+            className={`hidden border-b border-border py-2 text-[11px] font-bold text-muted md:grid md:gap-x-3 ${lineGrid}`}
+          >
+            {dated ? <span role="columnheader">日付</span> : null}
+            <span role="columnheader">品名</span>
+            <span role="columnheader" className="text-right">
+              数量
+            </span>
+            <span role="columnheader">単位</span>
+            <span role="columnheader" className="text-right">
+              単価（円）
+            </span>
+            <span role="columnheader">税率</span>
+            <span role="columnheader" className="text-right">
+              金額（円）
+            </span>
+          </div>
+        ) : null}
         {detail.lines.map((line, index) => (
           <div
             key={index}
             role="row"
-            className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 border-b border-border py-2 md:items-center ${lineGrid}`}
+            className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 border-b border-border py-2 ${compact ? "" : `md:items-center ${lineGrid}`}`}
           >
             {dated ? (
-              <span role="cell" className="num hidden text-[13px] md:block">
+              <span role="cell" className={`num text-[13px] ${desktopCell}`}>
                 {line.date ? formatDate(line.date) : ""}
               </span>
             ) : null}
-            <span role="cell" className="col-span-2 min-w-0 break-words md:col-span-1">
+            <span
+              role="cell"
+              className={`col-span-2 min-w-0 break-words ${compact ? "" : "md:col-span-1"}`}
+            >
               {line.name}
               {line.reduced ? <span aria-label="軽減税率対象"> ※</span> : null}
               {line.date ? (
-                <span className="num ml-2 text-[12px] text-muted md:hidden">
+                <span className={`num ml-2 text-[12px] text-muted ${mobileCell}`}>
                   {formatDate(line.date)}
                 </span>
               ) : null}
             </span>
-            <span role="cell" className="num hidden text-right md:block">
+            <span role="cell" className={`num text-right ${desktopCell}`}>
               {line.quantity}
             </span>
-            <span role="cell" className="hidden md:block">
+            <span role="cell" className={desktopCell}>
               {line.unit ?? ""}
             </span>
-            <span role="cell" className="num hidden text-right md:block">
+            <span role="cell" className={`num text-right ${desktopCell}`}>
               {formatYen(line.unitPrice)}
             </span>
-            <span role="cell" className="hidden text-[13px] md:block">
+            <span role="cell" className={`text-[13px] ${desktopCell}`}>
               {rateLabels.get(line.taxCategoryCode) ?? "—"}
             </span>
-            <span role="cell" className="num text-[13px] text-muted md:hidden">
+            <span role="cell" className={`num text-[13px] text-muted ${mobileCell}`}>
               {line.quantity}
               {line.unit ?? ""} × {formatYen(line.unitPrice)} 円 ·{" "}
               {rateLabels.get(line.taxCategoryCode) ?? "—"}
