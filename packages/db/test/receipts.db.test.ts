@@ -19,6 +19,7 @@ import {
   recordInvoicePayment,
   registerDocument,
   SettingsError,
+  updateInvoiceSeal,
   voidInvoice,
   voidReceipt,
   type InvoiceDraftInput,
@@ -480,5 +481,25 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
     expect(history.some((row) => row.action === "invoice.pay")).toBe(true);
     const names = await describeAuditTargets(prisma, [{ entity: "receipt", entityId: receipt.id }]);
     expect(names.get(`receipt:${receipt.id}`)).toBe(`領収書 ${receipt.number}`);
+  });
+
+  it("keeps the seal from receipt issue, including for an older invoice", async () => {
+    const invoice = await paid();
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=",
+      "base64",
+    );
+    await updateInvoiceSeal(prisma, png, options);
+    try {
+      await issueOn(invoice.id);
+    } finally {
+      await updateInvoiceSeal(prisma, null, options);
+    }
+    expect(
+      (await getInvoiceDetail(prisma, invoice.id, { today: TODAY }))?.issuer.sealImage,
+    ).toBeUndefined();
+    expect((await getReceiptPdfData(prisma, invoice.id))?.issuer.sealImage).toBe(
+      `data:image/png;base64,${png.toString("base64")}`,
+    );
   });
 });

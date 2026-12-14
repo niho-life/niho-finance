@@ -240,6 +240,7 @@ export {
   recordInvoicePayment,
   updateInvoiceBuildingName,
   updateInvoiceDraft,
+  updateInvoiceSeal,
   updateInvoiceSettings,
   voidInvoice,
   type DepositCandidate,

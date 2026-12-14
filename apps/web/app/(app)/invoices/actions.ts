@@ -13,6 +13,7 @@ import {
   SettingsError,
   updateInvoiceBuildingName,
   updateInvoiceDraft,
+  updateInvoiceSeal,
   updateInvoiceSettings,
   voidInvoice,
   voidReceipt,
@@ -34,6 +35,7 @@ import { attempt, formInput, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
+import { normalizeInvoiceSeal } from "@/lib/invoice-seal";
 import { keepInvoicePdfAsDocument, keepReceiptPdfAsDocument } from "./_lib/evidence";
 import { sendInvoiceMail, type SentInvoiceMail } from "./_lib/mail";
 
@@ -291,6 +293,21 @@ export async function saveInvoiceBuildingNameAction(formData: FormData): Promise
   if (denied) return denied;
   return write(
     async () => updateInvoiceBuildingName(prisma(), formInput(formData), await by()),
+    () => null,
+  );
+}
+
+export async function saveInvoiceSealAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const seal =
+        formData.get("intent") === "remove"
+          ? null
+          : await normalizeInvoiceSeal(formData.get("sealImage"));
+      await updateInvoiceSeal(prisma(), seal, await by());
+    },
     () => null,
   );
 }

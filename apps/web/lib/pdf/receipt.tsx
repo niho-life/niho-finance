@@ -3,7 +3,7 @@ import { formatYen } from "@niho-finance/ledger";
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
 import { formatPdfDateTime } from "./document";
-import { japaneseDate, RateRows, recipientForFileName } from "./invoice";
+import { japaneseDate, PdfIssuerSeal, RateRows, recipientForFileName } from "./invoice";
 import { renderPdf } from "./render";
 import { PDF_COLORS, pdfStyles } from "./styles";
 import { PdfCell, PdfRow, PdfTable } from "./table";
@@ -139,6 +139,7 @@ export function ReceiptPdf({
             {data.qualified && issuer.invoiceRegistrationNumber ? (
               <Text style={{ marginTop: 2 }}>登録番号 {issuer.invoiceRegistrationNumber}</Text>
             ) : null}
+            {issuer.sealImage ? <PdfIssuerSeal source={issuer.sealImage} /> : null}
           </View>
         </View>
 

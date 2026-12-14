@@ -7,6 +7,7 @@ import { db } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { BankAccountForm } from "../_components/bank-account-form";
 import { InvoiceBuildingNameForm } from "../_components/invoice-building-name-form";
+import { InvoiceSealForm } from "../_components/invoice-seal-form";
 
 export const metadata: Metadata = { title: "請求の設定" };
 
@@ -58,6 +59,7 @@ export default async function InvoiceSettingsPage() {
         {issuer ? (
           <InvoiceBuildingNameForm key={issuer.buildingName} initial={issuer.buildingName} />
         ) : null}
+        {issuer ? <InvoiceSealForm initial={issuer.sealImage} /> : null}
       </section>
       <section aria-labelledby="bank-account">
         <h2 id="bank-account" className="mb-3 text-[15px] font-extrabold">

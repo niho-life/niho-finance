@@ -1,5 +1,8 @@
 import type { ReceiptPdfData } from "@niho-finance/db";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { normalizeInvoiceSeal } from "@/lib/invoice-seal";
+import { renderInvoicePdf } from "@/lib/pdf/invoice";
 import { receiptPdfFileNames, renderReceiptPdf } from "@/lib/pdf/receipt";
 
 /** A fictional receipt of a 適格請求書 (10% and 8%, 18 §3.2's fixture), issued on 2026-12-15. */
@@ -71,6 +74,50 @@ function receiptData(overrides: Partial<ReceiptPdfData["receipt"]> = {}): Receip
 }
 
 const header = (bytes: Uint8Array) => new TextDecoder().decode(bytes.slice(0, 5));
+
+it("normalizes and embeds a PNG seal in invoices and receipts", async () => {
+  const raw = await sharp({
+    create: { width: 987, height: 987, channels: 4, background: "#99223388" },
+  })
+    .png()
+    .toBuffer();
+  const file = (data: Uint8Array<ArrayBuffer>) =>
+    new File([data], "seal.png", { type: "image/png" });
+  await expect(
+    normalizeInvoiceSeal(file(new TextEncoder().encode("not a PNG"))),
+  ).rejects.toMatchObject({ field: "sealImage" });
+  const png = await normalizeInvoiceSeal(file(new Uint8Array(raw)));
+  expect(await sharp(png).metadata()).toMatchObject({ width: 240, height: 240, hasAlpha: true });
+  const receipt = receiptData();
+  receipt.issuer.sealImage = `data:image/png;base64,${png.toString("base64")}`;
+  const receiptPdf = await renderReceiptPdf(receipt);
+  const invoicePdf = await renderInvoicePdf({
+    docType: "invoice",
+    number: receipt.invoice.number,
+    status: "issued",
+    title: receipt.invoice.title,
+    issueDate: receipt.receipt.issueDate,
+    dueDate: null,
+    pricesIncludeTax: false,
+    note: null,
+    issuer: { ...receipt.issuer, buildingName: null },
+    recipient: {
+      ...receipt.recipient,
+      partnerId: "fake-partner",
+      email: null,
+      partnerIsActive: true,
+    },
+    qualified: receipt.qualified,
+    lines: [],
+    rates: receipt.rates,
+    hasReducedRate: true,
+    total: receipt.receipt.amount,
+    voidReason: null,
+  });
+  for (const pdf of [invoicePdf, receiptPdf]) {
+    expect(Buffer.from(pdf).toString("latin1")).toMatch(/\/Subtype\s+\/Image/);
+  }
+}, 30_000);
 
 describe("receipt PDF (18 §15.2)", () => {
   it("draws a receipt in force and a void one", async () => {

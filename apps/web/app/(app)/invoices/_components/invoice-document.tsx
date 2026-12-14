@@ -6,6 +6,7 @@ import {
   INVOICE_DUE_DATE_LABELS,
   invoiceNumberLabel,
 } from "@niho-finance/ledger";
+import Image from "next/image";
 import type { ReactNode } from "react";
 import { formatDate } from "@/lib/format";
 import type { InvoicePdfData } from "@/lib/pdf/invoice";
@@ -149,6 +150,16 @@ export function InvoiceDocument({
             {issuer.representative ? <p>{issuer.representative}</p> : null}
             {issuer.qualified && issuer.invoiceRegistrationNumber ? (
               <p className="num">登録番号 {issuer.invoiceRegistrationNumber}</p>
+            ) : null}
+            {issuer.sealImage ? (
+              <Image
+                src={issuer.sealImage}
+                width={68}
+                height={68}
+                unoptimized
+                alt="発行者の印影"
+                className={`mt-2 size-[68px] object-contain ${compact ? "" : "md:ml-auto"}`}
+              />
             ) : null}
           </div>
         </div>
