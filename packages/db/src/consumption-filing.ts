@@ -61,6 +61,14 @@ export function readConsumptionFilingInputs(value: unknown): ConsumptionFilingIn
   return consumptionFilingSchema.parse(value ?? {});
 }
 
+export async function loadConsumptionFilingInputs(db: Db, id: string) {
+  const year = await db.fiscalYear.findUnique({
+    where: { id },
+    select: { consumptionFiling: true },
+  });
+  return readConsumptionFilingInputs(year?.consumptionFiling);
+}
+
 export async function saveConsumptionFilingInputs(
   db: Db,
   fiscalYearId: string,

@@ -12,6 +12,7 @@
  *   a bonus's 社会保険料) are derived into the same deadlines as the monthly runs
  *   (`listPayrollSchedule` adds them; a refund larger than its deadline carries over, §11.4).
  */
+import { getPayrollSettings } from "./payroll-settings";
 import {
   dateParts,
   formatYen,
@@ -832,9 +833,10 @@ export async function loadBonusDraft(db: Db, payMonth: string): Promise<BonusDra
   }
   const month = payMonth as YearMonth;
   const previousPayMonth = shiftYearMonth(month, -1);
-  const [runs, bonus] = await Promise.all([
+  const [runs, bonus, settings] = await Promise.all([
     loadRuns(db),
     db.payrollBonusRun.findUnique({ where: { payMonth: month }, select: { id: true } }),
+    getPayrollSettings(db),
   ]);
   const previous = runs.find((run) => run.payMonth === previousPayMonth) ?? null;
   const sameMonth = runs.find((run) => run.payMonth === month) ?? null;
@@ -890,7 +892,8 @@ export async function loadBonusDraft(db: Db, payMonth: string): Promise<BonusDra
       title: defaultTitle(month),
       calcPeriodOver6Months: false,
       payFromWalletId,
-      withholdingSpecialDue: latest?.row.withholdingSpecialDue ?? false,
+      withholdingSpecialDue:
+        settings.withholdingSpecialDue ?? latest?.row.withholdingSpecialDue ?? false,
       items: draftEmployees.map(({ employee, previousMonth }) => ({
         employeeId: employee.id,
         bonus: 0n,

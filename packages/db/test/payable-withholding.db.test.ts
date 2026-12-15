@@ -17,6 +17,7 @@ import {
   savePartnerPaymentSettings,
   updatePayableWithholding,
 } from "../src";
+import { payableFeePreview } from "../src/payable-withholding";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear, seededRefs } from "./support/refs";
@@ -100,6 +101,31 @@ describe.skipIf(!hasTestDatabase)("fees withheld from payables", () => {
           );
           const rowBefore = await getPayableDetail(db, document.id, { today: date });
           expect(rowBefore?.withholding).toMatchObject({ withheld: 11_231n, net: 98_769n });
+          // A plan saved before the company setting existed retains its approval.
+          await db.payableWithholding.update({
+            where: { registrationEntryId: registered.entry.id },
+            data: { kind: "professional", specialDue: true },
+          });
+          await db.payrollSettings.upsert({
+            where: { id: 1 },
+            create: { id: 1 },
+            update: { withholdingSpecialDue: null },
+          });
+          expect(
+            await payableFeePreview(db, registered.entry.id, 110000n, 110000n, date),
+          ).toMatchObject({ specialDue: true });
+          await db.payrollSettings.update({
+            where: { id: 1 },
+            data: { withholdingSpecialDue: false },
+          });
+          expect(
+            await payableFeePreview(db, registered.entry.id, 110000n, 110000n, date),
+          ).toMatchObject({ specialDue: false });
+          await db.payrollSettings.upsert({
+            where: { id: 1 },
+            create: { id: 1 },
+            update: { withholdingSpecialDue: null },
+          });
           await updatePayableWithholding(
             db,
             document.id,

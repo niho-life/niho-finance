@@ -4,7 +4,7 @@ import {
   calculateFeeWithholding,
   feeWithholdingDeadline,
   FEE_WITHHOLDING_KINDS,
-  FEE_WITHHOLDING_LABELS,
+  FEE_TREATMENT_LABELS,
   isCalendarDate,
   parseYenInput,
   type FeeWithholdingKind,
@@ -25,6 +25,7 @@ export function FeeWithholdingFields({
   gross,
   date,
   headcount,
+  specialDueApproved,
 }: {
   value: FeeDraft;
   change: (value: FeeDraft) => void;
@@ -32,6 +33,7 @@ export function FeeWithholdingFields({
   gross: bigint | null;
   date: string;
   headcount: number;
+  specialDueApproved: boolean;
 }) {
   const id = useId();
   const kind = FEE_WITHHOLDING_KINDS.find((kind) => kind === value.kind);
@@ -43,12 +45,11 @@ export function FeeWithholdingFields({
   const inInvoice = value.invoiceTax ? parseYenInput(value.invoiceTax) : null;
   const deadline =
     kind && isCalendarDate(date)
-      ? feeWithholdingDeadline(date, kind, value.specialDue, headcount)
+      ? feeWithholdingDeadline(date, kind, specialDueApproved, headcount)
       : null;
   const tax = value.useInvoice ? inInvoice : calculated;
   const mismatch = inInvoice !== null && calculated !== null && inInvoice !== calculated;
   const patch = (fields: Partial<FeeDraft>) => change({ ...value, ...fields });
-  const specialEligible = kind && kind !== "creative" && headcount < 10;
 
   return (
     <fieldset className="col-span-full grid min-w-0 gap-3 border-t border-border pt-3">
@@ -73,13 +74,11 @@ export function FeeWithholdingFields({
             patch({ kind: event.currentTarget.value as FeeDraft["kind"], useInvoice: false })
           }
         >
-          {FEE_WITHHOLDING_KINDS.map((type) => (
+          {Object.entries(FEE_TREATMENT_LABELS).map(([type, label]) => (
             <option key={type} value={type}>
-              {FEE_WITHHOLDING_LABELS[type]}
+              {label}
             </option>
           ))}
-          <option value="none">源泉徴収しない仕事</option>
-          <option value="unknown">分からない</option>
         </Select>
       </FormField>
       {kind ? (
@@ -116,16 +115,6 @@ export function FeeWithholdingFields({
                 <option value="invoice">請求書 {formatYenDisplay(inInvoice)} 円</option>
               </Select>
             </FormField>
-          ) : null}
-          {specialEligible ? (
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={value.specialDue}
-                onChange={(event) => patch({ specialDue: event.currentTarget.checked })}
-              />
-              納期の特例の承認を受けている
-            </label>
           ) : null}
           {tax !== null && gross !== null && tax < gross ? (
             <dl className="divide-y divide-border border-y border-border text-sm">
@@ -179,6 +168,7 @@ export function EditFeeWithholding({
   amount,
   date,
   headcount,
+  specialDueApproved,
   defaultKind,
 }: {
   documentId: string;
@@ -186,6 +176,7 @@ export function EditFeeWithholding({
   amount: string;
   date: string;
   headcount: number;
+  specialDueApproved: boolean;
   defaultKind?: FeeWithholdingKind | null;
 }) {
   const [value, setValue] = useState(initial);
@@ -217,6 +208,7 @@ export function EditFeeWithholding({
             gross={BigInt(amount)}
             date={date}
             headcount={headcount}
+            specialDueApproved={specialDueApproved}
           />
           {error ? (
             <p role="alert" className="text-sm text-danger">

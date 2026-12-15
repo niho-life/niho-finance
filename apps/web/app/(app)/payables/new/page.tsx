@@ -159,6 +159,7 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
       documentRegistrationNumber: document.invoiceRegistrationNumber,
       documentNumber: document.evidenceNumber,
       feeSpecialDueHeadcount: options.feeSpecialDueHeadcount,
+      feeSpecialDueApproved: options.feeSpecialDueApproved,
       partners: options.partners,
       accounts: options.accounts,
       taxCategories: options.taxCategories,

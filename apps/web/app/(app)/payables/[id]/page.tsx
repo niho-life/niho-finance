@@ -405,6 +405,7 @@ export default async function PayableDetailPage({
           amount={detail.amount.toString()}
           date={detail.dueDate ?? today}
           headcount={options?.feeSpecialDueHeadcount ?? 0}
+          specialDueApproved={options?.feeSpecialDueApproved ?? false}
           defaultKind={feeKind}
           initial={{
             ...defaultFeeDraft(feeKind),
