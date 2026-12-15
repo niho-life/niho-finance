@@ -491,6 +491,7 @@ export function InvoiceForm({
               error={fieldError("partnerId")}
             >
               <InvoiceRecipientPicker
+                allowCreate={docType !== "purchase_order" && docType !== "payment_notice"}
                 id={field("partner")}
                 partners={partnerOptions}
                 selectedId={draft.partnerId}

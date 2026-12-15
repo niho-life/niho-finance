@@ -22,6 +22,8 @@ export function PurchasePayableForm({
   taxCode,
   accounts,
   taxes,
+  segments,
+  segmentId,
 }: {
   id: string;
   list: string;
@@ -35,6 +37,8 @@ export function PurchasePayableForm({
   taxCode: string;
   accounts: { id: string; name: string }[];
   taxes: { code: string; name: string }[];
+  segments: { id: string; name: string }[];
+  segmentId: string;
 }) {
   const key = useRef<string | null>(null);
   const [pending, start] = useTransition();
@@ -59,7 +63,7 @@ export function PurchasePayableForm({
         dueDate: data.get("due"),
         accountId: data.get("account"),
         taxCategoryCode: data.get("tax"),
-        segmentId: "",
+        segmentId: data.get("segment"),
         memoTagIds: [],
         documentId: "",
       });
@@ -107,6 +111,16 @@ export function PurchasePayableForm({
           <option value="">税区分を選ぶ</option>
           {taxes.map(({ code, name }) => (
             <option key={code} value={code}>
+              {name}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <FormField label="セグメント" htmlFor="order-pay-segment" required>
+        <Select id="order-pay-segment" name="segment" defaultValue={segmentId} required>
+          <option value="">セグメントを選ぶ</option>
+          {segments.map(({ id, name }) => (
+            <option key={id} value={id}>
               {name}
             </option>
           ))}

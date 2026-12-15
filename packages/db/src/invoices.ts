@@ -2301,6 +2301,9 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
   if (isSupplierDocument(docType) && partner.kind !== "vendor" && partner.kind !== "both") {
     throw new SettingsError("仕入先または両方の取引先を選んでください", { field: "partnerId" });
   }
+  if (data.paymentMethod === "cash" && docType !== "purchase_order") {
+    throw new SettingsError("発注書で現金を選べます", { field: "paymentMethod" });
+  }
   if (docType !== "payment_notice" && data.dueDate && data.dueDate < data.issueDate) {
     throw new SettingsError("期限は発行日以後にしてください", { field: "dueDate" });
   }

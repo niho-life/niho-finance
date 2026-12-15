@@ -8,3 +8,7 @@ ALTER TABLE "manual_open_trade" ADD CONSTRAINT "manual_open_trade_purchase_order
   FOREIGN KEY ("purchase_order_id") REFERENCES "invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "manual_open_trade" ADD CONSTRAINT "manual_open_trade_purchase_order_direction"
   CHECK ("purchase_order_id" IS NULL OR "direction" = 'payable');
+ALTER TABLE "invoice" DROP CONSTRAINT "invoice_payment_method_check";
+ALTER TABLE "invoice" ADD CONSTRAINT "invoice_payment_method_check"
+  CHECK ("payment_method" IS NULL OR "payment_method" IN ('bank_transfer', 'direct_debit', 'card')
+    OR ("payment_method" = 'cash' AND "doc_type"::text = 'purchase_order'));

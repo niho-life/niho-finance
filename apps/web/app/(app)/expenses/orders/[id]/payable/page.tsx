@@ -29,7 +29,7 @@ export default async function NewPurchasePayablePage({
     loadEntryFormOptions(prisma),
     prisma.partner.findUnique({
       where: { id: order.partnerId },
-      select: { defaultAccountId: true, defaultTaxCategoryCode: true },
+      select: { defaultAccountId: true, defaultTaxCategoryCode: true, defaultSegmentId: true },
     }),
   ]);
   const remaining = order.total - payments.reduce((balance, row) => balance + row.amount, 0n);
@@ -54,6 +54,12 @@ export default async function NewPurchasePayablePage({
           accounts={options.accounts.filter(
             (account) => account.isActive && account.kind === "expense",
           )}
+          segments={options.segments.filter((segment) => segment.isActive)}
+          segmentId={
+            partner?.defaultSegmentId ??
+            options.segments.find((segment) => segment.code === "common" && segment.isActive)?.id ??
+            ""
+          }
           taxes={options.taxCategories.filter(
             (category) => category.isActive && category.direction !== "sales",
           )}

@@ -2176,6 +2176,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       partnerId: vendor.id,
       accountId: expense.id,
       taxCategoryCode: "purchase_10",
+      segmentId: refs.segment("contract"),
     };
     const first = await postPurchaseOrderPayable(
       prisma,
