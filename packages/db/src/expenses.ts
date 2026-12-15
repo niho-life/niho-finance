@@ -484,6 +484,45 @@ export interface ExpenseOverview {
   voided: ExpenseClaimRow[];
 }
 
+export type RecordedExpensePaymentMethod =
+  "company" | "cash" | "owner" | "employee" | "unpaid" | "mixed";
+
+export interface RecordedExpenseRow {
+  /** The expense claim id or journal entry id, for a stable row key. */
+  id: string;
+  /** The posted journal entry to open in the books. */
+  entryId: string;
+  entryNo: number;
+  spentOn: CalendarDate;
+  partnerId: string | null;
+  payee: string;
+  description: string;
+  accounts: string[];
+  amount: Money;
+  paymentMethod: RecordedExpensePaymentMethod;
+  walletName: string | null;
+  hasDocument: boolean;
+}
+
+export interface RecordedExpenseFilter {
+  from?: CalendarDate | null;
+  to?: CalendarDate | null;
+  query?: string | null;
+  partnerId?: string | null;
+  paymentMethod?: RecordedExpensePaymentMethod | null;
+  withoutDocument?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface RecordedExpensePage {
+  rows: RecordedExpenseRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+}
+
 const claimantSelect = { id: true, email: true, name: true, isActive: true } as const;
 const entryRefSelect = { id: true, no: true, status: true } as const;
 
@@ -602,6 +641,175 @@ export async function loadExpenseOverview(
       hasMore: paymentTotal > payments.length,
     },
     voided: voided.map(toClaimRow),
+  };
+}
+
+/**
+ * The recorded-expense rows of the unified expenses queue (05 §2.4): in-force direct expense
+ * entries plus paid employee claims. Open payables and submitted employee claims stay in their
+ * own queues, so the same expense never appears twice. The filter is applied before paging.
+ */
+export async function listRecordedExpenses(
+  db: Db,
+  filter: RecordedExpenseFilter = {},
+): Promise<RecordedExpensePage> {
+  const pageSize = Math.min(Math.max(Math.trunc(filter.pageSize ?? 50), 1), 100_000);
+  const requestedPage = Math.max(Math.trunc(filter.page ?? 1), 1);
+  const dateFilter = {
+    ...(filter.from ? { gte: toDbDate(filter.from) } : {}),
+    ...(filter.to ? { lte: toDbDate(filter.to) } : {}),
+  };
+  const dateWhere = Object.keys(dateFilter).length > 0 ? { spentOn: dateFilter } : {};
+  const entryDateWhere = Object.keys(dateFilter).length > 0 ? { entryDate: dateFilter } : {};
+  const [wallets, entries, paidClaims] = await Promise.all([
+    db.wallet.findMany({
+      select: { id: true, name: true, kind: true, accountId: true, subAccountId: true },
+    }),
+    db.journalEntry.findMany({
+      where: {
+        ...entryDateWhere,
+        status: "posted",
+        kind: { not: "reversal" },
+        sourceKind: { in: ["manual", "wallet_txn"] },
+        payables: { none: {} },
+        manualOpenTrade: { is: null },
+        lines: { some: { side: "debit", account: { kind: "expense" } } },
+      },
+      orderBy: [{ entryDate: "desc" }, { no: "desc" }, { id: "desc" }],
+      include: {
+        lines: {
+          orderBy: { lineNo: "asc" },
+          include: {
+            account: { select: { name: true, kind: true } },
+            partner: { select: { name: true } },
+          },
+        },
+        documentLinks: {
+          where: { document: { status: { not: "voided" } } },
+          select: { id: true },
+          take: 1,
+        },
+      },
+    }),
+    db.expenseClaim.findMany({
+      where: {
+        ...dateWhere,
+        status: "paid",
+        journalEntry: { status: "posted" },
+      },
+      orderBy: [{ spentOn: "desc" }, { id: "desc" }],
+      include: {
+        claimant: { select: claimantSelect },
+        account: { select: { name: true } },
+        partner: { select: { name: true } },
+        document: { select: { status: true } },
+        journalEntry: {
+          select: {
+            id: true,
+            no: true,
+            _count: {
+              select: {
+                documentLinks: {
+                  where: { document: { status: { not: "voided" } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+  const walletByCounterpart = new Map<string, (typeof wallets)[number]>(
+    wallets.map((wallet) => [`${wallet.accountId}|${wallet.subAccountId ?? ""}`, wallet] as const),
+  );
+  const rows: RecordedExpenseRow[] = entries.map((entry) => {
+    const expenses = entry.lines.filter(
+      (line) => line.side === "debit" && line.account.kind === "expense",
+    );
+    const creditLines = entry.lines.filter((line) => line.side === "credit");
+    const usedWallets = new Map(
+      creditLines.flatMap((line) => {
+        const key = `${line.accountId}|${line.subAccountId ?? ""}`;
+        const wallet = walletByCounterpart.get(key);
+        return wallet ? [[key, wallet] as const] : [];
+      }),
+    );
+    const counterpart = [...usedWallets.values()][0];
+    const methods = new Set(
+      [...usedWallets.values()].map((wallet) =>
+        wallet.kind === "cash" ? "cash" : wallet.kind === "owner" ? "owner" : "company",
+      ),
+    );
+    const method: RecordedExpensePaymentMethod =
+      usedWallets.size > 1 || methods.size > 1 ? "mixed" : ([...methods][0] ?? "unpaid");
+    const partner = expenses.find((line) => line.partner);
+    const partnerName = partner?.partner?.name ?? "";
+    return {
+      id: entry.id,
+      entryId: entry.id,
+      entryNo: entry.no,
+      spentOn: fromDbDate(entry.entryDate),
+      partnerId: partner?.partnerId ?? null,
+      payee: partnerName || "支払先なし",
+      description: entry.description,
+      accounts: [...new Set(expenses.map((line) => line.account.name))],
+      amount: entry.lines.reduce(
+        (total, line) => (line.side === "debit" ? total + line.amount : total),
+        0n,
+      ),
+      paymentMethod: method,
+      walletName:
+        method === "mixed"
+          ? "複数の支払元"
+          : counterpart?.kind === "cash" || counterpart?.kind === "owner"
+            ? null
+            : (counterpart?.name ?? null),
+      hasDocument: entry.documentLinks.length > 0,
+    };
+  });
+  rows.push(
+    ...paidClaims.map((claim): RecordedExpenseRow => ({
+      id: claim.id,
+      entryId: claim.journalEntry.id,
+      entryNo: claim.journalEntry.no,
+      spentOn: fromDbDate(claim.spentOn),
+      partnerId: claim.partnerId,
+      payee: claim.partner?.name ?? claim.description,
+      description: claim.description,
+      accounts: [claim.account.name],
+      amount: claim.amount,
+      paymentMethod: "employee",
+      walletName: null,
+      hasDocument:
+        (claim.document !== null && claim.document.status !== "voided") ||
+        claim.journalEntry._count.documentLinks > 0,
+    })),
+  );
+
+  const query = filter.query?.normalize("NFKC").trim().toLocaleLowerCase("ja") ?? "";
+  const matching = rows
+    .filter((row) => !filter.partnerId || row.partnerId === filter.partnerId)
+    .filter((row) => !filter.paymentMethod || row.paymentMethod === filter.paymentMethod)
+    .filter((row) => !filter.withoutDocument || !row.hasDocument)
+    .filter(
+      (row) =>
+        !query ||
+        [row.payee, row.description, ...row.accounts].some((value) =>
+          value.normalize("NFKC").toLocaleLowerCase("ja").includes(query),
+        ),
+    )
+    .sort((a, b) =>
+      a.spentOn === b.spentOn ? b.entryNo - a.entryNo : a.spentOn > b.spentOn ? -1 : 1,
+    );
+  const total = matching.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, pageCount);
+  return {
+    rows: matching.slice((page - 1) * pageSize, page * pageSize),
+    total,
+    page,
+    pageSize,
+    pageCount,
   };
 }
 

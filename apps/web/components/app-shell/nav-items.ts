@@ -87,7 +87,7 @@ export const VIEWER_NAV_ITEMS: readonly NavItem[] = [
 /** Phone tabs (10 §1): ホーム / 要対応 / ＋ / 帳簿 / その他. */
 export const BOTTOM_TAB_ITEMS = [HOME, ACTIONS, BOOKS] as const;
 
-/** What each row of その他 holds. Subsections keep their current task-oriented destination. */
+/** What each row of その他 holds. */
 export const MORE_GROUPS: readonly MoreGroup[] = [
   {
     key: "sales",
@@ -101,8 +101,7 @@ export const MORE_GROUPS: readonly MoreGroup[] = [
     key: "expenses",
     label: "経費・支払",
     items: [
-      { label: "支払予定", href: "/expenses?tab=payables", summary: "受領した請求書と支払期日" },
-      { label: "立替精算", href: "/expenses?tab=claims", summary: "立替の提出と支払" },
+      { label: "経費・支払", href: "/expenses", summary: "記録済み経費・支払予定・立替精算" },
     ],
   },
   {

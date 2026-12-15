@@ -118,9 +118,6 @@ export function legacyNavigationTarget(url: URL): URL | null {
     return new URL(receivablesListRedirect(params), url);
   }
 
-  if (path === "/expenses" && !url.searchParams.has("tab")) {
-    return setTab(target(url, "/expenses"), "claims");
-  }
   if (path === "/payables") return setTab(target(url, "/expenses"), "payables");
   if (path.startsWith("/payables/")) {
     return target(url, `/expenses/payables${path.slice("/payables".length)}`);

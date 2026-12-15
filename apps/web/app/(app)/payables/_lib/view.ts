@@ -26,17 +26,23 @@ export function payablesQuery(filters: Partial<PayablesFilter>): string {
   return params.toString();
 }
 
-const LIST_KEYS = new Set(["status", "partner", "view", "q", "page"]);
+const LIST_KEYS = new Set(["queue", "partner", "q", "method", "period", "page", "payments"]);
 
 /** The list a detail was opened from (`?list=` carries its query), so that 戻る keeps the filters. */
 export function payablesListHref(list: unknown): string {
-  if (typeof list !== "string" || list.length > 1_000) return "/payables";
+  if (typeof list !== "string" || list.length > 1_000) return "/expenses?queue=due";
+  const source = new URLSearchParams(list);
   const kept = new URLSearchParams();
-  for (const [key, value] of new URLSearchParams(list)) {
-    if (LIST_KEYS.has(key) && value.length <= 100) kept.set(key, value);
+  const legacyStatus = source.get("status");
+  const queue =
+    source.get("queue") ??
+    (legacyStatus === "paid" ? "recorded" : legacyStatus === "all" ? "all" : "due");
+  kept.set("queue", queue);
+  for (const [key, value] of source) {
+    if (LIST_KEYS.has(key) && key !== "queue" && value.length <= 100) kept.set(key, value);
   }
   const query = kept.toString();
-  return query ? `/payables?${query}` : "/payables";
+  return `/expenses?${query}`;
 }
 
 export function payableDetailHref(id: string, listQuery: string): string {

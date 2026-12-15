@@ -19,9 +19,11 @@ export interface EntryLinkView {
 
 export interface ClaimView {
   id: string;
+  partnerId: string | null;
+  partnerName: string | null;
   spentOn: CalendarDate;
   description: string;
-  /** 「5360 旅費交通費」 */
+  /** 「旅費交通費」; ordinary screens do not show account codes. */
   account: string;
   amount: string;
   hasDocument: boolean;
@@ -71,9 +73,11 @@ function toEntryLink(entry: ExpenseEntryRef): EntryLinkView {
 export function toClaimView(row: ExpenseClaimRow): ClaimView {
   return {
     id: row.id,
+    partnerId: row.partnerId,
+    partnerName: row.partnerName,
     spentOn: row.spentOn,
     description: row.description,
-    account: `${row.accountCode} ${row.accountName}`,
+    account: row.accountName,
     amount: row.amount.toString(),
     hasDocument: row.hasDocument,
     entry: toEntryLink(row.entry),

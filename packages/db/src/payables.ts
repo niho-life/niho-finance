@@ -64,6 +64,11 @@ import type { CashflowInvoice } from "@niho-finance/reports";
 import type { Document, FiscalYear, Partner, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import type {
+  RecordedExpenseFilter,
+  RecordedExpensePaymentMethod,
+  RecordedExpenseRow,
+} from "./expenses";
 import { linkDocument, updateDocument } from "./documents";
 import {
   loadSimpleEntryContext,
@@ -559,7 +564,10 @@ const payableInclude = {
           sourceKind: true,
           sourceId: true,
           fiscalYear: { select: { no: true } },
-          lines: { where: payableLineWhere, select: payableLineSelect },
+          lines: {
+            where: payableLineWhere,
+            select: payableLineSelect,
+          },
         },
       },
     },
@@ -859,6 +867,120 @@ export async function listPayables(
     pageSize,
     pageCount,
   };
+}
+
+/**
+ * Paid received invoices shown in the recorded queue (05 §2.4). The entry that records the
+ * expense is the payable registration; its later settlement entries determine the payment method.
+ */
+export async function listRecordedPayables(
+  db: Db,
+  filter: RecordedExpenseFilter = {},
+): Promise<RecordedExpenseRow[]> {
+  const query = filter.query?.normalize("NFKC").trim().toLocaleLowerCase("ja") ?? "";
+  const paid = (await loadPayables(db, IN_FORCE, null)).filter((row) => row.state === "paid");
+  const dateMatches = (date: CalendarDate) =>
+    (!filter.from || date >= filter.from) && (!filter.to || date <= filter.to);
+  const matching = paid.filter((row) => dateMatches(row.invoiceDate));
+  if (matching.length === 0) return [];
+
+  const paymentIds = [
+    ...new Set(matching.flatMap((row) => row.payments.map((payment) => payment.entryId))),
+  ];
+  const registrationIds = [...new Set(matching.map((row) => row.registration.id))];
+  const [wallets, paymentEntries, registrations] = await Promise.all([
+    db.wallet.findMany({
+      select: { name: true, kind: true, accountId: true, subAccountId: true },
+    }),
+    paymentIds.length === 0
+      ? Promise.resolve([])
+      : db.journalEntry.findMany({
+          where: { id: { in: paymentIds }, status: "posted" },
+          select: {
+            id: true,
+            lines: {
+              where: { side: "credit" },
+              select: {
+                accountId: true,
+                subAccountId: true,
+                account: { select: { kind: true, isCashLike: true } },
+              },
+            },
+          },
+        }),
+    db.journalEntry.findMany({
+      where: { id: { in: registrationIds } },
+      select: {
+        id: true,
+        lines: {
+          where: { side: "debit", account: { kind: "expense" } },
+          select: { account: { select: { name: true } } },
+        },
+      },
+    }),
+  ]);
+  const walletByCounterpart = new Map<string, (typeof wallets)[number]>(
+    wallets.map((wallet) => [`${wallet.accountId}|${wallet.subAccountId ?? ""}`, wallet] as const),
+  );
+  const paymentLines = new Map(paymentEntries.map((entry) => [entry.id, entry.lines] as const));
+  const expenseAccounts = new Map(
+    registrations.map(
+      (entry) => [entry.id, [...new Set(entry.lines.map((line) => line.account.name))]] as const,
+    ),
+  );
+
+  const rows: RecordedExpenseRow[] = matching.map((payable) => {
+    const methods = new Set<
+      Exclude<RecordedExpensePaymentMethod, "employee" | "unpaid" | "mixed">
+    >();
+    const usedWallets = new Map<string, string>();
+    for (const payment of payable.payments) {
+      for (const line of paymentLines.get(payment.entryId) ?? []) {
+        const walletKey = `${line.accountId}|${line.subAccountId ?? ""}`;
+        const wallet = walletByCounterpart.get(walletKey);
+        if (wallet) {
+          methods.add(
+            wallet.kind === "cash" ? "cash" : wallet.kind === "owner" ? "owner" : "company",
+          );
+          usedWallets.set(walletKey, wallet.name);
+        } else if (line.account.isCashLike) {
+          methods.add("company");
+        }
+      }
+    }
+    const paymentMethod: RecordedExpensePaymentMethod =
+      methods.size > 1 || usedWallets.size > 1 ? "mixed" : ([...methods][0] ?? "company");
+    const walletNames = [...usedWallets.values()];
+    const partnerName = payable.partnerName || "支払先なし";
+    const accounts = [...(expenseAccounts.get(payable.registration.id) ?? [])];
+    return {
+      id: payable.documentId,
+      entryId: payable.registration.id,
+      entryNo: payable.registration.no,
+      spentOn: payable.invoiceDate,
+      partnerId: payable.partnerId,
+      payee: partnerName,
+      description: payable.title,
+      accounts,
+      amount: payable.amount,
+      paymentMethod,
+      walletName: paymentMethod === "mixed" ? "複数の支払元" : (walletNames[0] ?? null),
+      hasDocument: true,
+    };
+  });
+  return rows
+    .filter((row) => !filter.partnerId || row.partnerId === filter.partnerId)
+    .filter((row) => !filter.paymentMethod || row.paymentMethod === filter.paymentMethod)
+    .filter(
+      (row) =>
+        !query ||
+        [row.payee, row.description, ...row.accounts].some((value) =>
+          value.normalize("NFKC").toLocaleLowerCase("ja").includes(query),
+        ),
+    )
+    .sort((a, b) =>
+      a.spentOn === b.spentOn ? b.entryNo - a.entryNo : a.spentOn > b.spentOn ? -1 : 1,
+    );
 }
 
 /** Open payables due by today + 7 days, including overdue ones. */

@@ -35,8 +35,8 @@ describe("payables view", () => {
   });
 
   it("goes back to the list it came from, its own parameters only", () => {
-    expect(payablesListHref(undefined)).toBe("/payables");
-    expect(payablesListHref("status=paid&evil=1&page=3")).toBe("/payables?status=paid&page=3");
+    expect(payablesListHref(undefined)).toBe("/expenses?queue=due");
+    expect(payablesListHref("status=paid&evil=1&page=3")).toBe("/expenses?queue=recorded&page=3");
     expect(payableDetailHref("doc_1", "")).toBe("/payables/doc_1");
     expect(payableDetailHref("doc_1", "status=paid")).toBe("/payables/doc_1?list=status%3Dpaid");
     expect(payableName("テスト外注株式会社")).toBe("テスト外注株式会社 の請求書");

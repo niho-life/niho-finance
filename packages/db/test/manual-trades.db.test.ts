@@ -8,6 +8,7 @@ import {
   cancelManualTradeSettlement,
   cancelManualTradeSettlementInTransaction,
   getManualOpenTrade,
+  listRecordedManualTrades,
   listPendingManualOpenTrades,
   newId,
   postManualTradeSettlement,
@@ -138,7 +139,11 @@ describe.skipIf(!hasTestDatabase)("manual open trades", () => {
   });
 
   it("posts the payable without a credit card subaccount and can settle it by hand", async () => {
-    const posted = await postSimpleEntry(db, expense(), options);
+    const posted = await postSimpleEntry(
+      db,
+      expense({ description: "一覧確認用の未払費用" }),
+      options,
+    );
     expect(posted.lines.at(-1)).toMatchObject({
       side: "credit",
       amount: 1100n,
@@ -150,6 +155,7 @@ describe.skipIf(!hasTestDatabase)("manual open trades", () => {
       direction: "payable",
       balance: 1100n,
     });
+    expect(await listRecordedManualTrades(db, { query: "一覧確認用" })).toEqual([]);
     const payment = await postManualTradeSettlement(
       db,
       {
@@ -171,6 +177,17 @@ describe.skipIf(!hasTestDatabase)("manual open trades", () => {
       subAccountId: null,
       amount: 1100n,
     });
+    expect(await listRecordedManualTrades(db, { query: "一覧確認用" })).toEqual([
+      expect.objectContaining({
+        id: posted.openTradeId,
+        entryId: posted.id,
+        spentOn: "2079-05-05",
+        payee: "架空クラウド株式会社",
+        paymentMethod: "company",
+        walletName: "架空銀行 普通",
+        amount: 1100n,
+      }),
+    ]);
   });
 
   it("rejects missing partner, missing and invalid due dates, a closed date, and nonpositive totals without posting", async () => {

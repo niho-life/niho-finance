@@ -328,7 +328,7 @@ export default async function PayableDetailPage({
       <PageHeader
         title={<span className="wrap-anywhere">{name}</span>}
         meta={meta}
-        back={{ href: payablesListHref(query.list), label: "支払" }}
+        back={{ href: payablesListHref(query.list), label: "経費・支払" }}
         actions={
           <>
             {payModel ? <PayPayableButton model={payModel} /> : null}

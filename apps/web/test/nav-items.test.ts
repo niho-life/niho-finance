@@ -161,7 +161,8 @@ describe("navigation URL compatibility", () => {
     expect(legacyNavigationTarget(url("/imports/csv"))?.pathname).toBe(
       "/books/statements/imports/csv",
     );
-    expect(legacyNavigationTarget(url("/expenses"))?.searchParams.get("tab")).toBe("claims");
+    expect(legacyNavigationTarget(url("/expenses"))).toBeNull();
+    expect(legacyNavigationTarget(url("/expenses?queue=due&period=all"))).toBeNull();
     expect(legacyNavigationTarget(url("/closing"))?.searchParams.get("tab")).toBe("monthly");
   });
 
