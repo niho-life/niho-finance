@@ -24,6 +24,7 @@ import { rejectionOf } from "./support/fictional";
 import { emptyTestPrisma, testPrisma } from "./support/prisma";
 
 const actor = "users-admin@example.com";
+const MANAGER_CYCLE = "承認者の指定が循環します。別の利用者を選んでください";
 const LAST_OWNER = "管理者がいなくなるため変えられません。先にほかの人を管理者にしてください";
 
 /** A fictional address no other test uses. */
@@ -106,7 +107,15 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
         action: "user.create",
         entity: "user",
         before: null,
-        after: { email, name: "架空 花子", role: "viewer", isActive: true },
+        after: {
+          email,
+          name: "架空 花子",
+          role: "viewer",
+          isActive: true,
+          employeeId: null,
+          defaultSegmentId: null,
+          managerId: null,
+        },
         reason: null,
       },
     ]);
@@ -159,6 +168,96 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
     // An empty name clears it.
     const cleared = await updateUser(prisma, { id: user.id, name: "" }, { actor });
     expect(cleared.name).toBeNull();
+  });
+
+  it("audits organization changes and resolves the linked employee for the signed-in user", async () => {
+    const segment = await prisma.segment.findFirstOrThrow({ where: { isActive: true } });
+    const employee = await prisma.employee.create({
+      data: {
+        id: newId(),
+        name: "架空 従業員",
+        kind: "employee",
+        birthDate: new Date("1990-01-01"),
+        basePay: 100000n,
+        socialInsured: false,
+        employmentInsured: false,
+        taxColumn: "kou",
+      },
+    });
+    const manager = await createUser(prisma, { email: address("manager") }, { actor });
+    const member = await createUser(prisma, { email: address("member") }, { actor });
+    const organization = {
+      employeeId: employee.id,
+      defaultSegmentId: segment.id,
+      managerId: manager.id,
+    };
+    const updated = await updateUser(prisma, { id: member.id, ...organization }, { actor });
+    expect(updated).toMatchObject(organization);
+    expect(await resolveUserAccess(prisma, member.email)).toMatchObject({
+      state: "registered",
+      user: organization,
+    });
+    expect(await auditOf(prisma, member.id)).toMatchObject([
+      { action: "user.create" },
+      {
+        action: "user.update",
+        before: { employeeId: null, defaultSegmentId: null, managerId: null },
+        after: organization,
+      },
+    ]);
+    await expect(
+      createUser(prisma, { email: address("same-employee"), employeeId: employee.id }, { actor }),
+    ).rejects.toMatchObject({
+      field: "employeeId",
+    });
+    const cleared = await updateUser(prisma, { id: member.id, employeeId: "" }, { actor });
+    expect(cleared).toMatchObject({ ...organization, employeeId: null });
+  });
+
+  it("refuses self-approval, indirect cycles and inactive managers", async () => {
+    const first = await createUser(prisma, { email: address("first-manager") }, { actor });
+    const second = await createUser(
+      prisma,
+      { email: address("second-manager"), managerId: first.id },
+      { actor },
+    );
+    const third = await createUser(
+      prisma,
+      { email: address("third-manager"), managerId: second.id },
+      { actor },
+    );
+
+    for (const managerId of [first.id, third.id]) {
+      await expect(
+        updateUser(prisma, { id: first.id, managerId }, { actor }),
+      ).rejects.toMatchObject({
+        field: "managerId",
+        message: MANAGER_CYCLE,
+      });
+    }
+    await setUserActive(prisma, { id: third.id, isActive: false }, { actor });
+    await expect(
+      updateUser(prisma, { id: first.id, managerId: third.id }, { actor }),
+    ).rejects.toMatchObject({
+      field: "managerId",
+      message: "有効な利用者を選んでください",
+    });
+    expect(await auditOf(prisma, first.id)).toHaveLength(1);
+  });
+
+  it("serializes simultaneous manager assignments", async () => {
+    const first = await createUser(prisma, { email: address("concurrent-manager") }, { actor });
+    const second = await createUser(prisma, { email: address("concurrent-manager") }, { actor });
+    const results = await Promise.allSettled([
+      updateUser(prisma, { id: first.id, managerId: second.id }, { actor }),
+      updateUser(prisma, { id: second.id, managerId: first.id }, { actor }),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const failed = results.find((result) => result.status === "rejected");
+    expect(settingsError(failed?.reason as unknown)).toEqual({
+      field: "managerId",
+      message: MANAGER_CYCLE,
+    });
   });
 
   it("deactivates and reactivates with user.deactivate / user.reactivate", async () => {
@@ -324,7 +423,15 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
           action: "user.create",
           entity: "user",
           before: null,
-          after: { email: "first@example.com", name: null, role: "owner", isActive: true },
+          after: {
+            email: "first@example.com",
+            name: null,
+            role: "owner",
+            isActive: true,
+            employeeId: null,
+            defaultSegmentId: null,
+            managerId: null,
+          },
           reason: "最初の利用者を管理者として登録",
         },
       ]);
