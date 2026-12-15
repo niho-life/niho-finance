@@ -263,7 +263,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
 
   const title = email?.subject ?? documentTitle(detail);
   const meta = [
-    DOCUMENT_KIND_LABELS[detail.kind],
+    isEmailOriginal ? "メール原本" : DOCUMENT_KIND_LABELS[detail.kind],
     `${formatDateTime(detail.uploadedAt)} に ${detail.uploadedBy} が保存`,
     DOCUMENT_SOURCE_LABELS[detail.source],
   ].join(" · ");
@@ -481,7 +481,6 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
               sender={email.sender}
               sentAt={email.sentAt ? formatDateTime(email.sentAt) : null}
               receivedOn={formatDateTime(detail.uploadedAt)}
-              body={email.previewText}
             />
           ) : null}
           {emailDetails?.sources.map((source) => (

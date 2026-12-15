@@ -44,7 +44,6 @@ export function EmailEvidenceAttachments({
   sender,
   sentAt,
   receivedOn,
-  body,
   attachments,
   separateAvailable,
   showManualHint,
@@ -63,7 +62,6 @@ export function EmailEvidenceAttachments({
   sender?: string | null;
   sentAt?: string | null;
   receivedOn?: string | null;
-  body?: string | null;
   attachments: {
     id: string;
     originalName: string | null;
@@ -139,7 +137,6 @@ export function EmailEvidenceAttachments({
           <span className="font-bold">受信日時</span> {receivedOn}
         </p>
       ) : null}
-      {body ? <p className="whitespace-pre-wrap text-[13px] text-muted">{body}</p> : null}
       {awaiting ? (
         <p className="text-[13px] text-muted">
           原本待ち。取得した請求書・領収書などを追加してください。
