@@ -1,0 +1,106 @@
+"use client";
+
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+
+export function ArchiveSelection({
+  children,
+  filters,
+  total,
+  pageCount,
+}: {
+  children: ReactNode;
+  filters: string;
+  total: number;
+  pageCount: number;
+}) {
+  const form = useRef<HTMLFormElement>(null);
+  const [count, setCount] = useState(0);
+  const [all, setAll] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  function clear() {
+    form.current?.reset();
+    setCount(0);
+    setAll(false);
+    setError("");
+  }
+
+  async function download(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setPending(true);
+    try {
+      const body = new URLSearchParams();
+      if (all) {
+        body.set("all", "1");
+        body.set("filters", filters);
+      } else {
+        for (const id of new FormData(event.currentTarget).getAll("documentId")) {
+          if (typeof id === "string") body.append("documentId", id);
+        }
+      }
+      const response = await fetch("/api/documents/archive", { method: "POST", body });
+      if (!response.ok) {
+        const result: unknown = await response.json().catch(() => null);
+        setError(
+          result &&
+            typeof result === "object" &&
+            "error" in result &&
+            typeof result.error === "string"
+            ? result.error
+            : "証憑をダウンロードできませんでした",
+        );
+        return;
+      }
+      const href = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = "documents.zip";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
+    } catch {
+      setError("証憑をダウンロードできませんでした");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form
+      ref={form}
+      method="post"
+      action="/api/documents/archive"
+      onSubmit={(event) => void download(event)}
+      onChange={(event) => {
+        setCount(new FormData(event.currentTarget).getAll("documentId").length);
+        setAll(false);
+      }}
+    >
+      {count > 0 ? (
+        <div className="mb-2 flex flex-wrap items-center gap-2 border-b border-border bg-surface pb-2">
+          <Button type="submit" size="sm" variant="secondary" disabled={pending}>
+            {pending
+              ? "ZIP を作成中"
+              : `${(all ? total : count).toLocaleString("ja-JP")} 件をダウンロード`}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={clear} disabled={pending}>
+            選択を外す
+          </Button>
+          {!all && count === pageCount && total > pageCount ? (
+            <Button size="sm" variant="ghost" onClick={() => setAll(true)} disabled={pending}>
+              条件に合う {total.toLocaleString("ja-JP")} 件をすべて選ぶ
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {error ? (
+        <p role="alert" className="mb-2 text-danger">
+          {error}
+        </p>
+      ) : null}
+      {children}
+    </form>
+  );
+}

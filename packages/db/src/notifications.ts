@@ -39,10 +39,27 @@ export function claimNotificationDelivery(db: Db, now: Date) {
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "notifications");
     const pending = { status: "pending" as const, nextAttemptAt: { lte: now } };
-    await tx.notification.updateMany({
+    const skipped = await tx.notification.updateManyAndReturn({
       where: { status: "pending", recipient: { isActive: false } },
       data: { status: "skipped" },
+      select: { id: true, recipientId: true },
     });
+    const skippedByRecipient = new Map<string, { id: string; count: number }>();
+    for (const row of skipped) {
+      const group = skippedByRecipient.get(row.recipientId);
+      if (group) group.count += 1;
+      else skippedByRecipient.set(row.recipientId, { id: row.id, count: 1 });
+    }
+    for (const [recipientId, { id, count }] of skippedByRecipient) {
+      await appendAuditLog(tx, {
+        actor: "system",
+        action: "notification.skipped",
+        entity: "notification",
+        entityId: id,
+        after: { recipientId, count },
+        reason: "利用者が無効",
+      });
+    }
     const first = await tx.notification.findFirst({
       where: {
         ...pending,
