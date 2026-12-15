@@ -52,10 +52,11 @@ export interface ReceiptSectionModel {
     recipientName: string;
     recipientContactName: string | null;
     stampHelp: string | null;
+    note?: string;
   };
 }
 
-const FIELDS = new Set(["issueDate", "proviso", "recipientContactName"]);
+const FIELDS = new Set(["issueDate", "proviso", "recipientContactName", "note"]);
 
 function pdfHref(invoiceId: string, receipt: ReceiptRowModel, voided: boolean): string {
   const base = `/invoices/${invoiceId}/receipt/pdf`;
@@ -73,6 +74,7 @@ export function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
   const [open, setOpen] = useState(Boolean(model.startOpen));
   const [issueDate, setIssueDate] = useState<string>(model.today);
   const [proviso, setProviso] = useState(model.defaults.proviso);
+  const [note, setNote] = useState(model.defaults.note ?? "");
   const [recipientContactName, setRecipientContactName] = useState(
     model.defaults.recipientContactName ?? "",
   );
@@ -82,6 +84,7 @@ export function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
   function openSheet() {
     setIssueDate(model.today);
     setProviso(model.defaults.proviso);
+    setNote(model.defaults.note ?? "");
     setRecipientContactName(model.defaults.recipientContactName ?? "");
     setError(null);
     setOpen(true);
@@ -92,6 +95,7 @@ export function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
       const result = await issueReceiptAction(model.invoiceId, {
         issueDate,
         proviso,
+        note,
         recipientContactName: recipientContactName || null,
       });
       if (!result.ok) {
@@ -206,6 +210,15 @@ export function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
               onChange={(event) => setProviso(event.currentTarget.value)}
             />
           </FormField>
+          <FormField label="備考" htmlFor={`${id}-note`} error={fieldError("note")}>
+            <Textarea
+              id={`${id}-note`}
+              value={note}
+              maxLength={1000}
+              rows={2}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </FormField>
           {model.defaults.stampHelp ? (
             <p className="rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
               {model.defaults.stampHelp}。PDF には「電子領収書につき収入印紙は不要です」と入ります
@@ -314,7 +327,13 @@ export function VoidReceiptButton({ receipt }: { receipt: ReceiptRowModel }) {
 }
 
 /** PDF を証憑に保存 (18 §15.3): for a receipt whose PDF was not saved on issue. */
-function SaveReceiptPdfButton({ invoiceId, receiptId }: { invoiceId: string; receiptId: string }) {
+export function SaveReceiptPdfButton({
+  invoiceId,
+  receiptId,
+}: {
+  invoiceId: string | null;
+  receiptId: string;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [pending, startTransition] = useTransition();

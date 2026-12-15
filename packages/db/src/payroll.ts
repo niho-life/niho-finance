@@ -548,6 +548,12 @@ export async function updateEmployee(
     const row = await tx.employee.update({ where: { id }, data: employeeData(data) });
     const employee = toEmployeeRecord(row);
     const leaveFilings = leftOnChanged ? await ensureLeaveFilings(tx, employee, options.actor) : [];
+    if (
+      (!leftOnChanged && before.employmentInsured !== employee.employmentInsured) ||
+      (leftOnChanged && !employee.leftOn)
+    ) {
+      await syncSeparationReminder(tx, employee, options.actor);
+    }
     await ensureHireFilings(tx, employee, options.actor);
     if (employee.kind === "officer") await syncOfficerDeadlines(tx, employee.id, options.actor);
     await appendAuditLog(tx, {

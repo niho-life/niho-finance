@@ -9,6 +9,7 @@ export interface MailAttachment {
 export interface MailMessage {
   /** Defaults to `NIHO_FINANCE_MAIL_TO`. */
   to?: string[];
+  cc?: string[];
   /** `[NIHO finance] ` is put in front, unless `prefixSubject` is `false`. */
   subject: string;
   /**

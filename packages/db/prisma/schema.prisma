@@ -309,6 +309,8 @@ model Company {
   invoiceBuildingName       String?   @map("invoice_building_name")
   /// Normalized PNG data URI for the seal on billing documents.
   invoiceSealImage          String?   @map("invoice_seal_image")
+  invoiceLogoImage          String?   @map("invoice_logo_image")
+  documentPresets           Json?     @map("document_presets")
   /// Setup wizard: the 口座 step was postponed (「あとで」). Wallets can be added in the settings.
   setupWalletsSkippedAt     DateTime? @map("setup_wallets_skipped_at") @db.Timestamptz(6)
   /// Setup wizard: the 開始仕訳 step was postponed (「あとで」).
@@ -589,6 +591,7 @@ model Partner {
   defaultAccountId             String?                   @map("default_account_id")
   defaultSegmentId             String?                   @map("default_segment_id")
   defaultTaxCategoryCode       String?                   @map("default_tax_category_code")
+  invoiceCc                    String[]                  @default([]) @map("invoice_cc")
   email                        String?
   address                      String?
   note                         String?
@@ -1126,6 +1129,7 @@ model JournalEntry {
   walletTransactions      WalletTransaction[]
   documentLinks           DocumentLink[]
   invoices                Invoice[]
+  saleReceipts            Receipt[]              @relation("SaleReceiptEntry")
   disposedAssets          FixedAsset[]           @relation("FixedAssetDisposal")
   acquiredAssets          FixedAsset[]           @relation("FixedAssetAcquisition")
   expenseClaims           ExpenseClaim[]         @relation("ExpenseClaimEntry")
@@ -1359,6 +1363,8 @@ model Document {
 
   paymentRequests PaymentRequest[]
 
+  mailAttachments DocumentMailAttachment[]
+
   @@index([txnDate, amount, partnerId])
   @@index([sha256])
   @@index([splitParentId])
@@ -1516,6 +1522,9 @@ model Invoice {
   issuerContactName    String?                   @map("issuer_contact_name")
   /// Internal only; never included in customer-facing document data
   /// Delivery terms of an order or copied monetary details of a payment notice.
+  deliveryDate         DateTime?                 @map("delivery_date") @db.Date
+  deliveryDeadline     DateTime?                 @map("delivery_deadline") @db.Date
+  deliveryPlace        String?                   @map("delivery_place")
   supplierDetails      Json?                     @map("supplier_details")
   internalMemo         String?                   @map("internal_memo")
   issuerSnapshot       Json?                     @map("issuer_snapshot")
@@ -1563,6 +1572,8 @@ model Invoice {
 
   consolidationSources InvoiceSource[] @relation("ConsolidatedInvoice")
   consolidatedInto     InvoiceSource[] @relation("ConsolidatedSource")
+
+  mailAttachments DocumentMailAttachment[]
 
   @@unique([docType, number])
   @@index([partnerId])
@@ -1631,7 +1642,8 @@ model RecurringInvoice {
 /// receipt in force per invoice: the partial unique index `receipt_invoice_in_force_key`.
 model Receipt {
   id                String    @id
-  invoiceId         String    @map("invoice_id")
+  invoiceId         String?   @map("invoice_id")
+  journalEntryId    String?   @map("journal_entry_id")
   /// RC-2026-0001: per fiscal year of the issue date, like the invoices' numbers (18 §2)
   number            String    @unique
   issueDate         DateTime  @map("issue_date") @db.Date
@@ -1640,6 +1652,7 @@ model Receipt {
   amount            BigInt
   /// 但し書き
   proviso           String
+  note              String?   @map("note")
   recipientSnapshot Json      @map("recipient_snapshot")
   issuerSnapshot    Json      @map("issuer_snapshot")
   subtotalByRate    Json      @map("subtotal_by_rate")
@@ -1651,12 +1664,16 @@ model Receipt {
   voidedAt          DateTime? @map("voided_at") @db.Timestamptz(6)
   voidReason        String?   @map("void_reason")
 
-  invoice     Invoice   @relation(fields: [invoiceId], references: [id])
-  pdfDocument Document? @relation(fields: [pdfDocumentId], references: [id])
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id])
+  journalEntry JournalEntry? @relation("SaleReceiptEntry", fields: [journalEntryId], references: [id], onDelete: Restrict)
+  pdfDocument  Document?     @relation(fields: [pdfDocumentId], references: [id])
 
   delivery ReceiptDelivery?
 
+  mailAttachments DocumentMailAttachment[]
+
   @@index([invoiceId])
+  @@index([journalEntryId])
   @@map("receipt")
 }
 
@@ -2761,4 +2778,24 @@ model ExpenseReport {
   @@index([claimantId, updatedAt])
   @@index([approverId, status])
   @@map("expense_report")
+}
+
+/// Additional evidence selected for delivery, separate from the immutable issued PDF.
+model DocumentMailAttachment {
+  id         String    @id
+  invoiceId  String?   @map("invoice_id")
+  receiptId  String?   @map("receipt_id")
+  documentId String    @map("document_id")
+  filename   String
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  detachedAt DateTime? @map("detached_at") @db.Timestamptz(6)
+
+  invoice  Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  receipt  Receipt? @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@index([receiptId])
+  @@index([documentId])
+  @@map("document_mail_attachment")
 }
