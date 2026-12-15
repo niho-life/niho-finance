@@ -24,6 +24,7 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
     await expect(
       db.$transaction(async (tx) => {
         const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+        await tx.user.updateMany({ where: { id: { not: owner.id } }, data: { isActive: false } });
         const actor = { id: owner.id, email: owner.email, role: "owner" as const };
         const item = (await listExpenseItems(tx)).find((row) => row.transportDefault);
         if (!item) throw new Error("missing expense item");
@@ -37,11 +38,13 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
         expect(await transitionExpenseReport(tx, first, "submit", "", actor)).toMatchObject({
           status: "payable",
         });
-        expect(await getExpenseReport(tx, first, actor)).toMatchObject({
+        const saved = await getExpenseReport(tx, first, actor);
+        expect(saved).toMatchObject({
           status: "payable",
           approverId: null,
-          claims: [{ amount: 1200n, journalEntry: { no: expect.any(Number) } }],
+          claims: [{ amount: 1200n }],
         });
+        expect(saved?.claims[0]?.journalEntry?.no).toBeTypeOf("number");
         expect(
           await tx.auditLog.findFirst({
             where: { entityId: first, action: "expense_report.submit" },
