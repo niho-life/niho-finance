@@ -104,6 +104,23 @@ export function isWalletKind(value: unknown): value is WalletKind {
 export const PARTNER_KINDS = ["customer", "vendor", "both", "other"] as const;
 export type PartnerKind = (typeof PARTNER_KINDS)[number];
 
+export const PARTNER_HONORIFICS = ["company", "individual", "none"] as const;
+export type PartnerHonorific = (typeof PARTNER_HONORIFICS)[number];
+
+export const FEE_WITHHOLDING_KINDS = ["creative", "professional", "judicial_scrivener"] as const;
+export type FeeWithholdingKind = (typeof FEE_WITHHOLDING_KINDS)[number];
+
+export const FEE_WITHHOLDING_LABELS: Record<FeeWithholdingKind, string> = {
+  creative: "デザイン・原稿・講演など",
+  professional: "士業（弁護士・税理士・社会保険労務士など）",
+  judicial_scrivener: "司法書士・土地家屋調査士など",
+};
+
+export function partnerHonorific(explicit: string | null, personal: boolean): PartnerHonorific {
+  if (explicit === "company" || explicit === "individual" || explicit === "none") return explicit;
+  return personal ? "individual" : "company";
+}
+
 export const PARTNER_KIND_LABELS: Readonly<Record<PartnerKind, string>> = {
   customer: "顧客",
   vendor: "仕入先",
@@ -269,6 +286,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "user.invite": "招待",
   "user.accept_invitation": "初回利用",
   "user.reactivate": "有効にする",
+  "expense_item.create": "追加",
+  "expense_item.update": "変更",
+  "expense_item.bootstrap": "既定の種類を登録",
   "notification.pending": "再送予定",
   "notification.sent": "送信",
   "notification.failed": "送信失敗",
@@ -341,6 +361,7 @@ export const AUDIT_ENTITIES = [
   "personal_data",
   "notification",
   "expense_claim",
+  "expense_item",
   "payroll_bonus_run",
   "payroll_year_end_declaration",
   "payroll_year_end",
@@ -379,6 +400,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   personal_data: "個人情報",
   notification: "通知",
   expense_claim: "立替精算",
+  expense_item: "経費の種類",
   payroll_bonus_run: "賞与",
   payroll_year_end_declaration: "年末調整の申告",
   payroll_year_end: "年末調整",

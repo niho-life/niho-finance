@@ -23,7 +23,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import type { ActionError } from "@/lib/action-types";
-import { formatDate, formatPeriod } from "@/lib/format";
+import { formatDate, formatPeriod, formatYenDisplay } from "@/lib/format";
 import {
   closeFiscalYearAction,
   createNextFiscalYearAction,
@@ -79,7 +79,9 @@ function CloseSheet({
   const current = year.lockedThrough ?? "";
   const [value, setValue] = useState<string>(current);
   const [reason, setReason] = useState("");
-  const [preview, setPreview] = useState<ClosePreview>({ range: null, count: 0 });
+  const [preview, setPreview] = useState<
+    ClosePreview & { bookChecks?: { count: number; amount: bigint } }
+  >({ range: null, count: 0 });
   const [error, setError] = useState<ActionError | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [previewing, startPreview] = useTransition();
@@ -217,6 +219,12 @@ function CloseSheet({
         onConfirm={save}
       >
         {impact ? <p className="font-bold">{impact}</p> : null}
+        {direction === "close" && preview.bookChecks?.count ? (
+          <p className="mt-2 text-[13px] text-muted">
+            未確認の点検 {preview.bookChecks.count} 件（合計{" "}
+            {formatYenDisplay(preview.bookChecks.amount)} 円）
+          </p>
+        ) : null}
         {reason.trim() ? (
           <p className="mt-2 text-[13px] text-muted">理由: {reason.trim()}</p>
         ) : null}

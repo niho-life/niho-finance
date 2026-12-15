@@ -9,6 +9,7 @@ export interface ExpenseQueueTableRow {
   id: string;
   date: CalendarDate;
   payee: string;
+  partnerId?: string | null;
   subtext?: string;
   detail: string;
   paymentMethod: string;
@@ -45,7 +46,7 @@ export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRo
           </Td>
           <Td className="min-w-0">
             <Link
-              href={row.href}
+              href={row.partnerId ? `/settings/partners/${row.partnerId}` : row.href}
               title={row.payee === "支払先なし" ? undefined : row.payee}
               className={`block break-words underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${row.payee === "支払先なし" ? "text-muted" : "font-semibold"}`}
             >
@@ -63,7 +64,9 @@ export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRo
             </span>
           </Td>
           <Td sm="hide" className="break-words">
-            {row.detail}
+            <Link href={row.href} className="underline-offset-4 hover:underline">
+              {row.detail}
+            </Link>
           </Td>
           <Td sm="hide" className="break-words text-[13px]">
             {row.walletName ? `${row.paymentMethod} · ${row.walletName}` : row.paymentMethod}

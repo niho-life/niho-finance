@@ -281,6 +281,7 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
   const meta = [
     detail.accountName,
     `取得日 ${formatDate(detail.acquisitionDate)}`,
+    ...(detail.inServiceDate ? [`使い始めた日 ${formatDate(detail.inServiceDate)}`] : []),
     `取得価額 ${formatYenDisplay(detail.cost)} 円`,
     methodText(detail),
   ].join(" · ");

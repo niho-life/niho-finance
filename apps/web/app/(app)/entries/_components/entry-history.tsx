@@ -6,6 +6,7 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   "journal_entry.post": "登録",
   "journal_entry.void": "取消",
   "journal_entry.correct": "訂正",
+  "journal_entry.asset_expense.keep": "消耗品として記録",
 };
 
 const GRID =
