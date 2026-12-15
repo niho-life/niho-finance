@@ -789,19 +789,17 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
           tax: { consumptionTax: "general", accountingMethod: "tax_exclusive" },
         });
         // Keep the boundary independent of the fiscal years from seed and payroll tests.
-        for (const [month, lastDay, deductiblePercent] of [
-          ["09", "30", "80"],
-          ["10", "31", "70"],
+        for (const rule of [
+          { effectiveFrom: "2074-09-01", effectiveTo: "2074-09-30", deductiblePercent: "80" },
+          { effectiveFrom: "2074-10-01", effectiveTo: "2074-10-31", deductiblePercent: "70" },
         ]) {
           await createTaxRateRule(
             tx,
             {
               taxCategoryCode: "purchase_10_ni",
-              effectiveFrom: `2074-${month}-01`,
-              effectiveTo: `2074-${month}-${lastDay}`,
               ratePercent: "10",
-              deductiblePercent,
               note: "テスト用の経過措置",
+              ...rule,
             },
             { actor },
           );
