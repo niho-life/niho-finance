@@ -1115,6 +1115,7 @@ export {
 } from "./consumption-tax-assessment";
 
 export * from "./payroll-absences";
+export * from "./labor-registers";
 export {
   addDocumentMailAttachment,
   listDocumentMailAttachments,
@@ -1136,4 +1137,10 @@ export {
   scheduleDocumentMail,
 } from "./document-mail-schedules";
 
-export * from "./labor-registers";
+export {
+  documentCsvExample,
+  DOCUMENT_CSV_MAX_BYTES,
+  importDocumentCsv,
+  parseDocumentCsv,
+  previewDocumentCsv,
+} from "./document-csv";

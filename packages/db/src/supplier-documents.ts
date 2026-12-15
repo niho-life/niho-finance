@@ -25,6 +25,7 @@ export async function listPaymentNoticeSources(db: Db, today = todayInJapan()) {
             {
               kind: "document" as const,
               id: row.documentId,
+              partnerId: row.partnerId,
               partnerName: row.partnerName,
               title: row.title,
               due: row.dueDate,
@@ -36,6 +37,7 @@ export async function listPaymentNoticeSources(db: Db, today = todayInJapan()) {
     ...manual.map((row) => ({
       kind: "manual" as const,
       id: row.id,
+      partnerId: row.partnerId,
       partnerName: row.partner.name,
       title: row.journalEntry.description,
       due: fromDbDate(row.dueDate),
@@ -52,7 +54,7 @@ interface NoticeValues {
   withheld: Money;
 }
 
-async function noticeValues(
+export async function noticeValues(
   db: Db,
   source: PaymentNoticeSource,
   today: CalendarDate,
