@@ -329,29 +329,35 @@ function ClaimRow({ claim }: { claim: ClaimView }) {
         >
           {entryNo(claim.entry.no)}
         </Link>
-        <ReasonButton
-          label="取消"
-          title="立替精算を取り消します"
-          confirmLabel="取消"
-          action={(reason) => voidExpenseClaimAction(claim.id, { reason })}
-          onDone={(data) => {
-            toast(
-              data.reversalNo === null
-                ? "立替精算を取り消しました"
-                : `立替精算を取り消しました（反対仕訳 ${entryNo(data.reversalNo)}）`,
-            );
-            router.refresh();
-          }}
-        >
-          <p>
-            「{claim.description}」
-            <span className="num font-bold">{formatYenDisplay(BigInt(claim.amount))}</span>{" "}
-            円の計上の仕訳 {entryNo(claim.entry.no)}{" "}
-            {claim.entry.voided
-              ? "は取消済みです。立替精算を取消済みにします。"
-              : "を反対仕訳で取り消します。締めた月なら、反対仕訳の日付は開いている最初の日になります。"}
-          </p>
-        </ReasonButton>
+        {claim.reportId ? (
+          <Link className="text-sm underline" href={`/me/expenses/${claim.reportId}`}>
+            申請
+          </Link>
+        ) : (
+          <ReasonButton
+            label="取消"
+            title="立替精算を取り消します"
+            confirmLabel="取消"
+            action={(reason) => voidExpenseClaimAction(claim.id, { reason })}
+            onDone={(data) => {
+              toast(
+                data.reversalNo === null
+                  ? "立替精算を取り消しました"
+                  : `立替精算を取り消しました（反対仕訳 ${entryNo(data.reversalNo)}）`,
+              );
+              router.refresh();
+            }}
+          >
+            <p>
+              「{claim.description}」
+              <span className="num font-bold">{formatYenDisplay(BigInt(claim.amount))}</span>{" "}
+              円の計上の仕訳 {entryNo(claim.entry.no)}{" "}
+              {claim.entry.voided
+                ? "は取消済みです。立替精算を取消済みにします。"
+                : "を反対仕訳で取り消します。締めた月なら、反対仕訳の日付は開いている最初の日になります。"}
+            </p>
+          </ReasonButton>
+        )}
       </Td>
     </TableRow>
   );
@@ -417,7 +423,7 @@ export function UnpaidSection({
               </span>
             ) : null}
           </div>
-          <Table label={`${item.claimantName} の未払の立替精算`}>
+          <Table label={`${item.claimantName} の支払待ちの立替精算`}>
             <TableHead {...COLUMNS}>
               <Th sm="hide">利用日</Th>
               <Th>内容</Th>
