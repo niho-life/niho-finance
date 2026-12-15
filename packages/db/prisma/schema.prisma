@@ -484,6 +484,8 @@ model Segment {
   expenseClaims     ExpenseClaim[]
   defaultForUsers   User[]
 
+  expenseReports ExpenseReport[]
+
   @@map("segment")
 }
 
@@ -1479,13 +1481,15 @@ model User {
   defaultSegmentId String? @map("default_segment_id")
   managerId        String? @map("manager_id")
 
-  employee        Employee?        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  defaultSegment  Segment?         @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
-  manager         User?            @relation("UserManager", fields: [managerId], references: [id], onDelete: Restrict)
-  directReports   User[]           @relation("UserManager")
-  expenseClaims   ExpenseClaim[]
-  expensePayments ExpensePayment[]
-  notifications   Notification[]
+  employee         Employee?        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  defaultSegment   Segment?         @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
+  manager          User?            @relation("UserManager", fields: [managerId], references: [id], onDelete: Restrict)
+  directReports    User[]           @relation("UserManager")
+  expenseClaims    ExpenseClaim[]
+  expensePayments  ExpensePayment[]
+  notifications    Notification[]
+  expenseReports   ExpenseReport[]  @relation("ExpenseReportClaimant")
+  expenseApprovals ExpenseReport[]  @relation("ExpenseReportApprover")
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -1659,6 +1663,10 @@ model ExpenseClaim {
   payment       ExpensePayment? @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reversalEntry JournalEntry?   @relation("ExpenseClaimReversal", fields: [reversalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
+  reportId String?        @map("report_id")
+  report   ExpenseReport? @relation(fields: [reportId], references: [id], onDelete: Restrict)
+
+  @@index([reportId])
   @@index([status])
   @@index([claimantId])
   @@index([paymentId])
@@ -1919,4 +1927,41 @@ model ExpenseItem {
   taxCategory TaxCategory @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict)
 
   @@map("expense_item")
+}
+
+enum ExpenseReportStatus {
+  draft
+  pending
+  returned
+  payable
+  paid
+  rejected
+  void
+
+  @@map("expense_report_status")
+}
+
+model ExpenseReport {
+  id         String              @id
+  claimantId String              @map("claimant_id")
+  approverId String?             @map("approver_id")
+  segmentId  String?             @map("segment_id")
+  title      String
+  comment    String?
+  lines      Json
+  history    Json
+  status     ExpenseReportStatus @default(draft)
+  revision   Int                 @default(0)
+  createdBy  String              @map("created_by")
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  claimant User           @relation("ExpenseReportClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
+  approver User?          @relation("ExpenseReportApprover", fields: [approverId], references: [id], onDelete: Restrict)
+  segment  Segment?       @relation(fields: [segmentId], references: [id], onDelete: Restrict)
+  claims   ExpenseClaim[]
+
+  @@index([claimantId, updatedAt])
+  @@index([approverId, status])
+  @@map("expense_report")
 }

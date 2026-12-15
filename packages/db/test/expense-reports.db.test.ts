@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import {
+  cancelExpensePayment,
+  createUser,
+  getExpenseReport,
+  listExpenseItems,
+  payExpenseClaims,
+  saveExpenseReport,
+  transitionExpenseReport,
+  type ExpenseReportActor,
+} from "../src";
+import { newId } from "../src/ids";
+import { hasTestDatabase } from "./support/database";
+import { testPrisma } from "./support/prisma";
+import { createFiscalYear } from "./support/refs";
+
+describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
+  it("scopes reports, checks the close, approves all lines, pays and reverses", async () => {
+    const db = testPrisma();
+    const owner = await db.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+    const approver: ExpenseReportActor = { id: owner.id, email: owner.email, role: "owner" };
+    const employee = await db.employee.create({
+      data: {
+        id: newId(),
+        name: "架空 従業員",
+        kind: "employee",
+        birthDate: new Date("1998-01-01"),
+        basePay: 0n,
+        employmentInsured: false,
+        socialInsured: false,
+        taxColumn: "kou",
+      },
+    });
+    const member = await createUser(
+      db,
+      {
+        email: "expense-reporter@example.com",
+        role: "employee",
+        employeeId: employee.id,
+        managerId: owner.id,
+      },
+      { actor: owner.email },
+    );
+    const actor: ExpenseReportActor = { id: member.id, email: member.email, role: "employee" };
+    const item = (await listExpenseItems(db)).find((row) => row.transportDefault);
+    if (!item) throw new Error("missing fixture");
+    const year = await createFiscalYear(db, {
+      no: 280,
+      startDate: "2140-04-01",
+      endDate: "2141-03-31",
+      lockedThrough: "2140-04-30",
+      tax: { consumptionTax: "general", accountingMethod: "tax_inclusive" },
+    });
+    const line = {
+      itemId: item.id,
+      amount: "1100",
+      description: "架空の交通費",
+      spentOn: "2140-05-01",
+    };
+    const report = await saveExpenseReport(
+      db,
+      {
+        claimantId: owner.id,
+        title: "架空の精算",
+        lines: [line, { ...line, spentOn: "2140-04-30" }],
+      },
+      actor,
+    );
+    expect(await getExpenseReport(db, report, { ...actor, id: "other-user" })).toBeNull();
+    expect((await getExpenseReport(db, report, actor))?.claimantId).toBe(actor.id);
+    await transitionExpenseReport(db, report, "submit", "", actor);
+    expect(await db.expenseClaim.count({ where: { reportId: report } })).toBe(0);
+    await expect(transitionExpenseReport(db, report, "approve", "", actor)).rejects.toThrow(
+      "操作できません",
+    );
+    await expect(transitionExpenseReport(db, report, "approve", "", approver)).rejects.toThrow(
+      "締め",
+    );
+    expect(await db.expenseClaim.count({ where: { reportId: report } })).toBe(0);
+    await expect(transitionExpenseReport(db, report, "return", "", approver)).rejects.toThrow(
+      "理由",
+    );
+    await transitionExpenseReport(db, report, "return", "利用日を確かめてください", approver);
+    await saveExpenseReport(db, { id: report, title: "架空の精算", lines: [line, line] }, actor);
+    await transitionExpenseReport(db, report, "submit", "", actor);
+    await transitionExpenseReport(db, report, "approve", "", approver);
+    const claims = await db.expenseClaim.findMany({ where: { reportId: report } });
+    expect(claims).toHaveLength(2);
+    const wallet = await db.wallet.findFirstOrThrow({ where: { kind: "bank", isActive: true } });
+    const input = {
+      claimantId: actor.id,
+      claimIds: claims.map(({ id }) => id),
+      walletId: wallet.id,
+      paidOn: "2140-05-02",
+    };
+    await expect(
+      payExpenseClaims(
+        db,
+        { ...input, claimIds: input.claimIds.slice(0, 1) },
+        { actor: owner.email },
+      ),
+    ).rejects.toThrow("まとめて");
+    const paid = await payExpenseClaims(db, input, { actor: owner.email });
+    expect(paid.payment.amount).toBe(2200n);
+    expect((await getExpenseReport(db, report, actor))?.status).toBe("paid");
+    expect(
+      await db.notification.count({ where: { kind: "expense_paid", resourceId: report } }),
+    ).toBe(1);
+    await cancelExpensePayment(
+      db,
+      paid.payment.id,
+      { reason: "支払の確認" },
+      { actor: owner.email },
+    );
+    expect((await getExpenseReport(db, report, actor))?.status).toBe("payable");
+    await transitionExpenseReport(db, report, "void", "申請の取消を確認", approver);
+    expect((await getExpenseReport(db, report, actor))?.status).toBe("void");
+    expect(
+      await db.expenseClaim.count({
+        where: { reportId: report, status: "void", reversalEntryId: { not: null } },
+      }),
+    ).toBe(2);
+    expect(await db.journalEntry.count({ where: { fiscalYearId: year.id } })).toBe(6);
+
+    const rejected = await saveExpenseReport(
+      db,
+      { claimantId: actor.id, title: "架空の代理申請", lines: [line] },
+      approver,
+    );
+    await transitionExpenseReport(db, rejected, "submit", "", approver);
+    await transitionExpenseReport(db, rejected, "reject", "申請の対象外です", approver);
+    expect((await getExpenseReport(db, rejected, actor))?.status).toBe("rejected");
+    expect(await db.expenseClaim.count({ where: { reportId: rejected } })).toBe(0);
+  });
+});

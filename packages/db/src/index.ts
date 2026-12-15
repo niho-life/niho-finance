@@ -935,3 +935,15 @@ export {
   resolveExpenseApprover,
   setDefaultExpenseApprover,
 } from "./expense-approver";
+
+export {
+  EXPENSE_REPORT_LABELS,
+  expenseReportHistory,
+  expenseReportLines,
+  getExpenseReport,
+  listExpenseReports,
+  saveExpenseReport,
+  transitionExpenseReport,
+  type ExpenseReportActor,
+  type ExpenseReportLine,
+} from "./expense-reports";
