@@ -42,6 +42,7 @@ export default async function EmployeesPage({
     name: employee.name,
     kind: employee.kind,
     birthDate: employee.birthDate,
+    hiredOn: employee.hiredOn ?? "",
     basePay: formatYenInput(employee.basePay),
     commuteAllowance: formatYenInput(employee.commuteAllowance),
     socialInsured: employee.socialInsured,

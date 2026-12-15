@@ -38,6 +38,7 @@ import {
   previewPayrollPayment,
   previewPayrollRun,
   regularPayRevisionDeadline,
+  savePayrollAllowance,
   setEmployeeActive,
   SettingsError,
   updateEmployee,
@@ -941,5 +942,96 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     );
     expect((month as SettingsError).field).toBe("paymentDate");
     expect(await prisma.payrollRun.count({ where: { payMonth: "2026-07" } })).toBe(0);
+  });
+  it("posts the same totals as a 10-person preview, and detects changed details even with equal totals", async () => {
+    await deactivateAllEmployees(prisma);
+    const people = [];
+    for (let index = 0; index < 10; index++) {
+      const employee = (
+        await createEmployee(
+          prisma,
+          employeeInput({
+            name: `給与検証 ${index + 1}`,
+            hiredOn: index === 0 ? "2026-08-15" : "2026-04-01",
+            basePay: 310_000n,
+            socialInsured: false,
+          }),
+          { actor },
+        )
+      ).employee;
+      people.push(employee);
+    }
+    const allowance = {
+      name: "検証用手当",
+      kind: "payment",
+      fixed: true,
+      taxable: true,
+      socialInsurance: true,
+      employmentInsurance: true,
+      isActive: true,
+      employeeAllowances: [{ employeeId: people[0]!.id, amount: 31_000n }],
+    };
+    await savePayrollAllowance(prisma, allowance, { actor });
+    const input = await draftInput("2026-08");
+    const shown = await previewPayrollRun(prisma, input);
+    expect(shown.totals.headcount).toBe(10);
+    expect(shown.items[0]?.input.breakdown).toMatchObject({
+      basePay: 170_000n,
+      proration: { days: 17, total: 31 },
+      allowances: [{ name: "検証用手当", amount: 17_000n }],
+    });
+    expect(shown.entries.pay.debitTotal).toBe(shown.totals.grossPay);
+    expect(shown.entries.pay.creditTotal).toBe(shown.totals.grossPay);
+    const item = await prisma.allowance.findUniqueOrThrow({ where: { name: allowance.name } });
+    await savePayrollAllowance(
+      prisma,
+      { ...allowance, id: item.id, name: "検証用手当の改称" },
+      { actor },
+    );
+    await expect(
+      confirmPayrollRun(
+        prisma,
+        {
+          ...input,
+          tableIds: shown.tableIds,
+          expected: shown.expected,
+          expectedDigest: shown.digest,
+        },
+        { actor },
+      ),
+    ).rejects.toThrow(/確認した内容から計算結果が変わりました/);
+
+    const latest = await previewPayrollRun(prisma, input);
+    const confirmed = await confirmPayrollRun(
+      prisma,
+      {
+        ...input,
+        tableIds: latest.tableIds,
+        expected: latest.expected,
+        expectedDigest: latest.digest,
+      },
+      { actor },
+    );
+    const journal = await prisma.journalLine.findMany({
+      where: { journalEntryId: confirmed.payEntry!.id },
+    });
+    const debit = journal
+      .filter(({ side }) => side === "debit")
+      .reduce((total, { amount }) => total + amount, 0n);
+    const credit = journal
+      .filter(({ side }) => side === "credit")
+      .reduce((total, { amount }) => total + amount, 0n);
+    expect(debit).toBe(shown.totals.grossPay);
+    expect(credit).toBe(debit);
+    expect(confirmed.totals).toEqual(shown.totals);
+    expect(confirmed.items[0]?.input.breakdown?.allowances[0]?.name).toBe("検証用手当の改称");
+
+    await savePayrollAllowance(
+      prisma,
+      { ...allowance, id: item.id, name: "検証用手当の改称", isActive: false },
+      { actor },
+    );
+    for (const { id } of people)
+      await setEmployeeActive(prisma, { id, isActive: false }, { actor });
   });
 });
