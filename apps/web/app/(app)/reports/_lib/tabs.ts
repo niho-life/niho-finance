@@ -13,6 +13,7 @@ export const REPORT_TABS = [
   "cashflow",
   "journal",
   "ledger",
+  "aging",
 ] as const;
 export type StatementTab = "balance-sheet" | "income-statement";
 export type ReportTab = (typeof REPORT_TABS)[number] | "trial-balance" | "monthly";
@@ -28,6 +29,7 @@ export const REPORT_TAB_LABELS: Readonly<Record<ReportTab, string>> = {
   cashflow: "資金繰り",
   journal: "仕訳帳",
   ledger: "元帳",
+  aging: "債権・債務",
 };
 
 /** 仕訳帳・総勘定元帳・月次推移・集計 are landscape (14-reports §1, §15.4). */
@@ -42,6 +44,7 @@ export const REPORT_PDF_ORIENTATION: Readonly<Record<ReportTab, PdfOrientation>>
   cashflow: "portrait",
   journal: "landscape",
   ledger: "landscape",
+  aging: "landscape",
 };
 
 /**
