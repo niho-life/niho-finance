@@ -26,13 +26,15 @@ import {
   type YearEndDeclaration,
 } from "@niho-finance/payroll";
 import type { FiscalYear, Prisma, PrismaClient } from "../src/prisma";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import {
+  appendAuditLog,
   confirmBonusRun,
   confirmPayrollRun,
   confirmYearEnd,
   createEmployee,
+  exportAuditLog,
   finishYearEndReview,
   listYearEndSubmissions,
   setUserEmployeeLink,
@@ -47,6 +49,7 @@ import {
   saveYearEndFile,
   saveYearEndSettlementSetting,
   todayInJapan,
+  listAuditLog,
   listEmployees,
   listPayrollSchedule,
   loadBonusDraft,
@@ -56,13 +59,16 @@ import {
   previewBonusRun,
   previewPayrollRun,
   previewYearEnd,
+  saveStatementFields,
   saveYearEndDeclaration,
   setEmployeeActive,
+  toAuditJson,
   SettingsError,
   type BonusRunDetail,
   type EmployeeCreateInput,
   type PayrollRunDetail,
 } from "../src";
+import { migrateYearEndAddresses } from "../src/year-end-addresses";
 import { hasTestDatabase } from "./support/database";
 import { rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
@@ -296,6 +302,135 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
   afterAll(async () => {
     // Nothing of this file persists (every scenario is rolled back); the shared fiscal year stays.
     expect(await prisma.payrollYearEnd.count({ where: { year: 2026 } })).toBe(0);
+  });
+
+  const recipient = {
+    address: "架空県架空市一丁目",
+    furigana: "",
+    municipalityCode: "",
+    recipientNo: "",
+  };
+  const payer = { address: "架空県架空市二丁目", name: "架空商会", leftOn: null };
+  const withAddresses = declaration({
+    recipient,
+    previousEmployer: { paid: 12_000n, socialInsurance: 0n, withheld: 0n, payer },
+  });
+  const testKeyset = JSON.stringify({
+    active: "test",
+    keys: { test: Buffer.alloc(32, 41).toString("base64url") },
+  });
+
+  it("encrypts both addresses when saving a declaration and when editing its statement fields", async () => {
+    vi.stubEnv("NIHO_FINANCE_PERSONAL_DATA_KEYS", testKeyset);
+    try {
+      await inScenario({ december: false }, async (tx, { employeeId }) => {
+        const saved = await saveYearEndDeclaration(
+          tx,
+          { year: 2026, employeeId, declaration: withAddresses },
+          { actor },
+        );
+        const row = await tx.payrollYearEndDeclaration.findUniqueOrThrow({
+          where: { id: saved.id },
+        });
+        expect(row.addressesEncrypted).toMatch(/^v1\.test\./);
+        expect(row.declarations).toMatchObject({ recipient: { municipalityCode: "" } });
+        expect(JSON.stringify(row)).not.toContain(recipient.address);
+        expect(JSON.stringify(row)).not.toContain(payer.address);
+        expect(JSON.stringify(row.declarations)).not.toContain('"address"');
+        expect((await getYearEndDeclaration(tx, 2026, employeeId))?.declaration).toEqual(
+          withAddresses,
+        );
+
+        const updatedRecipient = { ...recipient, address: "" };
+        await saveStatementFields(
+          tx,
+          {
+            year: 2026,
+            employeeId,
+            recipient: updatedRecipient,
+            dependents: [],
+            spouse: null,
+            specificRelatives: [],
+            previousPayer: payer,
+          },
+          { actor },
+        );
+        const current = await getYearEndDeclaration(tx, 2026, employeeId);
+        expect(current?.declaration).toEqual({ ...withAddresses, recipient: updatedRecipient });
+        await saveYearEndDeclaration(
+          tx,
+          { year: 2026, employeeId, declaration: current!.declaration },
+          { actor },
+        );
+        const actions = await tx.auditLog.findMany({ where: { entityId: saved.id } });
+        expect(
+          actions.map(({ after }) => (after as Prisma.JsonObject).addressChanged).sort(),
+        ).toEqual([false, true, true]);
+        expect(JSON.stringify(actions)).not.toContain(recipient.address);
+        expect(JSON.stringify(actions)).not.toContain(payer.address);
+        expect(JSON.stringify(actions)).not.toContain("addressesEncrypted");
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("moves legacy addresses and omits them from historical audit search and export", async () => {
+    vi.stubEnv("NIHO_FINANCE_PERSONAL_DATA_KEYS", testKeyset);
+    try {
+      await inScenario({ december: false }, async (tx, { employeeId }) => {
+        const row = await tx.payrollYearEndDeclaration.create({
+          data: {
+            id: "legacy-year-end-address",
+            year: 2026,
+            employeeId,
+            declarations: toAuditJson(withAddresses),
+            updatedBy: actor,
+          },
+        });
+        const legacyActor = "legacy-address-audit@example.com";
+        const legacy = { year: 2026, declarations: withAddresses };
+        await appendAuditLog(tx, {
+          actor: legacyActor,
+          action: "payroll_year_end_declaration.save",
+          entity: "payroll_year_end_declaration",
+          entityId: row.id,
+          before: legacy,
+          after: legacy,
+        });
+        expect((await getYearEndDeclaration(tx, 2026, employeeId))?.declaration).toEqual(
+          withAddresses,
+        );
+        expect(await migrateYearEndAddresses(tx, "migration")).toBe(1);
+        expect(await migrateYearEndAddresses(tx, "migration")).toBe(0);
+        const migrated = await tx.payrollYearEndDeclaration.findUniqueOrThrow({
+          where: { id: row.id },
+        });
+        expect(migrated.addressesEncrypted).toMatch(/^v1\.test\./);
+        expect(JSON.stringify(migrated.declarations)).not.toContain('"address"');
+        expect(migrated).toMatchObject({ updatedAt: row.updatedAt, updatedBy: row.updatedBy });
+        expect((await getYearEndDeclaration(tx, 2026, employeeId))?.declaration).toEqual(
+          withAddresses,
+        );
+        const legacyAudit = await tx.auditLog.findFirstOrThrow({ where: { actor: legacyActor } });
+        expect(JSON.stringify(legacyAudit.after)).toContain(recipient.address);
+
+        expect((await listAuditLog(tx, { actor: legacyActor, q: recipient.address })).rows).toEqual(
+          [],
+        );
+        const exported = await exportAuditLog(tx, { actor: legacyActor }, actor);
+        expect(exported).toHaveLength(1);
+        expect(JSON.stringify(exported)).not.toContain(recipient.address);
+        expect(JSON.stringify(exported)).not.toContain(payer.address);
+        await exportAuditLog(tx, { actor: legacyActor, q: recipient.address }, actor);
+        const exportLogs = await tx.auditLog.findMany({
+          where: { action: "audit_log.export", actor },
+        });
+        expect(JSON.stringify(exportLogs)).not.toContain(recipient.address);
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("saves and updates the declaration with the audit log", async () => {

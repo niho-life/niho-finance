@@ -20,7 +20,7 @@ import {
   type YearEndDeclaration,
 } from "@niho-finance/payroll";
 import type { FiscalYear, Prisma, PrismaClient } from "../src/prisma";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   confirmBonusRun,
   confirmPayrollRun,
@@ -174,10 +174,18 @@ describe.skipIf(!hasTestDatabase)("法定調書・退職 (§12)", () => {
   }
 
   beforeAll(async () => {
+    vi.stubEnv(
+      "NIHO_FINANCE_PERSONAL_DATA_KEYS",
+      JSON.stringify({
+        active: "fixture",
+        keys: { fixture: Buffer.alloc(32, 17).toString("base64url") },
+      }),
+    );
     prisma = testPrisma();
     await payrollYear(prisma);
   });
 
+  afterAll(() => vi.unstubAllEnvs());
   afterAll(async () => {
     // Rolled back: no 退職 filing, no 2026 年末調整 and no 提出 deadline of this file stays.
     expect(

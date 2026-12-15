@@ -26,6 +26,7 @@
     "db:migrate:dev": "npm -C packages/db run migrate:dev --",
     "db:seed": "npm -C packages/db run seed --",
     "db:reset": "npm -C packages/db run migrate:reset --",
+    "db:encrypt-year-end-addresses": "npm -C packages/db run encrypt-year-end-addresses",
     "db:restore": "npm -C packages/db run restore --"
   },
   "overrides": {

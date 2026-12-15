@@ -22,7 +22,8 @@ type PersonalDataField =
   | "partner_bank_account"
   | "preapproval_attachment"
   | "transfer_batch"
-  | "year_end_submission";
+  | "year_end_submission"
+  | "payroll_year_end_addresses";
 
 interface PersonalDataTarget {
   field: PersonalDataField;
