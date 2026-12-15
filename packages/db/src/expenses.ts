@@ -1042,16 +1042,20 @@ export async function submitExpenseClaim(
         field: "claimantId",
       });
     }
-    if (data.documentId) {
-      // Match the document → fiscal-year order used by simple postings.
-      await lockAvailableEvidence(
-        tx,
-        data.documentId,
-        true,
-        report ? { id: report.id, amount: data.amount } : undefined,
-      );
-    }
-    const numberPlan = await prepareExternalDocumentNumber(tx, { ...data, payable: false });
+    // Match the document → issuer → fiscal-year order used by simple postings.
+    const splitEntryIds = data.documentId
+      ? await lockAvailableEvidence(
+          tx,
+          data.documentId,
+          true,
+          report ? { id: report.id, amount: data.amount } : undefined,
+        )
+      : [];
+    const numberPlan = await prepareExternalDocumentNumber(
+      tx,
+      { ...data, payable: false },
+      splitEntryIds,
+    );
     const payable = await requirePayableAccount(tx);
     const subAccountId = await ensureExpenseSubAccount(tx, payable.id, options);
 

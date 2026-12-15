@@ -122,6 +122,7 @@ export async function lockExternalDocumentNumbers(tx: Tx, inputs: readonly Numbe
 export async function prepareExternalDocumentNumber(
   tx: Tx,
   input: NumberInput,
+  splitEntryIds: string[] = [],
 ): Promise<NumberPlan | null> {
   const resolved = await resolveNumberIdentity(tx, input);
   if (!resolved) return null;
@@ -149,6 +150,7 @@ export async function prepareExternalDocumentNumber(
     (await tx.externalDocumentNumber.findFirst({
       where: {
         voidedAt: null,
+        entryId: { notIn: splitEntryIds },
         AND: [{ OR: [{ number: { in: identities } }, { reference: { in: identities } }] }],
         OR: [
           { issuerKey: { in: issuerKeys } },
@@ -158,6 +160,10 @@ export async function prepareExternalDocumentNumber(
       orderBy: { entry: { entryDate: "asc" } },
       select: { amount: true, entry: { select: entrySelect } },
     }));
+  const postedEntry = { status: "posted", id: { notIn: splitEntryIds } } as const;
+  const postedLink = {
+    OR: [{ journalEntry: postedEntry }, { walletTransaction: { journalEntry: postedEntry } }],
+  };
   const legacy = duplicate
     ? null
     : await tx.document.findFirst({
@@ -172,19 +178,7 @@ export async function prepareExternalDocumentNumber(
               ],
             },
             {
-              OR: [
-                { payableEntry: { status: "posted" } },
-                {
-                  links: {
-                    some: {
-                      OR: [
-                        { journalEntry: { status: "posted" } },
-                        { walletTransaction: { journalEntry: { status: "posted" } } },
-                      ],
-                    },
-                  },
-                },
-              ],
+              OR: [{ payableEntry: { status: "posted" } }, { links: { some: postedLink } }],
             },
           ],
         },
@@ -193,12 +187,7 @@ export async function prepareExternalDocumentNumber(
           amount: true,
           payableEntry: { select: { ...entrySelect, status: true } },
           links: {
-            where: {
-              OR: [
-                { journalEntry: { status: "posted" } },
-                { walletTransaction: { journalEntry: { status: "posted" } } },
-              ],
-            },
+            where: postedLink,
             select: {
               journalEntry: { select: entrySelect },
               walletTransaction: { select: { journalEntry: { select: entrySelect } } },
