@@ -26,6 +26,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
     "previewFiscalYearCloseAction",
     "closeFiscalYearAction",
   ],
+  "(app)/closing/_filing/actions.ts": ["saveFilingShareholdersAction"],
   "(app)/closing/actions.ts": [
     "startYearEndAction",
     "cancelYearEndAction",
@@ -59,6 +60,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "me/payment-requests/[id]/evidence/route.ts": '"employee"',
   "me/expenses/[id]/receipt/[documentId]/route.ts": '"employee"',
   "(app)/settings/partners/csv/route.ts": '"accountant"',
+  "(app)/closing/filing-export/route.ts": '"accountant"',
   "(app)/closing/statements/export/route.ts": '"accountant"',
   "(app)/closing/assets/export/route.ts": '"viewer", { registerFirstOwner: false }',
   "(app)/closing/assets/return/export/route.ts": '"accountant"',

@@ -1,3 +1,4 @@
+import { FilingPanel } from "./_filing/panel";
 import {
   listBookComments,
   closingQuerySchema,
@@ -500,6 +501,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
       {checklist.adjustingEntries.length > 0 || mode === "closing" ? (
         <AdjustingEntries entries={checklist.adjustingEntries} readOnly={readOnly} />
       ) : null}
+      <FilingPanel fiscalYearId={year.id} no={year.no} />
     </>
   );
 }
