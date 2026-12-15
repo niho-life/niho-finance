@@ -31,6 +31,7 @@ import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listDuePayables } from "./payables";
 import { yearEndReviewActionItems } from "./year-end-self-service";
+import { payrollTableActionItems } from "./payroll-table-actions";
 import { payrollRevisionActionItems } from "./payroll-filings";
 import { residentTaxActionItems } from "./resident-tax";
 import { payrollDeliveryActionItems } from "./payroll-delivery";
@@ -496,10 +497,10 @@ export async function loadActionCenter(
     onboardingActionItems(db),
     payrollDeliveryActionItems(db),
     residentTaxActionItems(db),
-    payrollRevisionActionItems(db),
+    payrollRevisionActionItems(db, today),
     yearEndReviewActionItems(db),
   ]);
-  const items: ActionItem[] = work.flat();
+  const items: ActionItem[] = [...work.flat(), ...payrollTableActionItems(today)];
   const sendFailures = await db.documentMailSchedule.findMany({
     where: {
       status: "failed",

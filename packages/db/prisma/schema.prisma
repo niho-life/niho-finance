@@ -2231,6 +2231,9 @@ model PayrollRun {
   payMonth              String        @unique @map("pay_month")
   /// 支払日: the date of the entries and the year of the withholding table
   paymentDate           DateTime      @map("payment_date") @db.Date
+  wageCutoffDate        DateTime?     @map("wage_cutoff_date") @db.Date
+  attendanceTableId     String?       @map("attendance_table_id")
+  trackDelivery         Boolean       @default(true) @map("track_delivery")
   /// Fixed by the first run
   premiumTiming         PremiumTiming @map("premium_timing")
   /// 対象月 (YYYY-MM) of the premiums deducted: each premium month is deducted once
@@ -2582,6 +2585,7 @@ model PayrollBonusRun {
   payMonth              String   @unique @map("pay_month")
   /// 支払日: the date of the entries and the year of the withholding tables
   paymentDate           DateTime @map("payment_date") @db.Date
+  trackDelivery         Boolean  @default(true) @map("track_delivery")
   /// 題名 (夏季賞与 など): in the entries' descriptions
   title                 String
   /// 賞与の計算期間が 6 か月を超える (the monthly-table exceptions use ÷ 12 / × 12)

@@ -1,7 +1,19 @@
 import { PRORATION_MODES, type PayrollBreakdown } from "./components";
-import { lastDayOfMonth, type CalendarDate, type Money, type Side } from "@niho-finance/ledger";
+import {
+  dateParts,
+  lastDayOfMonth,
+  type CalendarDate,
+  type Money,
+  type Side,
+} from "@niho-finance/ledger";
 import { PayrollSnapshotError } from "./errors";
-import { parseYearMonth, shiftYearMonth, yearMonthParts, type YearMonth } from "./month";
+import {
+  parseYearMonth,
+  shiftYearMonth,
+  yearMonthOf,
+  yearMonthParts,
+  type YearMonth,
+} from "./month";
 import type {
   PayrollAdjustments,
   PayrollCoverage,
@@ -868,6 +880,23 @@ export interface PayrollRunItem {
   result: PayrollResult;
 }
 
+/** Carries a previously entered cutoff into the month of the next payment. */
+export function nextWageCutoffDate(
+  cutoff: CalendarDate | null,
+  previousPayment: CalendarDate,
+  payment: CalendarDate,
+): CalendarDate | null {
+  if (!cutoff || cutoff === previousPayment) return null;
+  const old = dateParts(previousPayment);
+  const cutoffParts = dateParts(cutoff);
+  const months = (cutoffParts.year - old.year) * 12 + cutoffParts.month - old.month;
+  const period = shiftYearMonth(yearMonthOf(payment), months);
+  const { year, month } = yearMonthParts(period);
+  const day = Math.min(cutoffParts.day, dateParts(lastDayOfMonth(year, month)).day);
+  const next = `${period}-${String(day).padStart(2, "0")}` as CalendarDate;
+  return next <= payment ? next : null;
+}
+
 /** The table versions a run used (`PayrollRun.tableIds`). */
 export interface PayrollTableIds {
   withholding: string;
@@ -882,7 +911,7 @@ export interface PayrollTableIds {
  * month's tables with `extraTables`, see `pinnedExtraPremiumTables`).
  */
 export function payrollInputOf(
-  run: { paymentDate: CalendarDate; premiumMonth: YearMonth },
+  run: { paymentDate: CalendarDate; premiumMonth: YearMonth; wageCutoffDate?: CalendarDate | null },
   item: Pick<PayrollRunItem, "kind" | "input">,
   tables?: Partial<PayrollTables>,
   extraTables?: { kenpo?: KenpoTable; pension?: PensionTable },
@@ -890,6 +919,7 @@ export function payrollInputOf(
   const { extraPremium, breakdown, ...input } = item.input;
   return {
     paymentDate: run.paymentDate,
+    wageCutoffDate: run.wageCutoffDate,
     premiumMonth: run.premiumMonth,
     worker: item.kind,
     ...input,

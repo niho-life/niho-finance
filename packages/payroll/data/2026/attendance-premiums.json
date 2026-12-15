@@ -1,4 +1,14 @@
 {
+  "kind": "attendance-premiums",
+  "title": "時間外・休日・深夜の割増賃金率",
+  "effectiveTo": null,
+  "legalBasis": "労働基準法 第37条",
+  "source": {
+    "url": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudouseisaku/chushoukigyou/joken_kankyou_rule.html",
+    "fetchedAt": "2026-12-16",
+    "sha256": null,
+    "note": "中小企業への月60時間超の割増率適用は2023年4月1日から。"
+  },
   "id": "japan-attendance-minimum-2023-04",
   "effectiveFrom": "2023-04",
   "overtime": 125,

@@ -458,9 +458,11 @@ export async function payrollDeliveryActionItems(db: Db): Promise<ActionItem[]> 
   const now = new Date();
   const [monthly, bonuses, rows, settings] = await Promise.all([
     db.payrollRun.findMany({
+      where: { trackDelivery: true },
       select: { id: true, payEntryId: true, payMonth: true, paymentDate: true },
     }),
     db.payrollBonusRun.findMany({
+      where: { trackDelivery: true },
       select: { id: true, payEntryId: true, title: true, paymentDate: true },
     }),
     db.payrollDelivery.findMany({
@@ -473,7 +475,7 @@ export async function payrollDeliveryActionItems(db: Db): Promise<ActionItem[]> 
     ...monthly.map((run) => ({
       ...run,
       kind: "monthly",
-      title: `${run.payMonth} の給与明細`,
+      title: `${yearMonthLabel(yearMonthOf(fromDbDate(run.paymentDate)))}の給与明細`,
       href: `/payroll/runs/${run.id}`,
     })),
     ...bonuses.map((run) => ({ ...run, kind: "bonus", href: `/payroll/bonus/${run.id}` })),

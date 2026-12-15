@@ -203,8 +203,11 @@ export async function loadPayrollFilings(db: Db, year: number) {
   };
 }
 
-export async function payrollRevisionActionItems(db: Db): Promise<ActionItem[]> {
-  const month = todayInJapan().slice(0, 7) as YearMonth;
+export async function payrollRevisionActionItems(
+  db: Db,
+  today = todayInJapan(),
+): Promise<ActionItem[]> {
+  const month = today.slice(0, 7) as YearMonth;
   const runs = await loadRuns(db);
   const current = [...runs].reverse().find(({ payMonth }) => payMonth <= month);
   if (!current || current.payMonth < shiftYearMonth(month, -1)) return [];
@@ -217,7 +220,7 @@ export async function payrollRevisionActionItems(db: Db): Promise<ActionItem[]> 
           kind: "problem",
           category: "payment",
           title: `月額変更の候補 ${candidates.length} 人`,
-          status: "届出は速やかに",
+          status: "3か月目の給与支払後、速やかに提出",
           label: "候補を確かめる",
           href: `/payroll/annual/filings?year=${current.payMonth.slice(0, 4)}`,
         },
