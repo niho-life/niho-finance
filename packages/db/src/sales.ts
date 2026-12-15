@@ -51,6 +51,7 @@ interface SalesRowFields {
   status: InvoiceStatus;
   sentAt: Date | null;
   mailScheduled?: boolean;
+  approvalPending?: boolean;
 }
 
 export type SalesRow = SalesRowFields &
@@ -78,6 +79,7 @@ const saleSelect = {
   number: true,
   partner: { select: { name: true } },
   partnerId: true,
+  issueApproval: { select: { status: true } },
   recipientSnapshot: true,
   title: true,
   issueDate: true,
@@ -241,6 +243,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       status: invoice.status,
       sentAt: invoice.sentAt,
       mailScheduled: invoice.mailSchedules.length > 0,
+      approvalPending: invoice.issueApproval?.status === "pending",
       converted: invoice.convertedTo.length > 0 || hasInvoice(invoice),
       invoiced: hasInvoice(invoice),
       pricesIncludeTax: invoice.pricesIncludeTax,
