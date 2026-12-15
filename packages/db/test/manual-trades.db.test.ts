@@ -22,7 +22,7 @@ import {
   type SimpleEntryFormInput,
 } from "../src";
 import { hasTestDatabase } from "./support/database";
-import { rejectionOf } from "./support/fictional";
+import { fictionalCorporateNumber, rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear, seededRefs, type SeededRefs } from "./support/refs";
 
@@ -308,7 +308,7 @@ describe.skipIf(!hasTestDatabase)("manual open trades", () => {
         id: newId(),
         name: "架空の仕入先835",
         kind: "vendor",
-        invoiceRegistrationNumber: "T0000000000835",
+        invoiceRegistrationNumber: `T${fictionalCorporateNumber("999999999835")}`,
       },
     });
     const results = await Promise.allSettled([
@@ -374,7 +374,7 @@ describe.skipIf(!hasTestDatabase)("manual open trades", () => {
         id: newId(),
         name: "架空番号照合株式会社",
         kind: "vendor",
-        invoiceRegistrationNumber: "T1234567890123",
+        invoiceRegistrationNumber: `T${fictionalCorporateNumber("999999999390")}`,
       },
     });
     const original = await postSimpleEntry(
