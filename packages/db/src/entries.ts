@@ -124,7 +124,14 @@ export async function lockFiscalYearOn(tx: Tx, date: CalendarDate): Promise<Fisc
     ]);
   }
   await tx.$queryRaw`SELECT "id" FROM "fiscal_year" WHERE "id" = ${only.id} FOR UPDATE`;
-  return tx.fiscalYear.findUniqueOrThrow({ where: { id: only.id } });
+  const locked = await tx.fiscalYear.findUniqueOrThrow({ where: { id: only.id } });
+  // The period may have changed while this transaction waited for the row lock.
+  if (day < locked.startDate || day > locked.endDate) {
+    throw new LedgerValidationError([
+      { code: "OUT_OF_FISCAL_YEAR", message: noFiscalYearMessage(date), field: "entryDate" },
+    ]);
+  }
+  return locked;
 }
 
 /**

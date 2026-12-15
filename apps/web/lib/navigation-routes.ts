@@ -125,7 +125,10 @@ export function legacyNavigationTarget(url: URL): URL | null {
   if (path === "/expenses/new") return target(url, "/expenses/claims/new");
 
   if (path === "/closing" && !url.searchParams.has("tab")) {
-    return setTab(target(url, "/closing"), "monthly");
+    return setTab(target(url, "/closing"), url.searchParams.has("year") ? "year-end" : "review");
+  }
+  if (path === "/closing" && url.searchParams.get("tab") === "monthly") {
+    return setTab(target(url, "/closing"), "year-end");
   }
   if (path === "/calendar" || path.startsWith("/calendar/")) {
     return setTab(target(url, "/closing"), "deadlines");

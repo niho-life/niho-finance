@@ -13,6 +13,7 @@ import {
   ensureDefaultWallets,
   getPrismaClient,
   previewFiscalYearClose,
+  previewFiscalYearPeriod,
   setAccountActive,
   setMemoTagActive,
   setPartnerActive,
@@ -23,6 +24,7 @@ import {
   updateAccount,
   updateCompany,
   updateFiscalYear,
+  updateFiscalYearPeriod,
   updateInvoiceBuildingName,
   updateMemoTag,
   updatePartner,
@@ -32,6 +34,7 @@ import {
   type AccountSettings,
   type ClosePreview,
   type CloseRange,
+  type FiscalYearPeriodPreview,
   type MemoTagSettings,
   type PartnerSettings,
   type SegmentSettings,
@@ -109,6 +112,27 @@ export async function updateFiscalYearAction(
         await by(),
       ),
     (year) => ({ consumptionTax: year.consumptionTax, accountingMethod: year.accountingMethod }),
+  );
+}
+
+export async function previewFiscalYearPeriodAction(
+  id: string,
+  endDate: string,
+): Promise<ActionResult<FiscalYearPeriodPreview>> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return attempt(() => previewFiscalYearPeriod(prisma(), { id: parseId(id), endDate }));
+}
+
+export async function updateFiscalYearPeriodAction(
+  id: string,
+  endDate: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return write(
+    async () => updateFiscalYearPeriod(prisma(), { id: parseId(id), endDate }, await by()),
+    nothing,
   );
 }
 

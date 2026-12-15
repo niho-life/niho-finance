@@ -4,7 +4,7 @@ import type {
   ConsumptionTaxMethod,
   FiscalYearStatus,
 } from "@niho-finance/ledger";
-import type { FiscalYear, PrismaClient } from "../../src/prisma";
+import type { FiscalYear } from "../../src/prisma";
 import type { Db } from "../../src/audit";
 import { toDbDate } from "../../src/dates";
 import { newId } from "../../src/ids";
@@ -17,7 +17,7 @@ export interface SeededRefs {
 }
 
 /** IDs of the seeded master data, looked up by code / name. */
-export async function seededRefs(prisma: PrismaClient): Promise<SeededRefs> {
+export async function seededRefs(prisma: Db): Promise<SeededRefs> {
   const accounts = new Map(
     (await prisma.account.findMany()).map((account) => [account.code, account.id]),
   );

@@ -30,6 +30,7 @@ import {
   previewFiscalYearCloseAction,
   updateFiscalYearAction,
 } from "../actions";
+import { FiscalYearPeriodSheet } from "./period-sheet";
 
 interface TaxValues {
   consumptionTax: ConsumptionTaxMethod;
@@ -259,9 +260,11 @@ function CloseCell({
 function FiscalYearRow({
   year,
   closeOptions,
+  canEditPeriod,
 }: {
   year: FiscalYearSettings;
   closeOptions: readonly CalendarDate[];
+  canEditPeriod: boolean;
 }) {
   const [values, setValues] = useState<TaxValues>({
     consumptionTax: year.consumptionTax,
@@ -270,6 +273,7 @@ function FiscalYearRow({
   const [asking, setAsking] = useState<TaxValues | null>(null);
   const [status, setStatus] = useState<SaveState>({ state: "idle" });
   const [pending, startTransition] = useTransition();
+  const [editingPeriod, setEditingPeriod] = useState(false);
   const closed = year.status === "closed";
 
   function save(next: TaxValues) {
@@ -298,6 +302,16 @@ function FiscalYearRow({
       <Td sm="full">
         <span className="font-bold">第 {year.no} 期</span>
         <span className="num ml-3 text-muted">{formatPeriod(year.startDate, year.endDate)}</span>
+        {canEditPeriod ? (
+          <div className="mt-1">
+            <Button size="sm" variant="ghost" onClick={() => setEditingPeriod(true)}>
+              期間を編集
+            </Button>
+            {editingPeriod ? (
+              <FiscalYearPeriodSheet year={year} onClose={() => setEditingPeriod(false)} />
+            ) : null}
+          </div>
+        ) : null}
       </Td>
       <Td>
         <select
@@ -536,7 +550,14 @@ export function FiscalYearsTable({
           <Th />
         </TableHead>
         {fiscalYears.map((year) => (
-          <FiscalYearRow key={year.id} year={year} closeOptions={closeOptions[year.id] ?? []} />
+          <FiscalYearRow
+            key={year.id}
+            year={year}
+            closeOptions={closeOptions[year.id] ?? []}
+            canEditPeriod={
+              year.id === last?.id && year.status === "open" && year.lockedThrough === null
+            }
+          />
         ))}
       </Table>
       <p className="mt-2 text-[12px] text-muted">

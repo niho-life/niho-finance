@@ -18,6 +18,8 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/actions.ts": [
     "saveCompanyAction",
     "updateFiscalYearAction",
+    "previewFiscalYearPeriodAction",
+    "updateFiscalYearPeriodAction",
     "createNextFiscalYearAction",
     "previewFiscalYearCloseAction",
     "closeFiscalYearAction",

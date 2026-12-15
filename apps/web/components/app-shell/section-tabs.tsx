@@ -20,8 +20,9 @@ const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
   closing: {
     label: "月次・決算の種類",
     items: [
-      { key: "monthly", label: "月次・決算", href: "/closing?tab=monthly" },
+      { key: "review", label: "月次確認", href: "/closing?tab=review" },
       { key: "deadlines", label: "期限", href: "/closing?tab=deadlines" },
+      { key: "year-end", label: "決算", href: "/closing?tab=year-end" },
     ],
   },
 };
