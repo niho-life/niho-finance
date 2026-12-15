@@ -180,6 +180,10 @@ export async function voidJournalEntryInTransaction(
     where: { id: entryId },
     data: { status: "voided", voidedAt: new Date(), voidReason: reason },
   });
+  await tx.externalDocumentNumber.updateMany({
+    where: { entryId, voidedAt: null },
+    data: { voidedAt: new Date() },
+  });
   const voided = await loadStoredEntry(tx, entryId);
 
   await appendAuditLog(tx, {

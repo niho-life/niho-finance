@@ -37,7 +37,7 @@ export interface HitView {
 }
 
 export interface GroupView {
-  kind: SearchKind;
+  kind: SearchKind | "reports";
   /** 取引 / 明細 / 証憑 / 取引先 / 請求. */
   label: string;
   total: number;
@@ -240,10 +240,27 @@ export function searchView(
   labels: Readonly<Record<SearchKind, string>>,
   perKind: number,
 ): SearchView {
+  const reportHits = [
+    { title: "出納帳", href: "/reports/ledger?view=cash" },
+    { title: "補助元帳", href: "/reports/ledger?view=aux" },
+  ]
+    .filter(({ title }) => result.query.raw.includes(title))
+    .map(({ title, href }) => view(`report-${href}`, href, title, ["帳簿 · 元帳"], false));
   return {
     query: result.query.raw,
-    groups: result.groups.map((group) =>
-      groupView(group, result.query, labels[group.kind], perKind),
-    ),
+    groups: [
+      ...(reportHits.length
+        ? [
+            {
+              kind: "reports" as const,
+              label: "帳票",
+              total: reportHits.length,
+              hits: reportHits,
+              more: null,
+            },
+          ]
+        : []),
+      ...result.groups.map((group) => groupView(group, result.query, labels[group.kind], perKind)),
+    ],
   };
 }

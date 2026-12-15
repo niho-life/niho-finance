@@ -1,3 +1,7 @@
+import {
+  prepareExternalDocumentNumber,
+  saveExternalDocumentNumber,
+} from "./external-document-numbers";
 /**
  * 支払 (25-payables): received invoices kept unpaid until they are paid. A payable is a document
  * (`invoice_in`) with `payableEntryId` (the 計上 entry 費用 / 未払金), `payableDueDate` and
@@ -311,6 +315,7 @@ export interface PayableDetail extends PayableListRow {
     txnDate: CalendarDate | null;
     amount: Money | null;
     note: string | null;
+    externalNumber: string | null;
     invoiceRegistrationNumber: string | null;
     voidReason: string | null;
     /** The document in force that carries the payable now (a replacement), if any. */
@@ -343,6 +348,7 @@ export interface PayableFormDocument {
   partnerName: string | null;
   invoiceRegistrationNumber: string | null;
   note: string | null;
+  evidenceNumber: string | null;
   evidenceDueDate: CalendarDate | null;
   /** Why it cannot be registered (owner-facing); `null` when it can. */
   problem: string | null;
@@ -821,6 +827,14 @@ function summaryOf(open: readonly LoadedPayable[], today: CalendarDate): Payable
 
 function matchesQuery(payable: LoadedPayable, q: string): boolean {
   const needle = q.normalize("NFKC").toLowerCase();
+  const number = normalizeEvidenceNumber(q);
+  if (
+    number &&
+    [payable.row.evidenceNumber, payable.row.evidenceReference].some((value) =>
+      value?.includes(number),
+    )
+  )
+    return true;
   return [payable.partnerName, payable.row.originalName ?? "", payable.row.note ?? ""].some(
     (text) => text.normalize("NFKC").toLowerCase().includes(needle),
   );
@@ -1175,6 +1189,7 @@ export async function getPayableDetail(
       txnDate: fromDbDateOrNull(row.txnDate),
       amount: row.amount,
       note: row.note,
+      externalNumber: row.evidenceNumber,
       invoiceRegistrationNumber: row.invoiceRegistrationNumber,
       voidReason: row.voidReason,
       replacedById: replacement?.id ?? null,
@@ -1643,6 +1658,7 @@ export async function loadPayableFormOptions(
       partnerName: draftPartnerName,
       invoiceRegistrationNumber: registrationNumber,
       note: draft.note ?? null,
+      evidenceNumber: chosen.evidenceNumber,
       evidenceDueDate,
       problem,
       registered,
@@ -2031,10 +2047,16 @@ export async function registerPayable(
       );
     }
     const invoiceNumber = normalizeEvidenceNumber(
-      options.invoiceNumber ??
+      data.externalNumber ??
+        options.invoiceNumber ??
         document.evidenceNumber ??
         parseDocumentExtraction(document.extraction)?.reading?.documentNumber,
     );
+    const numberPlan = await prepareExternalDocumentNumber(tx, {
+      ...data,
+      externalNumber: invoiceNumber,
+      payable: true,
+    });
     await assertInvoiceAvailable(tx, {
       documentId: document.id,
       partnerId: partner.id,
@@ -2086,6 +2108,8 @@ export async function registerPayable(
     if (feePlan) {
       await tx.payableWithholding.create({ data: { registrationEntryId: posted.id, ...feePlan } });
     }
+
+    await saveExternalDocumentNumber(tx, numberPlan, posted.id, options.actor);
 
     // The document: 受領した請求書, its empty search items, the link (S6's audit `document.*`).
     const fill: DocumentUpdateInput = { id: document.id };

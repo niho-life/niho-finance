@@ -379,6 +379,37 @@ export function ReportEditor({
               </FormField>
             </>
           )}
+          {!line.transport ? (
+            <details>
+              <summary className="cursor-pointer text-sm font-medium">先方番号</summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <FormField label="先方番号" htmlFor={`${prefix}-external-number`}>
+                  <Input
+                    id={`${prefix}-external-number`}
+                    value={line.externalNumber ?? ""}
+                    maxLength={100}
+                    onChange={(event) => update({ externalNumber: event.currentTarget.value })}
+                  />
+                </FormField>
+                <FormField label="採番者" htmlFor={`${prefix}-external-issuer`}>
+                  <Input
+                    id={`${prefix}-external-issuer`}
+                    value={line.externalIssuer ?? ""}
+                    maxLength={200}
+                    onChange={(event) => update({ externalIssuer: event.currentTarget.value })}
+                  />
+                </FormField>
+                <FormField label="別取引として記録する理由" htmlFor={`${prefix}-duplicate-reason`}>
+                  <Input
+                    id={`${prefix}-duplicate-reason`}
+                    value={line.duplicateReason ?? ""}
+                    maxLength={300}
+                    onChange={(event) => update({ duplicateReason: event.currentTarget.value })}
+                  />
+                </FormField>
+              </div>
+            </details>
+          ) : null}
           <FormField
             label="証憑（写真または PDF）"
             htmlFor={`${prefix}-receipt`}

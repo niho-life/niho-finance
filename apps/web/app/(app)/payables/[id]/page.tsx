@@ -178,6 +178,9 @@ function Facts({ detail }: { detail: PayableDetail }) {
           <span className="ml-2 text-[12px] text-muted">取消済み</span>
         ) : null}
       </Fact>
+      {detail.document.externalNumber ? (
+        <Fact label="先方番号">{detail.document.externalNumber}</Fact>
+      ) : null}
       <Fact label="証憑">
         <span className="mr-2">{detail.document.originalName ?? "ファイル名なし"}</span>
         <a
