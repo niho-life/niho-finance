@@ -49,6 +49,7 @@ export interface CashflowRecurringItem {
   /** `null` = no wallet (the screens never create one; it is left out of the line). */
   walletId: string | null;
   accountId: string;
+  partnerId?: string;
   /** Inactive items are not in the forecast. */
   isActive: boolean;
 }
@@ -72,6 +73,20 @@ export interface CashflowInvoice {
   label: string;
 }
 
+/** Contract ledger schedule. Posted installments are already in payables and the journal. */
+export interface CashflowContractPayment {
+  id: string;
+  contractId: string;
+  label: string;
+  partnerId: string;
+  accountId: string | null;
+  segmentId: string | null;
+  plannedOn: CalendarDate;
+  dueOn: CalendarDate;
+  amount: Money;
+  posted: boolean;
+}
+
 /**
  * Everything besides the book. `null` = not connected yet (it is noted under 「入っていないもの」),
  * an empty list = connected with nothing in it (no note).
@@ -81,9 +96,11 @@ export interface CashflowInputs {
   deadlines: readonly CashflowDeadline[] | null;
   receivables: readonly CashflowInvoice[] | null;
   payables: readonly CashflowInvoice[] | null;
+  contractPayments?: readonly CashflowContractPayment[];
 }
 
-export type CashflowEventKind = "entry" | "recurring" | "deadline" | "receivable" | "payable";
+export type CashflowEventKind =
+  "entry" | "recurring" | "deadline" | "receivable" | "payable" | "contract";
 
 /** 種類 of a row of 予定の一覧 (§6). */
 export const CASHFLOW_EVENT_KIND_LABELS: Readonly<Record<CashflowEventKind, string>> = {
@@ -92,6 +109,7 @@ export const CASHFLOW_EVENT_KIND_LABELS: Readonly<Record<CashflowEventKind, stri
   deadline: "納付",
   receivable: "請求",
   payable: "支払",
+  contract: "業務委託の契約",
 };
 
 /** Same day: 仕訳 → 定期取引 → 納付 → 請求 (§6). */
@@ -101,6 +119,7 @@ const EVENT_ORDER: Readonly<Record<CashflowEventKind, number>> = {
   deadline: 2,
   receivable: 3,
   payable: 3,
+  contract: 3,
 };
 
 /** A row of 予定の一覧. */
@@ -114,6 +133,7 @@ export interface CashflowEvent {
   /** 仕訳の No. (entries only). */
   entryNo: number | null;
   entryId?: string;
+  contractId?: string;
   accountId?: string;
   /** 口座 (recurring items only). */
   walletName: string | null;
@@ -156,6 +176,7 @@ export type CashflowNote =
   | { kind: "cardUnpaid"; walletId: string; walletName: string; amount: Money }
   | { kind: "recurringWithoutCashEffect"; count: number }
   | { kind: "recurringAlreadyBooked"; count: number }
+  | { kind: "recurringCoveredByContract"; names: string[] }
   | { kind: "recurringWithoutWallet"; count: number };
 
 export interface CashflowForecast {
@@ -453,6 +474,16 @@ export function buildCashflowForecast(
   const occurrencesById = new Map(
     active.map((item) => [item.id, recurringOccurrences(item, { after: start, through: end })]),
   );
+  const contracts = inputs.contractPayments ?? [];
+  const duplicateKey = (date: CalendarDate, partnerId: string, accountId: string, amount: Money) =>
+    JSON.stringify([date, partnerId, accountId, amount.toString()]);
+  const matches = new Map<string, number>();
+  for (const payment of contracts) {
+    if (!payment.accountId || payment.amount <= 0n) continue;
+    const key = duplicateKey(payment.dueOn, payment.partnerId, payment.accountId, payment.amount);
+    matches.set(key, (matches.get(key) ?? 0) + 1);
+  }
+  const recurringCoveredByContract = new Set<string>();
   let withoutWallet = 0;
   let withoutCashEffect = 0;
   let alreadyBooked = 0;
@@ -471,6 +502,15 @@ export function buildCashflowForecast(
     const wallet = item.walletId ? walletsById.get(item.walletId) : undefined;
     const walletName = wallet?.name ?? null;
     for (const date of dates) {
+      if (item.partnerId && effect < 0n) {
+        const key = duplicateKey(date, item.partnerId, item.accountId, -effect);
+        const count = matches.get(key) ?? 0;
+        if (count > 0) {
+          matches.set(key, count - 1);
+          recurringCoveredByContract.add(item.name);
+          continue;
+        }
+      }
       if (wallet && isBooked(date, wallet.accountId, item.accountId)) {
         alreadyBooked += 1;
         continue;
@@ -567,6 +607,24 @@ export function buildCashflowForecast(
     });
   });
 
+  for (const payment of contracts) {
+    if (payment.posted || payment.amount <= 0n) continue;
+    const date = payment.dueOn <= start ? nextDay : payment.dueOn;
+    if (date > end) continue;
+    events.push({
+      key: `contract:${payment.id}`,
+      date,
+      kind: "contract",
+      label: payment.label,
+      entryNo: null,
+      contractId: payment.contractId,
+      ...(payment.accountId ? { accountId: payment.accountId } : {}),
+      walletName: null,
+      amount: -payment.amount,
+      balance: null,
+    });
+  }
+
   events.sort(compareEvents);
   let running = opening.total;
   const deltas = new Map<CalendarDate, Money>();
@@ -638,6 +696,9 @@ export function buildCashflowForecast(
   }
   if (withoutWallet > 0) notes.push({ kind: "recurringWithoutWallet", count: withoutWallet });
   if (alreadyBooked > 0) notes.push({ kind: "recurringAlreadyBooked", count: alreadyBooked });
+  if (recurringCoveredByContract.size > 0) {
+    notes.push({ kind: "recurringCoveredByContract", names: [...recurringCoveredByContract] });
+  }
 
   return {
     start,

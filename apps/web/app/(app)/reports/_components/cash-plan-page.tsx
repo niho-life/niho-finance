@@ -132,6 +132,9 @@ export async function CashPlanPage({
       {data.suppressed.length > 0 ? (
         <Note>給与と重なる定期取引は給与の行に含めています。{data.suppressed.join("、")}</Note>
       ) : null}
+      {data.contractOverlap.length > 0 ? (
+        <Note>業務委託の契約の予定を使用: {data.contractOverlap.join("、")}</Note>
+      ) : null}
       <div className="[--plan-label-width:7rem] md:[--plan-label-width:16rem]">
         <WideTable
           label={mode === "cash" ? "資金計画" : "損益計画"}
@@ -161,6 +164,11 @@ export async function CashPlanPage({
               return <WideGroupRow key={row.key}>{row.label}</WideGroupRow>;
             }
             const line = row.assumptionId ? lines.get(row.assumptionId) : undefined;
+            const href = row.sourceHref;
+            const canOpenSource =
+              href &&
+              !line &&
+              (editable || (href !== "/payroll" && !href.startsWith("/payables/contracts/")));
             return (
               <WideRow
                 key={row.key}
@@ -169,9 +177,9 @@ export async function CashPlanPage({
               >
                 <span role="rowheader" className={`min-w-0 ${stickyCell()}`}>
                   {line && editable ? <CashPlanEdit line={line} choices={choices} /> : row.label}
-                  {row.sourceHref && !line && (editable || row.sourceHref !== "/payroll") ? (
+                  {canOpenSource ? (
                     <Link
-                      href={row.sourceHref}
+                      href={href}
                       className="ml-1 hidden text-xs text-muted underline md:inline"
                     >
                       元を開く
