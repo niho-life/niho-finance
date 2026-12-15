@@ -9,6 +9,8 @@ import {
 import type { Db } from "./audit";
 import { listServiceContractActions, serviceContractCalendarHref } from "./service-contracts";
 import { DEADLINE_WINDOW_DAYS, feeCalendarVisible, isPayrollCalendarItem } from "./calendar";
+import { loadCommentActions } from "./comments";
+import type { UserRole } from "./prisma";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { expenseEvidenceDetails } from "./document-expenses";
 import { ACTION_EVIDENCE_WHERE } from "./documents";
@@ -18,6 +20,8 @@ import { listExpenseWaits } from "./expense-waits";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listDuePayables } from "./payables";
+import { payrollRevisionActionItems } from "./payroll-filings";
+import { residentTaxActionItems } from "./resident-tax";
 import { payrollDeliveryActionItems } from "./payroll-delivery";
 import { listUnresolvedFeePayables } from "./payable-withholding";
 import { onboardingActionItems } from "./payroll-onboarding";
@@ -51,7 +55,8 @@ type ActionKind =
   | "payment"
   | "deadline"
   | "problem"
-  | "waiting";
+  | "waiting"
+  | "comment";
 
 export interface ActionItem {
   key: string;
@@ -198,11 +203,17 @@ export async function loadActionCenter(
   db: Db,
   today: CalendarDate,
   options: {
+    commentRole?: UserRole;
     notificationFailures?: number;
     expenseApprovalActorId?: string | undefined;
     showExpenseReportsToPay?: boolean;
   } = {},
 ) {
+  const comments = options.commentRole ? await loadCommentActions(db, options.commentRole) : [];
+  if (options.commentRole === "viewer") {
+    const items = comments.sort(compareActionItems);
+    return { items, waiting: [], ...summarizeActionItems(items) };
+  }
   const soon = addDays(today, PAYABLE_DUE_SOON_DAYS);
   const [
     lines,
@@ -460,7 +471,12 @@ export async function loadActionCenter(
   const candidateDocuments = new Set(
     [...candidates.values()].flatMap((options) => options.map((item) => item.id)),
   );
-  const work = await Promise.all([onboardingActionItems(db), payrollDeliveryActionItems(db)]);
+  const work = await Promise.all([
+    onboardingActionItems(db),
+    payrollDeliveryActionItems(db),
+    residentTaxActionItems(db),
+    payrollRevisionActionItems(db),
+  ]);
   const items: ActionItem[] = work.flat();
   for (const line of lines) {
     if (matchedDeposits.has(line.id)) continue;
@@ -920,6 +936,7 @@ export async function loadActionCenter(
         href: "/expenses?queue=claims",
       });
   }
+  items.push(...comments);
   items.sort(compareActionItems);
   const waiting: ActionItem[] = waits.map((wait) => ({
     key: `wait:${wait.id}`,

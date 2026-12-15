@@ -1,4 +1,5 @@
 import {
+  listBookComments,
   buildReadingProposal,
   expenseEvidenceDetails,
   getWalletTransaction,
@@ -36,6 +37,8 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
+import { currentUser } from "@/lib/authz";
+import { CommentPanel } from "../../_comments/comment-panel";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
 import { ntaStatus, readerStatus } from "@/lib/reader/config";
@@ -192,14 +195,47 @@ function Bands({ detail }: { detail: DocumentDetail }) {
  * 証憑の詳細 (13 §4): the preview, the items edited in place, the links, the candidates, 無効にする,
  * 差し替える, 「この証憑から取引を登録」 and the history. PC: preview left, the rest in 380px right.
  */
-export default async function DocumentDetailPage({ params }: PageProps<"/documents/[id]">) {
-  const { id } = await params;
+export default async function DocumentDetailPage({
+  params,
+  searchParams,
+}: PageProps<"/documents/[id]">) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const prisma = await db();
-  const [detail, split] = await Promise.all([
+  const [detail, split, user, threads] = await Promise.all([
     getDocumentDetail(prisma, id),
     getDocumentSplitContext(prisma, id),
+    currentUser(),
+    listBookComments(prisma, "document", id),
   ]);
   if (!detail) notFound();
+  const viewer = user.state === "registered" && user.role === "viewer";
+  const comments = (
+    <CommentPanel
+      subject={{ target: "document", targetId: id }}
+      threads={threads}
+      replyTo={typeof query.reply === "string" ? query.reply : undefined}
+      canResolve={!viewer}
+    />
+  );
+  if (viewer) {
+    const title = detail.originalName ?? DOCUMENT_KIND_LABELS[detail.kind];
+    return (
+      <>
+        <PageHeader title={title} back={{ href: "/actions?category=record", label: "要対応" }} />
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <DocumentPreview
+            id={detail.id}
+            mime={detail.mime}
+            title={title}
+            byteSize={detail.byteSize}
+            sha256={detail.sha256}
+            readModel={null}
+          />
+          {comments}
+        </div>
+      </>
+    );
+  }
   if (split?.splitChildren.length)
     return (
       <>
@@ -225,6 +261,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
           sha256={detail.sha256}
           readModel={null}
         />
+        <div className="my-4 lg:ml-auto lg:max-w-xl">{comments}</div>
       </>
     );
   const voided = detail.status === "voided";
@@ -665,6 +702,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
               </div>
             </details>
           ) : null}
+          {comments}
           <DocumentLinks
             documentId={detail.id}
             links={[...detail.importBatches.map(importLinkView), ...detail.links.map(linkView)]}

@@ -1806,6 +1806,7 @@ model User {
   expenseClaims      ExpenseClaim[]
   expensePayments    ExpensePayment[]
   notifications      Notification[]
+  comments           Comment[]
   employeeOnboarding EmployeeOnboarding?
   expenseReports     ExpenseReport[]     @relation("ExpenseReportClaimant")
   expenseApprovals   ExpenseReport[]     @relation("ExpenseReportApprover")
@@ -1894,6 +1895,9 @@ model Employee {
   officerRevisions OfficerPayRevision[]
 
   payrollDeliveries PayrollDelivery[]
+  attendance        AttendanceSummary[]
+  attendanceAliases AttendanceAlias[]
+  residentTaxYears  ResidentTaxYear[]
 
   @@map("employee")
 }
@@ -2054,11 +2058,41 @@ enum PayrollProrationMode {
   @@map("payroll_proration_mode")
 }
 
+model AttendanceSummary {
+  employeeId         String @map("employee_id")
+  payMonth           String @map("pay_month")
+  scheduledDays      Int    @map("scheduled_days")
+  attendedDays       Int    @map("attended_days")
+  absentDays         Int    @map("absent_days")
+  latenessMinutes    Int    @map("lateness_minutes")
+  overtimeMinutes    Int    @map("overtime_minutes")
+  holidayMinutes     Int    @map("holiday_minutes")
+  nightMinutes       Int    @map("night_minutes")
+  over60Minutes      Int    @map("over60_minutes")
+  averageWorkMinutes Int    @map("average_work_minutes")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([payMonth, employeeId])
+  @@index([employeeId])
+  @@map("attendance_summary")
+}
+
+model AttendanceAlias {
+  name       String   @id
+  employeeId String   @map("employee_id")
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@map("attendance_alias")
+}
+
 model Allowance {
   id                  String        @id
   name                String        @unique
   kind                AllowanceKind
   fixed               Boolean
+  attendanceTreatment String        @default("none") @map("attendance_treatment")
   taxable             Boolean
   socialInsurance     Boolean       @map("social_insurance")
   employmentInsurance Boolean       @map("employment_insurance")
@@ -2111,12 +2145,32 @@ model PayrollDelivery {
   @@map("payroll_delivery")
 }
 
+model ResidentTaxYear {
+  employeeId   String   @map("employee_id")
+  year         Int
+  municipality String
+  monthly      Json
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([year, employeeId])
+  @@index([employeeId])
+  @@map("resident_tax_year")
+}
+
+model ResidentTaxMunicipality {
+  name        String @id
+  designation String
+
+  @@map("resident_tax_municipality")
+}
+
 model PayrollSettings {
   id        Int                  @id
   proration PayrollProrationMode @default(calendar)
   weekdays  Int[]                @default([1, 2, 3, 4, 5])
 
-  retiredPaperOnly Boolean @default(false) @map("retired_paper_only")
+  residentTaxSpecialDue Boolean? @map("resident_tax_special_due")
+  retiredPaperOnly      Boolean  @default(false) @map("retired_paper_only")
 
   @@map("payroll_settings")
 }
@@ -2393,6 +2447,35 @@ model PayrollYearEnd {
   @@map("payroll_year_end")
 }
 
+enum CommentTarget {
+  entry
+  document
+  closing
+
+  @@map("comment_target")
+}
+
+model Comment {
+  id         String        @id
+  target     CommentTarget
+  targetId   String        @map("target_id")
+  step       String?
+  threadId   String?       @map("thread_id")
+  authorId   String        @map("author_id")
+  outside    Boolean
+  body       String
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt DateTime?     @map("resolved_at") @db.Timestamptz(6)
+
+  author  User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  thread  Comment?  @relation("CommentThread", fields: [threadId], references: [id], onDelete: Restrict)
+  replies Comment[] @relation("CommentThread")
+
+  @@index([target, targetId, step])
+  @@index([threadId, createdAt])
+  @@map("comment")
+}
+
 enum NotificationKind {
   approval_requested
   expense_returned
@@ -2400,6 +2483,7 @@ enum NotificationKind {
   expense_paid
   payroll_published
   year_end_requested
+  comment_received
 
   @@map("notification_kind")
 }

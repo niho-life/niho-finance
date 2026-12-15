@@ -1,5 +1,11 @@
 import { ButtonLink } from "@/components/ui/button";
-import { getPayrollRun, todayInJapan, type PayrollRunDetail } from "@niho-finance/db";
+import {
+  getPayrollRun,
+  loadRuns,
+  payrollRevisionCandidates,
+  todayInJapan,
+  type PayrollRunDetail,
+} from "@niho-finance/db";
 import { displayDate } from "@niho-finance/ledger";
 import { PREMIUM_TIMING_LABELS, yearMonthLabel, yearMonthParts } from "@niho-finance/payroll";
 import type { Metadata } from "next";
@@ -69,8 +75,10 @@ function EntryRefLink({ label, entry }: { label: string; entry: PayrollRunDetail
 /** 確定した支給 (22-payroll §6.4): read only — the settings, the results, the tables, the entries. */
 export default async function PayrollRunPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const run = await getPayrollRun(await db(), id);
+  const prisma = await db();
+  const run = await getPayrollRun(prisma, id);
   if (!run) notFound();
+  const revisions = await payrollRevisionCandidates(prisma, run.payMonth, await loadRuns(prisma));
   const today = todayInJapan();
   const items = run.items.map((item) =>
     toItemResultView(item, coverageNotes(item.input.coverage, item.kind, run.premiumMonth, null)),
@@ -90,6 +98,17 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
         }
       />
       <DeliverySection kind="monthly" sourceId={id} />
+      {revisions.length ? (
+        <p className="mb-4 text-sm font-bold">
+          <Link
+            className="underline"
+            href={`/payroll/annual/filings?year=${run.payMonth.slice(0, 4)}`}
+          >
+            月額変更の候補 {revisions.length} 人
+          </Link>{" "}
+          (届出は速やかに)
+        </p>
+      ) : null}
       <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
         確定した支給は変えられません。直すときは次の支給の調整で行うか、取引で仕訳を訂正してください。
       </p>
@@ -159,6 +178,16 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                   <span className="block text-[11px] font-normal text-muted">
                     {WORKER_KIND_LABELS[item.kind]} · {item.coverageNotes.join(" · ")}
                   </span>
+                  {item.attendanceNotes.length ? (
+                    <details className="mt-1 text-[12px] font-normal">
+                      <summary className="cursor-pointer font-bold">時間外等の内訳</summary>
+                      <ul className="mt-1 space-y-1 break-words text-muted">
+                        {item.attendanceNotes.map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
                 </Td>
                 <Td align="right" sm="hide">
                   {item.grossPay}

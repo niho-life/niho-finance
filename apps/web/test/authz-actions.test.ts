@@ -27,6 +27,8 @@ const db = vi.hoisted(() => ({
   submitExpenseClaim: vi.fn(),
   createUser: vi.fn(),
   recordExport: vi.fn(),
+  postBookComment: vi.fn(),
+  resolveBookComment: vi.fn(),
 }));
 const revalidatePath = vi.hoisted(() => vi.fn());
 
@@ -38,6 +40,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
 // No IAP assertion: the actor is NIHO_FINANCE_ACTOR (local).
 vi.mock("next/headers", () => ({ headers: () => Promise.resolve(new Headers()) }));
 vi.mock("next/cache", () => ({ revalidatePath }));
+vi.mock("next/server", () => ({ connection: vi.fn().mockResolvedValue(undefined) }));
 
 const EMAIL = "someone@example.com";
 const { OWNER_ONLY_MESSAGE, UNREGISTERED_USER_MESSAGE, VIEWER_CANNOT_WRITE_MESSAGE } =
@@ -258,4 +261,26 @@ describe("従業員 (employee)", () => {
       kind: "next",
     });
   });
+});
+
+it("閲覧 can post a comment through the dedicated route but cannot resolve one", async () => {
+  as(registered("viewer"));
+  db.postBookComment.mockResolvedValue("thread-1");
+  const { POST: post } = await import("../app/api/comments/route");
+  const { POST: resolve } = await import("../app/api/comments/resolve/route");
+  const values = {
+    subject: { target: "entry", targetId: "entry-1" },
+    threadId: "thread-1",
+    body: "確認しました",
+  };
+  const request = (path: string) =>
+    new Request(`http://localhost${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(values),
+    });
+  expect((await post(request("/api/comments"))).status).toBe(200);
+  expect(db.postBookComment).toHaveBeenCalledWith(expect.anything(), "user-1", values);
+  expect((await resolve(request("/api/comments/resolve"))).status).toBe(403);
+  expect(db.resolveBookComment).not.toHaveBeenCalled();
 });
