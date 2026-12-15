@@ -16,6 +16,8 @@ vi.mock("@niho-finance/db", async (actual) => ({
     receivables: 0,
   }),
   loadMonthlyBookChecks: vi.fn().mockResolvedValue({ open: [], confirmed: [], hidden: [] }),
+  loadReportSource: vi.fn().mockResolvedValue({}),
+  loadAgingReport: vi.fn().mockResolvedValue({ oldest: 0n }),
 }));
 vi.mock("@/lib/data", () => ({ db: vi.fn().mockResolvedValue({}) }));
 vi.mock("next/navigation", () => ({
