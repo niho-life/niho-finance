@@ -63,12 +63,12 @@ async function resolveNumberIdentity(tx: Tx, input: NumberInput) {
     : partner;
   const partnerId = canonical?.id ?? null;
   const registration = canonical?.invoiceRegistrationNumber ?? document?.invoiceRegistrationNumber;
-  const issuerKey =
-    issuerFromName(input.externalIssuer) ??
-    document?.evidenceIssuerKey ??
-    (registration
-      ? `registration:${registration}`
-      : issuerFromName(canonical?.name ?? document?.partnerName));
+  const knownName = issuerFromName(canonical?.name);
+  const knownRegistration = registration ? `registration:${registration}` : null;
+  const givenIssuer = issuerFromName(input.externalIssuer) ?? document?.evidenceIssuerKey;
+  const issuerKey = !givenIssuer || givenIssuer === knownName
+    ? (knownRegistration ?? givenIssuer ?? knownName ?? issuerFromName(document?.partnerName))
+    : givenIssuer;
   if (!issuerKey) {
     if (!normalizeEvidenceNumber(input.externalNumber)) return null;
     throw new SettingsError("先方番号を記録するには取引先か採番者を入力してください", {
