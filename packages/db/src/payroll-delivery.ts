@@ -59,6 +59,42 @@ interface Source {
   employeeIds: string[];
 }
 
+async function invalidWithholdingRecipients(db: Db, year: number, employeeId?: string) {
+  const paymentDate = { gte: new Date(`${year}-01-01`), lt: new Date(`${year + 1}-01-01`) };
+  const [monthly, bonuses, yearEnds] = await Promise.all([
+    db.payrollRun.findMany({ where: { paymentDate } }),
+    db.payrollBonusRun.findMany({ where: { paymentDate } }),
+    db.payrollYearEnd.findMany({
+      where: { year, employeeId },
+      select: { employeeId: true, settlementEntryId: true },
+    }),
+  ]);
+  const sources = [
+    ...monthly.map((row) => ({
+      id: row.payEntryId,
+      employees: toStoredRun(row).items.map(({ employeeId }) => employeeId),
+    })),
+    ...bonuses.map((row) => ({
+      id: row.payEntryId,
+      employees: toStoredBonusRun(row)
+        .items.filter(({ result }) => result.bonus > 0n)
+        .map(({ employeeId }) => employeeId),
+    })),
+    ...yearEnds.flatMap(({ employeeId, settlementEntryId }) =>
+      settlementEntryId ? [{ id: settlementEntryId, employees: [employeeId] }] : [],
+    ),
+  ].filter((source) => employeeId === undefined || source.employees.includes(employeeId));
+  const posted = new Set(
+    (
+      await db.journalEntry.findMany({
+        where: { id: { in: sources.map(({ id }) => id) }, status: "posted" },
+        select: { id: true },
+      })
+    ).map(({ id }) => id),
+  );
+  return new Set(sources.filter(({ id }) => !posted.has(id)).flatMap(({ employees }) => employees));
+}
+
 async function deliverySource(
   db: Db,
   kind: PayrollDeliveryKind,
@@ -67,12 +103,15 @@ async function deliverySource(
   if (kind === "withholding") {
     if (!/^\d{4}$/.test(id)) return null;
     const year = Number(id);
-    const { recipients } = await loadStatements(db, year);
+    const [{ recipients }, invalid] = await Promise.all([
+      loadStatements(db, year),
+      invalidWithholdingRecipients(db, year),
+    ]);
     return {
       title: `${year} 年分 源泉徴収票`,
       date: todayInJapan(),
       employeeIds: recipients
-        .filter(({ state }) => state !== "pending")
+        .filter(({ employee, state }) => state !== "pending" && !invalid.has(employee.id))
         .map(({ employee }) => employee.id),
     };
   }
@@ -256,7 +295,10 @@ async function sourceStillAvailable(
 ) {
   const { kind, sourceId, employeeId } = row;
   if (kind === "withholding") {
-    const data = await loadWithholdingSlip(db, Number(sourceId), employeeId);
+    const year = Number(sourceId);
+    const invalid = await invalidWithholdingRecipients(db, year, employeeId);
+    if (invalid.has(employeeId)) return false;
+    const data = await loadWithholdingSlip(db, year, employeeId);
     return data !== null && data.state !== "pending";
   }
   const run =
