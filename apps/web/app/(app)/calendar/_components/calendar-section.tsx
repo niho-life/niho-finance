@@ -1,5 +1,6 @@
 import { calendarItemStatus, type CalendarGroup, type CalendarListItem } from "@niho-finance/db";
 import type { CalendarDate } from "@niho-finance/ledger";
+import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formatDate, formatPeriod } from "@/lib/format";
@@ -27,7 +28,16 @@ function ItemRow({ item, today }: { item: CalendarListItem; today: CalendarDate 
           <span className="num text-muted">期限 {formatDate(item.dueDate)}</span>
           <StatusText status={status} />
         </span>
-        <span className="block">{item.title}</span>
+        {item.withholdingPeriod ? (
+          <Link
+            className="block underline underline-offset-4"
+            href={`/payroll/withholding?period=${item.withholdingPeriod}`}
+          >
+            {item.title}
+          </Link>
+        ) : (
+          <span className="block">{item.title}</span>
+        )}
         {note ? <span className="block text-[12px] text-muted md:hidden">{note}</span> : null}
       </Td>
       <Td sm="hide" className="text-[13px] text-muted">
