@@ -30,6 +30,7 @@ import { ADJUSTMENT_LABELS } from "../_lib/financial-statement-view";
 import { segmentName } from "../_lib/format";
 import { entryHref } from "../_lib/links";
 import {
+  ledgerSplitLabels,
   loadReports,
   parseReportParams,
   reportHref,
@@ -242,6 +243,10 @@ export default async function LedgerPage({ searchParams }: PageProps<"/reports/l
   };
   const kept = { account: params.account, sub: params.sub, ...filters };
   const chips = [
+    ...ledgerSplitLabels(source, params).map((filter) => ({
+      filter,
+      removeHref: reportHref("ledger", period, { ...kept, [filter.value]: null }),
+    })),
     ...(params.adjustments && params.adjustments !== "include"
       ? [
           {
