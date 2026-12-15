@@ -143,12 +143,18 @@ export function buildFilingChecks(args: {
   const transferred = previousInput?.carriedLosses
     ?.filter((row) => row.startDate >= cutoff)
     .reduce((total, row) => total + BigInt(row.remaining), 0n);
+  const initial = inputs.priorLosses
+    ?.filter((row) => row.startDate >= cutoff && row.endDate < year.startDate)
+    .reduce((total, row) => total + BigInt(row.remaining), 0n);
   add(
     "loss",
     "欠損金の繰越し",
     "#schedule-7-1",
     val("別表七（一）3 計", corporate.figures.lossesOpening),
-    val("前期の翌期繰越額", statements.isFoundingYear ? 0n : (transferred ?? null)),
+    val(
+      inputs.priorLosses ? "確認済みの初期明細" : "前期の翌期繰越額",
+      initial ?? (statements.isFoundingYear ? 0n : (transferred ?? null)),
+    ),
   );
   const details = buildAccountDetails(source, year.id);
   for (const code of ["1100", "1200", "2100"]) {
