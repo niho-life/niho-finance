@@ -4,6 +4,7 @@ import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { newEntrySegmentOverride } from "./company-features";
 import { assertExpenseReceiptSplitAmount, lockAvailableEvidence } from "./entries";
 import { SettingsError } from "./errors";
+import { lockExternalDocumentNumbers } from "./external-document-numbers";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
 import { resolveExpenseItem } from "./expense-items";
@@ -31,6 +32,9 @@ const lineSchema = z
     spentOn: z.string().refine(isCalendarDate, "利用日を選んでください"),
     amount: z.string().regex(/^[1-9][0-9]{0,8}$/, "金額は正の整数で入力してください"),
     description: z.string().trim().min(1, "内容を書いてください").max(60),
+    externalNumber: z.string().trim().max(100).optional(),
+    externalIssuer: z.string().trim().max(200).optional(),
+    duplicateReason: z.string().trim().max(300).optional(),
     documentId: id.nullish(),
     itemName: z.string().max(40).optional(),
     transport: transportSchema.optional(),
@@ -453,8 +457,16 @@ export async function transitionExpenseReport(
           await voidExpenseClaim(tx, claim.id, { reason }, { actor: actor.email }, true);
       }
     }
-    if (action === "approve") await checkReceiptAmounts(tx, lines);
     if (action === "approve" || approvalSkipped) {
+      await checkReceiptAmounts(tx, lines);
+      await lockExternalDocumentNumbers(
+        tx,
+        lines.map((line) => ({
+          ...line,
+          amount: BigInt(line.amount),
+          payable: false,
+        })),
+      );
       for (const line of [...lines].sort((a, b) => a.spentOn.localeCompare(b.spentOn))) {
         const mapping = await resolveExpenseItem(tx, line.itemId);
         await submitExpenseClaim(

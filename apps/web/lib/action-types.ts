@@ -12,6 +12,7 @@ export interface ActionError {
   fieldErrors: FieldErrors;
   /** What belongs to no field (shown above the form); `null` when every problem has a field. */
   formError?: string | null;
+  relatedEntryId?: string;
 }
 
 export type ActionResult<T = null> = { ok: true; data: T } | ActionError;

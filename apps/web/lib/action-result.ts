@@ -42,6 +42,7 @@ export function toActionError(error: unknown): ActionError {
       error: error.message,
       fieldErrors: error.field ? { [error.field]: error.message } : {},
       formError: error.field ? null : error.message,
+      ...(error.relatedEntryId ? { relatedEntryId: error.relatedEntryId } : {}),
     };
   }
   if (error instanceof LedgerValidationError) {
