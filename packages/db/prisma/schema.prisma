@@ -627,7 +627,7 @@ model ServiceContract {
   id                  String    @id
   partnerId           String    @map("partner_id")
   contractDocumentId  String    @map("contract_document_id")
-  renewedFromId       String?   @unique @map("renewed_from_id")
+  renewedFromId       String?   @map("renewed_from_id")
   work                String
   agreedOn            DateTime  @map("agreed_on") @db.Date
   startsOn            DateTime  @map("starts_on") @db.Date
@@ -653,7 +653,7 @@ model ServiceContract {
   partner          Partner               @relation(fields: [partnerId], references: [id])
   contractDocument Document              @relation("ServiceContractEvidence", fields: [contractDocumentId], references: [id])
   renewedFrom      ServiceContract?      @relation("ServiceContractRenewal", fields: [renewedFromId], references: [id], onDelete: Restrict)
-  renewedAs        ServiceContract?      @relation("ServiceContractRenewal")
+  renewedAs        ServiceContract[]     @relation("ServiceContractRenewal")
   notices          ContractNotice[]
   installments     ContractInstallment[]
 
