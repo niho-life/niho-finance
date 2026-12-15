@@ -2,6 +2,7 @@
 
 import {
   cancelInvoicePayment,
+  createPartner,
   createInvoiceDraft,
   createQuoteRevisionDraft,
   discardInvoiceDraft,
@@ -21,6 +22,7 @@ import {
   type CancelInvoicePaymentInput,
   type InvoiceDraftInput,
   type InvoiceDraftUpdateInput,
+  type InvoiceFormOptions,
   cancelIncomingDeposit,
   reconcileIncomingDeposit,
   type InvoicePaymentInput,
@@ -54,6 +56,13 @@ const by = async () => ({ actor: await actor() });
 
 /** Values from the client: a plain object (the repository checks every field). */
 const valuesSchema = z.record(z.string(), z.unknown());
+const inlinePartnerSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: "取引先名を入力してください" })
+    .max(200, { error: "取引先名は 200 文字以内にしてください" }),
+});
 
 /** What the screens need after a write. */
 export interface SavedInvoice {
@@ -69,6 +78,8 @@ export interface IssuedInvoice extends SavedInvoice {
   /** The 証憑 the issued PDF was saved as; `null` when saving it failed (offered again on the detail). */
   pdfDocumentId: string | null;
 }
+
+export type CreatedInvoicePartner = InvoiceFormOptions["partners"][number];
 
 /** A receipt after a write (18 §15.4). */
 export interface SavedReceipt {
@@ -93,6 +104,35 @@ function saved(record: InvoiceRecord): SavedInvoice {
     status: record.status,
     balance: record.balance === null ? null : record.balance.toString(),
   };
+}
+
+/** Quick-create a customer from the invoice recipient picker, with the same audited partner write. */
+export async function createInvoicePartnerAction(
+  name: string,
+): Promise<ActionResult<CreatedInvoicePartner>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const parsed = inlinePartnerSchema.parse({ name });
+      const partner = await createPartner(
+        prisma(),
+        { name: parsed.name, kind: "customer" },
+        await by(),
+      );
+      return {
+        id: partner.id,
+        name: partner.name,
+        kind: partner.kind,
+        address: null,
+        email: null,
+        defaultAccountId: null,
+        defaultSegmentId: null,
+        isActive: partner.isActive,
+      };
+    },
+    (partner) => partner,
+  );
 }
 
 async function write<T, R>(

@@ -15,16 +15,23 @@ import type { InvoicePdfData } from "@/lib/pdf/invoice";
 export interface DraftDocumentInput {
   docType: InvoiceDocType;
   recipientContactName?: string | null;
+  recipientHonorific: "company" | "individual" | "none";
   title: string | null;
   note: string | null;
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
-  lines: (InvoiceLineAmountInput & {
-    date: CalendarDate | null;
-    name: string;
-    unit: string | null;
-  })[];
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "";
+  issuerContactName: string;
+  lines: (
+    | (InvoiceLineAmountInput & {
+        kind: "amount";
+        date: CalendarDate | null;
+        name: string;
+        unit: string | null;
+      })
+    | { kind: "text"; date: CalendarDate | null; name: string }
+  )[];
 }
 
 /** The editable preview and the actual draft PDF use the same document representation. */
@@ -39,27 +46,38 @@ export function draftDocument(
   const reduced = new Set<string>(
     rates.filter((rate) => rate.reduced).map((rate) => rate.taxCategoryCode),
   );
-  const lines = input.lines.map((line) => ({
-    date: line.date,
-    name: line.name,
-    quantity: formatQuantity(line.quantity),
-    unit: line.unit,
-    unitPrice: line.unitPrice,
-    taxCategoryCode: line.taxCategoryCode,
-    reduced: reduced.has(line.taxCategoryCode),
-    amount: lineAmount(line.quantity, line.unitPrice),
-  }));
+  const lines = input.lines.map((line) =>
+    line.kind === "text"
+      ? { kind: "text" as const, date: line.date, name: line.name }
+      : {
+          kind: "amount" as const,
+          date: line.date,
+          name: line.name,
+          quantity: formatQuantity(line.quantity),
+          unit: line.unit,
+          unitPrice: line.unitPrice,
+          taxCategoryCode: line.taxCategoryCode,
+          reduced: reduced.has(line.taxCategoryCode),
+          amount: lineAmount(line.quantity, line.unitPrice),
+        },
+  );
   return {
-    ...input,
+    docType: input.docType,
     number: draftInvoiceNumber(input.docType, "preview"),
     status: "draft",
+    title: input.title,
+    issueDate: input.issueDate,
     dueDate: input.docType === "delivery" ? null : input.dueDate,
+    pricesIncludeTax: input.pricesIncludeTax,
+    note: input.note,
+    paymentMethod: input.paymentMethod || null,
     issuer: {
       name: options.issuer?.name ?? null,
       address: options.issuer?.address ?? null,
       buildingName: options.issuer?.buildingName ?? null,
       sealImage: options.issuer?.sealImage,
       representative: options.issuer?.representative ?? null,
+      contactName: input.issuerContactName.trim() || null,
       invoiceRegistrationNumber: qualified
         ? (options.issuer?.invoiceRegistrationNumber ?? null)
         : null,
@@ -72,13 +90,14 @@ export function draftDocument(
       name: partner?.name ?? "",
       address: partner?.address ?? null,
       contactName: input.recipientContactName?.trim() || null,
+      honorific: input.recipientHonorific,
       email: partner?.email ?? null,
       partnerIsActive: partner?.isActive ?? false,
     },
     qualified,
     lines,
     rates,
-    hasReducedRate: lines.some((line) => line.reduced),
+    hasReducedRate: lines.some((line) => line.kind === "amount" && line.reduced),
     total: totals.total,
     voidReason: null,
   };

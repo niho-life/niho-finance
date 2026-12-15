@@ -18,6 +18,7 @@ import {
 
 /** A line as the forms hold it (text). */
 export interface LineValues {
+  kind?: "amount" | "text";
   quantity: string;
   unitPrice: string;
   taxCategoryCode: string;
@@ -44,6 +45,7 @@ export function draftLineTotals(
   },
 ): DraftLineTotals {
   const parsed = lines.map((line): InvoiceLineAmountInput | null => {
+    if (line.kind === "text") return null;
     const quantity = parseQuantity(line.quantity);
     const unitPrice = parseYenInput(line.unitPrice, { allowNegative: true });
     return quantity === null || unitPrice === null
@@ -71,7 +73,8 @@ export function draftLineTotals(
       }
     }
   }
-  return { parsed, totals, ruleProblems, incomplete: complete.length < lines.length };
+  const amountLineCount = lines.filter((line) => line.kind !== "text").length;
+  return { parsed, totals, ruleProblems, incomplete: complete.length < amountLineCount };
 }
 
 /** 18 §8: the partner's revenue account when it is an active one, else 4040. */

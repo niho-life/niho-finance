@@ -1,0 +1,172 @@
+"use client";
+
+import { useState } from "react";
+import type { CreatedInvoicePartner } from "../actions";
+import { createInvoicePartnerAction } from "../actions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/form";
+import type { InvoiceFormOptions } from "@niho-finance/db";
+
+type Recipient = InvoiceFormOptions["partners"][number];
+
+export function InvoiceRecipientPicker({
+  id,
+  partners,
+  selectedId,
+  disabled,
+  invalid,
+  onSelect,
+  onCreated,
+}: {
+  id: string;
+  partners: readonly Recipient[];
+  selectedId: string;
+  disabled?: boolean;
+  invalid?: boolean;
+  onSelect: (partnerId: string) => void;
+  onCreated: (partner: CreatedInvoicePartner) => void;
+}) {
+  const selected = partners.find((partner) => partner.id === selectedId);
+  const [query, setQuery] = useState(() =>
+    selected ? `${selected.name}${selected.isActive ? "" : "（無効）"}` : "",
+  );
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const normalizedQuery = query.trim().normalize("NFKC").toLocaleLowerCase("ja");
+  const matches = partners.filter(
+    (partner) =>
+      (partner.isActive || partner.id === selectedId) &&
+      (!normalizedQuery ||
+        partner.name.normalize("NFKC").toLocaleLowerCase("ja").includes(normalizedQuery)),
+  );
+  const hasExactName = partners.some(
+    (partner) => partner.name.trim().normalize("NFKC").toLocaleLowerCase("ja") === normalizedQuery,
+  );
+  const canCreate = normalizedQuery.length > 0 && !hasExactName;
+  const listId = `${id}-options`;
+
+  function choose(partner: Recipient) {
+    if (!partner.isActive) return;
+    setQuery(partner.name);
+    setOpen(false);
+    setCreateError(null);
+    onSelect(partner.id);
+  }
+
+  async function create() {
+    if (!canCreate || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    const result = await createInvoicePartnerAction(query.trim());
+    setCreating(false);
+    if (!result.ok) {
+      setCreateError(result.error);
+      return;
+    }
+    setQuery(result.data.name);
+    setOpen(false);
+    onCreated(result.data);
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" && open && matches.length > 0) {
+      event.preventDefault();
+      setActiveIndex((index) => (index + 1) % matches.length);
+    } else if (event.key === "ArrowUp" && open && matches.length > 0) {
+      event.preventDefault();
+      setActiveIndex((index) => (index + matches.length - 1) % matches.length);
+    } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      const active = matches[activeIndex];
+      if (open && active?.isActive) choose(active);
+      else if (open && canCreate) void create();
+      else setOpen(true);
+    } else if (event.key === "Escape") {
+      setOpen(false);
+    }
+  }
+
+  return (
+    <div
+      className="relative min-w-0"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <Input
+        id={id}
+        type="search"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={
+          open && matches[activeIndex] ? `${listId}-${activeIndex}` : undefined
+        }
+        aria-invalid={invalid || undefined}
+        autoComplete="off"
+        placeholder="取引先名を入力"
+        value={query}
+        disabled={disabled}
+        onFocus={() => setOpen(true)}
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          setQuery(next);
+          setOpen(true);
+          setActiveIndex(0);
+          setCreateError(null);
+          if (next.trim() !== selected?.name) onSelect("");
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {open ? (
+        <div className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-lg">
+          <ul id={listId} role="listbox" aria-label="取引先候補" className="flex flex-col gap-0.5">
+            {matches.map((partner, index) => (
+              <li
+                key={partner.id}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={partner.id === selectedId}
+                aria-disabled={!partner.isActive}
+                className={`rounded-md px-2.5 py-2 text-[14px] ${partner.isActive ? "cursor-pointer hover:bg-surface-2" : "text-muted"} ${index === activeIndex ? "bg-surface-2" : ""}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(partner)}
+              >
+                {partner.name}
+                {!partner.isActive ? <span className="ml-2 text-[12px]">無効</span> : null}
+              </li>
+            ))}
+          </ul>
+          {matches.length === 0 && !canCreate ? (
+            <p className="px-2.5 py-2 text-[12px] text-muted">
+              同名の取引先は無効です。設定 › 取引先 で有効にしてください。
+            </p>
+          ) : null}
+          {canCreate ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="mt-1 w-full justify-start"
+              disabled={creating}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void create()}
+            >
+              {creating ? "追加中…" : `＋ ${query.trim()} を顧客として追加`}
+            </Button>
+          ) : null}
+          {createError ? (
+            <p role="alert" className="px-2.5 py-2 text-[12px] font-bold text-danger">
+              {createError}
+            </p>
+          ) : null}
+          <span className="sr-only">候補を上下キーで選び Enter で確定できます</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}

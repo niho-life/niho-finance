@@ -282,6 +282,29 @@ describe("適格請求書 / 区分記載請求書 and the checklist", () => {
     expect(checklist.items.find((item) => item.key === "content")?.detail).toContain("※");
   });
 
+  it("uses the selected addressee honorific in the issue checklist", () => {
+    const individual = invoiceChecklist({
+      issuer: registered,
+      issueDate: ISSUE_DATE,
+      recipientName: "架空 花子",
+      recipientHonorific: "individual",
+      lines,
+      totals: totalsOf(FIXTURE_LINES),
+    });
+    const none = invoiceChecklist({
+      issuer: registered,
+      issueDate: ISSUE_DATE,
+      recipientName: "架空デザイン合同会社",
+      recipientHonorific: "none",
+      lines,
+      totals: totalsOf(FIXTURE_LINES),
+    });
+    expect(individual.items.find((item) => item.key === "recipient")?.detail).toBe("架空 花子 様");
+    expect(none.items.find((item) => item.key === "recipient")?.detail).toBe(
+      "架空デザイン合同会社",
+    );
+  });
+
   it("says a 区分記載請求書 is issued without a registration", () => {
     const checklist = invoiceChecklist({
       issuer: unregistered,

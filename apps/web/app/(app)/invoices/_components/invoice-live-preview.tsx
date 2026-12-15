@@ -28,7 +28,9 @@ export function InvoiceLivePreview({
         const response = await fetch("/invoices/preview/pdf", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(values),
+          body: JSON.stringify(
+            Object.fromEntries(Object.entries(values).filter(([key]) => key !== "internalMemo")),
+          ),
         });
         if (!response.ok) {
           const problem = (await response.json().catch(() => null)) as { error?: string } | null;

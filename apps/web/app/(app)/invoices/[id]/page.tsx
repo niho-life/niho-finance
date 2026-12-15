@@ -22,7 +22,7 @@ import type { ReactNode } from "react";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
-import { invoicePdfFileNames } from "@/lib/pdf/invoice";
+import { invoicePdfFileNames, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { InvoiceDocument } from "../_components/invoice-document";
 import { InvoiceHistory } from "../_components/invoice-history";
@@ -457,7 +457,16 @@ export default async function InvoiceDetailPage({
         </section>
       ) : null}
       <RelatedDocuments detail={detail} list={listQuery} />
-      <InvoiceDocument detail={detail} />
+      <InvoiceDocument detail={toInvoicePdfData(detail)} />
+      {detail.internalMemo ? (
+        <section
+          aria-label="社内メモ"
+          className="mt-4 rounded-card border border-border bg-surface-2 p-4"
+        >
+          <h2 className="text-[14px] font-extrabold">社内メモ</h2>
+          <p className="mt-2 whitespace-pre-wrap text-[13px]">{detail.internalMemo}</p>
+        </section>
+      ) : null}
       {detail.docType === "invoice" && issued ? <PaymentsSection detail={detail} /> : null}
       {receiptModel ? <ReceiptSection model={receiptModel} /> : null}
       <InvoiceHistory rows={history} />

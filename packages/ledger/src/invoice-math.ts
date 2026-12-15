@@ -375,6 +375,7 @@ export interface InvoiceChecklistInput {
   issueDate: CalendarDate;
   /** The partner's name (宛名); `null` when no partner is chosen. */
   recipientName: string | null;
+  recipientHonorific?: "company" | "individual" | "none";
   lines: readonly { name: string; date: CalendarDate | null; taxCategoryCode: string }[];
   /** `null` when the totals cannot be computed (a category without a rule). */
   totals: InvoiceTotals | null;
@@ -433,11 +434,19 @@ export function invoiceChecklist(input: InvoiceChecklistInput): InvoiceChecklist
   });
 
   const recipient = input.recipientName?.trim() ?? "";
+  const recipientSuffix =
+    input.recipientHonorific === "none"
+      ? ""
+      : input.recipientHonorific === "individual"
+        ? "様"
+        : "御中";
   items.push({
     key: "recipient",
     label: "宛名",
     state: recipient ? "ok" : "error",
-    detail: recipient ? `${recipient} 御中` : "取引先を選んでください",
+    detail: recipient
+      ? `${recipient}${recipientSuffix ? ` ${recipientSuffix}` : ""}`
+      : "取引先を選んでください",
   });
 
   const datedLines = input.lines.filter((line) => line.date !== null).length;

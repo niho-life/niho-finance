@@ -354,6 +354,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       address: company.address,
       buildingName: null,
       representative: company.representative,
+      contactName: null,
       invoiceRegistrationNumber: null,
       invoiceRegisteredOn: null,
       qualified: false,
@@ -363,6 +364,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       name: "架空デザイン合同会社",
       address: null,
       contactName: null,
+      honorific: "company",
     });
 
     const entry = await prisma.journalEntry.findUniqueOrThrow({
@@ -413,12 +415,59 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         ["8%（軽減）", 1_117n, 82n],
       ],
     );
-    expect(detail?.lines.map((line) => [line.quantity, line.amount, line.reduced])).toEqual([
+    expect(
+      detail?.lines
+        .filter((line) => line.kind === "amount")
+        .map((line) => [line.quantity, line.amount, line.reduced]),
+    ).toEqual([
       ["1", 100_000n, false],
       ["2", 30_010n, false],
       ["3", 1_035n, true],
       ["1", -5_005n, false],
     ]);
+  });
+
+  it("keeps text rows out of totals and freezes the document fields on issue", async () => {
+    const draft = await createInvoiceDraft(
+      prisma,
+      draftInput({
+        recipientHonorific: "individual",
+        paymentMethod: "bank_transfer",
+        issuerContactName: "架空担当",
+        internalMemo: "社内だけの確認メモ",
+        lines: [{ kind: "text", date: "", name: "作業内容の補足" }, ...FIXTURE_LINES],
+      }),
+      options,
+    );
+    expect(draft.total).toBe(138_622n);
+    const before = await getInvoiceDetail(prisma, draft.id, { today: "2051-06-01" });
+    expect(before).toMatchObject({
+      internalMemo: "社内だけの確認メモ",
+      paymentMethod: "bank_transfer",
+      issuerContactName: "架空担当",
+      recipient: { honorific: "individual" },
+      lines: [{ kind: "text", name: "作業内容の補足" }, { kind: "amount" }],
+    });
+
+    await issueInvoice(prisma, draft.id, options);
+    const after = await getInvoiceDetail(prisma, draft.id, { today: "2051-06-02" });
+    expect(after).toMatchObject({
+      internalMemo: "社内だけの確認メモ",
+      paymentMethod: "bank_transfer",
+      recipient: { honorific: "individual" },
+      issuer: { contactName: "架空担当" },
+      lines: [{ kind: "text", name: "作業内容の補足" }, { kind: "amount" }],
+    });
+
+    const textOnly = await createInvoiceDraft(
+      prisma,
+      draftInput({ lines: [{ kind: "text", date: "", name: "作業内容の補足" }] }),
+      options,
+    );
+    expect(textOnly.total).toBe(0n);
+    expect(
+      settingsError(await rejectionOf(issueInvoice(prisma, textOnly.id, options))).message,
+    ).toBe("請求書の発行には金額のある行を 1 行以上入れてください");
   });
 
   it("books tax-exclusive amounts and 仮受消費税 in a tax-exclusive year", async () => {

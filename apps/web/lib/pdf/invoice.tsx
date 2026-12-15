@@ -35,6 +35,7 @@ export type InvoicePdfData = Pick<
   | "dueDate"
   | "pricesIncludeTax"
   | "note"
+  | "paymentMethod"
   | "issuer"
   | "recipient"
   | "qualified"
@@ -44,6 +45,35 @@ export type InvoicePdfData = Pick<
   | "total"
   | "voidReason"
 >;
+
+/** Keep internal fields such as `internalMemo` out of every customer-facing PDF payload. */
+export function toInvoicePdfData(detail: InvoiceDetail): InvoicePdfData {
+  return {
+    docType: detail.docType,
+    number: detail.number,
+    status: detail.status,
+    title: detail.title,
+    issueDate: detail.issueDate,
+    dueDate: detail.dueDate,
+    pricesIncludeTax: detail.pricesIncludeTax,
+    note: detail.note,
+    paymentMethod: detail.paymentMethod,
+    issuer: detail.issuer,
+    recipient: detail.recipient,
+    qualified: detail.qualified,
+    lines: detail.lines,
+    rates: detail.rates,
+    hasReducedRate: detail.hasReducedRate,
+    total: detail.total,
+    voidReason: detail.voidReason,
+  };
+}
+
+const PAYMENT_METHOD_LABELS = {
+  bank_transfer: "銀行振込",
+  direct_debit: "口座振替",
+  card: "カード",
+} as const;
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -64,13 +94,18 @@ export function PdfAddressee({
   recipient,
   organizationHonorific,
 }: {
-  recipient: Pick<InvoicePdfData["recipient"], "name" | "contactName">;
+  recipient: {
+    name: string;
+    contactName: string | null;
+    honorific?: "company" | "individual" | "none";
+  };
   organizationHonorific: "御中" | "様";
 }) {
   const addressee = recipientAddressee(
     recipient.name,
     recipient.contactName,
     organizationHonorific,
+    recipient.honorific,
   );
   return (
     <>
@@ -321,6 +356,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
               {issuer.address ? <Small>{issuer.address}</Small> : null}
               {issuer.buildingName ? <Small>{issuer.buildingName}</Small> : null}
               {issuer.representative ? <Small>{issuer.representative}</Small> : null}
+              {issuer.contactName ? <Small>担当 {issuer.contactName}</Small> : null}
               {invoice.qualified && issuer.invoiceRegistrationNumber ? (
                 <Text style={{ marginTop: 2 }}>登録番号 {issuer.invoiceRegistrationNumber}</Text>
               ) : null}
@@ -354,21 +390,32 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
                 ) : null}
                 <PdfCell flex={1}>
                   {line.name}
-                  {line.reduced ? " ※" : ""}
+                  {line.kind === "amount" && line.reduced ? " ※" : ""}
                 </PdfCell>
-                <PdfCell width={QUANTITY_WIDTH} align="right">
-                  {line.unit ? `${line.quantity} ${line.unit}` : line.quantity}
-                </PdfCell>
-                <PdfCell width={PRICE_WIDTH} align="right">
-                  {formatYen(line.unitPrice)}
-                </PdfCell>
-                <PdfCell width={RATE_WIDTH} align="right">
-                  {invoice.rates.find((rate) => rate.taxCategoryCode === line.taxCategoryCode)
-                    ?.label ?? ""}
-                </PdfCell>
-                <PdfCell width={AMOUNT_WIDTH} align="right">
-                  {formatYen(line.amount)}
-                </PdfCell>
+                {line.kind === "amount" ? (
+                  <>
+                    <PdfCell width={QUANTITY_WIDTH} align="right">
+                      {line.unit ? `${line.quantity} ${line.unit}` : line.quantity}
+                    </PdfCell>
+                    <PdfCell width={PRICE_WIDTH} align="right">
+                      {formatYen(line.unitPrice)}
+                    </PdfCell>
+                    <PdfCell width={RATE_WIDTH} align="right">
+                      {invoice.rates.find((rate) => rate.taxCategoryCode === line.taxCategoryCode)
+                        ?.label ?? ""}
+                    </PdfCell>
+                    <PdfCell width={AMOUNT_WIDTH} align="right">
+                      {formatYen(line.amount)}
+                    </PdfCell>
+                  </>
+                ) : (
+                  <>
+                    <PdfCell width={QUANTITY_WIDTH} />
+                    <PdfCell width={PRICE_WIDTH} />
+                    <PdfCell width={RATE_WIDTH} />
+                    <PdfCell width={AMOUNT_WIDTH} />
+                  </>
+                )}
               </PdfRow>
             ))}
           </PdfTable>
@@ -402,6 +449,11 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
 
         {invoice.docType === "invoice" && issuer.bankAccount ? (
           <BankAccount account={issuer.bankAccount} />
+        ) : null}
+        {invoice.paymentMethod ? (
+          <View wrap={false} style={{ marginTop: 10 }}>
+            <Text>お支払方法: {PAYMENT_METHOD_LABELS[invoice.paymentMethod]}</Text>
+          </View>
         ) : null}
         {invoice.note ? (
           <View wrap={false} style={{ marginTop: 10 }}>
@@ -446,7 +498,7 @@ export function recipientForFileName(name: string): string {
 
 /**
  * File names (18 §11): ASCII `INV-2026-0001.pdf` (`invoice-draft.pdf` for a draft) and UTF-8
- * `20261215-<宛名>御中_請求書_INV-2026-0001.pdf`, the rule of the NIHO app's receipts
+ * `20261215-<宛名><敬称>_請求書_INV-2026-0001.pdf`, the rule of the NIHO app's receipts
  * (`発行日-宛名様_領収書_拠点名.pdf`) so that a customer's folder sorts our documents by date.
  */
 export function invoicePdfFileNames(
@@ -459,9 +511,15 @@ export function invoicePdfFileNames(
   const ascii = number === invoice.number ? number : `${invoice.docType}-draft`;
   const typeLabel = INVOICE_DOC_TYPE_LABELS[invoice.docType];
   const recipient = recipientForFileName(invoice.recipient.name);
+  const honorific =
+    invoice.recipient.honorific === "individual"
+      ? "様"
+      : invoice.recipient.honorific === "none"
+        ? ""
+        : "御中";
   const date = invoice.issueDate.replaceAll("-", "");
   return {
     fileName: `${ascii}.pdf`,
-    utf8FileName: `${date}-${recipient}御中_${typeLabel}_${number}.pdf`,
+    utf8FileName: `${date}-${recipient}${honorific}_${typeLabel}_${number}.pdf`,
   };
 }
