@@ -963,6 +963,16 @@ export {
   loadEvidenceCorrespondence,
 } from "./evidence-correspondence";
 
+export {
+  CASH_PLAN_TRANSFER_COLUMNS,
+  cashPlanTransferRows,
+  importCashPlanLines,
+  loadCashPlan,
+  previewCashPlanImport,
+  saveCashPlanLine,
+  setCashPlanLineDeleted,
+  type CashPlanLineInput,
+} from "./cash-plans";
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
 
 export {
@@ -987,3 +997,15 @@ export {
   resolveExpenseApprover,
   setDefaultExpenseApprover,
 } from "./expense-approver";
+
+export {
+  EXPENSE_REPORT_LABELS,
+  expenseReportHistory,
+  expenseReportLines,
+  getExpenseReport,
+  listExpenseReports,
+  saveExpenseReport,
+  transitionExpenseReport,
+  type ExpenseReportActor,
+  type ExpenseReportLine,
+} from "./expense-reports";

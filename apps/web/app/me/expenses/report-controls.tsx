@@ -1,0 +1,125 @@
+"use client";
+
+import { useId, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/form";
+import { expenseReportAction } from "./actions";
+
+export function ReportControls({
+  id,
+  canApprove,
+  canSubmit,
+  canVoid,
+  summary,
+}: {
+  id: string;
+  canApprove: boolean;
+  canSubmit: boolean;
+  canVoid: boolean;
+  summary: string;
+}) {
+  const router = useRouter();
+  const reasonId = useId();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [confirm, setConfirm] = useState<"reject" | "void" | null>(null);
+
+  function run(action: "submit" | "approve" | "return" | "reject" | "void") {
+    if (["return", "reject", "void"].includes(action) && !reason.trim()) {
+      setError("理由を書いてください");
+      document.getElementById(reasonId)?.focus();
+      return;
+    }
+    startTransition(async () => {
+      const result = await expenseReportAction(id, action, reason);
+      if (!result.ok) setError(result.error);
+      else {
+        setError(null);
+        setConfirm(null);
+        setReason("");
+        router.refresh();
+      }
+    });
+  }
+  function ask(action: "reject" | "void") {
+    if (reason.trim()) setConfirm(action);
+    else {
+      setError("理由を書いてください");
+      document.getElementById(reasonId)?.focus();
+    }
+  }
+  if (!canApprove && !canSubmit && !canVoid) return null;
+  return (
+    <section className="mb-5 space-y-3 border-b border-border pb-4">
+      <p className="font-semibold">{summary}</p>
+      {canApprove ? (
+        <p className="text-sm text-muted">
+          承認すると、経理が支払います。申請者は本人の画面で状態を確認できます。
+        </p>
+      ) : null}
+      {canApprove || canVoid ? (
+        <label htmlFor={reasonId} className="block text-sm">
+          理由
+          <Input
+            id={reasonId}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            maxLength={500}
+            aria-invalid={error === "理由を書いてください"}
+          />
+        </label>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {canApprove ? (
+          <>
+            <Button size="sm" variant="primary" disabled={pending} onClick={() => run("approve")}>
+              承認する
+            </Button>
+            <Button size="sm" disabled={pending} onClick={() => run("return")}>
+              差し戻す
+            </Button>
+            <Button size="sm" variant="ghost" disabled={pending} onClick={() => ask("reject")}>
+              却下する
+            </Button>
+          </>
+        ) : null}
+        {canSubmit ? (
+          <Button variant="primary" disabled={pending} onClick={() => run("submit")}>
+            申請する
+          </Button>
+        ) : null}
+        {canVoid ? (
+          <Button size="sm" variant="ghost" disabled={pending} onClick={() => ask("void")}>
+            取り消す
+          </Button>
+        ) : null}
+      </div>
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm === "reject" ? "申請を却下しますか" : "申請を取り消しますか"}
+        confirmLabel={confirm === "reject" ? "却下する" : "取り消す"}
+        variant="danger"
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          if (confirm) run(confirm);
+        }}
+        pending={pending}
+        error={error}
+      >
+        <p>
+          {confirm === "reject"
+            ? "却下した申請は出し直せません。"
+            : "支払待ちの申請では、取消の仕訳を登録します。"}
+        </p>
+      </ConfirmDialog>
+    </section>
+  );
+}
