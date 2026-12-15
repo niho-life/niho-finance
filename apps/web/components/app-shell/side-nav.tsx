@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { NavIcon } from "./icons";
 import { NavPendingHint } from "./nav-pending-hint";
+import { useNavigationPathname } from "./use-navigation-pathname";
 import {
   isActiveItem,
   NAV_ITEMS,
@@ -70,7 +70,7 @@ export function SideNav({
   viewer?: boolean;
   pendingCount?: number;
 }) {
-  const pathname = usePathname();
+  const pathname = useNavigationPathname();
   return (
     // The inset keeps the focus ring inside the scrolling box.
     <nav

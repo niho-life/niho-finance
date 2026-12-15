@@ -87,7 +87,12 @@ export function ProfitCard({
   return (
     <HomeCard
       id="home-profit"
-      title="損益"
+      title={
+        <>
+          <span className="md:hidden">{period === "month" ? "今月の損益" : "今期の損益"}</span>
+          <span className="hidden md:inline">損益</span>
+        </>
+      }
       href={`/reports/trial-balance?period=${period}`}
       controls={<ProfitPeriodSwitch current={period} />}
       className={className}

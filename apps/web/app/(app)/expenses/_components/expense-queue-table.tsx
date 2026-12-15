@@ -22,13 +22,13 @@ export interface ExpenseQueueTableRow {
 }
 
 const COLUMNS = {
-  columns: "100px minmax(0,1.15fr) minmax(0,1.1fr) minmax(120px,0.9fr) 112px 78px 128px",
+  columns: "92px minmax(90px,1.15fr) minmax(80px,1.1fr) minmax(100px,0.9fr) 82px 42px 100px",
   mobileColumns: "minmax(0,1fr) auto",
 };
 
 export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRow[] }) {
   return (
-    <Table label="経費・支払の一覧" minWidth={950}>
+    <Table label="経費・支払の一覧">
       <TableHead {...COLUMNS}>
         <Th>期日・日付</Th>
         <Th>支払先</Th>
@@ -47,7 +47,7 @@ export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRo
             <Link
               href={row.href}
               title={row.payee}
-              className="block truncate font-semibold underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className="block break-words font-semibold underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               {row.payee}
             </Link>
@@ -62,10 +62,10 @@ export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRo
               {row.hasDocument ? "あり" : "なし"}
             </span>
           </Td>
-          <Td sm="hide" className="truncate">
+          <Td sm="hide" className="break-words">
             {row.detail}
           </Td>
-          <Td sm="hide" className="truncate text-[13px]">
+          <Td sm="hide" className="break-words text-[13px]">
             {row.walletName ? `${row.paymentMethod} · ${row.walletName}` : row.paymentMethod}
           </Td>
           <Td align="right" className="font-bold">

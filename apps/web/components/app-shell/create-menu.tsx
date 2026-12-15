@@ -1,27 +1,50 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState, type ChangeEvent } from "react";
+import { NavIcon } from "./icons";
+import { useToast } from "@/components/ui/toast";
+import { uploadDocument } from "@/lib/documents/upload-client";
 
-type CreateItem = { label: string; href: string };
+export type CreateItem =
+  { kind: "link"; label: string; href: string } | { kind: "camera"; label: string };
 
-const EXPENSE: CreateItem = { label: "経費", href: "/record?type=expense" };
-const INCOME: CreateItem = { label: "売上・収入", href: "/record?type=income" };
-const INVOICE: CreateItem = { label: "請求書・見積書", href: "/invoices/new" };
+const EXPENSE: CreateItem = { kind: "link", label: "経費", href: "/record?type=expense" };
+const INCOME: CreateItem = { kind: "link", label: "売上・収入", href: "/record?type=income" };
+const INVOICE: CreateItem = { kind: "link", label: "請求書・見積書", href: "/invoices/new" };
 const EVIDENCE: CreateItem = {
+  kind: "link",
   label: "証憑を預ける",
   href: "/actions?upload=1",
 };
-const TRANSFER: CreateItem = { label: "振替・伝票", href: "/record?type=transfer" };
-const DESKTOP_ITEMS: readonly CreateItem[] = [EXPENSE, INCOME, INVOICE, EVIDENCE, TRANSFER];
-const PHONE_ITEMS: readonly CreateItem[] = [EVIDENCE, EXPENSE, INCOME, INVOICE, TRANSFER];
+const TRANSFER: CreateItem = { kind: "link", label: "振替・伝票", href: "/record?type=transfer" };
+const CAMERA: CreateItem = { kind: "camera", label: "証憑を撮影" };
+export const PHONE_CAMERA_INPUT = { accept: "image/*", capture: "environment" } as const;
+export const DESKTOP_CREATE_ITEMS: readonly CreateItem[] = [
+  EXPENSE,
+  INCOME,
+  INVOICE,
+  EVIDENCE,
+  TRANSFER,
+];
+export const PHONE_CREATE_ITEMS: readonly CreateItem[] = [
+  CAMERA,
+  EXPENSE,
+  INCOME,
+  INVOICE,
+  TRANSFER,
+];
 
 /** The shared PC CTA and phone ＋ tab. Native dialog behavior supports Tab and Escape. */
 export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  const items = variant === "tab" ? PHONE_ITEMS : DESKTOP_ITEMS;
+  const [capturing, setCapturing] = useState(false);
+  const router = useRouter();
+  const toast = useToast();
+  const items = variant === "tab" ? PHONE_CREATE_ITEMS : DESKTOP_CREATE_ITEMS;
 
   function showMenu() {
     if (dialogRef.current && !dialogRef.current.open) {
@@ -32,6 +55,22 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
 
   function closeMenu() {
     if (dialogRef.current?.open) dialogRef.current.close();
+  }
+
+  async function capture(event: ChangeEvent<HTMLInputElement>) {
+    const [file] = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    if (!file || capturing) return;
+    closeMenu();
+    setCapturing(true);
+    const result = await uploadDocument(file, { source: "camera" });
+    setCapturing(false);
+    if (result.outcome === "error") {
+      toast(result.message, { tone: "error" });
+      return;
+    }
+    toast(result.outcome === "saved" ? "証憑を保存しました" : "保存済みの証憑を使います");
+    router.push(`/record?type=expense&document=${encodeURIComponent(result.documentId)}`);
   }
 
   return (
@@ -84,14 +123,29 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
         </div>
         <ul className="px-5 py-2">
           {items.map((item) => (
-            <li key={item.href}>
-              <Link
-                href={item.href}
-                onClick={closeMenu}
-                className="flex min-h-12 items-center border-b border-border py-2 font-bold last:border-b-0 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              >
-                {item.label}
-              </Link>
+            <li key={item.kind === "link" ? item.href : item.kind}>
+              {item.kind === "camera" ? (
+                <label className="flex min-h-12 cursor-pointer items-center gap-2 border-b border-border py-2 font-bold hover:text-primary focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
+                  <NavIcon name="camera" className="size-5" />
+                  {capturing ? "保存中…" : item.label}
+                  <input
+                    type="file"
+                    accept={PHONE_CAMERA_INPUT.accept}
+                    capture={PHONE_CAMERA_INPUT.capture}
+                    className="sr-only"
+                    disabled={capturing}
+                    onChange={(event) => void capture(event)}
+                  />
+                </label>
+              ) : (
+                <Link
+                  href={item.href}
+                  onClick={closeMenu}
+                  className="flex min-h-12 items-center border-b border-border py-2 font-bold last:border-b-0 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  {item.label}
+                </Link>
+              )}
             </li>
           ))}
         </ul>

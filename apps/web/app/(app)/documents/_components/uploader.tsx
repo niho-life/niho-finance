@@ -94,11 +94,14 @@ export function Uploader({
   link,
   emailOriginalId,
   compact = false,
+  home = false,
   onSaved,
   actions,
 }: {
   link?: { kind: DocumentLinkKind; id: string };
   compact?: boolean;
+  /** PC ホームの「証憑をドロップ」。クリックとドラッグドロップで同じ保存処理を使う。 */
+  home?: boolean;
   emailOriginalId?: string;
   onSaved?: (outcome: UploadOutcome) => void;
   actions?: ReactNode;
@@ -293,6 +296,49 @@ export function Uploader({
           {picker(emailOriginalId ? "原本を追加する" : "証憑を追加", "sm")}
           {actions}
         </div>
+        {progress}
+      </div>
+    );
+  }
+
+  if (home) {
+    return (
+      <div className="min-w-0">
+        <div
+          role="button"
+          tabIndex={busy ? -1 : 0}
+          aria-disabled={busy || undefined}
+          aria-label="証憑をドロップ。クリックして選ぶこともできます"
+          onClick={openPicker}
+          onKeyDown={onKeyDown}
+          onDragOver={onDragOver}
+          onDragEnter={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+          className={`flex h-full min-h-24 items-center gap-3 rounded-card border px-4 py-3 text-left transition-colors ${
+            dragging
+              ? "border-primary bg-primary-soft"
+              : "border-dashed border-border-2 bg-surface hover:border-primary"
+          } ${busy ? "cursor-progress opacity-60" : "cursor-pointer"}`}
+        >
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-track text-muted">
+            <NavIcon name="upload" className="size-5" />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[14px] font-extrabold">証憑をドロップ</span>
+            <span className="mt-0.5 block text-[12px] text-muted">PDF・写真。要対応に入ります</span>
+          </span>
+        </div>
+        <input
+          ref={pickRef}
+          type="file"
+          multiple
+          accept={DOCUMENT_ACCEPT}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="hidden"
+          onChange={(event) => choose(event.currentTarget, "upload")}
+        />
         {progress}
       </div>
     );
