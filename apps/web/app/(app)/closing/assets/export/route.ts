@@ -15,6 +15,7 @@ import {
   encodeCsv,
   fixedAssetLedgerCsvRows,
   fixedAssetScheduleCsvRows,
+  reportFileName,
 } from "@niho-finance/reports";
 import { redirect } from "next/navigation";
 import { actor } from "@/lib/actor";
@@ -39,19 +40,29 @@ export async function GET(request: Request): Promise<Response> {
   const year = yearNo
     ? years.find((candidate) => String(candidate.no) === yearNo)
     : ((await loadCurrentFiscalYear(db, todayInJapan())) ?? years.at(-1));
-  if (view === "ledger" && !year) redirect("/closing/assets");
+  if (!year) redirect("/closing/assets");
   const ledger = view === "ledger" && year ? await loadFixedAssetLedger(db, year.id) : null;
   const rows = ledger
     ? fixedAssetLedgerCsvRows(ledger.rows)
-    : fixedAssetScheduleCsvRows(await loadFixedAssetSchedules(db));
-  const name = ledger ? `fixed_assets_${ledger.fiscalYear.no}` : "depreciation_schedule";
+    : fixedAssetScheduleCsvRows(
+        (await loadFixedAssetSchedules(db)).map((asset) => ({
+          ...asset,
+          periods: asset.periods.filter((period) => period.startDate >= year.startDate),
+        })),
+      );
+  const name = reportFileName(
+    ledger ? "fixed-assets" : "depreciation-schedule",
+    year.startDate,
+    year.endDate,
+    format,
+  );
   const title = ledger ? "固定資産台帳" : "年度別の償却予定";
   const periodLabel = ledger
     ? `第 ${ledger.fiscalYear.no} 期（${formatDate(ledger.fiscalYear.startDate)} 〜 ${formatDate(ledger.fiscalYear.endDate)}）`
     : "円";
   const response =
     format === "csv"
-      ? csvResponse(encodeCsv(csvText(rows), "utf8"), `${name}.csv`, CSV_CONTENT_TYPES.utf8)
+      ? csvResponse(encodeCsv(csvText(rows), "utf8"), name, CSV_CONTENT_TYPES.utf8)
       : pdfResponse(
           await renderPdf(
             createElement(FixedAssetPdf, {
@@ -62,7 +73,7 @@ export async function GET(request: Request): Promise<Response> {
               schedule: ledger === null,
             }),
           ),
-          `${name}.pdf`,
+          name,
         );
   await recordExport(
     db,
