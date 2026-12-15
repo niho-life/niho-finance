@@ -59,11 +59,9 @@ export function NihoAppMatchDialog({
       }
     >
       {row.nihoAppBankMatch === "cancelled" ? (
-        <p role="status">NIHO アプリで取引が取り消されました。</p>
+        <p role="status">NIHO アプリの取引 取消済み</p>
       ) : null}
-      {row.nihoAppBankMatch === "changed" ? (
-        <p role="status">NIHO アプリで取引が訂正されました。</p>
-      ) : null}
+      {row.nihoAppBankMatch === "changed" ? <p role="status">NIHO アプリの取引 訂正済み</p> : null}
       {candidates.length ? (
         <fieldset className="grid gap-2">
           <legend className="sr-only">紐づける取引</legend>
@@ -95,7 +93,7 @@ export function NihoAppMatchDialog({
           ))}
         </fieldset>
       ) : (
-        <p className="text-[13px] text-muted">金額と日付が一致する候補はありません。</p>
+        <p className="text-[13px] text-muted">金額と日付が一致する候補はありません</p>
       )}
       <DialogAlert messages={error ? [error] : []} />
     </Modal>

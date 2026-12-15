@@ -24,6 +24,7 @@ import { closingTab } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -338,6 +339,9 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
                 subject="前払・未払"
                 readOnly={readOnly}
               />
+              <InfoButton label="前払・未払の確認">
+                該当がない場合も「確認した」を押します。確認者と日時を記録します。仕訳は作成されません。
+              </InfoButton>
             </>
           ),
         };

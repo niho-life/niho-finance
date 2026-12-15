@@ -48,7 +48,6 @@ export default async function BonusRunsPage() {
           {activeCount === 0 ? (
             <EmptyState
               title="従業員がいません"
-
               action={
                 <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
                   従業員を追加

@@ -9,6 +9,7 @@ import type {
 } from "@niho-finance/db";
 import { ACCOUNTING_METHOD_LABELS, ACCRUAL_TYPE_LABELS } from "@niho-finance/ledger";
 import Link from "next/link";
+import { InfoButton } from "@/components/ui/info-button";
 import { Table, TableGroup, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formatAmountDisplay, formatDate, formatYenDisplay } from "@/lib/format";
 import { EntryLink, Facts, Note } from "./parts";
@@ -237,6 +238,12 @@ export function CorporateTaxDetails({
           <Td align="right">{formatYenDisplay(estimate.total)}</Td>
         </TableRow>
       </Table>
+      <div className="flex items-center gap-1 text-[13px] font-semibold">
+        法人税等の計算のもと
+        <InfoButton label="所得の概算">
+          所得の概算は収益から法人税等を除く費用を引いた額です。申告調整は含みません。申告書の額があれば、その額で計上します。
+        </InfoButton>
+      </div>
       <Facts
         label="法人税等の計算のもと"
         items={[

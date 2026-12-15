@@ -20,7 +20,7 @@ export function EmailForwarding({ address }: { address: string }) {
   return (
     <details className="mb-4 text-[13px]">
       <summary className="w-fit cursor-pointer font-bold">メールで送る</summary>
-      <p className="mt-2 text-muted">領収書・支払いメールを次の宛先に転送します。</p>
+      <p className="mt-2 text-muted">領収書・支払いメールの転送先</p>
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <code className="break-all">{address}</code>
         <Button size="sm" variant="secondary" type="button" onClick={copyAddress}>
@@ -139,7 +139,7 @@ export function EmailEvidenceAttachments({
       ) : null}
       {awaiting ? (
         <p className="text-[13px] text-muted">
-          原本待ち。取得した請求書・領収書などを追加してください。
+          原本待ち
           {due ? <span className="ml-2 font-bold">取得期限 {due}</span> : null}
         </p>
       ) : null}
@@ -169,9 +169,7 @@ export function EmailEvidenceAttachments({
         </ul>
       ) : null}
       {skipped ? (
-        <p className="text-[13px] text-muted">
-          取り込めなかった添付が {skipped} 件あります。元メールを確認してください。
-        </p>
+        <p className="text-[13px] text-muted">取込できなかった添付 {skipped} 件 · 元メールを確認</p>
       ) : null}
       {evidence.length ? (
         <div className="grid gap-1">
@@ -295,9 +293,7 @@ export function EmailEvidenceAttachments({
         </Button>
       ) : null}
       {showManualHint ? (
-        <p className="text-[13px] text-muted">
-          「本文から証憑を入力」を開き、種別に領収書か受領した請求書を選んでください。
-        </p>
+        <p className="text-[13px] text-muted">本文から証憑を入力 · 領収書・受領した請求書</p>
       ) : null}
       {separateError ? (
         <p role="alert" className="text-[13px] text-warn">

@@ -7,6 +7,7 @@ export interface PageHeaderProps {
   meta?: ReactNode;
   /** The parent page, e.g. 設定 for a settings section. */
   back?: { href: string; label: string };
+  /** Primary operations of this page, such as creating or recording (05-ui-ux §4.1). */
   actions?: ReactNode;
 }
 

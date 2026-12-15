@@ -20,7 +20,6 @@ import { AutoSubmitSelect } from "../_components/auto-submit-select";
 import { COMPACT_CONTROL } from "../_components/condition-form";
 import { NoFiscalYear } from "../_components/empty";
 import { FilterChips } from "../_components/filter-chips";
-import { Note } from "../_components/notices";
 import { ReportsFrame } from "../_components/reports-frame";
 import { stickyCell, WideHead, WideRow, WideTable } from "../_components/wide-table";
 import { segmentName } from "../_lib/format";
@@ -196,30 +195,19 @@ export default async function BreakdownPage({ searchParams }: PageProps<"/report
       controls={<BreakdownControls period={period} params={params} />}
       segmentSwitch={axis !== "segment"}
       exportParams={own}
+      meta={[
+        report.segmentId ? segmentName(source.segments, report.segmentId) : "全社",
+        report.hasOverlap ? `タグの重なり ${formatAmountDisplay(overlap)} 円` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
       exportable={!report.empty}
     >
       <FilterChips chips={chips} />
       {report.empty ? (
-        <EmptyState
-          title={`この期間に${BREAKDOWN_SIDE_LABELS[side]}の仕訳がありません`}
-          description={
-            chips.length > 0
-              ? "絞り込みを外すか、期間を変えて表示します。"
-              : "期間を変えて表示します。"
-          }
-        />
+        <EmptyState title={`この期間に${BREAKDOWN_SIDE_LABELS[side]}の仕訳がありません`} />
       ) : (
         <>
-          <Note>
-            {report.segmentId ? `${segmentName(source.segments, report.segmentId)} · ` : ""}
-            金額の単位は円です。構成比は合計に対する割合です。
-          </Note>
-          {report.hasOverlap ? (
-            <Note>
-              複数のタグがついた行は、それぞれのタグに数えています（重なり{" "}
-              {formatAmountDisplay(overlap)} 円）。
-            </Note>
-          ) : null}
           <WideTable label={report.title} minWidth={minWidth}>
             <WideHead columns={columns}>
               <span role="columnheader" className={stickyCell({ background: "surface-2" })}>
@@ -227,11 +215,11 @@ export default async function BreakdownPage({ searchParams }: PageProps<"/report
               </span>
               {report.columns.map((column) => (
                 <span key={column.key} role="columnheader" className="text-right">
-                  {column.label}
+                  {column.label}（円）
                 </span>
               ))}
               <span role="columnheader" className="text-right">
-                合計
+                合計（円）
               </span>
               <span role="columnheader" className="text-right">
                 構成比
@@ -282,11 +270,6 @@ export default async function BreakdownPage({ searchParams }: PageProps<"/report
               );
             })}
           </WideTable>
-          <p className="mt-2 text-[12px] text-muted">
-            {axis === "account"
-              ? "科目から総勘定元帳へ、総勘定元帳の No. から仕訳へ辿れます。"
-              : "行を開くと、その値で絞った科目別の集計になります。"}
-          </p>
         </>
       )}
     </ReportsFrame>

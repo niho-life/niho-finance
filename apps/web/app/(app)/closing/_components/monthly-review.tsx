@@ -69,110 +69,86 @@ export async function MonthlyReview({ params }: { params: Params }) {
           Number.parseInt(value(params, "page"), 10) || 1,
         )
       : null;
-  const groups = [
-    {
-      title: "未処理の明細・確認が必要な証憑・明細待ちの経費",
-      items: [
-        { key: "statements", label: LABELS.statements, count: review.statements },
-        { key: "evidence", label: LABELS.evidence, count: review.evidence },
-        { key: "waiting", label: LABELS.waiting, count: review.waiting },
-        { key: "originals", label: LABELS.originals, count: review.originals },
-      ],
-      status: `${(review.statements + review.evidence + review.waiting + review.originals).toLocaleString("ja-JP")} 件`,
-    },
-    {
-      title: "口座の残高の差・期限の超過",
-      items: [
-        { key: "balances", label: LABELS.balances, count: review.balances.length },
-        { key: "deadlines", label: "期限超過", count: review.deadlines },
-      ],
-      status: [
-        review.balances.length ? `要確認 ${review.balances.length} 口座` : "差なし",
-        review.deadlines ? `超過 ${review.deadlines} 件` : "超過なし",
-      ].join(" · "),
-    },
-  ] as const;
+  const checks: { key: Check | "deadlines"; count: number; description: string }[] = [
+    { key: "statements", count: review.statements, description: "対象月の明細" },
+    { key: "evidence", count: review.evidence, description: "対象月と日付未入力の証憑" },
+    { key: "waiting", count: review.waiting, description: "明細との照合待ち" },
+    { key: "originals", count: review.originals, description: "メールから取得する原本" },
+    { key: "balances", count: review.balances.length, description: "月末の仕訳と明細の残高" },
+    { key: "deadlines", count: review.deadlines, description: "月末までに期限を過ぎたもの" },
+  ];
+  const hasChecks = checks.some((item) => item.count > 0);
   return (
     <>
       <SectionTabs section="closing" current="review" />
-      <PageHeader
-        title={CLOSING_TABS[0].label}
-        meta={formatMonth(from)}
-        actions={
-          <form method="get" action="/closing" className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="tab" value="review" />
-            <label className="text-[13px] font-bold" htmlFor="review-month">
-              対象月
-            </label>
-            <input
-              id="review-month"
-              type="month"
-              name="month"
-              defaultValue={month}
-              className="control min-h-9 w-auto"
-            />
-            <Button type="submit" size="sm">
-              表示
-            </Button>
-          </form>
-        }
-      />
+      <PageHeader title={CLOSING_TABS[0].label} meta={formatMonth(from)} />
+      <form method="get" action="/closing" className="mb-4 flex flex-wrap items-center gap-2">
+        <input type="hidden" name="tab" value="review" />
+        <label className="text-[13px] font-bold" htmlFor="review-month">
+          対象月
+        </label>
+        <input
+          id="review-month"
+          type="month"
+          name="month"
+          defaultValue={month}
+          className="control min-h-9 w-auto"
+        />
+        <Button type="submit" size="sm">
+          表示
+        </Button>
+      </form>
       <section aria-labelledby="review-checks" className="border-t border-border">
         <h2 id="review-checks" className="py-4 text-[16px] font-extrabold">
           締める前の確認
         </h2>
-        <ul className="divide-y divide-border rounded-card border border-border">
-          {groups.map(({ title, items, status }) => {
-            const active = items.filter(({ count }) => count > 0);
-            const summary = (
-              <span className="min-w-0 flex-1">
-                <span className="block break-words font-bold">{title}</span>
-                <span className="num block text-sm text-muted">{status}</span>
-              </span>
-            );
-            return (
-              <li key={title}>
-                {active.length ? (
-                  <details open={active.some(({ key }) => key === check) || undefined}>
-                    <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-3 hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
-                      {summary}
-                      <span className="shrink-0 text-sm font-bold underline underline-offset-4">
-                        確認する
-                      </span>
-                    </summary>
-                    <ul className="flex flex-wrap gap-2 px-3 pb-3" aria-label={title}>
-                      {active.map(({ key, label, count }) => (
-                        <li key={key}>
-                          <Link
-                            href={
-                              key === "deadlines"
-                                ? `/closing?tab=deadlines&status=overdue&through=${to}`
-                                : `${reviewHref(month, key)}#review-detail`
-                            }
-                            aria-current={key === check ? "page" : undefined}
-                            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-border px-2 text-xs font-bold hover:bg-surface-2 aria-[current=page]:bg-surface-2"
-                          >
-                            {label}{" "}
-                            <span className="num">
-                              {count.toLocaleString("ja-JP")} {key === "balances" ? "口座" : "件"}
-                            </span>
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                ) : (
-                  <div className="flex items-center gap-3 px-3 py-3">
-                    <span role="img" aria-label="確認済み" className="font-bold text-primary-ink">
-                      ✓
-                    </span>
-                    {summary}
+        {hasChecks ? (
+          <ul className="divide-y divide-border border-y border-border">
+            {checks.map((item) => {
+              const selected = item.key === check;
+              const href =
+                item.key === "deadlines"
+                  ? `/closing?tab=deadlines&status=overdue&through=${to}`
+                  : reviewHref(month, item.key);
+              return (
+                <li key={item.key} className="flex items-center gap-x-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold">
+                      {item.key === "deadlines" ? "期限超過" : LABELS[item.key]}
+                    </p>
+                    <p className="text-[13px] text-muted">{item.description}</p>
                   </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  <div className="flex shrink-0 flex-col items-end gap-x-4 gap-y-1 min-[380px]:flex-row min-[380px]:items-center">
+                    <span className="num text-[14px] font-bold">
+                      {item.count.toLocaleString("ja-JP")} 件
+                    </span>
+                    {item.count > 0 ? (
+                      <Link
+                        href={href}
+                        aria-current={selected ? "page" : undefined}
+                        className={`text-[13px] font-bold underline underline-offset-4 ${selected ? "text-primary" : "text-text"}`}
+                      >
+                        確認する <span aria-hidden="true">›</span>
+                      </Link>
+                    ) : (
+                      <span className="text-[13px] text-muted">確認なし</span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <div className="border-y border-border py-5">
+            <p className="font-bold">確認が必要な項目はありません</p>
+            <p className="mt-1 text-[13px] text-muted">
+              対象月の確認を終えたら、決算の状況を確認できます。
+            </p>
+            <ButtonLink href="/closing?tab=year-end" size="sm" className="mt-3">
+              決算を開く
+            </ButtonLink>
+          </div>
+        )}
       </section>
       <BookChecks data={bookChecks} from={from} to={to} />
       {check ? (
@@ -214,7 +190,7 @@ export async function MonthlyReview({ params }: { params: Params }) {
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-muted">確認する口座はありません</p>
+              <p className="text-sm text-muted">確認する口座はありません。</p>
             )
           ) : detail ? (
             <>
@@ -240,7 +216,7 @@ export async function MonthlyReview({ params }: { params: Params }) {
                 ))}
               </ul>
               {detail.total === 0 ? (
-                <p className="py-3 text-sm text-muted">確認する項目はありません</p>
+                <p className="py-3 text-sm text-muted">確認する項目はありません。</p>
               ) : null}
               <Pagination
                 page={detail.page}
@@ -256,7 +232,8 @@ export async function MonthlyReview({ params }: { params: Params }) {
         <section className="mt-6 border-t border-border py-4">
           <h2 className="text-[16px] font-extrabold">参考：入金待ち</h2>
           <p className="mt-1 text-[13px] text-muted">
-            {review.receivables.toLocaleString("ja-JP")} 件
+            現在 {review.receivables.toLocaleString("ja-JP")}{" "}
+            件。通常の入金待ちは締めの確認項目に含めません。
           </p>
           <Link
             href="/sales?queue=receivable"
@@ -266,11 +243,27 @@ export async function MonthlyReview({ params }: { params: Params }) {
           </Link>
         </section>
       ) : null}
-      <div className="mt-6 border-t border-border pt-4">
-        <ButtonLink href="/settings/fiscal-years" size="sm">
-          会計期間を開く
-        </ButtonLink>
-      </div>
+      <ul
+        aria-label="関連する台帳と設定"
+        className="mt-6 divide-y divide-border border-y border-border"
+      >
+        <li>
+          <Link
+            className="block py-3 font-semibold underline-offset-4 hover:underline"
+            href="/closing/assets"
+          >
+            固定資産台帳
+          </Link>
+        </li>
+        <li>
+          <Link
+            className="block py-3 font-semibold underline-offset-4 hover:underline"
+            href="/settings/fiscal-years"
+          >
+            会計期間
+          </Link>
+        </li>
+      </ul>
     </>
   );
 }

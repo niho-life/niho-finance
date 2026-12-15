@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { NavIcon, type NavIconName } from "@/components/app-shell/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import type { ActionError, ActionResult } from "@/lib/action-types";
 import { completeCalendarItemAction } from "../calendar/actions";
@@ -57,6 +58,14 @@ const TONES = {
   danger: "border-transparent bg-danger-soft text-danger",
 };
 const UNCERTAIN = "処理結果を確認できません。画面を読み直して状態を確認してください";
+const SHORTCUTS = [
+  ["↑ / ↓", "行を移動"],
+  ["Enter", "主な操作"],
+  ["E", "開いて編集"],
+  ["W", "明細を待つ"],
+  ["I", "無視"],
+  ["Z", "直前の登録を取り消す"],
+] as const;
 
 type StatementDialog = {
   kind: "edit" | "transfer" | "evidence" | "documents";
@@ -109,6 +118,7 @@ export function ActionList({
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
   const [dialog, setDialog] = useState<StatementDialog | null>(null);
   const [undo, setUndo] = useState<UndoState | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
   const focusTarget = useRef(initialItem);
   const undoKey = useRef(0);
@@ -126,6 +136,32 @@ export function ActionList({
     focusTarget.current = "";
     target.focus();
   });
+
+  useEffect(() => {
+    function showShortcuts(event: globalThis.KeyboardEvent) {
+      if (
+        event.key !== "?" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest("input, textarea, select"))
+      )
+        return;
+      event.preventDefault();
+      setShortcutsOpen(true);
+    }
+
+    window.addEventListener("keydown", showShortcuts);
+    return () => window.removeEventListener("keydown", showShortcuts);
+  }, []);
 
   function focus(key: string) {
     setSelected(key);
@@ -380,6 +416,20 @@ export function ActionList({
   return (
     <>
       {visible.length ? (
+        <div className="mb-1 flex justify-end">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="キーボード操作"
+            aria-haspopup="dialog"
+            title="キーボード操作"
+            onClick={() => setShortcutsOpen(true)}
+          >
+            <span aria-hidden="true">?</span>
+          </Button>
+        </div>
+      ) : null}
+      {visible.length ? (
         <ul
           aria-label="要対応の一覧"
           className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface"
@@ -587,25 +637,18 @@ export function ActionList({
       ) : (
         empty
       )}
-      {visible.length ? (
-        <p className="mt-2.5 hidden flex-wrap gap-x-3 gap-y-1 text-[12px] text-muted md:flex">
-          <span>
-            <kbd>↑</kbd> <kbd>↓</kbd> 移動
-          </span>
-          <span>
-            <kbd>Enter</kbd> 主な操作
-          </span>
-          <span>
-            <kbd>E</kbd> 開いて編集
-          </span>
-          <span>
-            <kbd>W</kbd> 明細を待つ
-          </span>
-          <span>
-            <kbd>I</kbd> 無視
-          </span>
-        </p>
-      ) : null}
+      <Sheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="キーボード操作">
+        <dl className="divide-y divide-border text-sm">
+          {SHORTCUTS.map(([key, action]) => (
+            <div key={key} className="grid grid-cols-[5rem_1fr] items-baseline gap-3 py-2">
+              <dt>
+                <kbd className="num font-semibold">{key}</kbd>
+              </dt>
+              <dd>{action}</dd>
+            </div>
+          ))}
+        </dl>
+      </Sheet>
       {dialog?.kind === "evidence" ? (
         <EvidenceReview
           item={dialog.item}

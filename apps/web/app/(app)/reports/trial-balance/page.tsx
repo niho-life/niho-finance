@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { formatDate, formatPeriod } from "@/lib/format";
 import { NoEntries, NoFiscalYear } from "../_components/empty";
-import { Note, SectionHeading, WarningBand } from "../_components/notices";
+import { SectionHeading, WarningBand } from "../_components/notices";
 import { ReportsFrame } from "../_components/reports-frame";
 import { StatementTable } from "../_components/statement-table";
 import { segmentName } from "../_lib/format";
@@ -37,12 +37,9 @@ export default async function TrialBalancePage({
       ) : (
         <div className="flex flex-col gap-7">
           <section aria-labelledby="balance-sheet">
-            <SectionHeading id="balance-sheet" aside={`${formatDate(period.to)} 時点`}>
+            <SectionHeading id="balance-sheet" aside={`全社 · ${formatDate(period.to)} 時点`}>
               貸借対照表
             </SectionHeading>
-            {report.incomeStatement.filteredBySegment ? (
-              <Note>貸借対照表は全社の数字です。</Note>
-            ) : null}
             <StatementTable label="貸借対照表" lines={view.balanceSheet} ledgerHref={bsLedger} />
           </section>
           <section aria-labelledby="income-statement">
@@ -50,7 +47,7 @@ export default async function TrialBalancePage({
               id="income-statement"
               aside={[
                 formatPeriod(period.from, period.to),
-                period.segmentId ? segmentName(source.segments, period.segmentId) : null,
+                period.segmentId ? segmentName(source.segments, period.segmentId) : "全社",
               ]
                 .filter(Boolean)
                 .join(" · ")}
