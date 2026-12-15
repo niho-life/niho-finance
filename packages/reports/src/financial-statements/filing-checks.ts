@@ -176,19 +176,19 @@ export function buildFilingChecks(args: {
     val("第二十号様式 ⑤", form("municipality", "⑤（課税標準）")),
   );
   const months = corporate.figures.localMonths;
-  const localMonths = (id: string) => {
-    const match = rows
-      .find((row) => row.id === id)
-      ?.rows.find((row) => row.label === "均等割の対象月数")?.value;
-    return typeof match === "string" && /^\d+$/.test(match) ? BigInt(match) : null;
+  const localMonths = (id: string, field: string) => {
+    const value = rows
+      .find((section) => section.id === id)
+      ?.rows.find((row) => row.field === field)?.value;
+    return typeof value === "string" && /^\d+$/.test(value) ? BigInt(value) : null;
   };
   add(
     "local-months",
     "均等割の月数",
     "#municipality",
     val("会計期間の対象月数", months === null ? null : BigInt(months)),
-    val("第六号様式 ⑰", localMonths("prefecture")),
-    val("第二十号様式 ⑯", localMonths("municipality")),
+    val("第六号様式 ⑰", localMonths("prefecture", "⑰")),
+    val("第二十号様式 ⑯", localMonths("municipality", "⑯")),
   );
   if (consumption) {
     const baseOnBooks = (code: string, grossRefund: bigint, factor: bigint) => {
