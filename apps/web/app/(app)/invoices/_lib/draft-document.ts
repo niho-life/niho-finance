@@ -21,7 +21,10 @@ export interface DraftDocumentInput {
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
-  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "";
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
+  deliveryDeadline?: string | null;
+  deliveryPlace?: string | null;
+  supplierDetails?: InvoicePdfData["supplierDetails"];
   issuerContactName: string;
   lines: (
     | (InvoiceLineAmountInput & {
@@ -71,6 +74,16 @@ export function draftDocument(
     pricesIncludeTax: input.pricesIncludeTax,
     note: input.note,
     paymentMethod: input.paymentMethod || null,
+    supplierDetails:
+      input.docType === "purchase_order"
+        ? {
+            kind: "order",
+            deliveryDeadline: input.deliveryDeadline || null,
+            deliveryPlace: input.deliveryPlace || null,
+          }
+        : input.docType === "payment_notice" && input.supplierDetails?.kind === "notice"
+          ? input.supplierDetails
+          : null,
     issuer: {
       name: options.issuer?.name ?? null,
       address: options.issuer?.address ?? null,

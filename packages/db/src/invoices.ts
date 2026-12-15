@@ -23,6 +23,7 @@ import {
   formatQuantity,
   formatYen,
   INVOICE_CONVERSIONS,
+  isSupplierDocument,
   INVOICE_DOC_TYPE_LABELS,
   invoiceBalance,
   invoiceChecklist,
@@ -113,7 +114,7 @@ export const INVOICE_LIST_LIMIT = 1_000;
 /** Statement lines read for the deposit candidates, and how many are offered (18 §9.4). */
 const CANDIDATE_SCAN = 200;
 const CANDIDATE_LIMIT = 20;
-const INVOICE_PAYMENT_METHODS = ["bank_transfer", "direct_debit", "card"] as const;
+const INVOICE_PAYMENT_METHODS = ["bank_transfer", "direct_debit", "card", "cash"] as const;
 
 function invoicePaymentMethod(
   value: string | null,
@@ -129,6 +130,8 @@ const NUMBER_LOCK_KEYS: Readonly<Record<InvoiceDocType, number>> = {
   quote: 7_316_001,
   delivery: 7_316_002,
   invoice: 7_316_003,
+  purchase_order: 7_316_005,
+  payment_notice: 7_316_006,
 };
 
 /** The states after the issue that keep the number in force (a conversion source must be one). */
@@ -1057,6 +1060,36 @@ export interface InvoiceActions {
   convertTo: InvoiceDocType[];
 }
 
+export type SupplierDetails =
+  | { kind: "order"; deliveryDeadline: string | null; deliveryPlace: string | null }
+  | { kind: "notice"; source: { kind: "document" | "manual"; id: string }; withheld: string };
+
+function readSupplierDetails(value: unknown): SupplierDetails | null {
+  if (!isRecord(value)) return null;
+  if (value.kind === "order")
+    return {
+      kind: "order",
+      deliveryDeadline: typeof value.deliveryDeadline === "string" ? value.deliveryDeadline : null,
+      deliveryPlace: typeof value.deliveryPlace === "string" ? value.deliveryPlace : null,
+    };
+  const source = value.source;
+  if (
+    value.kind === "notice" &&
+    isRecord(source) &&
+    (source.kind === "document" || source.kind === "manual") &&
+    typeof source.id === "string" &&
+    typeof value.withheld === "string" &&
+    /^\d+$/.test(value.withheld)
+  ) {
+    return {
+      kind: "notice",
+      source: { kind: source.kind, id: source.id },
+      withheld: value.withheld,
+    };
+  }
+  return null;
+}
+
 export interface InvoiceDetail {
   id: string;
   docType: InvoiceDocType;
@@ -1069,7 +1102,8 @@ export interface InvoiceDetail {
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
   note: string | null;
-  paymentMethod: "bank_transfer" | "direct_debit" | "card" | null;
+  supplierDetails: SupplierDetails | null;
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | null;
   issuerContactName: string | null;
   /** Internal only; must never be included in InvoicePdfData or mail payloads. */
   internalMemo: string | null;
@@ -1460,6 +1494,7 @@ export async function getInvoiceDetail(
     dueDate: fromDbDateOrNull(row.dueDate),
     pricesIncludeTax: row.pricesIncludeTax,
     note: row.note,
+    supplierDetails: readSupplierDetails(row.supplierDetails),
     paymentMethod: invoicePaymentMethod(row.paymentMethod),
     issuerContactName: row.issuerContactName,
     internalMemo: row.internalMemo,
@@ -1599,14 +1634,17 @@ export interface InvoiceFormOptions {
  */
 export async function loadInvoiceFormOptions(
   db: Db,
-  options: { includeIds?: readonly string[] } = {},
+  options: { includeIds?: readonly string[]; supplier?: boolean } = {},
 ): Promise<InvoiceFormOptions> {
   const include = unique(options.includeIds ?? []);
   const activeOr = { OR: [{ isActive: true }, { id: { in: include } }] };
   const partners = await db.partner.findMany({
     where: {
       OR: [
-        { isActive: true, kind: { in: ["customer", "both", "other"] } },
+        {
+          isActive: true,
+          kind: { in: options.supplier ? ["vendor", "both"] : ["customer", "both", "other"] },
+        },
         { id: { in: include } },
       ],
     },
@@ -1743,7 +1781,9 @@ export interface InvoiceDraftFormValues {
   dueDate: string;
   pricesIncludeTax: boolean;
   note: string;
-  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "";
+  deliveryDeadline?: string;
+  deliveryPlace?: string;
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
   issuerContactName: string;
   internalMemo: string;
   revenueAccountId: string;
@@ -1776,6 +1816,7 @@ export async function loadInvoiceDraftInput(
     },
   });
   if (!row) return null;
+  const supplier = readSupplierDetails(row.supplierDetails);
   const dueDate = fromDbDateOrNull(row.dueDate);
   return {
     id: row.id,
@@ -1801,6 +1842,12 @@ export async function loadInvoiceDraftInput(
       dueDate: dueDate ?? "",
       pricesIncludeTax: row.pricesIncludeTax,
       note: row.note ?? "",
+      ...(supplier?.kind === "order"
+        ? {
+            deliveryDeadline: supplier.deliveryDeadline ?? "",
+            deliveryPlace: supplier.deliveryPlace ?? "",
+          }
+        : {}),
       paymentMethod: invoicePaymentMethod(row.paymentMethod) ?? "",
       issuerContactName:
         (row.issuedAt
@@ -2104,6 +2151,8 @@ export async function getInvoiceSettings(db: Db): Promise<InvoiceSettings> {
 // ---------------------------------------------------------------------------
 
 interface DraftFields {
+  deliveryDeadline?: CalendarDate | null;
+  deliveryPlace?: string | null;
   partnerId: string;
   recipientContactName?: string | null;
   recipientHonorific?: "company" | "individual" | "none";
@@ -2112,7 +2161,7 @@ interface DraftFields {
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
   note: string | null;
-  paymentMethod?: "bank_transfer" | "direct_debit" | "card" | null;
+  paymentMethod?: "bank_transfer" | "direct_debit" | "card" | "cash" | null;
   issuerContactName?: string | null;
   internalMemo?: string | null;
   revenueAccountId: string | null;
@@ -2249,6 +2298,23 @@ export async function requireInvoicePartner(tx: Tx, partnerId: string): Promise<
  */
 async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
   const partner = await requireInvoicePartner(tx, data.partnerId);
+  if (isSupplierDocument(docType) && partner.kind !== "vendor" && partner.kind !== "both") {
+    throw new SettingsError("仕入先または両方の取引先を選んでください", { field: "partnerId" });
+  }
+  if (data.paymentMethod === "cash" && docType !== "purchase_order") {
+    throw new SettingsError("発注書で現金を選べます", { field: "paymentMethod" });
+  }
+  if (docType !== "payment_notice" && data.dueDate && data.dueDate < data.issueDate) {
+    throw new SettingsError("期限は発行日以後にしてください", { field: "dueDate" });
+  }
+  if (
+    docType === "purchase_order" &&
+    data.deliveryDeadline &&
+    data.deliveryDeadline < data.issueDate
+  ) {
+    throw new SettingsError("納品期限は発行日以後にしてください", { field: "deliveryDeadline" });
+  }
+
   let revenueAccountId: string | null = null;
   let segmentId: string | null = null;
   if (docType === "invoice") {
@@ -2276,6 +2342,15 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
     taxRules: await loadTaxRules(tx),
   });
   return {
+    ...(docType === "purchase_order"
+      ? {
+          supplierDetails: json({
+            kind: "order",
+            deliveryDeadline: data.deliveryDeadline ?? null,
+            deliveryPlace: data.deliveryPlace ?? null,
+          }),
+        }
+      : {}),
     partnerId: partner.id,
     recipientContactName:
       data.recipientContactName === undefined ? partner.contactName : data.recipientContactName,
@@ -2309,6 +2384,9 @@ export async function createInvoiceDraft(
   options: ActorOptions,
 ): Promise<InvoiceRecord> {
   const data = invoiceDraftSchema.parse(input);
+  if (data.docType === "payment_notice")
+    throw new SettingsError("支払予定から支払通知書を作ってください");
+
   return runInTransaction(db, async (tx) => {
     if (data.sourceInvoiceId) await assertConvertible(tx, data.sourceInvoiceId, data.docType);
     return insertInvoiceDraft(tx, data, options);
@@ -2352,6 +2430,7 @@ export async function insertInvoiceDraft(
   data: ParsedInvoiceDraft,
   options: ActorOptions,
   recurring: { recurringInvoiceId: string; recurringMonth: RecurringMonth } | null = null,
+  supplierNotice?: Extract<SupplierDetails, { kind: "notice" }>,
 ): Promise<InvoiceRecord> {
   const body = await draftBody(tx, data.docType, data);
   const id = newId();
@@ -2364,6 +2443,7 @@ export async function insertInvoiceDraft(
       sourceInvoiceId: data.sourceInvoiceId,
       ...(recurring ?? {}),
       ...body,
+      ...(supplierNotice ? { supplierDetails: json(supplierNotice) } : {}),
     },
   });
   await appendAuditLog(tx, {
@@ -2415,6 +2495,21 @@ export async function updateInvoiceDraft(
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
     assertDraft(current, { issued: ISSUED_NOT_EDITABLE, void: VOID_NOT_EDITABLE });
+    if (current.docType === "payment_notice") {
+      if (data.partnerId !== current.partnerId)
+        throw new SettingsError("支払通知書の取引先は支払予定の取引先を使います", {
+          field: "partnerId",
+        });
+      const gross = data.lines.filter((line) => line.kind === "amount");
+      if (
+        gross.length !== 1 ||
+        gross[0]?.taxCategoryCode !== "sales_out" ||
+        gross[0].unitPrice !== current.total ||
+        gross[0].quantity !== 100n
+      ) {
+        throw new SettingsError("支払額は元の支払予定を使います", { field: "lines" });
+      }
+    }
     const body = await draftBody(tx, current.docType, {
       ...data,
       recipientContactName:
@@ -2434,8 +2529,9 @@ export async function updateInvoiceDraft(
         data.issuerContactName === undefined ? current.issuerContactName : data.issuerContactName,
       internalMemo: data.internalMemo === undefined ? current.internalMemo : data.internalMemo,
     });
+    const keys = "supplierDetails" in body ? [...BODY_KEYS, "supplierDetails"] : BODY_KEYS;
     const pick = (row: Record<string, unknown>) =>
-      Object.fromEntries(BODY_KEYS.map((key) => [key, row[key]]));
+      Object.fromEntries(keys.map((key) => [key, row[key]]));
     if (stableJson(pick(current)) === stableJson(pick(body))) return toRecord(current);
     const row = await tx.invoice.update({ where: { id }, data: body });
     await appendAuditLog(tx, {

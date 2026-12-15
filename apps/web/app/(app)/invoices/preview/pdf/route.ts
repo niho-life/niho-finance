@@ -1,4 +1,10 @@
-import { getPrismaClient, invoiceDraftSchema, loadInvoiceFormOptions } from "@niho-finance/db";
+import {
+  getInvoiceDetail,
+  getPrismaClient,
+  invoiceDraftSchema,
+  loadInvoiceFormOptions,
+  todayInJapan,
+} from "@niho-finance/db";
 import { computeInvoiceTotals, LedgerValidationError } from "@niho-finance/ledger";
 import { authorizeRoute } from "@/lib/authz";
 import { pdfResponse } from "@/lib/pdf/download";
@@ -41,6 +47,26 @@ export async function POST(request: Request) {
       pricesIncludeTax: input.pricesIncludeTax,
       taxRules: options.taxRules,
     });
+    let supplierDetails = null;
+    if (input.docType === "payment_notice") {
+      const id =
+        typeof raw === "object" && raw !== null && "previewInvoiceId" in raw
+          ? raw.previewInvoiceId
+          : null;
+      if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(id))
+        return problem("支払通知書の下書きを開き直してください");
+      const saved = await getInvoiceDetail(getPrismaClient(), id, { today: todayInJapan() });
+      if (
+        !saved ||
+        saved.docType !== "payment_notice" ||
+        saved.status !== "draft" ||
+        saved.partnerId !== input.partnerId ||
+        saved.total !== totals.total ||
+        saved.supplierDetails?.kind !== "notice"
+      )
+        return problem("支払通知書の下書きを読み込み直してください");
+      supplierDetails = saved.supplierDetails;
+    }
     const invoice = draftDocument(
       {
         docType: input.docType,
@@ -52,6 +78,9 @@ export async function POST(request: Request) {
         dueDate: input.dueDate,
         pricesIncludeTax: input.pricesIncludeTax,
         paymentMethod: input.paymentMethod ?? "",
+        deliveryDeadline: input.deliveryDeadline,
+        deliveryPlace: input.deliveryPlace,
+        supplierDetails,
         issuerContactName: input.issuerContactName ?? "",
         lines: input.lines.map((line) =>
           line.kind === "text"

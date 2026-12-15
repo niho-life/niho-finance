@@ -7,6 +7,10 @@ import {
   attachInvoicePdf,
   cancelInvoicePayment,
   createInvoiceDraft,
+  createPartner,
+  createPaymentNoticeDraft,
+  postPurchaseOrderPayable,
+  listOrderPayments,
   createQuoteRevisionDraft,
   describeAuditTargets,
   discardInvoiceDraft,
@@ -2129,6 +2133,76 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       to: "2051-10-01",
     });
     expect(byPartner.rows.map((row) => row.id)).toEqual([late.id]);
+  });
+
+  it("issues supplier documents without postings and links split payables exactly once", async () => {
+    const vendor = await createPartner(prisma, { name: "架空の発注先", kind: "vendor" }, options);
+    const input = draftInput({
+      docType: "purchase_order",
+      partnerId: vendor.id,
+      title: "架空の資材",
+      issueDate: "2051-10-10",
+      dueDate: "2051-10-31",
+      deliveryDeadline: "2051-10-17",
+      deliveryPlace: "架空の倉庫",
+      paymentMethod: "cash",
+    });
+    const entryCount = await prisma.journalEntry.count();
+    await expect(createInvoiceDraft(prisma, { ...input, partnerId }, options)).rejects.toThrow(
+      "仕入先",
+    );
+    const order = await issued(input);
+    expect(order.number).toMatch(/^PO-2051-/);
+    expect(order.journalEntryId).toBeNull();
+    const orderDetail = await getInvoiceDetail(prisma, order.id, { today: "2051-10-10" });
+    expect(orderDetail?.supplierDetails).toMatchObject({
+      kind: "order",
+      deliveryDeadline: "2051-10-17",
+      deliveryPlace: "架空の倉庫",
+    });
+    await markInvoiceSent(prisma, order.id, { sentTo: "郵送" }, options);
+    expect(await prisma.journalEntry.count()).toBe(entryCount);
+    const expense = await prisma.account.findFirstOrThrow({
+      where: { kind: "expense", isActive: true },
+    });
+    const payable = {
+      type: "expense" as const,
+      timing: "later" as const,
+      counterpart: "",
+      entryDate: "2051-10-10",
+      dueDate: "2051-10-31",
+      description: "架空の資材 分割",
+      amount: "20000",
+      partnerId: vendor.id,
+      accountId: expense.id,
+      taxCategoryCode: "purchase_10",
+      segmentId: refs.segment("contract"),
+    };
+    const first = await postPurchaseOrderPayable(
+      prisma,
+      order.id,
+      "first-order-payment",
+      payable,
+      options,
+    );
+    await expect(
+      postPurchaseOrderPayable(prisma, order.id, "first-order-payment", payable, options),
+    ).resolves.toBe(first);
+    await postPurchaseOrderPayable(prisma, order.id, "second-order-payment", payable, options);
+    expect(await listOrderPayments(prisma, order.id)).toHaveLength(2);
+    expect(await prisma.journalEntry.count()).toBe(entryCount + 2);
+    const noticeDraft = await createPaymentNoticeDraft(
+      prisma,
+      { kind: "manual", id: first },
+      { ...options, today: "2051-10-10" },
+    );
+    const notice = await issueInvoice(prisma, noticeDraft.id, options);
+    expect(notice.number).toMatch(/^PN-2051-/);
+    expect(notice.total).toBe(20_000n);
+    expect(notice.journalEntryId).toBeNull();
+    await voidInvoice(prisma, notice.id, { reason: "架空の書類を訂正" }, options);
+    await voidInvoice(prisma, order.id, { reason: "架空の書類を訂正" }, options);
+    expect(await prisma.journalEntry.count()).toBe(entryCount + 2);
   });
 
   it("issues a reviewed draft once and rejects a stale review before posting", async () => {

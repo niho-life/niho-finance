@@ -44,7 +44,7 @@ export type InvoicePdfData = Pick<
   | "hasReducedRate"
   | "total"
   | "voidReason"
->;
+> & { supplierDetails?: InvoiceDetail["supplierDetails"] };
 
 /** Keep internal fields such as `internalMemo` out of every customer-facing PDF payload. */
 export function toInvoicePdfData(detail: InvoiceDetail): InvoicePdfData {
@@ -58,6 +58,7 @@ export function toInvoicePdfData(detail: InvoiceDetail): InvoicePdfData {
     pricesIncludeTax: detail.pricesIncludeTax,
     note: detail.note,
     paymentMethod: detail.paymentMethod,
+    supplierDetails: detail.supplierDetails,
     issuer: detail.issuer,
     recipient: detail.recipient,
     qualified: detail.qualified,
@@ -73,6 +74,7 @@ const PAYMENT_METHOD_LABELS = {
   bank_transfer: "銀行振込",
   direct_debit: "口座振替",
   card: "カード",
+  cash: "現金",
 } as const;
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -150,12 +152,16 @@ const TOTAL_LABELS: Readonly<Record<InvoiceDocType, string>> = {
   invoice: "ご請求金額",
   quote: "お見積金額",
   delivery: "合計金額",
+  purchase_order: "発注金額",
+  payment_notice: "支払額",
 };
 
 const LEAD_LINES: Readonly<Record<InvoiceDocType, string>> = {
   invoice: "下記のとおりご請求申し上げます。",
   quote: "下記のとおりお見積り申し上げます。",
   delivery: "下記のとおり納品いたしました。",
+  purchase_order: "次のとおり発注します",
+  payment_notice: "次のとおりお支払いを予定しています",
 };
 
 const QUANTITY_WIDTH = 64;
@@ -449,6 +455,25 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
 
         {invoice.docType === "invoice" && issuer.bankAccount ? (
           <BankAccount account={issuer.bankAccount} />
+        ) : null}
+        {invoice.supplierDetails?.kind === "order" ? (
+          <View style={{ marginTop: 10 }}>
+            {invoice.supplierDetails.deliveryDeadline ? (
+              <Text>納品期限 {invoice.supplierDetails.deliveryDeadline}</Text>
+            ) : null}
+            {invoice.supplierDetails.deliveryPlace ? (
+              <Text>納品場所 {invoice.supplierDetails.deliveryPlace}</Text>
+            ) : null}
+          </View>
+        ) : null}
+        {invoice.supplierDetails?.kind === "notice" &&
+        BigInt(invoice.supplierDetails.withheld) > 0n ? (
+          <View style={{ marginTop: 10 }}>
+            <Text>源泉徴収税額 {formatYen(BigInt(invoice.supplierDetails.withheld))} 円</Text>
+            <Text>
+              差引支払額 {formatYen(invoice.total - BigInt(invoice.supplierDetails.withheld))} 円
+            </Text>
+          </View>
         ) : null}
         {invoice.paymentMethod ? (
           <View wrap={false} style={{ marginTop: 10 }}>

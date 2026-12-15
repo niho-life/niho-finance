@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError, type ActionResult } from "@/lib/action-types";
 import { entryNo } from "@/lib/format";
 import type { SentInvoiceMail } from "../_lib/mail";
+import { CopySupplierNoticeButton } from "../../expenses/_components/supplier-notice-picker";
 import { editInvoiceHref, newInvoiceHref } from "./list-query";
 import {
   discardInvoiceDraftAction,
@@ -585,7 +586,9 @@ export function InvoiceOperations({ model }: { model: InvoiceOperationsModel }) 
           編集する
         </ButtonLink>
       ) : null}
-      {model.canCopy ? (
+      {model.canCopy && model.docType === "payment_notice" ? (
+        <CopySupplierNoticeButton id={model.id} list={model.listQuery} />
+      ) : model.canCopy ? (
         <ButtonLink
           href={newInvoiceHref({ copy: model.id, list: model.listQuery })}
           size="sm"

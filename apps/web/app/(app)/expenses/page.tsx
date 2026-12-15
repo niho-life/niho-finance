@@ -26,6 +26,7 @@ import { db } from "@/lib/data";
 import { walletLabel } from "@/lib/format";
 import { TransferSelection } from "../payables/transfers/selection";
 import { manualTradeHref } from "../_manual-trades/view";
+import { SupplierDocumentsPage } from "./_components/supplier-documents-page";
 import { ExpenseDocumentTabs } from "./_components/expense-document-tabs";
 import { ExpenseQueueFilter } from "./_components/expense-queue-filter";
 import { ExpenseQueueNav, type ExpenseQueueCounts } from "./_components/expense-queue-nav";
@@ -204,15 +205,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const legacyHref = legacyExpenseQueueHref(params);
   if (legacyHref) redirect(legacyHref);
   if (params.type === "purchase-order" || params.type === "payment-notice") {
-    return (
-      <>
-        <PageHeader title="経費・支払" />
-        <ExpenseDocumentTabs active={params.type} />
-        <EmptyState
-          title={params.type === "purchase-order" ? "発注書がありません" : "支払通知書がありません"}
-        />
-      </>
-    );
+    return <SupplierDocumentsPage type={params.type} params={params} />;
   }
 
   const filters = expenseQueueFilters(params);

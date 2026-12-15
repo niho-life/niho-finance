@@ -11,6 +11,7 @@ import {
   INVOICE_DOC_TYPE_LABELS,
   isDraftInvoiceNumber,
   isInvoiceDocType,
+  isSupplierDocument,
   type CalendarDate,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
@@ -73,6 +74,8 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
   let sourceNote: string | null = null;
   let back = { href: listHref(listQuery), label: "請求・見積" };
 
+  if (docType === "payment_notice" && !copyId) notFound();
+
   if (fromId) {
     const source = await loadInvoiceDraftInput(prisma, fromId);
     if (!source) notFound();
@@ -133,9 +136,19 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
   }
 
   const options = await loadInvoiceFormOptions(prisma, {
+    supplier: isSupplierDocument(docType),
     includeIds: [initial.partnerId, initial.revenueAccountId, initial.segmentId].filter(Boolean),
   });
-  const plain = !fromId && !copyId;
+  const supplier = isSupplierDocument(docType);
+  const plain = !fromId && !copyId && !supplier;
+  if (supplier) {
+    back = {
+      href: listQuery
+        ? listHref(listQuery)
+        : `/expenses?type=${docType === "purchase_order" ? "purchase-order" : "payment-notice"}`,
+      label: "経費・支払",
+    };
+  }
 
   return (
     <>

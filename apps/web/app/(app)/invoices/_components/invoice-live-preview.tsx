@@ -11,10 +11,12 @@ export function InvoiceLivePreview({
   document: preview,
   values,
   pending,
+  previewInvoiceId,
 }: {
   document: InvoicePdfData | null;
   values: InvoiceDraftFormValues;
   pending: boolean;
+  previewInvoiceId?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,9 +30,10 @@ export function InvoiceLivePreview({
         const response = await fetch("/invoices/preview/pdf", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(
-            Object.fromEntries(Object.entries(values).filter(([key]) => key !== "internalMemo")),
-          ),
+          body: JSON.stringify({
+            ...Object.fromEntries(Object.entries(values).filter(([key]) => key !== "internalMemo")),
+            previewInvoiceId,
+          }),
         });
         if (!response.ok) {
           const problem = (await response.json().catch(() => null)) as { error?: string } | null;

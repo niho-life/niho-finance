@@ -46,6 +46,15 @@ import {
 } from "../src";
 import { FISCAL_YEAR } from "./fixtures";
 
+describe("仕入先向け書類の番号", () => {
+  it("隔離した種類の連番と下書き番号を使う", () => {
+    expect(formatInvoiceNumber("purchase_order", "2026-04-01", 1)).toMatch(/^PO-2026-0*1$/);
+    expect(formatInvoiceNumber("payment_notice", "2026-04-01", 1)).toMatch(/^PN-2026-0*1$/);
+    expect(defaultDueDate("purchase_order", "2026-12-01")).toBeNull();
+    expect(defaultDueDate("payment_notice", "2026-12-01")).toBeNull();
+  });
+});
+
 const ISSUE_DATE: CalendarDate = "2026-12-01";
 
 /** The fixture of 18 §3.2: 10% and 8% mixed, with a discount (prices without tax). */

@@ -28,6 +28,8 @@ const AMOUNT_LABELS: Readonly<Record<InvoiceDocType, string>> = {
   invoice: "ご請求金額",
   quote: "お見積金額",
   delivery: "合計金額",
+  purchase_order: "発注金額",
+  payment_notice: "支払額",
 };
 
 /** `2027年1月31日`, as the PDF writes dates. */

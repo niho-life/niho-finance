@@ -938,7 +938,7 @@ export const invoiceDocumentLineSchema: z.ZodType<
 
 export const invoiceRecipientHonorificSchema = z.enum(["company", "individual", "none"]).optional();
 export const invoicePaymentMethodSchema = z
-  .union([z.enum(["bank_transfer", "direct_debit", "card"]), z.literal("")])
+  .union([z.enum(["bank_transfer", "direct_debit", "card", "cash"]), z.literal("")])
   .transform((value) => (value === "" ? null : value))
   .nullish();
 const invoiceIssuerContactNameField = optionalText("自社担当", RECIPIENT_CONTACT_NAME_MAX);
@@ -954,6 +954,8 @@ const invoiceDraftFields = {
   /** 支払期限 (請求書) / 有効期限 (見積書); a delivery note has none. */
   dueDate: optionalDate("期限"),
   /** Unit prices include the tax (税込) instead of excluding it (税抜). */
+  deliveryDeadline: optionalDate("納品期限").optional(),
+  deliveryPlace: optionalText("納品場所", 200).optional(),
   pricesIncludeTax: booleanField("単価の税"),
   note: optionalText("備考", INVOICE_TEXT_MAX.note),
   paymentMethod: invoicePaymentMethodSchema,
@@ -985,12 +987,14 @@ export const invoiceDraftSchema = z
     ...invoiceDraftFields,
     sourceInvoiceId: optionalIdField("変換元"),
   })
-  .superRefine(checkDueDate);
+  .superRefine((value, ctx) => {
+    if (value.docType !== "payment_notice") checkDueDate(value, ctx);
+  });
 export type InvoiceDraftInput = z.input<typeof invoiceDraftSchema>;
 export type ParsedInvoiceDraft = z.output<typeof invoiceDraftSchema>;
 
 /** 編集 of a draft: the type and the conversion source never change (extra keys are ignored). */
-export const invoiceDraftUpdateSchema = z.object(invoiceDraftFields).superRefine(checkDueDate);
+export const invoiceDraftUpdateSchema = z.object(invoiceDraftFields);
 export type InvoiceDraftUpdateInput = z.input<typeof invoiceDraftUpdateSchema>;
 export type ParsedInvoiceDraftUpdate = z.output<typeof invoiceDraftUpdateSchema>;
 
@@ -1099,7 +1103,7 @@ export const invoiceBuildingNameSchema = z.object({
 });
 
 /** 種別 of the list: すべて (default) / 請求書 / 見積書 / 納品書. */
-export const INVOICE_TYPE_FILTERS = ["invoice", "quote", "delivery", "all"] as const;
+export const INVOICE_TYPE_FILTERS = [...INVOICE_DOC_TYPES, "all"] as const;
 export type InvoiceTypeFilter = (typeof INVOICE_TYPE_FILTERS)[number];
 
 /**

@@ -222,6 +222,8 @@ enum InvoiceDocType {
   quote
   delivery
   invoice
+  purchase_order
+  payment_notice
 
   @@map("invoice_doc_type")
 }
@@ -1205,20 +1207,24 @@ enum ManualOpenTradeDirection {
 
 /// Trade accrued through 取引入力. Its source and cancel entries are retained permanently.
 model ManualOpenTrade {
-  id             String                   @id
-  direction      ManualOpenTradeDirection
-  journalEntryId String                   @unique @map("journal_entry_id")
-  partnerId      String                   @map("partner_id")
-  dueDate        DateTime                 @map("due_date") @db.Date
-  amount         BigInt
-  balance        BigInt
-  cancelEntryId  String?                  @unique @map("cancel_entry_id")
+  id                      String                   @id
+  direction               ManualOpenTradeDirection
+  journalEntryId          String                   @unique @map("journal_entry_id")
+  partnerId               String                   @map("partner_id")
+  dueDate                 DateTime                 @map("due_date") @db.Date
+  amount                  BigInt
+  balance                 BigInt
+  purchaseOrderId         String?                  @map("purchase_order_id")
+  purchaseOrderRequestKey String?                  @unique @map("purchase_order_request_key")
+  cancelEntryId           String?                  @unique @map("cancel_entry_id")
 
-  journalEntry JournalEntry                @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  partner      Partner                     @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  cancelEntry  JournalEntry?               @relation("ManualOpenTradeCancel", fields: [cancelEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  settlements  ManualOpenTradeSettlement[]
+  journalEntry  JournalEntry                @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  partner       Partner                     @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelEntry   JournalEntry?               @relation("ManualOpenTradeCancel", fields: [cancelEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  purchaseOrder Invoice?                    @relation("PurchaseOrderPayments", fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  settlements   ManualOpenTradeSettlement[]
 
+  @@index([purchaseOrderId])
   @@index([direction, dueDate])
   @@map("manual_open_trade")
 }
@@ -1508,6 +1514,8 @@ model Invoice {
   /// 自社担当 printed on the document
   issuerContactName    String?                   @map("issuer_contact_name")
   /// Internal only; never included in customer-facing document data
+  /// Delivery terms of an order or copied monetary details of a payment notice.
+  supplierDetails      Json?                     @map("supplier_details")
   internalMemo         String?                   @map("internal_memo")
   issuerSnapshot       Json?                     @map("issuer_snapshot")
   /// Recipient (name, address, contact name and honorific) copied on issue
@@ -1550,6 +1558,7 @@ model Invoice {
   recurringInvoice RecurringInvoice? @relation(fields: [recurringInvoiceId], references: [id], onDelete: Restrict)
   documentLinks    DocumentLink[]
   receipts         Receipt[]
+  orderPayments    ManualOpenTrade[] @relation("PurchaseOrderPayments")
 
   @@unique([docType, number])
   @@index([partnerId])

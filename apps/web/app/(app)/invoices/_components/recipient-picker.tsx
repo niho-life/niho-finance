@@ -16,6 +16,7 @@ export function InvoiceRecipientPicker({
   invalid,
   onSelect,
   onCreated,
+  allowCreate = true,
 }: {
   id: string;
   partners: readonly Recipient[];
@@ -24,6 +25,7 @@ export function InvoiceRecipientPicker({
   invalid?: boolean;
   onSelect: (partnerId: string) => void;
   onCreated: (partner: CreatedInvoicePartner) => void;
+  allowCreate?: boolean;
 }) {
   const selected = partners.find((partner) => partner.id === selectedId);
   const [query, setQuery] = useState(() =>
@@ -44,7 +46,7 @@ export function InvoiceRecipientPicker({
   const hasExactName = partners.some(
     (partner) => partner.name.trim().normalize("NFKC").toLocaleLowerCase("ja") === normalizedQuery,
   );
-  const canCreate = normalizedQuery.length > 0 && !hasExactName;
+  const canCreate = allowCreate && normalizedQuery.length > 0 && !hasExactName;
   const optionCount = matches.length + Number(canCreate);
   const listId = `${id}-options`;
 
