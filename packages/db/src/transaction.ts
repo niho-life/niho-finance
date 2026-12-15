@@ -37,6 +37,7 @@ const LOCK_KEYS = {
   segmentAllocation: 7_301_197,
   notifications: 7_301_010,
   expenseReports: 7_301_011,
+  initialLaborInsurance: 7_301_012,
   partners: 7_301_210,
   serviceContracts: 7_301_238,
   paymentRequests: 7_301_230,
