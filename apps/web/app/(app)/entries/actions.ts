@@ -2,6 +2,9 @@
 
 import {
   correctJournalEntry,
+  correctJournalEntries,
+  previewBulkCorrection,
+  type BulkCorrectionPreview,
   getPrismaClient,
   postSimpleEntry,
   postExpenseWithAssetDecision,
@@ -80,12 +83,18 @@ export async function postSimpleEntryAction(
 }
 
 /** 伝票. */
-export async function postVoucherEntryAction(values: unknown): Promise<ActionResult<PostedEntry>> {
+export async function postVoucherEntryAction(
+  values: unknown,
+  copyFrom?: string,
+): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(
     async () =>
-      postVoucherEntry(prisma(), valuesSchema.parse(values) as VoucherEntryFormInput, await by()),
+      postVoucherEntry(prisma(), valuesSchema.parse(values) as VoucherEntryFormInput, {
+        ...(await by()),
+        ...(copyFrom ? { copyFrom: parseId(copyFrom) } : {}),
+      }),
     (entry) => ({ id: entry.id, no: entry.no }),
   );
 }
@@ -151,4 +160,24 @@ export async function correctEntryAction(
     ]),
   );
   return { ...result, fieldErrors };
+}
+
+export async function previewBulkCorrectionAction(
+  values: unknown,
+): Promise<ActionResult<BulkCorrectionPreview>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(() => previewBulkCorrection(prisma(), values));
+}
+
+export async function correctEntriesAction(
+  values: unknown,
+  expected: BulkCorrectionPreview,
+): Promise<ActionResult<number>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => correctJournalEntries(prisma(), values, { ...(await by()), expected }),
+    (result) => result.length,
+  );
 }

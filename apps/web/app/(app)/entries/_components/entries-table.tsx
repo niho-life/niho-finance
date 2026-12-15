@@ -1,5 +1,10 @@
+"use client";
+
 import type { EntrySideSummary, JournalEntryListRow } from "@niho-finance/db";
 import Link from "next/link";
+import { useState } from "react";
+import { SelectionActions, type BulkOptions } from "./bulk-correction-sheet";
+import { canCopyEntry } from "./record-copy";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { entryNo, formatDate, formatYenDisplay } from "@/lib/format";
 import { detailHref } from "./list-query";
@@ -44,73 +49,181 @@ export function statusLabels(row: JournalEntryListRow): string[] {
 export function EntriesTable({
   rows,
   listQuery,
+  bulkOptions,
 }: {
   rows: readonly JournalEntryListRow[];
   /** The list's query, carried to the detail so that 戻る keeps the filters. */
   listQuery: string;
+  bulkOptions: BulkOptions | null;
 }) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [notice, setNotice] = useState("");
+  const eligible = rows.filter((row) => row.bulkBlockedReason === null);
+  const ids = eligible.filter((row) => selected.includes(row.id)).map((row) => row.id);
+  const allSelected = eligible.length > 0 && ids.length === eligible.length;
+  const copyId =
+    ids.length === 1
+      ? eligible.find((row) => row.id === ids[0] && canCopyEntry(row.kind))?.id
+      : undefined;
+  const columns = bulkOptions
+    ? { columns: `24px ${COLUMNS.columns}`, mobileColumns: `24px ${COLUMNS.mobileColumns}` }
+    : COLUMNS;
+
+  function toggleAll(checked: boolean) {
+    setSelected(checked ? eligible.map((row) => row.id) : []);
+    const locked = rows.filter((row) => row.bulkBlockedReason === "締めた期間").length;
+    const other = rows.length - eligible.length - locked;
+    setNotice(
+      checked
+        ? [
+            locked > 0 ? `締めた期間の ${locked} 件は除きました。` : "",
+            other > 0 ? `訂正できない ${other} 件は除きました。` : "",
+          ].join("")
+        : "",
+    );
+  }
+
+  function selectAll() {
+    return (
+      <input
+        type="checkbox"
+        className="size-6 shrink-0 accent-primary"
+        aria-label="選べる取引をすべて選ぶ"
+        checked={allSelected}
+        disabled={eligible.length === 0}
+        onChange={(event) => toggleAll(event.target.checked)}
+        ref={(input) => {
+          if (input) input.indeterminate = ids.length > 0 && !allSelected;
+        }}
+      />
+    );
+  }
+
   return (
-    <Table label="仕訳帳" minWidth={880}>
-      <TableHead {...COLUMNS}>
-        <Th>日付</Th>
-        <Th align="right">No.</Th>
-        <Th>摘要</Th>
-        <Th>借方</Th>
-        <Th>貸方</Th>
-        <Th align="right">金額（円）</Th>
-        <Th>セグメント</Th>
-        <Th>状態</Th>
-      </TableHead>
-      {rows.map((row) => {
-        const labels = statusLabels(row);
-        return (
-          <TableRow
-            key={row.id}
-            {...COLUMNS}
-            muted={row.status === "voided"}
-            className="relative hover:bg-black/[0.02]"
-          >
-            <Td sm="hide" className="num">
-              {formatDate(row.entryDate)}
-            </Td>
-            <Td sm="hide" align="right" className="text-muted">
-              {row.no}
-            </Td>
-            <Td sm="full">
-              <span className="num mr-2 text-[12px] text-muted md:hidden">
-                {formatDate(row.entryDate)} · {entryNo(row.no)}
-              </span>
-              <Link
-                href={detailHref(row.id, listQuery)}
-                className="font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
-              >
-                {row.description}
-              </Link>
-              {labels.length > 0 ? (
-                <span className="ml-2 text-[11px] text-muted md:hidden">{labels.join(" · ")}</span>
+    <>
+      {bulkOptions ? (
+        <>
+          <label className="mb-1 flex items-center gap-2 px-3 text-xs text-muted md:hidden">
+            {selectAll()} 選べる取引をすべて選ぶ
+          </label>
+          <p role="status" className={notice ? "mb-2 text-xs text-muted" : "sr-only"}>
+            {notice}
+          </p>
+        </>
+      ) : null}
+      <Table label="仕訳帳" minWidth={880}>
+        <TableHead {...columns}>
+          {bulkOptions ? <Th>{selectAll()}</Th> : null}
+          <Th>日付</Th>
+          <Th align="right">No.</Th>
+          <Th>摘要</Th>
+          <Th>借方</Th>
+          <Th>貸方</Th>
+          <Th align="right">金額（円）</Th>
+          <Th>セグメント</Th>
+          <Th>状態</Th>
+        </TableHead>
+        {rows.map((row) => {
+          const labels = statusLabels(row);
+          return (
+            <TableRow
+              key={row.id}
+              {...columns}
+              muted={row.status === "voided"}
+              className="relative hover:bg-black/[0.02]"
+            >
+              {bulkOptions ? (
+                <Td className="relative z-10 row-span-2 flex items-start self-start md:row-span-1 md:self-center">
+                  <input
+                    type="checkbox"
+                    aria-label={`${formatDate(row.entryDate)} ${row.description}を選ぶ`}
+                    aria-describedby={
+                      row.bulkBlockedReason
+                        ? `entry-blocked-${row.id} entry-desktop-blocked-${row.id}`
+                        : undefined
+                    }
+                    className="size-6 accent-primary disabled:opacity-50"
+                    checked={ids.includes(row.id)}
+                    disabled={row.bulkBlockedReason !== null}
+                    onChange={(event) => {
+                      setNotice("");
+                      setSelected(
+                        event.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id),
+                      );
+                    }}
+                  />
+                </Td>
               ) : null}
-            </Td>
-            <Td sm="hide">
-              <Side side={row.debit} />
-            </Td>
-            <Td sm="hide">
-              <Side side={row.credit} />
-            </Td>
-            <span role="cell" className="min-w-0 truncate text-[12px] text-muted md:hidden">
-              {sideText(row.debit)} → {sideText(row.credit)}
-            </span>
-            <Td align="right" className="font-bold">
-              {formatYenDisplay(row.amount)}
-            </Td>
-            <Td sm="hide" className="truncate text-[13px]">
-              {row.segment ? `${row.segment.name}${row.segment.others ? " ほか" : ""}` : "—"}
-            </Td>
-            <Td sm="hide" className="text-[11px] text-muted">
-              {labels.join(" · ")}
-            </Td>
-          </TableRow>
-        );
-      })}
-    </Table>
+              <Td sm="hide" className="num">
+                {formatDate(row.entryDate)}
+              </Td>
+              <Td sm="hide" align="right" className="text-muted">
+                {row.no}
+              </Td>
+              <Td
+                sm={bulkOptions ? undefined : "full"}
+                className={bulkOptions ? "col-span-2 md:col-span-1" : undefined}
+              >
+                <span className="num mr-2 text-[12px] text-muted md:hidden">
+                  {formatDate(row.entryDate)} · {entryNo(row.no)}
+                </span>
+                <Link
+                  href={detailHref(row.id, listQuery)}
+                  className="font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
+                >
+                  {row.description}
+                </Link>
+                {bulkOptions && row.bulkBlockedReason ? (
+                  <span
+                    id={`entry-blocked-${row.id}`}
+                    className="block text-[11px] text-muted md:hidden"
+                  >
+                    {row.bulkBlockedReason}
+                  </span>
+                ) : labels.length > 0 ? (
+                  <span className="ml-2 text-[11px] text-muted md:hidden">
+                    {labels.join(" · ")}
+                  </span>
+                ) : null}
+              </Td>
+              <Td sm="hide">
+                <Side side={row.debit} />
+              </Td>
+              <Td sm="hide">
+                <Side side={row.credit} />
+              </Td>
+              <span role="cell" className="min-w-0 truncate text-[12px] text-muted md:hidden">
+                {sideText(row.debit)} → {sideText(row.credit)}
+              </span>
+              <Td align="right" className="font-bold">
+                {formatYenDisplay(row.amount)}
+              </Td>
+              <Td sm="hide" className="truncate text-[13px]">
+                {row.segment ? `${row.segment.name}${row.segment.others ? " ほか" : ""}` : "—"}
+              </Td>
+              <Td sm="hide" className="text-[11px] text-muted">
+                {bulkOptions && row.bulkBlockedReason ? (
+                  <span id={`entry-desktop-blocked-${row.id}`}>{row.bulkBlockedReason}</span>
+                ) : (
+                  labels.join(" · ")
+                )}
+              </Td>
+            </TableRow>
+          );
+        })}
+      </Table>
+      {bulkOptions && ids.length > 0 ? (
+        <SelectionActions
+          ids={ids}
+          copyId={copyId}
+          options={bulkOptions}
+          onClear={() => {
+            setSelected([]);
+            setNotice("");
+          }}
+        />
+      ) : null}
+      {ids.length > 0 ? <div aria-hidden className="h-24 md:hidden" /> : null}
+    </>
   );
 }

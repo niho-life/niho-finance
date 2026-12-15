@@ -53,6 +53,7 @@ export interface VoucherLineDraft {
   segmentId: string;
   partnerId: string;
   description: string;
+  memoTagIds?: string[];
   /** Chosen by hand on this row: a change of account no longer overwrites it. */
   edited: { taxCategoryCode: boolean; segmentId: boolean };
 }
@@ -77,8 +78,10 @@ export interface OriginalRow {
   taxAmount: string;
 }
 
+type OriginalTax = { accountingMethod: AccountingMethod; rows: readonly OriginalRow[] };
+
 export type VoucherMode =
-  | { kind: "new" }
+  | { kind: "new"; copy?: { entryId: string; original: OriginalTax } }
   | {
       kind: "correct";
       entryId: string;
@@ -88,7 +91,7 @@ export type VoucherMode =
       /** What happens to the original (the reversal and its date). */
       notice: string;
       /** The original's rows and method: unchanged rows keep their tax (`correctJournalEntry`). */
-      original: { accountingMethod: AccountingMethod; rows: readonly OriginalRow[] };
+      original: OriginalTax;
     };
 
 /**
@@ -101,10 +104,11 @@ function keptTaxes(
   mode: VoucherMode,
   accountingMethod: AccountingMethod,
 ): (bigint | null)[] {
-  if (mode.kind !== "correct" || mode.original.accountingMethod !== accountingMethod) {
+  const original = mode.kind === "correct" ? mode.original : mode.copy?.original;
+  if (!original || original.accountingMethod !== accountingMethod) {
     return lines.map(() => null);
   }
-  const unmatched = [...mode.original.rows];
+  const unmatched = [...original.rows];
   return lines.map((line) => {
     const amount = parseYenInput(line.amount);
     const index = unmatched.findIndex(
@@ -218,7 +222,7 @@ export function VoucherForm({
       },
   );
   /** On a new 伝票 the date's problem is told once the date is changed (11 §4: none on opening). */
-  const [dateChanged, setDateChanged] = useState(mode.kind === "correct");
+  const [dateChanged, setDateChanged] = useState(mode.kind === "correct" || Boolean(mode.copy));
   const [reason, setReason] = useState("");
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
@@ -332,7 +336,7 @@ export function VoucherForm({
         router.push(`/entries/${result.data.id}`);
         return;
       }
-      const result = await postVoucherEntryAction(values());
+      const result = await postVoucherEntryAction(values(), mode.copy?.entryId);
       if (!result.ok) {
         setError(result);
         return;
@@ -363,7 +367,7 @@ export function VoucherForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (difference !== 0n) return;
-    send(mode.kind === "new");
+    send(mode.kind === "new" && !mode.copy);
   }
 
   const fieldError = (field: string) => error?.fieldErrors[field];
@@ -706,6 +710,28 @@ export function VoucherForm({
                     }
                     onKeyDown={line === lastLine ? tabOutOfLastRow : undefined}
                   />
+                  {line.memoTagIds?.length ? (
+                    <div className="flex flex-wrap gap-1 text-xs">
+                      {line.memoTagIds.map((tagId) => {
+                        const tag = options.memoTags.find((item) => item.id === tagId);
+                        return tag ? (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            className="rounded-md border border-border px-2 py-1 text-muted"
+                            aria-label={`${row} 行目のタグ「${tag.name}」を外す`}
+                            onClick={() =>
+                              changeLine(line.key, {
+                                memoTagIds: line.memoTagIds?.filter((id) => id !== tagId) ?? [],
+                              })
+                            }
+                          >
+                            {tag.name} ×
+                          </button>
+                        ) : null;
+                      })}
+                    </div>
+                  ) : null}
                 </div>
               </li>
             );
@@ -753,7 +779,7 @@ export function VoucherForm({
         ) : null}
       </section>
 
-      {mode.kind === "new" ? (
+      {mode.kind === "new" && !mode.copy ? (
         <EntryFormActions
           pending={pending}
           disabled={difference !== 0n}
@@ -763,7 +789,7 @@ export function VoucherForm({
       ) : (
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="submit" variant="primary" disabled={pending || difference !== 0n}>
-            {pending ? "登録中…" : "訂正を登録"}
+            {pending ? "登録中…" : mode.kind === "correct" ? "訂正を登録" : "登録する"}
           </Button>
         </div>
       )}

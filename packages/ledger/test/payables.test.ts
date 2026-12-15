@@ -357,6 +357,19 @@ describe("計上: 費用 / 未払金 (25 §4.1)", () => {
     expect(payableTaxCategoryCode("purchase_10", true)).toBe("purchase_10");
   });
 
+  it("credits the 2026 transition amount based on the date of receipt", () => {
+    for (const [invoiceDate, amount] of [
+      ["2026-09-30", 8_000n],
+      ["2026-10-01", 7_000n],
+    ] as const) {
+      const entry = buildPayableEntry(
+        registration({ invoiceDate, qualifiedInvoice: false }),
+        postingContext("tax_exclusive"),
+      );
+      expect(linesOf(entry, "acc_input_tax")[0]).toMatchObject({ amount });
+    }
+  });
+
   it("keeps one line per tax category and balances for any amounts", () => {
     const entry = buildPayableEntry(
       registration({

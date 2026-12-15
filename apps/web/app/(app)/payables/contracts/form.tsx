@@ -1,0 +1,294 @@
+"use client";
+
+import { servicePeriodEnd, parseCalendarDate } from "@niho-finance/ledger";
+import {
+  createContext,
+  useContext,
+  useId,
+  useState,
+  useTransition,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox, describedBy, FormField, Input, Select } from "@/components/ui/form";
+import type { ActionResult } from "@/lib/action-types";
+import { writeContract, type ContractOperation } from "./actions";
+
+export const feeLabels = {
+  none: "対象外（システム開発など）",
+  creative: "原稿・デザイン・講演など",
+  professional: "弁護士・税理士など",
+  judicial_scrivener: "司法書士など",
+  unknown: "確かめる",
+};
+export const compensationLabels = { monthly: "月額", delivery: "成果ごと", hourly: "時間単価" };
+
+export type Option = { id: string; label: string };
+export type ContractPartner = Option & {
+  closingDay: number;
+  dueMonths: number;
+  dueDay: number;
+  withholdingKind: string | null;
+};
+export type Conditions = {
+  work?: string;
+  rate?: string;
+  receiptDay?: number;
+  receiptPlace?: string | null;
+  inspectionRequired?: boolean;
+  inspectionCondition?: string | null;
+  closingDay?: number;
+  dueMonths?: number;
+  dueDay?: number;
+  feeKind?: string;
+};
+
+const DueDayError = createContext<string | undefined>(undefined);
+
+export function ContractForm({
+  id = "",
+  operation,
+  label,
+  children,
+  primary = false,
+}: {
+  id?: string;
+  operation: ContractOperation;
+  label: string;
+  children: ReactNode;
+  primary?: boolean;
+}) {
+  const [result, setResult] = useState<ActionResult | null>(null);
+  const [pending, startTransition] = useTransition();
+  const error = result?.ok === false ? result : null;
+  return (
+    <form
+      className="grid max-w-xl gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending) return;
+        const values = new FormData(event.currentTarget);
+        startTransition(async () => setResult(await writeContract(operation, id, values)));
+      }}
+    >
+      <DueDayError.Provider value={error?.fieldErrors.dueDay}>{children}</DueDayError.Provider>
+      {error && !error.fieldErrors.dueDay ? (
+        <p className="text-sm text-danger" role="alert">
+          {error.error}
+        </p>
+      ) : null}
+      {result?.ok ? (
+        <p className="text-sm text-success" role="status">
+          記録しました
+        </p>
+      ) : null}
+      <div>
+        <Button
+          type="submit"
+          disabled={pending}
+          variant={primary ? "primary" : "secondary"}
+          size="sm"
+        >
+          {pending ? "保存中…" : label}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function TextField({ label, ...props }: ComponentProps<typeof Input> & { label: string }) {
+  const id = useId();
+  const dueDayError = useContext(DueDayError);
+  const error = props.name === "dueDay" ? dueDayError : undefined;
+  return (
+    <FormField label={label} htmlFor={id} required={props.required} error={error}>
+      <Input id={id} {...describedBy(id, { error })} {...props} />
+    </FormField>
+  );
+}
+
+export function Choice({
+  label,
+  options,
+  placeholder,
+  ...props
+}: ComponentProps<typeof Select> & {
+  label: string;
+  options: readonly Option[];
+  placeholder?: string;
+}) {
+  const id = useId();
+  return (
+    <FormField label={label} htmlFor={id} required={props.required}>
+      <Select id={id} {...props}>
+        {placeholder === undefined ? null : <option value="">{placeholder}</option>}
+        {options.map(({ id, label }) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </Select>
+    </FormField>
+  );
+}
+
+export function ContractConditions({
+  values = {},
+  closed = false,
+}: {
+  values?: Conditions;
+  closed?: boolean;
+}) {
+  const dueDayError = useContext(DueDayError);
+  const content = (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <TextField
+        name="receiptDay"
+        label="受領する日"
+        type="number"
+        min={1}
+        max={31}
+        defaultValue={values.receiptDay ?? 31}
+      />
+      <TextField
+        name="receiptPlace"
+        label="受領の場所"
+        defaultValue={values.receiptPlace ?? ""}
+        maxLength={300}
+      />
+      <TextField
+        name="closingDay"
+        label="締め日"
+        type="number"
+        min={1}
+        max={31}
+        defaultValue={values.closingDay ?? 31}
+      />
+      <TextField
+        name="dueMonths"
+        label="締め日から何か月後に支払うか"
+        type="number"
+        min={0}
+        max={3}
+        defaultValue={values.dueMonths ?? 1}
+      />
+      <TextField
+        name="dueDay"
+        label="支払日（31 は月末）"
+        type="number"
+        min={1}
+        max={31}
+        defaultValue={values.dueDay ?? 31}
+      />
+      <Choice
+        name="feeKind"
+        label="源泉徴収の報酬区分"
+        defaultValue={values.feeKind ?? "none"}
+        options={Object.entries(feeLabels).map(([id, label]) => ({ id, label }))}
+      />
+      <Checkbox
+        name="inspectionRequired"
+        label="受領後に検査する"
+        defaultChecked={values.inspectionRequired}
+      />
+      <TextField
+        name="inspectionCondition"
+        label="検査を終える日の決め方"
+        defaultValue={values.inspectionCondition ?? ""}
+        maxLength={500}
+      />
+    </div>
+  );
+  return closed ? (
+    <details className="rounded-md border border-border p-3" open={dueDayError ? true : undefined}>
+      <summary className="cursor-pointer text-sm font-bold">そのほかの条件</summary>
+      <div className="mt-3">{content}</div>
+    </details>
+  ) : (
+    content
+  );
+}
+
+export function NewContractForm({
+  today,
+  partners,
+  documents,
+  renewal,
+}: {
+  today: string;
+  partners: ContractPartner[];
+  documents: Option[];
+  renewal?: { id: string; partnerId: string; beginsOn: string; terms: Conditions };
+}) {
+  const [partnerId, setPartnerId] = useState(renewal?.partnerId ?? "");
+  const [startsOn, setStartsOn] = useState(renewal?.beginsOn ?? `${today.slice(0, 7)}-01`);
+  const [endsOn, setEndsOn] = useState(servicePeriodEnd(parseCalendarDate(startsOn), 6) as string);
+  const partner = partners.find((item) => item.id === partnerId);
+  const terms = renewal?.terms ?? { ...partner, feeKind: partner?.withholdingKind ?? undefined };
+  return (
+    <ContractForm operation="create" label="契約を登録" primary>
+      {renewal ? <input name="renewedFromId" type="hidden" value={renewal.id} /> : null}
+      <Choice
+        name="partnerId"
+        label="取引先"
+        options={renewal ? partners.filter((item) => item.id === partnerId) : partners}
+        value={partnerId}
+        onChange={(event) => setPartnerId(event.target.value)}
+        placeholder="選んでください"
+        required
+      />
+      <TextField
+        name="work"
+        label="業務の内容"
+        defaultValue={terms.work}
+        maxLength={2000}
+        required
+      />
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <TextField
+          name="startsOn"
+          type="date"
+          label="開始日"
+          value={startsOn}
+          required
+          onChange={(event) => {
+            const date = event.target.value;
+            setStartsOn(date);
+            if (date) setEndsOn(servicePeriodEnd(parseCalendarDate(date), 6));
+          }}
+        />
+        <TextField
+          name="endsOn"
+          type="date"
+          label="終了日"
+          value={endsOn}
+          required
+          onChange={(event) => setEndsOn(event.target.value)}
+        />
+        <TextField
+          name="rate"
+          type="text"
+          inputMode="numeric"
+          label="報酬（円）"
+          defaultValue={terms.rate}
+          required
+        />
+        <Choice
+          name="compensationKind"
+          label="報酬の決め方"
+          defaultValue="monthly"
+          options={Object.entries(compensationLabels).map(([id, label]) => ({ id, label }))}
+        />
+      </div>
+      <Choice
+        name="contractDocumentId"
+        label="契約書の証憑"
+        options={documents}
+        placeholder="選んでください"
+        required
+      />
+      <ContractConditions key={partnerId} values={terms} closed />
+    </ContractForm>
+  );
+}

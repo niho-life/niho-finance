@@ -711,6 +711,7 @@ export interface VoucherLineInput {
   /** Blank → the entry's partner. */
   partnerId: string | null;
   description: string | null;
+  memoTagIds?: readonly string[];
   /**
    * The tax to keep instead of computing it: an unchanged row of a correction keeps the original
    * row's tax (11 §1), so that it still matches the 仮受・仮払 rows written with it.
@@ -771,7 +772,7 @@ export function buildVoucherEntry(
       segmentId: line.segmentId,
       partnerId: line.partnerId ?? input.partnerId,
       description: line.description,
-      memoTagIds: tags,
+      memoTagIds: [...new Set([...tags, ...(line.memoTagIds ?? [])])],
     };
   });
   problems.throwIfAny();

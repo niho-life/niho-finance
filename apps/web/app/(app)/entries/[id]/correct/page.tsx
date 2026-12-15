@@ -5,13 +5,14 @@ import {
   todayInJapan,
   VOUCHER_KINDS,
 } from "@niho-finance/db";
-import { displayDate, formatYen, type EntryKind } from "@niho-finance/ledger";
+import { displayDate, type EntryKind } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { entryNo } from "@/lib/format";
-import { VoucherForm, type VoucherDraft } from "../../_components/voucher-form";
+import { voucherDraft } from "../../_components/voucher-draft";
+import { VoucherForm } from "../../_components/voucher-form";
 
 export const metadata: Metadata = { title: "取引の訂正" };
 
@@ -32,39 +33,12 @@ export default async function CorrectEntryPage({ params }: PageProps<"/entries/[
     redirect(`/entries/${detail.id}?blocked=correct`);
   }
 
-  const includeIds = detail.lines.flatMap((line) => [
-    line.accountId,
-    line.taxCategoryCode,
-    ...(line.subAccountId ? [line.subAccountId] : []),
-    ...(line.segmentId ? [line.segmentId] : []),
-    ...(line.partnerId ? [line.partnerId] : []),
-    ...line.memoTags.map((tag) => tag.id),
-  ]);
-  const options = await loadEntryFormOptions(prisma, { includeIds });
   const kind: EntryKind = isCorrectionKind(detail.kind) ? detail.kind : "normal";
   const kinds = [...new Set<EntryKind>([...VOUCHER_KINDS, kind])];
-  // A closed date cannot take the new entry: it starts on the first open day (11 §6).
   const entryDate =
     detail.isLocked && detail.firstOpenDate ? detail.firstOpenDate : detail.entryDate;
-  const initial: VoucherDraft = {
-    kind,
-    entryDate,
-    description: detail.description,
-    partnerId: "",
-    memoTagIds: [...new Set(detail.lines.flatMap((line) => line.memoTags.map((tag) => tag.id)))],
-    lines: detail.lines.map((line) => ({
-      key: `line-${line.lineNo}`,
-      side: line.side,
-      accountId: line.accountId,
-      subAccountId: line.subAccountId ?? "",
-      amount: formatYen(line.amount),
-      taxCategoryCode: line.taxCategoryCode,
-      segmentId: line.segmentId ?? "",
-      partnerId: line.partnerId ?? "",
-      description: line.description ?? "",
-      edited: { taxCategoryCode: false, segmentId: false },
-    })),
-  };
+  const { initial, includeIds, original } = voucherDraft(detail, kind, entryDate);
+  const options = await loadEntryFormOptions(prisma, { includeIds });
 
   return (
     <>
@@ -86,17 +60,7 @@ export default async function CorrectEntryPage({ params }: PageProps<"/entries/[
           dateHelp: detail.isLocked
             ? `${entryNo(detail.no)} の日付（${displayDate(detail.entryDate)}）は締めているため、開いている最初の日付にしています`
             : null,
-          original: {
-            accountingMethod: detail.fiscalYear.accountingMethod,
-            rows: detail.lines.map((line) => ({
-              side: line.side,
-              accountId: line.accountId,
-              subAccountId: line.subAccountId ?? "",
-              amount: line.amount.toString(),
-              taxCategoryCode: line.taxCategoryCode,
-              taxAmount: line.taxAmount.toString(),
-            })),
-          },
+          original,
         }}
       />
     </>
