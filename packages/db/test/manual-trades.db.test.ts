@@ -16,6 +16,7 @@ import {
   postSimpleEntry,
   registerDocument,
   registerPayable,
+  updateDocument,
   toDbDate,
   voidJournalEntryWithOpenDate,
   type SimpleEntryFormInput,
@@ -299,6 +300,55 @@ describe.skipIf(!hasTestDatabase)("manual open trades", () => {
     expect(
       await db.auditLog.count({ where: { entityId: tradeId, entity: "manual_open_trade" } }),
     ).toBe(4);
+  });
+
+  it("serializes equivalent supplier numbers and checks a receipt reference against the open trade", async () => {
+    const results = await Promise.allSettled([
+      postSimpleEntry(db, expense({ externalNumber: "Ｎｏ． 架空－８３５" }), options),
+      postSimpleEntry(db, expense({ externalNumber: "#架空-835" }), options),
+    ]);
+    const recorded = results.find((row) => row.status === "fulfilled");
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    expect(results.find((row) => row.status === "rejected")).toMatchObject({
+      reason: { field: "externalNumber", relatedEntryId: recorded?.value.id },
+    });
+    const { document } = await registerDocument(
+      db,
+      {
+        storageKey: `documents/2079/05/${newId()}.pdf`,
+        sha256: randomBytes(32).toString("hex"),
+        mime: "application/pdf",
+        byteSize: 200,
+        originalName: "架空の領収書.pdf",
+        source: "upload",
+      },
+      options,
+    );
+    await updateDocument(
+      db,
+      { id: document.id, partnerId, evidenceNumber: "RECEIPT-835", evidenceReference: "架空-835" },
+      options,
+    );
+    const receipt = expense({
+      timing: "settled",
+      counterpart: `wallet:${walletId}`,
+      documentId: document.id,
+      amount: "1200",
+    });
+    await expect(postSimpleEntry(db, receipt, options)).rejects.toThrow("金額が違います");
+    const distinct = await postSimpleEntry(
+      db,
+      expense({ ...receipt, duplicateReason: "架空取引の別契約を照合済み" }),
+      options,
+    );
+    expect(
+      await db.auditLog.findFirst({
+        where: { entityId: distinct.id, action: "journal_entry.external_number" },
+      }),
+    ).toMatchObject({
+      actor: options.actor,
+      reason: "架空取引の別契約を照合済み",
+    });
   });
 
   it("serializes concurrent settlements and prevents using evidence for a second accrual", async () => {

@@ -1,5 +1,7 @@
 "use client";
 
+import { NumberedEvidenceFields } from "@/components/ui/numbered-evidence-fields";
+
 import type {
   EntryCandidates,
   EntryFormOptions,
@@ -79,6 +81,8 @@ import {
 type FlowType = "income" | "expense";
 
 interface Draft {
+  externalNumber: string;
+  duplicateReason: string;
   entryDate: string;
   description: string;
   /** `wallet:<id>` or `account:<id>` (11 §4.1). */
@@ -116,6 +120,8 @@ interface Edited {
 }
 
 const FIELDS = new Set([
+  "externalNumber",
+  "duplicateReason",
   "entryDate",
   "description",
   "counterpart",
@@ -361,6 +367,8 @@ export function SimpleEntryForm({
     withDefaults(
       {
         entryDate: initial?.entryDate ?? defaultEntryDate(today, options.fiscalYears),
+        externalNumber: "",
+        duplicateReason: "",
         description: initial?.description ?? "",
         counterpart:
           fixedWalletCounterpart ??
@@ -881,6 +889,8 @@ export function SimpleEntryForm({
               ...current,
               amount: "",
               description: "",
+              externalNumber: "",
+              duplicateReason: "",
               partnerId: "",
               accountId: "",
               taxCategoryCode: text.defaultTax,
@@ -1109,6 +1119,15 @@ export function SimpleEntryForm({
   );
   const descriptionField = (
     <>
+      {type === "expense" && guidedPayment?.kind !== "company" ? (
+        <NumberedEvidenceFields
+          id={id}
+          number={draft.externalNumber}
+          reason={draft.duplicateReason}
+          onChange={change}
+          error={error}
+        />
+      ) : null}
       <FormField
         label="摘要"
         htmlFor={`${id}-description`}
