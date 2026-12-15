@@ -1,6 +1,6 @@
 # 22. 給与と社会保険（Issue #20 の設計）
 
-役員報酬と、将来の社員 1 名の給与を毎月計算し、給与明細を出し、預り金と法定福利費の仕訳と納付の暦を作る。[03 法令対応](03-compliance.md) §7・[04 外部連携](04-integrations.md) §7・[02 会計処理の規則](02-accounting-rules.md) §4.6 の詳細。一次資料の URL と取込日は [`../research/payroll-sources.md`](../research/payroll-sources.md)。
+1 社・JPY・従業員 10 人までの運用を想定します。マルチテナントは対象外です。給与の必須機能は 2027-01-15 前後の本番反映を目標とします（[08](08-roadmap.md)）。役員報酬と従業員の給与を毎月計算し、給与明細を出し、預り金と法定福利費の仕訳と納付の暦を作る。[03 法令対応](03-compliance.md) §7・[04 外部連携](04-integrations.md) §7・[02 会計処理の規則](02-accounting-rules.md) §4.6 の詳細。一次資料の URL と取込日は [`../research/payroll-sources.md`](../research/payroll-sources.md)。
 
 2 段で作る。
 
