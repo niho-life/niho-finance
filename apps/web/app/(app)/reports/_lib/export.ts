@@ -150,6 +150,8 @@ async function outputOf(
 ): Promise<ReportOutput | null> {
   const segment = period.segmentId ? segmentName(source.segments, period.segmentId) : null;
   switch (tab) {
+    case "aging":
+      return null;
     case "balance-sheet":
     case "income-statement": {
       if (params.statementDisplay === "monthly") {

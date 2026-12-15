@@ -228,6 +228,12 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
             </span>
           ) : null}
         </div>
+        <Link
+          href={`/reports/aging?${new URLSearchParams({ partner: id })}`}
+          className="mb-2 inline-block text-[13px] font-bold underline"
+        >
+          取引先ごとの残高を見る
+        </Link>
         <Table label="今期の収益・費用・未入金・未払">
           <TableHead {...COLUMNS}>
             <Th>項目</Th>
