@@ -1,5 +1,6 @@
 import {
   activePayrollNoticeIds,
+  activeLaborNoticeIds,
   claimNotificationDelivery,
   expireUnconfirmedNotifications,
   finishNotificationDelivery,
@@ -18,6 +19,7 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   expense_rejected: "却下された申請",
   expense_paid: "支払済みの立替精算",
   payroll_published: "公開された給与資料",
+  labor_notice_issued: "交付された労働条件通知書",
   year_end_requested: "年末調整の入力依頼",
   comment_received: "帳簿へのコメント",
 };
@@ -33,9 +35,11 @@ export function notificationMessage(
       ? "/me/payslips"
       : kind === "year_end_requested"
         ? "/me/year-end"
-        : kind === "comment_received"
-          ? "/actions"
-          : "/me/expenses";
+        : kind === "labor_notice_issued"
+          ? "/me/payslips/terms"
+          : kind === "comment_received"
+            ? "/actions"
+            : "/me/expenses";
   const single = resources[0];
   const scoped = base === "/me/expenses" && count === 1 && single !== null && single !== undefined;
   const detail = scoped ? `/${encodeURIComponent(single)}` : "";
@@ -69,7 +73,9 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
             delivery.resourceIds,
             startedAt,
           )
-        : delivery.resourceIds;
+        : delivery.kind === "labor_notice_issued"
+          ? await activeLaborNoticeIds(prisma, delivery.recipientId, delivery.resourceIds)
+          : delivery.resourceIds;
     if (recipient && resources.length > 0) {
       const message = notificationMessage(delivery.kind, resources, appUrl);
       const result = await sendMail({ ...message, to: [recipient.email], trackDelivery: true });

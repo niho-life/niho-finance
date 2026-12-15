@@ -1938,34 +1938,51 @@ model Employee {
   officerTerms     OfficerTerms?
   officerRevisions OfficerPayRevision[]
 
-  payrollDeliveries PayrollDelivery[]
-  attendance        AttendanceSummary[]
-  attendanceAliases AttendanceAlias[]
-  absences          EmploymentAbsence[]
-  laborRoster       LaborRoster?
-  wagePeriods       WagePeriod[]
-  residentTaxYears  ResidentTaxYear[]
+  payrollDeliveries    PayrollDelivery[]
+  attendance           AttendanceSummary[]
+  attendanceAliases    AttendanceAlias[]
+  absences             EmploymentAbsence[]
+  laborRoster          LaborRoster?
+  wagePeriods          WagePeriod[]
+  laborNotices         LaborNotice[]
+  laborNoticeConsentAt DateTime?           @map("labor_notice_consent_at") @db.Timestamptz(6)
+  residentTaxYears     ResidentTaxYear[]
 
   @@map("employee")
 }
 
+model LaborNotice {
+  id         String    @id
+  employeeId String    @map("employee_id")
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  version    Int
+  encrypted  String
+  consentAt  DateTime? @map("consent_at") @db.Timestamptz(6)
+  issuedAt   DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+
+  @@unique([employeeId, version])
+  @@map("labor_notice")
+}
+
 model LaborRoster {
-  employeeId String @id @map("employee_id")
-  encrypted String
-  separationRequested Boolean @default(false) @map("separation_requested")
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employeeId          String   @id @map("employee_id")
+  encrypted           String
+  separationRequested Boolean  @default(false) @map("separation_requested")
+  employee            Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
   @@map("labor_roster")
 }
 
 model WagePeriod {
-  employeeId String @map("employee_id")
-  payMonth String @map("pay_month")
-  startsOn DateTime @map("starts_on") @db.Date
-  endsOn DateTime @map("ends_on") @db.Date
-  basisDays Int @map("basis_days")
-  basisMinutes Int? @map("basis_minutes")
-  workMinutes Int? @map("work_minutes")
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employeeId   String   @map("employee_id")
+  payMonth     String   @map("pay_month")
+  startsOn     DateTime @map("starts_on") @db.Date
+  endsOn       DateTime @map("ends_on") @db.Date
+  basisDays    Int      @map("basis_days")
+  basisMinutes Int?     @map("basis_minutes")
+  workMinutes  Int?     @map("work_minutes")
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
   @@id([employeeId, payMonth])
   @@map("wage_period")
 }
@@ -2633,6 +2650,7 @@ enum NotificationKind {
   expense_rejected
   expense_paid
   payroll_published
+  labor_notice_issued
   year_end_requested
   comment_received
 
