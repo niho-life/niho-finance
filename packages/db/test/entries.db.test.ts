@@ -782,12 +782,16 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
     const rollback = new Error("rollback voucher copy fixture");
     await expect(
       prisma.$transaction(async (tx) => {
-        await createFiscalYear(tx, {
-          no: 74,
-          startDate: "2026-09-01",
-          endDate: "2026-10-31",
-          tax: { consumptionTax: "general", accountingMethod: "tax_exclusive" },
-        });
+        // Payroll tests may already have created the shared 220th year.
+        const existingYear = await tx.fiscalYear.findFirst({ where: { no: 220 } });
+        if (!existingYear) {
+          await createFiscalYear(tx, {
+            no: 74,
+            startDate: "2026-09-01",
+            endDate: "2026-10-31",
+            tax: { consumptionTax: "general", accountingMethod: "tax_exclusive" },
+          });
+        }
         const source = await postSimpleEntry(
           tx,
           expense({
