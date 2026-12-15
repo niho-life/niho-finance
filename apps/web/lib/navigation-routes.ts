@@ -182,6 +182,7 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
           "cashflow",
           "journal",
           "ledger",
+          "aging",
         ]);
         result.pathname = `/reports/${allowed.has(report) ? report : "balance-sheet"}`;
         break;

@@ -1,6 +1,8 @@
 import {
   listMonthlyReviewItems,
   loadMonthlyReview,
+  loadAgingReport,
+  loadReportSource,
   loadMonthlyBookChecks,
   todayInJapan,
   type MonthlyReviewList,
@@ -13,6 +15,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { CLOSING_TABS } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { db } from "@/lib/data";
+import { agingHref } from "../../reports/_lib/aging-query";
 import { BookChecks } from "./book-checks";
 import { formatAmountDisplay, formatDate, formatMonth } from "@/lib/format";
 
@@ -58,6 +61,12 @@ export async function MonthlyReview({ params }: { params: Params }) {
   const [review, bookChecks] = await Promise.all([
     loadMonthlyReview(prisma, from, to, today),
     loadMonthlyBookChecks(prisma, from, to),
+  ]);
+  const asOf = to <= today ? to : today;
+  const agingSource = await loadReportSource(prisma);
+  const aging = await Promise.all([
+    loadAgingReport(prisma, agingSource, "receivable", asOf),
+    loadAgingReport(prisma, agingSource, "payable", asOf),
   ]);
   const detail =
     check && check !== "balances"
@@ -151,6 +160,16 @@ export async function MonthlyReview({ params }: { params: Params }) {
         )}
       </section>
       <BookChecks data={bookChecks} from={from} to={to} />
+      {aging
+        .filter(({ oldest }) => oldest > 0n)
+        .map(({ side, oldest }) => (
+          <p className="mt-2 text-sm" key={side}>
+            <Link className="font-bold underline" href={agingHref(side, asOf)}>
+              91日以上の{side === "receivable" ? "入金待ち" : "支払待ち"}を確認（
+              {formatAmountDisplay(oldest)} 円）
+            </Link>
+          </p>
+        ))}
       {check ? (
         <section className="mt-6" aria-labelledby="review-detail">
           <div className="mb-2 flex items-center justify-between gap-3">
