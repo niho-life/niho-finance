@@ -58,7 +58,13 @@ async function hires(db: Db) {
 }
 
 export async function loadInitialLaborFilings(db: Db) {
-  const [company, employees] = await Promise.all([getLaborInsuranceSettings(db), hires(db)]);
+  const [company, employees, calendar] = await Promise.all([
+    getLaborInsuranceSettings(db),
+    hires(db),
+    db.calendarItem.findMany({
+      where: { fiscalYearId: null, ruleKey: { startsWith: LABOR_INSURANCE_FILING_PREFIX } },
+    }),
+  ]);
   if (!company) return null;
   const establishedOn = employees[0]?.hiredOn ?? null;
   const employmentOn = employees.find((row) => row.employmentInsured)?.hiredOn ?? null;
@@ -79,15 +85,19 @@ export async function loadInitialLaborFilings(db: Db) {
 
   const filings = filingTypes.map((filing) => {
     const start = filing.key === "employment" ? employmentOn : establishedOn;
-    const completed = Boolean(
+    const registered = Boolean(
       company.laborInsuranceNumber ||
       (filing.key === "employment" && company.employmentOfficeNumber),
     );
+    const ruleKey = LABOR_INSURANCE_FILING_PREFIX + filing.key;
+    const completed =
+      registered || Boolean(calendar.find((row) => row.ruleKey === ruleKey)?.completedAt);
     return {
       ...filing,
-      ruleKey: LABOR_INSURANCE_FILING_PREFIX + filing.key,
+      ruleKey,
       dueDate: start ? addDays(start, filing.days) : null,
       completed,
+      registered,
     };
   });
   return {
@@ -113,10 +123,36 @@ export async function syncInitialLaborFilings(tx: Prisma.TransactionClient, acto
   });
   for (const filing of basis.filings) {
     const existing = rows.find((row) => row.ruleKey === filing.ruleKey);
-    if (existing?.completedAt) continue;
     const due = filing.dueDate;
-    if (!existing && (!due || filing.completed)) continue;
-    const completed = filing.completed || !due;
+    if (existing?.completedAt) {
+      if (!due || filing.registered) continue;
+      const completion = await tx.auditLog.findFirst({
+        where: { entity: "calendar_item", entityId: existing.id, action: "calendar_item.complete" },
+        orderBy: [{ at: "desc" }, { id: "desc" }],
+      });
+      if (completion?.reason !== "対象の入社日なし") continue;
+      const reopened = await tx.calendarItem.update({
+        where: { id: existing.id },
+        data: {
+          completedAt: null,
+          completedBy: null,
+          dueDate: toDbDate(due),
+          lastNotifiedOn: null,
+        },
+      });
+      await appendAuditLog(tx, {
+        actor,
+        entity: "calendar_item",
+        entityId: existing.id,
+        action: "calendar_item.reopen",
+        before: existing,
+        after: reopened,
+        reason: "対象の入社日を再登録",
+      });
+      continue;
+    }
+    if (!existing && (!due || filing.registered)) continue;
+    const completed = filing.registered || !due;
     if (existing && !completed && fromDbDate(existing.dueDate) === due) continue;
     const after = existing
       ? await tx.calendarItem.update({
@@ -146,7 +182,11 @@ export async function syncInitialLaborFilings(tx: Prisma.TransactionClient, acto
         : "calendar_item.create",
       before: existing,
       after,
-      reason: completed ? (filing.completed ? "事業所の保険番号を記録" : "対象の入社日なし") : null,
+      reason: completed
+        ? filing.registered
+          ? "事業所の保険番号を記録"
+          : "対象の入社日なし"
+        : null,
     });
   }
 }

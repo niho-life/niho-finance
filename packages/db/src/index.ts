@@ -1116,12 +1116,6 @@ export {
   saveFiscalYearInvoiceRegistration,
 } from "./consumption-tax-assessment";
 
-export {
-  getLaborInsuranceSettings,
-  saveLaborInsuranceSettings,
-  loadInitialLaborFilings,
-  LABOR_INSURANCE_FILING_PATH,
-} from "./labor-insurance";
 export * from "./payroll-absences";
 export {
   addDocumentMailAttachment,
@@ -1143,3 +1137,9 @@ export {
   readDocumentMailSchedule,
   scheduleDocumentMail,
 } from "./document-mail-schedules";
+export {
+  getLaborInsuranceSettings,
+  saveLaborInsuranceSettings,
+  loadInitialLaborFilings,
+  LABOR_INSURANCE_FILING_PATH,
+} from "./labor-insurance";
