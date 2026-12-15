@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { listExpenseItems, resolveExpenseItem, saveExpenseItem, submitExpenseClaim } from "../src";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
+import { createFiscalYear } from "./support/refs";
 
 describe.skipIf(!hasTestDatabase)("expense items", () => {
   it("boots standard items, posts using the expense rules and blocks disabled mappings", async () => {
@@ -14,12 +15,17 @@ describe.skipIf(!hasTestDatabase)("expense items", () => {
     if (!transit) throw new Error("default expense item is missing");
     const mapping = await resolveExpenseItem(db, transit.id);
     const segment = await db.segment.findUniqueOrThrow({ where: { code: "corporate" } });
-    const year = await db.fiscalYear.findFirstOrThrow();
+    await createFiscalYear(db, {
+      no: 300,
+      startDate: "2160-04-01",
+      endDate: "2161-03-31",
+      tax: { consumptionTax: "general", accountingMethod: "tax_inclusive" },
+    });
     const result = await submitExpenseClaim(
       db,
       {
         claimantId: claimant.id,
-        spentOn: year.endDate.toISOString().slice(0, 10),
+        spentOn: "2160-04-02",
         description: "架空の交通費",
         segmentId: segment.id,
         amount: "1100",
