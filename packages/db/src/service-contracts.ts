@@ -401,9 +401,10 @@ export async function recordContractNotice(
   id: string,
   input: ContractNoticeInput,
   actor: string,
+  today: CalendarDate = todayInJapan(),
 ) {
   const data = noticeInput.parse(input);
-  if (data.recordedOn > todayInJapan())
+  if (data.recordedOn > today)
     throw new SettingsError("実際に通知した日を入力してください", { field: "recordedOn" });
   if (
     data.kind === "exempt"

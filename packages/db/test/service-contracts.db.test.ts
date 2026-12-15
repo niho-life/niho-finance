@@ -26,8 +26,8 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
     const db = testPrisma();
     await createFiscalYear(db, {
       no: 23801,
-      startDate: "2026-09-01",
-      endDate: "2026-10-31",
+      startDate: "2031-09-01",
+      endDate: "2031-10-31",
       tax: { consumptionTax: "general", accountingMethod: "tax_exclusive" },
     });
     const partner = await db.partner.create({
@@ -39,7 +39,7 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
         await registerDocument(
           db,
           {
-            storageKey: `documents/2026/09/${newId()}.pdf`,
+            storageKey: `documents/2031/09/${newId()}.pdf`,
             originalName,
             kind,
             source: "upload",
@@ -56,8 +56,8 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
       partnerId: partner.id,
       contractDocumentId,
       work: "架空の誌面制作",
-      startsOn: "2026-09-01",
-      endsOn: "2027-02-28",
+      startsOn: "2031-09-01",
+      endsOn: "2032-02-29",
       rate: "110000",
       feeKind: "creative" as const,
       dueDay: 29,
@@ -69,12 +69,12 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
     const row = (await getServiceContract(db, id))!;
     expect(row.installments).toHaveLength(6);
     expect(row.installments[0]).toMatchObject({
-      plannedOn: "2026-09-30",
-      dueOn: "2026-10-29",
+      plannedOn: "2031-09-30",
+      dueOn: "2031-10-29",
       receivedOn: null,
     });
     expect(
-      (await loadActionCenter(db, "2027-01-15")).items.find(
+      (await loadActionCenter(db, "2032-01-15")).items.find(
         (item) => item.key === `service-contract:${id}`,
       )?.status,
     ).toBe("条件の明示が未記録");
@@ -83,13 +83,14 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
       id,
       {
         kind: "disclosure",
-        recordedOn: "2026-09-01",
+        recordedOn: "2031-09-01",
         method: "書面",
         documentId: contractDocumentId,
       },
       actor,
+      "2031-09-01",
     );
-    const actions = await loadActionCenter(db, "2027-01-28");
+    const actions = await loadActionCenter(db, "2032-01-28");
     expect(
       actions.items
         .filter((item) => item.href?.startsWith(`/payables/contracts/${id}`))
@@ -101,11 +102,12 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
       id,
       {
         kind: "notice",
-        recordedOn: "2026-10-01",
+        recordedOn: "2031-10-01",
         method: "電子メール",
         documentId: await evidence("架空予告.pdf", "other"),
       },
       actor,
+      "2031-10-01",
     );
     expect(
       (await listCalendarItems(db))
@@ -115,8 +117,8 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
 
     const bank = await createWallet(db, { name: "架空の契約支払口座", kind: "bank" }, { actor });
     for (const [index, receivedOn, expectedCredit] of [
-      [0, "2026-09-30", 8000n],
-      [1, "2026-10-01", 7000n],
+      [0, "2031-09-30", 3000n],
+      [1, "2031-10-01", 0n],
     ] as const) {
       const receipt = {
         documentId: await evidence(`架空請求書${index + 1}.pdf`),
@@ -148,18 +150,18 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
         include: { payableEntry: { include: { lines: { include: { account: true } } } } },
       });
       expect(
-        doc.payableEntry?.lines.find((line) => line.account.name === "仮払消費税")?.amount,
+        doc.payableEntry?.lines.find((line) => line.account.name === "仮払消費税")?.amount ?? 0n,
       ).toBe(expectedCredit);
       if (index === 0) {
         await payPayable(
           db,
           documentId,
-          { paidOn: "2026-10-01", walletId: bank.id, amount: "99790", walletTransactionId: "" },
+          { paidOn: "2031-10-01", walletId: bank.id, amount: "99790", walletTransactionId: "" },
           { actor },
         );
       }
     }
-    const report = await loadFeeReports(db, 2026);
+    const report = await loadFeeReports(db, 2031);
     expect(
       report.aggregation.payees.find((payee) => payee.partner.id === partner.id),
     ).toBeDefined();

@@ -22,7 +22,8 @@ export type ServiceFeeKind = (typeof SERVICE_FEE_KINDS)[number];
 function shiftedMonth(on: CalendarDate, months: number) {
   const { year, month } = dateParts(on);
   const next = year * 12 + month - 1 + months;
-  return { year: Math.floor(next / 12), month: (next % 12) + 1 };
+  const offset = next % 12;
+  return { year: (next - offset) / 12, month: offset + 1 };
 }
 
 function dayOf(year: number, month: number, day: number) {

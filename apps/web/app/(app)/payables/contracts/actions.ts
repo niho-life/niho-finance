@@ -16,7 +16,7 @@ import {
 } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { attempt, parseId } from "@/lib/action-result";
+import { attempt, formValues, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
@@ -41,14 +41,14 @@ export async function writeContract(
   if (denied) return denied;
   const prisma = getPrismaClient();
   const by = await actor();
-  const fields = Object.fromEntries(form);
+  const fields = formValues(form);
   const conditions = {
-    work: String(fields.work ?? ""),
+    work: fields.work ?? "",
     rate: fields.rate,
     receiptDay: fields.receiptDay,
-    receiptPlace: String(fields.receiptPlace ?? ""),
+    receiptPlace: fields.receiptPlace ?? "",
     inspectionRequired: fields.inspectionRequired === "on",
-    inspectionCondition: String(fields.inspectionCondition ?? ""),
+    inspectionCondition: fields.inspectionCondition ?? "",
     closingDay: fields.closingDay,
     dueMonths: fields.dueMonths,
     dueDay: fields.dueDay,
@@ -96,7 +96,7 @@ export async function writeContract(
           { actor: by },
         );
       case "cancel":
-        return cancelServiceContract(prisma, key, String(fields.reason ?? ""), by);
+        return cancelServiceContract(prisma, key, fields.reason ?? "", by);
       case "subject":
         return setPartnerSpecifiedContractor(
           prisma,
