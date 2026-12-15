@@ -2211,9 +2211,9 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       [1, 2, 3].map((index) =>
         issued({
           docType: "delivery",
-          issueDate: "2051-10-11",
+          issueDate: `2051-10-${10 + index}`,
           title: `合算の納品 ${index}`,
-          lines: [fixtureLine(0, { unitPrice: "20000" })],
+          lines: [fixtureLine(0, { unitPrice: "20000", date: "" })],
         }),
       ),
     );
@@ -2227,6 +2227,9 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     const detail = await getInvoiceDetail(prisma, first.draft.id, when);
     expect(detail?.consolidationSources.map(({ id }) => id)).toEqual(ids);
     expect(detail?.lines).toHaveLength(6);
+    expect(detail?.lines.filter((line) => line.kind === "amount").map((line) => line.date)).toEqual(
+      ["2051-10-11", "2051-10-12", "2051-10-13"],
+    );
     await expect(createConsolidatedInvoice(prisma, ids, when)).rejects.toThrow("請求書がある");
     const query = { type: "delivery", q: "合算の納品", today: when.today, page: 1 } as const;
     expect((await listSales(prisma, { ...query, queue: "billed" })).total).toBe(3);

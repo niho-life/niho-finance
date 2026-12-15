@@ -24,6 +24,7 @@ export interface DraftDocumentInput {
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
   deliveryDeadline?: string | null;
   deliveryPlace?: string | null;
+  supplierDetails?: InvoicePdfData["supplierDetails"];
   issuerContactName: string;
   lines: (
     | (InvoiceLineAmountInput & {
@@ -80,7 +81,9 @@ export function draftDocument(
             deliveryDeadline: input.deliveryDeadline || null,
             deliveryPlace: input.deliveryPlace || null,
           }
-        : null,
+        : input.docType === "payment_notice" && input.supplierDetails?.kind === "notice"
+          ? input.supplierDetails
+          : null,
     issuer: {
       name: options.issuer?.name ?? null,
       address: options.issuer?.address ?? null,

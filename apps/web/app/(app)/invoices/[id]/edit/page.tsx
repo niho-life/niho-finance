@@ -1,5 +1,6 @@
 import {
   canReviseQuote,
+  getInvoiceDetail,
   loadInvoiceDraftInput,
   loadInvoiceFormOptions,
   todayInJapan,
@@ -54,6 +55,10 @@ export default async function EditInvoicePage({
   });
   const typeLabel = INVOICE_DOC_TYPE_LABELS[source.docType];
   const revisionSource = revise ? source : source.revisionSource;
+  const supplierDetails =
+    source.docType === "payment_notice"
+      ? (await getInvoiceDetail(prisma, id, { today: todayInJapan() }))?.supplierDetails
+      : null;
   return (
     <>
       <PageHeader
@@ -73,6 +78,7 @@ export default async function EditInvoicePage({
         docType={source.docType}
         options={options}
         initial={values}
+        supplierDetails={supplierDetails ?? null}
         listQuery={listQuery}
       />
     </>
