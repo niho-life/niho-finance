@@ -40,7 +40,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
     ].flatMap((id) => (id ? [id] : []));
   });
   const options = await loadEntryFormOptions(prisma, { includeIds: referenced });
-  const narrowed = Boolean(filters.wallet || filters.q || filters.by);
+  const narrowed = Boolean(filters.wallet || filters.item || filters.q || filters.by);
   const listQuery = statementsQuery({ ...filters, page: page.page });
 
   const rows: ClientStatementRow[] = page.rows.map(
@@ -71,6 +71,14 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
         }
       />
       <FilterBar filters={filters} page={page} narrowed={narrowed} />
+      {filters.item ? (
+        <p className="mb-4 text-sm text-muted">
+          選択した明細を表示しています。{" "}
+          <a className="underline" href={statementsHref({ ...filters, item: null, page: 1 })}>
+            選択を解除
+          </a>
+        </p>
+      ) : null}
       <StatementsList
         key={listQuery}
         listQuery={listQuery}

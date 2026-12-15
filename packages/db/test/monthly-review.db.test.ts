@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import {
+  listMonthlyReviewItems,
+  loadMonthlyReview,
+  postSimpleEntry,
+  previewFiscalYearPeriod,
+  updateFiscalYearPeriod,
+} from "../src";
+import { toDbDate } from "../src/dates";
+import { newId } from "../src/ids";
+import { hasTestDatabase } from "./support/database";
+import { testPrisma } from "./support/prisma";
+import { createFiscalYear, seededRefs } from "./support/refs";
+
+describe.skipIf(!hasTestDatabase)("月次確認と会計期間", () => {
+  it("対象月と日付未入力の確認項目を同じ条件で集計する", async () => {
+    const rollback = new Error("rollback");
+    const prisma = testPrisma();
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          const from = "2800-06-01",
+            to = "2800-06-30",
+            today = "2800-07-01";
+          const baseline = await loadMonthlyReview(tx, from, to, today);
+          const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "cash" } });
+          const statementIds: string[] = [];
+          for (const date of ["2800-06-10", "2800-07-10"] as const) {
+            const id = newId();
+            await tx.walletTransaction.create({
+              data: {
+                id,
+                walletId: wallet.id,
+                txnDate: toDbDate(date),
+                amount: -1100n,
+                descriptionRaw: "架空の明細",
+                externalId: id,
+              },
+            });
+            statementIds.push(id);
+          }
+          const documentIds: string[] = [];
+          for (const date of ["2800-06-15", "2800-07-15", null] as const) {
+            const id = newId();
+            await tx.document.create({
+              data: {
+                id,
+                kind: "receipt",
+                source: "upload",
+                storageKey: id,
+                sha256: "a".repeat(64),
+                mime: "application/pdf",
+                byteSize: 1,
+                uploadedBy: "tester@example.com",
+                txnDate: date ? toDbDate(date) : null,
+              },
+            });
+            documentIds.push(id);
+          }
+          const waitId = newId();
+          await tx.expenseWait.create({
+            data: {
+              id: waitId,
+              requestId: waitId,
+              walletId: wallet.id,
+              spentOn: toDbDate("2800-06-20"),
+              amount: 1100n,
+              description: "架空の経費",
+              formData: {},
+              createdBy: "tester@example.com",
+            },
+          });
+          const review = await loadMonthlyReview(tx, from, to, today);
+          expect(review.statements).toBe(baseline.statements + 1);
+          expect(review.evidence).toBe(baseline.evidence + 2);
+          expect(review.waiting).toBe(baseline.waiting + 1);
+          const statements = await listMonthlyReviewItems(tx, "statements", from, to, 1);
+          expect(statements.rows.find((row) => row.id === statementIds[0])?.href).toBe(
+            `/actions/statements?wallet=${wallet.id}&item=${statementIds[0]}`,
+          );
+          expect(statements.rows.some((row) => row.id === statementIds[1])).toBe(false);
+          const evidence = await listMonthlyReviewItems(tx, "evidence", from, to, 1);
+          expect(evidence.rows.map((row) => row.id)).toEqual(
+            expect.arrayContaining([documentIds[0], documentIds[2]]),
+          );
+          expect(evidence.rows.some((row) => row.id === documentIds[1])).toBe(false);
+          const waiting = await listMonthlyReviewItems(tx, "waiting", from, to, 999);
+          expect(waiting.page).toBe(waiting.pageCount);
+          expect(waiting.rows.some((row) => row.id === waitId)).toBe(true);
+          throw rollback;
+        },
+        { timeout: 30_000 },
+      ),
+    ).rejects.toBe(rollback);
+  });
+
+  it("期間と決算月を監査付きで更新し、仕訳をまたぐ変更と締め済みの変更を拒否する", async () => {
+    const rollback = new Error("rollback");
+    const prisma = testPrisma();
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          const refs = await seededRefs(tx);
+          const year = await createFiscalYear(tx, {
+            no: 9901,
+            startDate: "2800-04-01",
+            endDate: "2801-03-31",
+          });
+          const input = { id: year.id, endDate: "2800-12-31" };
+          expect(await previewFiscalYearPeriod(tx, input)).toMatchObject({
+            endMonth: 12,
+            blockedReason: null,
+          });
+          await updateFiscalYearPeriod(tx, input, { actor: "tester@example.com" });
+          expect(await tx.company.findFirstOrThrow()).toMatchObject({ fiscalYearStartMonth: 1 });
+          expect(
+            await tx.auditLog.count({
+              where: { entityId: year.id, action: "fiscal_year.period_update" },
+            }),
+          ).toBe(1);
+          const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "cash" } });
+          await postSimpleEntry(
+            tx,
+            {
+              type: "expense",
+              entryDate: "2800-11-05",
+              description: "架空の経費",
+              counterpart: `wallet:${wallet.id}`,
+              accountId: refs.account("5360"),
+              amount: "1,100",
+              taxCategoryCode: "purchase_10",
+              segmentId: refs.segment("platform"),
+              partnerId: "",
+              memoTagIds: [],
+            },
+            { actor: "tester@example.com" },
+          );
+          const shorten = { id: year.id, endDate: "2800-10-31" };
+          expect(await previewFiscalYearPeriod(tx, shorten)).toMatchObject({ affectedEntries: 1 });
+          await expect(
+            updateFiscalYearPeriod(tx, shorten, { actor: "tester@example.com" }),
+          ).rejects.toThrow("変更範囲に仕訳があります");
+          await tx.fiscalYear.update({
+            where: { id: year.id },
+            data: { lockedThrough: toDbDate("2800-04-30") },
+          });
+          expect((await previewFiscalYearPeriod(tx, input)).blockedReason).toContain("締め");
+          await expect(
+            updateFiscalYearPeriod(tx, input, { actor: "tester@example.com" }),
+          ).rejects.toThrow("締め");
+          await tx.fiscalYear.update({ where: { id: year.id }, data: { lockedThrough: null } });
+          await createFiscalYear(tx, { no: 9902, startDate: "2801-01-01", endDate: "2801-12-31" });
+          expect((await previewFiscalYearPeriod(tx, input)).blockedReason).toContain("第 9902 期");
+          await expect(
+            updateFiscalYearPeriod(tx, input, { actor: "tester@example.com" }),
+          ).rejects.toThrow("第 9902 期");
+          throw rollback;
+        },
+        { timeout: 30_000 },
+      ),
+    ).rejects.toBe(rollback);
+  });
+});

@@ -365,6 +365,12 @@ export const fiscalYearUpdateSchema = z
   .transform(withAccountingMethod);
 export type FiscalYearUpdateInput = z.input<typeof fiscalYearUpdateSchema>;
 
+export const fiscalYearPeriodUpdateSchema = z.object({
+  id: idField("会計期間"),
+  endDate: requiredDate("終了日"),
+});
+export type FiscalYearPeriodUpdateInput = z.input<typeof fiscalYearPeriodUpdateSchema>;
+
 // ---------------------------------------------------------------------------
 // Accounts and sub-accounts (勘定科目・補助科目)
 // ---------------------------------------------------------------------------
@@ -1527,6 +1533,7 @@ export type StatementStatusFilter = (typeof STATEMENT_STATUS_FILTERS)[number];
 /** `/statements?wallet&status&q&by&page` (15 §3). */
 export const statementsFilterSchema = z.object({
   wallet: filterId,
+  item: filterId,
   status: lenient<StatementStatusFilter>(z.enum(STATEMENT_STATUS_FILTERS), "pending"),
   /** 摘要・振込人, partial match; digits and separators only → the amount (|金額|). */
   q: lenient<string | null>(z.string().trim().min(1).max(100), null),

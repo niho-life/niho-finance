@@ -229,7 +229,10 @@ export interface YearEndWalletRow {
   difference: Money | null;
 }
 
-async function loadWalletRows(db: Db, endDate: CalendarDate): Promise<YearEndWalletRow[]> {
+export async function listWalletBalanceRows(
+  db: Db,
+  endDate: CalendarDate,
+): Promise<YearEndWalletRow[]> {
   const wallets = await db.wallet.findMany({
     where: { isActive: true },
     include: { account: { select: { kind: true } } },
@@ -830,7 +833,7 @@ export async function loadYearEndChecklist(
       kind: { in: ["normal", "transfer", "opening"] },
     },
   });
-  const wallets = await loadWalletRows(db, period.endDate);
+  const wallets = await listWalletBalanceRows(db, period.endDate);
   const depreciation = await loadDepreciationRows(db, year);
   const deferred = await loadDeferredRows(db, year);
   const accruals = await loadAccruals(db, year, next);

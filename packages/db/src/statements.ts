@@ -1761,6 +1761,7 @@ export async function listWalletTransactions(
   const status = filters.status ?? "pending";
   const and: Prisma.WalletTransactionWhereInput[] = [{ status }];
   if (filters.wallet) and.push({ walletId: filters.wallet });
+  if (filters.item) and.push({ id: filters.item });
   if (filters.by === "rule" && status !== "pending") and.push({ autoPosted: true });
   if (filters.q) {
     const amount = amountQuery(filters.q);

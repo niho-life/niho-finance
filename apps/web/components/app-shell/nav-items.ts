@@ -113,8 +113,9 @@ export const MORE_GROUPS: readonly MoreGroup[] = [
     key: "closing",
     label: "月次・決算",
     items: [
+      { label: "月次確認", href: "/closing?tab=review", summary: "締める前の確認" },
       { label: "期限", href: "/closing?tab=deadlines", summary: "申告・届出・納付" },
-      { label: "月次・決算", href: "/closing?tab=monthly", summary: "月次確認と決算整理" },
+      { label: "決算", href: "/closing?tab=year-end", summary: "決算整理と締め" },
     ],
   },
 ];

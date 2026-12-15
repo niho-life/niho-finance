@@ -118,6 +118,20 @@ body.notes-on .pin{display:inline-grid}
 .big{font-size:32px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .big small{font-size:15px;font-weight:500;margin-left:2px}
 .acct{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-top:1px solid var(--border);font-size:14px}
+.review-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--border)}
+.review-row .desc{flex:1;min-width:160px}
+.review-row small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.review-row button,.review-link{border:0;background:none;color:var(--text);font-weight:600;text-decoration:underline;cursor:pointer;font-size:13px}
+.closing-tabs .chip[aria-pressed="true"]{background:var(--track);color:var(--text);border-color:var(--text)}
+.mock-year-steps{padding:0;list-style:none;counter-reset:year-step;margin:16px 0}
+.mock-year-steps li{counter-increment:year-step;position:relative;padding:14px 0 14px 36px;border-bottom:1px solid var(--border)}
+.mock-year-steps li::before{content:counter(year-step);position:absolute;left:0;top:14px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--track);color:var(--muted);font-size:12px;font-weight:700}
+.mock-year-steps small{display:block;color:var(--muted);font-size:13px;margin-top:3px}
+.mock-year-steps .tag{margin-left:8px;font-size:11px;vertical-align:middle}
+.period-sheet{position:fixed;inset:0 0 0 auto;margin:0 0 0 auto;width:min(400px,100%);height:100%;max-height:100%;border:0;border-left:1px solid var(--border);padding:24px;background:#fff;color:var(--text)}
+.period-sheet::backdrop{background:rgba(0,0,0,.25)}
+.period-sheet label{display:block;margin:18px 0 6px;font-weight:600}
+.period-sheet input,.period-sheet select{width:100%;height:38px;border:1px solid var(--border-2);border-radius:8px;padding:0 10px;background:#fff}
 .todo a{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid var(--border);text-decoration:none;cursor:pointer;font-size:14px}
 .todo a:first-child{border-top:0}
 .todo a:hover{background:var(--surface-2)}
@@ -144,6 +158,7 @@ body.notes-on .pin{display:inline-grid}
 .seg button[aria-pressed="true"]{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600}
 
 /* ---------- expense form ---------- */
+#mock-exp-fields[hidden],#mock-pay-choose[hidden],#mock-wallet-field[hidden]{display:none!important}
 .exp{display:grid;grid-template-columns:minmax(260px,.8fr) minmax(0,1.2fr);gap:24px;align-items:start}
 .receipt-pane{position:sticky;top:72px}
 .paper{background:#fff;border:1px solid var(--border);border-radius:10px;padding:22px 22px 26px;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
@@ -160,7 +175,7 @@ body.notes-on .pin{display:inline-grid}
 .inp.amt{text-align:right;font-variant-numeric:tabular-nums;font-size:17px;font-weight:600}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .read{font-size:11.5px;color:var(--primary-ink);background:var(--primary-soft);border-radius:8px;padding:1px 7px;font-weight:500}
-.paygrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.paygrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .pay{border:1px solid var(--border-2);border-radius:10px;background:#fff;padding:10px 10px 9px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;min-height:74px}
 .pay:hover{background:var(--surface-2)}
 .pay .pt{font-weight:600;font-size:13.5px;line-height:1.35}
@@ -224,7 +239,8 @@ details.more[open] summary::before{transform:rotate(90deg)}
 .filters select.inp{padding-right:28px}
 
 /* ---------- invoice form ---------- */
-.inv{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.65fr);gap:24px;align-items:start}
+.inv{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start}
+.inv .pv[hidden],.inv form[hidden]{display:none!important}
 .lines{width:100%;border-collapse:collapse;font-size:14px}
 .lines th{font-size:12.5px;color:var(--muted);font-weight:500;text-align:left;padding:6px 6px;border-bottom:1px solid var(--border)}
 .lines td{padding:6px 4px;border-bottom:1px solid var(--border)}
@@ -260,7 +276,7 @@ details.more[open] summary::before{transform:rotate(90deg)}
 @media (max-width:1440px){
   body.notes-on .app{grid-template-columns:232px minmax(0,1fr)}
   body.notes-on .notes{position:fixed;right:12px;top:60px;width:300px;height:auto;max-height:calc(100vh - 80px);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-2);z-index:40}
-  .paygrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .paygrid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 </style>
 </head>
@@ -296,6 +312,7 @@ details.more[open] summary::before{transform:rotate(90deg)}
   <button data-go="sales">売上・請求</button>
   <button data-go="invoice">請求書の作成</button>
   <button data-go="payables">経費・支払</button>
+  <button data-go="closing">月次・決算</button>
   <button data-go="mobile">スマホ</button>
   <span class="sp"></span>
   <label><input type="checkbox" id="notesToggle"> 変更点を表示</label>
@@ -304,7 +321,7 @@ details.more[open] summary::before{transform:rotate(90deg)}
 <div class="app">
   <!-- ================= side nav ================= -->
   <aside class="side">
-    <div class="brand"><div class="logo">N</div><div><div class="t">NIHO finance</div><div class="s">NIHO株式会社 · 第1期</div></div></div>
+    <div class="brand"><div class="logo">N</div><div><div class="t">NIHO finance</div><div class="s">架空株式会社 · 第1期</div></div></div>
     <div style="position:relative">
       <button class="record-btn" id="recordBtn" aria-haspopup="menu" aria-expanded="false" style="width:calc(100% - 8px)"><svg class="ico"><use href="#i-plus"/></svg>記録する <i class="pin" style="margin-left:4px">1</i></button>
       <div class="menu" id="recordMenu" role="menu">
@@ -326,7 +343,7 @@ details.more[open] summary::before{transform:rotate(90deg)}
       <a><svg><use href="#i-pay"/></svg>給与</a>
       <hr>
       <a><svg><use href="#i-book"/></svg>帳簿</a>
-      <a><svg><use href="#i-cal"/></svg>月次・決算</a>
+      <a data-go="closing"><svg><use href="#i-cal"/></svg>月次・決算</a>
       <i class="pin" style="margin:6px 10px">2</i>
     </nav>
     <nav class="nav foot" aria-label="設定"><a><svg><use href="#i-set"/></svg>設定</a></nav>
@@ -413,14 +430,13 @@ details.more[open] summary::before{transform:rotate(90deg)}
     <!-- ===== EXPENSE ===== -->
     <section class="screen" data-screen="expense">
       <div class="ph">
-        <div><span class="back" data-go="home">‹ ホーム</span><h1 id="expTitle">経費を記録</h1></div>
-        <div class="acts"><div class="seg" role="group" aria-label="種類"><button aria-pressed="true" data-kind="expense">経費</button><button aria-pressed="false" data-kind="income">売上・収入</button><button aria-pressed="false">振替</button><button aria-pressed="false">伝票</button></div></div>
+        <div><h1 id="expTitle">経費を記録</h1></div>
       </div>
       <div class="exp">
         <div class="receipt-pane">
           <div class="paper" aria-label="領収書の原本（架空）">
             <div class="h">領収書</div>
-            <div class="r"><span>NIHO株式会社 様</span><span>2027/01/12</span></div>
+            <div class="r"><span>架空株式会社 様</span><span>2027/01/12</span></div>
             <hr>
             <div class="r"><span>コピー用紙 A4</span><span>1,800</span></div>
             <div class="r"><span>クリアファイル 10枚</span><span>1,200</span></div>
@@ -437,16 +453,18 @@ details.more[open] summary::before{transform:rotate(90deg)}
         </div>
 
         <form class="exp-form" onsubmit="return false">
-          <div class="fld">
-            <div class="lb">何で払った？ <i class="pin">1</i><i class="pin">2</i></div>
+          <div class="fld" id="mock-pay-choose">
+            <div class="lb">何で払いましたか？ <i class="pin">1</i><i class="pin">2</i></div>
             <div class="paygrid" role="radiogroup" aria-label="何で払った">
-              <button type="button" class="pay" data-pay="company" aria-pressed="false"><span class="pt">会社の口座・カード</span><span class="pd">明細と組みます</span></button>
-              <button type="button" class="pay" data-pay="cash" aria-pressed="false"><span class="pt">現金</span><span class="pd">会社の現金から</span></button>
-              <button type="button" class="pay" data-pay="officer" aria-pressed="true"><span class="pt">自分のお金</span><span class="pd">役員の立替</span></button>
-              <button type="button" class="pay" data-pay="staff" aria-pressed="false"><span class="pt">社員の立替</span><span class="pd">後で精算します</span></button>
-              <button type="button" class="pay" data-pay="unpaid" aria-pressed="false"><span class="pt">まだ払っていない</span><span class="pd">請求書・後払い</span></button>
+              <button type="button" class="pay" data-pay="company" aria-pressed="false"><span class="pt">会社の口座・カード</span><span class="pd">明細と照合して記録します</span></button>
+              <button type="button" class="pay" data-pay="cash" aria-pressed="false"><span class="pt">現金</span><span class="pd">現金から支払った経費です</span></button>
+              <button type="button" class="pay" data-pay="officer" aria-pressed="false"><span class="pt">役員が自分のお金で払った</span><span class="pd">役員立替として記録します</span></button>
+              <button type="button" class="pay" data-pay="staff" aria-pressed="false"><span class="pt">従業員が立て替えた</span><span class="pd">立替精算として未払で記録します</span></button>
+              <button type="button" class="pay" data-pay="unpaid" aria-pressed="false"><span class="pt">まだ払っていない</span><span class="pd">支払予定として記録します</span></button>
             </div>
           </div>
+          <div id="mock-pay-selected" hidden style="display:none"></div>
+          <div id="mock-exp-fields" hidden>
 
           <div class="cond" id="condCompany" hidden>
             <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><span class="small muted">口座</span><select class="inp" style="height:34px;width:auto"><option>サンプルカード</option><option>普通預金（サンプル銀行）</option></select><i class="pin">6</i></div>
@@ -460,48 +478,47 @@ details.more[open] summary::before{transform:rotate(90deg)}
             <div class="row2"><div><div class="small muted" style="margin-bottom:4px">支払期日</div><input class="inp" value="2027/01/31"></div><div class="small muted" style="align-self:end">支払予定に入り、期日の 7 日前からホームのやることに出ます。</div></div>
           </div>
 
-          <div class="row2">
-            <div class="fld"><label>日付 <span class="read">読み取り</span></label><input class="inp" value="2027/01/12"></div>
-            <div class="fld"><label>金額（税込・円） <span class="read">読み取り</span></label><input class="inp amt" id="amt" value="3,300" inputmode="numeric"></div>
-          </div>
-          <div class="fld"><label>支払先 <span class="read">読み取り</span></label><input class="inp" value="サンプル文具店"><span class="help">取引先に登録されていない名前は、記録と一緒に登録します</span></div>
+          <div class="fld"><label>日付 <span class="read">読み取り</span></label><input class="inp" value="2027/01/12"></div>
+          <div class="fld" id="mock-wallet-field"><label>支払元</label><input class="inp" id="mock-wallet" readonly></div>
+          <div class="fld"><label>取引先 <span class="read">読み取り</span></label><input class="inp" value="サンプル文具店"><span class="help">取引先に登録されていない名前は、記録と一緒に登録します</span></div>
 
           <div class="fld">
-            <label for="acctInput">何に使った？ <i class="pin">3</i></label>
+            <label for="acctInput">科目 <i class="pin">3</i></label>
             <div class="combo">
               <input class="inp" id="acctInput" value="消耗品費" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="acctList">
               <div class="list" id="acctList" role="listbox"></div>
             </div>
             <div class="chips" id="recentAccts" style="margin-top:2px"></div>
           </div>
-          <div class="fld"><label>メモ <span class="read">読み取り</span></label><input class="inp" value="コピー用紙・クリアファイル"></div>
-          <div class="fld">
-            <div class="lb">事業</div>
-            <div class="chips" role="radiogroup" id="segChips">
-              <button type="button" class="chip" aria-pressed="false">プラットフォーム</button>
-              <button type="button" class="chip" aria-pressed="false">鎌倉</button>
-              <button type="button" class="chip" aria-pressed="false">受託</button>
-              <button type="button" class="chip" aria-pressed="true">共通</button>
-            </div>
-          </div>
-
+          <div class="fld"><label>金額（税込・円） <span class="read">読み取り</span></label><input class="inp amt" id="amt" value="3,300" inputmode="numeric"></div>
+          <div class="fld"><label>摘要 <span class="read">読み取り</span></label><input class="inp" value="コピー用紙・クリアファイル"></div>
           <details class="more">
-            <summary>詳細（税区分・内訳・仕訳） <i class="pin">4</i></summary>
+            <summary>詳細（税区分・内訳・控除・仕訳プレビュー） <i class="pin">4</i></summary>
             <div class="row2" style="margin-top:12px">
               <div class="fld"><label>税区分</label><select class="inp"><option>課税仕入 10%（科目と登録番号から自動）</option><option>課税仕入 10%（インボイスなし）</option><option>課税仕入 8%（軽減）</option><option>非課税仕入</option><option>不課税仕入</option></select></div>
               <div class="fld"><label>内訳</label><button type="button" class="btn" style="height:40px">内訳を追加</button></div>
+            </div>
+            <div class="fld"><div class="lb">事業</div>
+              <div class="chips" role="radiogroup" id="segChips">
+                <button type="button" class="chip" aria-pressed="false">プラットフォーム</button>
+                <button type="button" class="chip" aria-pressed="false">サンプル拠点</button>
+                <button type="button" class="chip" aria-pressed="false">受託</button>
+                <button type="button" class="chip" aria-pressed="true">共通</button>
+              </div>
             </div>
             <table class="t jr" aria-label="仕訳のプレビュー">
               <thead><tr><th>借方</th><th class="num">金額</th><th>貸方</th><th class="num">金額</th></tr></thead>
               <tbody><tr><td id="jrDr">消耗品費</td><td class="num jrAmt">3,300</td><td id="jrCr">役員立替（役員借入金）</td><td class="num jrAmt">3,300</td></tr></tbody>
             </table>
           </details>
+          <div class="fld" style="margin-top:16px"><div class="lb">証憑</div><div style="display:flex;gap:8px"><button type="button" class="btn sm">撮影</button><button type="button" class="btn sm">証憑を追加</button></div></div>
 
           <div class="sticky-foot">
             <div class="sum" id="expSum"><b>3,300円</b> を <b>消耗品費</b> として、<b>役員の立替</b>で記録します</div>
             <span class="sp"></span>
             <button type="button" class="btn" id="expNext">記録して次へ</button>
             <button type="button" class="btn primary" id="expSave">経費を記録</button>
+          </div>
           </div>
         </form>
       </div>
@@ -688,20 +705,25 @@ details.more[open] summary::before{transform:rotate(90deg)}
     <section class="screen" data-screen="invoice">
       <div class="ph">
         <div><span class="back" data-go="sales">‹ 売上・請求</span><h1>請求書の作成</h1></div>
-        <div class="acts"><div class="seg"><button aria-pressed="true">請求書</button><button aria-pressed="false">見積書</button><button aria-pressed="false">納品書</button><button aria-pressed="false">領収書</button></div></div>
+        <div class="acts"><div class="seg"><button aria-pressed="true">請求書</button><button aria-pressed="false">見積書</button><button aria-pressed="false">納品書</button></div></div>
       </div>
+      <div class="seg" role="group" aria-label="作成画面の表示" style="margin-bottom:16px"><button type="button" id="invEdit" aria-pressed="true">入力</button><button type="button" id="invPreview" aria-pressed="false">仕上がり</button></div>
       <div class="inv">
         <form onsubmit="return false">
+          <h2 style="font-size:16px">基本情報</h2>
           <div class="row2">
             <div class="fld"><label>取引先 <span class="muted small" style="font-weight:400">必須</span> <i class="pin">1</i></label>
               <input class="inp" value="サンプル商事株式会社" id="invTo"><span class="help">名前で探す。ない名前は「＋ 新しい取引先」でその場で登録</span></div>
-            <div class="fld"><label>担当者</label><input class="inp" value="経理ご担当 様"></div>
+            <div class="fld"><label>担当者名（任意）</label><input class="inp" value="経理ご担当"></div>
           </div>
+          <div class="fld"><label>敬称</label><select class="inp"><option>御中</option><option>様</option><option>なし</option></select></div>
           <div class="fld"><label>件名</label><input class="inp" value="2月分 運営支援" id="invSubj"></div>
           <div class="row2">
             <div class="fld"><label>発行日</label><input class="inp" value="2027/01/14"></div>
             <div class="fld"><label>支払期限</label><input class="inp" value="2027/02/28"></div>
           </div>
+          <div class="fld"><label>お支払方法（書類に記載）</label><select class="inp"><option>記載しない</option><option>銀行振込</option><option>口座振替</option><option>カード</option></select><span class="help">支払いを実行する設定ではありません。</span></div>
+          <div class="fld"><label>自社担当（任意）</label><input class="inp"></div>
           <div class="fld">
             <div class="lb">明細 <span class="muted small" style="font-weight:400">単価は税抜</span> <i class="pin">2</i></div>
             <table class="lines" id="lines">
@@ -711,6 +733,7 @@ details.more[open] summary::before{transform:rotate(90deg)}
             <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn sm" id="addLine">＋ 行を追加</button><button type="button" class="btn sm ghost">＋ 値引き</button></div>
           </div>
           <div class="fld"><label>備考</label><textarea class="inp" style="height:72px;padding:10px 12px">お振込手数料はご負担ください。</textarea><span class="help">書類に印字します</span></div>
+          <div class="fld"><label>社内メモ</label><textarea class="inp" style="height:72px;padding:10px 12px"></textarea><span class="help">社内での確認用です。PDF・メール・顧客向け画面には表示しません。</span></div>
           <details class="more"><summary>会計の設定（科目・事業）</summary><div class="row2" style="margin-top:12px"><div class="fld"><label>売上の科目</label><select class="inp"><option>売上高 受託開発</option><option>売上高 プラットフォーム</option></select></div><div class="fld"><label>事業</label><select class="inp"><option>受託</option><option>プラットフォーム</option></select></div></div></details>
           <div class="sticky-foot">
             <div class="sum">合計（税込）<b id="invTotal">0円</b> <span class="muted small" id="invTax"></span> <i class="pin">3</i></div>
@@ -719,12 +742,12 @@ details.more[open] summary::before{transform:rotate(90deg)}
             <button type="button" class="btn primary">発行内容を確認</button>
           </div>
         </form>
-        <div class="pv">
+          <div class="pv" hidden>
           <div class="sheet" aria-label="書類のプレビュー">
             <h3>請求書</h3>
             <div style="display:flex;justify-content:space-between;align-items:flex-start">
               <div><div class="to" id="pvTo">サンプル商事株式会社 御中</div><div>件名 <span id="pvSubj"></span></div></div>
-              <div style="text-align:right;line-height:1.7">番号 発行時に確定<br>発行日 2027/01/14<br>支払期限 2027/02/28<br><b>NIHO株式会社</b></div>
+              <div style="text-align:right;line-height:1.7">番号 発行時に確定<br>発行日 2027/01/14<br>支払期限 2027/02/28<br><b>架空株式会社</b></div>
             </div>
             <div class="tot"><span>ご請求金額</span><span id="pvTotal">0円</span></div>
             <table><thead><tr><th>品名</th><th style="text-align:right">数量</th><th style="text-align:right">単価</th><th style="text-align:right">金額</th></tr></thead><tbody id="pvLines"></tbody></table>
@@ -780,6 +803,66 @@ details.more[open] summary::before{transform:rotate(90deg)}
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- ===== MONTHLY REVIEW ===== -->
+    <section class="screen" data-screen="closing">
+      <div class="chips closing-tabs" style="margin-bottom:16px" aria-label="月次・決算の種類">
+        <button class="chip" data-close-tab="review" aria-pressed="true">月次確認</button>
+        <button class="chip" data-close-tab="deadlines" aria-pressed="false">期限</button>
+        <button class="chip" data-close-tab="year-end" aria-pressed="false">決算</button>
+      </div>
+      <div data-close-panel="review">
+        <div class="ph">
+          <div><h1>月次確認 <span class="meta">2027年1月</span></h1></div>
+          <div class="acts"><label for="mock-month">対象月</label><input id="mock-month" type="month" value="2027-01"><button class="btn sm">表示</button></div>
+        </div>
+        <h2 style="font-size:16px;margin:0 0 12px">締める前の確認</h2>
+        <div class="review-row"><div class="desc"><b>未処理の明細</b><small>対象月の明細</small></div><b class="num">3 件</b><button data-review-check="statements">確認する ›</button></div>
+        <div class="review-row"><div class="desc"><b>確認が必要な証憑</b><small>対象月と日付未入力の証憑</small></div><b class="num">2 件</b><button data-review-check="evidence">確認する ›</button></div>
+        <div class="review-row"><div class="desc"><b>明細待ちの経費</b><small>明細との照合待ち</small></div><b class="num">1 件</b><button data-review-check="waiting">確認する ›</button></div>
+        <div class="review-row"><div class="desc"><b>口座残高の確認</b><small>月末の仕訳と明細の残高</small></div><b class="num">1 件</b><button data-review-check="balances">確認する ›</button></div>
+        <div class="review-row" style="border-bottom:1px solid var(--border)"><div class="desc"><b>期限超過</b><small>月末までに期限を過ぎたもの</small></div><b class="num">1 件</b><button data-close-tab="deadlines">確認する ›</button></div>
+        <div id="mock-review-detail" hidden style="margin-top:20px"></div>
+        <div style="margin-top:20px;border-top:1px solid var(--border);padding:16px 0">
+          <h2 style="font-size:16px;margin:0">参考：入金待ち</h2>
+          <p class="muted" style="font-size:13px">現在 4 件。通常の入金待ちは締めの確認項目に含めません。</p>
+          <button class="review-link" data-go="sales">入金待ちを開く</button>
+        </div>
+        <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:16px"><button class="btn" data-go="period">会計期間を開く</button></div>
+      </div>
+      <div data-close-panel="deadlines" hidden>
+        <div class="ph"><h1>期限 <span class="meta">未完了 1 件・期限切れ 1 件</span></h1></div>
+        <div class="review-row"><div class="desc"><b>架空の届出</b><small>2027/01/10</small></div><span class="tag bad">期限超過</span><button class="btn sm">完了にする</button></div>
+      </div>
+      <div data-close-panel="year-end" hidden>
+        <div class="ph"><h1>決算 <span class="meta">第1期 · 進行中</span></h1></div>
+        <p class="muted small">2026/04/01 – 2027/03/31</p>
+        <div class="card" style="padding:14px 16px;margin:12px 0">期末を過ぎました。上から確かめて、決算整理を始めます。</div>
+        <ol class="mock-year-steps" aria-label="第1期の決算の項目">
+          <li><b>未処理の明細</b><span class="tag warn">未完了</span><small>期末日までの未処理の明細 3 件を片付けます</small></li>
+          <li><b>未紐づけの証憑</b><span class="tag">完了</span><small>要対応の証憑はありません</small></li>
+          <li><b>残高の照合</b><span class="tag warn">未完了</span><small>口座 1 件の期末の残高を確かめます</small></li>
+          <li><b>減価償却・繰延資産</b><span class="tag">完了</span><small>当期に償却する資産はありません</small></li>
+          <li><b>前払・未払</b><span class="tag warn">未完了</span><small>登録 0 件。該当がなくても確かめて「確認した」を押します</small></li>
+          <li><b>消費税</b><span class="tag">対象外</span><small>免税の期のため不要</small></li>
+          <li><b>法人税等</b><span class="tag warn">未完了</span><small>概算を確認します</small></li>
+          <li><b>締め</b><span class="tag warn">未完了</span><small>決算振替を登録して締めます</small></li>
+          <li><b>決算書</b><span class="tag warn">未完了</span><small>計算書類を確認します</small></li>
+          <li><b>書き出し</b><span class="tag warn">未完了</span><small>決算書と申告用データを書き出します</small></li>
+        </ol>
+      </div>
+    </section>
+    <section class="screen" data-screen="period">
+      <div class="ph"><h1>会計期間</h1></div>
+      <div class="review-row"><div class="desc"><b>第 1 期</b><small>2026/04/01 – 2027/03/31</small></div><span class="tag">進行中</span><button class="btn sm" id="mock-period-open">期間を編集</button></div>
+      <dialog class="period-sheet" id="mock-period-sheet">
+        <h2>第 1 期の期間を編集</h2><p class="muted">2026/04/01 – 2027/03/31</p>
+        <label for="mock-end-month">決算月</label><select id="mock-end-month"></select>
+        <label for="mock-end-date">終了日</label><input id="mock-end-date" type="date" value="2027-03-31">
+        <div id="mock-period-preview" hidden style="margin-top:20px;border-top:1px solid var(--border);padding-top:12px"></div>
+        <div style="position:absolute;bottom:20px;right:20px;display:flex;gap:8px"><button class="btn" id="mock-period-close">キャンセル</button><button class="btn primary" id="mock-period-confirm">変更を確認</button></div>
+      </dialog>
     </section>
 
     <!-- ===== MOBILE ===== -->
@@ -902,6 +985,16 @@ const NOTES = {
       ["支払方法の列で見分ける", "会社の口座・カード / 現金 / 役員の立替 / 社員の立替 / 未払。", "受領 PDF からの支払予定（#119）もここに着く"]
     ]
   },
+  closing: {
+    t: "月次・決算",
+    lead: "締める前に確認する項目を対象月でまとめる。",
+    items: [["月次確認・期限・決算", "入金待ちは参考として分ける。", "いま: 期限と決算が別の入口"]]
+  },
+  period: {
+    t: "会計期間",
+    lead: "終了日と決算月を一緒に変更する。",
+    items: [["変更前に影響を確認", "締めた期や仕訳が期間外になる変更はできない。", "設定 › 会計期間"]]
+  },
   mobile: {
     t: "スマホ",
     lead: "スマホの仕事は「残高を見る」「要対応を片付ける」「レシートを撮る」の 3 つのまま。",
@@ -916,14 +1009,58 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 let current = "home";
 
+function closeTab(tab) {
+  $$("[data-close-tab]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.closeTab === tab)));
+  $$("[data-close-panel]").forEach(p => p.hidden = p.dataset.closePanel !== tab);
+}
+$$("[data-close-tab]").forEach(b => b.addEventListener("click", () => closeTab(b.dataset.closeTab)));
+const reviewExamples = {
+  statements: ["未処理の明細", "サンプル銀行 · 2027/01/12", "1,200 円"],
+  evidence: ["確認が必要な証憑", "架空カフェ · 2027/01/10", "1,200 円"],
+  waiting: ["明細待ちの経費", "架空クラウド · 2027/01/09", "1,650 円"],
+  balances: ["サンプル銀行", "仕訳 100,000 円 · 明細 100,660 円", "差額 660 円"]
+};
+$$("[data-review-check]").forEach(b => b.addEventListener("click", () => {
+  const [title, detail, amount] = reviewExamples[b.dataset.reviewCheck];
+  const panel = $("#mock-review-detail");
+  panel.hidden = false;
+  panel.innerHTML = `<div class="ph" style="justify-content:space-between"><h2 style="font-size:16px">${title}</h2><button class="review-link" id="mock-detail-close">閉じる</button></div><div class="review-row"><div class="desc"><b>${detail}</b></div><span class="num">${amount}</span></div>`;
+  $("#mock-detail-close").onclick = () => panel.hidden = true;
+}));
+const periodDialog = $("#mock-period-sheet"), periodMonth = $("#mock-end-month"), periodDate = $("#mock-end-date");
+periodMonth.innerHTML = Array.from({length: 12}, (_, i) => `<option value="${i + 1}">${i + 1} 月</option>`).join("");
+periodMonth.value = "3";
+$("#mock-period-open").onclick = () => periodDialog.showModal();
+$("#mock-period-close").onclick = () => periodDialog.close();
+function resetPeriodPreview() {
+  $("#mock-period-preview").hidden = true;
+  $("#mock-period-confirm").textContent = "変更を確認";
+}
+periodMonth.onchange = () => {
+  const month = Number(periodMonth.value), year = month < 4 ? 2027 : 2026;
+  const day = new Date(year, month, 0).getDate();
+  periodDate.value = `${year}-${String(month).padStart(2, "0")}-${day}`;
+  resetPeriodPreview();
+};
+periodDate.onchange = () => { periodMonth.value = String(Number(periodDate.value.slice(5, 7))); resetPeriodPreview(); };
+$("#mock-period-confirm").onclick = () => {
+  const preview = $("#mock-period-preview");
+  if (!preview.hidden) { periodDialog.close(); toast("期間を変更しました", null); return; }
+  preview.hidden = false;
+  preview.textContent = `終了日 2027/03/31 → ${periodDate.value.replaceAll("-", "/")} ・決算月 3 月 → ${periodMonth.value} 月。変更範囲の仕訳：0 件。`;
+  $("#mock-period-confirm").textContent = "変更を保存";
+};
+
 function go(name, opts = {}) {
   current = name;
   $$(".screen").forEach(s => s.classList.toggle("on", s.dataset.screen === name));
   $$(".mockbar [data-go]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.go === name)));
-  const navKey = { home: "home", inbox: "inbox", sales: "sales", invoice: "sales", expense: null, payables: "payables", mobile: null }[name];
+  const navKey = { home: "home", inbox: "inbox", sales: "sales", invoice: "sales", expense: null, payables: "payables", closing: "closing", period: null, mobile: null }[name];
   $$(".nav a").forEach(a => { if (a.dataset.go === navKey) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  if (name === "expense") setKind(opts.kind || "expense");
+  if (name === "expense") { setKind(opts.kind || "expense"); payStep(false); }
+  if (name === "invoice") invoiceView(false);
   if (name === "inbox") applyFilter(opts.filter || "all");
+  if (name === "closing") { closeTab("review"); $("#mock-review-detail").hidden = true; }
   renderNotes();
   closeMenu();
   window.scrollTo(0, 0);
@@ -973,9 +1110,24 @@ const PAY = {
   cash: { cr: "現金", label: "現金", btn: "経費を記録", msg: "経費を記録しました" },
   officer: { cr: "役員立替（役員借入金）", label: "役員の立替", btn: "経費を記録", msg: "経費を記録しました" },
   staff: { cr: "未払金（立替精算 · 山田 花子）", label: "山田 花子さんの立替", btn: "立替を記録", msg: "立替を記録しました" },
-  unpaid: { cr: "未払金（サンプル文具店）", label: "後払い（期日 2027/01/31）", btn: "支払予定に入れる", msg: "支払予定に入れました" }
+  unpaid: { cr: "未払金（サンプル文具店）", label: "後払い（期日 2027/01/31）", btn: "登録して支払を開く", msg: "支払予定に入れました" }
 };
 let pay = "officer";
+const payTitles = { company: "会社の口座・カード", cash: "現金", officer: "役員が自分のお金で払った", staff: "従業員が立て替えた", unpaid: "まだ払っていない" };
+function payStep(selected) {
+  $("#mock-pay-choose").hidden = selected;
+  $("#mock-exp-fields").hidden = !selected;
+  const summary = $("#mock-pay-selected");
+  summary.hidden = !selected;
+  summary.style.display = selected ? "flex" : "none";
+  summary.innerHTML = selected ? `<h2 style="font-size:16px;margin:0">${payTitles[pay]}</h2><button type="button" class="btn sm ghost">支払方法を選び直す</button>` : "";
+  if (selected) summary.querySelector("button").onclick = () => payStep(false);
+  summary.style.alignItems = "center";
+  summary.style.justifyContent = "space-between";
+  summary.style.marginBottom = "16px";
+  $("#mock-wallet-field").hidden = pay !== "cash" && pay !== "officer";
+  $("#mock-wallet").value = pay === "cash" ? "現金" : "役員立替（役員借入金 / 役員立替）";
+}
 const acctInput = $("#acctInput"), acctList = $("#acctList");
 function renderRecent() {
   $("#recentAccts").innerHTML = RECENT.map(a => `<button type="button" class="chip" aria-pressed="${a === acctInput.value}">${a}</button>`).join("");
@@ -996,7 +1148,7 @@ acctInput.addEventListener("blur", () => setTimeout(() => acctList.classList.rem
 $("#recentAccts").addEventListener("click", e => { const c = e.target.closest(".chip"); if (c) pick(c.textContent); });
 function pick(v) { acctInput.value = v; acctList.classList.remove("open"); renderRecent(); updateExp(); }
 
-$$(".pay").forEach(b => b.addEventListener("click", () => { pay = b.dataset.pay; $$(".pay").forEach(x => x.setAttribute("aria-pressed", String(x === b))); updateExp(); }));
+$$(".pay").forEach(b => b.addEventListener("click", () => { pay = b.dataset.pay; $$(".pay").forEach(x => x.setAttribute("aria-pressed", String(x === b))); updateExp(); payStep(true); }));
 $$("#segChips .chip").forEach(c => c.addEventListener("click", () => $$("#segChips .chip").forEach(x => x.setAttribute("aria-pressed", String(x === c)))));
 $("#amt").addEventListener("input", updateExp);
 
@@ -1021,7 +1173,7 @@ function updateExp() {
   $("#expSum").innerHTML = `<b>${fmt(a)}円</b> を <b>${acct}</b> として、<b>${p.label}</b>で記録します`;
   $("#expSave").textContent = p.btn;
 }
-renderRecent(); updateExp();
+renderRecent(); updateExp(); payStep(false);
 
 /* toast */
 let undoFn = null, toastTimer = null;
@@ -1122,6 +1274,14 @@ $("#lines").addEventListener("change", e => { if (e.target.dataset.k === "rate")
 $("#lines").addEventListener("click", e => { const d = e.target.closest("[data-del]"); if (d) { lines.splice(+d.dataset.del, 1); renderLines(); } });
 $("#addLine").addEventListener("click", () => { lines.push({ name: "", qty: 1, unit: "", price: 0, rate: 10 }); renderLines(); $$("#lines tbody tr").pop().querySelector("input").focus(); });
 $("#invTo").addEventListener("input", calcInv); $("#invSubj").addEventListener("input", calcInv);
+function invoiceView(preview) {
+  $(".inv form").hidden = preview;
+  $(".inv .pv").hidden = !preview;
+  $("#invEdit").setAttribute("aria-pressed", String(!preview));
+  $("#invPreview").setAttribute("aria-pressed", String(preview));
+}
+$("#invEdit").onclick = () => invoiceView(false);
+$("#invPreview").onclick = () => invoiceView(true);
 renderLines();
 
 renderNotes();

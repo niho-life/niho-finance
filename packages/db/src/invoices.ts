@@ -880,6 +880,10 @@ export function countOverdueReceivableInvoices(db: Db, today: CalendarDate) {
   return db.invoice.count({ where: receivableInvoiceWhere(today, "late") });
 }
 
+export function countOpenReceivableInvoices(db: Db, today: CalendarDate) {
+  return db.invoice.count({ where: receivableInvoiceWhere(today, "open") });
+}
+
 export function countUnsentInvoices(db: Db) {
   return db.invoice.count({ where: invoicesWhere({ type: "all", status: "unsent" }) });
 }

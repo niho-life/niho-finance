@@ -37,6 +37,7 @@ import {
   type StepMode,
 } from "./_components/depreciation-step";
 import { Band, Facts, Note } from "./_components/parts";
+import { MonthlyReview } from "./_components/monthly-review";
 import {
   AccrualsDetails,
   AdjustingEntries,
@@ -59,6 +60,7 @@ export const metadata: Metadata = { title: "決算" };
 function YearSelect({ years, current }: { years: readonly ClosingYearOption[]; current: number }) {
   return (
     <form method="get" action="/closing" className="flex items-center gap-2">
+      <input type="hidden" name="tab" value="year-end" />
       <AutoSubmitSelect
         name="year"
         aria-label="会計期間"
@@ -138,13 +140,16 @@ function Waiting({ children }: { children: ReactNode }) {
 
 /** 決算 (16 §3): the checklist of 第 n 期, its state and the transitions. */
 export default async function ClosingPage({ searchParams }: PageProps<"/closing">) {
-  const query = closingQuerySchema.parse(await searchParams);
+  const params = await searchParams;
+  const tab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+  if (tab !== "year-end" && tab !== "monthly") return <MonthlyReview params={params} />;
+  const query = closingQuerySchema.parse(params);
   const prisma = await db();
   const found = await findClosingYear(prisma, query.year);
   if (!found) {
     return (
       <>
-        <SectionTabs section="closing" current="monthly" />
+        <SectionTabs section="closing" current="year-end" />
         <PageHeader title="決算" />
         <EmptyState
           title="会計期間がありません"
@@ -407,7 +412,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
 
   return (
     <>
-      <SectionTabs section="closing" current="monthly" />
+      <SectionTabs section="closing" current="year-end" />
       <PageHeader
         title="決算"
         meta={`第 ${year.no} 期 · ${FISCAL_YEAR_STATUS_LABELS[year.status]}`}

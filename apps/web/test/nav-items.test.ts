@@ -163,7 +163,13 @@ describe("navigation URL compatibility", () => {
     );
     expect(legacyNavigationTarget(url("/expenses"))).toBeNull();
     expect(legacyNavigationTarget(url("/expenses?queue=due&period=all"))).toBeNull();
-    expect(legacyNavigationTarget(url("/closing"))?.searchParams.get("tab")).toBe("monthly");
+    expect(legacyNavigationTarget(url("/closing"))?.searchParams.get("tab")).toBe("review");
+    expect(legacyNavigationTarget(url("/closing?year=2"))?.searchParams.get("tab")).toBe(
+      "year-end",
+    );
+    expect(legacyNavigationTarget(url("/closing?tab=monthly"))?.searchParams.get("tab")).toBe(
+      "year-end",
+    );
   });
 
   it("internally rewrites canonical screens to existing content without changing the URL", () => {
