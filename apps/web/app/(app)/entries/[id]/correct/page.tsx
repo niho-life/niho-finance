@@ -11,6 +11,7 @@ import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { entryNo } from "@/lib/format";
+import { entryHref, reportReturnHref } from "../../../reports/_lib/links";
 import { voucherDraft } from "../../_components/voucher-draft";
 import { VoucherForm } from "../../_components/voucher-form";
 
@@ -24,13 +25,18 @@ function isCorrectionKind(kind: EntryKind): kind is (typeof CORRECTION_KINDS)[nu
  * 訂正 (11 §6): the 伝票 form filled with the original. Registering voids the original (a reversal)
  * and posts the new entry in one transaction. Not for voided entries, reversals or closed years.
  */
-export default async function CorrectEntryPage({ params }: PageProps<"/entries/[id]/correct">) {
-  const { id } = await params;
+export default async function CorrectEntryPage({
+  params,
+  searchParams,
+}: PageProps<"/entries/[id]/correct">) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const reportReturn = reportReturnHref(query.reportReturn);
   const prisma = await db();
   const detail = await getJournalEntryDetail(prisma, id);
   if (!detail) notFound();
   if (detail.blockedReason !== null || detail.reversalDate === null) {
-    redirect(`/entries/${detail.id}?blocked=correct`);
+    const href = entryHref(detail.id, reportReturn);
+    redirect(`${href}${reportReturn ? "&" : "?"}blocked=correct`);
   }
 
   const kind: EntryKind = isCorrectionKind(detail.kind) ? detail.kind : "normal";
@@ -45,13 +51,14 @@ export default async function CorrectEntryPage({ params }: PageProps<"/entries/[
       <PageHeader
         title={`${entryNo(detail.no)} の訂正`}
         meta={detail.description}
-        back={{ href: `/entries/${detail.id}`, label: entryNo(detail.no) }}
+        back={{ href: entryHref(detail.id, reportReturn), label: entryNo(detail.no) }}
       />
       <VoucherForm
         options={options}
         today={todayInJapan()}
         initial={initial}
         kinds={kinds}
+        reportReturn={reportReturn}
         mode={{
           kind: "correct",
           entryId: detail.id,

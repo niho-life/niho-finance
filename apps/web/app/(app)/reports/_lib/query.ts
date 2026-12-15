@@ -17,6 +17,7 @@ import {
   type BreakdownSort,
   type BreakdownTop,
   type JournalStatusFilter,
+  type JournalFilters,
   type ReportPeriod,
   type ReportQuery,
   type ReportSource,
@@ -24,6 +25,7 @@ import {
 } from "@niho-finance/reports";
 import { cache } from "react";
 import { db } from "@/lib/data";
+import { journalFilters } from "./journal-query";
 import type { ExportFormat, ReportTab } from "./tabs";
 
 /** What `searchParams` of a page (or `URLSearchParams` of a route) gives. */
@@ -51,6 +53,7 @@ export interface ReportParams {
   page: number;
   /** 仕訳帳: すべて / 登録済みだけ. */
   status: JournalStatusFilter;
+  journal: JournalFilters;
   /** 総勘定元帳: the account and, optionally, one of its sub-accounts. */
   account: string | null;
   sub: string | null;
@@ -131,6 +134,7 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
     },
     page: positiveInteger(first(raw.page)) ?? 1,
     status: isJournalStatusFilter(status) ? status : "all",
+    journal: journalFilters(raw, source, accountId),
     account: accountId,
     sub: subAccountId,
     partner:
@@ -194,9 +198,9 @@ export function breakdownLinkParams(
 }
 
 /** The book and today, read once per request (the frame and the page share it). */
-export const loadReports = cache(async () => {
+export const loadReports = cache(async (evidence = false, evidenceCandidates = false) => {
   const prisma = await db();
-  const source = await loadReportSource(prisma);
+  const source = await loadReportSource(prisma, { evidence, evidenceCandidates });
   return { prisma, source, today: todayInJapan() };
 });
 
