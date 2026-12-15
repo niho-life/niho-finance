@@ -33,13 +33,13 @@ export function RetirementCertificate({
     ["就職年月日", details.from],
     ["退職年月日", details.leftOn],
     ["摘要", [details.disability ? "障害退職" : "", details.history].filter(Boolean).join("\n")],
-    ["支払者・所在地", [details.payer, details.payerAddress].filter(Boolean).join("　")],
+    ["支払者・所在地", [details.payer, details.payerAddress].filter(Boolean).join("\u3000")],
   ];
   return (
     <ReportDocument
       title="退職所得の源泉徴収票・特別徴収票"
       company={details.payer}
-      periodLabel={`${year}年分　受給者交付用`}
+      periodLabel={`${year}年分\u3000受給者交付用`}
     >
       <PdfTable>
         {fields.map(([label, value]) => (

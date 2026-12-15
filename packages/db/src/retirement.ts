@@ -86,11 +86,11 @@ async function retirementDraft(db: Db, employeeId: string, raw: unknown) {
   if (
     reviewed &&
     (!history ||
-      deduction == null ||
-      taxable == null ||
-      (declared && incomeTax == null) ||
-      municipalTax == null ||
-      prefecturalTax == null)
+      deduction === null ||
+      taxable === null ||
+      (declared && incomeTax === null) ||
+      municipalTax === null ||
+      prefecturalTax === null)
   )
     throw new SettingsError(
       "過去の退職手当等の内訳・確認内容と、確認した控除額・課税額・税額を入力してください",
