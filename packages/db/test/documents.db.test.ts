@@ -159,27 +159,27 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
 
   it("keeps the retention date provisional until the deadline and tax loss are set", async () => {
     const ownYear = await createFiscalYear(prisma, {
-      no: 61,
-      startDate: "2042-04-01",
-      endDate: "2043-03-31",
+      no: 9201,
+      startDate: "2231-04-01",
+      endDate: "2232-03-31",
     });
-    const date = "2042-04-15";
+    const date = "2231-04-15";
     const retention = async () => evidenceRetention(date, await listDocumentRetentionYears(prisma));
-    expect(await retention()).toEqual({ date: "2053-05-31", estimated: true });
+    expect(await retention()).toEqual({ date: "2242-05-31", estimated: true });
     await saveDocumentRetentionYear(
       prisma,
       ownYear.id,
-      { filingDueDate: "2043-06-30", taxLoss: "no" },
+      { filingDueDate: "2232-06-30", taxLoss: "no" },
       actor,
     );
-    expect(await retention()).toEqual({ date: "2050-06-30", estimated: false });
+    expect(await retention()).toEqual({ date: "2239-06-30", estimated: false });
     await saveDocumentRetentionYear(
       prisma,
       ownYear.id,
-      { filingDueDate: "2043-06-30", taxLoss: "yes" },
+      { filingDueDate: "2232-06-30", taxLoss: "yes" },
       actor,
     );
-    expect(await retention()).toEqual({ date: "2053-06-30", estimated: false });
+    expect(await retention()).toEqual({ date: "2242-06-30", estimated: false });
     expect(await actionsOf(ownYear.id)).toEqual([
       "document.retention.update",
       "document.retention.update",
