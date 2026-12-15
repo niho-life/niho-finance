@@ -50,7 +50,7 @@ S1 → S2 → S3 と S4 は並行可 → S5 → S6 と S7 は並行可 → S8。
 | --- | --- |
 | 給与と社会保険 | 役員報酬・給与の計算（源泉・社会保険・住民税）、給与明細、納付の仕訳、年末調整と法定調書の元データ |
 | 経費精算と複数ユーザー | 従業員の本人画面と立替精算、上長 1 人の承認、経理による支払、通知、税理士の閲覧 |
-| 申告の補助 | 第 2 期以降の自力申告に向け、別表四・五（一）の申告調整の下書き [#242](https://github.com/niho-life/niho-finance/issues/242)、eLTAX に転記する課税標準と均等割 [#243](https://github.com/niho-life/niho-finance/issues/243)、法人事業概況説明書の元データ [#244](https://github.com/niho-life/niho-finance/issues/244) を整備（[03 §4.2](03-compliance.md)） |
+| 申告の補助 | 第 2 期以降の自力申告に向け、別表四・五（一）の申告調整の下書き [#242](https://github.com/niho-life/niho-finance/issues/242)、eLTAX の課税標準と均等割 [#243](https://github.com/niho-life/niho-finance/issues/243)、法人事業概況説明書の元データ [#244](https://github.com/niho-life/niho-finance/issues/244) を整備。月次・決算 › 決算の「申告に入力する値」と「書き出す」にまとめる（[17 §13](17-financial-statements.md)） |
 
 ## 5. NIHO アプリ側で要る変更
 
