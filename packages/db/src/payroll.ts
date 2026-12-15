@@ -329,9 +329,9 @@ async function ensureLeaveFilings(
   employee: EmployeeRecord,
   actor: string,
 ): Promise<LeaveFilingRow[]> {
-  if (employee.leftOn === null) return [];
   await lockSettings(tx, "payroll");
   await syncSeparationReminder(tx, employee, actor);
+  if (employee.leftOn === null) return [];
   const rows: LeaveFilingRow[] = [];
   for (const slot of leaveFilingSlots({
     employeeId: employee.id,

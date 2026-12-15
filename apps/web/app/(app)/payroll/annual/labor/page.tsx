@@ -185,7 +185,7 @@ export default async function LaborRegistersPage({
                             {row.type} {row.month}
                           </strong>
                           <span className="block text-xs text-muted">
-                            {row.type === "給与"
+                            {row.kind === "monthly"
                               ? dates(row.from, row.through)
                               : displayDate(row.date)}
                           </span>
@@ -200,7 +200,7 @@ export default async function LaborRegistersPage({
                           {formatYenDisplay(row.net)}
                         </Td>
                         <Td sm="full">
-                          {row.type === "給与" ? (
+                          {row.kind === "monthly" ? (
                             <LaborEditor
                               id={employee.id}
                               month={row.month}
