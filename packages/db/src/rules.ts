@@ -581,6 +581,10 @@ async function findRuleSuggestions(db: Db, options: RuleSuggestionOptions) {
       select: {
         id: true,
         walletId: true,
+        externalId: true,
+        category: true,
+        raw: true,
+        journalEntryId: true,
         wallet: { select: { name: true, accountId: true, subAccountId: true } },
         txnDate: true,
         amount: true,
@@ -619,6 +623,9 @@ async function findRuleSuggestions(db: Db, options: RuleSuggestionOptions) {
     loadActiveRules(db),
     db.wallet.findMany({ select: { accountId: true } }),
   ]);
+  const hints = rules.some((rule) => rule.match.nihoAppCategory)
+    ? (await loadNihoAppStatementInfo(db, rows)).hints
+    : null;
   const walletAccounts = new Set(wallets.map(({ accountId }) => accountId));
   const referenceKey = reference ? descriptionKey(reference.descriptionRaw) : null;
   const referenceSign = reference ? statementDirection(reference.amount) : null;
@@ -660,6 +667,7 @@ async function findRuleSuggestions(db: Db, options: RuleSuggestionOptions) {
     return [
       {
         ...row,
+        nihoAppCategory: hints?.get(row.id)?.categoryKey,
         settledAt: row.settledAt,
         txnDate: fromDbDate(row.txnDate),
         accountId: recorded?.account.id ?? null,
