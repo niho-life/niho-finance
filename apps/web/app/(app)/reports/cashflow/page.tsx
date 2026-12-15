@@ -12,7 +12,12 @@ import { NoFiscalYear } from "../_components/empty";
 import { MonthlyCashflowTable } from "../_components/monthly-cashflow-table";
 import { Note, SectionHeading } from "../_components/notices";
 import { ReportsFrame } from "../_components/reports-frame";
-import { cashflowNoteText, cashflowPeriodLabel, negativeWarning } from "../_lib/cashflow-text";
+import {
+  CASHFLOW_BASIS_NOTE,
+  cashflowNoteText,
+  cashflowPeriodLabel,
+  negativeWarning,
+} from "../_lib/cashflow-text";
 import { loadCashflowReport } from "../_lib/load-cashflow-report";
 import { loadReports, parseReportParams, resolvePeriodOrNull } from "../_lib/query";
 
