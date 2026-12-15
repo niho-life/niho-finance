@@ -17,6 +17,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
+import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatDateTime } from "@/lib/format";
 import { manualTradeHref } from "../../_manual-trades/view";
@@ -24,6 +25,7 @@ import { EntryDocuments } from "../../documents/_components/entry-documents";
 import { EntryHistory } from "../_components/entry-history";
 import { EntryLinesTable } from "../_components/entry-lines-table";
 import { listHref } from "../_components/list-query";
+import { canCopyEntry, recordCopyHref } from "../_components/record-copy";
 import { VoidEntryButton } from "../_components/void-entry-button";
 
 export const metadata: Metadata = { title: "取引の詳細" };
@@ -151,7 +153,10 @@ export default async function EntryDetailPage({
     detail.sourceKind === "recurring"
       ? await describeRecurringSource(prisma, detail.sourceId)
       : null;
-  const canChange = detail.blockedReason === null && detail.reversalDate !== null;
+  const user = await currentUser();
+  const canWrite =
+    user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
+  const canChange = canWrite && detail.blockedReason === null && detail.reversalDate !== null;
   const meta = [
     formatDate(detail.entryDate),
     ENTRY_KIND_LABELS[detail.kind],
@@ -166,17 +171,26 @@ export default async function EntryDetailPage({
         meta={meta}
         back={{ href: listHref(query.list), label: "取引" }}
         actions={
-          canChange && detail.reversalDate ? (
+          canWrite ? (
             <>
-              <ButtonLink href={`/entries/${detail.id}/correct`} size="sm">
-                訂正
-              </ButtonLink>
-              <VoidEntryButton
-                entryId={detail.id}
-                no={detail.no}
-                reversalDate={detail.reversalDate}
-                lockedThrough={detail.isLocked ? detail.fiscalYear.lockedThrough : null}
-              />
+              {canCopyEntry(detail.kind) ? (
+                <ButtonLink href={recordCopyHref(detail.id)} size="sm" variant="ghost">
+                  コピーして記録
+                </ButtonLink>
+              ) : null}
+              {canChange && detail.reversalDate ? (
+                <>
+                  <ButtonLink href={`/entries/${detail.id}/correct`} size="sm">
+                    訂正
+                  </ButtonLink>
+                  <VoidEntryButton
+                    entryId={detail.id}
+                    no={detail.no}
+                    reversalDate={detail.reversalDate}
+                    lockedThrough={detail.isLocked ? detail.fiscalYear.lockedThrough : null}
+                  />
+                </>
+              ) : null}
             </>
           ) : undefined
         }
