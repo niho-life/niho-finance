@@ -1,4 +1,5 @@
 import type { ReportPeriod, ReportSource } from "@niho-finance/reports";
+import { loadCompanyFeatures } from "@/lib/data";
 import type { ReactNode } from "react";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { buttonClass } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { ReportTabs } from "./report-tabs";
  * The frame of every tab (14-reports §2): 「帳簿」 with 第 n 期, the conditions, 「CSV」「PDF」 for
  * the tab as it is shown, and the tab row.
  */
-export function ReportsFrame({
+export async function ReportsFrame({
   tab,
   source,
   period,
@@ -51,6 +52,7 @@ export function ReportsFrame({
   leadingControls?: ReactNode;
   children: ReactNode;
 }) {
+  const { segments } = await loadCompanyFeatures();
   // Plain links (not next/link): a download must not be prefetched or fetched as a page, or the
   // audit log would record exports nobody asked for.
   const combinedTrialBalance = tab === "balance-sheet" || tab === "income-statement";
@@ -99,6 +101,7 @@ export function ReportsFrame({
       <SectionTabs section="books" current="reports" />
       <ReportTabs
         current={tab}
+        showSegments={segments}
         period={period}
         statementParams={
           tab === "balance-sheet" || tab === "income-statement" ? linkParams : undefined
@@ -115,7 +118,7 @@ export function ReportsFrame({
               hidden={hidden}
               linkParams={linkParams}
               controls={controls}
-              segmentSwitch={segmentSwitch}
+              segmentSwitch={segments ? segmentSwitch : false}
             />
           ) : null}
         </div>

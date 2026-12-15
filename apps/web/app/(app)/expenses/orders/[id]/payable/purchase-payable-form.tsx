@@ -116,16 +116,18 @@ export function PurchasePayableForm({
           ))}
         </Select>
       </FormField>
-      <FormField label="セグメント" htmlFor="order-pay-segment" required>
-        <Select id="order-pay-segment" name="segment" defaultValue={segmentId} required>
-          <option value="">セグメントを選ぶ</option>
-          {segments.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </Select>
-      </FormField>
+      {segments.length ? (
+        <FormField label="セグメント" htmlFor="order-pay-segment" required>
+          <Select id="order-pay-segment" name="segment" defaultValue={segmentId} required>
+            <option value="">セグメントを選ぶ</option>
+            {segments.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      ) : null}
       <Button variant="primary" type="submit" disabled={pending}>
         支払予定を登録
       </Button>
