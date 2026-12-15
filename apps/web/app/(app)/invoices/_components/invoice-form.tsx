@@ -561,14 +561,6 @@ export function InvoiceForm({
             ruleProblems={ruleProblems}
           />
 
-          <InvoiceTotalsSummary
-            totals={totals}
-            pricesIncludeTax={draft.pricesIncludeTax}
-            hasDate={issueDate !== null}
-            incomplete={incomplete}
-            noDateText="発行日を入れると集計します"
-          />
-
           {checking && issuanceProblems.length > 0 ? (
             <ul role="alert" className="space-y-1 text-[13px] text-danger">
               {issuanceProblems.map((item) => (
@@ -631,9 +623,19 @@ export function InvoiceForm({
       </div>
 
       <div className="sticky bottom-[calc(63px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface py-3 md:bottom-0">
-        <span className="num text-[14px] font-bold">
-          合計（税込）{totals ? `${formatYenDisplay(totals.total)} 円` : "—"}
-        </span>
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="num text-[14px] font-bold">
+            合計（税込）{totals ? `${formatYenDisplay(totals.total)} 円` : "—"}
+          </span>
+          <InvoiceTotalsSummary
+            totals={totals}
+            pricesIncludeTax={draft.pricesIncludeTax}
+            hasDate={issueDate !== null}
+            incomplete={incomplete}
+            noDateText="発行日を入れると集計します"
+            compact
+          />
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending}>
             {pending ? "処理中…" : "下書きを保存"}
