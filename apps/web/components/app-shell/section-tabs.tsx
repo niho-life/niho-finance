@@ -27,13 +27,35 @@ const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
 /** Switch between existing screens that share one task-oriented navigation area. */
 export function SectionTabs({ section, current }: { section: Section; current: string }) {
   const group = TABS[section];
-  const underline = section === "books";
+  return (
+    <SectionTabLinks
+      label={group.label}
+      items={group.items}
+      current={current}
+      underline={section === "books"}
+    />
+  );
+}
+
+export function SectionTabLinks({
+  label,
+  items,
+  current,
+  underline = false,
+  compact = false,
+}: {
+  label: string;
+  items: readonly SectionTab[];
+  current: string;
+  underline?: boolean;
+  compact?: boolean;
+}) {
   return (
     <nav
-      aria-label={group.label}
+      aria-label={label}
       className={`-mx-4 mb-4 flex overflow-x-auto px-4 md:mx-0 md:px-0 ${underline ? "gap-1 border-b border-border" : "gap-2"}`}
     >
-      {group.items.map((item) => {
+      {items.map((item) => {
         const active = item.key === current;
         return (
           <Link
@@ -42,7 +64,7 @@ export function SectionTabs({ section, current }: { section: Section; current: s
             aria-current={active ? "page" : undefined}
             className={`flex min-h-10 shrink-0 items-center text-sm font-bold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
               underline
-                ? "border-b-2 border-transparent px-3 text-muted hover:text-text aria-[current=page]:border-text aria-[current=page]:text-text"
+                ? `border-b-2 border-transparent ${compact ? "px-2 sm:px-3" : "px-3"} text-muted hover:text-text aria-[current=page]:border-text aria-[current=page]:text-text`
                 : "rounded-full border border-border px-4 text-muted hover:border-border-2 hover:text-text aria-[current=page]:border-text aria-[current=page]:bg-track aria-[current=page]:text-text"
             }`}
           >

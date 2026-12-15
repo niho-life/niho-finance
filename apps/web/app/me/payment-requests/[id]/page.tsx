@@ -6,7 +6,7 @@ import {
 } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
+import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
@@ -36,7 +36,7 @@ export default async function PaymentRequestDetailPage({
   const history = expenseReportHistory(request.history);
   return (
     <>
-      <PageHeader
+      <SelfServiceHeader
         title={request.description || "支払依頼"}
         meta={
           request.approvalSkipped

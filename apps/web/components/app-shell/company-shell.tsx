@@ -1,0 +1,36 @@
+import { USER_ROLE_LABELS, userDisplayName } from "@niho-finance/db";
+import type { ReactNode } from "react";
+import type { CurrentUser } from "@/lib/authz";
+import { loadActions, loadShell } from "@/lib/data";
+import type { AccountNavIdentity } from "./account-nav";
+import { AppShell } from "./app-shell";
+
+export function companyAccount(user: CurrentUser | undefined): AccountNavIdentity | null {
+  if (user?.state !== "registered" || (user.role !== "owner" && user.role !== "accountant")) {
+    return null;
+  }
+  return { name: userDisplayName(user), roleLabel: USER_ROLE_LABELS[user.role] };
+}
+
+export async function CompanyShell({
+  children,
+  user,
+}: {
+  children: ReactNode;
+  user: CurrentUser | undefined;
+}) {
+  const { companyName, fiscalYearNo, today } = await loadShell();
+  const viewer = !user || user.state === "unregistered" || user.role === "viewer";
+  const pendingCount = user && user.state !== "unregistered" ? (await loadActions(today)).total : 0;
+  return (
+    <AppShell
+      companyName={companyName}
+      fiscalYearNo={fiscalYearNo}
+      pendingCount={pendingCount}
+      viewer={viewer}
+      account={companyAccount(user)}
+    >
+      {children}
+    </AppShell>
+  );
+}

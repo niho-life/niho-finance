@@ -1,7 +1,7 @@
 import { getExpenseReport, listExpenseReports, listPaymentRequests } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
+import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatAmountDisplay, formatDateTime, formatYenDisplay } from "@/lib/format";
@@ -29,7 +29,7 @@ export default async function ExpenseReportPage({
   if (!approving) {
     return (
       <>
-        <PageHeader title={report.title} back={{ ...back, label: "申請" }} />
+        <SelfServiceHeader title={report.title} back={{ ...back, label: "申請" }} />
         <ReportDetail report={report} user={user} sheet />
       </>
     );
@@ -43,7 +43,7 @@ export default async function ExpenseReportPage({
   const queuedTotal = waiting.reduce((sum, row) => sum + (row.total ?? 0n), 0n);
   return (
     <>
-      <PageHeader
+      <SelfServiceHeader
         title="承認"
         back={back}
         meta={

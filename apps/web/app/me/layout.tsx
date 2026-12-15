@@ -1,11 +1,13 @@
-import { getDocumentApprovalTypes, hasOnboardingRequest } from "@niho-finance/db";
+import { hasOnboardingRequest } from "@niho-finance/db";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { CompanyShell } from "@/components/app-shell/company-shell";
 import { BrandMark } from "@/components/app-shell/brand-mark";
 import { ActorError } from "@/lib/actor";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { SelfServiceNav } from "./nav";
+import { hasIssueRequestEntry } from "./issue-requests/entry";
 
 export const metadata = { title: "本人の画面" };
 
@@ -14,17 +16,15 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
     if (error instanceof ActorError) redirect("/forbidden?reason=employee");
     throw error;
   });
-  const onboarding = !user.payrollOnly && (await hasOnboardingRequest(await db(), user.id));
-  const prisma = await db();
-  const issueRequests =
-    !user.payrollOnly &&
-    ((await getDocumentApprovalTypes(prisma)).length > 0 ||
-      Boolean(
-        await prisma.documentIssueApproval.findFirst({
-          where: { OR: [{ requestedById: user.id }, { approverId: user.id }] },
-          select: { id: true },
-        }),
-      ));
+  if (user.role === "owner" || user.role === "accountant") {
+    return <CompanyShell user={user}>{children}</CompanyShell>;
+  }
+  const [onboarding, issueRequests] = user.payrollOnly
+    ? [false, false]
+    : await Promise.all([
+        db().then((prisma) => hasOnboardingRequest(prisma, user.id)),
+        hasIssueRequestEntry(user.id),
+      ]);
   return (
     <div className="mx-auto min-h-dvh max-w-5xl md:px-7 md:pt-6">
       <header className="border-b border-border md:rounded-t-card md:border-x md:border-t">

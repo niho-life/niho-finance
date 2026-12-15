@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { AccountNavLink, type AccountNavIdentity } from "./account-nav";
 import { NavIcon } from "./icons";
 import { NavPendingHint } from "./nav-pending-hint";
 import { useNavigationPathname } from "./use-navigation-pathname";
 import {
   isActiveItem,
+  isActivePath,
   NAV_ITEMS,
   SETTINGS_NAV_ITEM,
+  SELF_SERVICE_PATH,
   VIEWER_NAV_ITEMS,
   type NavItem,
 } from "./nav-items";
@@ -66,9 +69,11 @@ function NavLink({
 export function SideNav({
   viewer = false,
   pendingCount = 0,
+  account = null,
 }: {
   viewer?: boolean;
   pendingCount?: number;
+  account?: AccountNavIdentity | null;
 }) {
   const pathname = useNavigationPathname();
   return (
@@ -91,6 +96,15 @@ export function SideNav({
             ))}
           </ul>
           <ul className="mt-3 border-t border-border pt-2">
+            {account ? (
+              <li>
+                <AccountNavLink
+                  account={account}
+                  sidebar
+                  active={isActivePath(pathname, SELF_SERVICE_PATH)}
+                />
+              </li>
+            ) : null}
             <NavLink item={SETTINGS_NAV_ITEM} pathname={pathname} pendingCount={pendingCount} />
           </ul>
         </>

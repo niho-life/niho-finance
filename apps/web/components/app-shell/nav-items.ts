@@ -148,9 +148,12 @@ export function isActiveItem(pathname: string, item: { href: string; match?: rea
 }
 
 /** その他 itself, search, and every section it lists. */
+export const SELF_SERVICE_PATH = "/me";
+
 const MORE_PATHS: readonly string[] = [
   "/more",
   "/search",
+  SELF_SERVICE_PATH,
   ...MORE_GROUPS.flatMap((group) => group.items.map((item) => item.href)),
   MORE_SETTINGS_ITEM.href,
 ];
@@ -161,10 +164,21 @@ export function isMorePath(pathname: string): boolean {
 }
 
 /** Turn on each item with the PR that publishes its actual self-service page. */
-export const SELF_SERVICE_ITEMS: readonly { href: string; label: string; enabled: boolean }[] = [
-  { href: "/me/expenses", label: "申請", enabled: true },
-  { href: "/me/payslips", label: "給与明細", enabled: true },
-  { href: "/me/year-end", label: "年末調整", enabled: true },
+export const SELF_SERVICE_ITEMS: readonly {
+  href: string;
+  label: string;
+  enabled: boolean;
+  match?: readonly string[];
+  requiresEmployee?: boolean;
+}[] = [
+  {
+    href: "/me/expenses",
+    label: "申請",
+    enabled: true,
+    match: ["/me/payment-requests", "/me/issue-requests"],
+  },
+  { href: "/me/payslips", label: "給与明細", enabled: true, requiresEmployee: true },
+  { href: "/me/year-end", label: "年末調整", enabled: true, requiresEmployee: true },
   { href: "/me/profile", label: "登録情報", enabled: true },
   { href: "/me/issue-requests", label: "書類", enabled: true },
 ] as const;
