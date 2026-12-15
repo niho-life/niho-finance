@@ -4,7 +4,7 @@ import { ABSENCE_LABELS } from "@niho-finance/payroll";
 import { notFound } from "next/navigation";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { authorize } from "@/lib/authz";
+import { requirePageRole, authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { PayrollHeader } from "../../../_components/payroll-header";
 import { AbsenceEditor } from "./form";
@@ -14,6 +14,7 @@ const columns = { columns: "minmax(0, 1fr) minmax(0, 1.5fr) auto" };
 export default async function EmployeeLeavePage({
   params,
 }: PageProps<"/payroll/employees/[id]/leave">) {
+  await requirePageRole("accountant");
   await authorize("accountant", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();

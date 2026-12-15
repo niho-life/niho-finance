@@ -13,6 +13,7 @@ import {
 } from "./expense-reports";
 import { PREAPPROVAL_SUMMARY, requirePreapprovalHandoff } from "./preapproval-links";
 import { newId } from "./ids";
+import { PAYMENT_REQUEST_NOTIFICATION_PREFIX, queueNotification } from "./notifications";
 import { assertInvoiceAvailable } from "./payment-request-identity";
 import { cancelPayable, getPayableDetail, registerPayable } from "./payables";
 import { parseDocumentExtraction } from "./reading";
@@ -381,6 +382,14 @@ export async function savePaymentRequest(
     const registrationEntryId = skipped
       ? await postApprovedRequest(tx, { ...stored, partner }, actor)
       : stored.registrationEntryId;
+    if (approval?.kind === "approval") {
+      await queueNotification(tx, {
+        recipientId: approval.approverId,
+        resourceId: id,
+        kind: "approval_requested",
+        eventKey: `${PAYMENT_REQUEST_NOTIFICATION_PREFIX}${id}:${expenseReportHistory(stored.history).length}`,
+      });
+    }
     if (skipped) {
       await tx.paymentRequest.update({ where: { id }, data: { registrationEntryId } });
     }
@@ -443,6 +452,34 @@ export async function transitionPaymentRequest(
         ]),
       },
     });
+    if (row.status === "pending") {
+      const skipped = await tx.notification.updateMany({
+        where: {
+          kind: "approval_requested",
+          resourceId: id,
+          eventKey: { startsWith: PAYMENT_REQUEST_NOTIFICATION_PREFIX },
+          status: "pending",
+        },
+        data: { status: "skipped" },
+      });
+      if (skipped.count && row.approverId) {
+        await appendAuditLog(tx, {
+          actor: actor.email,
+          action: "notification.skipped",
+          entity: "notification",
+          after: { recipientId: row.approverId, count: skipped.count },
+          reason: "支払依頼の承認待ちが終了",
+        });
+      }
+    }
+    if (action === "return" || action === "reject") {
+      await queueNotification(tx, {
+        recipientId: row.claimantId,
+        resourceId: id,
+        kind: action === "return" ? "expense_returned" : "expense_rejected",
+        eventKey: `${PAYMENT_REQUEST_NOTIFICATION_PREFIX}${id}:${expenseReportHistory(updated.history).length}`,
+      });
+    }
     await appendAuditLog(tx, {
       actor: actor.email,
       action: `payment_request.${action}`,

@@ -12,6 +12,7 @@ import {
   type UserRole,
 } from "@niho-finance/db";
 import { cache } from "react";
+import { redirect } from "next/navigation";
 import { toActionError } from "./action-result";
 import type { ActionError } from "./action-types";
 import { actor, ActorError } from "./actor";
@@ -125,6 +126,17 @@ export async function authorize(
     }
   }
   return user.email;
+}
+
+/** Guards reads in server components without registering a user. */
+export async function requirePageRole(minimum: MinimumRole) {
+  try {
+    await authorize(minimum, { registerFirstOwner: false });
+  } catch (error) {
+    if (error instanceof ForbiddenError) redirect(`/forbidden?reason=${error.reason}`);
+    if (error instanceof ActorError) redirect("/forbidden?reason=unregistered");
+    throw error;
+  }
 }
 
 /**

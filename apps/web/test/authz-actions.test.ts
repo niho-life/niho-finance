@@ -1,3 +1,4 @@
+import type * as WebData from "../lib/data";
 import type * as Db from "@niho-finance/db";
 import type { UserAccess } from "@niho-finance/db";
 import {
@@ -40,6 +41,16 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
 // No IAP assertion: the actor is NIHO_FINANCE_ACTOR (local).
 vi.mock("next/headers", () => ({ headers: () => Promise.resolve(new Headers()) }));
 vi.mock("next/cache", () => ({ revalidatePath }));
+vi.mock("@/lib/data", async (load) => ({
+  ...(await load<typeof WebData>()),
+  requireSetupReady: vi.fn(),
+}));
+vi.mock("@/components/app-shell/company-shell", () => ({ CompanyShell: () => null }));
+vi.mock("next/navigation", () => ({
+  redirect: (href: string) => {
+    throw new Error(`Redirected to ${href}`);
+  },
+}));
 vi.mock("next/server", () => ({ connection: vi.fn().mockResolvedValue(undefined) }));
 
 const EMAIL = "someone@example.com";
@@ -283,4 +294,13 @@ it("閲覧 can post a comment through the dedicated route but cannot resolve one
   expect(db.postBookComment).toHaveBeenCalledWith(expect.anything(), "user-1", values);
   expect((await resolve(request("/api/comments/resolve"))).status).toBe(403);
   expect(db.resolveBookComment).not.toHaveBeenCalled();
+});
+
+it("refuses the accounting layout and the payroll loader for a staff user", async () => {
+  db.resolveUserAccess.mockResolvedValue(registered("employee"));
+  const { default: AppLayout } = await import("../app/(app)/layout");
+  const { default: PayrollHistoryPage } = await import("../app/(app)/payroll/history/page");
+  await expect(AppLayout({ children: null })).rejects.toThrow("reason=employee");
+  await expect(PayrollHistoryPage()).rejects.toThrow("reason=employee");
+  expect(db.registerFirstOwner).not.toHaveBeenCalled();
 });

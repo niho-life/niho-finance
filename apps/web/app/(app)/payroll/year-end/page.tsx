@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import {
   getYearEndSettlementSetting,
   listYearEndSubmissions,
@@ -45,6 +46,7 @@ export default async function YearEndListPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePageRole("accountant");
   const { year: yearParam, status } = await searchParams;
   const year = readYear(yearParam, dateParts(todayInJapan()).year);
   const prisma = await db();

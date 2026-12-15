@@ -45,7 +45,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
             query.request === "new" ? "invoice" : "reimbursement",
           )
         : null,
-      user.role !== "employee" ? hasIssueRequestEntry(user.id) : false,
+      hasIssueRequestEntry(user.id),
     ]);
   if (
     (reportId && !report) ||

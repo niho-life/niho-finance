@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { ButtonLink } from "@/components/ui/button";
 import { getBonusRun, todayInJapan, type BonusRunDetail } from "@niho-finance/db";
 import { displayDate } from "@niho-finance/ledger";
@@ -70,6 +71,7 @@ function EntryRefLink({ label, entry }: { label: string; entry: BonusRunDetail["
 
 /** 確定した賞与 (22-payroll §10.5): read only — the settings, the results, the entries, the payslips. */
 export default async function BonusRunPage({ params }: { params: Promise<{ id: string }> }) {
+  await requirePageRole("accountant");
   const { id } = await params;
   const run = await getBonusRun(await db(), id);
   if (!run) notFound();

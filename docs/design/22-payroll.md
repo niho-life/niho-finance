@@ -206,7 +206,7 @@ interface PayrollResult {
 
 ### 5.1 テーブル
 
-新しいテーブルは `employee` と `payroll_run` の 2 つ。個人情報なので列は最小にし、マイナンバー・住所・口座は持たない。
+基本のテーブルは `employee` と `payroll_run`。給与台帳と支給の個人情報を読む画面では、読み込みの前に経理・管理者の役割を確認する。
 
 `Employee`（従業員。役員を含む）
 
