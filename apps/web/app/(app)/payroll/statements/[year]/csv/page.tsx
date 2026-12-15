@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { loadStatements, type StatementsOverview } from "@niho-finance/db";
 import { PayrollTableMissingError } from "@niho-finance/payroll";
 import type { Metadata } from "next";
@@ -38,6 +39,7 @@ export default async function SalaryReportCsvPage({
 }: {
   params: Promise<{ year: string }>;
 }) {
+  await requirePageRole("accountant");
   const year = pathYear((await params).year);
   if (year === null) notFound();
   let overview: StatementsOverview | null = null;

@@ -112,11 +112,6 @@ export function ReportControls({
           </Button>
         ) : null}
       </div>
-      {canApprove ? (
-        <p className="text-xs text-muted">
-          承認すると、経理が支払います。申請者は本人の画面で状態を確認できます。
-        </p>
-      ) : null}
       <ConfirmDialog
         open={confirm !== null}
         title={confirm === "reject" ? "申請を却下しますか" : "申請を取り消しますか"}

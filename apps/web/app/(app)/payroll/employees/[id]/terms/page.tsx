@@ -10,7 +10,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableHead, TableRow, Th, Td } from "@/components/ui/table";
 import { actor } from "@/lib/actor";
-import { authorize } from "@/lib/authz";
+import { requirePageRole, authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { PayrollHeader } from "../../../_components/payroll-header";
@@ -19,6 +19,7 @@ import { NoticeEditor } from "./editor";
 const columns = { columns: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto" };
 
 export default async function TermsPage({ params }: PageProps<"/payroll/employees/[id]/terms">) {
+  await requirePageRole("accountant");
   await authorize("accountant", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();

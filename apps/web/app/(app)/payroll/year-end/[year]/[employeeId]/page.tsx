@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import {
   listYearEndSubmissions,
   loadYearEnd,
@@ -33,6 +34,7 @@ export default async function YearEndEmployeePage({
 }: {
   params: Promise<{ year: string; employeeId: string }>;
 }) {
+  await requirePageRole("accountant");
   const { year: yearText, employeeId } = await params;
   if (!/^\d{4}$/.test(yearText)) notFound();
   const year = Number(yearText);

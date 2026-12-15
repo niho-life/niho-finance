@@ -9,7 +9,7 @@ import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { actor } from "@/lib/actor";
-import { authorize } from "@/lib/authz";
+import { requirePageRole, authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatYenDisplay } from "@/lib/format";
 import { PayrollHeader } from "../../../_components/payroll-header";
@@ -18,6 +18,7 @@ import { RetirementEditor } from "./form";
 export default async function RetirementPage({
   params,
 }: PageProps<"/payroll/employees/[id]/retirement">) {
+  await requirePageRole("accountant");
   await authorize("accountant", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();

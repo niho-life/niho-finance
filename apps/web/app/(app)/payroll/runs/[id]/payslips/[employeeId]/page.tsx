@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { loadPayslip } from "@niho-finance/db";
 import { yearMonthLabel } from "@niho-finance/payroll";
 import type { Metadata } from "next";
@@ -17,6 +18,7 @@ export default async function PayslipPage({
 }: {
   params: Promise<{ id: string; employeeId: string }>;
 }) {
+  await requirePageRole("accountant");
   const { id, employeeId } = await params;
   const payslip = await loadPayslip(await db(), id, employeeId);
   if (!payslip) notFound();

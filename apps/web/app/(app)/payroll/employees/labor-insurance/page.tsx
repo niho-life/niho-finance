@@ -14,7 +14,7 @@ import {
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FormField, Input } from "@/components/ui/form";
-import { authorize } from "@/lib/authz";
+import { requirePageRole, authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { PayrollHeader } from "../../_components/payroll-header";
@@ -36,6 +36,7 @@ function parseRate(value: string | undefined) {
 export default async function InitialLaborInsurancePage({
   searchParams,
 }: PageProps<"/payroll/employees/labor-insurance">) {
+  await requirePageRole("accountant");
   await authorize("accountant");
   const basis = await loadInitialLaborFilings(await db());
   const header = (

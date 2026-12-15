@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { loadPayrollFilings, todayInJapan } from "@niho-finance/db";
 import { formatYen } from "@niho-finance/ledger";
 import { yearMonthLabel } from "@niho-finance/payroll";
@@ -15,6 +16,7 @@ export default async function FilingsPage({
 }: {
   searchParams: Promise<{ year?: string }>;
 }) {
+  await requirePageRole("accountant");
   const query = (await searchParams).year;
   const year =
     typeof query === "string" && /^[2-9]\d{3}$/.test(query)

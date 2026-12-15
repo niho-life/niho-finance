@@ -15,7 +15,7 @@ import {
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { authorize } from "@/lib/authz";
+import { requirePageRole, authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatYenDisplay } from "@/lib/format";
 import { PayrollHeader } from "../_components/payroll-header";
@@ -80,6 +80,7 @@ function FormTable({
 export default async function WithholdingSlipPage({
   searchParams,
 }: PageProps<"/payroll/withholding">) {
+  await requirePageRole("accountant");
   await authorize("accountant", { registerFirstOwner: false });
   const query = await searchParams;
   const prisma = await db();

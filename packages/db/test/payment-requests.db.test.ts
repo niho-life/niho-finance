@@ -2,6 +2,9 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   attachPaymentRequestInvoice,
+  claimNotificationDelivery,
+  finishNotificationDelivery,
+  queueNotification,
   getPaymentRequest,
   loadActionCenter,
   newId,
@@ -156,7 +159,69 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           expect((await getPaymentRequest(tx, draft, requester))?.taxCategoryCode).toBe(
             "purchase_8r",
           );
+          // Isolate the delivery queue while this transaction is rolled back.
+          await tx.notification.updateMany({
+            where: { status: { in: ["pending", "sending"] } },
+            data: { status: "skipped" },
+          });
           await savePaymentRequest(tx, request, input, requester, true);
+          expect(
+            await tx.notification.findFirst({ where: { resourceId: request, status: "pending" } }),
+          ).toMatchObject({ recipientId: owner.id, kind: "approval_requested" });
+          await transitionPaymentRequest(tx, request, "return", "支払期日を確認", approver);
+          expect(
+            await tx.notification.findFirst({
+              where: { resourceId: request, kind: "approval_requested" },
+            }),
+          ).toMatchObject({ status: "skipped" });
+          expect(
+            await tx.notification.findFirst({
+              where: { resourceId: request, kind: "expense_returned" },
+            }),
+          ).toMatchObject({ recipientId: requester.id, status: "pending" });
+          await savePaymentRequest(tx, request, input, requester, true);
+          const rejected = await attachPaymentRequestInvoice(tx, await invoice(), requester);
+          await savePaymentRequest(
+            tx,
+            rejected,
+            { ...input, invoiceNumber: "試験却下" },
+            requester,
+            true,
+          );
+          await transitionPaymentRequest(tx, rejected, "reject", "申請の対象外", approver);
+          expect(
+            await tx.notification.findFirst({
+              where: { resourceId: rejected, kind: "expense_rejected" },
+            }),
+          ).toMatchObject({ recipientId: requester.id, status: "pending" });
+          await queueNotification(tx, {
+            recipientId: owner.id,
+            kind: "approval_requested",
+            resourceId: "expense-fixture",
+            eventKey: "expense-fixture:1",
+          });
+          const pending = new Date(Date.now() + 60_000);
+          const batches = [];
+          for (let count = 0; count < 4; count += 1) {
+            const batch = await claimNotificationDelivery(tx, pending);
+            if (!batch) break;
+            batches.push(batch);
+            await finishNotificationDelivery(tx, batch.id, pending, "sent");
+          }
+          expect(batches).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                paymentRequest: true,
+                kind: "approval_requested",
+                resourceIds: [request],
+              }),
+              expect.objectContaining({
+                paymentRequest: false,
+                kind: "approval_requested",
+                resourceIds: ["expense-fixture"],
+              }),
+            ]),
+          );
           const replacement = (
             await replaceDocument(
               tx,
