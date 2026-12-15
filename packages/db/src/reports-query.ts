@@ -14,6 +14,7 @@ import type {
   WalletStatus,
 } from "@niho-finance/reports";
 import type { Prisma } from "./prisma";
+import { DOCUMENT_ARCHIVE_SCOPE } from "./document-split-scope";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { requireCompanyRow } from "./settings";
@@ -358,6 +359,7 @@ export async function loadDocumentsForArchive(
   const uploadedTo = new Date(toDbDate(addDays(range.to, 1)).getTime() - 1);
   const rows = await db.document.findMany({
     where: {
+      ...DOCUMENT_ARCHIVE_SCOPE,
       OR: [
         { txnDate: { gte: from, lte: to } },
         { txnDate: null, uploadedAt: { gte: from, lte: uploadedTo } },
