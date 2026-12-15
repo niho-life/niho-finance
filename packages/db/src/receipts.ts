@@ -459,6 +459,10 @@ export async function attachReceiptPdf(
     if (current.pdfDocumentId !== null) {
       throw new SettingsError("この領収書の PDF はすでに証憑に保存しています");
     }
+    const delivery = await tx.receiptDelivery.findUnique({ where: { receiptId } });
+    if (delivery?.status === "processing" || delivery?.status === "uncertain") {
+      throw new SettingsError("領収書の送付結果を確かめてください");
+    }
     await linkDocument(
       tx,
       { kind: "invoice", id: invoice.id, documentId: input.documentId },

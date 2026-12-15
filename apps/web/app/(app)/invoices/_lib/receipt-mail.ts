@@ -22,10 +22,13 @@ export async function deliverReceiptMail(
   if (!detail || detail.receipt.voided || detail.receipt.pdfDocumentId !== review.pdfDocumentId) {
     return { status: "unavailable" };
   }
-  const reserve = await reserveReceiptMail(db, id, review.key, { actor });
+  const reserve = await reserveReceiptMail(db, id, review.key, {
+    actor,
+    pdfDocumentId: review.pdfDocumentId,
+  });
   if (reserve === "sent") return { status: "already_sent" };
   if (reserve === "pending") return { status: "uncertain" };
-  if (reserve === "used") return { status: "unavailable" };
+  if (reserve === "used" || reserve === "changed") return { status: "unavailable" };
 
   async function finish(status: "failed" | "uncertain", outcome: InvoiceMailOutcome) {
     return (await finishReceiptMail(db, id, review.key, { status }, { actor }))

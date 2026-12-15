@@ -2078,9 +2078,16 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       ).rows.map(({ id }) => id),
     ).toEqual([delivery.id]);
     const entriesBeforeDelivery = await prisma.journalEntry.count();
+    const receiptMailOptions = { ...options, pdfDocumentId: receipt.pdfDocumentId };
+    await expect(
+      reserveReceiptMail(prisma, receipt.id, "stale-document", {
+        ...options,
+        pdfDocumentId: "different-document",
+      }),
+    ).resolves.toBe("changed");
     const reservations = await Promise.all([
-      reserveReceiptMail(prisma, receipt.id, "mail-1", options),
-      reserveReceiptMail(prisma, receipt.id, "mail-2", options),
+      reserveReceiptMail(prisma, receipt.id, "mail-1", receiptMailOptions),
+      reserveReceiptMail(prisma, receipt.id, "mail-2", receiptMailOptions),
     ]);
     expect([...reservations].sort()).toEqual(["pending", "reserved"]);
     await expect(markReceiptDelivered(prisma, receipt.id, options)).rejects.toThrow("送付結果");
@@ -2094,9 +2101,9 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         ({ id }) => id,
       ),
     ).toEqual([receipt.id]);
-    await expect(reserveReceiptMail(prisma, receipt.id, "next-message", options)).resolves.toBe(
-      "sent",
-    );
+    await expect(
+      reserveReceiptMail(prisma, receipt.id, "next-message", receiptMailOptions),
+    ).resolves.toBe("sent");
     expect(await prisma.journalEntry.count()).toBe(entriesBeforeDelivery);
 
     const byPartner = await listSales(prisma, {

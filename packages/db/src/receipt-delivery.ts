@@ -22,7 +22,7 @@ export async function reserveReceiptMail(
   db: Db,
   receiptId: string,
   key: string,
-  { actor }: ActorOptions,
+  { actor, pdfDocumentId }: ActorOptions & { pdfDocumentId: string | null },
 ) {
   return runInTransaction(db, async (tx) => {
     const { row } = await lockReceipt(tx, receiptId);
@@ -31,6 +31,7 @@ export async function reserveReceiptMail(
     if (delivery?.sentAt) return "sent" as const;
     if (delivery?.status === "processing" || delivery?.status === "uncertain")
       return "pending" as const;
+    if (row.pdfDocumentId !== pdfDocumentId) return "changed" as const;
     if (delivery?.attemptKey === key) return "used" as const;
     const data = { status: "processing" as const, attemptKey: key, attemptedAt: new Date() };
     await tx.receiptDelivery.upsert({
