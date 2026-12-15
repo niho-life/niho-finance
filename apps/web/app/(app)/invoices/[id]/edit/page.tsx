@@ -45,7 +45,9 @@ export default async function EditInvoicePage({
   if (source.status !== "draft" && !revise)
     redirect(withActionReturn(`${back}${listQuery ? "&" : "?"}blocked=edit`, origin?.back.href));
   if (revise && source.revisionDraftId)
-    redirect(withActionReturn(editInvoiceHref(source.revisionDraftId, listQuery), origin?.back.href));
+    redirect(
+      withActionReturn(editInvoiceHref(source.revisionDraftId, listQuery), origin?.back.href),
+    );
 
   const values = { ...source.values };
   if (revise) {
