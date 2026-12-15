@@ -159,6 +159,11 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           expect((await getPaymentRequest(tx, draft, requester))?.taxCategoryCode).toBe(
             "purchase_8r",
           );
+          // Isolate the delivery queue while this transaction is rolled back.
+          await tx.notification.updateMany({
+            where: { status: { in: ["pending", "sending"] } },
+            data: { status: "skipped" },
+          });
           await savePaymentRequest(tx, request, input, requester, true);
           expect(
             await tx.notification.findFirst({ where: { resourceId: request, status: "pending" } }),

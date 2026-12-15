@@ -194,9 +194,30 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
     );
     expect(returned.rows.map((row) => row.id)).toEqual([parent.id]);
     const nextFiles = files.map((file) => ({ ...file, storageKey: fileInput().storageKey }));
-    expect(
-      await registerDocumentSplit(prisma, parent.id, nextFiles, split, { actor }),
-    ).toHaveLength(2);
+    const replacementChildren = await registerDocumentSplit(prisma, parent.id, nextFiles, split, {
+      actor,
+    });
+    expect(replacementChildren).toHaveLength(2);
+    for (const child of replacementChildren) {
+      await voidDocument(prisma, { id: child.id, reason: "元の証憑に戻す" }, { actor });
+    }
+    const posted = await postSimpleEntryWithDocument(
+      prisma,
+      {
+        type: "expense",
+        entryDate: "2040-05-06",
+        description: "復帰した架空の証憑",
+        counterpart: `wallet:${card.id}`,
+        accountId: refs.account("5320"),
+        amount: "500",
+        taxCategoryCode: "purchase_10",
+        segmentId: refs.segment("corporate"),
+        partnerId: design.id,
+      },
+      parent.id,
+      { actor },
+    );
+    expect(posted.status).toBe("posted");
   });
 
   it("keeps send-only files out of evidence without hiding an existing document with the same hash", async () => {
