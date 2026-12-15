@@ -9,6 +9,8 @@ export {
   countAuditLog,
   describeAuditTargets,
   listAuditLog,
+  listAuditActors,
+  exportAuditLog,
   type AuditLogFilters,
   type AuditLogPage,
   type AuditLogRow,
@@ -981,3 +983,8 @@ export {
 } from "./expense-items";
 
 export { attendanceTemplate, previewAttendance, saveAttendance } from "./attendance";
+export {
+  getDefaultExpenseApprover,
+  resolveExpenseApprover,
+  setDefaultExpenseApprover,
+} from "./expense-approver";
