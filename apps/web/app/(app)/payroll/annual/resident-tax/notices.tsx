@@ -24,10 +24,12 @@ export function Notices({
   year,
   people,
   notices,
+  showNotices,
 }: {
   year: number;
   people: Person[];
   notices: Notice[];
+  showNotices: boolean;
 }) {
   const [open, setOpen] = useState<"notice" | "designation" | null>(null);
   const [employment, setEmployment] = useState("");
@@ -131,7 +133,7 @@ export function Notices({
           {error}
         </p>
       ) : null}
-      {notices.length === 0 ? (
+      {!showNotices ? null : notices.length === 0 ? (
         <p className="text-sm text-muted">今年度の通知額はまだ登録されていません。</p>
       ) : (
         <div className="divide-y divide-border rounded-card border border-border bg-surface">

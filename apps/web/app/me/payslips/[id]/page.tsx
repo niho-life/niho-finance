@@ -1,4 +1,8 @@
-import { loadOwnPayrollDelivery, markPayrollDeliverySeen } from "@niho-finance/db";
+import {
+  listOwnPayrollDeliveries,
+  loadOwnPayrollDelivery,
+  markPayrollDeliverySeen,
+} from "@niho-finance/db";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { bonusPayslipData, payslipData } from "@/app/(app)/payroll/_lib/payslip-lines";
@@ -7,6 +11,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import type { PayslipData } from "@/lib/pdf/payslip";
+import { PayslipList } from "../payslip-list";
 
 const back = { href: "/me/payslips", label: "給与明細" };
 
@@ -20,7 +25,7 @@ function Amounts({
   total: string;
 }) {
   return (
-    <section className="min-w-0 rounded-card border border-border bg-surface px-4 py-3">
+    <section className="min-w-0 border-t border-border pt-3">
       <h2 className="mb-2 font-bold">{title}</h2>
       <dl className="divide-y divide-border">
         {[...rows, { label: "合計", amount: total }].map(({ label, amount }, index) => (
@@ -56,6 +61,7 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
   if (request.get("next-router-prefetch") !== "1" && request.get("sec-purpose") !== "prefetch") {
     await markPayrollDeliverySeen(prisma, user.employeeId, id, { actor: user.email });
   }
+  const { rows } = await listOwnPayrollDeliveries(prisma, user.employeeId);
   const data =
     item.kind === "monthly"
       ? payslipData(item.slip)
@@ -64,22 +70,37 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
         : null;
   return (
     <>
-      <PageHeader title={item.row.title} back={back} />
-      <div className="space-y-4">
-        {data ? (
-          <>
-            <div className="rounded-card border border-border bg-surface-2 p-4">
-              <p className="text-sm font-bold">差引支給額</p>
-              <p className="num mt-1 text-2xl font-bold">{data.netPay} 円</p>
-              <p className="mt-2 text-sm text-muted">支払日 {data.paymentDate}</p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Amounts title="支給" rows={data.pay} total={data.grossPay} />
-              <Amounts title="控除" rows={data.deductions} total={data.totalDeductions} />
-            </div>
-          </>
-        ) : null}
-        <ButtonLink href={`/me/payslips/${id}/pdf`}>PDF を保存</ButtonLink>
+      <div className="md:hidden">
+        <PageHeader title="給与明細" back={back} />
+      </div>
+      <div className="hidden md:block">
+        <PageHeader title="給与明細" />
+      </div>
+      <div className="grid items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="hidden md:block">
+          <PayslipList rows={rows} selected={id} />
+        </div>
+        <article className="min-w-0 space-y-4">
+          <header className="text-sm">
+            <h2 className="font-bold">{item.row.title}</h2>
+            {data ? <p className="mt-1 text-muted">支払日 {data.paymentDate}</p> : null}
+          </header>
+          {data ? (
+            <>
+              <div>
+                <p className="text-sm font-bold text-muted">差引支給額</p>
+                <p className="num mt-1 text-2xl font-bold">
+                  {data.netPay} <span className="text-sm">円</span>
+                </p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Amounts title="支給" rows={data.pay} total={data.grossPay} />
+                <Amounts title="控除" rows={data.deductions} total={data.totalDeductions} />
+              </div>
+            </>
+          ) : null}
+          <ButtonLink href={`/me/payslips/${id}/pdf`}>PDF で保存</ButtonLink>
+        </article>
       </div>
     </>
   );

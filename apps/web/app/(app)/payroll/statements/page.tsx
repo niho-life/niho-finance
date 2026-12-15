@@ -20,7 +20,7 @@ import Link from "next/link";
 import { buttonClass, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Select } from "@/components/ui/form";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollHeader } from "../_components/payroll-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { entryNo, formatYenDisplay } from "@/lib/format";
@@ -325,10 +325,11 @@ export default async function StatementsPage({
 
   return (
     <>
-      <PageHeader
+      <PayrollHeader
+        section="annual"
         title="法定調書"
         meta={`${year} 年分`}
-        back={{ href: "/payroll", label: "給与" }}
+        back={{ href: "/payroll/annual", label: "給与 › 年次" }}
       />
       <div className="flex flex-col gap-8">
         <form

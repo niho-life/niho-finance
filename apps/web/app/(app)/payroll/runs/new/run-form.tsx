@@ -10,6 +10,9 @@ import { Checkbox, describedBy, FormField, Input, Select } from "@/components/ui
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError, type ActionResult } from "@/lib/action-types";
+import { Sheet } from "@/components/ui/sheet";
+import { PayrollDifferences } from "../../_components/payroll-differences";
+import { PayrollStage } from "../../_components/payroll-period-select";
 import { EntryPreview } from "../../_components/entry-preview";
 import { readAllowanceCsv } from "../../_lib/allowance-csv";
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
@@ -224,6 +227,7 @@ export function RunForm({
   const [submitted, setSubmitted] = useState<ActionError | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
+  const [variationOpen, setVariationOpen] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [previewing, startPreview] = useTransition();
   const [confirming, startConfirm] = useTransition();
@@ -362,7 +366,7 @@ export function RunForm({
   async function importAllowances(file: File) {
     if (file.size > 100_000) {
       setCsvErrors(["CSV は 100 KB 以下にしてください"]);
-      return;
+      return false;
     }
     try {
       const { errors, values } = readAllowanceCsv(
@@ -371,7 +375,7 @@ export function RunForm({
         allowances.filter(({ fixed }) => !fixed),
       );
       setCsvErrors(errors);
-      if (errors.length) return;
+      if (errors.length) return false;
       change({
         ...draft,
         items: draft.items.map((item) => ({
@@ -386,8 +390,10 @@ export function RunForm({
         })),
       });
       toast(`変動の額を ${values.length} 件取り込みました`);
+      return true;
     } catch {
       setCsvErrors(["CSV を読み取れません。UTF-8 の CSV を選び直してください"]);
+      return false;
     }
   }
 
@@ -607,41 +613,78 @@ export function RunForm({
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <p className="text-sm text-muted">
-        計算中 <span aria-hidden="true">→</span> 確定 <span aria-hidden="true">→</span> 公開
-      </p>
-      {view ? (
-        <p className="border-b border-border pb-3 text-sm font-bold" aria-live="polite">
-          総支給 {view.totals.grossPay} 円
-          {view.differences ? `（前月から ${view.differences.grossDifference} 円）` : ""}
-          {" · "}差引支給 {view.totals.netPay} 円
-          {view.differences
-            ? ` · 前月と違う人 ${view.differences.people.length} 人 · 同じ人 ${view.differences.same} 人`
-            : ""}
-        </p>
-      ) : null}
-      <Section title="前月との差">
-        {view?.differences ? (
-          view.differences.people.length ? (
-            <ul className="divide-y divide-border">
-              {view.differences.people.map(({ employeeId, name, changes }) => (
-                <li key={employeeId} className="py-2 text-sm">
-                  <strong>{name}</strong>
-                  <ul className="mt-1 text-muted">
-                    {changes.map((message, index) => (
-                      <li key={index}>{message}</li>
-                    ))}
-                  </ul>
-                </li>
+      <div className="grid gap-3">
+        <PayrollStage current="計算中" />
+        {view ? (
+          <p className="text-sm" aria-live="polite">
+            {view.totals.headcount} 人 · 総支給 <b className="num">{view.totals.grossPay}</b> 円 ·
+            控除 <b className="num">{view.totals.totalDeductions}</b> 円 · 差引支給{" "}
+            <b className="num">{view.totals.netPay}</b> 円
+            {view.differences ? ` · 前月との差 ${view.differences.grossDifference} 円` : ""}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <details className="relative text-sm">
+            <summary className="cursor-pointer rounded-lg border border-border bg-surface px-3 py-2 font-bold hover:bg-surface-2">
+              取り込む
+            </summary>
+            <div className="absolute z-10 mt-1 grid min-w-48 gap-1 rounded-card border border-border bg-surface p-2 shadow-sm">
+              {employees.some(({ kind }) => kind === "employee") ? (
+                <AttendanceImport month={payMonth} onImported={refreshAttendance} />
+              ) : null}
+              {allowances.some(({ fixed }) => !fixed) ? (
+                <Button size="sm" variant="ghost" onClick={() => setVariationOpen(true)}>
+                  変動の額（CSV）
+                </Button>
+              ) : null}
+              {!employees.some(({ kind }) => kind === "employee") &&
+              !allowances.some(({ fixed }) => !fixed) ? (
+                <p className="px-2 py-1 text-xs text-muted">取り込める項目がありません。</p>
+              ) : null}
+            </div>
+          </details>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setSubmitted(null);
+              setConfirmOpen(true);
+            }}
+            disabled={!canConfirm}
+          >
+            確定する
+          </Button>
+        </div>
+        <Sheet
+          open={variationOpen}
+          title="変動の額を取り込む"
+          onClose={() => setVariationOpen(false)}
+        >
+          <FormField label="変動の額（CSV）" htmlFor={field("csv")} help="従業員,項目,金額">
+            <Input
+              id={field("csv")}
+              type="file"
+              accept=".csv,text/csv"
+              className="max-w-full"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (!file) return;
+                void importAllowances(file).then((imported) => {
+                  if (imported) setVariationOpen(false);
+                });
+              }}
+            />
+          </FormField>
+          {csvErrors.length ? (
+            <ul role="alert" className="mt-3 text-sm text-danger">
+              {csvErrors.map((error) => (
+                <li key={error}>{error}</li>
               ))}
             </ul>
-          ) : (
-            <p className="text-sm text-muted">前月と同じです</p>
-          )
-        ) : (
-          <p className="text-sm text-muted">前月の確定済みの支給があると差を確認できます</p>
-        )}
-      </Section>
+          ) : null}
+        </Sheet>
+      </div>
+      <PayrollDifferences differences={view?.differences ?? null} />
       {view?.revisionCount ? (
         <p className="text-sm font-bold">
           月額変更の候補 {view.revisionCount} 人（届出は速やかに）
@@ -663,7 +706,139 @@ export function RunForm({
           ))}
         </ul>
       ) : null}
-      <Section title="支給の設定">
+      <Section title="全員">
+        <div className="hidden overflow-x-auto rounded-card border border-border bg-surface xl:block">
+          <table
+            className="w-full border-collapse text-sm"
+            aria-label="従業員ごとの支給（円）"
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+              const column = event.target.dataset.payColumn;
+              if (!column) return;
+              const cells = Array.from(
+                event.currentTarget.querySelectorAll<HTMLInputElement>("[data-pay-column]"),
+              ).filter((cell) => cell.dataset.payColumn === column);
+              const next = cells[cells.indexOf(event.target) + 1];
+              if (next) {
+                event.preventDefault();
+                next.focus();
+                next.select();
+              }
+            }}
+          >
+            <thead className="bg-surface-2">
+              <tr className="text-left">
+                <th scope="col" className="p-2">
+                  従業員
+                </th>
+                <th scope="col" className="p-2">
+                  基本給・報酬（円）
+                </th>
+                {columns.map((column) => (
+                  <th key={column.id} scope="col" className="p-2">
+                    {column.name}
+                  </th>
+                ))}
+                <th scope="col" className="p-2">
+                  総支給
+                </th>
+                <th scope="col" className="p-2">
+                  控除
+                </th>
+                <th scope="col" className="p-2">
+                  差引支給
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {employees.map((employee, index) => {
+                const item = draft.items[index];
+                if (!item) return null;
+                const result = rowResults.get(employee.id) ?? null;
+                return (
+                  <Fragment key={employee.id}>
+                    <tr className="border-b border-border align-top">
+                      <th scope="row" className="p-2 text-left">
+                        <button
+                          type="button"
+                          className="text-left underline underline-offset-4"
+                          onClick={() => toggleAdjustments(employee.id)}
+                          aria-expanded={expanded.has(employee.id)}
+                        >
+                          {employee.name}
+                        </button>
+                        <span className="block font-normal text-muted">
+                          {prorationLabel(employee, result)}
+                        </span>
+                        {itemError(index) ? (
+                          <span role="alert" className="block text-danger">
+                            {itemError(index)}
+                          </span>
+                        ) : null}
+                      </th>
+                      <td className="min-w-24 p-2">
+                        <MoneyInput
+                          variant="cell"
+                          data-pay-column="base"
+                          aria-label={`${employee.name} 基本給・報酬（円）`}
+                          aria-invalid={Boolean(itemError(index, "taxablePay"))}
+                          className="w-full"
+                          value={item.taxablePay}
+                          onValueChange={(taxablePay) => changeItem(index, { taxablePay })}
+                        />
+                        {result?.proration ? (
+                          <span className="num block text-right text-muted">{result.basePay}</span>
+                        ) : null}
+                        {itemError(index, "taxablePay") ? (
+                          <span role="alert" className="block text-danger">
+                            {itemError(index, "taxablePay")}
+                          </span>
+                        ) : null}
+                      </td>
+                      {columns.map((column) => (
+                        <td key={column.id} className="min-w-24 p-2 text-right">
+                          {allowanceCell(index, column, result)}
+                        </td>
+                      ))}
+                      <td className="num p-2 text-right font-bold">{result?.grossPay ?? "—"}</td>
+                      <td className="num p-2 text-right">{result?.totalDeductions ?? "—"}</td>
+                      <td className="num p-2 text-right font-bold">{result?.netPay ?? "—"}</td>
+                    </tr>
+                    {expanded.has(employee.id) ||
+                    Object.keys(shownError?.fieldErrors ?? {}).some((key) =>
+                      key.startsWith(`items.${index}.`),
+                    ) ? (
+                      <tr>
+                        <td colSpan={columns.length + 5} className="py-2">
+                          {renderDetails(index, true)}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex min-w-0 flex-col gap-3 xl:hidden">
+          {mobileChanged.map((index) => (
+            <Fragment key={employees[index]?.id}>{renderDetails(index)}</Fragment>
+          ))}
+          {mobileUnchanged.length ? (
+            <details className="min-w-0 space-y-3 text-sm">
+              <summary className="cursor-pointer font-bold">
+                前月と同じ {mobileUnchanged.length} 人
+              </summary>
+              {mobileUnchanged.map((index) => (
+                <Fragment key={employees[index]?.id}>{renderDetails(index)}</Fragment>
+              ))}
+            </details>
+          ) : null}
+        </div>
+      </Section>
+
+      <details>
+        <summary className="mb-3 cursor-pointer text-sm font-bold">支給の設定</summary>
         <div className="grid gap-4 rounded-card border border-border bg-surface p-4 md:grid-cols-2">
           <FormField
             label="支払日"
@@ -785,167 +960,7 @@ export function RunForm({
             <p className="text-[12px] text-muted">納付の期限が半年ごとにまとまります</p>
           </fieldset>
         </div>
-      </Section>
-
-      <Section title="従業員ごとの支給">
-        <div className="flex flex-wrap items-center gap-3">
-          {employees.some(({ kind }) => kind === "employee") ? (
-            <AttendanceImport month={payMonth} onImported={refreshAttendance} />
-          ) : null}
-          {allowances.some(({ fixed }) => !fixed) ? (
-            <details className="text-sm">
-              <summary className="cursor-pointer font-bold">取り込む</summary>
-              <FormField label="変動の額（CSV）" htmlFor={field("csv")} help="従業員,項目,金額">
-                <Input
-                  id={field("csv")}
-                  type="file"
-                  accept=".csv,text/csv"
-                  className="max-w-full"
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    event.currentTarget.value = "";
-                    if (file) void importAllowances(file);
-                  }}
-                />
-              </FormField>
-            </details>
-          ) : null}
-          <ButtonLink href="/payroll/settings" size="sm">
-            給与の設定
-          </ButtonLink>
-        </div>
-        {csvErrors.length ? (
-          <ul role="alert" className="text-sm text-danger">
-            {csvErrors.map((error) => (
-              <li key={error}>{error}</li>
-            ))}
-          </ul>
-        ) : null}
-        <div className="hidden overflow-x-auto xl:block">
-          <table
-            className="w-full border-collapse text-sm"
-            aria-label="従業員ごとの支給（円）"
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
-              const column = event.target.dataset.payColumn;
-              if (!column) return;
-              const cells = Array.from(
-                event.currentTarget.querySelectorAll<HTMLInputElement>("[data-pay-column]"),
-              ).filter((cell) => cell.dataset.payColumn === column);
-              const next = cells[cells.indexOf(event.target) + 1];
-              if (next) {
-                event.preventDefault();
-                next.focus();
-                next.select();
-              }
-            }}
-          >
-            <thead className="bg-surface-2">
-              <tr className="text-left">
-                <th scope="col" className="p-2">
-                  従業員
-                </th>
-                <th scope="col" className="p-2">
-                  基本給・報酬（円）
-                </th>
-                {columns.map((column) => (
-                  <th key={column.id} scope="col" className="p-2">
-                    {column.name}
-                  </th>
-                ))}
-                <th scope="col" className="p-2">
-                  控除計
-                </th>
-                <th scope="col" className="p-2">
-                  差引支給
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {employees.map((employee, index) => {
-                const item = draft.items[index];
-                if (!item) return null;
-                const result = rowResults.get(employee.id) ?? null;
-                return (
-                  <Fragment key={employee.id}>
-                    <tr className="border-b border-border align-top">
-                      <th scope="row" className="p-2 text-left">
-                        <button
-                          type="button"
-                          className="text-left underline underline-offset-4"
-                          onClick={() => toggleAdjustments(employee.id)}
-                          aria-expanded={expanded.has(employee.id)}
-                        >
-                          {employee.name}
-                        </button>
-                        <span className="block font-normal text-muted">
-                          {prorationLabel(employee, result)}
-                        </span>
-                        {itemError(index) ? (
-                          <span role="alert" className="block text-danger">
-                            {itemError(index)}
-                          </span>
-                        ) : null}
-                      </th>
-                      <td className="min-w-24 p-2">
-                        <MoneyInput
-                          variant="cell"
-                          data-pay-column="base"
-                          aria-label={`${employee.name} 基本給・報酬（円）`}
-                          aria-invalid={Boolean(itemError(index, "taxablePay"))}
-                          className="w-full"
-                          value={item.taxablePay}
-                          onValueChange={(taxablePay) => changeItem(index, { taxablePay })}
-                        />
-                        {result?.proration ? (
-                          <span className="num block text-right text-muted">{result.basePay}</span>
-                        ) : null}
-                        {itemError(index, "taxablePay") ? (
-                          <span role="alert" className="block text-danger">
-                            {itemError(index, "taxablePay")}
-                          </span>
-                        ) : null}
-                      </td>
-                      {columns.map((column) => (
-                        <td key={column.id} className="min-w-24 p-2 text-right">
-                          {allowanceCell(index, column, result)}
-                        </td>
-                      ))}
-                      <td className="num p-2 text-right">{result?.totalDeductions ?? "—"}</td>
-                      <td className="num p-2 text-right font-bold">{result?.netPay ?? "—"}</td>
-                    </tr>
-                    {expanded.has(employee.id) ||
-                    Object.keys(shownError?.fieldErrors ?? {}).some((key) =>
-                      key.startsWith(`items.${index}.`),
-                    ) ? (
-                      <tr>
-                        <td colSpan={columns.length + 4} className="py-2">
-                          {renderDetails(index, true)}
-                        </td>
-                      </tr>
-                    ) : null}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex min-w-0 flex-col gap-3 xl:hidden">
-          {mobileChanged.map((index) => (
-            <Fragment key={employees[index]?.id}>{renderDetails(index)}</Fragment>
-          ))}
-          {mobileUnchanged.length ? (
-            <details className="min-w-0 space-y-3 text-sm">
-              <summary className="cursor-pointer font-bold">
-                前月と同じ {mobileUnchanged.length} 人
-              </summary>
-              {mobileUnchanged.map((index) => (
-                <Fragment key={employees[index]?.id}>{renderDetails(index)}</Fragment>
-              ))}
-            </details>
-          ) : null}
-        </div>
-      </Section>
+      </details>
 
       <Section title="作る仕訳と納付予定">
         {view ? (
@@ -1007,30 +1022,10 @@ export function RunForm({
         )}
       </Section>
 
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
-        <p className="mr-auto text-[13px] text-muted" aria-live="polite">
-          {previewing || (view && stale)
-            ? "再計算中…"
-            : view
-              ? `差引支給の合計 ${view.totals.netPay} 円（${view.totals.headcount} 人）`
-              : "入力を直すと確定できます"}
-        </p>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setSubmitted(null);
-            setConfirmOpen(true);
-          }}
-          disabled={!canConfirm}
-        >
-          確定
-        </Button>
-      </div>
-
       <ConfirmDialog
         open={confirmOpen && view !== null}
         title={`${payMonthLabel}の支給を確定します`}
-        confirmLabel="確定"
+        confirmLabel="確定する"
         pending={confirming}
         error={submitted?.error ?? null}
         onCancel={() => setConfirmOpen(false)}

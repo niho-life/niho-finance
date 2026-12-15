@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollHeader } from "../../_components/payroll-header";
 import { db } from "@/lib/data";
 import { formatYenDisplay, walletLabel } from "@/lib/format";
 import { taxColumnText } from "../../_lib/labels";
@@ -34,7 +34,11 @@ export default async function NewBonusRunPage({
   if (draft.employees.length === 0) {
     return (
       <>
-        <PageHeader title={title} back={{ href: "/payroll/bonus", label: "賞与" }} />
+        <PayrollHeader
+          section="monthly"
+          title={title}
+          back={{ href: "/payroll/bonus", label: "賞与" }}
+        />
         <EmptyState
           title="賞与を支給する従業員がいません"
           description="有効な役員・従業員がいないので、賞与を計算できません。従業員を追加するか、無効にした従業員を有効に戻します。"
@@ -87,7 +91,8 @@ export default async function NewBonusRunPage({
 
   return (
     <>
-      <PageHeader
+      <PayrollHeader
+        section="monthly"
         title={title}
         meta="計算して確定します"
         back={{ href: "/payroll/bonus", label: "賞与" }}

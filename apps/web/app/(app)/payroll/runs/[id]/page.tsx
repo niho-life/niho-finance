@@ -1,30 +1,45 @@
-import { ButtonLink } from "@/components/ui/button";
+import { ButtonLink, buttonClass } from "@/components/ui/button";
 import {
+  getPayrollDeliveryPlan,
   getPayrollRun,
   loadRuns,
   payrollRevisionCandidates,
   todayInJapan,
   type PayrollRunDetail,
 } from "@niho-finance/db";
-import { displayDate } from "@niho-finance/ledger";
-import { PREMIUM_TIMING_LABELS, yearMonthLabel, yearMonthParts } from "@niho-finance/payroll";
+import { displayDate, type Money } from "@niho-finance/ledger";
+import {
+  PREMIUM_TIMING_LABELS,
+  shiftYearMonth,
+  yearMonthLabel,
+  yearMonthParts,
+} from "@niho-finance/payroll";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
-import { coverageNotes, scheduleTarget, tableTitles, toItemResultView } from "../../_lib/views";
+import {
+  coverageNotes,
+  runDifferences,
+  scheduleTarget,
+  tableTitles,
+  toItemResultView,
+} from "../../_lib/views";
 
-import { DeliverySection } from "../../_components/delivery-section";
+import { DeliveryControls } from "../../_components/delivery-controls";
+import { PayrollDifferences } from "../../_components/payroll-differences";
+import { PayrollHeader } from "../../_components/payroll-header";
+import { PayrollPeriod } from "../../_components/payroll-period";
+import { PayrollStage } from "../../_components/payroll-period-select";
 
 export const metadata: Metadata = { title: "確定した支給" };
 
 const COLUMNS = {
-  columns: "minmax(0,1.3fr) repeat(7,minmax(0,1fr)) minmax(0,1.1fr) 76px",
+  columns: "minmax(0,1.5fr) repeat(7,minmax(0,1fr))",
   mobileColumns: "minmax(0,1fr) auto",
 };
 
@@ -78,42 +93,90 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
   const prisma = await db();
   const run = await getPayrollRun(prisma, id);
   if (!run) notFound();
-  const revisions = await payrollRevisionCandidates(prisma, run.payMonth, await loadRuns(prisma));
+  const [runs, plan] = await Promise.all([
+    loadRuns(prisma),
+    getPayrollDeliveryPlan(prisma, "monthly", id),
+  ]);
+  const revisions = await payrollRevisionCandidates(prisma, run.payMonth, runs);
+  const previous = runs.find(({ payMonth }) => payMonth === shiftYearMonth(run.payMonth, -1));
+  const differences = runDifferences(run.items, previous?.items ?? null);
+  const now = new Date();
+  const published = plan?.recipients.some(({ availableAt }) => availableAt && availableAt <= now);
   const today = todayInJapan();
-  const items = run.items.map((item) =>
-    toItemResultView(item, coverageNotes(item.input.coverage, item.kind, run.premiumMonth, null)),
-  );
+  const items = run.items.map((item) => {
+    const allowances = item.input.breakdown?.allowances ?? [];
+    return {
+      ...toItemResultView(
+        item,
+        coverageNotes(item.input.coverage, item.kind, run.premiumMonth, null),
+      ),
+      commute: item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
+      extras: allowances.reduce(
+        (total, { id, kind, amount }) =>
+          id === "attendance-absence" ? total : total + (kind === "payment" ? amount : -amount),
+        0n,
+      ),
+      absence: -(allowances.find(({ id }) => id === "attendance-absence")?.amount ?? 0n),
+    };
+  });
+  const optionalAmount = (amount: Money) => (amount === 0n ? "—" : formatYenDisplay(amount));
   const yesNo = (value: boolean) => (value ? "承認あり" : "なし");
 
   return (
     <>
-      <PageHeader
-        title={`${yearMonthLabel(run.payMonth)}の支給`}
-        meta={`確定済み · ${run.confirmedBy} が ${formatDateTime(run.confirmedAt)} に確定`}
-        back={{ href: "/payroll", label: "給与" }}
+      <PayrollHeader
+        title="給与"
+        section="monthly"
         actions={
-          <ButtonLink href={`/payables/transfers?run=${id}`} variant="secondary" size="sm">
-            振込ファイルを作成
-          </ButtonLink>
+          <>
+            <ButtonLink href="/payroll/settings" size="sm">
+              給与の設定
+            </ButtonLink>
+            <details className="relative">
+              <summary className="cursor-pointer rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-bold hover:bg-surface-2">
+                書き出す
+              </summary>
+              <div className="absolute right-0 z-10 mt-1 grid min-w-44 gap-1 rounded-card border border-border bg-surface p-2 shadow-sm">
+                <a
+                  href={`/payroll/runs/${id}/csv`}
+                  download
+                  className={buttonClass({ size: "sm", variant: "ghost" })}
+                >
+                  給与の一覧（CSV）
+                </a>
+                <ButtonLink href={`/payables/transfers?run=${id}`} size="sm" variant="ghost">
+                  振込のファイル
+                </ButtonLink>
+              </div>
+            </details>
+          </>
         }
       />
-      <DeliverySection kind="monthly" sourceId={id} />
-      {revisions.length ? (
-        <p className="mb-4 text-sm font-bold">
-          <Link
-            className="underline"
-            href={`/payroll/annual/filings?year=${run.payMonth.slice(0, 4)}`}
-          >
-            月額変更の候補 {revisions.length} 人
-          </Link>{" "}
-          (届出は速やかに)
+      <PayrollPeriod
+        selected={{
+          month: run.payMonth,
+          paymentDate: run.paymentDate,
+          href: `/payroll/runs/${id}`,
+        }}
+      />
+      <div className="mb-4 space-y-3">
+        <PayrollStage current={published ? "公開" : "確定"} />
+        <p className="text-sm">
+          {run.totals.headcount} 人 · 総支給{" "}
+          <b className="num">{formatYenDisplay(run.totals.grossPay)}</b> 円 · 控除{" "}
+          <b className="num">{formatYenDisplay(run.totals.totalDeductions)}</b> 円 · 差引支給{" "}
+          <b className="num">{formatYenDisplay(run.totals.netPay)}</b> 円
+          {differences ? ` · 前月との差 ${differences.grossDifference} 円` : ""}
         </p>
-      ) : null}
-      <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
-        確定した支給は変えられません。直すときは次の支給の調整で行うか、取引で仕訳を訂正してください。
-      </p>
+        <p className="text-xs text-muted">
+          確定済み · {formatDateTime(run.confirmedAt)} · {run.confirmedBy}
+        </p>
+        {plan?.recipients.length ? (
+          <DeliveryControls kind="monthly" sourceId={id} plan={plan} />
+        ) : null}
+      </div>
       {yearMonthParts(run.payMonth).month === 12 ? (
-        <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
+        <p className="mb-4 text-sm text-muted">
           年末調整は{" "}
           <Link
             href={`/payroll/year-end?year=${yearMonthParts(run.payMonth).year}`}
@@ -126,7 +189,135 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
         </p>
       ) : null}
       <div className="flex flex-col gap-8">
-        <Section title="支給の設定">
+        <PayrollDifferences differences={differences} />
+        {revisions.length ? (
+          <p className="text-sm font-bold">
+            <Link
+              className="underline"
+              href={`/payroll/annual/filings?year=${run.payMonth.slice(0, 4)}`}
+            >
+              月額変更の候補 {revisions.length} 人
+            </Link>{" "}
+            (届出は速やかに)
+          </p>
+        ) : null}
+        <Section title="全員">
+          <Table label="従業員ごとの結果">
+            <TableHead {...COLUMNS}>
+              <Th>従業員</Th>
+              <Th align="right" sm="hide">
+                基本給（円）
+              </Th>
+              <Th align="right" sm="hide">
+                手当
+              </Th>
+              <Th align="right" sm="hide">
+                通勤手当
+              </Th>
+              <Th align="right" sm="hide">
+                欠勤控除
+              </Th>
+              <Th align="right" sm="hide">
+                総支給
+              </Th>
+              <Th align="right" sm="hide">
+                控除
+              </Th>
+              <Th align="right">差引支給</Th>
+            </TableHead>
+            {items.map((item) => (
+              <TableRow key={item.employeeId} {...COLUMNS}>
+                <Td className="min-w-0">
+                  <Link
+                    href={`/payroll/runs/${run.id}/payslips/${item.employeeId}`}
+                    aria-label={`${item.name}の給与明細を開く`}
+                    className="break-words font-bold underline underline-offset-4"
+                  >
+                    {item.name}
+                  </Link>
+                  <span className="block text-xs text-muted">
+                    {[WORKER_KIND_LABELS[item.kind], item.proration].filter(Boolean).join(" · ")}
+                  </span>
+                  <span className="block text-xs text-muted md:hidden">
+                    総支給 {item.grossPay} · 控除 {item.totalDeductions}
+                  </span>
+                </Td>
+                <Td align="right" sm="hide">
+                  {item.basePay}
+                </Td>
+                <Td align="right" sm="hide">
+                  {optionalAmount(item.extras)}
+                </Td>
+                <Td align="right" sm="hide">
+                  {optionalAmount(item.commute)}
+                </Td>
+                <Td align="right" sm="hide">
+                  {optionalAmount(item.absence)}
+                </Td>
+                <Td align="right" sm="hide" className="font-bold">
+                  {item.grossPay}
+                </Td>
+                <Td align="right" sm="hide">
+                  {item.totalDeductions}
+                </Td>
+                <Td align="right" className="font-bold">
+                  {item.netPay}
+                </Td>
+                <Td sm="full" className="col-span-full">
+                  <details className="text-xs">
+                    <summary className="cursor-pointer text-muted">計算の根拠</summary>
+                    <p className="my-2 break-words">{item.coverageNotes.join(" · ")}</p>
+                    <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+                      <Setting label="社会保険">
+                        {item.socialInsurance} 円 · {item.socialInsuranceDetail}
+                      </Setting>
+                      <Setting label="雇用保険">
+                        {item.employmentInsurance ? `${item.employmentInsurance} 円` : "なし"}
+                      </Setting>
+                      <Setting label="源泉の対象額">{item.withholdingBase} 円</Setting>
+                      <Setting label="源泉所得税">
+                        {item.incomeTax} 円
+                        {item.incomeTaxDetail ? ` · ${item.incomeTaxDetail}` : ""}
+                      </Setting>
+                      <Setting label="住民税">{item.residentTax} 円</Setting>
+                    </dl>
+                    {item.attendanceNotes.length ? (
+                      <ul className="mt-2 space-y-1 break-words text-muted">
+                        {item.attendanceNotes.map((note, index) => (
+                          <li key={index}>{note}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </details>
+                </Td>
+              </TableRow>
+            ))}
+            <TableRow {...COLUMNS} className="bg-surface-2 font-bold">
+              <Td>合計（{run.totals.headcount} 人）</Td>
+              <Td sm="hide" />
+              <Td sm="hide" />
+              <Td sm="hide" />
+              <Td sm="hide" />
+              <Td align="right" sm="hide">
+                {formatYenDisplay(run.totals.grossPay)}
+              </Td>
+              <Td align="right" sm="hide">
+                {formatYenDisplay(run.totals.totalDeductions)}
+              </Td>
+              <Td align="right">{formatYenDisplay(run.totals.netPay)}</Td>
+            </TableRow>
+          </Table>
+          {run.items
+            .filter((item) => item.adjustmentNote)
+            .map((item) => (
+              <p key={item.employeeId} className="text-[12px] text-muted">
+                調整のメモ（{item.name}）: {item.adjustmentNote}
+              </p>
+            ))}
+        </Section>
+
+        <details>
+          <summary className="mb-3 cursor-pointer text-sm font-bold">支給の設定</summary>
           <dl className="grid gap-4 rounded-card border border-border bg-surface p-4 sm:grid-cols-2 md:grid-cols-3">
             <Setting label="支払日">
               <span className="num">{displayDate(run.paymentDate)}</span>
@@ -141,152 +332,21 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
             <Setting label="住民税の納期の特例">{yesNo(run.residentTaxSpecialDue)}</Setting>
             <Setting label="使った表の版">{tableTitles(run.tables).join(" / ")}</Setting>
           </dl>
-        </Section>
+        </details>
 
-        <Section title="従業員ごとの結果">
-          <Table label="従業員ごとの結果" minWidth={980}>
-            <TableHead {...COLUMNS}>
-              <Th>名前</Th>
-              <Th align="right" sm="hide">
-                総支給（円）
-              </Th>
-              <Th align="right" sm="hide">
-                社会保険（円）
-              </Th>
-              <Th align="right" sm="hide">
-                雇用保険（円）
-              </Th>
-              <Th align="right" sm="hide">
-                源泉の対象額（円）
-              </Th>
-              <Th align="right" sm="hide">
-                源泉所得税（円）
-              </Th>
-              <Th align="right" sm="hide">
-                住民税（円）
-              </Th>
-              <Th align="right" sm="hide">
-                控除計（円）
-              </Th>
-              <Th align="right">差引支給（円）</Th>
-              <Th sm="hide">明細</Th>
-            </TableHead>
-            {items.map((item) => (
-              <TableRow key={item.employeeId} {...COLUMNS}>
-                <Td className="font-bold">
-                  {item.name}
-                  <span className="block text-[11px] font-normal text-muted">
-                    {WORKER_KIND_LABELS[item.kind]} · {item.coverageNotes.join(" · ")}
-                  </span>
-                  {item.attendanceNotes.length ? (
-                    <details className="mt-1 text-[12px] font-normal">
-                      <summary className="cursor-pointer font-bold">時間外等の内訳</summary>
-                      <ul className="mt-1 space-y-1 break-words text-muted">
-                        {item.attendanceNotes.map((note) => (
-                          <li key={note}>{note}</li>
-                        ))}
-                      </ul>
-                    </details>
-                  ) : null}
-                </Td>
-                <Td align="right" sm="hide">
-                  {item.grossPay}
-                </Td>
-                <Td align="right" sm="hide">
-                  {item.socialInsurance}
-                  <span className="block text-[11px] text-muted">{item.socialInsuranceDetail}</span>
-                </Td>
-                <Td align="right" sm="hide">
-                  {item.employmentInsurance ?? "なし"}
-                </Td>
-                <Td align="right" sm="hide">
-                  {item.withholdingBase}
-                </Td>
-                <Td align="right" sm="hide">
-                  {item.incomeTax}
-                  {item.incomeTaxDetail ? (
-                    <span className="block text-[11px] text-muted">{item.incomeTaxDetail}</span>
-                  ) : null}
-                </Td>
-                <Td align="right" sm="hide">
-                  {item.residentTax}
-                </Td>
-                <Td align="right" sm="hide">
-                  {item.totalDeductions}
-                </Td>
-                <Td align="right" className="font-bold">
-                  {item.netPay}
-                </Td>
-                <Td sm="full">
-                  <Link
-                    href={`/payroll/runs/${run.id}/payslips/${item.employeeId}`}
-                    className="text-[13px] font-bold underline underline-offset-4"
-                  >
-                    給与明細を開く
-                  </Link>
-                  <span className="ml-2 text-[12px] text-muted md:hidden">
-                    総支給 {item.grossPay} · 控除計 {item.totalDeductions}
-                  </span>
-                </Td>
-              </TableRow>
-            ))}
-            <TableRow {...COLUMNS} className="bg-surface-2 font-bold">
-              <Td>合計（{run.totals.headcount} 人）</Td>
-              <Td align="right" sm="hide">
-                {formatYenDisplay(run.totals.grossPay)}
-              </Td>
-              <Td align="right" sm="hide">
-                {formatYenDisplay(run.totals.socialInsuranceEmployee)}
-              </Td>
-              <Td align="right" sm="hide">
-                {formatYenDisplay(run.totals.employmentInsuranceEmployee)}
-              </Td>
-              <Td sm="hide" />
-              <Td align="right" sm="hide">
-                {formatYenDisplay(run.totals.incomeTax)}
-              </Td>
-              <Td align="right" sm="hide">
-                {formatYenDisplay(run.totals.residentTax)}
-              </Td>
-              <Td align="right" sm="hide">
-                {formatYenDisplay(run.totals.totalDeductions)}
-              </Td>
-              <Td align="right">{formatYenDisplay(run.totals.netPay)}</Td>
-              <Td sm="hide" />
-            </TableRow>
-          </Table>
-          {run.items
-            .filter((item) => item.adjustmentNote)
-            .map((item) => (
-              <p key={item.employeeId} className="text-[12px] text-muted">
-                調整のメモ（{item.name}）: {item.adjustmentNote}
-              </p>
-            ))}
-        </Section>
-
-        <Section title="仕訳">
-          <div className="flex flex-wrap items-baseline gap-x-3 text-sm">
-            <p>帳簿に記録しました</p>
-            {run.payEntry ? (
-              <Link
-                href={`/entries/${run.payEntry.id}`}
-                className="font-bold underline underline-offset-4"
-              >
-                {entryNo(run.payEntry.no)}
-              </Link>
-            ) : null}
-          </div>
-          <details>
-            <summary className="cursor-pointer font-bold">仕訳を見る</summary>
-            <ul className="mt-2 rounded-card border border-border bg-surface">
-              <EntryRefLink label="本人分（給与）" entry={run.payEntry} />
-              <EntryRefLink
-                label={`会社負担（法定福利費 ${yearMonthLabel(run.premiumMonth)}分 ${formatYenDisplay(run.totals.employerTotal)} 円）`}
-                entry={run.employerEntry}
-              />
-            </ul>
-          </details>
-        </Section>
+        <details>
+          <summary className="cursor-pointer font-bold">仕訳を見る</summary>
+          <p className="mt-2 text-sm text-muted">
+            支給の金額を直すときは次の支給で調整するか、取引で仕訳を訂正してください。
+          </p>
+          <ul className="mt-2 rounded-card border border-border bg-surface">
+            <EntryRefLink label="本人分（給与）" entry={run.payEntry} />
+            <EntryRefLink
+              label={`会社負担（法定福利費 ${yearMonthLabel(run.premiumMonth)}分 ${formatYenDisplay(run.totals.employerTotal)} 円）`}
+              entry={run.employerEntry}
+            />
+          </ul>
+        </details>
 
         <Section title="納付の予定">
           {run.schedule.length === 0 ? (

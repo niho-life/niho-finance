@@ -14,7 +14,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollHeader } from "../../_components/payroll-header";
+import { PayrollPeriod } from "../../_components/payroll-period";
 import { db } from "@/lib/data";
 import { walletLabel } from "@/lib/format";
 import { attemptPayroll } from "../../_lib/errors";
@@ -38,12 +39,31 @@ export default async function NewPayrollRunPage({
   const prisma = await db();
   const draft = await loadPayrollDraft(prisma, payMonth);
   if (draft.confirmedRunId) redirect(`/payroll/runs/${draft.confirmedRunId}`);
-  const title = `${yearMonthLabel(draft.payMonth)}の支給`;
+  const header = (
+    <>
+      <PayrollHeader
+        section="monthly"
+        title="給与"
+        actions={
+          <ButtonLink href="/payroll/settings" size="sm">
+            給与の設定
+          </ButtonLink>
+        }
+      />
+      <PayrollPeriod
+        selected={{
+          month: draft.payMonth,
+          paymentDate: draft.input.paymentDate,
+          href: `/payroll/runs/new?month=${draft.payMonth}`,
+        }}
+      />
+    </>
+  );
 
   if (draft.employees.length === 0) {
     return (
       <>
-        <PageHeader title={title} back={{ href: "/payroll", label: "給与" }} />
+        {header}
         <EmptyState
           title="支給する従業員がいません"
           description="有効な役員・従業員がいないので、支給を計算できません。従業員を追加するか、無効にした従業員を有効に戻します。"
@@ -104,23 +124,7 @@ export default async function NewPayrollRunPage({
 
   return (
     <>
-      <PageHeader
-        title={title}
-        meta="計算して確定します"
-        back={{ href: "/payroll", label: "給与" }}
-      />
-      {yearMonthParts(draft.payMonth).month === 12 ? (
-        <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
-          年末調整は{" "}
-          <Link
-            href={`/payroll/year-end?year=${yearMonthParts(draft.payMonth).year}`}
-            className="font-bold underline underline-offset-4"
-          >
-            給与 › 年末調整
-          </Link>{" "}
-          で、この支給の確定後に行います。
-        </p>
-      ) : null}
+      {header}
       <RunForm
         payMonth={draft.payMonth}
         payMonthLabel={yearMonthLabel(draft.payMonth)}
@@ -136,6 +140,18 @@ export default async function NewPayrollRunPage({
         initialDraft={initialDraft}
         initialPreview={initialPreview}
       />
+      {yearMonthParts(draft.payMonth).month === 12 ? (
+        <p className="mt-5 text-sm text-muted">
+          この支給の確定後に{" "}
+          <Link
+            href={`/payroll/year-end?year=${yearMonthParts(draft.payMonth).year}`}
+            className="font-bold underline underline-offset-4"
+          >
+            年末調整
+          </Link>{" "}
+          を行います。
+        </p>
+      ) : null}
     </>
   );
 }

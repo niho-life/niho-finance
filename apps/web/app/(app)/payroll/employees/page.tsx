@@ -1,4 +1,10 @@
-import { listEmployees, todayInJapan } from "@niho-finance/db";
+import {
+  listEmployeeProfileSummaries,
+  listEmployees,
+  listOnboardingRequests,
+  listSegments,
+  todayInJapan,
+} from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
 import {
   findKenpoTable,
@@ -7,7 +13,6 @@ import {
   yearMonthOf,
 } from "@niho-finance/payroll";
 import type { Metadata } from "next";
-import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { TABLE_MISSING_HINT } from "../_lib/labels";
 import { EmployeesTable, type EmployeeRow, type GradeTool } from "./employees-table";
@@ -36,13 +41,27 @@ export default async function EmployeesPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { add } = await searchParams;
-  const employees = await listEmployees(await db());
+  const prisma = await db();
+  const [employees, profiles, requests, segments] = await Promise.all([
+    listEmployees(prisma),
+    listEmployeeProfileSummaries(prisma),
+    listOnboardingRequests(prisma),
+    listSegments(prisma),
+  ]);
+  const segmentNames = new Map(segments.map(({ id, name }) => [id, name]));
+  const employeeSegments = new Map(
+    profiles.map(({ employeeId, defaultSegmentId }) => [
+      employeeId,
+      defaultSegmentId ? (segmentNames.get(defaultSegmentId) ?? "") : "",
+    ]),
+  );
   const rows: EmployeeRow[] = employees.map((employee) => ({
     id: employee.id,
     name: employee.name,
     kind: employee.kind,
     birthDate: employee.birthDate,
     hiredOn: employee.hiredOn ?? "",
+    segment: employeeSegments.get(employee.id) ?? "",
     basePay: formatYenInput(employee.basePay),
     commuteAllowance: formatYenInput(employee.commuteAllowance),
     socialInsured: employee.socialInsured,
@@ -58,8 +77,14 @@ export default async function EmployeesPage({
   }));
   return (
     <>
-      <PageHeader title="従業員" back={{ href: "/payroll", label: "給与" }} />
-      <EmployeesTable employees={rows} gradeTool={gradeTool()} startAdding={add === "1"} />
+      <EmployeesTable
+        employees={rows}
+        pendingRequests={requests.filter(
+          ({ employeeId, status }) => !employeeId && status !== "imported",
+        )}
+        gradeTool={gradeTool()}
+        startAdding={add === "1"}
+      />
     </>
   );
 }

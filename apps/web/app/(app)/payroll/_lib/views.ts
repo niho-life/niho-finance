@@ -259,7 +259,7 @@ export function tableTitles(tables: {
     .map((table) => table.title);
 }
 
-function runDifferences(current: PayrollRunItem[], previous: PayrollRunItem[] | null) {
+export function runDifferences(current: PayrollRunItem[], previous: PayrollRunItem[] | null) {
   if (!previous) return null;
   const prior = new Map(previous.map((item) => [item.employeeId, item]));
   const currentIds = new Set(current.map(({ employeeId }) => employeeId));
@@ -268,80 +268,98 @@ function runDifferences(current: PayrollRunItem[], previous: PayrollRunItem[] | 
     if (!entry) return 0n;
     return entry.kind === "payment" ? entry.amount : -entry.amount;
   };
-  const people = current.flatMap((item) => {
-    const old = prior.get(item.employeeId);
-    if (!old)
-      return [{ employeeId: item.employeeId, name: item.name, changes: ["前月の支給なし"] }];
-    const difference = (label: string, after: Money, before: Money, reason?: string) =>
-      after === before
-        ? []
-        : [`${label} ${adjustmentText(after - before)} 円${reason ? `（${reason}）` : ""}`];
-    const items = new Map(
-      [...(old.input.breakdown?.allowances ?? []), ...(item.input.breakdown?.allowances ?? [])].map(
-        ({ id, name, fixed }) => [id, { name, fixed }],
-      ),
-    );
-    const sameSmr =
-      old.input.standardRemuneration.health === item.input.standardRemuneration.health &&
-      old.input.standardRemuneration.pension === item.input.standardRemuneration.pension;
-    const proration = item.input.breakdown?.proration;
-    const prorated = proration && proration.days < proration.total;
-    const changes = [
-      ...difference(
-        "基本給",
-        item.input.breakdown?.basePay ?? item.input.taxablePay,
-        old.input.breakdown?.basePay ?? old.input.taxablePay,
-        prorated ? "日割り" : "支給額の変更",
-      ),
-      ...difference(
-        "通勤手当",
-        item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
-        old.input.breakdown?.commutePay ?? old.input.nonTaxablePay,
-        prorated ? "日割り" : "支給額の変更",
-      ),
-      ...[...items].flatMap(([id, { name, fixed }]) =>
-        difference(
-          name,
-          amountFor(item, id),
-          amountFor(old, id),
-          fixed && prorated ? "日割り" : fixed ? "既定額の変更" : "当月の変動額",
+  type Change = { label: string; before?: string; after?: string; delta?: string; reason?: string };
+  const people = current.flatMap<{ employeeId: string; name: string; changes: Change[] }>(
+    (item) => {
+      const old = prior.get(item.employeeId);
+      if (!old)
+        return [
+          { employeeId: item.employeeId, name: item.name, changes: [{ label: "前月の支給なし" }] },
+        ];
+      const difference = (label: string, after: Money, before: Money, reason?: string) =>
+        after === before
+          ? []
+          : [
+              {
+                label,
+                before: formatYenDisplay(before),
+                after: formatYenDisplay(after),
+                delta: adjustmentText(after - before),
+                reason,
+              },
+            ];
+      const items = new Map(
+        [
+          ...(old.input.breakdown?.allowances ?? []),
+          ...(item.input.breakdown?.allowances ?? []),
+        ].map(({ id, name, fixed }) => [id, { name, fixed }]),
+      );
+      const sameSmr =
+        old.input.standardRemuneration.health === item.input.standardRemuneration.health &&
+        old.input.standardRemuneration.pension === item.input.standardRemuneration.pension;
+      const proration = item.input.breakdown?.proration;
+      const prorated = proration && proration.days < proration.total;
+      const changes = [
+        ...difference(
+          "基本給",
+          item.input.breakdown?.basePay ?? item.input.taxablePay,
+          old.input.breakdown?.basePay ?? old.input.taxablePay,
+          prorated ? "日割り" : "支給額の変更",
         ),
-      ),
-      ...difference(
-        "健康保険の標準報酬月額",
-        item.input.standardRemuneration.health,
-        old.input.standardRemuneration.health,
-      ),
-      ...difference(
-        "厚生年金の標準報酬月額",
-        item.input.standardRemuneration.pension,
-        old.input.standardRemuneration.pension,
-      ),
-      ...difference(
-        "社会保険料",
-        item.result.socialInsuranceEmployeeTotal,
-        old.result.socialInsuranceEmployeeTotal,
-        item.adjustmentNote ?? (sameSmr ? "料率・適用月・加入区分" : "標準報酬月額の変更"),
-      ),
-      ...difference(
-        "雇用保険料",
-        item.result.employmentInsurance?.employee ?? 0n,
-        old.result.employmentInsurance?.employee ?? 0n,
-      ),
-      ...difference(
-        "源泉所得税",
-        item.result.incomeTaxTotal,
-        old.result.incomeTaxTotal,
-        item.adjustmentNote ?? undefined,
-      ),
-      ...difference("住民税", item.result.residentTax, old.result.residentTax),
-    ];
-    return changes.length ? [{ employeeId: item.employeeId, name: item.name, changes }] : [];
-  });
+        ...difference(
+          "通勤手当",
+          item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
+          old.input.breakdown?.commutePay ?? old.input.nonTaxablePay,
+          prorated ? "日割り" : "支給額の変更",
+        ),
+        ...[...items].flatMap(([id, { name, fixed }]) =>
+          difference(
+            name,
+            amountFor(item, id),
+            amountFor(old, id),
+            fixed && prorated ? "日割り" : fixed ? "既定額の変更" : "当月の変動額",
+          ),
+        ),
+        ...difference(
+          "健康保険の標準報酬月額",
+          item.input.standardRemuneration.health,
+          old.input.standardRemuneration.health,
+        ),
+        ...difference(
+          "厚生年金の標準報酬月額",
+          item.input.standardRemuneration.pension,
+          old.input.standardRemuneration.pension,
+        ),
+        ...difference(
+          "社会保険料",
+          item.result.socialInsuranceEmployeeTotal,
+          old.result.socialInsuranceEmployeeTotal,
+          item.adjustmentNote ?? (sameSmr ? "料率・適用月・加入区分" : "標準報酬月額の変更"),
+        ),
+        ...difference(
+          "雇用保険料",
+          item.result.employmentInsurance?.employee ?? 0n,
+          old.result.employmentInsurance?.employee ?? 0n,
+        ),
+        ...difference(
+          "源泉所得税",
+          item.result.incomeTaxTotal,
+          old.result.incomeTaxTotal,
+          item.adjustmentNote ?? undefined,
+        ),
+        ...difference("住民税", item.result.residentTax, old.result.residentTax),
+      ];
+      return changes.length ? [{ employeeId: item.employeeId, name: item.name, changes }] : [];
+    },
+  );
   const same = current.length - people.length;
   for (const old of previous) {
     if (!currentIds.has(old.employeeId)) {
-      people.push({ employeeId: old.employeeId, name: old.name, changes: ["今月の支給なし"] });
+      people.push({
+        employeeId: old.employeeId,
+        name: old.name,
+        changes: [{ label: "今月の支給なし" }],
+      });
     }
   }
   const gross = (items: PayrollRunItem[]) =>

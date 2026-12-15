@@ -69,12 +69,16 @@ export function DeliveryControls({
     if (kind === "withholding") return `/payroll/statements/${sourceId}/${employeeId}/slip/pdf`;
     return `/payroll/${kind === "monthly" ? "runs" : "bonus"}/${sourceId}/payslips/${employeeId}/pdf`;
   }
-  const publicationLabel = kind === "withholding" ? "源泉徴収票を公開" : "明細を公開";
+  const publicationLabel = kind === "withholding" ? "源泉徴収票を公開" : "明細を公開する";
 
   return (
     <section
       aria-label="公開と交付"
-      className="mb-5 space-y-3 rounded-card border border-border bg-surface p-4"
+      className={
+        kind === "monthly"
+          ? "space-y-3"
+          : "mb-5 space-y-3 rounded-card border border-border bg-surface p-4"
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-bold">
