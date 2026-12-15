@@ -115,6 +115,7 @@ export const BACKUP_TABLES = [
   { table: "receipt", model: "Receipt" },
   { table: "receipt_delivery", model: "ReceiptDelivery" },
   { table: "document_mail_attachment", model: "DocumentMailAttachment" },
+  { table: "document_mail_schedule", model: "DocumentMailSchedule" },
   { table: "document_link", model: "DocumentLink" },
   { table: "fixed_asset", model: "FixedAsset" },
   { table: "recurring_item", model: "RecurringItem" },

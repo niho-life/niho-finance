@@ -322,7 +322,7 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
     ).rejects.toThrow(/ledger guard: receipt .* cannot be deleted/);
     await expect(
       prisma.$executeRawUnsafe(
-        `TRUNCATE "receipt", "receipt_delivery", "document_mail_attachment"`,
+        `TRUNCATE "receipt", "receipt_delivery", "document_mail_attachment", "document_mail_schedule"`,
       ),
     ).rejects.toThrow(/ledger guard: TRUNCATE on receipt is not allowed/);
     await expect(
