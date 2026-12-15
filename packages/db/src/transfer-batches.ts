@@ -78,6 +78,16 @@ const employeeBank = z.object({
 });
 
 const transferTarget = (id: string) => ({ id, field: "transfer_batch" as const });
+function withZenginBankNames<T extends ZenginAccount>(account: T): T {
+  const bank = banks[account.bankCode];
+  const branch = bank?.branches[account.branchCode];
+  const name = (kana: string | undefined) => {
+    if (!kana) return undefined;
+    const normalized = normalizeTransferKana(kana);
+    return /^[0-9A-Z .()\-ｦ-ﾟ]{1,15}$/.test(normalized) ? normalized : undefined;
+  };
+  return { ...account, bankKana: name(bank?.kana), branchKana: name(branch?.kana) };
+}
 const normalizeBankText = (name: string) => name.normalize("NFKC").replace(/\s/g, "").toUpperCase();
 
 /** Match the master name and its formal bank suffix without guessing between institutions. */
@@ -394,8 +404,11 @@ export async function createTransferBatch(db: Db, input: TransferBatchInput, act
       file = writeZenginTransfer({
         kind: data.kind,
         transferDate: data.transferDate,
-        sender,
-        transfers,
+        sender: withZenginBankNames(sender),
+        transfers: transfers.map(({ recipient, amount }) => ({
+          recipient: withZenginBankNames(recipient),
+          amount,
+        })),
       });
     } catch (error) {
       if (error instanceof RangeError) throw new SettingsError(error.message);

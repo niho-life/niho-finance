@@ -185,7 +185,10 @@ export async function cashPlanPayroll(
     }
     const remittances = [
       {
-        slot: withholdingSlot(month, current?.withholdingSpecialDue ?? false),
+        slot: withholdingSlot(
+          month,
+          settings.withholdingSpecialDue ?? current?.withholdingSpecialDue ?? false,
+        ),
         amount: results.reduce((sum, result) => sum + result.incomeTaxTotal, 0n),
       },
       {

@@ -180,8 +180,9 @@ describe("消費税の集計 — 第 2 期 (general, tax-exclusive)", () => {
       payable: 41_600n,
     });
     expect(rows(summary.simplified)).toEqual({
-      taxableBase: 509_000n,
-      consumptionTax: 39_702n,
+      taxableBase: 510_000n,
+      consumptionTax: 39_780n,
+      returnTax: 78n,
       deductibleTax: 19_851n,
       netTax: 19_800n,
       localTax: 5_500n,

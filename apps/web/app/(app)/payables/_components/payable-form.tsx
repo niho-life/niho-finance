@@ -37,6 +37,7 @@ export interface PayableFormModel {
   /** The document's own registration number (a qualified invoice even when the partner has none). */
   documentRegistrationNumber: string | null;
   feeSpecialDueHeadcount: number;
+  feeSpecialDueApproved: boolean;
   partners: PayableFormPartner[];
   accounts: PayableFormAccount[];
   taxCategories: PayableFormOptions["taxCategories"];
@@ -406,6 +407,7 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
             gross={parseYenInput(draft.amount)}
             date={draft.dueDate}
             headcount={model.feeSpecialDueHeadcount}
+            specialDueApproved={model.feeSpecialDueApproved}
           />
         ) : null}
         {taxNote && !taxNote.warn && draft.accountId ? (

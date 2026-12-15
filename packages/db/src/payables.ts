@@ -89,6 +89,7 @@ import { parseDocumentExtraction } from "./reading";
 import { newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
+import { getPayrollSettings } from "./payroll-settings";
 import {
   feeKind,
   feePayeeHeadcount,
@@ -397,6 +398,7 @@ export interface PayableFormValues extends PayableDefaults {
 
 export interface PayableFormOptions {
   feeSpecialDueHeadcount: number;
+  feeSpecialDueApproved: boolean;
   /** The document of `?document=`; `null` when none was given or it does not exist. */
   document: PayableFormDocument | null;
   /** 受信箱か受領した請求書で、無効でなく、支払の登録がないもの (newest first, 20). */
@@ -1673,6 +1675,7 @@ export async function loadPayableFormOptions(
   return {
     document,
     feeSpecialDueHeadcount: await feePayeeHeadcount(db, values?.dueDate ?? todayInJapan()),
+    feeSpecialDueApproved: (await getPayrollSettings(db)).withholdingSpecialDue === true,
     candidates: candidates.map((row) => ({
       id: row.id,
       kind: row.kind,
@@ -2048,7 +2051,13 @@ export async function registerPayable(
       data.segmentId ??
       (await defaultSegmentId(tx, partner, data.accountId));
     const description = data.description ?? payableDescription(partner.name);
-    const feePlan = payableFeePlan(data.amount, partner, data.withholding);
+    const settings = await getPayrollSettings(tx);
+    const feePlan = payableFeePlan(
+      data.amount,
+      partner,
+      data.withholding,
+      settings.withholdingSpecialDue === true,
+    );
 
     const fiscalYear = await lockFiscalYearFor(tx, data.invoiceDate, "invoiceDate");
     let posted: { id: string; no: number };
@@ -2281,7 +2290,13 @@ export async function updatePayableWithholding(
       existing && existing.kind !== "unknown" && existing.kind !== "none"
         ? { ...selected, withholdingKind: existing.kind }
         : selected;
-    const plan = payableFeePlan(payable.amount, effectivePartner, data) ?? {
+    const settings = await getPayrollSettings(tx);
+    const plan = payableFeePlan(
+      payable.amount,
+      effectivePartner,
+      data,
+      settings.withholdingSpecialDue === true,
+    ) ?? {
       kind: "none",
       baseAmount: payable.amount,
       overrideTax: null,

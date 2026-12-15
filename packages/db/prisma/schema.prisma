@@ -2356,6 +2356,7 @@ model PayrollSettings {
   proration PayrollProrationMode @default(calendar)
   weekdays  Int[]                @default([1, 2, 3, 4, 5])
 
+  withholdingSpecialDue Boolean? @map("withholding_special_due")
   residentTaxSpecialDue Boolean? @map("resident_tax_special_due")
   retiredPaperOnly      Boolean  @default(false) @map("retired_paper_only")
 

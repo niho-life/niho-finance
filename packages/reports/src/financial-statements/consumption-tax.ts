@@ -12,7 +12,6 @@
  * `taxAmount`, and 経過措置 purchases count `deductiblePercent` of it.
  */
 import {
-  bookOnlyPurchase,
   getTaxCategory,
   INPUT_TAX_ACCOUNT_CODE,
   OUTPUT_TAX_ACCOUNT_CODE,
@@ -22,11 +21,18 @@ import {
   type Money,
   type TaxRateRule,
 } from "@niho-finance/ledger";
+import type { ConsumptionFilingInputs } from "./consumption-filing";
+import { TAX_RATE_KEYS, taxRateKeyOf, type TaxRateKey } from "./consumption-rates";
+import {
+  calculateSimplifiedConsumption,
+  consumptionSalesBasis,
+  countedFilingTaxLines,
+} from "./simplified-consumption";
+export { TAX_RATE_KEYS, taxRateKeyOf, type TaxRateKey } from "./consumption-rates";
 import { csvText, encodeCsv } from "../csv";
 import { reportFileName, slashDate } from "../format";
 import type { ReportEntry, ReportLine } from "../source";
 import {
-  DEEMED_PURCHASE_PERCENT,
   DEFAULT_SIMPLIFIED_TAX_CLASS,
   SIMPLIFIED_TAX_CLASS_LABELS,
   type SimplifiedTaxClass,
@@ -39,10 +45,6 @@ import {
 } from "./source";
 
 export type ConsumptionTaxDirection = "sales" | "purchase";
-/** 標準税率 10% / 軽減税率 8% */
-export type TaxRateKey = "standard" | "reduced";
-
-export const TAX_RATE_KEYS: readonly TaxRateKey[] = ["standard", "reduced"];
 export const TAX_RATE_LABELS: Readonly<Record<TaxRateKey, string>> = {
   standard: "標準税率 10%",
   reduced: "軽減税率 8%",
@@ -81,7 +83,14 @@ export interface TaxableSalesRatio {
 
 /** One row of 本則 / 簡易: per rate, and the total. */
 export interface EstimateRow {
-  key: "taxableBase" | "consumptionTax" | "deductibleTax" | "netTax" | "localTax" | "payable";
+  key:
+    | "taxableBase"
+    | "consumptionTax"
+    | "returnTax"
+    | "deductibleTax"
+    | "netTax"
+    | "localTax"
+    | "payable";
   label: string;
   /** Per rate (`null` for the rows computed on the total only). */
   byRate: Readonly<Record<TaxRateKey, Money>> | null;
@@ -131,8 +140,7 @@ export const CONSUMPTION_TAX_DISCLAIMER =
   "概算です。申告書は税理士が作ります。返還等対価・貸倒れ・特定課税仕入れは個別に確かめます";
 export const EXEMPT_REFERENCE_NOTE =
   "免税事業者の期です。下の数字は課税事業者だった場合の参考値で、納付はありません";
-export const SIMPLIFIED_NOTE =
-  "2 種類以上の事業があるときの按分・75% 特例は計算していません。税理士に確かめます";
+export const SIMPLIFIED_NOTE = "申告の事業区分を入力すると計算できます";
 
 const METHOD_LABELS: Readonly<Record<ConsumptionTaxMethod, string>> = {
   exempt: "免税",
@@ -141,14 +149,6 @@ const METHOD_LABELS: Readonly<Record<ConsumptionTaxMethod, string>> = {
 };
 
 const ACCOUNTING_LABELS = { tax_inclusive: "税込経理", tax_exclusive: "税抜経理" } as const;
-
-/** 10% / 8% by the category code (the 1% food rate is not handled, 17 §8.4). */
-export function taxRateKeyOf(code: string): TaxRateKey | null {
-  if (code === "sales_10" || code === "purchase_10" || code === "purchase_10_ni") return "standard";
-  if (code === "sales_8r" || code === "purchase_8r" || code === "purchase_8r_ni") return "reduced";
-  const purchase = bookOnlyPurchase(code);
-  return purchase ? (purchase.ratePercent === 10 ? "standard" : "reduced") : null;
-}
 
 function isTransitional(code: string): boolean {
   return code === "purchase_10_ni" || code === "purchase_8r_ni";
@@ -409,7 +409,10 @@ function estimates(
   categories: readonly ConsumptionTaxCategoryRow[],
   ratio: TaxableSalesRatio,
   method: ConsumptionTaxMethod,
-  taxClass: SimplifiedTaxClass,
+  taxClass: SimplifiedTaxClass | null,
+  source: FinancialStatementsSource,
+  countedLines: readonly CountedLine[],
+  filingInputs: ConsumptionFilingInputs,
 ): { general: ConsumptionTaxEstimate; simplified: ConsumptionTaxEstimate } {
   const salesInclusive: Record<TaxRateKey, Money> = { standard: 0n, reduced: 0n };
   const purchaseTax: Record<TaxRateKey, Money> = { standard: 0n, reduced: 0n };
@@ -440,17 +443,26 @@ function estimates(
         ? (national * ratio.numerator) / ratio.denominator
         : national;
   }
-  // 簡易: 消費税額 × みなし仕入率.
-  const deemed = BigInt(DEEMED_PURCHASE_PERCENT[taxClass]);
-  const simplifiedDeductible: Record<TaxRateKey, Money> = {
-    standard: (consumptionTax.standard * deemed) / 100n,
-    reduced: (consumptionTax.reduced * deemed) / 100n,
-  };
-
-  const rowsFor = (deductible: Record<TaxRateKey, Money>): EstimateRow[] => {
-    const tax = sumRates(consumptionTax);
+  const counted = countedFilingTaxLines(countedLines);
+  const simple = consumptionSalesBasis(counted);
+  const calculation = calculateSimplifiedConsumption(
+    source,
+    counted,
+    simple.output,
+    simple.returnTax,
+    filingInputs,
+    taxClass,
+  );
+  const rowsFor = (
+    deductible: Record<TaxRateKey, Money>,
+    base = taxableBase,
+    output = consumptionTax,
+    returns: Record<TaxRateKey, Money> = { standard: 0n, reduced: 0n },
+  ): EstimateRow[] => {
+    const tax = sumRates(output);
     const credit = sumRates(deductible);
-    const difference = tax - credit;
+    const returned = sumRates(returns);
+    const difference = tax - returned - credit;
     // 差引税額: 100 円未満切り捨て; a refund (negative) stays as it is.
     const netTax = difference >= 0n ? truncateTo(difference, 100n) : difference;
     // 地方消費税額: × 22/78, 100 円未満切り捨て (a refund: to the yen).
@@ -460,10 +472,20 @@ function estimates(
       {
         key: "taxableBase",
         label: "課税標準額",
-        byRate: taxableBase,
-        total: sumRates(taxableBase),
+        byRate: base,
+        total: sumRates(base),
       },
-      { key: "consumptionTax", label: "消費税額", byRate: consumptionTax, total: tax },
+      { key: "consumptionTax", label: "消費税額", byRate: output, total: tax },
+      ...(returned
+        ? [
+            {
+              key: "returnTax",
+              label: "売上返還等の消費税額",
+              byRate: returns,
+              total: returned,
+            } as const,
+          ]
+        : []),
       { key: "deductibleTax", label: "控除対象仕入税額", byRate: deductible, total: credit },
       { key: "netTax", label: "差引税額", byRate: null, total: netTax },
       { key: "localTax", label: "地方消費税額", byRate: null, total: localTax },
@@ -482,9 +504,16 @@ function estimates(
       method: "simplified",
       label: "簡易課税の概算",
       current: method === "simplified",
-      rows: rowsFor(simplifiedDeductible),
-      simplifiedTaxClass: taxClass,
-      note: SIMPLIFIED_NOTE,
+      rows: calculation.selected
+        ? rowsFor(
+            calculation.selected.credit,
+            simple.base,
+            simple.output,
+            simple.returnTax,
+          )
+        : [],
+      ...(taxClass ? { simplifiedTaxClass: taxClass } : {}),
+      note: calculation.selected?.name ?? SIMPLIFIED_NOTE,
     },
   };
 }
@@ -514,6 +543,7 @@ export function buildConsumptionTaxSummary(
   source: FinancialStatementsSource,
   fiscalYearId: string,
   data = collectTaxYear(source, fiscalYearId),
+  filingInputs: ConsumptionFilingInputs = {},
 ): ConsumptionTaxSummary {
   const { fiscalYear, excludedBefore, collected } = data;
   const byCode = new Map<string, ConsumptionTaxCategoryRow>();
@@ -572,8 +602,18 @@ export function buildConsumptionTaxSummary(
     belowNinetyFivePercent: denominator !== 0n && taxableSales * 100n < denominator * 95n,
   };
 
-  const taxClass = fiscalYear.statementSettings?.simplifiedTaxClass ?? DEFAULT_SIMPLIFIED_TAX_CLASS;
-  const { general, simplified } = estimates(categories, ratio, fiscalYear.consumptionTax, taxClass);
+  const taxClass =
+    fiscalYear.statementSettings?.simplifiedTaxClass ??
+    (fiscalYear.consumptionTax === "simplified" ? null : DEFAULT_SIMPLIFIED_TAX_CLASS);
+  const { general, simplified } = estimates(
+    categories,
+    ratio,
+    fiscalYear.consumptionTax,
+    taxClass,
+    source,
+    collected.lines,
+    filingInputs,
+  );
 
   const issues = [...collected.issues];
   let taxAccounts: ConsumptionTaxSummary["taxAccounts"] = null;

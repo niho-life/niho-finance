@@ -11,6 +11,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { createSubAccount, setSubAccountActive } from "./settings";
+import { getPayrollSettings } from "./payroll-settings";
 import { lockSettings, type Tx } from "./transaction";
 
 export function feeKind(value: string | null | undefined): FeeWithholdingKind | null {
@@ -29,6 +30,7 @@ export function payableFeePlan(
   gross: Money,
   partner: { isIndividual: boolean | null; withholdingKind: string | null },
   input: FeeWithholdingInput | undefined,
+  companyApproved: boolean,
 ) {
   if (partner.isIndividual !== true) {
     if (input && input.kind !== "none")
@@ -63,7 +65,7 @@ export function payableFeePlan(
     kind,
     baseAmount,
     overrideTax,
-    specialDue: withholdingKind !== null && kind !== "creative" && !!input?.specialDue,
+    specialDue: withholdingKind !== null && kind !== "creative" && companyApproved,
   };
 }
 
@@ -109,7 +111,12 @@ export async function payableFeePreview(
   const plan = await db.payableWithholding.findUnique({ where: { registrationEntryId } });
   if (!plan) return null;
   const kind = feeKind(plan.kind);
-  const headcount = await feePayeeHeadcount(db, plannedOn);
+  const [headcount, settings] = await Promise.all([
+    feePayeeHeadcount(db, plannedOn),
+    getPayrollSettings(db),
+  ]);
+  const specialDue =
+    kind !== null && kind !== "creative" && settings.withholdingSpecialDue === true;
   const tax =
     remaining > 0n
       ? feeWithheldForPayment(plan as PayableFeePlan, total, remaining, remaining)
@@ -118,12 +125,10 @@ export async function payableFeePreview(
     kind: plan.kind,
     baseAmount: plan.baseAmount,
     overrideTax: plan.overrideTax,
-    specialDue: plan.specialDue,
+    specialDue,
     withheld: tax,
     net: remaining - tax,
-    dueDate: kind
-      ? feeWithholdingDeadline(plannedOn, kind, plan.specialDue, headcount).dueDate
-      : null,
+    dueDate: kind ? feeWithholdingDeadline(plannedOn, kind, specialDue, headcount).dueDate : null,
   };
 }
 
@@ -154,8 +159,16 @@ export async function recordFeeWithholding(
 ) {
   const kind = feeKind(plan.kind);
   if (!kind) return;
-  const count = await feePayeeHeadcount(tx, payment.paidOn);
-  const deadline = feeWithholdingDeadline(payment.paidOn, kind, plan.specialDue, count);
+  const [count, settings] = await Promise.all([
+    feePayeeHeadcount(tx, payment.paidOn),
+    getPayrollSettings(tx),
+  ]);
+  const deadline = feeWithholdingDeadline(
+    payment.paidOn,
+    kind,
+    settings.withholdingSpecialDue === true,
+    count,
+  );
   const id = deadline.ruleKey;
   const item = await tx.calendarItem.upsert({
     where: { id },

@@ -2127,7 +2127,8 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
       paymentDate: dateOf(year, monthNumber, day),
       premiumTiming,
       payFromWalletId,
-      withholdingSpecialDue: previous?.withholdingSpecialDue ?? false,
+      withholdingSpecialDue:
+        settings.withholdingSpecialDue ?? previous?.withholdingSpecialDue ?? false,
       residentTaxSpecialDue:
         employees.length < 10 &&
         (settings.residentTaxSpecialDue ?? previous?.residentTaxSpecialDue ?? false),
