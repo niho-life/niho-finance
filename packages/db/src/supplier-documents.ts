@@ -149,22 +149,16 @@ export async function copyPaymentNoticeDraft(
     if (!detail || detail.docType !== "payment_notice" || supplier?.kind !== "notice") {
       throw new SettingsError("支払通知書が見つかりません");
     }
-    const title = detail.title ?? "支払通知";
+    const values = await noticeValues(tx, supplier.source, today);
     return insertInvoiceDraft(
       tx,
-      noticeInput(
-        {
-          partnerId: detail.partnerId,
-          title,
-          due: detail.dueDate,
-          gross: detail.total,
-          withheld: BigInt(supplier.withheld),
-        },
-        today,
-      ),
+      {
+        ...noticeInput({ ...values, title: detail.title ?? values.title }, today),
+        note: detail.note,
+      },
       options,
       null,
-      supplier,
+      { ...supplier, withheld: String(values.withheld) },
     );
   });
 }

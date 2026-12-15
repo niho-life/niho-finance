@@ -8,6 +8,7 @@ import type {
 import { defaultDueDate, type CalendarDate } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { DeliveryFields } from "@/components/documents/delivery-fields";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
@@ -206,6 +207,16 @@ export function IssueRequestForm({
                 defaultValue={values?.dueDate ?? defaultDueDate(type, today) ?? ""}
               />
             </FormField>
+          ) : null}
+          {type !== "receipt" && (type !== "payment_notice" || editNotice) ? (
+            <DeliveryFields
+              type={type}
+              values={{
+                ...values,
+                issueDate: values?.issueDate ?? today,
+                paymentMethod: values?.paymentMethod ?? "",
+              }}
+            />
           ) : null}
         </div>
       ) : null}

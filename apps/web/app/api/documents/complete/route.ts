@@ -58,7 +58,11 @@ export async function POST(request: Request): Promise<Response> {
           )
         : await registerDocument(
             tx,
-            { ...file, kind: body.kind ?? (body.mime === "text/csv" ? "statement" : "receipt") },
+            {
+              ...file,
+              mailAttachmentOnly: body.mailAttachmentOnly,
+              kind: body.kind ?? (body.mime === "text/csv" ? "statement" : "receipt"),
+            },
             by,
           );
       if (body.link) {
@@ -68,7 +72,7 @@ export async function POST(request: Request): Promise<Response> {
         await attachEmailDocument(tx, body.emailOriginalId, result.document.id, by.actor);
       return result;
     });
-    if (!saved.duplicate) {
+    if (!saved.duplicate && !body.mailAttachmentOnly) {
       await scheduleAutomaticReading(saved.document.id, body.mime);
     }
     revalidatePath("/", "layout");

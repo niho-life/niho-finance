@@ -300,13 +300,45 @@ function saleReceiptCandidate(sale: NonNullable<ReturnType<typeof paidSale>>) {
   return { id, no, description, receivedOn, amount, recipientName, currentReceiptId };
 }
 
+async function saleReceiptRates(db: Db, sale: NonNullable<ReturnType<typeof paidSale>>) {
+  const taxRules = await loadTaxRules(db);
+  return [...sale.saleAmounts].flatMap(([code, { gross, count }]) => {
+    if (gross === 0n) return [];
+    const taxable = code === "sales_10" || code === "sales_8r";
+    const rule = taxable ? resolveTaxRule(code, sale.soldOn, taxRules) : null;
+    if (taxable && !rule) throw new SettingsError("売上日の税率を設定してください");
+    const ratePercent = rule?.ratePercent ?? 0;
+    const tax = inclusiveTaxAmount(gross, ratePercent);
+    return [
+      {
+        code,
+        tax,
+        subtotal: {
+          ratePercent,
+          reduced: code === "sales_8r",
+          taxable,
+          lineCount: count,
+          subtotal: gross,
+          amountExclusive: gross - tax,
+          amountInclusive: gross,
+        },
+      },
+    ];
+  });
+}
+
 export async function getSaleReceiptCandidate(db: Db, id: string, today = todayInJapan()) {
   const row = await db.journalEntry.findFirst({
     where: { ...eligibleSales, id },
     select: saleSource,
   });
   const sale = row && paidSale(row, today);
-  return sale ? saleReceiptCandidate(sale) : null;
+  if (!sale) return null;
+  const rates = await saleReceiptRates(db, sale);
+  return {
+    ...saleReceiptCandidate(sale),
+    stampHelp: receiptStampNote(rates.map(({ subtotal }) => subtotal)) !== null,
+  };
 }
 
 export async function listSaleReceiptCandidates(db: Db, today = todayInJapan()) {
@@ -380,30 +412,7 @@ export async function issueSaleReceipt(
             ? honorific
             : "individual",
     };
-    const taxRules = await loadTaxRules(tx);
-    const rates = [...sale.saleAmounts].flatMap(([code, { gross, count }]) => {
-      if (gross === 0n) return [];
-      const taxable = code === "sales_10" || code === "sales_8r";
-      const rule = taxable ? resolveTaxRule(code, sale.soldOn, taxRules) : null;
-      if (taxable && !rule) throw new SettingsError("売上日の税率を設定してください");
-      const ratePercent = rule?.ratePercent ?? 0;
-      const tax = inclusiveTaxAmount(gross, ratePercent);
-      return [
-        {
-          code,
-          tax,
-          subtotal: {
-            ratePercent,
-            reduced: code === "sales_8r",
-            taxable,
-            lineCount: count,
-            subtotal: gross,
-            amountExclusive: gross - tax,
-            amountInclusive: gross,
-          },
-        },
-      ];
-    });
+    const rates = await saleReceiptRates(tx, sale);
     await lockNumbering(tx);
     const year = options.approvalId
       ? await lockFiscalYearOn(tx, data.issueDate)

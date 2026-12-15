@@ -21,6 +21,7 @@ import {
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
+import { DeliveryFields } from "@/components/documents/delivery-fields";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { describedBy, FormField, Input, Select, Textarea } from "@/components/ui/form";
@@ -598,72 +599,12 @@ export function InvoiceForm({
                 />
               </FormField>
             ) : null}
-            {docType === "delivery" ? (
-              <FormField
-                label="納品日"
-                htmlFor={field("delivery-date")}
-                error={fieldError("deliveryDate")}
-              >
-                <Input
-                  id={field("delivery-date")}
-                  type="date"
-                  value={draft.deliveryDate || draft.issueDate}
-                  onChange={(event) => change({ deliveryDate: event.currentTarget.value })}
-                />
-              </FormField>
-            ) : null}
-            {docType === "purchase_order" || docType === "quote" ? (
-              <>
-                <FormField
-                  label="納品期限"
-                  htmlFor={field("delivery-deadline")}
-                  error={fieldError("deliveryDeadline")}
-                >
-                  <Input
-                    id={field("delivery-deadline")}
-                    type="date"
-                    min={draft.issueDate}
-                    value={draft.deliveryDeadline}
-                    onChange={(event) => change({ deliveryDeadline: event.currentTarget.value })}
-                  />
-                </FormField>
-                <FormField
-                  label="納品場所"
-                  htmlFor={field("delivery-place")}
-                  error={fieldError("deliveryPlace")}
-                >
-                  <Input
-                    id={field("delivery-place")}
-                    value={draft.deliveryPlace}
-                    maxLength={200}
-                    onChange={(event) => change({ deliveryPlace: event.currentTarget.value })}
-                  />
-                </FormField>
-              </>
-            ) : null}
-            {docType !== "delivery" ? (
-              <FormField
-                label="お支払方法（書類に記載）"
-                htmlFor={field("payment-method")}
-                error={fieldError("paymentMethod")}
-              >
-                <Select
-                  id={field("payment-method")}
-                  value={draft.paymentMethod}
-                  onChange={(event) =>
-                    change({
-                      paymentMethod: event.currentTarget.value as FormDraft["paymentMethod"],
-                    })
-                  }
-                >
-                  <option value="">記載しない</option>
-                  <option value="bank_transfer">銀行振込</option>
-                  <option value="direct_debit">口座振替</option>
-                  <option value="card">カード</option>
-                  {docType === "purchase_order" ? <option value="cash">現金</option> : null}
-                </Select>
-              </FormField>
-            ) : null}
+            <DeliveryFields
+              type={docType}
+              values={draft}
+              change={(patch) => change(patch as Partial<FormDraft>)}
+              error={fieldError}
+            />
             <FormField
               label="自社担当（任意）"
               htmlFor={field("issuer-contact-name")}

@@ -1,3 +1,4 @@
+import { loadBillingCapacity } from "./invoice-billing";
 import {
   isDraftInvoiceNumber,
   isSupplierDocument,
@@ -73,6 +74,7 @@ export type SalesRow = SalesRowFields &
   );
 
 const saleSelect = {
+  sourceInvoiceId: true,
   id: true,
   docType: true,
   status: true,
@@ -86,6 +88,7 @@ const saleSelect = {
   dueDate: true,
   total: true,
   pricesIncludeTax: true,
+  subtotalByRate: true,
   consolidatedInto: {
     where: { invoice: { status: { not: "void" } } },
     take: 1,
@@ -119,11 +122,12 @@ function invoiceQueue(
   balance: bigint | null,
   dueDate: CalendarDate | null,
   today: CalendarDate,
+  fullyBilled: boolean,
 ): SalesRow["queue"] {
   if (row.status === "draft") return "draft";
   if (row.status === "void") return null;
   if (row.docType === "quote" && (row.convertedTo.length || hasInvoice(row))) return "ordered";
-  if (row.docType === "delivery" && hasInvoice(row)) return "billed";
+  if (row.docType === "delivery" && fullyBilled) return "billed";
   if (row.status === "issued" && !row.sentAt) return "unsent";
   if (row.docType === "quote") return "awaiting-reply";
   if (row.docType === "delivery") return "awaiting-invoice";
@@ -211,6 +215,13 @@ export async function listSales(db: Db, filters: SalesFilters) {
   const needle = q?.toLowerCase();
   const matches = (...labels: (string | null)[]) =>
     !needle || labels.some((label) => label?.toLowerCase().includes(needle));
+  const billing = await loadBillingCapacity(
+    db,
+    invoices.filter(
+      ({ docType, status }) =>
+        (docType === "quote" || docType === "delivery") && status !== "void" && status !== "draft",
+    ),
+  );
   const rows: SalesRow[] = [];
   let outstanding = 0n;
   for (const invoice of invoices) {
@@ -228,7 +239,8 @@ export async function listSales(db: Db, filters: SalesFilters) {
     ) {
       outstanding += balance;
     }
-    const queue = invoiceQueue(invoice, balance, dueDate, today);
+    const fullyBilled = billing.get(invoice.id)?.remaining === 0n;
+    const queue = invoiceQueue(invoice, balance, dueDate, today, fullyBilled);
     rows.push({
       id: invoice.id,
       type: invoice.docType,
@@ -245,7 +257,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       mailScheduled: invoice.mailSchedules.length > 0,
       approvalPending: invoice.issueApproval?.status === "pending",
       converted: invoice.convertedTo.length > 0 || hasInvoice(invoice),
-      invoiced: hasInvoice(invoice),
+      invoiced: fullyBilled,
       pricesIncludeTax: invoice.pricesIncludeTax,
       mailAttemptStatus: invoice.mailAttemptStatus,
       queue,

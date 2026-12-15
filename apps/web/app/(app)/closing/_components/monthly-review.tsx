@@ -9,7 +9,7 @@ import {
 } from "@niho-finance/db";
 import { dateParts, isCalendarDate, lastDayOfMonth } from "@niho-finance/ledger";
 import Link from "next/link";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { CLOSING_TABS } from "@/components/app-shell/nav-items";
@@ -78,15 +78,26 @@ export async function MonthlyReview({ params }: { params: Params }) {
           Number.parseInt(value(params, "page"), 10) || 1,
         )
       : null;
-  const checks: { key: Check | "deadlines"; count: number; description: string }[] = [
-    { key: "statements", count: review.statements, description: "対象月の明細" },
-    { key: "evidence", count: review.evidence, description: "対象月と日付未入力の証憑" },
-    { key: "waiting", count: review.waiting, description: "明細との照合待ち" },
-    { key: "originals", count: review.originals, description: "メールから取得する原本" },
-    { key: "balances", count: review.balances.length, description: "月末の仕訳と明細の残高" },
-    { key: "deadlines", count: review.deadlines, description: "月末までに期限を過ぎたもの" },
-  ];
-  const hasChecks = checks.some((item) => item.count > 0);
+  const groups = [
+    {
+      label: "未処理の明細・証憑・明細待ちの経費",
+      clear: "0 件",
+      checks: [
+        { key: "statements", count: review.statements },
+        { key: "evidence", count: review.evidence },
+        { key: "waiting", count: review.waiting },
+        { key: "originals", count: review.originals },
+      ],
+    },
+    {
+      label: "口座の残高の差・期限の超過",
+      clear: "差なし・超過なし",
+      checks: [
+        { key: "balances", count: review.balances.length },
+        { key: "deadlines", count: review.deadlines },
+      ],
+    },
+  ] as const;
   return (
     <>
       <SectionTabs section="closing" current="review" />
@@ -111,53 +122,51 @@ export async function MonthlyReview({ params }: { params: Params }) {
         <h2 id="review-checks" className="py-4 text-[16px] font-extrabold">
           締める前の確認
         </h2>
-        {hasChecks ? (
-          <ul className="divide-y divide-border border-y border-border">
-            {checks.map((item) => {
-              const selected = item.key === check;
-              const href =
-                item.key === "deadlines"
-                  ? `/closing?tab=deadlines&status=overdue&through=${to}`
-                  : reviewHref(month, item.key);
-              return (
-                <li key={item.key} className="flex items-center gap-x-4 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold">
-                      {item.key === "deadlines" ? "期限超過" : LABELS[item.key]}
-                    </p>
-                    <p className="text-[13px] text-muted">{item.description}</p>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-x-4 gap-y-1 min-[380px]:flex-row min-[380px]:items-center">
-                    <span className="num text-[14px] font-bold">
-                      {item.count.toLocaleString("ja-JP")} 件
-                    </span>
-                    {item.count > 0 ? (
-                      <Link
-                        href={href}
-                        aria-current={selected ? "page" : undefined}
-                        className={`text-[13px] font-bold underline underline-offset-4 ${selected ? "text-primary" : "text-text"}`}
-                      >
-                        確認する <span aria-hidden="true">›</span>
-                      </Link>
-                    ) : (
-                      <span className="text-[13px] text-muted">確認なし</span>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <div className="border-y border-border py-5">
-            <p className="font-bold">確認が必要な項目はありません</p>
-            <p className="mt-1 text-[13px] text-muted">
-              対象月の確認を終えたら、決算の状況を確認できます。
-            </p>
-            <ButtonLink href="/closing?tab=year-end" size="sm" className="mt-3">
-              決算を開く
-            </ButtonLink>
-          </div>
-        )}
+        <ul className="divide-y divide-border border-y border-border">
+          {groups.map((group) => {
+            const count = group.checks.reduce((sum, item) => sum + item.count, 0);
+            return (
+              <li
+                key={group.label}
+                className="flex flex-wrap items-start justify-between gap-2 py-3"
+              >
+                <span className="font-bold">{group.label}</span>
+                {count === 0 ? (
+                  <span className="text-sm font-bold">
+                    <span aria-hidden="true">✓ </span>
+                    {group.clear}
+                  </span>
+                ) : (
+                  <details open={group.checks.some((item) => item.key === check) || undefined}>
+                    <summary className="cursor-pointer text-sm font-bold">
+                      {count.toLocaleString("ja-JP")} 件を確認する
+                    </summary>
+                    <ul className="mt-2 space-y-2 text-sm">
+                      {group.checks
+                        .filter((item) => item.count > 0)
+                        .map((item) => (
+                          <li key={item.key}>
+                            <Link
+                              href={
+                                item.key === "deadlines"
+                                  ? `/closing?tab=deadlines&status=overdue&through=${to}`
+                                  : reviewHref(month, item.key)
+                              }
+                              aria-current={item.key === check ? "page" : undefined}
+                              className="underline underline-offset-4"
+                            >
+                              {item.key === "deadlines" ? "期限超過" : LABELS[item.key]}{" "}
+                              {item.count} 件
+                            </Link>
+                          </li>
+                        ))}
+                    </ul>
+                  </details>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </section>
       <BookChecks data={bookChecks} from={from} to={to} />
       {aging
@@ -251,8 +260,7 @@ export async function MonthlyReview({ params }: { params: Params }) {
         <section className="mt-6 border-t border-border py-4">
           <h2 className="text-[16px] font-extrabold">参考：入金待ち</h2>
           <p className="mt-1 text-[13px] text-muted">
-            現在 {review.receivables.toLocaleString("ja-JP")}{" "}
-            件。通常の入金待ちは締めの確認項目に含めません。
+            {review.receivables.toLocaleString("ja-JP")} 件
           </p>
           <Link
             href="/sales?queue=receivable"
