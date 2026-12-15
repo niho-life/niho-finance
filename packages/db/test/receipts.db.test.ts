@@ -561,6 +561,7 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
       {
         type: "income",
         timing: "settled",
+        counterpart: `wallet:${bankWalletId}`,
         entryDate: "2067-06-20",
         description: "架空の現金売上",
         amount: "55,000",
