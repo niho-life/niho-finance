@@ -129,7 +129,5 @@ export function differenceText(amount: Money, remaining: Money): string {
 
 /** The help of 支払期日 (25 §3): the partner's terms, or how to make them the default. */
 export function paymentTermsHelp(terms: PaymentTerms | null): string {
-  return terms
-    ? `支払条件: ${describePaymentTerms(terms)}`
-    : "支払条件がないため、請求書の日付の翌月末にしています。取引先の支払条件を入れると既定になります";
+  return terms ? `支払条件: ${describePaymentTerms(terms)}` : "支払条件の指定がない場合は翌月末";
 }

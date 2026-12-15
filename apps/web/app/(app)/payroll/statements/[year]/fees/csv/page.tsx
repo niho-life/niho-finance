@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { loadFeeReports } from "@niho-finance/db";
 import { FEE_CATEGORIES } from "@niho-finance/payroll";
 import type { Metadata } from "next";
@@ -23,6 +24,7 @@ export default async function FeeReportCsvPage({
   params: Promise<{ year: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePageRole("accountant");
   const year = pathYear((await params).year);
   if (year === null) notFound();
   const categories = readCategories(searchEntries(await searchParams));

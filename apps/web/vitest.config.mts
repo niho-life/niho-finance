@@ -8,7 +8,7 @@ const appDir = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   resolve: { alias: [{ find: /^@\//, replacement: `${appDir}/` }] },
   test: {
-    include: ["lib/**/*.test.ts", "test/**/*.test.ts"],
+    include: ["lib/**/*.test.ts", "test/**/*.test.{ts,tsx}"],
     environment: "node",
   },
 });

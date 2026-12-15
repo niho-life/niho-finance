@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { listBonusRuns, listEmployees, todayInJapan } from "@niho-finance/db";
 import { displayDate } from "@niho-finance/ledger";
 import { yearMonthLabel, yearMonthOf } from "@niho-finance/payroll";
@@ -30,6 +31,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /** 賞与 (22-payroll §10.5): 賞与の計算への入口と賞与の履歴. */
 export default async function BonusRunsPage() {
+  await requirePageRole("accountant");
   const prisma = await db();
   const month = yearMonthOf(todayInJapan());
   const [employees, runs] = await Promise.all([listEmployees(prisma), listBonusRuns(prisma)]);

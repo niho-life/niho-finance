@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { listWallets, loadBonusDraft, todayInJapan } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
 import { isYearMonth, yearMonthLabel, yearMonthOf } from "@niho-finance/payroll";
@@ -23,6 +24,7 @@ export default async function NewBonusRunPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePageRole("accountant");
   const { month } = await searchParams;
   const payMonth =
     typeof month === "string" && isYearMonth(month) ? month : yearMonthOf(todayInJapan());

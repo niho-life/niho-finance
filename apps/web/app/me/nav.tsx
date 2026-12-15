@@ -7,22 +7,17 @@ import { SectionTabLinks } from "@/components/app-shell/section-tabs";
 
 export function SelfServiceNav({
   payrollOnly,
-  issueRequests = false,
   hasEmployee,
   inline = false,
 }: {
   payrollOnly: boolean;
-  issueRequests?: boolean;
   hasEmployee: boolean;
   inline?: boolean;
 }) {
   const pathname = usePathname();
   const items = SELF_SERVICE_ITEMS.filter(
     ({ href, enabled, requiresEmployee }) =>
-      enabled &&
-      (payrollOnly
-        ? href === "/me/payslips"
-        : (hasEmployee || !requiresEmployee) && (issueRequests || href !== "/me/issue-requests")),
+      enabled && (payrollOnly ? href === "/me/payslips" : hasEmployee || !requiresEmployee),
   );
   if (items.length === 0) return null;
   const selected =

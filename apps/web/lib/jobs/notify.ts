@@ -32,27 +32,30 @@ export function notificationMessage(
   kind: Delivery["kind"],
   resources: readonly (string | null)[],
   appUrl: string,
+  paymentRequest = false,
 ) {
   const count = resources.length;
-  const base = kind.startsWith("document_approval_")
-    ? "/me/issue-requests"
-    : kind === "payroll_published"
-      ? "/me/payslips"
-      : kind === "year_end_requested"
-        ? "/me/year-end"
-        : kind === "labor_notice_issued"
-          ? "/me/payslips/terms"
-          : kind === "comment_received"
-            ? "/actions"
-            : "/me/expenses";
+  const base = paymentRequest
+    ? "/me/payment-requests"
+    : kind.startsWith("document_approval_")
+      ? "/me/issue-requests"
+      : kind === "payroll_published"
+        ? "/me/payslips"
+        : kind === "year_end_requested"
+          ? "/me/year-end"
+          : kind === "labor_notice_issued"
+            ? "/me/payslips/terms"
+            : kind === "comment_received"
+              ? "/actions"
+              : "/me/expenses";
   const single = resources[0];
   const scoped =
-    (base === "/me/expenses" || base === "/me/issue-requests") &&
+    (base === "/me/expenses" || base === "/me/issue-requests" || base === "/me/payment-requests") &&
     count === 1 &&
     single !== null &&
     single !== undefined;
   const detail = scoped ? `/${encodeURIComponent(single)}` : "";
-  const url = new URL(base + detail, appUrl);
+  const url = new URL(paymentRequest && !scoped ? "/me/expenses" : base + detail, appUrl);
   return {
     subject: `${SUBJECTS[kind]}が ${count} 件あります`,
     text: `${count} 件\n\n${url.href}\n`,
@@ -87,7 +90,12 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
           ? await activeLaborNoticeIds(prisma, delivery.recipientId, delivery.resourceIds)
           : delivery.resourceIds;
     if (recipient && resources.length > 0) {
-      const message = notificationMessage(delivery.kind, resources, appUrl);
+      const message = notificationMessage(
+        delivery.kind,
+        resources,
+        appUrl,
+        delivery.paymentRequest,
+      );
       const result = await sendMail({ ...message, to: [recipient.email], trackDelivery: true });
       outcome = result.ok
         ? "sent"

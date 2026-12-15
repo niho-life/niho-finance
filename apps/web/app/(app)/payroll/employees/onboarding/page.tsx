@@ -15,7 +15,7 @@ import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { MaskedValue } from "@/components/ui/masked-value";
 import { PayrollHeader } from "../../_components/payroll-header";
-import { authorize } from "@/lib/authz";
+import { requirePageRole, authorize } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { revealEmployeeDataAction } from "./actions";
 import { Checklist, RequestForm, ReviewActions } from "./forms";
@@ -33,6 +33,7 @@ export default async function OnboardingManagementPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePageRole("accountant");
   const user = await authorize("accountant");
   const params = await searchParams;
   const startRequest = params.request === "1";

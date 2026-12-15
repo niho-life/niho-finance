@@ -15,7 +15,7 @@ import {
   yearMonthOf,
 } from "@niho-finance/payroll";
 import type { Metadata } from "next";
-import { currentUser } from "@/lib/authz";
+import { requirePageRole, currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { TABLE_MISSING_HINT } from "../_lib/labels";
 import { EmployeesTable, type EmployeeRow, type GradeTool } from "./employees-table";
@@ -43,6 +43,7 @@ export default async function EmployeesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePageRole("accountant");
   const { add } = await searchParams;
   const prisma = await db();
   const user = await currentUser();

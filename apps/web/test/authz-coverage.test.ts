@@ -11,7 +11,9 @@ import { describe, expect, it } from "vitest";
  * (routes: `authorizeRoute(…)`). A lane that adds a Server Action or a route without it fails here.
  */
 
-const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../app");
+const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const appDir = path.join(webDir, "app");
+const componentsDir = path.join(webDir, "components");
 
 /** The 管理者-only operations of 23 §1 (締め・事業所・会計期間・証憑の規程・銀行 API の接続・利用者・初期設定). */
 const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
@@ -121,7 +123,12 @@ function filesUnder(dir: string): string[] {
   });
 }
 
-const relative = (file: string) => path.relative(appDir, file).split(path.sep).join("/");
+const relative = (file: string) =>
+  path
+    .relative(webDir, file)
+    .split(path.sep)
+    .join("/")
+    .replace(/^app\//, "");
 
 function parse(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -204,13 +211,19 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
   ],
 };
 
-const actionFiles = filesUnder(appDir)
+const actionFiles = [
+  ...filesUnder(appDir),
+  ...filesUnder(componentsDir).filter((file) => path.basename(file) === "actions.ts"),
+]
   .map((file) => ({ file, source: parse(file) }))
   .filter(({ source }) => isUseServer(source));
 
 describe("Server Actions authorize first (23 §3.1)", () => {
   it("finds the Server Action files", () => {
     expect(actionFiles.length).toBeGreaterThanOrEqual(15);
+    expect(actionFiles.map(({ file }) => relative(file))).toContain(
+      "components/app-shell/search/actions.ts",
+    );
     for (const name of Object.keys(OWNER_ACTIONS)) {
       expect(actionFiles.map(({ file }) => relative(file))).toContain(name);
     }

@@ -12,7 +12,7 @@ import { ReportEditor } from "./report-editor";
 export async function NewExpenseReportForm({ sheet = false }: { sheet?: boolean }) {
   const user = await selfServiceIdentity();
   const prisma = await db();
-  const [items, claimants, recent, approverId, organization] = await Promise.all([
+  const [items, claimants, recent, approverId] = await Promise.all([
     listExpenseItems(prisma),
     user.role === "employee"
       ? Promise.resolve([])
@@ -28,23 +28,11 @@ export async function NewExpenseReportForm({ sheet = false }: { sheet?: boolean 
           throw error;
         })
       : null,
-    user.role === "employee"
-      ? prisma.user.findUnique({
-          where: { id: user.id },
-          select: { defaultSegment: { select: { name: true, isActive: true } } },
-        })
-      : null,
   ]);
   const approver = approverId
     ? await prisma.user.findUnique({ where: { id: approverId }, select: { name: true } })
     : null;
-  const segment = organization?.defaultSegment;
-  const approvalContext = [
-    approver ? `承認者 ${approver.name ?? "設定済み"}` : null,
-    segment?.isActive ? segment.name : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const approvalContext = approver ? `承認者 ${approver.name ?? "設定済み"}` : "";
   return (
     <ReportEditor
       today={todayInJapan()}

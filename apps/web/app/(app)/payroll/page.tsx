@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { listPayrollRuns, todayInJapan } from "@niho-finance/db";
 import { yearMonthLabel, yearMonthOf } from "@niho-finance/payroll";
 import { ButtonLink } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { PayrollHistory } from "./_components/payroll-history";
 export const metadata = { title: "給与" };
 
 export default async function PayrollPage() {
+  await requirePageRole("accountant");
   const month = yearMonthOf(todayInJapan());
   const runs = await listPayrollRuns(await db());
   const current = runs.find(({ payMonth }) => payMonth === month);

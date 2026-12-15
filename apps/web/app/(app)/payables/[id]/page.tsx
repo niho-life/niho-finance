@@ -214,9 +214,7 @@ function Payments({ detail }: { detail: PayableDetail }) {
         支払
       </h2>
       {detail.payments.length === 0 ? (
-        <p className="text-[13px] text-muted">
-          支払はまだありません。「支払を登録」から明細か手入力で登録します
-        </p>
+        <p className="text-[13px] text-muted">支払の記録はありません</p>
       ) : (
         <Table label="支払" minWidth={680}>
           <TableHead {...PAYMENT_COLUMNS}>

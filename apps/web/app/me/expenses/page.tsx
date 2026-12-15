@@ -29,7 +29,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
     listExpenseReports(prisma, user),
     listPaymentRequests(prisma, user, "self_service"),
     reportId ? getExpenseReport(prisma, reportId, user) : null,
-    user.role !== "employee" ? hasIssueRequestEntry(user.id) : false,
+    hasIssueRequestEntry(user.id),
   ]);
   if (reportId && !report) notFound();
 

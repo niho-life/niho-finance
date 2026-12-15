@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { loadWithholdingLedger } from "@niho-finance/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -19,6 +20,7 @@ export default async function WithholdingLedgerPage({
 }: {
   params: Promise<{ year: string; employeeId: string }>;
 }) {
+  await requirePageRole("accountant");
   const { year: yearText, employeeId } = await params;
   if (!/^\d{4}$/.test(yearText)) notFound();
   const year = Number(yearText);
