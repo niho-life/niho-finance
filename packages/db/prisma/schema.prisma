@@ -2491,7 +2491,7 @@ model ExpenseWait {
   cancelReason        String?           @map("cancel_reason")
   createdBy           String            @map("created_by")
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   wallet            Wallet             @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   partner           Partner?           @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
