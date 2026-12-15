@@ -3,10 +3,12 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
+import { TransferSelectAll, TransferToggle } from "../../payables/transfers/selection";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 
 export interface ExpenseQueueTableRow {
   id: string;
+  transferRefs?: string[];
   date: CalendarDate;
   payee: string;
   partnerId?: string | null;
@@ -27,7 +29,13 @@ const COLUMNS = {
   mobileColumns: "minmax(0,1fr) auto",
 };
 
-export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRow[] }) {
+export function ExpenseQueueTable({
+  rows,
+  transferable = false,
+}: {
+  rows: readonly ExpenseQueueTableRow[];
+  transferable?: boolean;
+}) {
   return (
     <Table label="経費・支払の一覧">
       <TableHead {...COLUMNS}>
@@ -37,7 +45,7 @@ export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRo
         <Th>支払方法</Th>
         <Th align="right">金額（円）</Th>
         <Th>証憑</Th>
-        <Th align="right">操作</Th>
+        <Th align="right">{transferable ? <TransferSelectAll /> : "操作"}</Th>
       </TableHead>
       {rows.map((row) => (
         <TableRow key={row.id} {...COLUMNS} className="hover:bg-black/[0.02]">
@@ -77,7 +85,11 @@ export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRo
           <Td sm="hide" className={row.hasDocument ? "text-success" : "text-muted"}>
             {row.hasDocument ? "あり" : "なし"}
           </Td>
-          <Td sm="full" className="flex justify-end">
+          <Td
+            sm="full"
+            className="flex flex-wrap items-center justify-between gap-2 md:justify-end"
+          >
+            <TransferToggle refs={row.transferRefs ?? [row.id]} label={row.payee} />
             {row.actionContent ?? (
               <ButtonLink
                 href={row.href}

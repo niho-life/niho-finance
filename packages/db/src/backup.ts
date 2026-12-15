@@ -69,6 +69,7 @@ export const BACKUP_TABLES = [
   { table: "sub_account", model: "SubAccount" },
   { table: "memo_tag", model: "MemoTag" },
   { table: "wallet", model: "Wallet" },
+  { table: "transfer_batch", model: "TransferBatch" },
   { table: "niho_app_wallet_link", model: "NihoAppWalletLink" },
   { table: "stripe_account_link", model: "StripeAccountLink" },
   { table: "rule", model: "Rule" },
