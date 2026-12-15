@@ -310,10 +310,10 @@ model Company {
   /// Optional line below the issuer's address on invoices, quotes and delivery notes.
   invoiceBuildingName           String?   @map("invoice_building_name")
   /// Normalized PNG data URI for the seal on billing documents.
-  invoiceSealImage          String?   @map("invoice_seal_image")
-  invoiceLogoImage          String?   @map("invoice_logo_image")
-  documentApprovalTypes     String[]  @default([]) @map("document_approval_types")
-  documentPresets           Json?     @map("document_presets")
+  invoiceSealImage              String?   @map("invoice_seal_image")
+  invoiceLogoImage              String?   @map("invoice_logo_image")
+  documentApprovalTypes         String[]  @default([]) @map("document_approval_types")
+  documentPresets               Json?     @map("document_presets")
   /// Setup wizard: the 口座 step was postponed (「あとで」). Wallets can be added in the settings.
   setupWalletsSkippedAt         DateTime? @map("setup_wallets_skipped_at") @db.Timestamptz(6)
   /// Setup wizard: the 開始仕訳 step was postponed (「あとで」).
