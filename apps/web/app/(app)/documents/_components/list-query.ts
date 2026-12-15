@@ -18,6 +18,7 @@ export function hasConditions(filters: DocumentConditions): boolean {
     filters.amountMax !== null ||
     filters.partner !== null ||
     filters.kind !== null ||
+    filters.status !== null ||
     filters.q !== null
   );
 }
@@ -47,17 +48,18 @@ export function documentsQuery(
   }
   if (filters.partner) params.set("partner", filters.partner);
   if (filters.kind) params.set("kind", filters.kind);
+  if (filters.status) params.set("status", filters.status);
   if (filters.q) params.set("q", filters.q);
   if (filters.page && filters.page > 1) params.set("page", String(filters.page));
   return params.toString();
 }
 
-export function documentsHref(
-  filters: Partial<DocumentSearchFilters>,
-  options: { explicitTab?: boolean } = {},
-): string {
-  const query = documentsQuery(filters, options);
-  return query ? `/documents?${query}` : "/documents";
+export function documentsHref(filters: Partial<DocumentSearchFilters>, view: "table" | "gallery") {
+  const params = new URLSearchParams(documentsQuery(filters));
+  params.set("tab", "evidence");
+  if (filters.tab === "voided") params.set("state", "voided");
+  if (view === "gallery") params.set("view", view);
+  return `/books?${params}`;
 }
 
 /** What a document is called on the screens: its file name, else its kind (13 §4). */
