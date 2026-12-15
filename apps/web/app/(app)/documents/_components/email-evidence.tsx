@@ -299,7 +299,7 @@ export function EmailEvidenceAttachments({
       ) : null}
       {showManualHint ? (
         <p className="text-[13px] text-muted">
-          本文を確認し、項目の「種別」で領収書か受領した請求書を選ぶと取引を記録できます。
+          「本文から証憑を入力」を開き、種別に領収書か受領した請求書を選んでください。
         </p>
       ) : null}
       {separateError ? (

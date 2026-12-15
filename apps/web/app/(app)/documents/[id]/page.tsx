@@ -566,6 +566,25 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
               voided={voided}
               unsorted={detail.unsorted}
             />
+          ) : email?.readAsMessage &&
+            !hasClassifiedPrimary &&
+            !problem &&
+            (canManuallyRecordEmail || manualEmailKind) ? (
+            <details
+              className="rounded-lg border border-line p-3"
+              open={manualEmailKind && !proposal}
+            >
+              <summary className="cursor-pointer font-bold">本文から証憑を入力</summary>
+              <div className="mt-3">
+                <DocumentMeta
+                  id={detail.id}
+                  items={items}
+                  partners={partners}
+                  voided={voided}
+                  unsorted={detail.unsorted}
+                />
+              </div>
+            </details>
           ) : null}
           <DocumentLinks
             documentId={detail.id}
