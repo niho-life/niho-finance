@@ -173,7 +173,6 @@ describe.skipIf(!hasTestDatabase)("employees (従業員)", () => {
     );
     expect(late.employee.basePay).toBe(250_000n);
     expect(late.warnings).toEqual([]);
-    expect(late.warnings[0]?.message).toMatch(/2026\/06\/30 まで/);
 
     // 報酬を払う役員に社会保険なし: warned; the insurance fields are not kept.
     const uninsured = await updateEmployee(

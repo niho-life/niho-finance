@@ -53,20 +53,19 @@ function RevisionSheet({
   useEffect(() => {
     let active = true;
     if (!decisionOn || !firstPayMonth || parseYenInput(amount) === null) return;
-    const timer = setTimeout(async () => {
-      const result = await previewOfficerRevisionAction({
-        employeeId,
-        decisionOn,
-        firstPayMonth,
-        amount,
-        reason,
-      });
-      if (!active) return;
-      setWarning(
-        result.ok && result.data.warning === "late"
-          ? { amount: result.data.difference, deadline: result.data.deadline }
-          : null,
-      );
+    const timer = setTimeout(() => {
+      void previewOfficerRevisionAction({ employeeId, decisionOn, firstPayMonth, amount, reason })
+        .then((result) => {
+          if (!active) return;
+          setWarning(
+            result.ok && result.data.warning === "late"
+              ? { amount: result.data.difference, deadline: result.data.deadline }
+              : null,
+          );
+        })
+        .catch(() => {
+          if (active) setWarning(null);
+        });
     }, 300);
     return () => {
       active = false;
