@@ -333,6 +333,7 @@ model Company {
   employmentOfficeNumber        String?   @map("employment_office_number")
   workersCompensationIndustry   String?   @map("workers_compensation_industry")
   preapprovalEnabled            Boolean   @default(false) @map("preapproval_enabled")
+  preapprovalThreshold          BigInt?   @map("preapproval_threshold")
   /// First-month guide (10 §3.1): manually checked steps and when it was shown again
   setupGuide                    Json?     @map("setup_guide")
   createdAt                     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -747,6 +748,7 @@ model ContractInstallment {
 
 model PaymentRequest {
   id                  String              @id
+  preapprovalId       String?             @map("preapproval_id")
   claimantId          String              @map("claimant_id")
   approverId          String?             @map("approver_id")
   approvalSkipped     Boolean             @default(false) @map("approval_skipped")
@@ -767,16 +769,18 @@ model PaymentRequest {
   createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  claimant          User          @relation("PaymentRequestClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
-  approver          User?         @relation("PaymentRequestApprover", fields: [approverId], references: [id], onDelete: Restrict)
-  partner           Partner?      @relation(fields: [partnerId], references: [id], onDelete: Restrict)
-  segment           Segment?      @relation(fields: [segmentId], references: [id], onDelete: Restrict)
-  account           Account?      @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  document          Document      @relation(fields: [documentId], references: [id], onDelete: Restrict)
-  registrationEntry JournalEntry? @relation(fields: [registrationEntryId], references: [id], onDelete: Restrict)
+  preapproval       PreapprovalRequest? @relation(fields: [preapprovalId], references: [id], onDelete: Restrict)
+  claimant          User                @relation("PaymentRequestClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
+  approver          User?               @relation("PaymentRequestApprover", fields: [approverId], references: [id], onDelete: Restrict)
+  partner           Partner?            @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  segment           Segment?            @relation(fields: [segmentId], references: [id], onDelete: Restrict)
+  account           Account?            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  document          Document            @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  registrationEntry JournalEntry?       @relation(fields: [registrationEntryId], references: [id], onDelete: Restrict)
 
   @@index([documentId, status])
   @@index([partnerId, invoiceNumber])
+  @@index([preapprovalId])
   @@index([claimantId, updatedAt])
   @@index([approverId, status])
   @@map("payment_request")
@@ -1910,6 +1914,9 @@ model User {
   paymentRequests  PaymentRequest[] @relation("PaymentRequestClaimant")
   paymentApprovals PaymentRequest[] @relation("PaymentRequestApprover")
 
+  preapprovalRequests PreapprovalRequest[] @relation("PreapprovalClaimant")
+  preapprovalReviews  PreapprovalRequest[] @relation("PreapprovalApprover")
+
   documentIssueRequests DocumentIssueApproval[] @relation("RequestedDocumentIssue")
   documentIssueReviews  DocumentIssueApproval[] @relation("AssignedDocumentIssue")
 
@@ -2732,6 +2739,10 @@ enum NotificationKind {
   document_approval_requested
   document_approval_returned
   document_approval_completed
+  preapproval_requested
+  preapproval_approved
+  preapproval_returned
+  preapproval_rejected
 
   @@map("notification_kind")
 }
@@ -2798,6 +2809,7 @@ enum ExpenseReportStatus {
 
 model ExpenseReport {
   id              String              @id
+  preapprovalId   String?             @map("preapproval_id")
   claimantId      String              @map("claimant_id")
   approverId      String?             @map("approver_id")
   approvalSkipped Boolean             @default(false) @map("approval_skipped")
@@ -2812,11 +2824,13 @@ model ExpenseReport {
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  claimant User           @relation("ExpenseReportClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
-  approver User?          @relation("ExpenseReportApprover", fields: [approverId], references: [id], onDelete: Restrict)
-  segment  Segment?       @relation(fields: [segmentId], references: [id], onDelete: Restrict)
-  claims   ExpenseClaim[]
+  preapproval PreapprovalRequest? @relation(fields: [preapprovalId], references: [id], onDelete: Restrict)
+  claimant    User                @relation("ExpenseReportClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
+  approver    User?               @relation("ExpenseReportApprover", fields: [approverId], references: [id], onDelete: Restrict)
+  segment     Segment?            @relation(fields: [segmentId], references: [id], onDelete: Restrict)
+  claims      ExpenseClaim[]
 
+  @@index([preapprovalId])
   @@index([claimantId, updatedAt])
   @@index([approverId, status])
   @@map("expense_report")
@@ -2916,4 +2930,59 @@ model DocumentIssueApproval {
   @@index([sourceInvoiceId])
   @@index([journalEntryId])
   @@map("document_issue_approval")
+}
+
+enum PreapprovalStatus {
+  draft
+  pending
+  approved
+  returned
+  rejected
+
+  @@map("preapproval_status")
+}
+
+enum PreapprovalMethod {
+  reimbursement
+  invoice
+
+  @@map("preapproval_method")
+}
+
+model PreapprovalRequest {
+  id              String            @id
+  claimantId      String            @map("claimant_id")
+  approverId      String?           @map("approver_id")
+  title           String
+  purpose         String
+  plannedOn       DateTime          @map("planned_on") @db.Date
+  estimatedAmount BigInt            @map("estimated_amount")
+  method          PreapprovalMethod
+  memo            String?
+  status          PreapprovalStatus @default(draft)
+  approvalSkipped Boolean           @default(false) @map("approval_skipped")
+  revision        Int               @default(0)
+  history         Json
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  claimant        User                   @relation("PreapprovalClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
+  approver        User?                  @relation("PreapprovalApprover", fields: [approverId], references: [id], onDelete: Restrict)
+  attachment      PreapprovalAttachment?
+  expenseReports  ExpenseReport[]
+  paymentRequests PaymentRequest[]
+
+  @@index([claimantId, updatedAt])
+  @@index([approverId, status])
+  @@map("preapproval_request")
+}
+
+model PreapprovalAttachment {
+  requestId String             @id @map("request_id")
+  name      String
+  mime      String
+  encrypted String
+  request   PreapprovalRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+
+  @@map("preapproval_attachment")
 }

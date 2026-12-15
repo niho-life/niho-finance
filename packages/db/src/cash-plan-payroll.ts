@@ -83,6 +83,7 @@ export async function cashPlanPayroll(
   source: ReportSource,
   start: CalendarDate,
   today: CalendarDate,
+  monthCount = 12,
 ): Promise<CashPlanMovement[]> {
   const [employees, settings, allowances, runs, users] = await Promise.all([
     listEmployees(db),
@@ -111,7 +112,7 @@ export async function cashPlanPayroll(
       ?.id ?? null;
   const segments = new Map(users.map((user) => [user.employeeId, user.defaultSegmentId]));
   const moves: CashPlanMovement[] = [];
-  for (const column of cashPlanMonths(start)) {
+  for (const column of cashPlanMonths(start, monthCount)) {
     const month = column.key as YearMonth;
     const { year, month: number } = yearMonthParts(month);
     const day = Math.min(payDay, dateParts(lastDayOfMonth(year, number)).day);
