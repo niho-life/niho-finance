@@ -17,7 +17,7 @@ export function MonthlyCashflowTable({ report }: { report: MonthlyCashflow }) {
           <span
             key={`${month.key}:${month.kind}`}
             role="columnheader"
-            className={`text-right ${index === firstPlanned ? "border-l border-border-2 pl-2" : ""}`}
+            className={`text-right ${index === firstPlanned ? "pl-2" : ""}`}
             title={`${formatDate(month.from)} – ${formatDate(month.to)}`}
           >
             {month.label}
@@ -47,7 +47,7 @@ export function MonthlyCashflowTable({ report }: { report: MonthlyCashflow }) {
               <Td
                 key={`${month.key}:${month.kind}`}
                 align="right"
-                className={`${index === firstPlanned ? "border-l border-border-2 pl-2" : ""} ${danger ? "text-danger" : ""}`}
+                className={`${index === firstPlanned ? "pl-2" : ""} ${danger ? "text-danger" : ""}`}
               >
                 {plannedSummary ? (
                   <CashflowMonthDetail
