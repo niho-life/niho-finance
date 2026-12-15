@@ -286,7 +286,12 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
     ];
   });
   for (const entry of source.entries) {
-    if (entry.entryDate <= today || entry.entryDate > end || entry.kind === "closing") continue;
+    if (
+      entry.entryDate.slice(0, 7) < start.slice(0, 7) ||
+      entry.entryDate > end ||
+      entry.kind === "closing"
+    )
+      continue;
     for (const line of entry.lines) {
       const account = accounts.get(line.accountId);
       if (!account || (account.kind !== "revenue" && account.kind !== "expense")) continue;
