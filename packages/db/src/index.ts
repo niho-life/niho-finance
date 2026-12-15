@@ -941,3 +941,10 @@ export {
   finishNotificationDelivery,
   queueNotification,
 } from "./notifications";
+
+export {
+  listExpenseItems,
+  moveExpenseItem,
+  resolveExpenseItem,
+  saveExpenseItem,
+} from "./expense-items";
