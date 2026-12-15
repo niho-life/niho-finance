@@ -104,8 +104,8 @@ describe("navigation", () => {
     expect(NAV_ITEMS.filter((item) => item.showCount).map((item) => item.label)).toEqual([
       "要対応",
     ]);
-    expect(labels(VIEWER_NAV_ITEMS)).toEqual(["帳簿", "固定資産台帳", "書き出し"]);
-    expect(VIEWER_NAV_ITEMS[0]?.href).toBe("/books?tab=reports");
+    expect(labels(VIEWER_NAV_ITEMS)).toEqual(["要対応", "帳簿", "固定資産台帳", "書き出し"]);
+    expect(VIEWER_NAV_ITEMS[1]?.href).toBe("/books?tab=reports");
   });
 
   it("makes その他 current on its sections and not on the bottom tabs", () => {
