@@ -19,7 +19,7 @@ function Finding({
   let label = item.kind === "supplies" ? "固定資産にする" : "訂正する";
   if (item.kind === "cash") {
     href = `/books?tab=reports&report=cash&from=${from}&to=${to}`;
-    label = "出納帳を開く";
+    label = "現預金を開く";
   } else if (destination?.type === "ledger") {
     const query = new URLSearchParams({
       tab: "reports",

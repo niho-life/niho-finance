@@ -7,6 +7,7 @@ import {
   activeToggledMessage,
   InactiveToggle,
   SaveStatus,
+  CheckboxCell,
   SelectCell,
   TextCell,
   useFormSubmit,
@@ -55,6 +56,7 @@ export interface RecurringRow {
   entries: RecurringEntryLink[];
   partnerId: string | null;
   segmentId: string | null;
+  paidByPayroll: boolean;
   taxCategoryCode: string | null;
   note: string | null;
   isActive: boolean;
@@ -493,6 +495,13 @@ function RecurringSheet({
       <SheetField label="取引先">{cell.partner}</SheetField>
       <SheetField label="セグメント">{cell.segment}</SheetField>
       <SheetField label="税区分">{cell.taxCategory}</SheetField>
+      <SheetField label="給与で払う">
+        <CheckboxCell
+          label="給与で払う"
+          checked={item.paidByPayroll}
+          onCommit={(paidByPayroll) => row.commit("paidByPayroll", paidByPayroll)}
+        />
+      </SheetField>
       <SheetField label="メモ">{cell.note}</SheetField>
       <SheetField label="状態">
         <span className="flex items-center gap-2">

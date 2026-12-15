@@ -583,6 +583,7 @@ export interface AccountSettings {
   defaultSegmentId: string | null;
   isCashLike: boolean;
   cashflowCategory: Account["cashflowCategory"];
+  planningRole: Account["planningRole"];
   isActive: boolean;
   note: string | null;
   subAccountCount: number;
@@ -610,6 +611,7 @@ function toAccountSettings(row: AccountRow): AccountSettings {
     defaultSegmentId: row.defaultSegmentId,
     isCashLike: row.isCashLike,
     cashflowCategory: row.cashflowCategory,
+    planningRole: row.planningRole,
     isActive: row.isActive,
     note: row.note,
     subAccountCount: row._count.subAccounts,
@@ -740,6 +742,13 @@ export async function updateAccount(
     }
     if (data.isCashLike !== undefined) patch.isCashLike = data.isCashLike;
     if (data.cashflowCategory !== undefined) patch.cashflowCategory = data.cashflowCategory || null;
+    if (data.planningRole !== undefined) {
+      const role = data.planningRole || null;
+      if (role && current.kind !== (role === "sales" ? "revenue" : "expense")) {
+        throw new SettingsError("科目の種類に合う用途を選んでください", { field: "planningRole" });
+      }
+      patch.planningRole = role;
+    }
     if (data.eTaxCode !== undefined) {
       const code = data.eTaxCode === null ? "" : normalizeEtaxCodeInput(data.eTaxCode);
       if (code !== "") {

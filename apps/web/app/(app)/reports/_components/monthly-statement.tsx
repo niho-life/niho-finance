@@ -1,9 +1,16 @@
-import type { MonthlyRow, ReportPeriod, ReportSource } from "@niho-finance/reports";
+import {
+  partnerFilterLabel,
+  tagFilterLabel,
+  type MonthlyRow,
+  type ReportPeriod,
+  type ReportSource,
+} from "@niho-finance/reports";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Td } from "@/components/ui/table";
 import { formatAmountDisplay } from "@/lib/format";
 import { DisclosureRows } from "./disclosure-rows";
+import { FilterChips } from "./filter-chips";
 import { NoEntries } from "./empty";
 import { SectionHeading } from "./notices";
 import { ReportsFrame } from "./reports-frame";
@@ -71,7 +78,42 @@ export function MonthlyStatement({
     display: "monthly",
     compare: view.comparison === "none" ? "none" : "prior",
     detail: view.comparison,
+    partner: params.partner,
+    tag: params.tag,
+    adjustments: params.adjustments,
+    unit: params.statementUnit,
   };
+  const unsupported = [
+    { key: "partner", filter: params.partner ? partnerFilterLabel(source, params.partner) : null },
+    { key: "tag", filter: params.tag ? tagFilterLabel(source, params.tag) : null },
+    {
+      key: "adjustments",
+      filter:
+        params.adjustments && params.adjustments !== "include"
+          ? {
+              name: "決算整理",
+              value: params.adjustments,
+              label: params.adjustments === "exclude" ? "除く" : "だけ",
+            }
+          : null,
+    },
+    {
+      key: "unit",
+      filter:
+        params.statementUnit === "thousand"
+          ? { name: "表示単位", value: "thousand", label: "千円" }
+          : null,
+    },
+  ].flatMap(({ key, filter }) =>
+    filter
+      ? [
+          {
+            filter: { ...filter, label: `${filter.label}（月ごとでは使えません）` },
+            removeHref: reportHref(tab, report.period, { ...formParams, [key]: null }),
+          },
+        ]
+      : [],
+  );
   const isBalanceSheet = tab === "balance-sheet";
   const count = view.labels.length;
   const columns = `minmax(10rem,1.4fr) repeat(${count}, minmax(6.25rem,1fr))`;
@@ -186,7 +228,11 @@ export function MonthlyStatement({
           <StatementDisplaySwitch tab={tab} period={report.period} params={formParams} monthly />
         </>
       }
-      exportParams={formParams}
+      exportParams={{
+        display: formParams.display,
+        compare: formParams.compare,
+        detail: formParams.detail,
+      }}
       exportable={!report.empty}
     >
       <SectionHeading
@@ -201,6 +247,7 @@ export function MonthlyStatement({
       >
         {view.statementLabel}
       </SectionHeading>
+      <FilterChips chips={unsupported} />
       {report.empty ? (
         <NoEntries />
       ) : (
