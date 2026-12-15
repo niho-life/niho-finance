@@ -149,6 +149,11 @@ export default async function EntryDetailPage({
 }: PageProps<"/entries/[id]">) {
   const { id } = await params;
   const query = await searchParams;
+  const reportReturn =
+    typeof query.reportReturn === "string" &&
+    ["/reports/journal", "/reports/ledger"].includes(query.reportReturn.split("?")[0] ?? "")
+      ? query.reportReturn
+      : null;
   const prisma = await db();
   const detail = await getJournalEntryDetail(prisma, id);
   if (!detail) notFound();
@@ -187,7 +192,9 @@ export default async function EntryDetailPage({
         back={
           viewer
             ? { href: "/actions?category=record", label: "要対応" }
-            : { href: listHref(query.list), label: "取引" }
+            : reportReturn
+              ? { href: reportReturn, label: "帳簿" }
+              : { href: listHref(query.list), label: "取引" }
         }
         actions={
           canWrite ? (

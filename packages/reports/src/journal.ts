@@ -2,18 +2,25 @@
  * 仕訳帳 (14-reports §7): the entries of `from`..`to` with their lines, paged for the screen and
  * flat for CSV. Voided entries and reversals stay (the book shows everything) unless `posted`.
  */
-import type {
-  CalendarDate,
-  EntryKind,
-  EntryStatus,
-  Money,
-  Side,
-  SourceKind,
+import {
+  daysBetween,
+  type CalendarDate,
+  type EntryKind,
+  type EntryStatus,
+  type Money,
+  type Side,
+  type SourceKind,
 } from "@niho-finance/ledger";
 import { slashDate } from "./format";
 import { entryStateLabel, REPORT_ENTRY_KIND_LABELS, REPORT_SOURCE_KIND_LABELS } from "./labels";
 import type { ReportPeriod } from "./period";
-import { indexSource, type ReportEntry, type ReportSource, type SourceIndex } from "./source";
+import {
+  indexSource,
+  type ReportEntry,
+  type ReportEvidence,
+  type ReportSource,
+  type SourceIndex,
+} from "./source";
 
 export const JOURNAL_PAGE_SIZE = 50;
 
@@ -58,6 +65,12 @@ export interface JournalEntryRow {
   /** Debit total (= credit total). */
   amount: Money;
   lines: JournalLineRow[];
+  evidenceIds?: readonly string[];
+  finding?: {
+    reason: string;
+    duplicates: readonly { id: string; no: number }[];
+    candidates: readonly ReportEvidence[];
+  };
 }
 
 export interface JournalReport {
@@ -126,6 +139,7 @@ export function toJournalEntryRow(entry: ReportEntry, index: SourceIndex): Journ
     replacedById: entry.replacedById,
     amount,
     lines,
+    ...(entry.evidenceIds ? { evidenceIds: entry.evidenceIds } : {}),
   };
 }
 
@@ -137,26 +151,104 @@ function matches(entry: ReportEntry, period: ReportPeriod, status: JournalStatus
   return true;
 }
 
-/** Every entry of the journal (for CSV and PDF), in date and number order. */
+export interface JournalFilters {
+  accountId?: string | null;
+  taxCode?: string | null;
+  sourceKind?: SourceKind | null;
+  minimum?: Money | null;
+  maximum?: Money | null;
+  evidence?: "present" | "missing" | null;
+  review?: "duplicates" | "missing" | null;
+}
+
+function duplicateKey(entry: ReportEntry): string {
+  const lines = entry.lines.map((line) =>
+    [line.side, line.accountId, line.amount.toString()].join("/"),
+  );
+  return [entry.entryDate, ...lines.sort()].join("|");
+}
+
+function eligibleForReview(entry: ReportEntry): boolean {
+  return entry.status === "posted" && entry.kind === "normal";
+}
+
+/** Every matching entry, including all its lines, in date and number order. */
 export function journalEntries(
   source: ReportSource,
   period: ReportPeriod,
   status: JournalStatusFilter = "all",
+  filters: JournalFilters = {},
 ): JournalEntryRow[] {
   const index = indexSource(source);
-  return index.entries
-    .filter((entry) => matches(entry, period, status))
-    .map((entry) => toJournalEntryRow(entry, index));
+  const inPeriod = index.entries.filter((entry) => matches(entry, period, status));
+  const duplicates = new Map<string, ReportEntry[]>();
+  if (filters.review === "duplicates") {
+    for (const entry of inPeriod.filter(eligibleForReview)) {
+      const key = duplicateKey(entry);
+      const group = duplicates.get(key) ?? [];
+      group.push(entry);
+      duplicates.set(key, group);
+    }
+  }
+  return inPeriod.flatMap((entry) => {
+    if (filters.sourceKind && entry.sourceKind !== filters.sourceKind) return [];
+    if (
+      (filters.accountId || filters.taxCode) &&
+      !entry.lines.some(
+        (line) =>
+          (!filters.accountId || line.accountId === filters.accountId) &&
+          (!filters.taxCode || line.taxCategoryCode === filters.taxCode),
+      )
+    )
+      return [];
+    const hasEvidence = Boolean(entry.evidenceIds?.length);
+    if (filters.evidence && hasEvidence !== (filters.evidence === "present")) return [];
+    const row = toJournalEntryRow(entry, index);
+    if (filters.minimum !== null && filters.minimum !== undefined && row.amount < filters.minimum)
+      return [];
+    if (filters.maximum !== null && filters.maximum !== undefined && row.amount > filters.maximum)
+      return [];
+    if (!filters.review) return [row];
+    if (!eligibleForReview(entry)) return [];
+    if (filters.review === "duplicates") {
+      const others = (duplicates.get(duplicateKey(entry)) ?? []).filter(
+        ({ id }) => id !== entry.id,
+      );
+      if (!others.length) return [];
+      return [
+        {
+          ...row,
+          finding: {
+            reason: "同じ日付・金額・貸借科目の仕訳があります",
+            duplicates: others.map(({ id, no }) => ({ id, no })),
+            candidates: [],
+          },
+        },
+      ];
+    }
+    if (hasEvidence) return [];
+    const candidates = (source.evidenceCandidates ?? []).filter(
+      (candidate) =>
+        candidate.amount === row.amount &&
+        Math.abs(daysBetween(candidate.date, entry.entryDate)) <= 3,
+    );
+    return [{ ...row, finding: { reason: "証憑未添付", duplicates: [], candidates } }];
+  });
 }
 
 export function buildJournal(
   source: ReportSource,
   period: ReportPeriod,
-  options: { status?: JournalStatusFilter; page?: number; pageSize?: number } = {},
+  options: {
+    status?: JournalStatusFilter;
+    page?: number;
+    pageSize?: number;
+    filters?: JournalFilters;
+  } = {},
 ): JournalReport {
   const status = options.status ?? "all";
   const pageSize = options.pageSize ?? JOURNAL_PAGE_SIZE;
-  const all = journalEntries(source, period, status);
+  const all = journalEntries(source, period, status, options.filters);
   const pageCount = Math.max(1, Math.ceil(all.length / pageSize));
   const page = Math.min(Math.max(1, options.page ?? 1), pageCount);
   let debitTotal: Money = 0n;
@@ -202,8 +294,11 @@ export const JOURNAL_CSV_HEADER = [
 /** One CSV row per line (14-reports §7). */
 export function journalCsvRows(
   entries: readonly JournalEntryRow[],
+  review = false,
 ): (string | bigint | number)[][] {
-  const rows: (string | bigint | number)[][] = [[...JOURNAL_CSV_HEADER]];
+  const rows: (string | bigint | number)[][] = [
+    [...JOURNAL_CSV_HEADER, ...(review ? ["確認理由", "仕訳候補", "証憑候補"] : [])],
+  ];
   for (const entry of entries) {
     for (const line of entry.lines) {
       rows.push([
@@ -223,6 +318,13 @@ export function journalCsvRows(
         line.segmentName ?? "",
         line.partnerName ?? "",
         line.description ?? "",
+        ...(review
+          ? [
+              entry.finding?.reason ?? "",
+              entry.finding?.duplicates.map(({ no }) => `No. ${no}`).join(" / ") ?? "",
+              entry.finding?.candidates.map(({ title }) => title).join(" / ") ?? "",
+            ]
+          : []),
       ]);
     }
   }
