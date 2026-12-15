@@ -51,6 +51,7 @@ import {
   parsePayrollTableIds,
   paymentCategoryOfRuleKey,
   PAYROLL_ACCOUNT_CODES,
+  summarizeRetirement,
   PAYROLL_PAYMENT_CATEGORIES,
   PAYROLL_PAYMENT_CATEGORY_LABELS,
   PAYROLL_RULE_KEY_PREFIX,
@@ -690,9 +691,23 @@ export async function loadYearEndSummaries(
  * the schedule is derived from.
  */
 export async function loadSummaries(db: Db): Promise<PayrollRunSummary[]> {
-  const [runs, bonuses] = await Promise.all([loadRuns(db), loadBonusSummaries(db)]);
+  const [runs, bonuses, retirements] = await Promise.all([
+    loadRuns(db),
+    loadBonusSummaries(db),
+    db.retirementPayment.findMany({
+      where: { journalEntry: { status: "posted" } },
+      select: { paidOn: true, incomeTax: true, withholdingSpecialDue: true },
+    }),
+  ]);
   const yearEnds = await loadYearEndSummaries(db, runs);
-  return [...runs.map((run) => run.summary), ...bonuses, ...yearEnds];
+  return [
+    ...runs.map((run) => run.summary),
+    ...bonuses,
+    ...yearEnds,
+    ...retirements.map((row) =>
+      summarizeRetirement(fromDbDate(row.paidOn), row.incomeTax, row.withholdingSpecialDue),
+    ),
+  ];
 }
 
 /** The payment deadlines (not the filings) among calendar items, for the carry-over's order. */

@@ -82,6 +82,7 @@ export const BACKUP_TABLES = [
   { table: "rule", model: "Rule" },
   { table: "rule_suggestion_dismissal", model: "RuleSuggestionDismissal" },
   { table: "journal_entry", model: "JournalEntry" },
+  { table: "retirement_payment", model: "RetirementPayment" },
   { table: "payable_withholding", model: "PayableWithholding" },
   { table: "journal_line", model: "JournalLine" },
   { table: "journal_line_memo_tag", model: "JournalLineMemoTag" },

@@ -1117,6 +1117,7 @@ model JournalEntry {
   postedAt     DateTime    @default(now()) @map("posted_at") @db.Timestamptz(6)
 
   fiscalYear              FiscalYear             @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  retirementPayment       RetirementPayment?
   lines                   JournalLine[]
   reversalOf              JournalEntry?          @relation("Reversal", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reversal                JournalEntry?          @relation("Reversal")
@@ -1944,11 +1945,31 @@ model Employee {
   absences             EmploymentAbsence[]
   laborRoster          LaborRoster?
   wagePeriods          WagePeriod[]
+  retirementPayments   RetirementPayment[]
   laborNotices         LaborNotice[]
   laborNoticeConsentAt DateTime?           @map("labor_notice_consent_at") @db.Timestamptz(6)
   residentTaxYears     ResidentTaxYear[]
 
   @@map("employee")
+}
+
+model RetirementPayment {
+  id                    String       @id
+  employeeId            String       @map("employee_id")
+  employee              Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  journalEntryId        String       @unique @map("journal_entry_id")
+  journalEntry          JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  paidOn                DateTime     @map("paid_on") @db.Date
+  amount                BigInt
+  incomeTax             BigInt       @map("income_tax")
+  municipalTax          BigInt       @map("municipal_tax")
+  prefecturalTax        BigInt       @map("prefectural_tax")
+  withholdingSpecialDue Boolean      @map("withholding_special_due")
+  encrypted             String
+
+  @@index([employeeId])
+  @@index([paidOn])
+  @@map("retirement_payment")
 }
 
 model LaborNotice {
