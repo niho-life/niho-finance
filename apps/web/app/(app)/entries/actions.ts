@@ -15,7 +15,7 @@ import {
   type SimpleEntryFormInput,
   type VoucherEntryFormInput,
 } from "@niho-finance/db";
-import type { CalendarDate } from "@niho-finance/ledger";
+import { isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
@@ -86,6 +86,7 @@ export async function postSimpleEntryAction(
 export async function postVoucherEntryAction(
   values: unknown,
   copyFrom?: string,
+  copyPreviewDate?: string,
 ): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -94,6 +95,7 @@ export async function postVoucherEntryAction(
       postVoucherEntry(prisma(), valuesSchema.parse(values) as VoucherEntryFormInput, {
         ...(await by()),
         ...(copyFrom ? { copyFrom: parseId(copyFrom) } : {}),
+        ...(copyPreviewDate && isCalendarDate(copyPreviewDate) ? { copyPreviewDate } : {}),
       }),
     (entry) => ({ id: entry.id, no: entry.no }),
   );

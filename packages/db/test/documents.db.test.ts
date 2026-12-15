@@ -124,6 +124,9 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
       kind: "receipt",
       mime: "image/png",
       originalName: "架空分割の原本",
+      source: "camera",
+      txnDate: "2026-11-30",
+      amount: 500n,
     });
     const split = {
       kind: "photo" as const,
@@ -136,7 +139,13 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
     const before = await loadActionCenter(prisma, todayInJapan());
     expect(before.items.find((item) => item.documentId === parent.id)?.label).toBe("2 件に分ける");
     const files = [1, 2].map((i) =>
-      fileInput({ kind: "receipt", mime: "image/jpeg", originalName: `架空分割 ${i}` }),
+      fileInput({
+        kind: "receipt",
+        mime: "image/jpeg",
+        originalName: `架空分割 ${i}`,
+        txnDate: "2026-11-30",
+        amount: 250n,
+      }),
     );
     const children = await registerDocumentSplit(prisma, parent.id, files, split, { actor });
     expect(await registerDocumentSplit(prisma, parent.id, files, split, { actor })).toEqual(
@@ -158,6 +167,35 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
     expect(after.items.some((item) => item.documentId === parent.id)).toBe(false);
     expect(
       after.items.filter((item) => children.some((child) => item.documentId === child.id)),
+    ).toHaveLength(2);
+    const ids = [parent.id, ...children.map((child) => child.id)];
+    const archive = async () =>
+      (await loadDocumentsForArchive(prisma, { from: "2026-11-30", to: "2026-11-30" }, ids)).filter(
+        (row) => ids.includes(row.id),
+      );
+    const selected = () => loadSelectedDocumentsForArchive(prisma, ids);
+    expect((await archive()).map((row) => row.id).sort()).toEqual(
+      children.map((child) => child.id).sort(),
+    );
+    expect((await selected()).map((row) => row.id).sort()).toEqual(
+      children.map((child) => child.id).sort(),
+    );
+    expect((await archive()).reduce((sum, row) => sum + (row.amount ?? 0n), 0n)).toBe(500n);
+    for (const child of children) {
+      expect(await getDocumentDetail(prisma, child.id)).toMatchObject({ source: "camera" });
+      await voidDocument(prisma, { id: child.id, reason: "分割位置を確認し直す" }, { actor });
+    }
+    expect((await archive()).map((row) => row.id)).toEqual([parent.id]);
+    expect((await selected()).map((row) => row.id)).toEqual([parent.id]);
+    expect(await getDocumentSplitContext(prisma, parent.id)).toMatchObject({ canSplit: true });
+    const returned = await searchDocuments(
+      prisma,
+      documentSearchSchema.parse({ q: "架空分割の原本", tab: "all" }),
+    );
+    expect(returned.rows.map((row) => row.id)).toEqual([parent.id]);
+    const nextFiles = files.map((file) => ({ ...file, storageKey: fileInput().storageKey }));
+    expect(
+      await registerDocumentSplit(prisma, parent.id, nextFiles, split, { actor }),
     ).toHaveLength(2);
   });
 

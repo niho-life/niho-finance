@@ -11,6 +11,7 @@ const ENCODED = /^[a-zA-Z0-9_-]*$/;
 const MESSAGE = "個人情報の暗号化設定または保存内容を確認してください";
 
 type PersonalDataField =
+  | "audit_log_export"
   | "employee_address"
   | "employee_bank_account"
   | "employee_profile"

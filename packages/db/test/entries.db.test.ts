@@ -15,12 +15,14 @@ import {
   loadStoredEntry,
   postSimpleEntry,
   postVoucherEntry,
+  previewVoucherCopyTax,
   voidJournalEntryWithOpenDate,
   type SimpleEntryFormInput,
   type StoredJournalEntry,
   type VoucherEntryFormInput,
   type VoucherLineFormInput,
 } from "../src";
+import { postJournalEntryInTransaction } from "../src/journal";
 import { hasTestDatabase } from "./support/database";
 import { rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
@@ -774,6 +776,152 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
       ["debit", "1400", 210n, "na", 0n],
       ["credit", "2100", 3_310n, "na", 0n],
     ]);
+  });
+
+  it("copies a tax-exclusive purchase across the 80 to 70 percent boundary", async () => {
+    const rollback = new Error("rollback voucher copy fixture");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await createFiscalYear(tx, {
+          no: 74,
+          startDate: "2026-09-01",
+          endDate: "2026-10-31",
+          tax: { consumptionTax: "general", accountingMethod: "tax_exclusive" },
+        });
+        const source = await postSimpleEntry(
+          tx,
+          expense({
+            entryDate: "2026-09-30",
+            taxCategoryCode: "purchase_10_ni",
+            amount: "1,100",
+          }),
+          { actor },
+        );
+        const date = "2026-10-01";
+        const preview = await previewVoucherCopyTax(
+          tx,
+          {
+            ...source,
+            accountingMethod: "tax_exclusive",
+          },
+          date,
+        );
+        expect(preview.review).toBe(false);
+        expect(preview.lines.map((row) => row.amount)).toEqual([1030n, 70n, 1100n]);
+        const ambiguous = await previewVoucherCopyTax(
+          tx,
+          {
+            ...source,
+            accountingMethod: "tax_exclusive",
+            lines: source.lines.map((line) =>
+              line.accountId === refs.account("1400") ? { ...line, amount: 79n } : line,
+            ),
+          },
+          date,
+        );
+        expect(ambiguous.review).toBe(true);
+        const copy = await postVoucherEntry(
+          tx,
+          voucher({
+            entryDate: date,
+            lines: source.lines.map((line) => ({ ...line, amount: line.amount.toString() })),
+          }),
+          { actor, copyFrom: source.id },
+        );
+        expect(copy.lines.map((row) => [row.amount, row.taxAmount])).toEqual([
+          [1030n, 100n],
+          [70n, 0n],
+          [1100n, 0n],
+        ]);
+        expect((await loadStoredEntry(tx, source.id)).lines.map((row) => row.amount)).toEqual([
+          1020n,
+          80n,
+          1100n,
+        ]);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("rejects bulk correction for closed, closing and module-owned entries", async () => {
+    const rollback = new Error("rollback bulk eligibility fixture");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const book = await createFiscalYear(tx, {
+          no: 76,
+          startDate: "2044-04-01",
+          endDate: "2045-03-31",
+        });
+        const entryDate = "2044-05-10";
+        const make = (sourceKind: "manual" | "fixed_asset" | "invoice" | "expense") =>
+          postJournalEntryInTransaction(
+            tx,
+            {
+              entryDate,
+              description: "架空の一括訂正検証",
+              kind: "normal",
+              sourceKind,
+              lines: [
+                {
+                  side: "debit",
+                  accountId: refs.account(sourceKind === "fixed_asset" ? "1510" : "5320"),
+                  segmentId: refs.segment("platform"),
+                  amount: 100n,
+                  taxCategoryCode: "na",
+                  taxAmount: 0n,
+                },
+                {
+                  side: "credit",
+                  accountId: refs.account("1100"),
+                  amount: 100n,
+                  taxCategoryCode: "na",
+                  taxAmount: 0n,
+                },
+              ],
+            },
+            { actor },
+          );
+        const manual = await make("manual");
+        const blocked = async (id: string, expected: RegExp) => {
+          const before = await tx.journalEntry.count();
+          const input = {
+            ids: [id],
+            change: { kind: "tag", to: tagId },
+            reason: "一括訂正の検証",
+          } as const;
+          await expect(previewBulkCorrection(tx, input)).rejects.toThrow(expected);
+          await expect(correctJournalEntries(tx, input, { actor })).rejects.toThrow(expected);
+          expect(await tx.journalEntry.count()).toBe(before);
+        };
+        const acquisition = await make("fixed_asset");
+        await tx.fixedAsset.create({
+          data: {
+            id: "bulk-eligibility-fixed-asset",
+            name: "架空の固定資産",
+            accountId: refs.account("1510"),
+            acquisitionDate: new Date(`${entryDate}T00:00:00Z`),
+            cost: 100n,
+            method: "straight_line",
+            usefulLifeYears: 5,
+            acquisitionEntryId: acquisition.id,
+          },
+        });
+        await blocked(acquisition.id, /固定資産/);
+        await blocked((await make("invoice")).id, /請求/);
+        await blocked((await make("expense")).id, /立替精算/);
+        await tx.fiscalYear.update({
+          where: { id: book.id },
+          data: { lockedThrough: new Date(`${entryDate}T00:00:00Z`) },
+        });
+        await blocked(manual.id, /締めた期間/);
+        await tx.fiscalYear.update({
+          where: { id: book.id },
+          data: { status: "closing", lockedThrough: null },
+        });
+        await blocked(manual.id, /決算整理/);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("一括訂正 preserves amounts and links each original, reversal and replacement", async () => {

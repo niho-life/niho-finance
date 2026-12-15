@@ -82,7 +82,10 @@ export interface OriginalRow {
 type OriginalTax = { accountingMethod: AccountingMethod; rows: readonly OriginalRow[] };
 
 export type VoucherMode =
-  | { kind: "new"; copy?: { entryId: string; original: OriginalTax } }
+  | {
+      kind: "new";
+      copy?: { entryId: string; original: OriginalTax; previewDate: CalendarDate; review: boolean };
+    }
   | {
       kind: "correct";
       entryId: string;
@@ -230,7 +233,9 @@ export function VoucherForm({
   const accounts = new Map(options.accounts.map((account) => [account.id, account]));
   const year = fiscalYearOn(draft.entryDate, options.fiscalYears);
   const method = year?.accountingMethod ?? "tax_inclusive";
-  const kept = keptTaxes(draft.lines, mode, method);
+  const copy = mode.kind === "new" ? mode.copy : undefined;
+  const dateChangedSincePreview = Boolean(copy && draft.entryDate !== copy.previewDate);
+  const kept = keptTaxes(draft.lines, dateChangedSincePreview ? { kind: "new" } : mode, method);
 
   function purchaseGross(line: VoucherLineDraft, selected: string): bigint {
     const partner = line.partnerId || draft.partnerId;
@@ -358,7 +363,11 @@ export function VoucherForm({
         router.push(`/entries/${result.data.id}`);
         return;
       }
-      const result = await postVoucherEntryAction(values(), mode.copy?.entryId);
+      const result = await postVoucherEntryAction(
+        values(),
+        mode.copy?.entryId,
+        mode.copy?.previewDate,
+      );
       if (!result.ok) {
         setError(result);
         return;
@@ -436,7 +445,17 @@ export function VoucherForm({
           </FormField>
         </section>
       ) : null}
-      <FormAlerts messages={formLevelErrors(error, shows)} />
+      <FormAlerts
+        messages={[
+          ...(copy?.review
+            ? ["コピー元と消費税の計算条件が異なります。仮払消費税と費用の内訳を確認してください。"]
+            : []),
+          ...(dateChangedSincePreview && !copy?.review
+            ? ["日付を変更しました。指定日の消費税の内訳を確認してください。"]
+            : []),
+          ...formLevelErrors(error, shows),
+        ]}
+      />
 
       <div className="grid gap-4 md:grid-cols-[160px_180px_minmax(0,1fr)]">
         <FormField label="種類" htmlFor={`${id}-kind`} error={fieldError("kind")}>
