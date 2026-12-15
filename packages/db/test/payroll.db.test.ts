@@ -165,14 +165,14 @@ describe.skipIf(!hasTestDatabase)("employees (従業員)", () => {
     expect(early.employee.basePay).toBe(200_000n);
     expect(early.warnings).toEqual([]);
 
-    // 3 か月を過ぎた改定: warned, still saved.
+    // Legacy employee edits have no resolution date to judge.
     const late = await updateEmployee(
       prisma,
       { id, ...officerInput({ name: "テスト 一郎", basePay: "250000" }) },
       { actor, today: "2026-07-01" },
     );
     expect(late.employee.basePay).toBe(250_000n);
-    expect(late.warnings.map((warning) => warning.code)).toEqual(["OFFICER_PAY_CHANGED_LATE"]);
+    expect(late.warnings).toEqual([]);
     expect(late.warnings[0]?.message).toMatch(/2026\/06\/30 まで/);
 
     // 報酬を払う役員に社会保険なし: warned; the insurance fields are not kept.
