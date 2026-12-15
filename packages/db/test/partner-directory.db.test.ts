@@ -34,7 +34,7 @@ describe.skipIf(!hasTestDatabase)("partner directory", () => {
 
   it("preserves posted entries and issued addresses while all original references resolve to the merged partner", async () => {
     const db = testPrisma();
-    await createFiscalYear(db, { no: 60, startDate: "2060-04-01", endDate: "2061-03-31" });
+    await createFiscalYear(db, { no: 68, startDate: "2068-04-01", endDate: "2069-03-31" });
     const source = await createPartner(
       db,
       { name: "架空 合同制作", nameKana: "かくうごうどうせいさく", kind: "both" },
@@ -64,7 +64,7 @@ describe.skipIf(!hasTestDatabase)("partner directory", () => {
         docType: "invoice",
         partnerId: source.id,
         title: "架空の請求",
-        issueDate: "2060-06-01",
+        issueDate: "2068-06-01",
         dueDate: "",
         pricesIncludeTax: true,
         note: "",
@@ -84,7 +84,7 @@ describe.skipIf(!hasTestDatabase)("partner directory", () => {
       },
       { actor },
     );
-    const detail = await getInvoiceDetail(db, draft.id, { today: "2060-06-01" });
+    const detail = await getInvoiceDetail(db, draft.id, { today: "2068-06-01" });
     expect(detail?.recipient).toMatchObject({
       name: "架空合同制作・旧宛名",
       contactName: "架空担当",
@@ -97,7 +97,7 @@ describe.skipIf(!hasTestDatabase)("partner directory", () => {
     const { document } = await registerDocument(
       db,
       {
-        storageKey: `documents/2060/06/${newId()}.pdf`,
+        storageKey: `documents/2068/06/${newId()}.pdf`,
         originalName: "架空の証憑.pdf",
         kind: "invoice_in",
         partnerId: source.id,
