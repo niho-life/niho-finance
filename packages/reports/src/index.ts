@@ -19,6 +19,7 @@ export * from "./cash-plan";
 export * from "./budget";
 export * from "./journal";
 export * from "./general-ledger";
+export * from "./cashbook";
 export * from "./csv";
 export * from "./exports/tax-names";
 export * from "./exports/pairing";

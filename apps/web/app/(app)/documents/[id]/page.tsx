@@ -351,6 +351,9 @@ export default async function DocumentDetailPage({
     partnerId: detail.partnerId ?? "",
     partnerName: detail.partnerName ?? "",
     partnerLabel: detail.displayPartnerName ?? "",
+    evidenceNumber: detail.evidenceNumber ?? "",
+    evidenceReference: detail.evidenceReference ?? "",
+    evidenceIssuerName: detail.evidenceIssuerName ?? "",
     invoiceRegistrationNumber: detail.invoiceRegistrationNumber ?? "",
     note: detail.note ?? "",
   };

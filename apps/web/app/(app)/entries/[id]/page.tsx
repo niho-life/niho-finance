@@ -178,6 +178,7 @@ export default async function EntryDetailPage({
     formatDate(detail.entryDate),
     ENTRY_KIND_LABELS[detail.kind],
     SOURCE_KIND_LABELS[detail.sourceKind],
+    ...(detail.externalNumber ? [`先方番号 ${detail.externalNumber}`] : []),
     ...(viewer ? [] : [`${detail.createdBy} が ${formatDateTime(detail.createdAt)} に登録`]),
   ].join(" · ");
 

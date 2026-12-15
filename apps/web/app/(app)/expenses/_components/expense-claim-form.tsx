@@ -1,5 +1,7 @@
 "use client";
 
+import { NumberedEvidenceFields } from "@/components/ui/numbered-evidence-fields";
+
 import type {
   EntryCandidates,
   EntryFormAccount,
@@ -70,6 +72,8 @@ export interface ExpenseClaimInitial {
 }
 
 interface Draft {
+  externalNumber: string;
+  duplicateReason: string;
   claimantId: string;
   spentOn: string;
   amount: string;
@@ -89,6 +93,8 @@ interface Edited {
 }
 
 const FIELDS = new Set([
+  "externalNumber",
+  "duplicateReason",
   "claimantId",
   "spentOn",
   "amount",
@@ -198,6 +204,8 @@ export function ExpenseClaimForm({
         claimantId: defaultClaimantId,
         spentOn: initial?.spentOn ?? today,
         amount: initial?.amount ?? "",
+        externalNumber: "",
+        duplicateReason: "",
         description: (initial?.description ?? "").slice(0, 60),
         accountId: initial?.accountId ?? "",
         taxCategoryCode: initial?.taxCategoryCode ?? DEFAULT_TAX,
@@ -432,6 +440,13 @@ export function ExpenseClaimForm({
             onValueChange={(amount) => change({ amount })}
           />
         </FormField>
+        <NumberedEvidenceFields
+          id={id}
+          number={draft.externalNumber}
+          reason={draft.duplicateReason}
+          onChange={change}
+          error={error}
+        />
         <FormField
           label="内容"
           htmlFor={`${id}-description`}
