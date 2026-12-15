@@ -2282,9 +2282,7 @@ async function statementRecipients(
         ? "not_adjusted"
         : "pending";
     const joinedOn =
-      employee.insuredFrom !== null && inYear(employee.insuredFrom, year)
-        ? employee.insuredFrom
-        : null;
+      employee.hiredOn !== null && inYear(employee.hiredOn, year) ? employee.hiredOn : null;
     const slip = buildWithholdingSlip({
       year,
       payer,
