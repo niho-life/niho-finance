@@ -54,6 +54,7 @@ export interface LedgerRow {
   stateLabel: string | null;
   segmentName: string | null;
   partnerName: string | null;
+  lineNo?: number;
 }
 
 export interface GeneralLedgerReport {
@@ -113,6 +114,9 @@ export interface GeneralLedgerTarget {
   partnerId?: string | null;
   /** Only lines with this tag; `none`: lines without a tag. */
   tagId?: string | null;
+  exactTagIds?: readonly string[] | null;
+  segmentMissing?: boolean;
+  includeLineNo?: boolean;
   /** Apply the statement drill-down's closing adjustment filter. */
   adjustments?: AdjustmentFilter;
 }
@@ -152,6 +156,13 @@ export function buildGeneralLedger(
       return false;
     }
     if (tagFilter && !matchesTagFilter(line, tagFilter)) return false;
+    if (target.segmentMissing && line.segmentId !== null) return false;
+    if (
+      target.exactTagIds &&
+      (line.memoTagIds.length !== target.exactTagIds.length ||
+        !target.exactTagIds.every((id) => line.memoTagIds.includes(id)))
+    )
+      return false;
     return true;
   };
 
@@ -194,6 +205,7 @@ export function buildGeneralLedger(
         stateLabel: entryStateLabel(entry, index),
         segmentName: segment?.name ?? null,
         partnerName: partner?.name ?? null,
+        ...(target.includeLineNo ? { lineNo: line.lineNo } : {}),
       });
     }
   }
