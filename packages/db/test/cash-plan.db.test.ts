@@ -120,7 +120,8 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
           const updated = await loadCashPlan(tx);
           const plannedSalary = (plan: typeof first) =>
             plan.view.movements.find(
-              ({ key, profitMonth }) => key === "payroll:salary" && profitMonth === "2027-10",
+              ({ key, profitMonth, segmentId }) =>
+                key === "payroll:salary" && profitMonth === "2027-10" && segmentId === segment.id,
             )?.profit;
           expect(plannedSalary(first)).toBeDefined();
           expect(plannedSalary(updated)).toBe((plannedSalary(first) ?? 0n) - 20_000n);
