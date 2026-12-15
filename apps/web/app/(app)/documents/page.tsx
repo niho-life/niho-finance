@@ -1,12 +1,18 @@
 import {
   countDocumentFacets,
+  evidenceRetention,
+  getDocumentDetail,
   documentSearchSchema,
   listDocumentRetentionYears,
   listPartners,
   loadReadingStates,
   searchDocuments,
 } from "@niho-finance/db";
-import { DOCUMENT_GALLERY_STATUS_LABELS, formatYenInput } from "@niho-finance/ledger";
+import {
+  DOCUMENT_GALLERY_STATUS_LABELS,
+  DOCUMENT_KIND_LABELS,
+  formatYenInput,
+} from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
@@ -15,21 +21,29 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { appEnv } from "@/lib/env";
+import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { DepositEvidence } from "../actions/deposit-evidence";
 import { ArchiveSelection } from "./_components/archive-selection";
+import { DocumentPreview } from "./_components/document-preview";
 import { DocumentsGallery } from "./_components/documents-gallery";
 import { DocumentsSearch } from "./_components/documents-search";
 import { DocumentsTable } from "./_components/documents-table";
 import { EmailForwarding } from "./_components/email-evidence";
-import { documentsHref, documentsQuery, hasConditions } from "./_components/list-query";
+import { EvidencePreviewSheet } from "./_components/evidence-preview-sheet";
+import {
+  documentTitle,
+  documentsHref,
+  documentsQuery,
+  hasConditions,
+} from "./_components/list-query";
 import { Pager } from "./_components/pager";
-import { Uploader } from "./_components/uploader";
 
 export const metadata: Metadata = { title: "証憑" };
 
 function chipClass(active: boolean): string {
   return `inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold ${
     active
-      ? "border-text text-text"
+      ? "border-text bg-text text-surface [&_span]:text-surface"
       : "border-border text-muted hover:border-border-2 hover:text-text"
   }`;
 }
@@ -65,77 +79,51 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   const partnerNames = [
     ...new Set(partners.filter((partner) => partner.isActive).map((partner) => partner.name)),
   ];
-  const [readingStates, retentionYears] =
+  const previewRow = result.rows.find((row) => row.id === raw.preview);
+  const [readingStates, retentionYears, detail] = await Promise.all([
     view === "table" && result.rows.length
-      ? await Promise.all([
-          loadReadingStates(
-            prisma,
-            result.rows.map((row) => row.id),
-          ),
-          listDocumentRetentionYears(prisma),
-        ])
-      : ([undefined, []] as const);
+      ? loadReadingStates(
+          prisma,
+          result.rows.map(({ id }) => id),
+        )
+      : undefined,
+    view === "table" || previewRow ? listDocumentRetentionYears(prisma) : [],
+    previewRow ? getDocumentDetail(prisma, previewRow.id) : null,
+  ]);
   const clearHref = documentsHref({ tab: "all" }, view);
   const conditions = { ...filters, page: 1 };
   const narrowed = hasConditions(filters) || !parsed.success;
   const mailAddress = appEnv().NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS;
-
+  const currentHref = documentsHref({ ...filters, page: result.page }, view);
+  const previewHref = (id: string) => `${currentHref}&preview=${encodeURIComponent(id)}`;
+  const retention = detail ? evidenceRetention(detail.txnDate, retentionYears) : null;
+  const canRecord =
+    detail?.kind === "receipt" &&
+    previewRow?.galleryStatus === "unrecorded" &&
+    detail.status === "inbox" &&
+    detail.links.length === 0;
   return (
     <>
-      <SectionTabs section="books" current="evidence" />
-      <PageHeader title="証憑" />
-      <details className="mb-3">
-        <summary className="cursor-pointer text-[13px] font-bold text-muted">証憑を預ける</summary>
-        <div className="mt-2">
-          <Uploader compact />
-          {mailAddress ? <EmailForwarding address={mailAddress} /> : null}
-        </div>
-      </details>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <nav aria-label="証憑の状態" className="flex max-w-full gap-1.5 overflow-x-auto pb-1">
-          <Link
-            href={documentsHref({ ...conditions, status: null }, view)}
-            aria-current={filters.status === null ? "page" : undefined}
-            className={chipClass(filters.status === null)}
-          >
-            すべて
-            <span className="num font-bold text-muted">
-              {facets.statuses
-                .reduce((sum, status) => sum + status.count, 0)
-                .toLocaleString("ja-JP")}
-            </span>
-          </Link>
-          {facets.statuses.map(({ value, count }) => (
-            <Link
-              key={value}
-              href={documentsHref({ ...conditions, status: value }, view)}
-              aria-current={value === filters.status ? "page" : undefined}
-              className={chipClass(value === filters.status)}
+      <PageHeader
+        title="帳簿"
+        actions={
+          <>
+            <a
+              href={`/api/documents/index.csv?${documentsQuery(conditions, { explicitTab: true })}`}
+              download
+              className={buttonClass({ variant: "secondary", size: "sm" })}
             >
-              {DOCUMENT_GALLERY_STATUS_LABELS[value]}
-              <span className="num font-bold text-muted">{count.toLocaleString("ja-JP")}</span>
-            </Link>
-          ))}
-        </nav>
-        <nav aria-label="表示形式" className="flex gap-1.5">
-          <Link
-            href={documentsHref(filters, "table")}
-            aria-current={view === "table" ? "page" : undefined}
-            className={chipClass(view === "table")}
-          >
-            表
-          </Link>
-          <Link
-            href={documentsHref(filters, "gallery")}
-            aria-current={view === "gallery" ? "page" : undefined}
-            className={chipClass(view === "gallery")}
-          >
-            サムネイル
-          </Link>
-        </nav>
-      </div>
+              索引簿の CSV
+            </a>
+            <DepositEvidence initialOpen={false} primary>
+              {mailAddress ? <EmailForwarding address={mailAddress} /> : null}
+            </DepositEvidence>
+          </>
+        }
+      />
+      <SectionTabs section="books" current="evidence" />
       <DocumentsSearch
-        key={JSON.stringify(raw)}
+        key={currentHref}
         values={{
           tab: "all",
           status: filters.status ?? "",
@@ -148,12 +136,61 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
           amountMin: parsed.success ? formatYenInput(filters.amountMin) : (raw.amountMin ?? ""),
           amountMax: parsed.success ? formatYenInput(filters.amountMax) : (raw.amountMax ?? ""),
         }}
+        statusFilters={
+          <nav
+            aria-label="証憑の状態"
+            className="flex min-w-0 max-w-full gap-1.5 overflow-x-auto py-1"
+          >
+            <Link
+              href={documentsHref({ ...conditions, status: null }, view)}
+              aria-current={filters.status === null ? "page" : undefined}
+              className={chipClass(filters.status === null)}
+            >
+              すべて
+              <span className="num font-bold text-muted">
+                {facets.statuses
+                  .reduce((sum, status) => sum + status.count, 0)
+                  .toLocaleString("ja-JP")}
+              </span>
+            </Link>
+            {facets.statuses.map(({ value, count }) => (
+              <Link
+                key={value}
+                href={documentsHref({ ...conditions, status: value }, view)}
+                aria-current={value === filters.status ? "page" : undefined}
+                className={chipClass(value === filters.status)}
+              >
+                {DOCUMENT_GALLERY_STATUS_LABELS[value]}
+                <span className="num font-bold text-muted">{count.toLocaleString("ja-JP")}</span>
+              </Link>
+            ))}
+          </nav>
+        }
+        displayModes={
+          <nav aria-label="表示形式" className="flex shrink-0 flex-wrap gap-1.5">
+            <Link
+              href={documentsHref(filters, "table")}
+              aria-current={view === "table" ? "page" : undefined}
+              className={chipClass(view === "table")}
+            >
+              表
+            </Link>
+            <Link
+              href={documentsHref(filters, "gallery")}
+              aria-current={view === "gallery" ? "page" : undefined}
+              className={chipClass(view === "gallery")}
+            >
+              サムネイル
+            </Link>
+          </nav>
+        }
         partnerNames={partnerNames}
         kinds={facets.kinds}
         narrowed={narrowed}
         clearHref={clearHref}
         error={searchError}
       />
+      <p className="num mb-2 text-[13px] text-muted">{result.total.toLocaleString("ja-JP")} 件</p>
       {result.total === 0 ? (
         narrowed ? (
           <EmptyState
@@ -173,16 +210,6 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
         )
       ) : (
         <>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="num text-[13px] text-muted">{result.total.toLocaleString("ja-JP")} 件</p>
-            <a
-              href={`/api/documents/index.csv?${documentsQuery(conditions, { explicitTab: true })}`}
-              download
-              className={buttonClass({ variant: "secondary", size: "sm" })}
-            >
-              索引簿を書き出す
-            </a>
-          </div>
           <ArchiveSelection
             key={documentsHref(filters, view)}
             filters={documentsQuery(conditions, { explicitTab: true })}
@@ -192,11 +219,12 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
             {view === "table" ? (
               <DocumentsTable
                 rows={result.rows}
+                previewHref={previewHref}
                 readingStates={readingStates}
                 retentionYears={retentionYears}
               />
             ) : (
-              <DocumentsGallery rows={result.rows} />
+              <DocumentsGallery rows={result.rows} previewHref={previewHref} />
             )}
           </ArchiveSelection>
           <Pager
@@ -207,6 +235,62 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
           />
         </>
       )}
+      {detail && previewRow ? (
+        <EvidencePreviewSheet
+          title={detail.displayPartnerName ?? documentTitle(detail)}
+          description={[
+            DOCUMENT_KIND_LABELS[detail.kind],
+            detail.txnDate ? formatDate(detail.txnDate) : null,
+            detail.amount !== null ? `${formatYenDisplay(detail.amount)} 円` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          closeHref={currentHref}
+          footer={
+            <>
+              <ButtonLink size="sm" href={`/books/evidence/${detail.id}`}>
+                詳細を開く
+              </ButtonLink>
+              {canRecord ? (
+                <ButtonLink
+                  size="sm"
+                  variant="primary"
+                  href={`/record?type=expense&document=${encodeURIComponent(detail.id)}`}
+                >
+                  経費を記録
+                </ButtonLink>
+              ) : null}
+            </>
+          }
+        >
+          <DocumentPreview
+            id={detail.id}
+            title={documentTitle(detail)}
+            mime={detail.mime}
+            sha256={detail.sha256}
+            byteSize={detail.byteSize}
+            compact
+          />
+          <dl className="mt-4 divide-y divide-border border-y border-border text-sm">
+            <div className="grid grid-cols-[6rem_1fr] gap-2 py-2">
+              <dt className="font-semibold">状態</dt>
+              <dd>{DOCUMENT_GALLERY_STATUS_LABELS[previewRow.galleryStatus]}</dd>
+            </div>
+            <div className="grid grid-cols-[6rem_1fr] gap-2 py-2">
+              <dt className="font-semibold">預けた日</dt>
+              <dd>{formatDateTime(detail.uploadedAt)}</dd>
+            </div>
+            <div className="grid grid-cols-[6rem_1fr] gap-2 py-2">
+              <dt className="font-semibold">保存期限</dt>
+              <dd>
+                {retention
+                  ? `${formatDate(retention.date)}${retention.estimated ? "（目安）" : ""}`
+                  : "未確定"}
+              </dd>
+            </div>
+          </dl>
+        </EvidencePreviewSheet>
+      ) : null}
     </>
   );
 }

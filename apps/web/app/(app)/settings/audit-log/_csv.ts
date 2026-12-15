@@ -7,14 +7,24 @@ function spreadsheetText(value: string): string {
   return /^[\s\uFEFF]*[=+\-@]|^[\r\n\t]/u.test(value) ? "'" + value : value;
 }
 
-export function auditLogCsv(rows: readonly AuditLogRow[]): Uint8Array {
+export function auditViewCsv(
+  columns: readonly string[],
+  rows: readonly (readonly string[])[],
+): Uint8Array {
+  return encodeCsv(csvText([columns, ...rows.map((row) => row.map(spreadsheetText))]), "utf8");
+}
+
+export function auditLogCsv(
+  rows: readonly AuditLogRow[],
+  actors: Readonly<Record<string, string>> = {},
+): Uint8Array {
   return encodeCsv(
     csvText([
       ["日時", "実行者", "操作", "対象", "内容"],
       ...rows.map((row) =>
         [
           formatDateTime(row.at),
-          displayActor(row.actor),
+          actors[row.actor] ?? displayActor(row.actor),
           visibleAuditAction(row.action),
           visibleAuditTarget(row.entity, row.target),
           [

@@ -27,7 +27,9 @@ import { formatStatementAmount } from "./statements";
 export const AUDIT_PAGE_SIZE = 50;
 
 /** The filters of the list; left out = not narrowed. */
-export type AuditLogFilters = Partial<Omit<AuditLogFilter, "page">>;
+export const AUDIT_LOG_VIEWS = ["operations", "notifications", "personal"] as const;
+export type AuditLogView = (typeof AUDIT_LOG_VIEWS)[number];
+export type AuditLogFilters = Partial<Omit<AuditLogFilter, "page">> & { view?: AuditLogView };
 
 export interface AuditLogRow {
   id: string;
@@ -60,6 +62,13 @@ function startOfJapanDay(date: CalendarDate): Date {
 
 async function auditWhere(db: Db, filters: AuditLogFilters): Promise<Prisma.AuditLogWhereInput> {
   const and: Prisma.AuditLogWhereInput[] = [];
+  if (filters.view === "operations") {
+    and.push({ NOT: [{ entity: "notification" }, { action: "personal_data.view" }] });
+  } else if (filters.view === "notifications") {
+    and.push({ entity: "notification" });
+  } else if (filters.view === "personal") {
+    and.push({ entity: "personal_data", action: "personal_data.view" });
+  }
   if (filters.entity === "setup") {
     // The setup's choices are recorded on the company row with `setup.*` actions.
     and.push({ action: { startsWith: "setup." } });

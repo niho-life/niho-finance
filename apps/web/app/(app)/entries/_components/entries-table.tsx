@@ -50,11 +50,13 @@ export function EntriesTable({
   rows,
   listQuery,
   bulkOptions,
+  commentCounts,
 }: {
   rows: readonly JournalEntryListRow[];
   /** The list's query, carried to the detail so that 戻る keeps the filters. */
   listQuery: string;
   bulkOptions: BulkOptions | null;
+  commentCounts: Readonly<Record<string, number>>;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
@@ -111,6 +113,21 @@ export function EntriesTable({
           </p>
         </>
       ) : null}
+      {bulkOptions && ids.length > 0 ? (
+        <SelectionActions
+          ids={ids}
+          copyId={copyId}
+          total={eligible.reduce(
+            (amount, row) => (selected.includes(row.id) ? amount + row.amount : amount),
+            0n,
+          )}
+          options={bulkOptions}
+          onClear={() => {
+            setSelected([]);
+            setNotice("");
+          }}
+        />
+      ) : null}
       <Table label="仕訳帳" minWidth={880}>
         <TableHead {...columns}>
           {bulkOptions ? <Th>{selectAll()}</Th> : null}
@@ -125,6 +142,7 @@ export function EntriesTable({
         </TableHead>
         {rows.map((row) => {
           const labels = statusLabels(row);
+          const commentCount = commentCounts[row.id] ?? 0;
           return (
             <TableRow
               key={row.id}
@@ -173,6 +191,9 @@ export function EntriesTable({
                 >
                   {row.description}
                 </Link>
+                {commentCount > 0 ? (
+                  <span className="block text-[11px] text-muted">コメント {commentCount}</span>
+                ) : null}
                 {bulkOptions && row.bulkBlockedReason ? (
                   <span
                     id={`entry-blocked-${row.id}`}
@@ -212,17 +233,6 @@ export function EntriesTable({
           );
         })}
       </Table>
-      {bulkOptions && ids.length > 0 ? (
-        <SelectionActions
-          ids={ids}
-          copyId={copyId}
-          options={bulkOptions}
-          onClear={() => {
-            setSelected([]);
-            setNotice("");
-          }}
-        />
-      ) : null}
       {ids.length > 0 ? <div aria-hidden className="h-24 md:hidden" /> : null}
     </>
   );

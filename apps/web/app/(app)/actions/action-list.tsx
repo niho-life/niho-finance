@@ -424,7 +424,7 @@ export function ActionList({
                 tabIndex={current === item.key ? 0 : -1}
                 onFocus={() => setSelected(item.key)}
                 onKeyDown={(event) => onRowKey(event, item, row)}
-                className={`${GRID} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${current === item.key ? "bg-surface-2 shadow-[inset_3px_0_0_var(--color-primary)]" : ""}`}
+                className={`${GRID} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${current === item.key ? "bg-surface-2" : ""}`}
               >
                 <div className="min-w-0 lg:contents">
                   <div className="mb-1 flex min-w-0 items-center gap-1.5 text-[12px] text-muted lg:mb-0">

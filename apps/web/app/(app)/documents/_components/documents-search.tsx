@@ -8,7 +8,7 @@ import {
 } from "@niho-finance/ledger";
 import Form from "next/form";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { MoneyInput } from "@/components/ui/money-input";
 
@@ -28,6 +28,8 @@ export interface SearchValues {
 
 interface SearchProps {
   values: SearchValues;
+  statusFilters: ReactNode;
+  displayModes: ReactNode;
   /** Active partners' names (the datalist of 取引先). */
   partnerNames: readonly string[];
   /** A condition is set: the phone's 「検索の条件」 starts open and 「条件を消す」 shows. */
@@ -46,12 +48,16 @@ const DATE_DELAY_MS = 600;
 
 function SearchForm({
   values,
+  statusFilters,
+  displayModes,
   listId,
   narrowed,
   clearHref,
   kinds,
 }: {
   values: SearchValues;
+  statusFilters: ReactNode;
+  displayModes: ReactNode;
   listId: string;
   narrowed: boolean;
   clearHref: string;
@@ -75,77 +81,18 @@ function SearchForm({
   }
 
   const [expanded, setExpanded] = useState(
-    Boolean(values.amountMin || values.amountMax || values.partner || values.kind || values.q),
+    Boolean(values.amountMin || values.amountMax || values.partner || values.q),
   );
   const conditionsId = useId();
   return (
-    <Form
-      action="/books"
-      role="search"
-      aria-label="証憑の検索"
-      className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end"
-    >
+    <Form action="/books" role="search" aria-label="証憑の検索" className="space-y-3">
       <input type="hidden" name="tab" value="evidence" />
       {values.tab === "voided" ? <input type="hidden" name="state" value="voided" /> : null}
       {values.status ? <input type="hidden" name="status" value={values.status} /> : null}
       {values.view === "gallery" ? <input type="hidden" name="view" value="gallery" /> : null}
-      <fieldset className="min-w-0 grow md:basis-[300px]">
-        <legend className={`mb-1 ${LABEL}`}>取引年月日</legend>
-        <div className="flex items-center gap-1.5">
-          <input
-            name="from"
-            type="date"
-            aria-label="取引年月日の始まり"
-            defaultValue={values.from}
-            onChange={submitDate}
-            className="control min-w-0 flex-1"
-          />
-          <span aria-hidden="true" className="text-muted">
-            〜
-          </span>
-          <input
-            name="to"
-            type="date"
-            aria-label="取引年月日の終わり"
-            defaultValue={values.to}
-            onChange={submitDate}
-            className="control min-w-0 flex-1"
-          />
-        </div>
-      </fieldset>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={conditionsId}
-        className="self-start text-[13px] font-bold text-muted underline underline-offset-4 md:hidden"
-        onClick={() => setExpanded(!expanded)}
-      >
-        条件
-      </button>
-      <div id={conditionsId} className={expanded ? "contents" : "hidden md:contents"}>
-        <fieldset className="min-w-0 grow md:basis-[240px]">
-          <legend className={`mb-1 ${LABEL}`}>金額（円）</legend>
-          <div className="flex items-center gap-1.5">
-            <MoneyInput
-              name="amountMin"
-              aria-label="金額の下限"
-              placeholder="下限"
-              defaultValue={values.amountMin}
-              className="min-w-0 flex-1"
-            />
-            <span aria-hidden="true" className="text-muted">
-              〜
-            </span>
-            <MoneyInput
-              name="amountMax"
-              aria-label="金額の上限"
-              placeholder="上限"
-              defaultValue={values.amountMax}
-              className="min-w-0 flex-1"
-            />
-          </div>
-        </fieldset>
-        <label className="flex min-w-0 grow flex-col gap-1 md:basis-[160px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {statusFilters}
+        <label className="flex min-w-0 items-center gap-2">
           <span className={LABEL}>種類</span>
           <select
             name="kind"
@@ -161,42 +108,102 @@ function SearchForm({
             ))}
           </select>
         </label>
-        <label className="flex min-w-0 grow flex-col gap-1 md:basis-[200px]">
-          <span className={LABEL}>取引先</span>
-          <input
-            name="partner"
-            list={listId}
-            defaultValue={values.partner}
-            placeholder="名前の一部"
-            autoComplete="off"
-            maxLength={200}
-            className="control"
-          />
-        </label>
-        <label className="flex min-w-0 grow flex-col gap-1 md:basis-[220px]">
-          <span className={LABEL}>キーワード</span>
-          <input
-            name="q"
-            type="search"
-            defaultValue={values.q}
-            placeholder="ファイル名・メモ・取引先"
-            maxLength={200}
-            className="control"
-          />
-        </label>
       </div>
-      <div className="flex min-h-10 items-center gap-3">
-        <Button type="submit" size="sm">
-          検索
-        </Button>
-        {narrowed ? (
-          <Link
-            href={clearHref}
-            className="text-[13px] font-bold whitespace-nowrap text-muted underline underline-offset-4 hover:text-text"
-          >
-            条件を消す
-          </Link>
-        ) : null}
+      <div className="flex flex-col gap-x-2.5 gap-y-3 md:flex-row md:flex-wrap md:items-end">
+        <fieldset className="min-w-0 md:basis-[270px]">
+          <legend className={`mb-1 ${LABEL}`}>取引年月日</legend>
+          <div className="flex items-center gap-1.5">
+            <input
+              name="from"
+              type="date"
+              aria-label="取引年月日の始まり"
+              defaultValue={values.from}
+              onChange={submitDate}
+              className="control min-w-0 flex-1"
+            />
+            <span aria-hidden="true" className="text-muted">
+              〜
+            </span>
+            <input
+              name="to"
+              type="date"
+              aria-label="取引年月日の終わり"
+              defaultValue={values.to}
+              onChange={submitDate}
+              className="control min-w-0 flex-1"
+            />
+          </div>
+        </fieldset>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={conditionsId}
+          className="self-start text-[13px] font-bold text-muted underline underline-offset-4 md:hidden"
+          onClick={() => setExpanded(!expanded)}
+        >
+          条件
+        </button>
+        <div id={conditionsId} className={expanded ? "contents" : "hidden md:contents"}>
+          <fieldset className="min-w-0 md:basis-[210px]">
+            <legend className={`mb-1 ${LABEL}`}>金額（円）</legend>
+            <div className="flex items-center gap-1.5">
+              <MoneyInput
+                name="amountMin"
+                aria-label="金額の下限"
+                placeholder="下限"
+                defaultValue={values.amountMin}
+                className="min-w-0 flex-1"
+              />
+              <span aria-hidden="true" className="text-muted">
+                〜
+              </span>
+              <MoneyInput
+                name="amountMax"
+                aria-label="金額の上限"
+                placeholder="上限"
+                defaultValue={values.amountMax}
+                className="min-w-0 flex-1"
+              />
+            </div>
+          </fieldset>
+          <label className="flex min-w-0 flex-col gap-1 md:basis-[145px]">
+            <span className={LABEL}>取引先</span>
+            <input
+              name="partner"
+              list={listId}
+              defaultValue={values.partner}
+              placeholder="名前の一部"
+              autoComplete="off"
+              maxLength={200}
+              className="control"
+            />
+          </label>
+          <label className="flex min-w-0 flex-col gap-1 md:basis-[190px]">
+            <span className={LABEL}>キーワード</span>
+            <input
+              name="q"
+              type="search"
+              defaultValue={values.q}
+              placeholder="ファイル名・メモ・取引先"
+              maxLength={200}
+              className="control"
+            />
+          </label>
+        </div>
+        <div className="flex min-h-10 items-center gap-3">
+          <Button type="submit" size="sm">
+            検索
+          </Button>
+          {narrowed ? (
+            <Link
+              href={clearHref}
+              className="text-[13px] font-bold whitespace-nowrap text-muted underline underline-offset-4 hover:text-text"
+            >
+              条件を消す
+            </Link>
+          ) : null}
+        </div>
+        <div className="md:ml-auto">{displayModes}</div>
       </div>
     </Form>
   );
@@ -209,6 +216,8 @@ function SearchForm({
  */
 export function DocumentsSearch({
   values,
+  statusFilters,
+  displayModes,
   partnerNames,
   narrowed,
   clearHref,
@@ -233,6 +242,8 @@ export function DocumentsSearch({
       </datalist>
       <SearchForm
         values={values}
+        statusFilters={statusFilters}
+        displayModes={displayModes}
         listId={listId}
         narrowed={narrowed}
         clearHref={clearHref}

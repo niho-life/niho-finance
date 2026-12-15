@@ -1,6 +1,8 @@
 import {
   FIXED_ASSET_STATUS_LABELS,
   listFixedAssets,
+  loadFixedAssetLedger,
+  type FixedAssetLedgerRow,
   loadFixedAssetSchedules,
   loadCurrentFiscalYear,
   todayInJapan,
@@ -22,18 +24,40 @@ import { methodLabel } from "./_components/asset-kit";
 export const metadata: Metadata = { title: "固定資産台帳" };
 
 const COLUMNS = {
-  columns: "minmax(0,1.4fr) minmax(0,1fr) 92px 112px minmax(0,1.2fr) 120px minmax(64px,0.6fr)",
+  columns: "minmax(0,1.4fr) minmax(0,1fr) 92px 100px minmax(0,1.2fr) 112px 98px 112px",
   mobileColumns: "minmax(0,1fr) auto",
 };
+
+const SEGMENT_GROUP = "inline-flex rounded-lg border border-border bg-surface-2 p-0.5";
+const SEGMENT_LINK =
+  "inline-flex min-h-8 items-center rounded-md border border-transparent px-2.5 text-[13px] font-semibold text-muted hover:text-text aria-[current=page]:border-border aria-[current=page]:bg-surface aria-[current=page]:text-text";
 
 function methodText(row: FixedAssetListRow): string {
   const label = methodLabel(row.method, row.cost);
   return row.usefulLifeYears !== null ? `${label}（${row.usefulLifeYears} 年）` : label;
 }
 
-function AssetRow({ row, viewer }: { row: FixedAssetListRow; viewer: boolean }) {
+function AssetRow({
+  row,
+  ledger,
+  viewer,
+  periodEnd,
+}: {
+  row: FixedAssetListRow;
+  ledger?: FixedAssetLedgerRow;
+  viewer: boolean;
+  periodEnd?: string;
+}) {
   const voided = row.status === "voided";
-  const status = FIXED_ASSET_STATUS_LABELS[row.status];
+  const disposed =
+    row.disposedAt && (!periodEnd || row.disposedAt <= periodEnd) ? row.disposedAt : null;
+  const status = voided
+    ? FIXED_ASSET_STATUS_LABELS.voided
+    : disposed
+      ? `${FIXED_ASSET_STATUS_LABELS[row.status]} ${formatDate(disposed)}`
+      : null;
+  // The accounting ledger omits rows with all-zero amounts. An asset still in use can have one.
+  const noMovement = !voided && !disposed && periodEnd ? 0n : undefined;
   return (
     <TableRow {...COLUMNS} muted={voided} className="relative hover:bg-black/[0.02]">
       <Td>
@@ -47,6 +71,7 @@ function AssetRow({ row, viewer }: { row: FixedAssetListRow; viewer: boolean }) 
             {row.name}
           </Link>
         )}
+        {status ? <span className="hidden text-[11px] text-muted md:block">{status}</span> : null}
       </Td>
       <Td sm="hide" className="truncate text-[13px]">
         {row.accountName}
@@ -60,15 +85,18 @@ function AssetRow({ row, viewer }: { row: FixedAssetListRow; viewer: boolean }) 
       <Td sm="hide" className="text-[13px]">
         {methodText(row)}
       </Td>
-      <Td align="right" className="font-bold">
-        {formatAmountDisplay(row.bookValue)}
+      <Td sm="hide" align="right">
+        {formatAmountDisplay(ledger?.openingBookValue ?? noMovement)}
       </Td>
-      <Td sm="hide" className="text-[12px] text-muted">
-        {status}
+      <Td sm="hide" align="right">
+        {formatAmountDisplay(ledger?.depreciation ?? noMovement)}
+      </Td>
+      <Td align="right" className="font-bold">
+        {formatAmountDisplay(ledger?.closingBookValue ?? (periodEnd ? noMovement : row.bookValue))}
       </Td>
       <span role="cell" className="col-span-full min-w-0 text-[12px] text-muted md:hidden">
         {row.accountName} · <span className="num">{formatDate(row.acquisitionDate)}</span>
-        {row.status !== "active" ? ` · ${status}` : ""}
+        {status ? ` · ${status}` : ""}
       </span>
     </TableRow>
   );
@@ -86,13 +114,19 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
   const years = await loadScheduleYears(prisma);
   const year =
     years.find((candidate) => String(candidate.no) === query.year) ??
-    (await loadCurrentFiscalYear(prisma, todayInJapan()));
-  const [list, assets] = await Promise.all([
+    (await loadCurrentFiscalYear(prisma, todayInJapan())) ??
+    years.at(-1);
+  const [list, assets, ledger] = await Promise.all([
     listFixedAssets(prisma, { includeVoided: showAll, today: year?.endDate }),
     schedule ? loadFixedAssetSchedules(prisma) : [],
+    !schedule && year ? loadFixedAssetLedger(prisma, year.id) : null,
   ]);
   const rows = list.rows.filter(
-    (row) => (!year || row.acquisitionDate <= year.endDate) && (showAll || row.status === "active"),
+    (row) =>
+      (!year || row.acquisitionDate <= year.endDate) &&
+      (showAll ||
+        (row.status !== "voided" &&
+          (row.disposedAt === null || (year && row.disposedAt > year.endDate)))),
   );
   function href(view: "ledger" | "schedule", all = showAll) {
     const params = new URLSearchParams({ view });
@@ -111,41 +145,97 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
       償却資産申告を開く
     </ButtonLink>
   );
-  const bookValueHeader = list.fiscalYear
-    ? `帳簿価額（第 ${list.fiscalYear.no} 期末・円）`
-    : "帳簿価額（円）";
+  const ledgerByAsset = new Map(ledger?.rows.map((row) => [row.assetId, row]));
+  const totals = rows.reduce(
+    (sum, row) => {
+      const period = ledgerByAsset.get(row.id);
+      if (row.status !== "voided") sum.cost += row.cost;
+      sum.opening += period?.openingBookValue ?? 0n;
+      sum.depreciation += period?.depreciation ?? 0n;
+      sum.closing += period?.closingBookValue ?? 0n;
+      return sum;
+    },
+    { cost: 0n, opening: 0n, depreciation: 0n, closing: 0n },
+  );
 
   return (
     <>
       <PageHeader
-        title="固定資産台帳"
+        title="固定資産"
+        meta={
+          year
+            ? `第 ${year.no} 期（${formatDate(year.startDate)} 〜 ${formatDate(year.endDate)}）`
+            : undefined
+        }
         back={viewer ? undefined : { href: "/closing?tab=year-end", label: "決算" }}
         actions={
-          !viewer ? (
-            <>
-              {returnLink}
-              {register}
-            </>
-          ) : undefined
+          <>
+            {year ? (
+              <details className="relative">
+                <summary className="control flex cursor-pointer list-none items-center px-3 text-[13px] font-semibold [&::-webkit-details-marker]:hidden">
+                  書き出す
+                </summary>
+                <form
+                  action="/closing/assets/export"
+                  aria-label="固定資産の書き出し"
+                  className="absolute right-0 z-20 mt-1 flex min-w-36 flex-col gap-1 rounded-lg border border-border bg-surface p-2 shadow-float"
+                >
+                  <input type="hidden" name="view" value={schedule ? "schedule" : "ledger"} />
+                  <input type="hidden" name="year" value={year.no} />
+                  <input type="hidden" name="scope" value={showAll ? "all" : "active"} />
+                  <Button type="submit" name="format" value="csv" size="sm" variant="ghost">
+                    CSV に書き出す
+                  </Button>
+                  <Button type="submit" name="format" value="pdf" size="sm" variant="ghost">
+                    PDF に書き出す
+                  </Button>
+                </form>
+              </details>
+            ) : null}
+            {!viewer ? (
+              <>
+                {returnLink}
+                {register}
+              </>
+            ) : null}
+          </>
         }
       />
-      <nav aria-label="固定資産台帳の表示" className="mb-3 flex gap-2">
-        <Link
-          className="control px-3 aria-[current=page]:font-bold"
-          href={href("ledger")}
-          aria-current={!schedule ? "page" : undefined}
-        >
-          台帳
-        </Link>
-        <Link
-          className="control px-3 aria-[current=page]:font-bold"
-          href={href("schedule")}
-          aria-current={schedule ? "page" : undefined}
-        >
-          年度別の償却予定
-        </Link>
-      </nav>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <nav aria-label="固定資産台帳の表示" className={SEGMENT_GROUP}>
+          <Link
+            className={SEGMENT_LINK}
+            href={href("ledger")}
+            aria-current={!schedule ? "page" : undefined}
+          >
+            台帳
+          </Link>
+          <Link
+            className={SEGMENT_LINK}
+            href={href("schedule")}
+            aria-current={schedule ? "page" : undefined}
+          >
+            年度別の償却予定
+          </Link>
+        </nav>
+        {schedule ? null : (
+          <nav aria-label="台帳の対象" className={SEGMENT_GROUP}>
+            <Link
+              href={href("ledger", false)}
+              className={SEGMENT_LINK}
+              aria-current={!showAll ? "page" : undefined}
+            >
+              使用中だけ
+            </Link>
+            <Link
+              href={href("ledger", true)}
+              className={SEGMENT_LINK}
+              aria-current={showAll ? "page" : undefined}
+            >
+              すべて
+            </Link>
+          </nav>
+        )}
         {year ? (
           <>
             <form action="/closing/assets" className="flex items-end gap-2">
@@ -168,36 +258,8 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
                 表示する
               </Button>
             </form>
-            <form action="/closing/assets/export" aria-label="書き出し" className="flex gap-2">
-              <input type="hidden" name="view" value={schedule ? "schedule" : "ledger"} />
-              <input type="hidden" name="year" value={year.no} />
-              <Button type="submit" name="format" value="csv" size="sm" aria-label="CSV に書き出す">
-                CSV
-              </Button>
-              <Button type="submit" name="format" value="pdf" size="sm" aria-label="PDF に書き出す">
-                PDF
-              </Button>
-            </form>
           </>
         ) : null}
-        {schedule ? null : (
-          <nav aria-label="台帳の対象" className="flex flex-wrap gap-2">
-            <Link
-              href={href("ledger", false)}
-              className="control px-3 aria-[current=page]:font-bold"
-              aria-current={!showAll ? "page" : undefined}
-            >
-              使用中だけ
-            </Link>
-            <Link
-              href={href("ledger", true)}
-              className="control px-3 aria-[current=page]:font-bold"
-              aria-current={showAll ? "page" : undefined}
-            >
-              すべて
-            </Link>
-          </nav>
-        )}
       </div>
       {schedule ? (
         <AnnualSchedule assets={assets} viewer={viewer} from={year?.startDate} />
@@ -205,7 +267,7 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
         <EmptyState title={showAll ? "固定資産がありません" : "使用中の固定資産がありません"} />
       ) : (
         <>
-          <Table label="固定資産台帳">
+          <Table label="固定資産台帳" minWidth={960}>
             <TableHead {...COLUMNS}>
               <Th>名称</Th>
               <Th sm="hide">科目</Th>
@@ -214,15 +276,42 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
                 取得価額（円）
               </Th>
               <Th sm="hide">償却方法（耐用年数）</Th>
-              <Th align="right">{bookValueHeader}</Th>
-              <Th sm="hide">状態</Th>
+              <Th align="right" sm="hide">
+                期首帳簿価額（円）
+              </Th>
+              <Th align="right" sm="hide">
+                当期の償却（円）
+              </Th>
+              <Th align="right">期末帳簿価額（円）</Th>
             </TableHead>
             {rows.map((row) => (
-              <AssetRow key={row.id} row={row} viewer={viewer} />
+              <AssetRow
+                key={row.id}
+                row={row}
+                ledger={ledgerByAsset.get(row.id)}
+                periodEnd={year?.endDate}
+                viewer={viewer}
+              />
             ))}
+            <TableRow {...COLUMNS} className="bg-surface-2 font-bold">
+              <Td>合計（{rows.length} 件）</Td>
+              <Td sm="hide" />
+              <Td sm="hide" />
+              <Td sm="hide" align="right">
+                {formatYenDisplay(totals.cost)}
+              </Td>
+              <Td sm="hide" />
+              <Td sm="hide" align="right">
+                {year ? formatYenDisplay(totals.opening) : "—"}
+              </Td>
+              <Td sm="hide" align="right">
+                {year ? formatYenDisplay(totals.depreciation) : "—"}
+              </Td>
+              <Td align="right">{year ? formatYenDisplay(totals.closing) : "—"}</Td>
+            </TableRow>
           </Table>
           <p className="mt-2 text-[12px] text-muted">
-            帳簿価額は選んだ期の期末の額です（計上していない償却は予定の額で数えます）。
+            台帳には選んだ期の帳簿価額と計上済みの償却を表示します。今後の金額は「年度別の償却予定」で確認できます。
           </p>
         </>
       )}

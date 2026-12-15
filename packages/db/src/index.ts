@@ -11,6 +11,8 @@ export {
   listAuditLog,
   listAuditActors,
   exportAuditLog,
+  AUDIT_LOG_VIEWS,
+  type AuditLogView,
   type AuditLogFilters,
   type AuditLogPage,
   type AuditLogRow,

@@ -29,11 +29,13 @@ type Kind = keyof BulkOptions;
 export function SelectionActions({
   ids,
   copyId,
+  total,
   options,
   onClear,
 }: {
   ids: string[];
   copyId: string | undefined;
+  total: bigint;
   options: BulkOptions;
   onClear: () => void;
 }) {
@@ -41,18 +43,21 @@ export function SelectionActions({
   const toast = useToast();
   return (
     <>
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center gap-2 border-y border-border bg-surface px-3 py-2 text-[13px] shadow-float md:sticky md:bottom-0 md:rounded-card md:border">
-        <strong className="mr-auto">{ids.length} 件選択中</strong>
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center gap-2 border-y border-border bg-surface px-3 py-2 text-[13px] shadow-float md:static md:z-auto md:mb-2 md:rounded-card md:border md:shadow-none">
+        <p className="mr-auto flex flex-wrap items-baseline gap-x-2">
+          <strong>{ids.length.toLocaleString("ja-JP")} 件を選択中</strong>
+          <span className="num text-muted">合計 {formatYenDisplay(total)} 円</span>
+        </p>
         {copyId ? (
           <ButtonLink href={recordCopyHref(copyId)} size="sm" variant="ghost">
             コピーして記録
           </ButtonLink>
         ) : null}
-        <Button size="sm" variant="ghost" onClick={onClear}>
-          選択を外す
-        </Button>
         <Button size="sm" variant="primary" onClick={() => setOpen(true)}>
           まとめて訂正
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onClear}>
+          選択を外す
         </Button>
       </div>
       {open ? (
@@ -122,7 +127,7 @@ function BulkCorrectionSheet({
       }}
       footer={
         <Button type="submit" form="bulk-correction" variant="primary" disabled={pending}>
-          内容を確認する
+          訂正を確かめる
         </Button>
       }
     >

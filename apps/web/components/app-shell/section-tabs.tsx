@@ -27,10 +27,11 @@ const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
 /** Switch between existing screens that share one task-oriented navigation area. */
 export function SectionTabs({ section, current }: { section: Section; current: string }) {
   const group = TABS[section];
+  const underline = section === "books";
   return (
     <nav
       aria-label={group.label}
-      className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0"
+      className={`-mx-4 mb-4 flex overflow-x-auto px-4 md:mx-0 md:px-0 ${underline ? "gap-1 border-b border-border" : "gap-2"}`}
     >
       {group.items.map((item) => {
         const active = item.key === current;
@@ -39,10 +40,10 @@ export function SectionTabs({ section, current }: { section: Section; current: s
             key={item.key}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
-              active
-                ? "border-text bg-track text-text"
-                : "border-border text-muted hover:border-border-2 hover:text-text"
+            className={`flex min-h-10 shrink-0 items-center text-sm font-bold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
+              underline
+                ? "border-b-2 border-transparent px-3 text-muted hover:text-text aria-[current=page]:border-text aria-[current=page]:text-text"
+                : "rounded-full border border-border px-4 text-muted hover:border-border-2 hover:text-text aria-[current=page]:border-text aria-[current=page]:bg-track aria-[current=page]:text-text"
             }`}
           >
             {item.label}

@@ -66,6 +66,14 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
     filters.q ||
     filters.status !== "posted",
   );
+  const comments = result.rows.length
+    ? await prisma.comment.groupBy({
+        by: ["targetId"],
+        where: { target: "entry", targetId: { in: result.rows.map(({ id }) => id) } },
+        _count: { _all: true },
+      })
+    : [];
+  const commentCounts = Object.fromEntries(comments.map((row) => [row.targetId, row._count._all]));
   const listQuery = entriesQuery({ ...query, page: result.page });
   const user = await currentUser();
   const role = user.state === "unregistered" ? null : user.role;
@@ -88,8 +96,24 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
 
   return (
     <>
+      <PageHeader
+        title={BOOKS.label}
+        meta={fiscalYear ? `第 ${fiscalYear.no} 期` : undefined}
+        actions={
+          bulkOptions && result.rows.length ? (
+            <ButtonLink
+              href={`/books/transactions/export${listQuery ? `?${listQuery}` : ""}`}
+              aria-label="表示中の取引を CSV で書き出す"
+              size="sm"
+              download
+            >
+              書き出す
+            </ButtonLink>
+          ) : null
+        }
+      />
       <SectionTabs section="books" current="transactions" />
-      <PageHeader title={BOOKS.label} meta={fiscalYear ? `第 ${fiscalYear.no} 期` : undefined} />
+
       <EntriesFilter
         key={listQuery}
         values={{
@@ -136,6 +160,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
             rows={result.rows}
             listQuery={listQuery}
             bulkOptions={bulkOptions}
+            commentCounts={commentCounts}
           />
           <Pagination
             page={result.page}

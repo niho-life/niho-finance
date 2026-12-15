@@ -78,23 +78,46 @@ export function ArchiveSelection({
         setAll(false);
       }}
     >
-      {count > 0 ? (
-        <div className="mb-2 flex flex-wrap items-center gap-2 border-b border-border bg-surface pb-2">
-          <Button type="submit" size="sm" variant="secondary" disabled={pending}>
-            {pending
-              ? "ZIP を作成中"
-              : `${(all ? total : count).toLocaleString("ja-JP")} 件をダウンロード`}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={clear} disabled={pending}>
-            選択を外す
-          </Button>
-          {!all && count === pageCount && total > pageCount ? (
-            <Button size="sm" variant="ghost" onClick={() => setAll(true)} disabled={pending}>
-              条件に合う {total.toLocaleString("ja-JP")} 件をすべて選ぶ
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-y border-border bg-surface py-2">
+        <label className="flex min-h-8 items-center gap-2 text-[13px] font-semibold">
+          <input
+            type="checkbox"
+            className="size-6"
+            checked={pageCount > 0 && count === pageCount}
+            disabled={pending || pageCount === 0}
+            ref={(input) => {
+              if (input) input.indeterminate = count > 0 && count < pageCount;
+            }}
+            onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              form.current
+                ?.querySelectorAll<HTMLInputElement>('input[name="documentId"]')
+                .forEach((input) => {
+                  input.checked = checked;
+                });
+              setCount(checked ? pageCount : 0);
+              setAll(false);
+              setError("");
+            }}
+          />
+          {count > 0 ? `${(all ? total : count).toLocaleString("ja-JP")} 件を選択中` : "すべて選ぶ"}
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          {count > 0 ? (
+            <Button size="sm" variant="ghost" onClick={clear} disabled={pending}>
+              選択を外す
             </Button>
           ) : null}
+          <Button type="submit" size="sm" variant="secondary" disabled={pending || count === 0}>
+            {pending ? "ZIP を作成中" : "選んだ証憑を書き出す"}
+          </Button>
         </div>
-      ) : null}
+        {!all && count === pageCount && total > pageCount ? (
+          <Button size="sm" variant="ghost" onClick={() => setAll(true)} disabled={pending}>
+            条件に合う {total.toLocaleString("ja-JP")} 件をすべて選ぶ
+          </Button>
+        ) : null}
+      </div>
       {error ? (
         <p role="alert" className="mb-2 text-danger">
           {error}

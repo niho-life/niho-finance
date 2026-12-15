@@ -76,6 +76,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/payroll/statements/[year]/totals/pdf/route.ts": '"accountant"',
   "(app)/payroll/year-end/[year]/[employeeId]/files/[id]/route.ts": '"accountant"',
   "(app)/payroll/year-end/[year]/[employeeId]/ledger/pdf/route.ts": '"accountant"',
+  "(app)/entries/export/route.ts": '"accountant", { registerFirstOwner: false }',
   "(app)/reports/export/route.ts": '"viewer"',
   "(app)/settings/audit-log/export/route.ts": '"owner", { registerFirstOwner: false }',
   "(app)/settings/export/package/download/route.ts": '"viewer"',
