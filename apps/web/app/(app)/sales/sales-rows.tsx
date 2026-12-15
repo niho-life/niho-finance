@@ -12,10 +12,13 @@ function documentHref(row: SalesRow, list: string): string {
   if (row.type === "manual")
     return `/receivables/manual/${row.id}?list=${encodeURIComponent(list)}`;
   if (row.type === "receipt") return receiptDetailHref(row.id, list);
-  return row.status === "draft" ? editInvoiceHref(row.id, list, true) : detailHref(row.id, list);
+  return row.status === "draft" && !row.approvalPending
+    ? editInvoiceHref(row.id, list, true)
+    : detailHref(row.id, list);
 }
 
 function statusLabel(row: SalesRow, today: CalendarDate): string {
+  if (row.approvalPending) return "申請中";
   if (row.queue === "overdue" && row.dueDate)
     return `期日超過 ${daysBetween(row.dueDate, today)} 日`;
   if (row.type === "receipt" && row.queue === "sent") return "送付済み";

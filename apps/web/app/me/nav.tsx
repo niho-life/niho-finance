@@ -4,10 +4,19 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SELF_SERVICE_ITEMS } from "@/components/app-shell/nav-items";
 
-export function SelfServiceNav({ payrollOnly }: { payrollOnly: boolean }) {
+export function SelfServiceNav({
+  payrollOnly,
+  issueRequests,
+}: {
+  payrollOnly: boolean;
+  issueRequests: boolean;
+}) {
   const pathname = usePathname();
   const items = SELF_SERVICE_ITEMS.filter(
-    ({ href, enabled }) => enabled && (!payrollOnly || href === "/me/payslips"),
+    ({ href, enabled }) =>
+      enabled &&
+      (!payrollOnly || href === "/me/payslips") &&
+      (issueRequests || href !== "/me/issue-requests"),
   );
   if (items.length === 0) return null;
   return (

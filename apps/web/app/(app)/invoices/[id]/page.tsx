@@ -350,10 +350,14 @@ export default async function InvoiceDetailPage({
     };
   }
 
-  const [schedule, presets, attachments] = await Promise.all([
+  const [schedule, presets, attachments, approval] = await Promise.all([
     documentMailScheduleSummary(prisma, { invoiceId: id }),
     listDocumentPresets(prisma),
     listDocumentMailAttachments(prisma, { invoiceId: id }),
+    prisma.documentIssueApproval.findUnique({
+      where: { invoiceId: id },
+      select: { status: true, reason: true },
+    }),
   ]);
   const preset = presets[detail.docType];
   const attachmentFiles = attachments.map(({ id, filename, document }) => ({
@@ -387,10 +391,10 @@ export default async function InvoiceDetailPage({
     qualified: detail.qualified,
     receivableNo:
       detail.journalEntry && !detail.journalEntry.voided ? detail.journalEntry.no : null,
-    canEdit: actions.canEdit,
-    canIssue: actions.canIssue,
+    canEdit: actions.canEdit && approval?.status !== "pending",
+    canIssue: actions.canIssue && !approval,
     isDraft: detail.status === "draft",
-    canDiscard: actions.canDiscard,
+    canDiscard: actions.canDiscard && approval?.status !== "pending",
     canSend: actions.canSend && !scheduled,
     canVoid: actions.canVoid && !unresolved && !scheduled,
     canCopy: detail.status !== "draft",
@@ -556,6 +560,15 @@ export default async function InvoiceDetailPage({
         </section>
       ) : null}
       <RelatedDocuments detail={detail} list={listQuery} />
+      {approval && detail.status === "draft" ? (
+        <p className="mb-3 rounded-lg bg-surface-2 p-3 text-sm">
+          {approval.status === "pending"
+            ? "発行の承認を申請中です"
+            : approval.reason
+              ? `差戻し · ${approval.reason}`
+              : "本人の画面から発行を申請する下書きです"}
+        </p>
+      ) : null}
       {(detail.status === "issued" || (detail.status === "paid" && schedule)) &&
       !detail.sentAt &&
       (!unresolved || schedule) ? (
@@ -568,7 +581,7 @@ export default async function InvoiceDetailPage({
       <MailAttachments
         target={{ invoiceId: id }}
         files={attachmentFiles}
-        editable={detail.status !== "void" && !unresolved}
+        editable={detail.status !== "void" && !unresolved && approval?.status !== "pending"}
       />
       {receipts?.current ? (
         <p className="mb-4 text-sm">
@@ -581,7 +594,7 @@ export default async function InvoiceDetailPage({
         </p>
       ) : null}
       <div id="invoice-document" className="scroll-mt-20">
-        {reviewToken ? (
+        {reviewToken && !approval ? (
           <InvoiceIssueReview
             key={reviewToken}
             invoiceId={detail.id}

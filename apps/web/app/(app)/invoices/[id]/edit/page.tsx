@@ -33,8 +33,12 @@ export default async function EditInvoicePage({
   const listQuery = listContext(query.list);
   const back = detailHref(id, listQuery);
   const prisma = await db();
-  const source = await loadInvoiceDraftInput(prisma, id);
+  const [source, approval] = await Promise.all([
+    loadInvoiceDraftInput(prisma, id),
+    prisma.documentIssueApproval.findUnique({ where: { invoiceId: id }, select: { status: true } }),
+  ]);
   if (!source) notFound();
+  if (approval?.status === "pending") redirect(back);
   const revise = canReviseQuote(source);
   if (source.status !== "draft" && !revise) redirect(`${back}${listQuery ? "&" : "?"}blocked=edit`);
   if (revise && source.revisionDraftId)
