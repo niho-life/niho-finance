@@ -1,3 +1,8 @@
+import { normalizeEvidenceNumber } from "./evidence-correspondence";
+import {
+  prepareExternalDocumentNumber,
+  saveExternalDocumentNumber,
+} from "./external-document-numbers";
 /**
  * 取引 (11-transactions §1–§6, §9): the journal list and the detail with its chain and history, the
  * options of the forms, and the writes of the transaction screens. 収入 / 支出 / 振替 / 伝票 are posted
@@ -369,7 +374,7 @@ export async function lockAvailableEvidence(
   documentId: string,
   expense = true,
   report?: { id: string; amount: bigint },
-): Promise<void> {
+): Promise<string[] | undefined> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "document" WHERE "id" = ${documentId} FOR UPDATE`;
   const sameReportClaims =
@@ -457,13 +462,17 @@ export async function lockAvailableEvidence(
     const total = sameReportClaims.reduce((sum, claim) => sum + claim.amount, report.amount);
     assertExpenseReceiptSplitAmount(evidence.amount, total);
   }
+  return report ? allowedEntryIds : undefined;
 }
 
 /** Posts settled or accrued 収入 / 支出 and 振替. Evidence and an accrual are saved atomically. */
 export async function postSimpleEntry(
   db: Db,
   input: SimpleEntryFormInput,
-  options: ActorOptions & { purchaseOrder?: { id: string; requestKey: string } },
+  options: ActorOptions & {
+    purchaseOrder?: { id: string; requestKey: string };
+    numberedDocumentId?: string;
+  },
 ): Promise<PostedSimpleEntry> {
   const data = simpleEntrySchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -479,6 +488,16 @@ export async function postSimpleEntry(
         throw new SettingsError("有効な取引先を選んでください", { field: "partnerId" });
       }
     }
+    const amount = flow ? flow.amount + sum(flow.detailLines.map((line) => line.amount)) : 0n;
+    const numberPlan =
+      flow?.type === "expense"
+        ? await prepareExternalDocumentNumber(tx, {
+            ...flow,
+            documentId: options.numberedDocumentId ?? flow.documentId,
+            amount,
+            payable: flow.timing === "later",
+          })
+        : null;
     let journal: JournalEntryInput | undefined;
     try {
       const fiscalYear = await lockFiscalYearOn(tx, data.entryDate);
@@ -507,7 +526,7 @@ export async function postSimpleEntry(
         options,
       );
       if (!flow) return entry;
-      const amount = flow.amount + sum(flow.detailLines.map((line) => line.amount));
+      await saveExternalDocumentNumber(tx, numberPlan, entry.id, options.actor);
       if (flow.documentId) {
         await linkEvidenceGroup(
           tx,
@@ -907,12 +926,31 @@ async function replaceJournalEntry(
   options: ActorOptions,
   postReplacement: (voided: StoredJournalEntry) => Promise<StoredJournalEntry>,
 ): Promise<CorrectJournalEntryResult> {
+  const previousNumber = await tx.externalDocumentNumber.findUnique({ where: { entryId } });
   const { voided, reversal } = await voidJournalEntryInTransaction(tx, entryId, {
     reason,
     date,
     actor: options.actor,
   });
   const replacement = await postReplacement(voided);
+  if (previousNumber) {
+    const { entryId: _original, voidedAt: _voided, ...use } = previousNumber;
+    await saveExternalDocumentNumber(
+      tx,
+      {
+        use: {
+          ...use,
+          amount: sum(
+            replacement.lines.filter((line) => line.side === "debit").map((line) => line.amount),
+          ),
+        },
+        duplicateEntryId: null,
+        reason: null,
+      },
+      replacement.id,
+      options.actor,
+    );
+  }
   await tx.journalEntry.update({ where: { id: entryId }, data: { replacedById: replacement.id } });
   await appendAuditLog(tx, {
     actor: options.actor,
@@ -1306,6 +1344,7 @@ async function entriesWhere(
     and.push({ lines: { some: { memoTags: { some: { memoTagId: filters.tag } } } } });
   }
   if (filters.q) {
+    const externalNumber = normalizeEvidenceNumber(filters.q);
     const amount = parseYenInput(filters.q);
     const amounts =
       amount === null
@@ -1320,6 +1359,20 @@ async function entriesWhere(
     and.push({
       OR: [
         { description: { contains: filters.q, mode: "insensitive" } },
+        ...(externalNumber
+          ? [
+              {
+                externalDocumentNumber: {
+                  is: {
+                    OR: [
+                      { number: { contains: externalNumber } },
+                      { reference: { contains: externalNumber } },
+                    ],
+                  },
+                },
+              },
+            ]
+          : []),
         { lines: { some: { description: { contains: filters.q, mode: "insensitive" } } } },
         { lines: { some: { partner: { name: { contains: filters.q, mode: "insensitive" } } } } },
         ...(amounts.length ? [{ id: { in: amounts.map(({ id }) => id) } }] : []),
@@ -1507,6 +1560,7 @@ export interface JournalEntryDetail {
   /** The entries this one corrects. */
   replaces: EntryRef[];
   manualTrade: { id: string; direction: "receivable" | "payable" } | null;
+  externalNumber: string | null;
   /** On or before the fiscal year's close (締め済み). */
   isLocked: boolean;
   firstOpenDate: CalendarDate | null;
@@ -1517,6 +1571,7 @@ export interface JournalEntryDetail {
 }
 
 const detailInclude = {
+  externalDocumentNumber: { select: { number: true } },
   manualOpenTrade: { select: { id: true, direction: true } },
   manualTradeSettlement: { select: { trade: { select: { id: true, direction: true } } } },
   manualOpenTradeCancel: { select: { id: true, direction: true } },
@@ -1567,6 +1622,7 @@ export async function getJournalEntryDetail(
     description: row.description,
     kind: row.kind,
     sourceKind: row.sourceKind,
+    externalNumber: row.externalDocumentNumber?.number ?? null,
     sourceId: row.sourceId,
     status: row.status,
     voidReason: row.voidReason,

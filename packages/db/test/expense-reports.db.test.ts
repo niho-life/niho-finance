@@ -530,6 +530,9 @@ describe.skipIf(!hasTestDatabase)("expense report receipts", () => {
 
   it("accepts a split only within the amount recorded on the same receipt", async () => {
     const document = await receipt(1200n);
+    const evidenceNumber = `RECEIPT-${newId().toUpperCase()}`;
+    const numbering = { evidenceNumber, evidenceIssuerKey: "name:架空商店" };
+    await db.document.update({ where: { id: document.id }, data: numbering });
     const unknown = await receipt();
     await expect(
       saveExpenseReport(db, reportFor(unknown.id, ["700", "500"]), requester),
@@ -560,6 +563,14 @@ describe.skipIf(!hasTestDatabase)("expense report receipts", () => {
       orderBy: { amount: "asc" },
     });
     expect(claims.map(({ amount }) => amount)).toEqual([500n, 700n]);
+
+    const copy = await receipt(1200n);
+    await db.document.update({ where: { id: copy.id }, data: numbering });
+    const duplicate = await saveExpenseReport(db, reportFor(copy.id), requester);
+    await transitionExpenseReport(db, duplicate, "submit", "", requester);
+    await expect(transitionExpenseReport(db, duplicate, "approve", "", approver)).rejects.toThrow(
+      "同じ先方番号",
+    );
 
     await transitionExpenseReport(db, report, "void", "架空の取消", approver);
     await expect(saveExpenseReport(db, reportFor(document.id), requester)).resolves.toBeTypeOf(

@@ -1,5 +1,7 @@
 "use client";
 
+import { NumberedEvidenceFields } from "@/components/ui/numbered-evidence-fields";
+
 import type { PayableFormAccount, PayableFormOptions, PayableFormPartner } from "@niho-finance/db";
 import {
   describePaymentTerms,
@@ -36,6 +38,7 @@ export interface PayableFormModel {
   documentId: string;
   /** The document's own registration number (a qualified invoice even when the partner has none). */
   documentRegistrationNumber: string | null;
+  documentNumber?: string | null;
   feeSpecialDueHeadcount: number;
   partners: PayableFormPartner[];
   accounts: PayableFormAccount[];
@@ -61,6 +64,8 @@ interface TermsDraft {
 }
 
 interface Draft {
+  externalNumber: string;
+  duplicateReason: string;
   partnerId: string;
   invoiceDate: string;
   dueDate: string;
@@ -83,6 +88,8 @@ interface Edited {
 }
 
 const FIELDS = new Set([
+  "externalNumber",
+  "duplicateReason",
   "partnerId",
   "invoiceDate",
   "dueDate",
@@ -193,6 +200,8 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
   const [draft, setDraft] = useState<Draft>(() =>
     withDefaults(
       {
+        externalNumber: model.documentNumber ?? "",
+        duplicateReason: "",
         partnerId: model.initial.partnerId,
         invoiceDate: model.initial.invoiceDate,
         dueDate: model.initial.evidenceDueDate ?? "",
@@ -287,6 +296,8 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = {
+      externalNumber: draft.externalNumber,
+      duplicateReason: draft.duplicateReason,
       documentId: model.documentId,
       partnerId: draft.partnerId,
       invoiceDate: draft.invoiceDate,
@@ -425,6 +436,13 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
           </details>
         ) : null}
       </div>
+      <NumberedEvidenceFields
+        id={id}
+        number={draft.externalNumber}
+        reason={draft.duplicateReason}
+        onChange={change}
+        error={error}
+      />
       <details
         className="rounded-card border border-border px-4 py-3"
         open={error?.fieldErrors ? true : undefined}
