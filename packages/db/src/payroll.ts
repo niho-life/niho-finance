@@ -1942,12 +1942,26 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
   const [settings, allowances, rows, officerAmounts] = await Promise.all([
     getPayrollSettings(db),
     listPayrollAllowances(db),
-    db.employee.findMany({ where: { isActive: true } }),
+    db.employee.findMany({
+      where: { isActive: true },
+      include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
+    }),
     officerAmountsAt(db, month),
   ]);
   const employees = rows
     .sort(employeeOrder)
-    .map(toEmployeeRecord)
+    .map((row) => {
+      const employee = toEmployeeRecord(row);
+      const transfer = row.profile;
+      if (
+        transfer?.residentTaxStart &&
+        transfer.residentTaxStart <= month &&
+        transfer.residentTaxAmount !== null
+      ) {
+        employee.residentTax = transfer.residentTaxAmount;
+      }
+      return employee;
+    })
     .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
   return {
     payMonth: month,
