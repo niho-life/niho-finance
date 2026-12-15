@@ -61,6 +61,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/invoices/[id]/pdf/route.ts": '"accountant"',
   "(app)/invoices/preview/pdf/route.ts": '"accountant", { json: true, registerFirstOwner: false }',
   "(app)/invoices/[id]/receipt/pdf/route.ts": '"accountant"',
+  "(app)/payroll/annual/filings/csv/route.ts": '"accountant"',
   "(app)/payroll/bonus/[id]/payslips/[employeeId]/pdf/route.ts": '"accountant"',
   "(app)/payroll/employees/onboarding/attachments/[id]/[kind]/route.ts": '"accountant"',
   "(app)/payroll/employees/onboarding/filings/[employeeId]/[kind]/route.ts": '"accountant"',

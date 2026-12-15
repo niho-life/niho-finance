@@ -129,6 +129,17 @@ export default async function PayrollPage() {
           )}
         </Section>
 
+        <section id="annual" className="space-y-3">
+          <h2 className="text-[15px] font-extrabold">年次</h2>
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink href="/payroll/annual/filings" size="sm">
+              算定基礎・年度更新
+            </ButtonLink>
+            <ButtonLink href="/payroll/annual/resident-tax" size="sm">
+              住民税の特別徴収
+            </ButtonLink>
+          </div>
+        </section>
         <Section title="支給の履歴">
           {runs.length === 0 ? (
             <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
