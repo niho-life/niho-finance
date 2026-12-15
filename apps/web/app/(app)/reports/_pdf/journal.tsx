@@ -51,6 +51,15 @@ function Entry({ entry }: { entry: JournalEntryRow }) {
         <Text style={[pdfStyles.small, pdfStyles.muted, { marginRight: 8 }]}>
           {entry.kindLabel}
         </Text>
+        {entry.finding ? (
+          <Text style={pdfStyles.small}>
+            {[
+              entry.finding.reason,
+              ...entry.finding.duplicates.map(({ no }) => `No. ${no}`),
+              ...entry.finding.candidates.map(({ title }) => title),
+            ].join(" · ")}
+          </Text>
+        ) : null}
         {entry.stateLabel ? (
           <Text style={[pdfStyles.small, pdfStyles.muted]}>{entry.stateLabel}</Text>
         ) : null}
