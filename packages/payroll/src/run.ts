@@ -237,7 +237,7 @@ export interface PayrollRunSummary extends PayrollRunSettings {
    * `year_end` for the settlement of a 年末調整 (§11.4: `incomeTax` is the 過不足, + 不足 / − 過納,
    * added to the 源泉所得税 of the last pay run's month). Left out for a monthly run.
    */
-  kind?: "monthly" | "bonus" | "year_end";
+  kind?: "monthly" | "bonus" | "year_end" | "retirement";
   headcount: number;
   grossPay: Money;
   totalDeductions: Money;
@@ -456,6 +456,7 @@ export function scheduleAmount(
     amount.total += own.total;
     amount.withheld += own.withheld;
     amount.employer += own.employer;
+    if (run.kind === "retirement") continue;
     (run.kind === "bonus"
       ? amount.bonusMonths
       : run.kind === "year_end"

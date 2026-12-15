@@ -513,7 +513,14 @@ export const HOT010_2019_EDITION: EtaxEdition = defineEtaxEdition({
   industry: manifest2019.industry,
   effectiveFrom: manifestDate(manifest2019.effectiveFrom),
   tables: { BS: bs2019, PL: pl2019, SS: ss2019, NT: nt2019 },
-  defaultMapping: mapping2019,
+  // Accounts added to the app after the edition was pinned use codes from the same tables.
+  defaultMapping: {
+    accounts: {
+      ...mapping2019.accounts,
+      "5240": "10E200490",
+      "5250": "10E200510",
+    },
+  },
   layout: HOT010_2019_LAYOUT,
 });
 
