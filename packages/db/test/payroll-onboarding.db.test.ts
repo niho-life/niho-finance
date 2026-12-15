@@ -198,6 +198,8 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
         kind: "employee",
         hiredOn: "2026-12-14",
         taxColumn: "kou",
+        commuteAllowance: "1200",
+        residentTax: "1600",
       };
       await updateEmployee(db, changed, owner);
       await updateEmployee(db, changed, owner);

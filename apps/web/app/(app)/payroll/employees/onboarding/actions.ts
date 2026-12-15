@@ -59,7 +59,8 @@ export async function toggleEmployeeChecklistAction(id: string, key: string, don
 
 export async function revealEmployeeDataAction(employeeId: string, type: "address" | "bank") {
   const denied = await authorizeAction("accountant");
-  if (denied || (type !== "address" && type !== "bank")) return { ok: false as const };
+  if (denied) return denied;
+  if (type !== "address" && type !== "bank") return { ok: false as const };
   const by = await actor();
   const result = await attemptPayroll(() =>
     revealEmployeePersonalData(getPrismaClient(), employeeId, type, { actor: by }),

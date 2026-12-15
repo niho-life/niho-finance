@@ -1,11 +1,13 @@
-import { dateParts, isCalendarDate, parseYenInput } from "@niho-finance/ledger";
+import { addDays, dateParts, isCalendarDate, parseYenInput } from "@niho-finance/ledger";
 import {
   emptyYearEndDeclaration,
+  EMPLOYMENT_LABELS,
   EMPLOYMENT_TYPES,
   findYearEndTable,
   ONBOARDING_CHECKS,
   ONBOARDING_STEPS,
   PayrollTableMissingError,
+  yearMonthOf,
 } from "@niho-finance/payroll";
 import { z } from "zod";
 import type { ActionItem } from "./action-center";
@@ -863,6 +865,9 @@ export async function employeeFilingSource(
     if (filing.endsWith("loss") || filing === "separation" || filing === "resident-change") {
       fields.push(["退職・異動日", employee.leftOn ?? "要確認"]);
     }
+    if (filing.endsWith("loss")) {
+      fields.push(["資格喪失日", employee.leftOn ? addDays(employee.leftOn, 1) : "要確認"]);
+    }
     if (filing.startsWith("social")) {
       fields.push(
         ["基礎年金番号", profile.pensionNumber || "要確認"],
@@ -876,7 +881,11 @@ export async function employeeFilingSource(
         throw new SettingsError("雇用保険の加入状況を確かめてください");
       fields.push(
         ["雇用保険被保険者番号", profile.employmentNumber || "要確認"],
-        ["雇用の区分", row.profile?.employmentType ?? "要確認"],
+        [
+          "雇用の区分",
+          EMPLOYMENT_LABELS[row.profile?.employmentType as keyof typeof EMPLOYMENT_LABELS] ??
+            "要確認",
+        ],
       );
     }
     if (filing === "resident-change") {
@@ -888,7 +897,7 @@ export async function employeeFilingSource(
     const wages =
       filing === "separation"
         ? (await loadRuns(tx))
-            .filter(({ paymentDate }) => employee.leftOn && paymentDate <= employee.leftOn)
+            .filter(({ payMonth }) => employee.leftOn && payMonth <= yearMonthOf(employee.leftOn))
             .flatMap(({ payMonth, paymentDate, items }) => {
               const item = items.find((entry) => entry.employeeId === employeeId);
               if (!item) return [];
