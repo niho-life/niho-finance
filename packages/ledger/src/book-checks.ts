@@ -1,3 +1,4 @@
+import { corporateTaxDueDate } from "./corporate-tax";
 import { daysBetween, type CalendarDate } from "./date";
 import { SMALL_ASSET_LIMIT, SUPPLIES_EXPENSE_CODE } from "./depreciation";
 import { getTaxCategory } from "./tax-categories";
@@ -10,6 +11,10 @@ export const BOOK_CHECK_LABELS = {
   tax: "科目と税区分の組み合わせ",
   partner: "取引先のない売掛金・買掛金",
   supplies: "10 万円以上の消耗品費",
+  negativeCustody: "預り金・立替金のマイナス残高",
+  officerBalance: "役員との貸し借りの残高",
+  registrationTax: "登録番号と税区分の食い違い",
+  previousYearOpen: "前期の締め忘れ",
 } as const;
 
 export type BookCheckKind = keyof typeof BOOK_CHECK_LABELS;
@@ -34,15 +39,21 @@ export interface BookCheckLine {
   partnerId: string | null;
   defaultTax: string | null;
   tax: string;
+  registration?: "registered" | "not_registered" | "unknown";
 }
 
 export interface BookCheckFinding {
   kind: BookCheckKind;
   key: string;
-  entryId: string;
+  entryId: string | null;
   date: CalendarDate;
   title: string;
   detail?: string;
+  destination?:
+    | { type: "ledger"; accountId: string; subAccountId: string | null }
+    | { type: "closing"; year: number }
+    | { type: "transaction" };
+  help?: string;
   amount: Money;
 }
 
@@ -150,16 +161,96 @@ function advanceChecks(lines: readonly BookCheckLine[], to: CalendarDate): BookC
   );
 }
 
+interface BookCheckYear {
+  id: string;
+  no: number;
+  endDate: CalendarDate;
+  status: string;
+}
+
+export interface BookCheckContext {
+  today?: CalendarDate;
+  year?: BookCheckYear;
+  previous?: BookCheckYear;
+  ending?: BookCheckYear;
+}
+
+function balanceChecks(
+  lines: readonly BookCheckLine[],
+  date: CalendarDate,
+  atYearEnd: boolean,
+): BookCheckFinding[] {
+  const balances = new Map<
+    string,
+    { kind: "negativeCustody" | "officerBalance"; line: BookCheckLine; amount: Money }
+  >();
+  for (const line of lines) {
+    const deposit = line.accountCode === "2300" || line.accountName === "預り金";
+    const advance = line.accountCode === "1350" || line.accountName === "立替金";
+    const borrowing = line.accountCode === "2400" || line.accountName === "役員借入金";
+    const loan = line.accountName === "役員貸付金";
+    if (!deposit && !advance && !(atYearEnd && (borrowing || loan))) continue;
+    const kind = deposit || advance ? "negativeCustody" : "officerBalance";
+    const sub = kind === "negativeCustody" ? line.subAccountId : null;
+    const key = JSON.stringify([line.accountId, sub]);
+    // Both the original and reversal are needed for the as-of balance, even across months.
+    const signed =
+      line.side === (deposit || borrowing ? "credit" : "debit") ? line.amount : -line.amount;
+    balances.set(key, { kind, line, amount: (balances.get(key)?.amount ?? 0n) + signed });
+  }
+  return [...balances.entries()].flatMap(([key, { kind, line, amount }]) => {
+    if (kind === "negativeCustody" ? amount >= 0n : amount === 0n) return [];
+    const sub = kind === "negativeCustody" ? line.subAccountId : null;
+    return [
+      {
+        kind,
+        key: JSON.stringify([key, date, line.id, amount.toString()]),
+        entryId: line.entryId,
+        date,
+        title: sub ? balanceLabel(line) : line.accountName,
+        amount,
+        destination: { type: "ledger", accountId: line.accountId, subAccountId: sub },
+        ...(line.accountName === "役員貸付金" ? { help: "利息の計上を確かめる" } : {}),
+      },
+    ];
+  });
+}
+
 /** Compute findings from the ledger as of the period end without changing any entries. */
 export function findBookChecks(
   input: readonly BookCheckLine[],
   from: CalendarDate,
   to: CalendarDate,
+  context: BookCheckContext = {},
 ) {
   const lines = input
     .filter((line) => line.date <= to)
     .sort((a, b) => a.date.localeCompare(b.date));
   const findings = [...cashChecks(lines, from), ...advanceChecks(lines, to)];
+  const { year, previous, today = to } = context;
+  const ending = context.ending ?? year;
+  if (today >= to) findings.push(...balanceChecks(lines, to, ending?.endDate === to));
+  if (ending && ending.endDate >= from && ending.endDate < to && ending.endDate <= today) {
+    findings.push(
+      ...balanceChecks(
+        lines.filter((line) => line.date <= ending.endDate),
+        ending.endDate,
+        true,
+      ).filter((row) => row.kind === "officerBalance"),
+    );
+  }
+  if (previous && previous.status !== "closed" && today > corporateTaxDueDate(previous.endDate)) {
+    findings.push({
+      kind: "previousYearOpen",
+      key: previous.id,
+      entryId: null,
+      date: corporateTaxDueDate(previous.endDate),
+      title: `第 ${previous.no} 期の決算`,
+      amount: 0n,
+      destination: { type: "closing", year: previous.no },
+    });
+  }
+  const registrationChecks = new Map<string, BookCheckFinding>();
   for (const line of lines) {
     if (line.date < from || !line.inForce || (line.kind !== "normal" && line.kind !== "adjusting"))
       continue;
@@ -172,6 +263,19 @@ export function findBookChecks(
     ) {
       findings.push({ ...finding("tax", line), detail: `${line.accountName} · ${recorded.name}` });
     }
+    if (
+      line.date >= "2023-10-01" &&
+      (line.tax === "purchase_10" || line.tax === "purchase_8r") &&
+      line.registration === "not_registered"
+    ) {
+      const item = registrationChecks.get(line.entryId);
+      registrationChecks.set(line.entryId, {
+        ...finding("registrationTax", line, (item?.amount ?? 0n) + line.amount),
+        key: line.entryId,
+        ...(recorded ? { detail: recorded.name } : {}),
+        destination: { type: "transaction" },
+      });
+    }
     const receivable = line.accountCode === "1200" && line.side === "debit";
     const payable = line.accountCode === "2000" && line.side === "credit";
     if (!line.partnerId && (receivable || payable)) findings.push(finding("partner", line));
@@ -183,5 +287,6 @@ export function findBookChecks(
       findings.push(finding("supplies", line));
     }
   }
+  findings.push(...registrationChecks.values());
   return findings.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
 }
