@@ -311,6 +311,7 @@ model Company {
   /// Normalized PNG data URI for the seal on billing documents.
   invoiceSealImage          String?   @map("invoice_seal_image")
   invoiceLogoImage          String?   @map("invoice_logo_image")
+  documentApprovalTypes     String[]  @default([]) @map("document_approval_types")
   documentPresets           Json?     @map("document_presets")
   /// Setup wizard: the 口座 step was postponed (「あとで」). Wallets can be added in the settings.
   setupWalletsSkippedAt     DateTime? @map("setup_wallets_skipped_at") @db.Timestamptz(6)
@@ -1154,6 +1155,8 @@ model JournalEntry {
 
   paymentRequests PaymentRequest[]
 
+  receiptApprovalSources DocumentIssueApproval[] @relation("ReceiptApprovalJournal")
+
   @@unique([fiscalYearId, no])
   @@index([fiscalYearId, entryDate])
   @@index([sourceKind, sourceId])
@@ -1580,6 +1583,9 @@ model Invoice {
 
   mailSchedules DocumentMailSchedule[]
 
+  issueApproval          DocumentIssueApproval?  @relation("InvoiceIssueApproval")
+  receiptApprovalSources DocumentIssueApproval[] @relation("ReceiptApprovalInvoice")
+
   @@unique([docType, number])
   @@index([partnerId])
   @@index([status, dueDate])
@@ -1678,6 +1684,8 @@ model Receipt {
   mailAttachments DocumentMailAttachment[]
 
   mailSchedules DocumentMailSchedule[]
+
+  issueApproval DocumentIssueApproval? @relation("IssuedReceiptApproval")
 
   @@index([invoiceId])
   @@index([journalEntryId])
@@ -1881,6 +1889,9 @@ model User {
 
   paymentRequests  PaymentRequest[] @relation("PaymentRequestClaimant")
   paymentApprovals PaymentRequest[] @relation("PaymentRequestApprover")
+
+  documentIssueRequests DocumentIssueApproval[] @relation("RequestedDocumentIssue")
+  documentIssueReviews  DocumentIssueApproval[] @relation("AssignedDocumentIssue")
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -2637,6 +2648,9 @@ enum NotificationKind {
   payroll_published
   year_end_requested
   comment_received
+  document_approval_requested
+  document_approval_returned
+  document_approval_completed
 
   @@map("notification_kind")
 }
@@ -2778,4 +2792,45 @@ model DocumentMailSchedule {
   @@index([invoiceId])
   @@index([receiptId])
   @@map("document_mail_schedule")
+}
+
+enum DocumentIssueApprovalStatus {
+  draft
+  pending
+  returned
+  approved
+
+  @@map("document_issue_approval_status")
+}
+
+model DocumentIssueApproval {
+  id              String                      @id
+  docType         String                      @map("doc_type")
+  invoiceId       String?                     @unique @map("invoice_id")
+  sourceInvoiceId String?                     @map("source_invoice_id")
+  journalEntryId  String?                     @map("journal_entry_id")
+  issuedReceiptId String?                     @unique @map("issued_receipt_id")
+  requestedById   String                      @map("requested_by_id")
+  approverId      String?                     @map("approver_id")
+  status          DocumentIssueApprovalStatus @default(draft)
+  revision        Int                         @default(0)
+  receiptDraft    Json?                       @map("receipt_draft")
+  reason          String?
+  title           String
+  issueDate       DateTime                    @map("issue_date") @db.Date
+  createdAt       DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  invoice       Invoice?      @relation("InvoiceIssueApproval", fields: [invoiceId], references: [id], onDelete: Restrict)
+  sourceInvoice Invoice?      @relation("ReceiptApprovalInvoice", fields: [sourceInvoiceId], references: [id], onDelete: Restrict)
+  journalEntry  JournalEntry? @relation("ReceiptApprovalJournal", fields: [journalEntryId], references: [id], onDelete: Restrict)
+  issuedReceipt Receipt?      @relation("IssuedReceiptApproval", fields: [issuedReceiptId], references: [id], onDelete: Restrict)
+  requestedBy   User          @relation("RequestedDocumentIssue", fields: [requestedById], references: [id], onDelete: Restrict)
+  approver      User?         @relation("AssignedDocumentIssue", fields: [approverId], references: [id], onDelete: Restrict)
+
+  @@index([requestedById, updatedAt])
+  @@index([approverId, status])
+  @@index([sourceInvoiceId])
+  @@index([journalEntryId])
+  @@map("document_issue_approval")
 }

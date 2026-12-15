@@ -1143,6 +1143,18 @@ export {
   parseDocumentCsv,
   previewDocumentCsv,
 } from "./document-csv";
+
+export {
+  approvalCreationChoices,
+  createDocumentIssueRequest,
+  decideDocumentIssueRequest,
+  getDocumentApprovalTypes,
+  getDocumentIssueApproval,
+  listDocumentIssueApprovals,
+  saveDocumentIssueRequest,
+  setDocumentApprovalTypes,
+  submitDocumentIssueRequest,
+} from "./document-issue-approvals";
 export * from "./corporate-filing";
 export * from "./consumption-filing";
 export * from "./filing-progress";

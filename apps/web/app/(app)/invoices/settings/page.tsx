@@ -1,4 +1,9 @@
-import { getInvoiceSettings, listDocumentPresets } from "@niho-finance/db";
+import {
+  getDefaultExpenseApprover,
+  getDocumentApprovalTypes,
+  getInvoiceSettings,
+  listDocumentPresets,
+} from "@niho-finance/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -8,6 +13,7 @@ import { formatDate } from "@/lib/format";
 import { BankAccountForm } from "../_components/bank-account-form";
 import { InvoiceSealForm } from "../_components/invoice-seal-form";
 
+import { DocumentApprovalSettings } from "./approval-form";
 import { DocumentPresetsForm } from "./document-presets-form";
 
 export const metadata: Metadata = { title: "書類" };
@@ -26,9 +32,11 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
  */
 export default async function InvoiceSettingsPage() {
   const prisma = await db();
-  const [settings, presets] = await Promise.all([
+  const [settings, presets, approvalTypes, defaultApprover] = await Promise.all([
     getInvoiceSettings(prisma),
     listDocumentPresets(prisma),
+    getDocumentApprovalTypes(prisma),
+    getDefaultExpenseApprover(prisma),
   ]);
   const issuer = settings.issuer;
   return (
@@ -95,6 +103,10 @@ export default async function InvoiceSettingsPage() {
         </section>
         <DocumentPresetsForm area="note" presets={presets} />
         <DocumentPresetsForm area="mail" presets={presets} />
+        <DocumentApprovalSettings
+          selected={approvalTypes}
+          approver={defaultApprover?.name ?? null}
+        />
       </div>
     </>
   );

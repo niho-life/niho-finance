@@ -304,7 +304,6 @@ export function buildCorporateFiling(
   const accounts = new Map(source.accounts.map((account) => [account.id, account]));
   const entries = during.map((entry) => {
     let entertainment = 0n;
-    let grossEntertainment = 0n;
     let interest = 0n;
     for (const line of entry.lines) {
       const code = accounts.get(line.accountId)?.code;
@@ -312,10 +311,8 @@ export function buildCorporateFiling(
       if (code !== "5380") continue;
       const sign = line.side === "debit" ? 1n : -1n;
       entertainment += line.amount * sign;
-      grossEntertainment +=
-        (line.amount + (period.accountingMethod === "tax_exclusive" ? line.taxAmount : 0n)) * sign;
     }
-    return { entry, entertainment, grossEntertainment, interest };
+    return { entry, entertainment, interest };
   });
   const interest = sum(entries.map((row) => row.interest));
   const entertainment = positive(sum(entries.map((row) => row.entertainment)));
@@ -323,13 +320,13 @@ export function buildCorporateFiling(
   const isMealsComplete = entertainment === 0n || inputs.confirmedMeals === true;
   let excluded = 0n;
   let meals = 0n;
-  for (const { entry, entertainment: amount, grossEntertainment } of entries) {
+  for (const { entry, entertainment: amount } of entries) {
     const original = entry.reversalOfId
       ? entries.find((row) => row.entry.id === entry.reversalOfId)
       : undefined;
     const meal = mealEntries.get(original?.entry.no ?? entry.no);
     if (!meal || meal.internal) continue;
-    const gross = original?.grossEntertainment ?? grossEntertainment;
+    const gross = original?.entertainment ?? amount;
     const limit = (original?.entry.entryDate ?? entry.entryDate) >= "2024-04-01" ? 10_000n : 5_000n;
     if (positive(gross) <= limit * BigInt(meal.people)) excluded += amount;
     else meals += amount;
@@ -572,7 +569,7 @@ export function buildCorporateFiling(
         .map((item) => filingRow(item.field, item.name, item.amount, `${INPUT}・留保`)),
       filingRow("29", "法人税額から控除される所得税額", withholding, "別表六（一）6③"),
       filingRow("43①", "欠損金控除前所得金額", beforeLoss, CALC),
-      filingRow("45", "欠損金等の当期控除額", loss.deduction, "別表七（一）4"),
+      filingRow("44", "欠損金等の当期控除額", loss.deduction, "別表七（一）4"),
       filingRow("52①", "所得金額又は欠損金額", income, CALC),
       filingRow("52②", "留保所得金額又は欠損金額", retained, CALC),
     ]),
