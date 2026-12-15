@@ -300,8 +300,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   const hasEntry = detail.links.some((link) => link.kind === "journal_entry");
   const complex =
     proposal?.issues.some(
-      ({ code }) =>
-        code === "duplicate" || code === "rates_sum" || code === "rate_tax" || code === "currency",
+      ({ code }) => code === "duplicate" || code === "rates_sum" || code === "currency",
     ) || (proposal?.rates.length ?? 0) > 1;
   const partnerName = draft.partner.kind === "none" ? null : draft.partner.name;
   const partnerId = draft.partner.kind === "registered" ? draft.partner.id : null;

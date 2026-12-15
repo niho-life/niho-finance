@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseReading, type Reading } from "../src/reading";
 import {
   READING_ISSUE_CODES,
+  isBlockingReadingIssue,
   validateReading,
   type ReadingIssueCode,
   type ReadingRegistry,
@@ -83,11 +84,40 @@ describe("validateReading (20-reader §4)", () => {
     expect(cases.map(([code]) => code).sort()).toEqual([...READING_ISSUE_CODES].sort());
   });
 
+  it("separates tax guidance from issues that must stop recording", () => {
+    const advisory = new Set([
+      "currency",
+      "rates_missing",
+      "rate_tax",
+      "registration_format",
+      "registration_check_digit",
+      "registration_not_found",
+      "registration_inactive",
+    ]);
+    for (const [code, value, context] of cases) {
+      const issue = validateReading(value, { today: TODAY, ...context })[0]!;
+      expect(isBlockingReadingIssue(issue), code).toBe(!advisory.has(code));
+    }
+  });
+
+  it("omits input-tax guidance in an exempt period but keeps amount inconsistencies", () => {
+    expect(
+      codes(
+        reading({
+          registrationNumber: "T12345",
+          totalAmount: 2_400,
+          rates: [rate(10, 2_500, true, 250)],
+        }),
+        { taxCreditApplicable: false },
+      ),
+    ).toEqual(["rates_sum"]);
+  });
+
   it("writes the messages of the design (amounts grouped, dates with slashes)", () => {
     expect(only(reading({ currency: "usd" }))).toMatchObject({
       severity: "warning",
       field: "currency",
-      message: "円以外の通貨です（USD）。金額は円にして入れてください",
+      message: "円以外の通貨です（USD）。円額はカード明細と照合してください",
     });
     expect(only(reading({ transactionDate: "2062-11-07" }))?.message).toBe(
       "取引年月日が未来です（2062/11/07）。読み違いがないか確かめてください",

@@ -26,6 +26,7 @@ import {
 import {
   estimatePurchaseTaxCategory,
   fromStoredReading,
+  isBlockingReadingIssue,
   isReadableMime,
   normalizeIssuerName,
   parseReading,
@@ -200,6 +201,8 @@ export interface ReadingProposal {
   model: string;
   error: string | null;
   issues: ReadingIssue[];
+  /** A precise non-JPY total for display only. */
+  foreignAmount: { currency: string; amount: string } | null;
   rows: ProposalRow[];
   rates: ProposalRate[];
   registry: StoredRegistry | null;
@@ -379,6 +382,7 @@ function readingAuditSummary(extraction: DocumentExtraction): Record<string, unk
     reading: {
       transactionDate: reading.transactionDate,
       totalAmount: reading.totalAmount,
+      ...(reading.foreignAmount ? { foreignAmount: reading.foreignAmount } : {}),
       currency: reading.currency,
       registrationNumber: reading.registrationNumber,
       issuerName: reading.issuerName,
@@ -601,26 +605,63 @@ function proposalRates(
   });
 }
 
-async function proposalOf(db: Db, document: ProposalDocument): Promise<ReadingProposal | null> {
+async function taxCreditAppliesOn(db: Db, date: CalendarDate): Promise<boolean> {
+  const day = toDbDate(date);
+  const years = await db.fiscalYear.findMany({
+    where: { startDate: { lte: day }, endDate: { gte: day } },
+    select: { consumptionTax: true },
+    take: 2,
+  });
+  return years.length !== 1 || years[0]?.consumptionTax !== "exempt";
+}
+
+function proposalContext(db: Db) {
+  let partners: ReturnType<typeof loadMatchablePartners> | undefined;
+  let rules: ReturnType<typeof loadTaxRules> | undefined;
+  const taxPeriods = new Map<CalendarDate, Promise<boolean>>();
+  return {
+    partners: () => (partners ??= loadMatchablePartners(db)),
+    rules: () => (rules ??= loadTaxRules(db)),
+    taxApplies: (date: CalendarDate) => {
+      let result = taxPeriods.get(date);
+      if (!result) {
+        result = taxCreditAppliesOn(db, date);
+        taxPeriods.set(date, result);
+      }
+      return result;
+    },
+  };
+}
+
+async function proposalOf(
+  db: Db,
+  document: ProposalDocument,
+  context = proposalContext(db),
+): Promise<ReadingProposal | null> {
   const extraction = parseDocumentExtraction(document.extraction);
   if (!extraction) return null;
   const { reading } = extraction;
-  const match = reading ? matchReadingPartner(reading, await loadMatchablePartners(db)) : null;
+  const match = reading ? matchReadingPartner(reading, await context.partners()) : null;
   const rows = proposalRows(document, extraction, match);
 
   let rates: ProposalRate[] = [];
   let registrationStatus: RegistrationStatusAtDate = "unknown";
+  let taxCreditApplicable = true;
   if (reading) {
     const date = reading.transactionDate ?? todayInJapan();
-    if (extraction.registry) registrationStatus = extraction.registry.status;
+    taxCreditApplicable = await context.taxApplies(date);
+    if (reading.registrationNumber === null) registrationStatus = "not_registered";
+    else if (extraction.registry) registrationStatus = extraction.registry.status;
     else if (match) registrationStatus = partnerRegistrationAt(match.partner, date);
-    const stored = await loadTaxRules(db);
-    rates = proposalRates(
-      reading,
-      registrationStatus,
-      date,
-      stored.length > 0 ? stored : STANDARD_TAX_RATE_RULES,
-    );
+    if (taxCreditApplicable && reading.currency === "JPY") {
+      const stored = await context.rules();
+      rates = proposalRates(
+        reading,
+        registrationStatus,
+        date,
+        stored.length > 0 ? stored : STANDARD_TAX_RATE_RULES,
+      );
+    }
   }
   return {
     status: extraction.status,
@@ -628,7 +669,23 @@ async function proposalOf(db: Db, document: ProposalDocument): Promise<ReadingPr
     provider: extraction.provider,
     model: extraction.model,
     error: extraction.error,
-    issues: extraction.issues,
+    issues: taxCreditApplicable
+      ? extraction.issues
+      : extraction.issues.filter(
+          ({ code }) =>
+            ![
+              "rates_missing",
+              "rate_tax",
+              "registration_format",
+              "registration_check_digit",
+              "registration_not_found",
+              "registration_inactive",
+            ].includes(code),
+        ),
+    foreignAmount:
+      reading?.foreignAmount === null || reading?.foreignAmount === undefined
+        ? null
+        : { currency: reading.currency, amount: reading.foreignAmount },
     rows,
     rates,
     registry: extraction.registry,
@@ -667,6 +724,20 @@ export async function buildReadingProposal(
   return document ? proposalOf(db, document) : null;
 }
 
+/** Load proposals with shared partner, tax-rule and period lookups for the action list. */
+export async function loadReadingProposals(db: Db, documentIds: string[]) {
+  const documents = await db.document.findMany({
+    where: { id: { in: documentIds } },
+    select: proposalDocumentSelect,
+  });
+  const context = proposalContext(db);
+  const results = new Map<string, ReadingProposal | null>();
+  for (const document of documents) {
+    results.set(document.id, await proposalOf(db, document, context));
+  }
+  return results;
+}
+
 /**
  * Other documents (not voided) with the same date and total and the same issuer (20-reader §4):
  * the same registration number, or the same name after `normalizeIssuerName`. A document counts
@@ -687,6 +758,10 @@ export async function findReadingDuplicates(
   if (txnDate === null || amount === null || (registrationNumber === null && name === "")) {
     return [];
   }
+  const sourceLinks = await db.documentLink.findMany({
+    where: { documentId: input.documentId },
+    select: { journalEntryId: true, walletTransactionId: true, invoiceId: true },
+  });
   const rows = await db.document.findMany({
     where: {
       id: { not: input.documentId },
@@ -711,10 +786,14 @@ export async function findReadingDuplicates(
       invoiceRegistrationNumber: true,
       extraction: true,
       partner: { select: { name: true, invoiceRegistrationNumber: true } },
+      links: {
+        select: { journalEntryId: true, walletTransactionId: true, invoiceId: true },
+      },
     },
   });
   return rows
     .filter((row) => {
+      if (documentsShareRecordedTransaction(sourceLinks, row.links)) return false;
       const read = parseDocumentExtraction(row.extraction)?.reading ?? null;
       const numbers = [
         row.invoiceRegistrationNumber,
@@ -732,6 +811,39 @@ export async function findReadingDuplicates(
       documentId: row.id,
       label: row.originalName ?? `${DOCUMENT_KIND_LABELS[row.kind]} ${displayDate(txnDate)}`,
     }));
+}
+
+export interface DocumentTransactionLink {
+  journalEntryId: string | null;
+  walletTransactionId: string | null;
+  invoiceId: string | null;
+}
+
+/** True only when two documents are explicitly tied to the same recorded transaction. */
+export function documentsShareRecordedTransaction(
+  left: readonly DocumentTransactionLink[],
+  right: readonly DocumentTransactionLink[],
+): boolean {
+  const keys = new Set(
+    left.flatMap((link) =>
+      link.journalEntryId
+        ? [`entry:${link.journalEntryId}`]
+        : link.walletTransactionId
+          ? [`statement:${link.walletTransactionId}`]
+          : link.invoiceId
+            ? [`invoice:${link.invoiceId}`]
+            : [],
+    ),
+  );
+  return right.some((link) =>
+    link.journalEntryId
+      ? keys.has(`entry:${link.journalEntryId}`)
+      : link.walletTransactionId
+        ? keys.has(`statement:${link.walletTransactionId}`)
+        : link.invoiceId
+          ? keys.has(`invoice:${link.invoiceId}`)
+          : false,
+  );
 }
 
 /**
@@ -829,8 +941,12 @@ export async function loadReadingStates(
     }
     partners ??= await loadMatchablePartners(db);
     const match = matchReadingPartner(extraction.reading, partners);
-    let state: ReadingState = extraction.issues.length > 0 ? "needs_review" : "proposed";
-    if (isAllSaved(proposalRows(document, extraction, match))) state = "saved";
+    let state: ReadingState = extraction.issues.some(isBlockingReadingIssue)
+      ? "needs_review"
+      : "proposed";
+    if (state !== "needs_review" && isAllSaved(proposalRows(document, extraction, match))) {
+      state = "saved";
+    }
     states.set(document.id, state);
   }
   return states;
@@ -880,10 +996,12 @@ export async function recordDocumentReading(
         registrationNumber: reading.registrationNumber,
         issuerName: reading.issuerName,
       });
+      const date = reading.transactionDate ?? today;
       const issues = validateReading(reading, {
         today,
         duplicates,
         registry: readingRegistryOf(parsed.registry),
+        taxCreditApplicable: await taxCreditAppliesOn(tx, date),
       });
       extraction = { ...parsed, issues };
     }

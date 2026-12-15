@@ -61,7 +61,11 @@ describe("READING_JSON_SCHEMA (20-reader §3)", () => {
       { type: "string", format: "date" },
       { type: "null" },
     ]);
-    expect(properties.totalAmount.anyOf).toEqual([{ type: "integer" }, { type: "null" }]);
+    expect(properties.totalAmount.anyOf).toEqual([
+      { type: "integer" },
+      { type: "string" },
+      { type: "null" },
+    ]);
     expect(properties.rates.items.properties.ratePercent).toMatchObject({
       type: "integer",
       enum: [10, 8, 0],
@@ -82,6 +86,7 @@ describe("parseReading (20-reader §3)", () => {
       transactionDateAsPrinted: "2026-10-02",
       currency: "JPY",
       totalAmount: 2500n,
+      foreignAmount: null,
       rates: [
         {
           ratePercent: 10,
@@ -153,6 +158,19 @@ describe("parseReading (20-reader §3)", () => {
     expect(parseReading(raw({ currency: "￥" })).currency).toBe("JPY");
   });
 
+  it("keeps a fractional foreign total as exact decimal text and never as yen", () => {
+    expect(
+      parseReading(raw({ currency: "usd", totalAmount: "1234.050", rates: [] })),
+    ).toMatchObject({
+      currency: "USD",
+      totalAmount: null,
+      foreignAmount: "1234.050",
+    });
+    expect(codeOf(() => parseReading(raw({ currency: "USD", totalAmount: 12.5, rates: [] })))).toBe(
+      "invalid_output",
+    );
+  });
+
   it("accepts nulls where the schema allows them", () => {
     const reading = parseReading(
       raw({
@@ -212,6 +230,7 @@ describe("StoredReading", () => {
     );
     const stored = toStoredReading(reading);
     expect(stored.totalAmount).toBe("9740");
+    expect(stored.foreignAmount).toBeNull();
     expect(stored.rates[1]).toEqual({
       ratePercent: 10,
       amount: "1000",
@@ -230,5 +249,14 @@ describe("StoredReading", () => {
     expect(fromStoredReading({ ...stored, totalAmount: "-1" })).toBeNull();
     expect(fromStoredReading({ ...stored, transactionDate: "2026-13-01" })).toBeNull();
     expect(fromStoredReading({ ...stored, rates: [{ ratePercent: 10 }] })).toBeNull();
+  });
+
+  it("keeps a legacy foreign total out of the yen amount", () => {
+    const stored = toStoredReading(parseReading(raw()));
+    expect(fromStoredReading({ ...stored, currency: "USD", totalAmount: "123" })).toMatchObject({
+      currency: "USD",
+      totalAmount: null,
+      foreignAmount: "123",
+    });
   });
 });
