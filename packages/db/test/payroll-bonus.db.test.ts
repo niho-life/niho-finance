@@ -7,8 +7,8 @@
  *
  * The runs post into 第 220 期 (2026-04-01〜2026-11-01, closed through 2026-05-31), the year of
  * payroll.db.test.ts, on months that file does not use (monthly 2026-06, bonuses 2026-07 and
- * 2026-11), so the two files share no deadline whatever their order. Entries are voided and the
- * deadlines completed at the end, as payroll.db.test.ts does, so other files are unaffected.
+ * 2026-11), so the two files share no deadline whatever their order. Only this fixture’s
+ * entries and deadlines are cleaned up.
  */
 import {
   bonusInputOf,
@@ -151,13 +151,24 @@ describe.skipIf(!hasTestDatabase)("bonus runs (賞与の計算と確定)", () =>
       line.amount,
     ]);
 
-  /** Balance (credit − debit) of a sub-account over every entry. */
+  function fixtureEntryIds(): string[] {
+    return [monthly, bonus1, bonus2].flatMap((run) =>
+      [run?.payEntry?.id, run?.employerEntry?.id].filter((id) => id !== undefined),
+    );
+  }
+
+  function fixtureDeadlineIds(): string[] {
+    return [monthly, bonus1, bonus2].flatMap((run) => run?.schedule.map((row) => row.id) ?? []);
+  }
+
+  /** Balance (credit − debit) contributed by this fixture's payroll entries. */
   async function subBalance(accountCode: string, name: string): Promise<bigint> {
-    const sub = await prisma.subAccount.findFirst({
-      where: { name, account: { code: accountCode } },
+    const lines = await prisma.journalLine.findMany({
+      where: {
+        journalEntryId: { in: fixtureEntryIds() },
+        subAccount: { name, account: { code: accountCode } },
+      },
     });
-    if (!sub) return 0n;
-    const lines = await prisma.journalLine.findMany({ where: { subAccountId: sub.id } });
     return lines.reduce(
       (sum, line) => sum + (line.side === "credit" ? line.amount : -line.amount),
       0n,
@@ -166,7 +177,10 @@ describe.skipIf(!hasTestDatabase)("bonus runs (賞与の計算と確定)", () =>
 
   /** §5.5 with the bonuses: each 預り金 / 未払費用 balance equals its open scheduled amounts. */
   async function expectBalancesMatchSchedule(): Promise<void> {
-    const open = (await listPayrollSchedule(prisma)).filter((row) => row.completedAt === null);
+    const deadlineIds = new Set(fixtureDeadlineIds());
+    const open = (await listPayrollSchedule(prisma)).filter(
+      (row) => deadlineIds.has(row.id) && row.completedAt === null,
+    );
     const sum = (category: string, pick: (row: (typeof open)[number]) => bigint) =>
       open.filter((row) => row.category === category).reduce((total, row) => total + pick(row), 0n);
     expect(await subBalance("2300", "源泉所得税")).toBe(sum("withholding", (row) => row.withheld));
@@ -177,8 +191,7 @@ describe.skipIf(!hasTestDatabase)("bonus runs (賞与の計算と確定)", () =>
     expect(await subBalance("2110", "社会保険料")).toBe(
       sum("social_insurance", (row) => row.employer),
     );
-    // 雇用保険料 has no deadline here (年度更新): the balance is what this file's runs withheld
-    // (the other files void their entries).
+    // 雇用保険料 has no deadline here (年度更新). Compare the balance to what these runs withheld.
     const withheld = [monthly, bonus1, bonus2].reduce(
       (total, run) => total + run.totals.employmentInsuranceEmployee,
       0n,
@@ -249,16 +262,23 @@ describe.skipIf(!hasTestDatabase)("bonus runs (賞与の計算と確定)", () =>
   });
 
   afterAll(async () => {
-    const year = await payrollYear(prisma);
     const entries = await prisma.journalEntry.findMany({
-      where: { fiscalYearId: year.id, status: "posted", reversalOfId: null },
+      where: { id: { in: fixtureEntryIds() }, status: "posted" },
       orderBy: { no: "asc" },
     });
     for (const entry of entries) {
       await voidJournalEntry(prisma, entry.id, { actor, reason: "賞与のテストの後片付け" });
     }
     await prisma.calendarItem.updateMany({
-      where: { ruleKey: { startsWith: "payroll." }, completedAt: null },
+      where: {
+        id: {
+          in: [
+            ...fixtureDeadlineIds(),
+            ...[bonus1?.filing?.id, bonus2?.filing?.id].filter((id) => id !== undefined),
+          ],
+        },
+        completedAt: null,
+      },
       data: { completedAt: new Date(), completedBy: actor },
     });
   });
