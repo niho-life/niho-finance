@@ -766,14 +766,12 @@ export function RunForm({
                 changeSettings({ withholdingSpecialDue: event.currentTarget.checked })
               }
             />
-            <Checkbox
-              id={field("resident-special")}
-              label="住民税の納期の特例"
-              checked={draft.residentTaxSpecialDue}
-              onChange={(event) =>
-                changeSettings({ residentTaxSpecialDue: event.currentTarget.checked })
-              }
-            />
+            <p className="text-sm text-muted">
+              住民税は{draft.residentTaxSpecialDue ? "承認済みの納期の特例" : "毎月納付"}。
+              <ButtonLink href="/payroll/settings" variant="ghost" size="sm">
+                給与の設定
+              </ButtonLink>
+            </p>
             {fieldError("withholdingSpecialDue") || fieldError("residentTaxSpecialDue") ? (
               <p role="alert" className="text-[12px] font-bold text-danger">
                 {fieldError("withholdingSpecialDue") ?? fieldError("residentTaxSpecialDue")}

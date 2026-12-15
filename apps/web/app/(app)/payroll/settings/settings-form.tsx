@@ -191,7 +191,12 @@ export function PayrollSettingsForm({
   employees,
   allowances,
 }: {
-  settings: { proration: ProrationMode; weekdays: number[]; retiredPaperOnly: boolean };
+  settings: {
+    proration: ProrationMode;
+    weekdays: number[];
+    retiredPaperOnly: boolean;
+    residentTaxSpecialDue: boolean | null;
+  };
   employees: EmployeeOption[];
   allowances: AllowanceSettings[];
 }) {
@@ -201,12 +206,18 @@ export function PayrollSettingsForm({
   const [proration, setProration] = useState(settings.proration);
   const [weekdays, setWeekdays] = useState(settings.weekdays);
   const [retiredPaperOnly, setRetiredPaperOnly] = useState(settings.retiredPaperOnly);
+  const [special, setSpecial] = useState(settings.residentTaxSpecialDue ?? false);
   const [error, setError] = useState<string | null>(null);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     start(async () => {
-      const result = await savePayrollSettingsAction({ proration, weekdays, retiredPaperOnly });
+      const result = await savePayrollSettingsAction({
+        proration,
+        weekdays,
+        retiredPaperOnly,
+        residentTaxSpecialDue: special,
+      });
       setError(result.ok ? null : result.error);
       if (result.ok) toast("給与の設定を保存しました");
     });
@@ -258,6 +269,12 @@ export function PayrollSettingsForm({
           label="退職した人には PDF で渡す"
           checked={retiredPaperOnly}
           onChange={(event) => setRetiredPaperOnly(event.currentTarget.checked)}
+        />
+        <Checkbox
+          id={`${id}-resident-special`}
+          label="住民税の納期の特例の承認を受けている"
+          checked={special}
+          onChange={(event) => setSpecial(event.currentTarget.checked)}
         />
         <Button type="submit" disabled={pending || weekdays.length === 0} className="self-start">
           給与の設定を保存

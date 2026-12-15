@@ -38,6 +38,8 @@ import {
   listEmployees,
   listPayrollRuns,
   listPayrollSchedule,
+  loadResidentTaxYear,
+  saveResidentTaxNotice,
   loadPayrollDraft,
   loadPayslip,
   markPayrollPaymentDone,
@@ -728,6 +730,44 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     await expect(saveAttendance(prisma, run1.payMonth, csv, {}, { actor })).rejects.toThrow(
       "確定した支給",
     );
+  });
+
+  it("switches to June's notice and reconciles the municipality with the posted resident-tax credit", async () => {
+    const rollback = new Error("ROLLBACK_RESIDENT_TAX_CASE");
+    const result = prisma.$transaction(async (tx) => {
+      await saveResidentTaxNotice(
+        tx,
+        {
+          year: 2026,
+          employeeId,
+          municipality: "架空市",
+          annual: "60500",
+        },
+        { actor },
+      );
+      const taxOf = async (month: string) =>
+        (await loadPayrollDraft(tx, month)).input.items.find(
+          (item) => item.employeeId === employeeId,
+        )?.residentTax;
+      expect(await taxOf("2026-05")).toBe(10000n);
+      expect(await taxOf("2026-06")).toBe(5500n);
+      expect(await taxOf("2026-07")).toBe(5000n);
+      const { input } = await loadPayrollDraft(tx, "2026-06");
+      const run = await confirmPayrollRun(tx, input, { actor });
+      const entry = await tx.journalEntry.findUniqueOrThrow({
+        where: { id: run.payEntry?.id },
+        include: { lines: { include: { subAccount: true } } },
+      });
+      const amount = entry.lines.find((line) => line.subAccount?.name === "住民税")?.amount;
+      const year = await loadResidentTaxYear(tx, 2026);
+      const payment = year.payments.find((group) =>
+        group.months.some(({ month }) => month === "2026-06"),
+      );
+      expect(payment?.breakdown).toEqual([{ municipality: "架空市", amount, designation: null }]);
+      expect(amount).toBe(5500n);
+      throw rollback;
+    });
+    await expect(result).rejects.toBe(rollback);
   });
 
   it("posts payments, completes the deadlines and keeps the balances in line", async () => {

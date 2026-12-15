@@ -981,3 +981,11 @@ export {
 } from "./expense-items";
 
 export { attendanceTemplate, previewAttendance, saveAttendance } from "./attendance";
+
+export {
+  importResidentTaxNotices,
+  loadResidentTaxYear,
+  saveResidentTaxDesignation,
+  saveResidentTaxNotice,
+  taxYearForDate,
+} from "./resident-tax";
