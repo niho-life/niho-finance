@@ -357,6 +357,7 @@ model FiscalYear {
   journalEntries    JournalEntry[]
   calendarItems     CalendarItem[]
   documentRetention DocumentRetention?
+  segmentAllocation SegmentAllocation?
 
   @@unique([companyId, no])
   @@index([startDate, endDate])
@@ -556,6 +557,16 @@ model Segment {
   paymentRequests PaymentRequest[]
 
   @@map("segment")
+}
+
+/// Fixed shares for presenting common costs in one fiscal year's segment report.
+model SegmentAllocation {
+  id           String     @id
+  fiscalYearId String     @unique @map("fiscal_year_id")
+  weights      Json
+  fiscalYear   FiscalYear @relation(fields: [fiscalYearId], references: [id])
+
+  @@map("segment_allocation")
 }
 
 model Partner {

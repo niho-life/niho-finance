@@ -4,6 +4,7 @@ import {
   CASH_PLAN_TRANSFER_COLUMNS,
   cashPlanTransferRows,
   loadCashPlan,
+  loadSegmentAllocation,
   loadCashflowInputs,
   loadReportSource,
   loadWalletStatus,
@@ -17,7 +18,7 @@ import {
   buildCashflowForecast,
   buildCashReport,
   buildGeneralLedger,
-  buildSegmentReport,
+  buildAllocatedSegmentReport,
   CASHFLOW_DAYS,
   cashflowCsvRows,
   monthlyCashflowCsvRows,
@@ -133,6 +134,7 @@ async function outputOf(
   today: CalendarDate,
   loadCashflow: (start: CalendarDate, days: number) => Promise<CashflowInputs>,
   loadPlan: () => ReturnType<typeof loadCashPlan>,
+  loadAllocation: () => ReturnType<typeof loadSegmentAllocation>,
 ): Promise<ReportOutput | null> {
   const segment = period.segmentId ? segmentName(source.segments, period.segmentId) : null;
   switch (tab) {
@@ -171,7 +173,8 @@ async function outputOf(
     case "monthly":
       return monthlyOutput(source, period, params);
     case "segments": {
-      const report = buildSegmentReport(source, period);
+      const fixed = params.segmentAllocation === "fixed" ? await loadAllocation() : null;
+      const report = buildAllocatedSegmentReport(source, period, params.segmentAllocation, fixed);
       if (report.empty) return null;
       return {
         name: tab,
@@ -320,6 +323,7 @@ export async function exportReport(request: Request): Promise<Response> {
     today,
     (start, days) => loadCashflowInputs(prisma, { start, days }),
     () => loadCashPlan(prisma, today, source),
+    () => loadSegmentAllocation(prisma, period.fiscalYear.id),
   );
   if (!output || (format === "pdf" && !output.pdf)) {
     return notFound("この条件では書き出す行がありません。会計帳簿で条件を確かめてください。");
