@@ -265,7 +265,7 @@ export async function createDocumentIssueRequest(db: Db, input: unknown, applica
       const { sources } = await approvalCreationChoices(tx, applicant, type);
       const original = sources.find(({ key }) => key === `${source.kind}:${source.id}`);
       if (!original) throw new SettingsError("本人が扱う入金済みの売上を選び直してください");
-      return tx.documentIssueApproval.create({
+      const request = await tx.documentIssueApproval.create({
         data: {
           ...common,
           title: original.title,
@@ -276,6 +276,14 @@ export async function createDocumentIssueRequest(db: Db, input: unknown, applica
           receiptDraft: toAuditJson(receipt),
         },
       });
+      await appendAuditLog(tx, {
+        actor: applicant.email,
+        action: "document_issue_approval.create",
+        entity: "document_issue_approval",
+        entityId: request.id,
+        after: { source, receipt },
+      });
+      return request;
     }
     const options = { actor: applicant.email };
     let invoice;
@@ -335,10 +343,19 @@ export async function saveDocumentIssueRequest(
       });
     }
     const receipt = receiptIssueSchema.parse(values);
-    return tx.documentIssueApproval.update({
+    const request = await tx.documentIssueApproval.update({
       where: { id },
       data: { issueDate: toDbDate(receipt.issueDate), receiptDraft: toAuditJson(receipt) },
     });
+    await appendAuditLog(tx, {
+      actor: applicant.email,
+      action: "document_issue_approval.update",
+      entity: "document_issue_approval",
+      entityId: id,
+      before: row.receiptDraft,
+      after: receipt,
+    });
+    return request;
   });
 }
 

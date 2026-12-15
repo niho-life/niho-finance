@@ -183,6 +183,27 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
       };
       await expect(createDocumentIssueRequest(db, payload, stranger)).rejects.toThrow("本人が扱う");
       const request = await createDocumentIssueRequest(db, payload, applicant);
+      await saveDocumentIssueRequest(
+        db,
+        request.id,
+        { issueDate: "2021-08-21", proviso: "架空の作業代" },
+        applicant,
+      );
+      const audit = await db.auditLog.findMany({
+        where: {
+          entityId: request.id,
+          action: { in: ["document_issue_approval.create", "document_issue_approval.update"] },
+        },
+      });
+      expect(audit.map(({ action }) => action).sort()).toEqual([
+        "document_issue_approval.create",
+        "document_issue_approval.update",
+      ]);
+      expect(
+        audit.find(({ action }) => action === "document_issue_approval.update")?.after,
+      ).toMatchObject({
+        proviso: "架空の作業代",
+      });
       await submitDocumentIssueRequest(db, request.id, applicant);
       await expect(issueSaleReceipt(db, entry.id, payload.values, { actor })).rejects.toThrow(
         "承認の申請",
