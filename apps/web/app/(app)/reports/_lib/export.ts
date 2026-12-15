@@ -208,6 +208,7 @@ async function outputOf(
       };
     }
     case "cashflow": {
+      if (params.budget) return null;
       if (params.cashPlan) {
         const [plan, user] = await Promise.all([loadPlan(), currentUser()]);
         const readOnly = user.state === "unregistered" || user.role === "viewer";

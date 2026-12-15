@@ -15,6 +15,7 @@ import {
   loadEvidenceCorrespondence,
   findLinkCandidates,
   getDocumentDetail,
+  getDocumentSplitContext,
   evidenceRetention,
   listDocumentRetentionYears,
   listPartners,
@@ -194,8 +195,38 @@ function Bands({ detail }: { detail: DocumentDetail }) {
 export default async function DocumentDetailPage({ params }: PageProps<"/documents/[id]">) {
   const { id } = await params;
   const prisma = await db();
-  const detail = await getDocumentDetail(prisma, id);
+  const [detail, split] = await Promise.all([
+    getDocumentDetail(prisma, id),
+    getDocumentSplitContext(prisma, id),
+  ]);
   if (!detail) notFound();
+  if (split?.splitChildren.length)
+    return (
+      <>
+        <PageHeader
+          title={detail.originalName ?? DOCUMENT_KIND_LABELS[detail.kind]}
+          back={{ href: "/books?tab=evidence", label: "証憑" }}
+        />
+        <p className="mb-3 text-[13px] text-muted">分割した証憑の元のファイルです。</p>
+        <ul className="mb-4 flex flex-wrap gap-2">
+          {split.splitChildren.map((child) => (
+            <li key={child.id}>
+              <ButtonLink href={`/books/evidence/${child.id}`} size="sm">
+                {child.originalName ?? "分けた証憑を開く"}
+              </ButtonLink>
+            </li>
+          ))}
+        </ul>
+        <DocumentPreview
+          id={detail.id}
+          mime={detail.mime}
+          title={detail.originalName ?? "原本"}
+          byteSize={detail.byteSize}
+          sha256={detail.sha256}
+          readModel={null}
+        />
+      </>
+    );
   const voided = detail.status === "voided";
   const [proposal, readingStates, emailDetails, correspondence, retentionYears, paymentRequest] =
     await Promise.all([
@@ -437,6 +468,11 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
                   この証憑から取引を登録
                 </ButtonLink>
               ) : null}
+              {split?.canSplit ? (
+                <ButtonLink href={`/books/evidence/${id}/split`} size="sm">
+                  分ける
+                </ButtonLink>
+              ) : null}
               <ReplaceDocumentButton documentId={detail.id} title={title} />
               <VoidDocumentButton documentId={detail.id} title={title} />
             </>
@@ -459,6 +495,17 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
         </p>
       ) : null}
       <Bands detail={detail} />
+      {split?.splitParent ? (
+        <p className="mb-3 text-[13px] text-muted">
+          分割元{" "}
+          <Link
+            href={`/books/evidence/${split.splitParent.id}`}
+            className="font-bold underline underline-offset-4"
+          >
+            {split.splitParent.originalName ?? "元の証憑を開く"}
+          </Link>
+        </p>
+      ) : null}
       {!isEmailOriginal && (readingState === "queued" || readingState === "reading") ? (
         <ReadingProgress state={readingState} />
       ) : !isEmailOriginal && readingState === "failed" && !proposal ? (

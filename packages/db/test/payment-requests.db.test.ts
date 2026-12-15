@@ -7,6 +7,7 @@ import {
   newId,
   registerDocument,
   registerPayable,
+  replaceDocument,
   savePaymentRequest,
   transitionPaymentRequest,
   type ExpenseReportActor,
@@ -77,6 +78,25 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             description: "架空の仕入",
           };
           await savePaymentRequest(tx, request, input, requester, true);
+          const replacement = (
+            await replaceDocument(
+              tx,
+              {
+                id: documentId,
+                reason: "架空の再発行",
+                replacement: {
+                  storageKey: `documents/2026/12/${newId()}.pdf`,
+                  sha256: randomBytes(32).toString("hex"),
+                  mime: "application/pdf",
+                  byteSize: 2500,
+                  originalName: "架空の再発行.pdf",
+                  source: "upload",
+                },
+              },
+              actor,
+            )
+          ).document.id;
+          expect((await getPaymentRequest(tx, request, requester))?.documentId).toBe(replacement);
           const actions = await loadActionCenter(tx, invoiceDate, {
             expenseApprovalActorId: owner.id,
           });
@@ -103,6 +123,14 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             status: "payable",
             amount: 11_000n,
             invoiceNumber: "F001",
+          });
+          const numberAudits = await tx.auditLog.findMany({
+            where: { entity: "document", entityId: replacement, action: "document.update" },
+            select: { before: true, after: true },
+          });
+          expect(numberAudits).toContainEqual({
+            before: { evidenceNumber: null },
+            after: { evidenceNumber: "F001" },
           });
           const posted = await registerPayable(tx, direct, { ...actor, invoiceNumber: "F002" });
           const lines = (entryId: string) =>

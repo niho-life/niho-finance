@@ -7,11 +7,12 @@ export function CashflowViewTabs({
   view,
 }: {
   period: ReportPeriod;
-  view: "actual" | "plan";
+  view: "actual" | "plan" | "budget";
 }) {
   const tabs = [
     { value: "actual", label: "実績と予定" },
     { value: "plan", label: "計画" },
+    { value: "budget", label: "予実" },
   ] as const;
   return (
     <nav aria-label="資金繰りの見方" className="mb-4 flex flex-wrap gap-1 border-b border-border">

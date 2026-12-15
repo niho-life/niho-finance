@@ -359,6 +359,7 @@ describe.skipIf(!hasTestDatabase)("recurring items", () => {
 
     it("gives no deadlines (not connected) while the calendar has no row", async () => {
       const inputs = await rolledBack(prisma, async (tx) => {
+        await tx.feeWithholdingPayment.deleteMany();
         await tx.calendarItem.deleteMany();
         return loadCashflowInputs(tx, window);
       });
@@ -369,6 +370,7 @@ describe.skipIf(!hasTestDatabase)("recurring items", () => {
       let corporateTax = 0n;
       const deadlines = await rolledBack(prisma, async (tx) => {
         // Other files (payroll) leave deadlines behind: start from an empty calendar.
+        await tx.feeWithholdingPayment.deleteMany();
         await tx.calendarItem.deleteMany();
         const add = (
           title: string,
