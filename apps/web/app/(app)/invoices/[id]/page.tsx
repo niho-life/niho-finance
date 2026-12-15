@@ -569,7 +569,9 @@ export default async function InvoiceDetailPage({
               : "本人の画面から発行を申請する下書きです"}
         </p>
       ) : null}
-      {detail.status === "issued" && !detail.sentAt && (!unresolved || schedule) ? (
+      {(detail.status === "issued" || (detail.status === "paid" && schedule)) &&
+      !detail.sentAt &&
+      (!unresolved || schedule) ? (
         <ScheduleControls
           id={id}
           schedule={schedule}

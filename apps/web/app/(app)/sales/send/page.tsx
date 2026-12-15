@@ -165,7 +165,7 @@ ${detail.issuer.name}`,
             ? ({ status: "processing" } as const)
             : detail.sentAt
               ? ({ status: "already_sent" } as const)
-              : detail.status !== "issued"
+              : detail.status !== "issued" && !(detail.status === "paid" && reviewSchedule(id))
                 ? ({ status: "unavailable" } as const)
                 : null;
         rows.push({
