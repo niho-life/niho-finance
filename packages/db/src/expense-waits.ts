@@ -535,10 +535,14 @@ export async function registerExpenseWaitFromStatement(
     }
     const formData = wait.formData as Prisma.JsonObject;
     expenseEntrySchema.parse(formData);
+    const assetDecision = expenseAssetDecisionSchema.optional().parse(formData.assetDecision);
     const entryInput = {
       ...formData,
       type: "expense",
-      entryDate: fromDbDate(line.txnDate),
+      entryDate:
+        assetDecision && assetDecision.kind !== "keep"
+          ? fromDbDate(wait.spentOn)
+          : fromDbDate(line.txnDate),
       counterpart: `wallet:${wait.walletId}`,
       timing: "settled" as const,
       dueDate: "",
