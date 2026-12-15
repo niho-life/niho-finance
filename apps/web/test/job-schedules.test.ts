@@ -24,6 +24,7 @@ describe("job deployment inventory", () => {
 
     const jobNames: string[] = [];
     for (const [route, trigger, name, schedule, ...extra] of inventory) {
+      if (!route || !trigger || !name || !schedule) throw new Error("Incomplete job inventory row");
       expect(extra).toHaveLength(0);
       if (trigger === "manual" || trigger === "task") {
         expect([name, schedule]).toEqual(["-", "-"]);
@@ -37,12 +38,17 @@ describe("job deployment inventory", () => {
         .split("\n")
         .filter((line) => line.split("|")[2]?.trim() === "`/api/jobs/" + route + "`");
       expect(documented).toHaveLength(1);
-      expect(documented[0].split("|")[1].trim()).toBe("`" + (name === "-" ? route : name) + "`");
+      const [documentedRow] = documented;
+      if (!documentedRow) throw new Error("Missing job inventory documentation");
+      expect(documentedRow.split("|")[1]?.trim()).toBe("`" + (name === "-" ? route : name) + "`");
     }
     expect(jobNames).toEqual([...new Set(jobNames)]);
   });
 
-  const mandatory = inventory.filter((row) => row[1] === "scheduler").map((row) => row[2]);
+  const mandatory = inventory
+    .filter((row) => row[1] === "scheduler")
+    .map((row) => row[2])
+    .filter((name): name is string => name !== undefined);
   const evidence = "niho-finance-evidence-mail";
 
   function checkJobs(jobs: string[], evidenceMailUrl = "") {
