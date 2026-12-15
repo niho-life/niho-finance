@@ -65,6 +65,8 @@ describe("源泉所得税の納付書", () => {
       special: true,
     });
     expect(withholdingSlipPeriod("2028-13")).toBeNull();
+    expect(withholdingSlipPeriod("0000-H1")).toBeNull();
+    expect(withholdingSlipPeriod("9999-12")).toBeNull();
     const rows = summarizeWithholdingPayments(
       [
         { ...source, paidOn: "2028-01-25" },

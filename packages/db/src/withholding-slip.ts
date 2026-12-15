@@ -1,11 +1,15 @@
-import { FEE_WITHHOLDING_CALENDAR_PREFIX, PAYABLE_ACCOUNT_CODE } from "@niho-finance/ledger";
+import {
+  FEE_WITHHOLDING_CALENDAR_PREFIX,
+  PAYABLE_ACCOUNT_CODE,
+  lastDayOfMonth,
+} from "@niho-finance/ledger";
 import {
   PAYROLL_RULE_KEY_PREFIX,
   summarizeWithholdingPayments,
   withholdingSlipPeriod,
   withholdingSlipTotals,
   withholdingSlot,
-  yearMonthOf,
+  yearMonthParts,
   type WithholdingSlipPayment,
 } from "@niho-finance/payroll";
 import type { Db } from "./audit";
@@ -17,10 +21,12 @@ const withholdingPrefix = PAYROLL_RULE_KEY_PREFIX + "withholding.";
 
 export async function loadWithholdingSlipValues(db: Db, value: string) {
   const period = withholdingSlipPeriod(value);
-  if (!period || Number(period.from.slice(0, 4)) < 2000) return null;
+  if (!period) return null;
   const { from, to, special } = period;
   const monthRange = { gte: from, lte: to };
   const first = toDbDate(`${from}-01`);
+  const end = yearMonthParts(to);
+  const last = toDbDate(lastDayOfMonth(end.year, end.month));
   const [monthly, bonuses, retirees, fees, settlements, schedule] = await Promise.all([
     db.payrollRun.findMany({ where: { payMonth: monthRange, withholdingSpecialDue: special } }),
     db.payrollBonusRun.findMany({
@@ -28,7 +34,7 @@ export async function loadWithholdingSlipValues(db: Db, value: string) {
     }),
     db.retirementPayment.findMany({
       where: {
-        paidOn: { gte: first },
+        paidOn: { gte: first, lte: last },
         withholdingSpecialDue: special,
         journalEntry: { status: "posted" },
       },
@@ -105,15 +111,13 @@ export async function loadWithholdingSlipValues(db: Db, value: string) {
           tax: item.result.incomeTax,
         }));
     }),
-    ...retirees
-      .filter((row) => yearMonthOf(fromDbDate(row.paidOn)) <= to)
-      .map((row) => ({
-        kind: "retirement" as const,
-        recipient: row.employeeId,
-        paidOn: fromDbDate(row.paidOn),
-        pay: row.amount,
-        tax: row.incomeTax,
-      })),
+    ...retirees.map((row) => ({
+      kind: "retirement" as const,
+      recipient: row.employeeId,
+      paidOn: fromDbDate(row.paidOn),
+      pay: row.amount,
+      tax: row.incomeTax,
+    })),
   ];
   const judicial: WithholdingSlipPayment[] = [];
   for (const fee of fees) {

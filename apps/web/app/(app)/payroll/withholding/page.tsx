@@ -7,7 +7,7 @@ import {
 import { displayDate } from "@niho-finance/ledger";
 import {
   WITHHOLDING_SLIP_LABELS,
-  parseYearMonth,
+  withholdingSlipPeriod,
   withholdingSlot,
   yearMonthOf,
   yearMonthLabel,
@@ -87,10 +87,8 @@ export default async function WithholdingSlipPage({
     orderBy: { payMonth: "desc" },
     select: { paymentDate: true, withholdingSpecialDue: true },
   });
-  const month =
-    typeof query.month === "string" && /^\d{4}-(0[1-9]|1[012])$/.test(query.month)
-      ? parseYearMonth(query.month)
-      : null;
+  const selected = typeof query.month === "string" ? withholdingSlipPeriod(query.month) : null;
+  const month = selected && !selected.special ? selected.from : null;
   const fallback = yearMonthOf(recent ? fromDbDate(recent.paymentDate) : todayInJapan());
   const defaultPeriod =
     withholdingSlipValueFromRuleKey(

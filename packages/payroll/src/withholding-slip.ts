@@ -12,11 +12,11 @@ export const WITHHOLDING_SLIP_LABELS = {
 export type WithholdingSlipKind = keyof typeof WITHHOLDING_SLIP_LABELS;
 
 export function withholdingSlipPeriod(value: string) {
-  if (/^\d{4}-H[12]$/.test(value)) {
+  if (!/^[2-9]\d{3}-(H[12]|0[1-9]|1[012])$/.test(value) || value.startsWith("9999-")) return null;
+  if (value.includes("-H")) {
     const from = parseYearMonth(value.slice(0, 4) + (value.endsWith("1") ? "-01" : "-07"));
     return { value, from, to: shiftYearMonth(from, 5), special: true };
   }
-  if (!/^\d{4}-(0[1-9]|1[012])$/.test(value)) return null;
   const month = parseYearMonth(value);
   return { value, from: month, to: month, special: false };
 }
