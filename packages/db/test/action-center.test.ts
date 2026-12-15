@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { matchActionEvidence } from "../src/action-center";
+import { expenseEvidenceDetails } from "../src/document-expenses";
+import { documentsShareRecordedTransaction, type ReadingProposal } from "../src/reading";
 
 const line = { id: "a", date: "2026-12-10", amount: -3_300n, partner: "架空 Ａ商店" } as const;
 const receipt = {
@@ -43,5 +45,86 @@ describe("要対応の明細と証憑の組み合わせ", () => {
     expect(
       matchActionEvidence([line, { ...line, id: "b", date: "2026-12-14" }], [receipt]).pairs.size,
     ).toBe(0);
+  });
+
+  it("offers foreign documents by date without auto-confirming or reusing the foreign amount as yen", () => {
+    const foreign = {
+      ...receipt,
+      amount: null,
+      foreignAmount: { currency: "USD", amount: "12.340" },
+    };
+    const result = matchActionEvidence([{ ...line, walletKind: "card" }], [foreign]);
+    expect(result.pairs.size).toBe(0);
+    expect(result.candidates.get("a")).toEqual([
+      expect.objectContaining({
+        id: "receipt",
+        amount: null,
+        foreignAmount: { currency: "USD", amount: "12.340" },
+      }),
+    ]);
+    expect(matchActionEvidence([{ ...line, walletKind: "bank" }], [foreign]).candidates.size).toBe(
+      0,
+    );
+  });
+
+  it("excludes duplicates only for an explicitly shared transaction link", () => {
+    const entry = (id: string) => ({
+      journalEntryId: id,
+      walletTransactionId: null,
+      invoiceId: null,
+    });
+    expect(documentsShareRecordedTransaction([entry("same")], [entry("same")])).toBe(true);
+    expect(documentsShareRecordedTransaction([entry("first")], [entry("second")])).toBe(false);
+    expect(documentsShareRecordedTransaction([], [])).toBe(false);
+  });
+
+  it("uses safe unsaved proposals without replacing values already confirmed by the owner", () => {
+    const proposal = {
+      status: "proposed",
+      rows: [
+        { field: "txnDate", proposed: "2026-12-01", defaultChecked: true },
+        { field: "amount", proposed: "1234", defaultChecked: true },
+        {
+          field: "partner",
+          proposed: "読取先",
+          proposedLabel: "読取先",
+          partnerMatch: null,
+          defaultChecked: true,
+        },
+      ],
+      rates: [{ estimatedTaxCategory: "purchase_10_ni" }],
+    } as unknown as ReadingProposal;
+    const empty = {
+      txnDate: null,
+      amount: null,
+      partnerId: null,
+      partnerName: null,
+      displayPartnerName: null,
+      invoiceRegistrationNumber: null,
+      note: null,
+    } as const;
+    expect(expenseEvidenceDetails(empty, proposal)).toMatchObject({
+      date: "2026-12-01",
+      amount: 1_234n,
+      partner: { kind: "candidate", name: "読取先" },
+      taxCategoryCode: "purchase_10_ni",
+      registrationNumberPresent: false,
+    });
+    expect(
+      expenseEvidenceDetails(
+        {
+          ...empty,
+          txnDate: "2026-12-02",
+          amount: 2_000n,
+          partnerName: "確定先",
+          displayPartnerName: "確定先",
+        },
+        proposal,
+      ),
+    ).toMatchObject({
+      date: "2026-12-02",
+      amount: 2_000n,
+      partner: { kind: "candidate", name: "確定先" },
+    });
   });
 });

@@ -50,6 +50,8 @@ export interface Reading {
   currency: string;
   /** The amount paid, tax included. */
   totalAmount: Money | null;
+  /** A non-JPY total as decimal text. Never used as yen. */
+  foreignAmount: string | null;
   rates: ReadingRate[];
   description: string | null;
 }
@@ -101,8 +103,8 @@ export const READING_JSON_SCHEMA = {
     },
     currency: { type: "string", description: "ISO 4217 の通貨コード（JPY など）" },
     totalAmount: {
-      ...nullable({ type: "integer" }),
-      description: "支払う合計（税込）",
+      anyOf: [{ type: "integer" }, { type: "string" }, { type: "null" }],
+      description: "支払う合計（税込）。円は整数、外貨は小数を失わない10進文字列",
     },
     rates: {
       type: "array",
@@ -155,7 +157,7 @@ const rawReadingSchema = z.object({
   registrationNumber: z.string().nullable(),
   transactionDate: z.string().nullable(),
   currency: z.string(),
-  totalAmount: yenSchema.nullable(),
+  totalAmount: z.union([z.number(), z.string()]).nullable(),
   rates: z.array(rawRateSchema),
   description: z.string().nullable(),
 });
@@ -208,6 +210,28 @@ export function parseReading(raw: unknown): Reading {
   const transactionDate =
     dateAsPrinted !== null && isCalendarDate(dateAsPrinted) ? dateAsPrinted : null;
 
+  const currency = normalizeCurrency(value.currency);
+  let totalAmount: Money | null = null;
+  let foreignAmount: string | null = null;
+  if (value.totalAmount !== null) {
+    if (currency === "JPY") {
+      const parsed = yenSchema.safeParse(value.totalAmount);
+      if (!parsed.success) throw new ReaderError("invalid_output");
+      totalAmount = parsed.data;
+    } else if (
+      typeof value.totalAmount === "string" &&
+      /^(0|[1-9]\d*)(\.\d+)?$/.test(value.totalAmount)
+    ) {
+      foreignAmount = value.totalAmount;
+    } else if (typeof value.totalAmount === "number" && Number.isSafeInteger(value.totalAmount)) {
+      if (value.totalAmount < 0) throw new ReaderError("invalid_output");
+      // Compatibility with readings made before foreign totals were emitted as strings.
+      foreignAmount = String(value.totalAmount);
+    } else {
+      throw new ReaderError("invalid_output");
+    }
+  }
+
   return {
     documentType: value.documentType,
     legible: value.legible,
@@ -216,8 +240,9 @@ export function parseReading(raw: unknown): Reading {
     registrationNumberAsPrinted: registrationAsPrinted,
     transactionDate,
     transactionDateAsPrinted: dateAsPrinted,
-    currency: normalizeCurrency(value.currency),
-    totalAmount: value.totalAmount,
+    currency,
+    totalAmount,
+    foreignAmount,
     rates: value.rates.map((rate) => ({ ...rate, inclusiveAmount: inclusiveAmountOf(rate) })),
     description: cleanText(value.description, DESCRIPTION_MAX_LENGTH),
   };
@@ -243,6 +268,7 @@ export interface StoredReading {
   transactionDateAsPrinted: string | null;
   currency: string;
   totalAmount: string | null;
+  foreignAmount?: string | null;
   rates: StoredReadingRate[];
   description: string | null;
 }
@@ -258,6 +284,7 @@ export function toStoredReading(reading: Reading): StoredReading {
     transactionDateAsPrinted: reading.transactionDateAsPrinted,
     currency: reading.currency,
     totalAmount: reading.totalAmount === null ? null : reading.totalAmount.toString(),
+    foreignAmount: reading.foreignAmount,
     rates: reading.rates.map((rate) => ({
       ratePercent: rate.ratePercent,
       amount: rate.amount.toString(),
@@ -287,6 +314,12 @@ const storedReadingSchema = z.object({
   transactionDateAsPrinted: z.string().nullable(),
   currency: z.string(),
   totalAmount: storedYenSchema.nullable(),
+  foreignAmount: z
+    .string()
+    .regex(/^(0|[1-9]\d*)(\.\d+)?$/)
+    .nullable()
+    .optional()
+    .default(null),
   rates: z.array(
     z.object({
       ratePercent: z.union([z.literal(10), z.literal(8), z.literal(0)]),
@@ -302,5 +335,14 @@ const storedReadingSchema = z.object({
 /** Back from JSON; `null` when the value is not a stored reading (old or broken). */
 export function fromStoredReading(json: unknown): Reading | null {
   const parsed = storedReadingSchema.safeParse(json);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const reading = parsed.data;
+  if (reading.currency !== "JPY") {
+    return {
+      ...reading,
+      foreignAmount: reading.foreignAmount ?? reading.totalAmount?.toString() ?? null,
+      totalAmount: null,
+    };
+  }
+  return reading;
 }

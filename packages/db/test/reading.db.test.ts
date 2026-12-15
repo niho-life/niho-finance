@@ -23,6 +23,7 @@ import {
   finishDocumentReading,
   queueDocumentReading,
   countUnreadInboxDocuments,
+  documentsShareRecordedTransaction,
   findReadingDuplicates,
   getDocumentReading,
   listUnreadInboxDocuments,
@@ -43,6 +44,7 @@ import {
 import { hasTestDatabase } from "./support/database";
 import { fictionalCorporateNumber, rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
+import { createFiscalYear } from "./support/refs";
 
 const actor = "tester@example.com";
 const TODAY: CalendarDate = "2026-10-28";
@@ -251,6 +253,15 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
         issuerName: issuer,
         transactionDate: "2026-10-05",
         totalAmount: String(total),
+      });
+      expect(await buildReadingProposal(prisma, document.id)).toMatchObject({
+        registrationStatus: "not_registered",
+        rates: [
+          expect.objectContaining({
+            estimatedTaxCategory: "purchase_10_ni",
+            deductiblePercent: 70,
+          }),
+        ],
       });
       expect(await actionsOf(document.id)).toEqual(["document.create", "document.read"]);
       const audit = await prisma.auditLog.findFirstOrThrow({
@@ -471,6 +482,25 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
       expect(await actionsOf(other.id)).toEqual(["document.create"]);
     });
 
+    it("keeps a fractional foreign total as display-only text and never proposes yen", async () => {
+      const document = await register();
+      const raw = answer({
+        issuerName: `架空外貨${suffix}`,
+        totalAmount: null,
+        currency: "USD",
+        rates: [],
+      });
+      raw.totalAmount = "12.340";
+      const result = await read(document.id, answering(raw));
+      expect(result.issues.map((issue) => issue.code)).toEqual(["currency"]);
+      const proposal = await buildReadingProposal(prisma, document.id);
+      expect(proposal?.foreignAmount).toEqual({ currency: "USD", amount: "12.340" });
+      expect(rowOf(proposal, "amount")).toMatchObject({ proposed: null, selectable: false });
+      expect(await loadReadingStates(prisma, [document.id])).toEqual(
+        new Map([[document.id, "proposed"]]),
+      );
+    });
+
     it("looks up the number at the registry as of the transaction date", async () => {
       const registry = spyLookup(createFixtureNtaLookup(FIXTURE_NTA_REGISTRATIONS));
 
@@ -515,7 +545,7 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
         defaultChecked: true,
       });
       expect(await loadReadingStates(prisma, [expired.id])).toEqual(
-        new Map([[expired.id, "needs_review"]]),
+        new Map([[expired.id, "proposed"]]),
       );
 
       // Not published at all.
@@ -595,6 +625,39 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
         registry: null,
         registryError: "国税庁の公表サイトに接続できませんでした",
       });
+    });
+
+    it("omits input-tax guidance and estimates in an exempt fiscal period", async () => {
+      await createFiscalYear(prisma, {
+        no: 176,
+        startDate: "2095-04-01",
+        endDate: "2096-03-31",
+      });
+      const document = await register();
+      const result = await performDocumentReading(
+        prisma,
+        {
+          ...deps(
+            answering(
+              answer({
+                issuerName: `架空免税期${suffix}`,
+                registrationNumber: "T12345",
+                transactionDate: "2095-05-10",
+                totalAmount: uniqueTotal(),
+                rates: [],
+              }),
+            ),
+          ),
+          today: "2095-05-10",
+        },
+        { documentId: document.id },
+        { actor },
+      );
+      expect(result.issues).toEqual([]);
+      expect(await buildReadingProposal(prisma, document.id)).toMatchObject({ rates: [] });
+      expect(await loadReadingStates(prisma, [document.id])).toEqual(
+        new Map([[document.id, "proposed"]]),
+      );
     });
   });
 
@@ -812,6 +875,9 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
       expect((await getDocumentReading(prisma, document.id))?.issues.map((i) => i.code)).toEqual([
         "rates_missing",
       ]);
+      expect(await loadReadingStates(prisma, [document.id])).toEqual(
+        new Map([[document.id, "proposed"]]),
+      );
       await voidDocument(prisma, { id: document.id, reason: "撮り直し" }, { actor });
 
       const proposal = await buildReadingProposal(prisma, document.id);
@@ -835,6 +901,22 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
   });
 
   describe("partner matching and duplicates", () => {
+    it("excludes only documents explicitly linked to the same recorded transaction", () => {
+      expect(
+        documentsShareRecordedTransaction(
+          [{ journalEntryId: "entry-1", walletTransactionId: null, invoiceId: null }],
+          [{ journalEntryId: "entry-1", walletTransactionId: null, invoiceId: null }],
+        ),
+      ).toBe(true);
+      expect(
+        documentsShareRecordedTransaction(
+          [{ journalEntryId: "entry-1", walletTransactionId: null, invoiceId: null }],
+          [{ journalEntryId: "entry-2", walletTransactionId: null, invoiceId: null }],
+        ),
+      ).toBe(false);
+      expect(documentsShareRecordedTransaction([], [])).toBe(false);
+    });
+
     it("matches by registration number, then by name, else proposes the issuer's name", async () => {
       const inactive = await prisma.partner.create({
         data: { id: newId(), name: `架空休止${suffix}`, kind: "vendor", isActive: false },

@@ -15,6 +15,7 @@ import {
   isCalendarDate,
   isReservedAccount,
   LedgerValidationError,
+  payableTaxCategoryCode,
   parseYenInput,
   SIMPLE_DETAIL_LIMIT,
   splitTaxInclusive,
@@ -308,13 +309,17 @@ export function SimpleEntryForm({
       account?.defaultSegmentId,
       wallet?.defaultSegmentId,
     ].find((segmentId) => Boolean(segmentId && lookups.segmentIds.has(segmentId)));
+    const taxCategoryCode =
+      (exempt && !waitResolution) || !edited.taxCategoryCode
+        ? (tax ?? draft.taxCategoryCode)
+        : draft.taxCategoryCode;
     return {
       ...draft,
       accountId,
       taxCategoryCode:
-        (exempt && !waitResolution) || !edited.taxCategoryCode
-          ? (tax ?? draft.taxCategoryCode)
-          : draft.taxCategoryCode,
+        type === "expense" && initial?.registrationNumberPresent === false
+          ? payableTaxCategoryCode(taxCategoryCode, false)
+          : taxCategoryCode,
       segmentId: edited.segmentId ? draft.segmentId : (segment ?? ""),
     };
   }
@@ -462,12 +467,18 @@ export function SimpleEntryForm({
       descriptionTruncated: evidence.description !== null && evidence.description.length > 200,
     });
     const amount = evidence.amount === null ? null : BigInt(evidence.amount);
-    change({
-      ...(evidence.txnDate && !waitResolution ? { entryDate: evidence.txnDate } : {}),
-      ...(amount !== null && amount > 0n ? { amount: formatYenInput(amount) } : {}),
-      partnerId,
-      ...(evidence.description ? { description: evidence.description.slice(0, 200) } : {}),
-    });
+    change(
+      {
+        ...(evidence.txnDate && !waitResolution ? { entryDate: evidence.txnDate } : {}),
+        ...(amount !== null && amount > 0n ? { amount: formatYenInput(amount) } : {}),
+        partnerId,
+        ...(evidence.description ? { description: evidence.description.slice(0, 200) } : {}),
+        ...(evidence.registrationNumberPresent === false
+          ? { taxCategoryCode: payableTaxCategoryCode(draft.taxCategoryCode, false) }
+          : {}),
+      },
+      evidence.registrationNumberPresent === false ? "taxCategoryCode" : undefined,
+    );
     if (evidence.txnDate) setDateChanged(true);
   }
 

@@ -441,7 +441,12 @@ export function ActionList({
                       />
                     </span>
                     <span>
-                      <span className="num lg:block">{date ? shortDate(date, thisYear) : "—"}</span>
+                      <span
+                        className={`num lg:block ${item.estimated?.date ? "border-b border-dotted border-current" : ""}`}
+                        title={item.estimated?.date ? "読み取りの推定" : undefined}
+                      >
+                        {date ? shortDate(date, thisYear) : "—"}
+                      </span>
                       <span className="ml-1 lg:ml-0">{kind}</span>
                     </span>
                   </div>
@@ -455,7 +460,14 @@ export function ActionList({
                       </span>
                       {dueText ? <span>{dueText}</span> : null}
                       {item.partner && item.partner !== item.title ? (
-                        <span>{item.partner}</span>
+                        <span
+                          className={
+                            item.estimated?.partner ? "border-b border-dotted border-current" : ""
+                          }
+                          title={item.estimated?.partner ? "読み取りの推定" : undefined}
+                        >
+                          {item.partner}
+                        </span>
                       ) : null}
                       {item.detail ? <span>{item.detail}</span> : null}
                     </div>
@@ -473,9 +485,14 @@ export function ActionList({
                   </div>
                 </div>
                 <span
-                  className={`num self-start text-right text-[14px] font-semibold lg:self-auto ${amount === null ? "text-muted" : ""}`}
+                  className={`num self-start text-right text-[14px] font-semibold lg:self-auto ${amount === null && !item.foreignAmount ? "text-muted" : ""} ${item.estimated?.amount ? "border-b border-dotted border-current" : ""}`}
+                  title={item.estimated?.amount ? "読み取りの推定" : undefined}
                 >
-                  {amount === null ? "—" : signedAmount(amount)}
+                  {amount !== null
+                    ? signedAmount(amount)
+                    : item.foreignAmount
+                      ? `${item.foreignAmount.currency} ${item.foreignAmount.amount}`
+                      : "—"}
                 </span>
                 <div className="flex min-w-0 flex-wrap items-center gap-1">
                   {row && draft && lookups

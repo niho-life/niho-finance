@@ -69,6 +69,23 @@ export interface ReadingValidationContext {
   duplicates?: readonly { documentId: string; label: string }[];
   /** `undefined`: not looked up; `null`: looked up and not found. */
   registry?: ReadingRegistry | null;
+  /** False in a consumption-tax-exempt fiscal period. */
+  taxCreditApplicable?: boolean;
+}
+
+const ADVISORY_ISSUE_CODES: ReadonlySet<ReadingIssueCode> = new Set([
+  "currency",
+  "rates_missing",
+  "rate_tax",
+  "registration_format",
+  "registration_check_digit",
+  "registration_not_found",
+  "registration_inactive",
+]);
+
+/** Whether this issue must stop recording until the owner checks it. */
+export function isBlockingReadingIssue(issue: Pick<ReadingIssue, "code">): boolean {
+  return !ADVISORY_ISSUE_CODES.has(issue.code);
 }
 
 /** Totals above this are taken as a misreading (1 億円). */
@@ -99,7 +116,7 @@ function inactiveDetail(registry: ReadingRegistry, date: CalendarDate | null): s
   return registeredOn === null ? "" : `（登録 ${displayDate(registeredOn)}）`;
 }
 
-function amountIssues(reading: Reading): ReadingIssue[] {
+function amountIssues(reading: Reading, taxCreditApplicable: boolean): ReadingIssue[] {
   const issues: ReadingIssue[] = [];
   const total = reading.totalAmount;
   if (total === null) {
@@ -117,7 +134,7 @@ function amountIssues(reading: Reading): ReadingIssue[] {
       message: "合計が 0 円か、1 億円を超えています",
     });
   }
-  if (total !== null && reading.rates.length === 0) {
+  if (taxCreditApplicable && total !== null && reading.rates.length === 0) {
     issues.push({
       code: "rates_missing",
       severity: "warning",
@@ -137,6 +154,7 @@ function amountIssues(reading: Reading): ReadingIssue[] {
     }
   }
   for (const rate of reading.rates) {
+    if (!taxCreditApplicable) break;
     if (rate.taxAmount === null) continue;
     const computed = rate.taxIncluded
       ? inclusiveTaxAmount(rate.amount, rate.ratePercent)
@@ -223,7 +241,7 @@ export function validateReading(
       code: "currency",
       severity: "warning",
       field: "currency",
-      message: `円以外の通貨です（${reading.currency}）。金額は円にして入れてください`,
+      message: `円以外の通貨です（${reading.currency}）。円額はカード明細と照合してください`,
     });
   }
 
@@ -252,8 +270,9 @@ export function validateReading(
   }
 
   // Amounts in another currency are not proposed, so their checks would only add noise.
-  if (yenAmounts) issues.push(...amountIssues(reading));
-  issues.push(...registrationIssues(reading, context.registry));
+  const taxCreditApplicable = context.taxCreditApplicable !== false;
+  if (yenAmounts) issues.push(...amountIssues(reading, taxCreditApplicable));
+  if (taxCreditApplicable) issues.push(...registrationIssues(reading, context.registry));
 
   const duplicates = context.duplicates ?? [];
   if (duplicates.length > 0) {

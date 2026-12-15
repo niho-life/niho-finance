@@ -68,6 +68,25 @@ export function EvidencePreview({ evidence }: { evidence: ExpenseEvidenceSelecti
         </a>
         <span className="text-muted">{format}</span>
       </div>
+      {evidence.foreignAmount ? (
+        <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
+          外貨の合計:{" "}
+          <span className="num">
+            {evidence.foreignAmount.currency} {evidence.foreignAmount.amount}
+          </span>
+          。円額はカード明細を選んで確認してください。
+        </p>
+      ) : null}
+      {evidence.readingIssues?.length ? (
+        <div className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
+          <p className="font-bold">読み取りの指摘</p>
+          <ul className="mt-1 list-disc pl-5">
+            {evidence.readingIssues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </section>
   );
 }
