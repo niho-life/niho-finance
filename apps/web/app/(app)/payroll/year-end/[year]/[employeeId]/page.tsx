@@ -1,10 +1,19 @@
-import { previewYearEnd, SettingsError, type YearEndPreview } from "@niho-finance/db";
+import {
+  listYearEndSubmissions,
+  loadYearEnd,
+  previewYearEnd,
+  reviewYearEndSubmission,
+  SettingsError,
+  type YearEndPreview,
+} from "@niho-finance/db";
 import { PayrollTableMissingError } from "@niho-finance/payroll";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
+import { actor } from "@/lib/actor";
+import { YearEndReviewControls } from "../../intake-controls";
 import { TABLE_MISSING_HINT, TAX_COLUMN_LABELS, WORKER_KIND_LABELS } from "../../../_lib/labels";
 import {
   declarationDraftOf,
@@ -28,9 +37,18 @@ export default async function YearEndEmployeePage({
   if (!/^\d{4}$/.test(yearText)) notFound();
   const year = Number(yearText);
   const back = { href: `/payroll/year-end?year=${year}`, label: "年末調整" };
+  const prisma = await db();
+  const submission = await reviewYearEndSubmission(prisma, year, employeeId, await actor());
   let preview: YearEndPreview;
   try {
-    preview = await previewYearEnd(await db(), year, employeeId);
+    preview = await previewYearEnd(
+      prisma,
+      year,
+      employeeId,
+      submission?.status === "submitted" && submission.declaration
+        ? { declaration: submission.declaration }
+        : {},
+    );
   } catch (error) {
     if (error instanceof SettingsError) notFound();
     if (error instanceof PayrollTableMissingError) {
@@ -51,6 +69,30 @@ export default async function YearEndEmployeePage({
   const { employee } = preview;
   const ledgerHref = `/payroll/year-end/${year}/${employee.id}/ledger`;
   const saved = preview.declaration ? declarationDraftOf(preview.declaration.declaration) : null;
+  const [overview, requests] = await Promise.all([
+    loadYearEnd(prisma, year),
+    listYearEndSubmissions(prisma, year),
+  ]);
+  const accepted = new Set(
+    requests.filter(({ status }) => status === "accepted").map(({ employeeId }) => employeeId),
+  );
+  const totals = overview.rows
+    .filter((row) => accepted.has(row.employee.id) && row.result.eligible)
+    .reduce(
+      (sum, row) => {
+        sum.count += 1;
+        if (row.result.difference < 0n) {
+          sum.refunds += 1;
+          sum.refundAmount -= row.result.difference;
+        }
+        if (row.result.difference > 0n) {
+          sum.collections += 1;
+          sum.collectionAmount += row.result.difference;
+        }
+        return sum;
+      },
+      { count: 0, refunds: 0, refundAmount: 0n, collections: 0, collectionAmount: 0n },
+    );
 
   return (
     <>
@@ -66,6 +108,40 @@ export default async function YearEndEmployeePage({
           </ButtonLink>
         }
       />
+      {submission ? (
+        <section className="mb-4 space-y-3 border-y border-border py-3">
+          <h2 className="font-bold">本人の提出と証明書</h2>
+          {submission.status === "returned" && submission.returnReason ? (
+            <p className="text-sm">差戻し · {submission.returnReason}</p>
+          ) : null}
+          {submission.files.length ? (
+            <ul className="space-y-1 text-sm">
+              {submission.files.map(({ id, category }, index) => (
+                <li key={id}>
+                  <a
+                    className="underline"
+                    target="_blank"
+                    rel="noreferrer"
+                    href={`/payroll/year-end/${year}/${employeeId}/files/${id}`}
+                  >
+                    {(
+                      {
+                        life: "生命保険料",
+                        earthquake: "地震保険料",
+                        social: "社会保険料",
+                        mutual: "小規模企業共済等掛金",
+                        housing: "住宅ローン",
+                        previous: "前職の源泉徴収票",
+                      } as Record<string, string>
+                    )[category] ?? "証明書"}{" "}
+                    {index + 1} を開く
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
       <YearEndForm
         key={preview.confirmed?.id ?? "draft"}
         year={year}
@@ -77,9 +153,13 @@ export default async function YearEndEmployeePage({
         savedDraft={saved}
         initialView={toYearEndPreviewView(preview)}
         options={yearEndOptions(preview.birthDates)}
-        readOnly={preview.confirmed !== null}
+        readOnly={preview.confirmed !== null || submission?.status === "submitted"}
+        settlementSummary={totals}
         ledgerHref={ledgerHref}
       />
+      {submission?.status === "submitted" ? (
+        <YearEndReviewControls id={submission.id} revision={submission.revision} />
+      ) : null}
     </>
   );
 }

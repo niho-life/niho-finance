@@ -20,6 +20,7 @@ import { listExpenseWaits } from "./expense-waits";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listDuePayables } from "./payables";
+import { yearEndReviewActionItems } from "./year-end-self-service";
 import { payrollRevisionActionItems } from "./payroll-filings";
 import { residentTaxActionItems } from "./resident-tax";
 import { payrollDeliveryActionItems } from "./payroll-delivery";
@@ -476,6 +477,7 @@ export async function loadActionCenter(
     payrollDeliveryActionItems(db),
     residentTaxActionItems(db),
     payrollRevisionActionItems(db),
+    yearEndReviewActionItems(db),
   ]);
   const items: ActionItem[] = work.flat();
   for (const line of lines) {
@@ -891,7 +893,7 @@ export async function loadActionCenter(
         partner: report.claimant.name,
         status: "承認待ち",
         label: "申請を開く",
-        href: `/me/expenses/${report.id}`,
+        href: `/me/expenses/${report.id}?from=actions`,
       });
   }
   if (options.expenseApprovalActorId) {

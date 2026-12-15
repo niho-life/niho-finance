@@ -1885,6 +1885,7 @@ model Employee {
   allowances          EmployeeAllowance[]
   yearEndDeclarations PayrollYearEndDeclaration[]
   yearEnds            PayrollYearEnd[]
+  yearEndSubmissions  YearEndSubmission[]
   user                User?
 
   profile      EmployeeProfile?
@@ -2385,6 +2386,8 @@ model PayrollBonusRun {
   confirmedAt           DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
   confirmedBy           String   @map("confirmed_by")
 
+  yearEndSettlements PayrollYearEnd[]
+
   @@map("payroll_bonus_run")
 }
 
@@ -2396,6 +2399,58 @@ model PayrollBonusRun {
 /// 控除等・保険料控除・住宅借入金等特別控除の申告書 and 前職分. Categories, counts and income estimates only:
 /// no relative's name. Changed until the year-end adjustment is confirmed; every save is in the audit
 /// log (payroll_year_end_declaration.save).
+enum YearEndSubmissionStatus {
+  requested
+  draft
+  submitted
+  returned
+  accepted
+
+  @@map("year_end_submission_status")
+}
+
+model YearEndSubmission {
+  id           String                  @id
+  year         Int
+  employeeId   String                  @map("employee_id")
+  dueDate      DateTime                @map("due_date") @db.Date
+  status       YearEndSubmissionStatus @default(requested)
+  step         Int                     @default(0)
+  revision     Int                     @default(0)
+  encrypted    String?
+  returnStep   Int?                    @map("return_step")
+  returnReason String?                 @map("return_reason")
+  reminderAt   DateTime?               @map("reminder_at") @db.Timestamptz(6)
+  submittedAt  DateTime?               @map("submitted_at") @db.Timestamptz(6)
+  employee     Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attachments  YearEndSubmissionFile[]
+
+  @@unique([year, employeeId])
+  @@index([status, dueDate])
+  @@index([employeeId])
+  @@map("year_end_submission")
+}
+
+model YearEndSubmissionFile {
+  id           String            @id
+  submissionId String            @map("submission_id")
+  category     String
+  mime         String
+  encrypted    String
+  submission   YearEndSubmission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+
+  @@index([submissionId])
+  @@map("year_end_submission_file")
+}
+
+model YearEndSettlementSetting {
+  year            Int     @id
+  target          String
+  januaryApproved Boolean @default(false) @map("january_approved")
+
+  @@map("year_end_settlement_setting")
+}
+
 model PayrollYearEndDeclaration {
   id           String   @id
   /// 年分
@@ -2424,6 +2479,7 @@ model PayrollYearEnd {
   employeeId        String   @map("employee_id")
   /// The December pay run the settlement goes with (its payment date is the entry's date)
   settledRunId      String   @map("settled_run_id")
+  settledBonusRunId String?  @map("settled_bonus_run_id")
   /// The year-end table version used (e.g. year-end-2026)
   tableId           String   @map("table_id")
   /// Inputs (declarations, totals of the year), the totals' runs and the result, amounts as strings
@@ -2437,13 +2493,15 @@ model PayrollYearEnd {
   confirmedAt       DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
   confirmedBy       String   @map("confirmed_by")
 
-  employee        Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  settledRun      PayrollRun    @relation(fields: [settledRunId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  settlementEntry JournalEntry? @relation("PayrollYearEndSettlement", fields: [settlementEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employee        Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settledRun      PayrollRun       @relation(fields: [settledRunId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settledBonusRun PayrollBonusRun? @relation(fields: [settledBonusRunId], references: [id], onDelete: Restrict)
+  settlementEntry JournalEntry?    @relation("PayrollYearEndSettlement", fields: [settlementEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([year, employeeId])
   @@index([employeeId])
   @@index([settledRunId])
+  @@index([settledBonusRunId])
   @@map("payroll_year_end")
 }
 

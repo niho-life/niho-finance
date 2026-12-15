@@ -1,0 +1,181 @@
+import {
+  expenseReportHistory,
+  expenseReportLines,
+  EXPENSE_REPORT_LABELS,
+  type getExpenseReport,
+  listExpenseItems,
+  recentExpenseTransport,
+  todayInJapan,
+} from "@niho-finance/db";
+import Link from "next/link";
+import { type selfServiceIdentity } from "@/lib/authz";
+import { db } from "@/lib/data";
+import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { ReportControls } from "./report-controls";
+import { ReportEditor } from "./report-editor";
+
+export async function ReportDetail({
+  report,
+  user,
+  sheet = false,
+}: {
+  report: NonNullable<Awaited<ReturnType<typeof getExpenseReport>>>;
+  user: Awaited<ReturnType<typeof selfServiceIdentity>>;
+  sheet?: boolean;
+}) {
+  const prisma = await db();
+  const accounting = user.role === "accountant" || user.role === "owner";
+  const requester =
+    report.claimantId === user.id || (accounting && report.createdBy === user.email);
+  const draft = report.status === "draft" || report.status === "returned";
+  const approval =
+    report.status === "pending" && report.approverId === user.id && report.claimantId !== user.id;
+  const canEdit = (draft && requester) || (accounting && report.status === "pending");
+  const canVoid =
+    (requester && (draft || report.status === "pending")) ||
+    (accounting && report.status === "payable");
+  const lines = expenseReportLines(report.lines);
+  const [types, recent] = await Promise.all([
+    canEdit ? listExpenseItems(prisma) : [],
+    canEdit ? recentExpenseTransport(prisma, user.id) : [],
+  ]);
+  const settlementId = report.status === "paid" ? report.claims[0]?.paymentId : null;
+  const history = expenseReportHistory(report.history);
+  const total = lines.reduce((sum, line) => sum + BigInt(line.amount), 0n);
+  const summary = `${lines.length} 件 · ${formatYenDisplay(total)} 円`;
+
+  return (
+    <div className="min-w-0 space-y-4">
+      {!sheet ? (
+        <div>
+          <p className="mb-0.5 text-xs text-muted">立替精算 · {report.claimant.name ?? "申請者"}</p>
+          <h2 className="break-words text-lg font-extrabold">{report.title}</h2>
+        </div>
+      ) : null}
+      <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+        <span className="rounded border border-border bg-surface-2 px-2 py-0.5 font-medium text-text">
+          {EXPENSE_REPORT_LABELS[report.status]}
+        </span>
+        {report.approver?.name ? <span>承認者 {report.approver.name}</span> : null}
+      </p>
+      {report.comment ? (
+        <p className="whitespace-pre-wrap break-words text-sm">{report.comment}</p>
+      ) : null}
+      {lines.length ? (
+        <table className="w-full table-fixed text-sm">
+          <thead className="border-b border-border text-xs text-muted">
+            <tr>
+              <th scope="col" className="px-1 py-2 text-left font-medium">
+                明細
+              </th>
+              <th scope="col" className="w-28 px-1 py-2 text-right font-medium">
+                金額（円）
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border border-b border-border">
+            {lines.map((line, index) => (
+              <tr key={index}>
+                <td className="break-words px-1 py-2">
+                  <p>
+                    {formatDate(line.spentOn)} · {line.itemName}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {line.description}
+                    {line.transport
+                      ? ` · ${line.transport.departure} → ${line.transport.arrival} · ${line.transport.direction === "round_trip" ? "往復" : "片道"}`
+                      : ""}
+                    {line.documentId ? (
+                      <>
+                        {" · "}
+                        <Link
+                          className="underline"
+                          href={`/me/expenses/${report.id}/receipt/${line.documentId}`}
+                        >
+                          証憑を開く
+                        </Link>
+                      </>
+                    ) : null}
+                  </p>
+                </td>
+                <td className="num px-1 py-2 text-right">
+                  {formatYenDisplay(BigInt(line.amount))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      <p className="font-semibold">{summary}</p>
+      <ReportControls
+        key={report.updatedAt.toISOString()}
+        id={report.id}
+        canApprove={approval}
+        canSubmit={draft && requester}
+        canVoid={canVoid}
+      />
+      {settlementId ? (
+        <Link
+          className="inline-block text-sm font-semibold underline"
+          href={`/me/expenses/settlements/${settlementId}/pdf`}
+        >
+          精算書を保存
+        </Link>
+      ) : null}
+      {accounting && (report.claims.length || (report.status === "pending" && lines.length)) ? (
+        <details className="border-t border-border pt-3">
+          <summary className="cursor-pointer text-sm font-semibold">経理の詳細</summary>
+          <ul className="mt-2 divide-y divide-border text-sm">
+            {report.claims.length
+              ? report.claims.map((claim) => (
+                  <li key={claim.id} className="py-1">
+                    仕訳 {claim.journalEntry.no} · {claim.account.name} · {claim.taxCategory.name}
+                  </li>
+                ))
+              : lines.map((line, index) => {
+                  const kind = types.find((type) => type.id === line.itemId);
+                  return (
+                    <li key={index} className="py-1">
+                      {formatDate(line.spentOn)} · {kind?.account.name ?? "未設定"} ·{" "}
+                      {kind?.taxCategory.name ?? "未設定"} · {formatYenDisplay(BigInt(line.amount))}{" "}
+                      円
+                    </li>
+                  );
+                })}
+          </ul>
+        </details>
+      ) : null}
+      {history.length ? (
+        <details className="border-t border-border pt-3">
+          <summary className="cursor-pointer text-sm font-semibold">これまでの記録</summary>
+          <ol className="mt-2 space-y-2">
+            {history.map(({ action, at, by, reason }, index) => (
+              <li key={index} className="break-words text-sm">
+                <strong>{action}</strong> · {by} · {formatDateTime(at)}
+                {reason ? <p className="whitespace-pre-wrap">{reason}</p> : null}
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+      {canEdit ? (
+        <details className="border-t border-border pt-3" open={draft || undefined}>
+          <summary className="mb-3 cursor-pointer text-sm font-semibold">明細を編集</summary>
+          <ReportEditor
+            key={report.updatedAt.toISOString()}
+            today={todayInJapan()}
+            report={{ id: report.id, title: report.title, comment: report.comment, lines }}
+            recent={recent}
+            types={types.map(({ id, name, description, isActive, problem, transportDefault }) => ({
+              id,
+              name,
+              description,
+              available: isActive && !problem,
+              transportDefault,
+            }))}
+          />
+        </details>
+      ) : null}
+    </div>
+  );
+}

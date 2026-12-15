@@ -1,5 +1,11 @@
-import { loadYearEnd, todayInJapan, type YearEndOverview } from "@niho-finance/db";
-import { dateParts, displayDate } from "@niho-finance/ledger";
+import {
+  getYearEndSettlementSetting,
+  listYearEndSubmissions,
+  loadYearEnd,
+  todayInJapan,
+  type YearEndOverview,
+} from "@niho-finance/db";
+import { addDays, dateParts, displayDate } from "@niho-finance/ledger";
 import { PayrollTableMissingError } from "@niho-finance/payroll";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -12,6 +18,8 @@ import { db } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { TABLE_MISSING_HINT, TAX_COLUMN_LABELS, WORKER_KIND_LABELS } from "../_lib/labels";
 import { settlementText } from "../_lib/year-end-views";
+
+import { YearEndIntakeControls } from "./intake-controls";
 
 export const metadata: Metadata = { title: "年末調整" };
 
@@ -39,6 +47,19 @@ export default async function YearEndListPage({
   const { year: yearParam } = await searchParams;
   const year = readYear(yearParam, dateParts(todayInJapan()).year);
   const prisma = await db();
+  const [requests, settlement] = await Promise.all([
+    listYearEndSubmissions(prisma, year),
+    getYearEndSettlementSetting(prisma, year),
+  ]);
+  const states = new Map(requests.map(({ employeeId, status }) => [employeeId, status]));
+  const labels = {
+    requested: "依頼済み",
+    draft: "入力中",
+    submitted: "提出済み",
+    returned: "差戻し",
+    accepted: "確認済み",
+  };
+
   let overview: YearEndOverview | null = null;
   let missing: string | null = null;
   try {
@@ -87,38 +108,21 @@ export default async function YearEndListPage({
           </p>
         ) : overview ? (
           <>
-            {overview.decemberRun ? (
-              <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
-                精算は{" "}
-                <Link
-                  href={`/payroll/runs/${overview.decemberRun.id}`}
-                  className="font-bold underline underline-offset-4"
-                >
-                  {year} 年 12 月の支給
-                </Link>
-                （支払日{" "}
-                <span className="num">{displayDate(overview.decemberRun.paymentDate)}</span>
-                ）の日付で、
-                {overview.decemberRun.payFromWallet
-                  ? `${overview.decemberRun.payFromWallet.name}との間で`
-                  : "未払金〔給与〕との間で"}
-                仕訳にします。
+            <YearEndIntakeControls
+              year={year}
+              dueDefault={addDays(todayInJapan(), 14)}
+              target={settlement.target}
+              approved={settlement.januaryApproved}
+              people={overview.rows
+                .filter(({ employee }) => employee.isActive && employee.taxColumn === "kou")
+                .map(({ employee }) => ({ id: employee.id, name: employee.name }))}
+            />
+            <p className="border-y border-border py-3 text-sm">反映する支給 · {settlement.label}</p>
+            {!overview.decemberRun ? (
+              <p className="text-sm text-muted">
+                {year} 年 12 月の給与を確定すると、1 年分の年税額を確定できます。
               </p>
-            ) : (
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-card border border-border bg-surface px-5 py-4">
-                <p className="min-w-0 text-[14px]">
-                  {year} 年 12 月の支給はまだ確定していません。申告の入力と概算は今できます。確定は
-                  12 月の支給を確定した後に行います。
-                </p>
-                <ButtonLink
-                  href={`/payroll/runs/new?month=${year}-12`}
-                  size="sm"
-                  className="ml-auto"
-                >
-                  {year} 年 12 月の支給を計算
-                </ButtonLink>
-              </div>
-            )}
+            ) : null}
             <p className="text-[13px] text-muted">
               使う表: {overview.table.title}（{displayDate(overview.table.source.fetchedAt)}{" "}
               に取得）。確定した後の源泉徴収票・給与支払報告書は{" "}
@@ -156,6 +160,7 @@ export default async function YearEndListPage({
                   <Th sm="hide">状態</Th>
                 </TableHead>
                 {overview.rows.map((row) => {
+                  const selfStatus = states.get(row.employee.id);
                   const href = `/payroll/year-end/${year}/${row.employee.id}`;
                   const state = row.confirmed
                     ? `確定済み · ${formatDateTime(row.confirmed.confirmedAt)}`
@@ -168,6 +173,11 @@ export default async function YearEndListPage({
                         <Link href={href} className="underline-offset-4 hover:underline">
                           {row.employee.name}
                         </Link>
+                        {selfStatus === "submitted" ? (
+                          <Link className="block text-xs underline" href={href}>
+                            内容を確かめる
+                          </Link>
+                        ) : null}
                         <span className="block text-[11px] font-normal text-muted">
                           {WORKER_KIND_LABELS[row.employee.kind]} ·{" "}
                           {TAX_COLUMN_LABELS[row.employee.taxColumn]}
@@ -175,9 +185,11 @@ export default async function YearEndListPage({
                         </span>
                       </Td>
                       <Td sm="hide" className="text-[13px]">
-                        {row.declaration
-                          ? `保存済み · ${formatDateTime(row.declaration.updatedAt)}`
-                          : "未入力"}
+                        {selfStatus
+                          ? labels[selfStatus]
+                          : row.declaration
+                            ? `保存済み · ${formatDateTime(row.declaration.updatedAt)}`
+                            : "依頼前"}
                       </Td>
                       <Td align="right" sm="hide">
                         {formatYenDisplay(row.result.annualTax)}

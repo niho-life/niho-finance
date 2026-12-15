@@ -59,6 +59,14 @@ export function payslipData(payslip: Payslip): PayslipData {
         ],
     grossPay: formatYen(payslip.pay.grossPay),
     deductions: [
+      ...(payslip.yearEndDelta
+        ? [
+            {
+              label: payslip.yearEndDelta < 0n ? "年末調整（還付）" : "年末調整（徴収）",
+              amount: formatYen(payslip.yearEndDelta),
+            },
+          ]
+        : []),
       { label: "健康保険（介護・支援金を含む）", amount: formatYen(deductions.health) },
       { label: "厚生年金", amount: formatYen(deductions.pension) },
       ...(deductions.extraPremium
@@ -88,7 +96,7 @@ export function payslipData(payslip: Payslip): PayslipData {
         note: adjustmentParts.length > 0 ? adjustmentParts.join("・") : null,
       },
     ],
-    totalDeductions: formatYen(deductions.total),
+    totalDeductions: formatYen(deductions.total + (payslip.yearEndDelta ?? 0n)),
     netPay: formatYen(payslip.netPay),
     reference: [
       { label: "標準報酬月額（健康保険）", value: smrText(reference.healthSmr) },
@@ -154,12 +162,20 @@ export function bonusPayslipData(payslip: BonusPayslip): PayslipData {
     pay: [{ label: "賞与", amount: formatYen(payslip.bonus) }],
     grossPay: formatYen(payslip.bonus),
     deductions: [
+      ...(payslip.yearEndDelta
+        ? [
+            {
+              label: payslip.yearEndDelta < 0n ? "年末調整（還付）" : "年末調整（徴収）",
+              amount: formatYen(payslip.yearEndDelta),
+            },
+          ]
+        : []),
       { label: "健康保険（介護・支援金を含む）", amount: formatYen(deductions.health) },
       { label: "厚生年金", amount: formatYen(deductions.pension) },
       { label: "雇用保険", amount: formatYen(deductions.employmentInsurance) },
       { label: "所得税", amount: formatYen(deductions.incomeTax) },
     ],
-    totalDeductions: formatYen(deductions.total),
+    totalDeductions: formatYen(deductions.total + (payslip.yearEndDelta ?? 0n)),
     netPay: formatYen(payslip.netPay),
     reference: [
       { label: "標準賞与額", value: `${formatYen(reference.standardBonus)} 円` },

@@ -4,7 +4,8 @@ import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/form";
+import { Textarea } from "@/components/ui/form";
+import { useToast } from "@/components/ui/toast";
 import { expenseReportAction } from "./actions";
 
 export function ReportControls({
@@ -12,15 +13,14 @@ export function ReportControls({
   canApprove,
   canSubmit,
   canVoid,
-  summary,
 }: {
   id: string;
   canApprove: boolean;
   canSubmit: boolean;
   canVoid: boolean;
-  summary: string;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const reasonId = useId();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +40,14 @@ export function ReportControls({
         setError(null);
         setConfirm(null);
         setReason("");
+        const messages = {
+          approve: "承認しました",
+          reject: "却下しました",
+          return: "差し戻しました",
+          submit: "申請しました",
+          void: "取り消しました",
+        };
+        toast(messages[action]);
         router.refresh();
       }
     });
@@ -53,18 +61,14 @@ export function ReportControls({
   }
   if (!canApprove && !canSubmit && !canVoid) return null;
   return (
-    <section className="mb-5 space-y-3 border-b border-border pb-4">
-      <p className="font-semibold">{summary}</p>
-      {canApprove ? (
-        <p className="text-sm text-muted">
-          承認すると、経理が支払います。申請者は本人の画面で状態を確認できます。
-        </p>
-      ) : null}
+    <section className="space-y-2">
       {canApprove || canVoid ? (
         <label htmlFor={reasonId} className="block text-sm">
-          理由
-          <Input
+          {canApprove ? "コメント" : "取消理由"}
+          <Textarea
             id={reasonId}
+            rows={2}
+            placeholder={canApprove ? "承認では任意。差し戻し・却下では理由を入力" : undefined}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             maxLength={500}
@@ -80,14 +84,20 @@ export function ReportControls({
       <div className="flex flex-wrap gap-2">
         {canApprove ? (
           <>
-            <Button size="sm" variant="primary" disabled={pending} onClick={() => run("approve")}>
-              承認する
+            <Button size="sm" disabled={pending} onClick={() => ask("reject")}>
+              却下する
             </Button>
             <Button size="sm" disabled={pending} onClick={() => run("return")}>
               差し戻す
             </Button>
-            <Button size="sm" variant="ghost" disabled={pending} onClick={() => ask("reject")}>
-              却下する
+            <Button
+              size="sm"
+              className="ml-auto"
+              variant="primary"
+              disabled={pending}
+              onClick={() => run("approve")}
+            >
+              承認する
             </Button>
           </>
         ) : null}
@@ -102,6 +112,11 @@ export function ReportControls({
           </Button>
         ) : null}
       </div>
+      {canApprove ? (
+        <p className="text-xs text-muted">
+          承認すると、経理が支払います。申請者は本人の画面で状態を確認できます。
+        </p>
+      ) : null}
       <ConfirmDialog
         open={confirm !== null}
         title={confirm === "reject" ? "申請を却下しますか" : "申請を取り消しますか"}

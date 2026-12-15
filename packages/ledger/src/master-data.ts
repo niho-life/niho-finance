@@ -304,6 +304,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "expense_report.create": "下書き",
   "expense_report.update": "変更",
   "expense_report.submit": "申請",
+  "expense_report.withdraw": "申請を取り消し",
   "expense_report.approve": "承認",
   "expense_report.return": "差戻し",
   "expense_report.reject": "却下",

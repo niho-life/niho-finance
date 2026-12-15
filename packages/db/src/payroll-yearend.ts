@@ -1007,6 +1007,7 @@ export interface BonusPayslip {
     total: Money;
   };
   netPay: Money;
+  yearEndDelta?: Money;
   reference: {
     /** 標準賞与額 (1,000 円未満切り捨て). */
     standardBonus: Money;
@@ -1034,6 +1035,7 @@ export async function loadBonusPayslip(
   if (!item) return null;
   const company = await db.company.findFirst({ select: { name: true } });
   const { input, result } = item;
+  const delta = await postedYearEndDelta(db, "bonus", runId, employeeId);
   return {
     runId: row.id,
     companyName: company?.name ?? "",
@@ -1049,7 +1051,8 @@ export async function loadBonusPayslip(
       incomeTax: result.incomeTax,
       total: result.totalDeductions,
     },
-    netPay: result.netPay,
+    netPay: result.netPay - delta,
+    ...(delta !== 0n ? { yearEndDelta: delta } : {}),
     reference: {
       standardBonus: result.standardBonus.amount,
       healthStandardBonus: input.coverage.health ? result.standardBonus.health : null,
@@ -1330,6 +1333,8 @@ function yearTotalsOf(
 }
 
 /** What every person's 年末調整 of one year reads. */
+import { getYearEndSettlementSetting, postedYearEndDelta } from "./year-end-self-service";
+
 interface YearEndContext {
   year: number;
   table: YearEndTable;
@@ -1350,6 +1355,23 @@ async function loadYearEndContext(db: Db, year: number): Promise<YearEndContext>
     bonuses,
     decemberRun: runs.find((run) => run.payMonth === december) ?? null,
   };
+}
+
+async function settlementChoice(db: Db, context: YearEndContext, employeeId: string) {
+  const choice = await getYearEndSettlementSetting(db, context.year);
+  const month = choice.target.startsWith("january")
+    ? `${context.year + 1}-01`
+    : `${context.year}-12`;
+  const bonus = choice.target.endsWith("bonus");
+  const run = (bonus ? context.bonuses : context.runs).find(({ payMonth }) => payMonth === month);
+  const posted = run
+    ? await db.journalEntry.findFirst({
+        where: { id: run.row.payEntryId, status: "posted" },
+        select: { id: true },
+      })
+    : null;
+  const present = run?.items.some((item) => item.employeeId === employeeId) ?? false;
+  return { ...choice, bonus, run: posted && present ? (run ?? null) : null };
 }
 
 interface YearEndPlan {
@@ -1431,7 +1453,7 @@ export interface YearEndRecord {
   id: string;
   year: number;
   employeeId: string;
-  settledRun: { id: string; payMonth: YearMonth; paymentDate: CalendarDate };
+  settledRun: { id: string; payMonth: YearMonth; paymentDate: CalendarDate; kind?: "bonus" };
   /** What was calculated (the table pinned to the version used). */
   input: Omit<YearEndInput, "table">;
   /** The runs the totals came from, as at confirmation. */
@@ -1466,7 +1488,7 @@ const yearEndSnapshotSchema = z.object({
  */
 function readYearEnd(
   row: PayrollYearEnd,
-  run: StoredRun | undefined,
+  run: StoredRun | StoredBonusRun | undefined,
   entry: EntryRef | null,
 ): YearEndRecord {
   const parsed = yearEndSnapshotSchema.safeParse(row.snapshot);
@@ -1487,7 +1509,12 @@ function readYearEnd(
     id: row.id,
     year: row.year,
     employeeId: row.employeeId,
-    settledRun: { id: run.row.id, payMonth: run.payMonth, paymentDate: run.paymentDate },
+    settledRun: {
+      id: run.row.id,
+      payMonth: run.payMonth,
+      paymentDate: run.paymentDate,
+      ...(row.settledBonusRunId ? { kind: "bonus" as const } : {}),
+    },
     input,
     runs: parsed.data.runs.map((line) => ({
       kind: line.kind,
@@ -1511,17 +1538,29 @@ async function readYearEnds(
   rows: readonly PayrollYearEnd[],
   runs: readonly StoredRun[],
 ): Promise<Map<string, YearEndRecord>> {
-  const refs = await entryRefs(
-    db,
-    rows.map((row) => row.settlementEntryId),
-  );
+  const [refs, bonusRows] = await Promise.all([
+    entryRefs(
+      db,
+      rows.map((row) => row.settlementEntryId),
+    ),
+    db.payrollBonusRun.findMany({
+      where: {
+        id: {
+          in: rows.flatMap(({ settledBonusRunId }) =>
+            settledBonusRunId ? [settledBonusRunId] : [],
+          ),
+        },
+      },
+    }),
+  ]);
+  const bonusById = new Map(bonusRows.map((row) => [row.id, toStoredBonusRun(row)]));
   const byId = new Map(runs.map((run) => [run.row.id, run]));
   return new Map(
     rows.map((row) => [
       row.employeeId,
       readYearEnd(
         row,
-        byId.get(row.settledRunId),
+        row.settledBonusRunId ? bonusById.get(row.settledBonusRunId) : byId.get(row.settledRunId),
         row.settlementEntryId ? (refs.get(row.settlementEntryId) ?? null) : null,
       ),
     ]),
@@ -1692,6 +1731,7 @@ export interface YearEndPreview {
   blockers: string[];
   /** `null` until the December run is confirmed. */
   settlement: YearEndSettlementPreview | null;
+  settlementLabel: string;
   /** Set once confirmed (the screen then shows this record instead of the preview). */
   confirmed: YearEndRecord | null;
 }
@@ -1732,7 +1772,24 @@ export async function previewYearEnd(
     : null;
   const plan = planFor(context, employee, declaration, override);
   const blockers = confirmed ? [] : [...plan.blockers];
-  const run = context.decemberRun;
+  const choice = await settlementChoice(db, context, employeeId);
+  const run = choice.run;
+  if (!confirmed) {
+    const submission = await db.yearEndSubmission.findUnique({
+      where: { year_employeeId: { year, employeeId } },
+    });
+    if (submission && submission.status !== "accepted")
+      blockers.push("本人の申告を確認してから確定してください");
+    if (!run && context.decemberRun)
+      blockers.push(`${choice.label}を確定し、この人の支給を確かめてください`);
+    if (
+      choice.target.startsWith("january") &&
+      plan.result.difference > 0n &&
+      !choice.januaryApproved
+    ) {
+      blockers.push("翌年に不足額を徴収する条件と承認を確かめてください");
+    }
+  }
   let settlement: YearEndSettlementPreview | null = null;
   if (run) {
     const slot = withholdingSlot(run.payMonth, run.row.withholdingSpecialDue);
@@ -1791,10 +1848,11 @@ export async function previewYearEnd(
     totals: plan.totals,
     taxColumn: plan.input.taxColumn,
     result: confirmed?.result ?? plan.result,
-    decemberRun: await decemberRunView(db, run),
+    decemberRun: await decemberRunView(db, context.decemberRun),
     inDecemberRun: plan.inDecemberRun,
     blockers,
     settlement,
+    settlementLabel: choice.label,
     confirmed,
   };
 }
@@ -1814,9 +1872,15 @@ export async function confirmYearEnd(
   options: ActorOptions & {
     /** 年調年税額 and 過不足 the confirmation dialog showed (whole yen, as bigint or digits). */
     expected?: YearEndConfirmInput["expected"];
+    settlementLabel?: string;
   },
 ): Promise<YearEndRecord> {
-  const data = yearEndConfirmSchema.parse({ year, employeeId, expected: options.expected ?? null });
+  const data = yearEndConfirmSchema.parse({
+    year,
+    employeeId,
+    expected: options.expected ?? null,
+    settlementLabel: options.settlementLabel,
+  });
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const context = await loadYearEndContext(tx, data.year);
@@ -1838,9 +1902,24 @@ export async function confirmYearEnd(
     const plan = planFor(context, employee, declaration, null);
     const [blocker] = plan.blockers;
     if (blocker !== undefined) throw new SettingsError(blocker);
-    const run = context.decemberRun;
-    if (!run) throw new Error("unreachable: a plan without blockers has the December run");
+    const submission = await tx.yearEndSubmission.findUnique({
+      where: key,
+      select: { status: true },
+    });
+    if (submission && submission.status !== "accepted")
+      throw new SettingsError("本人の申告を確認してから確定してください");
+    const choice = await settlementChoice(tx, context, employeeId);
+    if (data.settlementLabel !== undefined && data.settlementLabel !== choice.label) {
+      throw new SettingsError("精算先が変わりました。画面を読み込み直してから確定してください");
+    }
+    const run = choice.run;
     const { result } = plan;
+    if (!run) throw new SettingsError(`${choice.label}を確定し、この人の支給を確かめてください`);
+    if (choice.target.startsWith("january") && result.difference > 0n && !choice.januaryApproved) {
+      throw new SettingsError("翌年に不足額を徴収する条件と承認を確かめてください");
+    }
+    const settledRunId = choice.bonus ? context.decemberRun!.row.id : run.row.id;
+    const settledBonusRunId = choice.bonus ? run.row.id : null;
     if (
       data.expected &&
       (data.expected.annualTax !== result.annualTax ||
@@ -1917,7 +1996,8 @@ export async function confirmYearEnd(
           id,
           year: data.year,
           employeeId: data.employeeId,
-          settledRunId: run.row.id,
+          settledRunId,
+          settledBonusRunId,
           tableId: context.table.id,
           snapshot,
           annualTax: result.annualTax,
@@ -1973,7 +2053,8 @@ export async function confirmYearEnd(
       after: {
         year: data.year,
         employeeId: data.employeeId,
-        settledRunId: run.row.id,
+        settledRunId,
+        settledBonusRunId,
         tableId: context.table.id,
         declarationId: declaration?.id ?? null,
         totalPay: result.totalPay,

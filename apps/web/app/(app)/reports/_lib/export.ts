@@ -4,6 +4,7 @@ import {
   CASH_PLAN_TRANSFER_COLUMNS,
   cashPlanTransferRows,
   loadCashPlan,
+  loadFrozenBudget,
   loadSegmentAllocation,
   loadCashflowInputs,
   loadReportSource,
@@ -15,6 +16,7 @@ import type { CalendarDate } from "@niho-finance/ledger";
 import {
   breakdownCsvRows,
   buildBreakdown,
+  buildBudgetComparison,
   buildCashflowForecast,
   buildCashReport,
   buildGeneralLedger,
@@ -43,6 +45,7 @@ import { currentUser } from "@/lib/authz";
 import { actor } from "@/lib/actor";
 import { csvResponse, pdfResponse } from "@/lib/pdf/download";
 import { renderPdf } from "@/lib/pdf/render";
+import { BudgetPdf } from "../_pdf/budget";
 import { CashPdf } from "../_pdf/cash";
 import { CashflowPdf } from "../_pdf/cashflow";
 import { BreakdownPdf } from "../_pdf/breakdown";
@@ -54,6 +57,7 @@ import { MonthlyPdf } from "../_pdf/monthly";
 import { SegmentsPdf } from "../_pdf/segments";
 import { FinancialStatementPdf } from "../_pdf/financial-statement";
 import { TrialBalancePdf } from "../_pdf/trial-balance";
+import { budgetCsvRows } from "./budget-view";
 import { cashPlanViewRows } from "./cash-plan-view";
 import { cashflowPeriodLabel } from "./cashflow-text";
 import { cashCsvRows, monthlyViewCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
@@ -134,6 +138,7 @@ async function outputOf(
   today: CalendarDate,
   loadCashflow: (start: CalendarDate, days: number) => Promise<CashflowInputs>,
   loadPlan: () => ReturnType<typeof loadCashPlan>,
+  loadBudget: () => ReturnType<typeof loadFrozenBudget>,
   loadAllocation: () => ReturnType<typeof loadSegmentAllocation>,
 ): Promise<ReportOutput | null> {
   const segment = period.segmentId ? segmentName(source.segments, period.segmentId) : null;
@@ -211,7 +216,16 @@ async function outputOf(
       };
     }
     case "cashflow": {
-      if (params.budget) return null;
+      if (params.budget) {
+        const budget = buildBudgetComparison(source, period, await loadBudget());
+        if (!budget.hasBudget) return null;
+        const monthly = params.budgetMonthly;
+        return {
+          name: monthly ? "budget-monthly" : "budget",
+          csv: () => budgetCsvRows(budget, monthly),
+          pdf: (header) => createElement(BudgetPdf, { report: budget, monthly, header }),
+        };
+      }
       if (params.cashPlan) {
         const [plan, user] = await Promise.all([loadPlan(), currentUser()]);
         const readOnly = user.state === "unregistered" || user.role === "viewer";
@@ -323,6 +337,7 @@ export async function exportReport(request: Request): Promise<Response> {
     today,
     (start, days) => loadCashflowInputs(prisma, { start, days }),
     () => loadCashPlan(prisma, today, source),
+    () => loadFrozenBudget(prisma, period.fiscalYear.id),
     () => loadSegmentAllocation(prisma, period.fiscalYear.id),
   );
   if (!output || (format === "pdf" && !output.pdf)) {

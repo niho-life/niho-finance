@@ -1,9 +1,4 @@
-import {
-  compareSegments,
-  PERIOD_PRESET_LABELS,
-  PERIOD_PRESETS,
-  segmentLabels,
-} from "@niho-finance/reports";
+import { compareSegments, PERIOD_PRESETS, segmentLabels } from "@niho-finance/reports";
 import type { ReportPeriod, ReportSource } from "@niho-finance/reports";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -12,13 +7,13 @@ import { Input } from "@/components/ui/form";
 import { reportHref, withPreset, type ExtraParams } from "../_lib/query";
 import { SEGMENT_TABS, type ReportTab } from "../_lib/tabs";
 import { AutoSubmitSelect } from "./auto-submit-select";
+import { ReportSelect } from "./report-select";
 
 export const COMPACT_CONTROL = "w-auto min-h-8 py-1 text-[13px]";
 
 /**
- * The conditions of every tab as a GET form (14-reports §2): 期 (only with 2 or more years),
- * 今月 / 今期 / 任意 (任意 shows the dates), セグメント. Selects submit on change; 「表示」 submits
- * the dates, and every field without JavaScript.
+ * The period selector keeps the current report conditions; the GET form applies the segment
+ * and the dates of a custom period (14-reports §2).
  */
 export function ConditionForm({
   tab,
@@ -51,6 +46,19 @@ export function ConditionForm({
       entry[1] !== null && entry[1] !== undefined && entry[1] !== "",
   );
   const presetExtra = { ...linkParams, ...Object.fromEntries(keep) };
+  const periodHref = (year: ReportPeriod["fiscalYear"], preset: ReportPeriod["preset"]) => {
+    const range =
+      year.id === period.fiscalYear.id
+        ? period
+        : { ...period, fiscalYear: year, from: year.startDate, to: year.endDate };
+    return reportHref(tab, withPreset(range, preset), presetExtra);
+  };
+  const periodLabel = (year: ReportPeriod["fiscalYear"], preset: ReportPeriod["preset"]) => {
+    const title = `第${year.no}期`;
+    if (preset === "custom") return `${title} · 任意の期間…`;
+    if (preset === "month") return `${title} · 今月`;
+    return `${title}（${year.startDate.replaceAll("-", "/")} – ${year.endDate.replaceAll("-", "/")}）`;
+  };
 
   return (
     <form
@@ -59,45 +67,33 @@ export function ConditionForm({
       aria-label="表示の条件"
       className="flex flex-wrap items-center gap-2"
     >
-      {years.length > 1 ? (
-        <AutoSubmitSelect
-          name="fy"
-          aria-label="会計期間"
-          defaultValue={String(period.fiscalYear.no)}
-          className={COMPACT_CONTROL}
-        >
-          {years.map((year) => (
-            <option key={year.id} value={year.no}>
-              第{year.no}期
-            </option>
-          ))}
-        </AutoSubmitSelect>
-      ) : (
-        <input type="hidden" name="fy" value={period.fiscalYear.no} />
-      )}
-
+      <input type="hidden" name="fy" value={period.fiscalYear.no} />
       <input type="hidden" name="period" value={period.preset} />
-      <div
-        role="group"
-        aria-label="期間"
-        className="inline-flex rounded-[10px] border border-border bg-surface p-[3px]"
-      >
-        {PERIOD_PRESETS.map((preset) => {
-          const active = preset === period.preset;
-          return (
-            <Link
-              key={preset}
-              href={reportHref(tab, withPreset(period, preset), presetExtra)}
-              aria-current={active ? "true" : undefined}
-              className={`rounded-[7px] px-2.5 py-1 text-[13px] font-semibold whitespace-nowrap ${
-                active ? "bg-text text-white" : "text-muted hover:text-text"
-              }`}
-            >
-              {PERIOD_PRESET_LABELS[preset]}
-            </Link>
-          );
-        })}
-      </div>
+      <ReportSelect
+        label="期間"
+        className={`${COMPACT_CONTROL} max-w-full`}
+        current={periodHref(period.fiscalYear, period.preset)}
+        groups={years.map((year) => ({
+          label: `第${year.no}期`,
+          entries: PERIOD_PRESETS.map((preset) => ({
+            href: periodHref(year, preset),
+            label: periodLabel(year, preset),
+          })),
+        }))}
+      />
+      <noscript>
+        <ul className="flex flex-wrap gap-2 text-[13px]">
+          {years.flatMap((year) =>
+            PERIOD_PRESETS.map((preset) => (
+              <li key={`${year.no}-${preset}`}>
+                <Link className="underline" href={periodHref(year, preset)}>
+                  {periodLabel(year, preset)}
+                </Link>
+              </li>
+            )),
+          )}
+        </ul>
+      </noscript>
 
       {custom ? (
         <span className="flex flex-wrap items-center gap-1.5">
@@ -132,7 +128,7 @@ export function ConditionForm({
           defaultValue={period.segmentId ?? ""}
           className={COMPACT_CONTROL}
         >
-          <option value="">全社</option>
+          <option value="">セグメント: すべて</option>
           {segments.map((segment) => (
             <option key={segment.id} value={segment.id}>
               {labels.get(segment.id) ?? segment.name}
