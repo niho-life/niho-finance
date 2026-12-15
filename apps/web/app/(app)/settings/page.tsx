@@ -1,8 +1,8 @@
 import {
   countActiveRecurringItems,
   countActiveRules,
-  countAuditLog,
   countUsers,
+  getDefaultExpenseApprover,
   getRecordsPolicy,
   getSettingsSummary,
   todayInJapan,
@@ -26,15 +26,19 @@ interface Section {
 /** The index of the settings: one row per section with its summary (10 §4). */
 export default async function SettingsPage() {
   const prisma = await db();
-  const summary = await getSettingsSummary(prisma, { today: todayInJapan() });
-  const auditRows = await countAuditLog(prisma);
-  const activeRules = await countActiveRules(prisma);
-  const policy = await getRecordsPolicy(prisma);
-  const users = await countUsers(prisma);
-  const recurringCount = await countActiveRecurringItems(prisma);
+  const [summary, activeRules, policy, users, recurringCount, expenseTypes, approver] =
+    await Promise.all([
+      getSettingsSummary(prisma, { today: todayInJapan() }),
+      countActiveRules(prisma),
+      getRecordsPolicy(prisma),
+      countUsers(prisma),
+      countActiveRecurringItems(prisma),
+      prisma.expenseItem.count({ where: { isActive: true } }),
+      getDefaultExpenseApprover(prisma),
+    ]);
   const { counts, fiscalYear } = summary;
   const sections: Section[] = [
-    { label: "事業所", href: "/settings/company", summary: summary.companyName ?? "未登録" },
+    { label: "会社の情報", href: "/settings/company", summary: "名前・住所・登録番号" },
     {
       label: "会計期間",
       href: "/settings/fiscal-years",
@@ -44,7 +48,7 @@ export default async function SettingsPage() {
     },
     { label: "勘定科目", href: "/settings/accounts", summary: String(counts.accounts) },
     { label: "税区分", href: "/settings/tax-categories", summary: String(counts.taxCategories) },
-    { label: "経費の種類", href: "/settings/expense-items", summary: "" },
+    { label: "経費の種類", href: "/settings/expense-items", summary: `${expenseTypes} 種類` },
     { label: "口座", href: "/settings/wallets", summary: String(counts.wallets) },
     { label: "取引先", href: "/settings/partners", summary: String(counts.partners) },
     { label: "セグメント", href: "/settings/segments", summary: String(counts.segments) },
@@ -63,25 +67,32 @@ export default async function SettingsPage() {
     {
       label: "監査ログ",
       href: "/settings/audit-log",
-      summary: `${auditRows.toLocaleString("ja-JP")} 件`,
+      summary: "操作・通知・個人情報の閲覧",
     },
-    { label: "利用者", href: "/settings/users", summary: `有効 ${users.active} 人` },
+    {
+      label: "利用者",
+      href: "/settings/users",
+      summary: `${users.active} 人 · 既定の承認者 ${approver?.name ?? "未設定"}`,
+    },
     { label: "書き出しとバックアップ", href: "/settings/export", summary: "freee・弥生" },
   ];
 
   const groups = [
     {
       label: "会社と会計",
-      sections: ["事業所", "会計期間", "勘定科目", "税区分", "経費の種類", "セグメント"],
+      sections: ["会社の情報", "会計期間", "勘定科目", "税区分", "セグメント"],
     },
-    { label: "取引先と支払", sections: ["取引先", "口座", "定期取引"] },
-    { label: "人と権限", sections: ["利用者", "監査ログ"] },
-    { label: "記録と連携", sections: ["タグ", "ルール", "証憑の規程", "書き出しとバックアップ"] },
+    { label: "取引先と支払", sections: ["取引先", "経費の種類", "口座", "定期取引"] },
+    { label: "人と権限", sections: ["利用者"] },
+    {
+      label: "記録と連携",
+      sections: ["監査ログ", "タグ", "ルール", "証憑の規程", "書き出しとバックアップ"],
+    },
   ];
 
   return (
     <>
-      <PageHeader title="設定" />
+      <PageHeader title="設定" meta={summary.companyName} />
       <div className="grid gap-6 md:grid-cols-2">
         {groups.map((group) => (
           <section key={group.label}>

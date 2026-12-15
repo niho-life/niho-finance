@@ -39,18 +39,25 @@ describe.skipIf(!hasTestDatabase)("expense items", () => {
       amount: 1100n,
     });
     const updated = await saveExpenseItem(db, { ...transit, isActive: false }, actor);
-    expect(updated.transportDefault).toBe(false);
-    await expect(resolveExpenseItem(db, transit.id)).rejects.toMatchObject({ field: "itemId" });
-    expect(
-      await db.auditLog.count({ where: { entityId: transit.id, action: "expense_item.update" } }),
-    ).toBe(1);
-    const another = items.find((item) => item.accountId !== transit.accountId);
-    if (!another) throw new Error("second expense item is missing");
-    await db.account.update({ where: { id: another.accountId }, data: { isActive: false } });
     try {
-      await expect(resolveExpenseItem(db, another.id)).rejects.toThrow("設定 › 経費の種類");
+      expect(updated.transportDefault).toBe(false);
+      await expect(resolveExpenseItem(db, transit.id)).rejects.toMatchObject({ field: "itemId" });
+      expect(
+        await db.auditLog.count({ where: { entityId: transit.id, action: "expense_item.update" } }),
+      ).toBe(1);
+      const another = items.find((item) => item.accountId !== transit.accountId);
+      if (!another) throw new Error("second expense item is missing");
+      await db.account.update({ where: { id: another.accountId }, data: { isActive: false } });
+      try {
+        await expect(resolveExpenseItem(db, another.id)).rejects.toThrow("設定 › 経費の種類");
+      } finally {
+        await db.account.update({ where: { id: another.accountId }, data: { isActive: true } });
+      }
     } finally {
-      await db.account.update({ where: { id: another.accountId }, data: { isActive: true } });
+      await db.expenseItem.update({
+        where: { id: transit.id },
+        data: { isActive: transit.isActive, transportDefault: transit.transportDefault },
+      });
     }
   });
 });

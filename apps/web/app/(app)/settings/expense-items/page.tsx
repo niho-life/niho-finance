@@ -1,6 +1,5 @@
 import { isReservedAccount, walletAccountIdsOf } from "@niho-finance/ledger";
 import { listExpenseItems } from "@niho-finance/db";
-import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { ExpenseItemList } from "./expense-item-list";
 
@@ -25,19 +24,16 @@ export default async function ExpenseItemsPage() {
   ]);
   const walletAccounts = walletAccountIdsOf(wallets);
   return (
-    <>
-      <PageHeader title="経費の種類" back={{ href: "/settings", label: "設定" }} />
-      <ExpenseItemList
-        items={items.map(({ account, taxCategory, ...item }) => ({
-          ...item,
-          accountName: account.name,
-          taxName: taxCategory.name,
-        }))}
-        accounts={accounts
-          .filter((x) => !isReservedAccount(x, walletAccounts))
-          .map(({ id, name, isActive }) => ({ id, name, isActive }))}
-        taxes={taxes.map(({ code, name, isActive }) => ({ id: code, name, isActive }))}
-      />
-    </>
+    <ExpenseItemList
+      items={items.map(({ account, taxCategory, ...item }) => ({
+        ...item,
+        accountName: account.name,
+        taxName: taxCategory.name,
+      }))}
+      accounts={accounts
+        .filter((x) => !isReservedAccount(x, walletAccounts))
+        .map(({ id, name, isActive }) => ({ id, name, isActive }))}
+      taxes={taxes.map(({ code, name, isActive }) => ({ id: code, name, isActive }))}
+    />
   );
 }

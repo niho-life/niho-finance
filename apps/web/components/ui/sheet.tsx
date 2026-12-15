@@ -11,6 +11,7 @@ export interface SheetProps {
   description?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  wide?: boolean;
 }
 
 /**
@@ -19,7 +20,15 @@ export interface SheetProps {
  * its first field (or the control marked `data-autofocus`), closes with Esc and gives the focus
  * back to the button that opened it (05-ui-ux §3.1).
  */
-export function Sheet({ open, onClose, title, description, children, footer }: SheetProps) {
+export function Sheet({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  wide = false,
+}: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -40,7 +49,7 @@ export function Sheet({ open, onClose, title, description, children, footer }: S
         if (event.target !== event.currentTarget) return;
         if (open) onClose();
       }}
-      className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-dvh w-full max-w-full border-0 border-l border-border bg-surface p-0 text-text shadow-float md:w-[400px]"
+      className={`fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-dvh w-full max-w-full border-0 border-l border-border bg-surface p-0 text-text shadow-float ${wide ? "md:w-[520px]" : "md:w-[400px]"}`}
     >
       {open ? (
         <div className="flex h-full flex-col">

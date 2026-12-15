@@ -1,109 +1,129 @@
 import {
-  expenseReportLines,
   EXPENSE_REPORT_LABELS,
+  getExpenseReport,
   listExpenseReports,
   listPaymentRequests,
 } from "@niho-finance/db";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
-import { formatYenDisplay } from "@/lib/format";
+import { formatAmountDisplay, formatDateTime } from "@/lib/format";
+import { approvalRows, paymentRow, reportRow } from "./application-rows";
+import { ApplicationSheet } from "./application-sheet";
+import { NewExpenseReportForm } from "./new-report";
+import { ReportDetail } from "./report-detail";
 
 export const metadata = { title: "申請" };
 
-export default async function SelfExpenseList() {
+export default async function SelfExpenseList({ searchParams }: PageProps<"/me/expenses">) {
   const user = await selfServiceIdentity();
   const prisma = await db();
-  const isAccounting = user.role === "owner" || user.role === "accountant";
-  const [{ own, approvals }, requests, allExpenses] = await Promise.all([
+  const query = await searchParams;
+  const reportId = typeof query.report === "string" && query.new !== "1" ? query.report : null;
+  const [{ own, approvals }, requests, report] = await Promise.all([
     listExpenseReports(prisma, user),
-    listPaymentRequests(prisma, user),
-    isAccounting
-      ? prisma.expenseReport.findMany({ orderBy: { updatedAt: "desc" }, take: 100 })
-      : null,
+    listPaymentRequests(prisma, user, "self_service"),
+    reportId ? getExpenseReport(prisma, reportId, user) : null,
   ]);
-  const requestView = requests.map((request) => ({
-    ...request,
-    href: `/me/payment-requests/${request.id}`,
-    kind: "支払依頼",
-    title: request.description || request.document.originalName || "請求書",
-    total: request.amount ?? 0n,
-    applicant: request.claimant.name,
-  }));
-  const approvalRows = [
-    ...approvals.map((row) => ({
-      id: row.id,
-      title: row.title,
-      kind: "立替精算",
-      applicant: row.claimant.name,
-      href: `/me/expenses/${row.id}`,
-    })),
-    ...requestView.filter((row) => row.approverId === user.id && row.status === "pending"),
-  ];
+  if (reportId && !report) notFound();
+
+  const waiting = approvalRows(approvals, requests, user.id);
   const rows = [
-    ...(allExpenses ?? own).map((row) => ({
-      id: row.id,
-      title: row.title,
-      kind: "立替精算",
-      href: `/me/expenses/${row.id}`,
-      status: row.status,
-      updatedAt: row.updatedAt,
-      total: expenseReportLines(row.lines).reduce((total, line) => total + BigInt(line.amount), 0n),
-    })),
-    ...requestView.filter((row) => isAccounting || row.claimantId === user.id),
+    ...own.map(reportRow),
+    ...requests.filter((row) => row.claimantId === user.id).map(paymentRow),
   ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+
   return (
     <>
-      <PageHeader
-        title="申請"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <ButtonLink href="/me/expenses/new" variant={isAccounting ? "primary" : "secondary"}>
-              立替精算を申請する
-            </ButtonLink>
-            {!isAccounting ? (
-              <ButtonLink href="/me/payment-requests/new" variant="primary">
-                支払依頼を申請する
-              </ButtonLink>
-            ) : null}
-          </div>
-        }
-      />
-      {approvalRows.length ? (
-        <section className="mb-6">
-          <h2 className="mb-1 font-semibold">承認待ち {approvalRows.length} 件</h2>
+      {waiting.length ? (
+        <section aria-labelledby="waiting-title" className="mb-6">
+          <h2 id="waiting-title" className="mb-2 font-bold">
+            承認待ち {waiting.length} 件
+          </h2>
           <ul className="divide-y divide-border border-y border-border">
-            {approvalRows.map((row) => (
-              <li key={row.id}>
-                <Link href={row.href} className="grid gap-1 px-1 py-3 sm:grid-cols-[5rem_1fr_auto]">
-                  <span className="text-sm text-muted">{row.kind}</span>
-                  <span className="min-w-0 break-words font-medium">{row.title}</span>
-                  <span className="text-sm text-muted">{row.applicant ?? "申請者"}</span>
-                </Link>
+            {waiting.map((row) => (
+              <li
+                key={row.href}
+                className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-1 py-2"
+              >
+                <div className="min-w-0 break-words">
+                  <p className="text-sm font-semibold">{row.applicant ?? "申請者"}</p>
+                  <p className="text-xs text-muted">
+                    {row.title} · {row.kind}
+                  </p>
+                </div>
+                <span className="num text-right text-sm">{formatAmountDisplay(row.total)} 円</span>
+                <ButtonLink size="sm" href={row.href} aria-label={`${row.title}の承認を開く`}>
+                  開く
+                </ButtonLink>
               </li>
             ))}
           </ul>
         </section>
       ) : null}
-      {rows.length ? (
-        <ul className="divide-y divide-border border-y border-border">
+      <PageHeader
+        title="申請"
+        actions={
+          <>
+            {user.role === "employee" ? (
+              <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
+            ) : null}
+            <ButtonLink href="/me/expenses?new=1" scroll={false} variant="primary">
+              立替精算を申請
+            </ButtonLink>
+          </>
+        }
+      />
+      <table className="w-full table-fixed text-sm">
+        <thead className="border-b border-border text-xs text-muted">
+          <tr>
+            <th scope="col" className="px-1 py-2 text-left font-medium">
+              内容
+            </th>
+            <th scope="col" className="w-28 px-1 py-2 text-right font-medium">
+              金額（円）
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border border-b border-border">
           {rows.map((row) => (
-            <li key={row.id}>
-              <Link href={row.href} className="grid gap-1 px-1 py-3 sm:grid-cols-[5rem_1fr_auto]">
-                <span className="text-sm text-muted">{row.kind}</span>
-                <span className="min-w-0 break-words font-medium">{row.title}</span>
-                <span className="text-sm text-muted">
-                  {EXPENSE_REPORT_LABELS[row.status]} · {formatYenDisplay(row.total)} 円
+            <tr key={row.href} className="hover:bg-surface-2">
+              <td>
+                <Link href={row.href} scroll={false} className="block break-words px-1 py-3">
+                  <span className="block font-semibold">{row.title}</span>
+                  <span className="text-xs text-muted">
+                    {[formatDateTime(row.date).slice(0, 10), row.kind, row.detail]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </Link>
+              </td>
+              <td className="num px-1 py-3 text-right">
+                <span className="block">{formatAmountDisplay(row.total)}</span>
+                <span className="inline-flex rounded border border-border bg-surface-2 px-1.5 py-0.5 text-xs text-muted">
+                  {EXPENSE_REPORT_LABELS[row.status]}
                 </span>
-              </Link>
-            </li>
+              </td>
+            </tr>
           ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted">申請はありません。</p>
-      )}
+          {!rows.length ? (
+            <tr>
+              <td colSpan={2} className="px-1 py-4 text-muted">
+                申請はありません。
+              </td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+      {query.new === "1" ? <NewExpenseReportForm sheet /> : null}
+      {report ? (
+        <ApplicationSheet title={report.title}>
+          <ReportDetail report={report} user={user} sheet />
+        </ApplicationSheet>
+      ) : null}
     </>
   );
 }

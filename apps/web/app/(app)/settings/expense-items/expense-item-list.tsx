@@ -5,6 +5,7 @@ import { useFormSubmit } from "@/components/settings/inline";
 import { FormError } from "@/components/settings/row-parts";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
+import { PageHeader } from "@/components/ui/page-header";
 import { Sheet } from "@/components/ui/sheet";
 import { moveExpenseItemAction, saveExpenseItemAction } from "./actions";
 
@@ -39,16 +40,23 @@ export function ExpenseItemList({
   const [expanded, setExpanded] = useState(false);
   const current = items.find((item) => item.id === selected);
   const inactive = items.filter((item) => !item.isActive);
-  const shown = expanded
-    ? [...items.filter((item) => item.isActive), ...inactive]
-    : items.filter((item) => item.isActive);
+  const active = items.filter((item) => item.isActive);
+  const shown = expanded ? [...active, ...inactive] : active;
   return (
     <>
-      <div className="mb-4 flex justify-end">
-        <Button variant="primary" onClick={() => setSelected("")}>
-          種類を追加
-        </Button>
-      </div>
+      <PageHeader
+        title="経費の種類"
+        meta={`${active.length} 種類`}
+        back={{ href: "/settings", label: "設定" }}
+        actions={
+          <Button variant="primary" size="sm" onClick={() => setSelected("")}>
+            種類を追加
+          </Button>
+        }
+      />
+      <p className="mb-3 text-sm text-muted">
+        申請する人は経費の種類を選びます。承認すると、設定した勘定科目と税区分で記帳します。
+      </p>
       <div className="divide-y divide-border border-y border-border">
         <div className="hidden gap-3 px-2 py-2 text-sm text-muted md:grid md:grid-cols-3">
           <span>経費の種類</span>
@@ -64,12 +72,19 @@ export function ExpenseItemList({
           >
             <span className="min-w-0 break-words font-semibold">
               {item.name}
+              {!item.isActive ? <span className="ml-2 text-xs text-muted">無効</span> : null}
               {item.transportDefault ? (
                 <span className="ml-2 text-xs text-muted">交通費の既定</span>
               ) : null}
             </span>
-            <span className="text-sm text-muted">{item.accountName}</span>
-            <span className="text-sm text-muted">{item.taxName}</span>
+            <span className="text-sm text-muted">
+              <span className="md:hidden">勘定科目 </span>
+              {item.accountName}
+            </span>
+            <span className="text-sm text-muted">
+              <span className="md:hidden">税区分 </span>
+              {item.taxName}
+            </span>
             {item.problem ? (
               <span className="text-sm text-danger md:col-span-3">{item.problem}</span>
             ) : null}
@@ -119,7 +134,7 @@ function ItemEditor({
   return (
     <Sheet
       open
-      title={item ? "経費の種類" : "種類の追加"}
+      title={item?.name ?? "種類の追加"}
       onClose={close}
       footer={
         <>

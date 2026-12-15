@@ -245,10 +245,11 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
   });
 }
 
-const ACTIONS = z.enum(["submit", "approve", "return", "reject", "void"]);
+const ACTIONS = z.enum(["submit", "withdraw", "approve", "return", "reject", "void"]);
 type ReportAction = z.infer<typeof ACTIONS>;
 const ACTION_LABEL: Record<ReportAction, string> = {
   submit: "申請",
+  withdraw: "申請を取り消し",
   approve: "承認",
   return: "差戻し",
   reject: "却下",
@@ -263,6 +264,8 @@ export function nextExpenseReportStatus(
   switch (action) {
     case "submit":
       return roles.requester && editable(status) ? "pending" : null;
+    case "withdraw":
+      return roles.requester && status === "pending" ? "draft" : null;
     case "approve":
       return roles.approver && status === "pending" ? "payable" : null;
     case "return":
@@ -283,13 +286,14 @@ export async function transitionExpenseReport(
   command: unknown,
   comment: unknown,
   actor: ExpenseReportActor,
-): Promise<void> {
+  revision?: number,
+): Promise<{ revision: number }> {
   const action = ACTIONS.parse(command);
   const reason = z.string().trim().max(500).parse(comment);
   if ((action === "return" || action === "reject" || action === "void") && !reason) {
     throw new SettingsError("理由を書いてください", { field: "reason" });
   }
-  await runInTransaction(db, async (tx) => {
+  return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "expenseReports");
     const report = await tx.expenseReport.findFirst({
       where: { id: reportId, ...allowedView(actor) },
@@ -303,7 +307,9 @@ export async function transitionExpenseReport(
       approver,
       accounting: accounting(actor),
     });
-    if (!status) throw new SettingsError("この状態の申請は操作できません");
+    if (!status || (action === "withdraw" && revision !== report.revision)) {
+      throw new SettingsError("この状態の申請は操作できません");
+    }
     const history = [
       ...expenseReportHistory(report.history),
       {
@@ -350,6 +356,9 @@ export async function transitionExpenseReport(
       });
       notice = "approval_requested";
       recipientId = approverId;
+    } else if (action === "withdraw") {
+      data.approverId = null;
+      data.segmentId = null;
     } else if (action === "approve") {
       const proofIds = lines.flatMap((line) => (line.documentId ? [line.documentId] : []));
       if (proofIds.length)
@@ -409,6 +418,7 @@ export async function transitionExpenseReport(
         resourceId: reportId,
         eventKey: `${reportId}:${updated.revision}`,
       });
+    return { revision: updated.revision };
   });
 }
 

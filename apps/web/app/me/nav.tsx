@@ -13,9 +13,9 @@ export function SelfServiceNav({ payrollOnly }: { payrollOnly: boolean }) {
   return (
     <nav
       aria-label="本人の画面"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:static md:mx-auto md:max-w-3xl md:border-t-0"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:static md:border-x md:border-t-0 md:border-b"
     >
-      <ul className="flex">
+      <ul className="flex md:px-2">
         {items.map(({ href, label }) => {
           const active = pathname === href || pathname.startsWith(`${href}/`);
           return (
@@ -23,7 +23,7 @@ export function SelfServiceNav({ payrollOnly }: { payrollOnly: boolean }) {
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`block px-2 py-3 text-center text-sm md:px-4 ${active ? "font-bold text-primary-ink" : "text-muted"}`}
+                className={`block border-b-2 px-1 py-3 text-center text-[13px] md:px-3 md:text-sm ${active ? "border-text font-bold text-text" : "border-transparent text-muted"}`}
               >
                 {label}
               </Link>

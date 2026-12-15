@@ -81,11 +81,16 @@ export async function attachPaymentRequestInvoice(
   });
 }
 
-export async function listPaymentRequests(db: Db, actor: ExpenseReportActor) {
+export async function listPaymentRequests(
+  db: Db,
+  actor: ExpenseReportActor,
+  scope: "visible" | "self_service" = "visible",
+) {
   const rows = await db.paymentRequest.findMany({
-    where: accounting(actor)
-      ? {}
-      : { OR: [{ claimantId: actor.id }, { approverId: actor.id, status: "pending" }] },
+    where:
+      scope === "visible" && accounting(actor)
+        ? {}
+        : { OR: [{ claimantId: actor.id }, { approverId: actor.id, status: "pending" }] },
     include: {
       claimant: { select: { name: true } },
       partner: { select: { name: true } },

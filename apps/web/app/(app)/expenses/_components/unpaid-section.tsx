@@ -62,7 +62,6 @@ function PaySheet({
     (max, claim) => (max === null || claim.spentOn > max ? claim.spentOn : max),
     null,
   );
-  const wallet = wallets.find((item) => item.id === walletId);
 
   // The unhandled withdrawals of the wallet of exactly the total (明細から選ぶ).
   useEffect(() => {
@@ -120,7 +119,7 @@ function PaySheet({
     <Sheet
       open
       onClose={onClose}
-      title="支払う"
+      title="精算を記録"
       description={group.claimantName}
       footer={
         <>
@@ -145,6 +144,49 @@ function PaySheet({
             ))}
           </div>
         ) : null}
+
+        <p aria-live="polite" className="text-sm">
+          <span className="block text-xs text-muted">支払う額</span>
+          <strong className="num text-xl">{formatYenDisplay(total)}</strong> 円
+          <span className="ml-2 text-xs text-muted">{chosen.length} 件</span>
+        </p>
+
+        <FormField
+          label="支払日"
+          htmlFor={`${id}-paid-on`}
+          required
+          error={fieldError("paidOn")}
+          help={dateProblem ?? (candidate ? "明細の日付です" : null)}
+        >
+          <Input
+            id={`${id}-paid-on`}
+            type="date"
+            value={date}
+            readOnly={Boolean(candidate)}
+            onChange={(event) => setPaidOn(event.currentTarget.value)}
+          />
+        </FormField>
+
+        <FormField
+          label="支払元の口座"
+          htmlFor={`${id}-wallet`}
+          required
+          error={fieldError("walletId")}
+          help={wallets.length === 0 ? "有効な銀行・現金の口座がありません（設定 › 口座）" : null}
+        >
+          <Select
+            id={`${id}-wallet`}
+            value={walletId}
+            onChange={(event) => setWalletId(event.currentTarget.value)}
+          >
+            {wallets.length === 0 ? <option value="">口座がありません</option> : null}
+            {wallets.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </Select>
+        </FormField>
 
         <fieldset className="flex flex-col gap-1">
           <legend className="mb-1 text-[12px] font-bold text-muted">支払う立替精算</legend>
@@ -188,27 +230,6 @@ function PaySheet({
             </p>
           ) : null}
         </fieldset>
-
-        <FormField
-          label="支払元の口座"
-          htmlFor={`${id}-wallet`}
-          required
-          error={fieldError("walletId")}
-          help={wallets.length === 0 ? "有効な銀行・現金の口座がありません（設定 › 口座）" : null}
-        >
-          <Select
-            id={`${id}-wallet`}
-            value={walletId}
-            onChange={(event) => setWalletId(event.currentTarget.value)}
-          >
-            {wallets.length === 0 ? <option value="">口座がありません</option> : null}
-            {wallets.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </Select>
-        </FormField>
 
         {shownCandidates.length > 0 ? (
           <fieldset className="flex flex-col gap-1">
@@ -262,29 +283,9 @@ function PaySheet({
           </fieldset>
         ) : null}
 
-        <FormField
-          label="支払日"
-          htmlFor={`${id}-paid-on`}
-          required
-          error={fieldError("paidOn")}
-          help={dateProblem ?? (candidate ? "明細の日付です" : null)}
-        >
-          <Input
-            id={`${id}-paid-on`}
-            type="date"
-            value={date}
-            readOnly={Boolean(candidate)}
-            onChange={(event) => setPaidOn(event.currentTarget.value)}
-          />
-        </FormField>
-
-        {chosen.length > 0 && wallet ? (
-          <p aria-live="polite" className="text-[14px]">
-            <span className="num font-bold">{chosen.length}</span> 件・
-            <span className="num font-bold">{formatYenDisplay(total)}</span> 円を {wallet.name}{" "}
-            から支払います
-          </p>
-        ) : null}
+        <p className="text-[12px] text-muted">
+          支払を記録すると本人に知らせます。支払済みの申請の詳細から精算書を保存できます。
+        </p>
       </div>
     </Sheet>
   );
