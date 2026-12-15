@@ -69,7 +69,7 @@ export function PaymentInvoiceUpload() {
           if (!result.ok) setMessage(result.error);
           else
             router.push(
-              `/me/expenses?request=${result.data.id}${result.data.manual ? "&read=manual" : ""}`,
+              `/me/payment-requests/${result.data.id}${result.data.manual ? "?read=manual" : ""}`,
             );
         });
       }}
@@ -109,13 +109,13 @@ export function PaymentRequestEdit({
   id,
   values,
   partners,
-  approver,
+  approvalStatus,
   today,
 }: {
   id: string;
   values: Values;
   partners: Option[];
-  approver: string | null;
+  approvalStatus: string;
   today: string;
 }) {
   const key = useId();
@@ -217,16 +217,14 @@ export function PaymentRequestEdit({
           </FormField>
         </div>
       </details>
-      <p className="text-sm text-muted">
-        {approver === null ? "承認者 未設定" : approver ? `承認者 ${approver}` : null}
-      </p>
+      <p className="text-sm text-muted">{approvalStatus}</p>
       <ErrorMessage message={message} />
       <div className="flex flex-wrap justify-end gap-2">
         <Button
           type="submit"
           value="submit"
           variant="primary"
-          disabled={pending || approver === null}
+          disabled={pending || approvalStatus === "承認者 未設定"}
         >
           支払依頼を申請する
         </Button>

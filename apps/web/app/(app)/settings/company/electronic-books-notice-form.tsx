@@ -1,0 +1,75 @@
+"use client";
+
+import { useState } from "react";
+import { useFormSubmit } from "@/components/settings/inline";
+import { Button } from "@/components/ui/button";
+import { FormField, Input, Select } from "@/components/ui/form";
+import { InfoButton } from "@/components/ui/info-button";
+import { useToast } from "@/components/ui/toast";
+import { saveElectronicBooksNoticeAction } from "../actions";
+
+export function ElectronicBooksNoticeForm({
+  filedOn,
+  optedOut,
+}: {
+  filedOn: string | null;
+  optedOut: boolean;
+}) {
+  const [status, setStatus] = useState(filedOn ? "filed" : optedOut ? "opted-out" : "pending");
+  const toast = useToast();
+  const { onSubmit, pending, error } = useFormSubmit(saveElectronicBooksNoticeAction, {
+    reset: false,
+    onSuccess: () => toast("届出の状態を保存しました"),
+  });
+  return (
+    <section
+      id="electronic-books-notice"
+      className="mt-5 rounded-card border border-border bg-surface p-5"
+    >
+      <h2 className="flex items-center gap-1 text-base font-extrabold">
+        優良な電子帳簿の届出
+        <InfoButton label="優良な電子帳簿の届出">
+          適用を受ける期の法定申告期限までに提出します。
+        </InfoButton>
+      </h2>
+      <form onSubmit={onSubmit} className="mt-3 max-w-xl space-y-3">
+        <FormField label="届出の状態" htmlFor="electronic-books-notice-state">
+          <Select
+            id="electronic-books-notice-state"
+            name="status"
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            <option value="pending">未提出</option>
+            <option value="filed">提出済み</option>
+            <option value="opted-out">出さない</option>
+          </Select>
+        </FormField>
+        {status === "filed" ? (
+          <FormField
+            label="提出日"
+            htmlFor="electronic-books-notice-date"
+            required
+            error={error?.fieldErrors.filedOn}
+          >
+            <Input
+              id="electronic-books-notice-date"
+              type="date"
+              name="filedOn"
+              defaultValue={filedOn ?? ""}
+              required
+            />
+          </FormField>
+        ) : null}
+        {error && !error.fieldErrors.filedOn ? (
+          <p role="alert" className="text-sm text-danger">
+            {error.error}
+          </p>
+        ) : null}
+        <Button type="submit" disabled={pending}>
+          {pending ? "保存中…" : "届出の状態を保存"}
+        </Button>
+      </form>
+    </section>
+  );
+}

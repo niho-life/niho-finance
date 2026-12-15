@@ -1,4 +1,9 @@
-import { resolveTaxRule, STANDARD_TAX_RATE_RULES, type CalendarDate } from "@niho-finance/ledger";
+import {
+  bookOnlyPurchase,
+  resolveTaxRule,
+  STANDARD_TAX_RATE_RULES,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 
 /**
  * The tax category names of freee and 弥生 (14-reports §11.4). Names change between versions;
@@ -46,7 +51,9 @@ export function freeeTaxName(
   date: CalendarDate,
 ): { name: string } | { deductiblePercent: number | null } {
   if (!isTransitionalPurchase(code)) {
-    return { name: FREEE_TAX_NAMES[code] ?? TAX_NAME_OUT_OF_SCOPE };
+    return {
+      name: FREEE_TAX_NAMES[bookOnlyPurchase(code)?.ordinaryCode ?? code] ?? TAX_NAME_OUT_OF_SCOPE,
+    };
   }
   const rule = resolveTaxRule(code, date, STANDARD_TAX_RATE_RULES);
   if (!rule || rule.deductiblePercent === null) return { deductiblePercent: null };
@@ -56,7 +63,7 @@ export function freeeTaxName(
 }
 
 export function yayoiTaxName(code: string): string {
-  return YAYOI_TAX_NAMES[code] ?? TAX_NAME_OUT_OF_SCOPE;
+  return YAYOI_TAX_NAMES[bookOnlyPurchase(code)?.ordinaryCode ?? code] ?? TAX_NAME_OUT_OF_SCOPE;
 }
 
 /** Purchases without a qualified invoice (経過措置): the ratio cannot be expressed in 弥生's name. */

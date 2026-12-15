@@ -2,6 +2,7 @@ import { withholdingSlipValueFromRuleKey } from "./withholding-slip";
 import {
   addDays,
   compareDates,
+  corporateTaxDueDate,
   dateParts,
   daysBetween,
   FEE_WITHHOLDING_CALENDAR_PREFIX,
@@ -32,7 +33,11 @@ import { lockSettings, runInTransaction } from "./transaction";
  */
 
 export interface CalendarRuleInput {
-  company: { foundedOn: CalendarDate };
+  company: {
+    foundedOn: CalendarDate;
+    electronicBooksNoticeFiledOn?: CalendarDate | null;
+    electronicBooksNoticeOptedOut?: boolean;
+  };
   fiscalYear: { id: string; no: number; startDate: CalendarDate; endDate: CalendarDate };
 }
 
@@ -105,6 +110,16 @@ function firstYearOnly(
 }
 
 /** The rules, in the order of 07-operations §4. Keys never change once released (stored rows). */
+export const ELECTRONIC_BOOKS_NOTICE_KEY = "annual.electronic-books-notice";
+const ELECTRONIC_BOOKS_NOTICE_TITLE =
+  "国税関係帳簿の電磁的記録等による保存等に係る過少申告加算税の特例の適用を受ける旨の届出書（税務署）";
+export const ELECTRONIC_BOOKS_NOTICE_HREF = "/settings/company#electronic-books-notice";
+
+function electronicBooksNoticeDue({ company, fiscalYear }: CalendarRuleInput): CalendarDate | null {
+  if (company.electronicBooksNoticeFiledOn || company.electronicBooksNoticeOptedOut) return null;
+  return corporateTaxDueDate(fiscalYear.endDate);
+}
+
 export const CALENDAR_RULES: readonly CalendarRule[] = [
   // 第 1 期: counted from the founding date.
   {
@@ -185,11 +200,17 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
 
   // Every fiscal year.
   {
+    key: ELECTRONIC_BOOKS_NOTICE_KEY,
+    title: ELECTRONIC_BOOKS_NOTICE_TITLE,
+    kind: "filing",
+    due: electronicBooksNoticeDue,
+  },
+  {
     key: "annual.tax-return",
     kind: "filing",
     title: "法人税・地方法人税・法人住民税・法人事業税の申告と納付（税務署・県税事務所・市役所）",
     note: "消費税は課税事業者の場合",
-    due: (input) => addMonths(input.fiscalYear.endDate, 2),
+    due: (input) => corporateTaxDueDate(input.fiscalYear.endDate),
   },
   {
     key: "annual.shareholders-meeting",
@@ -368,7 +389,7 @@ export async function syncCalendarItems(
     let updated = 0;
     const given = new Set<string>();
     for (const fiscalYear of fiscalYears) {
-      const items = buildCalendarItems({ company: { foundedOn: company.foundedOn }, fiscalYear });
+      const items = buildCalendarItems({ company, fiscalYear });
       const previous = fiscalYears.find((year) => year.no === fiscalYear.no - 1);
       if (previous)
         items.push(
@@ -591,7 +612,7 @@ export interface CalendarListItem {
    * Where the completion is recorded: on the calendar screen, or on the payroll screen for the
    * payments a pay run added (22 §7: 納付を登録 posts the entry and completes the item).
    */
-  managedBy: "calendar" | "payroll";
+  managedBy: "calendar" | "payroll" | "company";
   withholdingPeriod?: string;
 }
 
@@ -625,7 +646,12 @@ function toListItem(row: CalendarItem): CalendarListItem {
     dueDate: fromDbDate(row.dueDate),
     completedAt: row.completedAt,
     completedBy: row.completedBy,
-    managedBy: isPayrollCalendarItem(row) ? "payroll" : "calendar",
+    managedBy:
+      row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY
+        ? "company"
+        : isPayrollCalendarItem(row)
+          ? "payroll"
+          : "calendar",
   };
 }
 
@@ -651,10 +677,17 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
     include: feePaymentNotes,
     orderBy: [{ dueDate: "asc" }, { title: "asc" }, { id: "asc" }],
   });
+  const company = await getCompany(db);
   const groups = new Map<string | null, CalendarGroup>(
     fiscalYears.map((year) => [year.id, { fiscalYear: year, open: [], completed: [] }]),
   );
+  const presentNotices = new Set<string | null>();
   for (const row of rows) {
+    if (row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY) {
+      if (!company || company.electronicBooksNoticeFiledOn || company.electronicBooksNoticeOptedOut)
+        continue;
+      presentNotices.add(row.fiscalYearId);
+    }
     const item = toListItem({ ...row, note: feeNote(row) });
     const yearId =
       row.fiscalYearId ??
@@ -666,6 +699,25 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
       groups.set(null, group);
     }
     (item.completedAt === null ? group.open : group.completed).push(item);
+  }
+  if (company && !company.electronicBooksNoticeFiledOn && !company.electronicBooksNoticeOptedOut) {
+    for (const year of fiscalYears) {
+      if (presentNotices.has(year.id)) continue;
+      const group = groups.get(year.id)!;
+      group.open.push({
+        id: `electronic-books-notice-${year.id}`,
+        kind: "filing",
+        title: ELECTRONIC_BOOKS_NOTICE_TITLE,
+        note: null,
+        dueDate: corporateTaxDueDate(year.endDate),
+        completedAt: null,
+        completedBy: null,
+        managedBy: "company",
+      });
+      group.open.sort(
+        (a, b) => compareDates(a.dueDate, b.dueDate) || a.title.localeCompare(b.title, "ja"),
+      );
+    }
   }
   return [...groups.values()];
 }
@@ -708,6 +760,8 @@ async function setCalendarItemCompleted(
     if (!row) throw new SettingsError(CALENDAR_ITEM_NOT_FOUND);
     // A payroll payment is completed by registering it on the payroll screen, which posts the
     // entry (22 §7): completing or reopening it here would put the schedule and the ledger apart.
+    if (row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY)
+      throw new SettingsError("提出日は 設定 › 事業所 から記録してください");
     if (isPayrollCalendarItem(row)) {
       throw new SettingsError(`「${row.title}」は給与の画面で納付を記録します`);
     }

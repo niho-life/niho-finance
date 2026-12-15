@@ -14,6 +14,9 @@ import type { JobContext, JobSummary } from "./run";
 type Delivery = NonNullable<Awaited<ReturnType<typeof claimNotificationDelivery>>>;
 
 const SUBJECTS: Record<Delivery["kind"], string> = {
+  document_approval_requested: "承認待ちの書類",
+  document_approval_returned: "差し戻された書類",
+  document_approval_completed: "発行された書類",
   approval_requested: "承認待ちの申請",
   expense_returned: "差し戻された申請",
   expense_rejected: "却下された申請",
@@ -30,8 +33,9 @@ export function notificationMessage(
   appUrl: string,
 ) {
   const count = resources.length;
-  const base =
-    kind === "payroll_published"
+  const base = kind.startsWith("document_approval_")
+    ? "/me/issue-requests"
+    : kind === "payroll_published"
       ? "/me/payslips"
       : kind === "year_end_requested"
         ? "/me/year-end"
@@ -41,7 +45,11 @@ export function notificationMessage(
             ? "/actions"
             : "/me/expenses";
   const single = resources[0];
-  const scoped = base === "/me/expenses" && count === 1 && single !== null && single !== undefined;
+  const scoped =
+    (base === "/me/expenses" || base === "/me/issue-requests") &&
+    count === 1 &&
+    single !== null &&
+    single !== undefined;
   const detail = scoped ? `/${encodeURIComponent(single)}` : "";
   const url = new URL(base + detail, appUrl);
   return {

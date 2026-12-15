@@ -36,14 +36,11 @@ import {
   statementNamesPartner,
   INPUT_TAX_ACCOUNT_CODE,
   walletAccountIdsOf,
-  type AccountingMethod,
   type AccountKind,
   type CalendarDate,
-  type ConsumptionTaxMethod,
   type DocumentKind,
   type DocumentStatus,
   type EntryStatus,
-  type FiscalYearStatus,
   type JournalEntryInput,
   type LedgerError,
   type LedgerErrorCode,
@@ -73,10 +70,12 @@ import type {
 import { buildReadingProposal } from "./reading";
 import { linkDocument, updateDocument } from "./documents";
 import {
+  loadEntryFormFiscalYears,
   loadSimpleEntryContext,
   loadTaxRules,
   lockFiscalYearOn,
   voidJournalEntryWithOpenDate,
+  type EntryFormFiscalYear,
 } from "./entries";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import {
@@ -164,6 +163,7 @@ const TAX_CODES: ReadonlySet<LedgerErrorCode> = new Set([
   "TAX_CATEGORY_REQUIRED",
   "UNKNOWN_TAX_CATEGORY",
   "TAX_RULE_MISSING",
+  "BOOK_ONLY_PURCHASE_INELIGIBLE",
 ]);
 
 /** 「2 行目（5100）の」: the ledger's way of naming a line, dropped once the error has its field. */
@@ -422,16 +422,7 @@ export interface PayableFormOptions {
     subAccountName: string | null;
   }[];
   /** For 「うち消費税」 and the 仮払消費税 row (the year of the invoice date). */
-  fiscalYears: {
-    id: string;
-    no: number;
-    startDate: CalendarDate;
-    endDate: CalendarDate;
-    lockedThrough: CalendarDate | null;
-    status: FiscalYearStatus;
-    consumptionTax: ConsumptionTaxMethod;
-    accountingMethod: AccountingMethod;
-  }[];
+  fiscalYears: EntryFormFiscalYear[];
   taxRules: TaxRateRule[];
   defaults: {
     /** 外注費 5100 */
@@ -1605,7 +1596,7 @@ export async function loadPayableFormOptions(
     orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
     select: { id: true, code: true, name: true, isActive: true },
   });
-  const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
+  const fiscalYears = await loadEntryFormFiscalYears(db);
   const outsource = accounts.find(
     (account) => account.code === PAYABLE_DEFAULT_EXPENSE_ACCOUNT_CODE,
   );
@@ -1708,16 +1699,7 @@ export async function loadPayableFormOptions(
         accountName: wallet.account.name,
         subAccountName: wallet.subAccount?.name ?? null,
       })),
-    fiscalYears: fiscalYears.map((year) => ({
-      id: year.id,
-      no: year.no,
-      startDate: fromDbDate(year.startDate),
-      endDate: fromDbDate(year.endDate),
-      lockedThrough: fromDbDateOrNull(year.lockedThrough),
-      status: year.status,
-      consumptionTax: year.consumptionTax,
-      accountingMethod: year.accountingMethod,
-    })),
+    fiscalYears,
     taxRules: await loadTaxRules(db),
     defaults: { accountId: outsource?.id ?? null, segmentId: corporate?.id ?? null },
     values,

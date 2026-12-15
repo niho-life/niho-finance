@@ -1,4 +1,9 @@
-import { calendarItemStatus, type CalendarGroup, type CalendarListItem } from "@niho-finance/db";
+import {
+  ELECTRONIC_BOOKS_NOTICE_HREF,
+  calendarItemStatus,
+  type CalendarGroup,
+  type CalendarListItem,
+} from "@niho-finance/db";
 import type { CalendarDate } from "@niho-finance/ledger";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
@@ -47,7 +52,11 @@ function ItemRow({ item, today }: { item: CalendarListItem; today: CalendarDate 
         <StatusText status={status} />
       </Td>
       <Td align="right">
-        {payroll ? (
+        {item.managedBy === "company" ? (
+          <ButtonLink href={ELECTRONIC_BOOKS_NOTICE_HREF} size="sm" variant="secondary">
+            届出を記録
+          </ButtonLink>
+        ) : payroll ? (
           // 納付を登録 posts the entry and completes the deadline there (22 §7).
           <ButtonLink
             href="/payroll"

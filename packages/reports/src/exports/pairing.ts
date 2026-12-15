@@ -2,6 +2,7 @@
  * Row pairing shared by the freee and 弥生 exports (14-reports §11.1): row i carries the i-th debit
  * line and the i-th credit line of an entry; a side that runs out leaves its columns empty.
  */
+import { bookOnlyPurchase } from "@niho-finance/ledger";
 import type { ReportEntry, ReportLine } from "../source";
 
 export interface PairedRow {
@@ -26,4 +27,10 @@ export function pairLines(entry: ReportEntry): PairedRow[] {
 /** 摘要 of an export row: the entry's, with the state appended for voided entries. */
 export function exportDescription(entry: ReportEntry): string {
   return entry.status === "voided" ? `${entry.description}（取消済み）` : entry.description;
+}
+
+export function exportBookOnlyNotes(row: PairedRow): string[] {
+  const debit = bookOnlyPurchase(row.debit?.taxCategoryCode ?? "")?.note;
+  const credit = bookOnlyPurchase(row.credit?.taxCategoryCode ?? "")?.note;
+  return [...new Set([debit, credit].filter((note): note is string => Boolean(note)))];
 }

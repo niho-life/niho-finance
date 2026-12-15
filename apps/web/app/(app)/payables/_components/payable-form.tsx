@@ -12,7 +12,6 @@ import {
   payableTaxCategoryCode,
   paymentTermsProblem,
   splitTaxInclusive,
-  type AccountingMethod,
   type CalendarDate,
   type PaymentTerms,
   type TaxRateRule,
@@ -26,7 +25,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay } from "@/lib/format";
-import { accountLabel } from "../../entries/_components/form-kit";
+import { accountLabel, TaxCategoryOptions } from "../../entries/_components/form-kit";
 import { paymentTermsHelp } from "../_lib/view";
 import { registerPayableAction, savePaymentTermsAction } from "../actions";
 import { FeeWithholdingFields } from "./fee-withholding-fields";
@@ -43,12 +42,7 @@ export interface PayableFormModel {
   taxCategories: PayableFormOptions["taxCategories"];
   segments: PayableFormOptions["segments"];
   wallets: { id: string; label: string }[];
-  fiscalYears: {
-    startDate: CalendarDate;
-    endDate: CalendarDate;
-    lockedThrough: CalendarDate | null;
-    accountingMethod: AccountingMethod;
-  }[];
+  fiscalYears: PayableFormOptions["fiscalYears"];
   taxRules: TaxRateRule[];
   defaults: { accountId: string | null; segmentId: string | null };
   initial: {
@@ -481,11 +475,16 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
                 change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
               }
             >
-              {model.taxCategories.map((category) => (
-                <option key={category.code} value={category.code}>
-                  {category.name}
-                </option>
-              ))}
+              <TaxCategoryOptions
+                categories={model.taxCategories}
+                first="purchase"
+                bookOnly={{
+                  date: draft.invoiceDate,
+                  year: year ?? null,
+                  gross: parseYenInput(draft.amount) ?? 0n,
+                  selected: draft.taxCategoryCode,
+                }}
+              />
             </Select>
           </FormField>
           <FormField label="セグメント" htmlFor={field("segment")} error={fieldError("segmentId")}>

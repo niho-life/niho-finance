@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   allocateByWeights,
   buildConsumptionTaxSummary,
+  buildFreeeJournalExport,
+  buildGeneralLedger,
+  buildJournal,
+  journalCsvRows,
+  ledgerCsvRows,
+  yayoiJournalRows,
   consumptionTaxCsv,
   consumptionTaxCsvRows,
   type ConsumptionTaxEstimate,
@@ -278,4 +284,68 @@ describe("消費税の集計 — 第 2 期 (general, tax-exclusive)", () => {
     ).toBe(41_600n);
     expect(table.find((row) => row[1] === "課税売上割合")?.[8]).toBe("99.99%");
   });
+});
+
+it("credits books-only purchases like qualified purchases and keeps the reason in the journal and ledger", () => {
+  const purchase = (tax: string, taxAmount: bigint, amount: bigint, no: number) =>
+    entry({
+      id: `books-${no}`,
+      fy: FY2,
+      no,
+      date: "2027-06-15",
+      description: "備品の購入",
+      lines: [
+        { side: "debit", account: "5330", amount, tax, taxAmount },
+        { side: "debit", account: "1400", amount: taxAmount },
+        { side: "credit", account: "1100", amount: amount + taxAmount, sub: "bank" },
+      ],
+    });
+  const books = withSource({
+    entries: [
+      ...BOOK.entries,
+      purchase("purchase_10_books_small", 800n, 8_000n, 97),
+      purchase("purchase_8r_books_vending", 800n, 10_000n, 98),
+    ],
+  });
+  const qualified = withSource({
+    entries: [
+      ...BOOK.entries,
+      purchase("purchase_10", 800n, 8_000n, 97),
+      purchase("purchase_8r", 800n, 10_000n, 98),
+    ],
+  });
+  const summary = buildConsumptionTaxSummary(books, FY2.id);
+  expect(rows(summary.general)).toEqual(
+    rows(buildConsumptionTaxSummary(qualified, FY2.id).general),
+  );
+  expect(category(summary, "purchase_10_books_small")).toMatchObject({
+    amountInclusive: 8_800n,
+    taxAmount: 800n,
+  });
+  expect(category(summary, "purchase_8r_books_vending").taxAmount).toBe(800n);
+  const period = {
+    fiscalYear: FY2,
+    preset: "custom",
+    from: "2027-06-15",
+    to: "2027-06-15",
+    segmentId: null,
+  } as const;
+  const journal = buildJournal(books, period);
+  expect(journalCsvRows(journal.entries).flat().join(" ")).toContain("帳簿のみ特例（少額特例）");
+  const ledger = buildGeneralLedger(books, period, { accountId: "acc:5330" });
+  expect(ledger.rows.find((row) => row.no === 97)?.bookOnlyNote).toBe("帳簿のみ特例（少額特例）");
+  expect(ledgerCsvRows(ledger).flat().join(" ")).toContain(
+    "帳簿のみ特例（自動販売機・自動サービス機）",
+  );
+  const freee = buildFreeeJournalExport(books, period);
+  expect(freee.warnings.slice(1).some((row) => row[0] === "97" || row[0] === "98")).toBe(false);
+  expect(freee.rows.find((row) => row[2] === "97")).toEqual(
+    expect.arrayContaining(["課対仕入10%", expect.stringContaining("帳簿のみ特例（少額特例）")]),
+  );
+  expect(yayoiJournalRows(books, period).find((row) => row[1] === "98")).toEqual(
+    expect.arrayContaining([
+      "課対仕入8%(軽)",
+      expect.stringContaining("帳簿のみ特例（自動販売機・自動サービス機）"),
+    ]),
+  );
 });

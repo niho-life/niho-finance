@@ -1,6 +1,7 @@
 import {
   parseDocumentExtraction,
-  resolveExpenseApprover,
+  APPROVAL_SKIPPED_LABEL,
+  resolveRequestApproval,
   SettingsError,
   todayInJapan,
   type Db,
@@ -31,17 +32,18 @@ export async function PaymentRequestEditor({
   request: Request;
   manual: boolean;
 }) {
-  const [partners, approverId] = await Promise.all([
+  const [partners, approval] = await Promise.all([
     prisma.partner.findMany({
       where: { isActive: true, mergedIntoId: null },
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
-    resolveExpenseApprover(prisma, request.claimantId).catch((error: unknown) => {
+    resolveRequestApproval(prisma, request.claimantId).catch((error: unknown) => {
       if (error instanceof SettingsError) return null;
       throw error;
     }),
   ]);
+  const approverId = approval?.approverId;
   const approver = approverId
     ? await prisma.user.findUnique({ where: { id: approverId }, select: { name: true } })
     : null;
@@ -58,7 +60,13 @@ export async function PaymentRequestEditor({
         id={request.id}
         values={{ ...request.preset, description: request.description }}
         partners={partners}
-        approver={approverId ? approver?.name || "" : null}
+        approvalStatus={
+          approval?.kind === "skipped"
+            ? APPROVAL_SKIPPED_LABEL
+            : approverId
+              ? `承認者 ${approver?.name || "設定済み"}`
+              : "承認者 未設定"
+        }
         today={todayInJapan()}
       />
     </div>

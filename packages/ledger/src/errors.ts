@@ -31,6 +31,7 @@ export const LEDGER_ERROR_CODES = [
   "SAME_WALLET",
   "ACCOUNT_NOT_ALLOWED",
   "TAX_RULE_MISSING",
+  "BOOK_ONLY_PURCHASE_INELIGIBLE",
   "STANDARD_ACCOUNT_MISSING",
 ] as const;
 export type LedgerErrorCode = (typeof LEDGER_ERROR_CODES)[number];
