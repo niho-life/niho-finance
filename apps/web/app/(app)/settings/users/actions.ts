@@ -63,8 +63,19 @@ export async function updateUserAction(
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   return write(
-    async () => updateUser(prisma(), inlinePatch(id, patch, ["name", "role"]), await by()),
-    (user) => ({ name: user.name ?? "", role: user.role }),
+    async () =>
+      updateUser(
+        prisma(),
+        inlinePatch(id, patch, ["name", "role", "employeeId", "defaultSegmentId", "managerId"]),
+        await by(),
+      ),
+    (user) => ({
+      name: user.name ?? "",
+      role: user.role,
+      employeeId: user.employeeId ?? "",
+      defaultSegmentId: user.defaultSegmentId ?? "",
+      managerId: user.managerId ?? "",
+    }),
   );
 }
 

@@ -74,7 +74,9 @@ const FIRST_OWNER_REASON = "最初の利用者を管理者として登録";
 // Records
 // ---------------------------------------------------------------------------
 
-export interface UserRecord {
+type UserOrganization = Pick<User, "employeeId" | "defaultSegmentId" | "managerId">;
+
+export interface UserRecord extends UserOrganization {
   id: string;
   /** Lower case; matched with the actor. */
   email: string;
@@ -97,14 +99,29 @@ function toRecord(row: User): UserRecord {
     name: row.name,
     role: row.role,
     isActive: row.isActive,
+    ...organizationOf(row),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
 }
 
 /** `before` / `after` of the audit log (23 §4). */
-function auditSnapshot(row: Pick<User, "email" | "name" | "role" | "isActive">) {
-  return { email: row.email, name: row.name, role: row.role, isActive: row.isActive };
+function auditSnapshot(row: User) {
+  return {
+    email: row.email,
+    name: row.name,
+    role: row.role,
+    isActive: row.isActive,
+    ...organizationOf(row),
+  };
+}
+
+function organizationOf({
+  employeeId,
+  defaultSegmentId,
+  managerId,
+}: UserOrganization): UserOrganization {
+  return { employeeId, defaultSegmentId, managerId };
 }
 
 /** 役割 (管理者 → 経理 → 閲覧), then the email. */
@@ -145,7 +162,7 @@ export type UserAccess =
   /** Rows exist, none active for this email: refused. */
   | { state: "unregistered" };
 
-interface AccessRow {
+interface AccessRow extends UserOrganization {
   hasUsers: boolean;
   id: string | null;
   email: string | null;
@@ -165,7 +182,9 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
   const [row] = await db.$queryRaw<AccessRow[]>`
     SELECT EXISTS (SELECT 1 FROM "app_user") AS "hasUsers",
            u."id", u."email", u."name", u."role"::text AS "role", u."is_active" AS "isActive",
-           u."created_at" AS "createdAt", u."updated_at" AS "updatedAt"
+           u."created_at" AS "createdAt", u."updated_at" AS "updatedAt",
+           u."employee_id" AS "employeeId", u."default_segment_id" AS "defaultSegmentId",
+           u."manager_id" AS "managerId"
     FROM (SELECT 1) AS "one"
     LEFT JOIN "app_user" AS u ON u."email" = ${normalized} AND u."is_active"`;
   if (!row?.hasUsers) return { state: "first_owner" };
@@ -186,6 +205,7 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
       name: row.name,
       role: row.role,
       isActive: true,
+      ...organizationOf(row),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     },
@@ -247,6 +267,45 @@ export async function registerFirstOwner(
   });
 }
 
+/** Called under the users lock so simultaneous manager assignments cannot form a cycle. */
+async function validateOrganization(tx: Tx, id: string, changes: Partial<UserOrganization>) {
+  if (changes.employeeId) {
+    const employee = await tx.employee.findFirst({
+      where: { id: changes.employeeId, isActive: true },
+      select: { user: { select: { id: true } } },
+    });
+    if (!employee || (employee.user && employee.user.id !== id)) {
+      throw new SettingsError("有効で未紐づけの従業員を選んでください", { field: "employeeId" });
+    }
+  }
+  if (changes.defaultSegmentId) {
+    const segment = await tx.segment.findFirst({
+      where: { id: changes.defaultSegmentId, isActive: true },
+      select: { id: true },
+    });
+    if (!segment) {
+      throw new SettingsError("有効なセグメントを選んでください", { field: "defaultSegmentId" });
+    }
+  }
+  if (changes.managerId) {
+    const users = await tx.user.findMany({ select: { id: true, managerId: true, isActive: true } });
+    const byId = new Map(users.map((user) => [user.id, user]));
+    if (!byId.get(changes.managerId)?.isActive) {
+      throw new SettingsError("有効な利用者を選んでください", { field: "managerId" });
+    }
+    const seen = new Set([id]);
+    for (let managerId: string | null = changes.managerId; managerId;) {
+      if (seen.has(managerId)) {
+        throw new SettingsError("承認者の指定が循環します。別の利用者を選んでください", {
+          field: "managerId",
+        });
+      }
+      seen.add(managerId);
+      managerId = byId.get(managerId)?.managerId ?? null;
+    }
+  }
+}
+
 /**
  * 追加 (23 §4): the email is trimmed, lower-cased and checked; the name is optional (40 characters);
  * the role defaults to 閲覧. A registered email (active or not) is refused with its way back.
@@ -269,14 +328,14 @@ export async function createUser(
     if (data.role !== "owner" && (await activeOwnerCount(tx)) === 0) {
       throw new SettingsError(NO_OWNER_YET_MESSAGE, { field: "role" });
     }
-    const row = await tx.user
-      .create({ data: { id: newId(), email: data.email, name: data.name, role: data.role } })
-      .catch((error: unknown) => {
-        if (isUniqueViolation(error)) {
-          throw new SettingsError(DUPLICATE_MESSAGE, { field: "email" });
-        }
-        throw error;
-      });
+    const id = newId();
+    await validateOrganization(tx, id, organizationOf(data));
+    const row = await tx.user.create({ data: { id, ...data } }).catch((error: unknown) => {
+      if (isUniqueViolation(error)) {
+        throw new SettingsError(DUPLICATE_MESSAGE, { field: "email" });
+      }
+      throw error;
+    });
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "user.create",
@@ -301,15 +360,22 @@ export async function updateUser(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "users");
     const current = await requireUser(tx, data.id);
-    const name = data.name === undefined ? current.name : data.name;
-    const role = data.role ?? current.role;
-    if (name === current.name && role === current.role) return toRecord(current);
-    if (current.isActive && current.role === "owner" && role !== "owner") {
+    const changes = {
+      name: data.name === current.name ? undefined : data.name,
+      role: data.role === current.role ? undefined : data.role,
+      employeeId: data.employeeId === current.employeeId ? undefined : data.employeeId,
+      defaultSegmentId:
+        data.defaultSegmentId === current.defaultSegmentId ? undefined : data.defaultSegmentId,
+      managerId: data.managerId === current.managerId ? undefined : data.managerId,
+    };
+    if (Object.values(changes).every((value) => value === undefined)) return toRecord(current);
+    await validateOrganization(tx, current.id, changes);
+    if (current.isActive && current.role === "owner" && changes.role !== undefined) {
       if ((await activeOwnerCount(tx)) <= 1) {
         throw new SettingsError(LAST_OWNER_MESSAGE, { field: "role" });
       }
     }
-    const row = await tx.user.update({ where: { id: current.id }, data: { name, role } });
+    const row = await tx.user.update({ where: { id: current.id }, data: changes });
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "user.update",
