@@ -41,7 +41,7 @@ export default async function NewBonusRunPage({
         />
         <EmptyState
           title="賞与を支給する従業員がいません"
-          description="有効な役員・従業員がいないので、賞与を計算できません。従業員を追加するか、無効にした従業員を有効に戻します。"
+
           action={
             <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
               従業員を追加
@@ -100,7 +100,6 @@ export default async function NewBonusRunPage({
       <BonusForm
         payMonth={draft.payMonth}
         payMonthLabel={yearMonthLabel(draft.payMonth)}
-        previousPayMonthLabel={previousLabel}
         employees={employees}
         wallets={walletOptions}
         initialDraft={initialDraft}

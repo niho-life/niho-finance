@@ -266,8 +266,7 @@ export function YearEndForm({
     <div className="flex flex-col gap-8">
       {readOnly && view?.confirmed ? (
         <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
-          確定済み（{view.confirmed.by} が {view.confirmed.at}{" "}
-          に確定）。確定した年末調整は変えられません。
+          確定済み（{view.confirmed.by} が {view.confirmed.at} ）
           {view.confirmed.entry ? (
             <>
               {" "}
@@ -291,12 +290,9 @@ export function YearEndForm({
       ) : null}
 
       <fieldset disabled={readOnly || saving} className="flex min-w-0 flex-col gap-8">
-        <Section
-          title="扶養控除等"
-          description={`扶養控除等申告書の内容。氏名は入れず、区分だけを入れます（12 月 31 日の年齢。特定扶養親族は ${options.ageHelp.specific}、老人は ${options.ageHelp.elderly}、控除対象扶養親族は ${options.ageHelp.age16}）`}
-        >
+        <Section title="扶養控除等">
           {draft.dependents.length === 0 ? (
-            <p className="text-[13px] text-muted">扶養親族はいません。</p>
+            <p className="text-[13px] text-muted">扶養親族なし</p>
           ) : (
             <ul className="flex flex-col gap-3">
               {draft.dependents.map((dependent, index) => (
@@ -399,7 +395,6 @@ export function YearEndForm({
               label="寡婦・ひとり親"
               htmlFor={field("self-widow")}
               error={errorOf("self.widowStatus")}
-              help="合計所得金額 500 万円以下の人"
             >
               <Select
                 id={field("self-widow")}
@@ -428,7 +423,6 @@ export function YearEndForm({
             label="給与以外の所得の見積額（円）"
             htmlFor={field("other-income")}
             error={errorOf("otherIncome")}
-            help="この勤め先の給与のほかの所得（事業・不動産・年金など）。合計所得金額の判定に使います"
             className="max-w-[360px]"
           >
             <MoneyInput
@@ -457,7 +451,6 @@ export function YearEndForm({
                 label="配偶者の合計所得の見積額（円）"
                 htmlFor={field("spouse-income")}
                 error={errorOf("spouse.totalIncome")}
-                help="62 万円以下は配偶者控除、133 万円以下は配偶者特別控除"
               >
                 <MoneyInput
                   id={field("spouse-income")}
@@ -499,12 +492,9 @@ export function YearEndForm({
           ) : null}
         </Section>
 
-        <Section
-          title="特定親族"
-          description={`特定親族特別控除: ${options.ageHelp.specific}で合計所得金額 62 万円超 123 万円以下の親族`}
-        >
+        <Section title="特定親族">
           {draft.specificRelatives.length === 0 ? (
-            <p className="text-[13px] text-muted">特定親族はいません。</p>
+            <p className="text-[13px] text-muted">特定親族なし</p>
           ) : (
             <ul className="flex flex-col gap-3">
               {draft.specificRelatives.map((relative, index) => (
@@ -560,10 +550,7 @@ export function YearEndForm({
           </div>
         </Section>
 
-        <Section
-          title="所得金額調整控除"
-          description="給与等の収入が 850 万円を超える人。本人が特別障害者か、23 歳未満の扶養親族・特別障害者の同一生計配偶者か扶養親族がいる場合（扶養控除等の内容からも判定します）"
-        >
+        <Section title="所得金額調整控除">
           <Checkbox
             id={field("income-adjustment")}
             label="所得金額調整控除申告書の要件にあてはまる（ほかの家族が扶養している 23 歳未満の子など）"
@@ -595,7 +582,7 @@ export function YearEndForm({
           </div>
           <Checkbox
             id={field("under23")}
-            label={`23 歳未満の扶養親族がいる（${options.ageHelp.under23}。一般の生命保険料控除は 6 万円まで）`}
+            label={`23 歳未満の扶養親族（${options.ageHelp.under23}）`}
             checked={draft.insurance.under23Dependent}
             onChange={(event) => patchInsurance({ under23Dependent: event.currentTarget.checked })}
           />
@@ -606,7 +593,6 @@ export function YearEndForm({
             label="住宅借入金等特別控除額（円）"
             htmlFor={field("housing-loan")}
             error={errorOf("housingLoanCredit")}
-            help="算出所得税額までを控除します"
             className="max-w-[360px]"
           >
             <MoneyInput
@@ -702,10 +688,6 @@ export function YearEndForm({
                   <span className="num text-[14px] font-bold">{amount}</span>
                 </div>
               ))}
-              <p className="text-[12px] text-muted sm:col-span-4">
-                {year}{" "}
-                年に支払った確定済みの給与と賞与（支払日がその年）の合計。前職分と申告分は下の計算に入ります
-              </p>
             </div>
             {view.runs.length > 0 ? (
               <details className="rounded-card border border-border bg-surface px-4 py-2">
@@ -743,7 +725,7 @@ export function YearEndForm({
           </div>
         ) : (
           <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
-            {previewing ? "計算中…" : "入力を直すと、年税額の計算を出します。"}
+            {previewing ? "計算中…" : "計算結果なし"}
           </p>
         )}
       </section>
@@ -755,9 +737,7 @@ export function YearEndForm({
             <EntryPreview entry={view.entry} label="精算の仕訳" />
           ) : (
             <p className="text-[13px] text-muted">
-              {view.settlement.kind === "none"
-                ? "過不足がないので、精算の仕訳は作りません。"
-                : "12 月の支給を確定すると、精算の仕訳を出します。"}
+              {view.settlement.kind === "none" ? "過不足なし" : "12 月の支給待ち"}
             </p>
           )}
           {view.slot && view.settlement.kind !== "none" ? (
@@ -765,7 +745,6 @@ export function YearEndForm({
               「{view.slot.title}」（期限 <span className="num">{view.slot.dueDate}</span>
               ）の予定額に
               {view.settlement.kind === "refund" ? "過納額を引きます" : "不足額を足します"}
-              。予定額が負になるときは納付なしとし、残りを翌月以降の源泉所得税から充当します。
             </p>
           ) : null}
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">

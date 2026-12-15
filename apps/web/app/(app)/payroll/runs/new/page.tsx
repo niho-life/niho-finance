@@ -7,10 +7,8 @@ import {
   premiumMonthFor,
   yearMonthLabel,
   yearMonthOf,
-  yearMonthParts,
 } from "@niho-finance/payroll";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -41,15 +39,7 @@ export default async function NewPayrollRunPage({
   if (draft.confirmedRunId) redirect(`/payroll/runs/${draft.confirmedRunId}`);
   const header = (
     <>
-      <PayrollHeader
-        section="monthly"
-        title="給与"
-        actions={
-          <ButtonLink href="/payroll/settings" size="sm">
-            給与の設定
-          </ButtonLink>
-        }
-      />
+      <PayrollHeader section="monthly" title="給与" />
       <PayrollPeriod
         selected={{
           month: draft.payMonth,
@@ -66,7 +56,7 @@ export default async function NewPayrollRunPage({
         {header}
         <EmptyState
           title="支給する従業員がいません"
-          description="有効な役員・従業員がいないので、支給を計算できません。従業員を追加するか、無効にした従業員を有効に戻します。"
+
           action={
             <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
               従業員を追加
@@ -140,18 +130,6 @@ export default async function NewPayrollRunPage({
         initialDraft={initialDraft}
         initialPreview={initialPreview}
       />
-      {yearMonthParts(draft.payMonth).month === 12 ? (
-        <p className="mt-5 text-sm text-muted">
-          この支給の確定後に{" "}
-          <Link
-            href={`/payroll/year-end?year=${yearMonthParts(draft.payMonth).year}`}
-            className="font-bold underline underline-offset-4"
-          >
-            年末調整
-          </Link>{" "}
-          を行います。
-        </p>
-      ) : null}
     </>
   );
 }

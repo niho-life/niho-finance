@@ -96,14 +96,10 @@ export function AttendanceImport({
         }
       >
         <div className="space-y-4">
-          <p className="text-sm text-muted">
-            従業員ごとの出勤・欠勤の日数、時間外・法定休日・深夜の時間を入力します。時間は
-            6:30、6時間、6h の形で入れられます。
-          </p>
           <Button size="sm" disabled={pending} onClick={download}>
             ひな形を書き出す
           </Button>
-          <FormField label="勤怠集計の CSV" htmlFor={id}>
+          <FormField label="勤怠集計の CSV" htmlFor={id} help="時間の形式例 6:30・6h">
             <Input
               id={id}
               type="file"
@@ -125,7 +121,7 @@ export function AttendanceImport({
           ) : null}
           {issueCount ? (
             <p role="status" className="text-sm text-danger">
-              直す行が {issueCount} つあります。行の中で直すと取り込めます。
+              要修正 {issueCount} 行
             </p>
           ) : null}
           {preview ? (

@@ -5,7 +5,7 @@ import {
   todayInJapan,
   type YearEndOverview,
 } from "@niho-finance/db";
-import { addDays, dateParts, displayDate } from "@niho-finance/ledger";
+import { addDays, dateParts } from "@niho-finance/ledger";
 import { PayrollTableMissingError } from "@niho-finance/payroll";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -139,21 +139,8 @@ export default async function YearEndListPage({
               人 · 反映する支給 {settlement.label}
             </p>
             {!overview.decemberRun ? (
-              <p className="text-sm text-muted">
-                {year} 年 12 月の給与を確定すると、1 年分の年税額を確定できます。
-              </p>
+              <p className="text-sm text-muted">{year} 年 12 月の支給待ち</p>
             ) : null}
-            <p className="text-[13px] text-muted">
-              使う表: {overview.table.title}（{displayDate(overview.table.source.fetchedAt)}{" "}
-              に取得）。確定した後の源泉徴収票・給与支払報告書は{" "}
-              <Link
-                href={`/payroll/statements?year=${year}`}
-                className="font-bold underline underline-offset-4"
-              >
-                給与 › 法定調書
-              </Link>{" "}
-              で出します。年の中途で退職した人は年末調整の対象外です。
-            </p>
 
             {rows.length ? (
               <nav aria-label="申告の絞り込み" className="flex flex-wrap gap-1.5">
@@ -182,7 +169,7 @@ export default async function YearEndListPage({
             {rows.length === 0 ? (
               <EmptyState
                 title={`${year} 年分の対象者がいません`}
-                description="その年に支給した人と有効な従業員が並びます。まず役員・従業員を登録します。"
+
                 action={
                   <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
                     従業員を追加
@@ -190,7 +177,7 @@ export default async function YearEndListPage({
                 }
               />
             ) : filteredRows.length === 0 ? (
-              <p className="text-sm text-muted">この状態の申告はありません。</p>
+              <p className="text-sm text-muted">この状態の申告はありません</p>
             ) : (
               <Table label={`${year} 年分の年末調整`}>
                 <TableHead {...COLUMNS}>

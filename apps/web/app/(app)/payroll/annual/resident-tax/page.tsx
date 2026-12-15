@@ -80,13 +80,7 @@ export default async function ResidentTaxPage({
             amounts: notice.amounts.map(String),
           }))}
         />
-        <p className="text-sm">
-          入社・退社や徴収の切替は{" "}
-          <Link href="/payroll/employees/onboarding" className="font-bold underline">
-            入社・退社の手続き
-          </Link>{" "}
-          で確認できます。
-        </p>
+
         {paymentsView ? (
           <section className="space-y-3">
             <h2 className="font-bold">市区町村ごとの納付</h2>
@@ -95,12 +89,11 @@ export default async function ResidentTaxPage({
             </p>
             {data.specialUnavailable ? (
               <p role="status" className="rounded-lg bg-warn-soft p-3 text-sm text-warn">
-                給与を受け取る人が 10
-                人以上のため、毎月納付になります。納期の特例の要件を欠いた届出を市区町村へ提出してください。
+                納期の特例の対象外（給与の受給者 10 人以上） · 毎月納付 · 市区町村への届出を確認
               </p>
             ) : null}
             {data.payments.length === 0 ? (
-              <p className="text-sm text-muted">確定した住民税はまだありません。</p>
+              <p className="text-sm text-muted">確定した住民税はありません</p>
             ) : null}
             {data.payments.map((group) => {
               const total = group.breakdown.reduce((sum, { amount }) => sum + amount, 0n);

@@ -187,7 +187,7 @@ export function StatementFieldsForm({
           </FormField>
         </div>
         <FormField
-          label={`住所（${year + 1} 年 1 月 1 日現在。退職した人は退職時の住所）`}
+          label={`住所（${year + 1} 年 1 月 1 日現在・退職者は退職時）`}
           htmlFor={field("address")}
           error={fieldError("recipient.address")}
         >
@@ -258,10 +258,7 @@ export function StatementFieldsForm({
           )}
         </Group>
       ) : (
-        <p className="text-[13px] text-muted">
-          申告に配偶者・扶養親族がいません。いるときは 給与 › 年末調整
-          の申告で入れてから氏名を入れます。
-        </p>
+        <p className="text-[13px] text-muted">申告の配偶者・扶養親族なし</p>
       )}
       {draft.previousPayer ? (
         <Group title="前職の支払者（摘要と CSV の他の支払者）">
@@ -322,9 +319,6 @@ export function StatementFieldsForm({
           </FormField>
         </Group>
       ) : null}
-      <p className="text-[12px] text-muted">
-        マイナンバーはここに入れません。統一 CSV を作る画面で、その 1 回の書き出しにだけ入れます。
-      </p>
       <div>
         <Button type="submit" variant="primary" disabled={pending}>
           {pending ? "保存中…" : "法定調書の欄を保存"}

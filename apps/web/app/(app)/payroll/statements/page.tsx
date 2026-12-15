@@ -97,10 +97,10 @@ function Recipients({ overview }: { overview: StatementsOverview }) {
     return (
       <EmptyState
         title={`${year} 年に支給した人がいません`}
-        description="その年に確定した給与・賞与を受けた人が並びます。"
+
         action={
           <ButtonLink href="/payroll" size="sm">
-            給与を開く
+            給与へ
           </ButtonLink>
         }
       />
@@ -180,7 +180,7 @@ function FeeReports({ fees, year }: { fees: FeeReportsOverview; year: number }) 
   if (payees.length === 0 && unassigned.length === 0) {
     return (
       <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-4 text-[14px]">
-        {year} 年に 支払報酬料・業務委託費 の仕訳はありません。
+        {year} 年に 支払報酬料・業務委託費の仕訳はありません
       </p>
     );
   }
@@ -188,25 +188,23 @@ function FeeReports({ fees, year }: { fees: FeeReportsOverview; year: number }) 
     <div className="flex flex-col gap-3">
       {fees.undecided.length > 0 ? (
         <p role="status" className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn">
-          個人か法人かを決めていない取引先が {fees.undecided.length}{" "}
-          件あります。支払調書は個人の取引先だけに出すので、下の表で決めます（登録番号だけでは個人か法人か分かりません）。
+          取引先区分未確認 {fees.undecided.length} 件
         </p>
       ) : null}
       {unassigned.length > 0 ? (
         <p role="status" className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn">
-          取引先のない行が {unassigned.length} 件あります（
+          取引先未設定 {unassigned.length} 件 ·{" "}
           {unassigned
             .slice(0, 5)
             .map((line) => entryNo(line.entryNo))
             .join("・")}
-          {unassigned.length > 5 ? " ほか" : ""}）。取引で取引先を付けると集計に入ります。
+          {unassigned.length > 5 ? " ほか" : ""}
         </p>
       ) : null}
       {ambiguousWithholding.length > 0 ? (
         <p role="status" className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn">
-          複数の取引先の仕訳で、預り金の行に取引先がないものがあります（
+          源泉税の取引先未設定 ·{" "}
           {ambiguousWithholding.map((line) => entryNo(line.entryNo)).join("・")}
-          ）。預り金の行に取引先を付けると源泉徴収税額に入ります。
         </p>
       ) : null}
       <form action="/payroll/statements" method="get" className="flex flex-col gap-3">
@@ -283,10 +281,7 @@ function FeeReports({ fees, year }: { fees: FeeReportsOverview; year: number }) 
           <button type="submit" className={buttonClass({ size: "sm" })}>
             区分を反映
           </button>
-          <p className="text-[12px] text-muted">
-            区分は保存しません。PDF と CSV に渡します。既定は 支払報酬料 → 税理士報酬、業務委託費 →
-            デザイン料。
-          </p>
+          <p className="text-[12px] text-muted">区分の適用範囲 · PDF・CSV</p>
         </div>
       </form>
     </div>
@@ -352,13 +347,34 @@ export default async function StatementsPage({
           <button type="submit" className={buttonClass({ size: "sm" })}>
             表示
           </button>
-          <p className="min-w-0 basis-full text-[13px] text-muted">
-            給与支払報告書は受給者の {year + 1} 年 1 月 1
-            日現在の住所（退職者は退職時の住所）の市区町村へ、 法定調書合計表は税務署へ、
-            {displayDate(annualReportDueDate(year))} までに出します。{year + 1} 年 1
-            月以後は、給与支払報告書を出すと源泉徴収票は税務署に出したものとみなされます。
-          </p>
         </form>
+        <table className="w-full table-fixed text-left text-sm">
+          <thead className="border-b border-border text-xs text-muted">
+            <tr>
+              <th scope="col" className="p-2">
+                書類
+              </th>
+              <th scope="col" className="p-2">
+                提出先
+              </th>
+              <th scope="col" className="p-2">
+                期日
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border border-b border-border">
+            <tr>
+              <td className="p-2">給与支払報告書</td>
+              <td className="p-2">受給者の市区町村</td>
+              <td className="num p-2">{displayDate(annualReportDueDate(year))}</td>
+            </tr>
+            <tr>
+              <td className="p-2">法定調書合計表</td>
+              <td className="p-2">税務署</td>
+              <td className="num p-2">{displayDate(annualReportDueDate(year))}</td>
+            </tr>
+          </tbody>
+        </table>
 
         {missing ? (
           <p
@@ -372,10 +388,6 @@ export default async function StatementsPage({
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="flex flex-col gap-0.5">
                 <h2 className="text-[15px] font-extrabold">源泉徴収票・給与支払報告書</h2>
-                <p className="text-[13px] text-muted">
-                  源泉徴収票（受給者交付用）はその年に支給した全員に渡します。退職した人には退職後 1
-                  か月以内に渡します。
-                </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Link
@@ -398,14 +410,13 @@ export default async function StatementsPage({
                 role="status"
                 className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn"
               >
-                年末調整をまだ確定していない人が {overview.pending} 人います。
+                年末調整の確定待ち {overview.pending} 人 ·{" "}
                 <Link
                   href={`/payroll/year-end?year=${year}`}
                   className="font-bold underline underline-offset-4"
                 >
-                  給与 › 年末調整
+                  年末調整
                 </Link>
-                で確定してから、その人の源泉徴収票を出します。
               </p>
             ) : null}
             <DeliverySection kind="withholding" sourceId={String(year)} />
@@ -472,11 +483,6 @@ export default async function StatementsPage({
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-col gap-0.5">
               <h2 className="text-[15px] font-extrabold">報酬、料金、契約金及び賞金の支払調書</h2>
-              <p className="text-[13px] text-muted">
-                支払報酬料・業務委託費
-                の仕訳（取消した仕訳を除く）を取引先ごとに集計します。個人の取引先で、年間{" "}
-                {formatYenDisplay(FEE_REPORT_THRESHOLD)} 円を超える人に出します。
-              </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Link

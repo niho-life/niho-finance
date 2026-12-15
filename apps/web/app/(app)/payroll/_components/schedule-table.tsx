@@ -178,7 +178,7 @@ function PaymentSheet({
             label="納付額（円）"
             htmlFor={`${id}-amount`}
             error={fieldError("amount")}
-            help="納入告知額を入れます。空欄は予定額。予定額との差は法定福利費で調整します"
+            help="空欄は予定額"
           >
             <MoneyInput
               id={`${id}-amount`}
@@ -188,10 +188,7 @@ function PaymentSheet({
             />
           </FormField>
         ) : (
-          <p className="text-[12px] text-muted">
-            {row.categoryLabel}
-            は予定額で登録します。実際に払った額が違うときは、登録した後に取引で直します。
-          </p>
+          <p className="text-[12px] text-muted">{row.categoryLabel}· 予定額で登録</p>
         )}
         {alerts.length > 0 ? (
           <div role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
@@ -208,8 +205,7 @@ function PaymentSheet({
                 <p className="rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
                   納付額 <span className="num font-bold">{view.paid}</span> 円は予定額{" "}
                   <span className="num">{view.scheduled}</span> 円と{" "}
-                  <span className="num font-bold">{view.difference}</span>{" "}
-                  円違います。差は法定福利費の行で調整します。
+                  <span className="num font-bold">{view.difference}</span> 円の差額 · 法定福利費
                 </p>
               ) : null}
               <EntryPreview entry={view.entry} />
@@ -316,7 +312,7 @@ export function ScheduleTable({
   if (rows.length === 0) {
     return (
       <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
-        納付の予定はまだありません。支給を確定すると、源泉所得税・住民税・社会保険料の期限がここに並びます。
+        納付の予定はありません
       </p>
     );
   }
@@ -379,7 +375,7 @@ export function ScheduleTable({
         </Table>
       ) : (
         <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
-          未納付の予定はありません。
+          未納付の予定はありません
         </p>
       )}
       {done.length > 0 ? (

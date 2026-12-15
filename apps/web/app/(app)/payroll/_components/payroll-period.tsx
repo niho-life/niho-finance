@@ -24,7 +24,11 @@ export async function PayrollPeriod({ selected }: { selected: Period }) {
     label: `${month.replace("-", "/")} 支給 · 支払日 ${displayDate(paymentDate)}`,
   }));
   if (!periods.has(current)) {
-    monthly.push({ href: "/payroll", month: current, label: `${current.replace("-", "/")} 支給` });
+    monthly.push({
+      href: `/payroll/runs/new?month=${current}`,
+      month: current,
+      label: `${current.replace("-", "/")} 支給`,
+    });
   }
   const options = [
     ...monthly,
@@ -38,7 +42,7 @@ export async function PayrollPeriod({ selected }: { selected: Period }) {
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
       <PayrollPeriodSelect selected={selected.href} options={options} />
-      <ButtonLink href="/payroll/history" variant="ghost" size="sm">
+      <ButtonLink href="/payroll#history" variant="ghost" size="sm">
         支給の履歴・納付
       </ButtonLink>
     </div>
