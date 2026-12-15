@@ -12,6 +12,7 @@ import {
   listJournalEntries,
   loadEntryFormOptions,
   loadEntryHistory,
+  loadStoredEntry,
   postSimpleEntry,
   postVoucherEntry,
   voidJournalEntryWithOpenDate,
@@ -148,6 +149,85 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
   async function nextNo(year: FiscalYear): Promise<number> {
     return (await prisma.fiscalYear.findUniqueOrThrow({ where: { id: year.id } })).nextEntryNo;
   }
+
+  it("validates the gross amount and taxable status before posting a small purchase", async () => {
+    const rollback = new Error("restore the seeded state");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const taxCategoryCode = "purchase_10_books_small";
+        const entryDate = "2026-12-12";
+        const input = expense({
+          entryDate,
+          description: "文具の購入",
+          amount: "8800",
+          taxCategoryCode,
+        });
+        const beforeTaxable = await rejectionOf(postSimpleEntry(tx, input, { actor }));
+        expect(ledgerErrors(beforeTaxable)).toContainEqual({
+          code: "BOOK_ONLY_PURCHASE_INELIGIBLE",
+          field: "taxCategoryCode",
+        });
+        await tx.fiscalYear.update({
+          where: { id: refs.fiscalYear1.id },
+          data: { consumptionTax: "general", accountingMethod: "tax_exclusive" },
+        });
+        expect(
+          (await loadEntryFormOptions(tx)).fiscalYears.find(
+            (year) => year.id === refs.fiscalYear1.id,
+          ),
+        ).toHaveProperty("bookOnlySmallEligible", true);
+        const posted = await postSimpleEntry(tx, input, { actor });
+        const stored = await loadStoredEntry(tx, posted.id);
+        expect(stored.lines[0]).toMatchObject({ taxCategoryCode, amount: 8_000n, taxAmount: 800n });
+        const mixed = voucher({
+          entryDate,
+          lines: [
+            debitLine({ amount: "8000", taxCategoryCode }),
+            debitLine({ amount: "1115", taxCategoryCode: "purchase_10_ni" }),
+            debitLine({
+              accountId: refs.account("1400"),
+              amount: "877",
+              taxCategoryCode: "na",
+              segmentId: "",
+            }),
+            creditLine({ amount: "9992" }),
+          ],
+        });
+        await expect(postVoucherEntry(tx, mixed, { actor })).resolves.toMatchObject({
+          entryDate,
+        });
+        const tooLarge = await rejectionOf(
+          postSimpleEntry(tx, { ...input, amount: "12000" }, { actor }),
+        );
+        expect(ledgerErrors(tooLarge)).toContainEqual({
+          code: "BOOK_ONLY_PURCHASE_INELIGIBLE",
+          field: "taxCategoryCode",
+        });
+        const debit = debitLine({ amount: "5500", taxCategoryCode });
+        const split = voucher({
+          entryDate,
+          lines: [
+            debit,
+            { ...debit, taxCategoryCode: "purchase_10" },
+            {
+              ...debit,
+              accountId: refs.account("1400"),
+              amount: "1100",
+              taxCategoryCode: "na",
+              segmentId: "",
+            },
+            creditLine({ amount: "12100" }),
+          ],
+        });
+        const splitTooLarge = await rejectionOf(postVoucherEntry(tx, split, { actor }));
+        expect(ledgerErrors(splitTooLarge)).toContainEqual({
+          code: "BOOK_ONLY_PURCHASE_INELIGIBLE",
+          field: "lines.0.taxCategoryCode",
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
 
   it("registers 収入・支出・振替・伝票 in a tax-inclusive year without tax lines", async () => {
     const paid = await postSimpleEntry(prisma, expense(), { actor });

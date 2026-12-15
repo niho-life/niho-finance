@@ -6,6 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import {
+  bookOnlyPurchase,
   addDays,
   allowedStatementAccount,
   descriptionKey,
@@ -227,6 +228,11 @@ async function assertRuleReferences(tx: Tx, rule: RuleValues): Promise<void> {
     }
   }
   if (action.taxCategoryCode) {
+    if (bookOnlyPurchase(action.taxCategoryCode)) {
+      throw new SettingsError("帳簿のみ特例は取引ごとに選んでください", {
+        field: "action.taxCategoryCode",
+      });
+    }
     const category = await tx.taxCategory.findUnique({
       where: { code: action.taxCategoryCode },
     });

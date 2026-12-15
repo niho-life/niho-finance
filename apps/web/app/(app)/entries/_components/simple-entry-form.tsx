@@ -20,6 +20,7 @@ import {
   SMALL_ASSET_LIMIT,
   LUMP_SUM_LIMIT,
   formatYenInput,
+  bookOnlyPurchase,
   getTaxCategory,
   isCalendarDate,
   isReservedAccount,
@@ -320,7 +321,12 @@ export function SimpleEntryForm({
       exempt
         ? [account?.defaultTaxCategoryCode]
         : [last?.taxCategoryCode, partner?.defaultTaxCategoryCode, account?.defaultTaxCategoryCode]
-    ).find((code) => fitsDirection(code, text.direction) && lookups.taxCodes.has(code));
+    ).find(
+      (code) =>
+        fitsDirection(code, text.direction) &&
+        !bookOnlyPurchase(code) &&
+        lookups.taxCodes.has(code),
+    );
     const segment = [
       last?.segmentId,
       partner?.defaultSegmentId,
@@ -1219,7 +1225,16 @@ export function SimpleEntryForm({
                     change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
                   }
                 >
-                  <TaxCategoryOptions categories={options.taxCategories} first={text.direction} />
+                  <TaxCategoryOptions
+                    categories={options.taxCategories}
+                    first={text.direction}
+                    bookOnly={{
+                      date: draft.entryDate,
+                      year,
+                      gross: assetAmount ?? 0n,
+                      selected: draft.taxCategoryCode,
+                    }}
+                  />
                 </Select>
               </FormField>
             )}
@@ -1305,7 +1320,16 @@ export function SimpleEntryForm({
                       changeDetail(row.key, { taxCategoryCode: event.currentTarget.value })
                     }
                   >
-                    <TaxCategoryOptions categories={options.taxCategories} first={text.direction} />
+                    <TaxCategoryOptions
+                      categories={options.taxCategories}
+                      first={text.direction}
+                      bookOnly={{
+                        date: draft.entryDate,
+                        year,
+                        gross: assetAmount ?? 0n,
+                        selected: row.taxCategoryCode,
+                      }}
+                    />
                   </Select>
                 </FormField>
                 <FormField

@@ -42,6 +42,7 @@ describe("calendar rules", () => {
       "founding.invoice-registration": "2027-03-31",
       "founding.simplified-tax-election": "2027-03-31",
       "founding.depreciation-method-notice": "2027-05-31",
+      "annual.electronic-books-notice": "2027-05-31",
       "founding.etax-registration": "2027-05-31",
       "founding.eltax-registration": "2027-05-31",
       "founding.filing-certificate": "2027-05-31",
@@ -59,6 +60,7 @@ describe("calendar rules", () => {
     const due = build("2026-11-10", { no: 2, startDate: "2027-04-01", endDate: "2028-03-31" });
     expect(Object.keys(due).filter((key) => key.startsWith("founding."))).toEqual([]);
     expect(due).toEqual({
+      "annual.electronic-books-notice": "2028-05-31",
       "annual.tax-filing": "2028-05-31",
       "annual.tax-return": "2028-05-31",
       "annual.shareholders-meeting": "2028-06-30",
@@ -66,6 +68,21 @@ describe("calendar rules", () => {
       "annual.withholding-special-jul": "2027-07-10",
       "annual.interim-return": "2027-11-30",
     });
+  });
+
+  it("uses the corporate return deadline and skips the notice once the company has decided", () => {
+    const company = { foundedOn: "2026-11-10" as const };
+    const fiscalYear = { id: "fy", no: 1, startDate: "2026-11-10", endDate: "2027-02-28" } as const;
+    const due = "annual.electronic-books-notice";
+    expect(dueDates(buildCalendarItems({ company, fiscalYear }))[due]).toBe("2027-04-30");
+    for (const resolution of [
+      { electronicBooksNoticeFiledOn: "2027-04-20" as const },
+      { electronicBooksNoticeOptedOut: true },
+    ]) {
+      expect(
+        dueDates(buildCalendarItems({ company: { ...company, ...resolution }, fiscalYear }))[due],
+      ).toBeUndefined();
+    }
   });
 
   it("leave the withholding tax payments to the payroll (22-payroll §7.1)", () => {

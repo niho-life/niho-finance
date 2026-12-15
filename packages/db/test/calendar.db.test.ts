@@ -12,6 +12,7 @@ import {
   loadOpenCalendarItems,
   markCalendarItemsNotified,
   reopenCalendarItem,
+  saveElectronicBooksNotice,
   SettingsError,
   syncCalendarItems,
   toDbDate,
@@ -94,6 +95,41 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
       updated: 0,
       removed: 0,
     });
+  });
+
+  it("removes all reminders after recording a filing or opting out", async () => {
+    const key = "annual.electronic-books-notice";
+    const rollback = new Error("restore the seeded state");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        expect(await tx.calendarItem.count({ where: { ruleKey: key } })).toBeGreaterThan(0);
+        expect(
+          (await listCalendarItems(tx))
+            .flatMap((year) => year.open)
+            .some((row) => row.managedBy === "company"),
+        ).toBe(true);
+        const company = await getCompany(tx);
+        if (!company) throw new Error("not seeded");
+        await saveElectronicBooksNotice(
+          tx,
+          { status: "filed", filedOn: company.foundedOn },
+          { actor: owner },
+        );
+        expect(await tx.calendarItem.count({ where: { ruleKey: key } })).toBe(0);
+        expect((await getCompany(tx))?.electronicBooksNoticeFiledOn).toBe(company.foundedOn);
+        await saveElectronicBooksNotice(tx, { status: "pending" }, { actor: owner });
+        expect(await tx.calendarItem.count({ where: { ruleKey: key } })).toBeGreaterThan(0);
+        await saveElectronicBooksNotice(tx, { status: "opted-out" }, { actor: owner });
+        expect(await tx.calendarItem.count({ where: { ruleKey: key } })).toBe(0);
+        expect((await getCompany(tx))?.electronicBooksNoticeOptedOut).toBe(true);
+        expect(
+          await tx.auditLog.count({
+            where: { action: "company.electronic_books_notice", actor: owner },
+          }),
+        ).toBe(3);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("puts an open item back on the rule's date, and leaves a completed one alone", async () => {

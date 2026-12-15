@@ -12,6 +12,7 @@
  * `taxAmount`, and 経過措置 purchases count `deductiblePercent` of it.
  */
 import {
+  bookOnlyPurchase,
   getTaxCategory,
   INPUT_TAX_ACCOUNT_CODE,
   OUTPUT_TAX_ACCOUNT_CODE,
@@ -145,7 +146,8 @@ const ACCOUNTING_LABELS = { tax_inclusive: "税込経理", tax_exclusive: "税�
 export function taxRateKeyOf(code: string): TaxRateKey | null {
   if (code === "sales_10" || code === "purchase_10" || code === "purchase_10_ni") return "standard";
   if (code === "sales_8r" || code === "purchase_8r" || code === "purchase_8r_ni") return "reduced";
-  return null;
+  const purchase = bookOnlyPurchase(code);
+  return purchase ? (purchase.ratePercent === 10 ? "standard" : "reduced") : null;
 }
 
 function isTransitional(code: string): boolean {
