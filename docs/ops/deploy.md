@@ -174,3 +174,5 @@ Cloud Run 側は `EVIDENCE_MAIL_ADDRESS`、`EVIDENCE_MAIL_URL`、`EVIDENCE_MAIL_
 Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケットの `verification/` の最新の確認メールを取得して確認コードを Gmail 設定に入力します。コードはログや Issue に残しません。対象の送信元と件名をフィルタに設定し、全体転送は無効にした状態で、転送した証憑が受信箱に現れることを確かめます。一時バケットは `verification/` に短いライフサイクルを設定できます。`pending/` は取込後にアプリが削除します。未取込の受信原本を保持するため、`pending/` に期限での削除は設定しません。
 
 取込に3回失敗した配送は非公開バケットの `failed/` へ移し、後続の取込を継続します。エラーの配送ハッシュをログで確認し、原因の解消後に該当原本を `pending/` に戻して取り込みます。
+
+利用者の通知ジョブ `notifications` は Scheduler の設定を適用すると 5 分ごとに起動します。テスト環境では `scripts/run-job.sh notifications` で実行し、送信結果を監査ログで確認します。

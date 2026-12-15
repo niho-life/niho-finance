@@ -1,0 +1,69 @@
+import {
+  claimNotificationDelivery,
+  expireUnconfirmedNotifications,
+  finishNotificationDelivery,
+} from "@niho-finance/db";
+import { appEnv } from "../env";
+import { sendMail } from "../mail";
+import type { JobContext, JobSummary } from "./run";
+
+type Delivery = NonNullable<Awaited<ReturnType<typeof claimNotificationDelivery>>>;
+
+const SUBJECTS: Record<Delivery["kind"], string> = {
+  approval_requested: "承認待ちの申請",
+  expense_returned: "差し戻された申請",
+  expense_rejected: "却下された申請",
+  expense_paid: "支払済みの立替精算",
+  payroll_published: "公開された給与資料",
+  year_end_requested: "年末調整の入力依頼",
+};
+
+export function notificationMessage(
+  kind: Delivery["kind"],
+  resources: readonly (string | null)[],
+  appUrl: string,
+) {
+  const count = resources.length;
+  const base =
+    kind === "payroll_published"
+      ? "/me/payslips"
+      : kind === "year_end_requested"
+        ? "/me/year-end"
+        : "/me/expenses";
+  const single = resources[0];
+  const scoped = base === "/me/expenses" && count === 1 && single !== null && single !== undefined;
+  const detail = scoped ? `/${encodeURIComponent(single)}` : "";
+  const url = new URL(base + detail, appUrl);
+  return {
+    subject: `${SUBJECTS[kind]}が ${count} 件あります`,
+    text: `${count} 件\n\n${url.href}\n`,
+  };
+}
+
+export async function notificationsJob({ prisma, startedAt }: JobContext): Promise<JobSummary> {
+  const appUrl = appEnv().NIHO_FINANCE_APP_URL;
+  if (!appUrl) throw new Error("本人の画面の URL を設定してください");
+  await expireUnconfirmedNotifications(prisma, startedAt);
+  const counts = { sent: 0, retry: 0, uncertain: 0, skipped: 0 };
+  for (let batch = 0; batch < 20; batch += 1) {
+    const delivery = await claimNotificationDelivery(prisma, startedAt);
+    if (!delivery) break;
+    const recipient = await prisma.user.findFirst({
+      where: { id: delivery.recipientId, isActive: true },
+      select: { email: true },
+    });
+    let outcome: keyof typeof counts = "skipped";
+    if (recipient) {
+      const message = notificationMessage(delivery.kind, delivery.resourceIds, appUrl);
+      const result = await sendMail({ ...message, to: [recipient.email], trackDelivery: true });
+      outcome = result.ok
+        ? "sent"
+        : result.deliveryFailure === "smtp_unknown"
+          ? "uncertain"
+          : "retry";
+    }
+    await finishNotificationDelivery(prisma, delivery.id, new Date(), outcome);
+    counts[outcome] += delivery.resourceIds.length;
+  }
+  return counts;
+}

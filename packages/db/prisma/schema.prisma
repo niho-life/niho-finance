@@ -362,27 +362,37 @@ model FiscalYear {
   @@map("fiscal_year")
 }
 
+enum CashflowCategory {
+  operating
+  investing
+  financing
+  other
+
+  @@map("cashflow_category")
+}
+
 model Account {
-  id                     String       @id
+  id                     String            @id
   /// 4 digits; also the sort key
-  code                   String       @unique
+  code                   String            @unique
   name                   String
   kind                   AccountKind
   /// Statement presentation group (決算書の表示区分)
-  group                  AccountGroup @map("statement_group")
-  defaultTaxCategoryCode String?      @map("default_tax_category_code")
-  defaultSegmentId       String?      @map("default_segment_id")
+  group                  AccountGroup      @map("statement_group")
+  defaultTaxCategoryCode String?           @map("default_tax_category_code")
+  defaultSegmentId       String?           @map("default_segment_id")
   /// Counted in the cash report (cash, deposits, Stripe balance)
-  isCashLike             Boolean      @default(false) @map("is_cash_like")
+  isCashLike             Boolean           @default(false) @map("is_cash_like")
+  cashflowCategory       CashflowCategory? @map("cashflow_category")
   /// e-Tax financial statements CSV (HOT010) mapping (v2)
-  eTaxCode               String?      @map("e_tax_code")
-  eTaxHierarchy          Int?         @map("e_tax_hierarchy")
-  eTaxRowKind            String?      @map("e_tax_row_kind")
-  isActive               Boolean      @default(true) @map("is_active")
-  sortOrder              Int          @default(0) @map("sort_order")
+  eTaxCode               String?           @map("e_tax_code")
+  eTaxHierarchy          Int?              @map("e_tax_hierarchy")
+  eTaxRowKind            String?           @map("e_tax_row_kind")
+  isActive               Boolean           @default(true) @map("is_active")
+  sortOrder              Int               @default(0) @map("sort_order")
   note                   String?
-  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   defaultTaxCategory TaxCategory?       @relation(fields: [defaultTaxCategoryCode], references: [code])
   defaultSegment     Segment?           @relation(fields: [defaultSegmentId], references: [id])
@@ -395,6 +405,8 @@ model Account {
   invoices           Invoice[]
   recurringInvoices  RecurringInvoice[]
   expenseClaims      ExpenseClaim[]
+
+  expenseItems ExpenseItem[]
 
   @@map("account")
 }
@@ -437,6 +449,8 @@ model TaxCategory {
   partnerDefaults Partner[]
   recurringItems  RecurringItem[]
   expenseClaims   ExpenseClaim[]
+
+  expenseItems ExpenseItem[]
 
   @@map("tax_category")
 }
@@ -1505,6 +1519,7 @@ model User {
   directReports   User[]           @relation("UserManager")
   expenseClaims   ExpenseClaim[]
   expensePayments ExpensePayment[]
+  notifications   Notification[]
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -1932,4 +1947,63 @@ model PayrollYearEnd {
   @@index([employeeId])
   @@index([settledRunId])
   @@map("payroll_year_end")
+}
+
+enum NotificationKind {
+  approval_requested
+  expense_returned
+  expense_rejected
+  expense_paid
+  payroll_published
+  year_end_requested
+
+  @@map("notification_kind")
+}
+
+enum NotificationStatus {
+  pending
+  sending
+  sent
+  skipped
+  failed
+  uncertain
+
+  @@map("notification_status")
+}
+
+model Notification {
+  id            String             @id
+  recipientId   String             @map("recipient_id")
+  kind          NotificationKind
+  eventKey      String             @map("event_key")
+  resourceId    String?            @map("resource_id")
+  status        NotificationStatus @default(pending)
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  claimedAt     DateTime?          @map("claimed_at") @db.Timestamptz(6)
+  deliveryId    String?            @map("delivery_id")
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  recipient User @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@unique([recipientId, kind, eventKey])
+  @@index([status, nextAttemptAt])
+  @@index([deliveryId])
+  @@map("notification")
+}
+
+model ExpenseItem {
+  id               String  @id
+  name             String  @unique
+  description      String?
+  accountId        String  @map("account_id")
+  taxCategoryCode  String  @map("tax_category_code")
+  sortOrder        Int     @default(0) @map("sort_order")
+  isActive         Boolean @default(true) @map("is_active")
+  transportDefault Boolean @default(false) @map("transport_default")
+
+  account     Account     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  taxCategory TaxCategory @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict)
+
+  @@map("expense_item")
 }
