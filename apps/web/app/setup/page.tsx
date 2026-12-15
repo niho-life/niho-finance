@@ -296,7 +296,6 @@ async function OpeningStepContent({ prisma }: { prisma: PrismaClient }) {
     return (
       <EmptyState
         title="資本金の入金先になる口座がありません"
-        description="銀行の口座を登録してから開始仕訳を登録します。開始仕訳はあとで登録することもできます。"
         action={
           <>
             <ButtonLink href={stepHref("wallets")} variant="primary">

@@ -375,7 +375,6 @@ export default async function BankLinkPage({
         <div className="mb-8">
           <EmptyState
             title="この口座は無効です"
-            description="設定 › 口座 で有効にすると、接続・同期できます"
             action={
               <ButtonLink href="/settings/wallets" size="sm">
                 口座の設定を開く

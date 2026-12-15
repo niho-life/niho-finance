@@ -97,7 +97,6 @@ function Recipients({ overview }: { overview: StatementsOverview }) {
     return (
       <EmptyState
         title={`${year} 年に支給した人がいません`}
-        description="その年に確定した給与・賞与を受けた人が並びます。"
         action={
           <ButtonLink href="/payroll" size="sm">
             給与を開く

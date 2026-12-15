@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useSyncExternalStore, useTransition } from "react";
 import { Button, ButtonLink, type ButtonVariant } from "@/components/ui/button";
@@ -17,20 +16,10 @@ import {
 export interface GuideStepView {
   key: string;
   title: string;
-  description: string;
   href: string;
   cta: string;
   done: boolean;
   doneBy: "auto" | "manual" | null;
-  deadlines: {
-    id: string;
-    title: string;
-    dateText: string;
-    statusText: string;
-    status: "overdue" | "today" | "soon" | "open";
-  }[];
-  moreDeadlines: number;
-  noDeadlinesYet: boolean;
 }
 
 export interface GuideView {
@@ -132,58 +121,13 @@ function ActionButton({
 // Rows
 // ---------------------------------------------------------------------------
 
-const STATUS_CLASS: Readonly<Record<GuideStepView["deadlines"][number]["status"], string>> = {
-  overdue: "font-bold text-warn",
-  today: "font-bold",
-  soon: "num font-bold",
-  open: "text-muted",
-};
-
 const PRIMARY_STEP_KEYS = new Set(["account", "default-wallets", "evidence", "first-expense"]);
-
-/** The open founding deadlines under 税務の届出 (each opens the calendar, 24 §1's state text). */
-function Deadlines({ step }: { step: GuideStepView }) {
-  if (step.noDeadlinesYet) {
-    return <p className="mt-1.5 text-[12px] text-muted">期限は毎朝 9 時の同期で作られます</p>;
-  }
-  if (step.deadlines.length === 0) return null;
-  return (
-    <ul className="mt-1.5 flex flex-col">
-      {step.deadlines.map((deadline) => (
-        <li key={deadline.id}>
-          <Link
-            href="/calendar"
-            className="flex min-h-8 flex-wrap items-baseline gap-x-2 rounded-md px-1 py-1 text-[13px] hover:bg-black/[0.02]"
-          >
-            <span className="num shrink-0 text-muted">{deadline.dateText}</span>
-            <span className="min-w-0 break-words">{deadline.title}</span>
-            <span className={`shrink-0 ${STATUS_CLASS[deadline.status]}`}>
-              {deadline.statusText}
-            </span>
-          </Link>
-        </li>
-      ))}
-      {step.moreDeadlines > 0 ? (
-        <li>
-          <Link
-            href="/calendar"
-            className="inline-flex min-h-8 items-center rounded-md px-1 text-[13px] text-muted hover:bg-black/[0.02] hover:text-text"
-          >
-            ほか {step.moreDeadlines} 件
-          </Link>
-        </li>
-      ) : null}
-    </ul>
-  );
-}
 
 function OpenStep({ step, primary = false }: { step: GuideStepView; primary?: boolean }) {
   return (
     <li className="flex flex-col gap-2 border-b border-border py-3 first:pt-1 last:border-b-0 last:pb-1 sm:flex-row sm:items-start sm:gap-4">
       <div className="min-w-0 flex-1">
         <p className="text-[14px] font-bold break-words">{step.title}</p>
-        <p className="mt-0.5 text-[13px] break-words text-muted">{step.description}</p>
-        {step.key === "filings" ? <Deadlines step={step} /> : null}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
         <ButtonLink href={step.href} size="sm" variant={primary ? "primary" : "secondary"}>
@@ -285,7 +229,6 @@ export function FirstMonthGuideCard({
       <div id={bodyId} hidden={collapsed} className="mt-2">
         {closing ? (
           <>
-            <p className="text-[13px] text-muted">すべての手順が済んでいます。</p>
             <ol aria-label="済んだ手順" className="mt-1 flex flex-col">
               {doneSteps.map((step) => (
                 <DoneStep key={step.key} step={step} />

@@ -74,8 +74,7 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
         <SendReview rows={rows} back={back} />
       ) : (
         <EmptyState
-          title="送付する書類を選んでください"
-          description="一度に選べる書類は 50 件までです"
+          title="送付する書類が選ばれていません"
           action={
             <ButtonLink href={back} size="sm">
               送付待ちを開く

@@ -102,7 +102,6 @@ export function NoFiscalYear({ title }: { title: string }) {
       <PageHeader title={title} />
       <EmptyState
         title="会計期間がありません"
-        description="会計期間を作ると、決算書を表示します。"
         action={
           <ButtonLink href="/settings/fiscal-years" size="sm">
             会計期間を作る

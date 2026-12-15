@@ -66,7 +66,6 @@ export default async function NewPayrollRunPage({
         {header}
         <EmptyState
           title="支給する従業員がいません"
-          description="有効な役員・従業員がいないので、支給を計算できません。従業員を追加するか、無効にした従業員を有効に戻します。"
           action={
             <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
               従業員を追加

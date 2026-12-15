@@ -79,7 +79,6 @@ function Candidates({ options }: { options: PayableFormOptions }) {
     return (
       <EmptyState
         title="登録できる証憑がありません"
-        description="受け取った請求書を 証憑 にアップロード（または撮影）してから登録します"
         action={
           <ButtonLink href="/documents" size="sm">
             証憑を開く

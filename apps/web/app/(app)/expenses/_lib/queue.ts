@@ -106,3 +106,16 @@ export function expenseQueueHref(filters: ExpenseQueueFilters, queue: ExpenseQue
   const query = expenseQueueQuery(filters, { queue });
   return query ? `/expenses?${query}` : "/expenses";
 }
+
+export function unfilteredExpenseQueueHref(filters: ExpenseQueueFilters): string {
+  return expenseQueueHref(
+    {
+      ...filters,
+      query: "",
+      method: "",
+      period: "year",
+      partner: "",
+    },
+    filters.queue,
+  );
+}
