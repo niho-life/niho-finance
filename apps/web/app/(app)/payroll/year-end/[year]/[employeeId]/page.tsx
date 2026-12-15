@@ -154,7 +154,7 @@ export default async function YearEndEmployeePage({
         initialView={toYearEndPreviewView(preview)}
         options={yearEndOptions(preview.birthDates)}
         readOnly={preview.confirmed !== null || submission?.status === "submitted"}
-        settlementSummary={{ ...totals, label: preview.settlementLabel }}
+        settlementSummary={totals}
         ledgerHref={ledgerHref}
       />
       {submission?.status === "submitted" ? (

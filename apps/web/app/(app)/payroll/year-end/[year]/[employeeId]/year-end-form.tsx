@@ -139,7 +139,6 @@ export function YearEndForm({
   /** Confirmed: the declaration and the result are read only. */
   readOnly: boolean;
   settlementSummary: {
-    label: string;
     count: number;
     refunds: number;
     refundAmount: bigint;
@@ -235,7 +234,12 @@ export function YearEndForm({
   function confirm() {
     if (!view || !canConfirm) return;
     startConfirm(async () => {
-      const result = await confirmYearEndAction(year, employeeId, view.expected);
+      const result = await confirmYearEndAction(
+        year,
+        employeeId,
+        view.expected,
+        view.settlementLabel,
+      );
       if (!result.ok) {
         setSubmitted(result);
         return;
@@ -826,7 +830,7 @@ export function YearEndForm({
               {settlementSummary.collections} 人{" "}
               {settlementSummary.collectionAmount.toLocaleString("ja-JP")} 円
             </p>
-            <p className="text-sm">反映する支給 · {settlementSummary.label}</p>
+            <p className="text-sm">反映する支給 · {view.settlementLabel}</p>
             {view.slot && view.settlement.kind !== "none" ? (
               <p className="text-[13px]">
                 納付予定: {view.slot.title} · 期限 <span className="num">{view.slot.dueDate}</span>

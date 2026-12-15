@@ -651,7 +651,16 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
         },
         { actor },
       );
-      const settled = await confirmYearEnd(tx, 2026, employeeId, { actor });
+      await expect(
+        confirmYearEnd(tx, 2026, employeeId, {
+          actor,
+          settlementLabel: "2026 年 12 月の給与",
+        }),
+      ).rejects.toThrow("精算先が変わりました");
+      const settled = await confirmYearEnd(tx, 2026, employeeId, {
+        actor,
+        settlementLabel: shown.settlementLabel,
+      });
       expect(settled.year).toBe(2026);
       expect(settled.result).toEqual(shown.result);
       expect(settled.settledRun.id).toBe(january.id);

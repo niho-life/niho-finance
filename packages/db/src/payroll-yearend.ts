@@ -1872,9 +1872,15 @@ export async function confirmYearEnd(
   options: ActorOptions & {
     /** 年調年税額 and 過不足 the confirmation dialog showed (whole yen, as bigint or digits). */
     expected?: YearEndConfirmInput["expected"];
+    settlementLabel?: string;
   },
 ): Promise<YearEndRecord> {
-  const data = yearEndConfirmSchema.parse({ year, employeeId, expected: options.expected ?? null });
+  const data = yearEndConfirmSchema.parse({
+    year,
+    employeeId,
+    expected: options.expected ?? null,
+    settlementLabel: options.settlementLabel,
+  });
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const context = await loadYearEndContext(tx, data.year);
@@ -1903,6 +1909,9 @@ export async function confirmYearEnd(
     if (submission && submission.status !== "accepted")
       throw new SettingsError("本人の申告を確認してから確定してください");
     const choice = await settlementChoice(tx, context, employeeId);
+    if (data.settlementLabel !== undefined && data.settlementLabel !== choice.label) {
+      throw new SettingsError("精算先が変わりました。画面を読み込み直してから確定してください");
+    }
     const run = choice.run;
     const { result } = plan;
     if (!run) throw new SettingsError(`${choice.label}を確定し、この人の支給を確かめてください`);
