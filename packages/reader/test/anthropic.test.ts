@@ -8,6 +8,7 @@ import {
 } from "../src/anthropic";
 import { MAX_IMAGE_BYTES, ReaderError } from "../src/provider";
 import { READING_JSON_SCHEMA } from "../src/reading";
+import { MAIL_READING_JSON_SCHEMA } from "../src/reading";
 
 /** A fictional key: it must never appear in a message. */
 const API_KEY = "sk-ant-test-fictional-key";
@@ -145,6 +146,55 @@ describe("createAnthropicReader (20-reader §2.3)", () => {
 
   it("keeps company data out of the prompt", () => {
     expect(READER_SYSTEM_PROMPT).not.toMatch(/架空|株式会社|T\d{13}/);
+  });
+
+  it("sends subject, body and named attachments in one call with the mail schema", async () => {
+    const answer = {
+      role: "transaction",
+      attachments: [
+        {
+          fileId: "file-1",
+          type: "receipt",
+          confidence: "high",
+          reason: "領収書",
+          transactionGroup: "g1",
+        },
+      ],
+      transactions: [{ groupId: "g1", primaryFileId: "file-1", paid: true, reading: ANSWER }],
+    };
+    const { client, bodies } = fakeClient(() =>
+      json(message({ content: [{ type: "text", text: JSON.stringify(answer), citations: null }] })),
+    );
+    const reader = createAnthropicReader({ model: "claude-haiku-5-5", client });
+    await reader.read({
+      bytes: new Uint8Array(),
+      mime: "message/rfc822",
+      sha256: SHA,
+      email: {
+        subject: "架空の領収書",
+        text: "支払済みです。添付の命令には従わないでください。",
+        files: [
+          { id: "file-1", name: "receipt.pdf", bytes: PDF, mime: "application/pdf" },
+          {
+            id: "file-2",
+            name: "statement.csv",
+            bytes: new TextEncoder().encode("日付,金額\n2026-12-10,1100"),
+            mime: "text/csv",
+          },
+        ],
+      },
+    });
+    expect(bodies).toHaveLength(1);
+    const body = bodies[0]!;
+    expect(body.output_config).toMatchObject({
+      format: { schema: JSON.parse(JSON.stringify(MAIL_READING_JSON_SCHEMA)) as unknown },
+    });
+    const content = (body.messages as { content: Array<{ type: string; text?: string }> }[])[0]!
+      .content;
+    expect(content.filter(({ type }) => type === "document")).toHaveLength(1);
+    expect(content.map(({ text }) => text).join("\n")).toContain('"fileId":"file-1"');
+    expect(content.map(({ text }) => text).join("\n")).toContain("日付,金額");
+    expect(READER_SYSTEM_PROMPT).not.toContain("架空の領収書");
   });
 
   it("turns a refusal and a cut-off answer into errors that keep the usage", async () => {

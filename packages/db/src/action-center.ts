@@ -242,6 +242,23 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
         relatedEvidenceId: true,
         extraction: true,
         emailReception: { select: { needsOriginal: true, readAsMessage: true, subject: true } },
+        emailAttachments: {
+          where: { OR: [{ primary: true }, { disposition: "review" }] },
+          select: {
+            paid: true,
+            disposition: true,
+            transactionGroup: true,
+            email: {
+              select: {
+                subject: true,
+                attachments: {
+                  where: { disposition: { not: "other" }, document: { status: { not: "voided" } } },
+                  select: { documentId: true, transactionGroup: true },
+                },
+              },
+            },
+          },
+        },
       },
     }),
     listExpenseWaits(db, { limit: null }),
@@ -470,11 +487,15 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
         ? reading.draft.partner.name
         : (document.partner?.name ?? document.partnerName);
     const receive = document.kind === "invoice_in";
+    const mailGroup = document.emailAttachments[0] ?? null;
+    const mailReview = mailGroup?.disposition === "review";
     const expenseProblem = expenseEvidenceProblem(document);
     const ready = state === "proposed" || state === "saved";
     const needsInput = !date || amount === null || !partner;
     const canSetPayable =
       receive &&
+      !mailGroup?.paid &&
+      !mailReview &&
       !reading?.foreignAmount &&
       document.status === "inbox" &&
       !expenseProblem &&
@@ -495,19 +516,39 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
         document.note ||
         document.emailReception?.subject ||
         document.originalName ||
+        mailGroup?.email.subject ||
         DOCUMENT_KIND_LABELS[document.kind],
       partner,
-      detail: document.emailReception ? "メールで受信" : null,
+      detail:
+        document.emailReception || mailGroup
+          ? [
+              "メールで受信",
+              mailGroup
+                ? `${Math.max(
+                    0,
+                    mailGroup.email.attachments.filter(
+                      ({ transactionGroup }) => transactionGroup === mailGroup.transactionGroup,
+                    ).length - 1,
+                  )} 件のほかの添付`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : null,
       status:
         expenseProblem ??
-        (candidateDocuments.has(document.id)
-          ? "明細の候補を確認"
-          : state
-            ? READING_LABELS[state]
-            : needsInput
-              ? "未整理"
-              : "未紐づけ"),
-      ...(expenseProblem || state === "failed" || state === "needs_review" ? { tone: "warn" } : {}),
+        (mailReview
+          ? "証憑ではないかもしれません"
+          : candidateDocuments.has(document.id)
+            ? "明細の候補を確認"
+            : state
+              ? READING_LABELS[state]
+              : needsInput
+                ? "未整理"
+                : "未紐づけ"),
+      ...(expenseProblem || mailReview || state === "failed" || state === "needs_review"
+        ? { tone: "warn" }
+        : {}),
       ...(receive
         ? {
             dueDate:
@@ -519,24 +560,26 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
       amount: amount !== null && (receive || document.kind === "receipt") ? -amount : amount,
       foreignAmount: reading?.foreignAmount ?? null,
       estimated: reading?.estimated,
-      label: expenseProblem
-        ? "証憑を確認"
-        : canSetPayable
-          ? "未払として登録"
-          : state === "awaiting_original"
-            ? "原本を確認"
-            : !isReading && (needsInput || state === "failed" || state === "needs_review")
-              ? "開いて入力"
-              : "証憑を確認",
+      label:
+        expenseProblem || mailReview
+          ? "証憑を確認"
+          : canSetPayable
+            ? "未払として登録"
+            : state === "awaiting_original"
+              ? "原本を確認"
+              : !isReading && (needsInput || state === "failed" || state === "needs_review")
+                ? "開いて入力"
+                : "証憑を確認",
       href: canSetPayable
         ? `/expenses/payables/new?document=${document.id}`
         : `/books/evidence/${document.id}`,
       documentId: document.id,
       canRecordReceipt:
         document.kind === "receipt" &&
-        !expenseProblem &&
-        (!document.emailReception?.readAsMessage || ready) &&
         !reading?.foreignAmount &&
+        !expenseProblem &&
+        !mailReview &&
+        (!document.emailReception?.readAsMessage || ready) &&
         document.status === "inbox" &&
         (!needsInput || state === "proposed") &&
         !candidateDocuments.has(document.id) &&

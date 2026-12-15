@@ -38,7 +38,23 @@ export async function readDocumentForActor(
   const lease = await claimDocumentReading(prisma, documentId);
   if (!lease) throw new SettingsError("証憑を読み取れません。処理中の場合は少し待ってください");
   try {
-    return await readWithLease(documentId, actor, reader, lease);
+    const result = await readWithLease(documentId, actor, reader, lease);
+    // A mail too large for a single request is released for individual reading.
+    const fallback = await prisma.documentEmail.findUnique({
+      where: { documentId, readAsMessage: false },
+      select: {
+        attachments: {
+          where: { document: { status: { not: "voided" } } },
+          select: { document: { select: { id: true, mime: true } } },
+        },
+      },
+    });
+    if (fallback?.attachments.length) {
+      const { scheduleAutomaticReading } = await import("./automatic");
+      for (const { document } of fallback.attachments)
+        await scheduleAutomaticReading(document.id, document.mime);
+    }
+    return result;
   } finally {
     await finishDocumentReading(prisma, documentId, lease, null);
   }

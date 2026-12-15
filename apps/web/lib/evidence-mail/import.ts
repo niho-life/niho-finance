@@ -11,7 +11,7 @@ import {
 } from "@niho-finance/db";
 import { DOCUMENT_MAX_BYTES, extensionForMime, normalizeDocumentMime } from "@niho-finance/ledger";
 import {
-  isReadableMime,
+  isMailReadableMime,
   MAIL_READING_MAX_BYTES,
   MAIL_READING_MAX_FILES,
   MAX_IMAGE_BYTES,
@@ -167,22 +167,12 @@ export async function importEvidenceEmail(
     ? [...message.attachments, ...envelope.attachments.filter((part) => part !== forwarded[0])]
     : message.attachments) {
     const mime = normalizeDocumentMime(attachment.mimeType, attachment.filename);
-    if (
-      isInlineDecorativeImage({
-        mime,
-        related: attachment.related,
-        disposition: attachment.disposition,
-      })
-    ) {
-      continue;
-    }
     const bytes =
       typeof attachment.content === "string"
         ? new TextEncoder().encode(attachment.content)
         : new Uint8Array(attachment.content);
     if (
       !mime ||
-      !(mime === "application/pdf" || mime.startsWith("image/")) ||
       bytes.byteLength > DOCUMENT_MAX_BYTES ||
       !matchesDeclaredMime(mime, sniffDocumentMime(bytes))
     ) {
@@ -212,21 +202,28 @@ export async function importEvidenceEmail(
       attachments.set(file.id, { id: file.id, mime: file.mime });
     }
     const originals = [...stagedFiles.values()];
+    const readableOriginals = originals.filter(
+      (file) =>
+        isMailReadableMime(file.mime) &&
+        (!file.mime.startsWith("image/") || file.byteSize <= MAX_IMAGE_BYTES),
+    );
     const readAsMessage =
-      originals.length <= MAIL_READING_MAX_FILES &&
-      originals.reduce((size, file) => size + file.byteSize, 0) <= MAIL_READING_MAX_BYTES &&
-      originals.every(
-        (file) =>
-          isReadableMime(file.mime) &&
-          (file.mime === "application/pdf" || file.byteSize <= MAX_IMAGE_BYTES),
-      );
+      readableOriginals.length === originals.length &&
+      readableOriginals.length <= MAIL_READING_MAX_FILES &&
+      readableOriginals.reduce((size, file) => size + file.byteSize, 0) <= MAIL_READING_MAX_BYTES;
     await tx.documentEmail.create({
       data: {
         documentId: id,
         messageKey,
         previewText: text,
         subject,
+        sender: clean(
+          [message.from?.name, from].filter(Boolean).join(" <") +
+            (message.from?.name && from ? ">" : ""),
+          300,
+        ),
         senderDomain,
+        sentAt: sentAt && Number.isFinite(sentAt.getTime()) ? sentAt : null,
         linkDomains,
         receivedOn,
         readAsMessage,

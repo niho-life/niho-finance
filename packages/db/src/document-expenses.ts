@@ -4,7 +4,7 @@ import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { getDocumentDetail, updateDocument } from "./documents";
 import { linkEvidenceGroup } from "./evidence-correspondence";
-import { expenseEvidenceProblem } from "./evidence-review";
+import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
 import { postSimpleEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { applyDocumentReading, buildReadingProposal, type ReadingProposal } from "./reading";
@@ -88,13 +88,20 @@ async function unpostedEvidence(tx: Tx, id: string) {
       expenseDecision: true,
       relatedEvidenceId: true,
       emailAttachments: {
-        where: { email: { readAsMessage: true, document: { status: { not: "voided" } } } },
+        where: {
+          primary: false,
+          email: {
+            readAsMessage: true,
+            classifiedAt: null,
+            document: { status: { not: "voided" } },
+          },
+        },
         select: { emailId: true },
         take: 1,
       },
     },
   });
-  const problem = expenseEvidenceProblem(evidence);
+  const problem = expenseEvidenceProblem(evidence) ?? (await emailAttachmentProblem(tx, id));
   if (problem || evidence.emailAttachments.length) {
     throw new SettingsError(problem ?? "メールの代表の証憑から記録してください");
   }

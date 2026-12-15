@@ -41,7 +41,7 @@ import {
 import type { FiscalYear, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
-import { expenseEvidenceProblem } from "./evidence-review";
+import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -366,7 +366,14 @@ export async function lockAvailableEvidence(
           expenseDecision: true,
           relatedEvidenceId: true,
           emailAttachments: {
-            where: { email: { readAsMessage: true, document: { status: { not: "voided" } } } },
+            where: {
+              primary: false,
+              email: {
+                readAsMessage: true,
+                classifiedAt: null,
+                document: { status: { not: "voided" } },
+              },
+            },
             select: { emailId: true },
             take: 1,
           },
@@ -388,7 +395,9 @@ export async function lockAvailableEvidence(
   if (!evidence || evidence.status === "voided") {
     throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
   }
-  const problem = expense ? expenseEvidenceProblem(evidence) : null;
+  const problem =
+    (expense ? expenseEvidenceProblem(evidence) : null) ??
+    (await emailAttachmentProblem(tx, documentId));
   if (problem || evidence.emailAttachments.length) {
     throw new SettingsError(problem ?? "メールの代表の証憑から記録してください", {
       field: "documentId",

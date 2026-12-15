@@ -5,6 +5,7 @@ import {
   confirmEvidenceCorrespondence,
   separateEmailAttachments,
   setExpenseEvidenceDecision,
+  setEmailAttachmentDisposition,
   getPrismaClient,
   linkDocument,
   postStatementWithDocument,
@@ -129,6 +130,34 @@ export async function separateEmailAttachmentsAction(id: string): Promise<Action
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(async () => separateEmailAttachments(prisma(), parseId(id), await actor()), nothing);
+}
+
+export async function setEmailAttachmentDispositionAction(
+  documentIds: string[],
+  disposition: "evidence" | "other",
+  reason: string,
+  emailId?: string,
+  confirmedDocumentIds?: string[],
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      setEmailAttachmentDisposition(
+        prisma(),
+        {
+          documentIds: documentIds.map(parseId),
+          disposition,
+          reason,
+          ...(emailId ? { emailId: parseId(emailId) } : {}),
+          ...(confirmedDocumentIds
+            ? { confirmedDocumentIds: confirmedDocumentIds.map(parseId) }
+            : {}),
+        },
+        await actor(),
+      ),
+    nothing,
+  );
 }
 
 export async function setExpenseEvidenceDecisionAction(

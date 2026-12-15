@@ -47,7 +47,10 @@ import { ReadingSection } from "../_components/reading-section";
 import { ExpenseReview, type ExpenseReviewProps } from "../_components/expense-review";
 import { ReadingProgress } from "../_components/reading-progress";
 import { EvidenceAssessment } from "../_components/evidence-assessment";
-import { EmailEvidenceAttachments } from "../_components/email-evidence";
+import {
+  EmailAttachmentDispositionButton,
+  EmailEvidenceAttachments,
+} from "../_components/email-evidence";
 import { ReplaceDocumentButton } from "../_components/replace-document";
 import { VoidDocumentButton } from "../_components/void-document";
 
@@ -206,8 +209,18 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   const attachments =
     email?.attachments
       .filter(({ document }) => document.status !== "voided")
-      .map(({ document }) => document) ?? [];
-  const awaitingOriginal = Boolean(email?.needsOriginal && !attachments.length);
+      .map((attachment) => ({
+        ...attachment.document,
+        disposition: attachment.disposition,
+        confidence: attachment.confidence,
+        reason: attachment.reason,
+        primary: attachment.primary,
+      })) ?? [];
+  const isEmailOriginal = detail.mime === "message/rfc822" && Boolean(email);
+  const hasClassifiedPrimary = attachments.some(({ primary }) => primary);
+  const awaitingOriginal = Boolean(
+    email?.needsOriginal && !attachments.some(({ disposition }) => disposition !== "other"),
+  );
   const problem = correspondence ? expenseEvidenceProblem(correspondence) : null;
   const canManuallyRecordEmail =
     email?.readAsMessage &&
@@ -218,6 +231,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   const manualEmailKind = detail.kind === "receipt" || detail.kind === "invoice_in";
   const canRecordEmail =
     !problem &&
+    !hasClassifiedPrimary &&
     (!email ||
       (email.readAsMessage
         ? (canManuallyRecordEmail && manualEmailKind) ||
@@ -421,9 +435,9 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
         }
       />
       <Bands detail={detail} />
-      {readingState === "queued" || readingState === "reading" ? (
+      {!isEmailOriginal && (readingState === "queued" || readingState === "reading") ? (
         <ReadingProgress state={readingState} />
-      ) : readingState === "failed" && !proposal ? (
+      ) : !isEmailOriginal && readingState === "failed" && !proposal ? (
         <div className="mb-4">
           <Band>自動読み取りが完了していません。手動で読み取るか、項目を入力してください。</Band>
         </div>
@@ -443,6 +457,8 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
             <EmailEvidenceAttachments
               id={detail.id}
               awaiting={awaitingOriginal}
+              canRead={readerStatus().enabled && (email.readAsMessage || attachments.length === 0)}
+              previouslyRead={Boolean(proposal)}
               skipped={email.skippedAttachments}
               attachments={attachments}
               separateAvailable={
@@ -461,16 +477,38 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
               senderDomain={email.senderDomain}
               linkDomains={email.linkDomains}
               due={originalDue ? formatDate(originalDue) : null}
+              subject={email.subject}
+              sender={email.sender}
+              sentAt={email.sentAt ? formatDateTime(email.sentAt) : null}
+              receivedOn={formatDateTime(detail.uploadedAt)}
+              body={email.previewText}
             />
           ) : null}
           {emailDetails?.sources.map((source) => (
-            <Link
-              key={source.id}
-              href={`/documents/${source.id}`}
-              className="text-[13px] font-bold underline underline-offset-4"
-            >
-              元のメールを開く
-            </Link>
+            <div key={source.id} className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/documents/${source.id}`}
+                className="text-[13px] font-bold underline underline-offset-4"
+              >
+                元のメールを開く
+              </Link>
+              {source.disposition === "other" ? (
+                <EmailAttachmentDispositionButton
+                  id={detail.id}
+                  emailId={source.id}
+                  disposition="evidence"
+                />
+              ) : (
+                <EmailAttachmentDispositionButton
+                  id={detail.id}
+                  emailId={source.id}
+                  disposition="other"
+                />
+              )}
+              {source.reason ? (
+                <span className="text-[13px] text-muted">{source.reason}</span>
+              ) : null}
+            </div>
           ))}
           {correspondence && !voided ? (
             <EvidenceAssessment
@@ -507,30 +545,34 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
             />
           ) : null}
           {expenseReview ? <ExpenseReview key={detail.id} {...expenseReview} /> : null}
-          <ReadingSection
-            documentId={detail.id}
-            mime={detail.mime}
-            readAsMessage={Boolean(email && (email.readAsMessage || attachments.length === 0))}
-            voided={voided}
-            proposal={proposal}
-            reader={readerStatus()}
-            ntaEnabled={ntaStatus().enabled}
-          />
+          {!isEmailOriginal ? (
+            <ReadingSection
+              documentId={detail.id}
+              mime={detail.mime}
+              readAsMessage={Boolean(email && (email.readAsMessage || attachments.length === 0))}
+              voided={voided}
+              proposal={proposal}
+              reader={readerStatus()}
+              ntaEnabled={ntaStatus().enabled}
+            />
+          ) : null}
           {/* A new link can fill empty items on the server: the cells start over from them. */}
-          <DocumentMeta
-            key={`${detail.status}|${linkKey}|${appliedKey}`}
-            id={detail.id}
-            items={items}
-            partners={partners}
-            voided={voided}
-            unsorted={detail.unsorted}
-          />
+          {!isEmailOriginal ? (
+            <DocumentMeta
+              key={`${detail.status}|${linkKey}|${appliedKey}`}
+              id={detail.id}
+              items={items}
+              partners={partners}
+              voided={voided}
+              unsorted={detail.unsorted}
+            />
+          ) : null}
           <DocumentLinks
             documentId={detail.id}
             links={[...detail.importBatches.map(importLinkView), ...detail.links.map(linkView)]}
             canUnlink={!voided}
           />
-          {candidates && canRecordEmail ? (
+          {!isEmailOriginal && candidates && canRecordEmail ? (
             <LinkCandidates
               documentId={detail.id}
               basis={candidates.basis}

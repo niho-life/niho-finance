@@ -994,6 +994,26 @@ enum EvidenceDisposition {
   number_conflict
 }
 
+enum EmailAttachmentDisposition {
+  evidence
+  other
+  review
+}
+
+enum EmailAttachmentType {
+  receipt
+  invoice
+  estimate
+  supporting
+  non_transaction
+}
+
+enum EmailAttachmentConfidence {
+  high
+  medium
+  low
+}
+
 /// Evidence file (GCS object). Never deleted; the stored file's identity columns are immutable.
 model Document {
   id                        String               @id
@@ -1072,31 +1092,46 @@ model Document {
 
 /// Many-to-many between documents and entries / statement lines / invoices (exactly one target).
 model DocumentEmail {
-  documentId         String                    @id @map("document_id")
-  messageKey         String                    @unique @map("message_key")
-  previewText        String                    @map("preview_text")
-  needsOriginal      Boolean                   @map("needs_original")
-  skippedAttachments Int                       @default(0) @map("skipped_attachments")
-  subject            String?
-  senderDomain       String?                   @map("sender_domain")
-  linkDomains        String[]                  @default([]) @map("link_domains")
-  receivedOn         DateTime?                 @map("received_on") @db.Date
-  originalDueDate    DateTime?                 @map("original_due_date") @db.Date
-  readAsMessage      Boolean                   @default(false) @map("read_as_message")
-  document           Document                  @relation(fields: [documentId], references: [id])
-  attachments        DocumentEmailAttachment[]
+  documentId           String                    @id @map("document_id")
+  messageKey           String                    @unique @map("message_key")
+  previewText          String                    @map("preview_text")
+  needsOriginal        Boolean                   @map("needs_original")
+  skippedAttachments   Int                       @default(0) @map("skipped_attachments")
+  subject              String?
+  sender               String?
+  senderDomain         String?                   @map("sender_domain")
+  sentAt               DateTime?                 @map("sent_at") @db.Timestamptz(6)
+  linkDomains          String[]                  @default([]) @map("link_domains")
+  receivedOn           DateTime?                 @map("received_on") @db.Date
+  originalDueDate      DateTime?                 @map("original_due_date") @db.Date
+  readAsMessage        Boolean                   @default(false) @map("read_as_message")
+  classification       Json?
+  classifiedAt         DateTime?                 @map("classified_at") @db.Timestamptz(6)
+  bodyTransaction      Boolean                   @default(false) @map("body_transaction")
+  bodyTransactionGroup String?                   @map("body_transaction_group")
+  document             Document                  @relation(fields: [documentId], references: [id])
+  attachments          DocumentEmailAttachment[]
 
   @@map("document_email")
 }
 
 model DocumentEmailAttachment {
-  emailId    String        @map("email_id")
-  documentId String        @map("document_id")
-  email      DocumentEmail @relation(fields: [emailId], references: [documentId])
-  document   Document      @relation(fields: [documentId], references: [id])
+  emailId          String                     @map("email_id")
+  documentId       String                     @map("document_id")
+  disposition      EmailAttachmentDisposition @default(evidence)
+  type             EmailAttachmentType?
+  confidence       EmailAttachmentConfidence?
+  reason           String?
+  transactionGroup String?                    @map("transaction_group")
+  primary          Boolean                    @default(false)
+  paid             Boolean                    @default(false)
+  reviewedByUser   Boolean                    @default(false) @map("reviewed_by_user")
+  email            DocumentEmail              @relation(fields: [emailId], references: [documentId])
+  document         Document                   @relation(fields: [documentId], references: [id])
 
   @@id([emailId, documentId])
   @@index([documentId])
+  @@index([emailId, transactionGroup])
   @@map("document_email_attachment")
 }
 

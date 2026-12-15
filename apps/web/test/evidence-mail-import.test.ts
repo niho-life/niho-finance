@@ -3,7 +3,7 @@ import { evidenceMailDomains } from "../lib/evidence-mail/domains";
 import { isInlineDecorativeImage } from "../lib/evidence-mail/import";
 
 describe("mail receipt attachments", () => {
-  it("keeps inline PDFs as evidence while skipping related inline images", () => {
+  it("recognizes related inline images, which the combined reader now keeps for classification", () => {
     expect(
       isInlineDecorativeImage({
         mime: "application/pdf",
@@ -22,7 +22,7 @@ describe("mail receipt attachments", () => {
     ).toBe(false);
   });
 
-  it("skips inline images when the parser omits related metadata", () => {
+  it("recognizes inline images when the parser omits related metadata", () => {
     expect(isInlineDecorativeImage({ mime: "image/png", disposition: "inline" })).toBe(true);
   });
 });

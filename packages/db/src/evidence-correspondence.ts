@@ -309,7 +309,9 @@ export const waitForOriginalWhere = {
     OR: [{ expenseDecision: null }, { expenseDecision: true }],
   },
   needsOriginal: true,
-  attachments: { none: { document: { status: { not: "voided" } } } },
+  attachments: {
+    none: { disposition: { not: "other" }, document: { status: { not: "voided" } } },
+  },
 } satisfies Prisma.DocumentEmailWhereInput;
 
 /** Link the read email, its valid attachments and its known follow-ups when recording a transaction. */
@@ -328,9 +330,13 @@ export async function linkEvidenceGroup(
       id: true,
       emailReception: {
         select: {
+          bodyTransactionGroup: true,
           attachments: {
-            where: { document: { status: { not: "voided" } } },
-            select: { documentId: true },
+            where: {
+              disposition: { not: "other" },
+              document: { status: { not: "voided" } },
+            },
+            select: { documentId: true, transactionGroup: true },
           },
         },
       },
@@ -339,7 +345,13 @@ export async function linkEvidenceGroup(
   const ids = new Set(
     records.flatMap((record) => [
       record.id,
-      ...(record.emailReception?.attachments.map((file) => file.documentId) ?? []),
+      ...(record.emailReception?.attachments
+        .filter(
+          (file) =>
+            !record.emailReception?.bodyTransactionGroup ||
+            file.transactionGroup === record.emailReception.bodyTransactionGroup,
+        )
+        .map((file) => file.documentId) ?? []),
     ]),
   );
   ids.delete(input.documentId);

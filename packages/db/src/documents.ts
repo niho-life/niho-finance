@@ -1183,7 +1183,34 @@ export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
     },
     {
       emailAttachments: {
-        some: { email: { readAsMessage: true, document: { status: { not: "voided" } } } },
+        some: {},
+        every: { disposition: "other" },
+      },
+    },
+    {
+      emailAttachments: {
+        some: {
+          email: {
+            readAsMessage: true,
+            classifiedAt: null,
+            document: { status: { not: "voided" } },
+          },
+        },
+      },
+    },
+    {
+      emailReception: {
+        is: {
+          classifiedAt: { not: null },
+          bodyTransaction: false,
+          attachments: {
+            some: {
+              primary: true,
+              disposition: { not: "other" },
+              document: { status: { not: "voided" } },
+            },
+          },
+        },
       },
     },
   ],
@@ -1219,7 +1246,9 @@ function documentWhere(
   filters: DocumentSearchFilters,
   tab: DocumentTab,
 ): Prisma.DocumentWhereInput {
-  const and: Prisma.DocumentWhereInput[] = [];
+  const and: Prisma.DocumentWhereInput[] = [
+    { NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } } },
+  ];
   if (tab === "inbox") and.push(DOCUMENT_INBOX_WHERE);
   if (tab === "voided") and.push({ status: "voided" });
   const facts: Prisma.DocumentWhereInput[] = [];
@@ -1333,7 +1362,9 @@ export async function searchDocuments(
 export async function countDocuments(db: Db): Promise<DocumentCounts> {
   const inbox = await db.document.count({ where: DOCUMENT_INBOX_WHERE });
   const voided = await db.document.count({ where: { status: "voided" } });
-  const all = await db.document.count();
+  const all = await db.document.count({
+    where: { NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } } },
+  });
   return { inbox, all, voided };
 }
 

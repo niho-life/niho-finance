@@ -47,6 +47,7 @@ export function DocumentHistory({ rows }: { rows: readonly DocumentHistoryEntry[
                 <div className="px-3.5 pb-3">
                   {row.action === "document.email_received" ||
                   row.action === "document.email_attachment" ||
+                  row.action === "document.email_attachment_review" ||
                   row.action === "document.related_evidence" ||
                   row.action === "document.expense_review" ? (
                     <p className="text-[13px] text-muted">
