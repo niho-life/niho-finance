@@ -15,6 +15,7 @@ import {
 export interface InvoiceMailDraft {
   /** The partner's address, else the last destination, else empty. */
   to: string;
+  cc?: string;
   subject: string;
   text: string;
 }
@@ -22,7 +23,8 @@ export interface InvoiceMailDraft {
 export type InvoiceMailSource = Pick<
   InvoiceDetail,
   "docType" | "number" | "dueDate" | "total" | "issuer" | "recipient" | "sentTo"
->;
+> &
+  Partial<Pick<InvoiceDetail, "title">>;
 
 const AMOUNT_LABELS: Readonly<Record<InvoiceDocType, string>> = {
   invoice: "ご請求金額",
@@ -50,7 +52,42 @@ function lastAddress(sentTo: string | null): string | null {
  * The default mail of a document: a plain-text business letter to the partner with the amount, the
  * due date and (請求書) the 振込先, signed with the company's name. The PDF goes as an attachment.
  */
-export function buildInvoiceMailDraft(invoice: InvoiceMailSource): InvoiceMailDraft {
+export function applyDocumentMailPreset(
+  draft: InvoiceMailDraft,
+  preset: { subject: string | null; text: string | null } | undefined,
+  values: {
+    name: string;
+    contactName: string | null;
+    number: string;
+    title: string | null;
+    amount: bigint;
+    dueDate: CalendarDate | null;
+  },
+): InvoiceMailDraft {
+  if (!preset) return draft;
+  const fields: Record<string, string> = {
+    取引先名: values.name,
+    担当者名: values.contactName ?? "",
+    書類番号: values.number,
+    件名: values.title ?? "",
+    金額: `${formatYen(values.amount)} 円`,
+    期日: values.dueDate ? japaneseDate(values.dueDate) : "",
+  };
+  const expand = (template: string) =>
+    template.replace(/\{\{([^{}]+)\}\}/g, (match, key: string) =>
+      Object.hasOwn(fields, key) ? fields[key]! : match,
+    );
+  return {
+    ...draft,
+    subject: preset.subject ? expand(preset.subject) : draft.subject,
+    text: preset.text ? expand(preset.text) : draft.text,
+  };
+}
+
+export function buildInvoiceMailDraft(
+  invoice: InvoiceMailSource,
+  preset?: Parameters<typeof applyDocumentMailPreset>[1],
+): InvoiceMailDraft {
   const typeLabel = INVOICE_DOC_TYPE_LABELS[invoice.docType];
   const reference = isDraftInvoiceNumber(invoice.number)
     ? typeLabel
@@ -83,11 +120,25 @@ export function buildInvoiceMailDraft(invoice: InvoiceMailSource): InvoiceMailDr
     "よろしくお願いいたします。",
     ...(issuer ? ["", issuer] : []),
   ];
-  return {
-    to: invoice.recipient.email ?? lastAddress(invoice.sentTo) ?? "",
-    subject: `${reference}のご送付${issuer ? `｜${issuer}` : ""}`,
-    text: `${lines.join("\n")}\n`,
-  };
+  return applyDocumentMailPreset(
+    {
+      ...(invoice.recipient.cc?.length ? { cc: invoice.recipient.cc.join(", ") } : {}),
+      to: invoice.recipient.email ?? lastAddress(invoice.sentTo) ?? "",
+      subject: `${reference}のご送付${issuer ? `｜${issuer}` : ""}`,
+      text: `${lines.join("\n")}\n`,
+    },
+    preset,
+    {
+      name: invoice.recipient.name,
+      contactName: invoice.recipient.contactName,
+      title: invoice.title ?? null,
+      number: isDraftInvoiceNumber(invoice.number)
+        ? "{{書類番号}}"
+        : invoiceNumberLabel(invoice.number),
+      amount: invoice.total,
+      dueDate: invoice.dueDate,
+    },
+  );
 }
 
 /** 催促: the reminder uses the remaining balance after any partial payments. */

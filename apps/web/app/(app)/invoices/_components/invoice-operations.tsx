@@ -63,7 +63,14 @@ export interface InvoiceOperationsModel {
   canMakeRecurring: boolean;
   listQuery: string;
   /** メールで送付 (18 §11): the form's defaults and the attachment's name; `null` for drafts and void. */
-  mail: { to: string; subject: string; text: string; attachmentName: string } | null;
+  mail: {
+    to: string;
+    cc?: string;
+    subject: string;
+    text: string;
+    attachmentName: string;
+    attachments: { id: string; filename: string }[];
+  } | null;
 }
 
 /** A dialog's state: open, its pending call and the last error. */
@@ -248,9 +255,10 @@ function MailButton({
   const dialog = useDialog();
   const [key, setKey] = useState("");
   const [to, setTo] = useState(mail.to);
+  const [cc, setCc] = useState(mail.cc ?? "");
   const [subject, setSubject] = useState(mail.subject);
   const [text, setText] = useState(mail.text);
-  const fields = new Set(["to", "subject", "text"]);
+  const fields = new Set(["to", "cc", "subject", "text"]);
   return (
     <>
       <Button
@@ -278,10 +286,12 @@ function MailButton({
               sendInvoiceMailAction(model.id, {
                 key,
                 to,
+                cc,
                 subject,
                 text,
                 sentAt: model.sentAt,
                 pdfDocumentId: model.pdfDocumentId,
+                attachmentIds: mail.attachments.map(({ id }) => id),
               }),
             (sent: SentInvoiceMail) => {
               toast(
@@ -295,6 +305,11 @@ function MailButton({
         }
       >
         <div className="flex flex-col gap-3">
+          {mail.attachments.length ? (
+            <p className="text-sm break-words">
+              添付 {mail.attachments.map(({ filename }) => filename).join("、")}
+            </p>
+          ) : null}
           <FormField
             label="宛先"
             htmlFor={`${id}-to`}
@@ -310,6 +325,14 @@ function MailButton({
               value={to}
               maxLength={1280}
               onChange={(event) => setTo(event.currentTarget.value)}
+            />
+          </FormField>
+          <FormField label="CC（任意）" htmlFor={`${id}-cc`} error={dialog.error?.fieldErrors.cc}>
+            <Input
+              id={`${id}-cc`}
+              value={cc}
+              onChange={(event) => setCc(event.target.value)}
+              maxLength={1280}
             />
           </FormField>
           <FormField

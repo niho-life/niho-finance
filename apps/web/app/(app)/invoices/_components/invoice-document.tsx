@@ -128,6 +128,17 @@ export function InvoiceDocument({
       aria-label={`${typeLabel}の内容`}
       className={`min-w-0 rounded-card border border-border bg-surface px-4 py-6 text-[14px] ${compact ? "" : "md:px-10 md:py-9"}`}
     >
+      {detail.issuer.logoImage ? (
+        <Image
+          unoptimized
+          src={detail.issuer.logoImage}
+          alt="発行者のロゴ"
+          width={108}
+          height={54}
+          className="mb-2 h-12 w-28 object-contain object-left"
+        />
+      ) : null}
+
       {detail.status === "draft" ? (
         <p className="mb-3 text-center text-[12px] font-bold text-muted">下書き</p>
       ) : null}
@@ -160,6 +171,15 @@ export function InvoiceDocument({
             <Row label="番号">{invoiceNumberLabel(detail.number)}</Row>
             <Row label="発行日">{formatDate(detail.issueDate)}</Row>
             {dueLabel ? <Row label={dueLabel}>{formatDate(detail.dueDate)}</Row> : null}
+            {detail.docType === "delivery" && detail.deliveryDate ? (
+              <Row label="納品日">{formatDate(detail.deliveryDate)}</Row>
+            ) : null}
+            {detail.docType === "quote" && detail.deliveryDeadline ? (
+              <Row label="納品期限">{formatDate(detail.deliveryDeadline)}</Row>
+            ) : null}
+            {detail.docType === "quote" && detail.deliveryPlace ? (
+              <Row label="納品場所">{detail.deliveryPlace}</Row>
+            ) : null}
             {detail.supplierDetails?.kind === "order" ? (
               <>
                 {detail.supplierDetails.deliveryDeadline ? (

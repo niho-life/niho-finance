@@ -1,0 +1,144 @@
+"use client";
+
+import type { listDocumentPresets } from "@niho-finance/db";
+import { INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
+import { useRef, useState } from "react";
+import { useFormSubmit } from "@/components/settings/inline";
+import { Button } from "@/components/ui/button";
+import { FormField, Textarea } from "@/components/ui/form";
+import { useToast } from "@/components/ui/toast";
+import { saveDocumentPresetAction } from "../actions";
+
+type Presets = Awaited<ReturnType<typeof listDocumentPresets>>;
+const types = [
+  "quote",
+  "delivery",
+  "invoice",
+  "receipt",
+  "purchase_order",
+  "payment_notice",
+] as const;
+const tokens = ["取引先名", "担当者名", "書類番号", "件名", "金額", "期日"];
+
+export function DocumentPresetsForm({
+  presets,
+  area,
+}: {
+  presets: Presets;
+  area: "note" | "mail";
+}) {
+  const [type, setType] = useState<keyof Presets>("invoice");
+  const preset = presets[type];
+  const toast = useToast();
+  const body = useRef<HTMLTextAreaElement>(null);
+  const subject = useRef<HTMLInputElement>(null);
+  const activeField = useRef<"subject" | "text">("text");
+  const form = useFormSubmit(saveDocumentPresetAction, {
+    reset: false,
+    onSuccess: () => toast("書類の設定を保存しました"),
+  });
+  const title = area === "note" ? "既定の備考" : "メールの雛形";
+
+  function insert(token: string) {
+    const input = activeField.current === "text" ? body.current : subject.current;
+    if (!input) return;
+    const from = input.selectionStart ?? input.value.length;
+    const to = input.selectionEnd ?? from;
+    const placeholder = `{{${token}}}`;
+    if (input.value.length - (to - from) + placeholder.length > input.maxLength) return;
+    input.setRangeText(placeholder, from, to, "end");
+    input.focus();
+  }
+
+  return (
+    <section
+      className={`rounded-card border border-border bg-surface p-4 ${area === "mail" ? "md:col-span-2" : ""}`}
+      aria-labelledby={`preset-${area}`}
+    >
+      <h2 id={`preset-${area}`} className="mb-3 font-bold">
+        {title}
+      </h2>
+      <div role="group" aria-label={`${title}の書類の種類`} className="mb-4 flex flex-wrap gap-1.5">
+        {types.map((value) => (
+          <Button
+            key={value}
+            size="sm"
+            variant={type === value ? "primary" : "secondary"}
+            aria-pressed={type === value}
+            onClick={() => setType(value)}
+          >
+            {value === "receipt" ? "領収書" : INVOICE_DOC_TYPE_LABELS[value]}
+          </Button>
+        ))}
+      </div>
+      <form key={type} onSubmit={form.onSubmit} className="grid gap-3">
+        <input type="hidden" name="type" value={type} />
+        {form.error ? (
+          <p role="alert" className="text-sm text-danger">
+            {form.error.error}
+          </p>
+        ) : null}
+        {area === "note" ? (
+          <FormField label="備考" htmlFor="preset-note" error={form.error?.fieldErrors.note}>
+            <Textarea
+              id="preset-note"
+              name="note"
+              defaultValue={preset?.note ?? ""}
+              rows={3}
+              maxLength={1000}
+            />
+          </FormField>
+        ) : (
+          <>
+            <FormField
+              label="件名"
+              htmlFor="preset-subject"
+              error={form.error?.fieldErrors.subject}
+            >
+              <input
+                className="control w-full"
+                id="preset-subject"
+                ref={subject}
+                onFocus={() => {
+                  activeField.current = "subject";
+                }}
+                name="subject"
+                defaultValue={preset?.subject ?? ""}
+                maxLength={200}
+                placeholder="現在の既定文を使う"
+              />
+            </FormField>
+            <FormField label="本文" htmlFor="preset-text" error={form.error?.fieldErrors.text}>
+              <textarea
+                className="control w-full"
+                id="preset-text"
+                ref={body}
+                onFocus={() => {
+                  activeField.current = "text";
+                }}
+                name="text"
+                defaultValue={preset?.text ?? ""}
+                rows={5}
+                maxLength={5000}
+                placeholder="現在の既定文を使う"
+              />
+            </FormField>
+            <div role="group" aria-label="差し込み" className="flex flex-wrap gap-1">
+              <span className="self-center text-sm text-muted">差し込み</span>
+              {tokens.map((token) => (
+                <Button key={token} size="sm" onClick={() => insert(token)}>
+                  {token}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
+        <div>
+          <Button type="submit" variant="primary" disabled={form.pending}>
+            保存する
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}

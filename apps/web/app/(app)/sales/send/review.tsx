@@ -14,7 +14,13 @@ export interface SaleMailReviewRow {
   pdfHref?: string;
   label: string;
   detailHref: string | null;
-  mail: (InvoiceMailDraft & { filename: string; pdfDocumentId: string | null }) | null;
+  mail:
+    | (InvoiceMailDraft & {
+        filename: string;
+        pdfDocumentId: string | null;
+        attachments: { id: string; filename: string }[];
+      })
+    | null;
   outcome: InvoiceMailOutcome | null;
 }
 
@@ -67,8 +73,10 @@ export function SendReview({ rows, back }: { rows: SaleMailReviewRow[]; back: st
             receipt: row.receipt,
             key: crypto.randomUUID(),
             pdfDocumentId: row.mail.pdfDocumentId,
+            attachmentIds: row.mail.attachments.map(({ id }) => id),
             mail: {
               to: form.get(`${row.id}-to`),
+              cc: form.get(`${row.id}-cc`),
               subject: form.get(`${row.id}-subject`),
               text: form.get(`${row.id}-text`),
             },
@@ -108,6 +116,11 @@ export function SendReview({ rows, back }: { rows: SaleMailReviewRow[]; back: st
                   PDF を確認 · {row.mail.filename}
                 </a>
               ) : null}
+              {row.mail?.attachments.length ? (
+                <p className="mb-2 text-sm break-words">
+                  添付 {row.mail.attachments.map(({ filename }) => filename).join("、")}
+                </p>
+              ) : null}
               {row.mail ? (
                 <fieldset
                   disabled={pending || !editable}
@@ -123,6 +136,14 @@ export function SendReview({ rows, back }: { rows: SaleMailReviewRow[]; back: st
                       name={`${row.id}-to`}
                       id={`${row.id}-to`}
                       defaultValue={row.mail.to}
+                      maxLength={1280}
+                    />
+                  </FormField>
+                  <FormField label="CC（任意）" htmlFor={`${row.id}-cc`} error={errors["mail.cc"]}>
+                    <Input
+                      name={`${row.id}-cc`}
+                      id={`${row.id}-cc`}
+                      defaultValue={row.mail.cc ?? ""}
                       maxLength={1280}
                     />
                   </FormField>
