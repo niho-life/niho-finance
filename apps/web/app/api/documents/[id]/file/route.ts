@@ -14,7 +14,7 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("viewer", { registerFirstOwner: false });
   if (denied) return denied;
   return handleApi(async () => {
     const { id } = await context.params;

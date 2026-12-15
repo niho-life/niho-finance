@@ -737,17 +737,19 @@ function readChecks(value: Prisma.JsonValue | null): YearEndChecks {
 // The checklist (§3)
 // ---------------------------------------------------------------------------
 
-export type YearEndStepKey =
-  | "statements"
-  | "documents"
-  | "balances"
-  | "depreciation"
-  | "accruals"
-  | "consumption_tax"
-  | "corporate_tax"
-  | "closing"
-  | "statements_report"
-  | "export";
+export const YEAR_END_STEP_LABELS = {
+  statements: "未処理の明細",
+  documents: "未紐づけの証憑",
+  balances: "残高の照合",
+  depreciation: "減価償却・繰延資産",
+  accruals: "前払・未払",
+  consumption_tax: "消費税",
+  corporate_tax: "法人税等",
+  closing: "締め",
+  statements_report: "決算書",
+  export: "書き出し",
+} as const;
+export type YearEndStepKey = keyof typeof YEAR_END_STEP_LABELS;
 
 /** 完了 / 未完了 / 準備中 / 対象外. */
 export type YearEndStepState = "done" | "todo" | "pending" | "na";
@@ -866,7 +868,7 @@ export async function loadYearEndChecklist(
       // 未処理 of S5 (15-statements §1), limited to the lines dated on or before the year end.
       key: "statements",
       no: 1,
-      label: "未処理の明細",
+      label: YEAR_END_STEP_LABELS.statements,
       state: pendingStatements === 0 ? "done" : "todo",
       summary:
         pendingStatements === 0
@@ -877,7 +879,7 @@ export async function loadYearEndChecklist(
       // 待機中の証憑 is handled by the separate period-lock guard for unresolved expense waits.
       key: "documents",
       no: 2,
-      label: "未紐づけの証憑",
+      label: YEAR_END_STEP_LABELS.documents,
       state: inboxDocuments === 0 ? "done" : "todo",
       summary:
         inboxDocuments === 0
@@ -887,7 +889,7 @@ export async function loadYearEndChecklist(
     {
       key: "balances",
       no: 3,
-      label: "残高の照合",
+      label: YEAR_END_STEP_LABELS.balances,
       state: checks.balances ? "done" : "todo",
       summary: checks.balances
         ? `照合しました（口座 ${wallets.length} 件）`
@@ -896,7 +898,7 @@ export async function loadYearEndChecklist(
     {
       key: "depreciation",
       no: 4,
-      label: "減価償却・繰延資産",
+      label: YEAR_END_STEP_LABELS.depreciation,
       state: postedCount === targetCount ? "done" : "todo",
       summary:
         targetCount === 0
@@ -906,7 +908,7 @@ export async function loadYearEndChecklist(
     {
       key: "accruals",
       no: 5,
-      label: "前払・未払",
+      label: YEAR_END_STEP_LABELS.accruals,
       state: checks.accruals ? "done" : "todo",
       summary: checks.accruals
         ? `確認しました（登録 ${accruals.entries.length} 件）`
@@ -915,7 +917,7 @@ export async function loadYearEndChecklist(
     {
       key: "consumption_tax",
       no: 6,
-      label: "消費税",
+      label: YEAR_END_STEP_LABELS.consumption_tax,
       state: !consumptionTax.applicable ? "na" : consumptionTax.posted ? "done" : "todo",
       summary: !consumptionTax.applicable
         ? "免税の期のため不要"
@@ -926,7 +928,7 @@ export async function loadYearEndChecklist(
     {
       key: "corporate_tax",
       no: 7,
-      label: "法人税等",
+      label: YEAR_END_STEP_LABELS.corporate_tax,
       state: corporateTax.booked !== 0n ? "done" : "todo",
       summary:
         corporateTax.booked !== 0n
@@ -936,7 +938,7 @@ export async function loadYearEndChecklist(
     {
       key: "closing",
       no: 8,
-      label: "締め",
+      label: YEAR_END_STEP_LABELS.closing,
       state: year.status === "closed" ? "done" : "todo",
       summary:
         year.status === "closed"
@@ -948,14 +950,14 @@ export async function loadYearEndChecklist(
     {
       key: "statements_report",
       no: 9,
-      label: "決算書",
+      label: YEAR_END_STEP_LABELS.statements_report,
       state: statementsSteps.statements.done ? "done" : "todo",
       summary: statementsSteps.statements.summary,
     },
     {
       key: "export",
       no: 10,
-      label: "書き出し",
+      label: YEAR_END_STEP_LABELS.export,
       state: statementsSteps.export.done ? "done" : "todo",
       summary: statementsSteps.export.summary,
     },
