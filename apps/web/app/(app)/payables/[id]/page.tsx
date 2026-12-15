@@ -6,7 +6,11 @@ import {
   todayInJapan,
   type PayableDetail,
 } from "@niho-finance/db";
-import { describePaymentTerms, PAYABLE_STATE_LABELS } from "@niho-finance/ledger";
+import {
+  describePaymentTerms,
+  FEE_WITHHOLDING_KINDS,
+  PAYABLE_STATE_LABELS,
+} from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -17,6 +21,8 @@ import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
 import { PayableHistory } from "../_components/payable-history";
+import { EditFeeWithholding } from "../_components/fee-withholding-fields";
+import { defaultFeeDraft } from "../_lib/fee-draft";
 import { CancelPayableButton, ChangeScheduleButton } from "../_components/payable-operations";
 import {
   CancelPayablePaymentButton,
@@ -287,6 +293,8 @@ export default async function PayableDetailPage({
   const history = await loadPayableHistory(prisma, id);
   const { actions } = detail;
   const name = payableName(detail.partnerName);
+  const withholding = detail.withholding;
+  const feeKind = FEE_WITHHOLDING_KINDS.find((kind) => kind === withholding?.kind);
 
   const needsWallets = actions.pay || actions.update;
   const options = needsWallets ? await loadPayableFormOptions(prisma) : null;
@@ -296,7 +304,7 @@ export default async function PayableDetailPage({
     isBank: wallet.kind === "bank",
   }));
   let payModel: PaySheetModel | null = null;
-  if (actions.pay) {
+  if (actions.pay && withholding?.kind !== "unknown") {
     const candidates = await loadPaymentCandidates(prisma, id);
     payModel = {
       documentId: id,
@@ -306,6 +314,17 @@ export default async function PayableDetailPage({
       today,
       plannedWalletId: detail.plannedWallet?.isActive ? detail.plannedWallet.id : null,
       wallets,
+      ...(withholding && feeKind
+        ? {
+            withholding: {
+              kind: feeKind,
+              total: detail.amount.toString(),
+              base: withholding.baseAmount.toString(),
+              override: withholding.overrideTax?.toString() ?? null,
+              estimatedTax: withholding.withheld.toString(),
+            },
+          }
+        : {}),
       candidates: candidates.map((candidate) => ({
         id: candidate.id,
         walletId: candidate.walletId,
@@ -359,6 +378,44 @@ export default async function PayableDetailPage({
       />
       <Bands detail={detail} />
       <Facts detail={detail} />
+      {withholding && feeKind && detail.remaining > 0n ? (
+        <dl className="mt-4 grid gap-1 text-sm">
+          <div className="flex flex-wrap gap-3">
+            <dt>源泉所得税（予定）</dt>
+            <dd>{formatYenDisplay(withholding.withheld)} 円</dd>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <dt>差し引いて支払う額</dt>
+            <dd>{formatYenDisplay(withholding.net)} 円</dd>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <dt>納付の期限（予定）</dt>
+            <dd>{withholding.dueDate ? formatDate(withholding.dueDate) : "支払日から算出"}</dd>
+          </div>
+        </dl>
+      ) : null}
+      {actions.pay &&
+      detail.remaining === detail.amount &&
+      (detail.partner?.isIndividual === true || withholding) ? (
+        <EditFeeWithholding
+          documentId={id}
+          amount={detail.amount.toString()}
+          date={detail.dueDate ?? today}
+          headcount={options?.feeSpecialDueHeadcount ?? 0}
+          defaultKind={feeKind}
+          initial={{
+            ...defaultFeeDraft(feeKind),
+            kind: withholding?.kind === "unknown" ? "unknown" : (feeKind ?? "none"),
+            baseAmount:
+              withholding && withholding.baseAmount !== detail.amount
+                ? withholding.baseAmount.toString()
+                : "",
+            invoiceTax: withholding?.overrideTax?.toString() ?? "",
+            useInvoice: withholding?.overrideTax !== null && withholding?.overrideTax !== undefined,
+            specialDue: withholding?.specialDue ?? false,
+          }}
+        />
+      ) : null}
       <Payments detail={detail} />
       <PayableHistory rows={history} />
     </>

@@ -8,11 +8,13 @@ import {
   registerPayable,
   updatePartnerPaymentTerms,
   updatePayable,
+  updatePayableWithholding,
   type CancelPayableInput,
   type CancelPayablePaymentInput,
   type PartnerPaymentTermsInput,
   type PayablePaymentInput,
   type PayableRegisterInput,
+  type PayableFeeSettingsInput,
   type PayableUpdateInput,
 } from "@niho-finance/db";
 import type { PayableState, PaymentTerms } from "@niho-finance/ledger";
@@ -82,6 +84,18 @@ export async function updatePayableAction(id: string, values: unknown): Promise<
         valuesSchema.parse(values) as PayableUpdateInput,
         await by(),
       ),
+    () => null,
+  );
+}
+
+export async function updatePayableFeeAction(
+  id: string,
+  values: PayableFeeSettingsInput,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => updatePayableWithholding(prisma(), parseId(id), values, await by()),
     () => null,
   );
 }
