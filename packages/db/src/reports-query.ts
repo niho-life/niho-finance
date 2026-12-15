@@ -3,7 +3,7 @@
  * is derived by `@niho-finance/reports` from what is loaded here; nothing is stored. Exports are
  * recorded in the audit log (`export.download`, 01-domain-model §8).
  */
-import { addDays, type CalendarDate } from "@niho-finance/ledger";
+import { addDays, DOCUMENT_KIND_LABELS, type CalendarDate } from "@niho-finance/ledger";
 import type {
   ArchiveDocument,
   BackupDocument,
@@ -308,15 +308,6 @@ export async function listRecentExports(db: Db, limit = 20): Promise<ExportLogRo
 // Documents archive and backup (14-reports §10, §11.5)
 // ---------------------------------------------------------------------------
 
-const DOCUMENT_KIND_LABELS: Readonly<Record<string, string>> = {
-  receipt: "領収書",
-  invoice_in: "請求書（受取）",
-  invoice_out: "請求書（発行）",
-  contract: "契約書",
-  statement: "明細書",
-  other: "その他",
-};
-
 const DOCUMENT_STATUS_LABELS: Readonly<Record<string, string>> = {
   inbox: "未紐づけ",
   linked: "紐づけ済み",
@@ -372,7 +363,7 @@ export async function loadDocumentsForArchive(
   return rows.map((row: DocumentRow) => ({
     id: row.id,
     kind: row.kind,
-    kindLabel: DOCUMENT_KIND_LABELS[row.kind] ?? row.kind,
+    kindLabel: DOCUMENT_KIND_LABELS[row.kind],
     txnDate: fromDbDateOrNull(row.txnDate),
     amount: row.amount,
     partnerName: row.partner?.name ?? row.partnerName,

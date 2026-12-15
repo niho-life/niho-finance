@@ -1,5 +1,7 @@
+import { evidenceRetention, type listDocumentRetentionYears } from "@niho-finance/db";
 import type { DocumentLinkCounts, DocumentListRow, ReadingState } from "@niho-finance/db";
 import {
+  DOCUMENT_GALLERY_STATUS_LABELS,
   DOCUMENT_KIND_LABELS,
   DOCUMENT_STATUS_LABELS,
   type DocumentStatus,
@@ -12,7 +14,7 @@ import { documentTitle } from "./list-query";
 
 const COLUMNS = {
   columns:
-    "92px minmax(0,0.9fr) minmax(0,1.1fr) 104px minmax(0,1.4fr) minmax(0,0.9fr) minmax(0,0.9fr)",
+    "28px 92px minmax(0,0.9fr) minmax(0,1.1fr) 104px minmax(0,1.4fr) minmax(0,0.9fr) minmax(0,0.9fr) 116px",
   mobileColumns: "minmax(0,1fr) auto",
 };
 
@@ -61,14 +63,19 @@ function orUnsorted(value: ReactNode | null): ReactNode {
 export function DocumentsTable({
   rows,
   readingStates,
+  retentionYears,
 }: {
   rows: readonly DocumentListRow[];
+  retentionYears: Readonly<Awaited<ReturnType<typeof listDocumentRetentionYears>>>;
   /** 提案あり / 要確認 / 読み取れず after 状態 (muted like the state: no red in the list). */
   readingStates?: ReadonlyMap<string, ReadingState>;
 }) {
   return (
-    <Table label="証憑" minWidth={880}>
+    <Table label="証憑" minWidth={1000}>
       <TableHead {...COLUMNS}>
+        <Th>
+          <span className="sr-only">選択</span>
+        </Th>
         <Th>取引年月日</Th>
         <Th>種別</Th>
         <Th>取引先</Th>
@@ -76,6 +83,7 @@ export function DocumentsTable({
         <Th>ファイル</Th>
         <Th>紐づけ</Th>
         <Th>状態</Th>
+        <Th>保存期限</Th>
       </TableHead>
       {rows.map((row) => {
         const voided = row.status === "voided";
@@ -84,7 +92,18 @@ export function DocumentsTable({
         const amount = orUnsorted(row.amount === null ? null : formatYenDisplay(row.amount));
         const readingState = readingStates?.get(row.id);
         const reading = readingState === undefined ? null : READING_STATE_LABELS[readingState];
-        const phoneStatus = [voided ? statusText(row) : null, reading].filter(Boolean).join(" · ");
+        const status = voided
+          ? statusText(row)
+          : row.galleryStatus === "recorded"
+            ? null
+            : DOCUMENT_GALLERY_STATUS_LABELS[row.galleryStatus];
+        const phoneStatus = [status, reading !== status ? reading : null]
+          .filter(Boolean)
+          .join(" · ");
+        const retention = evidenceRetention(row.txnDate, retentionYears);
+        const dateLabel = retention
+          ? `${formatDate(retention.date)}${retention.estimated ? "（目安）" : ""}`
+          : "未確定";
         return (
           <TableRow
             key={row.id}
@@ -92,6 +111,14 @@ export function DocumentsTable({
             muted={voided}
             className="relative hover:bg-black/[0.02]"
           >
+            <Td className="relative z-10 grid min-h-8 place-items-center justify-self-start md:justify-self-auto">
+              <input
+                type="checkbox"
+                name="documentId"
+                value={row.id}
+                aria-label={`${documentTitle(row)} を選ぶ`}
+              />
+            </Td>
             <Td sm="hide" className="num">
               {date}
             </Td>
@@ -106,7 +133,7 @@ export function DocumentsTable({
             </Td>
             <Td>
               <Link
-                href={`/documents/${row.id}`}
+                href={`/books/evidence/${row.id}`}
                 className="block truncate font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
               >
                 {documentTitle(row)}
@@ -122,10 +149,10 @@ export function DocumentsTable({
             </Td>
             <Td sm="hide" className="text-[12px] text-muted">
               {/* The clamp sets `display`: keep it off the cell, which phones hide. */}
-              <span className="line-clamp-2">
-                {statusText(row)}
-                {reading ? ` · ${reading}` : null}
-              </span>
+              <span className="line-clamp-2">{phoneStatus}</span>
+            </Td>
+            <Td className="num text-[12px] text-muted" sm="full" label="保存期限">
+              {dateLabel}
             </Td>
             {/* Phones: 取引年月日 beside the file name, then 取引先・金額. */}
             <span role="cell" className="num text-[12px] text-muted md:hidden">

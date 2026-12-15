@@ -30,6 +30,8 @@ export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) 
   const user = await currentUser();
   return loadActionCenter(prisma, today, {
     expenseApprovalActorId: user.state === "registered" ? user.id : undefined,
+    showExpenseReportsToPay:
+      user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant"),
     notificationFailures:
       user.state === "registered" && user.role === "owner"
         ? await countNotificationFailures(prisma)

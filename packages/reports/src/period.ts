@@ -61,6 +61,15 @@ export function endOfMonth(date: CalendarDate): CalendarDate {
   return lastDayOfMonth(year, month);
 }
 
+/** Match a calendar day one year earlier, clipping 29 February if necessary. */
+export function yearEarlier(date: CalendarDate): CalendarDate {
+  const { year, month, day } = dateParts(date);
+  const last = lastDayOfMonth(year - 1, month);
+  const candidate =
+    `${String(year - 1).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` as CalendarDate;
+  return candidate > last ? last : candidate;
+}
+
 function nextMonth(year: number, month: number): [year: number, month: number] {
   return month === 12 ? [year + 1, 1] : [year, month + 1];
 }

@@ -409,11 +409,14 @@ export function UsersTable({
                     className="max-w-full break-words text-left font-semibold hover:underline"
                     onClick={() => setEditing(user.id)}
                   >
-                    {user.name ?? "名前未設定"}
+                    {displayName(user)}
                   </button>
                 ) : (
-                  <span className="break-words font-semibold">{user.name ?? "名前未設定"}</span>
+                  <span className="break-words font-semibold">{displayName(user)}</span>
                 )}
+                {!canEdit && user.name ? (
+                  <span className="block break-all text-xs text-muted">{user.email}</span>
+                ) : null}
                 {user.invited && user.isActive ? (
                   <span className="block text-xs text-muted">招待中</span>
                 ) : null}

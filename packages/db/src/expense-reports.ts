@@ -391,6 +391,17 @@ export async function transitionExpenseReport(
       after: { status: updated.status, approverId: updated.approverId },
       reason: reason || null,
     });
+    if (report.status === "pending" && status !== "pending") {
+      await tx.notification.updateMany({
+        where: {
+          kind: "approval_requested",
+          resourceId: reportId,
+          eventKey: `${reportId}:${report.revision}`,
+          status: "pending",
+        },
+        data: { status: "skipped" },
+      });
+    }
     if (notice)
       await queueNotification(tx, {
         kind: notice,

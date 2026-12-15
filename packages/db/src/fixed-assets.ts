@@ -42,6 +42,7 @@ import {
   classifyDepreciableAsset,
   defaultDepreciableAssetsReturnYear,
   effectivePropertyTaxAssetType,
+  type AssetSchedule,
   type DepreciableAssetClassification,
   type DepreciableAssetsReturn,
   type PropertyTaxAssetType,
@@ -515,6 +516,29 @@ function parameterLock(
     };
   }
   return { edit: null };
+}
+
+/** Same fiscal periods, posting history and projection as the schedule on the asset's detail. */
+export async function loadFixedAssetSchedules(db: Db): Promise<AssetSchedule[]> {
+  const [assets, years] = await Promise.all([
+    db.fixedAsset.findMany({
+      where: { voidedAt: null },
+      include: assetInclude,
+      orderBy: [{ acquisitionDate: "desc" }, { id: "asc" }],
+    }),
+    loadScheduleYears(db),
+  ]);
+  const postings = await loadDepreciationPostings(
+    db,
+    assets.map((asset) => asset.id),
+  );
+  return assets.map((asset) => ({
+    id: asset.id,
+    name: asset.name,
+    periods: assetSchedule(schedulable(asset, disposalInForce(asset)), years, postings, {
+      project: true,
+    }),
+  }));
 }
 
 /** One asset with its schedule, its entries and its history; `null` when not found. */
