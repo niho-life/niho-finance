@@ -2295,7 +2295,7 @@ export async function updatePayableWithholding(
       payable.amount,
       effectivePartner,
       data,
-      settings.withholdingSpecialDue === true,
+      settings.withholdingSpecialDue ?? existing?.specialDue ?? false,
     ) ?? {
       kind: "none",
       baseAmount: payable.amount,

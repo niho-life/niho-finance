@@ -116,7 +116,7 @@ export async function payableFeePreview(
     getPayrollSettings(db),
   ]);
   const specialDue =
-    kind !== null && kind !== "creative" && settings.withholdingSpecialDue === true;
+    kind !== null && kind !== "creative" && (settings.withholdingSpecialDue ?? plan.specialDue);
   const tax =
     remaining > 0n
       ? feeWithheldForPayment(plan as PayableFeePlan, total, remaining, remaining)
@@ -166,7 +166,7 @@ export async function recordFeeWithholding(
   const deadline = feeWithholdingDeadline(
     payment.paidOn,
     kind,
-    settings.withholdingSpecialDue === true,
+    kind !== "creative" && (settings.withholdingSpecialDue ?? plan.specialDue),
     count,
   );
   const id = deadline.ruleKey;
