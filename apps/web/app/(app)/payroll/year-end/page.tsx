@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/form";
 import { PayrollHeader } from "../_components/payroll-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
+import { actor } from "@/lib/actor";
 import { db } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { TABLE_MISSING_HINT, TAX_COLUMN_LABELS, WORKER_KIND_LABELS } from "../_lib/labels";
@@ -48,10 +49,10 @@ export default async function YearEndListPage({
   const year = readYear(yearParam, dateParts(todayInJapan()).year);
   const prisma = await db();
   const [requests, settlement] = await Promise.all([
-    listYearEndSubmissions(prisma, year),
+    actor().then((email) => listYearEndSubmissions(prisma, year, email)),
     getYearEndSettlementSetting(prisma, year),
   ]);
-  const states = new Map(requests.map(({ employeeId, status }) => [employeeId, status]));
+  const byEmployee = new Map(requests.map((request) => [request.employeeId, request]));
   const labels = {
     requested: "依頼済み",
     draft: "入力中",
@@ -80,7 +81,7 @@ export default async function YearEndListPage({
   }
 
   const rows = overview?.rows ?? [];
-  const stateOf = (employeeId: string) => states.get(employeeId) ?? "unrequested";
+  const stateOf = (employeeId: string) => byEmployee.get(employeeId)?.status ?? "unrequested";
   const filteredRows = rows.filter(
     ({ employee }) => activeFilter === "all" || stateOf(employee.id) === activeFilter,
   );
@@ -192,7 +193,8 @@ export default async function YearEndListPage({
                   <Th sm="hide">状態</Th>
                 </TableHead>
                 {filteredRows.map((row) => {
-                  const selfStatus = states.get(row.employee.id);
+                  const request = byEmployee.get(row.employee.id);
+                  const selfStatus = request?.status;
                   const href = `/payroll/year-end/${year}/${row.employee.id}`;
                   const state = row.confirmed
                     ? `確定済み · ${formatDateTime(row.confirmed.confirmedAt)}`
@@ -215,6 +217,9 @@ export default async function YearEndListPage({
                           {TAX_COLUMN_LABELS[row.employee.taxColumn]}
                           {row.employee.isActive ? "" : " · 無効"}
                         </span>
+                        {request?.selfReview ? (
+                          <span className="block text-xs font-medium text-muted">本人の申告</span>
+                        ) : null}
                       </Td>
                       <Td sm="hide" className="text-[13px]">
                         {selfStatus

@@ -34,6 +34,8 @@ import {
   confirmYearEnd,
   createEmployee,
   finishYearEndReview,
+  listYearEndSubmissions,
+  setUserEmployeeLink,
   getOwnYearEndSubmission,
   getYearEndDeclaration,
   loadBonusPayslip,
@@ -516,7 +518,7 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       await inScenario({ december: true }, async (tx, { employeeId, officerId, decemberBonus }) => {
         const email = "year-end-fixture@example.com";
         await tx.user.create({
-          data: { id: "year-end-fixture", email, role: "employee", employeeId },
+          data: { id: "year-end-fixture", email, role: "accountant", employeeId },
         });
         await requestYearEndSubmissions(
           tx,
@@ -557,7 +559,13 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
           },
           { actor: email },
         );
-        expect((await reviewYearEndSubmission(tx, 2026, employeeId, actor))?.files).toHaveLength(1);
+        expect(await reviewYearEndSubmission(tx, 2026, employeeId, actor)).toMatchObject({
+          files: [expect.anything()],
+          selfReview: false,
+        });
+        expect(await reviewYearEndSubmission(tx, 2026, employeeId, email)).toMatchObject({
+          selfReview: true,
+        });
         await finishYearEndReview(
           tx,
           {
@@ -590,7 +598,15 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
         await finishYearEndReview(
           tx,
           { id: own.id, revision: resubmitted.revision, outcome: "accept" },
-          { actor },
+          { actor: email },
+        );
+        expect(
+          await tx.auditLog.findFirst({
+            where: { action: "year_end_submission.accept", entityId: own.id },
+          }),
+        ).toMatchObject({ actor: email, reason: "本人の申告" });
+        expect(await listYearEndSubmissions(tx, 2026, actor)).toContainEqual(
+          expect.objectContaining({ id: own.id, status: "accepted", selfReview: true }),
         );
         await saveYearEndSettlementSetting(
           tx,
@@ -612,6 +628,20 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
             where: { action: "year_end_submission.submit", entityId: own.id },
           }),
         ).toBe(2);
+        const unlink = { id: "year-end-fixture", expectedEmployeeId: employeeId, employeeId: null };
+        expect(await setUserEmployeeLink(tx, unlink, { actor })).toBe("needs_confirmation");
+        expect(await tx.user.findUnique({ where: { id: unlink.id } })).toMatchObject({
+          employeeId,
+        });
+        expect(await setUserEmployeeLink(tx, { ...unlink, confirmed: true }, { actor })).toBe(
+          "saved",
+        );
+        expect(await tx.user.findUnique({ where: { id: unlink.id } })).toMatchObject({
+          employeeId: null,
+        });
+        expect(await reviewYearEndSubmission(tx, 2026, employeeId, actor)).toMatchObject({
+          selfReview: true,
+        });
       });
     } finally {
       if (oldKeys === undefined) delete process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS;

@@ -112,6 +112,7 @@ export default async function YearEndEmployeePage({
       {submission ? (
         <section className="mb-4 space-y-3 border-y border-border py-3">
           <h2 className="font-bold">本人の提出と証明書</h2>
+          {submission.selfReview ? <p className="text-sm font-semibold">本人の申告</p> : null}
           {submission.status === "returned" && submission.returnReason ? (
             <p className="text-sm">差戻し · {submission.returnReason}</p>
           ) : null}

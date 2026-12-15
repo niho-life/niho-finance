@@ -4,6 +4,8 @@ import {
   listOnboardingRequests,
   listSegments,
   todayInJapan,
+  userDisplayName,
+  USER_ROLE_LABELS,
 } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
 import {
@@ -13,6 +15,7 @@ import {
   yearMonthOf,
 } from "@niho-finance/payroll";
 import type { Metadata } from "next";
+import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { TABLE_MISSING_HINT } from "../_lib/labels";
 import { EmployeesTable, type EmployeeRow, type GradeTool } from "./employees-table";
@@ -42,11 +45,19 @@ export default async function EmployeesPage({
 }) {
   const { add } = await searchParams;
   const prisma = await db();
-  const [employees, profiles, requests, segments] = await Promise.all([
+  const user = await currentUser();
+  const [employees, profiles, requests, segments, unlinkedUsers] = await Promise.all([
     listEmployees(prisma),
     listEmployeeProfileSummaries(prisma),
     listOnboardingRequests(prisma),
     listSegments(prisma),
+    user.state === "registered" && user.role === "owner"
+      ? prisma.user.findMany({
+          where: { isActive: true, employeeId: null, role: { in: ["owner", "accountant"] } },
+          select: { id: true, name: true, email: true, role: true },
+          orderBy: [{ name: "asc" }, { email: "asc" }],
+        })
+      : null,
   ]);
   const segmentNames = new Map(segments.map(({ id, name }) => [id, name]));
   const employeeSegments = new Map(
@@ -82,6 +93,12 @@ export default async function EmployeesPage({
         pendingRequests={requests.filter(
           ({ employeeId, status }) => !employeeId && status !== "imported",
         )}
+        linkableUsers={
+          unlinkedUsers?.map((user) => ({
+            id: user.id,
+            label: `${userDisplayName(user)}（${USER_ROLE_LABELS[user.role]}）`,
+          })) ?? null
+        }
         gradeTool={gradeTool()}
         startAdding={add === "1"}
       />

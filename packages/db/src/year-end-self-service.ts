@@ -15,7 +15,13 @@ import type { ActorOptions } from "./journal";
 import { queueNotification } from "./notifications";
 import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
 import type { YearEndSubmission } from "./prisma";
-import { idField, requiredDate, requiredText, yearEndDeclarationSchema } from "./schemas";
+import {
+  idField,
+  normalizeUserEmail,
+  requiredDate,
+  requiredText,
+  yearEndDeclarationSchema,
+} from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const yearInput = z.number().int().min(2000).max(2100);
@@ -252,11 +258,48 @@ export async function saveOwnYearEndSubmission(
   });
 }
 
-export async function listYearEndSubmissions(db: Db, year: number) {
-  return db.yearEndSubmission.findMany({
+const SELF_REVIEW_REASON = "本人の申告";
+
+async function yearEndSelfReviews(
+  db: Db,
+  submissions: readonly Pick<YearEndSubmission, "id" | "status">[],
+  reviewer: string,
+) {
+  const submitted = submissions.filter(({ status }) => status === "submitted").map(({ id }) => id);
+  const accepted = submissions.filter(({ status }) => status === "accepted").map(({ id }) => id);
+  if (!submitted.length && !accepted.length) return new Set<string>();
+  const events = await db.auditLog.findMany({
+    where: {
+      entity: "year_end_submission",
+      OR: [
+        { action: "year_end_submission.submit", entityId: { in: submitted } },
+        { action: "year_end_submission.accept", entityId: { in: accepted } },
+      ],
+    },
+    orderBy: [{ at: "desc" }, { id: "desc" }],
+    select: { entityId: true, action: true, actor: true, reason: true },
+  });
+  const seen = new Set<string>();
+  const result = new Set<string>();
+  for (const event of events) {
+    if (!event.entityId || seen.has(event.entityId)) continue;
+    seen.add(event.entityId);
+    const selfReview =
+      event.action === "year_end_submission.accept"
+        ? event.reason === SELF_REVIEW_REASON
+        : normalizeUserEmail(event.actor) === normalizeUserEmail(reviewer);
+    if (selfReview) result.add(event.entityId);
+  }
+  return result;
+}
+
+export async function listYearEndSubmissions(db: Db, year: number, reviewer?: string) {
+  const rows = await db.yearEndSubmission.findMany({
     where: { year },
     select: { id: true, employeeId: true, status: true, dueDate: true },
   });
+  const selfReviews = reviewer ? await yearEndSelfReviews(db, rows, reviewer) : null;
+  return rows.map((row) => ({ ...row, selfReview: selfReviews?.has(row.id) ?? false }));
 }
 
 export async function reviewYearEndSubmission(
@@ -272,7 +315,8 @@ export async function reviewYearEndSubmission(
   if (!row) return null;
   const declaration = decryptDeclaration(row);
   if (declaration) await auditPersonalDataAccess(db, actor, "view", cipherKey(row.id));
-  return { ...viewSubmission(row), declaration, files: row.attachments };
+  const selfReview = (await yearEndSelfReviews(db, [row], actor)).has(row.id);
+  return { ...viewSubmission(row), declaration, files: row.attachments, selfReview };
 }
 
 const reviewInput = z.object({
@@ -292,6 +336,7 @@ export async function finishYearEndReview(db: Db, input: unknown, { actor }: Act
       throw new SettingsError("提出内容が変わりました。画面を読み込み直してください");
     }
     const accepting = data.outcome === "accept";
+    const selfReview = accepting && (await yearEndSelfReviews(tx, [row], actor)).has(row.id);
     if (accepting) {
       const declaration = decryptDeclaration(row);
       if (!declaration) throw new SettingsError("提出された申告がありません");
@@ -336,6 +381,7 @@ export async function finishYearEndReview(db: Db, input: unknown, { actor }: Act
     await appendAuditLog(tx, {
       actor,
       action: accepting ? "year_end_submission.accept" : "year_end_submission.return",
+      ...(selfReview ? { reason: SELF_REVIEW_REASON } : {}),
       entity: "year_end_submission",
       entityId: row.id,
       before: { status: row.status },

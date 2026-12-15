@@ -135,6 +135,7 @@ import {
 } from "./schemas";
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
+import { setUserEmployeeLink } from "./users";
 
 export interface PayrollWriteOptions extends ActorOptions {
   /** 今日 (JST) for the 標準報酬月額 check; defaults to the clock. */
@@ -463,7 +464,7 @@ function leaveWarnings(employee: EmployeeRecord, runs: readonly StoredRun[]): Em
 export async function createEmployee(
   db: Db,
   input: EmployeeCreateInput,
-  options: PayrollWriteOptions,
+  options: PayrollWriteOptions & { linkedUserId?: string },
 ): Promise<EmployeeWriteResult> {
   const data = employeeCreateSchema.parse(input);
   const today = options.today ?? todayInJapan();
@@ -472,6 +473,18 @@ export async function createEmployee(
     await lockSettings(tx, "payroll");
     const row = await tx.employee.create({ data: { id: newId(), ...employeeData(data) } });
     const employee = toEmployeeRecord(row);
+    if (options.linkedUserId) {
+      try {
+        await setUserEmployeeLink(
+          tx,
+          { id: options.linkedUserId, employeeId: employee.id, expectedEmployeeId: null },
+          options,
+        );
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new SettingsError(error.message, { field: "linkedUserId" });
+      }
+    }
     const leaveFilings = await ensureLeaveFilings(tx, employee, options.actor);
     await ensureHireFilings(tx, employee, options.actor);
     if (employee.kind === "officer") await syncOfficerDeadlines(tx, employee.id, options.actor);

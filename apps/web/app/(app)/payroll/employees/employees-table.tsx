@@ -27,6 +27,7 @@ import { amountKey } from "../_lib/preview-key";
 
 type WorkerKind = keyof typeof WORKER_KIND_LABELS;
 type TaxColumn = keyof typeof TAX_COLUMN_LABELS;
+type LinkableUser = { id: string; label: string };
 
 /** An employee as the page passes it: amounts as the text the fields show (bigint stays on the server). */
 export interface EmployeeRow {
@@ -91,6 +92,7 @@ const COLUMNS = {
 /** The fields the sheet draws (in the order of 22-payroll §5.1); other errors go above it. */
 const FIELDS = new Set([
   "name",
+  "linkedUserId",
   "kind",
   "birthDate",
   "hiredOn",
@@ -170,6 +172,7 @@ function EmployeeSheet({
   employee,
   firstPerson,
   gradeTool,
+  linkableUsers,
   onSaved,
   onClose,
 }: {
@@ -177,11 +180,13 @@ function EmployeeSheet({
   employee: EmployeeRow | null;
   firstPerson: boolean;
   gradeTool: GradeTool;
+  linkableUsers: LinkableUser[] | null;
   onSaved: (notice: SavedNotice) => void;
   onClose: () => void;
 }) {
   const id = useId();
   const toast = useToast();
+  const [linkedUserId, setLinkedUserId] = useState("");
   const [draft, setDraft] = useState<Draft>(() => draftOf(employee, firstPerson));
   /** `null`: follows 課税支給 + 通勤手当. */
   const [remuneration, setRemuneration] = useState<string | null>(null);
@@ -201,7 +206,10 @@ function EmployeeSheet({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     startTransition(async () => {
-      const result = await saveEmployeeAction(employee?.id ?? null, valuesOf(draft));
+      const result = await saveEmployeeAction(employee?.id ?? null, {
+        ...valuesOf(draft),
+        ...(!employee && linkedUserId ? { linkedUserId } : {}),
+      });
       if (!result.ok) {
         setError(result);
         return;
@@ -307,6 +315,27 @@ function EmployeeSheet({
             {...describedBy(field("name"), { error: fieldError("name") })}
           />
         </FormField>
+        {!employee && linkableUsers ? (
+          <FormField
+            label="この人の利用者"
+            htmlFor={field("linked-user")}
+            error={fieldError("linkedUserId")}
+          >
+            <Select
+              id={field("linked-user")}
+              value={linkedUserId}
+              onChange={(event) => setLinkedUserId(event.currentTarget.value)}
+              {...describedBy(field("linked-user"), { error: fieldError("linkedUserId") })}
+            >
+              <option value="">紐づけない</option>
+              {linkableUsers.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        ) : null}
         <FormField label="区分" htmlFor={field("kind")} error={fieldError("kind")}>
           <Select
             id={field("kind")}
@@ -566,11 +595,13 @@ export function EmployeesTable({
   employees,
   pendingRequests,
   gradeTool,
+  linkableUsers,
   startAdding,
 }: {
   employees: EmployeeRow[];
   pendingRequests: { id: string; name: string; workerKind: WorkerKind; hiredOn: CalendarDate }[];
   gradeTool: GradeTool;
+  linkableUsers: LinkableUser[] | null;
   /** Open the add sheet at once (「従業員を追加」 of 給与). */
   startAdding: boolean;
 }) {
@@ -773,6 +804,7 @@ export function EmployeesTable({
           employee={edited}
           firstPerson={employees.length === 0}
           gradeTool={gradeTool}
+          linkableUsers={linkableUsers}
           onSaved={(saved) => {
             setEditing(null);
             setNotice(

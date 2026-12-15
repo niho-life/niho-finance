@@ -7,16 +7,20 @@ import { SELF_SERVICE_ITEMS } from "@/components/app-shell/nav-items";
 export function SelfServiceNav({
   payrollOnly,
   issueRequests,
+  hasEmployee,
 }: {
   payrollOnly: boolean;
   issueRequests: boolean;
+  hasEmployee: boolean;
 }) {
   const pathname = usePathname();
   const items = SELF_SERVICE_ITEMS.filter(
     ({ href, enabled }) =>
       enabled &&
-      (!payrollOnly || href === "/me/payslips") &&
-      (issueRequests || href !== "/me/issue-requests"),
+      (payrollOnly
+        ? href === "/me/payslips"
+        : (hasEmployee || (href !== "/me/payslips" && href !== "/me/year-end")) &&
+          (issueRequests || href !== "/me/issue-requests")),
   );
   if (items.length === 0) return null;
   return (
