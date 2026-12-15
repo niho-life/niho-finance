@@ -1116,6 +1116,7 @@ export {
 
 export * from "./payroll-absences";
 export * from "./labor-registers";
+export * from "./labor-notices";
 export {
   addDocumentMailAttachment,
   listDocumentMailAttachments,

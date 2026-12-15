@@ -16,6 +16,7 @@ type PersonalDataField =
   | "employee_profile"
   | "employee_onboarding"
   | "labor_roster"
+  | "labor_notice"
   | "partner_bank_account"
   | "transfer_batch"
   | "year_end_submission";
