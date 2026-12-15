@@ -158,7 +158,7 @@ export function StatementSettingsForm({
           {input("issuedShares", "発行済株式の総数（株）", initial.issuedShares, {
             inputMode: "numeric",
             help: hints.issuedSharesFromEarlierYear
-              ? "前の期の値です。保存するとこの期の値になります"
+              ? "前期の設定を表示中"
               : "個別注記表と事業報告に出します",
           })}
           {input(
@@ -184,14 +184,7 @@ export function StatementSettingsForm({
         </div>
       </Group>
 
-      <Group
-        title="個別注記表"
-        description={
-          hints.notesFromTemplate
-            ? "雛形の文です。会社の実態に合わせて直し、保存します（変えなくても、保存すると確かめた記録になります）。"
-            : "空にした項目は出しません。"
-        }
-      >
+      <Group title="個別注記表" description={hints.notesFromTemplate ? "雛形 · 未確認" : ""}>
         {text("notes.depreciation", "固定資産の減価償却の方法", initial.notes.depreciation)}
         {text(
           "notes.revenueRecognition",
@@ -219,13 +212,7 @@ export function StatementSettingsForm({
             2,
           )}
         </div>
-        {text(
-          "notes.errorCorrections",
-          "誤謬の訂正",
-          initial.notes.errorCorrections,
-          "その他の注記の先頭に出します。空なら出しません",
-          2,
-        )}
+        {text("notes.errorCorrections", "誤謬の訂正", initial.notes.errorCorrections, "", 2)}
         <div className="flex flex-col gap-3">
           {noteFields}
           {noteRows < MAX_OTHER_NOTES ? (
@@ -238,14 +225,7 @@ export function StatementSettingsForm({
         </div>
       </Group>
 
-      <Group
-        title="事業報告"
-        description={
-          hints.businessReportFromTemplate
-            ? "雛形の文です。直して保存します。"
-            : "株主数が 1 名でないときは、その他の重要な事項に書きます。"
-        }
-      >
+      <Group title="事業報告" description={hints.businessReportFromTemplate ? "雛形 · 未確認" : ""}>
         {text("businessReport.progress", "事業の経過及びその成果", initial.businessReport.progress)}
         {text("businessReport.issues", "対処すべき課題", initial.businessReport.issues)}
         {text(
@@ -259,7 +239,6 @@ export function StatementSettingsForm({
         <FormField
           label="簡易課税の事業区分"
           htmlFor={field("simplifiedTaxClass")}
-          help="消費税の集計の簡易課税の概算に使います"
           error={fieldError("simplifiedTaxClass")}
           className="md:max-w-md"
         >

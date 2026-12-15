@@ -84,8 +84,8 @@ function EstimateTable({ estimate }: { estimate: ConsumptionTaxEstimate }) {
       </div>
       {taxClass ? (
         <p className="text-[13px] text-muted">
-          事業区分: {SIMPLIFIED_TAX_CLASS_LABELS[taxClass]}（みなし仕入率{" "}
-          {DEEMED_PURCHASE_PERCENT[taxClass]}%）。決算書の設定で変えます。
+          事業区分 {SIMPLIFIED_TAX_CLASS_LABELS[taxClass]}（みなし仕入率{" "}
+          {DEEMED_PURCHASE_PERCENT[taxClass]}%）
         </p>
       ) : null}
       <TableBox label={estimate.label}>
@@ -116,7 +116,6 @@ function EstimateTable({ estimate }: { estimate: ConsumptionTaxEstimate }) {
           </TableRow>
         ))}
       </TableBox>
-      {estimate.note ? <p className="text-[12px] text-muted">{estimate.note}</p> : null}
     </div>
   );
 }
@@ -148,7 +147,7 @@ export default async function ConsumptionTaxPage({
             消費税の集計
             {summary.reference ? (
               <span className="rounded-full border border-border-2 px-2 py-0.5 text-[12px] font-bold text-muted">
-                参考
+                参考値（免税事業者）
               </span>
             ) : null}
           </span>
@@ -181,24 +180,15 @@ export default async function ConsumptionTaxPage({
           <dd className="font-bold">{summary.methodLabel}</dd>
         </div>
       </dl>
-      {summary.referenceNote ? (
-        <p className="mb-4 rounded-card border border-border px-4 py-3 text-[14px]">
-          {summary.referenceNote}
-        </p>
-      ) : null}
+
       {summary.excludedBefore ? (
         <p className="mb-4 text-[13px] text-muted">
-          インボイスの登録日（{formatDate(summary.excludedBefore)}
-          ）より前の行は集計に入れていません。
+          集計開始日 {formatDate(summary.excludedBefore)}（インボイス登録日）
         </p>
       ) : null}
       {summary.issues.length > 0 ? <WarningBand messages={summary.issues} /> : null}
 
-      <Section
-        id="categories"
-        title="税区分別の集計"
-        aside="金額は円。返品・返金は差し引いた額です"
-      >
+      <Section id="categories" title="税区分別の集計" aside="円 · 返品・返金控除後">
         <TableBox label="税区分別の集計">
           <TableHead {...CATEGORY_COLUMNS}>
             <Th>税区分</Th>
@@ -245,8 +235,6 @@ export default async function ConsumptionTaxPage({
           <EstimateTable estimate={summary.simplified} />
         </div>
       </Section>
-
-      <p className="mb-8 text-[13px] text-muted">{summary.disclaimer}</p>
     </>
   );
 }

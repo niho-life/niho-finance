@@ -36,12 +36,6 @@ interface Draft {
 const FIELDS = new Set(["type", "plAccountId", "amount", "segmentId", "description", "reverse"]);
 
 /** What each kind books (16 §7), shown under 種類. */
-const TYPE_HELP: Readonly<Record<AccrualType, string>> = {
-  prepaid_expense: "翌期分の費用を当期に払ったとき。借方 前払費用 / 貸方 費用の科目",
-  accrued_expense: "当期分の費用の請求が翌期に来るとき。借方 費用の科目 / 貸方 未払費用",
-  deferred_revenue: "翌期分の会費などを当期に受け取ったとき。借方 収益の科目 / 貸方 前受金",
-  supplies: "期末に残った切手・消耗品。借方 貯蔵品 / 貸方 費用の科目",
-};
 
 /**
  * 「登録」 of 前払・未払 (16 §7): a Sheet 「決算整理仕訳の登録」 with 種類・科目・金額・セグメント・摘要・翌期首に
@@ -159,7 +153,7 @@ export function AccrualSheet({
         open={open}
         onClose={() => setOpen(false)}
         title="決算整理仕訳の登録"
-        description={`前払・未払・前受・貯蔵品。期末日 ${endDate} 付`}
+        description={`期末日 ${endDate} 付`}
         footer={
           <>
             <Button variant="ghost" onClick={() => setOpen(false)}>
@@ -197,9 +191,7 @@ export function AccrualSheet({
                 <span className="font-bold text-warn">
                   貯蔵品の科目がありません。設定 › 勘定科目 で 貯蔵品 を足してください（流動資産）
                 </span>
-              ) : (
-                TYPE_HELP[draft.type]
-              )
+              ) : null
             }
           >
             <Select
@@ -245,12 +237,7 @@ export function AccrualSheet({
               onValueChange={(amount) => setDraft({ ...draft, amount })}
             />
           </FormField>
-          <FormField
-            label="セグメント"
-            htmlFor={`${id}-segment`}
-            error={fieldError("segmentId")}
-            help="既定は科目のセグメント、なければ共通"
-          >
+          <FormField label="セグメント" htmlFor={`${id}-segment`} error={fieldError("segmentId")}>
             <Select
               id={`${id}-segment`}
               value={draft.segmentId}
@@ -284,9 +271,7 @@ export function AccrualSheet({
               onChange={(event) => setDraft({ ...draft, reverse: event.currentTarget.checked })}
             />
             <p id={`${id}-reverse-help`} className="text-[12px] text-muted">
-              {reversalAvailable
-                ? `貸借を入れ替えた仕訳を翌期の開始日${nextStartDate ? `（${nextStartDate}）` : ""}付で一緒に登録します`
-                : reversalBlockedReason}
+              {reversalAvailable ? `振戻日 ${nextStartDate ?? "翌期首"}` : reversalBlockedReason}
             </p>
             {fieldError("reverse") ? (
               <p role="alert" className="text-[12px] font-bold text-danger">
@@ -294,9 +279,6 @@ export function AccrualSheet({
               </p>
             ) : null}
           </div>
-          <p className="text-[12px] text-muted">
-            税区分はどちらの行も対象外です（消費税は元の取引の仕訳で扱います）。
-          </p>
         </form>
       </Sheet>
     </>

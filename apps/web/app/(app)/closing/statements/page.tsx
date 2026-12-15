@@ -48,8 +48,6 @@ import { firstParam, resolveStatementsYear } from "./_lib/query";
 
 export const metadata: Metadata = { title: "決算書" };
 
-const FILING_GUIDE = "docs/ops/filing.md";
-
 /** Where each 確認 row is fixed (17 §3 item 1); `null` for what has no screen yet. */
 function issueLink(
   kind: StatementIssueKind,
@@ -126,12 +124,10 @@ const EXPORT_COLUMNS = {
 
 function ExportRow({
   title,
-  description,
   actions,
   children,
 }: {
   title: string;
-  description: ReactNode;
   actions: ReactNode;
   children?: ReactNode;
 }) {
@@ -139,7 +135,6 @@ function ExportRow({
     <TableRow {...EXPORT_COLUMNS} className="py-3">
       <Td>
         <span className="block font-bold">{title}</span>
-        <span className="mt-0.5 block text-[13px] text-muted">{description}</span>
         {children}
       </Td>
       <Td>
@@ -232,7 +227,6 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
         <div className="mb-8">
           <EmptyState
             title="この期の仕訳がありません"
-            description="取引から登録します。"
             action={
               <ButtonLink href="/entries/new" size="sm">
                 取引を登録
@@ -398,7 +392,6 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
               </TableHead>
               <ExportRow
                 title="計算書類"
-                description="貸借対照表・損益計算書・株主資本等変動計算書・個別注記表・附属明細書・事業報告を 1 つの PDF にします。株主総会の承認と保存に使います。"
                 actions={
                   <DownloadLink href={pdf} primary>
                     PDF
@@ -408,7 +401,6 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
               {report.openingBalanceSheet ? (
                 <ExportRow
                   title="開始貸借対照表"
-                  description={`成立の日（${formatDate(report.openingBalanceSheet.asOf)}）現在の貸借対照表です。`}
                   actions={
                     <DownloadLink href={statementExportHref(fyNo, "opening", "pdf")}>
                       PDF
@@ -418,7 +410,6 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
               ) : null}
               <ExportRow
                 title="財務諸表 CSV（e-Tax）"
-                description={`e-Tax ソフトの「財務諸表等の組み込み」で読み込みます。提出前に国税庁の CSV ファイルチェックコーナーで確かめます（手順は ${FILING_GUIDE}）。`}
                 actions={
                   <DownloadLink href={statementExportHref(fyNo, "etax", "zip")} primary>
                     zip
@@ -445,7 +436,6 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
               </ExportRow>
               <ExportRow
                 title="勘定科目内訳の元データ"
-                description="税理士が勘定科目内訳明細書を作るための元データです（科目・補助科目・取引先ごとの残高と動き）。"
                 actions={
                   <DownloadLink href={statementExportHref(fyNo, "account-details", "csv")}>
                     CSV
@@ -454,26 +444,23 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
               />
               <ExportRow
                 title="消費税の集計"
-                description={
+
+                actions={
                   <>
-                    税区分ごとの売上・仕入と、本則課税・簡易課税の概算です。
                     <Link
                       href={consumptionTaxHref(fyNo)}
-                      className="ml-1 font-bold text-primary-ink hover:underline"
+                      className="text-sm font-bold underline underline-offset-4"
                     >
-                      画面で見る
+                      集計を見る
                     </Link>
+                    <DownloadLink href={statementExportHref(fyNo, "consumption-tax", "csv")}>
+                      CSV
+                    </DownloadLink>
                   </>
-                }
-                actions={
-                  <DownloadLink href={statementExportHref(fyNo, "consumption-tax", "csv")}>
-                    CSV
-                  </DownloadLink>
                 }
               />
               <ExportRow
                 title="決算公告"
-                description={`電子公告で会社のサイトに載せる HTML です（貸借対照表の全文と注記）。置く手順は ${FILING_GUIDE} にあります。`}
                 actions={
                   <DownloadLink href={statementExportHref(fyNo, "announcement", "html")}>
                     HTML
@@ -481,9 +468,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
                 }
               >
                 <span className="mt-1.5 block text-[13px]">
-                  {deadline
-                    ? `掲載期限: ${formatDate(deadline)}（株主総会の日 ${formatDate(settings.shareholdersMeetingOn)} の 5 年後の日）`
-                    : "掲載期限: 決算書の設定に株主総会の日を入れると出します"}
+                  {deadline ? `掲載期限: ${formatDate(deadline)}` : "掲載期限未設定"}
                 </span>
                 {announcementUrl ? (
                   <span className="mt-0.5 block text-[13px]">
@@ -508,13 +493,12 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
                 <span className="text-[16px] font-extrabold">勘定科目コード</span>
                 <span className="ml-3 text-[12px] text-muted">{edition.label}</span>
               </summary>
-              <p className="mt-2 mb-3 text-[13px] text-muted">
-                この期に使う勘定科目コード表は{edition.label}です。上書きは
-                <Link href="/settings/accounts" className="mx-1 font-bold text-primary-ink">
-                  設定 › 勘定科目
-                </Link>
-                で行います。
-              </p>
+              <Link
+                href="/settings/accounts"
+                className="my-2 inline-block text-sm font-bold underline underline-offset-4"
+              >
+                勘定科目の設定
+              </Link>
               <Table label="勘定科目コード">
                 <TableHead {...CODE_COLUMNS}>
                   <Th>科目</Th>

@@ -101,13 +101,10 @@ export function CorporateTaxForm({
             htmlFor={`${id}-amount`}
             required
             error={error?.fieldErrors.amount}
-            help="概算です。税理士の計算や申告書の額があればその額にしてください"
+            help="円"
           >
             <MoneyInput id={`${id}-amount`} value={amount} onValueChange={setAmount} />
           </FormField>
-          <p className="text-[12px] text-muted">
-            借方 法人税、住民税及び事業税 / 貸方 未払法人税等。取り消すと入れ直せます。
-          </p>
         </form>
       </Sheet>
     </>

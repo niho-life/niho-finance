@@ -93,7 +93,7 @@ export function DepreciationTables({
   return (
     <>
       {assets.length === 0 ? (
-        <p className="text-[13px] text-muted">当期に償却する固定資産はありません。</p>
+        <p className="text-[13px] text-muted">当期に償却する固定資産はありません</p>
       ) : (
         <Table label="減価償却">
           <TableHead {...ASSET_COLUMNS}>
@@ -153,14 +153,9 @@ export function DepreciationTables({
           ))}
         </Table>
       ) : null}
-      {deferred.length > 0 ? (
-        <p className="text-[12px] text-muted">
-          繰延資産（創立費・開業費）は 5
-          年で均等に償却するか、残高の全額を償却するかを期ごとに選べます。税務は任意償却のため、どちらも損金になります。
-        </p>
-      ) : null}
+
       {mode === "open" && (assets.length > 0 || deferred.length > 0) ? (
-        <p className="text-[13px] font-bold">決算整理を始めると計上できます。</p>
+        <p className="text-[13px] font-bold">決算整理未着手</p>
       ) : null}
     </>
   );
