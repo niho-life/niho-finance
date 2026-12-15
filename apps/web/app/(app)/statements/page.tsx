@@ -99,7 +99,6 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
           narrowed ? (
             <EmptyState
               title="条件に合う明細がありません"
-              description="口座・検索・絞り込みを変えるか、外してください"
               action={
                 <ButtonLink href={statementsHref({ status: filters.status })} size="sm">
                   絞り込みを外す
@@ -109,7 +108,6 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
           ) : filters.status === "pending" ? (
             <EmptyState
               title="未処理の明細はありません"
-              description="取り込んだ明細はここに並びます。銀行・カードの CSV と Stripe の同期は明細の取込から"
               action={
                 <ButtonLink href="/imports" size="sm">
                   明細を取り込む
@@ -119,7 +117,6 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
           ) : (
             <EmptyState
               title="この状態の明細はありません"
-              description="未処理の明細を登録・振替・無視すると、ここに並びます"
               action={
                 <ButtonLink href={statementsHref({ wallet: filters.wallet })} size="sm">
                   未処理の明細を開く

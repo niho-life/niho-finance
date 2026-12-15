@@ -232,7 +232,6 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
         <div className="mb-8">
           <EmptyState
             title="この期の仕訳がありません"
-            description="取引から登録します。"
             action={
               <ButtonLink href="/entries/new" size="sm">
                 取引を登録

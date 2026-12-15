@@ -70,8 +70,13 @@ export function InfoButton({ label, children }: { label: string; children: React
           setOpen(isOpen);
           if (isOpen) {
             event.currentTarget.focus({ preventScroll: true });
-          } else if (!document.activeElement?.closest("[data-info-trigger],[popover]")) {
-            trigger.current?.focus({ preventScroll: true });
+          } else {
+            // Light dismissal also dispatches the outside pointer event. Restore focus after it.
+            window.requestAnimationFrame(() => {
+              if (!document.activeElement?.closest("[data-info-trigger],[popover]:popover-open")) {
+                trigger.current?.focus({ preventScroll: true });
+              }
+            });
           }
         }}
         className="fixed inset-auto m-0 w-[min(280px,calc(100vw-32px))] overflow-auto rounded-lg border border-border bg-surface p-3 text-[13px] leading-relaxed font-normal text-text shadow-float"

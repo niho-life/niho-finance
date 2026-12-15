@@ -1,156 +1,141 @@
-import { loadCashflowInputs, loadReportSource, loadWalletStatus } from "@niho-finance/db";
+import { DEADLINE_WINDOW_DAYS, listCalendarItems, loadReportSource } from "@niho-finance/db";
+import { daysBetween } from "@niho-finance/ledger";
 import {
-  buildCashflowForecast,
   buildCashReport,
-  buildSegmentReport,
   buildTrialBalance,
-  CASHFLOW_DAYS,
   fiscalYearOn,
   periodSearchParams,
   resolveReportPeriod,
-  type ReportPeriod,
 } from "@niho-finance/reports";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
-import { DefaultWalletsPrompt } from "@/components/wallets/default-wallets-prompt";
 import { db, loadActions, loadShell, requireSetupReady } from "@/lib/data";
-import { formatMonth, formatPeriod } from "@/lib/format";
+import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { FirstMonthGuide } from "./_components/first-month-guide";
-import { CashCard } from "./_home/cash-card";
-import { CashflowCard } from "./_home/cashflow-card";
-import { profitFigures, segmentBars } from "./_home/figures";
 import { classifyHomeState } from "./_home/home-state";
-import { HOME_MOBILE_ORDER } from "./_home/home-layout";
-import { parseProfitPeriod, ProfitCard } from "./_home/profit-card";
-import { ActionSummary } from "./_home/action-summary";
-import { HomeActions } from "./_home/home-actions";
-import { owedSummary } from "./_home/wallet-cards";
+import { HomeMetric } from "./_home/home-metric";
 
 export const metadata: Metadata = { title: "ホーム" };
 
-const REPORT_GRID = "grid gap-3.5 lg:grid-cols-2";
-const HOME_GRID =
-  "grid gap-3.5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr_auto] lg:[grid-template-areas:'cash_actions'_'profit_actions'_'cashflow_cashflow']";
-
-/**
- * ホーム (14-reports §9): how much money there is now, how this month or this year goes (`pl`), and
- * what to do. Everything is derived from the posted entries on the day of today (the first day of
- * the books before they start).
- */
-export default async function HomePage({ searchParams }: PageProps<"/">) {
+export default async function HomePage() {
   await requireSetupReady();
-  const profitPeriod = parseProfitPeriod((await searchParams).pl);
-  const prisma = await db();
-  const shell = await loadShell();
-  const source = await loadReportSource(prisma);
+  const [prisma, shell] = await Promise.all([db(), loadShell()]);
   const { today } = shell;
+  const [source, actions] = await Promise.all([loadReportSource(prisma), loadActions(today)]);
+  const hasActiveWallets = source.wallets.some((wallet) => wallet.isActive);
   const homeState = classifyHomeState({
     hasPostedEntries: source.entries.some((entry) => entry.status === "posted"),
-    hasActiveWallets: source.wallets.some((wallet) => wallet.isActive),
+    hasActiveWallets,
   });
   const fiscalYear = fiscalYearOn(source.fiscalYears, today);
   const asOf = fiscalYear && today < fiscalYear.startDate ? fiscalYear.startDate : today;
-  const resolve = (query: Parameters<typeof resolveReportPeriod>[0]) =>
-    resolveReportPeriod(query, source.fiscalYears, asOf);
-
-  // 現預金 on `asOf`: the cash tab with this period shows the same total.
-  const cashPeriod: ReportPeriod | null = fiscalYear
-    ? resolve({ fy: fiscalYear.no, period: "custom", from: fiscalYear.startDate, to: asOf })
+  const cashPeriod = fiscalYear
+    ? resolveReportPeriod(
+        { fy: fiscalYear.no, period: "custom", from: fiscalYear.startDate, to: asOf },
+        source.fiscalYears,
+        asOf,
+      )
     : null;
+  const profitPeriod = resolveReportPeriod({ period: "month" }, source.fiscalYears, asOf);
   const cash =
-    homeState !== "empty" && cashPeriod && source.wallets.some((wallet) => wallet.isActive)
-      ? buildCashReport(source, cashPeriod, await loadWalletStatus(prisma, { through: asOf }))
+    homeState !== "empty" && hasActiveWallets && cashPeriod
+      ? buildCashReport(source, cashPeriod)
       : null;
-  // 損益 of the chosen period only.
-  const period = resolve({ period: profitPeriod });
-  const { total, counts, urgent } = await loadActions(today);
-  // 資金繰り（90 日）from the same day as 現預金 (21-cashflow §5).
-  const forecast =
-    homeState !== "empty"
-      ? buildCashflowForecast(
-          source,
-          await loadCashflowInputs(prisma, { start: asOf, days: CASHFLOW_DAYS }),
-          { start: asOf, days: CASHFLOW_DAYS },
-        )
+  const profit =
+    homeState !== "empty" && profitPeriod
+      ? buildTrialBalance(source, profitPeriod).incomeStatement.netIncome
       : null;
-
-  const actions = <ActionSummary total={total} counts={counts} urgent={urgent} today={today} />;
+  const dueSoon = actions.items.filter(({ dueDate }) => {
+    if (!dueDate) return false;
+    const days = daysBetween(today, dueDate);
+    return days >= 0 && days <= DEADLINE_WINDOW_DAYS;
+  }).length;
+  const deadlines =
+    homeState === "empty"
+      ? []
+      : (await listCalendarItems(prisma))
+          .flatMap(({ open }) => open)
+          .filter(({ dueDate }) => dueDate >= today)
+          .sort(
+            (a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title, "ja"),
+          )
+          .slice(0, 3);
 
   return (
     <>
       <PageHeader
         title="ホーム"
-        meta={`${formatMonth(asOf)}${shell.fiscalYearNo ? ` · 第${shell.fiscalYearNo}期` : ""}`}
+        meta={[
+          shell.companyName,
+          shell.fiscalYearNo ? `第${shell.fiscalYearNo}期` : null,
+          formatDate(asOf),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       />
       {homeState !== "normal" ? <FirstMonthGuide forceOpen /> : null}
-      <HomeActions />
-      {homeState !== "normal" ? <div className="mb-3.5">{actions}</div> : null}
-      {homeState === "normal" ? <DefaultWalletsPrompt className="mb-3.5" /> : null}
-      {homeState !== "empty" ? (
-        <div className={homeState === "normal" ? HOME_GRID : REPORT_GRID}>
-          {cash ? (
-            <CashCard
+      <section aria-label="状況" className="mb-6 grid gap-3 min-[600px]:grid-cols-3">
+        <HomeMetric
+          href="/actions"
+          label="要対応"
+          value={actions.total.toLocaleString("ja-JP")}
+          unit="件"
+          detail={`うち期限が 7 日以内 ${dueSoon.toLocaleString("ja-JP")} 件`}
+        />
+        {homeState !== "empty" ? (
+          <>
+            <HomeMetric
               href={
                 cashPeriod
-                  ? `/reports/cash?${new URLSearchParams(periodSearchParams(cashPeriod)).toString()}`
-                  : undefined
+                  ? `/reports/cash?${new URLSearchParams(periodSearchParams(cashPeriod))}`
+                  : "/reports/cash"
               }
-              total={cash.total}
-              asOf={asOf}
-              owed={owedSummary(cash.otherWallets)}
-              wallets={cash.wallets}
-              className={
-                homeState === "normal"
-                  ? `${HOME_MOBILE_ORDER.cash} lg:order-none lg:[grid-area:cash]`
-                  : undefined
-              }
+              label="現預金"
+              value={formatAmountDisplay(cash?.total)}
+              unit={cash ? "円" : undefined}
+              detail={cash ? `${cash.wallets.length.toLocaleString("ja-JP")} 口座` : "集計なし"}
             />
-          ) : null}
-          {period ? (
-            <ProfitCard
-              period={profitPeriod}
-              periodLabel={
-                profitPeriod === "year"
-                  ? `第${period.fiscalYear.no}期 ${formatPeriod(period.from, period.to)}`
-                  : formatPeriod(period.from, period.to)
+            <HomeMetric
+              href={
+                profitPeriod
+                  ? `/reports/income-statement?${new URLSearchParams(periodSearchParams(profitPeriod))}`
+                  : "/reports/income-statement?period=month"
               }
-              figures={profitFigures(buildTrialBalance(source, period), source)}
-              bars={segmentBars(buildSegmentReport(source, period))}
-              className={
-                homeState === "normal"
-                  ? `${HOME_MOBILE_ORDER.profit} lg:order-none lg:self-start lg:[grid-area:profit]`
-                  : "lg:self-start"
-              }
+              label="今月の利益"
+              value={formatAmountDisplay(profit)}
+              unit={profit === null ? undefined : "円"}
             />
-          ) : null}
-          {forecast ? (
-            <CashflowCard
-              forecast={forecast}
-              className={
-                homeState === "normal"
-                  ? `${HOME_MOBILE_ORDER.cashflow} lg:order-none lg:[grid-area:cashflow]`
-                  : "lg:col-span-2"
-              }
-            />
-          ) : null}
-          {homeState === "normal" ? (
-            <div
-              className={`${HOME_MOBILE_ORDER.actions} lg:order-none lg:self-start lg:[grid-area:actions]`}
-            >
-              {actions}
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <p className="mb-3.5 rounded-xl border border-border px-5 py-4 text-[14px] text-muted">
-          記録が始まると、ここに現預金・損益・資金繰りが出ます
-        </p>
-      )}
-      {homeState === "normal" ? (
-        <div className="mt-3.5">
-          <FirstMonthGuide />
-        </div>
+          </>
+        ) : null}
+      </section>
+      {homeState !== "empty" ? (
+        <section aria-labelledby="next-deadlines" className="mb-6 max-w-3xl">
+          <h2 id="next-deadlines" className="mb-2 font-extrabold">
+            次の期限
+          </h2>
+          {deadlines.length ? (
+            <ul className="divide-y divide-border rounded-card border border-border">
+              {deadlines.map(({ id, title, dueDate }) => (
+                <li key={id}>
+                  <Link
+                    href={`/calendar#deadline-${id}`}
+                    className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-sm hover:bg-surface-2"
+                  >
+                    <span className="min-w-0 break-words font-semibold">{title}</span>
+                    <time className="num text-muted" dateTime={dueDate}>
+                      {formatDate(dueDate)}
+                    </time>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">未完了の期限はありません</p>
+          )}
+        </section>
       ) : null}
+      {homeState === "normal" ? <FirstMonthGuide /> : null}
     </>
   );
 }

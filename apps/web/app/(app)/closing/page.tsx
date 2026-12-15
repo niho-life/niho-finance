@@ -161,9 +161,6 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
         <PageHeader title={tab.label} />
         <EmptyState
           title="会計期間がありません"
-          description={
-            viewer ? undefined : "設定 › 会計期間 で期を作ると、決算のチェックリストが出ます"
-          }
           action={
             viewer ? undefined : (
               <ButtonLink href="/settings/fiscal-years" size="sm">
