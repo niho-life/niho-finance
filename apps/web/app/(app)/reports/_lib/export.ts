@@ -86,6 +86,25 @@ function notFound(message: string): Response {
   });
 }
 
+function monthlyOutput(
+  source: ReportSource,
+  period: ReportPeriod,
+  params: ReportParams,
+): ReportOutput | null {
+  const view = buildMonthlyView(source, period, params);
+  if (view.report.empty) return null;
+  return {
+    name: view.statement === "balance-sheet" ? "monthly-balance-sheet" : "monthly",
+    csv: () => monthlyViewCsvRows(view),
+    pdf: (header) =>
+      createElement(MonthlyPdf, {
+        view,
+        header: view.statement === "balance-sheet" ? { ...header, subtitle: undefined } : header,
+      }),
+    segmentId: view.report.period.segmentId,
+  };
+}
+
 async function outputOf(
   tab: ReportTab,
   source: ReportSource,
@@ -99,6 +118,9 @@ async function outputOf(
   switch (tab) {
     case "balance-sheet":
     case "income-statement": {
+      if (params.statementDisplay === "monthly") {
+        return monthlyOutput(source, period, { ...params, monthlyStatement: tab });
+      }
       const view = buildFinancialStatementView(tab, source, period, params);
       if (view.empty) return null;
       return {
@@ -126,21 +148,8 @@ async function outputOf(
         pdf: (header) => createElement(TrialBalancePdf, { view, header }),
       };
     }
-    case "monthly": {
-      const view = buildMonthlyView(source, period, params);
-      if (view.report.empty) return null;
-      return {
-        name: view.statement === "balance-sheet" ? "monthly-balance-sheet" : tab,
-        csv: () => monthlyViewCsvRows(view),
-        pdf: (header) =>
-          createElement(MonthlyPdf, {
-            view,
-            header:
-              view.statement === "balance-sheet" ? { ...header, subtitle: undefined } : header,
-          }),
-        segmentId: view.report.period.segmentId,
-      };
-    }
+    case "monthly":
+      return monthlyOutput(source, period, params);
     case "segments": {
       const report = buildSegmentReport(source, period);
       if (report.empty) return null;

@@ -30,7 +30,7 @@ export function buildMonthlyView(
     report,
     statement: params.monthlyStatement,
     statementLabel: REPORT_TAB_LABELS[params.monthlyStatement],
-    labels: [...report.columns.map((month) => month.label), isBalanceSheet ? "最終月末" : "合計"],
+    labels: [...report.columns.map((month) => month.label), ...(isBalanceSheet ? [] : ["合計"])],
     comparison,
     comparisonLabel: comparison === "none" ? null : MONTHLY_COMPARISON_LABELS[comparison],
     comparisonValue(row: MonthlyRow, index: number): bigint | string | null {
@@ -38,9 +38,11 @@ export function buildMonthlyView(
       const current = row.value[index];
       if (before === null || before === undefined || current === undefined) return null;
       const difference = current - before;
-      return comparison === "rate"
-        ? percentageText(difference, before < 0n ? -before : before)
-        : difference;
+      if (comparison !== "rate") return difference;
+      if ((before > 0n && current < 0n) || (before < 0n && current > 0n)) return null;
+      const ratio = percentageText(difference, before < 0n ? -before : before);
+      if (ratio === null || ratio === "0.0%") return ratio;
+      return ratio.startsWith("-") ? `−${ratio.slice(1)}` : `+${ratio}`;
     },
   };
 }

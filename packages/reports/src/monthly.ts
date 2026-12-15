@@ -288,8 +288,8 @@ export function buildMonthlyBalanceSheet(
       );
       return {
         ...row,
-        value: [...current, current.at(-1) ?? 0n],
-        ...(comparing ? { prior: [...previous, previous.at(-1) ?? null] } : {}),
+        value: current,
+        ...(comparing ? { prior: previous } : {}),
       };
     }),
     filteredBySegment: false,

@@ -59,6 +59,7 @@ export interface ReportParams {
   tag: string | null;
   breakdown: BreakdownParams;
   /** 月次推移: statement and prior-year display. */
+  statementDisplay: "total" | "monthly";
   monthlyStatement: "income-statement" | "balance-sheet";
   monthlyComparison: "none" | "difference" | "rate";
   statementComparison: StatementComparison;
@@ -138,10 +139,11 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
       top: isBreakdownTop(top) ? top : BREAKDOWN_DEFAULTS.top,
       sort: isBreakdownSort(sort) ? sort : BREAKDOWN_DEFAULTS.sort,
     },
+    statementDisplay: first(raw.display) === "monthly" ? "monthly" : "total",
     monthlyStatement:
       first(raw.statement) === "balance-sheet" ? "balance-sheet" : "income-statement",
     monthlyComparison:
-      comparison === "rate"
+      comparison === "rate" || (comparison === "prior" && first(raw.detail) === "rate")
         ? "rate"
         : comparison === "difference" || comparison === "prior"
           ? "difference"

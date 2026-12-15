@@ -1,4 +1,5 @@
 import { Text } from "@react-pdf/renderer";
+import { withDisplayMinus } from "@/lib/format";
 import { ReportDocument } from "@/lib/pdf/document";
 import { PdfCell, PdfRow, PdfTable } from "@/lib/pdf/table";
 import type { MonthlyView } from "../_lib/monthly-view";
@@ -60,7 +61,9 @@ export function MonthlyPdf({ view, header }: { view: MonthlyView; header: PdfRep
                     {view.comparisonLabel ? (
                       <Text style={{ color: "#596273", fontSize: count > 7 ? 7 : 8 }}>
                         {"\n"}
-                        {typeof compared === "bigint" ? amountText(compared) : (compared ?? "—")}
+                        {typeof compared === "bigint"
+                          ? withDisplayMinus(`${compared > 0n ? "+" : ""}${amountText(compared)}`)
+                          : (compared ?? "—")}
                       </Text>
                     ) : null}
                   </PdfCell>

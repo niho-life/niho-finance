@@ -203,7 +203,7 @@ describe("buildMonthlyTrend: 前年同月 (14-reports §15.6)", () => {
 });
 
 describe("monthly balance sheet", () => {
-  it("matches the trial balance at every month-end and uses the last balance as the summary", () => {
+  it("matches the trial balance at every month-end without summing the balances", () => {
     const report = buildMonthlyBalanceSheet(BOOK, FY1_YEAR);
     for (const [index, column] of report.columns.entries()) {
       const trialBalance = buildTrialBalance(BOOK, {
@@ -221,7 +221,7 @@ describe("monthly balance sheet", () => {
       }
     }
     const assets = report.rows.find((row) => row.key === "total:assets");
-    expect(assets?.value.at(-1)).toBe(assets?.value.at(-2));
+    expect(assets?.value).toHaveLength(report.columns.length);
   });
 
   it("shows an absent comparison month separately from a zero amount and uses a whole month", () => {
@@ -240,10 +240,6 @@ describe("monthly balance sheet", () => {
     expect(report.columns[1]?.to).toBe("2027-11-30");
     const assets = report.rows.find((row) => row.key === "total:assets");
     const prior = buildTrialBalance(BOOK, { ...FY1_YEAR, preset: "custom", to: "2026-11-30" });
-    expect(assets?.prior).toEqual([
-      null,
-      prior.balanceSheet.totals.assets.balance,
-      prior.balanceSheet.totals.assets.balance,
-    ]);
+    expect(assets?.prior).toEqual([null, prior.balanceSheet.totals.assets.balance]);
   });
 });
