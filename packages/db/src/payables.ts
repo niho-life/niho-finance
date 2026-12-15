@@ -2120,6 +2120,16 @@ export async function registerPayable(
         payableWalletId: data.walletId,
       },
     });
+    if (document.evidenceNumber !== row.evidenceNumber) {
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        action: "document.update",
+        entity: "document",
+        entityId: document.id,
+        before: { evidenceNumber: document.evidenceNumber },
+        after: { evidenceNumber: row.evidenceNumber },
+      });
+    }
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "payable.register",
