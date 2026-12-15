@@ -176,6 +176,7 @@ export function TextCell({
 export interface Option {
   value: string;
   label: string;
+  disabled?: boolean;
   /** Consecutive options of the same group are drawn as one `<optgroup>`. */
   group?: string;
 }
@@ -190,7 +191,7 @@ function OptionList({ options }: { options: readonly Option[] }) {
   }
   return runs.flatMap((run, index) => {
     const items = run.options.map((option) => (
-      <option key={option.value} value={option.value}>
+      <option key={option.value} value={option.value} disabled={option.disabled}>
         {option.label}
       </option>
     ));

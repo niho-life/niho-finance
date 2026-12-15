@@ -10,6 +10,7 @@
  * - A confirmed run is append-only (DB trigger). Scheduled amounts are derived from the confirmed
  *   runs, never stored (§7.2).
  */
+import { createHash } from "node:crypto";
 import {
   addDays,
   buildVoucherEntry,
@@ -54,7 +55,10 @@ import {
   PAYROLL_PAYMENT_CATEGORY_LABELS,
   PAYROLL_RULE_KEY_PREFIX,
   PAYROLL_SUB_ACCOUNTS,
+  payrollBreakdown,
   payrollInputOf,
+  prorationFor,
+  shiftYearMonth,
   PayrollInputError,
   PayrollTableMissingError,
   pinnedTables,
@@ -101,6 +105,7 @@ import { loadTaxRules, lockFiscalYearOn, type EntryRef } from "./entries";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
+import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
 import { toFiscalYearContext } from "./queries";
 import {
   activeToggleSchema,
@@ -145,6 +150,7 @@ export interface EmployeeRecord {
   dependents: number;
   residentTax: Money;
   isActive: boolean;
+  hiredOn: CalendarDate | null;
   /** 退職日 (22-payroll §12.3); `null` = 在職. */
   leftOn: CalendarDate | null;
 }
@@ -197,6 +203,7 @@ export function toEmployeeRecord(row: Employee): EmployeeRecord {
     dependents: row.dependents,
     residentTax: row.residentTax,
     isActive: row.isActive,
+    hiredOn: fromDbDateOrNull(row.hiredOn),
     leftOn: fromDbDateOrNull(row.leftOn),
   };
 }
@@ -216,6 +223,9 @@ function employeeData(data: ParsedEmployeeInput) {
     taxColumn: data.taxColumn,
     dependents: data.dependents,
     residentTax: data.residentTax,
+    ...(data.hiredOn === undefined
+      ? {}
+      : { hiredOn: data.hiredOn ? toDbDate(data.hiredOn) : null }),
     leftOn: data.leftOn ? toDbDate(data.leftOn) : null,
   };
 }
@@ -448,6 +458,7 @@ export async function createEmployee(
   const today = options.today ?? todayInJapan();
   assertGradeAmounts(data, today);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
     const row = await tx.employee.create({ data: { id: newId(), ...employeeData(data) } });
     const employee = toEmployeeRecord(row);
     const leaveFilings = await ensureLeaveFilings(tx, employee);
@@ -481,10 +492,23 @@ export async function updateEmployee(
   const today = options.today ?? todayInJapan();
   assertGradeAmounts(data, today);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
     const current = await tx.employee.findUnique({ where: { id } });
     if (!current) throw new SettingsError("従業員が見つかりません。画面を読み込み直してください");
     const before = toEmployeeRecord(current);
-    const next = { ...before, ...data };
+    const next = {
+      ...before,
+      ...data,
+      hiredOn: data.hiredOn === undefined ? before.hiredOn : data.hiredOn,
+    };
+    if (
+      next.hiredOn &&
+      (next.hiredOn <= next.birthDate || (next.leftOn && next.hiredOn > next.leftOn))
+    ) {
+      throw new SettingsError("入社日・就任日は生年月日より後で、退職日以前にしてください", {
+        field: "hiredOn",
+      });
+    }
     const changed = (Object.keys(data) as (keyof typeof data)[]).some(
       (key) => before[key] !== next[key],
     );
@@ -496,8 +520,6 @@ export async function updateEmployee(
       };
     }
     const leftOnChanged = before.leftOn !== data.leftOn;
-    // The runs are read under the payroll lock: a run confirmed meanwhile cannot slip past the check.
-    if (leftOnChanged) await lockSettings(tx, "payroll");
     const runs = leftOnChanged ? await assertLeaveAfterRuns(tx, id, data.leftOn) : [];
     const row = await tx.employee.update({ where: { id }, data: employeeData(data) });
     const employee = toEmployeeRecord(row);
@@ -532,6 +554,7 @@ export async function setEmployeeActive(
 ): Promise<EmployeeRecord> {
   const data = activeToggleSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
     const current = await tx.employee.findUnique({ where: { id: data.id } });
     if (!current) throw new SettingsError("従業員が見つかりません。画面を読み込み直してください");
     if (current.isActive === data.isActive) return toEmployeeRecord(current);
@@ -1163,7 +1186,7 @@ export function employeeCoverage(
     employee.socialInsured &&
     employee.insuredFrom !== null &&
     compareYearMonths(yearMonthOf(employee.insuredFrom), premiumMonth) <= 0 &&
-    premiumDueForMonth(employee.leftOn, premiumMonth);
+    premiumDueForMonth(employee.leftOn, premiumMonth, employee.insuredFrom);
   const age = coverageByAge(employee.birthDate, premiumMonth);
   const health = insured && age.health;
   return {
@@ -1183,7 +1206,12 @@ export function extraPremiumOf(
   payMonth: YearMonth,
   premiumTiming: PremiumTiming,
 ): PayrollRunItemInput["extraPremium"] {
-  const month = finalPayExtraPremiumMonth({ payMonth, premiumTiming, leftOn: employee.leftOn });
+  const month = finalPayExtraPremiumMonth({
+    payMonth,
+    premiumTiming,
+    leftOn: employee.leftOn,
+    insuredFrom: employee.insuredFrom,
+  });
   if (month === null) return undefined;
   const coverage = employeeCoverage(employee, month);
   if (!coverage.health && !coverage.pension) return undefined;
@@ -1230,6 +1258,7 @@ interface RunPlan {
   employees: EmployeeRecord[];
   items: PayrollRunItem[];
   tableIds: PayrollTableIds;
+  digest: string;
   summary: PayrollRunSummary;
   runs: StoredRun[];
   /** The confirmed bonus runs and 年末調整 settlements (they pay into the same deadlines). */
@@ -1309,7 +1338,30 @@ function requestedTables(
 }
 
 async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
-  const [runs, bonusRuns] = await Promise.all([loadRuns(db), loadBonusSummaries(db)]);
+  const [runs, bonusRuns, settings, allowances] = await Promise.all([
+    loadRuns(db),
+    loadBonusSummaries(db),
+    getPayrollSettings(db),
+    listPayrollAllowances(db),
+  ]);
+  const allowanceDefaults = new Map(
+    allowances.flatMap((allowance) =>
+      allowance.employeeAllowances.map(
+        ({ employeeId, amount }) => [`${employeeId}:${allowance.id}`, amount] as const,
+      ),
+    ),
+  );
+  const variableIds = new Set(
+    allowances.filter((allowance) => !allowance.fixed).map(({ id }) => id),
+  );
+  const { year, month } = yearMonthParts(data.payMonth);
+  const lastDay = dateParts(lastDayOfMonth(year, month)).day;
+  if (
+    data.daysOff.some((day) => day > lastDay || data.extraWorkdays.includes(day)) ||
+    data.extraWorkdays.some((day) => day > lastDay)
+  ) {
+    throw new SettingsError("休日と臨時勤務日は支給月の中で、重ならないように指定してください");
+  }
   const bonuses = [...bonusRuns, ...(await loadYearEndSummaries(db, runs))];
   const premiumMonth = checkRunRules(data, runs);
 
@@ -1319,7 +1371,7 @@ async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
   // 退職した月より後の支給には出さない (§12.3).
   const employees = activeRows
     .map(toEmployeeRecord)
-    .filter((employee) => employedInPayMonth(employee.leftOn, data.payMonth));
+    .filter((employee) => employedInPayMonth(employee.leftOn, data.payMonth, employee.hiredOn));
   const byId = new Map(employees.map((employee) => [employee.id, employee]));
   const rows = new Map<string, ParsedPayrollRun["items"][number]>();
   data.items.forEach((row, index) => {
@@ -1349,10 +1401,64 @@ async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
     const row = rows.get(employee.id);
     const index = data.items.findIndex((item) => item.employeeId === employee.id);
     if (!row) throw new Error("unreachable: every employee has a row");
+    const entered = new Map(row.allowances.map(({ id, amount }) => [id, amount]));
+    if (
+      entered.size !== row.allowances.length ||
+      [...entered.keys()].some((id) => !variableIds.has(id))
+    ) {
+      throw new SettingsError("変動の手当・控除が変更されています。画面を読み込み直してください", {
+        field: `items.${index}`,
+      });
+    }
+    let proration;
+    try {
+      proration = prorationFor(
+        data.payMonth,
+        employee.hiredOn,
+        employee.leftOn,
+        settings.proration,
+        settings.weekdays,
+        data.daysOff,
+        data.extraWorkdays,
+      );
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new SettingsError(error.message);
+    }
+    const breakdown = payrollBreakdown(
+      row.taxablePay,
+      row.commuteAllowance,
+      allowances.map(
+        ({ id, name, kind, fixed, taxable, socialInsurance, employmentInsurance }) => ({
+          id,
+          name,
+          kind,
+          fixed,
+          taxable,
+          socialInsurance,
+          employmentInsurance,
+          amount: entered.get(id) ?? allowanceDefaults.get(`${employee.id}:${id}`) ?? 0n,
+        }),
+      ),
+      proration,
+    );
+    if (
+      [
+        breakdown.taxablePay,
+        breakdown.employmentWages,
+        breakdown.socialRemuneration,
+        breakdown.fixedRemuneration,
+      ].some((amount) => amount < 0n)
+    ) {
+      throw new SettingsError(`${employee.name}: 控除が給与の対象額を超えています`, {
+        field: `items.${index}`,
+      });
+    }
     const extraPremium = extraPremiumOf(employee, data.payMonth, data.premiumTiming);
     const input: PayrollRunItemInput = {
-      taxablePay: row.taxablePay,
-      nonTaxablePay: row.commuteAllowance,
+      breakdown,
+      taxablePay: breakdown.taxablePay,
+      nonTaxablePay: breakdown.nonTaxablePay,
       residentTax: row.residentTax,
       standardRemuneration: {
         health: employee.healthSmr ?? 0n,
@@ -1367,13 +1473,19 @@ async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
       ...(extraPremium ? { extraPremium } : {}),
     };
     try {
+      const result = calculatePayroll(payrollInputOf(run, { kind: employee.kind, input }, tables));
+      if (breakdown.postTaxDeductions > 0n && result.netPay < 0n) {
+        throw new SettingsError(`${employee.name}: 控除が差引支給額を超えています`, {
+          field: `items.${index}`,
+        });
+      }
       return {
         employeeId: employee.id,
         name: employee.name,
         kind: employee.kind,
         input,
         adjustmentNote: row.adjustmentNote,
-        result: calculatePayroll(payrollInputOf(run, { kind: employee.kind, input }, tables)),
+        result,
       };
     } catch (error) {
       if (error instanceof PayrollInputError) throw itemInputError(error, index, employee.name);
@@ -1423,12 +1535,31 @@ async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
     }
   }
 
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify([
+        data.paymentDate,
+        data.payFromWalletId,
+        data.premiumTiming,
+        data.withholdingSpecialDue,
+        data.residentTaxSpecialDue,
+        serializePayrollRunItems(items),
+      ]),
+    )
+    .digest("hex");
+  if (data.expectedDigest && data.expectedDigest !== digest) {
+    throw new SettingsError(
+      "確認した内容から計算結果が変わりました。もう一度計算して確かめてください",
+    );
+  }
+
   return {
     data,
     premiumMonth,
     employees,
     items,
     tableIds,
+    digest,
     summary,
     runs,
     bonuses,
@@ -1475,6 +1606,8 @@ export interface PayrollPreview {
   residentTaxSpecialDue: boolean;
   /** One per active employee, in the order of the employee list. */
   items: PayrollRunItem[];
+  previous: PayrollRunItem[] | null;
+  digest: string;
   tableIds: PayrollTableIds;
   tables: PayrollTableRefs;
   socialInsurance: SocialInsuranceAggregate;
@@ -1500,6 +1633,10 @@ function previewOf(
     withholdingSpecialDue: plan.data.withholdingSpecialDue,
     residentTaxSpecialDue: plan.data.residentTaxSpecialDue,
     items: plan.items,
+    previous:
+      plan.runs.find((run) => run.payMonth === shiftYearMonth(plan.data.payMonth, -1))?.items ??
+      null,
+    digest: plan.digest,
     tableIds: plan.tableIds,
     tables: tableRefsOf(plan.tableIds),
     socialInsurance: plan.socialInsurance,
@@ -1706,6 +1843,7 @@ export async function confirmPayrollRun(
 export interface PayrollRunItemValues {
   employeeId: string;
   taxablePay: Money;
+  allowances?: { id: string; amount: Money }[];
   commuteAllowance: Money;
   residentTax: Money;
   incomeTaxAdjustment: Money;
@@ -1736,6 +1874,8 @@ export interface PayrollDraftEmployee {
 
 export interface PayrollDraft {
   payMonth: YearMonth;
+  settings: Awaited<ReturnType<typeof getPayrollSettings>>;
+  allowances: { id: string; name: string; fixed: boolean; kind: "payment" | "deduction" }[];
   /** Set when the month is confirmed already (the screen then opens the run). */
   confirmedRunId: string | null;
   /** The settings and the employees' defaults, ready for `previewPayrollRun`. */
@@ -1759,7 +1899,7 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
   const month = payMonth as YearMonth;
   const runs = await db.payrollRun.findMany({ orderBy: { payMonth: "asc" } });
   const confirmed = runs.find((run) => run.payMonth === month);
-  const previous = [...runs].reverse().find((run) => run.payMonth !== month) ?? null;
+  const previous = [...runs].reverse().find((run) => run.payMonth < month) ?? null;
   const premiumTiming: PremiumTiming = runs[0]?.premiumTiming ?? "next_month";
   const premiumMonth = premiumMonthFor(month, premiumTiming);
   const { year, month: monthNumber } = yearMonthParts(month);
@@ -1776,12 +1916,19 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     previous?.payFromWalletId && wallets.some((wallet) => wallet.id === previous.payFromWalletId)
       ? previous.payFromWalletId
       : null;
-  const employees = (await db.employee.findMany({ where: { isActive: true } }))
+  const [settings, allowances, rows] = await Promise.all([
+    getPayrollSettings(db),
+    listPayrollAllowances(db),
+    db.employee.findMany({ where: { isActive: true } }),
+  ]);
+  const employees = rows
     .sort(employeeOrder)
     .map(toEmployeeRecord)
-    .filter((employee) => employedInPayMonth(employee.leftOn, month));
+    .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
   return {
     payMonth: month,
+    settings,
+    allowances: allowances.map(({ id, name, fixed, kind }) => ({ id, name, fixed, kind })),
     confirmedRunId: confirmed?.id ?? null,
     input: {
       payMonth: month,
@@ -1793,6 +1940,12 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
       items: employees.map((employee) => ({
         employeeId: employee.id,
         taxablePay: employee.basePay,
+        allowances: allowances
+          .filter(({ fixed }) => !fixed)
+          .map(({ id, employeeAllowances }) => ({
+            id,
+            amount: employeeAllowances.find((row) => row.employeeId === employee.id)?.amount ?? 0n,
+          })),
         commuteAllowance: employee.commuteAllowance,
         residentTax: employee.residentTax,
         incomeTaxAdjustment: 0n,
@@ -1889,6 +2042,7 @@ export interface Payslip {
   payMonth: YearMonth;
   paymentDate: CalendarDate;
   employee: { id: string; name: string; kind: WorkerKind };
+  breakdown?: PayrollRunItemInput["breakdown"];
   pay: { taxablePay: Money; commuteAllowance: Money; grossPay: Money };
   deductions: {
     /** 健康保険（介護・子ども・子育て支援金を含む）の本人負担 */
@@ -1934,6 +2088,7 @@ export async function loadPayslip(
     payMonth: run.payMonth,
     paymentDate: run.paymentDate,
     employee: { id: item.employeeId, name: item.name, kind: item.kind },
+    ...(input.breakdown ? { breakdown: input.breakdown } : {}),
     pay: {
       taxablePay: input.taxablePay,
       commuteAllowance: input.nonTaxablePay,

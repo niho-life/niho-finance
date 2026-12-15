@@ -1,5 +1,6 @@
 import {
   getPrismaClient,
+  EMPLOYEE_CANNOT_OPEN_MESSAGE,
   OWNER_ONLY_MESSAGE,
   registerFirstOwner,
   resolveUserAccess,
@@ -28,10 +29,11 @@ import { logEvent } from "./log";
 export type MinimumRole = UserRole;
 
 /** Why a request was refused: the viewer's role, an 管理者-only operation, or no user at all. */
-export type ForbiddenReason = "viewer" | "owner_only" | "unregistered";
+export type ForbiddenReason = "viewer" | "owner_only" | "unregistered" | "employee";
 
 const FORBIDDEN_MESSAGES: Readonly<Record<ForbiddenReason, string>> = {
   viewer: VIEWER_CANNOT_WRITE_MESSAGE,
+  employee: EMPLOYEE_CANNOT_OPEN_MESSAGE,
   owner_only: OWNER_ONLY_MESSAGE,
   unregistered: UNREGISTERED_USER_MESSAGE,
 };
@@ -52,6 +54,10 @@ export type CurrentUser =
       email: string;
       role: UserRole;
       name: string | null;
+      id?: string;
+      employeeId?: string | null;
+      managerId?: string | null;
+      payrollOnly?: boolean;
       /** `first_owner`: no user at all yet; 管理者 until the first write registers them. */
       state: "registered" | "first_owner";
     }
@@ -65,6 +71,10 @@ export function toCurrentUser(email: string, access: UserAccess): CurrentUser {
         email,
         role: access.user.role,
         name: access.user.name,
+        id: access.user.id,
+        employeeId: access.user.employeeId,
+        managerId: access.user.managerId,
+        payrollOnly: access.payrollOnly && access.user.role === "employee",
         state: "registered",
       };
     case "first_owner":
@@ -96,6 +106,9 @@ export async function authorize(
 ): Promise<string> {
   const user = await currentUser();
   if (user.state === "unregistered") deny(minimum, null, "unregistered");
+  if (user.payrollOnly || (user.role === "employee" && minimum !== "employee")) {
+    deny(minimum, user.role, "employee");
+  }
   if (!roleAtLeast(user.role, minimum)) {
     deny(minimum, user.role, user.role === "viewer" ? "viewer" : "owner_only");
   }
@@ -132,6 +145,8 @@ export function routeDenialMessage(error: ActorError): string {
   switch (error.reason) {
     case "viewer":
       return "閲覧の役割ではこのファイルを開けません。ブラウザの「戻る」で前の画面に戻ってください";
+    case "employee":
+      return EMPLOYEE_CANNOT_OPEN_MESSAGE;
     case "owner_only":
       return "このファイルは管理者だけが開けます。ブラウザの「戻る」で前の画面に戻ってください";
     case "unregistered":
@@ -179,11 +194,11 @@ export function viewerMayOpen(pathname: string, searchParams?: URLSearchParams):
 }
 
 /** Why the screen is refused (`/forbidden?reason=…`). */
-export type ForbiddenPageReason = "role" | "unregistered" | "unverified";
+export type ForbiddenPageReason = "employee" | "role" | "unregistered" | "unverified";
 
 export type ProxyDecision =
   | { kind: "next" }
-  | { kind: "redirect"; location: "/books?tab=reports" }
+  | { kind: "redirect"; location: "/books?tab=reports" | "/me" | "/me/payslips" }
   /** The page `/forbidden?reason=…` with this status. */
   | { kind: "forbidden_page"; reason: ForbiddenPageReason; status: 401 | 403 }
   /** A Server Action or an API request: only the status and one line of text. */
@@ -224,6 +239,22 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
       ? { kind: "refuse", status: 403, message: UNREGISTERED_USER_MESSAGE }
       : { kind: "forbidden_page", reason: "unregistered", status: 403 };
   }
+  if (user.role === "employee") {
+    const ownPage = request.pathname === "/me" || request.pathname.startsWith("/me/");
+    if (request.pathname === "/" && !request.serverAction) {
+      return { kind: "redirect", location: "/me" };
+    }
+    const payslips =
+      request.pathname === "/me/payslips" || request.pathname.startsWith("/me/payslips/");
+    if (
+      ownPage &&
+      (!user.payrollOnly || ((payslips || request.pathname === "/me") && !request.serverAction))
+    )
+      return { kind: "next" };
+    return wantsNoPage(request)
+      ? { kind: "refuse", status: 403, message: EMPLOYEE_CANNOT_OPEN_MESSAGE }
+      : { kind: "forbidden_page", reason: "employee", status: 403 };
+  }
   if (user.role !== "viewer") return { kind: "next" };
   if (request.serverAction) {
     return { kind: "refuse", status: 403, message: VIEWER_CANNOT_WRITE_MESSAGE };
@@ -233,4 +264,23 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
   return wantsNoPage(request)
     ? { kind: "refuse", status: 403, message: VIEWER_CANNOT_WRITE_MESSAGE }
     : { kind: "forbidden_page", reason: "role", status: 403 };
+}
+
+/** Subject IDs come from the authenticated user, never the browser. */
+export async function selfServiceIdentity(scope: "profile" | "payroll" = "profile") {
+  const user = await currentUser();
+  if (user.state !== "registered" || !user.id || user.role === "viewer") {
+    throw new ForbiddenError("unregistered");
+  }
+  if (user.payrollOnly && scope !== "payroll") throw new ForbiddenError("employee");
+  return { ...user, id: user.id };
+}
+
+/** The caller must query using the returned employee ID. A payroll path may never select another. */
+export async function selfServiceEmployeeId(requestedId?: string): Promise<string> {
+  const user = await selfServiceIdentity("payroll");
+  if (!user.employeeId || (requestedId !== undefined && user.employeeId !== requestedId)) {
+    throw new ForbiddenError("employee");
+  }
+  return user.employeeId;
 }
