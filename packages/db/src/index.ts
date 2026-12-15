@@ -958,3 +958,5 @@ export {
   resolveExpenseItem,
   saveExpenseItem,
 } from "./expense-items";
+
+export { dismissRuleSuggestion, loadRuleSuggestions, type StatementRuleSuggestion } from "./rules";

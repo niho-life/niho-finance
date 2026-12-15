@@ -9,6 +9,9 @@ import {
   createRule,
   createWallet,
   describeAuditTargets,
+  dismissRuleSuggestion,
+  loadRuleSuggestions,
+  registerWalletTransaction,
   getRule,
   listRules,
   setRuleActive,
@@ -106,6 +109,63 @@ describe.skipIf(!hasTestDatabase)("rules (ルール)", () => {
     });
     return rows.map((row) => row.action);
   }
+
+  it("shows the third manual registration and dismisses the same combination for 90 days", async () => {
+    const dates = ["2065-05-12", "2065-06-12", "2065-07-12"] as const;
+    const now = new Date("2065-07-12T12:00:00Z");
+    const before = await prisma.rule.count();
+    let latest = "";
+    for (const [index, date] of dates.entries()) {
+      latest = await addLine(bank, date, -3_800n, `架空の定期通信サービス ${index + 5}/12`);
+      await registerWalletTransaction(
+        prisma,
+        latest,
+        {
+          partnerId: realtyId,
+          lines: [
+            {
+              accountId: refs.account("5320"),
+              taxCategoryCode: "purchase_10",
+              segmentId: refs.segment("kamakura"),
+            },
+          ],
+        },
+        { actor },
+      );
+      const proposals = await loadRuleSuggestions(prisma, {
+        now,
+        statementId: latest,
+        onlyNew: true,
+      });
+      expect(proposals).toHaveLength(index === 2 ? 1 : 0);
+    }
+    expect(await loadRuleSuggestions(prisma, { now, statementId: latest })).toEqual([
+      expect.objectContaining({
+        statementId: latest,
+        accountId: refs.account("5320"),
+        partnerId: realtyId,
+        description: "架空の定期通信サービス",
+        dates: [...dates],
+      }),
+    ]);
+    expect(await prisma.rule.count()).toBe(before);
+    await dismissRuleSuggestion(prisma, latest, { now, actor });
+    const dismissal = await prisma.ruleSuggestionDismissal.findFirstOrThrow();
+    expect(dismissal.dismissedUntil.getTime() - now.getTime()).toBe(90 * 86_400_000);
+    expect(await actionsOf(dismissal.key)).toEqual(["rule.suggestion.dismiss"]);
+    expect(
+      await loadRuleSuggestions(prisma, {
+        now: new Date(dismissal.dismissedUntil.getTime() - 1_000),
+        statementId: latest,
+      }),
+    ).toEqual([]);
+    expect(
+      await loadRuleSuggestions(prisma, {
+        now: dismissal.dismissedUntil,
+        statementId: latest,
+      }),
+    ).toHaveLength(1);
+  });
 
   it("creates, updates, deactivates and activates a rule, with the audit log", async () => {
     const activeBefore = await countActiveRules(prisma);
