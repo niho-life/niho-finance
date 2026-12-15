@@ -5,13 +5,13 @@ import { expect, it, vi } from "vitest";
 import { FilingTable } from "../app/(app)/closing/_filing/filing-table";
 import { filingRows } from "../app/(app)/closing/_filing/row-inputs";
 
-it("adds and removes separately named cells and keeps the selected journal line", async () => {
+it("adds and removes separately named cells and keeps the selected journal line", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   try {
-    await act(async () => {
+    act(() => {
       root.render(
         <form>
           <FilingTable
@@ -29,16 +29,18 @@ it("adds and removes separately named cells and keeps the selected journal line"
     const form = host.querySelector("form");
     if (!form) throw new Error("missing form");
     const add = host.querySelector<HTMLButtonElement>('button[aria-label$="に明細を追加"]');
-    await act(async () => add?.click());
+    act(() => add?.click());
     expect(host.querySelectorAll("select")).toHaveLength(4);
     const remove = host.querySelector<HTMLButtonElement>('button[aria-label$="2行目を削除"]');
-    await act(async () => remove?.click());
+    act(() => remove?.click());
     const values = Object.fromEntries(
-      Array.from(new FormData(form), ([key, value]) => [key, String(value)]),
+      Array.from(new FormData(form)).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
     );
     expect(filingRows(values, "overrides", ["仕訳行", "事業区分"])).toEqual([["42/1", "3"]]);
   } finally {
-    await act(async () => root.unmount());
+    act(() => root.unmount());
     host.remove();
     vi.unstubAllGlobals();
   }
