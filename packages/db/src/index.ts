@@ -914,3 +914,11 @@ export {
 } from "./evidence-correspondence";
 
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
+
+export {
+  claimNotificationDelivery,
+  countNotificationFailures,
+  expireUnconfirmedNotifications,
+  finishNotificationDelivery,
+  queueNotification,
+} from "./notifications";
