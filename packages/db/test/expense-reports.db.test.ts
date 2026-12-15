@@ -34,7 +34,9 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
           ],
         };
         const first = await saveExpenseReport(tx, input, actor);
-        await transitionExpenseReport(tx, first, "submit", "", actor);
+        expect(await transitionExpenseReport(tx, first, "submit", "", actor)).toMatchObject({
+          status: "payable",
+        });
         expect(await getExpenseReport(tx, first, actor)).toMatchObject({
           status: "payable",
           approverId: null,
@@ -55,7 +57,9 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
           { actor: owner.email },
         );
         const second = await saveExpenseReport(tx, input, actor);
-        await transitionExpenseReport(tx, second, "submit", "", actor);
+        expect(await transitionExpenseReport(tx, second, "submit", "", actor)).toMatchObject({
+          status: "pending",
+        });
         expect(await getExpenseReport(tx, second, actor)).toMatchObject({
           status: "pending",
           approverId: another.id,
