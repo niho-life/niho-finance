@@ -86,7 +86,7 @@ export function ReportsFrame({
                   {exportable ? (
                     <>
                       {exportLink("csv", "CSV")}
-                      {exportLink("pdf", "PDF")}
+                      {exportParams.view === "plan" ? null : exportLink("pdf", "PDF")}
                     </>
                   ) : null}
                   {combinedTrialBalance ? (

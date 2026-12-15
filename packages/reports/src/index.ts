@@ -14,6 +14,8 @@ export * from "./segments";
 export * from "./breakdown";
 export * from "./cash";
 export * from "./cashflow-forecast";
+export * from "./cashflow-monthly";
+export * from "./cash-plan";
 export * from "./journal";
 export * from "./general-ledger";
 export * from "./csv";

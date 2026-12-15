@@ -27,6 +27,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sharp": "0.35.5",
+    "zengin-code": "1.0.0-p20261207",
     "zod": "^4.6.7"
   },
   "devDependencies": {
