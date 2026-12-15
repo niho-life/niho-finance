@@ -3,15 +3,15 @@
  * range), one column per month plus the total, laid out with the statement's subtotals. From the
  * second year, 前年同月 (§15.6) puts the same month a year earlier under each amount.
  */
+import { addDays, normalSide, type CalendarDate, type Money } from "@niho-finance/ledger";
 import {
-  addDays,
-  dateParts,
-  lastDayOfMonth,
-  normalSide,
-  type CalendarDate,
-  type Money,
-} from "@niho-finance/ledger";
-import { monthsBetween, type MonthRange, type ReportPeriod } from "./period";
+  endOfMonth,
+  firstDayOfMonth,
+  monthsBetween,
+  yearEarlier,
+  type MonthRange,
+  type ReportPeriod,
+} from "./period";
 import {
   closingEntryIdsOf,
   indexSource,
@@ -23,11 +23,13 @@ import {
 } from "./source";
 import {
   layoutIncomeStatement,
+  mergeStatementRows,
   vectorOps,
   type AccountValue,
   type IncomeSubtotals,
   type StatementRow,
 } from "./statements";
+import { buildTrialBalance, statementComparisonPeriod } from "./trial-balance";
 
 export interface MonthlyRow extends StatementRow<Money[]> {
   /**
@@ -64,15 +66,6 @@ export function monthlyColumns(period: ReportPeriod): MonthRange[] {
   return period.preset === "custom"
     ? monthsBetween(period.from, period.to)
     : monthsBetween(period.fiscalYear.startDate, period.fiscalYear.endDate);
-}
-
-/** The same day a year earlier (29 Feb → 28 Feb). */
-function yearEarlier(date: CalendarDate): CalendarDate {
-  const { year, month, day } = dateParts(date);
-  const last = lastDayOfMonth(year - 1, month);
-  const candidate =
-    `${String(year - 1).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` as CalendarDate;
-  return candidate > last ? last : candidate;
 }
 
 /**
@@ -234,9 +227,76 @@ export function buildMonthlyTrend(
     })),
     subtotals: layout.subtotals,
     filteredBySegment: period.segmentId !== null,
-    empty: currentValues.length === 0,
+    empty: accounts.size === 0,
     hasPriorYear,
     comparing,
     priorRanges,
+  };
+}
+
+export type MonthlyBalanceSheet = Omit<MonthlyReport, "subtotals">;
+
+/** Each column uses the same month-end snapshot as a directly selected balance sheet. */
+export function buildMonthlyBalanceSheet(
+  source: ReportSource,
+  period: ReportPeriod,
+  options: { compareWithPriorYear?: boolean } = {},
+): MonthlyBalanceSheet {
+  const company = { ...period, segmentId: null };
+  const hasPriorYear = statementComparisonPeriod(source, company, "previous-end") !== null;
+  const comparing = hasPriorYear && Boolean(options.compareWithPriorYear);
+  const columns = monthlyColumns(company).map((column) => {
+    const from = firstDayOfMonth(column.from);
+    const to = endOfMonth(column.to);
+    return {
+      ...column,
+      from: from < company.fiscalYear.startDate ? company.fiscalYear.startDate : from,
+      to: to > company.fiscalYear.endDate ? company.fiscalYear.endDate : to,
+    };
+  });
+  const snapshots = columns.map(({ from, to }) =>
+    buildTrialBalance(source, { ...company, preset: "custom", from, to }),
+  );
+  const prior = comparing
+    ? columns.map(({ from, to }) => {
+        const comparison = statementComparisonPeriod(source, { ...company, from, to }, "prior");
+        if (!comparison) return null;
+        const monthEnd = endOfMonth(comparison.to);
+        return buildTrialBalance(source, {
+          ...comparison,
+          to: monthEnd < comparison.fiscalYear.endDate ? monthEnd : comparison.fiscalYear.endDate,
+        });
+      })
+    : [];
+  const statements = [...snapshots, ...prior].map(
+    (snapshot) => snapshot?.balanceSheet.rows.filter((row) => row.kind !== "subAccount") ?? [],
+  );
+  const rows = statements.reduce(
+    (combined, statement) => mergeStatementRows(combined, statement),
+    [],
+  );
+  const amounts = statements.map(
+    (statement) => new Map(statement.map((row) => [row.key, row.value.balance])),
+  );
+  return {
+    period: company,
+    columns,
+    rows: rows.map((row) => {
+      const current = snapshots.map((_, i) => amounts[i]?.get(row.key) ?? 0n);
+      const previous = prior.map((snapshot, i) =>
+        snapshot ? (amounts[snapshots.length + i]?.get(row.key) ?? 0n) : null,
+      );
+      return {
+        ...row,
+        value: current,
+        ...(comparing ? { prior: previous } : {}),
+      };
+    }),
+    filteredBySegment: false,
+    hasPriorYear,
+    comparing,
+    empty:
+      snapshots.every((snapshot) => snapshot.empty) &&
+      prior.every((snapshot) => !snapshot || snapshot.empty),
   };
 }
