@@ -16,7 +16,7 @@ CREATE TABLE "cash_plan_line" (
     "end_month" TEXT CHECK ("end_month" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND "end_month" >= "start_month"),
     "growth_yen" BIGINT NOT NULL DEFAULT 0,
     "growth_bps" INTEGER NOT NULL DEFAULT 0 CHECK ("growth_bps" >= -10000 AND "growth_bps" <= 10000),
-    "timing" INTEGER NOT NULL DEFAULT 0 CHECK ("timing" BETWEEN 0 AND 2),
+    "timing" INTEGER NOT NULL DEFAULT 0 CHECK ("timing" BETWEEN 0 AND 3),
     "account_id" TEXT,
     "segment_id" TEXT,
     "partner_id" TEXT,
