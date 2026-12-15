@@ -546,7 +546,7 @@ export function NoteDialog({
       <FormField
         label="メモ"
         htmlFor={`${id}-note`}
-        help="仕訳には書きません。一覧の摘要の下に出ます"
+        help="一覧の摘要の下に表示"
         error={error ?? undefined}
       >
         <Textarea

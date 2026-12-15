@@ -52,6 +52,7 @@ export interface CashflowRecurringItem {
   partnerId?: string;
   /** Inactive items are not in the forecast. */
   isActive: boolean;
+  paidByPayroll?: boolean;
 }
 
 /** An open payment deadline (§3.3). */
@@ -178,6 +179,7 @@ export type CashflowNote =
   | { kind: "recurringWithoutCashEffect"; count: number }
   | { kind: "recurringAlreadyBooked"; count: number }
   | { kind: "recurringCoveredByContract"; names: string[] }
+  | { kind: "recurringCoveredByPayroll"; names: string[] }
   | { kind: "recurringWithoutWallet"; count: number };
 
 export interface CashflowForecast {
@@ -485,12 +487,17 @@ export function buildCashflowForecast(
     matches.set(key, (matches.get(key) ?? 0) + 1);
   }
   const recurringCoveredByContract = new Set<string>();
+  const recurringCoveredByPayroll = new Set<string>();
   let withoutWallet = 0;
   let withoutCashEffect = 0;
   let alreadyBooked = 0;
   for (const item of active) {
     const dates = occurrencesById.get(item.id) ?? [];
     if (dates.length === 0) continue;
+    if (item.paidByPayroll) {
+      recurringCoveredByPayroll.add(item.name);
+      continue;
+    }
     const effect = recurringCashEffect(item, source);
     if (effect === null) {
       withoutWallet += 1;
@@ -697,6 +704,9 @@ export function buildCashflowForecast(
   }
   if (withoutWallet > 0) notes.push({ kind: "recurringWithoutWallet", count: withoutWallet });
   if (alreadyBooked > 0) notes.push({ kind: "recurringAlreadyBooked", count: alreadyBooked });
+  if (recurringCoveredByPayroll.size > 0) {
+    notes.push({ kind: "recurringCoveredByPayroll", names: [...recurringCoveredByPayroll] });
+  }
   if (recurringCoveredByContract.size > 0) {
     notes.push({ kind: "recurringCoveredByContract", names: [...recurringCoveredByContract] });
   }

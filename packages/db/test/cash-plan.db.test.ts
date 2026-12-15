@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CASH_PLAN_TRANSFER_COLUMNS,
   cashPlanTransferRows,
+  captureCashPlanMonthStart,
   closeFiscalYearThrough,
   createEmployee,
   importCashPlanLines,
@@ -14,7 +15,7 @@ import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
 describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
-  it("round-trips manual lines, snapshots closed months and leaves the ledger intact", async () => {
+  it("round-trips manual lines and compares closed months with a plan captured before the month", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-15T00:00:00Z"));
     const rollback = new Error("Rollback the fictional cash plan");
@@ -43,6 +44,18 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             },
             { ...options, today: "2026-12-15" },
           );
+          const segment = await tx.segment.findFirstOrThrow({ where: { code: "contract" } });
+          await tx.user.create({
+            data: {
+              id: "cash-plan-test-user",
+              email: options.actor,
+              employeeId: employee.id,
+              defaultSegmentId: segment.id,
+            },
+          });
+          const insurance = await tx.account.findFirstOrThrow({
+            where: { planningRole: "employer_insurance" },
+          });
           const partner = await tx.partner.create({
             data: {
               id: "fictional-cash-plan-customer",
@@ -85,6 +98,8 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
               expect.objectContaining({
                 key: "payroll:employer",
                 profitMonth: "2027-10",
+                segmentId: segment.id,
+                accountId: insurance.id,
               }),
             ]),
           );
@@ -121,19 +136,70 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             "計画が更新されました",
           );
 
-          const year = await tx.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
-          await closeFiscalYearThrough(tx, year.id, { lockedThrough: "2026-12-31" }, options);
-          const recorded = await tx.cashPlanVersion.findFirstOrThrow({
-            where: { kind: "close", key: "2026-12" },
-          });
-          expect(recorded.values).toHaveProperty("closing");
-          const closed = await loadCashPlan(tx, "2027-01-01");
-          expect(closed.view.columns[0]).toMatchObject({ key: "2026-12", actual: true });
-          expect(closed.view.columns[0]?.difference).not.toBeNull();
-          expect(await tx.journalEntry.count()).toBe(booked);
-          expect(await tx.auditLog.count({ where: { action: { startsWith: "cash_plan" } } })).toBe(
-            3,
+          const hire = {
+            kind: "hire",
+            name: "架空の採用",
+            direction: "out",
+            amount: "250000",
+            startMonth: "2027-01",
+            endMonth: "2027-01",
+            growthYen: "0",
+            growthBps: 0,
+            timing: 0,
+            accountId: null,
+            partnerId: null,
+            segmentId: null,
+            counterparty: null,
+            insured: true,
+          } as const;
+          const hireLine = await saveCashPlanLine(tx, null, hire, options);
+          const before = await loadCashPlan(tx, "2026-12-31");
+          expect(before.view.movements).toContainEqual(
+            expect.objectContaining({
+              key: `manual:${hireLine}:employer`,
+              accountId: insurance.id,
+              segmentId: segment.id,
+            }),
           );
+          const plannedClosing = before.view.columns[1]?.closing;
+          expect(typeof plannedClosing).toBe("bigint");
+          vi.setSystemTime(new Date("2026-12-31T14:55:00Z"));
+          expect(await captureCashPlanMonthStart(tx, new Date("2026-12-31T14:55:00Z"))).toBe(true);
+          await saveCashPlanLine(tx, hireLine, { ...hire, amount: "300000" }, options);
+          expect(await captureCashPlanMonthStart(tx, new Date("2026-12-31T14:59:00Z"))).toBe(false);
+          const year = await tx.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
+          vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+          await closeFiscalYearThrough(tx, year.id, { lockedThrough: "2027-01-31" }, options);
+          const closed = await loadCashPlan(tx);
+          expect(closed.view.columns[0]).toMatchObject({
+            key: "2026-12",
+            actual: true,
+            difference: null,
+          });
+          const january = closed.view.columns[1];
+          expect(january).toMatchObject({
+            key: "2027-01",
+            actual: true,
+          });
+          expect(january?.difference).toBe((january?.closing ?? 0n) - (plannedClosing ?? 0n));
+          vi.setSystemTime(new Date("2027-11-30T14:55:00Z"));
+          expect(await captureCashPlanMonthStart(tx, new Date("2027-11-30T14:55:00Z"))).toBe(true);
+          expect(
+            await tx.cashPlanVersion.findFirst({ where: { kind: "month_start", key: "2027-12" } }),
+          ).not.toBeNull();
+          expect(await tx.journalEntry.count()).toBe(booked);
+          expect(
+            await tx.auditLog.count({
+              where: {
+                action: "cash_plan_version.month_start",
+                entityId: (
+                  await tx.cashPlanVersion.findFirstOrThrow({
+                    where: { kind: "month_start", key: "2027-01" },
+                  })
+                ).id,
+              },
+            }),
+          ).toBe(1);
           throw rollback;
         }),
       ).rejects.toBe(rollback);

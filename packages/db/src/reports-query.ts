@@ -125,6 +125,7 @@ export async function loadReportSource(db: Db): Promise<ReportSource> {
       group: account.group,
       isCashLike: account.isCashLike,
       cashflowCategory: account.cashflowCategory,
+      planningRole: account.planningRole,
       isActive: account.isActive,
       sortOrder: account.sortOrder,
     })),
