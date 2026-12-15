@@ -195,7 +195,11 @@ const READING_LABELS: Record<ReadingState, string> = {
 export async function loadActionCenter(
   db: Db,
   today: CalendarDate,
-  options: { notificationFailures?: number } = {},
+  options: {
+    notificationFailures?: number;
+    expenseApprovalActorId?: string | undefined;
+    showExpenseReportsToPay?: boolean;
+  } = {},
 ) {
   const soon = addDays(today, PAYABLE_DUE_SOON_DAYS);
   const [
@@ -821,6 +825,48 @@ export async function loadActionCenter(
       label: "登録内容を確認",
       href: "/settings/recurring/due",
     });
+  }
+  if (options.expenseApprovalActorId) {
+    const reports = await db.expenseReport.findMany({
+      where: { approverId: options.expenseApprovalActorId, status: "pending" },
+      select: { id: true, title: true, claimant: { select: { name: true } } },
+    });
+    for (const report of reports)
+      items.push({
+        key: `expense-approval:${report.id}`,
+        kind: "payment",
+        category: "payment",
+        date: today,
+        title: report.title,
+        partner: report.claimant.name,
+        status: "承認待ち",
+        label: "申請を開く",
+        href: `/me/expenses/${report.id}`,
+      });
+  }
+  if (options.showExpenseReportsToPay) {
+    const payableReports = await db.expenseReport.findMany({
+      where: { status: "payable" },
+      select: {
+        id: true,
+        title: true,
+        claimant: { select: { name: true } },
+        claims: { select: { amount: true } },
+      },
+    });
+    for (const report of payableReports)
+      items.push({
+        key: `expense-payment:${report.id}`,
+        kind: "payment",
+        category: "payment",
+        date: today,
+        title: report.title,
+        partner: report.claimant.name,
+        status: "支払待ち",
+        label: "精算を開く",
+        amount: report.claims.reduce((total, claim) => total + claim.amount, 0n),
+        href: "/expenses?queue=claims",
+      });
   }
   items.sort(compareActionItems);
   const waiting: ActionItem[] = waits.map((wait) => ({

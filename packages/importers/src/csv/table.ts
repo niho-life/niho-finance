@@ -1,5 +1,4 @@
 const QUOTE = '"';
-const COMMA = ",";
 const CR = "\r";
 const LF = "\n";
 
@@ -13,7 +12,7 @@ export function isBlankRow(row: readonly string[]): boolean {
  * inside quotes, and CRLF / LF / CR record ends. Trailing empty lines are dropped. Cells are
  * returned as written (not trimmed); a quote that does not open a cell is kept as a character.
  */
-export function parseCsvTable(text: string): string[][] {
+export function parseCsvTable(text: string, delimiter: "," | "\t" = ","): string[][] {
   const source = text.startsWith("\uFEFF") ? text.slice(1) : text;
   const rows: string[][] = [];
   let row: string[] = [];
@@ -47,14 +46,15 @@ export function parseCsvTable(text: string): string[][] {
       }
       continue;
     }
+    if (char === delimiter) {
+      endCell();
+      continue;
+    }
     switch (char) {
       case QUOTE:
         if (cellStarted) cell += char;
         else quoted = true;
         cellStarted = true;
-        break;
-      case COMMA:
-        endCell();
         break;
       case CR:
         if (source.charAt(index + 1) === LF) index += 1;
