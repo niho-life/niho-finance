@@ -132,6 +132,9 @@ export default async function PayrollPage() {
         <section id="annual" className="space-y-3">
           <h2 className="text-[15px] font-extrabold">年次</h2>
           <div className="flex flex-wrap gap-2">
+            <ButtonLink href="/payroll/annual/filings" size="sm">
+              算定基礎・年度更新
+            </ButtonLink>
             <ButtonLink href="/payroll/annual/resident-tax" size="sm">
               住民税の特別徴収
             </ButtonLink>

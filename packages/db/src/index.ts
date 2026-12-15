@@ -485,6 +485,7 @@ export {
   listPayrollRuns,
   listPayrollSchedule,
   loadPayrollDraft,
+  loadRuns,
   loadPayslip,
   markPayrollPaymentDone,
   postPayrollPayment,
@@ -530,6 +531,7 @@ export {
   saveResidentTaxNotice,
   taxYearForDate,
 } from "./resident-tax";
+export { loadPayrollFilings, payrollRevisionCandidates } from "./payroll-filings";
 export * from "./payroll-delivery";
 export type { PayrollDeliveryKind } from "./prisma";
 export {

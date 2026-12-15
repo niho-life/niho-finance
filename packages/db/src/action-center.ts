@@ -18,6 +18,7 @@ import { listExpenseWaits } from "./expense-waits";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listDuePayables } from "./payables";
+import { payrollRevisionActionItems } from "./payroll-filings";
 import { residentTaxActionItems } from "./resident-tax";
 import { payrollDeliveryActionItems } from "./payroll-delivery";
 import { listUnresolvedFeePayables } from "./payable-withholding";
@@ -465,6 +466,7 @@ export async function loadActionCenter(
     onboardingActionItems(db),
     payrollDeliveryActionItems(db),
     residentTaxActionItems(db),
+    payrollRevisionActionItems(db),
   ]);
   const items: ActionItem[] = work.flat();
   for (const line of lines) {
