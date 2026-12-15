@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const pr = JSON.parse(readFileSync(process.env.GITHUB_EVENT_FILE, "utf8")).pull_request;
+const pr = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).pull_request;
 const { GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_API_URL = "https://api.github.com" } = process.env;
 const owner = GITHUB_REPOSITORY.split("/")[0];
 const main = "main";
