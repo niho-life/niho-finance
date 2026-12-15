@@ -691,6 +691,14 @@ export function EmployeesTable({
                 >
                   {employee.name}
                 </Link>
+                {employee.kind === "officer" ? (
+                  <Link
+                    href={`/payroll/employees/${employee.id}/officer`}
+                    className="block text-xs text-muted underline underline-offset-4"
+                  >
+                    就任と報酬
+                  </Link>
+                ) : null}
                 <span className="block text-[12px] font-normal text-muted md:hidden">
                   {WORKER_KIND_LABELS[employee.kind]}
                   {employee.isActive ? "" : " · 無効"}

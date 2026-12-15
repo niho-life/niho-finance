@@ -535,6 +535,12 @@ export {
   type OnboardingProfileInput,
 } from "./payroll-onboarding";
 export {
+  loadOfficerPay,
+  previewOfficerRevision,
+  saveOfficerRevision,
+  saveOfficerTerms,
+} from "./officer-pay";
+export {
   confirmBonusRun,
   confirmYearEnd,
   getBonusRun,
@@ -957,6 +963,16 @@ export {
   loadEvidenceCorrespondence,
 } from "./evidence-correspondence";
 
+export {
+  CASH_PLAN_TRANSFER_COLUMNS,
+  cashPlanTransferRows,
+  importCashPlanLines,
+  loadCashPlan,
+  previewCashPlanImport,
+  saveCashPlanLine,
+  setCashPlanLineDeleted,
+  type CashPlanLineInput,
+} from "./cash-plans";
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
 
 export {
