@@ -275,6 +275,7 @@ enum UserRole {
   owner
   accountant
   viewer
+  employee
 
   @@map("user_role")
 }
@@ -352,9 +353,10 @@ model FiscalYear {
   createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company        Company        @relation(fields: [companyId], references: [id])
-  journalEntries JournalEntry[]
-  calendarItems  CalendarItem[]
+  company           Company            @relation(fields: [companyId], references: [id])
+  journalEntries    JournalEntry[]
+  calendarItems     CalendarItem[]
+  documentRetention DocumentRetention?
 
   @@unique([companyId, no])
   @@index([startDate, endDate])
@@ -372,78 +374,78 @@ enum CashflowCategory {
 
 /// The company's rolling cash plan and the versions saved when a month or budget is fixed.
 model CashPlan {
-  id String @id
-  companyId String @unique @map("company_id")
-  startedOn DateTime @map("started_on") @db.Date
-  revision Int @default(0)
-  company Company @relation(fields: [companyId], references: [id])
-  lines CashPlanLine[]
-  versions CashPlanVersion[]
+  id        String            @id
+  companyId String            @unique @map("company_id")
+  startedOn DateTime          @map("started_on") @db.Date
+  revision  Int               @default(0)
+  company   Company           @relation(fields: [companyId], references: [id])
+  lines     CashPlanLine[]
+  versions  CashPlanVersion[]
 
   @@map("cash_plan")
 }
 
 model CashPlanLine {
-  id String @id
-  planId String @map("plan_id")
-  kind String
-  name String
-  direction String
-  amount BigInt
-  startMonth String @map("start_month")
-  endMonth String? @map("end_month")
-  growthYen BigInt @default(0) @map("growth_yen")
-  growthBps Int @default(0) @map("growth_bps")
-  timing Int @default(0)
-  accountId String? @map("account_id")
-  segmentId String? @map("segment_id")
-  partnerId String? @map("partner_id")
+  id           String    @id
+  planId       String    @map("plan_id")
+  kind         String
+  name         String
+  direction    String
+  amount       BigInt
+  startMonth   String    @map("start_month")
+  endMonth     String?   @map("end_month")
+  growthYen    BigInt    @default(0) @map("growth_yen")
+  growthBps    Int       @default(0) @map("growth_bps")
+  timing       Int       @default(0)
+  accountId    String?   @map("account_id")
+  segmentId    String?   @map("segment_id")
+  partnerId    String?   @map("partner_id")
   counterparty String?
-  insured Boolean @default(false)
-  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  plan CashPlan @relation(fields: [planId], references: [id])
+  insured      Boolean   @default(false)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plan         CashPlan  @relation(fields: [planId], references: [id])
 
   @@index([planId, deletedAt])
   @@map("cash_plan_line")
 }
 
 model CashPlanVersion {
-  id String @id
-  planId String @map("plan_id")
-  kind String
-  key String
-  values Json
+  id        String   @id
+  planId    String   @map("plan_id")
+  kind      String
+  key       String
+  values    Json
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  plan CashPlan @relation(fields: [planId], references: [id])
+  plan      CashPlan @relation(fields: [planId], references: [id])
 
   @@index([planId, kind, key, createdAt])
   @@map("cash_plan_version")
 }
 
 model Account {
-  id                     String       @id
+  id                     String            @id
   /// 4 digits; also the sort key
-  code                   String       @unique
+  code                   String            @unique
   name                   String
   kind                   AccountKind
   /// Statement presentation group (決算書の表示区分)
-  group                  AccountGroup @map("statement_group")
-  defaultTaxCategoryCode String?      @map("default_tax_category_code")
-  defaultSegmentId       String?      @map("default_segment_id")
+  group                  AccountGroup      @map("statement_group")
+  defaultTaxCategoryCode String?           @map("default_tax_category_code")
+  defaultSegmentId       String?           @map("default_segment_id")
   /// Counted in the cash report (cash, deposits, Stripe balance)
-  isCashLike             Boolean      @default(false) @map("is_cash_like")
+  isCashLike             Boolean           @default(false) @map("is_cash_like")
   cashflowCategory       CashflowCategory? @map("cashflow_category")
   /// e-Tax financial statements CSV (HOT010) mapping (v2)
-  eTaxCode               String?      @map("e_tax_code")
-  eTaxHierarchy          Int?         @map("e_tax_hierarchy")
-  eTaxRowKind            String?      @map("e_tax_row_kind")
-  isActive               Boolean      @default(true) @map("is_active")
-  sortOrder              Int          @default(0) @map("sort_order")
+  eTaxCode               String?           @map("e_tax_code")
+  eTaxHierarchy          Int?              @map("e_tax_hierarchy")
+  eTaxRowKind            String?           @map("e_tax_row_kind")
+  isActive               Boolean           @default(true) @map("is_active")
+  sortOrder              Int               @default(0) @map("sort_order")
   note                   String?
-  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   defaultTaxCategory TaxCategory?       @relation(fields: [defaultTaxCategoryCode], references: [code])
   defaultSegment     Segment?           @relation(fields: [defaultSegmentId], references: [id])
@@ -1084,6 +1086,7 @@ model Document {
   kind                      DocumentKind
   storageKey                String               @unique @map("storage_key")
   sha256                    String
+  thumbnail                 Bytes?
   mime                      String
   byteSize                  Int                  @map("byte_size")
   originalName              String?              @map("original_name")
@@ -1152,6 +1155,16 @@ model Document {
   @@index([evidenceIssuerKey, evidenceReference])
   @@index([relatedEvidenceId])
   @@map("document")
+}
+
+/// Confirmed facts for a fiscal year's evidence retention display.
+model DocumentRetention {
+  fiscalYearId  String     @id @map("fiscal_year_id")
+  filingDueDate DateTime?  @map("filing_due_date") @db.Date
+  taxLoss       Boolean?   @map("tax_loss")
+  year          FiscalYear @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict)
+
+  @@map("document_retention")
 }
 
 /// Many-to-many between documents and entries / statement lines / invoices (exactly one target).
@@ -1529,6 +1542,8 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
+
   employeeId       String? @unique @map("employee_id")
   defaultSegmentId String? @map("default_segment_id")
   managerId        String? @map("manager_id")
@@ -1539,6 +1554,7 @@ model User {
   directReports   User[]           @relation("UserManager")
   expenseClaims   ExpenseClaim[]
   expensePayments ExpensePayment[]
+  notifications   Notification[]
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -1602,11 +1618,13 @@ model Employee {
   /// 住民税の月額 (特別徴収): the default of a pay run
   residentTax       BigInt            @default(0) @map("resident_tax")
   isActive          Boolean           @default(true) @map("is_active")
+  hiredOn           DateTime?         @map("hired_on") @db.Date
   /// 退職日 (22-payroll §12.3): 社会保険の資格喪失日はその翌日。null = 在職
   leftOn            DateTime?         @map("left_on") @db.Date
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  allowances          EmployeeAllowance[]
   yearEndDeclarations PayrollYearEndDeclaration[]
   yearEnds            PayrollYearEnd[]
   user                User?
@@ -1647,6 +1665,57 @@ model PayrollRun {
   yearEnds PayrollYearEnd[]
 
   @@map("payroll_run")
+}
+
+enum AllowanceKind {
+  payment
+  deduction
+
+  @@map("allowance_kind")
+}
+
+enum PayrollProrationMode {
+  calendar
+  workdays
+  none
+
+  @@map("payroll_proration_mode")
+}
+
+model Allowance {
+  id                  String        @id
+  name                String        @unique
+  kind                AllowanceKind
+  fixed               Boolean
+  taxable             Boolean
+  socialInsurance     Boolean       @map("social_insurance")
+  employmentInsurance Boolean       @map("employment_insurance")
+  isActive            Boolean       @default(true) @map("is_active")
+
+  employeeAllowances EmployeeAllowance[]
+
+  @@map("allowance")
+}
+
+model EmployeeAllowance {
+  employeeId  String @map("employee_id")
+  allowanceId String @map("allowance_id")
+  amount      BigInt
+
+  employee  Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  allowance Allowance @relation(fields: [allowanceId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, allowanceId])
+  @@index([allowanceId])
+  @@map("employee_allowance")
+}
+
+model PayrollSettings {
+  id        Int                  @id
+  proration PayrollProrationMode @default(calendar)
+  weekdays  Int[]                @default([1, 2, 3, 4, 5])
+
+  @@map("payroll_settings")
 }
 
 // ---------------------------------------------------------------------------
@@ -1913,4 +1982,47 @@ model PayrollYearEnd {
   @@index([employeeId])
   @@index([settledRunId])
   @@map("payroll_year_end")
+}
+
+enum NotificationKind {
+  approval_requested
+  expense_returned
+  expense_rejected
+  expense_paid
+  payroll_published
+  year_end_requested
+
+  @@map("notification_kind")
+}
+
+enum NotificationStatus {
+  pending
+  sending
+  sent
+  skipped
+  failed
+  uncertain
+
+  @@map("notification_status")
+}
+
+model Notification {
+  id            String             @id
+  recipientId   String             @map("recipient_id")
+  kind          NotificationKind
+  eventKey      String             @map("event_key")
+  resourceId    String?            @map("resource_id")
+  status        NotificationStatus @default(pending)
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  claimedAt     DateTime?          @map("claimed_at") @db.Timestamptz(6)
+  deliveryId    String?            @map("delivery_id")
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  recipient User @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@unique([recipientId, kind, eventKey])
+  @@index([status, nextAttemptAt])
+  @@index([deliveryId])
+  @@map("notification")
 }

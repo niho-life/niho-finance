@@ -81,7 +81,9 @@ function cashChangeOfEntry(entry: ReportEntry, index: SourceIndex): Money {
 }
 
 function entryMovements(entry: ReportEntry, index: SourceIndex): Movement[] {
-  if (cashChangeOfEntry(entry, index) === 0n) return [];
+  const cash = cashChangeOfEntry(entry, index);
+  if (cash === 0n) return [];
+  // Opposite non-cash lines offset each other before the cash movement is classified.
   const totals = new Map<Line, Money>();
   for (const line of entry.lines) {
     const account = requireAccount(index, line.accountId);
@@ -90,7 +92,21 @@ function entryMovements(entry: ReportEntry, index: SourceIndex): Movement[] {
     const amount = line.side === "credit" ? line.amount : -line.amount;
     totals.set(kind, (totals.get(kind) ?? 0n) + amount);
   }
-  return Array.from(totals, ([line, amount]) => ({ line, amount }));
+  const sign = cash > 0n ? 1n : -1n;
+  const candidates = Array.from(totals, ([line, amount]) => ({ line, amount })).filter(
+    ({ amount }) => amount * sign > 0n,
+  );
+  const total = candidates.reduce((sum, row) => sum + row.amount * sign, 0n);
+  const target = cash * sign;
+  let allocated = 0n;
+  return candidates
+    .map(({ line, amount }, i) => {
+      const share =
+        i === candidates.length - 1 ? target - allocated : (amount * sign * target) / total;
+      allocated += share;
+      return { line, amount: share * sign };
+    })
+    .filter(({ amount }) => amount !== 0n);
 }
 
 /** The cutoff for the three planned calendar months, including the partial first month. */

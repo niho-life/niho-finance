@@ -67,6 +67,8 @@ export default async function NewPayrollRunPage({
     ({ employee, coverage, extraPremiumMonth }) => ({
       id: employee.id,
       name: employee.name,
+      hiredOn: employee.hiredOn,
+      leftOn: employee.leftOn,
       kind: employee.kind,
       coverageNotes: coverageNotes(
         coverage,
@@ -79,12 +81,18 @@ export default async function NewPayrollRunPage({
   );
   const initialDraft: RunDraft = {
     paymentDate: draft.input.paymentDate,
+    daysOff: "",
+    extraWorkdays: "",
     premiumTiming: draft.input.premiumTiming,
     payFromWalletId: draft.input.payFromWalletId ?? "",
     withholdingSpecialDue: draft.input.withholdingSpecialDue,
     residentTaxSpecialDue: draft.input.residentTaxSpecialDue,
     items: draft.input.items.map((item) => ({
       employeeId: item.employeeId,
+      allowances: (item.allowances ?? []).map(({ id, amount }) => ({
+        id,
+        amount: formatYenInput(amount),
+      })),
       taxablePay: formatYenInput(item.taxablePay),
       commuteAllowance: formatYenInput(item.commuteAllowance),
       residentTax: formatYenInput(item.residentTax),
@@ -117,6 +125,8 @@ export default async function NewPayrollRunPage({
         payMonth={draft.payMonth}
         payMonthLabel={yearMonthLabel(draft.payMonth)}
         employees={employees}
+        allowances={draft.allowances}
+        proration={draft.settings.proration}
         wallets={walletOptions}
         premiumTimings={PREMIUM_TIMINGS.map((timing) => ({
           value: timing,

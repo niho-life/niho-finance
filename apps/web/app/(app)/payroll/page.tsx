@@ -56,6 +56,9 @@ export default async function PayrollPage() {
         title="給与"
         actions={
           <>
+            <ButtonLink href="/payroll/settings" size="sm">
+              給与の設定
+            </ButtonLink>
             <ButtonLink href="/payroll/bonus" size="sm">
               賞与を開く
             </ButtonLink>

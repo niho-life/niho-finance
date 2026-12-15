@@ -511,10 +511,17 @@ export function buildCashflowForecast(
       withoutAmount += 1;
       marks.push({ date: deadline.date, title: deadline.title });
     }
+    const accountId = deadline.accountCodes
+      ?.map(
+        (code) =>
+          Array.from(index.accountsById.values()).find((account) => account.code === code)?.id,
+      )
+      .find((id) => id !== undefined);
     events.push({
       key: `deadline:${deadline.date}:${i}`,
       date: deadline.date,
       kind: "deadline",
+      ...(accountId ? { accountId } : {}),
       label: deadline.title,
       entryNo: null,
       walletName: null,

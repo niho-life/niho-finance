@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@google-cloud/storage": "^8.4.0",
+    "@napi-rs/canvas": "^1.2.1",
     "@niho-finance/db": "*",
     "@niho-finance/importers": "*",
     "@niho-finance/payroll": "*",
@@ -21,6 +22,7 @@
     "jose": "^6.2.13",
     "next": "16.4.6",
     "nodemailer": "^10.2.1",
+    "pdfjs-dist": "^6.5.438",
     "postal-mime": "^4.2.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

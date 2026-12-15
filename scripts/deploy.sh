@@ -67,6 +67,10 @@ deploy_service() {
   local service="$1" role="$2"
   shift 2
   local secrets="$SECRETS"
+  if [[ "$role" == web && -n "${PERSONAL_DATA_KEYSET_VERSION:-}" ]]; then
+    [[ "$PERSONAL_DATA_KEYSET_VERSION" =~ ^[1-9][0-9]*$ ]] || die "PERSONAL_DATA_KEYSET_VERSION must be a Secret Manager version number"
+    secrets+=",NIHO_FINANCE_PERSONAL_DATA_KEYS=niho-finance-personal-data-keyset:$PERSONAL_DATA_KEYSET_VERSION"
+  fi
   if [[ "$role" == jobs && -n "${EVIDENCE_MAIL_URL:-}" ]]; then
     [[ -n "${EVIDENCE_MAIL_TOKEN_SECRET:-}" ]] || die "EVIDENCE_MAIL_TOKEN_SECRET is required"
     secrets+=",NIHO_FINANCE_EVIDENCE_MAIL_TOKEN=$EVIDENCE_MAIL_TOKEN_SECRET:latest"

@@ -189,7 +189,11 @@ const READING_LABELS: Record<ReadingState, string> = {
   saved: "読み取り済み",
 };
 
-export async function loadActionCenter(db: Db, today: CalendarDate) {
+export async function loadActionCenter(
+  db: Db,
+  today: CalendarDate,
+  options: { notificationFailures?: number } = {},
+) {
   const soon = addDays(today, PAYABLE_DUE_SOON_DAYS);
   const [
     lines,
@@ -805,5 +809,18 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
     walletId: wait.walletId,
     waitId: wait.id,
   }));
+  const failures = options.notificationFailures ?? 0;
+  if (failures > 0)
+    items.unshift({
+      key: "notification-failures",
+      category: "deadline",
+      kind: "problem",
+      date: today,
+      title: `利用者通知を ${failures} 件確認`,
+      status: "送信を要確認",
+      tone: "warn",
+      label: "記録を見る",
+      href: "/settings/audit-log?entity=notification",
+    });
   return { items, waiting, ...summarizeActionItems(items) };
 }
