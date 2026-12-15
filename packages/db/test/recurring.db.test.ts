@@ -427,7 +427,12 @@ describe.skipIf(!hasTestDatabase)("recurring items", () => {
       expect(corporateTax).toBeGreaterThan(0n);
       expect(deadlines).toEqual([
         { date: "2027-01-10", title: "源泉所得税の納付", amount: null },
-        { date: "2027-02-27", title: "法人税等の申告と納付", amount: corporateTax },
+        {
+          date: "2027-02-27",
+          title: "法人税等の申告と納付",
+          amount: corporateTax,
+          accountCodes: ["2120", "8000"],
+        },
         { date: "2027-02-28", title: "法人税等の中間申告・納付", amount: null },
         { date: "2027-03-01", title: "90 日後の納付", amount: null },
       ]);

@@ -1,5 +1,6 @@
 import {
   getCompany,
+  countNotificationFailures,
   getPrismaClient,
   getSetupProgress,
   loadActionCenter,
@@ -10,6 +11,7 @@ import {
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
+import { currentUser } from "./authz";
 
 /**
  * Server-side reads for pages and layouts. Everything here renders per request: the book changes
@@ -23,9 +25,16 @@ export async function db(): Promise<PrismaClient> {
 export const loadSetupProgress = cache(async () => getSetupProgress(await db()));
 
 /** A request shares one action collection across the shell, home and action center. */
-export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) =>
-  loadActionCenter(await db(), today),
-);
+export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) => {
+  const prisma = await db();
+  const user = await currentUser();
+  return loadActionCenter(prisma, today, {
+    notificationFailures:
+      user.state === "registered" && user.role === "owner"
+        ? await countNotificationFailures(prisma)
+        : 0,
+  });
+});
 
 /** The app needs the setup's steps 1–3 (事業所・会計期間・勘定科目); otherwise the wizard opens. */
 export async function requireSetupReady(): Promise<void> {

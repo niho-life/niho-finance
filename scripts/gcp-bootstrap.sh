@@ -202,6 +202,7 @@ access() {
   gcp run services add-iam-policy-binding "$JOBS_SERVICE" --region "$GCP_REGION" \
     --member "serviceAccount:$SCHEDULER_SA_EMAIL" --role roles/run.invoker > /dev/null
   ensure_scheduler_job niho-finance-backup-export "0 3 * * *" /api/jobs/backup > /dev/null
+  ensure_scheduler_job niho-finance-notifications "*/5 * * * *" /api/jobs/notifications > /dev/null
   ensure_scheduler_job niho-finance-calendar-notify "0 9 * * *" /api/jobs/calendar > /dev/null
   # Manual runs (scripts/run-job.sh): Cloud Tasks reaches the internal jobs service like Scheduler.
   gcp tasks queues describe "$TASKS_QUEUE" --location "$GCP_REGION" > /dev/null 2>&1 \

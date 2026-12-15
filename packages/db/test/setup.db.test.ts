@@ -543,6 +543,7 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
     expect(Object.fromEntries(actions.map((row) => [row.action, row._count._all]))).toEqual({
       "company.create": 1,
       "company.update": 3,
+      "expense_item.bootstrap": 1,
       "fiscal_year.create": 2,
       "fiscal_year.update": 2,
       "journal_entry.post": 3,
