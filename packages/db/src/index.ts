@@ -330,6 +330,7 @@ export {
   payPayable,
   registerPayable,
   updatePartnerPaymentTerms,
+  updatePayableWithholding,
   updatePayable,
   type DocumentPayableStatus,
   type PayableActions,
