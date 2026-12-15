@@ -2,9 +2,10 @@
  * セグメント損益 (14-reports §5): revenue, expenses and internal transactions of `from`..`to` by
  * segment, with the total column. Internal accounts net to 0 in the total.
  */
-import { normalSide, type Money } from "@niho-finance/ledger";
+import { CORPORATE_SEGMENT_CODE, normalSide, type Money } from "@niho-finance/ledger";
 import { segmentLabels, TOTAL_LABEL, UNASSIGNED_SEGMENT_LABEL } from "./labels";
 import type { ReportPeriod } from "./period";
+import { percentageText } from "./trial-balance";
 import {
   compareAccounts,
   compareSegments,
@@ -54,6 +55,7 @@ export interface SegmentReport {
   profit: Money[];
   bars: SegmentBar[];
   empty: boolean;
+  allocation?: SegmentAllocationView;
 }
 
 /** The segment columns of a report: active segments in order, then inactive ones that are used. */
@@ -87,12 +89,16 @@ export function segmentColumns(
   return columns;
 }
 
-export function buildSegmentReport(source: ReportSource, period: ReportPeriod): SegmentReport {
+export function buildSegmentReport(
+  source: ReportSource,
+  period: ReportPeriod,
+  included: readonly string[] = [],
+): SegmentReport {
   // Without the year's 決算振替, which would zero every segment (14 §1).
   const index = indexSource(withoutClosingOf(source, period.fiscalYear.id));
 
   // First pass: which segments are used and whether any P&L line lacks one.
-  const used = new Set<string>();
+  const used = new Set(included);
   let hasUnassigned = false;
   const lines: { account: ReportAccount; segmentId: string | null; signed: Money }[] = [];
   for (const entry of index.entries) {
@@ -187,5 +193,123 @@ export function buildSegmentReport(source: ReportSource, period: ReportPeriod): 
     profit,
     bars,
     empty: lines.length === 0,
+  };
+}
+
+export const SEGMENT_ALLOCATION_LABELS = {
+  none: "配らない",
+  sales: "売上の比で配る",
+  fixed: "決めた比率で配る",
+} as const;
+export type SegmentAllocationMode = keyof typeof SEGMENT_ALLOCATION_LABELS;
+export type SegmentAllocationWeights = Record<string, number>;
+
+export interface SegmentAllocationView {
+  label: string;
+  error: "missing-ratios" | "no-sales" | null;
+  ratios: (string | null)[];
+}
+
+/** Allocate integer yen by largest remainder, breaking ties in segment display order. */
+export function allocateYen(total: Money, weights: readonly Money[]): Money[] {
+  if (weights.some((weight) => weight < 0n))
+    throw new RangeError("Allocation weights must be nonnegative");
+  const denominator = weights.reduce((sum, value) => sum + value, 0n);
+  if (denominator <= 0n) return weights.map(() => 0n);
+  const sign = total < 0n ? -1n : 1n;
+  const amount = total * sign;
+  const parts = weights.map((weight, index) => ({
+    index,
+    amount: (amount * weight) / denominator,
+    remainder: (amount * weight) % denominator,
+  }));
+  let remaining = amount - parts.reduce((sum, part) => sum + part.amount, 0n);
+  const ranked = [...parts].sort((a, b) =>
+    a.remainder > b.remainder ? -1 : a.remainder < b.remainder ? 1 : a.index - b.index,
+  );
+  for (const part of ranked) {
+    if (remaining === 0n) break;
+    part.amount += 1n;
+    remaining -= 1n;
+  }
+  return parts.map((part) => part.amount * sign);
+}
+
+export function buildAllocatedSegmentReport(
+  source: ReportSource,
+  period: ReportPeriod,
+  mode: SegmentAllocationMode,
+  fixed: SegmentAllocationWeights | null,
+): SegmentReport {
+  const report = buildSegmentReport(
+    source,
+    period,
+    mode === "fixed" && fixed ? Object.keys(fixed).filter((id) => (fixed[id] ?? 0) > 0) : [],
+  );
+  if (mode === "none") return report;
+
+  const common = new Set(
+    source.segments
+      .filter((segment) => segment.code === CORPORATE_SEGMENT_CODE)
+      .map((segment) => segment.id),
+  );
+  const donors = (column: SegmentColumn) =>
+    column.kind === "unassigned" || common.has(column.segmentId ?? "");
+  const salesAccounts = new Set(
+    source.accounts.filter((account) => account.group === "sales").map((account) => account.id),
+  );
+  const sales = report.rows.filter((row) => row.accountId && salesAccounts.has(row.accountId));
+  const weights = report.columns.map((column, index) => {
+    if (column.kind !== "segment" || donors(column)) return 0n;
+    if (mode === "fixed") return BigInt(fixed?.[column.key] ?? 0);
+    const earned = sales.reduce((sum, row) => sum + (row.values[index] ?? 0n), 0n);
+    return earned > 0n ? earned : 0n;
+  });
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0n);
+  if (totalWeight === 0n || (mode === "fixed" && totalWeight !== 10_000n)) {
+    return {
+      ...report,
+      allocation: {
+        label: "配る前",
+        error: mode === "sales" ? "no-sales" : "missing-ratios",
+        ratios: [],
+      },
+    };
+  }
+
+  const pool = report.columns.reduce(
+    (sum, column, index) => sum + (donors(column) ? (report.expenses[index] ?? 0n) : 0n),
+    0n,
+  );
+  const shares = allocateYen(pool, weights);
+  const burden = report.columns.map((column, index) =>
+    donors(column) ? -(report.expenses[index] ?? 0n) : (shares[index] ?? 0n),
+  );
+  const profit = report.profit.map((amount, index) => amount - (burden[index] ?? 0n));
+  return {
+    ...report,
+    profit,
+    bars: report.bars.map((bar, index) => ({ ...bar, value: profit[index] ?? 0n })),
+    rows: [
+      ...report.rows.slice(0, -1),
+      {
+        kind: "subtotal",
+        key: "profit:before",
+        label: "利益（配る前）",
+        level: 0,
+        values: report.profit,
+      },
+      { kind: "subtotal", key: "cost:common", label: "共通費の負担", level: 0, values: burden },
+      { kind: "total", key: "total:profit", label: "利益（配った後）", level: 0, values: profit },
+    ],
+    allocation: {
+      label: mode === "sales" ? "共通費を売上の比で配った後" : "共通費を決めた比率で配った後",
+      error: null,
+      ratios: report.columns.map((column, index) =>
+        column.kind === "segment" && !donors(column)
+          ? percentageText(weights[index] ?? 0n, totalWeight)
+          : null,
+      ),
+    },
   };
 }
