@@ -1143,6 +1143,7 @@ export {
   loadInitialLaborFilings,
   LABOR_INSURANCE_FILING_PATH,
 } from "./labor-insurance";
+export { getCompanyFeatures, savePreapprovalEnabled } from "./company-features";
 
 export {
   documentCsvExample,
@@ -1163,4 +1164,3 @@ export {
   setDocumentApprovalTypes,
   submitDocumentIssueRequest,
 } from "./document-issue-approvals";
-export { getCompanyFeatures, savePreapprovalEnabled } from "./company-features";
