@@ -10,6 +10,8 @@ import {
   NONE_KEY,
   periodSearchParams,
   resolveReportPeriod,
+  type AdjustmentFilter,
+  type StatementComparison,
   type BreakdownAxis,
   type BreakdownSide,
   type BreakdownSort,
@@ -58,6 +60,9 @@ export interface ReportParams {
   breakdown: BreakdownParams;
   /** 月次推移: 前年同月 (`compare=prior`, §15.6). */
   comparePrior: boolean;
+  statementComparison: StatementComparison;
+  adjustments: AdjustmentFilter | null;
+  statementUnit: "yen" | "thousand";
 }
 
 function first(value: string | string[] | undefined | null): string | undefined {
@@ -103,6 +108,8 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
   const side = first(raw.side);
   const top = first(raw.top);
   const sort = first(raw.sort);
+  const comparison = first(raw.compare);
+  const adjustments = first(raw.adjustments);
   return {
     query: {
       fy: positiveInteger(first(raw.fy)),
@@ -130,7 +137,14 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
       top: isBreakdownTop(top) ? top : BREAKDOWN_DEFAULTS.top,
       sort: isBreakdownSort(sort) ? sort : BREAKDOWN_DEFAULTS.sort,
     },
-    comparePrior: first(raw.compare) === "prior",
+    comparePrior: comparison === "prior",
+    statementComparison:
+      comparison === "prior" || comparison === "previous-end" ? comparison : "none",
+    adjustments:
+      adjustments === "include" || adjustments === "exclude" || adjustments === "only"
+        ? adjustments
+        : null,
+    statementUnit: first(raw.unit) === "thousand" ? "thousand" : "yen",
   };
 }
 

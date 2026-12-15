@@ -2525,11 +2525,18 @@ const userEmailField = fromText("メール", (text): Conversion<string> => {
 
 const userNameField = optionalText("名前", 40);
 
+const userOrganizationFields = {
+  employeeId: optionalIdField("従業員台帳"),
+  defaultSegmentId: optionalIdField("既定のセグメント"),
+  managerId: optionalIdField("承認者（上長）"),
+};
+
 /** 追加 (23 §4): the role defaults to 閲覧. */
 export const userCreateSchema = z.object({
   email: userEmailField,
   name: userNameField,
   role: enumWithDefault("役割", USER_ROLES, "viewer"),
+  ...userOrganizationFields,
 });
 export type UserCreateInput = z.input<typeof userCreateSchema>;
 
@@ -2538,6 +2545,7 @@ export const userUpdateSchema = z.object({
   id: idField("利用者"),
   name: userNameField.optional(),
   role: enumField("役割", USER_ROLES).optional(),
+  ...z.object(userOrganizationFields).partial().shape,
 });
 export type UserUpdateInput = z.input<typeof userUpdateSchema>;
 

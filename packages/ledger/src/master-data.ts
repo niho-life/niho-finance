@@ -267,6 +267,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   // 利用者 (23 §4): 追加 / 変更 come from the shared verbs.
   "user.deactivate": "無効にする",
   "user.reactivate": "有効にする",
+  "personal_data.view": "表示",
+  "personal_data.export": "書き出し",
+  "personal_data.purge": "保管期間満了",
   // 立替精算 (23 §5.2)
   "expense_claim.submit": "提出",
   "expense_claim.pay": "支払",
@@ -328,6 +331,7 @@ export const AUDIT_ENTITIES = [
   "payable",
   "manual_open_trade",
   "user",
+  "personal_data",
   "expense_claim",
   "payroll_bonus_run",
   "payroll_year_end_declaration",
@@ -364,6 +368,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   payable: "支払",
   manual_open_trade: "後日入出金",
   user: "利用者",
+  personal_data: "個人情報",
   expense_claim: "立替精算",
   payroll_bonus_run: "賞与",
   payroll_year_end_declaration: "年末調整の申告",

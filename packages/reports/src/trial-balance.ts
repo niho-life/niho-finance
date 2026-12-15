@@ -8,16 +8,20 @@ import {
   LedgerInvariantError,
   normalSide,
   trialBalance,
+  dateParts,
+  lastDayOfMonth,
   type AccountKind,
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
 import type { ReportPeriod } from "./period";
+import { matchesPartnerFilter, matchesTagFilter } from "./breakdown";
 import {
   compareAccounts,
   compareSubAccounts,
   indexSource,
-  withoutClosingOf,
+  withAdjustmentFilter,
+  type AdjustmentFilter,
   type ReportAccount,
   type ReportSource,
   type ReportSubAccount,
@@ -143,7 +147,7 @@ function addLine(cell: NetCell, side: "debit" | "credit", amount: Money, opening
 function aggregate(
   index: SourceIndex,
   period: Pick<ReportPeriod, "from" | "to" | "fiscalYear">,
-  segmentId: string | null,
+  filters: Pick<TrialBalanceOptions, "partnerId" | "tagId"> & { segmentId?: string | null },
 ): Aggregation {
   const cells = new Map<string, AccountCells>();
   let priorPeriodsProfit: Money = 0n;
@@ -157,7 +161,13 @@ function aggregate(
       if (!account) throw new Error(`reports: account ${line.accountId} is not in the source`);
       const profitAndLoss = isProfitAndLoss(account.kind);
       if (profitAndLoss) {
-        if (segmentId !== null && line.segmentId !== segmentId) continue;
+        if (filters.segmentId && line.segmentId !== filters.segmentId) continue;
+        if (
+          filters.partnerId &&
+          !matchesPartnerFilter(entry, line, account, index, filters.partnerId)
+        )
+          continue;
+        if (filters.tagId && !matchesTagFilter(line, filters.tagId)) continue;
         if (date < yearStart) {
           priorPeriodsProfit += line.side === "credit" ? line.amount : -line.amount;
           continue;
@@ -281,15 +291,29 @@ function runLedgerCheck(
 const BALANCE_SHEET_KINDS: readonly AccountKind[] = ["asset", "liability", "equity"];
 const INCOME_KINDS: readonly AccountKind[] = ["revenue", "expense"];
 
+export interface TrialBalanceOptions {
+  partnerId?: string | null;
+  tagId?: string | null;
+  adjustments?: AdjustmentFilter;
+}
+
 export function buildTrialBalance(
   reportSource: ReportSource,
   period: ReportPeriod,
+  options: TrialBalanceOptions = {},
 ): TrialBalanceReport {
   // The year's 決算振替 would zero its P&L (14 §1); the ledger check sees the same entries.
-  const source = withoutClosingOf(reportSource, period.fiscalYear.id);
+  const source = withAdjustmentFilter(
+    reportSource,
+    period.fiscalYear,
+    options.adjustments ?? "include",
+  );
   const index = indexSource(source);
-  const all = aggregate(index, period, null);
-  const filtered = period.segmentId ? aggregate(index, period, period.segmentId) : all;
+  const all = aggregate(index, period, {});
+  const filtered =
+    period.segmentId || options.partnerId || options.tagId
+      ? aggregate(index, period, { ...options, segmentId: period.segmentId })
+      : all;
 
   const bsValues = accountValues(all, index, BALANCE_SHEET_KINDS);
   const plAllValues = accountValues(all, index, INCOME_KINDS);
@@ -317,9 +341,10 @@ export function buildTrialBalance(
     },
   });
 
-  const incomeStatement = period.segmentId
-    ? layoutIncomeStatement(accountValues(filtered, index, INCOME_KINDS), TRIAL_BALANCE_OPS)
-    : companyIncome;
+  const incomeStatement =
+    filtered !== all
+      ? layoutIncomeStatement(accountValues(filtered, index, INCOME_KINDS), TRIAL_BALANCE_OPS)
+      : companyIncome;
 
   const check = runLedgerCheck(source, index, period, {
     assets: balanceSheet.totals.assets.balance,
@@ -347,6 +372,60 @@ export function buildTrialBalance(
     check,
     empty: bsValues.length === 0 && plAllValues.length === 0,
   };
+}
+
+export type StatementComparison = "none" | "prior" | "previous-end";
+
+function yearEarlier(date: CalendarDate): CalendarDate {
+  const { year, month, day } = dateParts(date);
+  const lastDay = lastDayOfMonth(year - 1, month);
+  return `${lastDay.slice(0, 8)}${String(Math.min(day, dateParts(lastDay).day)).padStart(2, "0")}` as CalendarDate;
+}
+
+/** Match the date bounds a user can select directly on the comparison fiscal year. */
+export function statementComparisonPeriod(
+  source: ReportSource,
+  period: ReportPeriod,
+  comparison: StatementComparison,
+): ReportPeriod | null {
+  if (comparison === "none") return null;
+  const years = source.fiscalYears.filter((year) => year.endDate < period.fiscalYear.startDate);
+  const from = comparison === "prior" ? yearEarlier(period.from) : null;
+  const to = comparison === "prior" ? yearEarlier(period.to) : null;
+  const fiscalYear = years
+    .reverse()
+    .find((year) => !from || !to || (year.startDate <= to && year.endDate >= from));
+  if (!fiscalYear) return null;
+  return {
+    fiscalYear,
+    preset: "custom",
+    from: from && from > fiscalYear.startDate ? from : fiscalYear.startDate,
+    to: to && to < fiscalYear.endDate ? to : fiscalYear.endDate,
+    segmentId: period.segmentId,
+  };
+}
+
+export function buildTrialBalanceComparison(
+  source: ReportSource,
+  period: ReportPeriod,
+  comparison: StatementComparison,
+  options: TrialBalanceOptions = {},
+): { current: TrialBalanceReport; previous: TrialBalanceReport | null } {
+  const previous = statementComparisonPeriod(source, period, comparison);
+  return {
+    current: buildTrialBalance(source, period, options),
+    previous: previous ? buildTrialBalance(source, previous, options) : null,
+  };
+}
+
+/** Percentage rounded to tenths, using integer yen even above Number.MAX_SAFE_INTEGER. */
+export function percentageText(numerator: Money, denominator: Money): string | null {
+  if (denominator === 0n) return null;
+  const negative = numerator < 0n !== denominator < 0n;
+  const dividend = numerator < 0n ? -numerator : numerator;
+  const divisor = denominator < 0n ? -denominator : denominator;
+  const tenths = (dividend * 1_000n + divisor / 2n) / divisor;
+  return `${negative && tenths !== 0n ? "-" : ""}${tenths / 10n}.${tenths % 10n}%`;
 }
 
 /** The balance of one account (optionally one sub-account) on `asOf`, on its normal side. */

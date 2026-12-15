@@ -93,7 +93,7 @@ export function ProfitCard({
           <span className="hidden md:inline">損益</span>
         </>
       }
-      href={`/reports/trial-balance?period=${period}`}
+      href={`/reports/income-statement?period=${period}`}
       controls={<ProfitPeriodSwitch current={period} />}
       className={className}
     >
