@@ -1,4 +1,5 @@
 import {
+  addDays,
   dateParts,
   daysBetween,
   lastDayOfMonth,
@@ -26,20 +27,13 @@ export function workersCompensationRate(industry: string, date: CalendarDate): R
 
 export function projectLaborWages(monthly: Money, from: CalendarDate, to: CalendarDate): Money {
   if (to < from) return 0n;
-  const start = dateParts(from);
-  const end = dateParts(to);
   let total = 0n;
-  for (
-    let number = start.year * 12 + start.month - 1;
-    number <= end.year * 12 + end.month - 1;
-    number++
-  ) {
-    const year = Math.floor(number / 12);
-    const month = (number % 12) + 1;
-    const first = parseCalendarDate(`${year}-${String(month).padStart(2, "0")}-01`);
+  for (let first = from; first <= to;) {
+    const { year, month } = dateParts(first);
     const last = lastDayOfMonth(year, month);
-    const days = daysBetween(from > first ? from : first, to < last ? to : last) + 1;
+    const days = daysBetween(first, to < last ? to : last) + 1;
     total += (monthly * BigInt(days)) / BigInt(dateParts(last).day);
+    first = addDays(last, 1);
   }
   return total;
 }

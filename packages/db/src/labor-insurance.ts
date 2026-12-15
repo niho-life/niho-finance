@@ -1,4 +1,4 @@
-import { addDays, type CalendarDate } from "@niho-finance/ledger";
+import { addDays } from "@niho-finance/ledger";
 import {
   laborInsuranceYearEnd,
   projectLaborWages,
@@ -123,7 +123,7 @@ export async function syncInitialLaborFilings(tx: Prisma.TransactionClient, acto
           where: { id: existing.id },
           data: completed
             ? { completedAt: new Date(), completedBy: actor }
-            : { dueDate: toDbDate(due!), lastNotifiedOn: null },
+            : { dueDate: toDbDate(due), lastNotifiedOn: null },
         })
       : await tx.calendarItem.create({
           data: {

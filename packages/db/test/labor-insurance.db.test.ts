@@ -17,6 +17,12 @@ describe.skipIf(!hasTestDatabase)("初めて従業員を雇った場合の届出
     await expect(
       db.$transaction(async (tx) => {
         await tx.employee.updateMany({ data: { hiredOn: null } });
+        await tx.calendarItem.deleteMany({
+          where: { ruleKey: { startsWith: LABOR_INSURANCE_FILING_PREFIX } },
+        });
+        await tx.company.updateMany({
+          data: { laborInsuranceNumber: null, employmentOfficeNumber: null },
+        });
         const input = {
           birthDate: "1990-01-01",
           hiredOn: "2028-11-01",
