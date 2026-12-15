@@ -12,6 +12,7 @@ interface PayrollSettingsValues {
   weekdays: number[];
   retiredPaperOnly: boolean;
   residentTaxSpecialDue: boolean | null;
+  withholdingSpecialDue: boolean | null;
 }
 
 const INITIAL_SETTINGS: PayrollSettingsValues = {
@@ -19,6 +20,7 @@ const INITIAL_SETTINGS: PayrollSettingsValues = {
   weekdays: [1, 2, 3, 4, 5],
   retiredPaperOnly: false,
   residentTaxSpecialDue: null,
+  withholdingSpecialDue: null,
 };
 
 export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues> {
@@ -29,6 +31,7 @@ export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues>
         weekdays: row.weekdays,
         retiredPaperOnly: row.retiredPaperOnly,
         residentTaxSpecialDue: row.residentTaxSpecialDue,
+        withholdingSpecialDue: row.withholdingSpecialDue,
       }
     : INITIAL_SETTINGS;
 }
@@ -45,6 +48,7 @@ const settingsSchema = z.object({
   proration: z.enum(PRORATION_MODES),
   retiredPaperOnly: z.boolean().optional(),
   residentTaxSpecialDue: z.boolean().optional(),
+  withholdingSpecialDue: z.boolean().optional(),
   weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
 });
 

@@ -36,7 +36,7 @@ export async function PaymentRequestEditor({
   const [partners, preferences, approval] = await Promise.all([
     prisma.partner.findMany({
       where: { isActive: true, mergedIntoId: null },
-      select: { id: true, name: true },
+      select: { id: true, name: true, isIndividual: true, withholdingKind: true },
       orderBy: { name: "asc" },
     }),
     getPreapprovalSettings(prisma),

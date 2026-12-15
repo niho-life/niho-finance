@@ -196,6 +196,7 @@ export function PayrollSettingsForm({
     weekdays: number[];
     retiredPaperOnly: boolean;
     residentTaxSpecialDue: boolean | null;
+    withholdingSpecialDue: boolean | null;
   };
   employees: EmployeeOption[];
   allowances: AllowanceSettings[];
@@ -206,6 +207,9 @@ export function PayrollSettingsForm({
   const [proration, setProration] = useState(settings.proration);
   const [weekdays, setWeekdays] = useState(settings.weekdays);
   const [retiredPaperOnly, setRetiredPaperOnly] = useState(settings.retiredPaperOnly);
+  const [withholdingSpecial, setWithholdingSpecial] = useState(
+    settings.withholdingSpecialDue ?? false,
+  );
   const [special, setSpecial] = useState(settings.residentTaxSpecialDue ?? false);
   const [error, setError] = useState<string | null>(null);
 
@@ -217,6 +221,7 @@ export function PayrollSettingsForm({
         weekdays,
         retiredPaperOnly,
         residentTaxSpecialDue: special,
+        withholdingSpecialDue: withholdingSpecial,
       });
       setError(result.ok ? null : result.error);
       if (result.ok) toast("給与の設定を保存しました");
@@ -269,6 +274,12 @@ export function PayrollSettingsForm({
           label="退職した人には PDF で渡す"
           checked={retiredPaperOnly}
           onChange={(event) => setRetiredPaperOnly(event.currentTarget.checked)}
+        />
+        <Checkbox
+          id={`${id}-withholding-special`}
+          label="源泉所得税の納期の特例の承認あり"
+          checked={withholdingSpecial}
+          onChange={(event) => setWithholdingSpecial(event.currentTarget.checked)}
         />
         <Checkbox
           id={`${id}-resident-special`}

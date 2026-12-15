@@ -213,6 +213,29 @@ describe.skipIf(!hasTestDatabase)("partner directory", () => {
     expect(csv).not.toContain(bank.accountNumber);
   });
 
+  it("round trips the Japanese tax category while accepting legacy CSV codes", async () => {
+    const db = testPrisma();
+    const tax = await db.taxCategory.findUniqueOrThrow({ where: { code: "purchase_10" } });
+    const vendor = await createPartner(
+      db,
+      {
+        name: "架空CSV税区分",
+        kind: "vendor",
+        defaultTaxCategoryCode: tax.code,
+      },
+      { actor },
+    );
+    const csv = new TextDecoder().decode(await exportPartnerCsv(db, vendor.name));
+    expect(csv).toContain("既定の税区分,");
+    expect(csv).toContain(tax.name);
+    expect(csv).not.toContain(tax.code);
+    const preview = await previewPartnerCsv(db, csv);
+    expect(preview.errors).toEqual([]);
+    const legacy = csv.replace("既定の税区分,", "既定の税区分コード,").replace(tax.name, tax.code);
+    const previous = await previewPartnerCsv(db, legacy);
+    expect(previous.errors).toEqual([]);
+  });
+
   it("previews new and changed rows and imports only accepted rows", async () => {
     const db = testPrisma();
     const existing = await createPartner(db, { name: "架空CSV既存", kind: "vendor" }, { actor });

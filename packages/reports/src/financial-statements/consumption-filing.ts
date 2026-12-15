@@ -11,15 +11,16 @@ import {
   TAX_RATE_KEYS,
   taxRateKeyOf,
   type CountedLine,
-  type TaxRateKey,
 } from "./consumption-tax";
+import { atLeastZero, roundDown, totalOf, zeroRates, type RateAmounts } from "./consumption-rates";
+import {
+  calculateSimplifiedConsumption,
+  consumptionSalesBasis,
+  countedFilingTaxLines,
+} from "./simplified-consumption";
 import { filingRow, type FilingRow, type FilingSection } from "./filing-rows";
 import { readFilingAmount } from "./corporate-filing";
-import {
-  DEEMED_PURCHASE_PERCENT,
-  SIMPLIFIED_TAX_CLASS_LABELS,
-  type SimplifiedTaxClass,
-} from "./settings";
+import { SIMPLIFIED_TAX_CLASS_LABELS, type SimplifiedTaxClass } from "./settings";
 import {
   previousFiscalYear,
   type FinancialStatementsFiscalYear,
@@ -32,10 +33,6 @@ const CALCULATED = "計算値";
 const RECORDED = "申告の入力";
 const RATE_NAME = { standard: "7.8%", reduced: "6.24%" };
 const COLUMN = { standard: "B", reduced: "A" };
-const CLASS_KEYS = [1, 2, 3, 4, 5, 6] as const;
-type RateAmounts = Record<TaxRateKey, bigint>;
-type ClassAmounts = Record<SimplifiedTaxClass, RateAmounts>;
-
 export interface ConsumptionClassOverride {
   entryNo: number;
   lineNo: number;
@@ -63,14 +60,6 @@ export interface ConsumptionFilingInputs {
 }
 
 type YearPeriod = Pick<FinancialStatementsFiscalYear, "startDate" | "endDate">;
-const zeroRates = (): RateAmounts => ({ standard: 0n, reduced: 0n });
-const totalOf = (values: RateAmounts) => values.standard + values.reduced;
-const roundDown = (amount: bigint, unit: bigint) => (amount / unit) * unit;
-const atLeastZero = (amount: bigint) => (amount > 0n ? amount : 0n);
-const nationalTax = (base: bigint, rate: TaxRateKey) =>
-  rate === "standard" ? (base * 78n) / 1_000n : (base * 624n) / 10_000n;
-const nationalPart = (gross: bigint, rate: TaxRateKey) =>
-  rate === "standard" ? (gross * 78n) / 1_100n : (gross * 624n) / 10_800n;
 
 function section(id: string, title: string, edition: string, rows: FilingRow[]): FilingSection {
   return { id, title, edition, url: FORMS_URL, rows };
@@ -153,101 +142,8 @@ function simplify(
   inputs: ConsumptionFilingInputs,
   fallback: SimplifiedTaxClass | null,
 ) {
-  const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase();
-  const byPartner = new Map(
-    inputs.byPartner?.map((rule) => [normalize(rule.match), rule.taxClass]),
-  );
-  const byItem = new Map(inputs.byItem?.map((rule) => [normalize(rule.match), rule.taxClass]));
-  const override = new Map(
-    inputs.overrides?.map((value) => [`${value.entryNo}/${value.lineNo}`, value.taxClass]),
-  );
-  const names = new Map(source.partners.map((partner) => [partner.id, partner.name]));
-  const classes = Object.fromEntries(CLASS_KEYS.map((key) => [key, zeroRates()])) as ClassAmounts;
-  const unclassified: { entryNo: number; lineNo: number; description: string }[] = [];
-  for (const item of lines) {
-    const rate = taxRateKeyOf(item.code);
-    if (item.direction !== "sales" || !rate) continue;
-    const original = item.entry.reversalOfId
-      ? source.entries.find((entry) => entry.id === item.entry.reversalOfId)
-      : undefined;
-    const entry = original ?? item.entry;
-    const key = `${entry.no}/${item.line.lineNo}`;
-    const detail = item.line.description ?? entry.description;
-    const partner = names.get(item.line.partnerId ?? "");
-    const taxClass =
-      override.get(key) ??
-      byItem.get(normalize(detail)) ??
-      byPartner.get(normalize(partner ?? "")) ??
-      inputs.classDefault ??
-      fallback;
-    if (taxClass === null) {
-      unclassified.push({ entryNo: entry.no, lineNo: item.line.lineNo, description: detail });
-      continue;
-    }
-    classes[taxClass][rate] += item.exclusive;
-  }
-  const amounts = CLASS_KEYS.map((key) => ({
-    key,
-    gross: totalOf(classes[key]),
-    deemed: BigInt(DEEMED_PURCHASE_PERCENT[key]),
-  }));
-  const total = amounts.reduce((sum, row) => sum + row.gross, 0n);
-  const netByRate = zeroRates();
-  for (const rate of TAX_RATE_KEYS) netByRate[rate] = atLeastZero(output[rate] - returnTax[rate]);
-
-  const unavailable =
-    unclassified.length > 0 ||
-    amounts.some((row) => TAX_RATE_KEYS.some((rate) => classes[row.key][rate] < 0n));
-  const candidates: { name: string; credit: RateAmounts }[] = [];
-  const makeCredit = (calculate: (rate: TaxRateKey) => bigint) => ({
-    standard: calculate("standard"),
-    reduced: calculate("reduced"),
-  });
-  const classTax = (key: SimplifiedTaxClass, rate: TaxRateKey) =>
-    nationalTax(classes[key][rate], rate);
-  if (!unavailable) {
-    candidates.push({
-      name: "20 原則計算",
-      credit: makeCredit((rate) => {
-        const denominator = amounts.reduce((sum, row) => sum + classTax(row.key, rate), 0n);
-        const weighted = amounts.reduce(
-          (sum, row) => sum + classTax(row.key, rate) * row.deemed,
-          0n,
-        );
-        return denominator > 0n ? (netByRate[rate] * weighted) / (denominator * 100n) : 0n;
-      }),
-    });
-    for (const row of amounts) {
-      if (row.gross > 0n && row.gross * 4n >= total * 3n) {
-        candidates.push({
-          name: `21 75%特例 第${row.key}種`,
-          credit: makeCredit((rate) => (netByRate[rate] * row.deemed) / 100n),
-        });
-      }
-    }
-    for (const [index, high] of amounts.entries()) {
-      for (const low of amounts.slice(index + 1)) {
-        if (high.gross <= 0n || low.gross <= 0n || (high.gross + low.gross) * 4n < total * 3n)
-          continue;
-        const field = 21 + (5 * index - (index * (index - 1)) / 2) + (low.key - high.key);
-        candidates.push({
-          name: `${field} 75%特例 第${high.key}・${low.key}種`,
-          credit: makeCredit((rate) => {
-            const denominator = amounts.reduce((sum, row) => sum + classTax(row.key, rate), 0n);
-            const larger = classTax(high.key, rate);
-            return denominator > 0n
-              ? (netByRate[rate] * (larger * high.deemed + (denominator - larger) * low.deemed)) /
-                  (denominator * 100n)
-              : 0n;
-          }),
-        });
-      }
-    }
-  }
-  const selected = candidates.reduce<(typeof candidates)[number] | null>(
-    (best, row) => (best === null || totalOf(row.credit) > totalOf(best.credit) ? row : best),
-    null,
-  );
+  const { classes, amounts, netByRate, candidates, selected, unclassified } =
+    calculateSimplifiedConsumption(source, lines, output, returnTax, inputs, fallback);
   const credits = selected?.credit ?? null;
   return {
     credits,
@@ -294,7 +190,7 @@ export function buildConsumptionFiling(
   const data = collectTaxYear(source, fiscalYearId);
   const year = data.fiscalYear;
   if (year.consumptionTax === "exempt") return null;
-  const summary = buildConsumptionTaxSummary(source, fiscalYearId, data);
+  const summary = buildConsumptionTaxSummary(source, fiscalYearId, data, inputs);
   const previous = previousFiscalYear(source, year);
   const interim = consumptionInterim(
     year,
@@ -302,16 +198,9 @@ export function buildConsumptionFiling(
     previous?.consumptionTax === "exempt" ? "0" : previousInputs?.finalNational,
     inputs.voluntaryInterim,
   );
-  // A cancellation and its opposite entry inside the same taxable period do not count as sales returns.
-  const inPeriod = new Set(data.collected.lines.map((row) => row.entry.id));
-  const canceled = new Set(
-    data.collected.lines.flatMap(({ entry }) =>
-      entry.reversalOfId && inPeriod.has(entry.reversalOfId) ? [entry.id, entry.reversalOfId] : [],
-    ),
-  );
-  const counted = data.collected.lines.filter(({ entry }) => !canceled.has(entry.id));
-  const gross = zeroRates();
-  const refunds = zeroRates();
+  const counted = countedFilingTaxLines(data.collected.lines);
+  const { gross, refunds, salesExcludingTax, base, output, returnTax } =
+    consumptionSalesBasis(counted);
   const purchaseTax = zeroRates();
   const purchaseGross = zeroRates();
   const transitionalTax = zeroRates();
@@ -334,21 +223,12 @@ export function buildConsumptionFiling(
       } else {
         purchaseGross[rate] += item.inclusive;
       }
-    } else if (item.inclusive >= 0n) gross[rate] += item.inclusive;
-    else refunds[rate] -= item.inclusive;
+    }
   }
-  const salesExcludingTax = zeroRates();
-  const base = zeroRates();
-  const output = zeroRates();
-  const returnTax = zeroRates();
   const inputTax = zeroRates();
   const transitionalInputTax = zeroRates();
   const ordinaryInputTax = zeroRates();
   for (const rate of TAX_RATE_KEYS) {
-    salesExcludingTax[rate] = (gross[rate] * 100n) / (rate === "standard" ? 110n : 108n);
-    base[rate] = roundDown(salesExcludingTax[rate], 1_000n);
-    output[rate] = nationalTax(base[rate], rate);
-    returnTax[rate] = nationalPart(refunds[rate], rate);
     inputTax[rate] = (purchaseTax[rate] * 78n) / 100n;
     transitionalInputTax[rate] = (transitionalTax[rate] * 78n) / 100n;
     ordinaryInputTax[rate] = inputTax[rate] - transitionalInputTax[rate];

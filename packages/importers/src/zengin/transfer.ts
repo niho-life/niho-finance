@@ -6,7 +6,9 @@ export type ZenginAccountType = "ordinary" | "checking" | "savings";
 
 export interface ZenginAccount {
   bankCode: string;
+  bankKana?: string;
   branchCode: string;
+  branchKana?: string;
   accountType: ZenginAccountType;
   accountNumber: string;
   holderKana: string;
@@ -37,9 +39,9 @@ function number(value: bigint, width: number): string {
   return amount.padStart(width, "0");
 }
 
-function name(value: string, width: number): string {
+function name(value: string, width: number, label = "口座名義"): string {
   if (!/^[0-9A-Z .()\-ｦ-ﾟ]+$/.test(value) || value.length > width) {
-    throw new RangeError(`口座名義は全銀形式の半角 ${width} 文字以内で入力してください`);
+    throw new RangeError(`${label}は全銀形式の半角 ${width} 文字以内で入力してください`);
   }
   return value.padEnd(width);
 }
@@ -47,9 +49,9 @@ function name(value: string, width: number): string {
 function bankFields(account: ZenginAccount): string {
   return (
     digits(account.bankCode, 4, "金融機関コード") +
-    " ".repeat(15) +
+    (account.bankKana ? name(account.bankKana, 15, "金融機関名") : " ".repeat(15)) +
     digits(account.branchCode, 3, "支店コード") +
-    " ".repeat(15)
+    (account.branchKana ? name(account.branchKana, 15, "支店名") : " ".repeat(15))
   );
 }
 
@@ -102,9 +104,7 @@ export function writeZenginTransfer(input: {
       name(recipient.holderKana, 30) +
       number(amount, 10) +
       "0" +
-      "0".repeat(20) +
-      "7" +
-      " ".repeat(8)
+      (kind === "general" ? "0".repeat(20) + "7" + " ".repeat(8) : " ".repeat(29))
     );
   });
   const trailer = "8" + number(BigInt(transfers.length), 6) + number(total, 12) + " ".repeat(101);

@@ -1,11 +1,18 @@
 "use client";
 
+import {
+  FEE_TREATMENT_LABELS,
+  FEE_WITHHOLDING_KINDS,
+  calculateFeeWithholding,
+  parseYenInput,
+} from "@niho-finance/ledger";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type ReactNode } from "react";
 import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
+import { formatAmountDisplay } from "@/lib/format";
 import { Sheet } from "@/components/ui/sheet";
 import { PreapprovalReminder } from "../preapprovals/reference";
 import { useToast } from "@/components/ui/toast";
@@ -98,7 +105,12 @@ export function PaymentInvoiceUpload({
   );
 }
 
-type Option = { id: string; name: string };
+type Option = {
+  id: string;
+  name: string;
+  isIndividual: boolean | null;
+  withholdingKind: string | null;
+};
 type Values = {
   partnerId: string;
   partnerName: string;
@@ -125,9 +137,16 @@ export function PaymentRequestEdit({
   today: string;
 }) {
   const key = useId();
-  const [amount, setAmount] = useState(values.amount);
   const router = useRouter();
   const toast = useToast();
+  const [partnerId, setPartnerId] = useState(values.partnerId);
+  const [amount, setAmount] = useState(values.amount);
+  const partner = partners.find((item) => item.id === partnerId);
+  const feeKind = partner?.isIndividual
+    ? FEE_WITHHOLDING_KINDS.find((kind) => kind === partner.withholdingKind)
+    : undefined;
+  const gross = parseYenInput(amount);
+  const withheld = feeKind && gross !== null ? calculateFeeWithholding(feeKind, gross) : null;
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState("");
   return (
@@ -159,7 +178,13 @@ export function PaymentRequestEdit({
             : null
         }
       >
-        <Select id={`${key}-partner`} name="partnerId" defaultValue={values.partnerId} required>
+        <Select
+          id={`${key}-partner`}
+          name="partnerId"
+          value={partnerId}
+          onChange={(event) => setPartnerId(event.currentTarget.value)}
+          required
+        >
           <option value="">支払先を選ぶ</option>
           {partners.map((item) => (
             <option key={item.id} value={item.id}>
@@ -168,6 +193,18 @@ export function PaymentRequestEdit({
           ))}
         </Select>
       </FormField>
+      {feeKind ? (
+        <dl className="grid grid-cols-2 gap-2 text-sm">
+          <dt>源泉徴収</dt>
+          <dd>{FEE_TREATMENT_LABELS[feeKind]}</dd>
+          {withheld !== null ? (
+            <>
+              <dt>源泉所得税（概算）</dt>
+              <dd>{formatAmountDisplay(withheld)} 円</dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
       <FormField label="内容" htmlFor={`${key}-description`} required>
         <Textarea
           id={`${key}-description`}
