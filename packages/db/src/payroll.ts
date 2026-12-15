@@ -99,6 +99,7 @@ import {
   type YearMonth,
 } from "@niho-finance/payroll";
 import type { CalendarItem, Employee, FiscalYear, PayrollRun, Prisma } from "./prisma";
+import { attendanceAdjustments } from "./attendance";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules, lockFiscalYearOn, type EntryRef } from "./entries";
@@ -1349,13 +1350,15 @@ function requestedTables(
 }
 
 async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
-  const [runs, bonusRuns, settings, allowances, officerAmounts] = await Promise.all([
+  const [runs, bonusRuns, settings, allowances, officerAmounts, attendance] = await Promise.all([
     loadRuns(db),
     loadBonusSummaries(db),
     getPayrollSettings(db),
     listPayrollAllowances(db),
     officerAmountsAt(db, data.payMonth),
+    db.attendanceSummary.findMany({ where: { payMonth: data.payMonth } }),
   ]);
+  const attendanceById = new Map(attendance.map((row) => [row.employeeId, row]));
   const allowanceDefaults = new Map(
     allowances.flatMap((allowance) =>
       allowance.employeeAllowances.map(
@@ -1438,23 +1441,51 @@ async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
       if (!(error instanceof RangeError)) throw error;
       throw new SettingsError(error.message);
     }
+    const paidAllowances = allowances.map(
+      ({
+        id,
+        name,
+        kind,
+        fixed,
+        taxable,
+        socialInsurance,
+        employmentInsurance,
+        attendanceTreatment,
+      }) => ({
+        id,
+        name,
+        kind,
+        fixed,
+        taxable,
+        socialInsurance,
+        employmentInsurance,
+        attendanceTreatment,
+        amount: entered.get(id) ?? allowanceDefaults.get(`${employee.id}:${id}`) ?? 0n,
+      }),
+    );
+    const summary = employee.kind === "employee" ? attendanceById.get(employee.id) : undefined;
+    let computed;
+    try {
+      computed = summary
+        ? attendanceAdjustments(data.payMonth, row.taxablePay, summary, paidAllowances, proration)
+        : null;
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new SettingsError(`${employee.name}: ${error.message}`, { field: `items.${index}` });
+    }
     const breakdown = payrollBreakdown(
       row.taxablePay,
       row.commuteAllowance,
-      allowances.map(
-        ({ id, name, kind, fixed, taxable, socialInsurance, employmentInsurance }) => ({
-          id,
-          name,
-          kind,
-          fixed,
-          taxable,
-          socialInsurance,
-          employmentInsurance,
-          amount: entered.get(id) ?? allowanceDefaults.get(`${employee.id}:${id}`) ?? 0n,
+      [
+        ...paidAllowances.map(({ attendanceTreatment, ...item }) => {
+          void attendanceTreatment;
+          return item;
         }),
-      ),
+        ...(computed?.adjustments ?? []),
+      ],
       proration,
     );
+    if (computed) breakdown.attendanceNotes = computed.detail;
     if (
       [
         breakdown.taxablePay,

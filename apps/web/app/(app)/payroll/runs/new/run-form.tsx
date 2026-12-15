@@ -1,7 +1,7 @@
 "use client";
 
 import type { PremiumTiming, ProrationMode } from "@niho-finance/payroll";
-import { parseYenInput } from "@niho-finance/ledger";
+import { formatYen, parseYenInput } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { Fragment, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { readAllowanceCsv } from "../../_lib/allowance-csv";
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
 import { amountKey } from "../../_lib/preview-key";
 import type { RunItemResultView, RunPreviewView } from "../../_lib/views";
+import { AttendanceImport } from "./attendance-import";
 import { confirmPayrollRunAction, previewPayrollRunAction } from "../../actions";
 
 /** One person's amounts as typed (the master data stays on the server). */
@@ -390,6 +391,26 @@ export function RunForm({
     }
   }
 
+  async function refreshAttendance(ids: (string | null)[]) {
+    if (timer.current) clearTimeout(timer.current);
+    const request = ++sequence.current;
+    setSubmitted(null);
+    const result = await previewPayrollRunAction(toInput(payMonth, draft));
+    if (request !== sequence.current) return;
+    setPreview({ key, result });
+    if (!result.ok) {
+      toast(`${ids.length} 人の勤怠を取り込みました。支給の入力を確認してください`);
+      return;
+    }
+    const matched = result.data.items.filter(
+      ({ employeeId, overtimePay }) => ids.includes(employeeId) && overtimePay !== "0",
+    );
+    const total = matched.reduce((sum, item) => sum + BigInt(item.overtimePay), 0n);
+    toast(
+      `${ids.length} 人分を取り込みました · 時間外等 ${matched.length} 人、計 ${formatYen(total)} 円`,
+    );
+  }
+
   function renderDetails(index: number, desktop = false) {
     const employee = employees[index];
     const item = draft.items[index];
@@ -469,6 +490,18 @@ export function RunForm({
             />
           </FormField>
         </div>
+        {result?.attendanceNotes.length ? (
+          <details className="rounded-lg border border-border p-3 text-sm">
+            <summary className="cursor-pointer font-bold">
+              時間外等 {formatYen(BigInt(result.overtimePay))} 円
+            </summary>
+            <ul className="mt-2 space-y-1 text-muted">
+              {result.attendanceNotes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         {allowances.length ? (
           <div className="grid min-w-0 gap-3 sm:grid-cols-3">
             {allowances.map((column) =>
@@ -575,7 +608,7 @@ export function RunForm({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <p className="text-sm text-muted">
-        計算中 <span aria-hidden="true">→</span> 確定
+        計算中 <span aria-hidden="true">→</span> 確定 <span aria-hidden="true">→</span> 公開
       </p>
       {view ? (
         <p className="border-b border-border pb-3 text-sm font-bold" aria-live="polite">
@@ -753,6 +786,9 @@ export function RunForm({
 
       <Section title="従業員ごとの支給">
         <div className="flex flex-wrap items-center gap-3">
+          {employees.some(({ kind }) => kind === "employee") ? (
+            <AttendanceImport month={payMonth} onImported={refreshAttendance} />
+          ) : null}
           {allowances.some(({ fixed }) => !fixed) ? (
             <details className="text-sm">
               <summary className="cursor-pointer font-bold">取り込む</summary>

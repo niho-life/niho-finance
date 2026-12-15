@@ -1032,7 +1032,7 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     "socialRemuneration",
     "fixedRemuneration",
   ] as const;
-  const data = record(value, path, [...amounts, "proration", "allowances"]);
+  const data = record(value, path, [...amounts, "proration", "allowances"], ["attendanceNotes"]);
   const prorationPath = child(path, "proration");
   const proration = record(data.proration, prorationPath, ["mode", "days", "total"]);
   const mode = PRORATION_MODES.find((entry) => entry === proration.mode);
@@ -1078,6 +1078,10 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     } satisfies PayrollBreakdown["allowances"][number];
   });
   const read = (key: (typeof amounts)[number]) => nonNegativeMoney(data[key], child(path, key));
+  const attendanceNotes = data.attendanceNotes;
+  if (attendanceNotes !== undefined && !Array.isArray(attendanceNotes))
+    fail(child(path, "attendanceNotes"), "is not an array");
+
   return {
     basePay: read("basePay"),
     commutePay: read("commutePay"),
@@ -1089,6 +1093,13 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     fixedRemuneration: read("fixedRemuneration"),
     proration: { mode, days, total },
     allowances,
+    ...(attendanceNotes
+      ? {
+          attendanceNotes: attendanceNotes.map((value, index) =>
+            text(value, child(child(path, "attendanceNotes"), index)),
+          ),
+        }
+      : {}),
   };
 }
 

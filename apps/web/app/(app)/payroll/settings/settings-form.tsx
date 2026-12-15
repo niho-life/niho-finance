@@ -15,6 +15,7 @@ type AllowanceSettings = {
   name: string;
   kind: "payment" | "deduction";
   fixed: boolean;
+  attendanceTreatment: string;
   taxable: boolean;
   socialInsurance: boolean;
   employmentInsurance: boolean;
@@ -47,6 +48,10 @@ function AllowanceForm({
       name: form.get("name"),
       kind: form.get("kind"),
       fixed: form.get("timing") === "fixed",
+      attendanceTreatment:
+        form.get("timing") === "fixed" && form.get("kind") === "payment"
+          ? form.get("attendanceTreatment")
+          : "none",
       taxable: form.has("taxable"),
       socialInsurance: form.has("socialInsurance"),
       employmentInsurance: form.has("employmentInsurance"),
@@ -111,6 +116,21 @@ function AllowanceForm({
               </Select>
             </FormField>
           </div>
+          <FormField
+            label="割増賃金での扱い"
+            htmlFor={`${id}-attendance`}
+            help="固定の支給項目に適用します"
+          >
+            <Select
+              id={`${id}-attendance`}
+              name="attendanceTreatment"
+              defaultValue={entry?.attendanceTreatment ?? "none"}
+            >
+              <option value="none">含めない</option>
+              <option value="basis">割増の基礎に含める</option>
+              <option value="fixed_overtime">固定残業代にする</option>
+            </Select>
+          </FormField>
           <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
             <legend className="mb-2 text-sm font-bold">計算の対象</legend>
             <Checkbox

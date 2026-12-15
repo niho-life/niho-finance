@@ -148,6 +148,8 @@ export interface RunItemResultView {
   basePay: string;
   proration: string | null;
   allowances: { id: string; name: string; amount: string; nonzero: boolean }[];
+  attendanceNotes: string[];
+  overtimePay: string;
 }
 
 function adjustmentText(amount: Money): string {
@@ -196,6 +198,10 @@ export function toItemResultView(item: PayrollRunItem, notes: string[]): RunItem
       proration && proration.days !== proration.total
         ? `日割り ${proration.days}/${proration.total} 日`
         : null,
+    attendanceNotes: breakdown?.attendanceNotes ?? [],
+    overtimePay: (
+      breakdown?.allowances.find(({ id }) => id === "attendance-overtime")?.amount ?? 0n
+    ).toString(),
     allowances: (breakdown?.allowances ?? []).map(({ id, name, kind, amount }) => ({
       id,
       name,

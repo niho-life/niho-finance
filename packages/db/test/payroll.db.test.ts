@@ -47,6 +47,8 @@ import {
   previewPayrollRun,
   regularPayRevisionDeadline,
   savePayrollAllowance,
+  previewAttendance,
+  saveAttendance,
   setEmployeeActive,
   SettingsError,
   updateEmployee,
@@ -707,6 +709,25 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
       await revokePayrollDelivery(prisma, source, { actor });
       await prisma.user.update({ where: { id: recipient.id }, data: { isActive: false } });
     }
+  });
+
+  it("maps a CSV employee alias, remembers it, and freezes attendance after confirmation", async () => {
+    const header =
+      "従業員,所定労働日数,出勤日数,欠勤日数,遅刻早退（時間）,時間外（時間）,法定休日（時間）,深夜（時間）,60時間超（時間）,月平均所定労働（時間）";
+    const csv = new TextEncoder().encode(header + "\r\n勤怠テスト,20,20,0,0,6:30,0,0,0,160\r\n");
+    const month = "2026-12";
+    expect((await previewAttendance(prisma, month, csv, {})).rows[0]?.errors).toContain(
+      "台帳の従業員を選んでください",
+    );
+    await saveAttendance(prisma, month, csv, { "0": employeeId }, { actor });
+    expect((await previewAttendance(prisma, month, csv, {})).rows[0]).toMatchObject({
+      employeeId,
+      attendance: { overtimeMinutes: 390 },
+      errors: [],
+    });
+    await expect(saveAttendance(prisma, run1.payMonth, csv, {}, { actor })).rejects.toThrow(
+      "確定した支給",
+    );
   });
 
   it("posts payments, completes the deadlines and keeps the balances in line", async () => {

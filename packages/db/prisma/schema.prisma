@@ -1626,6 +1626,8 @@ model Employee {
   officerRevisions OfficerPayRevision[]
 
   payrollDeliveries PayrollDelivery[]
+  attendance        AttendanceSummary[]
+  attendanceAliases AttendanceAlias[]
 
   @@map("employee")
 }
@@ -1786,11 +1788,41 @@ enum PayrollProrationMode {
   @@map("payroll_proration_mode")
 }
 
+model AttendanceSummary {
+  employeeId         String @map("employee_id")
+  payMonth           String @map("pay_month")
+  scheduledDays      Int    @map("scheduled_days")
+  attendedDays       Int    @map("attended_days")
+  absentDays         Int    @map("absent_days")
+  latenessMinutes    Int    @map("lateness_minutes")
+  overtimeMinutes    Int    @map("overtime_minutes")
+  holidayMinutes     Int    @map("holiday_minutes")
+  nightMinutes       Int    @map("night_minutes")
+  over60Minutes      Int    @map("over60_minutes")
+  averageWorkMinutes Int    @map("average_work_minutes")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([payMonth, employeeId])
+  @@index([employeeId])
+  @@map("attendance_summary")
+}
+
+model AttendanceAlias {
+  name       String   @id
+  employeeId String   @map("employee_id")
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@map("attendance_alias")
+}
+
 model Allowance {
   id                  String        @id
   name                String        @unique
   kind                AllowanceKind
   fixed               Boolean
+  attendanceTreatment String        @default("none") @map("attendance_treatment")
   taxable             Boolean
   socialInsurance     Boolean       @map("social_insurance")
   employmentInsurance Boolean       @map("employment_insurance")
@@ -1823,17 +1855,17 @@ enum PayrollDeliveryKind {
 }
 
 model PayrollDelivery {
-  id           String              @id
-  kind         PayrollDeliveryKind
-  sourceId     String              @map("source_id")
-  employeeId   String              @map("employee_id")
-  title        String
-  electronic   Boolean
-  availableAt  DateTime            @map("available_at") @db.Timestamptz(6)
-  revokedAt    DateTime?           @map("revoked_at") @db.Timestamptz(6)
-  seenAt       DateTime?           @map("seen_at") @db.Timestamptz(6)
-  handedAt     DateTime?           @map("handed_at") @db.Timestamptz(6)
-  queuedAt     DateTime?           @map("queued_at") @db.Timestamptz(6)
+  id          String              @id
+  kind        PayrollDeliveryKind
+  sourceId    String              @map("source_id")
+  employeeId  String              @map("employee_id")
+  title       String
+  electronic  Boolean
+  availableAt DateTime            @map("available_at") @db.Timestamptz(6)
+  revokedAt   DateTime?           @map("revoked_at") @db.Timestamptz(6)
+  seenAt      DateTime?           @map("seen_at") @db.Timestamptz(6)
+  handedAt    DateTime?           @map("handed_at") @db.Timestamptz(6)
+  queuedAt    DateTime?           @map("queued_at") @db.Timestamptz(6)
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 

@@ -21,7 +21,9 @@ const INITIAL_SETTINGS: PayrollSettingsValues = {
 
 export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues> {
   const row = await db.payrollSettings.findUnique({ where: { id: 1 } });
-  return row ? { proration: row.proration, weekdays: row.weekdays, retiredPaperOnly: row.retiredPaperOnly } : INITIAL_SETTINGS;
+  return row
+    ? { proration: row.proration, weekdays: row.weekdays, retiredPaperOnly: row.retiredPaperOnly }
+    : INITIAL_SETTINGS;
 }
 
 export async function listPayrollAllowances(db: Db, includeInactive = false) {
@@ -65,6 +67,7 @@ const allowanceSchema = z.object({
   name: requiredText("項目名", 60),
   kind: z.enum(["payment", "deduction"]),
   fixed: z.boolean(),
+  attendanceTreatment: z.enum(["none", "basis", "fixed_overtime"]).optional(),
   taxable: z.boolean(),
   socialInsurance: z.boolean(),
   employmentInsurance: z.boolean(),
@@ -81,6 +84,13 @@ const allowanceSchema = z.object({
 
 export async function savePayrollAllowance(db: Db, input: unknown, { actor }: ActorOptions) {
   const { id, employeeAllowances, ...data } = allowanceSchema.parse(input);
+  if (
+    data.attendanceTreatment &&
+    data.attendanceTreatment !== "none" &&
+    (!data.fixed || data.kind !== "payment")
+  ) {
+    throw new SettingsError("割増の基礎と固定残業代は固定の支給項目で設定してください");
+  }
   if (new Set(employeeAllowances.map((row) => row.employeeId)).size !== employeeAllowances.length) {
     throw new SettingsError("同じ従業員に複数の既定額が入力されています");
   }
