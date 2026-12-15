@@ -74,6 +74,7 @@ export {
   READING_ISSUE_CODES,
   READING_TAX_TOLERANCE,
   READING_TOTAL_LIMIT,
+  isBlockingReadingIssue,
   validateReading,
   type ReadingIssue,
   type ReadingIssueCode,

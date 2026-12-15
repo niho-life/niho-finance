@@ -209,11 +209,19 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
       .map(({ document }) => document) ?? [];
   const awaitingOriginal = Boolean(email?.needsOriginal && !attachments.length);
   const problem = correspondence ? expenseEvidenceProblem(correspondence) : null;
+  const canManuallyRecordEmail =
+    email?.readAsMessage &&
+    !attachments.length &&
+    proposal?.status !== "proposed" &&
+    readingState !== "queued" &&
+    readingState !== "reading";
+  const manualEmailKind = detail.kind === "receipt" || detail.kind === "invoice_in";
   const canRecordEmail =
     !problem &&
     (!email ||
       (email.readAsMessage
-        ? correspondence?.expenseDecision === true ||
+        ? (canManuallyRecordEmail && manualEmailKind) ||
+          correspondence?.expenseDecision === true ||
           readingState === "saved" ||
           readingState === "proposed"
         : !awaitingOriginal && attachments.length === 0));
@@ -316,8 +324,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   const hasEntry = detail.links.some((link) => link.kind === "journal_entry");
   const complex =
     proposal?.issues.some(
-      ({ code }) =>
-        code === "duplicate" || code === "rates_sum" || code === "rate_tax" || code === "currency",
+      ({ code }) => code === "duplicate" || code === "rates_sum" || code === "currency",
     ) || (proposal?.rates.length ?? 0) > 1;
   const partnerName = draft.partner.kind === "none" ? null : draft.partner.name;
   const partnerId = draft.partner.kind === "registered" ? draft.partner.id : null;
@@ -438,6 +445,19 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
               awaiting={awaitingOriginal}
               skipped={email.skippedAttachments}
               attachments={attachments}
+              separateAvailable={
+                email.readAsMessage &&
+                attachments.length > 0 &&
+                detail.status === "inbox" &&
+                !detail.links.length &&
+                !hasPayable &&
+                !correspondence?.parent &&
+                !correspondence?.followUps.length &&
+                proposal?.status !== "proposed" &&
+                readingState !== "queued" &&
+                readingState !== "reading"
+              }
+              showManualHint={Boolean(canManuallyRecordEmail && !manualEmailKind && !problem)}
               senderDomain={email.senderDomain}
               linkDomains={email.linkDomains}
               due={originalDue ? formatDate(originalDue) : null}

@@ -64,6 +64,14 @@ function numberCondition(document: SearchEvidence): Prisma.DocumentWhereInput[] 
   return conditions;
 }
 
+function evidenceReading(extraction: Prisma.JsonValue) {
+  const rawReading =
+    extraction && typeof extraction === "object" && !Array.isArray(extraction)
+      ? extraction.reading
+      : undefined;
+  return fromStoredReading(rawReading);
+}
+
 const candidateSelect = {
   id: true,
   amount: true,
@@ -75,6 +83,8 @@ const candidateSelect = {
   kind: true,
   payableEntryId: true,
 } satisfies Prisma.DocumentSelect;
+
+const numberCandidateSelect = { ...candidateSelect, extraction: true };
 
 const possibleRoots: Prisma.DocumentWhereInput = {
   OR: [{ evidenceDisposition: null }, { evidenceDisposition: "reminder" }],
@@ -94,7 +104,7 @@ export async function findSameEvidence(tx: Db, document: SearchEvidence) {
     },
     orderBy: [{ uploadedAt: "asc" }, { id: "asc" }],
     take: 100,
-    select: { ...candidateSelect, relatedEvidence: { select: candidateSelect } },
+    select: { ...numberCandidateSelect, relatedEvidence: { select: numberCandidateSelect } },
   });
   const roots = new Map<
     string,
@@ -110,7 +120,13 @@ export async function findSameEvidence(tx: Db, document: SearchEvidence) {
     )
       roots.set(root.id, root);
   }
-  return [...roots.values()];
+  return [...roots.values()].map(({ extraction, ...row }) => {
+    const reading = evidenceReading(extraction);
+    return {
+      ...row,
+      amount: row.amount ?? (reading?.currency === "JPY" ? reading.totalAmount : null),
+    };
+  });
 }
 
 export async function copyRecordedEvidenceLinks(tx: Tx, from: string, to: string, actor: string) {
@@ -144,7 +160,13 @@ export async function copyRecordedEvidenceLinks(tx: Tx, from: string, to: string
   }
 }
 
-export async function relateEvidence(tx: Tx, rootId: string, relatedId: string, actor: string) {
+export async function relateEvidence(
+  tx: Tx,
+  rootId: string,
+  relatedId: string,
+  actor: string,
+  paidByReceipt = false,
+) {
   if (rootId === relatedId) return;
   await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${rootId} FOR UPDATE`;
   const root = await tx.document.findUnique({
@@ -166,6 +188,23 @@ export async function relateEvidence(tx: Tx, rootId: string, relatedId: string, 
     action: "document.related_evidence",
     after: { documentId: rootId },
   });
+  if (paidByReceipt) {
+    const changed = await tx.document.updateMany({
+      where: { id: rootId, status: "inbox", kind: "invoice_in", payableEntryId: null },
+      data: { kind: "receipt" },
+    });
+    if (changed.count) {
+      await appendAuditLog(tx, {
+        actor,
+        entity: "document",
+        entityId: rootId,
+        action: "document.update",
+        before: { kind: "invoice_in" },
+        after: { kind: "receipt" },
+        reason: "同じ取引の領収書を確認",
+      });
+    }
+  }
   await copyRecordedEvidenceLinks(tx, rootId, relatedId, actor);
   const attachments = await tx.documentEmailAttachment.findMany({
     where: { emailId: relatedId, document: { status: { not: "voided" } } },
@@ -221,12 +260,7 @@ export async function loadEvidenceCorrespondence(db: Db, id: string) {
     (row.evidenceDisposition === null ||
       row.evidenceDisposition === "reminder" ||
       row.evidenceDisposition === "number_conflict");
-  const extraction = row.extraction;
-  const rawReading =
-    extraction && typeof extraction === "object" && !Array.isArray(extraction)
-      ? extraction.reading
-      : undefined;
-  const reading = fromStoredReading(rawReading);
+  const reading = evidenceReading(row.extraction);
   return {
     recipientName: reading?.recipientName ?? null,
     evidenceDisposition: row.evidenceDisposition,
@@ -257,7 +291,10 @@ export async function confirmEvidenceCorrespondence(
     ) {
       throw new SettingsError("証憑の候補が変わりました。画面を読み込み直して確認してください");
     }
-    await relateEvidence(tx, rootId, id, actor);
+    const paidByReceipt =
+      row.evidenceDisposition !== "reminder" &&
+      (row.kind === "receipt" || evidenceReading(row.extraction)?.documentType === "receipt");
+    await relateEvidence(tx, rootId, id, actor, paidByReceipt);
   });
 }
 

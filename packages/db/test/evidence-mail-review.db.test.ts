@@ -14,7 +14,7 @@ import {
   toDbDate,
 } from "../src";
 import { lockAvailableEvidence } from "../src/entries";
-import { attachEmailDocument } from "../src/document-email";
+import { attachEmailDocument, separateEmailAttachments } from "../src/document-email";
 import type { Tx } from "../src/transaction";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
@@ -115,6 +115,44 @@ function fixture(run: (tx: Tx) => Promise<void>) {
 }
 
 describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () => {
+  it("keeps the original mail when its attachments are released for manual recording", () =>
+    fixture(async (tx) => {
+      const mail = await document(tx);
+      const file = await document(tx, { email: false });
+      await attachEmailDocument(tx, mail, file, actor);
+      await expect(lockAvailableEvidence(tx, file)).rejects.toThrow("代表の証憑");
+
+      await separateEmailAttachments(tx, mail, actor);
+      await separateEmailAttachments(tx, mail, actor);
+      await expect(lockAvailableEvidence(tx, file)).resolves.toBeUndefined();
+      expect(await tx.documentEmail.findUnique({ where: { documentId: mail } })).toMatchObject({
+        readAsMessage: false,
+      });
+      expect(
+        await tx.documentEmailAttachment.count({ where: { emailId: mail, documentId: file } }),
+      ).toBe(1);
+      expect(
+        await tx.auditLog.count({
+          where: { entityId: mail, action: "document.email_attachments_separated" },
+        }),
+      ).toBe(1);
+    }));
+
+  it("checks a stored reading amount even before the PDF fields are saved", () =>
+    fixture(async (tx) => {
+      const pdf = await document(tx, { email: false });
+      await record(tx, pdf, { ...invoice, documentNumber: "PDF-050" });
+      expect(await tx.document.findUnique({ where: { id: pdf } })).toMatchObject({ amount: null });
+
+      const mail = await document(tx);
+      await record(tx, mail, { ...receipt, referencedNumber: "PDF-050", totalAmount: 2_200 });
+      expect(await loadEvidenceCorrespondence(tx, mail)).toMatchObject({
+        evidenceDisposition: "number_conflict",
+        parent: null,
+        candidates: [expect.objectContaining({ id: pdf, amount: 1100n })],
+      });
+    }));
+
   it("reads body fields without accessing links and keeps a recorded transaction on original wait", () =>
     fixture(async (tx) => {
       const mail = await document(tx, {
@@ -228,6 +266,13 @@ describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () =>
       expect(result?.candidates.map(({ id }) => id)).toContain(old);
       await confirmEvidenceCorrespondence(tx, noNumber, old, actor);
       expect((await loadEvidenceCorrespondence(tx, noNumber))?.parent?.id).toBe(old);
+      expect(await tx.document.findUnique({ where: { id: old } })).toMatchObject({
+        kind: "receipt",
+      });
+      expect(
+        (await loadActionCenter(tx, today)).items.find(({ documentId }) => documentId === old)
+          ?.label,
+      ).not.toBe("未払として登録");
       const agentBill = await document(tx);
       await record(tx, agentBill, {
         ...invoice,

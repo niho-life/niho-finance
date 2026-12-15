@@ -738,7 +738,9 @@ export {
   API_USAGE_SERVICES,
   applyDocumentReading,
   buildReadingProposal,
+  loadReadingProposals,
   countUnreadInboxDocuments,
+  documentsShareRecordedTransaction,
   findReadingDuplicates,
   getDocumentReading,
   listUnreadInboxDocuments,
@@ -755,6 +757,7 @@ export {
   type ApiUsageService,
   type ApiUsageSummary,
   type DocumentExtraction,
+  type DocumentTransactionLink,
   type DocumentReadingDeps,
   type DocumentReadingRecord,
   type DocumentReadingResult,
@@ -871,7 +874,11 @@ export {
   postSimpleEntryWithDocument,
   postStatementWithDocument,
 } from "./document-expenses";
-export { attachEmailDocument, documentEmailDetails } from "./document-email";
+export {
+  attachEmailDocument,
+  documentEmailDetails,
+  separateEmailAttachments,
+} from "./document-email";
 
 export {
   ACTION_CATEGORY_LABELS,

@@ -30,7 +30,7 @@ export function EvidenceReview({
   const [error, setError] = useState("");
   const [linked, setLinked] = useState<string[]>([]);
 
-  function link(id: string) {
+  function link(id: string, record: boolean) {
     startTransition(async () => {
       setError("");
       const result = await linkDocumentAction({
@@ -44,6 +44,10 @@ export function EvidenceReview({
       }
       setLinked((current) => [...current, id]);
       toast("証憑を明細に紐づけました");
+      if (record) {
+        router.push(`/statements?status=pending&item=${encodeURIComponent(row.id)}&record=1`);
+        return;
+      }
       router.refresh();
     });
   }
@@ -82,7 +86,12 @@ export function EvidenceReview({
               {candidate.title ?? "証憑"}
             </Link>
             <p className="my-1 text-[13px] text-muted">
-              {formatDate(candidate.date)} · {signedAmount(candidate.amount)} 円
+              {formatDate(candidate.date)} ·{" "}
+              {candidate.amount !== null
+                ? `${signedAmount(candidate.amount)} 円`
+                : candidate.foreignAmount
+                  ? `${candidate.foreignAmount.currency} ${candidate.foreignAmount.amount}`
+                  : "金額未確定"}
               {candidate.partner ? ` · ${candidate.partner}` : " · 取引先未設定"}
             </p>
             <p className="mb-2 text-[12px] text-muted">
@@ -92,9 +101,13 @@ export function EvidenceReview({
             <Button
               size="sm"
               disabled={pending || linked.includes(candidate.id)}
-              onClick={() => link(candidate.id)}
+              onClick={() => link(candidate.id, !!candidate.foreignAmount)}
             >
-              {linked.includes(candidate.id) ? "紐づけ済み" : "この証憑を紐づける"}
+              {linked.includes(candidate.id)
+                ? "紐づけ済み"
+                : candidate.foreignAmount
+                  ? "紐づけて明細を記録"
+                  : "この証憑を紐づける"}
             </Button>
           </li>
         ))}

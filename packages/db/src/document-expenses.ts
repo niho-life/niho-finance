@@ -1,4 +1,4 @@
-import { daysBetween, isCalendarDate } from "@niho-finance/ledger";
+import { daysBetween, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
@@ -17,7 +17,21 @@ type EvidencePartner =
   | { kind: "candidate"; name: string }
   | { kind: "none" };
 
-export function expenseEvidenceDetails(detail: DocumentDetail, proposal: ReadingProposal | null) {
+export interface ExpenseEvidenceSource {
+  txnDate: CalendarDate | null;
+  amount: bigint | null;
+  partnerId: string | null;
+  partnerName: string | null;
+  displayPartnerName: string | null;
+  invoiceRegistrationNumber: string | null;
+  note: string | null;
+}
+
+/** Saved values first, then safe reading proposals. Pure and never writes the document. */
+export function expenseEvidenceDetails(
+  detail: ExpenseEvidenceSource,
+  proposal: ReadingProposal | null,
+) {
   const accepted = (
     field: "txnDate" | "amount" | "partner" | "note" | "invoiceRegistrationNumber",
   ) =>
@@ -202,11 +216,7 @@ export async function postStatementWithDocument(
     }
     if (
       proposal?.issues.some(
-        ({ code }) =>
-          code === "duplicate" ||
-          code === "rates_sum" ||
-          code === "rate_tax" ||
-          code === "currency",
+        ({ code }) => code === "duplicate" || code === "rates_sum" || code === "currency",
       ) ||
       (proposal?.rates.length ?? 0) > 1
     ) {

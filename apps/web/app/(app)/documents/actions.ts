@@ -3,6 +3,7 @@
 import {
   attachEmailDocument,
   confirmEvidenceCorrespondence,
+  separateEmailAttachments,
   setExpenseEvidenceDecision,
   getPrismaClient,
   linkDocument,
@@ -122,6 +123,12 @@ export async function attachEmailDocumentAction(
     async () => attachEmailDocument(prisma(), parseId(emailId), parseId(documentId), await actor()),
     nothing,
   );
+}
+
+export async function separateEmailAttachmentsAction(id: string): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(async () => separateEmailAttachments(prisma(), parseId(id), await actor()), nothing);
 }
 
 export async function setExpenseEvidenceDecisionAction(

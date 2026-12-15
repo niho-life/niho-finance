@@ -8,6 +8,7 @@ import {
 import type { Db } from "./audit";
 import { DEADLINE_WINDOW_DAYS, isPayrollCalendarItem } from "./calendar";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
+import { expenseEvidenceDetails } from "./document-expenses";
 import { ACTION_EVIDENCE_WHERE } from "./documents";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { expenseEvidenceProblem } from "./evidence-review";
@@ -15,7 +16,12 @@ import { listExpenseWaits } from "./expense-waits";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listDuePayables } from "./payables";
-import { loadReadingStates, parseDocumentExtraction, type ReadingState } from "./reading";
+import {
+  loadReadingProposals,
+  loadReadingStates,
+  parseDocumentExtraction,
+  type ReadingState,
+} from "./reading";
 import { listDueRecurringInvoices } from "./recurring-invoices";
 import { listDueRecurringOccurrences } from "./recurring-post";
 import { listStatementDeposits, matchesDepositPartner } from "./statement-deposits";
@@ -54,6 +60,10 @@ export interface ActionItem {
   status: string;
   tone?: "ok" | "warn" | "danger";
   amount?: bigint | null;
+  /** Precise display-only amount read from a non-JPY document. */
+  foreignAmount?: { currency: string; amount: string } | null;
+  /** Unsaved values shown with the proposal treatment. */
+  estimated?: { date?: boolean; amount?: boolean; partner?: boolean };
   label: string;
   href?: string;
   statementId?: string;
@@ -70,12 +80,15 @@ interface NamedAmount {
   date: CalendarDate | null;
   amount: bigint | null;
   partner: string | null;
+  walletKind?: string;
+  foreignAmount?: { currency: string; amount: string } | null;
 }
 
 interface EvidenceCandidate {
   id: string;
   date: CalendarDate;
-  amount: bigint;
+  amount: bigint | null;
+  foreignAmount?: { currency: string; amount: string } | null;
   title: string | null;
   partner: string | null;
   samePartner: boolean;
@@ -92,8 +105,11 @@ export function matchActionEvidence<T extends NamedAmount & { title: string | nu
   documents: readonly T[],
 ) {
   const amounts = new Map<bigint, T[]>();
+  const foreign = new Set<string>();
   for (const document of documents) {
-    if (document.amount === null || document.amount <= 0n || !document.date) continue;
+    if (!document.date) continue;
+    if (document.foreignAmount) foreign.add(document.id);
+    if (document.amount === null || document.amount <= 0n) continue;
     const bucket = amounts.get(document.amount) ?? [];
     bucket.push(document);
     amounts.set(document.amount, bucket);
@@ -105,18 +121,25 @@ export function matchActionEvidence<T extends NamedAmount & { title: string | nu
     if (line.amount === null || line.amount === 0n || !date) continue;
     const amount = line.amount < 0n ? -line.amount : line.amount;
     const name = normalizedPartner(line.partner);
-    const matches = (amounts.get(amount) ?? [])
+    const possible = [
+      ...(amounts.get(amount) ?? []),
+      ...(line.amount < 0n && line.walletKind === "card"
+        ? documents.filter((document) => foreign.has(document.id))
+        : []),
+    ];
+    const matches = [...new Map(possible.map((document) => [document.id, document])).values()]
       .flatMap((document) => {
         if (!document.date) return [];
         const days = Math.abs(daysBetween(date, document.date));
         if (days > 7) return [];
-        if (days <= 3)
+        if (days <= 3 && !foreign.has(document.id))
           linksPerDocument.set(document.id, (linksPerDocument.get(document.id) ?? 0) + 1);
         return [
           {
             id: document.id,
             date: document.date,
-            amount,
+            amount: document.amount,
+            ...(document.foreignAmount ? { foreignAmount: document.foreignAmount } : {}),
             title: document.title,
             partner: document.partner,
             samePartner: name !== "" && name === normalizedPartner(document.partner),
@@ -135,7 +158,7 @@ export function matchActionEvidence<T extends NamedAmount & { title: string | nu
   }
   const pairs = new Map<string, EvidenceCandidate>();
   for (const [line, options] of candidates) {
-    const regular = options.filter((option) => option.days <= 3);
+    const regular = options.filter((option) => option.days <= 3 && !option.foreignAmount);
     const only = regular[0];
     if (regular.length === 1 && only && linksPerDocument.get(only.id) === 1) pairs.set(line, only);
   }
@@ -193,7 +216,7 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
         descriptionRaw: true,
         counterpartyRaw: true,
         walletId: true,
-        wallet: { select: { name: true } },
+        wallet: { select: { name: true, kind: true } },
         _count: {
           select: { documentLinks: { where: { document: { status: { not: "voided" } } } } },
         },
@@ -295,6 +318,41 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
     db,
     documents.map((document) => document.id),
   );
+  const proposals = await loadReadingProposals(
+    db,
+    documents.map((document) => document.id),
+  );
+  const evidence = new Map(
+    documents.map((document) => {
+      const proposal = proposals.get(document.id) ?? null;
+      const savedDate = fromDbDateOrNull(document.txnDate);
+      const savedPartner = document.partner?.name ?? document.partnerName;
+      const draft = expenseEvidenceDetails(
+        {
+          txnDate: savedDate,
+          amount: document.amount,
+          partnerId: null,
+          partnerName: document.partnerName,
+          displayPartnerName: savedPartner,
+          invoiceRegistrationNumber: null,
+          note: document.note,
+        },
+        proposal,
+      );
+      return [
+        document.id,
+        {
+          draft,
+          foreignAmount: proposal?.foreignAmount ?? null,
+          estimated: {
+            date: savedDate === null && draft.date !== undefined,
+            amount: document.amount === null && draft.amount !== undefined,
+            partner: savedPartner === null && draft.partner.kind !== "none",
+          },
+        },
+      ] as const;
+    }),
+  );
 
   const invoiceTargets = invoices.filter((invoice) => (invoice.balance ?? 0n) > 0n);
   const matchedDeposits = new Map(
@@ -329,6 +387,7 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
         ...line,
         date: fromDbDate(line.txnDate),
         partner: line.counterpartyRaw,
+        walletKind: line.wallet.kind,
       })),
     documents
       .filter(
@@ -341,13 +400,18 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
             states.get(doc.id) ?? "",
           ),
       )
-      .map((doc) => ({
-        id: doc.id,
-        date: fromDbDateOrNull(doc.txnDate),
-        amount: doc.amount,
-        title: doc.originalName,
-        partner: doc.partner?.name ?? doc.partnerName,
-      })),
+      .map((doc) => {
+        const read = evidence.get(doc.id);
+        const partner = read?.draft.partner;
+        return {
+          id: doc.id,
+          date: read?.draft.date ?? null,
+          amount: read?.draft.amount ?? null,
+          title: doc.originalName,
+          partner: !partner || partner.kind === "none" ? null : partner.name,
+          foreignAmount: read?.foreignAmount ?? null,
+        };
+      }),
   );
   const pairedDocuments = new Set([...pairs.values()].map((pair) => pair.id));
   const candidateDocuments = new Set(
@@ -398,23 +462,29 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
   for (const document of documents) {
     if (pairedDocuments.has(document.id)) continue;
     const state = states.get(document.id);
-    const date = fromDbDateOrNull(document.txnDate);
+    const reading = evidence.get(document.id);
+    const date = reading?.draft.date ?? fromDbDateOrNull(document.txnDate);
+    const amount = reading?.draft.amount ?? document.amount;
+    const partner =
+      reading?.draft.partner.kind && reading.draft.partner.kind !== "none"
+        ? reading.draft.partner.name
+        : (document.partner?.name ?? document.partnerName);
     const receive = document.kind === "invoice_in";
     const expenseProblem = expenseEvidenceProblem(document);
-    const reading = parseDocumentExtraction(document.extraction)?.reading;
     const ready = state === "proposed" || state === "saved";
+    const needsInput = !date || amount === null || !partner;
     const canSetPayable =
       receive &&
+      !reading?.foreignAmount &&
       document.status === "inbox" &&
       !expenseProblem &&
       (!document.emailReception?.needsOriginal ||
         (document.emailReception.readAsMessage && ready)) &&
       (!document.emailReception?.readAsMessage || ready) &&
       document.payableEntry?.status !== "posted" &&
+      !needsInput &&
       state !== "failed" &&
       state !== "needs_review";
-    const needsInput =
-      !date || document.amount === null || !(document.partner || document.partnerName);
     const isReading = state === "queued" || state === "reading";
     items.push({
       key: `document:${document.id}`,
@@ -426,7 +496,7 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
         document.emailReception?.subject ||
         document.originalName ||
         DOCUMENT_KIND_LABELS[document.kind],
-      partner: document.partner?.name ?? document.partnerName,
+      partner,
       detail: document.emailReception ? "メールで受信" : null,
       status:
         expenseProblem ??
@@ -439,12 +509,16 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
               : "未紐づけ"),
       ...(expenseProblem || state === "failed" || state === "needs_review" ? { tone: "warn" } : {}),
       ...(receive
-        ? { dueDate: fromDbDateOrNull(document.payableDueDate) ?? reading?.dueDate ?? null }
+        ? {
+            dueDate:
+              fromDbDateOrNull(document.payableDueDate) ??
+              parseDocumentExtraction(document.extraction)?.reading?.dueDate ??
+              null,
+          }
         : {}),
-      amount:
-        document.amount !== null && (receive || document.kind === "receipt")
-          ? -document.amount
-          : document.amount,
+      amount: amount !== null && (receive || document.kind === "receipt") ? -amount : amount,
+      foreignAmount: reading?.foreignAmount ?? null,
+      estimated: reading?.estimated,
       label: expenseProblem
         ? "証憑を確認"
         : canSetPayable
@@ -462,6 +536,7 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
         document.kind === "receipt" &&
         !expenseProblem &&
         (!document.emailReception?.readAsMessage || ready) &&
+        !reading?.foreignAmount &&
         document.status === "inbox" &&
         (!needsInput || state === "proposed") &&
         !candidateDocuments.has(document.id) &&

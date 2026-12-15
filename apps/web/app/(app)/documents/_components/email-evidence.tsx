@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { separateEmailAttachmentsAction } from "../actions";
 import { Uploader } from "./uploader";
 
 export function EmailForwarding({ address }: { address: string }) {
@@ -35,6 +37,8 @@ export function EmailEvidenceAttachments({
   linkDomains,
   due,
   attachments,
+  separateAvailable,
+  showManualHint,
 }: {
   id: string;
   awaiting: boolean;
@@ -43,7 +47,22 @@ export function EmailEvidenceAttachments({
   linkDomains?: string[];
   due?: string | null;
   attachments: { id: string; originalName: string | null }[];
+  separateAvailable: boolean;
+  showManualHint: boolean;
 }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  function separate() {
+    setError(null);
+    startTransition(async () => {
+      const result = await separateEmailAttachmentsAction(id);
+      if (result.ok) router.refresh();
+      else setError(result.error);
+    });
+  }
+
   return (
     <section className="grid gap-2" aria-label="メールの証憑">
       {awaiting ? (
@@ -83,6 +102,27 @@ export function EmailEvidenceAttachments({
             </li>
           ))}
         </ul>
+      ) : null}
+      {separateAvailable ? (
+        <Button
+          className="w-fit"
+          size="sm"
+          variant="secondary"
+          disabled={pending}
+          onClick={separate}
+        >
+          添付ごとに記録する
+        </Button>
+      ) : null}
+      {showManualHint ? (
+        <p className="text-[13px] text-muted">
+          本文を確認し、項目の「種別」で領収書か受領した請求書を選ぶと取引を記録できます。
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-[13px] text-warn">
+          {error}
+        </p>
       ) : null}
       <Uploader emailOriginalId={id} compact />
     </section>

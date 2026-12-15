@@ -1,6 +1,7 @@
 import { appendAuditLog, type Db } from "./audit";
 import { copyRecordedEvidenceLinks } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
+import { parseDocumentExtraction } from "./reading";
 import { runInTransaction } from "./transaction";
 
 export async function attachEmailDocument(
@@ -56,6 +57,65 @@ export async function attachEmailDocument(
         actor,
       );
     }
+  });
+}
+
+/** Keep the original mail while making each of its attachments available for manual recording. */
+export async function separateEmailAttachments(db: Db, id: string, actor: string) {
+  return runInTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${id} FOR UPDATE`;
+    const mail = await tx.documentEmail.findUnique({
+      where: { documentId: id },
+      select: {
+        readAsMessage: true,
+        needsOriginal: true,
+        attachments: {
+          where: { document: { status: { not: "voided" } } },
+          select: { documentId: true },
+          take: 1,
+        },
+        document: {
+          select: {
+            status: true,
+            relatedEvidenceId: true,
+            payableEntryId: true,
+            readLeaseUntil: true,
+            extraction: true,
+            _count: { select: { links: true, evidenceFollowUps: true } },
+          },
+        },
+      },
+    });
+    if (!mail || mail.document.status !== "inbox" || !mail.attachments.length) {
+      throw new SettingsError("未登録のメールと有効な添付を選んでください");
+    }
+    if (!mail.readAsMessage) return;
+    const { document } = mail;
+    if (
+      document.relatedEvidenceId ||
+      document.payableEntryId ||
+      document._count.links ||
+      document._count.evidenceFollowUps ||
+      (document.readLeaseUntil && document.readLeaseUntil.getTime() > Date.now()) ||
+      parseDocumentExtraction(document.extraction)?.status === "proposed"
+    ) {
+      throw new SettingsError(
+        "メールの読み取りや紐づけの状態が変わりました。画面を読み込み直してください",
+      );
+    }
+    await tx.documentEmail.update({
+      where: { documentId: id },
+      data: { readAsMessage: false, needsOriginal: false, originalDueDate: null },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      entity: "document",
+      entityId: id,
+      action: "document.email_attachments_separated",
+      before: { readAsMessage: true, needsOriginal: mail.needsOriginal },
+      after: { readAsMessage: false, needsOriginal: false },
+      reason: "添付ごとに記録",
+    });
   });
 }
 

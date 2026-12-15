@@ -64,11 +64,13 @@ import type { CashflowInvoice } from "@niho-finance/reports";
 import type { Document, FiscalYear, Partner, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import { expenseEvidenceDetails } from "./document-expenses";
 import type {
   RecordedExpenseFilter,
   RecordedExpensePaymentMethod,
   RecordedExpenseRow,
 } from "./expenses";
+import { buildReadingProposal } from "./reading";
 import { linkDocument, updateDocument } from "./documents";
 import {
   loadSimpleEntryContext,
@@ -1502,39 +1504,58 @@ export async function loadPayableFormOptions(
   if (chosen) {
     const evidenceDueDate = parseDocumentExtraction(chosen.extraction)?.reading?.dueDate ?? null;
     const { problem, registered } = await registrationProblem(db, chosen);
+    const proposal = await buildReadingProposal(db, chosen.id);
+    const draft = expenseEvidenceDetails(
+      {
+        txnDate: fromDbDateOrNull(chosen.txnDate),
+        amount: chosen.amount,
+        partnerId: chosen.partnerId,
+        partnerName: chosen.partnerName,
+        displayPartnerName: chosen.partner?.name ?? chosen.partnerName,
+        invoiceRegistrationNumber: chosen.invoiceRegistrationNumber,
+        note: chosen.note,
+      },
+      proposal,
+    );
+    const proposedNumber = proposal?.rows.find(
+      (row) => row.field === "invoiceRegistrationNumber" && row.defaultChecked,
+    )?.proposed;
+    const registrationNumber = chosen.invoiceRegistrationNumber ?? proposedNumber ?? null;
+    const draftPartnerId = draft.partner.kind === "registered" ? draft.partner.id : null;
+    const draftPartnerName = draft.partner.kind === "none" ? null : draft.partner.name;
     document = {
       id: chosen.id,
       kind: chosen.kind,
       status: chosen.status,
       originalName: chosen.originalName,
       mime: chosen.mime,
-      txnDate: fromDbDateOrNull(chosen.txnDate),
-      amount: chosen.amount,
-      partnerId: chosen.partnerId,
-      partnerName: chosen.partner?.name ?? chosen.partnerName,
-      invoiceRegistrationNumber: chosen.invoiceRegistrationNumber,
-      note: chosen.note,
+      txnDate: draft.date ?? null,
+      amount: draft.amount ?? null,
+      partnerId: draftPartnerId,
+      partnerName: draftPartnerName,
+      invoiceRegistrationNumber: registrationNumber,
+      note: draft.note ?? null,
       evidenceDueDate,
       problem,
       registered,
     };
     if (!problem) {
-      const partner = partners.find((item) => item.id === chosen.partnerId) ?? null;
+      const partner = partners.find((item) => item.id === draftPartnerId) ?? null;
       const account =
         accounts.find((item) => item.id === partner?.defaultAccountId) ?? outsource ?? null;
-      const invoiceDate = fromDbDateOrNull(chosen.txnDate);
+      const invoiceDate = draft.date ?? null;
       const dueDate = fromDbDateOrNull(chosen.payableDueDate) ?? evidenceDueDate;
       values = {
         documentId: chosen.id,
         partnerId: partner?.id ?? null,
         invoiceDate,
-        amount: chosen.amount,
+        amount: draft.amount ?? null,
         walletId: null,
         ...payableDefaults({
           partner,
           account,
           fallbackSegmentId: corporate?.id ?? null,
-          documentRegistrationNumber: chosen.invoiceRegistrationNumber,
+          documentRegistrationNumber: registrationNumber,
           invoiceDate,
         }),
         ...(dueDate ? { dueDate } : {}),
