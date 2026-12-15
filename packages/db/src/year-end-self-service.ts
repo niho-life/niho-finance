@@ -1,5 +1,9 @@
 import { addDays, isCalendarDate } from "@niho-finance/ledger";
-import { emptyYearEndDeclaration, findYearEndTable } from "@niho-finance/payroll";
+import {
+  emptyYearEndDeclaration,
+  findYearEndTable,
+  type YearEndDependent,
+} from "@niho-finance/payroll";
 import { z } from "zod";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
@@ -105,7 +109,7 @@ export async function requestYearEndSubmissions(db: Db, input: unknown, { actor 
   });
 }
 
-export function dependentFromBirthDate(year: number, birthDate: string) {
+export function dependentFromBirthDate(year: number, birthDate: string): YearEndDependent {
   const { birthDates } = findYearEndTable(year);
   const category =
     birthDate > birthDates.age16To
