@@ -223,7 +223,7 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
         actor,
       ),
     ).rejects.toThrow("証憑");
-    const transport = {
+    const approvalTransport = {
       departure: "架空駅A",
       arrival: "架空駅B",
       direction: "one_way" as const,
@@ -232,7 +232,7 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
     };
     const travel = await saveExpenseReport(
       db,
-      { title: "架空の交通費", lines: [{ ...line, transport }] },
+      { title: "架空の交通費", lines: [{ ...line, transport: approvalTransport }] },
       actor,
     );
     await transitionExpenseReport(db, travel, "submit", "", actor);
@@ -241,7 +241,7 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
       {
         id: travel,
         title: "架空の交通費",
-        lines: [{ ...line, transport: { ...transport, oneWayFare: "30000" } }],
+        lines: [{ ...line, transport: { ...approvalTransport, oneWayFare: "30000" } }],
       },
       approver,
     );
