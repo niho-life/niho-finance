@@ -46,12 +46,11 @@ export default async function FeeReportCsvPage({
           <input key={key} type="hidden" name={`cat.${key}`} value={value} />
         ))}
         <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[13px]">
-          支払を受ける者の個人番号（12 桁）又は法人番号（13 桁）は、この書き出しの 1
-          回だけに使います。保存も記録もしません。空欄のままでも書き出せます。
+          個人番号・法人番号は書き出し時のみ使用
         </p>
         {payees.length === 0 ? (
           <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-4 text-[14px]">
-            支払調書を出す取引先がありません（個人で年間 5 万円を超える人だけ）。
+            支払調書の対象者がいません
           </p>
         ) : (
           payees.map((payee) => (
@@ -79,7 +78,7 @@ export default async function FeeReportCsvPage({
               </label>
               {payee.partner.address ? null : (
                 <p role="status" className="text-[12px] font-bold text-warn">
-                  住所がありません（設定 › 取引先 で入れます）。
+                  取引先の住所未設定
                 </p>
               )}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

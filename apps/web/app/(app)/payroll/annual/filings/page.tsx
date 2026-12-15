@@ -45,7 +45,6 @@ export default async function FilingsPage({
         back={{ href: "/payroll/annual", label: "給与 › 年次" }}
       />
       <div className="space-y-6">
-        <p className="text-sm">届出そのものは事業主または社労士が行います。</p>
         <form className="flex flex-wrap items-center gap-2">
           <label htmlFor="filing-year" className="text-sm font-bold">
             届出の年
@@ -64,18 +63,16 @@ export default async function FilingsPage({
           </Button>
         </form>
         {!data.juneReady ? (
-          <p className="rounded-lg border border-border p-3 text-sm">
-            6 月の支給を確定すると書き出せます。
-          </p>
+          <p className="rounded-lg border border-border p-3 text-sm">6 月の支給待ち</p>
         ) : null}
-        <section className="space-y-3">
+        <section id="assessment" className="scroll-mt-20 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-bold">算定基礎届</h2>
             {download("assessment", "算定基礎届の CSV を書き出す")}
           </div>
           <ul className="divide-y divide-border rounded-card border border-border bg-surface">
             {data.review.length === 0 ? (
-              <li className="p-3 text-sm text-muted">算定に使える確定済みの支給がありません。</li>
+              <li className="p-3 text-sm text-muted">対象の確定支給なし</li>
             ) : null}
             {data.review.map((item) => {
               const health = item.currentHealth === 0n ? null : (item.grade?.health.smr ?? null);
@@ -109,9 +106,7 @@ export default async function FilingsPage({
                       </dd>
                     </div>
                   </dl>
-                  {item.baseDaysMissing ? (
-                    <p className="text-muted">支払基礎日数を確認してください。</p>
-                  ) : null}
+                  {item.baseDaysMissing ? <p className="text-muted">支払基礎日数未入力</p> : null}
                 </li>
               );
             })}
@@ -142,7 +137,7 @@ export default async function FilingsPage({
             </ul>
           </section>
         ) : null}
-        <section className="space-y-3">
+        <section id="labor" className="scroll-mt-20 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-bold">労働保険の年度更新</h2>
             {download("labor", "年度更新の CSV を書き出す")}

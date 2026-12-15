@@ -1,63 +1,140 @@
-import { listYearEndSubmissions, taxYearForDate, todayInJapan } from "@niho-finance/db";
+import {
+  fromDbDate,
+  listBonusRuns,
+  listYearEndSubmissions,
+  loadResidentTaxYear,
+  taxYearForDate,
+  todayInJapan,
+} from "@niho-finance/db";
 import { dateParts } from "@niho-finance/ledger";
+import { annualReportDueDate } from "@niho-finance/payroll";
 import Link from "next/link";
+import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
+import { formatDate } from "@/lib/format";
 import { PayrollHeader } from "../_components/payroll-header";
 
 export const metadata = { title: "給与の年次" };
 
+const COLUMNS = {
+  columns: "minmax(0,1.5fr) minmax(0,1fr) 8rem",
+  mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
+};
+
 export default async function PayrollAnnualPage() {
-  const { year, month } = dateParts(todayInJapan());
-  const submissions = await listYearEndSubmissions(await db(), year);
-  const confirmed = submissions.filter(({ status }) => status === "accepted").length;
+  const today = todayInJapan();
+  const { year, month } = dateParts(today);
+  const statementsYear = month <= 3 ? year - 1 : year;
   const residentYear = taxYearForDate(new Date()) + (month === 5 ? 1 : 0);
+  const prisma = await db();
+  const [submissions, juneRun, bonuses, residentYearData, deadlines] = await Promise.all([
+    listYearEndSubmissions(prisma, year),
+    prisma.payrollRun.findUnique({
+      where: { payMonth: `${year}-06` },
+      select: { payEntryId: true },
+    }),
+    listBonusRuns(prisma),
+    loadResidentTaxYear(prisma, residentYear),
+    prisma.calendarItem.findMany({
+      where: {
+        OR: [
+          { ruleKey: { startsWith: "payroll.bonus_report." }, completedAt: null },
+          { ruleKey: "annual.withholding-special-jul" },
+          { ruleKey: `payroll.annual_report.${statementsYear}` },
+        ],
+      },
+      select: { ruleKey: true, dueDate: true, completedAt: true },
+      orderBy: { dueDate: "asc" },
+    }),
+  ]);
+  const juneReady = juneRun
+    ? Boolean(
+        await prisma.journalEntry.findFirst({
+          where: { id: juneRun.payEntryId, status: "posted" },
+          select: { id: true },
+        }),
+      )
+    : false;
+  const confirmed = submissions.filter(({ status }) => status === "accepted").length;
+  const intakeDue = submissions
+    .filter(({ status }) => status !== "accepted")
+    .map(({ dueDate }) => fromDbDate(dueDate))
+    .sort()[0];
+  const resident = residentYearData.payments.find(({ paid }) => !paid);
+  const assessment = deadlines.find(
+    ({ ruleKey, dueDate }) =>
+      ruleKey === "annual.withholding-special-jul" && fromDbDate(dueDate).startsWith(`${year}-`),
+  );
+  const annualReport = deadlines.find(
+    ({ ruleKey }) => ruleKey === `payroll.annual_report.${statementsYear}`,
+  );
+  const bonus = deadlines.find(({ ruleKey }) => ruleKey?.startsWith("payroll.bonus_report."));
+  const filingsHref = `/payroll/annual/filings?year=${year}`;
   const items = [
     {
       href: `/payroll/year-end?year=${year}`,
-      label: `年末調整 · ${year} 年分`,
-      detail: submissions.length
-        ? `確認済み ${confirmed} / 依頼済み ${submissions.length} 人`
-        : "申告の依頼と精算",
+      label: "年末調整",
+      state: submissions.length ? `確認済み ${confirmed} / ${submissions.length} 人` : "依頼なし",
+      due: intakeDue,
     },
     {
-      href: "/payroll/annual/resident-tax",
-      label: "住民税",
-      detail: `${residentYear} 年度 · 6 月から翌年 5 月`,
+      href: `/payroll/annual/resident-tax?year=${residentYear}`,
+      label: "住民税の特別徴収",
+      state: `${residentYear} 年度${resident ? " · 未納付" : ""}`,
+      due: resident?.dueDate ?? null,
     },
     {
-      href: "/payroll/annual/filings",
-      label: "算定基礎・年度更新",
-      detail: "算定基礎・月額変更・労働保険の届出資料",
+      href: `${filingsHref}#assessment`,
+      label: "算定基礎",
+      state: assessment?.completedAt ? "提出済み" : juneReady ? "書き出し可" : "6 月の支給待ち",
+      due: assessment ? fromDbDate(assessment.dueDate) : null,
     },
     {
-      href: `/payroll/statements?year=${month <= 3 ? year - 1 : year}`,
+      href: `${filingsHref}#labor`,
+      label: "年度更新",
+      state: juneReady ? "書き出し可" : "6 月の支給待ち",
+      due: null,
+    },
+    {
+      href: `/payroll/statements?year=${statementsYear}`,
       label: "法定調書",
-      detail: "源泉徴収票・給与支払報告書など",
+      state: annualReport?.completedAt ? "提出済み" : `${statementsYear} 年分`,
+      due: annualReportDueDate(statementsYear),
     },
-    { href: "/payroll/bonus", label: "賞与", detail: "賞与の計算・確定・明細の公開" },
+    {
+      href: "/payroll/bonus",
+      label: "賞与",
+      state: bonus ? "届出待ち" : bonuses.length ? "確定済み" : "確定なし",
+      due: bonus ? fromDbDate(bonus.dueDate) : null,
+    },
   ];
 
   return (
     <>
       <PayrollHeader title="給与" section="annual" />
-      <ul className="grid max-w-[640px] gap-2">
-        {items.map(({ href, label, detail }) => (
-          <li key={href}>
-            <Link
-              href={href}
-              className="flex items-center justify-between gap-3 rounded-card border border-border bg-surface px-4 py-3 hover:bg-surface-2"
-            >
-              <span>
-                <span className="block text-sm font-bold">{label}</span>
-                <span className="mt-1 block text-xs text-muted">{detail}</span>
-              </span>
-              <span aria-hidden="true" className="text-muted">
-                ›
-              </span>
-            </Link>
-          </li>
+      <Table label="年次の手続き" className="max-w-3xl">
+        <TableHead {...COLUMNS}>
+          <Th>手続き</Th>
+          <Th>状態</Th>
+          <Th sm="hide">期日</Th>
+        </TableHead>
+        {items.map(({ href, label, state, due }) => (
+          <TableRow key={label} {...COLUMNS}>
+            <Td>
+              <Link href={href} className="font-bold underline-offset-4 hover:underline">
+                {label}
+              </Link>
+            </Td>
+            <Td className="text-sm text-muted">
+              <span className="block">{state}</span>
+              {due ? <span className="num block md:hidden">期日 {formatDate(due)}</span> : null}
+            </Td>
+            <Td sm="hide" className="num">
+              {formatDate(due)}
+            </Td>
+          </TableRow>
         ))}
-      </ul>
+      </Table>
     </>
   );
 }

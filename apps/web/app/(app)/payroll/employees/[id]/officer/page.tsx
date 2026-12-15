@@ -55,8 +55,7 @@ export default async function OfficerPayPage({ params }: { params: Promise<{ id:
                       <details>
                         <summary className="cursor-pointer">判定の根拠</summary>
                         <p>
-                          法人税法施行令第 69 条。決議が期首から 3 か月経過日（
-                          {displayDate(revision.review.deadline)}）の後です。
+                          期首から 3 か月後の決議 · 判定日 {displayDate(revision.review.deadline)}
                         </p>
                       </details>
                     </>

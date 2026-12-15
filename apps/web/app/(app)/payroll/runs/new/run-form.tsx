@@ -4,7 +4,7 @@ import type { PremiumTiming, ProrationMode } from "@niho-finance/payroll";
 import { formatYen, parseYenInput } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { Fragment, useId, useRef, useState, useTransition, type ReactNode } from "react";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Checkbox, describedBy, FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -600,9 +600,6 @@ export function RunForm({
                   })}
                 />
               </FormField>
-              <p className="text-[12px] text-muted sm:col-span-3">
-                前の支給の誤りを直す額です。マイナスで控除を減らします。調整したときは、何を直したかをメモに書きます。
-              </p>
             </div>
           ) : null}
         </div>
@@ -639,7 +636,7 @@ export function RunForm({
               ) : null}
               {!employees.some(({ kind }) => kind === "employee") &&
               !allowances.some(({ fixed }) => !fixed) ? (
-                <p className="px-2 py-1 text-xs text-muted">取り込める項目がありません。</p>
+                <p className="px-2 py-1 text-xs text-muted">取り込める項目がありません</p>
               ) : null}
             </div>
           </details>
@@ -845,7 +842,6 @@ export function RunForm({
             htmlFor={field("date")}
             required
             error={fieldError("paymentDate")}
-            help={`${payMonthLabel}の日付。仕訳の日付で、源泉徴収税額表はこの日の年分を使います`}
           >
             <Input
               id={field("date")}
@@ -859,11 +855,6 @@ export function RunForm({
             label="社会保険料の控除"
             htmlFor={field("timing")}
             error={fieldError("premiumTiming")}
-            help={
-              premiumTimingLocked
-                ? "最初の支給で決まっています。変えると対象月が抜けるか重なるので、変えられません"
-                : "最初の支給で決まり、後から変えられません"
-            }
           >
             <Select
               id={field("timing")}
@@ -881,16 +872,7 @@ export function RunForm({
               ))}
             </Select>
           </FormField>
-          <FormField
-            label="支払元"
-            htmlFor={field("wallet")}
-            error={fieldError("payFromWalletId")}
-            help={
-              draft.payFromWalletId === ""
-                ? "差引支給額を未払金〔給与〕に計上します。振込は明細か取引で消します"
-                : "差引支給額をこの口座から払った仕訳にします"
-            }
-          >
+          <FormField label="支払元" htmlFor={field("wallet")} error={fieldError("payFromWalletId")}>
             <Select
               id={field("wallet")}
               value={draft.payFromWalletId}
@@ -910,22 +892,14 @@ export function RunForm({
           </FormField>
           {proration === "workdays" ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField
-                label="今月の休日"
-                htmlFor={field("days-off")}
-                help="日をカンマ区切りで入力（例 3, 24）"
-              >
+              <FormField label="今月の休日" htmlFor={field("days-off")}>
                 <Input
                   id={field("days-off")}
                   value={draft.daysOff}
                   onChange={(event) => changeSettings({ daysOff: event.currentTarget.value })}
                 />
               </FormField>
-              <FormField
-                label="臨時勤務日"
-                htmlFor={field("workdays")}
-                help="通常の勤務曜日以外に出勤する日"
-              >
+              <FormField label="臨時勤務日" htmlFor={field("workdays")}>
                 <Input
                   id={field("workdays")}
                   value={draft.extraWorkdays}
@@ -947,10 +921,8 @@ export function RunForm({
               }
             />
             <p className="text-sm text-muted">
-              住民税は{draft.residentTaxSpecialDue ? "承認済みの納期の特例" : "毎月納付"}。
-              <ButtonLink href="/payroll/settings" variant="ghost" size="sm">
-                給与の設定
-              </ButtonLink>
+              源泉所得税 {draft.withholdingSpecialDue ? "納期の特例" : "毎月納付"} · 住民税{" "}
+              {draft.residentTaxSpecialDue ? "納期の特例" : "毎月納付"}
             </p>
             {fieldError("withholdingSpecialDue") || fieldError("residentTaxSpecialDue") ? (
               <p role="alert" className="text-[12px] font-bold text-danger">
@@ -983,9 +955,7 @@ export function RunForm({
             {view.entries.employer ? (
               <EntryPreview entry={view.entries.employer} label="仕訳 2" />
             ) : (
-              <p className="text-[13px] text-muted">
-                会社負担の社会保険料がないので、法定福利費の仕訳は作りません。
-              </p>
+              <p className="text-[13px] text-muted">会社負担の社会保険料なし</p>
             )}
             <div className="flex flex-col gap-1.5">
               <h3 className="text-[13px] font-bold text-muted">納付予定</h3>
@@ -1009,15 +979,13 @@ export function RunForm({
                   ))}
                 </ul>
               ) : (
-                <p className="text-[13px] text-muted">
-                  納付する額がないので、納付予定は作りません。
-                </p>
+                <p className="text-[13px] text-muted">納付予定なし</p>
               )}
             </div>
           </div>
         ) : (
           <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
-            {previewing ? "計算中…" : "入力を直すと、作る仕訳と納付予定を出します。"}
+            {previewing ? "計算中…" : "計算結果なし"}
           </p>
         )}
       </Section>

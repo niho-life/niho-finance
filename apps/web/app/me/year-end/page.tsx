@@ -20,12 +20,10 @@ export default async function OwnYearEndPage() {
         meta={data ? `${data.year} 年分 · 提出期限 ${data.due}` : undefined}
       />
       {!data ? (
-        <p className="text-sm">年末調整の依頼はありません。</p>
+        <p className="text-sm">年末調整の依頼はありません</p>
       ) : data.status === "submitted" || data.status === "accepted" ? (
         <p className="text-sm">
-          {data.status === "accepted"
-            ? "経理が確認しました。"
-            : "提出しました。経理が内容を確かめます。"}
+          {data.status === "accepted" ? "確認済み" : "提出済み · 経理の確認待ち"}
         </p>
       ) : (
         <YearEndWizard

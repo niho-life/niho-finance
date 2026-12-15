@@ -65,7 +65,7 @@ export function PayrollDifferences({
         </Table>
       ) : (
         <p className="text-sm text-muted">
-          {differences ? "前月と同じです。" : "前月の確定済みの支給があると差を確認できます。"}
+          {differences ? "前月との差なし" : "前月の確定支給なし"}
         </p>
       )}
     </section>

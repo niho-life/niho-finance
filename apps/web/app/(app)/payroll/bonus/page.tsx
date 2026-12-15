@@ -65,8 +65,9 @@ export default async function BonusRunsPage() {
                 <Input type="month" name="month" defaultValue={month} required className="w-44" />
               </label>
               <p className="min-w-0 flex-1 text-[13px] text-muted">
-                賞与は 1 か月に 1 回です。支給月を選んで、従業員ごとの額を入れます
-                {thisMonth ? `（${yearMonthLabel(month)}の賞与は確定済み）` : ""}。
+                {thisMonth
+                  ? `${yearMonthLabel(month)}の賞与は確定済み`
+                  : `${yearMonthLabel(month)}の賞与は未確定`}
               </p>
               <button type="submit" className={buttonClass({ variant: "primary", size: "sm" })}>
                 賞与を計算
@@ -78,7 +79,7 @@ export default async function BonusRunsPage() {
         <Section title="賞与の履歴">
           {runs.length === 0 ? (
             <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
-              確定した賞与はまだありません。賞与を計算して確定すると、ここに並びます。
+              確定した賞与はありません
             </p>
           ) : (
             <Table label="賞与の履歴">
