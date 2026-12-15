@@ -506,6 +506,12 @@ export {
   type Payslip,
 } from "./payroll";
 export {
+  getPayrollSettings,
+  listPayrollAllowances,
+  savePayrollSettings,
+  savePayrollAllowance,
+} from "./payroll-settings";
+export {
   confirmBonusRun,
   confirmYearEnd,
   getBonusRun,
@@ -625,6 +631,8 @@ export { runInTransaction, TRANSACTION_OPTIONS, type Tx } from "./transaction";
 export {
   countUsers,
   createUser,
+  acceptUserInvitation,
+  EMPLOYEE_CANNOT_OPEN_MESSAGE,
   isUserRole,
   listUsers,
   OWNER_ONLY_MESSAGE,
@@ -923,3 +931,5 @@ export {
   confirmEvidenceCorrespondence,
   loadEvidenceCorrespondence,
 } from "./evidence-correspondence";
+
+export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";

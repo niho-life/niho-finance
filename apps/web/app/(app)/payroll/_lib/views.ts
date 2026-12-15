@@ -95,7 +95,10 @@ export function coverageNotes(
   const insuredFrom = employee?.socialInsured ? employee.insuredFrom : null;
   if (employee && !employee.socialInsured) {
     notes.push("社会保険なし");
-  } else if (employee?.leftOn && !premiumDueForMonth(employee.leftOn, premiumMonth)) {
+  } else if (
+    employee?.leftOn &&
+    !premiumDueForMonth(employee.leftOn, premiumMonth, employee.insuredFrom)
+  ) {
     notes.push(
       `社会保険なし（${displayDate(employee.leftOn)} 退職・${yearMonthLabel(lossMonthOf(employee.leftOn))}に資格喪失）`,
     );
@@ -142,6 +145,9 @@ export interface RunItemResultView {
   totalDeductions: string;
   netPay: string;
   coverageNotes: string[];
+  basePay: string;
+  proration: string | null;
+  allowances: { id: string; name: string; amount: string; nonzero: boolean }[];
 }
 
 function adjustmentText(amount: Money): string {
@@ -154,6 +160,8 @@ export function toItemResultView(item: PayrollRunItem, notes: string[]): RunItem
   const pension = result.socialInsurance.pension.employee;
   const socialAdjustment = result.adjustments.socialInsurance;
   const taxAdjustment = result.adjustments.incomeTax;
+  const breakdown = item.input.breakdown;
+  const proration = breakdown?.proration;
   return {
     employeeId: item.employeeId,
     name: item.name,
@@ -183,6 +191,17 @@ export function toItemResultView(item: PayrollRunItem, notes: string[]): RunItem
     totalDeductions: formatYenDisplay(result.totalDeductions),
     netPay: formatYenDisplay(result.netPay),
     coverageNotes: notes,
+    basePay: formatYenDisplay(breakdown?.basePay ?? item.input.taxablePay),
+    proration:
+      proration && proration.days !== proration.total
+        ? `日割り ${proration.days}/${proration.total} 日`
+        : null,
+    allowances: (breakdown?.allowances ?? []).map(({ id, name, kind, amount }) => ({
+      id,
+      name,
+      amount: formatYenDisplay(kind === "deduction" ? -amount : amount),
+      nonzero: amount !== 0n,
+    })),
   };
 }
 
@@ -209,6 +228,8 @@ export interface RunPreviewView {
   /** 「2026 年 11 月分」 */
   premiumMonthLabel: string;
   items: RunItemResultView[];
+  differences: ReturnType<typeof runDifferences>;
+  digest: string;
   tableTitles: string[];
   totals: RunTotalsView;
   entries: { pay: EntryView; employer: EntryView | null };
@@ -230,6 +251,96 @@ export function tableTitles(tables: {
     .map((table) => table.title);
 }
 
+function runDifferences(current: PayrollRunItem[], previous: PayrollRunItem[] | null) {
+  if (!previous) return null;
+  const prior = new Map(previous.map((item) => [item.employeeId, item]));
+  const currentIds = new Set(current.map(({ employeeId }) => employeeId));
+  const amountFor = (item: PayrollRunItem, id: string) => {
+    const entry = item.input.breakdown?.allowances.find((item) => item.id === id);
+    if (!entry) return 0n;
+    return entry.kind === "payment" ? entry.amount : -entry.amount;
+  };
+  const people = current.flatMap((item) => {
+    const old = prior.get(item.employeeId);
+    if (!old)
+      return [{ employeeId: item.employeeId, name: item.name, changes: ["前月の支給なし"] }];
+    const difference = (label: string, after: Money, before: Money, reason?: string) =>
+      after === before
+        ? []
+        : [`${label} ${adjustmentText(after - before)} 円${reason ? `（${reason}）` : ""}`];
+    const items = new Map(
+      [...(old.input.breakdown?.allowances ?? []), ...(item.input.breakdown?.allowances ?? [])].map(
+        ({ id, name, fixed }) => [id, { name, fixed }],
+      ),
+    );
+    const sameSmr =
+      old.input.standardRemuneration.health === item.input.standardRemuneration.health &&
+      old.input.standardRemuneration.pension === item.input.standardRemuneration.pension;
+    const proration = item.input.breakdown?.proration;
+    const prorated = proration && proration.days < proration.total;
+    const changes = [
+      ...difference(
+        "基本給",
+        item.input.breakdown?.basePay ?? item.input.taxablePay,
+        old.input.breakdown?.basePay ?? old.input.taxablePay,
+        prorated ? "日割り" : "支給額の変更",
+      ),
+      ...difference(
+        "通勤手当",
+        item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
+        old.input.breakdown?.commutePay ?? old.input.nonTaxablePay,
+        prorated ? "日割り" : "支給額の変更",
+      ),
+      ...[...items].flatMap(([id, { name, fixed }]) =>
+        difference(
+          name,
+          amountFor(item, id),
+          amountFor(old, id),
+          fixed && prorated ? "日割り" : fixed ? "既定額の変更" : "当月の変動額",
+        ),
+      ),
+      ...difference(
+        "健康保険の標準報酬月額",
+        item.input.standardRemuneration.health,
+        old.input.standardRemuneration.health,
+      ),
+      ...difference(
+        "厚生年金の標準報酬月額",
+        item.input.standardRemuneration.pension,
+        old.input.standardRemuneration.pension,
+      ),
+      ...difference(
+        "社会保険料",
+        item.result.socialInsuranceEmployeeTotal,
+        old.result.socialInsuranceEmployeeTotal,
+        item.adjustmentNote ?? (sameSmr ? "料率・適用月・加入区分" : "標準報酬月額の変更"),
+      ),
+      ...difference(
+        "雇用保険料",
+        item.result.employmentInsurance?.employee ?? 0n,
+        old.result.employmentInsurance?.employee ?? 0n,
+      ),
+      ...difference(
+        "源泉所得税",
+        item.result.incomeTaxTotal,
+        old.result.incomeTaxTotal,
+        item.adjustmentNote ?? undefined,
+      ),
+      ...difference("住民税", item.result.residentTax, old.result.residentTax),
+    ];
+    return changes.length ? [{ employeeId: item.employeeId, name: item.name, changes }] : [];
+  });
+  const same = current.length - people.length;
+  for (const old of previous) {
+    if (!currentIds.has(old.employeeId)) {
+      people.push({ employeeId: old.employeeId, name: old.name, changes: ["今月の支給なし"] });
+    }
+  }
+  const gross = (items: PayrollRunItem[]) =>
+    items.reduce((sum, item) => sum + item.result.grossPay, 0n);
+  return { people, same, grossDifference: adjustmentText(gross(current) - gross(previous)) };
+}
+
 /** `previewPayrollRun` as the form shows it; coverage notes from the employees' master data. */
 export async function loadRunPreview(
   db: PrismaClient,
@@ -239,6 +350,8 @@ export async function loadRunPreview(
   const employees = new Map((await listEmployees(db)).map((employee) => [employee.id, employee]));
   return {
     premiumMonthLabel: `${yearMonthLabel(preview.premiumMonth)}分`,
+    differences: runDifferences(preview.items, preview.previous),
+    digest: preview.digest,
     items: preview.items.map((item) =>
       toItemResultView(
         item,

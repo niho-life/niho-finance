@@ -1,0 +1,36 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { SELF_SERVICE_ITEMS } from "@/components/app-shell/nav-items";
+
+export function SelfServiceNav({ payrollOnly }: { payrollOnly: boolean }) {
+  const pathname = usePathname();
+  const items = SELF_SERVICE_ITEMS.filter(
+    ({ href, enabled }) => enabled && (!payrollOnly || href === "/me/payslips"),
+  );
+  if (items.length === 0) return null;
+  return (
+    <nav
+      aria-label="本人の画面"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:static md:mx-auto md:max-w-3xl md:border-t-0"
+    >
+      <ul className="flex">
+        {items.map(({ href, label }) => {
+          const active = pathname === href || pathname.startsWith(`${href}/`);
+          return (
+            <li key={href} className="flex-1 md:flex-none">
+              <Link
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={`block px-2 py-3 text-center text-sm md:px-4 ${active ? "font-bold text-primary-ink" : "text-muted"}`}
+              >
+                {label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
