@@ -77,16 +77,63 @@ describe("消費税の申告書への転記", () => {
   });
 
   it("uses confirmed prior national tax for the number, amount, and dates of intermediate filings", () => {
-    expect(consumptionInterim(FY2, FY1, "480000").required).toBe(0);
-    expect(consumptionInterim(FY2, FY1, "480001").periods[0]).toMatchObject({
+    const prior = { startDate: "2026-04-01" as const, endDate: "2027-03-31" as const };
+    expect(consumptionInterim(FY2, prior, "480000").required).toBe(0);
+    expect(consumptionInterim(FY2, prior, "480001").periods[0]).toMatchObject({
       from: "2027-04-01",
       to: "2027-09-30",
       due: "2027-11-30",
-      national: 576_000n,
+      national: 240_000n,
     });
-    expect(consumptionInterim(FY2, FY1, "4000001").required).toBe(3);
-    expect(consumptionInterim(FY2, FY1, "48000001").periods[0]?.due).toBe("2027-07-31");
-    expect(consumptionInterim(FY2, FY1, "48000001").required).toBe(11);
-    expect(consumptionInterim(FY2, FY1).required).toBeNull();
+    expect(consumptionInterim(FY2, prior, "4000001").required).toBe(3);
+    expect(consumptionInterim(FY2, prior, "48000001").periods[0]?.due).toBe("2027-07-31");
+    expect(consumptionInterim(FY2, prior, "48000001").required).toBe(11);
+    expect(consumptionInterim(FY2, prior).required).toBeNull();
+  });
+
+  it("annualizes a short prior period before deciding the filing frequency", () => {
+    const prior = { startDate: "2026-10-01" as const, endDate: "2027-03-31" as const };
+    expect(consumptionInterim(FY2, prior, "240000").required).toBe(0);
+    expect(consumptionInterim(FY2, prior, "300000")).toMatchObject({
+      required: 1,
+      periods: [{ national: 300_000n }],
+    });
+    expect(consumptionInterim(FY2, prior, "2000001").required).toBe(3);
+    expect(consumptionInterim(FY2, prior, "24000001").required).toBe(11);
+  });
+
+  it("separates transitional purchases and reports proportional credit in the correct field", () => {
+    const transitional = entry({
+      ...inYear,
+      id: "transitional",
+      no: 5,
+      description: "架空の経過措置対象仕入",
+      lines: [
+        {
+          side: "debit",
+          account: "5330",
+          amount: 10_300n,
+          tax: "purchase_10_ni",
+          taxAmount: 1_000n,
+        },
+        { side: "debit", account: "1400", amount: 700n },
+        { side: "credit", account: "1100", amount: 11_000n, sub: "bank" },
+      ],
+    });
+    const report = buildConsumptionFiling(
+      withSource({ entries: [sale(1, 600_000_000n), purchase, transitional] }),
+      FY2.id,
+      { ...filingInputs, proportional: true },
+      null,
+      0n,
+    )!;
+    const rows = report.sections.find((section) => section.id === "consumption-credit")!.rows;
+    const value = (field: string) => rows.find((row) => row.field === field)?.value;
+    expect(value("⑨B")).toBe(11_000n);
+    expect(value("⑩B")).toBe(780n);
+    expect(value("⑪B")).toBe(11_000n);
+    expect(value("⑫B")).toBe(546n);
+    expect(value("⑰B")).toBe(1_326n);
+    expect(value("㉒B")).toBe(1_326n);
   });
 });
