@@ -86,6 +86,39 @@ describe.skipIf(!hasTestDatabase)("expense waits (会社口座の明細待ち)",
     return row.id;
   }
 
+  it("preserves the acquisition date when a fixed asset statement arrives later", async () => {
+    const saved = await saveExpenseWait(
+      prisma,
+      {
+        requestId: randomUUID(),
+        walletId: bank.id,
+        form: {
+          ...form("架空の備品", 240_000n),
+          assetDecision: {
+            kind: "life",
+            life: "4",
+            accountId: refs.account("1510"),
+            name: "架空の備品",
+            inServiceDate: spentOn,
+          },
+        },
+      },
+      { actor },
+    );
+    const statementId = await addStatement("2301-06-22", -240_000n, "架空 商店");
+    const matched = await registerExpenseWaitFromStatement(prisma, saved.id, statementId, {
+      actor,
+    });
+    const asset = await prisma.fixedAsset.findFirstOrThrow({
+      where: { acquisitionEntryId: matched.entry.id },
+    });
+    expect(asset.acquisitionDate).toEqual(toDbDate(spentOn));
+    expect(asset.inServiceDate).toEqual(toDbDate(spentOn));
+    expect(
+      (await prisma.journalEntry.findUniqueOrThrow({ where: { id: matched.entry.id } })).entryDate,
+    ).toEqual(toDbDate(spentOn));
+  });
+
   it("saves without a journal, offers exact candidates, posts once, and undoes with a reversal", async () => {
     expect(year.status).toBe("open");
     const before = await prisma.journalEntry.count();

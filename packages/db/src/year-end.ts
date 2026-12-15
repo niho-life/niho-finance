@@ -65,7 +65,7 @@ import {
   voidEntryInYearEnd,
   type YearEndAccount,
 } from "./closing";
-import { fromDbDate, todayInJapan, toDbDate } from "./dates";
+import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { countActionEvidence } from "./documents";
 import { countPendingWalletTransactions } from "./statements";
 import { voidJournalEntryWithOpenDate, type EntryRef } from "./entries";
@@ -324,6 +324,7 @@ async function loadDepreciationRows(db: Db, year: FiscalYear): Promise<YearEndDe
         method: asset.method,
         cost: asset.cost,
         acquisitionDate: fromDbDate(asset.acquisitionDate),
+        inServiceDate: fromDbDateOrNull(asset.inServiceDate),
         usefulLifeYears: asset.usefulLifeYears,
         disposedOn,
       },

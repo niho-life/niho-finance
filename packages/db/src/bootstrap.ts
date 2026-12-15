@@ -11,6 +11,7 @@ import {
 } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
 import { toDbDate } from "./dates";
+import { bootstrapExpenseItems } from "./expense-items";
 import { newId } from "./ids";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
@@ -87,6 +88,8 @@ async function bootstrapInTransaction(tx: Tx, options: BootstrapOptions): Promis
     })),
     skipDuplicates: true,
   });
+
+  await bootstrapExpenseItems(tx, options.actor);
 
   const result: BootstrapResult = {
     taxCategories: taxCategories.count,
