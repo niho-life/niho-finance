@@ -535,6 +535,12 @@ export {
   type OnboardingProfileInput,
 } from "./payroll-onboarding";
 export {
+  loadOfficerPay,
+  previewOfficerRevision,
+  saveOfficerRevision,
+  saveOfficerTerms,
+} from "./officer-pay";
+export {
   confirmBonusRun,
   confirmYearEnd,
   getBonusRun,

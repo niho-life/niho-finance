@@ -1624,6 +1624,9 @@ model Employee {
   addressYears EmployeeAddressYear[]
   onboarding   EmployeeOnboarding?
 
+  officerTerms     OfficerTerms?
+  officerRevisions OfficerPayRevision[]
+
   @@map("employee")
 }
 
@@ -1635,6 +1638,31 @@ enum EmployeeOnboardingStatus {
   imported
 
   @@map("employee_onboarding_status")
+}
+
+model OfficerTerms {
+  employeeId      String    @id @map("employee_id")
+  resolutionOn    DateTime? @map("resolution_on") @db.Date
+  reappointedOn   DateTime? @map("reappointed_on") @db.Date
+  extraordinaryOn DateTime? @map("extraordinary_on") @db.Date
+  bonusPlanned    Boolean   @default(false) @map("bonus_planned")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@map("officer_terms")
+}
+
+model OfficerPayRevision {
+  employeeId    String   @map("employee_id")
+  firstPayMonth String   @map("first_pay_month")
+  decisionOn    DateTime @map("decision_on") @db.Date
+  amount        BigInt
+  reason        String
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, firstPayMonth])
+  @@map("officer_pay_revision")
 }
 
 model EmployeeProfile {
