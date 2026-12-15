@@ -20,8 +20,7 @@ export function InvoiceSealForm({ initial }: { initial?: string }) {
   });
   const pending = save.pending || remove.pending;
   const fieldError = save.error?.fieldErrors.sealImage;
-  const help =
-    "見積書・請求書・納品書・領収書の発行者欄に表示します。PNG・256 KB 以下・縦横各 2048 px 以下。";
+  const help = "PNG · 256 KB・2048 px まで";
 
   return (
     <section className="mt-8 max-w-xl space-y-3" aria-labelledby={`${id}-title`}>
