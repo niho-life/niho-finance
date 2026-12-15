@@ -224,6 +224,14 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "document.unlink": "証憑の紐づけを外す",
   "document.void": "証憑の無効化",
   "document.export": "索引簿の書き出し",
+  "document.archive.download": "選んだ証憑の書き出し",
+  "document.retention.update": "保存期限の設定",
+  "export.download": "書き出し",
+  "audit_log.export": "監査ログの書き出し",
+  "journal_entry.asset_expense.keep": "消耗品として記録",
+  "review_check.confirm": "点検の確認",
+  "review_check.hide": "点検を非表示にする",
+  "review_check.show": "点検の表示を戻す",
   "records_policy.save": "証憑の規程の保存",
   // 請求 (18-invoicing §1)
   "invoice.create": "書類の作成",
@@ -326,6 +334,46 @@ export function auditActionLabel(action: string): string | null {
   return action.includes(".") ? (AUDIT_VERB_LABELS[verb] ?? null) : null;
 }
 
+export const AUDIT_OPERATIONS = ["record", "correction", "closing", "settings", "export"] as const;
+export type AuditOperation = (typeof AUDIT_OPERATIONS)[number];
+
+export const AUDIT_OPERATION_LABELS: Readonly<Record<AuditOperation, string>> = {
+  record: "登録",
+  correction: "訂正と取消",
+  closing: "締めと締めの取消",
+  settings: "設定の変更",
+  export: "書き出し",
+};
+
+export function auditOperationOf(action: string): AuditOperation {
+  if (
+    action.startsWith("export.") ||
+    action.endsWith(".export") ||
+    action === "document.archive.download"
+  )
+    return "export";
+  if (/^fiscal_year\.(?:close|reopen|start_adjusting|cancel_adjusting)/.test(action))
+    return "closing";
+  if (/\.(?:correct|void|cancel|undo|unpay|discard|replace|unlink)(?:[._]|$)/.test(action))
+    return "correction";
+  if (
+    /^(?:company|account|sub_account|tax_rate_rule|wallet|partner|segment|memo_tag|rule|user|setup|standard_data|records_policy|fiscal_year)\./.test(
+      action,
+    ) ||
+    /^(?:document\.retention\.update|review_check\.(?:hide|show))$/.test(action)
+  )
+    return "settings";
+  return "record";
+}
+
+export function visibleAuditAction(action: string): string {
+  return auditActionLabel(action) ?? AUDIT_OPERATION_LABELS[auditOperationOf(action)];
+}
+
+export function visibleAuditTarget(entity: string, target: string | null): string {
+  return target ?? (isAuditEntity(entity) ? AUDIT_ENTITY_LABELS[entity] : "その他");
+}
+
 /**
  * The targets the audit log can be narrowed to (11 §8), in the order of the filter. `setup` has no
  * rows of its own: the setup's choices are recorded on the company with `setup.*` actions.
@@ -345,6 +393,8 @@ export const AUDIT_ENTITIES = [
   "memo_tag",
   "recurring_item",
   "standard_data",
+  "review_check",
+  "export",
   "setup",
   "invoice",
   "recurring_invoice",
@@ -384,6 +434,8 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   memo_tag: "タグ",
   recurring_item: "定期取引",
   standard_data: "標準データ",
+  review_check: "帳簿の点検",
+  export: "書き出し",
   setup: "初期設定",
   invoice: "請求",
   recurring_invoice: "定期請求",

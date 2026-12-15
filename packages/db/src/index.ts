@@ -9,6 +9,8 @@ export {
   countAuditLog,
   describeAuditTargets,
   listAuditLog,
+  listAuditActors,
+  exportAuditLog,
   type AuditLogFilters,
   type AuditLogPage,
   type AuditLogRow,
