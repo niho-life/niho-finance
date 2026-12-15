@@ -58,8 +58,9 @@ export interface ReportParams {
   /** 集計 and 総勘定元帳: an existing tag id or `none` (タグなし). */
   tag: string | null;
   breakdown: BreakdownParams;
-  /** 月次推移: 前年同月 (`compare=prior`, §15.6). */
-  comparePrior: boolean;
+  /** 月次推移: statement and prior-year display. */
+  monthlyStatement: "income-statement" | "balance-sheet";
+  monthlyComparison: "none" | "difference" | "rate";
   statementComparison: StatementComparison;
   adjustments: AdjustmentFilter | null;
   statementUnit: "yen" | "thousand";
@@ -137,7 +138,14 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
       top: isBreakdownTop(top) ? top : BREAKDOWN_DEFAULTS.top,
       sort: isBreakdownSort(sort) ? sort : BREAKDOWN_DEFAULTS.sort,
     },
-    comparePrior: comparison === "prior",
+    monthlyStatement:
+      first(raw.statement) === "balance-sheet" ? "balance-sheet" : "income-statement",
+    monthlyComparison:
+      comparison === "rate"
+        ? "rate"
+        : comparison === "difference" || comparison === "prior"
+          ? "difference"
+          : "none",
     statementComparison:
       comparison === "prior" || comparison === "previous-end" ? comparison : "none",
     adjustments:

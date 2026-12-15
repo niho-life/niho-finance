@@ -1,11 +1,12 @@
-import type { MonthlyReport } from "@niho-finance/reports";
+import { Text } from "@react-pdf/renderer";
 import { ReportDocument } from "@/lib/pdf/document";
 import { PdfCell, PdfRow, PdfTable } from "@/lib/pdf/table";
+import type { MonthlyView } from "../_lib/monthly-view";
 import { amountText, type PdfReportHeader } from "./common";
 
 /** 月次推移 (14-reports §4): A4 landscape, months and 合計 as columns. */
-export function MonthlyPdf({ report, header }: { report: MonthlyReport; header: PdfReportHeader }) {
-  const count = report.columns.length + 1;
+export function MonthlyPdf({ view, header }: { view: MonthlyView; header: PdfReportHeader }) {
+  const count = view.labels.length;
   // 12 months and 合計 fit A4 landscape at 7.5pt.
   const width = Math.min(70, Math.floor(640 / count));
   return (
@@ -13,23 +14,33 @@ export function MonthlyPdf({ report, header }: { report: MonthlyReport; header: 
       title="月次推移"
       company={header.company}
       periodLabel={header.periodLabel}
-      subtitle={header.subtitle}
+      subtitle={[
+        view.statementLabel,
+        view.comparisonLabel && `前年同月との${view.comparisonLabel}`,
+        header.subtitle,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
       exportedAt={header.exportedAt}
       orientation="landscape"
     >
       <PdfTable style={count > 7 ? { fontSize: 7.5 } : {}}>
         <PdfRow variant="header" fixed>
           <PdfCell flex={1}>科目（円）</PdfCell>
-          {report.columns.map((column) => (
-            <PdfCell key={column.key} width={width} align="right">
-              {column.label}
+          {view.labels.map((label) => (
+            <PdfCell key={label} width={width} align="right">
+              {label}
             </PdfCell>
           ))}
-          <PdfCell width={width} align="right">
-            合計
-          </PdfCell>
         </PdfRow>
-        {report.rows.map((row) => {
+        {view.report.rows.map((row) => {
+          if (row.kind === "section") {
+            return (
+              <PdfRow variant="group" key={row.key}>
+                <PdfCell flex={1}>{row.label}</PdfCell>
+              </PdfRow>
+            );
+          }
           const variant =
             row.kind === "group"
               ? "group"
@@ -41,11 +52,20 @@ export function MonthlyPdf({ report, header }: { report: MonthlyReport; header: 
               <PdfCell flex={1} indent={row.kind === "account" ? 1 : 0}>
                 {row.label}
               </PdfCell>
-              {row.value.map((value, i) => (
-                <PdfCell key={i} width={width} align="right" bold={i === row.value.length - 1}>
-                  {amountText(value)}
-                </PdfCell>
-              ))}
+              {row.value.map((value, i) => {
+                const compared = view.comparisonValue(row, i);
+                return (
+                  <PdfCell key={i} width={width} align="right" bold={i === row.value.length - 1}>
+                    {amountText(value)}
+                    {view.comparisonLabel ? (
+                      <Text style={{ color: "#596273", fontSize: count > 7 ? 7 : 8 }}>
+                        {"\n"}
+                        {typeof compared === "bigint" ? amountText(compared) : (compared ?? "—")}
+                      </Text>
+                    ) : null}
+                  </PdfCell>
+                );
+              })}
             </PdfRow>
           );
         })}

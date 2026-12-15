@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildMonthlyBalanceSheet,
   buildMonthlyTrend,
   buildTrialBalance,
   type ReportEntry,
@@ -198,5 +199,51 @@ describe("buildMonthlyTrend: 前年同月 (14-reports §15.6)", () => {
     expect(kamakura.rows.find((row) => row.key === "subtotal:netIncome")?.prior?.slice(7)).toEqual(
       fy1Kamakura.subtotals.netIncome,
     );
+  });
+});
+
+describe("monthly balance sheet", () => {
+  it("matches the trial balance at every month-end and uses the last balance as the summary", () => {
+    const report = buildMonthlyBalanceSheet(BOOK, FY1_YEAR);
+    for (const [index, column] of report.columns.entries()) {
+      const trialBalance = buildTrialBalance(BOOK, {
+        ...FY1_YEAR,
+        preset: "custom",
+        from: column.from,
+        to: column.to,
+      });
+      for (const item of trialBalance.balanceSheet.rows.filter(
+        (row) => row.kind !== "section" && row.kind !== "subAccount",
+      )) {
+        expect(report.rows.find((row) => row.key === item.key)?.value[index]).toBe(
+          item.value.balance,
+        );
+      }
+    }
+    const assets = report.rows.find((row) => row.key === "total:assets");
+    expect(assets?.value.at(-1)).toBe(assets?.value.at(-2));
+  });
+
+  it("shows an absent comparison month separately from a zero amount and uses a whole month", () => {
+    const report = buildMonthlyBalanceSheet(
+      BOOK,
+      {
+        fiscalYear: FY2,
+        segmentId: "seg:kamakura",
+        preset: "custom",
+        from: "2027-10-10",
+        to: "2027-11-05",
+      },
+      { compareWithPriorYear: true },
+    );
+    expect(report.period.segmentId).toBeNull();
+    expect(report.columns[1]?.to).toBe("2027-11-30");
+    const assets = report.rows.find((row) => row.key === "total:assets");
+    const prior = buildTrialBalance(BOOK, { ...FY1_YEAR, preset: "custom", to: "2026-11-30" });
+    expect(assets?.prior).toEqual([
+      null,
+      prior.balanceSheet.totals.assets.balance,
+      prior.balanceSheet.totals.assets.balance,
+    ]);
   });
 });

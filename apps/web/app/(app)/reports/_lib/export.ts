@@ -14,7 +14,6 @@ import {
   buildCashflowForecast,
   buildCashReport,
   buildGeneralLedger,
-  buildMonthlyTrend,
   buildSegmentReport,
   CASHFLOW_DAYS,
   cashflowCsvRows,
@@ -48,8 +47,9 @@ import { SegmentsPdf } from "../_pdf/segments";
 import { FinancialStatementPdf } from "../_pdf/financial-statement";
 import { TrialBalancePdf } from "../_pdf/trial-balance";
 import { cashflowPeriodLabel } from "./cashflow-text";
-import { cashCsvRows, monthlyCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
+import { cashCsvRows, monthlyViewCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
 import { pdfPeriodLabel, segmentName } from "./format";
+import { buildMonthlyView } from "./monthly-view";
 import { parseReportParams, searchParamsRecord, type ReportParams } from "./query";
 import { isExportFormat, isReportTab, type ExportFormat, type ReportTab } from "./tabs";
 import { ADJUSTMENT_LABELS, buildFinancialStatementView } from "./financial-statement-view";
@@ -127,14 +127,18 @@ async function outputOf(
       };
     }
     case "monthly": {
-      const report = buildMonthlyTrend(source, period, {
-        compareWithPriorYear: params.comparePrior,
-      });
-      if (report.empty) return null;
+      const view = buildMonthlyView(source, period, params);
+      if (view.report.empty) return null;
       return {
-        name: tab,
-        csv: () => monthlyCsvRows(report),
-        pdf: (header) => createElement(MonthlyPdf, { report, header }),
+        name: view.statement === "balance-sheet" ? "monthly-balance-sheet" : tab,
+        csv: () => monthlyViewCsvRows(view),
+        pdf: (header) =>
+          createElement(MonthlyPdf, {
+            view,
+            header:
+              view.statement === "balance-sheet" ? { ...header, subtitle: undefined } : header,
+          }),
+        segmentId: view.report.period.segmentId,
       };
     }
     case "segments": {
