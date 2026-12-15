@@ -107,6 +107,7 @@ import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import { officerAmountsAt, syncOfficerDeadlines } from "./officer-pay";
+import { payrollRevisionCandidates } from "./payroll-filings";
 import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
 import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
 import { toFiscalYearContext } from "./queries";
@@ -1682,6 +1683,7 @@ export interface PayrollPreview {
   previous: PayrollRunItem[] | null;
   digest: string;
   officerWarnings: string[];
+  revisionCandidates: Awaited<ReturnType<typeof payrollRevisionCandidates>>;
   tableIds: PayrollTableIds;
   tables: PayrollTableRefs;
   socialInsurance: SocialInsuranceAggregate;
@@ -1696,6 +1698,7 @@ export interface PayrollPreview {
 
 function previewOf(
   plan: RunPlan,
+  revisionCandidates: PayrollPreview["revisionCandidates"],
   entries: { pay: PayrollEntryPreview; employer: PayrollEntryPreview | null },
 ): PayrollPreview {
   return {
@@ -1712,6 +1715,7 @@ function previewOf(
       null,
     digest: plan.digest,
     officerWarnings: plan.officerWarnings,
+    revisionCandidates,
     tableIds: plan.tableIds,
     tables: tableRefsOf(plan.tableIds),
     socialInsurance: plan.socialInsurance,
@@ -1748,7 +1752,8 @@ export async function previewPayrollRun(db: Db, input: PayrollRunInput): Promise
     const employer = plan.employer ? toJournalEntry(plan.employer, refs, context) : null;
     assertPostable(pay.entry, refs);
     if (employer) assertPostable(employer.entry, refs);
-    return previewOf(plan, { pay: pay.preview, employer: employer?.preview ?? null });
+    const candidates = await payrollRevisionCandidates(db, data.payMonth, plan.runs, plan.items);
+    return previewOf(plan, candidates, { pay: pay.preview, employer: employer?.preview ?? null });
   } catch (error) {
     if (error instanceof LedgerValidationError) throw withDateField(error, "paymentDate");
     throw error;

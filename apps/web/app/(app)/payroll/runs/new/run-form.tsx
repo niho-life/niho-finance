@@ -642,6 +642,11 @@ export function RunForm({
           <p className="text-sm text-muted">前月の確定済みの支給があると差を確認できます</p>
         )}
       </Section>
+      {view?.revisionCount ? (
+        <p className="text-sm font-bold">
+          月額変更の候補 {view.revisionCount} 人（届出は速やかに）
+        </p>
+      ) : null}
 
       {alerts.length > 0 ? (
         <div role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">

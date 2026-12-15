@@ -237,6 +237,7 @@ export interface RunPreviewView {
   differences: ReturnType<typeof runDifferences>;
   digest: string;
   officerWarnings: string[];
+  revisionCount: number;
   tableTitles: string[];
   totals: RunTotalsView;
   entries: { pay: EntryView; employer: EntryView | null };
@@ -360,6 +361,7 @@ export async function loadRunPreview(
     differences: runDifferences(preview.items, preview.previous),
     digest: preview.digest,
     officerWarnings: preview.officerWarnings,
+    revisionCount: preview.revisionCandidates.length,
     items: preview.items.map((item) =>
       toItemResultView(
         item,

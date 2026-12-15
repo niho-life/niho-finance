@@ -19,3 +19,4 @@ export * from "./statements";
 export * from "./statements-csv";
 export * from "./fee-reports";
 export * from "./resident-tax";
+export * from "./filings";
