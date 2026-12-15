@@ -1,0 +1,439 @@
+import { isCalendarDate } from "@niho-finance/ledger";
+import { z } from "zod";
+import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { SettingsError } from "./errors";
+import { resolveExpenseApprover } from "./expense-approver";
+import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
+import { resolveExpenseItem } from "./expense-items";
+import { submitExpenseClaim, voidExpenseClaim } from "./expenses";
+import { newId } from "./ids";
+import { queueNotification } from "./notifications";
+import { Prisma, type ExpenseReportStatus, type UserRole } from "./prisma";
+import { lockSettings, runInTransaction } from "./transaction";
+
+export const EXPENSE_REPORT_LABELS: Record<ExpenseReportStatus, string> = {
+  draft: "下書き",
+  pending: "承認待ち",
+  returned: "差戻し",
+  payable: "支払待ち",
+  paid: "支払済み",
+  rejected: "却下",
+  void: "取消済み",
+};
+
+const id = z.string().min(1).max(64);
+const lineSchema = z
+  .object({
+    itemId: id,
+    spentOn: z.string().refine(isCalendarDate, "利用日を選んでください"),
+    amount: z.string().regex(/^[1-9][0-9]{0,8}$/, "金額は正の整数で入力してください"),
+    description: z.string().trim().min(1, "内容を書いてください").max(60),
+    documentId: id.nullish(),
+    itemName: z.string().max(40).optional(),
+    transport: transportSchema.optional(),
+  })
+  .transform((line) =>
+    line.transport
+      ? {
+          ...line,
+          amount: transportAmount(line.transport).toString(),
+          description: line.transport.purpose,
+        }
+      : line,
+  )
+  .refine((line) => BigInt(line.amount) <= 999_999_999n, "明細の金額が上限を超えています");
+const draftSchema = z.object({
+  id: id.optional(),
+  claimantId: id.optional(),
+  title: z.string().trim().min(1, "題を入力してください").max(80),
+  comment: z.string().trim().max(500).optional(),
+  lines: z.array(lineSchema).max(30),
+});
+
+export type ExpenseReportLine = z.infer<typeof lineSchema>;
+
+export interface ExpenseReportActor {
+  id: string;
+  email: string;
+  role: UserRole;
+}
+
+interface HistoryRow {
+  action: string;
+  at: string;
+  by: string;
+  reason?: string;
+}
+
+function editable(state: ExpenseReportStatus): boolean {
+  return state === "draft" || state === "returned";
+}
+
+function accounting(actor: ExpenseReportActor) {
+  return actor.role === "owner" || actor.role === "accountant";
+}
+
+function allowedView(actor: ExpenseReportActor): Prisma.ExpenseReportWhereInput {
+  return accounting(actor)
+    ? {}
+    : {
+        OR: [
+          { claimantId: actor.id },
+          {
+            approverId: actor.id,
+            status: { in: ["pending", "returned", "payable", "paid", "rejected", "void"] },
+          },
+        ],
+      };
+}
+
+export function expenseReportHistory(history: Prisma.JsonValue): HistoryRow[] {
+  return z
+    .array(
+      z.object({
+        action: z.string(),
+        at: z.string(),
+        by: z.string(),
+        reason: z.string().optional(),
+      }),
+    )
+    .parse(history);
+}
+
+export async function listExpenseReports(db: Db, actor: ExpenseReportActor) {
+  const [own, approvals] = await Promise.all([
+    db.expenseReport.findMany({
+      where: accounting(actor)
+        ? { OR: [{ claimantId: actor.id }, { createdBy: actor.email }] }
+        : { claimantId: actor.id },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+    }),
+    db.expenseReport.findMany({
+      where: { approverId: actor.id, status: "pending" },
+      orderBy: { updatedAt: "desc" },
+      include: { claimant: { select: { name: true } } },
+      take: 100,
+    }),
+  ]);
+  return { own, approvals };
+}
+
+export async function getExpenseReport(db: Db, id: string, actor: ExpenseReportActor) {
+  return db.expenseReport.findFirst({
+    where: { id, ...allowedView(actor) },
+    include: {
+      claimant: { select: { name: true } },
+      approver: { select: { name: true } },
+      claims: {
+        select: {
+          id: true,
+          amount: true,
+          status: true,
+          account: { select: { name: true } },
+          taxCategory: { select: { name: true } },
+          journalEntry: { select: { no: true } },
+          paymentId: true,
+        },
+      },
+    },
+  });
+}
+
+export function expenseReportLines(lines: Prisma.JsonValue): ExpenseReportLine[] {
+  return z.array(lineSchema).parse(lines);
+}
+
+async function checkReceipts(
+  db: Db,
+  lines: ExpenseReportLine[],
+  actor: ExpenseReportActor,
+  existing: ExpenseReportLine[],
+) {
+  const ids = [...new Set(lines.flatMap(({ documentId }) => (documentId ? [documentId] : [])))];
+  if (!ids.length) return;
+  const allowed = await db.document.count({
+    where: {
+      id: { in: ids },
+      status: { not: "voided" },
+      ...(accounting(actor)
+        ? {}
+        : {
+            OR: [
+              { uploadedBy: actor.email },
+              {
+                id: { in: existing.flatMap((line) => (line.documentId ? [line.documentId] : [])) },
+              },
+            ],
+          }),
+    },
+  });
+  if (allowed !== ids.length) throw new SettingsError("申請に使える証憑を選んでください");
+}
+
+export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportActor) {
+  const draft = draftSchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "expenseReports");
+    const before = draft.id
+      ? await tx.expenseReport.findFirst({ where: { id: draft.id, ...allowedView(actor) } })
+      : null;
+    if (draft.id && !before) throw new SettingsError("申請が見つかりません");
+    const isRequester =
+      !before || before.claimantId === actor.id || before.createdBy === actor.email;
+    const correction = Boolean(before && before.status === "pending" && accounting(actor));
+    if (before && !(editable(before.status) && isRequester) && !correction) {
+      throw new SettingsError("この状態の申請は編集できません");
+    }
+    const claimantId =
+      before?.claimantId ?? (accounting(actor) ? draft.claimantId : undefined) ?? actor.id;
+    const claimant = await tx.user.findFirst({
+      where: { id: claimantId, isActive: true },
+      select: { id: true },
+    });
+    if (!claimant) throw new SettingsError("立替えた人を選んでください");
+    await checkReceipts(tx, draft.lines, actor, before ? expenseReportLines(before.lines) : []);
+    const lines = await Promise.all(
+      draft.lines.map(async (line) => {
+        const mapped = await resolveExpenseItem(tx, line.itemId);
+        return { ...line, itemName: mapped.name };
+      }),
+    );
+    const data = {
+      claimantId,
+      title: draft.title,
+      comment: draft.comment || null,
+      lines: toAuditJson(lines),
+    };
+    const history = before ? expenseReportHistory(before.history) : [];
+    const record = before
+      ? await tx.expenseReport.update({
+          where: { id: before.id },
+          data: {
+            ...data,
+            history: toAuditJson([
+              ...history,
+              ...(correction
+                ? [
+                    {
+                      action: "訂正",
+                      at: new Date().toISOString(),
+                      by: actor.email,
+                      reason: `${expenseReportLines(before.lines)
+                        .map((line) => `${line.spentOn} ${line.itemName ?? ""} ${line.amount}円`)
+                        .join(
+                          " / ",
+                        )} → ${lines.map((line) => `${line.spentOn} ${line.itemName} ${line.amount}円`).join(" / ")}`,
+                    },
+                  ]
+                : []),
+            ]),
+          },
+        })
+      : await tx.expenseReport.create({
+          data: { ...data, id: newId(), createdBy: actor.email, history: [] },
+        });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "expense_report",
+      entityId: record.id,
+      action: before ? "expense_report.update" : "expense_report.create",
+      ...(before ? { before } : {}),
+      after: record,
+    });
+    return record.id;
+  });
+}
+
+const ACTIONS = z.enum(["submit", "approve", "return", "reject", "void"]);
+type ReportAction = z.infer<typeof ACTIONS>;
+const ACTION_LABEL: Record<ReportAction, string> = {
+  submit: "申請",
+  approve: "承認",
+  return: "差戻し",
+  reject: "却下",
+  void: "取消",
+};
+
+export function nextExpenseReportStatus(
+  status: ExpenseReportStatus,
+  action: ReportAction,
+  roles: { requester: boolean; approver: boolean; accounting: boolean },
+): ExpenseReportStatus | null {
+  switch (action) {
+    case "submit":
+      return roles.requester && editable(status) ? "pending" : null;
+    case "approve":
+      return roles.approver && status === "pending" ? "payable" : null;
+    case "return":
+      return roles.approver && status === "pending" ? "returned" : null;
+    case "reject":
+      return roles.approver && status === "pending" ? "rejected" : null;
+    case "void":
+      return (roles.requester && (editable(status) || status === "pending")) ||
+        (roles.accounting && status === "payable")
+        ? "void"
+        : null;
+  }
+}
+
+export async function transitionExpenseReport(
+  db: Db,
+  reportId: string,
+  command: unknown,
+  comment: unknown,
+  actor: ExpenseReportActor,
+): Promise<void> {
+  const action = ACTIONS.parse(command);
+  const reason = z.string().trim().max(500).parse(comment);
+  if ((action === "return" || action === "reject" || action === "void") && !reason) {
+    throw new SettingsError("理由を書いてください", { field: "reason" });
+  }
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "expenseReports");
+    const report = await tx.expenseReport.findFirst({
+      where: { id: reportId, ...allowedView(actor) },
+    });
+    if (!report) throw new SettingsError("申請が見つかりません");
+    const requester =
+      report.claimantId === actor.id || (accounting(actor) && report.createdBy === actor.email);
+    const approver = report.approverId === actor.id && actor.id !== report.claimantId;
+    const status = nextExpenseReportStatus(report.status, action, {
+      requester,
+      approver,
+      accounting: accounting(actor),
+    });
+    if (!status) throw new SettingsError("この状態の申請は操作できません");
+    const history = [
+      ...expenseReportHistory(report.history),
+      {
+        action: ACTION_LABEL[action],
+        at: new Date().toISOString(),
+        by: actor.email,
+        ...(reason ? { reason } : {}),
+      },
+    ];
+    const data: Prisma.ExpenseReportUncheckedUpdateInput = {
+      status,
+      history: toAuditJson(history),
+    };
+    const lines = expenseReportLines(report.lines);
+    if (
+      (action === "submit" || action === "approve") &&
+      lines.some(
+        (line) => line.transport && transportAmount(line.transport) >= 30_000n && !line.documentId,
+      )
+    ) {
+      throw new SettingsError("3 万円以上の交通費には証憑を追加してください");
+    }
+    let notice: "approval_requested" | "expense_returned" | "expense_rejected" | null = null;
+    let recipientId = report.claimantId;
+    if (action === "submit") {
+      if (!lines.length) throw new SettingsError("明細を 1 件以上追加してください");
+      const claimant = await tx.user.findFirstOrThrow({
+        where: { id: report.claimantId, isActive: true },
+      });
+      const segment = await tx.segment.findFirst({
+        where: {
+          isActive: true,
+          ...(claimant.defaultSegmentId
+            ? { id: claimant.defaultSegmentId }
+            : { code: "corporate" }),
+        },
+      });
+      if (!segment) throw new SettingsError("設定 › 利用者 で有効なセグメントを選んでください");
+      const approverId = await resolveExpenseApprover(tx, report.claimantId);
+      Object.assign(data, {
+        revision: report.revision + 1,
+        approverId,
+        segmentId: segment.id,
+      });
+      notice = "approval_requested";
+      recipientId = approverId;
+    } else if (action === "approve") {
+      const proofIds = lines.flatMap((line) => (line.documentId ? [line.documentId] : []));
+      if (proofIds.length)
+        await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(proofIds)}) ORDER BY id FOR UPDATE`;
+      for (const line of [...lines].sort((a, b) => a.spentOn.localeCompare(b.spentOn))) {
+        const mapping = await resolveExpenseItem(tx, line.itemId);
+        await submitExpenseClaim(
+          tx,
+          {
+            ...line,
+            ...mapping,
+            claimantId: report.claimantId,
+            segmentId: report.segmentId,
+          },
+          { actor: actor.email },
+          undefined,
+          { id: report.id, ...(line.transport ? { transport: line.transport } : {}) },
+        );
+      }
+    } else if (action === "return" || action === "reject") {
+      notice = action === "return" ? "expense_returned" : "expense_rejected";
+    } else {
+      if (report.status === "payable") {
+        const claims = await tx.expenseClaim.findMany({
+          where: { reportId, status: "submitted" },
+          orderBy: { id: "asc" },
+        });
+        for (const claim of claims)
+          await voidExpenseClaim(tx, claim.id, { reason }, { actor: actor.email }, true);
+      }
+    }
+    const updated = await tx.expenseReport.update({ where: { id: reportId }, data });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "expense_report",
+      entityId: reportId,
+      action: `expense_report.${action}`,
+      before: { status: report.status },
+      after: { status: updated.status, approverId: updated.approverId },
+      reason: reason || null,
+    });
+    if (report.status === "pending" && status !== "pending") {
+      await tx.notification.updateMany({
+        where: {
+          kind: "approval_requested",
+          resourceId: reportId,
+          eventKey: `${reportId}:${report.revision}`,
+          status: "pending",
+        },
+        data: { status: "skipped" },
+      });
+    }
+    if (notice)
+      await queueNotification(tx, {
+        kind: notice,
+        recipientId,
+        resourceId: reportId,
+        eventKey: `${reportId}:${updated.revision}`,
+      });
+  });
+}
+
+/** The caller supplies only the current session's user ID. */
+export async function recentExpenseTransport(
+  db: Db,
+  claimantId: string,
+): Promise<ExpenseTransport[]> {
+  const rows = await db.expenseReport.findMany({
+    where: { claimantId, status: { notIn: ["void", "rejected"] } },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: 40,
+    select: { lines: true },
+  });
+  const seen = new Set<string>();
+  const routes: ExpenseTransport[] = [];
+  for (const row of rows) {
+    for (const line of expenseReportLines(row.lines)) {
+      if (!line.transport) continue;
+      const key = JSON.stringify([line.transport.departure, line.transport.arrival]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      routes.push(line.transport);
+      if (routes.length === 5) return routes;
+    }
+  }
+  return routes;
+}

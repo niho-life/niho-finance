@@ -51,6 +51,8 @@ const VIEWER_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 
 /** The argument of `authorizeRoute` per route (23 §3.2); `/api/health` and `/api/jobs/*` are not users'. */
 const ROUTE_GUARDS: Readonly<Record<string, string>> = {
+  "me/expenses/settlements/[paymentId]/pdf/route.ts": '"employee"',
+  "me/expenses/[id]/receipt/[documentId]/route.ts": '"employee"',
   "(app)/settings/partners/csv/route.ts": '"accountant"',
   "(app)/closing/statements/export/route.ts": '"accountant"',
   "(app)/closing/assets/export/route.ts": '"viewer", { registerFirstOwner: false }',
@@ -78,6 +80,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "api/bank/gmo-aozora/authorize/route.ts": '"owner"',
   "api/bank/gmo-aozora/callback/route.ts": '"owner"',
   "api/documents/[id]/thumbnail/route.ts": '"accountant", { registerFirstOwner: false }',
+  "api/documents/[id]/split-preview/route.ts": '"accountant", { registerFirstOwner: false }',
   "api/documents/archive/route.ts": '"accountant", { json: true }',
   "api/documents/[id]/file/route.ts": '"accountant"',
   "api/documents/complete/route.ts": '"accountant", { json: true }',
@@ -154,6 +157,7 @@ function guardArguments(
 
 const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
   "me/payslips/actions.ts": ["setConsentAction"],
+  "me/expenses/actions.ts": ["saveExpenseReportAction", "expenseReportAction"],
   "me/onboarding/actions.ts": [
     "saveStepAction",
     "attachOnboardingFileAction",
