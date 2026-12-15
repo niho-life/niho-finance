@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIHO finance freee との差分（モック）</title>
+<style>
+:root{
+  --bg:#fff;--surface-2:#f7f7f5;--track:#efefed;--text:#1f1f1f;--muted:#6b6b6b;--muted-2:#9b9b9b;
+  --border:#e9e9e7;--border-2:#d6d6d3;--primary:#4b9e5e;--primary-ink:#2f7a41;--primary-soft:#e9f4ec;
+  --danger:#c8463c;--danger-soft:#fbecea;--warn:#b7791f;--warn-soft:#fbf3e3;
+  --note:#2f6feb;--note-soft:#eef3fe;--radius:12px;--radius-s:8px;
+  --shadow-2:0 8px 24px rgba(0,0,0,.1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;font-size:15px;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
+
+/* ---------- mock bar (not part of the app) ---------- */
+.mockbar{position:sticky;top:0;z-index:50;min-height:48px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#1f1f1f;color:#fff;font-size:13px;overflow-x:auto}
+.mockbar b{margin-right:6px;white-space:nowrap}
+.mockbar select{background:#2b2b2b;color:#fff;border:1px solid #444;border-radius:7px;height:32px;padding:0 8px;max-width:420px}
+.mockbar button{background:transparent;border:1px solid #444;color:#cfcfcf;padding:5px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.mockbar button:hover{color:#fff;border-color:#777}
+.mockbar .sp{flex:1}
+.mockbar .pos{color:#9b9b9b;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mockbar label{display:flex;align-items:center;gap:6px;color:#cfcfcf;white-space:nowrap;cursor:pointer}
+
+/* ---------- app shell ---------- */
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:calc(100vh - 48px)}
+body.notes-on .app{grid-template-columns:232px minmax(0,1fr) 320px}
+.side{background:var(--surface-2);border-right:1px solid var(--border);padding:16px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:48px;height:calc(100vh - 48px)}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 12px}
+.brand .logo{width:30px;height:30px;border-radius:50%;background:var(--primary-soft);display:grid;place-items:center;color:var(--primary-ink);font-weight:700;font-size:13px}
+.brand .t{font-weight:600;font-size:15px;line-height:1.2}
+.brand .s{font-size:12px;color:var(--muted)}
+.record-btn{display:flex;align-items:center;justify-content:center;gap:8px;height:40px;border:0;border-radius:10px;background:var(--primary);color:#fff;font-weight:600;margin:0 4px 6px;width:calc(100% - 8px)}
+.search{display:flex;align-items:center;gap:8px;height:34px;margin:0 4px 8px;padding:0 10px;border:1px solid var(--border);background:#fff;border-radius:9px;color:var(--muted);font-size:14px}
+.search kbd{margin-left:auto;font-family:inherit;font-size:12px;border:1px solid var(--border-2);border-radius:5px;padding:0 5px}
+.nav a{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:8px;text-decoration:none;color:var(--text);font-size:14.5px}
+.nav a[aria-current="page"]{background:#fff;box-shadow:0 0 0 1px var(--border);font-weight:600}
+.nav a .cnt{margin-left:auto;font-size:12px;min-width:22px;height:20px;border-radius:10px;background:var(--primary);color:#fff;display:grid;place-items:center;padding:0 6px;font-variant-numeric:tabular-nums}
+.nav hr{border:0;border-top:1px solid var(--border);margin:6px 8px}
+.nav svg,.ico{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.side .foot{margin-top:auto}
+
+/* ---------- main ---------- */
+.main{padding:26px 36px 120px;min-width:0}
+.screen{display:none}
+.screen.on{display:block}
+.ph{display:flex;align-items:flex-end;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.ph .back{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
+.ph h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.01em}
+.ph .meta{font-size:13px;color:var(--muted);margin-left:4px}
+.ph .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+.btn{height:36px;padding:0 14px;border-radius:9px;border:1px solid var(--border-2);background:#fff;cursor:pointer;font-size:14px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--primary-ink)}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted)}
+.btn.sm{height:30px;padding:0 10px;font-size:13px;border-radius:8px}
+.card{border:1px solid var(--border);border-radius:var(--radius);background:#fff}
+.pad{padding:16px 18px}
+.sec-t{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--border-2);background:#fff;font-size:13.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--text);border-color:var(--text);color:#fff}
+.chip .c{font-variant-numeric:tabular-nums;opacity:.75}
+.chip.wait{border-style:dashed;color:var(--muted)}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:11px;font-size:12px;background:var(--track);color:var(--muted);white-space:nowrap}
+.tag.ok{background:var(--primary-soft);color:var(--primary-ink)}
+.tag.warn{background:var(--warn-soft);color:var(--warn)}
+.tag.bad{background:var(--danger-soft);color:var(--danger)}
+.seg{display:inline-flex;background:var(--track);border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:none;height:28px;padding:0 12px;border-radius:7px;font-size:13px;cursor:pointer;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin:0 0 16px;overflow-x:auto}
+.tabs a{padding:9px 12px;font-size:14px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;cursor:pointer}
+.tabs a[aria-current="page"]{color:var(--text);font-weight:600;border-bottom-color:var(--text)}
+.tabs a.new::after{content:"新";font-size:10.5px;color:var(--note);margin-left:4px;font-weight:600}
+.subtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.filters{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+.inp{height:34px;border:1px solid var(--border-2);border-radius:8px;padding:0 10px;background:#fff;font-size:14px}
+select.inp{padding-right:26px}
+.inp.wide{width:100%}
+.fld{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.fld>label,.fld>.lb{font-size:13px;font-weight:600}
+.fld .help{font-size:12.5px;color:var(--muted)}
+.lead{font-size:13.5px;color:var(--muted);margin:-6px 0 14px;max-width:820px}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t th{font-size:12.5px;color:var(--muted);font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.t th.num{text-align:right}
+table.t td{padding:6px 10px;height:40px;border-bottom:1px solid var(--border);vertical-align:middle}
+table.t tr:last-child td{border-bottom:0}
+table.t tbody tr:hover td{background:#fcfcfb}
+table.t tr.grp td{font-weight:600;background:var(--surface-2);height:34px;font-size:13px}
+table.t tr.sum td{font-weight:600;border-top:1px solid var(--border-2)}
+table.t tr.total td{font-weight:700;border-top:2px solid var(--text)}
+table.t td.ind1{padding-left:24px}
+table.t td.ind2{padding-left:40px}
+table.t a.dl{text-decoration:underline;text-decoration-color:var(--border-2);text-underline-offset:3px;cursor:pointer}
+table.t .sub{display:block;font-size:12px;color:var(--muted);font-weight:400}
+.delta{font-size:12px;color:var(--muted);display:block}
+.bar{height:6px;border-radius:3px;background:var(--track);overflow:hidden;min-width:80px}
+.bar i{display:block;height:100%;background:var(--primary)}
+.bar.warn i{background:var(--warn)}
+.scroll-x{overflow-x:auto}
+.kpi{display:flex;flex-direction:column;gap:2px}
+.kpi .k{font-size:12.5px;color:var(--muted)}
+.kpi .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi .v small{font-size:13px;font-weight:500;margin-left:2px}
+.kpi .d{font-size:12.5px;color:var(--muted)}
+.callout{border:1px solid var(--border);border-left:3px solid var(--note);border-radius:8px;padding:10px 14px;font-size:13.5px;background:#fff;margin:0 0 14px}
+.callout.warn{border-left-color:var(--warn)}
+.callout b{display:block;margin-bottom:2px}
+.split{display:grid;grid-template-columns:200px minmax(0,1fr);gap:22px;align-items:start}
+.queue{display:flex;flex-direction:column;gap:2px;position:sticky;top:72px}
+.queue button{display:flex;align-items:center;justify-content:space-between;height:36px;padding:0 10px;border-radius:8px;border:0;background:none;cursor:pointer;font-size:14px;text-align:left}
+.queue button:hover{background:var(--surface-2)}
+.queue button[aria-pressed="true"]{background:var(--surface-2);font-weight:600}
+.queue .c{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.queue .c.late{color:var(--warn);font-weight:600}
+.queue hr{border:0;border-top:1px solid var(--border);margin:6px 4px}
+.queue .qh{font-size:12px;color:var(--muted);padding:8px 10px 2px}
+[hidden]{display:none!important}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:14px}
+.thumb{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff;cursor:pointer;display:flex;flex-direction:column}
+.thumb:hover{border-color:var(--border-2)}
+.thumb .img{height:150px;background:var(--surface-2);display:grid;place-items:center;position:relative;border-bottom:1px solid var(--border)}
+.thumb .img .paper-s{width:92px;height:122px;background:#fff;border:1px solid var(--border-2);border-radius:3px;padding:8px 7px;font-size:7px;line-height:1.5;color:#555;font-family:"Hiragino Mincho ProN",serif;overflow:hidden}
+.thumb .img .paper-s.wide{width:122px;height:92px}
+.thumb .img .tag{position:absolute;top:8px;left:8px}
+.thumb .meta{padding:9px 11px 10px;font-size:13px;display:flex;flex-direction:column;gap:2px}
+.thumb .meta b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thumb .meta .row{display:flex;justify-content:space-between;color:var(--muted);font-size:12.5px}
+.thumb .meta .row .a{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.chk-row{display:grid;grid-template-columns:28px minmax(0,1fr) 110px 150px;gap:12px;align-items:center;padding:12px 14px;border-top:1px solid var(--border)}
+.chk-row:first-child{border-top:0}
+.chk-row .ic{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--warn-soft);color:var(--warn)}
+.chk-row .ic.info{background:var(--note-soft);color:var(--note)}
+.chk-row .w{font-weight:600;font-size:14.5px}
+.chk-row .w2{font-size:12.5px;color:var(--muted);margin-top:2px}
+.chk-row .act{display:flex;gap:6px;justify-content:flex-end}
+.sheet-r{position:fixed;inset:48px 0 0 auto;width:min(440px,100%);background:#fff;border-left:1px solid var(--border);box-shadow:var(--shadow-2);padding:22px 24px;overflow:auto;z-index:45;display:none}
+.sheet-r.open{display:block}
+.sheet-r h2{font-size:17px;margin:0 0 4px}
+.steps-n{list-style:none;padding:0;margin:12px 0;counter-reset:st}
+.steps-n li{counter-increment:st;position:relative;padding:12px 0 12px 36px;border-top:1px solid var(--border)}
+.steps-n li::before{content:counter(st);position:absolute;left:0;top:12px;width:24px;height:24px;border-radius:50%;background:var(--track);color:var(--muted);display:grid;place-items:center;font-size:12px;font-weight:700}
+.steps-n li.done::before{content:"✓";background:var(--primary);color:#fff}
+.steps-n small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.chart{display:flex;align-items:flex-end;gap:10px;height:150px;padding:10px 4px 0;border-bottom:1px solid var(--border)}
+.chart .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.chart .col .b2{width:100%;display:flex;gap:3px;align-items:flex-end;height:120px}
+.chart .col .b2 i{flex:1;background:var(--primary);border-radius:3px 3px 0 0}
+.chart .col .b2 i.plan{background:#fff;border:1.5px dashed var(--border-2);border-bottom:0}
+.chart .col .b2 i.prev{background:var(--track)}
+.chart .col span{font-size:11.5px;color:var(--muted)}
+.legend{display:flex;gap:14px;font-size:12.5px;color:var(--muted);margin:8px 0 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--primary)}
+.legend i.plan{background:#fff;border:1.5px dashed var(--border-2)}
+.legend i.prev{background:var(--track)}
+.preview-file{border:1px solid var(--border);border-radius:10px;background:var(--surface-2);height:360px;display:grid;place-items:center;position:relative}
+.preview-file .paper-l{width:230px;height:310px;background:#fff;border:1px solid var(--border-2);border-radius:4px;padding:18px 16px;font-family:"Hiragino Mincho ProN",serif;font-size:11px;line-height:1.6;color:#444}
+.cut{position:absolute;border:2px dashed var(--note);border-radius:6px;background:rgba(47,111,235,.05)}
+.cut b{position:absolute;top:-11px;left:8px;background:var(--note);color:#fff;font-size:11px;border-radius:9px;padding:0 7px;font-family:-apple-system,sans-serif}
+.pin{width:20px;height:20px;border-radius:50%;background:var(--note);color:#fff;font-size:11.5px;font-weight:700;display:inline-grid;place-items:center;font-style:normal}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+
+/* ---------- notes ---------- */
+.notes{display:none;border-left:1px solid var(--border);background:#fbfcff;padding:22px 18px;position:sticky;top:48px;height:calc(100vh - 48px);overflow:auto}
+body.notes-on .notes{display:block}
+.notes .area{font-size:12px;color:var(--muted);margin:0 0 2px}
+.notes h2{font-size:15px;margin:0 0 6px;color:var(--note)}
+.notes .meta{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.notes h3{font-size:12.5px;margin:14px 0 4px;color:var(--text)}
+.notes p,.notes li{font-size:13px;line-height:1.6;margin:0}
+.notes ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.notes .issue{margin-top:14px;padding-top:10px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted)}
+.prio{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:11px;font-size:12px;font-weight:600}
+.prio.p1{background:var(--danger-soft);color:var(--danger)}
+.prio.p2{background:var(--warn-soft);color:var(--warn)}
+.prio.p3{background:var(--track);color:var(--muted)}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:#1f1f1f;color:#fff;padding:11px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:.2s;z-index:60}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+@media (max-width:1440px){
+  body.notes-on .app{grid-template-columns:232px minmax(0,1fr)}
+  body.notes-on .notes{position:fixed;right:12px;top:60px;width:320px;height:auto;max-height:calc(100vh - 80px);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-2);z-index:40}
+}
+@media (max-width:900px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .side{display:none}
+  .main{padding:18px 14px 100px}
+  .grid2,.grid3,.split{grid-template-columns:minmax(0,1fr)}
+  .queue{position:static;flex-direction:row;flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+
+<!-- SVG icons -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol>
+  <symbol id="i-sales" viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 12h6M10 16h6"/></symbol>
+  <symbol id="i-exp" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+  <symbol id="i-pay" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2"/><path d="M8 7h8M8 11h6"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/></symbol>
+</svg>
+
+<div class="mockbar" role="toolbar" aria-label="モックの画面">
+  <b>NIHO finance × freee の差分（モック）</b>
+  <button type="button" id="prevBtn" aria-label="前の画面">‹</button>
+  <select id="screenSel" aria-label="画面を選ぶ"></select>
+  <button type="button" id="nextBtn" aria-label="次の画面">›</button>
+  <span class="pos" id="pos"></span>
+  <span class="sp"></span>
+  <label><input type="checkbox" id="notesToggle"> 注記を表示</label>
+</div>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="logo">N</div><div><div class="t">NIHO finance</div><div class="s">架空株式会社 · 第3期</div></div></div>
+    <div class="record-btn"><svg class="ico"><use href="#i-plus"/></svg>記録する</div>
+    <div class="search"><svg class="ico"><use href="#i-search"/></svg>検索<kbd>/</kbd></div>
+    <nav class="nav" aria-label="メイン">
+      <a data-nav="home"><svg><use href="#i-home"/></svg>ホーム</a>
+      <a data-nav="actions"><svg><use href="#i-inbox"/></svg>要対応<span class="cnt">9</span></a>
+      <hr>
+      <a data-nav="sales"><svg><use href="#i-sales"/></svg>売上・請求</a>
+      <a data-nav="expenses"><svg><use href="#i-exp"/></svg>経費・支払</a>
+      <a data-nav="payroll"><svg><use href="#i-pay"/></svg>給与</a>
+      <hr>
+      <a data-nav="books"><svg><use href="#i-book"/></svg>帳簿</a>
+      <a data-nav="closing"><svg><use href="#i-cal"/></svg>月次・決算</a>
+    </nav>
+    <nav class="nav foot" aria-label="設定"><a data-nav="settings"><svg><use href="#i-set"/></svg>設定</a></nav>
+  </aside>
+
+  <main class="main">
+
+    <!-- ============ A1 貸借対照表・損益計算書 ============ -->
+    <section class="screen" data-screen="bs-pl" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">書き出す ▾</button></div></div>
+      <div class="tabs" data-bookstabs="reports"></div>
+      <div data-reportnav></div>
+      <div class="filters">
+        <select class="inp" aria-label="期間"><option>第3期 上期（2028/04/01 – 2028/09/30）</option><option>第3期（2028/04/01 – 2029/03/31）</option><option>任意の期間…</option></select>
+        <span class="small muted">比較</span>
+        <div class="seg" data-seg="cmp"><button aria-pressed="false" data-v="none">なし</button><button aria-pressed="true" data-v="prior">前年同期</button><button aria-pressed="false" data-v="prev">前期末</button></div>
+        <select class="inp" aria-label="セグメント"><option>セグメント: すべて</option><option>プラットフォーム</option><option>直営拠点</option><option>受託開発</option><option>共通</option></select>
+        <select class="inp" aria-label="取引先"><option>取引先: すべて</option></select>
+        <select class="inp" aria-label="タグ"><option>タグ: すべて</option></select>
+        <select class="inp" aria-label="決算整理"><option>決算整理を含む</option><option>決算整理を除く</option><option>決算整理だけ</option></select>
+        <div class="seg" aria-label="単位"><button aria-pressed="true">円</button><button aria-pressed="false">千円</button></div>
+      </div>
+      <div class="seg" data-seg="stmt" style="margin-bottom:12px"><button aria-pressed="false" data-v="bs">貸借対照表</button><button aria-pressed="true" data-v="pl">損益計算書</button></div>
+
+      <div class="card scroll-x" data-stmt="pl">
+        <table class="t">
+          <thead><tr><th>科目</th><th class="num">当期（円）</th><th class="num">構成比</th><th class="num" data-cmpcol>前年同期（円）</th><th class="num" data-cmpcol>増減（円）</th><th class="num" data-cmpcol>増減率</th></tr></thead>
+          <tbody>
+            <tr class="grp"><td colspan="6">売上高</td></tr>
+            <tr><td class="ind1"><a class="dl">会費収入</a></td><td class="num">5,120,000</td><td class="num">54.0%</td><td class="num" data-cmpcol>4,050,000</td><td class="num" data-cmpcol>1,070,000</td><td class="num" data-cmpcol>26.4%</td></tr>
+            <tr><td class="ind1"><a class="dl">プラットフォーム手数料</a></td><td class="num">1,860,000</td><td class="num">19.6%</td><td class="num" data-cmpcol>1,160,000</td><td class="num" data-cmpcol>700,000</td><td class="num" data-cmpcol>60.3%</td></tr>
+            <tr><td class="ind1"><a class="dl">受託開発収入</a></td><td class="num">2,500,000</td><td class="num">26.4%</td><td class="num" data-cmpcol>2,000,000</td><td class="num" data-cmpcol>500,000</td><td class="num" data-cmpcol>25.0%</td></tr>
+            <tr class="sum"><td>売上高 計</td><td class="num">9,480,000</td><td class="num">100.0%</td><td class="num" data-cmpcol>7,210,000</td><td class="num" data-cmpcol>2,270,000</td><td class="num" data-cmpcol>31.5%</td></tr>
+            <tr class="grp"><td colspan="6">販売費及び一般管理費</td></tr>
+            <tr><td class="ind1"><a class="dl">役員報酬</a></td><td class="num">1,800,000</td><td class="num">19.0%</td><td class="num" data-cmpcol>1,800,000</td><td class="num" data-cmpcol>0</td><td class="num" data-cmpcol>0.0%</td></tr>
+            <tr><td class="ind1"><a class="dl">法定福利費</a></td><td class="num">270,000</td><td class="num">2.8%</td><td class="num" data-cmpcol>270,000</td><td class="num" data-cmpcol>0</td><td class="num" data-cmpcol>0.0%</td></tr>
+            <tr><td class="ind1"><a class="dl">地代家賃</a></td><td class="num">1,680,000</td><td class="num">17.7%</td><td class="num" data-cmpcol>1,680,000</td><td class="num" data-cmpcol>0</td><td class="num" data-cmpcol>0.0%</td></tr>
+            <tr><td class="ind1"><a class="dl">水道光熱費</a></td><td class="num">312,000</td><td class="num">3.3%</td><td class="num" data-cmpcol>298,000</td><td class="num" data-cmpcol>14,000</td><td class="num" data-cmpcol>4.7%</td></tr>
+            <tr><td class="ind1"><a class="dl">外注費</a></td><td class="num">1,450,000</td><td class="num">15.3%</td><td class="num" data-cmpcol>980,000</td><td class="num" data-cmpcol>470,000</td><td class="num" data-cmpcol>48.0%</td></tr>
+            <tr><td class="ind1"><a class="dl">通信費</a></td><td class="num">386,000</td><td class="num">4.1%</td><td class="num" data-cmpcol>352,000</td><td class="num" data-cmpcol>34,000</td><td class="num" data-cmpcol>9.7%</td></tr>
+            <tr><td class="ind1"><a class="dl">支払手数料</a></td><td class="num">418,000</td><td class="num">4.4%</td><td class="num" data-cmpcol>330,000</td><td class="num" data-cmpcol>88,000</td><td class="num" data-cmpcol>26.7%</td></tr>
+            <tr><td class="ind1"><a class="dl">消耗品費</a></td><td class="num">524,000</td><td class="num">5.5%</td><td class="num" data-cmpcol>410,000</td><td class="num" data-cmpcol>114,000</td><td class="num" data-cmpcol>27.8%</td></tr>
+            <tr><td class="ind1"><a class="dl">減価償却費</a></td><td class="num">210,000</td><td class="num">2.2%</td><td class="num" data-cmpcol>180,000</td><td class="num" data-cmpcol>30,000</td><td class="num" data-cmpcol>16.7%</td></tr>
+            <tr><td class="ind1"><a class="dl">その他</a><span class="sub">雑費・会議費・旅費交通費など 6 科目</span></td><td class="num">300,000</td><td class="num">3.2%</td><td class="num" data-cmpcol>180,000</td><td class="num" data-cmpcol>120,000</td><td class="num" data-cmpcol>66.7%</td></tr>
+            <tr class="sum"><td>販売費及び一般管理費 計</td><td class="num">7,350,000</td><td class="num">77.5%</td><td class="num" data-cmpcol>6,480,000</td><td class="num" data-cmpcol>870,000</td><td class="num" data-cmpcol>13.4%</td></tr>
+            <tr class="sum"><td>営業利益</td><td class="num">2,130,000</td><td class="num">22.5%</td><td class="num" data-cmpcol>730,000</td><td class="num" data-cmpcol>1,400,000</td><td class="num" data-cmpcol>191.8%</td></tr>
+            <tr><td class="ind1"><a class="dl">受取利息</a></td><td class="num">1,200</td><td class="num">0.0%</td><td class="num" data-cmpcol>800</td><td class="num" data-cmpcol>400</td><td class="num" data-cmpcol>50.0%</td></tr>
+            <tr class="total"><td>経常利益</td><td class="num">2,131,200</td><td class="num">22.5%</td><td class="num" data-cmpcol>730,800</td><td class="num" data-cmpcol>1,400,400</td><td class="num" data-cmpcol>191.6%</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card scroll-x" data-stmt="bs" hidden>
+        <table class="t">
+          <thead><tr><th>科目</th><th class="num">2028/09/30（円）</th><th class="num">構成比</th><th class="num" data-cmpcol>前期末 2028/03/31（円）</th><th class="num" data-cmpcol>増減（円）</th></tr></thead>
+          <tbody>
+            <tr class="grp"><td colspan="5">資産の部</td></tr>
+            <tr><td class="ind1"><a class="dl">現金及び預金</a></td><td class="num">6,155,200</td><td class="num">70.1%</td><td class="num" data-cmpcol>4,910,000</td><td class="num" data-cmpcol>1,245,200</td></tr>
+            <tr><td class="ind1"><a class="dl">売掛金</a></td><td class="num">1,380,000</td><td class="num">15.7%</td><td class="num" data-cmpcol>1,020,000</td><td class="num" data-cmpcol>360,000</td></tr>
+            <tr><td class="ind1"><a class="dl">前払費用</a></td><td class="num">120,000</td><td class="num">1.4%</td><td class="num" data-cmpcol>120,000</td><td class="num" data-cmpcol>0</td></tr>
+            <tr class="sum"><td>流動資産 計</td><td class="num">7,655,200</td><td class="num">87.2%</td><td class="num" data-cmpcol>6,050,000</td><td class="num" data-cmpcol>1,605,200</td></tr>
+            <tr><td class="ind1"><a class="dl">工具器具備品</a></td><td class="num">640,000</td><td class="num">7.3%</td><td class="num" data-cmpcol>500,000</td><td class="num" data-cmpcol>140,000</td></tr>
+            <tr><td class="ind1"><a class="dl">ソフトウェア</a></td><td class="num">180,000</td><td class="num">2.1%</td><td class="num" data-cmpcol>240,000</td><td class="num" data-cmpcol>−60,000</td></tr>
+            <tr><td class="ind1"><a class="dl">敷金</a></td><td class="num">300,000</td><td class="num">3.4%</td><td class="num" data-cmpcol>300,000</td><td class="num" data-cmpcol>0</td></tr>
+            <tr class="sum"><td>固定資産 計</td><td class="num">1,120,000</td><td class="num">12.8%</td><td class="num" data-cmpcol>1,040,000</td><td class="num" data-cmpcol>80,000</td></tr>
+            <tr class="total"><td>資産合計</td><td class="num">8,775,200</td><td class="num">100.0%</td><td class="num" data-cmpcol>7,090,000</td><td class="num" data-cmpcol>1,685,200</td></tr>
+            <tr class="grp"><td colspan="5">負債の部</td></tr>
+            <tr><td class="ind1"><a class="dl">未払金</a></td><td class="num">610,000</td><td class="num">7.0%</td><td class="num" data-cmpcol>540,000</td><td class="num" data-cmpcol>70,000</td></tr>
+            <tr><td class="ind1"><a class="dl">未払法人税等</a></td><td class="num">70,000</td><td class="num">0.8%</td><td class="num" data-cmpcol>290,000</td><td class="num" data-cmpcol>−220,000</td></tr>
+            <tr><td class="ind1"><a class="dl">預り金</a></td><td class="num">96,000</td><td class="num">1.1%</td><td class="num" data-cmpcol>92,000</td><td class="num" data-cmpcol>4,000</td></tr>
+            <tr><td class="ind1"><a class="dl">役員借入金</a></td><td class="num">1,200,000</td><td class="num">13.7%</td><td class="num" data-cmpcol>1,500,000</td><td class="num" data-cmpcol>−300,000</td></tr>
+            <tr class="sum"><td>負債合計</td><td class="num">1,976,000</td><td class="num">22.5%</td><td class="num" data-cmpcol>2,422,000</td><td class="num" data-cmpcol>−446,000</td></tr>
+            <tr class="grp"><td colspan="5">純資産の部</td></tr>
+            <tr><td class="ind1"><a class="dl">資本金</a></td><td class="num">50,000</td><td class="num">0.6%</td><td class="num" data-cmpcol>50,000</td><td class="num" data-cmpcol>0</td></tr>
+            <tr><td class="ind1"><a class="dl">繰越利益剰余金</a></td><td class="num">4,618,000</td><td class="num">52.6%</td><td class="num" data-cmpcol>4,618,000</td><td class="num" data-cmpcol>0</td></tr>
+            <tr><td class="ind1">当期純損益</td><td class="num">2,131,200</td><td class="num">24.3%</td><td class="num" data-cmpcol>—</td><td class="num" data-cmpcol>2,131,200</td></tr>
+            <tr class="sum"><td>純資産合計</td><td class="num">6,799,200</td><td class="num">77.5%</td><td class="num" data-cmpcol>4,668,000</td><td class="num" data-cmpcol>2,131,200</td></tr>
+            <tr class="total"><td>負債・純資産合計</td><td class="num">8,775,200</td><td class="num">100.0%</td><td class="num" data-cmpcol>7,090,000</td><td class="num" data-cmpcol>1,685,200</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">科目を押すと、同じ期間・絞り込みの総勘定元帳を開きます。税引前の数字です（法人税等は決算で計上）。</p>
+    </section>
+
+    <!-- ============ A2 月次推移（貸借対照表・前年同月の差） ============ -->
+    <section class="screen" data-screen="monthly" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">書き出す ▾</button></div></div>
+      <div class="tabs" data-bookstabs="reports"></div>
+      <div data-reportnav></div>
+      <div class="filters">
+        <div class="seg"><button aria-pressed="true">貸借対照表</button><button aria-pressed="false">損益計算書</button></div>
+        <select class="inp"><option>第3期（2028/04 – 2029/03）</option></select>
+        <span class="small muted">前年同月</span>
+        <div class="seg" data-seg="yoy"><button aria-pressed="false" data-v="off">出さない</button><button aria-pressed="true" data-v="diff">差額</button><button aria-pressed="false" data-v="rate">増減率</button></div>
+      </div>
+      <div class="card scroll-x">
+        <table class="t" id="monthlyTbl">
+          <thead><tr><th>科目（月末残高・円）</th><th class="num">2028/04</th><th class="num">05</th><th class="num">06</th><th class="num">07</th><th class="num">08</th><th class="num">09</th></tr></thead>
+          <tbody>
+            <tr><td><a class="dl">現金及び預金</a></td><td class="num">4,980,000<span class="delta" data-d="+620,000" data-r="+14.2%"></span></td><td class="num">5,240,000<span class="delta" data-d="+710,000" data-r="+15.7%"></span></td><td class="num">5,410,000<span class="delta" data-d="+690,000" data-r="+14.6%"></span></td><td class="num">5,690,000<span class="delta" data-d="+820,000" data-r="+16.8%"></span></td><td class="num">5,880,000<span class="delta" data-d="+905,000" data-r="+18.2%"></span></td><td class="num">6,155,200<span class="delta" data-d="+1,045,200" data-r="+20.5%"></span></td></tr>
+            <tr><td><a class="dl">売掛金</a></td><td class="num">1,110,000<span class="delta" data-d="+210,000" data-r="+23.3%"></span></td><td class="num">1,240,000<span class="delta" data-d="+260,000" data-r="+26.5%"></span></td><td class="num">1,180,000<span class="delta" data-d="+130,000" data-r="+12.4%"></span></td><td class="num">1,300,000<span class="delta" data-d="+240,000" data-r="+22.6%"></span></td><td class="num">1,420,000<span class="delta" data-d="+330,000" data-r="+30.3%"></span></td><td class="num">1,380,000<span class="delta" data-d="+280,000" data-r="+25.5%"></span></td></tr>
+            <tr><td><a class="dl">未払金</a></td><td class="num">560,000<span class="delta" data-d="+40,000" data-r="+7.7%"></span></td><td class="num">590,000<span class="delta" data-d="+60,000" data-r="+11.3%"></span></td><td class="num">600,000<span class="delta" data-d="+35,000" data-r="+6.2%"></span></td><td class="num">580,000<span class="delta" data-d="−10,000" data-r="−1.7%"></span></td><td class="num">640,000<span class="delta" data-d="+55,000" data-r="+9.4%"></span></td><td class="num">610,000<span class="delta" data-d="+20,000" data-r="+3.4%"></span></td></tr>
+            <tr><td><a class="dl">役員借入金</a></td><td class="num">1,500,000<span class="delta" data-d="−300,000" data-r="−16.7%"></span></td><td class="num">1,450,000<span class="delta" data-d="−350,000" data-r="−19.4%"></span></td><td class="num">1,400,000<span class="delta" data-d="−400,000" data-r="−22.2%"></span></td><td class="num">1,300,000<span class="delta" data-d="−500,000" data-r="−27.8%"></span></td><td class="num">1,250,000<span class="delta" data-d="−550,000" data-r="−30.6%"></span></td><td class="num">1,200,000<span class="delta" data-d="−600,000" data-r="−33.3%"></span></td></tr>
+            <tr class="sum"><td>純資産合計</td><td class="num">4,980,000<span class="delta" data-d="+1,180,000" data-r="+31.1%"></span></td><td class="num">5,320,000<span class="delta" data-d="+1,380,000" data-r="+35.0%"></span></td><td class="num">5,690,000<span class="delta" data-d="+1,560,000" data-r="+37.8%"></span></td><td class="num">6,050,000<span class="delta" data-d="+1,740,000" data-r="+40.4%"></span></td><td class="num">6,420,000<span class="delta" data-d="+1,930,000" data-r="+43.0%"></span></td><td class="num">6,799,200<span class="delta" data-d="+2,069,200" data-r="+43.7%"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">抜粋。小さい数字は前年同月（第2期）との差。CSV と PDF にも同じ列を出します。</p>
+    </section>
+
+    <!-- ============ A3 出納帳・補助元帳 ============ -->
+    <section class="screen" data-screen="cashbook" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">書き出す ▾</button></div></div>
+      <div class="tabs" data-bookstabs="reports"></div>
+      <div data-reportnav></div>
+      <div class="filters">
+        <div class="seg" data-seg="book"><button aria-pressed="true" data-v="cash">出納帳</button><button aria-pressed="false" data-v="sub">補助元帳</button></div>
+        <span data-book="cash" style="display:contents">
+          <select class="inp" aria-label="口座"><option>普通預金（青葉銀行）</option><option>現金</option><option>役員立替</option><option>Stripe（直営拠点）</option></select>
+        </span>
+        <span data-book="sub" style="display:none">
+          <select class="inp" aria-label="科目"><option>売掛金</option><option>未払金</option><option>外注費</option></select>
+          <select class="inp" aria-label="内訳"><option>取引先ごと</option><option>タグごと</option><option>セグメントごと</option></select>
+        </span>
+        <select class="inp"><option>2028/09</option></select>
+      </div>
+      <div class="card scroll-x" data-book="cash">
+        <table class="t">
+          <thead><tr><th>日付</th><th>摘要</th><th>相手科目</th><th>取引先</th><th class="num">入金（円）</th><th class="num">出金（円）</th><th class="num">残高（円）</th><th>証憑</th></tr></thead>
+          <tbody>
+            <tr class="grp"><td>09/01</td><td colspan="5">前月繰越</td><td class="num">5,412,000</td><td></td></tr>
+            <tr><td>09/05</td><td>9 月分 家賃</td><td>地代家賃</td><td>ヒカリ不動産</td><td class="num"></td><td class="num">280,000</td><td class="num">5,132,000</td><td><span class="tag ok">あり</span></td></tr>
+            <tr><td>09/10</td><td>8 月分 源泉所得税・住民税</td><td>預り金</td><td>—</td><td class="num"></td><td class="num">44,800</td><td class="num">5,087,200</td><td><span class="tag ok">あり</span></td></tr>
+            <tr><td>09/15</td><td>Stripe 入金</td><td>Stripe（直営拠点）</td><td>—</td><td class="num">1,284,000</td><td class="num"></td><td class="num">6,371,200</td><td><span class="tag">不要</span></td></tr>
+            <tr><td>09/25</td><td>8 月分 請求書の入金</td><td>売掛金</td><td>株式会社アオバ商事</td><td class="num">660,000</td><td class="num"></td><td class="num">7,031,200</td><td><span class="tag ok">あり</span></td></tr>
+            <tr><td>09/25</td><td>役員報酬</td><td>未払金</td><td>—</td><td class="num"></td><td class="num">255,000</td><td class="num">6,776,200</td><td><span class="tag ok">あり</span></td></tr>
+            <tr><td>09/30</td><td>外注費の支払</td><td>未払金</td><td>ミナト制作</td><td class="num"></td><td class="num">220,000</td><td class="num">6,556,200</td><td><span class="tag warn">なし</span></td></tr>
+            <tr class="sum"><td>09/30</td><td colspan="3">当月計・次月繰越</td><td class="num">1,944,000</td><td class="num">799,800</td><td class="num">6,556,200</td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card scroll-x" data-book="sub" hidden>
+        <table class="t">
+          <thead><tr><th>取引先</th><th class="num">前月繰越（円）</th><th class="num">借方（円）</th><th class="num">貸方（円）</th><th class="num">月末残高（円）</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>株式会社アオバ商事</td><td class="num">660,000</td><td class="num">660,000</td><td class="num">660,000</td><td class="num">660,000</td><td><a class="dl small">明細を開く</a></td></tr>
+            <tr><td>ソラ設計</td><td class="num">220,000</td><td class="num">220,000</td><td class="num">0</td><td class="num">440,000</td><td><a class="dl small">明細を開く</a></td></tr>
+            <tr><td>ミドリ工房</td><td class="num">165,000</td><td class="num">0</td><td class="num">0</td><td class="num">165,000</td><td><a class="dl small">明細を開く</a></td></tr>
+            <tr><td>NIHO アプリの会員（未収）</td><td class="num">375,000</td><td class="num">1,399,000</td><td class="num">1,659,000</td><td class="num">115,000</td><td><a class="dl small">明細を開く</a></td></tr>
+            <tr class="sum"><td>売掛金 計</td><td class="num">1,420,000</td><td class="num">2,279,000</td><td class="num">2,319,000</td><td class="num">1,380,000</td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">出納帳は口座ごとの入出金と残高。総勘定元帳を口座で絞った結果と同じ数字です。補助元帳は科目を取引先・タグ・セグメントに分けた残高で、行から元帳の明細へ進みます。</p>
+    </section>
+
+    <!-- ============ A4 共通費の配賦 ============ -->
+    <section class="screen" data-screen="allocation" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">書き出す ▾</button></div></div>
+      <div class="tabs" data-bookstabs="reports"></div>
+      <div data-reportnav></div>
+      <div class="filters">
+        <select class="inp"><option>第3期 上期（2028/04/01 – 2028/09/30）</option></select>
+        <span class="small muted">共通費</span>
+        <div class="seg" data-seg="alloc"><button aria-pressed="false" data-v="off">配らない</button><button aria-pressed="true" data-v="sales">売上の比で配る</button><button aria-pressed="false" data-v="fixed">決めた比率で配る</button></div>
+      </div>
+      <div class="callout"><b>表示だけの配賦です</b>仕訳は作りません。帳簿の数字（共通に置いた費用）は変わらず、この表と書き出しの列だけが配った後の額になります。</div>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th>（円）</th><th class="num">プラットフォーム</th><th class="num">直営拠点</th><th class="num">受託開発</th><th class="num">共通</th><th class="num">合計</th></tr></thead>
+          <tbody>
+            <tr><td>売上高</td><td class="num">1,860,000</td><td class="num">5,120,000</td><td class="num">2,500,000</td><td class="num">0</td><td class="num">9,480,000</td></tr>
+            <tr><td>費用（セグメントに付けた額）</td><td class="num">980,000</td><td class="num">2,600,000</td><td class="num">1,450,000</td><td class="num">2,320,000</td><td class="num">7,350,000</td></tr>
+            <tr class="sum"><td>セグメント利益（配る前）</td><td class="num">880,000</td><td class="num">2,520,000</td><td class="num">1,050,000</td><td class="num">−2,320,000</td><td class="num">2,130,000</td></tr>
+            <tr data-alloc-row><td>共通費の配賦<span class="sub">売上の比 19.6% / 54.0% / 26.4%</span></td><td class="num">−455,190</td><td class="num">−1,252,996</td><td class="num">−611,814</td><td class="num">2,320,000</td><td class="num">0</td></tr>
+            <tr class="total" data-alloc-row><td>セグメント利益（配った後）</td><td class="num">424,810</td><td class="num">1,267,004</td><td class="num">438,186</td><td class="num">0</td><td class="num">2,130,000</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">端数は最大剰余法で配り、合計は配る前と一致します。「決めた比率」は 設定 › セグメント で期ごとに決めます。</p>
+    </section>
+
+    <!-- ============ B1 債権・債務（年齢表） ============ -->
+    <section class="screen" data-screen="aging" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">残高確認書を作る</button><button class="btn sm">書き出す ▾</button></div></div>
+      <div class="tabs" data-bookstabs="reports"></div>
+      <div data-reportnav></div>
+      <div class="filters">
+        <div class="seg"><button aria-pressed="true">売掛金・未収</button><button aria-pressed="false">買掛金・未払</button></div>
+        <span class="small muted">基準日</span><input class="inp" value="2028/09/30" style="width:120px" aria-label="基準日">
+        <span class="small muted">区分</span><select class="inp"><option>期日からの経過日数</option><option>発生日からの経過日数</option></select>
+      </div>
+      <div class="grid3" style="margin-bottom:16px">
+        <div class="card pad kpi"><span class="k">残高</span><span class="v">1,380,000<small>円</small></span><span class="d">4 取引先 · 9 件</span></div>
+        <div class="card pad kpi"><span class="k">期日を過ぎた額</span><span class="v">385,000<small>円</small></span><span class="d">2 取引先 · 3 件</span></div>
+        <div class="card pad kpi"><span class="k">91 日を超える額</span><span class="v">165,000<small>円</small></span><span class="d">ミドリ工房 · 2028/05/31 期日</span></div>
+      </div>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th>取引先</th><th class="num">残高（円）</th><th class="num">期日前</th><th class="num">1〜30 日</th><th class="num">31〜60 日</th><th class="num">61〜90 日</th><th class="num">91 日〜</th><th>最後の入金</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>株式会社アオバ商事</td><td class="num">660,000</td><td class="num">660,000</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">2028/09/25</td><td><a class="dl small">内訳</a></td></tr>
+            <tr><td>ソラ設計</td><td class="num">440,000</td><td class="num">220,000</td><td class="num">220,000</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">2028/08/31</td><td><a class="dl small">内訳</a></td></tr>
+            <tr><td>ミドリ工房 <span class="tag warn">滞留</span></td><td class="num">165,000</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">165,000</td><td class="num">2028/04/28</td><td><a class="dl small">内訳</a></td></tr>
+            <tr><td>NIHO アプリの会員（未収）</td><td class="num">115,000</td><td class="num">115,000</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">2028/09/30</td><td><a class="dl small">内訳</a></td></tr>
+            <tr class="total"><td>合計</td><td class="num">1,380,000</td><td class="num">995,000</td><td class="num">220,000</td><td class="num">0</td><td class="num">0</td><td class="num">165,000</td><td></td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">請求書の期日（なければ取引先の支払条件、それもなければ発生日）から数えます。帳簿の売掛金残高と一致しないときは差を「期日の分からない残高」として下に出します。内訳は請求書と手で記録した後払いの取引です。</p>
+    </section>
+
+    <!-- ============ B2 資金繰り表（月次） ============ -->
+    <section class="screen" data-screen="cashplan" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">書き出す ▾</button></div></div>
+      <div class="tabs" data-bookstabs="reports"></div>
+      <div data-reportnav></div>
+      <div class="filters">
+        <div class="seg"><button aria-pressed="false">90 日の線</button><button aria-pressed="true">月次の表</button></div>
+        <select class="inp"><option>2028/07 – 2028/12</option></select>
+        <select class="inp"><option>すべての現預金</option></select>
+      </div>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th>（円）</th><th class="num">2028/07<span class="sub">実績</span></th><th class="num">08<span class="sub">実績</span></th><th class="num">09<span class="sub">実績</span></th><th class="num">10<span class="sub">予定</span></th><th class="num">11<span class="sub">予定</span></th><th class="num">12<span class="sub">予定</span></th></tr></thead>
+          <tbody>
+            <tr class="sum"><td>前月繰越</td><td class="num">5,410,000</td><td class="num">5,690,000</td><td class="num">5,880,000</td><td class="num">6,155,200</td><td class="num">6,335,200</td><td class="num">6,385,200</td></tr>
+            <tr class="grp"><td colspan="7">営業収支</td></tr>
+            <tr><td class="ind1">売上の入金</td><td class="num">1,560,000</td><td class="num">1,480,000</td><td class="num">1,650,000</td><td class="num">1,600,000</td><td class="num">1,620,000</td><td class="num">1,700,000</td></tr>
+            <tr><td class="ind1">経費の支払</td><td class="num">−790,000</td><td class="num">−850,000</td><td class="num">−884,800</td><td class="num">−800,000</td><td class="num">−820,000</td><td class="num">−860,000</td></tr>
+            <tr><td class="ind1">給与・役員報酬</td><td class="num">−345,000</td><td class="num">−345,000</td><td class="num">−345,000</td><td class="num">−345,000</td><td class="num">−345,000</td><td class="num">−690,000<span class="sub">事前確定届出給与を含む</span></td></tr>
+            <tr><td class="ind1">税金・社会保険</td><td class="num">−45,000</td><td class="num">−45,000</td><td class="num">−45,000</td><td class="num">−45,000</td><td class="num">−355,000<span class="sub">中間申告を含む</span></td><td class="num">−340,000</td></tr>
+            <tr class="sum"><td>営業収支 計</td><td class="num">380,000</td><td class="num">240,000</td><td class="num">375,200</td><td class="num">410,000</td><td class="num">100,000</td><td class="num">−190,000</td></tr>
+            <tr class="grp"><td colspan="7">投資収支</td></tr>
+            <tr><td class="ind1">固定資産の取得</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">−180,000</td><td class="num">0</td><td class="num">0</td></tr>
+            <tr class="grp"><td colspan="7">財務収支</td></tr>
+            <tr><td class="ind1">役員借入金の返済</td><td class="num">−100,000</td><td class="num">−50,000</td><td class="num">−100,000</td><td class="num">−50,000</td><td class="num">−50,000</td><td class="num">−50,000</td></tr>
+            <tr class="total"><td>翌月繰越</td><td class="num">5,690,000</td><td class="num">5,880,000</td><td class="num">6,155,200</td><td class="num">6,335,200</td><td class="num">6,385,200</td><td class="num">6,145,200</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">実績は現預金の科目の仕訳から、予定は入金待ちの請求・支払予定・定期取引・納付の期限から作ります（90 日の線と同じ元）。区分（営業・投資・財務）は科目ごとの既定で、設定 › 勘定科目で変えられます。</p>
+    </section>
+
+    <!-- ============ B3 予実 ============ -->
+    <section class="screen" data-screen="budget" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">予算を編集</button><button class="btn sm">書き出す ▾</button></div></div>
+      <div class="tabs" data-bookstabs="reports"></div>
+      <div data-reportnav></div>
+      <div class="filters">
+        <select class="inp"><option>第3期 予算（2028/04 – 2029/03）</option></select>
+        <select class="inp"><option>2028/04 – 2028/09 の累計</option><option>月ごと</option></select>
+        <select class="inp"><option>セグメント: すべて</option></select>
+      </div>
+      <div class="grid2" style="margin-bottom:16px">
+        <div class="card pad">
+          <p class="sec-t">売上高（月ごと）</p>
+          <div class="chart">
+            <div class="col"><div class="b2"><i class="plan" style="height:62%"></i><i style="height:60%"></i></div><span>04</span></div>
+            <div class="col"><div class="b2"><i class="plan" style="height:62%"></i><i style="height:64%"></i></div><span>05</span></div>
+            <div class="col"><div class="b2"><i class="plan" style="height:62%"></i><i style="height:63%"></i></div><span>06</span></div>
+            <div class="col"><div class="b2"><i class="plan" style="height:62%"></i><i style="height:68%"></i></div><span>07</span></div>
+            <div class="col"><div class="b2"><i class="plan" style="height:62%"></i><i style="height:66%"></i></div><span>08</span></div>
+            <div class="col"><div class="b2"><i class="plan" style="height:62%"></i><i style="height:72%"></i></div><span>09</span></div>
+            <div class="col"><div class="b2"><i class="plan" style="height:64%"></i><i style="height:0"></i></div><span>10</span></div>
+            <div class="col"><div class="b2"><i class="plan" style="height:64%"></i><i style="height:0"></i></div><span>11</span></div>
+          </div>
+          <div class="legend"><span><i class="plan"></i>予算</span><span><i></i>実績</span></div>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">累計（2028/04 – 09）</p>
+          <div class="grid2">
+            <div class="kpi"><span class="k">売上高</span><span class="v">105.3<small>%</small></span><span class="d">実績 9,480,000 / 予算 9,000,000</span></div>
+            <div class="kpi"><span class="k">営業利益</span><span class="v">118.3<small>%</small></span><span class="d">実績 2,130,000 / 予算 1,800,000</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th>科目</th><th class="num">予算（円）</th><th class="num">実績（円）</th><th class="num">差額（円）</th><th class="num">予算比</th><th style="width:140px"></th></tr></thead>
+          <tbody>
+            <tr class="sum"><td>売上高</td><td class="num">9,000,000</td><td class="num">9,480,000</td><td class="num">480,000</td><td class="num">105.3%</td><td><div class="bar"><i style="width:100%"></i></div></td></tr>
+            <tr><td class="ind1">会費収入</td><td class="num">5,000,000</td><td class="num">5,120,000</td><td class="num">120,000</td><td class="num">102.4%</td><td><div class="bar"><i style="width:100%"></i></div></td></tr>
+            <tr><td class="ind1">プラットフォーム手数料</td><td class="num">1,500,000</td><td class="num">1,860,000</td><td class="num">360,000</td><td class="num">124.0%</td><td><div class="bar"><i style="width:100%"></i></div></td></tr>
+            <tr><td class="ind1">受託開発収入</td><td class="num">2,500,000</td><td class="num">2,500,000</td><td class="num">0</td><td class="num">100.0%</td><td><div class="bar"><i style="width:100%"></i></div></td></tr>
+            <tr class="sum"><td>販売費及び一般管理費</td><td class="num">7,200,000</td><td class="num">7,350,000</td><td class="num">150,000</td><td class="num">102.1%</td><td><div class="bar warn"><i style="width:100%"></i></div></td></tr>
+            <tr><td class="ind1">外注費 <span class="tag warn">予算超過</span></td><td class="num">1,200,000</td><td class="num">1,450,000</td><td class="num">250,000</td><td class="num">120.8%</td><td><div class="bar warn"><i style="width:100%"></i></div></td></tr>
+            <tr><td class="ind1">消耗品費</td><td class="num">600,000</td><td class="num">524,000</td><td class="num">−76,000</td><td class="num">87.3%</td><td><div class="bar"><i style="width:87%"></i></div></td></tr>
+            <tr class="total"><td>営業利益</td><td class="num">1,800,000</td><td class="num">2,130,000</td><td class="num">330,000</td><td class="num">118.3%</td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">抜粋。予算は会社全体で科目 × 月に持ちます（部門別予算は範囲外のまま）。「予算を編集」では前期の実績から写す・表計算から貼り付ける、のどちらかで始めます。</p>
+    </section>
+
+    <!-- ============ C1 証憑のファイル一覧 ============ -->
+    <section class="screen" data-screen="evidence" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">索引簿の CSV</button><button class="btn primary sm"><svg class="ico"><use href="#i-up"/></svg>証憑を預ける</button></div></div>
+      <div class="tabs" data-bookstabs="evidence"></div>
+      <div class="split">
+        <div class="queue" aria-label="状態">
+          <div class="qh">状態</div>
+          <button aria-pressed="true">すべて <span class="c">132</span></button>
+          <button aria-pressed="false">未記録 <span class="c late">4</span></button>
+          <button aria-pressed="false">読み取り中 <span class="c">1</span></button>
+          <button aria-pressed="false">明細待ち <span class="c">3</span></button>
+          <button aria-pressed="false">記録済み <span class="c">122</span></button>
+          <button aria-pressed="false">無効 <span class="c">2</span></button>
+          <hr>
+          <div class="qh">種類</div>
+          <button aria-pressed="false">領収書 <span class="c">86</span></button>
+          <button aria-pressed="false">受け取った請求書 <span class="c">27</span></button>
+          <button aria-pressed="false">発行した請求書の控え <span class="c">12</span></button>
+          <button aria-pressed="false">契約書 <span class="c">3</span></button>
+          <button aria-pressed="false">明細書・その他 <span class="c">4</span></button>
+        </div>
+        <div>
+          <div class="filters">
+            <input class="inp" value="2028/09/01" style="width:110px" aria-label="取引年月日から"><span class="muted">–</span><input class="inp" value="2028/09/30" style="width:110px" aria-label="取引年月日まで">
+            <input class="inp" placeholder="金額 下限" style="width:100px" aria-label="金額の下限"><span class="muted">–</span><input class="inp" placeholder="上限" style="width:90px" aria-label="金額の上限">
+            <input class="inp" placeholder="取引先" style="width:150px" aria-label="取引先">
+            <span class="sp" style="flex:1"></span>
+            <div class="seg" data-seg="evview"><button aria-pressed="false" data-v="table">表</button><button aria-pressed="true" data-v="grid">サムネイル</button></div>
+          </div>
+          <div class="filters small" style="justify-content:space-between">
+            <span><label><input type="checkbox" checked> 3 件を選択中</label> <span class="muted">· 合計 223,960 円</span></span>
+            <span><button class="btn sm"><svg class="ico"><use href="#i-dl"/></svg>選んだ 3 件をダウンロード</button></span>
+          </div>
+          <div class="thumbs" data-evview="grid">
+            <div class="thumb" data-open="evd"><div class="img"><span class="tag warn">未記録</span><div class="paper-s">領 収 書<br>カフェ ヨツバ<br>—————<br>会議 2 名<br>¥1,320<br>2028.09.18</div></div><div class="meta"><b>カフェ ヨツバ</b><div class="row"><span>2028/09/18 · 領収書</span><span class="a">1,320</span></div></div></div>
+            <div class="thumb"><div class="img"><span class="tag ok">記録済み</span><div class="paper-s">請 求 書<br>ミナト制作 御中<br>—————<br>ロゴ制作<br>¥220,000<br>2028.09.30</div></div><div class="meta"><b>ミナト制作</b><div class="row"><span>2028/09/30 · 請求書</span><span class="a">220,000</span></div></div></div>
+            <div class="thumb"><div class="img"><span class="tag ok">記録済み</span><div class="paper-s wide">ご利用明細<br>ヒカリ不動産<br>9 月分 賃料<br>¥280,000</div></div><div class="meta"><b>ヒカリ不動産</b><div class="row"><span>2028/09/05 · 請求書</span><span class="a">280,000</span></div></div></div>
+            <div class="thumb"><div class="img"><span class="tag">明細待ち</span><div class="paper-s">領 収 書<br>文具のカワセ<br>—————<br>コピー用紙 ほか<br>¥2,640<br>2028.09.11</div></div><div class="meta"><b>文具のカワセ</b><div class="row"><span>2028/09/11 · 領収書</span><span class="a">2,640</span></div></div></div>
+            <div class="thumb"><div class="img"><span class="tag warn">未記録</span><div class="paper-s">領 収 書<br>ハマ電機<br>—————<br>ノートパソコン<br>¥248,000<br>2028.09.03</div></div><div class="meta"><b>ハマ電機</b><div class="row"><span>2028/09/03 · 領収書</span><span class="a">248,000</span></div></div></div>
+            <div class="thumb"><div class="img"><span class="tag ok">記録済み</span><div class="paper-s">業務委託契約書<br>株式会社アオバ商事<br>—————<br>2028.04.01 – 2029.03.31</div></div><div class="meta"><b>株式会社アオバ商事</b><div class="row"><span>2028/04/01 · 契約書</span><span class="a">—</span></div></div></div>
+          </div>
+          <div class="card scroll-x" data-evview="table" hidden>
+            <table class="t">
+              <thead><tr><th>取引年月日</th><th>種類</th><th>取引先</th><th class="num">金額（円）</th><th>状態</th><th>保存期限</th></tr></thead>
+              <tbody>
+                <tr><td>2028/09/30</td><td>受け取った請求書</td><td>ミナト制作</td><td class="num">220,000</td><td><span class="tag ok">記録済み</span></td><td class="num">2036/05/31</td></tr>
+                <tr><td>2028/09/18</td><td>領収書</td><td>カフェ ヨツバ</td><td class="num">1,320</td><td><span class="tag warn">未記録</span></td><td class="num">2036/05/31</td></tr>
+                <tr><td>2028/09/11</td><td>領収書</td><td>文具のカワセ</td><td class="num">2,640</td><td><span class="tag">明細待ち</span></td><td class="num">2036/05/31</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="sheet-r" id="evd" aria-label="証憑の詳細">
+        <button class="btn ghost sm" data-close style="float:right">閉じる</button>
+        <h2>カフェ ヨツバ</h2>
+        <p class="small muted" style="margin:0 0 12px">領収書 · 2028/09/18 · 1,320 円</p>
+        <div class="preview-file" style="height:260px"><div class="paper-l" style="width:170px;height:220px">領 収 書<br><br>架空株式会社 様<br>—————<br>会議 2 名<br>¥1,320<br>2028.09.18<br>カフェ ヨツバ</div></div>
+        <table class="t" style="margin-top:12px">
+          <tbody>
+            <tr><td class="muted">状態</td><td><span class="tag warn">未記録</span> <a class="dl small">経費を記録</a></td></tr>
+            <tr><td class="muted">預けた日</td><td>2028/09/18（スマホで撮影）</td></tr>
+            <tr><td class="muted">保存期限</td><td>2036/05/31<span class="sub">第3期の申告期限の翌日から 7 年。欠損金のある期は 10 年に延びます</span></td></tr>
+          </tbody>
+        </table>
+      </aside>
+    </section>
+
+    <!-- ============ C2 1 枚に写った複数のレシートを分ける ============ -->
+    <section class="screen" data-screen="split" data-nav="actions">
+      <div class="ph"><div><span class="back">‹ 要対応</span><h1>証憑を預ける</h1></div></div>
+      <div class="grid2">
+        <div>
+          <div class="preview-file">
+            <div style="display:flex;gap:16px">
+              <div class="paper-l" style="width:120px;height:170px;font-size:9px">領収書<br>文具のカワセ<br>¥2,640<br>2028.09.11</div>
+              <div class="paper-l" style="width:120px;height:150px;font-size:9px">レシート<br>ストア ナギ<br>¥748<br>2028.09.12</div>
+              <div class="paper-l" style="width:120px;height:190px;font-size:9px">領収書<br>パーキング ミチ<br>¥1,100<br>2028.09.12</div>
+            </div>
+            <div class="cut" style="left:44px;top:94px;width:138px;height:186px"><b>1</b></div>
+            <div class="cut" style="left:180px;top:104px;width:138px;height:166px"><b>2</b></div>
+            <div class="cut" style="left:316px;top:84px;width:138px;height:206px"><b>3</b></div>
+          </div>
+          <p class="small muted" style="margin-top:8px">IMG_2041.jpg · 1 枚の写真に 3 枚のレシートが写っています。枠を動かして直せます。</p>
+        </div>
+        <div>
+          <p class="sec-t">分けた後の証憑</p>
+          <div class="card">
+            <table class="t">
+              <thead><tr><th></th><th>取引先</th><th>取引年月日</th><th class="num">金額（円）</th></tr></thead>
+              <tbody>
+                <tr><td><span class="pin" style="display:inline-grid">1</span></td><td>文具のカワセ</td><td>2028/09/11</td><td class="num">2,640</td></tr>
+                <tr><td><span class="pin" style="display:inline-grid">2</span></td><td>ストア ナギ</td><td>2028/09/12</td><td class="num">748</td></tr>
+                <tr><td><span class="pin" style="display:inline-grid">3</span></td><td>パーキング ミチ</td><td>2028/09/12</td><td class="num">1,100</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout" style="margin-top:12px"><b>元の写真も残します</b>分けた 3 件はそれぞれ証憑になり、元の写真への参照を持ちます。元の写真は削除できません（改ざん防止の記録を保つため）。</div>
+          <div class="filters"><span class="sp" style="flex:1"></span><button class="btn">1 件のまま預ける</button><button class="btn primary">3 件に分けて預ける</button></div>
+          <p class="sec-t" style="margin-top:18px">PDF の場合</p>
+          <div class="card pad small">請求書をまとめてスキャンした 12 ページの PDF は「1 ページずつ」「ページを選んで分ける」を選べます。分けた後も元の PDF を残します。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ D1 固定資産台帳 ============ -->
+    <section class="screen" data-screen="assets" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">償却資産申告を開く</button><button class="btn sm">書き出す ▾</button><button class="btn primary sm">固定資産を登録</button></div></div>
+      <div class="tabs" data-bookstabs="reports"></div>
+      <div data-reportnav></div>
+      <div class="filters">
+        <select class="inp"><option>第3期（2028/04/01 – 2029/03/31）</option></select>
+        <div class="seg" data-seg="asv"><button aria-pressed="true" data-v="list">台帳</button><button aria-pressed="false" data-v="plan">年度別の償却予定</button></div>
+        <select class="inp"><option>使用中</option><option>除却・売却も含む</option></select>
+      </div>
+      <div class="card scroll-x" data-asv="list">
+        <table class="t">
+          <thead><tr><th>名称</th><th>科目</th><th>取得日</th><th class="num">取得価額（円）</th><th>償却方法</th><th class="num">期首帳簿価額</th><th class="num">当期の償却</th><th class="num">期末帳簿価額</th></tr></thead>
+          <tbody>
+            <tr><td><a class="dl">会議テーブル</a></td><td>工具器具備品</td><td>2027/02/15</td><td class="num">420,000</td><td>定率法 8 年</td><td class="num">301,875</td><td class="num">75,468</td><td class="num">226,407</td></tr>
+            <tr><td><a class="dl">複合機</a></td><td>工具器具備品</td><td>2027/06/01</td><td class="num">360,000</td><td>定率法 5 年</td><td class="num">240,000</td><td class="num">96,000</td><td class="num">144,000</td></tr>
+            <tr><td><a class="dl">予約管理ソフトウェア</a></td><td>ソフトウェア</td><td>2027/01/20</td><td class="num">300,000</td><td>定額法 5 年</td><td class="num">225,000</td><td class="num">60,000</td><td class="num">165,000</td></tr>
+            <tr><td><a class="dl">タブレット端末</a></td><td>工具器具備品</td><td>2027/10/05</td><td class="num">180,000</td><td>一括償却（3 年）</td><td class="num">120,000</td><td class="num">60,000</td><td class="num">60,000</td></tr>
+            <tr><td><a class="dl">ノートパソコン</a> <span class="tag">当期取得</span></td><td>工具器具備品</td><td>2028/09/03</td><td class="num">248,000</td><td>即時（中小企業者の特例）</td><td class="num">0</td><td class="num">248,000</td><td class="num">0</td></tr>
+            <tr class="total"><td>合計 5 件</td><td></td><td></td><td class="num">1,508,000</td><td></td><td class="num">886,875</td><td class="num">539,468</td><td class="num">595,407</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card scroll-x" data-asv="plan" hidden>
+        <table class="t">
+          <thead><tr><th>名称</th><th class="num">第3期<span class="sub">2029/03</span></th><th class="num">第4期<span class="sub">2030/03</span></th><th class="num">第5期<span class="sub">2031/03</span></th><th class="num">第6期<span class="sub">2032/03</span></th></tr></thead>
+          <tbody>
+            <tr><td>会議テーブル</td><td class="num">75,468</td><td class="num">56,601</td><td class="num">42,451</td><td class="num">42,536<span class="sub">改定償却率</span></td></tr>
+            <tr><td>複合機</td><td class="num">96,000</td><td class="num">57,600</td><td class="num">43,200<span class="sub">改定償却率</span></td><td class="num">43,199<span class="sub">1 円を残す</span></td></tr>
+            <tr><td>予約管理ソフトウェア</td><td class="num">60,000</td><td class="num">60,000</td><td class="num">60,000</td><td class="num">45,000</td></tr>
+            <tr><td>タブレット端末</td><td class="num">60,000</td><td class="num">60,000</td><td class="num">—</td><td class="num">—</td></tr>
+            <tr><td>ノートパソコン</td><td class="num">248,000</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+            <tr class="total"><td>減価償却費の予定</td><td class="num">539,468</td><td class="num">234,201</td><td class="num">145,651</td><td class="num">130,735</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">月次・決算 › 決算 の「減価償却」からも同じ台帳を開きます。書き出しは台帳と年度別の予定を CSV・PDF で出します（受け渡しパッケージと同じ列）。</p>
+    </section>
+
+    <!-- ============ D2 経費から固定資産へ ============ -->
+    <section class="screen" data-screen="asset-from-expense" data-nav="expenses">
+      <div class="ph"><div><span class="back">‹ 経費・支払</span><h1>経費を記録</h1></div></div>
+      <div class="grid2">
+        <div class="preview-file"><div class="paper-l">領 収 書<br><br>架空株式会社 様<br>—————<br>ノートパソコン 1 台<br>¥248,000（税込）<br>2028.09.03<br><br>ハマ電機</div></div>
+        <div>
+          <div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="fld"><label>支払日</label><input class="inp wide" value="2028/09/03"></div>
+            <div class="fld"><label>金額</label><input class="inp wide num" value="248,000"></div>
+          </div>
+          <div class="fld"><label>何に使った？</label><input class="inp wide" value="消耗品費"></div>
+          <div class="callout warn">
+            <b>10 万円以上の備品は、固定資産として記録することがあります</b>
+            1 つ 10 万円以上で 1 年を超えて使うものは、経費にせず台帳に載せます。どれにしますか？
+          </div>
+          <div class="card" style="margin-bottom:14px">
+            <label class="chk-row" style="grid-template-columns:28px 1fr"><input type="radio" name="ast" checked><div><div class="w">固定資産にして、今期に全額を経費にする</div><div class="w2">中小企業者の特例（40 万円未満・期の合計 300 万円まで）。台帳に載り、償却資産申告の対象になります。今期の特例の合計 248,000 円 / 上限 3,000,000 円</div></div></label>
+            <label class="chk-row" style="grid-template-columns:28px 1fr"><input type="radio" name="ast"><div><div class="w">固定資産にして、耐用年数で償却する</div><div class="w2">パソコンは 4 年（定率法）</div></div></label>
+            <label class="chk-row" style="grid-template-columns:28px 1fr"><input type="radio" name="ast"><div><div class="w">消耗品のまま記録する</div><div class="w2">1 つ 10 万円未満のものをまとめて買ったときなど。理由を残します</div></div></label>
+          </div>
+          <details class="small muted"><summary>仕訳を見る</summary><p class="mono" style="margin:8px 0">工具器具備品 248,000 / 役員立替 248,000<br>減価償却費は決算の「減価償却」で計上</p></details>
+          <div class="filters" style="margin-top:14px"><span class="sp" style="flex:1"></span><button class="btn primary">固定資産として記録</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ E1 帳簿の点検 ============ -->
+    <section class="screen" data-screen="checks" data-nav="closing">
+      <div class="ph"><div><h1>月次確認</h1><span class="meta">2028/09</span></div><div class="acts"><button class="btn sm">点検の項目を選ぶ</button><button class="btn primary sm">9 月を締める</button></div></div>
+      <div class="chips closing-tabs" style="margin-bottom:16px"><button class="chip" aria-pressed="true">月次確認</button><button class="chip" aria-pressed="false">期限</button><button class="chip" aria-pressed="false">決算</button></div>
+      <p class="sec-t">締める前の確認（いまの項目）</p>
+      <div class="card" style="margin-bottom:20px">
+        <div class="chk-row"><div class="ic info" style="background:var(--primary-soft);color:var(--primary-ink)">✓</div><div><div class="w">未処理の明細・確認が必要な証憑・明細待ちの経費</div><div class="w2">0 件</div></div><div></div><div class="act"></div></div>
+        <div class="chk-row"><div class="ic info" style="background:var(--primary-soft);color:var(--primary-ink)">✓</div><div><div class="w">口座の残高の差・期限の超過</div><div class="w2">差なし · 超過なし</div></div><div></div><div class="act"></div></div>
+      </div>
+      <p class="sec-t">帳簿の点検 <span class="tag warn" style="margin-left:6px">5 件</span></p>
+      <p class="lead" style="margin-top:-4px">記録の誤りでよくある形を探します。自動では直しません。直すときは訂正（反対仕訳と新しい仕訳）、問題なければ理由を残して確認済みにします。</p>
+      <div class="card">
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-warn"/></svg></div><div><div class="w">現金の残高がマイナスになる日がある</div><div class="w2">2028/09/12 に −3,200 円。記録の漏れか、日付の誤りの可能性があります</div></div><div class="num">−3,200</div><div class="act"><button class="btn sm">出納帳を開く</button></div></div>
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-warn"/></svg></div><div><div class="w">10 万円以上の消耗品費</div><div class="w2">2028/09/21 モニター 2 台（ハマ電機）。1 台 10 万円以上なら固定資産です</div></div><div class="num">232,000</div><div class="act"><button class="btn sm">固定資産にする</button><button class="btn ghost sm">確認済み</button></div></div>
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-warn"/></svg></div><div><div class="w">仮払金が 30 日を超えて残っている</div><div class="w2">2028/08/05 から 50,000 円。精算の記録が漏れていませんか</div></div><div class="num">50,000</div><div class="act"><button class="btn sm">元帳を開く</button></div></div>
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-warn"/></svg></div><div><div class="w">科目と税区分の組合せがふだんと違う</div><div class="w2">受取利息 が「課税売上 10%」。受取利息は非課税です</div></div><div class="num">1,200</div><div class="act"><button class="btn sm">訂正する</button><button class="btn ghost sm">確認済み</button></div></div>
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-warn"/></svg></div><div><div class="w">取引先のない売掛金</div><div class="w2">2028/09/20 の 33,000 円。入金の消込と年齢表に載りません</div></div><div class="num">33,000</div><div class="act"><button class="btn sm">訂正する</button></div></div>
+        <div class="chk-row"><div class="ic info"><svg class="ico"><use href="#i-info"/></svg></div><div><div class="w">確認済みにした 2 件 <span class="muted small">（理由つき）</span></div><div class="w2">8 月の「10 万円以上の消耗品費」ほか。表示する</div></div><div></div><div class="act"></div></div>
+      </div>
+      <p class="small muted" style="margin-top:10px">点検の結果は締めを止めません（確認の材料）。件数は要対応の「期限」と同じ並びに出します。重複の疑い・証憑のない取引は #120 の帳簿の確認で扱います。</p>
+    </section>
+
+    <!-- ============ E2 取引へのコメント ============ -->
+    <section class="screen" data-screen="comments" data-nav="books">
+      <div class="ph"><div><span class="back">‹ 帳簿</span><h1>取引 No. 0418</h1><span class="meta">2028/09/30 · 外注費 · ミナト制作</span></div><div class="acts"><button class="btn sm">訂正</button></div></div>
+      <div class="grid2">
+        <div class="card">
+          <table class="t">
+            <thead><tr><th>借方</th><th class="num">金額（円）</th><th>貸方</th><th class="num">金額（円）</th></tr></thead>
+            <tbody><tr><td>外注費</td><td class="num">220,000</td><td>未払金</td><td class="num">220,000</td></tr></tbody>
+          </table>
+          <div class="pad small muted">証憑: 請求書（ミナト制作・2028/09/30） · セグメント: プラットフォーム</div>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">コメント <span class="tag warn">未解決</span></p>
+          <div style="display:flex;flex-direction:column;gap:12px;font-size:14px">
+            <div><b>税理士（閲覧）</b> <span class="small muted">2028/10/08</span><br>ミナト制作は個人ですか？ デザイン料なら源泉徴収の対象です。</div>
+            <div><b>経理</b> <span class="small muted">2028/10/09</span><br>個人です。源泉 20,420 円（税抜 200,000 円の 10.21%）を引いて支払う形に訂正します。</div>
+          </div>
+          <textarea class="inp wide" rows="2" style="height:auto;padding:8px 10px;margin-top:12px" placeholder="返信する"></textarea>
+          <div class="filters" style="margin-top:8px"><span class="sp" style="flex:1"></span><button class="btn sm">解決にする</button><button class="btn primary sm">返信</button></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:20px">
+        <div class="pad" style="padding-bottom:4px"><p class="sec-t" style="margin:0">要対応 › コメント</p></div>
+        <div class="chk-row"><div class="ic info"><svg class="ico"><use href="#i-msg"/></svg></div><div><div class="w">外注費 220,000 円 · ミナト制作</div><div class="w2">税理士: ミナト制作は個人ですか？ …</div></div><div class="small muted">2028/10/08</div><div class="act"><button class="btn sm">取引を開く</button></div></div>
+        <div class="chk-row"><div class="ic info"><svg class="ico"><use href="#i-msg"/></svg></div><div><div class="w">決算 › 法人税等</div><div class="w2">税理士: 均等割の月数を確認してください</div></div><div class="small muted">2028/10/02</div><div class="act"><button class="btn sm">開く</button></div></div>
+      </div>
+    </section>
+
+    <!-- ============ E3 繰り返しからルールを提案 ============ -->
+    <section class="screen" data-screen="rule-suggest" data-nav="actions">
+      <div class="ph"><div><h1>要対応</h1></div></div>
+      <div class="chips" style="margin-bottom:14px"><button class="chip" aria-pressed="true">すべて <span class="c">9</span></button><button class="chip">記録 <span class="c">6</span></button><button class="chip">送付</button><button class="chip">支払</button><button class="chip">期限</button></div>
+      <div class="callout">
+        <b>同じ記録が 3 回続きました。次から自動で候補にしますか？</b>
+        摘要に「ｱｵﾊﾞｼﾖｳｼﾞ」を含む青葉銀行の入金を、3 回とも「売掛金 · 株式会社アオバ商事」で記録しています（2028/07/25・08/25・09/25）。
+        <div class="filters" style="margin:10px 0 0"><button class="btn primary sm">ルールを作る</button><button class="btn sm">条件を直して作る</button><button class="btn ghost sm">今はしない</button></div>
+      </div>
+      <div class="card">
+        <div class="chk-row"><div class="ic info"><svg class="ico"><use href="#i-doc"/></svg></div><div><div class="w">ｱｵﾊﾞｼﾖｳｼﾞ 振込</div><div class="w2">青葉銀行 · 2028/10/25 · 候補: 売掛金 · 株式会社アオバ商事（ルール）</div></div><div class="num">660,000</div><div class="act"><button class="btn primary sm">記録</button></div></div>
+        <div class="chk-row"><div class="ic info"><svg class="ico"><use href="#i-doc"/></svg></div><div><div class="w">ﾐﾅﾄｾｲｻｸ</div><div class="w2">青葉銀行 · 2028/10/31 · 候補: 未払金 · ミナト制作（推定）</div></div><div class="num">−199,580</div><div class="act"><button class="btn primary sm">記録</button></div></div>
+      </div>
+      <p class="small muted" style="margin-top:10px">提案は「ルールにする」（R）と同じルール画面を、条件を入れた状態で開きます。「今はしない」を選んだ組合せは 90 日出しません。</p>
+    </section>
+
+    <!-- ============ E4 監査ログ ============ -->
+    <section class="screen" data-screen="audit" data-nav="settings">
+      <div class="ph"><div><span class="back">‹ 設定</span><h1>監査ログ</h1></div><div class="acts"><button class="btn sm"><svg class="ico"><use href="#i-dl"/></svg>CSV で書き出す</button></div></div>
+      <div class="filters">
+        <input class="inp" value="2028/09/01" style="width:110px" aria-label="期間の始め"><span class="muted">–</span><input class="inp" value="2028/09/30" style="width:110px" aria-label="期間の終わり">
+        <select class="inp"><option>対象: すべて</option><option>取引</option><option>証憑</option><option>会計期間</option><option>設定</option></select>
+        <select class="inp"><option>実行者: すべて</option><option>代表</option><option>経理</option><option>自動</option></select>
+        <select class="inp"><option>操作: すべて</option><option>登録</option><option>訂正・取消</option><option>締め・締めの取消</option><option>設定の変更</option><option>書き出し</option></select>
+        <input class="inp" placeholder="取引の番号・取引先・メモ" style="width:200px">
+      </div>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th>日時</th><th>実行者</th><th>操作</th><th>対象</th><th>内容</th></tr></thead>
+          <tbody>
+            <tr><td>2028/09/30 18:02</td><td>代表</td><td>締め</td><td>会計期間</td><td>2028/08 を締めた</td></tr>
+            <tr><td>2028/09/29 10:41</td><td>経理</td><td>訂正</td><td>取引 No. 0391</td><td>外注費 → 支払手数料（反対仕訳 No. 0412・新しい仕訳 No. 0413）</td></tr>
+            <tr><td>2028/09/25 07:00</td><td>自動</td><td>登録</td><td>取引 No. 0405</td><td>ルール「アオバ商事の入金」で明細から登録</td></tr>
+            <tr><td>2028/09/18 21:14</td><td>代表</td><td>登録</td><td>証憑</td><td>カフェ ヨツバ の領収書を預けた（スマホで撮影）</td></tr>
+            <tr><td>2028/09/02 09:30</td><td>経理</td><td>書き出し</td><td>帳簿</td><td>2028/04–2028/08 の仕訳帳（CSV）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">書き出しは絞り込みの結果をそのまま CSV にし、書き出したこと自体も記録します。税務調査や税理士への説明で使います。</p>
+    </section>
+
+    <!-- ============ E5 取引のコピーと一括訂正 ============ -->
+    <section class="screen" data-screen="bulk" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div></div>
+      <div class="tabs" data-bookstabs="transactions"></div>
+      <div class="filters small" style="justify-content:space-between;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:8px 12px">
+        <span><b>4 件を選択中</b> <span class="muted">· 合計 128,400 円</span></span>
+        <span style="display:flex;gap:6px"><button class="btn sm">セグメントを変えて訂正</button><button class="btn sm">科目を変えて訂正</button><button class="btn ghost sm">選択を外す</button></span>
+      </div>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th></th><th>日付</th><th>摘要</th><th>科目</th><th>セグメント</th><th class="num">金額（円）</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><input type="checkbox" checked aria-label="選ぶ"></td><td>2028/09/04</td><td>電気料金 8 月分</td><td>水道光熱費</td><td>共通</td><td class="num">38,600</td><td><a class="dl small">コピーして記録</a></td></tr>
+            <tr><td><input type="checkbox" checked aria-label="選ぶ"></td><td>2028/09/06</td><td>水道料金 7–8 月分</td><td>水道光熱費</td><td>共通</td><td class="num">12,400</td><td><a class="dl small">コピーして記録</a></td></tr>
+            <tr><td><input type="checkbox" checked aria-label="選ぶ"></td><td>2028/09/12</td><td>清掃用品</td><td>消耗品費</td><td>共通</td><td class="num">8,800</td><td><a class="dl small">コピーして記録</a></td></tr>
+            <tr><td><input type="checkbox" checked aria-label="選ぶ"></td><td>2028/09/20</td><td>ガス料金 8 月分</td><td>水道光熱費</td><td>共通</td><td class="num">68,600</td><td><a class="dl small">コピーして記録</a></td></tr>
+            <tr><td><input type="checkbox" aria-label="選ぶ"></td><td>2028/09/25</td><td>役員報酬 9 月分</td><td>役員報酬</td><td>共通</td><td class="num">300,000</td><td><a class="dl small">コピーして記録</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card pad" style="margin-top:16px;max-width:560px;box-shadow:var(--shadow-2)">
+        <p style="font-weight:600;margin:0 0 6px">4 件のセグメントを「直営拠点」に訂正しますか？</p>
+        <p class="small" style="margin:0 0 10px">元の 4 件を反対仕訳で取り消し、セグメントだけを変えた仕訳を 4 件登録します（合計 128,400 円は変わりません）。元の仕訳と訂正の履歴は残ります。締めた期間の取引は選べません。</p>
+        <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn">やめる</button><button class="btn primary">4 件を訂正</button></div>
+      </div>
+    </section>
+
+    <!-- ============ F1 取引先の台帳 ============ -->
+    <section class="screen" data-screen="partners" data-nav="settings">
+      <div class="ph"><div><span class="back">‹ 設定</span><h1>取引先</h1></div><div class="acts"><button class="btn sm">CSV で取り込む</button><button class="btn sm">CSV で書き出す</button><button class="btn primary sm">取引先を追加</button></div></div>
+      <div class="callout"><b>同じ取引先かもしれません</b>「ソラ設計」と「そら設計」は読みと登録番号が同じです。まとめると、取引・請求書・証憑の取引先が 1 つになります（元の名前は別名として残します）。 <button class="btn sm" style="margin-left:6px">まとめる</button></div>
+      <div class="grid2">
+        <div class="card scroll-x">
+          <table class="t">
+            <thead><tr><th>名前</th><th>区分</th><th>登録番号</th><th>振込先</th></tr></thead>
+            <tbody>
+              <tr><td>株式会社アオバ商事</td><td>法人</td><td><span class="tag ok">照合済み</span></td><td class="muted">—</td></tr>
+              <tr style="background:#fcfcfb"><td><b>ミナト制作</b></td><td>個人</td><td><span class="tag ok">照合済み</span></td><td>登録済み</td></tr>
+              <tr><td>ミドリ工房</td><td>個人</td><td><span class="tag">未登録</span></td><td class="muted">未登録</td></tr>
+              <tr><td>ヒカリ不動産</td><td>法人</td><td><span class="tag ok">照合済み</span></td><td>登録済み</td></tr>
+              <tr><td>ソラ設計</td><td>法人</td><td><span class="tag ok">照合済み</span></td><td class="muted">—</td></tr>
+              <tr><td>そら設計</td><td>法人</td><td><span class="tag ok">照合済み</span></td><td class="muted">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">ミナト制作</p>
+          <div class="fld"><label>正式な名前</label><input class="inp wide" value="ミナト制作 港 太郎"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="fld"><label>敬称</label><select class="inp wide"><option>様</option><option>御中</option></select></div>
+            <div class="fld"><label>担当者</label><input class="inp wide" value="港 太郎"></div>
+          </div>
+          <div class="fld"><label>住所</label><input class="inp wide" value="〒000-0000 架空県架空市 1-2-3"><span class="help">請求書の宛名に入ります。いまは請求書ごとに入力しています</span></div>
+          <div class="fld"><label>メール</label><input class="inp wide" value="billing@example.com"></div>
+          <div class="fld"><label>振込先</label><input class="inp wide" value="架空銀行 本店 普通 0001234 ミナトセイサク"><span class="help">総合振込のファイルに使います。口座番号は一覧に出しません</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="fld"><label>支払条件</label><select class="inp wide"><option>月末締め 翌月末払い</option></select></div>
+            <div class="fld"><label>源泉徴収</label><select class="inp wide"><option>デザイン料（10.21%）</option><option>しない</option></select></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ F2 総合振込のファイル ============ -->
+    <section class="screen" data-screen="transfer" data-nav="expenses">
+      <div class="ph"><div><h1>経費・支払</h1></div></div>
+      <div class="split">
+        <div class="queue">
+          <button aria-pressed="true">支払予定 <span class="c">5</span></button>
+          <button aria-pressed="false">期日超過 <span class="c late">1</span></button>
+          <button aria-pressed="false">立替の未払 <span class="c">2</span></button>
+          <button aria-pressed="false">記録済み</button>
+          <button aria-pressed="false">証憑なし</button>
+        </div>
+        <div>
+          <div class="filters small" style="justify-content:space-between;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:8px 12px">
+            <span><b>3 件を選択中</b> <span class="muted">· 合計 484,620 円</span></span>
+            <button class="btn primary sm" data-open="trs">振込ファイルを作る</button>
+          </div>
+          <div class="card scroll-x">
+            <table class="t">
+              <thead><tr><th></th><th>期日</th><th>支払先</th><th>内容</th><th class="num">支払額（円）</th><th>振込先</th></tr></thead>
+              <tbody>
+                <tr><td><input type="checkbox" checked aria-label="選ぶ"></td><td>2028/10/31</td><td>ミナト制作</td><td>9 月 ロゴ制作（源泉 20,420 円を差引）</td><td class="num">199,580</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr><td><input type="checkbox" checked aria-label="選ぶ"></td><td>2028/10/31</td><td>ヒカリ不動産</td><td>11 月分 賃料</td><td class="num">280,000</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr><td><input type="checkbox" checked aria-label="選ぶ"></td><td>2028/10/31</td><td>社員 佐藤</td><td>立替精算 9 月分</td><td class="num">5,040</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr><td><input type="checkbox" aria-label="選ぶ"></td><td>2028/10/31</td><td>ミドリ工房</td><td>部品代</td><td class="num">54,000</td><td><span class="tag warn">未登録</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="sheet-r" id="trs" aria-label="振込ファイル">
+        <button class="btn ghost sm" data-close style="float:right">閉じる</button>
+        <h2>振込ファイルを作る</h2>
+        <p class="small muted" style="margin:0 0 14px">3 件 · 484,620 円</p>
+        <div class="fld"><label>振込元</label><select class="inp wide"><option>普通預金（青葉銀行）</option></select></div>
+        <div class="fld"><label>振込指定日</label><input class="inp wide" value="2028/10/31"></div>
+        <div class="fld"><label>形式</label><select class="inp wide"><option>総合振込（全銀協の固定長）</option><option>給与・賞与振込（全銀協の固定長）</option></select><span class="help">銀行のサイトの「ファイルで振込」に取り込みます</span></div>
+        <div class="callout"><b>作っても支払済みにはしません</b>銀行で振り込み、出金の明細が届いたら、要対応でこの 3 件と照合して支払を記録します。</div>
+        <div class="filters"><span class="sp" style="flex:1"></span><button class="btn primary">ファイルを作る</button></div>
+      </aside>
+    </section>
+
+    <!-- ============ F3 報酬の源泉徴収 ============ -->
+    <section class="screen" data-screen="withholding" data-nav="expenses">
+      <div class="ph"><div><span class="back">‹ 経費・支払</span><h1>支払予定を登録</h1></div></div>
+      <div class="grid2">
+        <div class="preview-file"><div class="paper-l">請 求 書<br><br>架空株式会社 御中<br>—————<br>ロゴ制作一式<br>小計 ¥200,000<br>消費税 ¥20,000<br>合計 ¥220,000<br>源泉所得税 ¥−20,420<br>差引 ¥199,580<br><br>ミナト制作</div></div>
+        <div>
+          <div class="fld"><label>支払先</label><input class="inp wide" value="ミナト制作（個人）"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="fld"><label>請求額（税込）</label><input class="inp wide num" value="220,000"></div>
+            <div class="fld"><label>うち消費税</label><input class="inp wide num" value="20,000"></div>
+          </div>
+          <div class="fld"><label>何の支払？</label><input class="inp wide" value="外注費（デザイン料）"></div>
+          <div class="callout">
+            <b>源泉徴収の対象です</b>
+            個人へのデザイン料は、支払うときに所得税を差し引いて納めます。消費税が分けて書かれているので、税抜 200,000 円に 10.21% を掛けます。
+          </div>
+          <table class="t" style="margin-bottom:12px">
+            <tbody>
+              <tr><td>源泉所得税</td><td class="num">20,420</td></tr>
+              <tr><td>差し引いて支払う額</td><td class="num"><b>199,580</b></td></tr>
+              <tr><td>納付の期限</td><td class="num">2028/11/10<span class="sub">支払った月の翌月 10 日（納期の特例なし）</span></td></tr>
+            </tbody>
+          </table>
+          <details class="small muted"><summary>仕訳を見る</summary><p class="mono" style="margin:8px 0">外注費 220,000 / 未払金 199,580<br>　　　　　　　 / 預り金〔源泉所得税〕 20,420</p></details>
+          <div class="filters" style="margin-top:14px"><span class="sp" style="flex:1"></span><button class="btn primary">支払予定を登録</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ F4 立替精算書と交通費 ============ -->
+    <section class="screen" data-screen="claims" data-nav="expenses">
+      <div class="ph"><div><span class="back">‹ 経費・支払</span><h1>立替精算 · 社員 佐藤</h1><span class="meta">2028/09 分 · 未払</span></div><div class="acts"><button class="btn sm">交通費を追加</button><button class="btn sm"><svg class="ico"><use href="#i-dl"/></svg>精算書の PDF</button><button class="btn primary sm">まとめて支払う</button></div></div>
+      <div class="grid2">
+        <div class="card scroll-x">
+          <table class="t">
+            <thead><tr><th>日付</th><th>内容</th><th>科目</th><th class="num">金額（円）</th><th>証憑</th></tr></thead>
+            <tbody>
+              <tr><td>09/04</td><td>横浜 → 渋谷（往復）<span class="sub">打合せ · 株式会社アオバ商事</span></td><td>旅費交通費</td><td class="num">1,080</td><td><span class="tag">不要</span></td></tr>
+              <tr><td>09/11</td><td>文具のカワセ</td><td>消耗品費</td><td class="num">2,640</td><td><span class="tag ok">あり</span></td></tr>
+              <tr><td>09/18</td><td>カフェ ヨツバ（2 名）</td><td>会議費</td><td class="num">1,320</td><td><span class="tag ok">あり</span></td></tr>
+              <tr class="total"><td colspan="3">合計 3 件</td><td class="num">5,040</td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div class="card pad" style="margin-bottom:14px">
+            <p class="sec-t">交通費を追加</p>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+              <div class="fld"><label>出発</label><input class="inp wide" value="横浜"></div>
+              <div class="fld"><label>到着</label><input class="inp wide" value="渋谷"></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+              <div class="fld"><label>片道の運賃</label><input class="inp wide num" value="540"></div>
+              <div class="fld"><label>回数</label><div class="seg"><button aria-pressed="false">片道</button><button aria-pressed="true">往復</button></div></div>
+            </div>
+            <div class="fld"><label>目的</label><input class="inp wide" value="打合せ · 株式会社アオバ商事"><span class="help">3 万円未満の電車・バスの運賃は、区間と目的を帳簿に書けば請求書がなくても仕入税額控除できます</span></div>
+          </div>
+          <div class="card pad small">
+            <p class="sec-t">精算書の PDF</p>
+            立替えた人・期間・明細・合計・支払日を 1 枚にします。証憑の画像は 2 ページ目以降に並べます。支払の仕訳と同じ番号を印字します。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ G1 申告の準備 ============ -->
+    <section class="screen" data-screen="tax" data-nav="closing">
+      <div class="ph"><div><h1>決算</h1><span class="meta">第3期（2028/04/01 – 2029/03/31）</span></div><div class="acts"><button class="btn sm">書き出す ▾</button></div></div>
+      <div class="chips closing-tabs" style="margin-bottom:16px"><button class="chip" aria-pressed="false">月次確認</button><button class="chip" aria-pressed="false">期限</button><button class="chip" aria-pressed="true">決算</button></div>
+      <div class="callout warn"><b>決めること: 申告に要る値をどこまで出すか</b>03 §4.2 は「申告書は自作しない。申告調整の下書きと eLTAX の課税標準は出す」とし、08 は v2 の決算書の Epic に入れたが、#15（17）はそれを範囲外にして閉じた。どの Issue にも載っていない。D6 は第 1 期を税理士に頼み、2 期目以降は e-Tax ソフトで自力を目指す（期末までに決める）。</div>
+      <div class="grid2" style="margin-bottom:18px">
+        <div class="card pad">
+          <p class="sec-t">案 A（推奨・03 §4.2 のとおり）: 申告に入力する値を出す</p>
+          <ol class="steps-n">
+            <li class="done">決算書の PDF と財務諸表の CSV<small>ある</small></li>
+            <li class="done">勘定科目内訳の元データ・消費税の集計・固定資産台帳・法人税等の概算<small>ある</small></li>
+            <li>申告調整の下書き<small>別表四・五(一) の行（法人税等の損金不算入・交際費・役員給与・減価償却の超過・租税公課）</small></li>
+            <li>eLTAX に入れる値<small>法人住民税・事業税の課税標準、均等割の月割</small></li>
+            <li>法人事業概況説明書の元データ<small>月別の売上・仕入・人件費・源泉の額、従業員数</small></li>
+          </ol>
+          <table class="t">
+            <thead><tr><th>別表四（下書き・抜粋）</th><th class="num">金額（円）</th></tr></thead>
+            <tbody>
+              <tr><td>当期利益</td><td class="num">3,412,000</td></tr>
+              <tr><td class="ind1">加算: 損金経理をした法人税等</td><td class="num">780,000</td></tr>
+              <tr><td class="ind1">加算: 交際費等の損金不算入額</td><td class="num">0</td></tr>
+              <tr><td class="ind1">減算: 納税充当金から支出した事業税等</td><td class="num">−42,000</td></tr>
+              <tr class="total"><td>所得金額</td><td class="num">4,150,000</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">案 B: 別表の様式（PDF）まで作る</p>
+          <p class="small" style="margin:0 0 10px">別表一・四・五(一)・五(二)・十五・十六と、地方税の申告書を様式どおりに出す（08 の v3「申告の補助」）。</p>
+          <ul class="small" style="margin:0;padding-left:18px;line-height:1.7">
+            <li>様式は毎年変わり、改正に追随する作業が毎年かかる</li>
+            <li>e-Tax ソフトに入れるなら、値（案 A）があれば足りる</li>
+            <li>提出（e-Tax・eLTAX への送信）はどちらの案でもしない</li>
+          </ul>
+        </div>
+      </div>
+      <p class="small muted">どちらの案でも、申告書の提出と最終の確認は税理士か利用者が行います。決めたら 03・08・17 の記述をそろえ、決定を docs/decisions に残します。</p>
+    </section>
+
+    <!-- ============ G2 消費税の判定 ============ -->
+    <section class="screen" data-screen="taxable" data-nav="closing">
+      <div class="ph"><div><h1>決算</h1><span class="meta">消費税の判定</span></div></div>
+      <div class="chips closing-tabs" style="margin-bottom:16px"><button class="chip" aria-pressed="false">月次確認</button><button class="chip" aria-pressed="false">期限</button><button class="chip" aria-pressed="true">決算</button></div>
+      <div class="callout warn"><b>第4期（2029/04/01 –）から課税事業者になります</b>基準期間（第2期）の課税売上高が 1,000 万円を超えました。「課税事業者届出書」を速やかに出します。簡易課税を選ぶなら、第3期の末日（2029/03/31）までに「簡易課税制度選択届出書」を出します。 <span style="display:block;margin-top:8px"><button class="btn sm">期限に加える</button></span></div>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th>期</th><th>基準期間</th><th class="num">基準期間の課税売上高（円）</th><th>特定期間</th><th>判定</th></tr></thead>
+          <tbody>
+            <tr><td>第1期<span class="sub">2026/11 – 2027/03</span></td><td class="muted">なし（設立の期）</td><td class="num">—</td><td class="muted">なし</td><td><span class="tag">免税</span><span class="sub">資本金 1,000 万円未満の新設法人</span></td></tr>
+            <tr><td>第2期<span class="sub">2027/04 – 2028/03</span></td><td class="muted">なし</td><td class="num">—</td><td class="muted">なし（第1期が 7 か月未満）</td><td><span class="tag">免税</span></td></tr>
+            <tr><td>第3期<span class="sub">2028/04 – 2029/03</span></td><td>第1期（5 か月）</td><td class="num">8,640,000<span class="sub">3,600,000 を 12 か月に換算</span></td><td>第2期の上期<span class="sub">課税売上高 7,210,000</span></td><td><span class="tag">免税</span><span class="sub">インボイス未登録</span></td></tr>
+            <tr><td>第4期<span class="sub">2029/04 – 2030/03</span></td><td>第2期</td><td class="num">15,200,000</td><td class="muted">判定不要</td><td><span class="tag warn">課税</span><span class="sub">本則か簡易かを選ぶ</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">帳簿の税区分から課税売上高を集計した概算です。届出の前に税理士に確かめます。判定の結果は 設定 › 会計期間 の「消費税の方式」の初期値と、期限の一覧（届出の期限）に使います。</p>
+    </section>
+
+    <!-- ============ G3 給与の届出と更新 ============ -->
+    <section class="screen" data-screen="payroll-procedures" data-nav="payroll">
+      <div class="ph"><div><h1>給与</h1></div></div>
+      <div class="tabs"><a>支給</a><a>従業員</a><a>賞与</a><a>年末調整</a><a>法定調書</a><a aria-current="page" class="new">届出と更新</a></div>
+      <div class="card" style="margin-bottom:16px">
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">算定基礎届（2029/07/10 まで）</div><div class="w2">4・5・6 月の報酬から標準報酬月額の候補を出します。1 名が等級の変更</div></div><div class="small muted">6 月の支給の確定後</div><div class="act"><button class="btn sm">元データを書き出す</button></div></div>
+        <div class="chk-row"><div class="ic info"><svg class="ico"><use href="#i-info"/></svg></div><div><div class="w">月額変更の候補</div><div class="w2">固定的な賃金が変わり、3 か月の平均で 2 等級以上ずれた人はいません</div></div><div class="small muted">毎月の確定時に確認</div><div class="act"></div></div>
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">労働保険の年度更新（2029/06/01 – 07/10）</div><div class="w2">2028/04 – 2029/03 の賃金総額（役員を除く）と、確定・概算の保険料</div></div><div class="small muted">3 月の支給の確定後</div><div class="act"><button class="btn sm">元データを書き出す</button></div></div>
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">住民税の切替（6 月の支給から）</div><div class="w2">5 月に届く決定通知書の年税額と月額を入れておくと、6 月の支給から自動で替わります</div></div><div class="small muted">5 月に入力</div><div class="act"><button class="btn sm">新しい月額を入れる</button></div></div>
+      </div>
+      <p class="sec-t">算定基礎届の候補</p>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th>従業員</th><th class="num">4 月（円）</th><th class="num">5 月</th><th class="num">6 月</th><th class="num">平均</th><th>いまの等級</th><th>候補の等級</th></tr></thead>
+          <tbody>
+            <tr><td>代表（役員）</td><td class="num">300,000</td><td class="num">300,000</td><td class="num">300,000</td><td class="num">300,000</td><td>300 千円</td><td>300 千円（変更なし）</td></tr>
+            <tr><td>社員 佐藤</td><td class="num">250,000</td><td class="num">262,000</td><td class="num">255,000</td><td class="num">255,666</td><td>240 千円</td><td><span class="tag warn">260 千円</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">届出そのもの（電子申請・紙）は利用者か社労士が行います。ここは対象と数字をそろえるところまで。等級を変えた月から給与の計算に反映します。</p>
+    </section>
+
+  </main>
+
+  <aside class="notes" aria-label="注記" id="notes"></aside>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* 画面の順と領域（Epic）。issue は起票した子 Issue の番号 */
+const AREAS = [
+  { key: "A", t: "報告と帳簿", epic: "#187", screens: ["bs-pl", "monthly", "cashbook", "allocation"] },
+  { key: "B", t: "債権・債務と資金", epic: "#188", screens: ["aging", "cashplan", "budget"] },
+  { key: "C", t: "証憑の保管", epic: "#189", screens: ["evidence", "split"] },
+  { key: "D", t: "固定資産", epic: "#190", screens: ["assets", "asset-from-expense"] },
+  { key: "E", t: "点検と確認", epic: "#191", screens: ["checks", "comments", "rule-suggest", "audit", "bulk"] },
+  { key: "F", t: "支払・精算・取引先", epic: "#192", screens: ["partners", "transfer", "withholding", "claims"] },
+  { key: "G", t: "申告と届出", epic: "#193", screens: ["tax", "taxable", "payroll-procedures"] }
+];
+
+const NOTES = {
+  "bs-pl": {
+    t: "貸借対照表・損益計算書", prio: 1, issue: "#194",
+    freee: ["会計帳簿 › 貸借対照表 / 損益計算書（試算表）。年度・月の範囲、比較（前年・3 期間）、構成比、取引先・品目・部門・メモタグの絞り込み、決算整理仕訳だけ／以外、円・千円、保存したビュー。金額から元帳へ"],
+    now: ["帳簿 › 報告 › 試算表に、貸借対照表と損益計算書が縦に並ぶ（期間・セグメント・元帳へのドリルダウン・CSV/PDF はある）", "前期比較・前年同期比較・構成比・取引先とタグの絞り込みがない。期間は会計期間の中だけ", "決算書（月次・決算 › 決算）は期を丸ごとの計算書類だけ"],
+    plan: ["報告の最初に「貸借対照表」「損益計算書」を置く（#171 のタブ名の整理と合わせる）", "比較: なし / 前年同期 / 前期末。増減と増減率の列", "構成比（損益は売上高、貸借は資産合計に対する比）", "取引先・タグ・決算整理の絞り込み、円・千円の切替", "前期比較は第2期から。第1期は列を出さない"],
+    deps: "#171（帳簿のタブ名）のあと。月次推移（A2）と比較の計算を共有"
+  },
+  monthly: {
+    t: "月次推移（貸借対照表・前年同月の差）", prio: 2, issue: "#195",
+    freee: ["会計帳簿 › 貸借対照表（月次）・損益計算書（月次）。各月の残高・発生額と前年比較"],
+    now: ["月次推移は損益計算書の科目だけ", "前年同月は各セルの下に額を小さく出すだけ（差額・増減率がない）。PDF には前年を出さない"],
+    plan: ["月次推移に「貸借対照表」（月末残高）を加える", "前年同月を 出さない / 差額 / 増減率 で切り替え、CSV・PDF も同じ列"],
+    deps: "A1 と比較の計算を共有"
+  },
+  cashbook: {
+    t: "出納帳・補助元帳", prio: 2, issue: "#196",
+    freee: ["小口現金出納帳、口座ごとの明細、総勘定元帳の取引先・品目・部門での内訳（補助科目優先タグ）"],
+    now: ["「現金出納帳」「預金出納帳」という帳票はない（総勘定元帳を科目と補助科目で絞れば同じ数字）", "元帳で取引先・タグを選ぶ欄がない（集計から来たときだけ効く）", "03 §3.3 は補助簿を対象帳簿に挙げているが専用の画面はない"],
+    plan: ["帳簿 › 報告 に「出納帳」: 口座を選び、日付・摘要・相手科目・取引先・入金・出金・残高・証憑の有無", "「補助元帳」: 科目を取引先・タグ・セグメントごとの残高に分け、行から元帳へ", "CSV・PDF は総勘定元帳と同じ形式"],
+    deps: "#120（仕訳帳の絞り込み）と重ねない。元帳の絞り込みの部品は共有"
+  },
+  allocation: {
+    t: "共通費の配賦（セグメント損益）", prio: 3, issue: "#197",
+    freee: ["決算申告 › 配賦仕訳の登録（共通費を部門へ配る仕訳）"],
+    now: ["セグメント損益は「共通」の列に共通費が残る。配る機能はない"],
+    plan: ["セグメント損益に「配らない / 売上の比 / 決めた比率」の切替", "仕訳は作らない（表示だけ）。端数は最大剰余法で、合計は配る前と一致", "比率は 設定 › セグメント で期ごとに持つ"],
+    deps: "なし。仕訳で配るかはオーナーの判断（表示だけを推奨）"
+  },
+  aging: {
+    t: "売掛金・買掛金の残高と年齢表", prio: 2, issue: "#198",
+    freee: ["請求・入金 › 入金管理レポート、支払 › 支払管理レポート。債権・債務の一覧と年齢表、取引先ごとの集計、エクスポート"],
+    now: ["売上・請求の「入金待ち」と経費・支払の「支払予定」は 1 件ずつの一覧", "取引先の詳細に未入金・未払の額はあるが、全取引先の残高一覧・年齢表・残高確認書はない"],
+    plan: ["帳簿 › 報告 に「債権・債務」: 取引先ごとの残高を 期日前 / 1–30 / 31–60 / 61–90 / 91 日〜 に分ける", "帳簿の残高と合わないときは差を「期日の分からない残高」として出す", "残高確認書（PDF）を取引先ごとに作る"],
+    deps: "なし（請求・支払予定・後払いの取引から導出）"
+  },
+  cashplan: {
+    t: "資金繰り表（月次）", prio: 2, issue: "#199",
+    freee: ["分析・レポート › 資金繰りレポート。月次の表（前月繰越・営業／投資／財務の収支・翌月繰越）、未決済と想定入出金、納税額の試算"],
+    now: ["報告 › 資金繰り は今日から 90 日の残高の線と予定の一覧", "月ごとの表（実績と予定を並べる）がない"],
+    plan: ["資金繰りに「90 日の線 / 月次の表」の切替", "実績は現預金の仕訳、予定は入金待ち・支払予定・定期取引・納付の期限（90 日の線と同じ元）", "営業・投資・財務の区分は科目の既定で、設定で変えられる"],
+    deps: "21（定期取引と資金繰り）の予定の元を使う"
+  },
+  budget: {
+    t: "予算と予実", prio: 3, issue: "#200",
+    freee: ["分析・レポート › 予実管理（経営ナビゲーション）。科目 × 月の予算と実績、達成率"],
+    now: ["予算の機能はない。00 §4 は「部門別予算」を範囲外にしている（会社全体の予算は書かれていない）"],
+    plan: ["会社全体の予算を科目 × 月で持つ（部門別は範囲外のまま）", "前期の実績から写す、表計算から貼り付ける、で作る", "帳簿 › 報告 に「予実」: 予算・実績・差額・予算比"],
+    deps: "要オーナー判断（範囲に入れるか）。A2 の月次の集計を使う"
+  },
+  evidence: {
+    t: "証憑のファイル一覧", prio: 1, issue: "#201",
+    freee: ["ファイルボックス: 領収書 / 請求書 / その他 の切替、未登録 / 登録済み / 自分がアップロード、サムネイルの一覧、選んでダウンロード、書類別の電子保存項目"],
+    now: ["帳簿 › 証憑 は表だけ。タブは 未整理 / すべて / 無効", "読み取り中・明細待ち・記録済みでは絞れない（表示だけ）", "まとめてのダウンロードは 設定 › 書き出し の期間指定 zip だけ。保存期限の表示はない", "電子帳簿保存法の検索（日付・金額の範囲・取引先）はある"],
+    plan: ["表 / サムネイルの切替", "状態（未記録・読み取り中・明細待ち・記録済み・無効）と種類で絞る。件数つき", "選んだ証憑を zip でダウンロード", "詳細と表に保存期限（申告期限の翌日から 7 年、欠損金の期は 10 年）"],
+    deps: "#175・#176・#181（状態の語と判定）と語をそろえる。#128 の要対応とは役割が別（ここは保管と検索）"
+  },
+  split: {
+    t: "複数のレシートと PDF のページを分ける", prio: 3, issue: "#202",
+    freee: ["ファイルボックス › 画像内の複数レシートを分割、PDF のページを分割"],
+    now: ["1 ファイル = 1 証憑。1 枚の写真に何枚も写すと 1 件になる"],
+    plan: ["預けるときに、写っているレシートの枠を示して「n 件に分けて預ける」", "PDF は 1 ページずつ・選んだページで分ける", "元のファイルは残し、分けた証憑は元への参照を持つ（改ざん防止の記録を保つ）"],
+    deps: "#175（メールの添付を 1 通 1 件で受ける）のあと。読み取り（20）の枠の検出"
+  },
+  assets: {
+    t: "固定資産台帳", prio: 1, issue: "#203",
+    freee: ["決算申告 › 固定資産台帳（独立した入口）。一覧、償却予定、CSV・PDF の書き出し、償却資産申告書"],
+    now: ["台帳・償却方法（一括・少額・中小企業者の特例を含む）・資産ごとの予定表・除却と売却・償却資産申告はある", "入口が 月次・決算 › 決算 の中だけで、見つけにくい", "全資産の年度別の償却予定表と、台帳だけの CSV/PDF がない（受け渡しパッケージの中だけ）"],
+    plan: ["帳簿 › 報告 に「固定資産台帳」を置く（決算からも同じ画面）", "「年度別の償却予定」: 資産 × 期の償却額と合計", "台帳と予定を CSV・PDF で書き出す"],
+    deps: "なし（16 の台帳をそのまま使う）"
+  },
+  "asset-from-expense": {
+    t: "経費の記録から固定資産へ", prio: 1, issue: "#204",
+    freee: ["取引の登録で固定資産の科目を選ぶと台帳への登録を案内。修正待ちリストで 10 万円以上の消耗品を検知"],
+    now: ["台帳の登録で「取得の仕訳から」を選べるが、経費を記録する側からの案内はない", "10 万円以上の備品を消耗品費で記録しても気づけない"],
+    plan: ["経費を記録で、金額 10 万円以上・備品らしい科目なら案内を出す", "3 択: 特例で今期に全額 / 耐用年数で償却 / 消耗品のまま（理由を残す）", "選んだ方法で仕訳と台帳を 1 回で登録（16 §5.1 の「仕訳も一緒に登録」と同じ処理）"],
+    deps: "E1（帳簿の点検）の「10 万円以上の消耗品費」と対"
+  },
+  checks: {
+    t: "帳簿の点検", prio: 1, issue: "#205",
+    freee: ["会計帳簿 › 修正待ちリスト。よくある間違いを検知し、項目ごとに表示・非表示を設定"],
+    now: ["月次確認は 未処理の明細・証憑・明細待ち・口座残高の差・期限の超過 を見る", "記録の中身の誤り（マイナスの現金、残った仮払金、税区分の取り違え、取引先のない売掛金、10 万円以上の消耗品）は見ない"],
+    plan: ["月次確認に「帳簿の点検」: 項目ごとに件数と対象、直し方（訂正・出納帳・固定資産にする）", "自動では直さない。問題なければ理由を残して確認済み（監査ログに残す）", "点検の項目は設定で選べる。締めは止めない"],
+    deps: "#120（重複・証憑のない取引）と項目を分ける。D2 と対"
+  },
+  comments: {
+    t: "取引へのコメント", prio: 3, issue: "#206",
+    freee: ["取引・仕訳へのコメント、ホームの「未解決のコメント」。税理士とのやりとりに使う"],
+    now: ["コメントの機能はない。閲覧（税理士）は見るだけ"],
+    plan: ["取引・証憑・決算の手順にコメント。未解決 / 解決済み", "要対応に「コメント」を出す", "閲覧の役割にコメントだけを許す（23 の役割表を直す）。コメントは帳簿を変えない"],
+    deps: "23（役割）の変更。通知はメール 1 通に足す程度"
+  },
+  "rule-suggest": {
+    t: "繰り返しからルールを提案", prio: 3, issue: "#207",
+    freee: ["自動で経理の推測と、登録時の「自動登録ルールを作成」"],
+    now: ["推定（ルール → 振替 → 過去の同じ摘要 → 取引先の既定 → 科目の既定）と「ルールにする」（R）はある", "同じ記録の繰り返しを検知して勧める機能はない"],
+    plan: ["同じ口座・摘要で同じ科目・取引先の記録が 3 回続いたら、要対応の上に提案", "「ルールを作る」は既存のルール画面を条件入りで開く。「今はしない」は 90 日出さない"],
+    deps: "15（明細のルール）"
+  },
+  audit: {
+    t: "監査ログの絞り込みと書き出し", prio: 2, issue: "#208",
+    freee: ["その他設定 › 優良電子帳簿に伴う操作履歴（訂正・削除の履歴を確認・出力）"],
+    now: ["監査ログは 対象 と 期間 だけで絞れる。実行者・操作・キーワードでは絞れず、書き出しもない"],
+    plan: ["実行者・操作（登録・訂正・取消・締め・設定・書き出し）・キーワードで絞る", "絞った結果を CSV で書き出し、書き出したことも記録する"],
+    deps: "11 §監査ログ。電子帳簿保存法の説明資料（docs/ops）と合わせる"
+  },
+  bulk: {
+    t: "取引のコピーと一括訂正", prio: 3, issue: "#209",
+    freee: ["取引一覧から一括で編集（タグ・部門・科目）、取引のコピー"],
+    now: ["訂正は 1 件ずつ。取引のコピーはない（定期取引のテンプレートで代わりになる）"],
+    plan: ["取引の一覧で複数を選び、セグメント・科目・タグを変えて訂正（反対仕訳＋新しい仕訳を件数分）", "確認ダイアログに件数と合計。締めた期間の取引は選べない", "行の「コピーして記録」"],
+    deps: "02 の台帳の規則（書き換えない）を守る。#121（テンプレート）とコピーの役割を分ける"
+  },
+  partners: {
+    t: "取引先の台帳", prio: 2, issue: "#210",
+    freee: ["マスタ › 取引先: 正式名称・敬称・住所・担当者・振込先口座・支払条件・源泉徴収、CSV の取込・書き出し、取引先の統合"],
+    now: ["登録番号（照合つき）と支払条件はある", "住所・メールは DB に列があるのに画面から編集できない。担当者・敬称は請求書ごと", "振込先口座・統合・CSV の取込と書き出しがない"],
+    plan: ["取引先の編集に 住所・メール・担当者・敬称・振込先・源泉徴収の既定", "同じ読み・同じ登録番号の候補をまとめる（元の名前は別名に残す）", "CSV の取込と書き出し"],
+    deps: "F2（振込先）・F3（源泉の既定）の前提"
+  },
+  transfer: {
+    t: "総合振込のファイル", prio: 2, issue: "#211",
+    freee: ["支払管理から振込ファイル（全銀形式）の作成、振込申請"],
+    now: ["振込のファイルを作る処理はない。銀行 API の振込は範囲外（19）", "取引先・従業員に振込先がない"],
+    plan: ["支払予定・立替の未払・給与から選んで、全銀協の固定長（総合振込・給与振込）のファイルを作る", "作っても支払済みにしない。出金の明細と照合して支払を記録する"],
+    deps: "F1（振込先）。振込先口座を保存してよいか（従業員の口座）はオーナーの判断"
+  },
+  withholding: {
+    t: "報酬の源泉徴収", prio: 1, issue: "#212",
+    freee: ["取引の登録で源泉徴収を計算して預り金に。支払調書へつながる"],
+    now: ["報酬の支払調書（PDF・e-Tax の CSV）は、外注費・支払報酬と預り金の行から集計する", "支払うときの源泉所得税を計算する機能がない。手で 3 行の仕訳を作る必要がある"],
+    plan: ["支払予定・経費の記録で、個人への報酬（デザイン料・原稿料・士業）なら源泉の対象と表示", "10.21%（100 万円を超える部分は 20.42%）。消費税が分かれていれば税抜に掛ける", "仕訳に 預り金〔源泉所得税〕を足し、納付の期限を期限の一覧に足す"],
+    deps: "F1（取引先の源泉徴収の既定）。22 の法定調書（支払調書）と科目をそろえる"
+  },
+  claims: {
+    t: "立替精算書と交通費", prio: 3, issue: "#213",
+    freee: ["経費精算: 申請・承認、交通費（経路検索・IC カード）、精算書、振込"],
+    now: ["立替精算は 提出 → 支払 → 仕訳。承認は作らない設計（23）", "精算書の PDF・交通費の入力がない"],
+    plan: ["交通費の入力（出発・到着・片道の運賃・往復・目的）。経路検索はしない", "人ごと・期間ごとの精算書 PDF（明細と証憑の画像）", "承認フローは作らない（05・23 のまま）"],
+    deps: "F2（振込ファイル）と「まとめて支払う」をつなぐ"
+  },
+  tax: {
+    t: "申告に要る値（範囲を決める）", prio: 1, issue: "#214",
+    freee: ["決算申告 › 法人税申告書・消費税申告書・内訳書・概況書・電子申告（freee 申告）"],
+    now: ["法人税等は概算して計上する。申告調整の下書き・eLTAX の課税標準・概況書の元データはない", "03 §4.2 は申告調整の下書きと eLTAX の課税標準を出すとし、08 は v2 の決算書の Epic に入れたが、#15（17）は範囲外にして閉じた。どの Issue にも載っていない", "D6: 第 1 期は税理士に頼み、2 期目以降は e-Tax ソフトで自力を目指す（期末までに決める）"],
+    plan: ["案 A（推奨）: 03 §4.2 のとおり、申告に入力する値を出す（申告調整の下書き・eLTAX の課税標準と均等割の月割・概況書の元データ）", "案 B: 別表の様式まで作る（様式の毎年の改正に追随する費用）", "決めたら 03・08・17 をそろえ、決定を docs/decisions に残す"],
+    deps: "要オーナー判断（D6 と一緒に）。第 1 期の申告（2027-05）より前"
+  },
+  taxable: {
+    t: "消費税の判定", prio: 2, issue: "#215",
+    freee: ["消費税の設定と申告書の作成（課税方式の選択）"],
+    now: ["期ごとに消費税の方式（免税・本則・簡易）を持ち、集計と概算はある", "課税事業者になるかの判定（基準期間・特定期間）と届出の期限の案内がない"],
+    plan: ["期ごとに 基準期間・特定期間の課税売上高から判定を出す（概算・税理士に確認）", "課税になる期の前に、課税事業者届出・簡易課税の選択届出の期限を期限の一覧に足す", "判定を会計期間の「消費税の方式」の初期値に使う"],
+    deps: "G1 の範囲の決定。24（期限）"
+  },
+  "payroll-procedures": {
+    t: "給与の届出と更新", prio: 3, issue: "#216",
+    freee: ["人事労務: 算定基礎届・月額変更届・労働保険の年度更新・住民税の更新"],
+    now: ["算定基礎は期限と等級を引く補助だけ。年度更新は後続（22）。住民税は単一の月額で 6 月の切替がない"],
+    plan: ["給与に「届出と更新」: 算定基礎（4–6 月の平均と候補の等級）、月額変更の候補、年度更新の賃金総額、住民税の新しい月額の予約", "届出は利用者か社労士。ここは元データまで"],
+    deps: "22（給与）。人が増えたら"
+  }
+};
+
+const ORDER = AREAS.flatMap(a => a.screens);
+const AREA_OF = Object.fromEntries(AREAS.flatMap(a => a.screens.map(s => [s, a])));
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+/* 帳簿 › 報告 の下の段（新は提案で増える項目） */
+const REPORT_NAV = [
+  ["決算書", [["貸借対照表", "bs-pl", "bs", 1], ["損益計算書", "bs-pl", "pl", 1], ["月次推移", "monthly"], ["セグメント損益", "allocation"]]],
+  ["お金", [["現預金"], ["資金繰り", "cashplan"], ["債権・債務", "aging", null, 1], ["予実", "budget", null, 1]]],
+  ["帳簿", [["仕訳帳"], ["総勘定元帳"], ["出納帳・補助元帳", "cashbook", null, 1], ["固定資産台帳", "assets", null, 1]]],
+  ["", [["集計"]]]
+];
+function renderReportNav(el, screen, stmt) {
+  el.className = "subtabs";
+  el.innerHTML = REPORT_NAV.map(([g, items]) =>
+    `<span class="small muted" style="align-self:center;margin:0 2px 0 ${g === "決算書" ? 0 : 10}px">${g}</span>` +
+    items.map(([label, to, st, isNew]) => {
+      const on = to === screen && (!st || st === stmt);
+      return `<button class="chip" aria-pressed="${on}" ${to ? `data-go="${to}"${st ? ` data-stmt-go="${st}"` : ""}` : "disabled"}>${label}${isNew ? ' <span style="color:var(--note);font-size:11px;font-weight:600">新</span>' : ""}</button>`;
+    }).join("")
+  ).join("");
+}
+function renderBooksTabs(el, current) {
+  el.innerHTML = [["transactions", "取引"], ["statements", "明細"], ["evidence", "証憑"], ["reports", "報告"]]
+    .map(([k, l]) => `<a ${k === current ? 'aria-current="page"' : ""}>${l}</a>`).join("");
+}
+
+/* 画面の選択 */
+const sel = $("#screenSel");
+sel.innerHTML = AREAS.map(a => `<optgroup label="${a.key} ${a.t}">` + a.screens.map(s => `<option value="${s}">${a.key}${a.screens.indexOf(s) + 1} ${NOTES[s].t}</option>`).join("") + "</optgroup>").join("");
+let current = ORDER[0];
+let stmt = "pl";
+
+function go(name, opts = {}) {
+  if (!NOTES[name]) name = ORDER[0];
+  current = name;
+  if (opts.stmt) stmt = opts.stmt;
+  $$(".screen").forEach(s => s.classList.toggle("on", s.dataset.screen === name));
+  const scr = $(`.screen[data-screen="${name}"]`);
+  $$(".nav a").forEach(a => a.dataset.nav === scr.dataset.nav ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  $$("[data-reportnav]", scr).forEach(el => renderReportNav(el, name, stmt));
+  $$("[data-bookstabs]", scr).forEach(el => renderBooksTabs(el, el.dataset.bookstabs));
+  if (name === "bs-pl") setSeg("stmt", stmt);
+  sel.value = name;
+  $("#pos").textContent = `${ORDER.indexOf(name) + 1} / ${ORDER.length}`;
+  $$(".sheet-r").forEach(s => s.classList.remove("open"));
+  if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  renderNotes();
+  window.scrollTo(0, 0);
+}
+sel.addEventListener("change", () => go(sel.value));
+$("#prevBtn").addEventListener("click", () => go(ORDER[(ORDER.indexOf(current) - 1 + ORDER.length) % ORDER.length]));
+$("#nextBtn").addEventListener("click", () => go(ORDER[(ORDER.indexOf(current) + 1) % ORDER.length]));
+window.addEventListener("hashchange", () => go(location.hash.slice(1)));
+document.addEventListener("click", e => {
+  const g = e.target.closest("[data-go]");
+  if (g) { e.preventDefault(); go(g.dataset.go, { stmt: g.dataset.stmtGo }); return; }
+  const o = e.target.closest("[data-open]");
+  if (o) { $("#" + o.dataset.open).classList.add("open"); return; }
+  if (e.target.closest("[data-close]")) { e.target.closest(".sheet-r").classList.remove("open"); return; }
+  const b = e.target.closest(".seg[data-seg] button");
+  if (b) setSeg(b.parentElement.dataset.seg, b.dataset.v);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") $$(".sheet-r").forEach(s => s.classList.remove("open")); });
+
+/* 切替（seg）の効き方 */
+function setSeg(key, v) {
+  $$(`.seg[data-seg="${key}"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
+  if (key === "stmt") {
+    stmt = v;
+    $$("[data-stmt]").forEach(t => t.hidden = t.dataset.stmt !== v);
+    $$(`.screen[data-screen="bs-pl"] [data-reportnav]`).forEach(el => renderReportNav(el, "bs-pl", stmt));
+    const cmp = $(`.seg[data-seg="cmp"] [aria-pressed="true"]`);
+    $$(`.seg[data-seg="cmp"] button`).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === (cmp && cmp.dataset.v === "none" ? "none" : v === "bs" ? "prev" : "prior"))));
+    applyCmp();
+  }
+  if (key === "cmp") applyCmp();
+  if (key === "yoy") $$("#monthlyTbl .delta").forEach(d => d.textContent = v === "off" ? "" : v === "diff" ? d.dataset.d : d.dataset.r);
+  if (key === "book") {
+    $$(`.screen[data-screen="cashbook"] [data-book]`).forEach(x => {
+      if (x.tagName === "SPAN") x.style.display = x.dataset.book === v ? "contents" : "none";
+      else x.hidden = x.dataset.book !== v;
+    });
+  }
+  if (key === "alloc") $$("[data-alloc-row]").forEach(r => r.hidden = v === "off");
+  if (key === "evview") $$("[data-evview]").forEach(x => x.hidden = x.dataset.evview !== v);
+  if (key === "asv") $$("[data-asv]").forEach(x => x.hidden = x.dataset.asv !== v);
+}
+function applyCmp() {
+  const on = $(`.seg[data-seg="cmp"] [aria-pressed="true"]`);
+  $$("[data-cmpcol]").forEach(c => c.style.display = on && on.dataset.v === "none" ? "none" : "");
+}
+
+/* 注記 */
+const PRIO = { 1: ["p1", "高 · 第1期の決算まで"], 2: ["p2", "中 · 第2期のうちに"], 3: ["p3", "低 · 人が増えたら・要判断"] };
+function renderNotes() {
+  const n = NOTES[current], a = AREA_OF[current];
+  const [pc, pl] = PRIO[n.prio];
+  const li = xs => "<ul>" + xs.map(x => `<li>${x}</li>`).join("") + "</ul>";
+  $("#notes").innerHTML =
+    `<p class="area">${a.key} ${a.t}${a.epic ? ` · Epic ${a.epic}` : ""}</p><h2>${n.t}</h2>` +
+    `<div class="meta"><span class="prio ${pc}">${pl}</span>${n.issue ? `<span class="tag">${n.issue}</span>` : ""}</div>` +
+    `<h3>freee では</h3>${li(n.freee)}<h3>NIHO finance のいま</h3>${li(n.now)}<h3>この案</h3>${li(n.plan)}` +
+    `<p class="issue">依存・関連: ${n.deps}</p>`;
+}
+const nt = $("#notesToggle");
+nt.checked = window.innerWidth >= 1200;
+document.body.classList.toggle("notes-on", nt.checked);
+nt.addEventListener("change", () => document.body.classList.toggle("notes-on", nt.checked));
+
+setSeg("yoy", "diff");
+go(location.hash.slice(1) || ORDER[0]);
+</script>
+</body>
+</html>
