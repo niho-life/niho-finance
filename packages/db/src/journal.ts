@@ -6,6 +6,7 @@ import {
   buildReversal,
   displayDate,
   getTaxCategory,
+  resolveTaxRule,
   type LedgerError,
   LedgerValidationError,
   type CalendarDate,
@@ -22,6 +23,7 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { toFiscalYearContext } from "./queries";
 import { listFiscalYears } from "./settings";
+import { loadTaxRules } from "./tax-rules";
 
 type Tx = Prisma.TransactionClient;
 
@@ -349,12 +351,23 @@ async function assertBookOnlyPurchases(tx: Tx, year: FiscalYear, input: JournalE
     : undefined;
   const smallEligible = assessment !== undefined && allowsSmallPurchaseException(assessment);
   const grossByPurchase = new Map<string, bigint>();
+  const taxRules = year.accountingMethod === "tax_exclusive" ? await loadTaxRules(tx) : [];
   const purchaseKey = (line: JournalLineInput) =>
     JSON.stringify([line.side, line.partnerId ?? null]);
   for (const line of input.lines) {
     if (getTaxCategory(line.taxCategoryCode)?.direction !== "purchase") continue;
     const key = purchaseKey(line);
-    const gross = line.amount + (year.accountingMethod === "tax_exclusive" ? line.taxAmount : 0n);
+    const rule =
+      year.accountingMethod === "tax_exclusive" && line.taxAmount !== 0n
+        ? resolveTaxRule(line.taxCategoryCode, input.entryDate, taxRules)
+        : undefined;
+    if (year.accountingMethod === "tax_exclusive" && line.taxAmount !== 0n && !rule)
+      throw new SettingsError("取引日の仕入税率が設定されていません");
+    const taxShare =
+      year.accountingMethod === "tax_exclusive"
+        ? (line.taxAmount * BigInt(rule?.deductiblePercent ?? 100)) / 100n
+        : 0n;
+    const gross = line.amount + taxShare;
     grossByPurchase.set(key, (grossByPurchase.get(key) ?? 0n) + gross);
   }
   const errors: LedgerError[] = [];

@@ -179,6 +179,23 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
         const posted = await postSimpleEntry(tx, input, { actor });
         const stored = await loadStoredEntry(tx, posted.id);
         expect(stored.lines[0]).toMatchObject({ taxCategoryCode, amount: 8_000n, taxAmount: 800n });
+        const mixed = voucher({
+          entryDate,
+          lines: [
+            debitLine({ amount: "8000", taxCategoryCode }),
+            debitLine({ amount: "1115", taxCategoryCode: "purchase_10_ni" }),
+            debitLine({
+              accountId: refs.account("1400"),
+              amount: "877",
+              taxCategoryCode: "na",
+              segmentId: "",
+            }),
+            creditLine({ amount: "9992" }),
+          ],
+        });
+        await expect(postVoucherEntry(tx, mixed, { actor })).resolves.toMatchObject({
+          entryDate,
+        });
         const tooLarge = await rejectionOf(
           postSimpleEntry(tx, { ...input, amount: "12000" }, { actor }),
         );

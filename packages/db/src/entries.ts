@@ -50,6 +50,8 @@ import { Prisma, type FiscalYear } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
+import { loadTaxRules } from "./tax-rules";
+export { loadTaxRules } from "./tax-rules";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
@@ -99,22 +101,6 @@ const entryRefSelect = { id: true, no: true, entryDate: true } as const;
 
 function toEntryRef(row: { id: string; no: number; entryDate: Date }): EntryRef {
   return { id: row.id, no: row.no, entryDate: fromDbDate(row.entryDate) };
-}
-
-/** Every tax rate rule (disabled ones too), as the ledger's `resolveTaxRule` reads them. */
-export async function loadTaxRules(db: Db): Promise<TaxRateRule[]> {
-  const rows = await db.taxRateRule.findMany({
-    orderBy: [{ taxCategoryCode: "asc" }, { effectiveFrom: "asc" }, { ratePercent: "desc" }],
-  });
-  return rows.map((rule) => ({
-    taxCategoryCode: rule.taxCategoryCode,
-    effectiveFrom: fromDbDate(rule.effectiveFrom),
-    effectiveTo: fromDbDateOrNull(rule.effectiveTo),
-    ratePercent: rule.ratePercent,
-    deductiblePercent: rule.deductiblePercent,
-    enabled: rule.enabled,
-    ...(rule.note ? { note: rule.note } : {}),
-  }));
 }
 
 function noFiscalYearMessage(date: CalendarDate): string {
