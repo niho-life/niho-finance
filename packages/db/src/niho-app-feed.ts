@@ -104,6 +104,14 @@ export type NihoAppRevision = z.infer<typeof nihoAppRevisionSchema>;
 export type NihoAppMovement = Extract<NihoAppRevision, { kind: "movement" }>;
 export type NihoAppStripeRevision = Extract<NihoAppRevision, { kind: "stripe" }>;
 
+export function isNihoAppMatchMovement(item: NihoAppRevision): item is NihoAppMovement {
+  return (
+    item.kind === "movement" &&
+    (item.method === "bank_transfer" ||
+      (item.method === "other" && (item.type === "income" || item.type === "expense")))
+  );
+}
+
 export const NIHO_APP_PAGE_SIZE = 50;
 export const nihoAppPageSchema = z
   .object({

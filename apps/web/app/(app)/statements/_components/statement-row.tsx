@@ -33,6 +33,7 @@ export interface RowHandlers {
   onTransferChip: (row: ClientStatementRow) => void;
   /** 証憑 of the line (「…」 and the 「証憑なし」 chip). */
   onDocuments: (row: ClientStatementRow) => void;
+  onNihoAppMatch: (row: ClientStatementRow) => void;
   onToggle: (row: ClientStatementRow) => void;
   menuItems: (row: ClientStatementRow) => MenuItem[];
 }
@@ -418,6 +419,21 @@ export function StatementRowView({
         </span>
         {row.note ? (
           <span className="block text-[12px] break-words text-muted">メモ: {row.note}</span>
+        ) : null}
+        {pending && (row.nihoAppBankMatch || row.nihoAppBankCandidates?.length) ? (
+          <button
+            type="button"
+            className="text-[12px] text-primary underline underline-offset-2"
+            onClick={() => handlers.onNihoAppMatch(row)}
+          >
+            {row.nihoAppBankMatch === "matched"
+              ? "NIHO アプリの紐づけを確認"
+              : row.nihoAppBankMatch
+                ? "訂正あり · NIHO アプリの取引を確認"
+                : "NIHO アプリの候補を確認"}
+          </button>
+        ) : !pending && row.nihoAppBankMatch && row.nihoAppBankMatch !== "matched" ? (
+          <span className="block text-[12px] text-danger">訂正あり · NIHO アプリの取引を確認</span>
         ) : null}
       </span>
       <span role="cell" data-area="amount" className="num text-right whitespace-nowrap">

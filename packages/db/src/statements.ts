@@ -77,6 +77,7 @@ import {
   type StatementsFilter,
   type TransferStatementInput,
 } from "./schemas";
+import { loadNihoAppBankCandidates, type NihoAppBankCandidate } from "./niho-app-bank-matches";
 import {
   loadNihoAppStatementInfo,
   type NihoAppCorrection,
@@ -539,7 +540,11 @@ async function registerInTransaction(
   let posted: { id: string; no: number };
   try {
     const fiscalYear = await lockFiscalYearOn(tx, txnDate);
-    const { hints } = await loadNihoAppStatementInfo(tx, [row]);
+    const { hints, bankMatches } = await loadNihoAppStatementInfo(tx, [row]);
+    const bankMatch = bankMatches.get(row.id);
+    if (bankMatch === "changed" || bankMatch === "cancelled") {
+      throw new SettingsError("NIHO アプリの訂正を確認してから取引を登録してください");
+    }
     const hint = hints.get(row.id);
     if ((options.autoPosted || entryDate) && hint?.billing) {
       if (!hint.taxCategoryCode) {
@@ -1537,6 +1542,8 @@ export interface StatementRow {
   candidates: TransferCandidate[];
   nihoAppHint?: NihoAppStatementHint | null;
   nihoAppCorrection?: NihoAppCorrection | null;
+  nihoAppBankCandidates?: NihoAppBankCandidate[];
+  nihoAppBankMatch?: "matched" | "changed" | "cancelled" | null;
   /** Why the automatic settlement on import failed (§11), while the line is pending. */
   error: string | null;
 }
@@ -1658,7 +1665,10 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
   const wallets = await db.wallet.findMany({
     select: { id: true, name: true, accountId: true, subAccountId: true },
   });
-  const { hints, corrections } = await loadNihoAppStatementInfo(db, rows);
+  const [{ hints, corrections, bankMatches }, bankCandidates] = await Promise.all([
+    loadNihoAppStatementInfo(db, rows),
+    loadNihoAppBankCandidates(db, rows),
+  ]);
   const pending = rows.filter((row) => row.status === "pending");
   const base = pending.length > 0 ? await loadSuggestBase(db) : null;
   // 定期取引の段 (21-cashflow §10.6): on the list only; the settlement on import (§11) never uses it.
@@ -1713,6 +1723,8 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
       candidates: isPending ? own.slice(0, CANDIDATE_LIMIT) : [],
       nihoAppHint: nihoAppHint ?? null,
       nihoAppCorrection: corrections.get(row.id) ?? null,
+      nihoAppBankCandidates: bankCandidates.get(row.id) ?? [],
+      nihoAppBankMatch: bankMatches.get(row.id) ?? null,
       error: isPending ? storedError(row.suggestion) : null,
     };
   });

@@ -11,6 +11,7 @@ import {
   nihoAppRevisionSchema,
   registerDocument,
   saveNihoAppWalletLink,
+  setNihoAppBankMatch,
   syncNihoAppWallet,
   toDbDate,
   type NihoAppEvidence,
@@ -345,6 +346,101 @@ describe.skipIf(!hasTestDatabase)("NIHO app accounting sync", () => {
     expect(readPage).toHaveBeenCalledWith({ spotId, cursor: "after-filtered-records" });
     const links = await db.nihoAppWalletLink.findMany({ where: { spotId } });
     expect(links.map(({ cursor }) => cursor)).toEqual(["new-checkpoint", "new-checkpoint"]);
+  });
+
+  it("enriches only a chosen bank statement and flags later source changes", async () => {
+    const bank = await createWallet(db, { name: "架空店 普通預金", kind: "bank" }, { actor });
+    const expenseAccount = await db.account.findFirstOrThrow({ where: { name: "消耗品費" } });
+    const segment = await db.segment.findFirstOrThrow({ where: { code: "kamakura" } });
+    const rule = await createRule(
+      db,
+      {
+        walletId: bank.id,
+        match: { nihoAppCategory: "fixture_bank_supplies" },
+        action: {
+          mode: "register",
+          accountId: expenseAccount.id,
+          taxCategoryCode: "purchase_10",
+          segmentId: segment.id,
+        },
+      },
+      { actor },
+    );
+    const amount = 4_320n;
+    for (const [id, date, signed] of [
+      ["fixture-bank-match", "2076-05-07", -amount],
+      ["fixture-bank-duplicate", "2076-05-06", -amount],
+      ["fixture-bank-too-late", "2076-05-08", -amount],
+      ["fixture-bank-inflow", "2076-05-07", amount],
+    ] as const) {
+      await db.walletTransaction.create({
+        data: {
+          id,
+          externalId: id,
+          walletId: bank.id,
+          txnDate: toDbDate(date),
+          amount: signed,
+          descriptionRaw: "振込",
+        },
+      });
+    }
+    const source = revision({
+      recordId: "fixture_bank_supplies",
+      method: "bank_transfer",
+      type: "expense",
+      amountYen: Number(amount),
+      evidence: [proof],
+      categoryKey: "fixture_bank_supplies",
+      categoryName: "備品",
+      taxCategoryCode: "purchase_10",
+    });
+    const second = { ...source, recordId: "fixture_bank_alt", categoryName: "家賃", evidence: [] };
+    expect((await sync([source, second])).outcome.error).toBeNull();
+    expect(await sourceLine(source.recordId)).toBeNull();
+    const id = "fixture-bank-match";
+    const row = await getWalletTransaction(db, id);
+    expect(row).toMatchObject({ nihoAppBankMatch: null, nihoAppHint: null, hasDocument: false });
+    expect(row?.nihoAppBankCandidates).toHaveLength(2);
+    expect(
+      (await getWalletTransaction(db, "fixture-bank-too-late"))?.nihoAppBankCandidates,
+    ).toEqual([]);
+    expect((await getWalletTransaction(db, "fixture-bank-inflow"))?.nihoAppBankCandidates).toEqual(
+      [],
+    );
+    const key = row!.nihoAppBankCandidates!.find((candidate) => candidate.evidenceCount === 1)!.key;
+    await setNihoAppBankMatch(db, id, key, { actor });
+    await expect(setNihoAppBankMatch(db, "fixture-bank-duplicate", key, { actor })).rejects.toThrow(
+      "候補が変わりました",
+    );
+    expect(await getWalletTransaction(db, id)).toMatchObject({
+      nihoAppBankMatch: "matched",
+      hasDocument: true,
+      suggestion: {
+        accountId: expenseAccount.id,
+        taxCategoryCode: "purchase_10",
+        segmentId: segment.id,
+      },
+    });
+    expect((await applyRuleToPending(db, rule.id, { actor })).registered).toBe(1);
+    const posted = await db.walletTransaction.findUniqueOrThrow({ where: { id } });
+    expect(posted.journalEntryId).not.toBeNull();
+    expect(
+      (await sync([revision({ ...source, version: 2, description: "備品の訂正" })])).outcome.error,
+    ).toBeNull();
+    expect(await getWalletTransaction(db, id)).toMatchObject({ nihoAppBankMatch: "changed" });
+    expect(
+      (await sync([revision({ recordId: source.recordId, version: 3, kind: "cancelled" })])).outcome
+        .error,
+    ).toBeNull();
+    expect(await getWalletTransaction(db, id)).toMatchObject({
+      nihoAppBankMatch: "cancelled",
+      amount: -amount,
+      status: "registered",
+      hasDocument: true,
+    });
+    expect(
+      await db.journalEntry.findUnique({ where: { id: posted.journalEntryId! } }),
+    ).toMatchObject({ status: "posted" });
   });
 
   it("keeps the checkpoint advanced by another run", async () => {

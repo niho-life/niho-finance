@@ -43,6 +43,7 @@ import {
   type RowDraft,
   type StatementOptions,
 } from "./model";
+import { NihoAppMatchDialog } from "./niho-app-match-dialog";
 import { EditDialog, IgnoreDialog, NoteDialog, TransferDialog } from "./row-dialogs";
 import type { MenuItem } from "./row-menu";
 import { SplitDialog } from "./split-dialog";
@@ -56,6 +57,7 @@ type DialogState =
   | { kind: "split"; rowId: string; draft: RowDraft }
   | { kind: "note"; rowId: string }
   | { kind: "documents"; rowId: string }
+  | { kind: "nihoAppMatch"; rowId: string }
   | { kind: "ignore"; rowId: string }
   | { kind: "reopen"; rowId: string }
   | { kind: "bulkRegister" }
@@ -647,6 +649,7 @@ export function StatementsList({
     onChip: (row, field) => setDialog({ kind: "edit", rowId: row.id, focus: field }),
     onTransferChip: (row) => setDialog({ kind: "transfer", rowId: row.id }),
     onDocuments: (row) => setDialog({ kind: "documents", rowId: row.id }),
+    onNihoAppMatch: (row) => setDialog({ kind: "nihoAppMatch", rowId: row.id }),
     onToggle: toggle,
     menuItems,
   };
@@ -845,6 +848,20 @@ export function StatementsList({
           row={dialogRow}
           thisYear={thisYear}
           onClose={() => closeDialog(dialogRow.id)}
+        />
+      ) : null}
+
+      {dialog?.kind === "nihoAppMatch" && dialogRow ? (
+        <NihoAppMatchDialog
+          row={dialogRow}
+          onClose={() => closeDialog(dialogRow.id)}
+          onSaved={(linked) => {
+            setDrafts((current) => without(current, [dialogRow.id]));
+            setErrors((current) => without(current, [dialogRow.id]));
+            closeDialog(dialogRow.id);
+            toast(linked ? "NIHO アプリの取引を紐づけました" : "NIHO アプリの紐づけを外しました");
+            router.refresh();
+          }}
         />
       ) : null}
 

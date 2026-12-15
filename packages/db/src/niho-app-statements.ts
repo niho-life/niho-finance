@@ -79,16 +79,23 @@ export async function loadNihoAppStatementInfo(db: Db, rows: readonly Statement[
     .map((row) => row.id);
   const hints = new Map<string, NihoAppStatementHint>();
   const corrections = new Map<string, NihoAppCorrection>();
-  if (aliases.length === 0 && movementIds.length === 0) return { hints, corrections };
+  const bankMatches = new Map<string, "matched" | "changed" | "cancelled">();
+  if (rows.length === 0) return { hints, corrections, bankMatches };
 
   const records = await db.nihoAppRecord.findMany({
     where: {
-      OR: [{ stripeIds: { hasSome: aliases } }, { walletTransactionId: { in: movementIds } }],
+      OR: [
+        { stripeIds: { hasSome: aliases } },
+        { walletTransactionId: { in: movementIds } },
+        { matchedTransactionId: { in: rows.map((row) => row.id) } },
+      ],
     },
     select: {
       revision: true,
       stripeIds: true,
       walletTransactionId: true,
+      matchedTransactionId: true,
+      matchedVersion: true,
       version: true,
       spotId: true,
     },
@@ -101,6 +108,14 @@ export async function loadNihoAppStatementInfo(db: Db, rows: readonly Statement[
     const revision = nihoAppRevisionSchema.safeParse(record.revision);
     if (!revision.success) continue;
     const hint = hintOf(revision.data);
+    if (record.matchedTransactionId) {
+      const current = record.matchedVersion === record.version;
+      bankMatches.set(
+        record.matchedTransactionId,
+        current ? "matched" : revision.data.kind === "cancelled" ? "cancelled" : "changed",
+      );
+      if (current && hint) hints.set(record.matchedTransactionId, hint);
+    }
     const row = record.walletTransactionId ? rowById.get(record.walletTransactionId) : null;
     if (row) {
       if (isAppliedNihoAppRevision(row.externalId, record.version)) {
@@ -201,5 +216,5 @@ export async function loadNihoAppStatementInfo(db: Db, rows: readonly Statement[
       });
     }
   }
-  return { hints, corrections };
+  return { hints, corrections, bankMatches };
 }

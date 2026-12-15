@@ -8,6 +8,7 @@ import { newId } from "./ids";
 import type { ImportOutcome } from "./imports";
 import type { ActorOptions } from "./journal";
 import {
+  isNihoAppMatchMovement,
   NIHO_APP_IMPORTER,
   nihoAppCursorSchema,
   nihoAppDescription,
@@ -182,13 +183,13 @@ export function nihoAppMovementData(item: NihoAppMovement) {
   };
 }
 
-async function applyMovement(
+export async function applyNihoAppMovement(
   tx: Tx,
   spotId: string,
   item: NihoAppRevision,
   previous: WalletTransaction | null,
   walletId: string,
-  batchId: string,
+  batchId: string | null,
   documentIds: readonly string[],
   actor: string,
 ): Promise<string | null> {
@@ -250,14 +251,23 @@ async function syncChange(
   if (!first) throw new SettingsError(CONNECTION_CHANGED);
   const movement = isWalletMovement(item) ? item : null;
   const destination = movement && snapshot.find((link) => link.method === movement.method);
+  const match = isNihoAppMatchMovement(item) ? item : null;
 
   const where = { spotId_recordId: { spotId, recordId: item.recordId } };
   const documentIds: string[] = [];
-  if (destination && movement?.evidence.length) {
-    const previous = await db.nihoAppRecord.findUnique({ where, select: { version: true } });
-    if (!previous || previous.version < item.version) {
-      for (const evidence of movement.evidence) {
-        documentIds.push(await options.saveEvidence({ spotId, movement, evidence }));
+  const evidenceOwner = match ?? (destination ? movement : null);
+  if (evidenceOwner?.evidence.length) {
+    const previous = await db.nihoAppRecord.findUnique({
+      where,
+      select: { version: true, matchDate: true },
+    });
+    if (
+      !previous ||
+      previous.version < item.version ||
+      (match && previous.version === item.version && !previous.matchDate)
+    ) {
+      for (const evidence of evidenceOwner.evidence) {
+        documentIds.push(await options.saveEvidence({ spotId, movement: evidenceOwner, evidence }));
       }
     }
   }
@@ -265,15 +275,24 @@ async function syncChange(
   const update = await runInTransaction(db, async (tx) => {
     await assertCurrentLinks(tx, spotId, snapshot);
     const stored = await tx.nihoAppRecord.findUnique({ where });
-    const previous = await lockMovement(tx, stored?.walletTransactionId ?? null);
+    const rowIds = [stored?.walletTransactionId, stored?.matchedTransactionId]
+      .filter((id): id is string => !!id)
+      .sort();
+    const locked = new Map<string, WalletTransaction | null>();
+    for (const id of rowIds) locked.set(id, await lockMovement(tx, id));
+    const previous =
+      (stored?.walletTransactionId && locked.get(stored.walletTransactionId)) || null;
     const walletId = destination ? destination.walletId : (previous?.walletId ?? first.walletId);
     const outcome = byWallet.get(walletId) ?? emptyOutcome(walletId);
-    const changed = !stored || stored.version < item.version;
+    const changed =
+      !stored ||
+      stored.version < item.version ||
+      (!!match && stored.version === item.version && stored.matchDate === null);
     if (changed && movement && !destination) throw new SettingsError(MISSING_WALLET);
     // Versions of a movement handled by another import path still carry a tombstone. Otherwise
     // replay could resurrect an earlier NIHO statement or an obsolete Stripe classification.
     const visibleChange =
-      changed && (movement !== null || item.kind === "stripe" || stored !== null);
+      changed && (movement !== null || match !== null || item.kind === "stripe" || stored !== null);
     const next = {
       ...outcome,
       rowCount: outcome.rowCount + Number(visibleChange || !changed),
@@ -283,7 +302,8 @@ async function syncChange(
 
     let transactionId = previous?.id ?? null;
     if (visibleChange) {
-      const date = movement ? nihoAppMovementData(movement).txnDate : previous?.txnDate;
+      const dated = movement ?? match;
+      const date = dated ? nihoAppMovementData(dated).txnDate : previous?.txnDate;
       if (!next.batchId) {
         next.batchId = newId();
         await tx.importBatch.create({
@@ -313,16 +333,18 @@ async function syncChange(
           },
         });
       }
-      transactionId = await applyMovement(
-        tx,
-        spotId,
-        item,
-        previous,
-        walletId,
-        next.batchId,
-        documentIds,
-        options.actor,
-      );
+      // A linked source that changes payment method needs review on its bank/card statement first.
+      if (!stored?.matchedTransactionId || !movement)
+        transactionId = await applyNihoAppMovement(
+          tx,
+          spotId,
+          item,
+          previous,
+          walletId,
+          next.batchId,
+          documentIds,
+          options.actor,
+        );
       await appendAuditLog(tx, {
         actor: options.actor,
         action: "import_batch.niho_app_revision",
@@ -341,6 +363,9 @@ async function syncChange(
         version: item.version,
         revision: item,
         stripeIds: item.kind === "stripe" ? nihoAppStripeIds(item) : [],
+        matchAmount: match ? nihoAppSignedYen(match) : null,
+        matchDate: match ? nihoAppMovementData(match).txnDate : null,
+        matchDocumentIds: [...new Set(documentIds)],
       };
       await tx.nihoAppRecord.upsert({
         where,
