@@ -5,7 +5,9 @@ import {
   confirmEvidenceCorrespondence,
   listMonthlyReviewItems,
   loadActionCenter,
+  loadDocumentPayableStatus,
   loadEvidenceCorrespondence,
+  loadPayableFormOptions,
   loadMonthlyReview,
   newId,
   performDocumentReading,
@@ -273,6 +275,10 @@ describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () =>
         (await loadActionCenter(tx, today)).items.find(({ documentId }) => documentId === old)
           ?.label,
       ).not.toBe("未払として登録");
+      expect(await loadDocumentPayableStatus(tx, old)).toMatchObject({ canRegister: false });
+      expect((await loadPayableFormOptions(tx, { documentId: old })).document?.problem).toContain(
+        "領収書で支払を確認済み",
+      );
       const agentBill = await document(tx);
       await record(tx, agentBill, {
         ...invoice,

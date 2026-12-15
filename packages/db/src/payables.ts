@@ -61,7 +61,7 @@ import {
   type WalletKind,
 } from "@niho-finance/ledger";
 import type { CashflowInvoice } from "@niho-finance/reports";
-import type { Document, FiscalYear, Partner, Prisma } from "./prisma";
+import { Prisma, type Document, type FiscalYear, type Partner } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { expenseEvidenceDetails } from "./document-expenses";
@@ -1307,6 +1307,40 @@ export async function loadPayableHistory(db: Db, documentId: string): Promise<Pa
 }
 
 /** 「未払として登録」 or 「支払を開く」 on a document's detail (25 §5); `null` without the document. */
+const READING_KIND_PATH = ["reading", "documentType"];
+
+const RECEIPT_READING_WHERE = {
+  AND: [
+    { NOT: { extraction: { path: READING_KIND_PATH, equals: Prisma.AnyNull } } },
+    { extraction: { path: READING_KIND_PATH, equals: "receipt" } },
+  ],
+} satisfies Prisma.DocumentWhereInput;
+
+const PAID_EVIDENCE_WHERE = {
+  kind: "receipt",
+  OR: [
+    RECEIPT_READING_WHERE,
+    {
+      evidenceFollowUps: {
+        some: {
+          status: { not: "voided" },
+          OR: [{ kind: "receipt" }, RECEIPT_READING_WHERE],
+        },
+      },
+    },
+  ],
+} satisfies Prisma.DocumentWhereInput;
+
+async function hasPaymentEvidence(db: Db, document: Pick<Document, "id" | "kind">) {
+  if (document.kind !== "receipt") return false;
+  return Boolean(
+    await db.document.findFirst({
+      where: { id: document.id, ...PAID_EVIDENCE_WHERE },
+      select: { id: true },
+    }),
+  );
+}
+
 export async function loadDocumentPayableStatus(
   db: Db,
   documentId: string,
@@ -1314,6 +1348,8 @@ export async function loadDocumentPayableStatus(
   const document = await db.document.findUnique({
     where: { id: documentId },
     select: {
+      id: true,
+      kind: true,
       status: true,
       payableEntryId: true,
       evidenceDisposition: true,
@@ -1327,7 +1363,8 @@ export async function loadDocumentPayableStatus(
     canRegister:
       document.status !== "voided" &&
       !expenseEvidenceProblem(document) &&
-      (payable === null || payable.state === "cancelled"),
+      (payable === null || payable.state === "cancelled") &&
+      !(await hasPaymentEvidence(db, document)),
     state: payable?.state ?? null,
   };
 }
@@ -1346,6 +1383,7 @@ async function registrationProblem(
   document: Pick<
     Document,
     | "id"
+    | "kind"
     | "status"
     | "payableEntryId"
     | "evidenceDisposition"
@@ -1373,6 +1411,9 @@ async function registrationProblem(
   }
   const evidenceProblem = expenseEvidenceProblem(document);
   if (evidenceProblem) return { problem: evidenceProblem, registered: false };
+  if (await hasPaymentEvidence(db, document)) {
+    return { problem: "領収書で支払を確認済みのため未払には登録できません", registered: false };
+  }
   const grouped = await db.documentEmailAttachment.count({
     where: {
       documentId: document.id,
@@ -1418,6 +1459,7 @@ export async function loadPayableFormOptions(
         { status: { not: "voided" } },
         { OR: [{ kind: "invoice_in" }, { status: "inbox" }] },
         EXPENSE_EVIDENCE_CLASSIFICATION_WHERE,
+        { NOT: PAID_EVIDENCE_WHERE },
         {
           NOT: {
             emailAttachments: {

@@ -284,16 +284,21 @@ export async function confirmEvidenceCorrespondence(
     await lockEvidenceIssuer(tx, initial.evidenceIssuerKey);
     const row = await tx.document.findUniqueOrThrow({ where: { id } });
     if (row.relatedEvidenceId === rootId) return;
-    if (
-      row.relatedEvidenceId ||
-      row.status !== "inbox" ||
-      !(await relatedCandidates(tx, row)).some((candidate) => candidate.id === rootId)
-    ) {
+    if (row.relatedEvidenceId || row.status !== "inbox") {
       throw new SettingsError("証憑の候補が変わりました。画面を読み込み直して確認してください");
     }
+    const root = (await relatedCandidates(tx, row)).find((candidate) => candidate.id === rootId);
+    if (!root) {
+      throw new SettingsError("証憑の候補が変わりました。画面を読み込み直して確認してください");
+    }
+    const reading = evidenceReading(row.extraction);
+    const amount = row.amount ?? (reading?.currency === "JPY" ? reading.totalAmount : null);
     const paidByReceipt =
       row.evidenceDisposition !== "reminder" &&
-      (row.kind === "receipt" || evidenceReading(row.extraction)?.documentType === "receipt");
+      (row.kind === "receipt" || reading?.documentType === "receipt") &&
+      amount !== null &&
+      amount > 0n &&
+      root.amount === amount;
     await relateEvidence(tx, rootId, id, actor, paidByReceipt);
   });
 }
