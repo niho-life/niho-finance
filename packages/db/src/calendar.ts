@@ -1,3 +1,4 @@
+import { withholdingSlipValueFromRuleKey } from "./withholding-slip";
 import {
   addDays,
   compareDates,
@@ -591,6 +592,7 @@ export interface CalendarListItem {
    * payments a pay run added (22 §7: 納付を登録 posts the entry and completes the item).
    */
   managedBy: "calendar" | "payroll";
+  withholdingPeriod?: string;
 }
 
 /** The deadlines of one fiscal year (`fiscalYear` is `null` for items outside every year). */
@@ -613,7 +615,9 @@ export function isPayrollCalendarItem(
 }
 
 function toListItem(row: CalendarItem): CalendarListItem {
+  const withholdingPeriod = withholdingSlipValueFromRuleKey(row.ruleKey);
   return {
+    ...(withholdingPeriod ? { withholdingPeriod } : {}),
     id: row.id,
     kind: row.kind,
     title: row.title,

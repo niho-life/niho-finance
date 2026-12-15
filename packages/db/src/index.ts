@@ -1130,3 +1130,5 @@ export * from "./labor-registers";
 export * from "./labor-notices";
 
 export * from "./retirement";
+
+export * from "./withholding-slip";
