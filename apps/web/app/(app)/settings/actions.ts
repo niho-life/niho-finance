@@ -216,6 +216,7 @@ const ACCOUNT_FIELDS = [
   "group",
   "defaultTaxCategoryCode",
   "isCashLike",
+  "cashflowCategory",
   // 勘定科目コードの上書き (17-financial-statements §6.4)
   "eTaxCode",
 ] as const;
@@ -226,6 +227,7 @@ function accountValues(account: AccountSettings): RowValues {
     group: account.group,
     defaultTaxCategoryCode: account.defaultTaxCategoryCode ?? "",
     isCashLike: account.isCashLike,
+    cashflowCategory: account.cashflowCategory ?? "",
     eTaxCode: account.eTaxCode ?? "",
   };
 }

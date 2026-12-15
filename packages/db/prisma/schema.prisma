@@ -360,6 +360,15 @@ model FiscalYear {
   @@map("fiscal_year")
 }
 
+enum CashflowCategory {
+  operating
+  investing
+  financing
+  other
+
+  @@map("cashflow_category")
+}
+
 model Account {
   id                     String       @id
   /// 4 digits; also the sort key
@@ -372,6 +381,7 @@ model Account {
   defaultSegmentId       String?      @map("default_segment_id")
   /// Counted in the cash report (cash, deposits, Stripe balance)
   isCashLike             Boolean      @default(false) @map("is_cash_like")
+  cashflowCategory       CashflowCategory? @map("cashflow_category")
   /// e-Tax financial statements CSV (HOT010) mapping (v2)
   eTaxCode               String?      @map("e_tax_code")
   eTaxHierarchy          Int?         @map("e_tax_hierarchy")

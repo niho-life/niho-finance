@@ -68,6 +68,7 @@ import {
   type YearMonth,
 } from "@niho-finance/payroll";
 import {
+  CASHFLOW_CATEGORIES,
   SIMPLIFIED_TAX_CLASSES,
   STATEMENT_OTHER_NOTES_MAX,
   STATEMENT_TEXT_MAX_LENGTH,
@@ -407,6 +408,9 @@ export const accountUpdateSchema = z.object({
   group: enumField("決算書の区分", ACCOUNT_GROUPS).optional(),
   defaultTaxCategoryCode: optionalTaxCategoryCodeField("既定の税区分").optional(),
   isCashLike: booleanField("現預金").optional(),
+  cashflowCategory: z
+    .union([enumField("資金繰りの区分", CASHFLOW_CATEGORIES), z.literal(""), z.null()])
+    .optional(),
   /** 勘定科目コードの上書き (17-financial-statements §6.4). Empty = back to the standard code. */
   eTaxCode: optionalText("勘定科目コード", 30).optional(),
 });

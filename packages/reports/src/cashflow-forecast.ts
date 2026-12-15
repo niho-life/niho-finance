@@ -59,6 +59,7 @@ export interface CashflowDeadline {
   title: string;
   /** The payment in positive yen, or `null` while it is unknown (a mark on the line only). */
   amount: Money | null;
+  accountCodes?: readonly string[];
 }
 
 /** The unpaid rest of an invoice (§3.1): issued (receivable) or received (payable). */
@@ -112,6 +113,8 @@ export interface CashflowEvent {
   label: string;
   /** 仕訳の No. (entries only). */
   entryNo: number | null;
+  entryId?: string;
+  accountId?: string;
   /** 口座 (recurring items only). */
   walletName: string | null;
   /** Signed change of 現預金; `null` = 金額未定 (a deadline without its amount). */
@@ -407,10 +410,42 @@ export function buildCashflowForecast(
       kind: "entry",
       label: entry.description,
       entryNo: entry.no,
+      entryId: entry.id,
       walletName: null,
       amount: net,
       balance: null,
     });
+  }
+
+  const matchedDeadlines = new Set<CashflowDeadline>();
+  const postedDeadlines = new Set<CashflowDeadline>();
+  const postedPayments = new Map<string, number>();
+  const paymentKey = (date: CalendarDate, accountCode: string, amount: Money) =>
+    `${date}:${accountCode}:${amount}`;
+  for (const entry of periodEntries) {
+    if (cancelled.has(entry.id)) continue;
+    const cash = entry.lines
+      .filter((line) => isCashAccount(line.accountId))
+      .reduce((net, line) => net + (line.side === "credit" ? line.amount : -line.amount), 0n);
+    if (cash <= 0n) continue;
+    const accounts = new Set(
+      entry.lines.filter((line) => line.side === "debit").map((line) => line.accountId),
+    );
+    for (const accountId of accounts) {
+      const key = paymentKey(entry.entryDate, requireAccount(index, accountId).code, cash);
+      postedPayments.set(key, (postedPayments.get(key) ?? 0) + 1);
+    }
+  }
+  for (const deadline of inputs.deadlines ?? []) {
+    if (deadline.amount === null) continue;
+    const amount = deadline.amount;
+    const key = deadline.accountCodes
+      ?.map((code) => paymentKey(deadline.date, code, amount))
+      .find((key) => (postedPayments.get(key) ?? 0) > 0);
+    if (key) {
+      postedPayments.set(key, (postedPayments.get(key) ?? 1) - 1);
+      postedDeadlines.add(deadline);
+    }
   }
 
   // Recurring items (§3.2): only active ones; those that do not move 現預金 are noted instead.
@@ -440,11 +475,25 @@ export function buildCashflowForecast(
         alreadyBooked += 1;
         continue;
       }
+      const accountCode = requireAccount(index, item.accountId).code;
+      const deadline = (inputs.deadlines ?? []).find(
+        (candidate) =>
+          !matchedDeadlines.has(candidate) &&
+          candidate.date === date &&
+          candidate.amount === -effect &&
+          candidate.accountCodes?.includes(accountCode),
+      );
+      if (deadline) {
+        matchedDeadlines.add(deadline);
+        alreadyBooked += 1;
+        continue;
+      }
       events.push({
         key: `recurring:${item.id}:${date}`,
         date,
         kind: "recurring",
         label: item.name,
+        accountId: item.accountId,
         entryNo: null,
         walletName,
         amount: effect,
@@ -457,7 +506,7 @@ export function buildCashflowForecast(
   let withoutAmount = 0;
   const marks: { date: CalendarDate; title: string }[] = [];
   (inputs.deadlines ?? []).forEach((deadline, i) => {
-    if (!inPeriod(deadline.date)) return;
+    if (!inPeriod(deadline.date) || postedDeadlines.has(deadline)) return;
     if (deadline.amount === null) {
       withoutAmount += 1;
       marks.push({ date: deadline.date, title: deadline.title });

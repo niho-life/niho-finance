@@ -17,6 +17,7 @@ import {
   buildSegmentReport,
   CASHFLOW_DAYS,
   cashflowCsvRows,
+  monthlyCashflowCsvRows,
   csvText,
   CSV_CONTENT_TYPES,
   encodeCsv,
@@ -26,6 +27,7 @@ import {
   ledgerCsvRows,
   reportFileName,
   resolveReportPeriod,
+  slashPeriod,
   type CashflowInputs,
   type CsvCell,
   type ReportPeriod,
@@ -42,6 +44,7 @@ import { BreakdownPdf } from "../_pdf/breakdown";
 import type { PdfReportHeader } from "../_pdf/common";
 import { JournalPdf } from "../_pdf/journal";
 import { LedgerPdf } from "../_pdf/ledger";
+import { MonthlyCashflowPdf } from "../_pdf/monthly-cashflow";
 import { MonthlyPdf } from "../_pdf/monthly";
 import { SegmentsPdf } from "../_pdf/segments";
 import { FinancialStatementPdf } from "../_pdf/financial-statement";
@@ -49,6 +52,7 @@ import { TrialBalancePdf } from "../_pdf/trial-balance";
 import { cashflowPeriodLabel } from "./cashflow-text";
 import { cashCsvRows, monthlyViewCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
 import { pdfPeriodLabel, segmentName } from "./format";
+import { loadCashflowReport } from "./load-cashflow-report";
 import { buildMonthlyView } from "./monthly-view";
 import { parseReportParams, searchParamsRecord, type ReportParams } from "./query";
 import { isExportFormat, isReportTab, type ExportFormat, type ReportTab } from "./tabs";
@@ -112,7 +116,7 @@ async function outputOf(
   params: ReportParams,
   loadStatus: () => ReturnType<typeof loadWalletStatus>,
   today: CalendarDate,
-  loadCashflow: (start: CalendarDate) => Promise<CashflowInputs>,
+  loadCashflow: (start: CalendarDate, days: number) => Promise<CashflowInputs>,
 ): Promise<ReportOutput | null> {
   const segment = period.segmentId ? segmentName(source.segments, period.segmentId) : null;
   switch (tab) {
@@ -190,7 +194,18 @@ async function outputOf(
     case "cashflow": {
       // Always the start (today) and 90 days; written even without rows (the start row).
       const start = forecastStartDate(source.fiscalYears, today);
-      const forecast = buildCashflowForecast(source, await loadCashflow(start), {
+      if (params.monthlyCashflow) {
+        const { monthly } = await loadCashflowReport(source, start, loadCashflow);
+        const from = monthly.columns.at(0)?.from ?? start;
+        const to = monthly.columns.at(-1)?.to ?? start;
+        return {
+          name: "monthly-cashflow",
+          csv: () => monthlyCashflowCsvRows(monthly),
+          pdf: (header) => createElement(MonthlyCashflowPdf, { report: monthly, header }),
+          range: { from, to, label: slashPeriod(from, to) },
+        };
+      }
+      const forecast = buildCashflowForecast(source, await loadCashflow(start, CASHFLOW_DAYS), {
         start,
         days: CASHFLOW_DAYS,
       });
@@ -267,7 +282,7 @@ export async function exportReport(request: Request): Promise<Response> {
     params,
     () => loadWalletStatus(prisma, { through: period.to }),
     today,
-    (start) => loadCashflowInputs(prisma, { start, days: CASHFLOW_DAYS }),
+    (start, days) => loadCashflowInputs(prisma, { start, days }),
   );
   if (!output) {
     return notFound("この条件では書き出す行がありません。会計帳簿で条件を確かめてください。");
