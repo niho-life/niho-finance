@@ -1494,6 +1494,7 @@ model User {
   expenseClaims      ExpenseClaim[]
   expensePayments    ExpensePayment[]
   employeeOnboarding EmployeeOnboarding?
+  notifications      Notification[]
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -2005,4 +2006,47 @@ model PayrollYearEnd {
   @@index([employeeId])
   @@index([settledRunId])
   @@map("payroll_year_end")
+}
+
+enum NotificationKind {
+  approval_requested
+  expense_returned
+  expense_rejected
+  expense_paid
+  payroll_published
+  year_end_requested
+
+  @@map("notification_kind")
+}
+
+enum NotificationStatus {
+  pending
+  sending
+  sent
+  skipped
+  failed
+  uncertain
+
+  @@map("notification_status")
+}
+
+model Notification {
+  id            String             @id
+  recipientId   String             @map("recipient_id")
+  kind          NotificationKind
+  eventKey      String             @map("event_key")
+  resourceId    String?            @map("resource_id")
+  status        NotificationStatus @default(pending)
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  claimedAt     DateTime?          @map("claimed_at") @db.Timestamptz(6)
+  deliveryId    String?            @map("delivery_id")
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  recipient User @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@unique([recipientId, kind, eventKey])
+  @@index([status, nextAttemptAt])
+  @@index([deliveryId])
+  @@map("notification")
 }

@@ -222,6 +222,8 @@ export {
   listAcquisitionCandidates,
   listFixedAssets,
   loadFixedAssetLedger,
+  loadFixedAssetSchedules,
+  loadScheduleYears,
   registerFixedAsset,
   updateFixedAsset,
   voidFixedAsset,
@@ -949,3 +951,11 @@ export {
 } from "./evidence-correspondence";
 
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
+
+export {
+  claimNotificationDelivery,
+  countNotificationFailures,
+  expireUnconfirmedNotifications,
+  finishNotificationDelivery,
+  queueNotification,
+} from "./notifications";

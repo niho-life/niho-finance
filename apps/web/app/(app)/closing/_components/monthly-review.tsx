@@ -80,22 +80,27 @@ export async function MonthlyReview({ params }: { params: Params }) {
         title={CLOSING_TABS[0].label}
         meta={formatMonth(from)}
         actions={
-          <form method="get" action="/closing" className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="tab" value="review" />
-            <label className="text-[13px] font-bold" htmlFor="review-month">
-              対象月
-            </label>
-            <input
-              id="review-month"
-              type="month"
-              name="month"
-              defaultValue={month}
-              className="control min-h-9 w-auto"
-            />
-            <Button type="submit" size="sm">
-              表示
-            </Button>
-          </form>
+          <>
+            <ButtonLink href="/closing/assets" size="sm">
+              固定資産台帳を開く
+            </ButtonLink>
+            <form method="get" action="/closing" className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="tab" value="review" />
+              <label className="text-[13px] font-bold" htmlFor="review-month">
+                対象月
+              </label>
+              <input
+                id="review-month"
+                type="month"
+                name="month"
+                defaultValue={month}
+                className="control min-h-9 w-auto"
+              />
+              <Button type="submit" size="sm">
+                表示
+              </Button>
+            </form>
+          </>
         }
       />
       <section aria-labelledby="review-checks" className="border-t border-border">
