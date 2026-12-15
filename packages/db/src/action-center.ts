@@ -364,7 +364,11 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
       ...(pair ? { documentId: pair.id } : {}),
       ...(wait ? { waitId: wait.id } : {}),
       ...(waitsForLine.length
-        ? { href: wait ? `/expenses/waiting#wait-${wait.id}` : "/expenses/waiting" }
+        ? {
+            href: wait
+              ? `/expenses/waiting?id=${encodeURIComponent(wait.id)}`
+              : "/expenses/waiting",
+          }
         : {}),
       evidence: candidates.get(line.id) ?? [],
     });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   listMonthlyReviewItems,
+  loadExpenseWaitCandidates,
   loadMonthlyReview,
   postSimpleEntry,
   previewFiscalYearPeriod,
@@ -87,6 +88,10 @@ describe.skipIf(!hasTestDatabase)("月次確認と会計期間", () => {
           const waiting = await listMonthlyReviewItems(tx, "waiting", from, to, 999);
           expect(waiting.page).toBe(waiting.pageCount);
           expect(waiting.rows.some((row) => row.id === waitId)).toBe(true);
+          expect(waiting.rows.find((row) => row.id === waitId)?.href).toBe(
+            `/expenses/waiting?id=${waitId}`,
+          );
+          expect((await loadExpenseWaitCandidates(tx, waitId))?.id).toBe(waitId);
           throw rollback;
         },
         { timeout: 30_000 },

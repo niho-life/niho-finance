@@ -147,7 +147,7 @@ export async function listMonthlyReviewItems(
       detail: row.partnerName,
       date: fromDbDate(row.spentOn),
       amount: row.amount,
-      href: `/expenses/waiting#wait-${row.id}`,
+      href: `/expenses/waiting?id=${encodeURIComponent(row.id)}`,
     })),
   };
 }
