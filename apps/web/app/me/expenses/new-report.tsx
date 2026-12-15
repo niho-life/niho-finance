@@ -1,4 +1,5 @@
 import {
+  getPreapprovalSettings,
   listExpenseItems,
   recentExpenseTransport,
   resolveExpenseApprover,
@@ -7,13 +8,21 @@ import {
 } from "@niho-finance/db";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
+import type { PreapprovalReference } from "../preapprovals/reference";
 import { ReportEditor } from "./report-editor";
 
-export async function NewExpenseReportForm({ sheet = false }: { sheet?: boolean }) {
+export async function NewExpenseReportForm({
+  sheet = false,
+  source = null,
+}: {
+  sheet?: boolean;
+  source?: PreapprovalReference | null;
+}) {
   const user = await selfServiceIdentity();
   const prisma = await db();
-  const [items, claimants, recent, approverId] = await Promise.all([
+  const [items, settings, claimants, recent, approverId] = await Promise.all([
     listExpenseItems(prisma),
+    getPreapprovalSettings(prisma),
     user.role === "employee"
       ? Promise.resolve([])
       : prisma.user.findMany({
@@ -36,6 +45,8 @@ export async function NewExpenseReportForm({ sheet = false }: { sheet?: boolean 
   return (
     <ReportEditor
       today={todayInJapan()}
+      source={source}
+      threshold={settings.enabled ? settings.threshold : null}
       recent={recent}
       types={items.map(({ id, name, description, isActive, problem, transportDefault }) => ({
         id,
@@ -44,7 +55,10 @@ export async function NewExpenseReportForm({ sheet = false }: { sheet?: boolean 
         available: isActive && !problem,
         transportDefault,
       }))}
-      claimants={claimants.map(({ id, name, email }) => ({ id, name: name ?? email }))}
+      claimants={(source ? [] : claimants).map(({ id, name, email }) => ({
+        id,
+        name: name ?? email,
+      }))}
       claimantId={user.id}
       approvalContext={approvalContext}
       sheet={sheet}

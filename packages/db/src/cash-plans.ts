@@ -236,17 +236,22 @@ export async function setCashPlanLineDeleted(
   });
 }
 
-export async function loadCashPlan(db: Db, today = todayInJapan(), existingSource?: ReportSource) {
+export async function loadCashPlan(
+  db: Db,
+  today = todayInJapan(),
+  existingSource?: ReportSource,
+  monthCount = 12,
+) {
   const [source, plan] = await Promise.all([
     existingSource ?? loadReportSource(db),
     planRecord(db),
   ]);
   const savedStart = plan ? fromDbDate(plan.startedOn) : today;
   const start = today > cashPlanEnd(savedStart) ? today : savedStart;
-  const end = cashPlanEnd(start);
+  const end = cashPlanEnd(start, monthCount);
   const [inputs, payroll] = await Promise.all([
     loadCashflowInputs(db, { start: today, days: Math.max(0, daysBetween(today, end)) }),
-    cashPlanPayroll(db, source, start, today),
+    cashPlanPayroll(db, source, start, today, monthCount),
   ]);
   const forecast = buildCashflowForecast(source, inputs, {
     start: today,
@@ -389,6 +394,7 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
     forecast.opening.total,
     [...automatic, ...payroll, ...manual],
     closed,
+    monthCount,
   );
   return {
     source,
@@ -416,7 +422,8 @@ export async function captureCashPlanMonthStart(db: Db, now: Date = new Date()) 
     await lockSettings(tx, "cashPlan");
     const plan = await planRecord(tx);
     if (!plan || plan.versions.some((version) => version.key === key)) return false;
-    const forecast = await loadCashPlan(tx, today);
+    // Include the next month when it is just beyond the saved plan's 12-month window.
+    const forecast = await loadCashPlan(tx, today, undefined, 13);
     const closing = forecast.view.columns.find((column) => column.key === key)?.closing;
     if (closing === null || closing === undefined) return false;
     const saved = await tx.cashPlanVersion.create({

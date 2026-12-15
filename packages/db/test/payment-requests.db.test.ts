@@ -159,6 +159,11 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           expect((await getPaymentRequest(tx, draft, requester))?.taxCategoryCode).toBe(
             "purchase_8r",
           );
+          // Isolate the delivery queue while this transaction is rolled back.
+          await tx.notification.updateMany({
+            where: { status: { in: ["pending", "sending"] } },
+            data: { status: "skipped" },
+          });
           await savePaymentRequest(tx, request, input, requester, true);
           expect(
             await tx.notification.findFirst({ where: { resourceId: request, status: "pending" } }),
@@ -197,7 +202,7 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           });
           const pending = new Date(Date.now() + 60_000);
           const batches = [];
-          for (let count = 0; count < 100; count += 1) {
+          for (let count = 0; count < 4; count += 1) {
             const batch = await claimNotificationDelivery(tx, pending);
             if (!batch) break;
             batches.push(batch);
@@ -208,12 +213,12 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
               expect.objectContaining({
                 paymentRequest: true,
                 kind: "approval_requested",
-                resourceIds: expect.arrayContaining([request]),
+                resourceIds: [request],
               }),
               expect.objectContaining({
                 paymentRequest: false,
                 kind: "approval_requested",
-                resourceIds: expect.arrayContaining(["expense-fixture"]),
+                resourceIds: ["expense-fixture"],
               }),
             ]),
           );
