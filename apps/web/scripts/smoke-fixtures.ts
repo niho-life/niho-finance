@@ -47,7 +47,7 @@ const entryDate = toDbDate(date);
 export async function prepareSmokeFixtures(storage: string) {
   const db = getPrismaClient();
   try {
-    await db.user.findUniqueOrThrow({ where: { email: actors.owner } });
+    const owner = await db.user.findUniqueOrThrow({ where: { email: actors.owner } });
     const wallet = await db.wallet.findFirstOrThrow({ where: { kind: "bank" } });
     const customer = await db.partner.findFirstOrThrow({ where: { kind: "customer" } });
     const vendor = await db.partner.findFirstOrThrow({ where: { kind: "vendor" } });
@@ -76,6 +76,23 @@ export async function prepareSmokeFixtures(storage: string) {
       },
       options,
     );
+    const { employee: ownerEmployee } = await createEmployee(
+      db,
+      { ...worker, name: "架空 管理者" },
+      options,
+    );
+    const { employee: accountantEmployee } = await createEmployee(
+      db,
+      { ...worker, name: "架空 経理担当" },
+      options,
+    );
+    const employees = {
+      owner: ownerEmployee.id,
+      accountant: accountantEmployee.id,
+      employee: employee.id,
+      viewer: null,
+    };
+    await db.user.update({ where: { id: owner.id }, data: { employeeId: employees.owner } });
     for (const role of ["accountant", "viewer", "employee"] as const) {
       await db.user.create({
         data: {
@@ -83,7 +100,7 @@ export async function prepareSmokeFixtures(storage: string) {
           email: actors[role],
           name: `架空 ${role}`,
           role,
-          employeeId: role === "employee" ? employee.id : null,
+          employeeId: employees[role],
           acceptedAt: entryDate,
         },
       });
@@ -113,17 +130,15 @@ export async function prepareSmokeFixtures(storage: string) {
       },
       options,
     );
-    await setPayrollDeliveryConsent(db, employee.id, true, options);
+    for (const role of ["owner", "accountant", "employee"] as const) {
+      await setPayrollDeliveryConsent(db, employees[role], true, options);
+    }
     await publishPayrollDelivery(
       db,
       { kind: "monthly", sourceId: salary.id, at: "now" },
       options,
       entryDate,
     );
-    const delivery = await db.payrollDelivery.findFirstOrThrow({
-      where: { employeeId: employee.id, sourceId: salary.id },
-    });
-
     const evidencePdf = await PDFDocument.create();
     evidencePdf.addPage();
     evidencePdf.addPage();
@@ -356,18 +371,30 @@ export async function prepareSmokeFixtures(storage: string) {
       },
       staffActor,
     );
-    const issueDraft = await createInvoiceDraft(db, { ...values, docType: "quote" }, options);
     await setDocumentApprovalTypes(db, ["quote"], actors.owner);
-    const issueRequest = await db.documentIssueApproval.create({
-      data: {
-        id: newId(),
-        docType: "quote",
-        invoiceId: issueDraft.id,
-        title: "架空見積承認",
-        issueDate: entryDate,
-        requestedById: staff.id,
-      },
-    });
+    const personalDetail = async (role: "owner" | "accountant" | "employee") => {
+      const requester = await db.user.findUniqueOrThrow({ where: { email: actors[role] } });
+      const delivery = await db.payrollDelivery.findFirstOrThrow({
+        where: { employeeId: employees[role], sourceId: salary.id },
+      });
+      const issueDraft = await createInvoiceDraft(db, { ...values, docType: "quote" }, options);
+      const issueRequest = await db.documentIssueApproval.create({
+        data: {
+          id: newId(),
+          docType: "quote",
+          invoiceId: issueDraft.id,
+          title: "架空見積承認",
+          issueDate: entryDate,
+          requestedById: requester.id,
+        },
+      });
+      return { delivery: delivery.id, issueRequest: issueRequest.id };
+    };
+    const personal = {
+      owner: await personalDetail("owner"),
+      accountant: await personalDetail("accountant"),
+      employee: await personalDetail("employee"),
+    };
     if (!payable.openTradeId || !receivable.openTradeId)
       throw new Error("未決済の取引を登録できませんでした。");
 
@@ -376,7 +403,6 @@ export async function prepareSmokeFixtures(storage: string) {
       batch: batch.id,
       bonus: bonus.id,
       contract,
-      delivery: delivery.id,
       deposit,
       document: document.id,
       editInvoice: editInvoice.id,
@@ -384,11 +410,11 @@ export async function prepareSmokeFixtures(storage: string) {
       entry: receivable.id,
       expense,
       invoice: invoice.id,
-      issueRequest: issueRequest.id,
       officer: officer.id,
       order: order.id,
       partner: customer.id,
       payable: payable.openTradeId,
+      personal,
       preapproval: preapproval.id,
       receipt: receipt.id,
       receivable: receivable.openTradeId,

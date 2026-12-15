@@ -33,20 +33,19 @@ async function routePatterns(directory = "app", prefix = ""): Promise<string[]> 
   return routes;
 }
 
-function dynamicRoutes(data: Fixtures): Record<string, string> {
+function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
+  const { delivery, issueRequest } = data.personal[role === "viewer" ? "employee" : role];
   const {
     asset,
     batch,
     bonus,
     contract,
-    delivery,
     document,
     editInvoice,
     employee,
     entry,
     expense,
     invoice,
-    issueRequest,
     officer,
     order,
     partner,
@@ -201,9 +200,6 @@ async function verifyRole(
     try {
       const { status, html, path } = await request(origin, url);
       const denied = status === 403 || html.includes(refusal);
-      // These detail pages use the signed-in employee or request owner, not the accounting role.
-      const ownDetail = ["/me/payslips/[id]", "/me/issue-requests/[id]"].includes(pattern);
-      if ((role === "owner" || role === "accountant") && ownDetail && status === 404) return;
       if (status >= 500 || /__next_error__|NEXT_HTTP_ERROR_FALLBACK;500/.test(html)) {
         throw new Error(`描画エラー (HTTP ${status})`);
       }
@@ -243,7 +239,6 @@ async function smoke() {
     if (!patterns.includes("/") || !patterns.includes("/me"))
       throw new Error("画面の起点が見つかりませんでした。");
     const fixtures = await prepareSmokeFixtures(storage);
-    const example = dynamicRoutes(fixtures);
     const queries: Record<string, string> = {
       "/invoices/apply": `?statement=${fixtures.deposit}`,
       "/payables/apply": `?statement=${fixtures.withdrawal}`,
@@ -251,18 +246,19 @@ async function smoke() {
       "/me/issue-requests/new": "?type=quote",
     };
     const canonical = ["/books?tab=reports", "/closing?tab=year-end"];
-    const routes: [string, string][] = [...patterns, ...canonical].map((route) => {
-      const path = route.includes("[") ? example[route] : route;
-      if (!path) throw new Error(`動的ルートの架空データを追加してください: ${route}`);
-      return [route, path + (queries[route] ?? "")];
-    });
     console.log(
       `静的 ${patterns.length - patterns.filter((route) => route.includes("[")).length}、動的 ${patterns.filter((route) => route.includes("[")).length}、表示タブ ${canonical.length}`,
     );
     const results = await Promise.allSettled(
-      Object.keys(actors).map((role, index) =>
-        verifyRole(role as Role, 3310 + index, routes, storage),
-      ),
+      (Object.keys(actors) as Role[]).map(async (role, index) => {
+        const example = dynamicRoutes(fixtures, role);
+        const routes: [string, string][] = [...patterns, ...canonical].map((route) => {
+          const path = route.includes("[") ? example[route] : route;
+          if (!path) throw new Error(`動的ルートの架空データを追加してください: ${route}`);
+          return [route, path + (queries[route] ?? "")];
+        });
+        return verifyRole(role, 3310 + index, routes, storage);
+      }),
     );
     for (const result of results) {
       if (result.status === "rejected") console.error(result.reason);
