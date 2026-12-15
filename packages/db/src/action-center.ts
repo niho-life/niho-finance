@@ -961,6 +961,29 @@ export async function loadActionCenter(
         label: "申請を確認",
         href: `/me/issue-requests/${row.id}`,
       });
+    const preapprovals = await db.preapprovalRequest.findMany({
+      where: { approverId: options.expenseApprovalActorId, status: "pending" },
+      select: {
+        id: true,
+        title: true,
+        plannedOn: true,
+        estimatedAmount: true,
+        claimant: { select: { name: true } },
+      },
+    });
+    for (const request of preapprovals)
+      items.push({
+        key: `preapproval:${request.id}`,
+        category: "payment",
+        kind: "payment",
+        date: fromDbDate(request.plannedOn),
+        title: request.title,
+        partner: request.claimant.name,
+        amount: request.estimatedAmount,
+        status: "事前申請の承認待ち",
+        label: "事前申請を開く",
+        href: `/me/preapprovals/${request.id}`,
+      });
     const reports = await db.expenseReport.findMany({
       where: { approverId: options.expenseApprovalActorId, status: "pending" },
       select: { id: true, title: true, claimant: { select: { name: true } } },

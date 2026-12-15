@@ -9,6 +9,11 @@ import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
+import {
+  PreapprovalReminder,
+  PreapprovalSummary,
+  type PreapprovalReference,
+} from "../preapprovals/reference";
 import { expenseReportAction, saveExpenseReportAction } from "./actions";
 
 type EditorLine = Omit<ExpenseReportLine, "spentOn"> & {
@@ -51,6 +56,8 @@ export function ReportEditor({
   recent = [],
   sheet = false,
   approvalContext,
+  source = null,
+  threshold = null,
   allowSubmit = !report,
 }: {
   today: string;
@@ -61,6 +68,8 @@ export function ReportEditor({
   recent?: ExpenseTransport[];
   sheet?: boolean;
   approvalContext?: string | undefined;
+  source?: PreapprovalReference | null;
+  threshold?: bigint | null;
   allowSubmit?: boolean;
 }) {
   const router = useRouter();
@@ -79,7 +88,9 @@ export function ReportEditor({
   const total = lines.reduce((sum, row) => sum + BigInt(row.amount), 0n);
 
   function startLine() {
+    const suggested = !report && source && !lines.length ? source : null;
     const first =
+      (suggested ? types.find((type) => type.available && !type.transportDefault) : undefined) ??
       types.find((type) => type.available && type.transportDefault) ??
       types.find((type) => type.available);
     if (!first) return;
@@ -88,8 +99,8 @@ export function ReportEditor({
       key: seq.current++,
       itemId: first.id,
       spentOn: today,
-      description: "",
-      amount: "",
+      description: suggested?.title ?? "",
+      amount: suggested && !first.transportDefault ? String(suggested.estimatedAmount) : "",
       ...(first.transportDefault ? { transport: EMPTY_TRANSPORT } : {}),
     });
   }
@@ -140,6 +151,7 @@ export function ReportEditor({
         lines.length > 1 ? `立替精算 ${lines.length} 件` : first?.description || "立替精算の下書き";
       form.set("title", title);
     }
+    if (source && !report && !savedId) form.set("preapprovalId", source.id);
     form.set(
       "lines",
       JSON.stringify(
@@ -406,7 +418,9 @@ export function ReportEditor({
           明細を足す
         </Button>
       )}
-      <details open={report ? true : undefined}>
+      {source && !report ? <PreapprovalSummary source={source} /> : null}
+      {!source ? <PreapprovalReminder amount={total} threshold={threshold} /> : null}
+      <details open={report || source ? true : undefined}>
         <summary className="mb-2 cursor-pointer text-sm">題とコメント</summary>
         <div className="space-y-3">
           <FormField label="題" htmlFor={`${prefix}-title`}>
@@ -414,7 +428,7 @@ export function ReportEditor({
               id={`${prefix}-title`}
               name="title"
               form={prefix}
-              defaultValue={report?.title}
+              defaultValue={report?.title ?? source?.title}
               maxLength={80}
             />
           </FormField>

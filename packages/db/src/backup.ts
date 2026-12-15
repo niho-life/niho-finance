@@ -124,6 +124,8 @@ export const BACKUP_TABLES = [
   { table: "audit_log", model: "AuditLog" },
   { table: "external_api_usage", model: "ExternalApiUsage" },
   { table: "app_user", model: "User" },
+  { table: "preapproval_request", model: "PreapprovalRequest" },
+  { table: "preapproval_attachment", model: "PreapprovalAttachment" },
   { table: "document_issue_approval", model: "DocumentIssueApproval" },
   { table: "comment", model: "Comment" },
   { table: "employee_onboarding", model: "EmployeeOnboarding" },
