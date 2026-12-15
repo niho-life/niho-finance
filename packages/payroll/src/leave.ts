@@ -7,7 +7,7 @@ import {
   type Money,
 } from "@niho-finance/ledger";
 import { type PayrollFilingSlot } from "./bonus";
-import { compareYearMonths, shiftYearMonth, yearMonthOf, type YearMonth } from "./month";
+import { yearMonthOf, type YearMonth } from "./month";
 import { PAYROLL_RULE_KEY_PREFIX, type PremiumTiming } from "./run";
 
 /**
@@ -30,16 +30,31 @@ export function lossMonthOf(leftOn: CalendarDate): YearMonth {
  * Whether 社会保険料 are due for `premiumMonth` given the 退職日: premiums are due for the months
  * before the 資格喪失月 (so a month-end leaver owes the leaving month, a mid-month leaver does not).
  */
-export function premiumDueForMonth(leftOn: CalendarDate | null, premiumMonth: YearMonth): boolean {
-  return leftOn === null || compareYearMonths(premiumMonth, lossMonthOf(leftOn)) < 0;
+export function premiumDueForMonth(
+  leftOn: CalendarDate | null,
+  premiumMonth: YearMonth,
+  insuredFrom: CalendarDate | null = null,
+): boolean {
+  if (leftOn === null) return true;
+  const lossMonth = lossMonthOf(leftOn);
+  return (
+    premiumMonth < lossMonth ||
+    (premiumMonth === lossMonth && insuredFrom !== null && yearMonthOf(insuredFrom) === lossMonth)
+  );
 }
 
 /**
  * Whether a person is in the runs of `payMonth` (monthly and bonus): not after leaving, i.e. no
  * 退職日 or one in `payMonth` or later.
  */
-export function employedInPayMonth(leftOn: CalendarDate | null, payMonth: YearMonth): boolean {
-  return leftOn === null || compareYearMonths(yearMonthOf(leftOn), payMonth) >= 0;
+export function employedInPayMonth(
+  leftOn: CalendarDate | null,
+  payMonth: YearMonth,
+  hiredOn: CalendarDate | null = null,
+): boolean {
+  return (
+    (!hiredOn || yearMonthOf(hiredOn) <= payMonth) && (!leftOn || yearMonthOf(leftOn) >= payMonth)
+  );
 }
 
 /**
@@ -52,10 +67,13 @@ export function finalPayExtraPremiumMonth(input: {
   payMonth: YearMonth;
   premiumTiming: PremiumTiming;
   leftOn: CalendarDate | null;
+  insuredFrom?: CalendarDate | null;
 }): YearMonth | null {
   if (input.premiumTiming !== "next_month" || input.leftOn === null) return null;
   if (yearMonthOf(input.leftOn) !== input.payMonth) return null;
-  return lossMonthOf(input.leftOn) === shiftYearMonth(input.payMonth, 1) ? input.payMonth : null;
+  return premiumDueForMonth(input.leftOn, input.payMonth, input.insuredFrom)
+    ? input.payMonth
+    : null;
 }
 
 /**

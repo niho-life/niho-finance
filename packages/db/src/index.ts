@@ -493,6 +493,12 @@ export {
   type Payslip,
 } from "./payroll";
 export {
+  getPayrollSettings,
+  listPayrollAllowances,
+  savePayrollSettings,
+  savePayrollAllowance,
+} from "./payroll-settings";
+export {
   confirmBonusRun,
   confirmYearEnd,
   getBonusRun,
