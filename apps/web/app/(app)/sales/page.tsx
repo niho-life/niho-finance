@@ -276,6 +276,12 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
               <ButtonLink href={salesHref({ ...query, tab: "statements", page: 1 })} size="sm">
                 入金明細を探す
               </ButtonLink>
+              <Link
+                href="/reports/aging?side=receivable"
+                className="text-[13px] font-bold underline"
+              >
+                取引先ごとの残高を見る
+              </Link>
               <ButtonLink href="/record?type=income" size="sm" variant="ghost">
                 売掛を記録
               </ButtonLink>

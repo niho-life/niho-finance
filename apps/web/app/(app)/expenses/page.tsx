@@ -535,6 +535,14 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
 
       <div className="min-w-0">
         <ExpenseQueueNav filters={filters} counts={counts} contractCount={contractCount} />
+        {filters.queue === "due" || filters.queue === "overdue" ? (
+          <Link
+            href="/reports/aging?side=payable"
+            className="mb-3 inline-block text-[13px] font-bold underline"
+          >
+            取引先ごとの残高を見る
+          </Link>
+        ) : null}
         <div className="min-w-0">
           <details open={isFiltered} className="mb-3 text-sm">
             <summary className="cursor-pointer text-muted">検索と絞り込み</summary>

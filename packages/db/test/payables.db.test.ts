@@ -23,6 +23,8 @@ import {
   loadCashflowInputs,
   loadDocumentPayableStatus,
   loadActionCenter,
+  loadAgingReport,
+  loadReportSource,
   loadPayableCandidates,
   loadPayableFormOptions,
   loadPayableHistory,
@@ -38,6 +40,7 @@ import {
   updatePartnerPaymentTerms,
   updatePayable,
   voidJournalEntryWithOpenDate,
+  voidJournalEntryInTransaction,
   type DocumentRegisterInput,
   type PayableRegisterInput,
   type WalletSettings,
@@ -791,6 +794,54 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
       paymentMethod: "mixed",
       walletName: "複数の支払元",
     });
+  });
+
+  it("ages a prior registration after the same proof is reused for a later accrual", async () => {
+    const rollback = new Error("rollback");
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          const { document } = await registerDocument(
+            tx,
+            fileInput({ originalName: "架空の再登録履歴.pdf" }),
+            options,
+          );
+          const previous = await registerPayable(
+            tx,
+            registration(document.id, {
+              invoiceDate: "2057-01-10",
+              dueDate: "2057-02-10",
+              amount: "4200",
+            }),
+            options,
+          );
+          await voidJournalEntryInTransaction(tx, previous.entry.id, {
+            date: "2057-05-10",
+            reason: "仕訳の訂正を確認するテスト",
+            actor,
+          });
+          const current = await registerPayable(
+            tx,
+            registration(document.id, {
+              invoiceDate: "2057-05-11",
+              dueDate: "2057-06-10",
+              amount: "5300",
+            }),
+            options,
+          );
+          const source = await loadReportSource(tx);
+          const historical = await loadAgingReport(tx, source, "payable", "2057-04-15");
+          const items = historical.rows.flatMap((row) => row.items);
+          expect(items.find(({ entryId }) => entryId === previous.entry.id)).toMatchObject({
+            dueDate: "2057-02-10",
+            amount: 4200n,
+          });
+          expect(items.some(({ entryId }) => entryId === current.entry.id)).toBe(false);
+          throw rollback;
+        },
+        { timeout: 15_000 },
+      ),
+    ).rejects.toBe(rollback);
   });
 
   it("cancels a payment and the registration; a void on the transaction screen is 取消 too", async () => {
