@@ -194,17 +194,16 @@ async function checkReceipts(
   });
   if (allowed !== ids.length) throw new SettingsError("申請に使える証憑を選んでください");
   await checkReceiptAmounts(tx, lines);
-  const [used] = await tx.$queryRaw<{ used: boolean }[]>`
-    SELECT EXISTS (
-      SELECT 1 FROM expense_report r
-      WHERE r.id IS DISTINCT FROM ${reportId}::text
-        AND r.status IN ('pending', 'returned', 'payable', 'paid')
-        AND EXISTS (
-          SELECT 1 FROM jsonb_array_elements(r.lines) AS line
-          WHERE line->>'documentId' IN (${Prisma.join(ids)})
-        )
-    ) AS used`;
-  if (used.used) {
+  const uses = await tx.$queryRaw<{ found: number }[]>`
+    SELECT 1 AS found FROM expense_report r
+    WHERE r.id IS DISTINCT FROM ${reportId}::text
+      AND r.status IN ('pending', 'returned', 'payable', 'paid')
+      AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(r.lines) AS line
+        WHERE line->>'documentId' IN (${Prisma.join(ids)})
+      )
+    LIMIT 1`;
+  if (uses.length) {
     throw new SettingsError("この証憑は別の立替精算の申請で使われています", {
       field: "documentId",
     });
