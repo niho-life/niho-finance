@@ -20,6 +20,11 @@ import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
+import {
+  getLaborInsuranceSettings,
+  LABOR_INSURANCE_FILING_PREFIX,
+  syncInitialLaborFilings,
+} from "./labor-insurance";
 import { newId } from "./ids";
 import { getCompany, listFiscalYears, proposeNextFiscalYear, type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
@@ -490,6 +495,7 @@ export async function syncCalendarItems(
       });
       removed += 1;
     }
+    await syncInitialLaborFilings(tx, options.actor);
     return { created, updated, removed };
   });
 }
@@ -796,6 +802,17 @@ async function setCalendarItemCompleted(
     }
     if (row.ruleKey === FILING_DEADLINE_KEY && !fromFiling) {
       throw new SettingsError("決算の申告手順から受信通知を保存してください");
+    }
+    if (!completed && row.ruleKey?.startsWith(LABOR_INSURANCE_FILING_PREFIX)) {
+      await lockSettings(tx, "initialLaborInsurance");
+      const settings = await getLaborInsuranceSettings(tx);
+      if (
+        settings?.laborInsuranceNumber ||
+        (settings?.employmentOfficeNumber &&
+          row.ruleKey === LABOR_INSURANCE_FILING_PREFIX + "employment")
+      ) {
+        throw new SettingsError("保険番号を記録した届出は未完了に戻せません");
+      }
     }
     // Already so (another tab, a second click): nothing to write, nothing to log.
     if ((row.completedAt !== null) === completed) return toListItem(row);

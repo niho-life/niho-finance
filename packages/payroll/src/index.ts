@@ -24,5 +24,5 @@ export * from "./filings";
 export * from "./absence";
 
 export * from "./wage-certificate";
-
 export * from "./retirement";
+export * from "./labor-insurance";

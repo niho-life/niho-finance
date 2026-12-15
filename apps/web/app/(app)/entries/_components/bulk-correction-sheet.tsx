@@ -86,7 +86,7 @@ function BulkCorrectionSheet({
   onClose: () => void;
   onDone: (count: number) => void;
 }) {
-  const [kind, setKind] = useState<Kind>("segment");
+  const [kind, setKind] = useState<Kind>(options.segment.length ? "segment" : "account");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [reason, setReason] = useState("");
@@ -143,7 +143,7 @@ function BulkCorrectionSheet({
               setTo("");
             }}
           >
-            <option value="segment">セグメント</option>
+            {options.segment.length ? <option value="segment">セグメント</option> : null}
             <option value="account">科目</option>
             <option value="tag">タグ</option>
           </select>

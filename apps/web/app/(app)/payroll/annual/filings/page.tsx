@@ -4,7 +4,7 @@ import { yearMonthLabel } from "@niho-finance/payroll";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { PayrollHeader } from "../../_components/payroll-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 
 export const metadata = { title: "算定基礎・年度更新" };
 
@@ -20,7 +20,10 @@ export default async function FilingsPage({
     typeof query === "string" && /^[2-9]\d{3}$/.test(query)
       ? Number(query)
       : Number(todayInJapan().slice(0, 4));
-  const data = await loadPayrollFilings(await db(), year);
+  const [{ annualLaborRenewal }, data] = await Promise.all([
+    loadCompanyFeatures(),
+    loadPayrollFilings(await db(), year),
+  ]);
   const wages = data.labor.reduce((sum, { pay }) => sum + pay, 0n);
   const employment = data.labor.reduce((sum, row) => sum + row.employment, 0n);
   function download(kind: "assessment" | "labor", label: string) {
@@ -41,7 +44,7 @@ export default async function FilingsPage({
     <>
       <PayrollHeader
         section="annual"
-        title="算定基礎・年度更新"
+        title={annualLaborRenewal ? "算定基礎・年度更新" : "算定基礎"}
         back={{ href: "/payroll/annual", label: "給与 › 年次" }}
       />
       <div className="space-y-6">
@@ -137,25 +140,27 @@ export default async function FilingsPage({
             </ul>
           </section>
         ) : null}
-        <section id="labor" className="scroll-mt-20 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold">労働保険の年度更新</h2>
-            {download("labor", "年度更新の CSV を書き出す")}
-          </div>
-          <p className="text-sm text-muted">
-            {year - 1} 年 4 月〜{year} 年 3 月の確定分
-          </p>
-          <dl className="grid gap-3 rounded-card border border-border p-3 text-sm sm:grid-cols-2">
-            <div>
-              <dt>労災の対象賃金</dt>
-              <dd className="num font-bold">{formatYen(wages)} 円</dd>
+        {annualLaborRenewal ? (
+          <section id="labor" className="scroll-mt-20 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold">労働保険の年度更新</h2>
+              {download("labor", "年度更新の CSV を書き出す")}
             </div>
-            <div>
-              <dt>雇用保険の対象賃金</dt>
-              <dd className="num font-bold">{formatYen(employment)} 円</dd>
-            </div>
-          </dl>
-        </section>
+            <p className="text-sm text-muted">
+              {year - 1} 年 4 月〜{year} 年 3 月の確定分
+            </p>
+            <dl className="grid gap-3 rounded-card border border-border p-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt>労災の対象賃金</dt>
+                <dd className="num font-bold">{formatYen(wages)} 円</dd>
+              </div>
+              <div>
+                <dt>雇用保険の対象賃金</dt>
+                <dd className="num font-bold">{formatYen(employment)} 円</dd>
+              </div>
+            </dl>
+          </section>
+        ) : null}
       </div>
     </>
   );

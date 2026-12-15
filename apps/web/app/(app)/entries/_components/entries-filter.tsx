@@ -136,7 +136,11 @@ export function EntriesFilter({
         </label>
         {select("account", "科目", accounts, "すべての科目")}
         {select("partner", "取引先", partners, "すべての取引先")}
-        {select("segment", "セグメント", segments, "すべて")}
+        {segments.length ? (
+          select("segment", "セグメント", segments, "すべて")
+        ) : values.segment ? (
+          <input type="hidden" name="segment" value={values.segment} />
+        ) : null}
         {tags.length > 0 ? select("tag", "タグ", tags, "すべて") : null}
         <label className="flex min-w-0 flex-col gap-1">
           <span className="text-[12px] font-bold text-muted">状態</span>

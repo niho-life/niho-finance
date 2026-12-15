@@ -16,15 +16,24 @@ function chipClass(active: boolean) {
 
 export function ReportTabs({
   current,
+  showSegments,
   period,
   statementParams,
 }: {
   current: ReportTab;
+  showSegments: boolean;
   period: ReportPeriod;
   statementParams?: ExtraParams;
 }) {
-  const selected = current === "trial-balance" ? "balance-sheet" : current;
-  const group = GROUPS.find(({ tabs }) => tabs.some((tab) => tab === selected)) ?? GROUPS[0];
+  const selected =
+    current === "trial-balance" || (current === "segments" && !showSegments)
+      ? "balance-sheet"
+      : current;
+  const groups = GROUPS.map(({ label, tabs }) => ({
+    label,
+    tabs: tabs.filter((tab) => showSegments || tab !== "segments"),
+  }));
+  const group = groups.find(({ tabs }) => tabs.some((tab) => tab === selected)) ?? groups[0]!;
   const link = (tab: ReportTab) => {
     const statement = tab === "balance-sheet" || tab === "income-statement";
     const common = statement ? statementParams : undefined;
@@ -48,7 +57,7 @@ export function ReportTabs({
         <ReportSelect
           key={selected}
           current={link(selected)}
-          groups={GROUPS.map(({ label, tabs }) => ({
+          groups={groups.map(({ label, tabs }) => ({
             label,
             entries: tabs.map((tab) => ({ href: link(tab), label: labelOf(tab) })),
           }))}
@@ -57,10 +66,10 @@ export function ReportTabs({
       </div>
       <div className="hidden space-y-2 md:block">
         <ul aria-label="帳簿の群" className="flex flex-wrap gap-1">
-          {GROUPS.map(({ label, tabs }) => (
+          {groups.map(({ label, tabs }) => (
             <li key={label}>
               <Link
-                href={link(group.label === label ? selected : tabs[0])}
+                href={link(group.label === label ? selected : tabs[0]!)}
                 aria-current={group.label === label ? "true" : undefined}
                 className="block rounded-lg px-2.5 py-1.5 text-sm whitespace-nowrap text-muted hover:text-text aria-[current=true]:bg-surface-2 aria-[current=true]:font-bold aria-[current=true]:text-text"
               >
