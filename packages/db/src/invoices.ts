@@ -65,6 +65,7 @@ import {
 } from "@niho-finance/ledger";
 import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { assertNoDocumentMailSchedule } from "./document-mail-schedules";
 import { listDocumentPresets } from "./document-presets";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { cancelDepositAllocation } from "./statement-deposits";
@@ -2944,6 +2945,7 @@ export async function markInvoiceSent(
     if (options.onlyUnsent && current.sentAt !== null && current.status !== "void") {
       return toRecord(current);
     }
+    await assertNoDocumentMailSchedule(tx, { invoiceId: id });
     return toRecord(await recordInvoiceSending(tx, current, data, options));
   });
 }
@@ -3050,6 +3052,7 @@ export async function voidInvoice(
     if (current.mailAttemptStatus === "processing" || current.mailAttemptStatus === "uncertain") {
       throw new SettingsError("メールの送付結果を確認してから無効にしてください");
     }
+    await assertNoDocumentMailSchedule(tx, { invoiceId: id });
     await assertNoReceiptInForce(tx, id);
     const inForce = readPayments(current.payments).filter((payment) => !payment.cancelledAt);
     if (inForce.length > 0) {

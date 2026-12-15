@@ -33,6 +33,7 @@ function statusLabel(row: SalesRow, today: CalendarDate): string {
   ) {
     return "期限切れ";
   }
+  if (row.mailScheduled) return "送付予約";
   if (row.queue === "awaiting-reply") return "回答待ち";
   if (row.queue === "awaiting-invoice") return "請求待ち";
   if (row.queue === "unsent") return "送付待ち";
@@ -126,6 +127,7 @@ export function SalesRows({
             ("mailAttemptStatus" in row &&
               row.status === "issued" &&
               !row.sentAt &&
+              !row.mailScheduled &&
               row.mailAttemptStatus !== "processing" &&
               row.mailAttemptStatus !== "uncertain"));
         const number = row.number ?? (row.type === "manual" ? "手入力の売掛" : "—");

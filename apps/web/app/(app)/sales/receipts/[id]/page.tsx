@@ -2,6 +2,7 @@ import {
   canResolveReceiptMail,
   getReceiptPdfDataById,
   listDocumentMailAttachments,
+  documentMailScheduleSummary,
 } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -18,6 +19,7 @@ import {
   VoidReceiptButton,
 } from "../../../invoices/_components/receipt-section";
 import { receiptPdfHref } from "../../receipt-links";
+import { ScheduleControls } from "../../send/schedule-controls";
 import { ReceiptDeliveryAction } from "./delivery-actions";
 
 export default async function SalesReceiptPage({
@@ -36,7 +38,8 @@ export default async function SalesReceiptPage({
   const detail = await getReceiptPdfDataById(prisma, id);
   if (!detail) notFound();
   const { receipt } = detail;
-  const [files, sendLog] = await Promise.all([
+  const [schedule, files, sendLog] = await Promise.all([
+    documentMailScheduleSummary(prisma, { receiptId: id }),
     listDocumentMailAttachments(prisma, { receiptId: id }),
     prisma.auditLog.findFirst({
       where: { entity: "receipt", entityId: id, action: "receipt.mail.finish" },
@@ -55,7 +58,8 @@ export default async function SalesReceiptPage({
   const delivery = row.delivery;
   const blocked = delivery?.status === "processing" || delivery?.status === "uncertain";
   const resolvable = canResolveReceiptMail(delivery);
-  const canSend = !receipt.voided && !blocked && !delivery?.sentAt;
+  const scheduleActive = schedule?.status === "pending" || schedule?.status === "processing";
+  const canSend = !receipt.voided && !blocked && !delivery?.sentAt && !scheduleActive;
   const status = receipt.voided
     ? "無効"
     : delivery?.sentAt
@@ -92,7 +96,7 @@ export default async function SalesReceiptPage({
                   PDF を保存
                 </a>
                 {canSend ? <ReceiptDeliveryAction id={id} /> : null}
-                {!receipt.voided && !blocked ? (
+                {!receipt.voided && !blocked && !scheduleActive ? (
                   <VoidReceiptButton
                     receipt={{
                       id,
@@ -110,6 +114,14 @@ export default async function SalesReceiptPage({
           </>
         }
       />
+      {!receipt.voided && !delivery?.sentAt && (!blocked || schedule) ? (
+        <ScheduleControls
+          id={id}
+          receipt
+          href={`/sales/send?${send}&schedule=1`}
+          schedule={schedule}
+        />
+      ) : null}
       {resolvable && delivery?.attemptKey ? (
         <div className="mb-4 flex flex-wrap gap-2">
           <ReceiptDeliveryAction id={id} attemptKey={delivery.attemptKey} />
