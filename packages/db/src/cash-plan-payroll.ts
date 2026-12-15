@@ -37,7 +37,8 @@ function planningTable<Table extends PayrollTable>(
     if (!(error instanceof PayrollTableMissingError)) throw error;
     const latest = REGISTERED_TABLES.filter((table) => table.kind === kind).at(-1);
     if (!latest) throw error;
-    return latest as Table;
+    const effectiveFrom = kind === "withholding-monthly" ? (`${month}-01` as CalendarDate) : month;
+    return { ...latest, effectiveFrom, effectiveTo: null } as Table;
   }
 }
 
