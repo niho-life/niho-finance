@@ -12,7 +12,7 @@ import {
 } from "@niho-finance/db";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
 import { sendMail, type MailTransport } from "@/lib/mail";
-import { extraMailFiles } from "./extra-mail-files";
+import { extraMailFiles, type ScheduledDelivery } from "./extra-mail-files";
 import { invoicePdfBytes } from "./issued-pdf";
 
 export interface SentInvoiceMail {
@@ -30,6 +30,7 @@ export interface InvoiceMailReview {
   key: string;
   pdfDocumentId: string | null;
   attachmentIds?: string[];
+  schedule?: ScheduledDelivery;
   review: Parameters<typeof reserveInvoiceMail>[2]["review"];
 }
 
@@ -41,13 +42,22 @@ export async function deliverReviewedInvoiceMail(
   options: { actor: string },
 ): Promise<InvoiceMailOutcome> {
   const detail = await getInvoiceDetail(db, id, { today: todayInJapan() });
-  if (!detail || detail.pdfDocumentId !== reviewed.pdfDocumentId) return { status: "unavailable" };
+  if (
+    !detail ||
+    (detail.pdfDocumentId !== reviewed.pdfDocumentId &&
+      !(reviewed.schedule && reviewed.pdfDocumentId === null))
+  )
+    return { status: "unavailable" };
   const files = await matchDocumentMailAttachments(db, { invoiceId: id }, reviewed.attachmentIds);
   if (!files) return { status: "unavailable" };
   const reserved = await reserveInvoiceMail(
     db,
     id,
-    { ...reviewed, attachmentIds: files.map(({ id }) => id) },
+    {
+      ...reviewed,
+      attachmentIds: reviewed.schedule ? undefined : files.map(({ id }) => id),
+      scheduleId: reviewed.schedule?.id,
+    },
     options,
   );
   if (reserved !== "reserved") return { status: reserved };
@@ -70,7 +80,7 @@ export async function deliverReviewedInvoiceMail(
         content: Buffer.from(await invoicePdfBytes(db, detail)),
         contentType: "application/pdf",
       },
-      ...(await extraMailFiles(files)),
+      ...(await extraMailFiles(reviewed.schedule?.files ?? files)),
     ];
   } catch {
     return recordFailure(
@@ -124,7 +134,7 @@ export async function deliverReviewedInvoiceMail(
         sentTo: data.to.join(", "),
         subject: data.subject,
         cc: data.cc,
-        attachments: files.map(({ filename }) => filename),
+        attachments: (reviewed.schedule?.files ?? files).map(({ filename }) => filename),
       },
       options,
     );

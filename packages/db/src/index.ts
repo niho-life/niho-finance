@@ -1123,3 +1123,14 @@ export {
   DOCUMENT_MAIL_MAX_BYTES,
   type DocumentMailTarget,
 } from "./document-mail-attachments";
+
+export {
+  activeDocumentMailSchedule,
+  cancelDocumentMailSchedule,
+  claimScheduledDocumentMail,
+  closeStalledDocumentMail,
+  documentMailScheduleSummary,
+  finishScheduledDocumentMail,
+  readDocumentMailSchedule,
+  scheduleDocumentMail,
+} from "./document-mail-schedules";

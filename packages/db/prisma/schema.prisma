@@ -1574,6 +1574,8 @@ model Invoice {
 
   mailAttachments DocumentMailAttachment[]
 
+  mailSchedules DocumentMailSchedule[]
+
   @@unique([docType, number])
   @@index([partnerId])
   @@index([status, dueDate])
@@ -1670,6 +1672,8 @@ model Receipt {
   delivery ReceiptDelivery?
 
   mailAttachments DocumentMailAttachment[]
+
+  mailSchedules DocumentMailSchedule[]
 
   @@index([invoiceId])
   @@index([journalEntryId])
@@ -2709,4 +2713,38 @@ model DocumentMailAttachment {
   @@index([receiptId])
   @@index([documentId])
   @@map("document_mail_attachment")
+}
+
+enum DocumentMailScheduleStatus {
+  pending
+  processing
+  sent
+  failed
+  canceled
+
+  @@map("document_mail_schedule_status")
+}
+
+model DocumentMailSchedule {
+  id            String                     @id @db.Uuid
+  invoiceId     String?                    @map("invoice_id")
+  receiptId     String?                    @map("receipt_id")
+  scheduledAt   DateTime                   @map("scheduled_at") @db.Timestamptz(6)
+  scheduledBy   String                     @map("scheduled_by")
+  status        DocumentMailScheduleStatus @default(pending)
+  pdfDocumentId String?                    @map("pdf_document_id")
+  mail          Json
+  files         Json
+  createdAt     DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt     DateTime?                  @map("started_at") @db.Timestamptz(6)
+  finishedAt    DateTime?                  @map("finished_at") @db.Timestamptz(6)
+  failure       String?
+
+  invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  receipt Receipt? @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+
+  @@index([status, scheduledAt])
+  @@index([invoiceId])
+  @@index([receiptId])
+  @@map("document_mail_schedule")
 }

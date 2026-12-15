@@ -1,17 +1,20 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { FormField, Input, Textarea } from "@/components/ui/form";
+import { useToast } from "@/components/ui/toast";
 import type { ActionError } from "@/lib/action-types";
 import type { InvoiceMailOutcome } from "../../invoices/_lib/mail";
 import type { InvoiceMailDraft } from "../../invoices/_lib/mail-draft";
-import { sendSaleMailAction } from "./actions";
+import { scheduleSaleMailAction, sendSaleMailAction } from "./actions";
 
 export interface SaleMailReviewRow {
   id: string;
   receipt?: boolean;
   pdfHref?: string;
+  schedule?: { id: string; at: string };
   label: string;
   detailHref: string | null;
   mail:
@@ -50,43 +53,83 @@ function resultLabel(result: Result): string {
   }
 }
 
-export function SendReview({ rows, back }: { rows: SaleMailReviewRow[]; back: string }) {
+export function SendReview({
+  rows,
+  back,
+  startScheduled = false,
+}: {
+  rows: SaleMailReviewRow[];
+  back: string;
+  startScheduled?: boolean;
+}) {
+  const router = useRouter();
+  const toast = useToast();
   const [results, setResults] = useState<Record<string, Result>>({});
   const [pending, startTransition] = useTransition();
+  const [schedule, setSchedule] = useState(
+    startScheduled || rows.some((row) => Boolean(row.schedule)),
+  );
+  const [scheduleError, setScheduleError] = useState("");
   const eligible = rows.filter((row) => {
-    // The stored results from this confirmation take precedence over refreshed page data.
     const result = results[row.id] ?? row.outcome;
-    return row.mail && (!result || ["retryable", "invalid", "logged"].includes(result.status));
+    return (
+      row.mail &&
+      (schedule || !row.schedule) &&
+      (!result || ["retryable", "invalid", "logged"].includes(result.status))
+    );
   });
+  const existingAt = rows.length === 1 ? rows[0]?.schedule?.at : undefined;
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     const form = new FormData(event.currentTarget);
-    startTransition(async () => {
-      for (const row of eligible) {
-        if (!row.mail) continue;
-        setResults((state) => ({ ...state, [row.id]: { status: "sending" } }));
-        try {
-          const result = await sendSaleMailAction({
-            id: row.id,
-            receipt: row.receipt,
-            key: crypto.randomUUID(),
-            pdfDocumentId: row.mail.pdfDocumentId,
-            attachmentIds: row.mail.attachments.map(({ id }) => id),
-            mail: {
-              to: form.get(`${row.id}-to`),
-              cc: form.get(`${row.id}-cc`),
-              subject: form.get(`${row.id}-subject`),
-              text: form.get(`${row.id}-text`),
+    const inputs = eligible.flatMap((row) =>
+      row.mail
+        ? [
+            {
+              id: row.id,
+              receipt: row.receipt,
+              key: crypto.randomUUID(),
+              scheduleId: row.schedule?.id,
+              pdfDocumentId: row.mail.pdfDocumentId,
+              attachmentIds: row.mail.attachments.map(({ id }) => id),
+              mail: {
+                to: form.get(`${row.id}-to`),
+                cc: form.get(`${row.id}-cc`),
+                subject: form.get(`${row.id}-subject`),
+                text: form.get(`${row.id}-text`),
+              },
             },
-          });
+          ]
+        : [],
+    );
+    startTransition(async () => {
+      if (schedule) {
+        setScheduleError("");
+        const result = await scheduleSaleMailAction({
+          scheduledAt: form.get("scheduledAt"),
+          rows: inputs,
+        });
+        if (!result.ok) {
+          setScheduleError(result.error);
+          return;
+        }
+        toast(`${result.data.count} 件の送付を予約しました`);
+        router.push(back);
+        router.refresh();
+        return;
+      }
+      for (const input of inputs) {
+        setResults((state) => ({ ...state, [input.id]: { status: "sending" } }));
+        try {
+          const result = await sendSaleMailAction(input);
           setResults((state) => ({
             ...state,
-            [row.id]: result.ok ? result.data : { status: "invalid", error: result },
+            [input.id]: result.ok ? result.data : { status: "invalid", error: result },
           }));
         } catch {
-          setResults((state) => ({ ...state, [row.id]: { status: "uncertain" } }));
+          setResults((state) => ({ ...state, [input.id]: { status: "uncertain" } }));
         }
       }
     });
@@ -94,6 +137,54 @@ export function SendReview({ rows, back }: { rows: SaleMailReviewRow[]; back: st
 
   return (
     <form onSubmit={send} noValidate>
+      {rows.some((row) => row.mail) ? (
+        <fieldset
+          className="mb-4 flex flex-wrap items-end gap-4 rounded-card border border-border p-3"
+          disabled={pending}
+        >
+          <legend className="px-1 text-sm font-bold">送付する日時</legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name="timing"
+              checked={!schedule}
+              onChange={() => setSchedule(false)}
+              disabled={rows.every((row) => Boolean(row.schedule))}
+            />
+            今すぐ送る
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name="timing"
+              checked={schedule}
+              onChange={() => setSchedule(true)}
+            />
+            日時を決めて送る
+          </label>
+          {schedule ? (
+            <FormField
+              label="送付日時（日本時間）"
+              htmlFor="scheduledAt"
+              help="30 分刻みで 30 日先まで"
+            >
+              <Input
+                id="scheduledAt"
+                name="scheduledAt"
+                type="datetime-local"
+                step={1800}
+                defaultValue={existingAt}
+                required
+              />
+            </FormField>
+          ) : null}
+          {scheduleError ? (
+            <p role="alert" className="text-sm text-danger">
+              {scheduleError}
+            </p>
+          ) : null}
+        </fieldset>
+      ) : null}
       <div className="space-y-3">
         {rows.map((row) => {
           const result = results[row.id] ?? row.outcome;
@@ -195,11 +286,15 @@ export function SendReview({ rows, back }: { rows: SaleMailReviewRow[]; back: st
       <div className="sticky bottom-16 mt-4 flex flex-wrap gap-2 border-t border-border bg-surface py-3 md:bottom-0">
         {eligible.length || pending ? (
           <Button type="submit" variant="primary" disabled={pending}>
-            {pending ? "送付しています" : `${eligible.length} 件を送付`}
+            {pending
+              ? schedule
+                ? "予約しています"
+                : "送付しています"
+              : `${eligible.length} 件を${schedule ? "予約" : "送付"}`}
           </Button>
         ) : null}
         <ButtonLink href={back} variant="ghost">
-          一覧に戻る
+          戻る
         </ButtonLink>
       </div>
     </form>

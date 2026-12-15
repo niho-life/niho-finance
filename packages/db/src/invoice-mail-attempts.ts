@@ -1,4 +1,5 @@
 import { appendAuditLog, type Db } from "./audit";
+import { canReserveScheduledDelivery } from "./document-mail-schedules";
 import { matchDocumentMailAttachments } from "./document-mail-attachments";
 import { SettingsError } from "./errors";
 import { lockInvoice, recordInvoiceSending } from "./invoices";
@@ -71,6 +72,7 @@ export function reserveInvoiceMail(
     key: string;
     pdfDocumentId: string | null;
     attachmentIds?: string[];
+    scheduleId?: string;
     review: { mode: "unsent" } | { mode: "detail"; sentAt: string | null };
   },
   options: ActorOptions,
@@ -93,9 +95,14 @@ export function reserveInvoiceMail(
     if (
       row.status === "draft" ||
       row.status === "void" ||
-      (input.review.mode === "unsent" && row.status !== "issued") ||
-      row.pdfDocumentId !== input.pdfDocumentId
+      (input.review.mode === "unsent" &&
+        row.status !== "issued" &&
+        !(input.scheduleId && row.status === "paid")) ||
+      (row.pdfDocumentId !== input.pdfDocumentId &&
+        !(input.scheduleId && input.pdfDocumentId === null))
     )
+      return "unavailable";
+    if (!(await canReserveScheduledDelivery(tx, { invoiceId: id }, input.scheduleId)))
       return "unavailable";
     if (
       input.attachmentIds &&

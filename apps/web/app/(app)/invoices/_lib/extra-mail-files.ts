@@ -1,11 +1,16 @@
 import { getDocumentStorage } from "@/lib/storage";
 
-export async function extraMailFiles(
-  files: readonly {
-    filename: string;
-    document: { storageKey: string; mime: string };
-  }[],
-) {
+export interface ExtraMailFile {
+  filename: string;
+  document: { storageKey: string; mime: string };
+}
+
+export interface ScheduledDelivery {
+  id: string;
+  files: ExtraMailFile[];
+}
+
+export async function extraMailFiles(files: readonly ExtraMailFile[]) {
   return Promise.all(
     files.map(async ({ filename, document }) => ({
       filename,

@@ -480,6 +480,51 @@ export async function loadActionCenter(
     yearEndReviewActionItems(db),
   ]);
   const items: ActionItem[] = work.flat();
+  const sendFailures = await db.documentMailSchedule.findMany({
+    where: {
+      status: "failed",
+      OR: [
+        {
+          invoice: {
+            status: "issued",
+            sentAt: null,
+            mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
+          },
+        },
+        {
+          receipt: {
+            voidedAt: null,
+            OR: [{ delivery: null }, { delivery: { sentAt: null } }],
+            mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
+          },
+        },
+      ],
+    },
+    select: {
+      id: true,
+      scheduledAt: true,
+      invoice: { select: { id: true, number: true, title: true } },
+      receipt: { select: { id: true, number: true } },
+    },
+    orderBy: { scheduledAt: "desc" },
+  });
+  const seen = new Set<string>();
+  for (const failure of sendFailures) {
+    const document = failure.invoice ?? failure.receipt;
+    if (!document || seen.has(document.id)) continue;
+    seen.add(document.id);
+    items.push({
+      key: `document-send:${failure.id}`,
+      category: "sales",
+      kind: "problem",
+      date: todayInJapan(failure.scheduledAt),
+      title: failure.invoice?.title ?? document.number,
+      status: "予約した送付に失敗",
+      tone: "warn",
+      label: "送付結果を確認",
+      href: failure.invoice ? `/invoices/${document.id}` : `/sales/receipts/${document.id}`,
+    });
+  }
   for (const line of lines) {
     if (matchedDeposits.has(line.id)) continue;
     const pair = pairs.get(line.id);

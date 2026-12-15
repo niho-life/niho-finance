@@ -1,4 +1,8 @@
 import { appendAuditLog, type Db } from "./audit";
+import {
+  assertNoDocumentMailSchedule,
+  canReserveScheduledDelivery,
+} from "./document-mail-schedules";
 import { matchDocumentMailAttachments } from "./document-mail-attachments";
 import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
@@ -28,7 +32,13 @@ export async function reserveReceiptMail(
     pdfDocumentId,
     to,
     attachmentIds,
-  }: ActorOptions & { pdfDocumentId: string | null; to: string; attachmentIds?: string[] },
+    scheduleId,
+  }: ActorOptions & {
+    pdfDocumentId: string | null;
+    to: string;
+    attachmentIds?: string[];
+    scheduleId?: string;
+  },
 ) {
   return runInTransaction(db, async (tx) => {
     const { row } = await lockReceipt(tx, receiptId);
@@ -37,8 +47,10 @@ export async function reserveReceiptMail(
     if (delivery?.sentAt) return "sent" as const;
     if (delivery?.status === "processing" || delivery?.status === "uncertain")
       return "pending" as const;
+    if (!(await canReserveScheduledDelivery(tx, { receiptId }, scheduleId)))
+      return "changed" as const;
     if (
-      row.pdfDocumentId !== pdfDocumentId ||
+      (row.pdfDocumentId !== pdfDocumentId && !(scheduleId && pdfDocumentId === null)) ||
       (attachmentIds && !(await matchDocumentMailAttachments(tx, { receiptId }, attachmentIds)))
     )
       return "changed" as const;
@@ -102,6 +114,7 @@ export async function markReceiptDelivered(db: Db, receiptId: string, { actor }:
     if (row.voidedAt) throw new SettingsError("無効の領収書は送付済みにできません");
     const delivery = await tx.receiptDelivery.findUnique({ where: { receiptId } });
     if (delivery?.sentAt) return;
+    await assertNoDocumentMailSchedule(tx, { receiptId });
     if (delivery?.status === "processing" || delivery?.status === "uncertain") {
       throw new SettingsError("領収書の送付結果を確かめてください");
     }
