@@ -412,11 +412,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     />
   ) : filters.queue === "claims" ? (
     <EmptyState
-      title="未払の立替精算はありません"
-      description="立替を出すと、計上の仕訳が登録されてここに並びます"
+      title="支払待ちの立替精算はありません"
+      description="承認された立替精算がここに並びます"
       action={
-        <ButtonLink href="/expenses/new" size="sm">
-          立替を出す
+        <ButtonLink href="/me/expenses/new" size="sm">
+          代理で申請
         </ButtonLink>
       }
     />
@@ -462,8 +462,8 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
               </ButtonLink>
             ) : null}
             {filters.queue === "claims" || filters.queue === "all" ? (
-              <ButtonLink href="/expenses/new" variant="ghost" size="sm">
-                立替を出す
+              <ButtonLink href="/me/expenses/new" variant="ghost" size="sm">
+                代理で申請
               </ButtonLink>
             ) : null}
           </>

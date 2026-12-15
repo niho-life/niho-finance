@@ -12,7 +12,6 @@
  */
 import { createHash } from "node:crypto";
 import {
-  addDays,
   buildVoucherEntry,
   CORPORATE_SEGMENT_CODE,
   dateParts,
@@ -44,6 +43,7 @@ import {
   findKenpoTable,
   findPensionTable,
   findTableById,
+  hireFilingSlots,
   isTableEffective,
   leaveFilingSlots,
   parseBonusRunItems,
@@ -105,6 +105,7 @@ import { loadTaxRules, lockFiscalYearOn, type EntryRef } from "./entries";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
+import { officerAmountsAt, syncOfficerDeadlines } from "./officer-pay";
 import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
 import { toFiscalYearContext } from "./queries";
 import {
@@ -126,7 +127,7 @@ import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 export interface PayrollWriteOptions extends ActorOptions {
-  /** 今日 (JST) for the 標準報酬月額 check and the 定期同額給与 warning; defaults to the clock. */
+  /** 今日 (JST) for the 標準報酬月額 check; defaults to the clock. */
   today?: CalendarDate;
 }
 
@@ -286,26 +287,9 @@ export function dateOf(year: number, month: number, day: number): CalendarDate {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` as CalendarDate;
 }
 
-/**
- * 期首から 3 か月を経過する日: the day before the same day 3 months later, or the last day of that
- * month when it has no such day (民法第 143 条).
- */
-export function regularPayRevisionDeadline(startDate: CalendarDate): CalendarDate {
-  const { year, month, day } = dateParts(startDate);
-  const index = year * 12 + (month - 1) + 3;
-  const targetMonth = (index % 12) + 1;
-  const targetYear = (index - (index % 12)) / 12;
-  const last = lastDayOfMonth(targetYear, targetMonth);
-  if (day > dateParts(last).day) return last;
-  return addDays(dateOf(targetYear, targetMonth, day), -1);
-}
+export { regularPayRevisionDeadline } from "@niho-finance/payroll";
 
-async function employeeWarnings(
-  db: Db,
-  employee: EmployeeRecord,
-  before: EmployeeRecord | null,
-  today: CalendarDate,
-): Promise<EmployeeWarning[]> {
+function employeeWarnings(employee: EmployeeRecord): EmployeeWarning[] {
   if (employee.kind !== "officer") return [];
   const warnings: EmployeeWarning[] = [];
   if (employee.basePay === 0n && employee.socialInsured) {
@@ -321,21 +305,6 @@ async function employeeWarnings(
       message:
         "役員報酬を払う役員は社会保険の強制適用です。資格取得届を出して、社会保険を「あり」にしてください",
     });
-  }
-  if (before?.kind === "officer" && before.basePay !== employee.basePay) {
-    const day = toDbDate(today);
-    const year = await db.fiscalYear.findFirst({
-      where: { startDate: { lte: day }, endDate: { gte: day } },
-    });
-    if (year) {
-      const deadline = regularPayRevisionDeadline(fromDbDate(year.startDate));
-      if (today > deadline) {
-        warnings.push({
-          code: "OFFICER_PAY_CHANGED_LATE",
-          message: `第 ${year.no} 期の期首から 3 か月（${displayDate(deadline)} まで）を過ぎて役員報酬を変えています。臨時改定事由などがなければ、定期同額給与として損金に算入できません`,
-        });
-      }
-    }
   }
   return warnings;
 }
@@ -362,7 +331,34 @@ async function ensureLeaveFilings(tx: Tx, employee: EmployeeRecord): Promise<Lea
   return rows;
 }
 
-async function ensureFiling(tx: Tx, slot: LeaveFilingSlot): Promise<LeaveFilingRow> {
+async function ensureHireFilings(tx: Tx, employee: EmployeeRecord, actor: string) {
+  if (!employee.hiredOn) return [];
+  const slots = hireFilingSlots({
+    ...employee,
+    employeeId: employee.id,
+    hiredOn: employee.hiredOn,
+  });
+  const rows: LeaveFilingRow[] = [];
+  for (const slot of slots) {
+    const row = await ensureFiling(tx, slot);
+    if (row.state === "created" || row.state === "moved") {
+      await appendAuditLog(tx, {
+        actor,
+        action: row.state === "created" ? "calendar_item.create" : "calendar_item.update",
+        entity: "calendar_item",
+        entityId: row.id,
+        after: { ruleKey: row.ruleKey, dueDate: row.dueDate, employeeId: employee.id },
+      });
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+async function ensureFiling(
+  tx: Tx,
+  slot: Pick<LeaveFilingSlot, "ruleKey" | "title" | "dueDate">,
+): Promise<LeaveFilingRow> {
   const existing = await tx.calendarItem.findFirst({
     where: { fiscalYearId: null, ruleKey: slot.ruleKey },
   });
@@ -462,6 +458,8 @@ export async function createEmployee(
     const row = await tx.employee.create({ data: { id: newId(), ...employeeData(data) } });
     const employee = toEmployeeRecord(row);
     const leaveFilings = await ensureLeaveFilings(tx, employee);
+    await ensureHireFilings(tx, employee, options.actor);
+    if (employee.kind === "officer") await syncOfficerDeadlines(tx, employee.id, options.actor);
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "employee.create",
@@ -471,7 +469,7 @@ export async function createEmployee(
     });
     return {
       employee,
-      warnings: await employeeWarnings(tx, employee, null, today),
+      warnings: employeeWarnings(employee),
       leaveFilings,
     };
   });
@@ -496,6 +494,16 @@ export async function updateEmployee(
     const current = await tx.employee.findUnique({ where: { id } });
     if (!current) throw new SettingsError("従業員が見つかりません。画面を読み込み直してください");
     const before = toEmployeeRecord(current);
+    if (
+      before.kind === "officer" &&
+      data.kind === "officer" &&
+      before.hiredOn &&
+      before.basePay !== data.basePay
+    ) {
+      throw new SettingsError("登録済みの役員報酬は「報酬を改定」から変更してください", {
+        field: "basePay",
+      });
+    }
     const next = {
       ...before,
       ...data,
@@ -515,7 +523,7 @@ export async function updateEmployee(
     if (!changed) {
       return {
         employee: before,
-        warnings: await employeeWarnings(tx, before, before, today),
+        warnings: employeeWarnings(before),
         leaveFilings: [],
       };
     }
@@ -524,6 +532,8 @@ export async function updateEmployee(
     const row = await tx.employee.update({ where: { id }, data: employeeData(data) });
     const employee = toEmployeeRecord(row);
     const leaveFilings = leftOnChanged ? await ensureLeaveFilings(tx, employee) : [];
+    await ensureHireFilings(tx, employee, options.actor);
+    if (employee.kind === "officer") await syncOfficerDeadlines(tx, employee.id, options.actor);
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "employee.update",
@@ -538,7 +548,7 @@ export async function updateEmployee(
     return {
       employee,
       warnings: [
-        ...(await employeeWarnings(tx, employee, before, today)),
+        ...employeeWarnings(employee),
         ...(leftOnChanged ? leaveWarnings(employee, runs) : []),
       ],
       leaveFilings,
@@ -1259,6 +1269,7 @@ interface RunPlan {
   items: PayrollRunItem[];
   tableIds: PayrollTableIds;
   digest: string;
+  officerWarnings: string[];
   summary: PayrollRunSummary;
   runs: StoredRun[];
   /** The confirmed bonus runs and 年末調整 settlements (they pay into the same deadlines). */
@@ -1338,11 +1349,12 @@ function requestedTables(
 }
 
 async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
-  const [runs, bonusRuns, settings, allowances] = await Promise.all([
+  const [runs, bonusRuns, settings, allowances, officerAmounts] = await Promise.all([
     loadRuns(db),
     loadBonusSummaries(db),
     getPayrollSettings(db),
     listPayrollAllowances(db),
+    officerAmountsAt(db, data.payMonth),
   ]);
   const allowanceDefaults = new Map(
     allowances.flatMap((allowance) =>
@@ -1397,6 +1409,7 @@ async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
 
   const run = { paymentDate: data.paymentDate, premiumMonth };
   const tables = requestedTables(data.tableIds, run);
+  const officerWarnings: string[] = [];
   const items = employees.map((employee): PayrollRunItem => {
     const row = rows.get(employee.id);
     const index = data.items.findIndex((item) => item.employeeId === employee.id);
@@ -1453,6 +1466,12 @@ async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
       throw new SettingsError(`${employee.name}: 控除が給与の対象額を超えています`, {
         field: `items.${index}`,
       });
+    }
+    const agreed = officerAmounts.get(employee.id);
+    if (employee.kind === "officer" && agreed !== undefined && agreed !== row.taxablePay) {
+      officerWarnings.push(
+        `${employee.name}の報酬が改定履歴の ${formatYen(agreed)} 円と異なります。`,
+      );
     }
     const extraPremium = extraPremiumOf(employee, data.payMonth, data.premiumTiming);
     const input: PayrollRunItemInput = {
@@ -1544,6 +1563,7 @@ async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
         data.withholdingSpecialDue,
         data.residentTaxSpecialDue,
         serializePayrollRunItems(items),
+        officerWarnings,
       ]),
     )
     .digest("hex");
@@ -1560,6 +1580,7 @@ async function planRun(db: Db, data: ParsedPayrollRun): Promise<RunPlan> {
     items,
     tableIds,
     digest,
+    officerWarnings,
     summary,
     runs,
     bonuses,
@@ -1608,6 +1629,7 @@ export interface PayrollPreview {
   items: PayrollRunItem[];
   previous: PayrollRunItem[] | null;
   digest: string;
+  officerWarnings: string[];
   tableIds: PayrollTableIds;
   tables: PayrollTableRefs;
   socialInsurance: SocialInsuranceAggregate;
@@ -1637,6 +1659,7 @@ function previewOf(
       plan.runs.find((run) => run.payMonth === shiftYearMonth(plan.data.payMonth, -1))?.items ??
       null,
     digest: plan.digest,
+    officerWarnings: plan.officerWarnings,
     tableIds: plan.tableIds,
     tables: tableRefsOf(plan.tableIds),
     socialInsurance: plan.socialInsurance,
@@ -1916,14 +1939,29 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     previous?.payFromWalletId && wallets.some((wallet) => wallet.id === previous.payFromWalletId)
       ? previous.payFromWalletId
       : null;
-  const [settings, allowances, rows] = await Promise.all([
+  const [settings, allowances, rows, officerAmounts] = await Promise.all([
     getPayrollSettings(db),
     listPayrollAllowances(db),
-    db.employee.findMany({ where: { isActive: true } }),
+    db.employee.findMany({
+      where: { isActive: true },
+      include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
+    }),
+    officerAmountsAt(db, month),
   ]);
   const employees = rows
     .sort(employeeOrder)
-    .map(toEmployeeRecord)
+    .map((row) => {
+      const employee = toEmployeeRecord(row);
+      const transfer = row.profile;
+      if (
+        transfer?.residentTaxStart &&
+        transfer.residentTaxStart <= month &&
+        transfer.residentTaxAmount !== null
+      ) {
+        employee.residentTax = transfer.residentTaxAmount;
+      }
+      return employee;
+    })
     .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
   return {
     payMonth: month,
@@ -1939,7 +1977,10 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
       residentTaxSpecialDue: previous?.residentTaxSpecialDue ?? false,
       items: employees.map((employee) => ({
         employeeId: employee.id,
-        taxablePay: employee.basePay,
+        taxablePay:
+          employee.kind === "officer"
+            ? (officerAmounts.get(employee.id) ?? employee.basePay)
+            : employee.basePay,
         allowances: allowances
           .filter(({ fixed }) => !fixed)
           .map(({ id, employeeAllowances }) => ({

@@ -522,6 +522,33 @@ export {
   savePayrollAllowance,
 } from "./payroll-settings";
 export {
+  EMPLOYEE_FILING_LABELS,
+  EMPLOYEE_FILING_TYPES,
+  employeeFilingSource,
+  getOnboardingReview,
+  getOwnOnboarding,
+  hasOnboardingRequest,
+  importOnboardingRequest,
+  listEmployeeProfileSummaries,
+  listOnboardingRequests,
+  loadOnboardingAttachment,
+  ownEmployeeProfile,
+  requestEmployeeOnboarding,
+  returnOnboardingRequest,
+  revealEmployeePersonalData,
+  saveOnboardingAttachment,
+  saveOnboardingStep,
+  toggleOnboardingCheck,
+  updateEmployeeProfile,
+  type OnboardingProfileInput,
+} from "./payroll-onboarding";
+export {
+  loadOfficerPay,
+  previewOfficerRevision,
+  saveOfficerRevision,
+  saveOfficerTerms,
+} from "./officer-pay";
+export {
   confirmBonusRun,
   confirmYearEnd,
   getBonusRun,
@@ -571,6 +598,8 @@ export {
 } from "./payroll-yearend";
 export * from "./schemas";
 export * from "./settings";
+export * from "./partner-directory";
+export * from "./partner-csv";
 export * from "./monthly-review";
 export {
   getSetupProgress,
@@ -942,6 +971,16 @@ export {
   loadEvidenceCorrespondence,
 } from "./evidence-correspondence";
 
+export {
+  CASH_PLAN_TRANSFER_COLUMNS,
+  cashPlanTransferRows,
+  importCashPlanLines,
+  loadCashPlan,
+  previewCashPlanImport,
+  saveCashPlanLine,
+  setCashPlanLineDeleted,
+  type CashPlanLineInput,
+} from "./cash-plans";
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
 
 export {
@@ -958,3 +997,21 @@ export {
   resolveExpenseItem,
   saveExpenseItem,
 } from "./expense-items";
+
+export {
+  getDefaultExpenseApprover,
+  resolveExpenseApprover,
+  setDefaultExpenseApprover,
+} from "./expense-approver";
+
+export {
+  EXPENSE_REPORT_LABELS,
+  expenseReportHistory,
+  expenseReportLines,
+  getExpenseReport,
+  listExpenseReports,
+  saveExpenseReport,
+  transitionExpenseReport,
+  type ExpenseReportActor,
+  type ExpenseReportLine,
+} from "./expense-reports";

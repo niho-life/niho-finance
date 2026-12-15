@@ -104,6 +104,23 @@ export function isWalletKind(value: unknown): value is WalletKind {
 export const PARTNER_KINDS = ["customer", "vendor", "both", "other"] as const;
 export type PartnerKind = (typeof PARTNER_KINDS)[number];
 
+export const PARTNER_HONORIFICS = ["company", "individual", "none"] as const;
+export type PartnerHonorific = (typeof PARTNER_HONORIFICS)[number];
+
+export const FEE_WITHHOLDING_KINDS = ["creative", "professional", "judicial_scrivener"] as const;
+export type FeeWithholdingKind = (typeof FEE_WITHHOLDING_KINDS)[number];
+
+export const FEE_WITHHOLDING_LABELS: Record<FeeWithholdingKind, string> = {
+  creative: "デザイン・原稿・講演など",
+  professional: "士業（弁護士・税理士・社会保険労務士など）",
+  judicial_scrivener: "司法書士・土地家屋調査士など",
+};
+
+export function partnerHonorific(explicit: string | null, personal: boolean): PartnerHonorific {
+  if (explicit === "company" || explicit === "individual" || explicit === "none") return explicit;
+  return personal ? "individual" : "company";
+}
+
 export const PARTNER_KIND_LABELS: Readonly<Record<PartnerKind, string>> = {
   customer: "顧客",
   vendor: "仕入先",
@@ -277,9 +294,19 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "calendar_item.delete": "期限の削除",
   // 利用者 (23 §4): 追加 / 変更 come from the shared verbs.
   "user.deactivate": "無効にする",
+  "user.expense_approver": "既定の承認者を変更",
   "user.invite": "招待",
   "user.accept_invitation": "初回利用",
   "user.reactivate": "有効にする",
+  "expense_report.create": "下書き",
+  "expense_report.update": "変更",
+  "expense_report.submit": "申請",
+  "expense_report.approve": "承認",
+  "expense_report.return": "差戻し",
+  "expense_report.reject": "却下",
+  "expense_report.void": "取消",
+  "expense_report.pay": "支払",
+  "expense_report.unpay": "支払の取消",
   "expense_item.create": "追加",
   "expense_item.update": "変更",
   "expense_item.bootstrap": "既定の種類を登録",
@@ -398,6 +425,7 @@ export const AUDIT_ENTITIES = [
   "notification",
   "expense_claim",
   "expense_item",
+  "expense_report",
   "payroll_bonus_run",
   "payroll_year_end_declaration",
   "payroll_year_end",
@@ -439,6 +467,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   notification: "通知",
   expense_claim: "立替精算",
   expense_item: "経費の種類",
+  expense_report: "立替精算の申請",
   payroll_bonus_run: "賞与",
   payroll_year_end_declaration: "年末調整の申告",
   payroll_year_end: "年末調整",

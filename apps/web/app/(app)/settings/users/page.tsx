@@ -1,4 +1,9 @@
-import { listUsers, USER_ROLE_LABELS, USER_ROLES } from "@niho-finance/db";
+import {
+  getDefaultExpenseApprover,
+  listUsers,
+  USER_ROLE_LABELS,
+  USER_ROLES,
+} from "@niho-finance/db";
 import type { Metadata } from "next";
 import { ActionButton } from "@/components/settings/action-button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -33,12 +38,13 @@ export default async function UsersPage() {
     );
   }
 
-  const [users, segments] = await Promise.all([
+  const [users, segments, defaultApprover] = await Promise.all([
     listUsers(prisma),
     prisma.segment.findMany({
       select: { id: true, name: true, isActive: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
+    getDefaultExpenseApprover(prisma),
   ]);
   const isOwner = user.state === "registered" && user.role === "owner";
   return (
@@ -55,6 +61,7 @@ export default async function UsersPage() {
         managerId: row.managerId,
       }))}
       segments={segments}
+      defaultApprover={defaultApprover}
       roleOptions={USER_ROLES.map((role) => ({ value: role, label: USER_ROLE_LABELS[role] }))}
       currentEmail={user.email}
       canEdit={isOwner}
