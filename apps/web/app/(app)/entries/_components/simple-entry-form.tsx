@@ -34,6 +34,7 @@ import { Uploader } from "../../documents/_components/uploader";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
 import { actionHref } from "@/lib/action-center-view";
+import { defaultExpenseDescription } from "@/lib/expense-account-choices";
 import { postSimpleEntryAction } from "../actions";
 import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
 import {
@@ -422,7 +423,17 @@ export function SimpleEntryForm({
   function change(patch: Partial<Draft>, by?: keyof Edited) {
     const nextEdited = by ? { ...edited.current, [by]: true } : edited.current;
     edited.current = nextEdited;
-    setDraft((current) => withDefaults({ ...current, ...patch }, nextEdited));
+    setDraft((current) => {
+      const next = withDefaults({ ...current, ...patch }, nextEdited);
+      if (type === "expense" && guidedPayment && ("partnerId" in patch || "accountId" in patch)) {
+        next.description = defaultExpenseDescription(
+          next.description,
+          lookups.partners.get(next.partnerId)?.name,
+          lookups.accounts.get(next.accountId)?.name,
+        );
+      }
+      return next;
+    });
   }
 
   async function selectEvidence(documentId: string) {
@@ -770,6 +781,190 @@ export function SimpleEntryForm({
     );
   }
 
+  const dateFields = (
+    <>
+      <DateField
+        id={`${id}-date`}
+        label={later ? "発生日" : "日付"}
+        value={draft.entryDate}
+        onChange={(entryDate) => {
+          setDateChanged(true);
+          change({ entryDate });
+        }}
+        fiscalYears={options.fiscalYears}
+        error={fieldError("entryDate")}
+        periodHint={Boolean(waitResolution) || dateChanged}
+        readOnly={Boolean(waitResolution)}
+      />
+      {later ? (
+        <FormField
+          label={type === "income" ? "入金期日" : "支払期日"}
+          htmlFor={`${id}-due`}
+          required
+          error={fieldError("dueDate")}
+        >
+          <Input
+            id={`${id}-due`}
+            type="date"
+            min={draft.entryDate}
+            value={dueDate}
+            onChange={(event) => setDueDate(event.currentTarget.value)}
+          />
+        </FormField>
+      ) : (
+        <>
+          {guidedPayment?.kind === "cash" || guidedPayment?.kind === "owner" ? (
+            <FormField label="支払元" htmlFor={`${id}-fixed-counterpart`}>
+              <Input
+                id={`${id}-fixed-counterpart`}
+                readOnly
+                value={(() => {
+                  const wallet = wallets.find((item) => item.id === guidedPayment.walletId);
+                  return wallet ? walletLabel(wallet) : "口座未登録";
+                })()}
+              />
+            </FormField>
+          ) : !guidedPayment ? (
+            <FormField
+              label={text.counterpart}
+              htmlFor={`${id}-counterpart`}
+              required
+              error={fieldError("counterpart")}
+            >
+              <Select
+                id={`${id}-counterpart`}
+                value={draft.counterpart}
+                onChange={(event) => change({ counterpart: event.currentTarget.value })}
+              >
+                {draft.counterpart === "" ? <option value="">選んでください</option> : null}
+                {wallets.length > 0 ? (
+                  <optgroup label="口座">
+                    {wallets.map((wallet) => (
+                      <option key={wallet.id} value={`wallet:${wallet.id}`}>
+                        {walletLabel(wallet)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                <optgroup label="科目">
+                  {lookups.counterAccounts.map((account) => (
+                    <option key={account.id} value={`account:${account.id}`}>
+                      {accountLabel(account)}
+                    </option>
+                  ))}
+                </optgroup>
+              </Select>
+            </FormField>
+          ) : null}
+          {!guidedPayment &&
+          type === "expense" &&
+          !["cash", "owner"].every((kind) =>
+            options.wallets.some((wallet) => wallet.kind === kind && wallet.isActive),
+          ) ? (
+            <DefaultWalletsButton
+              variant="secondary"
+              onCreated={({ cashWalletId }) => change({ counterpart: `wallet:${cashWalletId}` })}
+            />
+          ) : null}
+        </>
+      )}
+    </>
+  );
+  const partnerFields = (
+    <>
+      <FormField
+        label="取引先"
+        htmlFor={`${id}-partner`}
+        required={later}
+        error={fieldError("partnerId")}
+      >
+        <Select
+          id={`${id}-partner`}
+          value={draft.partnerId}
+          onChange={(event) => change({ partnerId: event.currentTarget.value })}
+        >
+          <option value="">なし</option>
+          <ChoiceOptions choices={partnerChoiceList} recent={candidates.recentPartnerIds} />
+        </Select>
+      </FormField>
+      {evidenceHints.partnerNameCandidate && !draft.partnerId ? (
+        <p className="-mt-3 text-[12px] text-muted">
+          取引先候補: {evidenceHints.partnerNameCandidate}
+        </p>
+      ) : null}
+    </>
+  );
+  const accountField = (
+    <>
+      <FormField
+        label={guidedPayment && type === "expense" ? "何に使った（科目）" : text.account}
+        htmlFor={`${id}-account`}
+        required
+        error={fieldError("accountId")}
+      >
+        {type === "expense" ? (
+          <AccountAutocomplete
+            id={`${id}-account`}
+            accounts={lookups.choices}
+            value={draft.accountId}
+            recent={candidates.recentAccounts.expense}
+            error={fieldError("accountId")}
+            onChange={(accountId) => change({ accountId }, "accountId")}
+          />
+        ) : (
+          <Select
+            id={`${id}-account`}
+            value={draft.accountId}
+            onChange={(event) => change({ accountId: event.currentTarget.value }, "accountId")}
+          >
+            <option value="">選んでください</option>
+            <ChoiceOptions choices={accountChoiceList} recent={candidates.recentAccounts[type]} />
+          </Select>
+        )}
+      </FormField>
+    </>
+  );
+  const amountField = (
+    <>
+      <FormField
+        label="金額（税込・円）"
+        htmlFor={`${id}-amount`}
+        required
+        error={fieldError("amount")}
+        help={taxNote && !taxNote.warn ? <span className="num">{taxNote.text}</span> : undefined}
+      >
+        <MoneyInput
+          id={`${id}-amount`}
+          value={draft.amount}
+          onValueChange={(amount) => change({ amount })}
+        />
+      </FormField>
+    </>
+  );
+  const descriptionField = (
+    <>
+      <FormField
+        label="摘要"
+        htmlFor={`${id}-description`}
+        required
+        error={fieldError("description")}
+        help={
+          evidenceHints.descriptionTruncated
+            ? "証憑のメモが 200 字を超えるため、先頭 200 字を候補にしています"
+            : undefined
+        }
+        className="md:col-span-2"
+      >
+        <Input
+          id={`${id}-description`}
+          value={draft.description}
+          maxLength={200}
+          onChange={(event) => change({ description: event.currentTarget.value })}
+        />
+      </FormField>
+    </>
+  );
+
   return (
     <form
       onSubmit={submit}
@@ -804,169 +999,22 @@ export function SimpleEntryForm({
         </FormField>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2">
-        <DateField
-          id={`${id}-date`}
-          label={later ? "発生日" : "日付"}
-          value={draft.entryDate}
-          onChange={(entryDate) => {
-            setDateChanged(true);
-            change({ entryDate });
-          }}
-          fiscalYears={options.fiscalYears}
-          error={fieldError("entryDate")}
-          periodHint={Boolean(waitResolution) || dateChanged}
-          readOnly={Boolean(waitResolution)}
-        />
-        {later ? (
-          <FormField
-            label={type === "income" ? "入金期日" : "支払期日"}
-            htmlFor={`${id}-due`}
-            required
-            error={fieldError("dueDate")}
-          >
-            <Input
-              id={`${id}-due`}
-              type="date"
-              min={draft.entryDate}
-              value={dueDate}
-              onChange={(event) => setDueDate(event.currentTarget.value)}
-            />
-          </FormField>
+        {guidedPayment && type === "expense" ? (
+          <>
+            {amountField}
+            {accountField}
+            {dateFields}
+            {partnerFields}
+          </>
         ) : (
           <>
-            {guidedPayment?.kind === "cash" || guidedPayment?.kind === "owner" ? (
-              <FormField label="支払元" htmlFor={`${id}-fixed-counterpart`}>
-                <Input
-                  id={`${id}-fixed-counterpart`}
-                  readOnly
-                  value={(() => {
-                    const wallet = wallets.find((item) => item.id === guidedPayment.walletId);
-                    return wallet ? walletLabel(wallet) : "口座未登録";
-                  })()}
-                />
-              </FormField>
-            ) : !guidedPayment ? (
-              <FormField
-                label={text.counterpart}
-                htmlFor={`${id}-counterpart`}
-                required
-                error={fieldError("counterpart")}
-              >
-                <Select
-                  id={`${id}-counterpart`}
-                  value={draft.counterpart}
-                  onChange={(event) => change({ counterpart: event.currentTarget.value })}
-                >
-                  {draft.counterpart === "" ? <option value="">選んでください</option> : null}
-                  {wallets.length > 0 ? (
-                    <optgroup label="口座">
-                      {wallets.map((wallet) => (
-                        <option key={wallet.id} value={`wallet:${wallet.id}`}>
-                          {walletLabel(wallet)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                  <optgroup label="科目">
-                    {lookups.counterAccounts.map((account) => (
-                      <option key={account.id} value={`account:${account.id}`}>
-                        {accountLabel(account)}
-                      </option>
-                    ))}
-                  </optgroup>
-                </Select>
-              </FormField>
-            ) : null}
-            {!guidedPayment &&
-            type === "expense" &&
-            !["cash", "owner"].every((kind) =>
-              options.wallets.some((wallet) => wallet.kind === kind && wallet.isActive),
-            ) ? (
-              <DefaultWalletsButton
-                variant="secondary"
-                onCreated={({ cashWalletId }) => change({ counterpart: `wallet:${cashWalletId}` })}
-              />
-            ) : null}
+            {dateFields}
+            {partnerFields}
+            {accountField}
+            {amountField}
           </>
         )}
-        <FormField
-          label="取引先"
-          htmlFor={`${id}-partner`}
-          required={later}
-          error={fieldError("partnerId")}
-        >
-          <Select
-            id={`${id}-partner`}
-            value={draft.partnerId}
-            onChange={(event) => change({ partnerId: event.currentTarget.value })}
-          >
-            <option value="">なし</option>
-            <ChoiceOptions choices={partnerChoiceList} recent={candidates.recentPartnerIds} />
-          </Select>
-        </FormField>
-        {evidenceHints.partnerNameCandidate && !draft.partnerId ? (
-          <p className="-mt-3 text-[12px] text-muted">
-            取引先候補: {evidenceHints.partnerNameCandidate}
-          </p>
-        ) : null}
-        <FormField
-          label={text.account}
-          htmlFor={`${id}-account`}
-          required
-          error={fieldError("accountId")}
-        >
-          {type === "expense" ? (
-            <AccountAutocomplete
-              id={`${id}-account`}
-              accounts={lookups.choices}
-              value={draft.accountId}
-              recent={candidates.recentAccounts.expense}
-              error={fieldError("accountId")}
-              onChange={(accountId) => change({ accountId }, "accountId")}
-            />
-          ) : (
-            <Select
-              id={`${id}-account`}
-              value={draft.accountId}
-              onChange={(event) => change({ accountId: event.currentTarget.value }, "accountId")}
-            >
-              <option value="">選んでください</option>
-              <ChoiceOptions choices={accountChoiceList} recent={candidates.recentAccounts[type]} />
-            </Select>
-          )}
-        </FormField>
-        <FormField
-          label="金額（税込・円）"
-          htmlFor={`${id}-amount`}
-          required
-          error={fieldError("amount")}
-          help={taxNote && !taxNote.warn ? <span className="num">{taxNote.text}</span> : undefined}
-        >
-          <MoneyInput
-            id={`${id}-amount`}
-            value={draft.amount}
-            onValueChange={(amount) => change({ amount })}
-          />
-        </FormField>
-        <FormField
-          label="摘要"
-          htmlFor={`${id}-description`}
-          required
-          error={fieldError("description")}
-          help={
-            evidenceHints.descriptionTruncated
-              ? "証憑のメモが 200 字を超えるため、先頭 200 字を候補にしています"
-              : undefined
-          }
-          className="md:col-span-2"
-        >
-          <Input
-            id={`${id}-description`}
-            value={draft.description}
-            maxLength={200}
-            onChange={(event) => change({ description: event.currentTarget.value })}
-          />
-        </FormField>
+        {descriptionField}
       </div>
       <details open={!guidedPayment} className="rounded-card border border-border px-3 py-2">
         <summary className="cursor-pointer text-sm font-bold">

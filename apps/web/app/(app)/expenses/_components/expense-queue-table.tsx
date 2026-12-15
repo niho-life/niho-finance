@@ -46,10 +46,10 @@ export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRo
           <Td className="min-w-0">
             <Link
               href={row.href}
-              title={row.payee}
-              className="block break-words font-semibold underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              title={row.payee === "支払先なし" ? undefined : row.payee}
+              className={`block break-words underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${row.payee === "支払先なし" ? "text-muted" : "font-semibold"}`}
             >
-              {row.payee}
+              {row.payee === "支払先なし" ? "—" : row.payee}
             </Link>
             {row.subtext ? (
               <span className="mt-0.5 hidden truncate text-[12px] text-muted md:block">
