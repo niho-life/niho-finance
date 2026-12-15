@@ -864,11 +864,11 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
     await expect(
       prisma.$transaction(async (tx) => {
         const book = await createFiscalYear(tx, {
-          no: 76,
-          startDate: "2044-04-01",
-          endDate: "2045-03-31",
+          no: 144,
+          startDate: "2244-04-01",
+          endDate: "2245-03-31",
         });
-        const entryDate = "2044-05-10";
+        const entryDate = "2244-05-10";
         const make = (sourceKind: "manual" | "fixed_asset" | "invoice" | "expense") =>
           postJournalEntryInTransaction(
             tx,
