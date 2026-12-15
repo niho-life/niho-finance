@@ -1,6 +1,7 @@
 import {
   listMonthlyReviewItems,
   loadMonthlyReview,
+  loadMonthlyBookChecks,
   todayInJapan,
   type MonthlyReviewList,
 } from "@niho-finance/db";
@@ -12,6 +13,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { CLOSING_TABS } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { db } from "@/lib/data";
+import { BookChecks } from "./book-checks";
 import { formatAmountDisplay, formatDate, formatMonth } from "@/lib/format";
 
 type Check = MonthlyReviewList | "balances";
@@ -53,7 +55,10 @@ export async function MonthlyReview({ params }: { params: Params }) {
     (key) => key === rawCheck,
   );
   const prisma = await db();
-  const review = await loadMonthlyReview(prisma, from, to, today);
+  const [review, bookChecks] = await Promise.all([
+    loadMonthlyReview(prisma, from, to, today),
+    loadMonthlyBookChecks(prisma, from, to),
+  ]);
   const detail =
     check && check !== "balances"
       ? await listMonthlyReviewItems(
@@ -155,6 +160,7 @@ export async function MonthlyReview({ params }: { params: Params }) {
           </div>
         )}
       </section>
+      <BookChecks data={bookChecks} from={from} to={to} />
       {check ? (
         <section className="mt-6" aria-labelledby="review-detail">
           <div className="mb-2 flex items-center justify-between gap-3">
