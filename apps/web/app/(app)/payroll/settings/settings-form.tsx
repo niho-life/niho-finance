@@ -15,6 +15,7 @@ type AllowanceSettings = {
   name: string;
   kind: "payment" | "deduction";
   fixed: boolean;
+  attendanceTreatment: string;
   taxable: boolean;
   socialInsurance: boolean;
   employmentInsurance: boolean;
@@ -47,6 +48,10 @@ function AllowanceForm({
       name: form.get("name"),
       kind: form.get("kind"),
       fixed: form.get("timing") === "fixed",
+      attendanceTreatment:
+        form.get("timing") === "fixed" && form.get("kind") === "payment"
+          ? form.get("attendanceTreatment")
+          : "none",
       taxable: form.has("taxable"),
       socialInsurance: form.has("socialInsurance"),
       employmentInsurance: form.has("employmentInsurance"),
@@ -111,6 +116,21 @@ function AllowanceForm({
               </Select>
             </FormField>
           </div>
+          <FormField
+            label="割増賃金での扱い"
+            htmlFor={`${id}-attendance`}
+            help="固定の支給項目に適用します"
+          >
+            <Select
+              id={`${id}-attendance`}
+              name="attendanceTreatment"
+              defaultValue={entry?.attendanceTreatment ?? "none"}
+            >
+              <option value="none">含めない</option>
+              <option value="basis">割増の基礎に含める</option>
+              <option value="fixed_overtime">固定残業代にする</option>
+            </Select>
+          </FormField>
           <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
             <legend className="mb-2 text-sm font-bold">計算の対象</legend>
             <Checkbox
@@ -171,7 +191,12 @@ export function PayrollSettingsForm({
   employees,
   allowances,
 }: {
-  settings: { proration: ProrationMode; weekdays: number[]; retiredPaperOnly: boolean };
+  settings: {
+    proration: ProrationMode;
+    weekdays: number[];
+    retiredPaperOnly: boolean;
+    residentTaxSpecialDue: boolean | null;
+  };
   employees: EmployeeOption[];
   allowances: AllowanceSettings[];
 }) {
@@ -181,12 +206,18 @@ export function PayrollSettingsForm({
   const [proration, setProration] = useState(settings.proration);
   const [weekdays, setWeekdays] = useState(settings.weekdays);
   const [retiredPaperOnly, setRetiredPaperOnly] = useState(settings.retiredPaperOnly);
+  const [special, setSpecial] = useState(settings.residentTaxSpecialDue ?? false);
   const [error, setError] = useState<string | null>(null);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     start(async () => {
-      const result = await savePayrollSettingsAction({ proration, weekdays, retiredPaperOnly });
+      const result = await savePayrollSettingsAction({
+        proration,
+        weekdays,
+        retiredPaperOnly,
+        residentTaxSpecialDue: special,
+      });
       setError(result.ok ? null : result.error);
       if (result.ok) toast("給与の設定を保存しました");
     });
@@ -238,6 +269,12 @@ export function PayrollSettingsForm({
           label="退職した人には PDF で渡す"
           checked={retiredPaperOnly}
           onChange={(event) => setRetiredPaperOnly(event.currentTarget.checked)}
+        />
+        <Checkbox
+          id={`${id}-resident-special`}
+          label="住民税の納期の特例の承認を受けている"
+          checked={special}
+          onChange={(event) => setSpecial(event.currentTarget.checked)}
         />
         <Button type="submit" disabled={pending || weekdays.length === 0} className="self-start">
           給与の設定を保存

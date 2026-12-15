@@ -1,0 +1,8 @@
+{
+  "id": "japan-attendance-minimum-2023-04",
+  "effectiveFrom": "2023-04",
+  "overtime": 125,
+  "over60": 150,
+  "holiday": 135,
+  "night": 25
+}

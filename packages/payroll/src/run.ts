@@ -845,6 +845,7 @@ export interface PayrollRunItemInput {
   taxablePay: Money;
   nonTaxablePay: Money;
   residentTax: Money;
+  residentTaxMunicipality?: string;
   standardRemuneration: { health: Money; pension: Money };
   coverage: PayrollCoverage;
   taxColumn: TaxColumn;
@@ -1032,7 +1033,7 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     "socialRemuneration",
     "fixedRemuneration",
   ] as const;
-  const data = record(value, path, [...amounts, "proration", "allowances"]);
+  const data = record(value, path, [...amounts, "proration", "allowances"], ["attendanceNotes"]);
   const prorationPath = child(path, "proration");
   const proration = record(data.proration, prorationPath, ["mode", "days", "total"]);
   const mode = PRORATION_MODES.find((entry) => entry === proration.mode);
@@ -1078,6 +1079,10 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     } satisfies PayrollBreakdown["allowances"][number];
   });
   const read = (key: (typeof amounts)[number]) => nonNegativeMoney(data[key], child(path, key));
+  const attendanceNotes = data.attendanceNotes;
+  if (attendanceNotes !== undefined && !Array.isArray(attendanceNotes))
+    fail(child(path, "attendanceNotes"), "is not an array");
+
   return {
     basePay: read("basePay"),
     commutePay: read("commutePay"),
@@ -1089,6 +1094,13 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     fixedRemuneration: read("fixedRemuneration"),
     proration: { mode, days, total },
     allowances,
+    ...(attendanceNotes
+      ? {
+          attendanceNotes: attendanceNotes.map((value, index) =>
+            text(value, child(child(path, "attendanceNotes"), index)),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -1105,7 +1117,7 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
       "taxColumn",
       "adjustments",
     ],
-    ["extraPremium", "breakdown"],
+    ["extraPremium", "breakdown", "residentTaxMunicipality"],
   );
   const smrPath = child(path, "standardRemuneration");
   const smr = record(data.standardRemuneration, smrPath, ["health", "pension"]);
@@ -1116,6 +1128,14 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
     taxablePay: nonNegativeMoney(data.taxablePay, child(path, "taxablePay")),
     nonTaxablePay: nonNegativeMoney(data.nonTaxablePay, child(path, "nonTaxablePay")),
     residentTax: nonNegativeMoney(data.residentTax, child(path, "residentTax")),
+    ...(data.residentTaxMunicipality === undefined
+      ? {}
+      : {
+          residentTaxMunicipality: text(
+            data.residentTaxMunicipality,
+            child(path, "residentTaxMunicipality"),
+          ),
+        }),
     standardRemuneration: {
       health: nonNegativeMoney(smr.health, child(smrPath, "health")),
       pension: nonNegativeMoney(smr.pension, child(smrPath, "pension")),

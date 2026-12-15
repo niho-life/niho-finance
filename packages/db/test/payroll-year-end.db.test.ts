@@ -17,7 +17,7 @@
  * the December bonus and the January run (12 月分) do. The settlements keep the December 源泉所得税
  * deadline positive, so no refund carries into another file's deadline.
  */
-import type { CalendarDate } from "@niho-finance/ledger";
+import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import {
   calculateYearEnd,
   emptyYearEndDeclaration,
@@ -33,7 +33,17 @@ import {
   confirmPayrollRun,
   confirmYearEnd,
   createEmployee,
+  finishYearEndReview,
+  getOwnYearEndSubmission,
   getYearEndDeclaration,
+  loadBonusPayslip,
+  loadPayslip,
+  requestYearEndSubmissions,
+  reviewYearEndSubmission,
+  saveOwnYearEndSubmission,
+  saveYearEndFile,
+  saveYearEndSettlementSetting,
+  todayInJapan,
   listEmployees,
   listPayrollSchedule,
   loadBonusDraft,
@@ -493,6 +503,171 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       expect(rows[1]?.result.difference).toBe(preview.result.difference);
       expect(overview.decemberRun?.id).toBe(december.id);
       await expect(loadYearEnd(tx, 2027)).rejects.toBeInstanceOf(PayrollTableMissingError);
+    });
+  }, 180_000);
+
+  it("reviews a returned self-service declaration and settles the same calculation with the December bonus", async () => {
+    const oldKeys = process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS;
+    process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS = JSON.stringify({
+      active: "fixture",
+      keys: { fixture: Buffer.alloc(32, 17).toString("base64url") },
+    });
+    try {
+      await inScenario({ december: true }, async (tx, { employeeId, officerId, decemberBonus }) => {
+        const email = "year-end-fixture@example.com";
+        await tx.user.create({
+          data: { id: "year-end-fixture", email, role: "employee", employeeId },
+        });
+        await requestYearEndSubmissions(
+          tx,
+          {
+            year: 2026,
+            employeeId,
+            due: addDays(todayInJapan(), 5),
+          },
+          { actor },
+        );
+        const own = await getOwnYearEndSubmission(tx, employeeId, email);
+        if (!own) throw new Error("request missing");
+        await expect(
+          saveOwnYearEndSubmission(
+            tx,
+            officerId,
+            {
+              id: own.id,
+              revision: 0,
+              step: 0,
+              declaration: employeeDeclaration,
+            },
+            { actor: email },
+          ),
+        ).rejects.toThrow("編集できる");
+        await saveYearEndFile(tx, employeeId, own.id, "life", Buffer.from("%PDF-fixture"), {
+          actor: email,
+        });
+        const sent = await saveOwnYearEndSubmission(
+          tx,
+          employeeId,
+          {
+            id: own.id,
+            revision: 0,
+            step: 6,
+            declaration: employeeDeclaration,
+            submit: true,
+          },
+          { actor: email },
+        );
+        expect((await reviewYearEndSubmission(tx, 2026, employeeId, actor))?.files).toHaveLength(1);
+        await finishYearEndReview(
+          tx,
+          {
+            id: own.id,
+            revision: sent.revision,
+            outcome: "return",
+            step: 4,
+            reason: "控除額を確認",
+          },
+          { actor },
+        );
+        const returned = await getOwnYearEndSubmission(tx, employeeId, email);
+        expect(returned).toMatchObject({
+          status: "returned",
+          returnStep: 4,
+          returnReason: "控除額を確認",
+        });
+        const resubmitted = await saveOwnYearEndSubmission(
+          tx,
+          employeeId,
+          {
+            id: own.id,
+            revision: returned?.revision,
+            step: 6,
+            declaration: employeeDeclaration,
+            submit: true,
+          },
+          { actor: email },
+        );
+        await finishYearEndReview(
+          tx,
+          { id: own.id, revision: resubmitted.revision, outcome: "accept" },
+          { actor },
+        );
+        await saveYearEndSettlementSetting(
+          tx,
+          { year: 2026, target: "december_bonus", januaryApproved: false },
+          { actor },
+        );
+        const prepared = await previewYearEnd(tx, 2026, employeeId, {
+          declaration: employeeDeclaration,
+        });
+        expect((await previewYearEnd(tx, 2026, employeeId)).result).toEqual(prepared.result);
+        const settled = await confirmYearEnd(tx, 2026, employeeId, { actor });
+        expect(settled.settledRun).toMatchObject({ id: decemberBonus.id, kind: "bonus" });
+        expect(settled.settlementEntry?.entryDate).toBe(decemberBonus.paymentDate);
+        expect((await loadBonusPayslip(tx, decemberBonus.id, employeeId))?.yearEndDelta).toBe(
+          settled.result.difference,
+        );
+        expect(
+          await tx.auditLog.count({
+            where: { action: "year_end_submission.submit", entityId: own.id },
+          }),
+        ).toBe(2);
+      });
+    } finally {
+      if (oldKeys === undefined) delete process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS;
+      else process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS = oldKeys;
+    }
+  }, 180_000);
+
+  it("requires the January deferral check and uses the January salary for settlement only", async () => {
+    await inScenario({ december: true }, async (tx, { employeeId, january }) => {
+      if (!january) throw new Error("January run missing");
+      await saveYearEndDeclaration(
+        tx,
+        { year: 2026, employeeId, declaration: employeeDeclaration },
+        { actor },
+      );
+      await saveYearEndSettlementSetting(
+        tx,
+        {
+          year: 2026,
+          target: "january_salary",
+          januaryApproved: false,
+        },
+        { actor },
+      );
+      const shown = await previewYearEnd(tx, 2026, employeeId);
+      expect(shown.result.difference).toBeGreaterThan(0n);
+      expect(shown.blockers).toContain("翌年に不足額を徴収する条件と承認を確かめてください");
+      await expect(confirmYearEnd(tx, 2026, employeeId, { actor })).rejects.toThrow(
+        "不足額を徴収する条件",
+      );
+      await saveYearEndSettlementSetting(
+        tx,
+        {
+          year: 2026,
+          target: "january_salary",
+          januaryApproved: true,
+        },
+        { actor },
+      );
+      await expect(
+        confirmYearEnd(tx, 2026, employeeId, {
+          actor,
+          settlementLabel: "2026 年 12 月の給与",
+        }),
+      ).rejects.toThrow("精算先が変わりました");
+      const settled = await confirmYearEnd(tx, 2026, employeeId, {
+        actor,
+        settlementLabel: shown.settlementLabel,
+      });
+      expect(settled.year).toBe(2026);
+      expect(settled.result).toEqual(shown.result);
+      expect(settled.settledRun.id).toBe(january.id);
+      expect(settled.settlementEntry?.entryDate).toBe("2027-01-25");
+      expect((await loadPayslip(tx, january.id, employeeId))?.yearEndDelta).toBe(
+        settled.result.difference,
+      );
     });
   }, 180_000);
 

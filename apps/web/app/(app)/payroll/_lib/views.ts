@@ -148,6 +148,8 @@ export interface RunItemResultView {
   basePay: string;
   proration: string | null;
   allowances: { id: string; name: string; amount: string; nonzero: boolean }[];
+  attendanceNotes: string[];
+  overtimePay: string;
 }
 
 function adjustmentText(amount: Money): string {
@@ -196,6 +198,10 @@ export function toItemResultView(item: PayrollRunItem, notes: string[]): RunItem
       proration && proration.days !== proration.total
         ? `日割り ${proration.days}/${proration.total} 日`
         : null,
+    attendanceNotes: breakdown?.attendanceNotes ?? [],
+    overtimePay: (
+      breakdown?.allowances.find(({ id }) => id === "attendance-overtime")?.amount ?? 0n
+    ).toString(),
     allowances: (breakdown?.allowances ?? []).map(({ id, name, kind, amount }) => ({
       id,
       name,
@@ -231,6 +237,7 @@ export interface RunPreviewView {
   differences: ReturnType<typeof runDifferences>;
   digest: string;
   officerWarnings: string[];
+  revisionCount: number;
   tableTitles: string[];
   totals: RunTotalsView;
   entries: { pay: EntryView; employer: EntryView | null };
@@ -354,6 +361,7 @@ export async function loadRunPreview(
     differences: runDifferences(preview.items, preview.previous),
     digest: preview.digest,
     officerWarnings: preview.officerWarnings,
+    revisionCount: preview.revisionCandidates.length,
     items: preview.items.map((item) =>
       toItemResultView(
         item,

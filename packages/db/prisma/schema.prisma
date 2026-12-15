@@ -752,6 +752,26 @@ model PaymentRequest {
   @@map("payment_request")
 }
 
+model TransferBatch {
+  id           String   @id
+  requestKey   String   @unique @map("request_key")
+  kind         String
+  walletId     String   @map("wallet_id")
+  transferDate DateTime @map("transfer_date") @db.Date
+  sourceRefs   String[] @map("source_refs")
+  count        Int
+  total        BigInt
+  encrypted    String
+  createdBy    String   @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([sourceRefs], type: Gin)
+  @@index([kind, createdAt])
+  @@map("transfer_batch")
+}
+
 model MemoTag {
   id        String   @id
   name      String   @unique
@@ -819,6 +839,8 @@ model Wallet {
   expensePayments        ExpensePayment[]
   expenseWaits           ExpenseWait[]
   payables               Document[]          @relation("PayableWallet")
+
+  transferBatches TransferBatch[]
 
   @@map("wallet")
 }
@@ -1861,6 +1883,7 @@ model Employee {
   allowances          EmployeeAllowance[]
   yearEndDeclarations PayrollYearEndDeclaration[]
   yearEnds            PayrollYearEnd[]
+  yearEndSubmissions  YearEndSubmission[]
   user                User?
 
   profile      EmployeeProfile?
@@ -1871,6 +1894,9 @@ model Employee {
   officerRevisions OfficerPayRevision[]
 
   payrollDeliveries PayrollDelivery[]
+  attendance        AttendanceSummary[]
+  attendanceAliases AttendanceAlias[]
+  residentTaxYears  ResidentTaxYear[]
 
   @@map("employee")
 }
@@ -2031,11 +2057,41 @@ enum PayrollProrationMode {
   @@map("payroll_proration_mode")
 }
 
+model AttendanceSummary {
+  employeeId         String @map("employee_id")
+  payMonth           String @map("pay_month")
+  scheduledDays      Int    @map("scheduled_days")
+  attendedDays       Int    @map("attended_days")
+  absentDays         Int    @map("absent_days")
+  latenessMinutes    Int    @map("lateness_minutes")
+  overtimeMinutes    Int    @map("overtime_minutes")
+  holidayMinutes     Int    @map("holiday_minutes")
+  nightMinutes       Int    @map("night_minutes")
+  over60Minutes      Int    @map("over60_minutes")
+  averageWorkMinutes Int    @map("average_work_minutes")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([payMonth, employeeId])
+  @@index([employeeId])
+  @@map("attendance_summary")
+}
+
+model AttendanceAlias {
+  name       String   @id
+  employeeId String   @map("employee_id")
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@map("attendance_alias")
+}
+
 model Allowance {
   id                  String        @id
   name                String        @unique
   kind                AllowanceKind
   fixed               Boolean
+  attendanceTreatment String        @default("none") @map("attendance_treatment")
   taxable             Boolean
   socialInsurance     Boolean       @map("social_insurance")
   employmentInsurance Boolean       @map("employment_insurance")
@@ -2088,12 +2144,32 @@ model PayrollDelivery {
   @@map("payroll_delivery")
 }
 
+model ResidentTaxYear {
+  employeeId   String   @map("employee_id")
+  year         Int
+  municipality String
+  monthly      Json
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([year, employeeId])
+  @@index([employeeId])
+  @@map("resident_tax_year")
+}
+
+model ResidentTaxMunicipality {
+  name        String @id
+  designation String
+
+  @@map("resident_tax_municipality")
+}
+
 model PayrollSettings {
   id        Int                  @id
   proration PayrollProrationMode @default(calendar)
   weekdays  Int[]                @default([1, 2, 3, 4, 5])
 
-  retiredPaperOnly Boolean @default(false) @map("retired_paper_only")
+  residentTaxSpecialDue Boolean? @map("resident_tax_special_due")
+  retiredPaperOnly      Boolean  @default(false) @map("retired_paper_only")
 
   @@map("payroll_settings")
 }
@@ -2308,6 +2384,8 @@ model PayrollBonusRun {
   confirmedAt           DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
   confirmedBy           String   @map("confirmed_by")
 
+  yearEndSettlements PayrollYearEnd[]
+
   @@map("payroll_bonus_run")
 }
 
@@ -2319,6 +2397,58 @@ model PayrollBonusRun {
 /// 控除等・保険料控除・住宅借入金等特別控除の申告書 and 前職分. Categories, counts and income estimates only:
 /// no relative's name. Changed until the year-end adjustment is confirmed; every save is in the audit
 /// log (payroll_year_end_declaration.save).
+enum YearEndSubmissionStatus {
+  requested
+  draft
+  submitted
+  returned
+  accepted
+
+  @@map("year_end_submission_status")
+}
+
+model YearEndSubmission {
+  id           String                  @id
+  year         Int
+  employeeId   String                  @map("employee_id")
+  dueDate      DateTime                @map("due_date") @db.Date
+  status       YearEndSubmissionStatus @default(requested)
+  step         Int                     @default(0)
+  revision     Int                     @default(0)
+  encrypted    String?
+  returnStep   Int?                    @map("return_step")
+  returnReason String?                 @map("return_reason")
+  reminderAt   DateTime?               @map("reminder_at") @db.Timestamptz(6)
+  submittedAt  DateTime?               @map("submitted_at") @db.Timestamptz(6)
+  employee     Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attachments  YearEndSubmissionFile[]
+
+  @@unique([year, employeeId])
+  @@index([status, dueDate])
+  @@index([employeeId])
+  @@map("year_end_submission")
+}
+
+model YearEndSubmissionFile {
+  id           String            @id
+  submissionId String            @map("submission_id")
+  category     String
+  mime         String
+  encrypted    String
+  submission   YearEndSubmission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+
+  @@index([submissionId])
+  @@map("year_end_submission_file")
+}
+
+model YearEndSettlementSetting {
+  year            Int     @id
+  target          String
+  januaryApproved Boolean @default(false) @map("january_approved")
+
+  @@map("year_end_settlement_setting")
+}
+
 model PayrollYearEndDeclaration {
   id           String   @id
   /// 年分
@@ -2347,6 +2477,7 @@ model PayrollYearEnd {
   employeeId        String   @map("employee_id")
   /// The December pay run the settlement goes with (its payment date is the entry's date)
   settledRunId      String   @map("settled_run_id")
+  settledBonusRunId String?  @map("settled_bonus_run_id")
   /// The year-end table version used (e.g. year-end-2026)
   tableId           String   @map("table_id")
   /// Inputs (declarations, totals of the year), the totals' runs and the result, amounts as strings
@@ -2360,13 +2491,15 @@ model PayrollYearEnd {
   confirmedAt       DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
   confirmedBy       String   @map("confirmed_by")
 
-  employee        Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  settledRun      PayrollRun    @relation(fields: [settledRunId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  settlementEntry JournalEntry? @relation("PayrollYearEndSettlement", fields: [settlementEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employee        Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settledRun      PayrollRun       @relation(fields: [settledRunId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settledBonusRun PayrollBonusRun? @relation(fields: [settledBonusRunId], references: [id], onDelete: Restrict)
+  settlementEntry JournalEntry?    @relation("PayrollYearEndSettlement", fields: [settlementEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([year, employeeId])
   @@index([employeeId])
   @@index([settledRunId])
+  @@index([settledBonusRunId])
   @@map("payroll_year_end")
 }
 
