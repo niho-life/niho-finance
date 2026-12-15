@@ -122,7 +122,7 @@ describe.skipIf(!hasTestDatabase)("fixed assets (固定資産台帳)", () => {
         expect(await tx.auditLog.count()).toBe(auditCount);
 
         const kept = await postExpenseWithAssetDecision(
-          prisma,
+          tx,
           expense,
           { kind: "keep", reason: "bulk" },
           { actor },
