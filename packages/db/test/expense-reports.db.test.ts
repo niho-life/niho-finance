@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   APPROVAL_SKIPPED_LABEL,
   cancelExpensePayment,
@@ -8,11 +9,15 @@ import {
   loadExpenseSettlement,
   listExpenseReports,
   payExpenseClaims,
+  postSimpleEntry,
+  registerPayable,
   saveExpenseReport,
+  submitExpenseClaim,
   transitionExpenseReport,
   type ExpenseReportActor,
 } from "../src";
 import { newId } from "../src/ids";
+import type { PrismaClient } from "../src/prisma";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear } from "./support/refs";
@@ -34,7 +39,21 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
             { itemId: item.id, amount: "1200", description: "架空の利用料", spentOn: "2026-12-01" },
           ],
         };
-        const first = await saveExpenseReport(tx, input, actor);
+        const document = await tx.document.create({
+          data: {
+            id: newId(),
+            storageKey: `documents/${newId()}.pdf`,
+            sha256: randomBytes(32).toString("hex"),
+            mime: "application/pdf",
+            byteSize: 100,
+            kind: "receipt",
+            source: "upload",
+            uploadedBy: actor.email,
+          },
+        });
+        const withReceipt = { ...input, lines: [{ ...input.lines[0], documentId: document.id }] };
+        const first = await saveExpenseReport(tx, withReceipt, actor);
+        const staleDraft = await saveExpenseReport(tx, withReceipt, actor);
         expect(await transitionExpenseReport(tx, first, "submit", "", actor)).toMatchObject({
           status: "payable",
         });
@@ -51,6 +70,9 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
           }),
         ).toMatchObject({ reason: APPROVAL_SKIPPED_LABEL });
         expect(await tx.notification.count({ where: { resourceId: first } })).toBe(0);
+        await expect(transitionExpenseReport(tx, staleDraft, "submit", "", actor)).rejects.toThrow(
+          "この証憑から取引は登録済みです",
+        );
         await expect(transitionExpenseReport(tx, first, "submit", "", actor)).rejects.toThrow(
           "操作できません",
         );
@@ -339,5 +361,209 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
       "証憑",
     );
     expect(await db.expenseClaim.count({ where: { reportId: travel } })).toBe(0);
+  });
+});
+
+describe.skipIf(!hasTestDatabase)("expense report receipts", () => {
+  let db: PrismaClient;
+  let approver: ExpenseReportActor;
+  let requester: ExpenseReportActor;
+  let item: Awaited<ReturnType<typeof listExpenseItems>>[number];
+  let fiscalYearId: string;
+  const spentOn = "2144-05-10";
+  const alreadyPosted = "この証憑から取引は登録済みです";
+
+  beforeAll(async () => {
+    db = testPrisma();
+    const owner = await db.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+    approver = { id: owner.id, email: owner.email, role: "owner" };
+    const user = await createUser(
+      db,
+      { email: "expense-receipt-reviewer@example.com", role: "accountant", managerId: owner.id },
+      { actor: owner.email },
+    );
+    requester = { id: user.id, email: user.email, role: "accountant" };
+    const expenseItem = (await listExpenseItems(db)).find((row) => row.transportDefault);
+    if (!expenseItem) throw new Error("missing expense item");
+    item = expenseItem;
+    const year = await createFiscalYear(db, {
+      no: 281,
+      startDate: "2144-04-01",
+      endDate: "2145-03-31",
+      tax: { consumptionTax: "general", accountingMethod: "tax_inclusive" },
+    });
+    fiscalYearId = year.id;
+  });
+
+  function receipt(amount: bigint | null = null) {
+    return db.document.create({
+      data: {
+        id: newId(),
+        storageKey: `documents/${newId()}.pdf`,
+        sha256: randomBytes(32).toString("hex"),
+        mime: "application/pdf",
+        byteSize: 100,
+        kind: "receipt",
+        source: "upload",
+        amount,
+        uploadedBy: requester.email,
+      },
+    });
+  }
+
+  function reportFor(documentId: string, amounts = ["1200"]) {
+    return {
+      title: "架空の交通費の精算",
+      lines: amounts.map((amount) => ({
+        itemId: item.id,
+        amount,
+        description: "架空の利用料",
+        spentOn,
+        documentId,
+      })),
+    };
+  }
+
+  it.each(["sequential", "concurrent"])(
+    "posts one entry for legacy duplicate pending reports (%s approvals)",
+    async (order) => {
+      const document = await receipt();
+      const input = reportFor(document.id);
+      const first = await saveExpenseReport(db, input, requester);
+      const second = await saveExpenseReport(db, input, requester);
+      expect(await transitionExpenseReport(db, first, "submit", "", requester)).toMatchObject({
+        status: "pending",
+      });
+      const reserved = "この証憑は別の立替精算の申請で使われています";
+      await expect(saveExpenseReport(db, { ...input, id: second }, requester)).rejects.toThrow(
+        reserved,
+      );
+      await expect(transitionExpenseReport(db, second, "submit", "", requester)).rejects.toThrow(
+        reserved,
+      );
+
+      // A report submitted before receipt checks existed can already be awaiting approval.
+      const pending = await db.expenseReport.findUniqueOrThrow({ where: { id: first } });
+      expect(pending.approverId).toBe(approver.id);
+      await db.expenseReport.update({
+        where: { id: second },
+        data: {
+          status: "pending",
+          revision: pending.revision,
+          approverId: pending.approverId,
+          segmentId: pending.segmentId,
+        },
+      });
+      const approve = (id: string) => transitionExpenseReport(db, id, "approve", "", approver);
+
+      if (order === "sequential") {
+        await expect(approve(first)).resolves.toMatchObject({ status: "payable" });
+        await expect(approve(second)).rejects.toThrow(alreadyPosted);
+      } else {
+        const results = await Promise.allSettled([approve(first), approve(second)]);
+        expect(results.map((row) => row.status).sort()).toEqual(["fulfilled", "rejected"]);
+        const failure = results.find((row) => row.status === "rejected");
+        expect(failure?.reason).toMatchObject({ message: expect.stringContaining(alreadyPosted) });
+      }
+      expect(await db.expenseClaim.count({ where: { documentId: document.id } })).toBe(1);
+      expect(
+        await db.documentLink.count({
+          where: { documentId: document.id, journalEntry: { status: "posted" } },
+        }),
+      ).toBe(1);
+      await expect(saveExpenseReport(db, input, requester)).rejects.toThrow(alreadyPosted);
+    },
+  );
+
+  it("prevents direct claims and transaction registration from reusing each other's receipts", async () => {
+    const wallet = await db.wallet.findFirstOrThrow({ where: { name: "現金" } });
+    const segment = await db.segment.findFirstOrThrow({ where: { code: "corporate" } });
+    const accounting = {
+      amount: "1200",
+      description: "架空の利用料",
+      accountId: item.accountId,
+      taxCategoryCode: item.taxCategoryCode,
+      segmentId: segment.id,
+      partnerId: "",
+    };
+    const options = { actor: approver.email };
+    const post = (documentId: string) =>
+      postSimpleEntry(
+        db,
+        {
+          ...accounting,
+          documentId,
+          type: "expense",
+          entryDate: spentOn,
+          counterpart: `wallet:${wallet.id}`,
+          memoTagIds: [],
+        },
+        options,
+      );
+    const claim = (documentId: string) =>
+      submitExpenseClaim(
+        db,
+        { ...accounting, documentId, spentOn, claimantId: requester.id },
+        options,
+      );
+
+    const forEntry = await receipt();
+    const forClaim = await receipt();
+    const report = await saveExpenseReport(db, reportFor(forEntry.id), requester);
+    await post(forEntry.id);
+    await expect(claim(forEntry.id)).rejects.toThrow(alreadyPosted);
+    await expect(transitionExpenseReport(db, report, "submit", "", requester)).rejects.toThrow(
+      alreadyPosted,
+    );
+
+    await claim(forClaim.id);
+    await expect(claim(forClaim.id)).rejects.toThrow(alreadyPosted);
+    await expect(post(forClaim.id)).rejects.toThrow(alreadyPosted);
+    await expect(
+      registerPayable(
+        db,
+        { ...accounting, documentId: forClaim.id, invoiceDate: spentOn, partnerId: newId() },
+        options,
+      ),
+    ).rejects.toThrow(alreadyPosted);
+  });
+
+  it("accepts a split only within the amount recorded on the same receipt", async () => {
+    const document = await receipt(1200n);
+    const unknown = await receipt();
+    await expect(
+      saveExpenseReport(db, reportFor(unknown.id, ["700", "500"]), requester),
+    ).rejects.toThrow("証憑の金額を記録してから");
+    await expect(
+      saveExpenseReport(db, reportFor(document.id, ["700", "501"]), requester),
+    ).rejects.toThrow("明細の合計が証憑の金額を超えています");
+    const report = await saveExpenseReport(db, reportFor(document.id, ["700", "500"]), requester);
+    await transitionExpenseReport(db, report, "submit", "", requester);
+    await db.document.update({ where: { id: document.id }, data: { amount: null } });
+    await expect(transitionExpenseReport(db, report, "approve", "", approver)).rejects.toThrow(
+      "証憑の金額を記録してから",
+    );
+    expect(await db.expenseClaim.count({ where: { reportId: report } })).toBe(0);
+
+    await db.document.update({ where: { id: document.id }, data: { amount: 1200n } });
+    await expect(
+      transitionExpenseReport(db, report, "approve", "", approver),
+    ).resolves.toMatchObject({
+      status: "payable",
+    });
+    const claims = await db.expenseClaim.findMany({
+      where: {
+        reportId: report,
+        documentId: document.id,
+        journalEntry: { fiscalYearId, status: "posted" },
+      },
+      orderBy: { amount: "asc" },
+    });
+    expect(claims.map(({ amount }) => amount)).toEqual([500n, 700n]);
+
+    await transitionExpenseReport(db, report, "void", "架空の取消", approver);
+    await expect(saveExpenseReport(db, reportFor(document.id), requester)).resolves.toBeTypeOf(
+      "string",
+    );
   });
 });

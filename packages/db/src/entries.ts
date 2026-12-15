@@ -351,18 +351,41 @@ export async function loadSimpleEntryContext(
 
 export type PostedSimpleEntry = StoredJournalEntry & { openTradeId?: string };
 
+export function assertExpenseReceiptSplitAmount(receiptAmount: bigint | null, total: bigint): void {
+  if (receiptAmount === null) {
+    throw new SettingsError("証憑の金額を記録してから明細に分けてください", {
+      field: "documentId",
+    });
+  }
+  if (total > receiptAmount) {
+    throw new SettingsError("明細の合計が証憑の金額を超えています", {
+      field: "documentId",
+    });
+  }
+}
+
 export async function lockAvailableEvidence(
   tx: Tx,
   documentId: string,
   expense = true,
-): Promise<void> {
+  report?: { id: string; amount: bigint },
+): Promise<bigint | null> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "document" WHERE "id" = ${documentId} FOR UPDATE`;
+  const sameReportClaims =
+    report && locked.length
+      ? await tx.expenseClaim.findMany({
+          where: { documentId, reportId: report.id, journalEntry: { status: "posted" } },
+          select: { journalEntryId: true, amount: true },
+        })
+      : [];
+  const allowedEntryIds = sameReportClaims.map((claim) => claim.journalEntryId);
   const evidence = locked.length
     ? await tx.document.findUnique({
         where: { id: documentId },
         select: {
           status: true,
+          amount: true,
           splitChildren: { select: { id: true }, take: 1 },
           evidenceDisposition: true,
           expenseDecision: true,
@@ -380,10 +403,18 @@ export async function lockAvailableEvidence(
             take: 1,
           },
           payableEntry: { select: { status: true } },
+          expenseClaims: {
+            where: {
+              journalEntry: { status: "posted" },
+              journalEntryId: { notIn: allowedEntryIds },
+            },
+            select: { id: true },
+            take: 1,
+          },
           links: {
             where: {
               OR: [
-                { journalEntry: { status: "posted" } },
+                { journalEntry: { status: "posted", id: { notIn: allowedEntryIds } } },
                 { invoice: { isNot: null } },
                 { walletTransaction: { journalEntry: { status: "posted" } } },
               ],
@@ -410,7 +441,11 @@ export async function lockAvailableEvidence(
       field: "documentId",
     });
   }
-  if (evidence.payableEntry?.status === "posted" || evidence.links.length > 0) {
+  if (
+    evidence.payableEntry?.status === "posted" ||
+    evidence.links.length > 0 ||
+    evidence.expenseClaims.length > 0
+  ) {
     throw new SettingsError(
       "この証憑から取引は登録済みです。証憑の画面で既存の取引を確認してください",
       {
@@ -418,6 +453,11 @@ export async function lockAvailableEvidence(
       },
     );
   }
+  if (report && sameReportClaims.length) {
+    const total = sameReportClaims.reduce((sum, claim) => sum + claim.amount, report.amount);
+    assertExpenseReceiptSplitAmount(evidence.amount, total);
+  }
+  return evidence.amount;
 }
 
 /** Posts settled or accrued 収入 / 支出 and 振替. Evidence and an accrual are saved atomically. */
