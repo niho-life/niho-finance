@@ -133,6 +133,7 @@ export function ExpenseClaimForm({
   onEvidenceChange,
   waitResolution,
   returnNext,
+  completedHref,
 }: {
   claimants: readonly ClaimantOption[];
   defaultClaimantId: string;
@@ -147,6 +148,7 @@ export function ExpenseClaimForm({
   onEvidenceChange?: (evidence: ExpenseEvidenceSelection | null) => void;
   waitResolution?: ExpenseWaitDraft | undefined;
   returnNext?: string;
+  completedHref?: string;
 }) {
   const id = useId();
   const router = useRouter();
@@ -357,7 +359,12 @@ export function ExpenseClaimForm({
       }
       setError(null);
       const number = entryNo(result.data.entryNo);
-      if (waitResolution) {
+      if (completedHref) {
+        toast(`立替精算を提出しました（仕訳 ${number}）`, {
+          link: { href: `/entries/${result.data.entryId}`, label: "仕訳を開く" },
+        });
+        router.push(completedHref);
+      } else if (waitResolution) {
         toast(`立替精算を提出し、会社明細待ちを終了しました（仕訳 ${number}）`, {
           link: { href: `/entries/${result.data.entryId}`, label: "仕訳を開く" },
         });

@@ -1,4 +1,5 @@
 import { MoreMenu } from "@/components/ui/more-menu";
+import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   canResolveInvoiceMailAttempt,
   getInvoiceDetail,
@@ -61,7 +62,7 @@ import { SavePdfButton } from "../_components/save-pdf-button";
 import { receiptDetailHref } from "../../sales/receipt-links";
 import { buildInvoiceMailDraft, buildInvoiceReminderDraft } from "../_lib/mail-draft";
 
-export const metadata: Metadata = { title: "請求・見積の詳細" };
+export const metadata: Metadata = { title: "書類の詳細" };
 
 function Band({ tone = "muted", children }: { tone?: "muted" | "warn"; children: ReactNode }) {
   return (
@@ -297,6 +298,7 @@ export default async function InvoiceDetailPage({
 }: PageProps<"/invoices/[id]">) {
   const { id } = await params;
   const query = await searchParams;
+  const origin = actionReturn(query.actionReturn);
   const requestedList = listContext(query.list);
   const prisma = await db();
   const today = todayInJapan();
@@ -446,7 +448,10 @@ export default async function InvoiceDetailPage({
   const conversion = (type: (typeof detail.actions.convertTo)[number], primary = false) => (
     <ButtonLink
       key={type}
-      href={newInvoiceHref({ type, from: detail.id, list: listQuery })}
+      href={withActionReturn(
+        newInvoiceHref({ type, from: detail.id, list: listQuery }),
+        origin?.back.href,
+      )}
       size="sm"
       variant={primary ? "primary" : "secondary"}
     >
@@ -495,7 +500,12 @@ export default async function InvoiceDetailPage({
       <PageHeader
         title={name}
         meta={meta}
-        back={{ href: listHref(listQuery), label: supplier ? "経費・支払" : "売上・請求" }}
+        back={
+          origin?.back ?? {
+            href: listHref(listQuery),
+            label: supplier ? "経費・支払" : "売上・請求",
+          }
+        }
         actions={
           <>
             {detail.docType === "payment_notice" ? (

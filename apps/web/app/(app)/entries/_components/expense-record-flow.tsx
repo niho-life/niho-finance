@@ -104,6 +104,7 @@ export function ExpenseRecordFlow({
   defaultClaimantId,
   waitDraft,
   returnNext,
+  completedHref,
   initialPayment = null,
   assetLimits,
 }: {
@@ -115,6 +116,7 @@ export function ExpenseRecordFlow({
   defaultClaimantId: string;
   waitDraft?: ExpenseWaitDraft | null;
   returnNext?: string;
+  completedHref?: string;
   initialPayment?: Method | null;
   assetLimits: Readonly<Awaited<ReturnType<typeof loadExpenseAssetLimits>>>;
 }) {
@@ -325,6 +327,7 @@ export function ExpenseRecordFlow({
                   initial={claimInitial}
                   waitResolution={waitDraft ?? undefined}
                   returnNext={returnNext}
+                  completedHref={completedHref}
                   candidates={candidates}
                   onEvidenceChange={handleEvidenceChange}
                 />
@@ -348,6 +351,7 @@ export function ExpenseRecordFlow({
                   onEvidenceChange={handleEvidenceChange}
                   waitResolution={waitDraft ?? undefined}
                   returnNext={returnNext}
+                  completedHref={completedHref}
                   guidedPayment={{
                     kind: method,
                     walletId: method === "cash" ? cashWalletId : ownerWalletId,
@@ -397,6 +401,7 @@ export function ExpenseRecordFlow({
                 guidedPayment={{ kind: "unpaid" }}
                 waitResolution={waitDraft ?? undefined}
                 returnNext={returnNext}
+                completedHref={completedHref}
                 evidenceChoices={options.inboxDocuments}
               />
             )}

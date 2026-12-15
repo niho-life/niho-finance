@@ -100,7 +100,13 @@ function startingDraft(model: PaySheetModel): PaymentDraft {
  * fixes the date, the wallet and the amount) or 手入力, and what happens to the difference (the
  * transfer fee, or a partial payment) with the rest after the payment, said before sending.
  */
-export function PayPayableButton({ model }: { model: PaySheetModel }) {
+export function PayPayableButton({
+  model,
+  completedHref,
+}: {
+  model: PaySheetModel;
+  completedHref?: string;
+}) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -171,7 +177,8 @@ export function PayPayableButton({ model }: { model: PaySheetModel }) {
           ? `支払を登録しました（${entryNo(result.data.entryNo)}）。${model.name} は支払済みです`
           : `支払を登録しました（${entryNo(result.data.entryNo)}・残り ${formatYenDisplay(BigInt(result.data.remaining))} 円）`,
       );
-      router.refresh();
+      if (completedHref) router.push(completedHref);
+      else router.refresh();
     });
   }
 

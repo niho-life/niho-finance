@@ -1,4 +1,5 @@
 import { actorNames } from "@/lib/actor-names";
+import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   listBookComments,
   buildReadingProposal,
@@ -201,6 +202,7 @@ export default async function DocumentDetailPage({
   searchParams,
 }: PageProps<"/documents/[id]">) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
+  const origin = actionReturn(query.actionReturn);
   const prisma = await db();
   const [detail, split, user, threads] = await Promise.all([
     getDocumentDetail(prisma, id),
@@ -222,7 +224,10 @@ export default async function DocumentDetailPage({
     const title = detail.originalName ?? DOCUMENT_KIND_LABELS[detail.kind];
     return (
       <>
-        <PageHeader title={title} back={{ href: "/actions?category=record", label: "要対応" }} />
+        <PageHeader
+          title={title}
+          back={origin?.back ?? { href: "/actions?category=record", label: "要対応" }}
+        />
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
           <DocumentPreview
             id={detail.id}
@@ -242,7 +247,7 @@ export default async function DocumentDetailPage({
       <>
         <PageHeader
           title={detail.originalName ?? DOCUMENT_KIND_LABELS[detail.kind]}
-          back={{ href: "/books?tab=evidence", label: "証憑" }}
+          back={origin?.back ?? { href: "/books?tab=evidence", label: "証憑" }}
         />
         <p className="mb-3 text-[13px] text-muted">分割した証憑の元のファイルです。</p>
         <ul className="mb-4 flex flex-wrap gap-2">
@@ -470,7 +475,7 @@ export default async function DocumentDetailPage({
         candidates?.journalEntries.length ||
         candidates?.walletTransactions.some((line) => line.status === "registered"),
       ),
-      nextHref: next ? `/documents/${next.id}` : "/documents",
+      nextHref: origin?.completed ?? (next ? `/documents/${next.id}` : "/documents"),
     };
   }
   // 提案を保存 makes the saved items equal to the proposal: 項目 starts over from them then, and
@@ -485,28 +490,40 @@ export default async function DocumentDetailPage({
       <PageHeader
         title={<span className="wrap-anywhere">{title}</span>}
         meta={meta}
-        back={{ href: "/documents", label: "証憑" }}
+        back={origin?.back ?? { href: "/documents", label: "証憑" }}
         actions={
           voided ? (
             hasPayable ? (
-              <ButtonLink href={`/payables/${detail.id}`} size="sm">
+              <ButtonLink
+                href={withActionReturn(`/payables/${detail.id}`, origin?.back.href)}
+                size="sm"
+              >
                 支払を開く
               </ButtonLink>
             ) : undefined
           ) : (
             <>
               {hasPayable ? (
-                <ButtonLink href={`/payables/${detail.id}`} size="sm">
+                <ButtonLink
+                  href={withActionReturn(`/payables/${detail.id}`, origin?.back.href)}
+                  size="sm"
+                >
                   支払を開く
                 </ButtonLink>
               ) : null}
               {canRegisterPayable ? (
-                <ButtonLink href={`/payables/new?document=${detail.id}`} size="sm">
+                <ButtonLink
+                  href={withActionReturn(`/payables/new?document=${detail.id}`, origin?.back.href)}
+                  size="sm"
+                >
                   未払として登録
                 </ButtonLink>
               ) : null}
               {canRecordEmail ? (
-                <ButtonLink href={newEntryHref(detail, draft)} size="sm">
+                <ButtonLink
+                  href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
+                  size="sm"
+                >
                   この証憑から取引を登録
                 </ButtonLink>
               ) : null}

@@ -121,6 +121,7 @@ export function InvoiceForm({
   sourceNote,
   revisionSource,
   listQuery = "",
+  completedHref,
 }: {
   mode: InvoiceFormMode;
   docType: InvoiceDocType;
@@ -131,6 +132,7 @@ export function InvoiceForm({
   sourceNote?: string | null;
   revisionSource?: InvoiceRef | null;
   listQuery?: string;
+  completedHref?: string;
 }) {
   const id = useId();
   const router = useRouter();
@@ -415,7 +417,7 @@ export function InvoiceForm({
       } else {
         toast("下書きを保存しました");
       }
-      router.push(detailHref(result.data.id, listQuery));
+      router.push(completedHref ?? detailHref(result.data.id, listQuery));
     });
   }
 

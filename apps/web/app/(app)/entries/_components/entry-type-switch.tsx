@@ -2,7 +2,16 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { RECORD_GROUPS, type RecordType } from "@/components/app-shell/record-items";
 
-export function EntryTypeSwitch({ current, aside }: { current: RecordType; aside?: ReactNode }) {
+export function EntryTypeSwitch({
+  current,
+  aside,
+  context,
+}: {
+  current: RecordType;
+  aside?: ReactNode;
+  context?: string;
+}) {
+  const carry = (href: string) => (context ? href + "&" + context : href);
   const group = current === "voucher" ? "transfer" : current;
   return (
     <div className="mb-5 space-y-2">
@@ -12,7 +21,7 @@ export function EntryTypeSwitch({ current, aside }: { current: RecordType; aside
             {Object.entries(RECORD_GROUPS).map(([key, item]) => (
               <li key={key}>
                 <Link
-                  href={item.href}
+                  href={carry(item.href)}
                   aria-current={key === group ? "true" : undefined}
                   className={`inline-flex min-h-9 items-center rounded-lg px-4 text-[14px] font-bold ${
                     key === group
@@ -33,7 +42,7 @@ export function EntryTypeSwitch({ current, aside }: { current: RecordType; aside
           {(["transfer", "voucher"] as const).map((type) => (
             <Link
               key={type}
-              href={`/record?type=${type}`}
+              href={carry(`/record?type=${type}`)}
               aria-current={type === current ? "page" : undefined}
               className={`inline-flex min-h-9 items-center rounded-lg px-3 text-[13px] font-bold ${
                 type === current ? "bg-track text-text" : "text-muted hover:text-text"

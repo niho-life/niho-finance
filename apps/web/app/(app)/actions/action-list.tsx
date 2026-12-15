@@ -8,6 +8,7 @@ import { NavIcon, type NavIconName } from "@/components/app-shell/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
+import { actionWorkHref, type ActionQuery } from "@/lib/action-center-view";
 import type { ActionError, ActionResult } from "@/lib/action-types";
 import { completeCalendarItemAction } from "../calendar/actions";
 import {
@@ -83,14 +84,6 @@ function receiptPaymentHref(item: ActionItem, method: (typeof PAYMENTS)[number][
   return `/record?type=expense&document=${item.documentId}&payment=${method}`;
 }
 
-function waitReturnHref(href: string, item: ActionItem, next: string | undefined) {
-  if (item.kind !== "waiting" || !next) return href;
-  const [path, search = ""] = href.split("?", 2);
-  const params = new URLSearchParams(search);
-  params.set("returnNext", next);
-  return `${path}?${params}`;
-}
-
 export function ActionList({
   rows,
   statements,
@@ -98,6 +91,9 @@ export function ActionList({
   today,
   thisYear,
   initialItem,
+  query,
+  nextPageItem,
+  previousPageItem,
   empty,
 }: {
   rows: readonly ActionItem[];
@@ -106,6 +102,9 @@ export function ActionList({
   today: CalendarDate;
   thisYear: number;
   initialItem: string;
+  query: ActionQuery;
+  nextPageItem: string;
+  previousPageItem: string;
   empty: ReactNode;
 }) {
   const router = useRouter();
@@ -173,13 +172,15 @@ export function ActionList({
     }
   }
 
-  function nextKey(item: ActionItem, keys: ReadonlySet<string>) {
+  function nextKey(item: ActionItem, keys: ReadonlySet<string>, acrossPages = false) {
     const offset = visible.findIndex((candidate) => candidate.key === item.key);
     const available = (candidate: ActionItem) => !keys.has(candidate.key);
     return (
-      visible.slice(offset + 1).find(available) ??
-      visible.slice(0, offset).reverse().find(available)
-    )?.key;
+      visible.slice(offset + 1).find(available)?.key ||
+      (acrossPages && nextPageItem) ||
+      visible.slice(0, offset).reverse().find(available)?.key ||
+      (acrossPages ? previousPageItem : "")
+    );
   }
 
   // Returning from an existing detail flow selects its row if it still needs work, then its neighbor.
@@ -192,9 +193,17 @@ export function ActionList({
     window.history.replaceState(null, "", url);
   }
 
+  function workLink(item: ActionItem, href: string) {
+    return actionWorkHref(href, {
+      ...query,
+      item: item.key,
+      next: nextKey(item, new Set([item.key]), true),
+    });
+  }
+
   function openWork(item: ActionItem, href: string) {
     rememberReturn(item);
-    router.push(href);
+    router.push(workLink(item, href));
   }
 
   function remove(item: ActionItem, ids: string[] = []) {
@@ -467,9 +476,7 @@ export function ActionList({
                   ? "候補を確認"
                   : item.label;
             const href = item.calendarId ? undefined : item.href;
-            const workHref = href
-              ? waitReturnHref(href, item, nextKey(item, new Set([item.key])))
-              : undefined;
+            const workHref = href ? workLink(item, href) : undefined;
             return (
               <li
                 key={item.key}
@@ -529,9 +536,9 @@ export function ActionList({
                       ) : null}
                       {item.detail ? <span>{item.detail}</span> : null}
                     </div>
-                    {item.canRecordReceipt && href ? (
+                    {item.canRecordReceipt && workHref ? (
                       <ButtonLink
-                        href={href}
+                        href={workHref}
                         size="sm"
                         variant="ghost"
                         className="mt-1 px-0"
@@ -600,7 +607,7 @@ export function ActionList({
                 <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
                   {item.convertToInvoiceHref ? (
                     <ButtonLink
-                      href={item.convertToInvoiceHref}
+                      href={workLink(item, item.convertToInvoiceHref)}
                       onNavigate={() => rememberReturn(item)}
                       size="sm"
                       variant="secondary"
@@ -613,7 +620,7 @@ export function ActionList({
                     PAYMENTS.map(({ method, label }) => (
                       <ButtonLink
                         key={method}
-                        href={receiptPaymentHref(item, method)}
+                        href={workLink(item, receiptPaymentHref(item, method))}
                         onNavigate={() => rememberReturn(item)}
                         size="sm"
                         variant={method === "company" ? "ghost" : "secondary"}

@@ -11,6 +11,7 @@ import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
+import { actionReturn } from "@/lib/action-center-view";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { salesHref, salesListHref } from "@/lib/sales-query";
 import { detailHref, listContext } from "../../../invoices/_components/list-query";
@@ -29,7 +30,9 @@ export default async function SalesReceiptPage({
 }: PageProps<"/sales/receipts/[id]">) {
   await authorize("accountant");
   const { id } = await params;
-  const list = listContext((await searchParams).list);
+  const query = await searchParams;
+  const origin = actionReturn(query.actionReturn);
+  const list = listContext(query.list);
   const prisma = await db();
   const row = await prisma.receipt.findUnique({
     where: { id },
@@ -77,10 +80,12 @@ export default async function SalesReceiptPage({
       <PageHeader
         title={`領収書 ${receipt.number}`}
         meta={`${status} · ${formatDate(receipt.issueDate)} · ${detail.recipient.name}`}
-        back={{
-          href: list ? salesListHref(list) : salesHref({ type: "receipt" }),
-          label: "領収書",
-        }}
+        back={
+          origin?.back ?? {
+            href: list ? salesListHref(list) : salesHref({ type: "receipt" }),
+            label: "領収書",
+          }
+        }
         actions={
           <>
             {canSend ? (
