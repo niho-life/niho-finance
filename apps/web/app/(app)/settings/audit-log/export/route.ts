@@ -1,5 +1,6 @@
 import {
   auditLogFilterSchema,
+  auditPersonalDataAccess,
   exportAuditLog,
   getPrismaClient,
   todayInJapan,
@@ -18,15 +19,23 @@ export async function GET(request: Request): Promise<Response> {
   const { page: _page, ...filters } = auditLogFilterSchema.parse(params);
   const view = auditView(params.view, filters.entity);
   const prisma = getPrismaClient();
+  const by = await actor();
+  const includeSensitive = view === "operations" && params.values === "include";
   const rows = await exportAuditLog(
     prisma,
     { ...filters, entity: view === "operations" ? filters.entity : null, view },
-    await actor(),
+    by,
   );
+  if (includeSensitive) {
+    await auditPersonalDataAccess(prisma, by, "view", {
+      id: "audit-log",
+      field: "audit_log_export",
+    });
+  }
   const display = await presentAuditRows(prisma, view, rows);
   const csv =
     view === "operations"
-      ? auditLogCsv(rows, display.actors)
+      ? auditLogCsv(rows, display.actors, includeSensitive)
       : auditViewCsv(AUDIT_COLUMNS[view], display.cells);
   return csvResponse(csv, `audit-log_${todayInJapan()}.csv`, CSV_CONTENT_TYPES.utf8);
 }

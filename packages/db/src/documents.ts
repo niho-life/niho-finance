@@ -37,6 +37,7 @@ import { ACTIVE_PAYMENT_REQUESTS } from "./payment-request-identity";
 import { documentSplitSchema, documentSplitCount, type DocumentSplit } from "@niho-finance/reader";
 import { Prisma, type Company, type Document, type WalletTransactionStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
+import { ACTIVE_SPLIT_CHILD, DOCUMENT_ARCHIVE_SCOPE, DOCUMENT_LEAF } from "./document-split-scope";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import {
   ACTION_EVIDENCE_CLASSIFICATION_WHERE,
@@ -909,6 +910,7 @@ export async function replaceDocument(
         note: file.note === undefined ? original.note : file.note,
         status: links.length > 0 || importCount > 0 ? "linked" : "inbox",
         supersedesId: original.id,
+        splitParentId: original.splitParentId,
         // A received invoice's payable moves with it (25-payables §8.1).
         payableEntryId: original.payableEntryId,
         payableDueDate: original.payableDueDate,
@@ -1013,7 +1015,9 @@ export async function linkDocument(
   const data = documentLinkSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const current = await lockDocument(tx, data.documentId);
-    if (await tx.document.count({ where: { splitParentId: data.documentId } })) {
+    if (
+      await tx.document.count({ where: { splitParentId: data.documentId, ...ACTIVE_SPLIT_CHILD } })
+    ) {
       throw new SettingsError("分けた証憑を紐づけてください");
     }
     if (current.status === "voided") {
@@ -1241,7 +1245,7 @@ export async function listDocumentLinks(
  * counts use this one condition.
  */
 export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
-  splitChildren: { none: {} },
+  ...DOCUMENT_LEAF,
   NOT: [
     {
       emailReception: {
@@ -1345,7 +1349,7 @@ function documentWhere(
   now = new Date(),
 ): Prisma.DocumentWhereInput {
   const and: Prisma.DocumentWhereInput[] = [
-    { splitChildren: { none: {} } },
+    DOCUMENT_LEAF,
     { NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } } },
   ];
   if (tab === "inbox") and.push(DOCUMENT_INBOX_WHERE);
@@ -1517,7 +1521,7 @@ export async function countDocuments(db: Db): Promise<DocumentCounts> {
   const voided = await db.document.count({ where: { status: "voided" } });
   const all = await db.document.count({
     where: {
-      splitChildren: { none: {} },
+      ...DOCUMENT_LEAF,
       NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } },
     },
   });
@@ -1803,8 +1807,7 @@ export async function loadSelectedDocumentsForArchive(db: Db, ids: readonly stri
   const rows = await db.document.findMany({
     where: {
       id: { in: [...ids] },
-      splitChildren: { none: {} },
-      NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } },
+      ...DOCUMENT_ARCHIVE_SCOPE,
     },
     select: {
       id: true,
@@ -1937,10 +1940,13 @@ const splitContextSelect = {
   mime: true,
   sha256: true,
   storageKey: true,
+  source: true,
   splitDismissedAt: true,
   splitSuggestion: true,
   splitParent: { select: { id: true, originalName: true } },
+  _count: { select: { splitChildren: true } },
   splitChildren: {
+    where: ACTIVE_SPLIT_CHILD,
     select: { id: true, originalName: true, sha256: true },
     orderBy: { originalName: "asc" },
   },
@@ -1968,6 +1974,7 @@ export async function getDocumentSplitContext(db: Db, id: string) {
   return {
     ...row,
     canSplit,
+    splitGeneration: row._count.splitChildren - row.splitChildren.length,
     suggestion: parsed.success && !row.splitDismissedAt ? parsed.data : null,
   };
 }
@@ -2031,7 +2038,7 @@ export async function registerDocumentSplit(
         {
           ...file,
           kind: parent.kind,
-          source: "generated",
+          source: parent.source,
         },
         options,
       );

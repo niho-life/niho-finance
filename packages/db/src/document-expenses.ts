@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { getDocumentDetail, updateDocument } from "./documents";
+import { ACTIVE_SPLIT_CHILD } from "./document-split-scope";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
 import { postSimpleEntry } from "./entries";
@@ -125,7 +126,7 @@ async function unpostedEvidence(tx: Tx, id: string) {
   ) {
     throw new SettingsError("メールに対応する領収書または支払い明細書から登録してください");
   }
-  if (await tx.document.count({ where: { splitParentId: id } })) {
+  if (await tx.document.count({ where: { splitParentId: id, ...ACTIVE_SPLIT_CHILD } })) {
     throw new SettingsError("元の証憑を分けたため、分けた証憑から記録してください");
   }
   const postedLink = await tx.documentLink.findFirst({

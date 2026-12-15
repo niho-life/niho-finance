@@ -47,6 +47,7 @@ export function auditHref(
 }
 
 const FIELDS: Readonly<Record<string, string>> = {
+  audit_log_export: "監査ログの機微な値",
   employee_address: "住所",
   employee_bank_account: "振込先",
   employee_profile: "登録情報",

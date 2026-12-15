@@ -33,7 +33,7 @@ export async function splitDocumentAction(id: string, values: unknown) {
     const descriptors = [];
     const name = (root.originalName?.replace(/\.[^.]+$/u, "") || "証憑").slice(0, 120);
     for (const [index, part] of parts.entries()) {
-      const storageKey = `documents/split/${root.id}/${part.sha256}.${part.extension}`;
+      const storageKey = `documents/split/${root.id}/${root.splitGeneration}/${part.sha256}.${part.extension}`;
       try {
         await storage.write(storageKey, part.bytes, part.mime);
       } catch (error) {
@@ -45,7 +45,7 @@ export async function splitDocumentAction(id: string, values: unknown) {
         byteSize: part.bytes.byteLength,
         mime: part.mime,
         originalName: `${name}（${String(index + 1).padStart(2, "0")}）.${part.extension}`,
-        source: "generated" as const,
+        source: root.source,
         kind: root.kind,
       });
     }

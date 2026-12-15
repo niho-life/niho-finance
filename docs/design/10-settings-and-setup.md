@@ -261,3 +261,7 @@ Issue #3 の条件に加えて:
 - `packages/db/src/search.ts`: `parseSearchQuery(text)`（純粋）、`searchAll(db, text, { perKind })`（種類ごとに上位 n 件と件数）、`searchKind(db, text, kind, { page, pageSize })`。SQL は `$queryRaw`（パラメータで渡す。`%` `_` `\` はエスケープ）。読むだけ。
 - `apps/web/components/app-shell/search/`: 入口（左ナビの欄）、パレット（client）、`/` と Ctrl+K のキー。結果は Server Action `searchAction(q)` で取る（読むだけ）。`apps/web/app/(app)/search/page.tsx`。
 - テスト: `parseSearchQuery` の単体テスト、`search.db.test.ts`（フィクスチャの摘要の一部・金額・取引先名・請求番号・登録番号・No. のそれぞれで該当が出る、1 秒以内、監査ログが増えない、反対仕訳が出ない、`%` を含む問い合わせ）。
+
+## 監査ログの書き出し
+
+監査ログの既定の CSV は日本語の項目名を使用する。給与・従業員・個人情報を含む変更の値は、管理者が値を含める設定を選んだ書き出しに限る。値を含めた書き出しは「個人情報」の閲覧にも記録する。

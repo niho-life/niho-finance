@@ -57,6 +57,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { loadTaxRules } from "./tax-rules";
 export { loadTaxRules } from "./tax-rules";
+import { ACTIVE_SPLIT_CHILD } from "./document-split-scope";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
@@ -70,7 +71,6 @@ import {
   voidJournalEntryInTransaction,
   type ActorOptions,
   type StoredJournalEntry,
-  type StoredJournalLine,
   type VoidJournalEntryResult,
 } from "./journal";
 import { toFiscalYearContext } from "./queries";
@@ -391,7 +391,7 @@ export async function lockAvailableEvidence(
         select: {
           status: true,
           amount: true,
-          splitChildren: { select: { id: true }, take: 1 },
+          splitChildren: { where: ACTIVE_SPLIT_CHILD, select: { id: true }, take: 1 },
           evidenceDisposition: true,
           expenseDecision: true,
           relatedEvidenceId: true,
@@ -590,7 +590,7 @@ export function simpleEntryValidationError(
 /** The rows of the entry being corrected, whose tax unchanged rows keep (11 §1). */
 interface OriginalRows {
   accountingMethod: AccountingMethod;
-  lines: readonly StoredJournalLine[];
+  lines: readonly JournalLineInput[];
 }
 
 /**
@@ -647,7 +647,7 @@ async function postVoucherInTransaction(
             line.segmentId && historicalSegments.has(line.segmentId)
               ? line.segmentId
               : prior
-                ? prior.segmentId
+                ? (prior.segmentId ?? null)
                 : commonSegment;
           return { ...line, segmentId };
         })
@@ -671,7 +671,7 @@ async function postVoucherInTransaction(
 export async function postVoucherEntry(
   db: Db,
   input: VoucherEntryFormInput,
-  options: ActorOptions & { copyFrom?: string },
+  options: ActorOptions & { copyFrom?: string; copyPreviewDate?: CalendarDate },
 ): Promise<StoredJournalEntry> {
   const data = options.copyFrom
     ? copiedVoucherSchema.parse(input)
@@ -687,9 +687,39 @@ export async function postVoucherEntry(
       )
         throw new SettingsError("この取引はコピーできません");
       const year = await tx.fiscalYear.findUniqueOrThrow({ where: { id: original.fiscalYearId } });
-      return await postVoucherInTransaction(tx, data, options, {
+      const source = { ...original, accountingMethod: year.accountingMethod };
+      const repriced = await previewVoucherCopyTax(tx, source, data.entryDate);
+      const displayed =
+        options.copyPreviewDate && options.copyPreviewDate !== data.entryDate
+          ? await previewVoucherCopyTax(tx, source, options.copyPreviewDate)
+          : repriced;
+      const matches = (rows: readonly JournalLineInput[]) =>
+        rows.length === data.lines.length &&
+        data.lines.every((line, index) => {
+          const row = rows[index];
+          return (
+            row &&
+            row.side === line.side &&
+            row.accountId === line.accountId &&
+            row.taxCategoryCode === line.taxCategoryCode &&
+            row.amount === line.amount &&
+            (row.subAccountId ?? null) === (line.subAccountId ?? null)
+          );
+        });
+      const destinationLines = repriced.lines;
+      const canReprice =
+        !repriced.review &&
+        (matches(original.lines) || matches(destinationLines) || matches(displayed.lines)) &&
+        destinationLines.length === data.lines.length;
+      const lines = canReprice
+        ? data.lines.map((line, index) => ({
+            ...line,
+            amount: destinationLines[index]?.amount ?? line.amount,
+          }))
+        : data.lines;
+      return await postVoucherInTransaction(tx, { ...data, lines }, options, {
         accountingMethod: year.accountingMethod,
-        lines: original.lines,
+        lines: canReprice ? destinationLines : original.lines,
       });
     } catch (error) {
       if (error instanceof LedgerValidationError) throw withFields(error, voucherField);
@@ -1022,9 +1052,13 @@ function exclusiveTaxCorrection(
   }
 
   return {
-    split(line: BulkTaxLine & { amount: Money }, tax: { code: string; direction: TaxDirection }) {
+    split(
+      line: BulkTaxLine & { amount: Money },
+      tax: { code: string; direction: TaxDirection },
+      targetDate = date,
+    ) {
       const oldShare = storedTaxShare(line, date, taxRules);
-      const adjusted = splitTaxInclusive(line.amount + oldShare, tax.code, date, {
+      const adjusted = splitTaxInclusive(line.amount + oldShare, tax.code, targetDate, {
         accountingMethod: "tax_exclusive",
         taxRules,
       });
@@ -1079,6 +1113,103 @@ function exclusiveTaxCorrection(
         .concat(added);
     },
   };
+}
+
+/** Reuses the tax split of bulk corrections to preserve the original gross amount on a copy. */
+export async function previewVoucherCopyTax(
+  db: Db,
+  original: {
+    entryDate: CalendarDate;
+    no: number;
+    accountingMethod: AccountingMethod;
+    lines: readonly JournalLineInput[];
+  },
+  targetDate: CalendarDate,
+): Promise<{ lines: readonly JournalLineInput[]; review: boolean }> {
+  if (targetDate === original.entryDate) return { lines: original.lines, review: false };
+  const taxRules = await loadTaxRules(db);
+  const changed = new Set(
+    original.lines
+      .filter((line) => getTaxCategory(line.taxCategoryCode)?.kind === "taxable")
+      .map((line) => line.taxCategoryCode)
+      .filter((code) => {
+        const before = resolveTaxRule(code, original.entryDate, taxRules);
+        const after = resolveTaxRule(code, targetDate, taxRules);
+        return (
+          before?.ratePercent !== after?.ratePercent ||
+          before?.deductiblePercent !== after?.deductiblePercent
+        );
+      }),
+  );
+  if (!changed.size) return { lines: original.lines, review: false };
+  const target = await db.fiscalYear.findFirst({
+    where: { startDate: { lte: toDbDate(targetDate) }, endDate: { gte: toDbDate(targetDate) } },
+    select: { accountingMethod: true },
+  });
+  if (!target || target.accountingMethod !== original.accountingMethod) {
+    return { lines: original.lines, review: true };
+  }
+  try {
+    if (target.accountingMethod === "tax_inclusive") {
+      const lines = original.lines.map((line) =>
+        changed.has(line.taxCategoryCode)
+          ? {
+              ...line,
+              taxAmount: splitTaxInclusive(line.amount, line.taxCategoryCode, targetDate, {
+                accountingMethod: target.accountingMethod,
+                taxRules,
+              }).taxAmount,
+            }
+          : line,
+      );
+      return { lines, review: false };
+    }
+    const accounts = await db.account.findMany({
+      where: {
+        OR: [
+          { id: { in: original.lines.map((line) => line.accountId) } },
+          { code: { in: [INPUT_TAX_ACCOUNT_CODE, OUTPUT_TAX_ACCOUNT_CODE] }, isActive: true },
+        ],
+      },
+      select: { id: true, code: true, isActive: true },
+    });
+    const codeById = new Map(accounts.map(({ id, code }) => [id, code]));
+    const taxAccounts = new Map(
+      accounts.filter(({ isActive }) => isActive).map(({ code, id }) => [code, id]),
+    );
+    const source = original.lines.map((line) => ({
+      ...line,
+      account: { code: codeById.get(line.accountId) ?? "" },
+      taxCategory: {
+        direction: getTaxCategory(line.taxCategoryCode)?.direction ?? ("none" as const),
+      },
+    }));
+    const vat = exclusiveTaxCorrection(
+      source,
+      original.entryDate,
+      taxRules,
+      taxAccounts,
+      original.no,
+    );
+    const lines = vat.apply(
+      source.map((line) =>
+        changed.has(line.taxCategoryCode)
+          ? {
+              ...line,
+              ...vat.split(
+                line,
+                { code: line.taxCategoryCode, direction: line.taxCategory.direction },
+                targetDate,
+              ),
+            }
+          : line,
+      ),
+    );
+    return { lines, review: false };
+  } catch (error) {
+    if (!(error instanceof SettingsError || error instanceof LedgerValidationError)) throw error;
+    return { lines: original.lines, review: true };
+  }
 }
 
 async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionSchema>) {

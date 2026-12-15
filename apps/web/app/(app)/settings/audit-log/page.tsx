@@ -63,6 +63,7 @@ export default async function AuditLogPage({ searchParams }: PageProps<"/setting
             key={auditHref(view, filters)}
             href={auditHref(view, filters, 1, "/settings/audit-log/export")}
             total={result.total}
+            canIncludeValues={view === "operations"}
           />
         }
       />
