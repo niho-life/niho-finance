@@ -137,6 +137,7 @@ export function RuleSheet({
   options,
   onClose,
   onSaved,
+  suggestionDates,
 }: {
   /** The rule being edited; `null` for a new one. */
   rule: ClientRule | null;
@@ -145,6 +146,7 @@ export function RuleSheet({
   options: RuleSheetOptions;
   onClose: () => void;
   onSaved?: (rule: SavedRule) => void;
+  suggestionDates?: string | null;
 }) {
   const id = useId();
   const toast = useToast();
@@ -290,11 +292,13 @@ export function RuleSheet({
       onClose={onClose}
       title={rule ? rule.displayName : "ルールを追加"}
       description={
-        rule
-          ? rule.isActive
-            ? "条件に一致する明細の推定と自動登録に使います"
-            : "無効なルールは一致させません"
-          : "一致した明細のチップを埋め、自動登録をオンにすると取込時に片付けます"
+        suggestionDates
+          ? `この条件で記録した日  ${suggestionDates}`
+          : rule
+            ? rule.isActive
+              ? "条件に一致する明細の推定と自動登録に使います"
+              : "無効なルールは一致させません"
+            : "一致した明細のチップを埋め、自動登録をオンにすると取込時に片付けます"
       }
       footer={
         <>

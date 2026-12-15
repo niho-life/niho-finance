@@ -598,7 +598,7 @@ export interface StoredRun {
   summary: PayrollRunSummary;
 }
 
-function toStoredRun(row: PayrollRun): StoredRun {
+export function toStoredRun(row: PayrollRun): StoredRun {
   const payMonth = row.payMonth as YearMonth;
   const premiumMonth = row.premiumMonth as YearMonth;
   const items = parsePayrollRunItems(row.items);

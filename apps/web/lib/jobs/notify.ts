@@ -1,7 +1,9 @@
 import {
+  activePayrollNoticeIds,
   claimNotificationDelivery,
   expireUnconfirmedNotifications,
   finishNotificationDelivery,
+  queueDuePayrollDeliveries,
 } from "@niho-finance/db";
 import { appEnv } from "../env";
 import { sendMail } from "../mail";
@@ -44,6 +46,7 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
   const appUrl = appEnv().NIHO_FINANCE_APP_URL;
   if (!appUrl) throw new Error("本人の画面の URL を設定してください");
   await expireUnconfirmedNotifications(prisma, startedAt);
+  await queueDuePayrollDeliveries(prisma, startedAt);
   const counts = { sent: 0, retry: 0, uncertain: 0, skipped: 0 };
   for (let batch = 0; batch < 20; batch += 1) {
     const delivery = await claimNotificationDelivery(prisma, startedAt);
@@ -53,8 +56,17 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
       select: { email: true },
     });
     let outcome: keyof typeof counts = "skipped";
-    if (recipient) {
-      const message = notificationMessage(delivery.kind, delivery.resourceIds, appUrl);
+    const resources =
+      delivery.kind === "payroll_published"
+        ? await activePayrollNoticeIds(
+            prisma,
+            delivery.recipientId,
+            delivery.resourceIds,
+            startedAt,
+          )
+        : delivery.resourceIds;
+    if (recipient && resources.length > 0) {
+      const message = notificationMessage(delivery.kind, resources, appUrl);
       const result = await sendMail({ ...message, to: [recipient.email], trackDelivery: true });
       outcome = result.ok
         ? "sent"

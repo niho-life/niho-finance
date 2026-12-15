@@ -2,6 +2,7 @@ import {
   ACTION_CATEGORY_LABELS,
   loadEntryFormOptions,
   loadPendingStatementDetails,
+  loadRuleSuggestions,
   type ActionItem,
 } from "@niho-finance/db";
 import { dateParts } from "@niho-finance/ledger";
@@ -24,6 +25,7 @@ import type { ClientStatementRow } from "../statements/_components/model";
 import { ActionList } from "./action-list";
 import { DepositEvidence } from "./deposit-evidence";
 import { EvidenceReading } from "./evidence-reading";
+import { RuleSuggestion } from "./rule-suggestion";
 
 export const metadata: Metadata = { title: "要対応" };
 const PAGE_SIZE = 50;
@@ -52,7 +54,13 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
   const statementIds = rows.flatMap((item) =>
     item.statementId && !item.href ? [item.statementId] : [],
   );
-  const details = await loadPendingStatementDetails(prisma, statementIds);
+  const [details, suggestions] = await Promise.all([
+    loadPendingStatementDetails(prisma, statementIds),
+    (query.category === "all" || query.category === "record") && query.source !== "document"
+      ? loadRuleSuggestions(prisma, query.wallet ? { walletId: query.wallet } : {})
+      : [],
+  ]);
+  const [suggestion] = suggestions;
   const referenced = details.flatMap(({ suggestion, candidates }) =>
     [
       suggestion?.accountId,
@@ -181,6 +189,13 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
             絞り込みを外す
           </Link>
         </p>
+      ) : null}
+      {suggestion ? (
+        <RuleSuggestion
+          key={suggestion.statementId}
+          suggestion={suggestion}
+          otherCount={suggestions.length - 1}
+        />
       ) : null}
       {query.source === "document" ? (
         <EvidenceReading

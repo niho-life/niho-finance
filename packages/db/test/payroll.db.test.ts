@@ -24,7 +24,15 @@ import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
+  activePayrollNoticeIds,
   confirmPayrollRun,
+  loadOwnPayrollDelivery,
+  listOwnPayrollDeliveries,
+  markPayrollDeliverySeen,
+  publishPayrollDelivery,
+  queueDuePayrollDeliveries,
+  revokePayrollDelivery,
+  setPayrollDeliveryConsent,
   createEmployee,
   getPayrollRun,
   listEmployees,
@@ -648,6 +656,59 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
       reference: { healthSmr: 260_000n, pensionSmr: 260_000n, premiumMonth: "2026-09" },
     });
     expect(await loadPayslip(prisma, run2.id, "missing")).toBeNull();
+  });
+
+  it("publishes a payslip only to its consenting owner at the requested time", async () => {
+    const rollback = new Error("ROLLBACK_PAYROLL_DELIVERY_CASE");
+    const result = prisma.$transaction(async (tx) => {
+      const now = new Date("2026-08-25T00:00:00Z");
+      const future = new Date("2026-08-26T00:00:00Z");
+      const recipient = {
+        id: "payroll-test-recipient",
+        email: "payroll-test-recipient@example.com",
+        role: "employee" as const,
+        employeeId,
+      };
+      await tx.user.create({ data: recipient });
+      await setPayrollDeliveryConsent(tx, employeeId, true, { actor });
+      const source = { kind: "monthly", sourceId: run1.id };
+      await publishPayrollDelivery(tx, { ...source, at: "2026-08-26T09:00" }, { actor }, now);
+      const rows = await tx.payrollDelivery.findMany({ where: { sourceId: run1.id } });
+      const own = rows.find((row) => row.employeeId === employeeId)!;
+      const paper = rows.find((row) => row.employeeId === officerId)!;
+      expect(own.electronic).toBe(true);
+      expect(paper.electronic).toBe(false);
+      expect(await listOwnPayrollDeliveries(tx, employeeId, now)).toMatchObject({ rows: [] });
+      expect(await loadOwnPayrollDelivery(tx, employeeId, own.id, now)).toEqual({
+        state: "scheduled",
+      });
+      expect(await loadOwnPayrollDelivery(tx, officerId, own.id, future)).toBeNull();
+      expect(await loadOwnPayrollDelivery(tx, employeeId, own.id, future)).toMatchObject({
+        state: "ready",
+      });
+      await queueDuePayrollDeliveries(tx, now);
+      expect(await tx.notification.count({ where: { resourceId: own.id } })).toBe(0);
+      await queueDuePayrollDeliveries(tx, future);
+      await queueDuePayrollDeliveries(tx, future);
+      expect(await tx.notification.count({ where: { resourceId: own.id } })).toBe(1);
+      expect(await activePayrollNoticeIds(tx, recipient.id, [own.id, paper.id], future)).toEqual([
+        own.id,
+      ]);
+      await markPayrollDeliverySeen(tx, employeeId, own.id, { actor });
+      await markPayrollDeliverySeen(tx, employeeId, own.id, { actor });
+      expect(
+        await tx.auditLog.count({
+          where: { entityId: own.id, action: "payroll_delivery.seen" },
+        }),
+      ).toBe(1);
+      await setPayrollDeliveryConsent(tx, employeeId, false, { actor });
+      expect(await loadOwnPayrollDelivery(tx, employeeId, own.id, future)).toBeNull();
+      expect(await activePayrollNoticeIds(tx, recipient.id, [own.id], future)).toEqual([]);
+      await revokePayrollDelivery(tx, source, { actor });
+      expect(await loadOwnPayrollDelivery(tx, employeeId, own.id, future)).toBeNull();
+      throw rollback;
+    });
+    await expect(result).rejects.toBe(rollback);
   });
 
   it("posts payments, completes the deadlines and keeps the balances in line", async () => {

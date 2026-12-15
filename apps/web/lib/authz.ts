@@ -102,11 +102,14 @@ function deny(minimum: MinimumRole, role: UserRole | null, reason: ForbiddenReas
  */
 export async function authorize(
   minimum: MinimumRole,
-  options: { registerFirstOwner?: boolean } = {},
+  options: { registerFirstOwner?: boolean; allowPayrollOnly?: boolean } = {},
 ): Promise<string> {
   const user = await currentUser();
   if (user.state === "unregistered") deny(minimum, null, "unregistered");
-  if (user.payrollOnly || (user.role === "employee" && minimum !== "employee")) {
+  if (
+    (user.payrollOnly && !(options.allowPayrollOnly && minimum === "employee")) ||
+    (user.role === "employee" && minimum !== "employee")
+  ) {
     deny(minimum, user.role, "employee");
   }
   if (!roleAtLeast(user.role, minimum)) {
@@ -161,7 +164,7 @@ export function routeDenialMessage(error: ActorError): string {
  */
 export async function authorizeRoute(
   minimum: MinimumRole,
-  options: { json?: boolean; registerFirstOwner?: boolean } = {},
+  options: { json?: boolean; registerFirstOwner?: boolean; allowPayrollOnly?: boolean } = {},
 ): Promise<Response | null> {
   try {
     await authorize(minimum, options);
