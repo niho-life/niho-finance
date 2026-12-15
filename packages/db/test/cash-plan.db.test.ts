@@ -8,6 +8,7 @@ import {
   loadCashPlan,
   previewCashPlanImport,
   saveCashPlanLine,
+  savePayrollAllowance,
 } from "../src";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
@@ -23,7 +24,7 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
       await expect(
         db.$transaction(async (tx) => {
           const booked = await tx.journalEntry.count();
-          await createEmployee(
+          const { employee } = await createEmployee(
             tx,
             {
               name: "架空の従業員",
@@ -87,6 +88,27 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
               }),
             ]),
           );
+          await savePayrollAllowance(
+            tx,
+            {
+              name: "架空の固定手当",
+              kind: "payment",
+              fixed: true,
+              taxable: true,
+              socialInsurance: true,
+              employmentInsurance: true,
+              isActive: true,
+              employeeAllowances: [{ employeeId: employee.id, amount: 20_000n }],
+            },
+            options,
+          );
+          const updated = await loadCashPlan(tx);
+          const plannedSalary = (plan: typeof first) =>
+            plan.view.movements.find(
+              ({ key, profitMonth }) => key === "payroll:salary" && profitMonth === "2027-10",
+            )?.profit;
+          expect(plannedSalary(first)).toBeDefined();
+          expect(plannedSalary(updated)).toBe((plannedSalary(first) ?? 0n) - 20_000n);
           const copied = [[...CASH_PLAN_TRANSFER_COLUMNS], ...cashPlanTransferRows(first)]
             .map((line) => line.join("\t"))
             .join("\n");
