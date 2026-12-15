@@ -21,7 +21,6 @@ interface Section {
   /** `null` while the section is not built (S5–S8). */
   href: string | null;
   summary: string;
-  partnerPayments?: boolean;
 }
 
 /** The index of the settings: one row per section with its summary (10 §4). */
@@ -45,18 +44,9 @@ export default async function SettingsPage() {
     },
     { label: "勘定科目", href: "/settings/accounts", summary: String(counts.accounts) },
     { label: "税区分", href: "/settings/tax-categories", summary: String(counts.taxCategories) },
-    {
-      label: "口座",
-      href: "/settings/wallets",
-      summary: String(counts.wallets),
-      partnerPayments: true,
-    },
-    {
-      label: "取引先",
-      href: "/settings/partners",
-      summary: String(counts.partners),
-      partnerPayments: true,
-    },
+    { label: "経費の種類", href: "/settings/expense-items", summary: "" },
+    { label: "口座", href: "/settings/wallets", summary: String(counts.wallets) },
+    { label: "取引先", href: "/settings/partners", summary: String(counts.partners) },
     { label: "セグメント", href: "/settings/segments", summary: String(counts.segments) },
     { label: "タグ", href: "/settings/memo-tags", summary: String(counts.memoTags) },
     { label: "ルール", href: "/settings/rules", summary: `有効 ${activeRules} 件` },
@@ -79,49 +69,57 @@ export default async function SettingsPage() {
     { label: "書き出しとバックアップ", href: "/settings/export", summary: "freee・弥生" },
   ];
 
+  const groups = [
+    {
+      label: "会社と会計",
+      sections: ["事業所", "会計期間", "勘定科目", "税区分", "経費の種類", "セグメント"],
+    },
+    { label: "取引先と支払", sections: ["取引先", "口座", "定期取引"] },
+    { label: "人と権限", sections: ["利用者", "監査ログ"] },
+    { label: "記録と連携", sections: ["タグ", "ルール", "証憑の規程", "書き出しとバックアップ"] },
+  ];
+
   return (
     <>
       <PageHeader title="設定" />
-      {[false, true].map((group) => (
-        <section
-          key={String(group)}
-          className={group ? "mt-6" : ""}
-          aria-label={group ? "取引先と支払" : "設定"}
-        >
-          {group ? <h2 className="font-bold">取引先と支払</h2> : null}
-          <ul className="grid gap-x-7 md:grid-cols-2">
-            {sections
-              .filter((section) => !!section.partnerPayments === group)
-              .map((section) => {
-                const content = (
-                  <>
-                    <span className="font-bold">{section.label}</span>
-                    <span className="num ml-auto min-w-0 truncate text-right text-[12px] text-muted">
-                      {section.summary}
-                    </span>
-                    <span aria-hidden="true" className="text-muted-2">
-                      ›
-                    </span>
-                  </>
-                );
-                const row = "flex min-h-12 items-center gap-3 border-b border-border px-1 py-3";
-                return (
-                  <li key={section.label}>
-                    {section.href ? (
-                      <Link href={section.href} className={`${row} hover:bg-black/[0.02]`}>
-                        {content}
-                      </Link>
-                    ) : (
-                      <span aria-disabled="true" className={`${row} opacity-45`}>
-                        {content}
+      <div className="grid gap-6 md:grid-cols-2">
+        {groups.map((group) => (
+          <section key={group.label}>
+            <h2 className="mb-1 text-sm font-semibold text-muted">{group.label}</h2>
+            <ul>
+              {group.sections
+                .flatMap((label) => sections.filter((section) => section.label === label))
+                .map((section) => {
+                  const content = (
+                    <>
+                      <span className="font-bold">{section.label}</span>
+                      <span className="num ml-auto min-w-0 truncate text-right text-[12px] text-muted">
+                        {section.summary}
                       </span>
-                    )}
-                  </li>
-                );
-              })}
-          </ul>
-        </section>
-      ))}
+                      <span aria-hidden="true" className="text-muted-2">
+                        ›
+                      </span>
+                    </>
+                  );
+                  const row = "flex min-h-12 items-center gap-3 border-b border-border px-1 py-3";
+                  return (
+                    <li key={section.label}>
+                      {section.href ? (
+                        <Link href={section.href} className={`${row} hover:bg-black/[0.02]`}>
+                          {content}
+                        </Link>
+                      ) : (
+                        <span aria-disabled="true" className={`${row} opacity-45`}>
+                          {content}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+            </ul>
+          </section>
+        ))}
+      </div>
     </>
   );
 }

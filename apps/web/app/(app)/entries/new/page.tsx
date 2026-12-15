@@ -4,6 +4,7 @@ import {
   expenseEvidenceDetails,
   getExpenseWaitDraft,
   loadExpenseFormOptions,
+  loadExpenseAssetLimits,
   expenseEvidenceProblem,
   listRecurringEntryTemplates,
   loadEntryCandidates,
@@ -134,7 +135,10 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   const prisma = await db();
   const [templates, template] = await Promise.all([loadTemplates(), recordTemplate(templateParam)]);
   const entryType = template?.type ?? recordType(type);
-  const expenseOptions = entryType === "expense" ? await loadExpenseFormOptions(prisma) : null;
+  const [expenseOptions, assetLimits] =
+    entryType === "expense"
+      ? await Promise.all([loadExpenseFormOptions(prisma), loadExpenseAssetLimits(prisma)])
+      : ([null, []] as const);
   const options = expenseOptions?.entry ?? (await loadEntryFormOptions(prisma));
   const candidates = await loadEntryCandidates(prisma);
   const today = todayInJapan();
@@ -330,6 +334,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
         <ExpenseRecordFlow
           key={waitDraft?.id ?? initial.documentId ?? "new-expense"}
           options={expenseOptions}
+          assetLimits={assetLimits}
           candidates={candidates}
           today={today}
           initial={initial}

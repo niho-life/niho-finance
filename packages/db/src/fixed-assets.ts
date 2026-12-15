@@ -24,6 +24,7 @@ import {
   planDepreciation,
   SMALL_ASSET_LIMIT,
   specialSmallAssetCap,
+  specialSmallAssetLimit,
   splitTaxInclusive,
   type AccountingMethod,
   type CalendarDate,
@@ -219,6 +220,7 @@ export interface SchedulableAsset {
   cost: Money;
   acquisitionDate: CalendarDate;
   usefulLifeYears: number | null;
+  inServiceDate?: CalendarDate | null;
   /** The disposal in force (`null` when not disposed or when the disposal entry was voided). */
   disposedOn: CalendarDate | null;
 }
@@ -234,7 +236,7 @@ export function assetSchedule(
   postings: DepreciationPostings,
   options: { project?: boolean } = {},
 ): FixedAssetScheduleRow[] {
-  const chain = scheduleChain(years, asset.acquisitionDate);
+  const chain = scheduleChain(years, asset.inServiceDate ?? asset.acquisitionDate);
   if (chain.length === 0) return [];
   const byYear = postings.get(asset.id) ?? new Map<string, YearPostings>();
   const periods: DepreciationPeriodInput[] = chain.map((year) => {
@@ -251,7 +253,7 @@ export function assetSchedule(
     {
       method: asset.method,
       cost: asset.cost,
-      acquisitionDate: asset.acquisitionDate,
+      acquisitionDate: asset.inServiceDate ?? asset.acquisitionDate,
       usefulLifeYears: asset.usefulLifeYears,
       disposedOn: asset.disposedOn,
     },
@@ -339,6 +341,7 @@ function schedulable(asset: AssetWithRelations | FixedAsset, disposedOn: Calenda
     method: asset.method,
     cost: asset.cost,
     acquisitionDate: fromDbDate(asset.acquisitionDate),
+    inServiceDate: fromDbDateOrNull(asset.inServiceDate),
     usefulLifeYears: asset.usefulLifeYears,
     disposedOn,
   } satisfies SchedulableAsset;
@@ -466,6 +469,7 @@ export interface FixedAssetHistoryRow {
 }
 
 export interface FixedAssetDetail extends FixedAssetListRow {
+  inServiceDate: CalendarDate | null;
   note: string | null;
   residualValue: Money;
   isDepreciableAssetTaxed: boolean;
@@ -574,6 +578,7 @@ export async function getFixedAssetDetail(
   });
   return {
     ...row,
+    inServiceDate: fromDbDateOrNull(asset.inServiceDate),
     note: asset.note,
     residualValue: asset.residualValue,
     isDepreciableAssetTaxed: asset.isDepreciableAssetTaxed,
@@ -808,7 +813,30 @@ function throwFirstProblem(problems: readonly DepreciationProblem[], costField: 
   });
 }
 
-/** 中小企業者等の特例: the year's total (not voided) must stay within 3,000,000 × months ÷ 12. */
+const specialAssetsWhere: Prisma.FixedAssetWhereInput = {
+  voidedAt: null,
+  method: "immediate",
+  cost: { gte: SMALL_ASSET_LIMIT },
+};
+
+export async function loadExpenseAssetLimits(db: Db) {
+  const [years, assets] = await Promise.all([
+    loadScheduleYears(db),
+    db.fixedAsset.findMany({
+      where: specialAssetsWhere,
+      select: { acquisitionDate: true, inServiceDate: true, cost: true },
+    }),
+  ]);
+  return years.map((year) => {
+    const registered = assets.reduce((sum, asset) => {
+      const date = fromDbDate(asset.inServiceDate ?? asset.acquisitionDate);
+      return year.startDate <= date && date <= year.endDate ? sum + asset.cost : sum;
+    }, 0n);
+    const cap = specialSmallAssetCap(year);
+    return { yearId: year.id, cap, remaining: registered >= cap ? 0n : cap - registered };
+  });
+}
+
 async function assertSpecialCap(
   tx: Tx,
   asset: { method: DepreciationMethod; cost: Money; acquisitionDate: CalendarDate },
@@ -817,12 +845,11 @@ async function assertSpecialCap(
 ): Promise<void> {
   if (!isSpecialSmallAsset(asset)) return;
   const cap = specialSmallAssetCap(year);
+  const dateRange = { gte: toDbDate(year.startDate), lte: toDbDate(year.endDate) };
   const sum = await tx.fixedAsset.aggregate({
     where: {
-      voidedAt: null,
-      method: "immediate",
-      cost: { gte: SMALL_ASSET_LIMIT },
-      acquisitionDate: { gte: toDbDate(year.startDate), lte: toDbDate(year.endDate) },
+      ...specialAssetsWhere,
+      OR: [{ inServiceDate: dateRange }, { inServiceDate: null, acquisitionDate: dateRange }],
       ...(excludeAssetId ? { id: { not: excludeAssetId } } : {}),
     },
     _sum: { cost: true },
@@ -862,6 +889,7 @@ function assetSnapshot(asset: FixedAsset) {
     name: asset.name,
     accountId: asset.accountId,
     acquisitionDate: fromDbDate(asset.acquisitionDate),
+    inServiceDate: fromDbDateOrNull(asset.inServiceDate),
     cost: asset.cost,
     method: asset.method,
     usefulLifeYears: asset.usefulLifeYears,
@@ -985,6 +1013,7 @@ export async function registerFixedAsset(
     let acquisitionEntry: EntryRef;
     let year: ScheduleYear;
     if (data.source === "entry") {
+      await tx.$queryRaw`SELECT id FROM journal_entry WHERE id = ${data.entryId} FOR UPDATE`;
       const entry = await tx.journalEntry.findUnique({
         where: { id: data.entryId },
         select: { id: true, no: true, entryDate: true, status: true, kind: true },
@@ -1035,6 +1064,23 @@ export async function registerFixedAsset(
       acquisitionEntry = { id: posted.id, no: posted.no, entryDate: posted.entryDate };
     }
 
+    if (data.inServiceDate && data.inServiceDate < acquisitionDate) {
+      throw new SettingsError("使い始めた日は取得日以降の日付を選んでください", {
+        field: "inServiceDate",
+      });
+    }
+    if (data.inServiceDate && data.inServiceDate > year.endDate) {
+      year = await lockYearContaining(tx, data.inServiceDate, "inServiceDate");
+    }
+
+    if (
+      data.inServiceDate &&
+      data.method === "immediate" &&
+      cost >= SMALL_ASSET_LIMIT &&
+      specialSmallAssetLimit(data.inServiceDate) === null
+    ) {
+      throw new SettingsError("使い始めた日は特例の適用期間外です", { field: "inServiceDate" });
+    }
     const choice = {
       method: data.method,
       cost,
@@ -1051,6 +1097,7 @@ export async function registerFixedAsset(
         name: data.name,
         accountId: account.id,
         acquisitionDate: toDbDate(acquisitionDate),
+        inServiceDate: data.inServiceDate ? toDbDate(data.inServiceDate) : null,
         cost,
         method: data.method,
         ...derivedColumns(choice),
@@ -1140,7 +1187,17 @@ export async function updateFixedAsset(
         `${lockedParameters(current.method)}は変えられません`,
       );
       const account = await requireDepreciableAccount(tx, next.accountId);
-      const year = await lockYearContaining(tx, next.acquisitionDate, "acquisitionDate");
+      const inServiceDate = fromDbDateOrNull(current.inServiceDate);
+      if (inServiceDate && inServiceDate < next.acquisitionDate) {
+        throw new SettingsError("取得日は使い始めた日以前の日付を選んでください", {
+          field: "acquisitionDate",
+        });
+      }
+      const year = await lockYearContaining(
+        tx,
+        inServiceDate ?? next.acquisitionDate,
+        "acquisitionDate",
+      );
       if (current.acquisitionEntryId) {
         const remaining = await remainingOfEntry(tx, current.acquisitionEntryId, account, id);
         if (next.cost > remaining) {
