@@ -148,8 +148,10 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
     wallet: source.wallets.find(({ id }) => id === first(raw.wallet))?.id ?? null,
     subsidiaryAxis: SUBSIDIARY_AXES.find((axis) => axis === first(raw.axis)) ?? "partner",
     exactTagIds:
-      tags && tagIds.every((id) => source.memoTags.some((tag) => tag.id === id)) ? tagIds : null,
-    segmentMissing: first(raw.segmentMissing) === "1",
+      !tag && tags && tagIds.every((id) => source.memoTags.some((tag) => tag.id === id))
+        ? tagIds
+        : null,
+    segmentMissing: !segment && first(raw.segmentMissing) === "1",
     journal: journalFilters(raw, source, accountId),
     account: accountId,
     sub: subAccountId,
@@ -211,6 +213,22 @@ export function breakdownLinkParams(
     partner: overrides.partner !== undefined ? overrides.partner : params.partner,
     tag: overrides.tag !== undefined ? overrides.tag : params.tag,
   };
+}
+
+export function ledgerSplitLabels(source: ReportSource, params: ReportParams) {
+  const labels: { name: string; label: string; value: "tagSet" | "segmentMissing" }[] = [];
+  if (params.exactTagIds) {
+    const ids = params.exactTagIds;
+    const names = source.memoTags.filter(({ id }) => ids.includes(id)).map(({ name }) => name);
+    labels.push({
+      name: "タグ",
+      label: names.length ? names.join("・") : "タグなし",
+      value: "tagSet",
+    });
+  }
+  if (params.segmentMissing)
+    labels.push({ name: "セグメント", label: "セグメントなし", value: "segmentMissing" });
+  return labels;
 }
 
 /** The book and today, read once per request (the frame and the page share it). */

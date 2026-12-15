@@ -71,7 +71,12 @@ import { pdfPeriodLabel, segmentName } from "./format";
 import { loadCashflowReport } from "./load-cashflow-report";
 import { buildMonthlyView, monthlyExportBounds } from "./monthly-view";
 import { journalFilterLabels } from "./journal-query";
-import { parseReportParams, searchParamsRecord, type ReportParams } from "./query";
+import {
+  ledgerSplitLabels,
+  parseReportParams,
+  searchParamsRecord,
+  type ReportParams,
+} from "./query";
 import { isExportFormat, isReportTab, type ExportFormat, type ReportTab } from "./tabs";
 import { ADJUSTMENT_LABELS, buildFinancialStatementView } from "./financial-statement-view";
 import { buildTrialBalanceView } from "./trial-balance-view";
@@ -399,12 +404,21 @@ async function outputOf(
       const subject = filterSubtitle([
         `${report.account.code} ${report.account.name}${report.subAccount ? ` / ${report.subAccount.name}` : ""}`,
         params.adjustments && ADJUSTMENT_LABELS[params.adjustments],
+        ...ledgerSplitLabels(source, params).map(({ name, label }) => `${name} ${label}`),
         report.partnerFilter && `${report.partnerFilter.name}: ${report.partnerFilter.label}`,
         report.tagFilter && `${report.tagFilter.name}: ${report.tagFilter.label}`,
       ]);
       return {
         name: `ledger-${report.account.code}`,
-        csv: () => ledgerCsvRows(report),
+        csv: () => {
+          const labels = ledgerSplitLabels(source, params);
+          return [
+            ...(labels.length
+              ? [["絞り込み", ...labels.map(({ name, label }) => `${name} ${label}`)]]
+              : []),
+            ...ledgerCsvRows(report),
+          ];
+        },
         pdf: (header) =>
           createElement(LedgerPdf, {
             report,
