@@ -2440,7 +2440,7 @@ export async function payPayable(
     }
 
     if (lineId) await settleWalletTransactionWithEntry(tx, lineId, posted.id, options);
-    if (feePlan && withheld > 0n)
+    if (feePlan && feeKind(feePlan.kind))
       await recordFeeWithholding(
         tx,
         {
