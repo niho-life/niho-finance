@@ -98,6 +98,9 @@ import {
   type TaxColumn,
   type WorkerKind,
   type YearMonth,
+  coverageAfterLeave,
+  monthlyLeaveExemption,
+  type InsuranceAbsence,
 } from "@niho-finance/payroll";
 import type { CalendarItem, Employee, FiscalYear, PayrollRun, Prisma } from "./prisma";
 import { attendanceAdjustments } from "./attendance";
@@ -110,6 +113,7 @@ import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import { officerAmountsAt, syncOfficerDeadlines } from "./officer-pay";
 import { postedYearEndDelta } from "./year-end-self-service";
 import { payrollRevisionCandidates } from "./payroll-filings";
+import { absencesByEmployee } from "./payroll-absences";
 import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
 import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
 import { toFiscalYearContext } from "./queries";
@@ -1226,6 +1230,7 @@ export function extraPremiumOf(
   employee: EmployeeRecord,
   payMonth: YearMonth,
   premiumTiming: PremiumTiming,
+  absences: readonly InsuranceAbsence[] = [],
 ): PayrollRunItemInput["extraPremium"] {
   const month = finalPayExtraPremiumMonth({
     payMonth,
@@ -1233,7 +1238,7 @@ export function extraPremiumOf(
     leftOn: employee.leftOn,
     insuredFrom: employee.insuredFrom,
   });
-  if (month === null) return undefined;
+  if (month === null || monthlyLeaveExemption(absences, month)) return undefined;
   const coverage = employeeCoverage(employee, month);
   if (!coverage.health && !coverage.pension) return undefined;
   return {
@@ -1402,6 +1407,10 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
   const employees = activeRows
     .map(toEmployeeRecord)
     .filter((employee) => employedInPayMonth(employee.leftOn, data.payMonth, employee.hiredOn));
+  const absences = await absencesByEmployee(
+    db,
+    employees.map(({ id }) => id),
+  );
   const requestedSpecialDue = settings.residentTaxSpecialDue ?? data.residentTaxSpecialDue;
   const previousTaxSchedule = [...runs].reverse().find((row) => row.payMonth < data.payMonth)
     ?.row.residentTaxSpecialDue;
@@ -1530,7 +1539,12 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
         `${employee.name}の報酬が改定履歴の ${formatYen(agreed)} 円と異なります。`,
       );
     }
-    const extraPremium = extraPremiumOf(employee, data.payMonth, data.premiumTiming);
+    const leave = absences.get(employee.id) ?? [];
+    const normalCoverage = employeeCoverage(employee, premiumMonth);
+    const exempt =
+      (normalCoverage.health || normalCoverage.pension) &&
+      monthlyLeaveExemption(leave, premiumMonth);
+    const extraPremium = extraPremiumOf(employee, data.payMonth, data.premiumTiming, leave);
     const municipality = residentTax.municipalities.get(employee.id);
     const input: PayrollRunItemInput = {
       breakdown,
@@ -1542,7 +1556,8 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
         health: employee.healthSmr ?? 0n,
         pension: employee.pensionSmr ?? 0n,
       },
-      coverage: employeeCoverage(employee, premiumMonth),
+      coverage: coverageAfterLeave(normalCoverage, exempt),
+      ...(exempt ? { socialInsuranceExempt: true } : {}),
       taxColumn: taxColumnOf(employee),
       adjustments: {
         incomeTax: row.incomeTaxAdjustment,
@@ -2047,6 +2062,10 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
       return employee;
     })
     .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
+  const absences = await absencesByEmployee(
+    db,
+    employees.map(({ id }) => id),
+  );
   return {
     payMonth: month,
     settings,
@@ -2084,8 +2103,13 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     premiumTimingLocked: runs.length > 0,
     employees: employees.map((employee) => ({
       employee,
-      coverage: employeeCoverage(employee, premiumMonth),
-      extraPremiumMonth: extraPremiumOf(employee, month, premiumTiming)?.premiumMonth ?? null,
+      coverage: coverageAfterLeave(
+        employeeCoverage(employee, premiumMonth),
+        monthlyLeaveExemption(absences.get(employee.id) ?? [], premiumMonth),
+      ),
+      extraPremiumMonth:
+        extraPremiumOf(employee, month, premiumTiming, absences.get(employee.id))?.premiumMonth ??
+        null,
     })),
     wallets,
   };
@@ -2193,6 +2217,7 @@ export interface Payslip {
     taxColumn: TaxColumn;
     premiumMonth: YearMonth;
     coverage: PayrollCoverage;
+    socialInsuranceExempt: boolean;
     adjustmentNote: string | null;
   };
 }
@@ -2247,6 +2272,7 @@ export async function loadPayslip(
       taxColumn: input.taxColumn,
       premiumMonth: run.premiumMonth,
       coverage: input.coverage,
+      socialInsuranceExempt: input.socialInsuranceExempt ?? false,
       adjustmentNote: item.adjustmentNote,
     },
   };

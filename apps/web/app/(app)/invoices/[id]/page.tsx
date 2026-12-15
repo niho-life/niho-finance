@@ -6,6 +6,9 @@ import {
   loadInvoiceFormOptions,
   loadInvoiceHistory,
   listOrderPayments,
+  listDocumentPresets,
+  listDocumentMailAttachments,
+  documentMailScheduleSummary,
   todayInJapan,
   type InvoiceDetail,
   type InvoiceRef,
@@ -27,6 +30,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { invoicePdfFileNames, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { MailAttachments } from "../_components/mail-attachments";
+import { ScheduleControls } from "../../sales/send/schedule-controls";
 import { InvoiceDocument } from "../_components/invoice-document";
 import { InvoiceIssueReview } from "../_components/invoice-issue-review";
 import { InvoiceHistory } from "../_components/invoice-history";
@@ -345,10 +350,22 @@ export default async function InvoiceDetailPage({
     };
   }
 
+  const [schedule, presets, attachments] = await Promise.all([
+    documentMailScheduleSummary(prisma, { invoiceId: id }),
+    listDocumentPresets(prisma),
+    listDocumentMailAttachments(prisma, { invoiceId: id }),
+  ]);
+  const preset = presets[detail.docType];
+  const attachmentFiles = attachments.map(({ id, filename, document }) => ({
+    id,
+    filename,
+    byteSize: document.byteSize,
+  }));
   const remind =
     detail.status === "sent" && detail.overdue && detail.balance !== null && detail.balance > 0n;
   const unresolved =
     detail.mailAttemptStatus === "processing" || detail.mailAttemptStatus === "uncertain";
+  const scheduled = schedule?.status === "pending" || schedule?.status === "processing";
   const operations: InvoiceOperationsModel = {
     id: detail.id,
     docType: detail.docType,
@@ -374,17 +391,18 @@ export default async function InvoiceDetailPage({
     canIssue: actions.canIssue,
     isDraft: detail.status === "draft",
     canDiscard: actions.canDiscard,
-    canSend: actions.canSend,
-    canVoid: actions.canVoid && !unresolved,
+    canSend: actions.canSend && !scheduled,
+    canVoid: actions.canVoid && !unresolved && !scheduled,
     canCopy: detail.status !== "draft",
     canMakeRecurring: actions.canMakeRecurring,
     listQuery,
     mail:
-      detail.status === "draft" || detail.status === "void"
+      detail.status === "draft" || detail.status === "void" || scheduled
         ? null
         : {
-            ...(remind ? buildInvoiceReminderDraft(detail) : buildInvoiceMailDraft(detail)),
+            ...(remind ? buildInvoiceReminderDraft(detail) : buildInvoiceMailDraft(detail, preset)),
             attachmentName: invoicePdfFileNames(detail).utf8FileName,
+            attachments: attachmentFiles,
           },
   };
 
@@ -408,6 +426,7 @@ export default async function InvoiceDetailPage({
           recipientName: receipts.defaults.recipientName,
           recipientContactName: receipts.defaults.recipientContactName,
           stampHelp: receipts.defaults.stampHelp,
+          note: presets.receipt?.note ?? "",
         },
       }
     : null;
@@ -537,6 +556,20 @@ export default async function InvoiceDetailPage({
         </section>
       ) : null}
       <RelatedDocuments detail={detail} list={listQuery} />
+      {(detail.status === "issued" || (detail.status === "paid" && schedule)) &&
+      !detail.sentAt &&
+      (!unresolved || schedule) ? (
+        <ScheduleControls
+          id={id}
+          schedule={schedule}
+          href={`/sales/send?${new URLSearchParams({ id, list: listQuery, detail: "1", schedule: "1" })}`}
+        />
+      ) : null}
+      <MailAttachments
+        target={{ invoiceId: id }}
+        files={attachmentFiles}
+        editable={detail.status !== "void" && !unresolved}
+      />
       {receipts?.current ? (
         <p className="mb-4 text-sm">
           <Link
@@ -554,7 +587,8 @@ export default async function InvoiceDetailPage({
             invoiceId={detail.id}
             token={reviewToken}
             allowed={actions.canIssue}
-            defaults={buildInvoiceMailDraft(detail)}
+            defaults={buildInvoiceMailDraft(detail, preset)}
+            attachments={attachmentFiles}
           >
             <p className="mb-2 text-sm">
               {detail.plannedNumber ? `予定番号 ${detail.plannedNumber} · ` : ""}

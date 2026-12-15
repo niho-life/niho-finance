@@ -22,7 +22,8 @@ export interface DraftDocumentInput {
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
-  deliveryDeadline?: string | null;
+  deliveryDate?: CalendarDate | null;
+  deliveryDeadline?: CalendarDate | null;
   deliveryPlace?: string | null;
   supplierDetails?: InvoicePdfData["supplierDetails"];
   issuerContactName: string;
@@ -73,6 +74,9 @@ export function draftDocument(
     dueDate: input.docType === "delivery" ? null : input.dueDate,
     pricesIncludeTax: input.pricesIncludeTax,
     note: input.note,
+    deliveryDate: input.deliveryDate || (input.docType === "delivery" ? input.issueDate : null),
+    deliveryDeadline: input.deliveryDeadline || null,
+    deliveryPlace: input.deliveryPlace || null,
     paymentMethod: input.paymentMethod || null,
     supplierDetails:
       input.docType === "purchase_order"
@@ -89,6 +93,7 @@ export function draftDocument(
       address: options.issuer?.address ?? null,
       buildingName: options.issuer?.buildingName ?? null,
       sealImage: options.issuer?.sealImage,
+      logoImage: options.issuer?.logoImage,
       representative: options.issuer?.representative ?? null,
       contactName: input.issuerContactName.trim() || null,
       invoiceRegistrationNumber: qualified

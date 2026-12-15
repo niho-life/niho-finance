@@ -7,6 +7,7 @@ import {
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
+import { coverageAfterLeave } from "./absence";
 import {
   employmentInsurancePremium,
   type EmploymentInsurancePremium,
@@ -35,6 +36,7 @@ import {
   type PayrollSubAccountKey,
 } from "./run";
 import {
+  bool,
   child,
   count,
   fail,
@@ -398,6 +400,7 @@ export interface BonusInput {
   bonus: Money;
   /** Coverage in the payment month (§2.9 judged on the payment month). */
   coverage: PayrollCoverage;
+  socialInsuranceExempt?: boolean;
   taxColumn: TaxColumn;
   /** `null`: no pay in the previous month. */
   previousMonth: BonusPreviousMonth | null;
@@ -592,7 +595,7 @@ export function calculateBonus(input: BonusInput): BonusResult {
     tables.pension,
     premiumMonth,
     standardBonus,
-    input.coverage,
+    coverageAfterLeave(input.coverage, input.socialInsuranceExempt ?? false),
   );
   const employmentInsurance = tables.employment
     ? bonusEmploymentInsurance(tables.employment, input.bonus)
@@ -795,6 +798,7 @@ export function bonusReportSlot(payMonth: YearMonth, paymentDate: CalendarDate):
 export interface PayrollBonusItemInput {
   bonus: Money;
   coverage: PayrollCoverage;
+  socialInsuranceExempt?: boolean;
   taxColumn: TaxColumn;
   previousMonth: BonusPreviousMonth | null;
   priorHealthStandardBonus: Money;
@@ -925,17 +929,23 @@ function filingOf(value: unknown, path: string): PredeterminedFiling | null {
 }
 
 function bonusItemInputOf(value: unknown, path: string): PayrollBonusItemInput {
-  const data = record(value, path, [
-    "bonus",
-    "coverage",
-    "taxColumn",
-    "previousMonth",
-    "priorHealthStandardBonus",
-    "filing",
-  ]);
+  const data = record(
+    value,
+    path,
+    ["bonus", "coverage", "taxColumn", "previousMonth", "priorHealthStandardBonus", "filing"],
+    ["socialInsuranceExempt"],
+  );
   return {
     bonus: nonNegativeMoney(data.bonus, child(path, "bonus")),
     coverage: readCoverage(data.coverage, child(path, "coverage")),
+    ...(data.socialInsuranceExempt === undefined
+      ? {}
+      : {
+          socialInsuranceExempt: bool(
+            data.socialInsuranceExempt,
+            child(path, "socialInsuranceExempt"),
+          ),
+        }),
     taxColumn: readTaxColumn(data.taxColumn, child(path, "taxColumn")),
     previousMonth: previousMonthOf(data.previousMonth, child(path, "previousMonth")),
     priorHealthStandardBonus: nonNegativeMoney(

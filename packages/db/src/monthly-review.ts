@@ -10,10 +10,11 @@ import {
 } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
 import { listCalendarItems } from "./calendar";
-import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { ACTION_EVIDENCE_WHERE } from "./documents";
 import { SettingsError } from "./errors";
 import { ASSET_EXPENSE_KEEP_ACTION } from "./fixed-asset-expenses";
+import { partnerRegistrationAt } from "./registry-check";
 import { runInTransaction } from "./transaction";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { countOpenReceivableInvoices } from "./invoices";
@@ -206,6 +207,7 @@ export async function listMonthlyReviewItems(
 
 export interface MonthlyBookCheck extends BookCheckFinding {
   reason: string | null;
+  fiscalYear?: { no: number; startDate: CalendarDate };
 }
 
 export interface MonthlyBookChecks {
@@ -219,13 +221,32 @@ export async function loadMonthlyBookChecks(
   from: CalendarDate,
   to: CalendarDate,
 ): Promise<MonthlyBookChecks> {
+  const fiscalYears = await db.fiscalYear.findMany({
+    where: { startDate: { lte: toDbDate(to) } },
+    orderBy: { startDate: "desc" },
+    take: 2,
+    select: { id: true, no: true, startDate: true, endDate: true, status: true },
+  });
+  const years = fiscalYears.map((row) => ({
+    ...row,
+    startDate: fromDbDate(row.startDate),
+    endDate: fromDbDate(row.endDate),
+  }));
+  const [year, previous] = years;
+  const ending = [year, previous].find(
+    (item) => item && from <= item.endDate && item.endDate <= to,
+  );
   const entries = await db.journalLine.findMany({
     where: {
       journalEntry: { entryDate: { lte: toDbDate(to) } },
       OR: [
         { account: { isCashLike: true } },
-        { account: { code: { in: ["1350", "1360"] } } },
-        { account: { name: { in: ["仮受金", "仮払金", "立替金"] } } },
+        { account: { code: { in: ["1350", "1360", "2300", "2400"] } } },
+        {
+          account: {
+            name: { in: ["仮受金", "仮払金", "立替金", "預り金", "役員貸付金", "役員借入金"] },
+          },
+        },
         { journalEntry: { entryDate: { gte: toDbDate(from) } } },
       ],
     },
@@ -243,6 +264,13 @@ export async function loadMonthlyBookChecks(
           name: true,
           isCashLike: true,
           defaultTaxCategoryCode: true,
+        },
+      },
+      partner: {
+        select: {
+          invoiceRegistrationStatus: true,
+          invoiceRegisteredOn: true,
+          invoiceRegistrationEndedOn: true,
         },
       },
       subAccount: { select: { name: true } },
@@ -288,18 +316,29 @@ export async function loadMonthlyBookChecks(
       subAccountId: line.subAccountId,
       subAccountName: line.subAccount?.name ?? null,
       partnerId: line.partnerId,
+      registration: line.partner
+        ? partnerRegistrationAt(line.partner, fromDbDate(line.journalEntry.entryDate))
+        : "unknown",
       defaultTax: line.account.defaultTaxCategoryCode,
       tax: line.taxCategoryCode,
     })),
     from,
     to,
+    {
+      ...(year ? { year } : {}),
+      ...(previous ? { previous } : {}),
+      ...(ending ? { ending } : {}),
+      today: todayInJapan(),
+    },
   );
   const confirmations = await db.reviewCheck.findMany({
     where: { confirmed: true, target: { in: ["*", ...new Set(findings.map((item) => item.key))] } },
     select: { kind: true, target: true, reason: true },
   });
   const supplyIds = [
-    ...new Set(findings.filter((item) => item.kind === "supplies").map((item) => item.entryId)),
+    ...new Set(
+      findings.flatMap((item) => (item.kind === "supplies" && item.entryId ? [item.entryId] : [])),
+    ),
   ];
   const kept = supplyIds.length
     ? await db.auditLog.findMany({
@@ -316,12 +355,21 @@ export async function loadMonthlyBookChecks(
   );
   const result: MonthlyBookChecks = { open: [], confirmed: [], hidden };
   for (const finding of findings) {
+    const fiscalYear = years.find(
+      (row) => row.startDate <= finding.date && finding.date <= row.endDate,
+    );
+    const datedFinding = {
+      ...finding,
+      ...(fiscalYear ? { fiscalYear: { no: fiscalYear.no, startDate: fiscalYear.startDate } } : {}),
+    };
     const reason =
       confirmedReasons.get(JSON.stringify([finding.kind, finding.key])) ??
-      (finding.kind === "supplies" ? retainedReasons.get(finding.entryId) : null) ??
+      (finding.kind === "supplies" && finding.entryId
+        ? retainedReasons.get(finding.entryId)
+        : null) ??
       null;
-    if (reason !== null) result.confirmed.push({ ...finding, reason });
-    else if (!hidden.includes(finding.kind)) result.open.push({ ...finding, reason });
+    if (reason !== null) result.confirmed.push({ ...datedFinding, reason });
+    else if (!hidden.includes(finding.kind)) result.open.push({ ...datedFinding, reason });
   }
   return result;
 }
