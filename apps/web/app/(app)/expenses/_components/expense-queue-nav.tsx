@@ -15,10 +15,12 @@ export function ExpenseQueueNav({
   filters,
   counts,
   plannedTotal,
+  contractCount,
 }: {
   filters: ExpenseQueueFilters;
   counts: ExpenseQueueCounts;
   plannedTotal: bigint;
+  contractCount: number | null;
 }) {
   const countFor = (key: (typeof EXPENSE_QUEUES)[number]["key"]): number =>
     key === "missing-evidence" ? counts.missingEvidence : counts[key];
@@ -51,6 +53,15 @@ export function ExpenseQueueNav({
           </Link>
         );
       })}
+      {contractCount === null ? null : (
+        <Link
+          href="/payables/contracts"
+          className="col-span-full mt-2 flex min-h-10 items-center justify-between gap-2 border-t border-border px-3 pt-2 text-sm font-semibold text-muted hover:text-text"
+        >
+          <span>業務委託の契約</span>
+          <span className="num text-xs">{contractCount}</span>
+        </Link>
+      )}
     </nav>
   );
 }

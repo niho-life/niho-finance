@@ -1002,6 +1002,7 @@ export {
   saveExpenseItem,
 } from "./expense-items";
 
+export * from "./service-contracts";
 export {
   getDefaultExpenseApprover,
   resolveExpenseApprover,

@@ -597,6 +597,7 @@ model Partner {
   isActive                     Boolean                   @default(true) @map("is_active")
   /// 個人 (true) / 法人 (false) / 未確認 (null): 報酬の支払調書 (22-payroll §12.2) は個人だけ
   isIndividual                 Boolean?                  @map("is_individual")
+  isSpecifiedContractor        Boolean?                  @map("is_specified_contractor")
   createdAt                    DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                    DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -616,6 +617,7 @@ model Partner {
   mergedInto       Partner?            @relation("PartnerAliases", fields: [mergedIntoId], references: [id], onDelete: Restrict)
   aliases          Partner[]           @relation("PartnerAliases")
   bankAccount      PartnerBankAccount?
+  serviceContracts ServiceContract[]
 
   @@index([mergedIntoId])
   @@map("partner")
@@ -630,6 +632,82 @@ model PartnerBankAccount {
   partner Partner @relation(fields: [partnerId], references: [id])
 
   @@map("partner_bank_account")
+}
+
+model ServiceContract {
+  id                  String    @id
+  partnerId           String    @map("partner_id")
+  contractDocumentId  String    @map("contract_document_id")
+  renewedFromId       String?   @map("renewed_from_id")
+  work                String
+  agreedOn            DateTime  @map("agreed_on") @db.Date
+  startsOn            DateTime  @map("starts_on") @db.Date
+  endsOn              DateTime  @map("ends_on") @db.Date
+  continuousFrom      DateTime  @map("continuous_from") @db.Date
+  terminationOn       DateTime? @map("termination_on") @db.Date
+  renewal             String    @default("undecided")
+  compensationKind    String    @map("compensation_kind")
+  rate                BigInt
+  receiptDay          Int       @map("receipt_day")
+  receiptPlace        String?   @map("receipt_place")
+  inspectionRequired  Boolean   @map("inspection_required")
+  inspectionCondition String?   @map("inspection_condition")
+  closingDay          Int       @map("closing_day")
+  dueMonths           Int       @map("due_months")
+  dueDay              Int       @map("due_day")
+  feeKind             String    @map("fee_kind")
+  subject             Boolean
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner          Partner               @relation(fields: [partnerId], references: [id])
+  contractDocument Document              @relation("ServiceContractEvidence", fields: [contractDocumentId], references: [id])
+  renewedFrom      ServiceContract?      @relation("ServiceContractRenewal", fields: [renewedFromId], references: [id], onDelete: Restrict)
+  renewedAs        ServiceContract[]     @relation("ServiceContractRenewal")
+  notices          ContractNotice[]
+  installments     ContractInstallment[]
+
+  @@index([partnerId])
+  @@map("service_contract")
+}
+
+model ContractNotice {
+  id         String    @id
+  contractId String    @map("contract_id")
+  documentId String?   @map("document_id")
+  kind       String
+  recordedOn DateTime  @map("recorded_on") @db.Date
+  endOn      DateTime? @map("end_on") @db.Date
+  method     String?
+  reason     String?
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  contract ServiceContract @relation(fields: [contractId], references: [id])
+  document Document?       @relation("ServiceContractNoticeEvidence", fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([contractId, kind])
+  @@map("contract_notice")
+}
+
+model ContractInstallment {
+  id                String    @id
+  contractId        String    @map("contract_id")
+  monthlyKey        String?   @map("monthly_key")
+  plannedOn         DateTime  @map("planned_on") @db.Date
+  dueOn             DateTime  @map("due_on") @db.Date
+  plannedAmount     BigInt    @map("planned_amount")
+  receivedOn        DateTime? @map("received_on") @db.Date
+  actualAmount      BigInt?   @map("actual_amount")
+  minutes           Int?
+  payableDocumentId String?   @unique @map("payable_document_id")
+
+  contract        ServiceContract @relation(fields: [contractId], references: [id])
+  payableDocument Document?       @relation("ServiceContractPayable", fields: [payableDocumentId], references: [id], onDelete: Restrict)
+
+  @@unique([contractId, monthlyKey])
+  @@index([dueOn])
+  @@map("contract_installment")
 }
 
 model MemoTag {
@@ -1191,7 +1269,10 @@ model Document {
   emailAttachments  DocumentEmailAttachment[]
 
   /// Readings of this document (20-reader §9)
-  apiUsages ExternalApiUsage[]
+  apiUsages           ExternalApiUsage[]
+  serviceContracts    ServiceContract[]    @relation("ServiceContractEvidence")
+  contractNotices     ContractNotice[]     @relation("ServiceContractNoticeEvidence")
+  contractInstallment ContractInstallment? @relation("ServiceContractPayable")
 
   @@index([txnDate, amount, partnerId])
   @@index([sha256])

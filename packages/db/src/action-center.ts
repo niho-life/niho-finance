@@ -7,6 +7,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
+import { listServiceContractActions, serviceContractCalendarHref } from "./service-contracts";
 import { DEADLINE_WINDOW_DAYS, feeCalendarVisible, isPayrollCalendarItem } from "./calendar";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { expenseEvidenceDetails } from "./document-expenses";
@@ -217,6 +218,7 @@ export async function loadActionCenter(
     recurringInvoices,
     recurringEntries,
     dueOriginals,
+    contractActions,
   ] = await Promise.all([
     db.walletTransaction.findMany({
       where: PENDING_STATEMENT_WORK_WHERE,
@@ -336,6 +338,7 @@ export async function loadActionCenter(
         document: { select: { txnDate: true, originalName: true } },
       },
     }),
+    listServiceContractActions(db, today),
   ]);
   const waitingLines = new Map<string, typeof waits>();
   for (const row of waits) {
@@ -773,7 +776,11 @@ export async function loadActionCenter(
       href: `/expenses?tab=claims#claimant-${claim.claimant.id}`,
     });
   }
+  items.push(...contractActions);
+  const actionableContracts = new Set(contractActions.map((item) => item.href));
   for (const item of deadlines) {
+    const contractHref = serviceContractCalendarHref(item.ruleKey);
+    if (contractHref && actionableContracts.has(contractHref.split("#")[0]!)) continue;
     const dueDate = fromDbDate(item.dueDate);
     const payroll = isPayrollCalendarItem(item);
     items.push({
@@ -785,8 +792,10 @@ export async function loadActionCenter(
       title: item.title,
       detail: item.note,
       status: "未完了",
-      label: payroll ? "給与を開く" : "完了にする",
-      ...(payroll ? { href: "/payroll" } : { calendarId: item.id, href: "/closing?tab=deadlines" }),
+      label: payroll ? "給与を開く" : contractHref ? "契約を開く" : "完了にする",
+      ...(payroll || contractHref
+        ? { href: contractHref ?? "/payroll" }
+        : { calendarId: item.id, href: "/closing?tab=deadlines" }),
     });
   }
   for (const wallet of wallets) {
