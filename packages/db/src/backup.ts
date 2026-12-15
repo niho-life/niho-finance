@@ -109,6 +109,7 @@ export const BACKUP_TABLES = [
   // A receipt points at its invoice and at the stored PDF (document), so it comes after both.
   { table: "receipt", model: "Receipt" },
   { table: "receipt_delivery", model: "ReceiptDelivery" },
+  { table: "document_mail_attachment", model: "DocumentMailAttachment" },
   { table: "document_link", model: "DocumentLink" },
   { table: "fixed_asset", model: "FixedAsset" },
   { table: "recurring_item", model: "RecurringItem" },

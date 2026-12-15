@@ -30,6 +30,7 @@ import type { FiscalYear, Invoice, Prisma, Receipt } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules } from "./entries";
+import { listDocumentPresets } from "./document-presets";
 import { linkDocument } from "./documents";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -81,6 +82,7 @@ export interface ReceiptView {
   amount: Money;
   /** 但し書き */
   proviso: string;
+  note: string | null;
   /** 宛名 as copied (the screens and the PDF add 「様」). */
   recipientName: string;
   /** The stored copy of the issued PDF (証憑); `null` until it is saved. */
@@ -102,6 +104,7 @@ function toView(row: Receipt): ReceiptView {
     receivedOn: fromDbDate(row.receivedOn),
     amount: row.amount,
     proviso: row.proviso,
+    note: row.note,
     recipientName: readRecipientSnapshot(row.recipientSnapshot)?.name ?? "",
     pdfDocumentId: row.pdfDocumentId,
     issuedAt: row.issuedAt,
@@ -177,6 +180,7 @@ const salePartnerSelect = {
   contactName: true,
   recipientHonorific: true,
   email: true,
+  invoiceCc: true,
   isActive: true,
 } satisfies Prisma.PartnerSelect;
 
@@ -406,6 +410,7 @@ export async function issueSaleReceipt(
         receivedOn: toDbDate(sale.receivedOn),
         amount: sale.amount,
         proviso: data.proviso ?? defaultReceiptProviso(sale.description),
+        note: data.note === undefined ? (await listDocumentPresets(tx)).receipt?.note : data.note,
         recipientSnapshot: json(recipient),
         issuerSnapshot: json(issuer),
         subtotalByRate: json(
@@ -638,6 +643,7 @@ export async function issueReceipt(
     const issuer: InvoiceIssuerSnapshot = {
       ...invoiceIssuer,
       sealImage: settings.issuer?.sealImage,
+      logoImage: settings.issuer?.logoImage,
     };
 
     await lockNumbering(tx);
@@ -657,6 +663,7 @@ export async function issueReceipt(
           receivedOn: toDbDate(receivedOn),
           amount: invoice.total,
           proviso: data.proviso ?? defaultReceiptProviso(invoice.title),
+          note: data.note === undefined ? (await listDocumentPresets(tx)).receipt?.note : data.note,
           recipientSnapshot: json({
             ...invoiceRecipient,
             contactName:

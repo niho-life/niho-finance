@@ -6,6 +6,8 @@ import {
   loadInvoiceFormOptions,
   loadInvoiceHistory,
   listOrderPayments,
+  listDocumentPresets,
+  listDocumentMailAttachments,
   todayInJapan,
   type InvoiceDetail,
   type InvoiceRef,
@@ -27,6 +29,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { invoicePdfFileNames, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { MailAttachments } from "../_components/mail-attachments";
 import { InvoiceDocument } from "../_components/invoice-document";
 import { InvoiceIssueReview } from "../_components/invoice-issue-review";
 import { InvoiceHistory } from "../_components/invoice-history";
@@ -345,6 +348,16 @@ export default async function InvoiceDetailPage({
     };
   }
 
+  const [presets, attachments] = await Promise.all([
+    listDocumentPresets(prisma),
+    listDocumentMailAttachments(prisma, { invoiceId: id }),
+  ]);
+  const preset = presets[detail.docType];
+  const attachmentFiles = attachments.map(({ id, filename, document }) => ({
+    id,
+    filename,
+    byteSize: document.byteSize,
+  }));
   const remind =
     detail.status === "sent" && detail.overdue && detail.balance !== null && detail.balance > 0n;
   const unresolved =
@@ -383,8 +396,9 @@ export default async function InvoiceDetailPage({
       detail.status === "draft" || detail.status === "void"
         ? null
         : {
-            ...(remind ? buildInvoiceReminderDraft(detail) : buildInvoiceMailDraft(detail)),
+            ...(remind ? buildInvoiceReminderDraft(detail) : buildInvoiceMailDraft(detail, preset)),
             attachmentName: invoicePdfFileNames(detail).utf8FileName,
+            attachments: attachmentFiles,
           },
   };
 
@@ -408,6 +422,7 @@ export default async function InvoiceDetailPage({
           recipientName: receipts.defaults.recipientName,
           recipientContactName: receipts.defaults.recipientContactName,
           stampHelp: receipts.defaults.stampHelp,
+          note: presets.receipt?.note ?? "",
         },
       }
     : null;
@@ -537,6 +552,11 @@ export default async function InvoiceDetailPage({
         </section>
       ) : null}
       <RelatedDocuments detail={detail} list={listQuery} />
+      <MailAttachments
+        target={{ invoiceId: id }}
+        files={attachmentFiles}
+        editable={detail.status !== "void" && !unresolved}
+      />
       {receipts?.current ? (
         <p className="mb-4 text-sm">
           <Link
@@ -554,7 +574,8 @@ export default async function InvoiceDetailPage({
             invoiceId={detail.id}
             token={reviewToken}
             allowed={actions.canIssue}
-            defaults={buildInvoiceMailDraft(detail)}
+            defaults={buildInvoiceMailDraft(detail, preset)}
+            attachments={attachmentFiles}
           >
             <p className="mb-2 text-sm">
               {detail.plannedNumber ? `予定番号 ${detail.plannedNumber} · ` : ""}

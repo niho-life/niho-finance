@@ -109,6 +109,14 @@ function ContactFields({ id, data }: { id: string; data: Directory }) {
               defaultValue={data.address ?? ""}
             />
           </Field>
+          <Field label="書類送付の既定 CC" help="カンマ・空白区切りで 5 件まで">
+            <input
+              name="invoiceCc"
+              className="control w-full"
+              maxLength={1280}
+              defaultValue={data.invoiceCc.join(", ")}
+            />
+          </Field>
           <Field label="メール" help="請求書の送付先になります">
             <input
               type="email"

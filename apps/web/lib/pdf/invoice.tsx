@@ -44,7 +44,12 @@ export type InvoicePdfData = Pick<
   | "hasReducedRate"
   | "total"
   | "voidReason"
-> & { supplierDetails?: InvoiceDetail["supplierDetails"] };
+> & {
+  supplierDetails?: InvoiceDetail["supplierDetails"];
+  deliveryDate?: CalendarDate | null;
+  deliveryDeadline?: CalendarDate | null;
+  deliveryPlace?: string | null;
+};
 
 /** Keep internal fields such as `internalMemo` out of every customer-facing PDF payload. */
 export function toInvoicePdfData(detail: InvoiceDetail): InvoicePdfData {
@@ -59,6 +64,9 @@ export function toInvoicePdfData(detail: InvoiceDetail): InvoicePdfData {
     note: detail.note,
     paymentMethod: detail.paymentMethod,
     supplierDetails: detail.supplierDetails,
+    deliveryDate: detail.deliveryDate,
+    deliveryDeadline: detail.deliveryDeadline,
+    deliveryPlace: detail.deliveryPlace,
     issuer: detail.issuer,
     recipient: detail.recipient,
     qualified: detail.qualified,
@@ -129,6 +137,22 @@ export function PdfAddressee({
         </Text>
       ) : null}
     </>
+  );
+}
+
+export function PdfIssuerLogo({ source }: { source: string }) {
+  return (
+    <Image
+      src={source}
+      style={{
+        width: "30mm",
+        height: "15mm",
+        marginBottom: 6,
+        objectFit: "contain",
+        objectPosition: "left center",
+        alignSelf: "flex-start",
+      }}
+    />
   );
 }
 
@@ -311,6 +335,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
     >
       <Page size="A4" style={pdfStyles.page} wrap>
         <StateNotice invoice={invoice} />
+        {invoice.issuer.logoImage ? <PdfIssuerLogo source={invoice.issuer.logoImage} /> : null}
         <Text style={[pdfStyles.title, { fontSize: 18, letterSpacing: 6, marginBottom: 14 }]}>
           {typeLabel}
         </Text>
@@ -455,6 +480,17 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
 
         {invoice.docType === "invoice" && issuer.bankAccount ? (
           <BankAccount account={issuer.bankAccount} />
+        ) : null}
+        {invoice.docType === "delivery" && invoice.deliveryDate ? (
+          <Small>納品日 {japaneseDate(invoice.deliveryDate)}</Small>
+        ) : null}
+        {invoice.docType === "quote" && (invoice.deliveryDeadline || invoice.deliveryPlace) ? (
+          <View>
+            {invoice.deliveryDeadline ? (
+              <Text>納品期限 {japaneseDate(invoice.deliveryDeadline)}</Text>
+            ) : null}
+            {invoice.deliveryPlace ? <Text>納品場所 {invoice.deliveryPlace}</Text> : null}
+          </View>
         ) : null}
         {invoice.supplierDetails?.kind === "order" ? (
           <View style={{ marginTop: 10 }}>

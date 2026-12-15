@@ -64,6 +64,7 @@ export async function savePartnerContactAction(id: string, form: FormData) {
       {
         legalName: text(form, "legalName"),
         contactName: text(form, "contactName"),
+        invoiceCc: text(form, "invoiceCc"),
         address: text(form, "address"),
         email: text(form, "email"),
         recipientHonorific: text(

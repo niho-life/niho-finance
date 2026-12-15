@@ -1,3 +1,10 @@
+export {
+  documentPresetTypes,
+  listDocumentPresets,
+  saveDocumentPreset,
+  type DocumentPresetType,
+} from "./document-presets";
+
 export { appendAuditLog, toAuditJson, type AuditEntry, type Db } from "./audit";
 export {
   evidenceRetention,
@@ -293,6 +300,7 @@ export {
   updateInvoiceBuildingName,
   updateInvoiceDraft,
   updateInvoiceSeal,
+  updateInvoiceLogo,
   updateInvoiceSettings,
   voidInvoice,
   type DepositCandidate,
@@ -1107,3 +1115,13 @@ export {
   loadConsumptionTaxAssessments,
   saveFiscalYearInvoiceRegistration,
 } from "./consumption-tax-assessment";
+
+export {
+  addDocumentMailAttachment,
+  listDocumentMailAttachments,
+  matchDocumentMailAttachments,
+  removeDocumentMailAttachment,
+  DOCUMENT_MAIL_FILE_COUNT,
+  DOCUMENT_MAIL_MAX_BYTES,
+  type DocumentMailTarget,
+} from "./document-mail-attachments";

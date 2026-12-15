@@ -10,7 +10,7 @@ import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { issueSaleReceiptAction } from "../../../invoices/actions";
 import { receiptDetailHref } from "../../receipt-links";
 
-const fields = new Set(["recipientName", "issueDate", "proviso"]);
+const fields = new Set(["recipientName", "issueDate", "proviso", "note"]);
 
 export function SaleReceiptForm({
   entry,
@@ -19,6 +19,7 @@ export function SaleReceiptForm({
   receivedOn,
   recipient,
   proviso,
+  note,
 }: {
   entry: string;
   list: string;
@@ -26,6 +27,7 @@ export function SaleReceiptForm({
   receivedOn: string;
   recipient: string | null;
   proviso: string;
+  note: string;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -89,6 +91,9 @@ export function SaleReceiptForm({
           maxLength={RECEIPT_PROVISO_MAX}
           rows={2}
         />
+      </FormField>
+      <FormField label="備考" htmlFor="note" error={error?.fieldErrors.note}>
+        <Textarea id="note" name="note" defaultValue={note} maxLength={1000} rows={2} />
       </FormField>
       <div>
         <Button type="submit" variant="primary" disabled={pending}>

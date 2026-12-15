@@ -95,6 +95,7 @@ export async function sendMail(message: MailMessage, settings?: MailEnv): Promis
     if (env.NIHO_FINANCE_MAIL === "log") {
       logEvent("INFO", "mail.logged", {
         to,
+        ...(message.cc?.length ? { cc: message.cc } : {}),
         subject,
         bytes: Buffer.byteLength(message.text, "utf8"),
         attachments: attachments.map((attachment) => ({
@@ -111,6 +112,7 @@ export async function sendMail(message: MailMessage, settings?: MailEnv): Promis
     const messageId = await sendSmtp(config.settings, {
       from: config.from,
       to,
+      ...(message.cc?.length ? { cc: message.cc } : {}),
       subject,
       text: message.text,
       attachments,

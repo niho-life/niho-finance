@@ -6,10 +6,13 @@ const MAX_SIDE = 2048;
 const OUTPUT_SIDE = 240;
 
 /** Decode and re-encode the uploaded PNG so only the print image reaches the database. */
-export async function normalizeInvoiceSeal(file: FormDataEntryValue | null): Promise<Buffer> {
+export async function normalizeInvoiceSeal(
+  file: FormDataEntryValue | null,
+  label = "電子印鑑",
+): Promise<Buffer> {
   const field = "sealImage";
   if (!(file instanceof File) || file.size === 0) {
-    throw new SettingsError("電子印鑑の画像を選んでください", { field });
+    throw new SettingsError(`${label}の画像を選んでください`, { field });
   }
   if (file.size > MAX_BYTES) {
     throw new SettingsError("256 KB 以下の画像を選んでください", { field });
