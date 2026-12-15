@@ -11,18 +11,25 @@ interface PayrollSettingsValues {
   proration: ProrationMode;
   weekdays: number[];
   retiredPaperOnly: boolean;
+  residentTaxSpecialDue: boolean | null;
 }
 
 const INITIAL_SETTINGS: PayrollSettingsValues = {
   proration: "calendar",
   weekdays: [1, 2, 3, 4, 5],
   retiredPaperOnly: false,
+  residentTaxSpecialDue: null,
 };
 
 export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues> {
   const row = await db.payrollSettings.findUnique({ where: { id: 1 } });
   return row
-    ? { proration: row.proration, weekdays: row.weekdays, retiredPaperOnly: row.retiredPaperOnly }
+    ? {
+        proration: row.proration,
+        weekdays: row.weekdays,
+        retiredPaperOnly: row.retiredPaperOnly,
+        residentTaxSpecialDue: row.residentTaxSpecialDue,
+      }
     : INITIAL_SETTINGS;
 }
 
@@ -37,6 +44,7 @@ export async function listPayrollAllowances(db: Db, includeInactive = false) {
 const settingsSchema = z.object({
   proration: z.enum(PRORATION_MODES),
   retiredPaperOnly: z.boolean().optional(),
+  residentTaxSpecialDue: z.boolean().optional(),
   weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
 });
 
@@ -67,6 +75,7 @@ const allowanceSchema = z.object({
   name: requiredText("項目名", 60),
   kind: z.enum(["payment", "deduction"]),
   fixed: z.boolean(),
+  attendanceTreatment: z.enum(["none", "basis", "fixed_overtime"]).optional(),
   taxable: z.boolean(),
   socialInsurance: z.boolean(),
   employmentInsurance: z.boolean(),
@@ -83,6 +92,13 @@ const allowanceSchema = z.object({
 
 export async function savePayrollAllowance(db: Db, input: unknown, { actor }: ActorOptions) {
   const { id, employeeAllowances, ...data } = allowanceSchema.parse(input);
+  if (
+    data.attendanceTreatment &&
+    data.attendanceTreatment !== "none" &&
+    (!data.fixed || data.kind !== "payment")
+  ) {
+    throw new SettingsError("割増の基礎と固定残業代は固定の支給項目で設定してください");
+  }
   if (new Set(employeeAllowances.map((row) => row.employeeId)).size !== employeeAllowances.length) {
     throw new SettingsError("同じ従業員に複数の既定額が入力されています");
   }

@@ -78,6 +78,7 @@ export interface PayrollBreakdown {
   fixedRemuneration: Money;
   proration: Proration;
   allowances: AllowanceAmount[];
+  attendanceNotes?: string[];
 }
 
 export function payrollBreakdown(
