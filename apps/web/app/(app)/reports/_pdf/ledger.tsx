@@ -60,7 +60,8 @@ export function LedgerPdf({
                 row.lineDescription
                   ? `${row.description}（${row.lineDescription}）`
                   : row.description,
-                row.stateLabel ?? "",
+                row.bookOnlyNote,
+                row.stateLabel,
               ]
                 .filter(Boolean)
                 .join(" ")}
