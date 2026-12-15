@@ -5,6 +5,9 @@
  */
 import {
   addDays,
+  auditOperationOf,
+  visibleAuditAction,
+  visibleAuditTarget,
   AUDIT_ENTITY_LABELS,
   displayDate,
   DOCUMENT_KIND_LABELS,
@@ -13,7 +16,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import type { Prisma } from "./prisma";
-import type { Db } from "./audit";
+import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { ruleDisplayName } from "./rule-json";
 import { invoiceAuditName } from "./invoices";
@@ -55,7 +58,7 @@ function startOfJapanDay(date: CalendarDate): Date {
   return new Date(`${date}T00:00:00+09:00`);
 }
 
-function auditWhere(filters: AuditLogFilters): Prisma.AuditLogWhereInput {
+async function auditWhere(db: Db, filters: AuditLogFilters): Promise<Prisma.AuditLogWhereInput> {
   const and: Prisma.AuditLogWhereInput[] = [];
   if (filters.entity === "setup") {
     // The setup's choices are recorded on the company row with `setup.*` actions.
@@ -65,6 +68,47 @@ function auditWhere(filters: AuditLogFilters): Prisma.AuditLogWhereInput {
   }
   if (filters.from) and.push({ at: { gte: startOfJapanDay(filters.from) } });
   if (filters.to) and.push({ at: { lt: startOfJapanDay(addDays(filters.to, 1)) } });
+  if (filters.actor) and.push({ actor: filters.actor });
+  if (filters.operation || filters.q) {
+    const actions = await db.auditLog.groupBy({ by: ["action"] });
+    if (filters.operation) {
+      and.push({
+        action: {
+          in: actions
+            .filter(({ action }) => auditOperationOf(action) === filters.operation)
+            .map(({ action }) => action),
+        },
+      });
+    }
+    if (filters.q) {
+      const keyword = filters.q.toLocaleLowerCase("ja-JP");
+      const matches = await db.$queryRaw<{ id: string }[]>`
+        SELECT id FROM audit_log
+        WHERE strpos(lower(concat_ws(' ', actor, reason, before::text, after::text)), lower(${filters.q})) > 0
+      `;
+      and.push({
+        OR: [
+          { id: { in: matches.map(({ id }) => id) } },
+          {
+            action: {
+              in: actions
+                .filter(({ action }) =>
+                  visibleAuditAction(action).toLocaleLowerCase("ja-JP").includes(keyword),
+                )
+                .map(({ action }) => action),
+            },
+          },
+          {
+            entity: {
+              in: Object.keys(AUDIT_ENTITY_LABELS).filter((entity) =>
+                visibleAuditTarget(entity, null).toLocaleLowerCase("ja-JP").includes(keyword),
+              ),
+            },
+          },
+        ],
+      });
+    }
+  }
   return { AND: and };
 }
 
@@ -278,7 +322,7 @@ export async function listAuditLog(
   options: { pageSize?: number } = {},
 ): Promise<AuditLogPage> {
   const pageSize = options.pageSize ?? AUDIT_PAGE_SIZE;
-  const where = auditWhere(filters);
+  const where = await auditWhere(db, filters);
   const total = await db.auditLog.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, Math.trunc(page)), pageCount);
@@ -288,36 +332,47 @@ export async function listAuditLog(
     skip: (current - 1) * pageSize,
     take: pageSize,
   });
+  return { rows: await toAuditRows(db, rows), total, page: current, pageSize, pageCount };
+}
+
+async function toAuditRows(
+  db: Db,
+  rows: readonly Prisma.AuditLogGetPayload<object>[],
+): Promise<AuditLogRow[]> {
   const targets = await describeAuditTargets(db, rows);
-  return {
-    rows: rows.map((row) => {
-      const target = row.entityId ? (targets.get(key(row.entity, row.entityId)) ?? null) : null;
-      // Rows about a kind of target as a whole: 標準データ, and 索引簿の書き出し (証憑, no id).
-      const standard =
-        row.entity === "standard_data"
-          ? AUDIT_ENTITY_LABELS.standard_data
-          : row.entity === "document" && row.entityId === null
-            ? AUDIT_ENTITY_LABELS.document
-            : null;
-      return {
-        id: row.id,
-        at: row.at,
-        actor: row.actor,
-        action: row.action,
-        entity: row.entity,
-        entityId: row.entityId,
-        target: target ?? standard,
-        journalEntryId: row.entity === "journal_entry" ? row.entityId : null,
-        before: row.before,
-        after: row.after,
-        reason: row.reason,
-      };
-    }),
-    total,
-    page: current,
-    pageSize,
-    pageCount,
-  };
+  return rows.map((row) => ({
+    ...row,
+    target: row.entityId
+      ? (targets.get(key(row.entity, row.entityId)) ?? null)
+      : row.entity === "standard_data" || row.entity === "document"
+        ? AUDIT_ENTITY_LABELS[row.entity]
+        : null,
+    journalEntryId: row.entity === "journal_entry" ? row.entityId : null,
+  }));
+}
+
+export async function listAuditActors(db: Db): Promise<string[]> {
+  const rows = await db.auditLog.groupBy({ by: ["actor"], orderBy: { actor: "asc" } });
+  return rows.map(({ actor }) => actor);
+}
+
+export async function exportAuditLog(
+  db: Db,
+  filters: AuditLogFilters,
+  actor: string,
+): Promise<AuditLogRow[]> {
+  const rows = await db.auditLog.findMany({
+    where: await auditWhere(db, filters),
+    orderBy: [{ at: "desc" }, { id: "desc" }],
+  });
+  const visible = await toAuditRows(db, rows);
+  await appendAuditLog(db, {
+    actor,
+    action: "audit_log.export",
+    entity: "export",
+    after: { count: visible.length, filters },
+  });
+  return visible;
 }
 
 /** Rows of the audit log (the settings index shows it). */
