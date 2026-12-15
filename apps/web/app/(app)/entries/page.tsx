@@ -13,6 +13,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { EntriesFilter, type PeriodPresets } from "./_components/entries-filter";
 import { EntriesTable } from "./_components/entries-table";
@@ -47,9 +48,12 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
   const query = { ...filters, ...period };
   const result = await listJournalEntries(prisma, query, filters.page);
   const options = await loadEntryFormOptions(prisma, {
-    includeIds: [filters.account, filters.partner, filters.segment, filters.tag].flatMap((id) =>
-      id ? [id] : [],
-    ),
+    includeIds: [
+      ...[filters.account, filters.partner, filters.segment, filters.tag].flatMap((id) =>
+        id ? [id] : [],
+      ),
+      ...result.rows.flatMap((row) => row.accountIds),
+    ],
   });
   // Anything but the default view (今期, 登録済み) counts as narrowed, dates included: an empty
   // narrowed list says 「条件に合う取引がありません」, not that there are no entries at all.
@@ -63,6 +67,24 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
     filters.status !== "posted",
   );
   const listQuery = entriesQuery({ ...query, page: result.page });
+  const user = await currentUser();
+  const role = user.state === "unregistered" ? null : user.role;
+  const bulkOptions =
+    role === "owner" || role === "accountant"
+      ? {
+          account: options.accounts.map(({ id, code, name, isActive }) => ({
+            id,
+            label: `${code} ${name}`,
+            isActive,
+          })),
+          segment: options.segments.map(({ id, name, isActive }) => ({
+            id,
+            label: name,
+            isActive,
+          })),
+          tag: options.memoTags.map(({ id, name, isActive }) => ({ id, label: name, isActive })),
+        }
+      : null;
 
   return (
     <>
@@ -109,7 +131,12 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
         )
       ) : (
         <>
-          <EntriesTable rows={result.rows} listQuery={listQuery} />
+          <EntriesTable
+            key={listQuery}
+            rows={result.rows}
+            listQuery={listQuery}
+            bulkOptions={bulkOptions}
+          />
           <Pagination
             page={result.page}
             pageCount={result.pageCount}

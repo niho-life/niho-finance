@@ -755,6 +755,7 @@ export const voucherLineSchema = z.object({
   segmentId: optionalIdField("セグメント"),
   partnerId: optionalIdField("取引先"),
   description: optionalText("摘要", 200),
+  memoTagIds: memoTagIdsField,
 });
 export type VoucherLineFormInput = z.input<typeof voucherLineSchema>;
 
@@ -777,6 +778,7 @@ function voucherSchema<const K extends readonly [string, ...string[]]>(kinds: K)
 export const voucherEntrySchema = voucherSchema(VOUCHER_KINDS);
 export type VoucherEntryFormInput = z.input<typeof voucherEntrySchema>;
 export type ParsedVoucherEntry = z.output<typeof voucherEntrySchema>;
+export const copiedVoucherSchema = voucherSchema(["normal", "adjusting", "transfer"]);
 
 /** 取消 (11 §1, §5): the reason is stored on the entry and in the audit log. */
 export const voidEntrySchema = z.object({ reason: requiredText("理由", 500) });

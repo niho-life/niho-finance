@@ -15,7 +15,7 @@ export function SegmentsPdf({
   const width = Math.min(80, Math.floor(400 / count));
   return (
     <ReportDocument
-      title="セグメント損益"
+      title={report.allocation ? `セグメント損益（${report.allocation.label}）` : "セグメント損益"}
       company={header.company}
       periodLabel={header.periodLabel}
       subtitle={header.subtitle}
@@ -44,6 +44,9 @@ export function SegmentsPdf({
               {row.values.map((value, i) => (
                 <PdfCell key={i} width={width} align="right" bold={i === count - 1}>
                   {amountText(value)}
+                  {row.key === "cost:common" && report.allocation?.ratios[i]
+                    ? `\n${report.allocation.ratios[i]}`
+                    : ""}
                 </PdfCell>
               ))}
             </PdfRow>
