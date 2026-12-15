@@ -1,12 +1,28 @@
 import type { JournalEntryDetail } from "@niho-finance/db";
-import { formatYen, type CalendarDate, type EntryKind } from "@niho-finance/ledger";
+import {
+  formatYen,
+  type CalendarDate,
+  type EntryKind,
+  type JournalLineInput,
+} from "@niho-finance/ledger";
 import type { VoucherDraft } from "./voucher-form";
 
-export function voucherDraft(detail: JournalEntryDetail, kind: EntryKind, entryDate: CalendarDate) {
-  const includeIds = detail.lines.flatMap((line) =>
+export function voucherDraft(
+  detail: JournalEntryDetail,
+  kind: EntryKind,
+  entryDate: CalendarDate,
+  copiedLines?: readonly JournalLineInput[],
+) {
+  const lines =
+    copiedLines ??
+    detail.lines.map((line) => ({
+      ...line,
+      memoTagIds: line.memoTags.map((tag) => tag.id),
+    }));
+  const includeIds = lines.flatMap((line) =>
     [line.accountId, line.taxCategoryCode, line.subAccountId, line.segmentId, line.partnerId]
-      .filter((value): value is string => value !== null)
-      .concat(line.memoTags.map((tag) => tag.id)),
+      .filter((value): value is string => typeof value === "string")
+      .concat(line.memoTagIds ?? []),
   );
   const memoTagIds = (detail.lines[0]?.memoTags ?? [])
     .map((tag) => tag.id)
@@ -17,8 +33,8 @@ export function voucherDraft(detail: JournalEntryDetail, kind: EntryKind, entryD
     description: detail.description,
     partnerId: "",
     memoTagIds,
-    lines: detail.lines.map((line) => ({
-      key: `line-${line.lineNo}`,
+    lines: lines.map((line, index) => ({
+      key: `line-${index + 1}`,
       side: line.side,
       accountId: line.accountId,
       subAccountId: line.subAccountId ?? "",
@@ -27,13 +43,13 @@ export function voucherDraft(detail: JournalEntryDetail, kind: EntryKind, entryD
       segmentId: line.segmentId ?? "",
       partnerId: line.partnerId ?? "",
       description: line.description ?? "",
-      memoTagIds: line.memoTags.map((tag) => tag.id).filter((id) => !memoTagIds.includes(id)),
+      memoTagIds: (line.memoTagIds ?? []).filter((id) => !memoTagIds.includes(id)),
       edited: { taxCategoryCode: false, segmentId: false },
     })),
   };
   const original = {
     accountingMethod: detail.fiscalYear.accountingMethod,
-    rows: detail.lines.map((line) => ({
+    rows: lines.map((line) => ({
       side: line.side,
       accountId: line.accountId,
       subAccountId: line.subAccountId ?? "",

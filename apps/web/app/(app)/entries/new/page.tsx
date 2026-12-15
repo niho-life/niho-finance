@@ -10,6 +10,7 @@ import {
   listRecurringEntryTemplates,
   loadEntryCandidates,
   loadEntryFormOptions,
+  previewVoucherCopyTax,
   todayInJapan,
   VOUCHER_KINDS,
   type RecurringEntryTemplate,
@@ -144,7 +145,24 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     const source = await getJournalEntryDetail(prisma, id);
     if (!source || !canCopyEntry(source.kind)) notFound();
     const today = todayInJapan();
-    const { initial, original, includeIds } = voucherDraft(source, source.kind, today);
+    const preview = await previewVoucherCopyTax(
+      prisma,
+      {
+        ...source,
+        accountingMethod: source.fiscalYear.accountingMethod,
+        lines: source.lines.map((line) => ({
+          ...line,
+          memoTagIds: line.memoTags.map((tag) => tag.id),
+        })),
+      },
+      today,
+    );
+    const { initial, original, includeIds } = voucherDraft(
+      source,
+      source.kind,
+      today,
+      preview.lines,
+    );
     const options = await loadEntryFormOptions(prisma, { includeIds });
     return (
       <>
@@ -158,7 +176,10 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           today={today}
           initial={initial}
           kinds={[...new Set([...VOUCHER_KINDS, source.kind])]}
-          mode={{ kind: "new", copy: { original, entryId: source.id } }}
+          mode={{
+            kind: "new",
+            copy: { original, entryId: source.id, previewDate: today, review: preview.review },
+          }}
         />
       </>
     );
