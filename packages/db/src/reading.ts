@@ -1126,16 +1126,23 @@ export async function recordDocumentReading(
     for (const call of input.usage) {
       await recordApiUsage(tx, { ...call, documentId: document.id, actor: options.actor });
     }
+    const classificationChanged =
+      saved.kind !== document.kind || saved.evidenceDisposition !== document.evidenceDisposition;
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "document.read",
       entity: "document",
       entityId: document.id,
-      before: { kind: document.kind, disposition: document.evidenceDisposition },
+      ...(classificationChanged
+        ? {
+            before: { kind: document.kind, disposition: document.evidenceDisposition },
+          }
+        : {}),
       after: {
         ...readingAuditSummary(extraction),
-        kind: saved.kind,
-        disposition: saved.evidenceDisposition,
+        ...(classificationChanged
+          ? { kind: saved.kind, disposition: saved.evidenceDisposition }
+          : {}),
       },
     });
     return resultOf(extraction);

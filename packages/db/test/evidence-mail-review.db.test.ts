@@ -189,7 +189,11 @@ describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () =>
   it("links reminders by older document number and keeps different issuers, conflicts and guesses separate", () =>
     fixture(async (tx) => {
       const old = await document(tx);
-      await record(tx, old, { ...invoice, documentNumber: "Ｎ－０１２" });
+      await record(tx, old, {
+        ...invoice,
+        transactionDate: "2026-11-30",
+        documentNumber: "Ｎ－０１２",
+      });
       const latest = await document(tx);
       await record(tx, latest, {
         ...invoice,
@@ -298,6 +302,12 @@ describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () =>
       ).toHaveLength(1);
       expect(work.find(({ documentId }) => documentId === notice)?.label).toBe("原本を確認");
       const other = ids.find(({ expected }) => expected === "other_recipient")!.id;
+      expect(
+        await tx.auditLog.findFirst({ where: { entityId: other, action: "document.read" } }),
+      ).toMatchObject({
+        before: { kind: "other", disposition: null },
+        after: { kind: "invoice_in", disposition: "other_recipient" },
+      });
       await expect(lockAvailableEvidence(tx, other)).rejects.toThrow("宛名が会社ではありません");
       await setExpenseEvidenceDecision(
         tx,
