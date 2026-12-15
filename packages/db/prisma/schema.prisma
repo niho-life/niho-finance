@@ -461,6 +461,8 @@ model Account {
 
   expenseItems ExpenseItem[]
 
+  paymentRequests PaymentRequest[]
+
   @@map("account")
 }
 
@@ -551,6 +553,8 @@ model Segment {
   expenseReports   ExpenseReport[]
   employeeProfiles EmployeeProfile[]
 
+  paymentRequests PaymentRequest[]
+
   @@map("segment")
 }
 
@@ -607,6 +611,8 @@ model Partner {
   aliases          Partner[]           @relation("PartnerAliases")
   bankAccount      PartnerBankAccount?
   serviceContracts ServiceContract[]
+
+  paymentRequests PaymentRequest[]
 
   @@index([mergedIntoId])
   @@map("partner")
@@ -697,6 +703,42 @@ model ContractInstallment {
   @@unique([contractId, monthlyKey])
   @@index([dueOn])
   @@map("contract_installment")
+}
+
+model PaymentRequest {
+  id                  String              @id
+  claimantId          String              @map("claimant_id")
+  approverId          String?             @map("approver_id")
+  partnerId           String?             @map("partner_id")
+  segmentId           String?             @map("segment_id")
+  accountId           String?             @map("account_id")
+  documentId          String              @map("document_id")
+  registrationEntryId String?             @map("registration_entry_id")
+  invoiceNumber       String?             @map("invoice_number")
+  invoiceDate         DateTime?           @map("invoice_date") @db.Date
+  dueDate             DateTime?           @map("due_date") @db.Date
+  taxCategoryCode     String?             @map("tax_category_code")
+  description         String              @default("")
+  amount              BigInt?
+  status              ExpenseReportStatus @default(draft)
+  submittedAt         DateTime?           @map("submitted_at") @db.Timestamptz(6)
+  history             Json
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  claimant          User          @relation("PaymentRequestClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
+  approver          User?         @relation("PaymentRequestApprover", fields: [approverId], references: [id], onDelete: Restrict)
+  partner           Partner?      @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  segment           Segment?      @relation(fields: [segmentId], references: [id], onDelete: Restrict)
+  account           Account?      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  document          Document      @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  registrationEntry JournalEntry? @relation(fields: [registrationEntryId], references: [id], onDelete: Restrict)
+
+  @@index([documentId, status])
+  @@index([partnerId, invoiceNumber])
+  @@index([claimantId, updatedAt])
+  @@index([approverId, status])
+  @@map("payment_request")
 }
 
 model MemoTag {
@@ -1057,6 +1099,8 @@ model JournalEntry {
 
   depositAllocation DepositAllocation?
 
+  paymentRequests PaymentRequest[]
+
   @@unique([fiscalYearId, no])
   @@index([fiscalYearId, entryDate])
   @@index([sourceKind, sourceId])
@@ -1257,6 +1301,8 @@ model Document {
   serviceContracts    ServiceContract[]    @relation("ServiceContractEvidence")
   contractNotices     ContractNotice[]     @relation("ServiceContractNoticeEvidence")
   contractInstallment ContractInstallment? @relation("ServiceContractPayable")
+
+  paymentRequests PaymentRequest[]
 
   @@index([txnDate, amount, partnerId])
   @@index([sha256])
@@ -1714,6 +1760,9 @@ model User {
   employeeOnboarding EmployeeOnboarding?
   expenseReports     ExpenseReport[]     @relation("ExpenseReportClaimant")
   expenseApprovals   ExpenseReport[]     @relation("ExpenseReportApprover")
+
+  paymentRequests  PaymentRequest[] @relation("PaymentRequestClaimant")
+  paymentApprovals PaymentRequest[] @relation("PaymentRequestApprover")
 
   @@index([defaultSegmentId])
   @@index([managerId])

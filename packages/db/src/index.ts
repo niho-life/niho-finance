@@ -1009,3 +1009,11 @@ export {
   type ExpenseReportActor,
   type ExpenseReportLine,
 } from "./expense-reports";
+
+export {
+  attachPaymentRequestInvoice,
+  getPaymentRequest,
+  listPaymentRequests,
+  savePaymentRequest,
+  transitionPaymentRequest,
+} from "./payment-requests";

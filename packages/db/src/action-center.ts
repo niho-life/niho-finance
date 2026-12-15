@@ -844,6 +844,24 @@ export async function loadActionCenter(
         href: `/me/expenses/${report.id}`,
       });
   }
+  if (options.expenseApprovalActorId) {
+    const requests = await db.paymentRequest.findMany({
+      where: { approverId: options.expenseApprovalActorId, status: "pending" },
+      select: { id: true, description: true, partner: { select: { name: true } } },
+    });
+    for (const request of requests)
+      items.push({
+        key: `payment-request-approval:${request.id}`,
+        kind: "payment",
+        category: "payment",
+        date: today,
+        title: request.description,
+        partner: request.partner?.name,
+        status: "承認待ち",
+        label: "支払依頼を開く",
+        href: `/me/payment-requests/${request.id}`,
+      });
+  }
   if (options.showExpenseReportsToPay) {
     const payableReports = await db.expenseReport.findMany({
       where: { status: "payable" },

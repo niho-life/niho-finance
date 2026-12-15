@@ -84,6 +84,8 @@ import {
   expenseEvidenceProblem,
   EXPENSE_EVIDENCE_CLASSIFICATION_WHERE,
 } from "./evidence-review";
+import { normalizeEvidenceNumber } from "./evidence-correspondence";
+import { ACTIVE_PAYMENT_REQUESTS, assertInvoiceAvailable } from "./payment-request-identity";
 import { parseDocumentExtraction } from "./reading";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
@@ -116,7 +118,7 @@ import {
   type PayableUpdateInput,
 } from "./schemas";
 import { reopenWalletTransaction, settleWalletTransactionWithEntry } from "./statements";
-import { runInTransaction, type Tx } from "./transaction";
+import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1427,6 +1429,7 @@ async function registrationProblem(
     | "expenseDecision"
     | "relatedEvidenceId"
   >,
+  paymentRequestId?: string,
 ): Promise<{ problem: string | null; registered: boolean }> {
   if (document.status === "voided") {
     return {
@@ -1446,6 +1449,15 @@ async function registrationProblem(
       };
     }
   }
+  const request = await db.paymentRequest.findFirst({
+    where: {
+      documentId: document.id,
+      status: { in: ACTIVE_PAYMENT_REQUESTS },
+      ...(paymentRequestId ? { id: { not: paymentRequestId } } : {}),
+    },
+    select: { id: true },
+  });
+  if (request) return { problem: "この請求書は支払依頼に添付されています", registered: false };
   const evidenceProblem =
     expenseEvidenceProblem(document) ?? (await emailAttachmentProblem(db, document.id));
   if (evidenceProblem) return { problem: evidenceProblem, registered: false };
@@ -1992,10 +2004,11 @@ function registerField(item: LedgerError): string | undefined {
 export async function registerPayable(
   db: Db,
   input: PayableRegisterInput,
-  options: ActorOptions,
+  options: ActorOptions & { paymentRequestId?: string; invoiceNumber?: string | null },
 ): Promise<PayableRecord> {
   const data = payableRegisterSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "paymentRequests");
     const document = await lockDocumentRow(tx, data.documentId);
     if (document.mime === "message/rfc822") {
       const mail = await tx.documentEmail.findUnique({
@@ -2017,7 +2030,7 @@ export async function registerPayable(
         });
       }
     }
-    const { problem } = await registrationProblem(tx, document);
+    const { problem } = await registrationProblem(tx, document, options.paymentRequestId);
     if (problem) throw new SettingsError(problem, { field: "documentId" });
 
     const partner = await tx.partner.findUnique({ where: { id: data.partnerId } });
@@ -2032,6 +2045,17 @@ export async function registerPayable(
         { field: "partnerId" },
       );
     }
+    const invoiceNumber = normalizeEvidenceNumber(
+      options.invoiceNumber ??
+        document.evidenceNumber ??
+        parseDocumentExtraction(document.extraction)?.reading?.documentNumber,
+    );
+    await assertInvoiceAvailable(tx, {
+      documentId: document.id,
+      partnerId: partner.id,
+      invoiceNumber,
+      requestId: options.paymentRequestId,
+    });
     if (data.walletId) await assertWalletChoosable(tx, data.walletId, null);
     const dueDate = data.dueDate ?? defaultPayableDueDate(data.invoiceDate, termsOf(partner));
     const dueProblem = payableDueDateProblem(data.invoiceDate, dueDate);
@@ -2091,6 +2115,7 @@ export async function registerPayable(
       where: { id: document.id },
       data: {
         payableEntryId: posted.id,
+        ...(invoiceNumber ? { evidenceNumber: invoiceNumber } : {}),
         payableDueDate: toDbDate(dueDate),
         payableWalletId: data.walletId,
       },
@@ -2559,6 +2584,7 @@ export async function cancelPayable(
 ): Promise<PayableReversalResult> {
   const data = cancelPayableSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "paymentRequests");
     const document = await lockDocumentRow(tx, documentId);
     await assertNotMoved(tx, document);
     const payable = await requirePayable(tx, document);
@@ -2574,6 +2600,21 @@ export async function cancelPayable(
       { reason: data.reason },
       options,
     );
+    const request = await tx.paymentRequest.findFirst({
+      where: { documentId, registrationEntryId: payable.registration.id, status: "payable" },
+      select: { id: true },
+    });
+    if (request) {
+      await tx.paymentRequest.update({ where: { id: request.id }, data: { status: "void" } });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        action: "payment_request.void",
+        entity: "payment_request",
+        entityId: request.id,
+        before: { status: "payable" },
+        after: { status: "void", reason: data.reason },
+      });
+    }
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "payable.cancel",

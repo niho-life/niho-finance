@@ -197,8 +197,8 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   const detail = await getDocumentDetail(prisma, id);
   if (!detail) notFound();
   const voided = detail.status === "voided";
-  const [proposal, readingStates, emailDetails, correspondence, retentionYears] = await Promise.all(
-    [
+  const [proposal, readingStates, emailDetails, correspondence, retentionYears, paymentRequest] =
+    await Promise.all([
       buildReadingProposal(prisma, detail.id),
       loadReadingStates(prisma, [detail.id]),
       detail.source === "email" || detail.mime !== "message/rfc822"
@@ -206,8 +206,11 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
         : null,
       loadEvidenceCorrespondence(prisma, detail.id),
       listDocumentRetentionYears(prisma),
-    ],
-  );
+      prisma.paymentRequest.findFirst({
+        where: { documentId: detail.id, status: { in: ["draft", "pending", "returned"] } },
+        select: { id: true, status: true },
+      }),
+    ]);
   const readingState = readingStates.get(detail.id);
   const retention = evidenceRetention(detail.txnDate, retentionYears);
   const draft = expenseEvidenceDetails(detail, proposal);
@@ -440,6 +443,21 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
           )
         }
       />
+      {paymentRequest ? (
+        <p className="mb-4 text-sm">
+          <Link
+            href={`/me/payment-requests/${paymentRequest.id}`}
+            className="underline underline-offset-4"
+          >
+            支払依頼 ·{" "}
+            {paymentRequest.status === "pending"
+              ? "承認待ち"
+              : paymentRequest.status === "returned"
+                ? "差戻し"
+                : "下書き"}
+          </Link>
+        </p>
+      ) : null}
       <Bands detail={detail} />
       {!isEmailOriginal && (readingState === "queued" || readingState === "reading") ? (
         <ReadingProgress state={readingState} />

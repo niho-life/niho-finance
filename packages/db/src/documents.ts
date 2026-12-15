@@ -31,6 +31,7 @@ import {
   type EntryStatus,
   type Money,
 } from "@niho-finance/ledger";
+import { ACTIVE_PAYMENT_REQUESTS } from "./payment-request-identity";
 import { Prisma, type Company, type Document, type WalletTransactionStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
@@ -1236,6 +1237,7 @@ export const ACTION_EVIDENCE_WHERE: Prisma.DocumentWhereInput = {
     DOCUMENT_INBOX_WHERE,
     ACTION_EVIDENCE_CLASSIFICATION_WHERE,
     { expenseWaits: { none: { status: "waiting" } } },
+    { paymentRequests: { none: { status: { in: ACTIVE_PAYMENT_REQUESTS } } } },
   ],
 };
 
