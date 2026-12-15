@@ -42,6 +42,7 @@ import { expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
+import { queueNotification } from "./notifications";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import { toFiscalYearContext } from "./queries";
 import {
@@ -77,7 +78,7 @@ const PAYMENT_NOT_FOUND = "支払が見つかりません。画面を読み込�
 export type ExpenseClaimStatus = ExpenseClaim["status"];
 
 export const EXPENSE_CLAIM_STATUS_LABELS: Readonly<Record<ExpenseClaimStatus, string>> = {
-  submitted: "未払",
+  submitted: "支払待ち",
   paid: "支払済み",
   void: "取消済み",
 };
@@ -429,6 +430,7 @@ function assertOpenDate(
 
 export interface ExpenseClaimRow {
   id: string;
+  reportId: string | null;
   claimant: ExpenseClaimant;
   spentOn: CalendarDate;
   description: string;
@@ -552,6 +554,7 @@ function toClaimRow(row: ClaimRowData): ExpenseClaimRow {
   const { _count, ...entry } = row.journalEntry;
   return {
     id: row.id,
+    reportId: row.reportId,
     claimant: toClaimant(row.claimant),
     spentOn: fromDbDate(row.spentOn),
     description: row.description,
@@ -1021,6 +1024,7 @@ export async function submitExpenseClaim(
   input: ExpenseClaimSubmitInput,
   options: ActorOptions,
   retained?: RetainedExpenseDetails,
+  reportId?: string,
 ): Promise<SubmitExpenseClaimResult> {
   const data = expenseClaimSubmitSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -1096,6 +1100,7 @@ export async function submitExpenseClaim(
         description: data.description,
         documentId: data.documentId,
         status: "submitted",
+        ...(reportId ? { reportId } : {}),
         journalEntryId: posted.id,
         createdBy: options.actor,
       },
@@ -1187,8 +1192,18 @@ export async function payExpenseClaims(
 ): Promise<PayExpenseClaimsResult> {
   const data = expensePaymentSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "expenseReports");
     const claims = await lockClaims(tx, data.claimIds);
     const field = "claimIds";
+    const reportIds = [
+      ...new Set(claims.flatMap((claim) => (claim.reportId ? [claim.reportId] : []))),
+    ];
+    if (reportIds.length > 0) {
+      const omitted = await tx.expenseClaim.count({
+        where: { reportId: { in: reportIds }, status: "submitted", id: { notIn: data.claimIds } },
+      });
+      if (omitted > 0) throw new SettingsError("同じ申請の明細をまとめて選んでください", { field });
+    }
     if (claims.some((claim) => claim.claimantId !== data.claimantId)) {
       throw new SettingsError(
         "ほかの人の立替精算が含まれています。立替えた人ごとに支払ってください",
@@ -1336,6 +1351,22 @@ export async function payExpenseClaims(
         after: { status: "paid", paymentId },
       });
     }
+    for (const reportId of reportIds) {
+      await tx.expenseReport.update({ where: { id: reportId }, data: { status: "paid" } });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        entity: "expense_report",
+        entityId: reportId,
+        action: "expense_report.pay",
+        after: { paymentId, status: "paid" },
+      });
+      await queueNotification(tx, {
+        recipientId: claimant.id,
+        kind: "expense_paid",
+        resourceId: reportId,
+        eventKey: paymentId + ":" + reportId,
+      });
+    }
     return { payment: toPaymentRecord(payment), entry: { id: posted.id, no: posted.no } };
   });
 }
@@ -1360,6 +1391,7 @@ export async function cancelExpensePayment(
 ): Promise<CancelExpensePaymentResult> {
   const { reason } = expenseReasonSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "expenseReports");
     // The claims first (the lock order of every write), then the payment.
     const claimIds = await tx.expenseClaim.findMany({
       where: { paymentId },
@@ -1416,6 +1448,18 @@ export async function cancelExpensePayment(
         reason,
       });
     }
+    const reports = new Set(claims.flatMap((claim) => (claim.reportId ? [claim.reportId] : [])));
+    for (const reportId of reports) {
+      await tx.expenseReport.update({ where: { id: reportId }, data: { status: "payable" } });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        entity: "expense_report",
+        entityId: reportId,
+        action: "expense_report.unpay",
+        after: { paymentId, status: "payable" },
+        reason,
+      });
+    }
     return {
       payment: toPaymentRecord(cancelled),
       reversal: await entryRef(tx, reversalEntryId),
@@ -1443,10 +1487,15 @@ export async function voidExpenseClaim(
   claimId: string,
   input: ExpenseReasonInput,
   options: ActorOptions,
+  fromReport = false,
 ): Promise<VoidExpenseClaimResult> {
   const { reason } = expenseReasonSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "expenseReports");
     const current = await lockClaim(tx, claimId);
+    if (current.reportId && !fromReport) {
+      throw new SettingsError("申請の詳細から申請全体を取り消してください");
+    }
     if (current.status === "paid") {
       throw new SettingsError("支払済みの立替精算は取り消せません。先に支払を取り消してください");
     }

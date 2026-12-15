@@ -117,11 +117,13 @@ export function monthlyCashflowDays(start: CalendarDate): number {
 export function buildMonthlyCashflow(
   source: ReportSource,
   forecast: CashflowForecast,
+  options: { actualFrom?: CalendarDate } = {},
 ): MonthlyCashflow {
   const { start } = forecast;
   const index = indexSource(source);
   let first = firstDayOfMonth(start);
   for (let month = 0; month < 2; month += 1) first = firstDayOfMonth(addDays(first, -1));
+  first = options.actualFrom ?? first;
   if (first < source.company.foundedOn) first = source.company.foundedOn;
 
   const plannedThrough = addDays(start, monthlyCashflowDays(start));
