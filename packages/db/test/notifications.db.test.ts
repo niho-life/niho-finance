@@ -28,7 +28,12 @@ describe.skipIf(!hasTestDatabase)("notification outbox", () => {
     await queueNotification(db, { ...event, eventKey: "report-2" });
     await queueNotification(db, { ...event, recipientId: disabled.id });
     await setUserActive(db, { id: disabled.id, isActive: false }, { actor });
-    const now = new Date();
+    // Other database specs may have queued real-time events in this shared test database.
+    const now = new Date("2000-01-01T00:00:00Z");
+    await db.notification.updateMany({
+      where: { recipientId: user.id },
+      data: { nextAttemptAt: now },
+    });
     const claims = await Promise.all([
       claimNotificationDelivery(db, now),
       claimNotificationDelivery(db, now),
@@ -50,7 +55,18 @@ describe.skipIf(!hasTestDatabase)("notification outbox", () => {
       await db.notification.count({ where: { recipientId: disabled.id, status: "skipped" } }),
     ).toBe(1);
     expect(
-      await db.auditLog.count({ where: { entity: "notification", action: "notification.sent" } }),
+      await db.auditLog.count({
+        where: { entity: "notification", entityId: retried.id, action: "notification.sent" },
+      }),
     ).toBe(1);
+    expect(
+      await db.auditLog.findFirst({
+        where: { entity: "notification", action: "notification.skipped" },
+      }),
+    ).toMatchObject({
+      actor: "system",
+      after: { recipientId: disabled.id, count: 1 },
+      reason: "利用者が無効",
+    });
   });
 });

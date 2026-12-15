@@ -49,9 +49,10 @@ export function ReportsFrame({
 }) {
   // Plain links (not next/link): a download must not be prefetched or fetched as a page, or the
   // audit log would record exports nobody asked for.
-  const exportLink = (format: "csv" | "pdf", label: string) => (
+  const combinedTrialBalance = tab === "balance-sheet" || tab === "income-statement";
+  const exportLink = (format: "csv" | "pdf", label: string, report: ReportTab = tab) => (
     <a
-      href={exportHref(tab, format, period, exportParams)}
+      href={exportHref(report, format, period, report === tab ? exportParams : {})}
       className={buttonClass({ variant: "secondary", size: "sm" })}
     >
       {label}
@@ -76,16 +77,37 @@ export function ReportsFrame({
                 segmentSwitch={segmentSwitch}
               />
             ) : null}
-            {exportable ? (
-              <span className="flex items-center gap-2">
-                {exportLink("csv", "CSV")}
-                {exportLink("pdf", "PDF")}
-              </span>
+            {exportable || combinedTrialBalance ? (
+              <details className="relative">
+                <summary className="control min-h-8 w-max cursor-pointer whitespace-nowrap py-1 text-[13px]">
+                  書き出す
+                </summary>
+                <div className="absolute right-0 z-20 mt-1 grid w-max gap-1 rounded-card border border-border bg-surface p-2 shadow-md">
+                  {exportable ? (
+                    <>
+                      {exportLink("csv", "CSV")}
+                      {exportLink("pdf", "PDF")}
+                    </>
+                  ) : null}
+                  {combinedTrialBalance ? (
+                    <>
+                      {exportLink("csv", "試算表 CSV", "trial-balance")}
+                      {exportLink("pdf", "試算表 PDF", "trial-balance")}
+                    </>
+                  ) : null}
+                </div>
+              </details>
             ) : null}
           </>
         }
       />
-      <ReportTabs current={tab} period={period} />
+      <ReportTabs
+        current={tab}
+        period={period}
+        statementParams={
+          tab === "balance-sheet" || tab === "income-statement" ? linkParams : undefined
+        }
+      />
       {children}
     </>
   );

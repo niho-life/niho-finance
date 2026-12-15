@@ -18,6 +18,8 @@ import {
   compareAccounts,
   compareSubAccounts,
   indexSource,
+  withAdjustmentFilter,
+  type AdjustmentFilter,
   type ReportAccount,
   type ReportEntry,
   type ReportLine,
@@ -104,6 +106,8 @@ export interface GeneralLedgerTarget {
   partnerId?: string | null;
   /** Only lines with this tag; `none`: lines without a tag. */
   tagId?: string | null;
+  /** Apply the statement drill-down's closing adjustment filter. */
+  adjustments?: AdjustmentFilter;
 }
 
 export function buildGeneralLedger(
@@ -111,7 +115,11 @@ export function buildGeneralLedger(
   period: ReportPeriod,
   target: GeneralLedgerTarget,
 ): GeneralLedgerReport {
-  const index = indexSource(source);
+  const index = indexSource(
+    target.adjustments
+      ? withAdjustmentFilter(source, period.fiscalYear, target.adjustments)
+      : source,
+  );
   const account = index.accountsById.get(target.accountId);
   if (!account) throw new Error(`reports: account ${target.accountId} is not in the source`);
   const subAccountId = target.subAccountId ?? null;

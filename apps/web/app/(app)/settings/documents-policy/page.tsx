@@ -1,4 +1,9 @@
-import { getRecordsPolicy, summarizeApiUsage, todayInJapan } from "@niho-finance/db";
+import {
+  getRecordsPolicy,
+  listDocumentRetentionYears,
+  summarizeApiUsage,
+  todayInJapan,
+} from "@niho-finance/db";
 import { dateParts, type CalendarDate } from "@niho-finance/ledger";
 import { estimatedCostPerDocumentNanoUsd, formatUsd } from "@niho-finance/reader";
 import type { Metadata } from "next";
@@ -10,6 +15,7 @@ import { readerStatus } from "@/lib/reader/config";
 import { japanMonthRange } from "@/lib/reader/month";
 import { PolicyForm } from "./policy-form";
 import { PrintButton } from "./print-button";
+import { RetentionForm } from "./retention-form";
 
 export const metadata: Metadata = { title: "証憑の規程" };
 
@@ -95,8 +101,9 @@ const SUPPORTS = [
  */
 export default async function DocumentsPolicyPage() {
   const prisma = await db();
-  const [policy, usage] = await Promise.all([
+  const [policy, retentionYears, usage] = await Promise.all([
     getRecordsPolicy(prisma),
+    listDocumentRetentionYears(prisma),
     summarizeApiUsage(prisma, { service: "reader", ...japanMonthRange(todayInJapan()) }),
   ]);
   const reader = readerStatus();
@@ -146,6 +153,20 @@ export default async function DocumentsPolicyPage() {
         }}
         representative={policy.representative}
       />
+
+      {retentionYears.length > 0 ? (
+        <section aria-labelledby="document-retention" className="mt-8 print:hidden">
+          <h2 id="document-retention" className="mb-2 text-[15px] font-extrabold">
+            保存期限
+          </h2>
+          <p className="text-[13px] text-muted">
+            申告書に基づいて期ごとの申告期限と欠損金の有無を設定します。空欄の期は証憑に目安を表示します。
+          </p>
+          {retentionYears.map((year) => (
+            <RetentionForm key={year.id} year={year} />
+          ))}
+        </section>
+      ) : null}
 
       <section aria-labelledby="document-reading-usage" className="mt-8 print:hidden">
         <h2 id="document-reading-usage" className="mb-2 text-[15px] font-extrabold">
