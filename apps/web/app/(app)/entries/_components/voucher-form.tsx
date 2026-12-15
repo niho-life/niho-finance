@@ -1,5 +1,7 @@
 "use client";
 
+import { entryHref } from "../../reports/_lib/links";
+
 import type { EntryCandidates, EntryFormOptions } from "@niho-finance/db";
 import {
   ENTRY_KIND_LABELS,
@@ -186,6 +188,7 @@ export function VoucherForm({
   initial,
   kinds,
   mode,
+  reportReturn,
 }: {
   options: EntryFormOptions;
   /** The recent accounts and partners (11 §4.7); none on 訂正. */
@@ -197,6 +200,7 @@ export function VoucherForm({
   initial?: VoucherDraft;
   kinds: readonly EntryKind[];
   mode: VoucherMode;
+  reportReturn?: string | undefined;
 }) {
   const id = useId();
   const router = useRouter();
@@ -355,7 +359,7 @@ export function VoucherForm({
         toast(
           `${entryNo(result.data.voidedNo)} を取り消し、${entryNo(result.data.no)} として登録しました`,
         );
-        router.push(`/entries/${result.data.id}`);
+        router.push(entryHref(result.data.id, reportReturn));
         return;
       }
       const result = await postVoucherEntryAction(values(), mode.copy?.entryId);
