@@ -96,6 +96,10 @@ export {
   findImportBatchDocument,
   findLinkCandidates,
   getDocumentDetail,
+  getDocumentSplitContext,
+  dismissDocumentSplit,
+  registerDocumentSplit,
+  saveDocumentSplitSuggestion,
   getDocumentFile,
   getRecordsPolicy,
   linkDocument,
@@ -332,6 +336,7 @@ export {
   payPayable,
   registerPayable,
   updatePartnerPaymentTerms,
+  updatePayableWithholding,
   updatePayable,
   type DocumentPayableStatus,
   type PayableActions,
@@ -964,6 +969,18 @@ export {
   loadEvidenceCorrespondence,
 } from "./evidence-correspondence";
 
+export {
+  CASH_PLAN_TRANSFER_COLUMNS,
+  cashPlanTransferRows,
+  importCashPlanLines,
+  loadCashPlan,
+  previewCashPlanImport,
+  saveCashPlanLine,
+  setCashPlanLineDeleted,
+  type CashPlanLineInput,
+} from "./cash-plans";
+
+export { freezeBudget, loadFrozenBudget, previewBudget } from "./budgets";
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
 
 export {
@@ -999,3 +1016,19 @@ export {
 } from "./expense-approver";
 
 export { loadPayrollFilings, payrollRevisionCandidates } from "./payroll-filings";
+export {
+  EXPENSE_REPORT_LABELS,
+  expenseReportHistory,
+  expenseReportLines,
+  getExpenseReport,
+  listExpenseReports,
+  recentExpenseTransport,
+  saveExpenseReport,
+  transitionExpenseReport,
+  type ExpenseReportActor,
+  type ExpenseReportLine,
+} from "./expense-reports";
+
+export { type ExpenseTransport, transportAmount } from "./expense-transport";
+
+export { loadExpenseSettlement, type ExpenseSettlement } from "./expense-settlement";

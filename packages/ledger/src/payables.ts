@@ -510,6 +510,8 @@ export interface PayablePaymentEntryInput {
   segmentId: string | null;
   /** The statement line paid from: `sourceKind = wallet_txn`, `sourceId` = the line. */
   walletTransactionId: string | null;
+  /** 源泉所得税 withheld on payment, in addition to the net cash paid to the partner. */
+  withholding?: { amount: Money; accountId: string; subAccountId: string };
 }
 
 /**
@@ -576,7 +578,9 @@ export function buildPayablePaymentEntry(
   }
 
   const lines: JournalLineInput[] = [
-    plain("debit", payable.id, input.amount - fee, { partnerId: input.partnerId }),
+    plain("debit", payable.id, input.amount - fee + (input.withholding?.amount ?? 0n), {
+      partnerId: input.partnerId,
+    }),
   ];
   if (feeAccount && feeSplit) {
     lines.push({
@@ -598,6 +602,14 @@ export function buildPayablePaymentEntry(
       segmentId: wallet.defaultSegmentId,
     }),
   );
+  if (input.withholding && input.withholding.amount > 0n) {
+    lines.push(
+      plain("credit", input.withholding.accountId, input.withholding.amount, {
+        subAccountId: input.withholding.subAccountId,
+        partnerId: input.partnerId,
+      }),
+    );
+  }
   const fromLine = input.walletTransactionId !== null;
   const sourceKind: SourceKind = fromLine ? "wallet_txn" : "manual";
   return {

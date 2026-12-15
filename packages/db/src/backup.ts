@@ -73,6 +73,7 @@ export const BACKUP_TABLES = [
   { table: "stripe_account_link", model: "StripeAccountLink" },
   { table: "rule", model: "Rule" },
   { table: "journal_entry", model: "JournalEntry" },
+  { table: "payable_withholding", model: "PayableWithholding" },
   { table: "journal_line", model: "JournalLine" },
   { table: "journal_line_memo_tag", model: "JournalLineMemoTag" },
   // A document points at its payable's entry (25-payables §8.1), so it comes after the journal.
@@ -102,6 +103,10 @@ export const BACKUP_TABLES = [
   { table: "fixed_asset", model: "FixedAsset" },
   { table: "recurring_item", model: "RecurringItem" },
   { table: "calendar_item", model: "CalendarItem" },
+  { table: "fee_withholding_payment", model: "FeeWithholdingPayment" },
+  { table: "cash_plan", model: "CashPlan" },
+  { table: "cash_plan_line", model: "CashPlanLine" },
+  { table: "cash_plan_version", model: "CashPlanVersion" },
   { table: "audit_log", model: "AuditLog" },
   { table: "external_api_usage", model: "ExternalApiUsage" },
   { table: "app_user", model: "User" },
@@ -110,6 +115,7 @@ export const BACKUP_TABLES = [
   { table: "notification", model: "Notification" },
   { table: "expense_item", model: "ExpenseItem" },
   { table: "expense_payment", model: "ExpensePayment" },
+  { table: "expense_report", model: "ExpenseReport" },
   { table: "expense_claim", model: "ExpenseClaim" },
 ] as const satisfies readonly { table: string; model: Prisma.ModelName }[];
 

@@ -7,6 +7,9 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { formatAmountDisplay, formatDate, formatYenDisplay } from "@/lib/format";
+import { BudgetPage } from "../_components/budget-page";
+import { CashPlanPage } from "../_components/cash-plan-page";
+import { CashflowViewTabs } from "../_components/cashflow-view-tabs";
 import { ForecastChart } from "../_components/forecast-chart";
 import { NoFiscalYear } from "../_components/empty";
 import { MonthlyCashflowTable } from "../_components/monthly-cashflow-table";
@@ -64,6 +67,20 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
   const params = parseReportParams(await searchParams, source);
   const period = resolvePeriodOrNull(source, params.query, today);
   if (!period) return <NoFiscalYear />;
+  if (params.budget)
+    return (
+      <BudgetPage prisma={prisma} source={source} period={period} monthly={params.budgetMonthly} />
+    );
+  if (params.cashPlan)
+    return (
+      <CashPlanPage
+        prisma={prisma}
+        source={source}
+        period={period}
+        today={today}
+        mode={params.cashPlanMode}
+      />
+    );
 
   const start = forecastStartDate(source.fiscalYears, today);
   const { chart, monthly } = await loadCashflowReport(source, start, (date, days) =>
@@ -80,6 +97,7 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
       exportParams={{ view: "actual" }}
       exportable
     >
+      <CashflowViewTabs view="actual" period={period} />
       <div className="flex flex-col gap-5">
         <section aria-labelledby="cashflow-figures" className="flex flex-col gap-3">
           <SectionHeading id="cashflow-figures">実績と予定</SectionHeading>
