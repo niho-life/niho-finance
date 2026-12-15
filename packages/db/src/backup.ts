@@ -95,6 +95,8 @@ export const BACKUP_TABLES = [
   { table: "audit_log", model: "AuditLog" },
   { table: "external_api_usage", model: "ExternalApiUsage" },
   { table: "app_user", model: "User" },
+  { table: "notification", model: "Notification" },
+  { table: "expense_item", model: "ExpenseItem" },
   { table: "expense_payment", model: "ExpensePayment" },
   { table: "expense_claim", model: "ExpenseClaim" },
 ] as const satisfies readonly { table: string; model: Prisma.ModelName }[];
