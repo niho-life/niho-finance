@@ -8,6 +8,7 @@ import { formatAmountDisplay } from "@/lib/format";
 import { cashPlanViewRows, type CashPlanMode } from "../_lib/cash-plan-view";
 import { reportHref } from "../_lib/query";
 import { CashPlanAdd, CashPlanEdit } from "./cash-plan-controls";
+import { FreezeBudget } from "./freeze-budget";
 import { CashflowViewTabs } from "./cashflow-view-tabs";
 import { Note, SectionHeading } from "./notices";
 import { ReportsFrame } from "./reports-frame";
@@ -66,7 +67,19 @@ export async function CashPlanPage({
             </Link>
           ))}
         </nav>
-        {editable ? <CashPlanAdd choices={choices} month={today.slice(0, 7)} /> : null}
+        {editable ? (
+          <div className="flex flex-wrap gap-2">
+            <CashPlanAdd choices={choices} month={today.slice(0, 7)} />
+            {mode === "profit" ? (
+              <FreezeBudget
+                current={period.fiscalYear.no}
+                years={source.fiscalYears
+                  .filter((year) => year.status !== "closed")
+                  .map((year) => year.no)}
+              />
+            ) : null}
+          </div>
+        ) : null}
       </div>
       {mode === "cash" ? (
         <dl className="mb-4 grid gap-2 sm:grid-cols-3">
