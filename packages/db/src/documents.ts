@@ -11,12 +11,17 @@ import {
   addDays,
   daysBetween,
   DOCUMENT_CANDIDATE_LIMIT,
+  DOCUMENT_KINDS,
+  DOCUMENT_GALLERY_STATUSES,
   DOCUMENT_CANDIDATE_WINDOW_DAYS,
   DOCUMENT_LINK_KIND_LABELS,
+  DOCUMENT_STATUS_LABELS,
+  DOCUMENT_KIND_LABELS,
   DOCUMENT_UNDATED_CANDIDATE_DAYS,
   DOCUMENT_UNPRICED_CANDIDATE_DAYS,
   isUnsortedDocument,
   type CalendarDate,
+  type DocumentGalleryStatus,
   type DocumentIndexRow,
   type DocumentKind,
   type DocumentLinkKind,
@@ -26,7 +31,7 @@ import {
   type EntryStatus,
   type Money,
 } from "@niho-finance/ledger";
-import type { Company, Document, Prisma, WalletTransactionStatus } from "./prisma";
+import { Prisma, type Company, type Document, type WalletTransactionStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import {
@@ -182,6 +187,7 @@ export interface DocumentListRow {
   voidReason: string | null;
   unsorted: boolean;
   linkCounts: DocumentLinkCounts;
+  galleryStatus: DocumentGalleryStatus;
   uploadedAt: Date;
 }
 
@@ -1241,10 +1247,37 @@ function containsText(text: string) {
   return { contains: text, mode: "insensitive" as const };
 }
 
+const RECORDED: Prisma.DocumentWhereInput = {
+  OR: [{ links: { some: {} } }, { importBatches: { some: {} } }],
+};
+const WAITING: Prisma.DocumentWhereInput = { expenseWaits: { some: { status: "waiting" } } };
+
+function galleryStatusWhere(now: Date): Record<DocumentGalleryStatus, Prisma.DocumentWhereInput> {
+  const reading: Prisma.DocumentWhereInput = {
+    OR: [
+      { readLeaseUntil: { not: null, gt: now } },
+      {
+        extraction: { equals: Prisma.AnyNull },
+        autoReadError: null,
+        autoReadQueuedAt: { not: null, gte: new Date(now.getTime() - 5 * 60_000) },
+      },
+    ],
+  };
+  const active: Prisma.DocumentWhereInput = { status: { not: "voided" } };
+  return {
+    voided: { status: "voided" },
+    recorded: { AND: [active, RECORDED] },
+    waiting: { AND: [active, WAITING], NOT: RECORDED },
+    reading: { AND: [active, reading], NOT: [RECORDED, WAITING] },
+    unrecorded: { AND: [active], NOT: [RECORDED, WAITING] },
+  };
+}
+
 /** The search conditions of 13 §3.2 (ANDed). Empty dates / amounts never match a range. */
 function documentWhere(
   filters: DocumentSearchFilters,
   tab: DocumentTab,
+  now = new Date(),
 ): Prisma.DocumentWhereInput {
   const and: Prisma.DocumentWhereInput[] = [
     { NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } } },
@@ -1265,6 +1298,7 @@ function documentWhere(
     });
   }
   if (filters.kind !== null) and.push({ kind: filters.kind });
+  if (filters.status !== null) and.push(galleryStatusWhere(now)[filters.status]);
   if (facts.length) {
     and.push({
       OR: [
@@ -1296,15 +1330,42 @@ function documentOrder(tab: DocumentTab): Prisma.DocumentOrderByWithRelationInpu
   return [{ txnDate: { sort: "desc", nulls: "first" } }, { uploadedAt: "desc" }, { id: "desc" }];
 }
 
-const listInclude = {
+const listSelect = {
+  id: true,
+  kind: true,
+  status: true,
+  txnDate: true,
+  amount: true,
+  partnerId: true,
+  partnerName: true,
+  originalName: true,
+  mime: true,
+  voidReason: true,
+  uploadedAt: true,
+  autoReadQueuedAt: true,
+  autoReadError: true,
+  readLeaseUntil: true,
+  extraction: true,
   partner: { select: { name: true } },
   links: { select: { journalEntryId: true, walletTransactionId: true, invoiceId: true } },
   importBatches: { select: { id: true } },
-} satisfies Prisma.DocumentInclude;
+  expenseWaits: { where: { status: "waiting" }, select: { id: true }, take: 1 },
+} satisfies Prisma.DocumentSelect;
 
-type ListRow = Prisma.DocumentGetPayload<{ include: typeof listInclude }>;
+type ListRow = Prisma.DocumentGetPayload<{ select: typeof listSelect }>;
 
-function toListRow(row: ListRow): DocumentListRow {
+function galleryStatusOf(row: ListRow, now: Date): DocumentGalleryStatus {
+  if (row.status === "voided") return "voided";
+  if (row.links.length || row.importBatches.length) return "recorded";
+  if (row.expenseWaits.length) return "waiting";
+  const hasLease = row.readLeaseUntil && row.readLeaseUntil > now;
+  const queued =
+    row.autoReadQueuedAt && row.autoReadQueuedAt.getTime() >= now.getTime() - 5 * 60_000;
+  if (hasLease || (queued && row.extraction === null && !row.autoReadError)) return "reading";
+  return "unrecorded";
+}
+
+function toListRow(row: ListRow, now: Date): DocumentListRow {
   const txnDate = fromDbDateOrNull(row.txnDate);
   return {
     id: row.id,
@@ -1330,6 +1391,7 @@ function toListRow(row: ListRow): DocumentListRow {
       invoices: row.links.filter((link) => link.invoiceId !== null).length,
     },
     uploadedAt: row.uploadedAt,
+    galleryStatus: galleryStatusOf(row, now),
   };
 }
 
@@ -1340,12 +1402,13 @@ function toListRow(row: ListRow): DocumentListRow {
 export async function searchDocuments(
   db: Db,
   filters: DocumentSearchFilters,
-  options: { page?: number; pageSize?: number; forExpense?: boolean } = {},
+  options: { page?: number; pageSize?: number; forExpense?: boolean; now?: Date } = {},
 ): Promise<DocumentSearchResult> {
   const tab = filters.tab ?? "inbox";
   const pageSize = Math.max(1, Math.trunc(options.pageSize ?? DOCUMENT_PAGE_SIZE));
   const page = Math.max(1, Math.trunc(options.page ?? filters.page));
-  const base = documentWhere(filters, tab);
+  const now = options.now ?? new Date();
+  const base = documentWhere(filters, tab, now);
   const where = options.forExpense ? { AND: [base, EXPENSE_EVIDENCE_CLASSIFICATION_WHERE] } : base;
   const total = await db.document.count({ where });
   const rows = await db.document.findMany({
@@ -1353,9 +1416,29 @@ export async function searchDocuments(
     orderBy: documentOrder(tab),
     skip: (page - 1) * pageSize,
     take: pageSize,
-    include: listInclude,
+    select: listSelect,
   });
-  return { rows: rows.map(toListRow), total, page, pageSize };
+  return { rows: rows.map((row) => toListRow(row, now)), total, page, pageSize };
+}
+
+/** Each group of counts applies the other group's filter and the search conditions. */
+export async function countDocumentFacets(db: Db, filters: DocumentSearchFilters, now: Date) {
+  const tab = filters.tab ?? "all";
+  const [statuses, kinds] = await Promise.all([
+    Promise.all(
+      DOCUMENT_GALLERY_STATUSES.filter((status) => status !== "reading").map(async (status) => ({
+        value: status,
+        count: await db.document.count({ where: documentWhere({ ...filters, status }, tab, now) }),
+      })),
+    ),
+    Promise.all(
+      DOCUMENT_KINDS.map(async (kind) => ({
+        value: kind,
+        count: await db.document.count({ where: documentWhere({ ...filters, kind }, tab, now) }),
+      })),
+    ),
+  ]);
+  return { statuses, kinds };
 }
 
 /** Counts of the tabs, whatever the search conditions (13 §3.2). */
@@ -1580,7 +1663,7 @@ const indexInclude = {
 
 type IndexRow = Prisma.DocumentGetPayload<{ include: typeof indexInclude }>;
 
-function toIndexRecord(row: IndexRow): DocumentIndexRecord {
+function toIndexRecord(row: Omit<IndexRow, "thumbnail">): DocumentIndexRecord {
   const journalEntries = row.links
     .flatMap((link) =>
       link.journalEntry
@@ -1617,6 +1700,14 @@ function toIndexRecord(row: IndexRow): DocumentIndexRecord {
   };
 }
 
+export async function loadDocumentIdsForArchive(db: Db, filters: DocumentSearchFilters) {
+  const rows = await db.document.findMany({
+    where: documentWhere(filters, filters.tab ?? "all"),
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
+}
+
 /**
  * The rows of the index (索引簿, 13 §7) for `filters` (`tab` defaults to all, voided included), in
  * the list's order. Format them with `documentIndexCells` and `toCsv` (`@niho-finance/ledger`).
@@ -1630,8 +1721,50 @@ export async function loadDocumentIndex(
     where: documentWhere(filters, tab),
     orderBy: documentOrder(tab),
     include: indexInclude,
+    omit: { thumbnail: true },
   });
   return rows.map(toIndexRecord);
+}
+
+export async function loadSelectedDocumentsForArchive(db: Db, ids: readonly string[]) {
+  const rows = await db.document.findMany({
+    where: {
+      id: { in: [...ids] },
+      NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } },
+    },
+    select: {
+      id: true,
+      kind: true,
+      txnDate: true,
+      amount: true,
+      partnerName: true,
+      partner: { select: { name: true } },
+      invoiceRegistrationNumber: true,
+      originalName: true,
+      storageKey: true,
+      sha256: true,
+      mime: true,
+      status: true,
+      byteSize: true,
+      links: {
+        select: { walletTransactionId: true, journalEntry: { select: { no: true } } },
+      },
+    },
+    orderBy: [{ txnDate: "asc" }, { uploadedAt: "asc" }, { id: "asc" }],
+  });
+  return rows.map(({ links, partner, ...row }) => ({
+    ...row,
+    txnDate: fromDbDateOrNull(row.txnDate),
+    partnerName: partner?.name ?? row.partnerName,
+    kindLabel: DOCUMENT_KIND_LABELS[row.kind],
+    statusLabel: DOCUMENT_STATUS_LABELS[row.status],
+    entryNos: links
+      .flatMap((link) => (link.journalEntry ? [link.journalEntry.no] : []))
+      .sort((a, b) => a - b),
+    walletTransactionIds: links.flatMap((link) =>
+      link.walletTransactionId ? [link.walletTransactionId] : [],
+    ),
+  }));
 }
 
 /** `loadDocumentIndex`, recorded as `document.export` (the conditions and the row count). */
@@ -1641,12 +1774,15 @@ export async function exportDocumentIndex(
   options: WriteOptions,
 ): Promise<DocumentIndexRecord[]> {
   const rows = await loadDocumentIndex(db, filters);
-  const { page: _page, ...conditions } = filters;
+  const { page: _page, status, ...conditions } = filters;
   await appendAuditLog(db, {
     actor: options.actor,
     action: "document.export",
     entity: "document",
-    after: { filters: { ...conditions, tab: filters.tab ?? "all" }, count: rows.length },
+    after: {
+      filters: { ...conditions, ...(status ? { status } : {}), tab: filters.tab ?? "all" },
+      count: rows.length,
+    },
   });
   return rows;
 }

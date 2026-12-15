@@ -1,3 +1,4 @@
+import { PRORATION_MODES, type PayrollBreakdown } from "./components";
 import { lastDayOfMonth, type CalendarDate, type Money, type Side } from "@niho-finance/ledger";
 import { PayrollSnapshotError } from "./errors";
 import { parseYearMonth, shiftYearMonth, yearMonthParts, type YearMonth } from "./month";
@@ -617,6 +618,7 @@ export const PAYROLL_SUB_ACCOUNTS = {
   residentTax: { accountCode: "2300", name: "住民税" },
   socialInsurance: { accountCode: "2300", name: "社会保険料" },
   employmentInsurance: { accountCode: "2300", name: "雇用保険料" },
+  otherDeductions: { accountCode: "2300", name: "その他給与控除" },
   pay: { accountCode: "2100", name: "給与" },
   employerSocialInsurance: { accountCode: "2110", name: "社会保険料" },
 } as const;
@@ -670,7 +672,7 @@ function place(
 
 export interface PayrollEntryItem {
   kind: WorkerKind;
-  input: { taxablePay: Money; nonTaxablePay: Money };
+  input: { taxablePay: Money; nonTaxablePay: Money; breakdown?: PayrollBreakdown };
   result: PayrollResult;
 }
 
@@ -714,10 +716,14 @@ export function buildPayrollEntries(input: BuildPayrollEntriesInput): PayrollEnt
   let socialInsurance = 0n;
   let employmentInsurance = 0n;
   let netPay = 0n;
+  let otherDeductions = 0n;
   for (const item of input.items) {
-    if (item.kind === "officer") officerPay += item.input.taxablePay;
-    else salaries += item.input.taxablePay;
-    commute += item.input.nonTaxablePay;
+    const commutePay = item.input.breakdown?.commutePay ?? item.input.nonTaxablePay;
+    const wages = item.result.grossPay - commutePay;
+    if (item.kind === "officer") officerPay += wages;
+    else salaries += wages;
+    commute += commutePay;
+    otherDeductions += item.input.breakdown?.postTaxDeductions ?? 0n;
     incomeTax += item.result.incomeTaxTotal;
     residentTax += item.result.residentTax;
     socialInsurance += item.result.socialInsuranceEmployeeTotal;
@@ -738,6 +744,7 @@ export function buildPayrollEntries(input: BuildPayrollEntriesInput): PayrollEnt
   place(pay, "credit", sub("residentTax"), residentTax);
   place(pay, "credit", sub("socialInsurance"), socialInsurance);
   place(pay, "credit", sub("employmentInsurance"), employmentInsurance);
+  place(pay, "credit", sub("otherDeductions"), otherDeductions);
   place(pay, "credit", input.payFrom === "wallet" ? { kind: "wallet" } : sub("pay"), netPay);
 
   const aggregate = aggregateSocialInsurance(
@@ -834,6 +841,7 @@ export function buildPaymentEntry(input: PayrollPaymentPlanInput): PayrollEntryP
 
 /** The `calculatePayroll` input of one person, without the run's dates and pinned tables. */
 export interface PayrollRunItemInput {
+  breakdown?: PayrollBreakdown;
   taxablePay: Money;
   nonTaxablePay: Money;
   residentTax: Money;
@@ -876,12 +884,18 @@ export function payrollInputOf(
   tables?: Partial<PayrollTables>,
   extraTables?: { kenpo?: KenpoTable; pension?: PensionTable },
 ): PayrollInput {
-  const { extraPremium, ...input } = item.input;
+  const { extraPremium, breakdown, ...input } = item.input;
   return {
     paymentDate: run.paymentDate,
     premiumMonth: run.premiumMonth,
     worker: item.kind,
     ...input,
+    ...(breakdown
+      ? {
+          employmentWages: breakdown.employmentWages,
+          postTaxDeductions: breakdown.postTaxDeductions,
+        }
+      : {}),
     ...(tables ? { tables } : {}),
     ...(extraPremium
       ? { extraPremium: { ...extraPremium, ...(extraTables ? { tables: extraTables } : {}) } }
@@ -1007,6 +1021,77 @@ function yearMonthText(value: unknown, path: string): YearMonth {
   }
 }
 
+function breakdownOf(value: unknown, path: string): PayrollBreakdown {
+  const amounts = [
+    "basePay",
+    "commutePay",
+    "taxablePay",
+    "nonTaxablePay",
+    "postTaxDeductions",
+    "employmentWages",
+    "socialRemuneration",
+    "fixedRemuneration",
+  ] as const;
+  const data = record(value, path, [...amounts, "proration", "allowances"]);
+  const prorationPath = child(path, "proration");
+  const proration = record(data.proration, prorationPath, ["mode", "days", "total"]);
+  const mode = PRORATION_MODES.find((entry) => entry === proration.mode);
+  const { days, total } = proration;
+  if (
+    !mode ||
+    typeof days !== "number" ||
+    typeof total !== "number" ||
+    !Number.isInteger(days) ||
+    !Number.isInteger(total) ||
+    days < 0 ||
+    days > total ||
+    total < 1 ||
+    total > 31
+  )
+    fail(prorationPath, "is not a valid proration");
+  const allowancePath = child(path, "allowances");
+  if (!Array.isArray(data.allowances)) fail(allowancePath, "is not an array");
+  const allowances = data.allowances.map((value, index) => {
+    const itemPath = child(allowancePath, index);
+    const row = record(value, itemPath, [
+      "id",
+      "name",
+      "kind",
+      "amount",
+      "fixed",
+      "taxable",
+      "socialInsurance",
+      "employmentInsurance",
+    ]);
+    const { kind } = row;
+    if (kind !== "payment" && kind !== "deduction")
+      fail(child(itemPath, "kind"), "is not a payroll item");
+    return {
+      id: text(row.id, child(itemPath, "id")),
+      name: text(row.name, child(itemPath, "name")),
+      kind,
+      amount: nonNegativeMoney(row.amount, child(itemPath, "amount")),
+      fixed: bool(row.fixed, child(itemPath, "fixed")),
+      taxable: bool(row.taxable, child(itemPath, "taxable")),
+      socialInsurance: bool(row.socialInsurance, child(itemPath, "socialInsurance")),
+      employmentInsurance: bool(row.employmentInsurance, child(itemPath, "employmentInsurance")),
+    } satisfies PayrollBreakdown["allowances"][number];
+  });
+  const read = (key: (typeof amounts)[number]) => nonNegativeMoney(data[key], child(path, key));
+  return {
+    basePay: read("basePay"),
+    commutePay: read("commutePay"),
+    taxablePay: read("taxablePay"),
+    nonTaxablePay: read("nonTaxablePay"),
+    postTaxDeductions: read("postTaxDeductions"),
+    employmentWages: read("employmentWages"),
+    socialRemuneration: read("socialRemuneration"),
+    fixedRemuneration: read("fixedRemuneration"),
+    proration: { mode, days, total },
+    allowances,
+  };
+}
+
 function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
   const data = record(
     value,
@@ -1020,11 +1105,14 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
       "taxColumn",
       "adjustments",
     ],
-    ["extraPremium"],
+    ["extraPremium", "breakdown"],
   );
   const smrPath = child(path, "standardRemuneration");
   const smr = record(data.standardRemuneration, smrPath, ["health", "pension"]);
   return {
+    ...(data.breakdown === undefined
+      ? {}
+      : { breakdown: breakdownOf(data.breakdown, child(path, "breakdown")) }),
     taxablePay: nonNegativeMoney(data.taxablePay, child(path, "taxablePay")),
     nonTaxablePay: nonNegativeMoney(data.nonTaxablePay, child(path, "nonTaxablePay")),
     residentTax: nonNegativeMoney(data.residentTax, child(path, "residentTax")),

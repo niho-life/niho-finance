@@ -1,5 +1,10 @@
 export { appendAuditLog, toAuditJson, type AuditEntry, type Db } from "./audit";
 export {
+  evidenceRetention,
+  listDocumentRetentionYears,
+  saveDocumentRetentionYear,
+} from "./document-retention";
+export {
   AUDIT_PAGE_SIZE,
   countAuditLog,
   describeAuditTargets,
@@ -94,6 +99,9 @@ export {
   linkDocument,
   listDocumentLinks,
   loadDocumentIndex,
+  loadSelectedDocumentsForArchive,
+  loadDocumentIdsForArchive,
+  countDocumentFacets,
   registerDocument,
   replaceDocument,
   saveRecordsPolicy,
@@ -214,6 +222,8 @@ export {
   listAcquisitionCandidates,
   listFixedAssets,
   loadFixedAssetLedger,
+  loadFixedAssetSchedules,
+  loadScheduleYears,
   registerFixedAsset,
   updateFixedAsset,
   voidFixedAsset,
@@ -493,6 +503,12 @@ export {
   type Payslip,
 } from "./payroll";
 export {
+  getPayrollSettings,
+  listPayrollAllowances,
+  savePayrollSettings,
+  savePayrollAllowance,
+} from "./payroll-settings";
+export {
   confirmBonusRun,
   confirmYearEnd,
   getBonusRun,
@@ -612,6 +628,8 @@ export { runInTransaction, TRANSACTION_OPTIONS, type Tx } from "./transaction";
 export {
   countUsers,
   createUser,
+  acceptUserInvitation,
+  EMPLOYEE_CANNOT_OPEN_MESSAGE,
   isUserRole,
   listUsers,
   OWNER_ONLY_MESSAGE,
@@ -923,3 +941,12 @@ export {
 } from "./cash-plans";
 
 export { freezeBudget, loadFrozenBudget, previewBudget } from "./budgets";
+export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
+
+export {
+  claimNotificationDelivery,
+  countNotificationFailures,
+  expireUnconfirmedNotifications,
+  finishNotificationDelivery,
+  queueNotification,
+} from "./notifications";

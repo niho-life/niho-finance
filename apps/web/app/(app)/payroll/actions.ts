@@ -9,6 +9,8 @@ import {
   markPayrollPaymentDone,
   postPayrollPayment,
   saveYearEndDeclaration,
+  savePayrollSettings,
+  savePayrollAllowance,
   setEmployeeActive,
   SettingsError,
   todayInJapan,
@@ -66,6 +68,24 @@ async function write<T, R>(
   // The payroll pages, the entries (new journal entries) and the home read what changed.
   revalidatePath("/", "layout");
   return { ok: true, data: toData(result.data) };
+}
+
+export async function savePayrollSettingsAction(values: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => savePayrollSettings(prisma(), values, await by()),
+    () => null,
+  );
+}
+
+export async function saveAllowanceAction(values: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => savePayrollAllowance(prisma(), values, await by()),
+    () => null,
+  );
 }
 
 // 従業員 (§6.2) ----------------------------------------------------------------
@@ -186,8 +206,13 @@ export async function confirmPayrollRunAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(
-    async () =>
-      confirmPayrollRun(prisma(), valuesSchema.parse(values) as PayrollRunInput, await by()),
+    async () => {
+      const input = valuesSchema.parse(values);
+      if (typeof input.expectedDigest !== "string") {
+        throw new SettingsError("もう一度計算して、支給の内容を確かめてください");
+      }
+      return confirmPayrollRun(prisma(), input as PayrollRunInput, await by());
+    },
     (run) => ({ id: run.id, payMonthLabel: yearMonthLabel(run.payMonth) }),
   );
 }
