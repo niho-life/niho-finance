@@ -93,7 +93,7 @@ export async function CashPlanPage({
               label: view.lowest ? `最低の月末残高（${view.lowest.label}）` : "最低の月末残高",
               value: view.lowest?.closing,
             },
-            { label: "1 年後の現預金", value: view.final },
+            { label: "計画の最終残高", value: view.final },
           ].map(({ label, value }) => (
             <div key={label} className="flex justify-between gap-2 sm:block">
               <dt className="text-xs text-muted">{label}</dt>
