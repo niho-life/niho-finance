@@ -4,7 +4,7 @@ import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
 import { logEvent } from "@/lib/log";
 import { firstRequestTiming, type RequestTiming } from "@/lib/startup";
-import { canonicalNavigationRewrite, legacyNavigationTarget } from "@/lib/navigation-routes";
+import { resolveNavigation } from "@/lib/navigation-routes";
 
 /*
  * The early refusal of the screens (23-users-and-expenses §3.3), before every page, RSC request,
@@ -31,9 +31,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 async function decide(request: NextRequest, timing: RequestTiming | null): Promise<NextResponse> {
-  const url = new URL(request.url);
-  const legacyTarget =
-    request.method === "GET" || request.method === "HEAD" ? legacyNavigationTarget(url) : null;
+  const { legacyTarget, internalTarget } = resolveNavigation(new URL(request.url), request.method);
   let user: CurrentUser | null;
   try {
     const email = await actorFromHeaders(request.headers);
@@ -71,7 +69,6 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
   switch (decision.kind) {
     case "next": {
       if (legacyTarget) return NextResponse.redirect(legacyTarget);
-      const internalTarget = canonicalNavigationRewrite(url);
       if (internalTarget) return NextResponse.rewrite(internalTarget);
       return NextResponse.next();
     }

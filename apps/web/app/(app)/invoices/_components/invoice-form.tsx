@@ -438,7 +438,7 @@ export function InvoiceForm({
 
   return (
     <form id={field("form")} onSubmit={submit} noValidate className="flex flex-col gap-4">
-      <div className="flex gap-2 xl:hidden" role="group" aria-label="作成画面の表示">
+      <div className="flex gap-2" role="group" aria-label="作成画面の表示">
         <Button
           size="sm"
           variant={previewOnly ? "secondary" : "primary"}
@@ -456,8 +456,8 @@ export function InvoiceForm({
           仕上がり
         </Button>
       </div>
-      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className={`min-w-0 flex-col gap-5 ${previewOnly ? "hidden xl:flex" : "flex"}`}>
+      <div className="min-w-0">
+        <div className={`min-w-0 flex-col gap-5 ${previewOnly ? "hidden" : "flex"}`}>
           {editorNote ? (
             <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">{editorNote}</p>
           ) : null}
@@ -702,7 +702,7 @@ export function InvoiceForm({
           ) : null}
         </div>
 
-        <div className={`min-w-0 xl:block ${previewOnly ? "block" : "hidden"}`}>
+        <div className={`min-w-0 ${previewOnly ? "block" : "hidden"}`}>
           <InvoiceLivePreview document={preview} values={values} pending={pending} />
         </div>
       </div>

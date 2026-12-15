@@ -24,8 +24,11 @@ export function ExpenseQueueNav({
     key === "missing-evidence" ? counts.missingEvidence : counts[key];
 
   return (
-    <nav aria-label="経費・支払の状態" className="flex flex-col gap-1">
-      <div className="mb-2 border-b border-border px-3 pb-3">
+    <nav
+      aria-label="経費・支払の状態"
+      className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:flex xl:flex-col"
+    >
+      <div className="col-span-full mb-2 border-b border-border px-3 pb-3">
         <p className="text-[12px] font-bold text-muted">支払予定の合計</p>
         <p className="num mt-1 text-[20px] font-extrabold">
           {formatYenDisplay(plannedTotal)}

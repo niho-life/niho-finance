@@ -479,7 +479,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
         </p>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-[190px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[190px_minmax(0,1fr)]">
         <ExpenseQueueNav filters={filters} counts={counts} plannedTotal={plannedTotal} />
         <div className="min-w-0">
           <ExpenseQueueFilter filters={filters} partnerName={partnerName} />

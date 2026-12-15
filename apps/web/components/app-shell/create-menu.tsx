@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState, type ChangeEvent } from "react";
+import { useToast } from "@/components/ui/toast";
+import { uploadDocument } from "@/lib/documents/upload-client";
+import { NavIcon } from "./icons";
 import { RECORD_GROUPS } from "./record-items";
 
 const { expense, income, transfer } = RECORD_GROUPS;
@@ -15,24 +19,64 @@ const evidence = {
   href: "/actions?upload=1",
   description: "領収書などを取り込む",
 };
-const DESKTOP_ITEMS = [expense, income, invoice, evidence, transfer];
-const PHONE_ITEMS = [evidence, expense, income, invoice, transfer];
+type LinkItem = { kind: "link"; href: string; label: string; description: string };
+type CreateItem = LinkItem | { kind: "camera"; label: string };
 
-function CreateLinks({ phone, close }: { phone?: boolean; close: () => void }) {
+export const DESKTOP_CREATE_ITEMS: readonly LinkItem[] = [
+  expense,
+  income,
+  invoice,
+  evidence,
+  transfer,
+].map((item) => ({ ...item, kind: "link" }));
+export const PHONE_CREATE_ITEMS: readonly CreateItem[] = [
+  { kind: "camera", label: "証憑を撮影" },
+  ...DESKTOP_CREATE_ITEMS.filter((item) => item.href !== evidence.href),
+];
+export const PHONE_CAMERA_INPUT = { accept: "image/*", capture: "environment" } as const;
+
+const itemClass =
+  "flex min-h-12 flex-col justify-center rounded-lg px-3 py-2 hover:bg-track hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
+
+function CreateLinks({
+  items,
+  close,
+  camera,
+}: {
+  items: readonly CreateItem[];
+  close: () => void;
+  camera?: { capturing: boolean; onCapture: (event: ChangeEvent<HTMLInputElement>) => void };
+}) {
   return (
     <ul className="p-2">
-      {(phone ? PHONE_ITEMS : DESKTOP_ITEMS).map((item) => (
-        <li key={item.href}>
-          <Link
-            href={item.href}
-            onClick={close}
-            className="flex min-h-12 flex-col justify-center rounded-lg px-3 py-2 hover:bg-track hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            <span className="text-sm font-bold">{item.label}</span>
-            <span className="text-xs text-muted">{item.description}</span>
-          </Link>
-        </li>
-      ))}
+      {items.map((item) =>
+        item.kind === "link" ? (
+          <li key={item.href}>
+            <Link href={item.href} onClick={close} className={itemClass}>
+              <span className="text-sm font-bold">{item.label}</span>
+              <span className="text-xs text-muted">{item.description}</span>
+            </Link>
+          </li>
+        ) : camera ? (
+          <li key={item.kind}>
+            <label
+              className={`${itemClass} cursor-pointer focus-within:outline-2 focus-within:outline-primary`}
+            >
+              <span className="flex items-center gap-2 text-sm font-bold">
+                <NavIcon name="camera" className="size-5" />
+                {camera.capturing ? "保存中…" : item.label}
+              </span>
+              <input
+                type="file"
+                {...PHONE_CAMERA_INPUT}
+                className="sr-only"
+                disabled={camera.capturing}
+                onChange={camera.onCapture}
+              />
+            </label>
+          </li>
+        ) : null,
+      )}
     </ul>
   );
 }
@@ -42,6 +86,9 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const router = useRouter();
+  const toast = useToast();
 
   if (variant === "sidebar") {
     return (
@@ -76,7 +123,7 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
           hidden={!open}
           className="absolute top-full left-0 z-40 mt-2 w-60 rounded-xl border border-border bg-surface text-text shadow-float"
         >
-          <CreateLinks close={() => setOpen(false)} />
+          <CreateLinks items={DESKTOP_CREATE_ITEMS} close={() => setOpen(false)} />
         </nav>
       </div>
     );
@@ -84,6 +131,22 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
 
   function closeSheet() {
     dialogRef.current?.close();
+  }
+
+  async function capture(event: ChangeEvent<HTMLInputElement>) {
+    const [file] = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    if (!file || capturing) return;
+    closeSheet();
+    setCapturing(true);
+    const result = await uploadDocument(file, { source: "camera" });
+    setCapturing(false);
+    if (result.outcome === "error") {
+      toast(result.message, { tone: "error" });
+      return;
+    }
+    toast(result.outcome === "saved" ? "証憑を保存しました" : "保存済みの証憑を使います");
+    router.push(`/record?type=expense&document=${encodeURIComponent(result.documentId)}`);
   }
 
   return (
@@ -128,7 +191,11 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
             閉じる
           </button>
         </div>
-        <CreateLinks phone close={closeSheet} />
+        <CreateLinks
+          items={PHONE_CREATE_ITEMS}
+          close={closeSheet}
+          camera={{ capturing, onCapture: (event) => void capture(event) }}
+        />
       </dialog>
     </>
   );

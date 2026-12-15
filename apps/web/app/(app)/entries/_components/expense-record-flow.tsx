@@ -34,7 +34,7 @@ const METHODS: readonly { key: Method; title: string; description: string }[] = 
   { key: "unpaid", title: "まだ払っていない", description: "支払予定として記録します" },
 ];
 
-function EvidencePreview({ evidence }: { evidence: ExpenseEvidenceSelection }) {
+export function EvidencePreview({ evidence }: { evidence: ExpenseEvidenceSelection }) {
   const fileHref = `/api/documents/${evidence.id}/file`;
   const format = (extensionForMime(evidence.mime) ?? evidence.mime).toUpperCase();
   const preview =
@@ -42,14 +42,14 @@ function EvidencePreview({ evidence }: { evidence: ExpenseEvidenceSelection }) {
       <iframe
         src={fileHref}
         title={`${evidence.title} のプレビュー`}
-        className="block h-[50vh] w-full bg-surface lg:h-[70vh]"
+        className="block h-[30vh] min-h-40 w-full bg-surface sm:h-[40vh] lg:h-[70vh]"
       />
     ) : isPreviewableMime(evidence.mime) ? (
       // eslint-disable-next-line @next/next/no-img-element -- evidence is served as stored
       <img
         src={fileHref}
         alt={`${evidence.title} のプレビュー`}
-        className="mx-auto block max-h-[50vh] w-auto max-w-full object-contain lg:max-h-[70vh]"
+        className="mx-auto block max-h-[30vh] min-h-40 w-auto max-w-full object-contain sm:max-h-[40vh] lg:max-h-[70vh]"
       />
     ) : (
       <p className="px-4 py-10 text-center text-sm text-muted">この形式はプレビューできません</p>
@@ -57,6 +57,7 @@ function EvidencePreview({ evidence }: { evidence: ExpenseEvidenceSelection }) {
 
   return (
     <section aria-label="証憑の原本" className="min-w-0">
+      <h2 className="mb-2 text-[13px] font-bold text-muted lg:sr-only">証憑の原本</h2>
       <div className="overflow-hidden rounded-card border border-border bg-surface-2">
         {preview}
       </div>
@@ -217,16 +218,18 @@ export function ExpenseRecordFlow({
   }
 
   return (
-    <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <aside className="min-w-0">
-        {evidence ? (
+    <div
+      className={
+        evidence
+          ? "grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-6"
+          : "max-w-3xl"
+      }
+    >
+      {evidence ? (
+        <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
           <EvidencePreview evidence={evidence} />
-        ) : (
-          <div className="rounded-card border border-dashed border-border px-4 py-8 text-center text-sm text-muted">
-            証憑があれば、右側のフォームから預けるか要対応の証憑から選べます
-          </div>
-        )}
-      </aside>
+        </aside>
+      ) : null}
       <section className="min-w-0" aria-labelledby="expense-method-title">
         {waitDraft && method !== "company" ? (
           <p className="mb-4 rounded-lg bg-surface-2 px-3.5 py-2.5 text-sm">

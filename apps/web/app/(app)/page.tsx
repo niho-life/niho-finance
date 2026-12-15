@@ -11,7 +11,6 @@ import {
   type ReportPeriod,
 } from "@niho-finance/reports";
 import type { Metadata } from "next";
-import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { DefaultWalletsPrompt } from "@/components/wallets/default-wallets-prompt";
 import { db, loadActions, loadShell, requireSetupReady } from "@/lib/data";
@@ -21,9 +20,10 @@ import { CashCard } from "./_home/cash-card";
 import { CashflowCard } from "./_home/cashflow-card";
 import { profitFigures, segmentBars } from "./_home/figures";
 import { classifyHomeState } from "./_home/home-state";
-import { CreateInvoiceMenu } from "./invoices/_components/create-invoice-menu";
+import { HOME_MOBILE_ORDER } from "./_home/home-layout";
 import { parseProfitPeriod, ProfitCard } from "./_home/profit-card";
 import { ActionSummary } from "./_home/action-summary";
+import { HomeActions } from "./_home/home-actions";
 import { owedSummary } from "./_home/wallet-cards";
 
 export const metadata: Metadata = { title: "ホーム" };
@@ -81,16 +81,9 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
       <PageHeader
         title="ホーム"
         meta={`${formatMonth(asOf)}${shell.fiscalYearNo ? ` · 第${shell.fiscalYearNo}期` : ""}`}
-        actions={
-          <>
-            <CreateInvoiceMenu />
-            <ButtonLink href="/entries/new" variant="primary">
-              取引を登録
-            </ButtonLink>
-          </>
-        }
       />
       {homeState !== "normal" ? <FirstMonthGuide forceOpen /> : null}
+      <HomeActions />
       {homeState !== "normal" ? <div className="mb-3.5">{actions}</div> : null}
       {homeState === "normal" ? <DefaultWalletsPrompt className="mb-3.5" /> : null}
       {homeState !== "empty" ? (
@@ -106,7 +99,11 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
               asOf={asOf}
               owed={owedSummary(cash.otherWallets)}
               wallets={cash.wallets}
-              className={homeState === "normal" ? "lg:[grid-area:cash]" : undefined}
+              className={
+                homeState === "normal"
+                  ? `${HOME_MOBILE_ORDER.cash} lg:order-none lg:[grid-area:cash]`
+                  : undefined
+              }
             />
           ) : null}
           {period ? (
@@ -120,18 +117,28 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
               figures={profitFigures(buildTrialBalance(source, period), source)}
               bars={segmentBars(buildSegmentReport(source, period))}
               className={
-                homeState === "normal" ? "lg:self-start lg:[grid-area:profit]" : "lg:self-start"
+                homeState === "normal"
+                  ? `${HOME_MOBILE_ORDER.profit} lg:order-none lg:self-start lg:[grid-area:profit]`
+                  : "lg:self-start"
               }
             />
           ) : null}
           {forecast ? (
             <CashflowCard
               forecast={forecast}
-              className={homeState === "normal" ? "lg:[grid-area:cashflow]" : "lg:col-span-2"}
+              className={
+                homeState === "normal"
+                  ? `${HOME_MOBILE_ORDER.cashflow} lg:order-none lg:[grid-area:cashflow]`
+                  : "lg:col-span-2"
+              }
             />
           ) : null}
           {homeState === "normal" ? (
-            <div className="lg:self-start lg:[grid-area:actions]">{actions}</div>
+            <div
+              className={`${HOME_MOBILE_ORDER.actions} lg:order-none lg:self-start lg:[grid-area:actions]`}
+            >
+              {actions}
+            </div>
           ) : null}
         </div>
       ) : (
