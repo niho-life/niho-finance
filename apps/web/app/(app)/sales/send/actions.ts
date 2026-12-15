@@ -2,6 +2,8 @@
 
 import {
   getPrismaClient,
+  scheduleDocumentMail,
+  cancelDocumentMailSchedule,
   createConsolidatedInvoice,
   invoiceMailSchema,
   markInvoiceSent,
@@ -21,10 +23,12 @@ import { deliverReviewedInvoiceMail, type InvoiceMailOutcome } from "../../invoi
 import { deliverReceiptMail } from "../../invoices/_lib/receipt-mail";
 
 const request = z.object({
+  scheduleId: z.uuid().optional(),
   receipt: z.boolean().optional(),
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
   key: z.uuid(),
   pdfDocumentId: z.string().max(64).nullable(),
+  attachmentIds: z.array(z.string().max(64)).max(5).optional(),
   mail: invoiceMailSchema,
 });
 
@@ -35,15 +39,21 @@ export async function sendSaleMailAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () => {
-    const { id, key, pdfDocumentId, mail, receipt } = request.parse(value);
+    const { id, key, pdfDocumentId, attachmentIds, mail, receipt } = request.parse(value);
     const by = await actor();
     try {
       if (receipt)
-        return await deliverReceiptMail(getPrismaClient(), id, { key, pdfDocumentId }, mail, by);
+        return await deliverReceiptMail(
+          getPrismaClient(),
+          id,
+          { key, pdfDocumentId, attachmentIds },
+          mail,
+          by,
+        );
       return await deliverReviewedInvoiceMail(
         getPrismaClient(),
         id,
-        { key, pdfDocumentId, review: { mode: "unsent" } },
+        { key, pdfDocumentId, attachmentIds, review: { mode: "unsent" } },
         mail,
         { actor: by },
       );
@@ -113,5 +123,60 @@ export async function consolidateSalesAction(
       difference:
         difference === 0n ? null : `${difference > 0n ? "+" : ""}${formatYen(difference)} 円`,
     };
+  });
+}
+
+export async function scheduleSaleMailAction(
+  value: unknown,
+): Promise<ActionResult<{ count: number }>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    const input = z
+      .object({
+        scheduledAt: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "送付する日時を選んでください"),
+        rows: z.array(request).min(1).max(50),
+      })
+      .parse(value);
+    const timestamp = new Date(`${input.scheduledAt}:00+09:00`);
+    const entries = input.rows.map((row) => ({
+      target: row.receipt ? { receiptId: row.id } : { invoiceId: row.id },
+      timestamp,
+      review: {
+        pdfDocumentId: row.pdfDocumentId,
+        attachmentIds: row.attachmentIds ?? [],
+        scheduleId: row.scheduleId,
+      },
+      mail: row.mail,
+    }));
+    await scheduleDocumentMail(getPrismaClient(), entries, { actor: await actor() });
+    revalidatePath("/sales");
+    revalidatePath("/expenses");
+    revalidatePath("/actions");
+    return { count: entries.length };
+  });
+}
+
+export async function cancelSaleMailScheduleAction(value: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    const { id, receipt, scheduleId } = request
+      .pick({ id: true, receipt: true })
+      .extend({ scheduleId: z.uuid() })
+      .parse(value);
+    await cancelDocumentMailSchedule(
+      getPrismaClient(),
+      receipt ? { receiptId: id } : { invoiceId: id },
+      scheduleId,
+      { actor: await actor() },
+    );
+    revalidatePath("/sales");
+    revalidatePath("/expenses");
+    revalidatePath("/actions");
+    revalidatePath(receipt ? `/sales/receipts/${id}` : `/invoices/${id}`);
+    return null;
   });
 }

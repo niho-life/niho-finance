@@ -22,3 +22,4 @@ export * from "./resident-tax";
 export * from "./filings";
 
 export * from "./labor-insurance";
+export * from "./absence";

@@ -6,6 +6,7 @@ import {
   japaneseDate,
   PdfAddressee,
   PdfIssuerSeal,
+  PdfIssuerLogo,
   RateRows,
   recipientForFileName,
 } from "./invoice";
@@ -67,6 +68,7 @@ export function ReceiptPdf({ data }: { data: ReceiptPdfData }) {
     >
       <Page size="A4" style={pdfStyles.page}>
         {receipt.voided ? <VoidNotice reason={receipt.voidReason} /> : null}
+        {issuer.logoImage ? <PdfIssuerLogo source={issuer.logoImage} /> : null}
         <View style={{ alignItems: "flex-end" }}>
           <MetaRow label="発行日" value={japaneseDate(receipt.issueDate)} />
           <MetaRow label="領収書番号" value={receipt.number} />
@@ -153,6 +155,7 @@ export function ReceiptPdf({ data }: { data: ReceiptPdfData }) {
                 </PdfCell>
               </PdfRow>
             </PdfTable>
+            {receipt.note ? <Small>備考 {receipt.note}</Small> : null}
             {data.stampNote ? (
               <View style={{ marginTop: 6 }}>
                 <Small muted>{data.stampNote}</Small>

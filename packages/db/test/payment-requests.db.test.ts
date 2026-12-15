@@ -24,7 +24,8 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
       db.$transaction(
         async (tx) => {
           const refs = await seededRefs(tx);
-          const owner = await tx.user.findFirstOrThrow({ where: { role: "owner" } });
+          const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+          await tx.user.updateMany({ where: { id: { not: owner.id } }, data: { isActive: false } });
           const { id, email } = await tx.user.create({
             data: {
               id: newId(),
@@ -117,11 +118,9 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             approver,
             true,
           );
-          expect(await getPaymentRequest(tx, skipped, approver)).toMatchObject({
-            status: "payable",
-            approverId: null,
-            registrationEntryId: expect.any(String),
-          });
+          const saved = await getPaymentRequest(tx, skipped, approver);
+          expect(saved).toMatchObject({ status: "payable", approverId: null });
+          expect(saved?.registrationEntryId).toBeTypeOf("string");
           expect(
             await tx.auditLog.findFirst({
               where: { entityId: skipped, action: "payment_request.submit" },

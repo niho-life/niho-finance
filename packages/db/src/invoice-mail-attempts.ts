@@ -1,4 +1,6 @@
 import { appendAuditLog, type Db } from "./audit";
+import { canReserveScheduledDelivery } from "./document-mail-schedules";
+import { matchDocumentMailAttachments } from "./document-mail-attachments";
 import { SettingsError } from "./errors";
 import { lockInvoice, recordInvoiceSending } from "./invoices";
 import type { ActorOptions } from "./journal";
@@ -69,6 +71,8 @@ export function reserveInvoiceMail(
   input: {
     key: string;
     pdfDocumentId: string | null;
+    attachmentIds?: string[];
+    scheduleId?: string;
     review: { mode: "unsent" } | { mode: "detail"; sentAt: string | null };
   },
   options: ActorOptions,
@@ -91,8 +95,18 @@ export function reserveInvoiceMail(
     if (
       row.status === "draft" ||
       row.status === "void" ||
-      (input.review.mode === "unsent" && row.status !== "issued") ||
-      row.pdfDocumentId !== input.pdfDocumentId
+      (input.review.mode === "unsent" &&
+        row.status !== "issued" &&
+        !(input.scheduleId && row.status === "paid")) ||
+      (row.pdfDocumentId !== input.pdfDocumentId &&
+        !(input.scheduleId && input.pdfDocumentId === null))
+    )
+      return "unavailable";
+    if (!(await canReserveScheduledDelivery(tx, { invoiceId: id }, input.scheduleId)))
+      return "unavailable";
+    if (
+      input.attachmentIds &&
+      !(await matchDocumentMailAttachments(tx, { invoiceId: id }, input.attachmentIds))
     )
       return "unavailable";
     await updateAttempt(
@@ -114,7 +128,15 @@ export function finishInvoiceMail(
   db: Db,
   id: string,
   key: string,
-  result: InvoiceMailFailure | { status: "succeeded"; sentTo: string; subject: string },
+  result:
+    | InvoiceMailFailure
+    | {
+        status: "succeeded";
+        sentTo: string;
+        subject: string;
+        cc?: string[];
+        attachments?: string[];
+      },
   options: ActorOptions,
 ): Promise<"recorded" | "already_sent" | "uncertain"> {
   return runInTransaction(db, async (tx) => {
@@ -129,6 +151,8 @@ export function finishInvoiceMail(
         {
           sentTo: result.sentTo,
           mailSubject: result.subject,
+          cc: result.cc,
+          attachments: result.attachments,
         },
         { ...options, completeMailAttempt: true },
       );

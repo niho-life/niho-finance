@@ -1,3 +1,10 @@
+export {
+  documentPresetTypes,
+  listDocumentPresets,
+  saveDocumentPreset,
+  type DocumentPresetType,
+} from "./document-presets";
+
 export { appendAuditLog, toAuditJson, type AuditEntry, type Db } from "./audit";
 export {
   evidenceRetention,
@@ -291,6 +298,7 @@ export {
   updateInvoiceBuildingName,
   updateInvoiceDraft,
   updateInvoiceSeal,
+  updateInvoiceLogo,
   updateInvoiceSettings,
   voidInvoice,
   type DepositCandidate,
@@ -1114,3 +1122,24 @@ export {
   loadInitialLaborFilings,
   LABOR_INSURANCE_FILING_PATH,
 } from "./labor-insurance";
+export * from "./payroll-absences";
+export {
+  addDocumentMailAttachment,
+  listDocumentMailAttachments,
+  matchDocumentMailAttachments,
+  removeDocumentMailAttachment,
+  DOCUMENT_MAIL_FILE_COUNT,
+  DOCUMENT_MAIL_MAX_BYTES,
+  type DocumentMailTarget,
+} from "./document-mail-attachments";
+
+export {
+  activeDocumentMailSchedule,
+  cancelDocumentMailSchedule,
+  claimScheduledDocumentMail,
+  closeStalledDocumentMail,
+  documentMailScheduleSummary,
+  finishScheduledDocumentMail,
+  readDocumentMailSchedule,
+  scheduleDocumentMail,
+} from "./document-mail-schedules";
