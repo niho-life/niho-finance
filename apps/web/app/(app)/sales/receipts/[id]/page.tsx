@@ -93,6 +93,7 @@ export default async function SalesReceiptPage({
       ) : null}
       <iframe
         title={`領収書 ${receipt.number} の PDF`}
+        key={receipt.voided ? "void" : "active"}
         src={pdf}
         className="h-[32rem] w-full rounded-card border border-border"
       />

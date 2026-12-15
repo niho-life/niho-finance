@@ -23,6 +23,7 @@ import {
   finishReceiptMail,
   markReceiptDelivered,
   reserveReceiptMail,
+  resolveReceiptMail,
   resolveInvoiceMailAttempt,
   issueReceipt,
   loadDepositCandidates,
@@ -2078,10 +2079,14 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       ).rows.map(({ id }) => id),
     ).toEqual([delivery.id]);
     const entriesBeforeDelivery = await prisma.journalEntry.count();
-    const receiptMailOptions = { ...options, pdfDocumentId: receipt.pdfDocumentId };
+    const receiptMailOptions = {
+      ...options,
+      pdfDocumentId: receipt.pdfDocumentId,
+      to: "recipient@example.test",
+    };
     await expect(
       reserveReceiptMail(prisma, receipt.id, "stale-document", {
-        ...options,
+        ...receiptMailOptions,
         pdfDocumentId: "different-document",
       }),
     ).resolves.toBe("changed");
@@ -2095,6 +2100,15 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     await expect(
       finishReceiptMail(prisma, receipt.id, key, { status: "failed" }, options),
     ).resolves.toBe(true);
+    await reserveReceiptMail(prisma, receipt.id, "mail-uncertain", receiptMailOptions);
+    await finishReceiptMail(prisma, receipt.id, "mail-uncertain", { status: "uncertain" }, options);
+    await resolveReceiptMail(prisma, receipt.id, "mail-uncertain", true, options);
+    expect(
+      await prisma.receiptDelivery.findUnique({ where: { receiptId: receipt.id } }),
+    ).toMatchObject({
+      status: "succeeded",
+      sentTo: receiptMailOptions.to,
+    });
     await markReceiptDelivered(prisma, receipt.id, options);
     expect(
       (await listSales(prisma, { ...filters, type: "receipt", queue: "sent" })).rows.map(

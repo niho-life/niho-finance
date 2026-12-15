@@ -22,7 +22,7 @@ export async function reserveReceiptMail(
   db: Db,
   receiptId: string,
   key: string,
-  { actor, pdfDocumentId }: ActorOptions & { pdfDocumentId: string | null },
+  { actor, pdfDocumentId, to }: ActorOptions & { pdfDocumentId: string | null; to: string },
 ) {
   return runInTransaction(db, async (tx) => {
     const { row } = await lockReceipt(tx, receiptId);
@@ -33,7 +33,12 @@ export async function reserveReceiptMail(
       return "pending" as const;
     if (row.pdfDocumentId !== pdfDocumentId) return "changed" as const;
     if (delivery?.attemptKey === key) return "used" as const;
-    const data = { status: "processing" as const, attemptKey: key, attemptedAt: new Date() };
+    const data = {
+      status: "processing" as const,
+      attemptKey: key,
+      attemptedAt: new Date(),
+      sentTo: to,
+    };
     await tx.receiptDelivery.upsert({
       where: { receiptId },
       update: data,
@@ -88,7 +93,7 @@ export async function markReceiptDelivered(db: Db, receiptId: string, { actor }:
     if (delivery?.status === "processing" || delivery?.status === "uncertain") {
       throw new SettingsError("領収書の送付結果を確かめてください");
     }
-    const data = { status: "succeeded" as const, sentAt: new Date() };
+    const data = { status: "succeeded" as const, sentAt: new Date(), sentTo: null };
     await tx.receiptDelivery.upsert({
       where: { receiptId },
       update: data,

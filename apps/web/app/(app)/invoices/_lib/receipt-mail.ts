@@ -25,6 +25,7 @@ export async function deliverReceiptMail(
   const reserve = await reserveReceiptMail(db, id, review.key, {
     actor,
     pdfDocumentId: review.pdfDocumentId,
+    to: mail.to.join(", "),
   });
   if (reserve === "sent") return { status: "already_sent" };
   if (reserve === "pending") return { status: "uncertain" };
