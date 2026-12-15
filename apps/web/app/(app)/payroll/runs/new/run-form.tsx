@@ -35,6 +35,7 @@ export interface RunItemDraft {
 
 export interface RunDraft {
   paymentDate: string;
+  wageCutoffDate: string;
   daysOff: string;
   extraWorkdays: string;
   premiumTiming: PremiumTiming;
@@ -65,6 +66,7 @@ interface PreviewState {
 
 const SETTING_FIELDS = new Set([
   "paymentDate",
+  "wageCutoffDate",
   "premiumTiming",
   "payFromWalletId",
   "withholdingSpecialDue",
@@ -88,6 +90,7 @@ function toInput(payMonth: string, draft: RunDraft) {
   return {
     payMonth,
     paymentDate: draft.paymentDate,
+    wageCutoffDate: draft.wageCutoffDate,
     daysOff: dayList(draft.daysOff),
     extraWorkdays: dayList(draft.extraWorkdays),
     premiumTiming: draft.premiumTiming,
@@ -849,6 +852,20 @@ export function RunForm({
               value={draft.paymentDate}
               onChange={(event) => changeSettings({ paymentDate: event.currentTarget.value })}
               {...describedBy(field("date"), { help: true, error: fieldError("paymentDate") })}
+            />
+          </FormField>
+          <FormField
+            label="賃金締切日"
+            htmlFor={field("wage-cutoff")}
+            error={fieldError("wageCutoffDate")}
+          >
+            <Input
+              id={field("wage-cutoff")}
+              type="date"
+              max={draft.paymentDate}
+              value={draft.wageCutoffDate}
+              onChange={(event) => changeSettings({ wageCutoffDate: event.currentTarget.value })}
+              {...describedBy(field("wage-cutoff"), { error: fieldError("wageCutoffDate") })}
             />
           </FormField>
           <FormField

@@ -13,6 +13,8 @@ import {
   payrollBreakdown,
   PayrollTableMissingError,
   premiumMonthFor,
+  nextWageCutoffDate,
+  yearMonthOf,
   prorationFor,
   REGISTERED_TABLES,
   socialInsurancePremiums,
@@ -30,7 +32,7 @@ import {
   type PlanningRole,
 } from "@niho-finance/reports";
 import type { Db } from "./audit";
-import { fromDbDate } from "./dates";
+import { fromDbDate, fromDbDateOrNull } from "./dates";
 import { employeeCoverage, listEmployees, taxColumnOf } from "./payroll";
 import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
 
@@ -50,11 +52,15 @@ function planningTable<Table extends PayrollTable>(
   }
 }
 
-function tablesFor(month: YearMonth) {
+function tablesFor(month: YearMonth, employmentMonth = month) {
   return {
     kenpo: planningTable("kyokai-kenpo", month, findKenpoTable),
     pension: planningTable("pension", month, findPensionTable),
-    employment: planningTable("employment-insurance", month, findEmploymentInsuranceTable),
+    employment: planningTable(
+      "employment-insurance",
+      employmentMonth,
+      findEmploymentInsuranceTable,
+    ),
   };
 }
 
@@ -92,6 +98,7 @@ export async function cashPlanPayroll(
       select: {
         payMonth: true,
         paymentDate: true,
+        wageCutoffDate: true,
         premiumTiming: true,
         withholdingSpecialDue: true,
         residentTaxSpecialDue: true,
@@ -123,7 +130,14 @@ export async function cashPlanPayroll(
     );
     if (covered.length === 0) continue;
     const premiumMonth = premiumMonthFor(month, current?.premiumTiming ?? "next_month");
-    const tables = tablesFor(premiumMonth);
+    const wageCutoffDate = current
+      ? nextWageCutoffDate(
+          fromDbDateOrNull(current.wageCutoffDate),
+          fromDbDate(current.paymentDate),
+          date,
+        )
+      : null;
+    const tables = tablesFor(premiumMonth, yearMonthOf(wageCutoffDate ?? date));
     const withholding = planningTable("withholding-monthly", month, (period) =>
       findWithholdingTable(`${period}-01` as CalendarDate),
     );
@@ -148,6 +162,7 @@ export async function cashPlanPayroll(
       const standard = determineStandardRemuneration(tables, pay.socialRemuneration);
       const result = calculatePayroll({
         paymentDate: date,
+        wageCutoffDate,
         premiumMonth,
         worker: employee.kind,
         taxablePay: pay.taxablePay,

@@ -123,6 +123,7 @@ describe("the registry", () => {
     const ids = REGISTERED_TABLES.map((table) => table.id);
     expect(ids.sort()).toEqual([
       "employment-insurance-2026",
+      "japan-attendance-minimum-2023-04",
       "kyokai-kenpo-kanagawa-2026",
       "pension-2020",
       "pension-2027",

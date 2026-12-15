@@ -444,6 +444,16 @@ describe("§8.4 calculatePayroll", () => {
     expect(one.incomeTax).toBe(4_650n);
   });
 
+  it("selects employment insurance using the wage cutoff across April", () => {
+    const input = employee({ paymentDate: "2027-04-20", premiumMonth: "2027-02" });
+    const march = calculatePayroll({ ...input, wageCutoffDate: "2027-03-31" });
+    expect(march.tables.employment?.id).toBe("employment-insurance-2026");
+    expect(() => calculatePayroll({ ...input, wageCutoffDate: "2027-04-01" })).toThrow(
+      /雇用保険料率.*2027 年度/,
+    );
+    expect(() => calculatePayroll(input)).toThrow(/雇用保険料率.*2027 年度/);
+  });
+
   it("対象月 2027-03 has no 協会けんぽ table yet", () => {
     const input = officer({ paymentDate: "2027-04-24", premiumMonth: "2027-03" });
     expect(() => calculatePayroll(input)).toThrow(PayrollTableMissingError);

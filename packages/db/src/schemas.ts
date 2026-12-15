@@ -2220,6 +2220,7 @@ export const payrollRunSchema = z.object({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   paymentDate: requiredDate("支払日"),
+  wageCutoffDate: optionalDate("賃金締切日").optional(),
   premiumTiming: enumField("社会保険料の控除", PREMIUM_TIMINGS),
   /** Empty → 未払金〔給与〕. */
   payFromWalletId: optionalIdField("支払元"),

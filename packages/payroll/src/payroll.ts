@@ -4,7 +4,7 @@ import {
   type EmploymentInsurancePremium,
 } from "./employment-insurance";
 import { PayrollInputError, type PayrollInputIssue } from "./errors";
-import { isYearMonth, type YearMonth } from "./month";
+import { isYearMonth, yearMonthOf, type YearMonth } from "./month";
 import {
   findEmploymentInsuranceTable,
   findKenpoTable,
@@ -51,6 +51,7 @@ export interface PayrollCoverage {
 export interface PayrollInput {
   /** 支払日: selects the withholding table (年分). */
   paymentDate: CalendarDate;
+  wageCutoffDate?: CalendarDate | null;
   /** 対象月 of the social insurance premiums: selects the rate and grade tables. */
   premiumMonth: YearMonth;
   worker: WorkerKind;
@@ -174,6 +175,17 @@ function validateInput(input: PayrollInput): void {
       code: "INVALID_DATE",
       field: "paymentDate",
       message: `支払日「${String(input.paymentDate)}」が正しくありません（YYYY-MM-DD）`,
+    });
+  }
+  if (
+    input.wageCutoffDate !== undefined &&
+    input.wageCutoffDate !== null &&
+    (!isCalendarDate(input.wageCutoffDate) || input.wageCutoffDate > input.paymentDate)
+  ) {
+    issues.push({
+      code: "INVALID_DATE",
+      field: "wageCutoffDate",
+      message: "賃金締切日は支払日以前の日付を入力してください",
     });
   }
   if (!isYearMonth(input.premiumMonth)) {
@@ -343,6 +355,7 @@ const TABLE_LABELS: Record<PayrollTableKind, string> = {
   "employment-insurance": "雇用保険料率",
   "withholding-bonus": "賞与に対する源泉徴収税額の算出率の表",
   "year-end": "年末調整の表",
+  "attendance-premiums": "勤怠の割増率の表",
 };
 
 /** A pinned table must be of its kind and in force at the date or month it is used for. */
@@ -374,18 +387,14 @@ function resolveTables(input: PayrollInput): Omit<PayrollTables, "employment"> &
   employment: EmploymentInsuranceTable | null;
 } {
   const pinned = input.tables ?? {};
+  const employmentMonth = yearMonthOf(input.wageCutoffDate ?? input.paymentDate);
   const issues = [
     pinned.withholding &&
       checkPinnedTable(pinned.withholding, "withholding-monthly", "withholding", input.paymentDate),
     pinned.kenpo && checkPinnedTable(pinned.kenpo, "kyokai-kenpo", "kenpo", input.premiumMonth),
     pinned.pension && checkPinnedTable(pinned.pension, "pension", "pension", input.premiumMonth),
     input.coverage.employment && pinned.employment
-      ? checkPinnedTable(
-          pinned.employment,
-          "employment-insurance",
-          "employment",
-          input.premiumMonth,
-        )
+      ? checkPinnedTable(pinned.employment, "employment-insurance", "employment", employmentMonth)
       : null,
   ].filter((issue): issue is PayrollInputIssue => typeof issue === "object" && issue !== null);
   if (issues.length > 0) throw new PayrollInputError(issues);
@@ -394,7 +403,7 @@ function resolveTables(input: PayrollInput): Omit<PayrollTables, "employment"> &
     kenpo: pinned.kenpo ?? findKenpoTable(input.premiumMonth),
     pension: pinned.pension ?? findPensionTable(input.premiumMonth),
     employment: input.coverage.employment
-      ? (pinned.employment ?? findEmploymentInsuranceTable(input.premiumMonth))
+      ? (pinned.employment ?? findEmploymentInsuranceTable(employmentMonth))
       : null,
   };
 }
