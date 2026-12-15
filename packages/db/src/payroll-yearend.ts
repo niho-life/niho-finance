@@ -123,6 +123,7 @@ import {
   loadRuns,
   taxColumnOf,
   toEmployeeRecord,
+  toStoredRun,
   toJournalEntry,
   totalsOf,
   withDateField,
@@ -164,7 +165,7 @@ interface StoredBonusRun {
   summary: PayrollRunSummary;
 }
 
-function toStoredBonusRun(row: PayrollBonusRun): StoredBonusRun {
+export function toStoredBonusRun(row: PayrollBonusRun): StoredBonusRun {
   const payMonth = row.payMonth as YearMonth;
   const items = parseBonusRunItems(row.items);
   return {
@@ -2342,6 +2343,42 @@ export async function loadStatements(db: Db, year: number): Promise<StatementsOv
   };
 }
 
+export async function invalidWithholdingRecipients(db: Db, year: number, employeeId?: string) {
+  const paymentDate = { gte: new Date(`${year}-01-01`), lt: new Date(`${year + 1}-01-01`) };
+  const [monthly, bonuses, yearEnds] = await Promise.all([
+    db.payrollRun.findMany({ where: { paymentDate } }),
+    db.payrollBonusRun.findMany({ where: { paymentDate } }),
+    db.payrollYearEnd.findMany({
+      where: { year, employeeId },
+      select: { employeeId: true, settlementEntryId: true },
+    }),
+  ]);
+  const sources = [
+    ...monthly.map((row) => ({
+      id: row.payEntryId,
+      employees: toStoredRun(row).items.map(({ employeeId }) => employeeId),
+    })),
+    ...bonuses.map((row) => ({
+      id: row.payEntryId,
+      employees: toStoredBonusRun(row)
+        .items.filter(({ result }) => result.bonus > 0n)
+        .map(({ employeeId }) => employeeId),
+    })),
+    ...yearEnds.flatMap(({ employeeId, settlementEntryId }) =>
+      settlementEntryId ? [{ id: settlementEntryId, employees: [employeeId] }] : [],
+    ),
+  ].filter((source) => employeeId === undefined || source.employees.includes(employeeId));
+  const posted = new Set(
+    (
+      await db.journalEntry.findMany({
+        where: { id: { in: sources.map(({ id }) => id) }, status: "posted" },
+        select: { id: true },
+      })
+    ).map(({ id }) => id),
+  );
+  return new Set(sources.filter(({ id }) => !posted.has(id)).flatMap(({ employees }) => employees));
+}
+
 /** The 源泉徴収票 of one person and year, or `null` when the person was not paid in the year. */
 export async function loadWithholdingSlip(
   db: Db,
@@ -2351,6 +2388,7 @@ export async function loadWithholdingSlip(
   if (!Number.isSafeInteger(year) || typeof employeeId !== "string" || employeeId === "") {
     return null;
   }
+  if ((await invalidWithholdingRecipients(db, year, employeeId)).has(employeeId)) return null;
   const { recipients } = await statementRecipients(db, year, employeeId);
   return recipients[0] ?? null;
 }

@@ -61,6 +61,7 @@ export const BACKUP_TABLES = [
   { table: "allowance", model: "Allowance" },
   { table: "employee_allowance", model: "EmployeeAllowance" },
   { table: "payroll_settings", model: "PayrollSettings" },
+  { table: "payroll_delivery", model: "PayrollDelivery" },
   { table: "sub_account", model: "SubAccount" },
   { table: "memo_tag", model: "MemoTag" },
   { table: "wallet", model: "Wallet" },
