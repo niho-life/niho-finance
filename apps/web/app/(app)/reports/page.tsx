@@ -9,5 +9,5 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
     }
   }
   const query = params.toString();
-  redirect(query ? `/reports/trial-balance?${query}` : "/reports/trial-balance");
+  redirect(query ? `/reports/balance-sheet?${query}` : "/reports/balance-sheet");
 }

@@ -1,37 +1,78 @@
 import type { ReportPeriod } from "@niho-finance/reports";
 import Link from "next/link";
-import { reportHref } from "../_lib/query";
-import { REPORT_TAB_LABELS, REPORT_TABS, type ReportTab } from "../_lib/tabs";
+import { reportHref, type ExtraParams } from "../_lib/query";
+import { REPORT_TAB_LABELS, type ReportTab } from "../_lib/tabs";
+import { ReportSelect } from "./report-select";
 
-/**
- * 試算表 / 月次推移 / セグメント損益 / 集計 / 現預金 / 資金繰り / 仕訳帳 / 総勘定元帳. The links keep the period
- * and the segment (14-reports §2). Phones: chips that scroll sideways; PC: underlined tabs.
- */
-export function ReportTabs({ current, period }: { current: ReportTab; period: ReportPeriod }) {
+const GROUPS = [
+  { label: "決算書", tabs: ["balance-sheet", "income-statement", "monthly", "segments"] },
+  { label: "お金", tabs: ["cash", "cashflow"] },
+  { label: "帳簿", tabs: ["journal", "ledger", "breakdown"] },
+] as const satisfies readonly { label: string; tabs: readonly ReportTab[] }[];
+
+function linkClass(active: boolean) {
+  return `block whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] font-bold ${active ? "border-text text-text" : "border-transparent text-muted hover:border-border hover:text-text"}`;
+}
+
+export function ReportTabs({
+  current,
+  period,
+  statementParams,
+}: {
+  current: ReportTab;
+  period: ReportPeriod;
+  statementParams?: ExtraParams;
+}) {
+  const selected = current === "trial-balance" ? "balance-sheet" : current;
+  const group = GROUPS.find(({ tabs }) => tabs.some((tab) => tab === selected)) ?? GROUPS[0];
+  const link = (tab: ReportTab) => {
+    const statement = tab === "balance-sheet" || tab === "income-statement";
+    const common = statement ? statementParams : undefined;
+    return reportHref(tab, period, {
+      ...common,
+      ...(statement && tab !== selected ? { compare: null } : {}),
+    });
+  };
   return (
-    <nav aria-label="帳簿の種類" className="-mx-4 mb-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-      <ul className="flex w-max min-w-full gap-1.5 md:gap-0.5 md:border-b md:border-border">
-        {REPORT_TABS.map((tab) => {
-          const active = tab === current;
-          return (
+    <nav aria-label="帳簿の種類" className="mb-4">
+      <div className="md:hidden">
+        <ReportSelect
+          key={selected}
+          current={link(selected)}
+          groups={GROUPS.map(({ label, tabs }) => ({
+            label,
+            entries: tabs.map((tab) => ({ href: link(tab), label: REPORT_TAB_LABELS[tab] })),
+          }))}
+        />
+      </div>
+      <div className="hidden space-y-2 md:block">
+        <ul aria-label="帳簿の群" className="flex flex-wrap gap-1">
+          {GROUPS.map(({ label, tabs }) => (
+            <li key={label}>
+              <Link
+                href={link(group.label === label ? selected : tabs[0])}
+                aria-current={group.label === label ? "true" : undefined}
+                className={linkClass(group.label === label)}
+              >
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <ul aria-label={group.label} className="flex flex-wrap gap-1 border-b border-border pb-2">
+          {group.tabs.map((tab) => (
             <li key={tab}>
               <Link
-                href={reportHref(tab, period)}
-                aria-current={active ? "page" : undefined}
-                className={[
-                  "block rounded-full border px-3 py-1.5 text-[13px] font-bold whitespace-nowrap",
-                  "md:-mb-px md:rounded-none md:border-0 md:border-b-2 md:px-3 md:py-2.5",
-                  active
-                    ? "border-text text-text md:border-text"
-                    : "border-border text-muted hover:text-text md:border-transparent",
-                ].join(" ")}
+                href={link(tab)}
+                aria-current={current === tab ? "page" : undefined}
+                className={linkClass(current === tab)}
               >
                 {REPORT_TAB_LABELS[tab]}
               </Link>
             </li>
-          );
-        })}
-      </ul>
+          ))}
+        </ul>
+      </div>
     </nav>
   );
 }
