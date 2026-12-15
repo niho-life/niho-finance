@@ -1,5 +1,5 @@
 import { listOwnPayrollDeliveries } from "@niho-finance/db";
-import { PageHeader } from "@/components/ui/page-header";
+import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
@@ -13,7 +13,7 @@ export default async function OwnPayslipsPage() {
   const data = user.employeeId ? await listOwnPayrollDeliveries(await db(), user.employeeId) : null;
   return (
     <>
-      <PageHeader title="給与明細" />
+      <SelfServiceHeader title="給与明細" />
       {!data || !data.withinWindow || (user.payrollOnly && !data.consentAt) ? (
         <p className="text-sm">電子交付で受け取れる資料はありません</p>
       ) : !data.consentAt ? (

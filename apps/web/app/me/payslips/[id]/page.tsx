@@ -7,6 +7,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { bonusPayslipData, payslipData } from "@/app/(app)/payroll/_lib/payslip-lines";
 import { ButtonLink } from "@/components/ui/button";
+import { SelfServiceHeader } from "@/app/me/header";
 import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -52,7 +53,7 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
   if (item.state === "scheduled") {
     return (
       <>
-        <PageHeader title="給与明細" back={back} />
+        <SelfServiceHeader title="給与明細" back={back} />
         <p>未公開</p>
       </>
     );
@@ -70,12 +71,18 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
         : null;
   return (
     <>
-      <div className="md:hidden">
-        <PageHeader title="給与明細" back={back} />
-      </div>
-      <div className="hidden md:block">
-        <PageHeader title="給与明細" />
-      </div>
+      {user.role === "owner" || user.role === "accountant" ? (
+        <SelfServiceHeader title="給与明細" back={back} />
+      ) : (
+        <>
+          <div className="md:hidden">
+            <PageHeader title="給与明細" back={back} />
+          </div>
+          <div className="hidden md:block">
+            <PageHeader title="給与明細" />
+          </div>
+        </>
+      )}
       <div className="grid items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="hidden md:block">
           <PayslipList rows={rows} selected={id} />
