@@ -5,8 +5,8 @@ import type { PdfOrientation } from "@/lib/pdf/document";
  * v2 #50 (§15).
  */
 export const REPORT_TABS = [
-  "trial-balance",
-  "monthly",
+  "balance-sheet",
+  "income-statement",
   "segments",
   "breakdown",
   "cash",
@@ -14,10 +14,13 @@ export const REPORT_TABS = [
   "journal",
   "ledger",
 ] as const;
-export type ReportTab = (typeof REPORT_TABS)[number];
+export type StatementTab = "balance-sheet" | "income-statement";
+export type ReportTab = (typeof REPORT_TABS)[number] | "trial-balance" | "monthly";
 
 export const REPORT_TAB_LABELS: Readonly<Record<ReportTab, string>> = {
   "trial-balance": "試算表",
+  "balance-sheet": "貸借対照表",
+  "income-statement": "損益計算書",
   monthly: "月次推移",
   segments: "セグメント損益",
   breakdown: "集計",
@@ -30,6 +33,8 @@ export const REPORT_TAB_LABELS: Readonly<Record<ReportTab, string>> = {
 /** 仕訳帳・総勘定元帳・月次推移・集計 are landscape (14-reports §1, §15.4). */
 export const REPORT_PDF_ORIENTATION: Readonly<Record<ReportTab, PdfOrientation>> = {
   "trial-balance": "portrait",
+  "balance-sheet": "portrait",
+  "income-statement": "portrait",
   monthly: "landscape",
   segments: "portrait",
   breakdown: "landscape",
@@ -45,6 +50,7 @@ export const REPORT_PDF_ORIENTATION: Readonly<Record<ReportTab, PdfOrientation>>
  */
 export const SEGMENT_TABS: ReadonlySet<ReportTab> = new Set([
   "trial-balance",
+  "income-statement",
   "monthly",
   "breakdown",
   "journal",
@@ -52,7 +58,11 @@ export const SEGMENT_TABS: ReadonlySet<ReportTab> = new Set([
 ]);
 
 export function isReportTab(value: unknown): value is ReportTab {
-  return typeof value === "string" && (REPORT_TABS as readonly string[]).includes(value);
+  return (
+    value === "trial-balance" ||
+    value === "monthly" ||
+    (typeof value === "string" && (REPORT_TABS as readonly string[]).includes(value))
+  );
 }
 
 export const EXPORT_FORMATS = ["csv", "pdf"] as const;

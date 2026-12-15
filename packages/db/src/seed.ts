@@ -365,7 +365,13 @@ async function seedInTransaction(tx: Prisma.TransactionClient): Promise<SeedResu
 
   await tx.memoTag.create({ data: { id: newId(), name: "設立" } });
   await tx.user.create({
-    data: { id: newId(), email: "owner@example.com", name: "架空 太郎", role: "owner" },
+    data: {
+      id: newId(),
+      email: "owner@example.com",
+      name: "架空 太郎",
+      role: "owner",
+      acceptedAt: new Date(),
+    },
   });
   // One deadline of 第 1 期 as the calendar job (S8, calendar.ts) generates it; the job adds the rest.
   const taxReturn = CALENDAR_RULES.find((rule) => rule.key === "annual.tax-return");

@@ -1,0 +1,248 @@
+"use client";
+
+import { PRORATION_LABELS, PRORATION_MODES, type ProrationMode } from "@niho-finance/payroll";
+import { useRouter } from "next/navigation";
+import { useId, useState, useTransition, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
+import { MoneyInput } from "@/components/ui/money-input";
+import { useToast } from "@/components/ui/toast";
+import { saveAllowanceAction, savePayrollSettingsAction } from "../actions";
+
+type EmployeeOption = { id: string; name: string };
+type AllowanceSettings = {
+  id: string;
+  name: string;
+  kind: "payment" | "deduction";
+  fixed: boolean;
+  taxable: boolean;
+  socialInsurance: boolean;
+  employmentInsurance: boolean;
+  isActive: boolean;
+  employeeAllowances: { employeeId: string; amount: string }[];
+};
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+function AllowanceForm({
+  entry,
+  employees,
+}: {
+  entry?: AllowanceSettings;
+  employees: EmployeeOption[];
+}) {
+  const id = useId();
+  const router = useRouter();
+  const toast = useToast();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | undefined>();
+  const [saved, setSaved] = useState(false);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const values = {
+      id: entry?.id,
+      name: form.get("name"),
+      kind: form.get("kind"),
+      fixed: form.get("timing") === "fixed",
+      taxable: form.has("taxable"),
+      socialInsurance: form.has("socialInsurance"),
+      employmentInsurance: form.has("employmentInsurance"),
+      isActive: form.has("isActive"),
+      employeeAllowances: employees.map(({ id: employeeId }) => ({
+        employeeId,
+        amount: form.get(employeeId),
+      })),
+    };
+    start(async () => {
+      const result = await saveAllowanceAction(values);
+      setError(result.ok ? null : result.error);
+      setNameError(result.ok ? undefined : result.fieldErrors.name);
+      if (result.ok) {
+        toast("手当・控除を保存しました");
+        if (!entry) setSaved(true);
+        router.refresh();
+      }
+    });
+  }
+
+  return (
+    <details className="border-b border-border py-3">
+      <summary className="cursor-pointer font-bold">
+        {entry ? `${entry.name}${entry.isActive ? "" : "（無効）"}` : "手当・控除を追加"}
+      </summary>
+      {saved ? (
+        <Button size="sm" onClick={() => setSaved(false)} className="mt-3">
+          続けて追加
+        </Button>
+      ) : (
+        <form onSubmit={submit} className="mt-4 flex min-w-0 flex-col gap-4">
+          {error ? (
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField label="項目名" htmlFor={`${id}-name`} error={nameError} required>
+              <Input
+                id={`${id}-name`}
+                name="name"
+                defaultValue={entry?.name}
+                maxLength={60}
+                required
+              />
+            </FormField>
+            <FormField label="支給・控除" htmlFor={`${id}-kind`}>
+              <Select id={`${id}-kind`} name="kind" defaultValue={entry?.kind ?? "payment"}>
+                <option value="payment">支給</option>
+                <option value="deduction">控除</option>
+              </Select>
+            </FormField>
+            <FormField label="金額の区分" htmlFor={`${id}-timing`}>
+              <Select
+                id={`${id}-timing`}
+                name="timing"
+                defaultValue={entry?.fixed === false ? "variable" : "fixed"}
+              >
+                <option value="fixed">固定</option>
+                <option value="variable">変動</option>
+              </Select>
+            </FormField>
+          </div>
+          <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
+            <legend className="mb-2 text-sm font-bold">計算の対象</legend>
+            <Checkbox
+              id={`${id}-tax`}
+              name="taxable"
+              label="源泉所得税"
+              defaultChecked={entry?.taxable ?? true}
+            />
+            <Checkbox
+              id={`${id}-social`}
+              name="socialInsurance"
+              label="社会保険"
+              defaultChecked={entry?.socialInsurance ?? true}
+            />
+            <Checkbox
+              id={`${id}-employment`}
+              name="employmentInsurance"
+              label="雇用保険"
+              defaultChecked={entry?.employmentInsurance ?? true}
+            />
+          </fieldset>
+          {employees.length ? (
+            <fieldset className="grid gap-3 sm:grid-cols-3">
+              <legend className="mb-2 text-sm font-bold">従業員ごとの既定額（円）</legend>
+              {employees.map(({ id: employeeId, name }) => (
+                <FormField key={employeeId} label={name} htmlFor={`${id}-${employeeId}`}>
+                  <MoneyInput
+                    id={`${id}-${employeeId}`}
+                    name={employeeId}
+                    className="w-full"
+                    defaultValue={
+                      entry?.employeeAllowances.find((row) => row.employeeId === employeeId)
+                        ?.amount ?? ""
+                    }
+                    placeholder="0"
+                  />
+                </FormField>
+              ))}
+            </fieldset>
+          ) : null}
+          <Checkbox
+            id={`${id}-active`}
+            name="isActive"
+            label="給与の計算で使う"
+            defaultChecked={entry?.isActive ?? true}
+          />
+          <Button type="submit" variant="primary" disabled={pending} className="self-start">
+            保存
+          </Button>
+        </form>
+      )}
+    </details>
+  );
+}
+
+export function PayrollSettingsForm({
+  settings,
+  employees,
+  allowances,
+}: {
+  settings: { proration: ProrationMode; weekdays: number[] };
+  employees: EmployeeOption[];
+  allowances: AllowanceSettings[];
+}) {
+  const id = useId();
+  const toast = useToast();
+  const [pending, start] = useTransition();
+  const [proration, setProration] = useState(settings.proration);
+  const [weekdays, setWeekdays] = useState(settings.weekdays);
+  const [error, setError] = useState<string | null>(null);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    start(async () => {
+      const result = await savePayrollSettingsAction({ proration, weekdays });
+      setError(result.ok ? null : result.error);
+      if (result.ok) toast("日割りの方式を保存しました");
+    });
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-8">
+      <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
+        {error ? (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+        <FormField label="日割りの方式" htmlFor={`${id}-proration`}>
+          <Select
+            id={`${id}-proration`}
+            value={proration}
+            onChange={(event) => setProration(event.currentTarget.value as ProrationMode)}
+          >
+            {PRORATION_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {PRORATION_LABELS[mode]}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        {proration === "workdays" ? (
+          <fieldset className="flex flex-wrap gap-3">
+            <legend className="mb-2 text-sm font-bold">所定の勤務曜日</legend>
+            {WEEKDAYS.map((day, index) => (
+              <Checkbox
+                key={day}
+                id={`${id}-${index}`}
+                label={day}
+                checked={weekdays.includes(index)}
+                onChange={(event) =>
+                  setWeekdays(
+                    event.currentTarget.checked
+                      ? [...weekdays, index]
+                      : weekdays.filter((value) => value !== index),
+                  )
+                }
+              />
+            ))}
+          </fieldset>
+        ) : null}
+        <Button type="submit" disabled={pending || weekdays.length === 0} className="self-start">
+          日割りの方式を保存
+        </Button>
+      </form>
+      <section>
+        <h2 className="text-base font-extrabold">手当・控除</h2>
+        {allowances.map((entry) => (
+          <AllowanceForm key={entry.id} entry={entry} employees={employees} />
+        ))}
+        <AllowanceForm employees={employees} />
+      </section>
+    </div>
+  );
+}

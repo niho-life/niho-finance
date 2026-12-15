@@ -43,7 +43,7 @@ const EMAIL = "someone@example.com";
 const { OWNER_ONLY_MESSAGE, UNREGISTERED_USER_MESSAGE, VIEWER_CANNOT_WRITE_MESSAGE } =
   await vi.importActual<typeof Db>("@niho-finance/db");
 
-function registered(role: "owner" | "accountant" | "viewer"): UserAccess {
+function registered(role: "owner" | "accountant" | "viewer" | "employee"): UserAccess {
   return {
     state: "registered",
     user: {
@@ -52,6 +52,10 @@ function registered(role: "owner" | "accountant" | "viewer"): UserAccess {
       name: null,
       role,
       isActive: true,
+      employeeId: null,
+      defaultSegmentId: null,
+      managerId: null,
+      acceptedAt: new Date(),
       createdAt: new Date(),
       updatedAt: new Date(),
     },
@@ -213,5 +217,45 @@ describe("the first user of a book without users", () => {
     const result = await postSimpleEntryAction(expense);
     expect(result).toMatchObject({ ok: false, error: UNREGISTERED_USER_MESSAGE });
     expect(db.postSimpleEntry).not.toHaveBeenCalled();
+  });
+});
+
+describe("従業員 (employee)", () => {
+  beforeEach(() =>
+    as({ state: "registered", user: { ...employee(), employeeId: "own-employee" } }),
+  );
+  function employee() {
+    const access = registered("employee");
+    if (access.state !== "registered") throw new Error("fixture");
+    return access.user;
+  }
+  it("denies accounting writes and downloads", async () => {
+    for (const result of [
+      await postSimpleEntryAction(expense),
+      await saveCompanyAction(null, new FormData()),
+      await submitExpenseClaimAction({ claimantId: "other-user", amount: "100" }),
+      await createUserAction({ email: "other@example.com" }),
+    ])
+      expect(result).toMatchObject({ ok: false });
+    expect(
+      (await downloadExport(new Request("http://localhost/settings/export/download?kind=backup")))
+        .status,
+    ).toBe(403);
+    for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
+  });
+  it("only returns the employee ID of the signed-in user", async () => {
+    const { selfServiceEmployeeId, proxyDecision, toCurrentUser } = await import("@/lib/authz");
+    expect(await selfServiceEmployeeId("own-employee")).toBe("own-employee");
+    await expect(selfServiceEmployeeId("other-employee")).rejects.toMatchObject({
+      reason: "employee",
+    });
+    const user = toCurrentUser(EMAIL, { state: "registered", user: employee() });
+    expect(proxyDecision({ pathname: "/books", serverAction: false }, user)).toMatchObject({
+      kind: "forbidden_page",
+      reason: "employee",
+    });
+    expect(proxyDecision({ pathname: "/me/profile", serverAction: false }, user)).toEqual({
+      kind: "next",
+    });
   });
 });

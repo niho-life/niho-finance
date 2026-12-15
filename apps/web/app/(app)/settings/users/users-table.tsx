@@ -2,13 +2,7 @@
 
 import type { UserRole } from "@niho-finance/db";
 import { useId, useState, useTransition } from "react";
-import {
-  SaveStatus,
-  SelectCell,
-  TextCell,
-  useFormSubmit,
-  useRowSave,
-} from "@/components/settings/inline";
+import { useFormSubmit, type Option } from "@/components/settings/inline";
 import { FormError } from "@/components/settings/row-parts";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -25,11 +19,43 @@ export interface UserRowView {
   name: string | null;
   role: UserRole;
   isActive: boolean;
+  invited: boolean;
+  employeeId: string | null;
+  defaultSegmentId: string | null;
+  managerId: string | null;
+}
+
+interface OrganizationChoice {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+const ORGANIZATION_FIELDS = [
+  { key: "defaultSegmentId", label: "既定のセグメント" },
+  { key: "managerId", label: "承認者" },
+] as const;
+type OrganizationKey = (typeof ORGANIZATION_FIELDS)[number]["key"];
+
+function organizationOptions(
+  choices: readonly OrganizationChoice[],
+  current: string | null,
+): Option[] {
+  return [
+    { value: "", label: "未設定" },
+    ...choices
+      .filter((choice) => choice.id === current || choice.isActive)
+      .map((choice) => ({
+        value: choice.id,
+        label: choice.isActive ? choice.name : `${choice.name}（無効）`,
+        disabled: !choice.isActive,
+      })),
+  ];
 }
 
 const COLUMNS = {
-  columns: "minmax(140px,1fr) minmax(180px,1.4fr) 120px 120px minmax(64px,140px)",
-  mobileColumns: "minmax(0,1fr) auto",
+  columns: "minmax(130px,1.4fr) minmax(70px,.65fr) minmax(120px,1fr) minmax(120px,1fr)",
+  mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
 };
 
 /** 管理者 / 経理 / 閲覧, strongest first (`USER_ROLES` and `USER_ROLE_LABELS`, given by the page). */
@@ -45,115 +71,155 @@ function displayName(user: UserRowView): string {
   return user.name ?? user.email;
 }
 
-/** One user: 名前 and 役割 saved in place (管理者), 無効にする / 有効にする with a confirmation. */
-function UserRow({
+function EditUserSheet({
   user,
+  roleOptions,
+  organization,
   isSelf,
   canEdit,
-  roleOptions,
-  onConfirmRole,
+  onClose,
 }: {
   user: UserRowView;
+  roleOptions: readonly RoleOption[];
+  organization: Record<OrganizationKey, Option[]>;
   isSelf: boolean;
   canEdit: boolean;
-  roleOptions: readonly RoleOption[];
-  /** Asks before 管理者 changes their own role (23 §4). */
-  onConfirmRole: () => Promise<boolean>;
+  onClose: () => void;
 }) {
+  const id = useId();
   const toast = useToast();
-  const row = useRowSave((patch) => updateUserAction(user.id, patch));
   const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [activeError, setActiveError] = useState<string | null>(null);
+  const [activePending, startTransition] = useTransition();
+  const { onSubmit, pending, error } = useFormSubmit(
+    async (data: FormData) => {
+      function text(key: string, fallback = ""): string {
+        const value = data.get(key);
+        return typeof value === "string" ? value : fallback;
+      }
+      const role = text("role");
+      if (isSelf && user.role === "owner" && role !== "owner" && data.get("confirmRole") !== "on") {
+        return { ok: false, error: "管理者の役割を外す確認をしてください", fieldErrors: {} };
+      }
+      return updateUserAction(user.id, {
+        name: text("name"),
+        role,
+        defaultSegmentId: text("defaultSegmentId", user.defaultSegmentId ?? ""),
+        managerId: text("managerId", user.managerId ?? ""),
+      });
+    },
+    {
+      onSuccess: () => {
+        toast("利用者を更新しました");
+        onClose();
+      },
+    },
+  );
 
-  function toggle() {
+  function toggleActive() {
     startTransition(async () => {
       const result = await setUserActiveAction(user.id, !user.isActive);
       if (!result.ok) {
-        setError(result.error);
+        setActiveError(result.error);
         return;
       }
-      setConfirming(false);
-      setError(null);
-      toast(user.isActive ? `${user.email} を無効にしました` : `${user.email} を有効にしました`);
+      toast(user.isActive ? "無効にしました" : "有効にしました");
+      onClose();
     });
   }
 
-  const self = isSelf ? <span className="ml-1 text-[12px] text-muted">（あなた）</span> : null;
   return (
-    <TableRow {...COLUMNS} muted={!user.isActive}>
-      <Td>
+    <>
+      <Sheet
+        open
+        title="利用者"
+        onClose={onClose}
+        footer={
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              閉じる
+            </Button>
+            {canEdit ? (
+              <Button type="submit" form={id} variant="primary" disabled={pending}>
+                保存
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        <p className="break-all text-sm text-muted">{user.email}</p>
         {canEdit ? (
-          <TextCell
-            label={`${user.email} の名前`}
-            value={user.name ?? ""}
-            placeholder="名前（任意）"
-            maxLength={40}
-            onCommit={(value) => row.commit("name", value)}
-          />
-        ) : (
-          <span className="font-semibold">{displayName(user)}</span>
-        )}
-        <span className="block truncate text-[12px] text-muted md:hidden">
-          {user.email}
-          {self}
-        </span>
-      </Td>
-      <Td sm="hide" className="truncate">
-        {user.email}
-        {self}
-      </Td>
-      <Td>
-        {canEdit ? (
-          <SelectCell
-            label={`${user.email} の役割`}
-            value={user.role}
-            options={roleOptions}
-            confirm={
-              isSelf
-                ? (next) => (next === "owner" ? Promise.resolve(true) : onConfirmRole())
-                : undefined
-            }
-            onCommit={(value) => row.commit("role", value)}
-          />
-        ) : (
-          (roleOptions.find((option) => option.value === user.role)?.label ?? "")
-        )}
-      </Td>
-      <Td sm="full">
-        {canEdit && !(isSelf && user.isActive) ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={pending}
-            onClick={() => (user.isActive ? setConfirming(true) : toggle())}
-          >
-            {user.isActive ? "無効にする" : "有効にする"}
-          </Button>
+          <form id={id} onSubmit={onSubmit} className="mt-4 flex flex-col gap-4">
+            <FormField label="名前" htmlFor={`${id}-name`} error={error?.fieldErrors.name}>
+              <Input id={`${id}-name`} name="name" defaultValue={user.name ?? ""} maxLength={40} />
+            </FormField>
+            <FormField label="役割" htmlFor={`${id}-role`} error={error?.fieldErrors.role}>
+              <Select id={`${id}-role`} name="role" defaultValue={user.role}>
+                {roleOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            {isSelf && user.role === "owner" ? (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" name="confirmRole" />
+                自分の管理者の役割を外す場合は、利用者と締めの操作ができなくなることを確認しました
+              </label>
+            ) : null}
+            {ORGANIZATION_FIELDS.map(({ key, label }) => (
+              <FormField
+                key={key}
+                label={label}
+                htmlFor={`${id}-${key}`}
+                error={error?.fieldErrors[key]}
+              >
+                <Select id={`${id}-${key}`} name={key} defaultValue={user[key] ?? ""}>
+                  {organization[key].map((option) => (
+                    <option key={option.value} value={option.value} disabled={option.disabled}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ))}
+            <p className="text-sm text-muted">
+              承認者には上長を指定できます。設定を変更しても、申請中の申請と過去の給与の記録は変わりません。
+            </p>
+            {error ? <FormError error={error} /> : null}
+            {!(isSelf && user.isActive) ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="self-start"
+                disabled={activePending}
+                onClick={() => (user.isActive ? setConfirming(true) : toggleActive())}
+              >
+                {user.isActive ? "無効にする" : "有効にする"}
+              </Button>
+            ) : null}
+            {activeError && !confirming ? <p role="alert">{activeError}</p> : null}
+          </form>
         ) : null}
-        {error && !confirming ? (
-          <span role="alert" className="block text-[12px] font-bold text-danger">
-            {error}
-          </span>
-        ) : null}
-      </Td>
-      <SaveStatus status={row.status} />
+      </Sheet>
       <ConfirmDialog
         open={confirming}
-        title={`${user.email} を無効にしますか`}
+        title={`${displayName(user)} を無効にしますか`}
         confirmLabel="無効にする"
         variant="danger"
-        pending={pending}
-        error={error}
+        pending={activePending}
+        error={activeError}
         onCancel={() => {
           setConfirming(false);
-          setError(null);
+          setActiveError(null);
         }}
-        onConfirm={toggle}
+        onConfirm={toggleActive}
       >
         <p>次に画面を開いたときから使えなくなります。</p>
       </ConfirmDialog>
-    </TableRow>
+    </>
   );
 }
 
@@ -176,14 +242,14 @@ function AddUserSheet({
     <Sheet
       open
       onClose={onClose}
-      title="利用者の追加"
+      title="利用者の招待"
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={pending}>
             キャンセル
           </Button>
           <Button type="submit" form={`${id}-form`} variant="primary" disabled={pending}>
-            {pending ? "追加中…" : "追加"}
+            {pending ? "招待中…" : "招待する"}
           </Button>
         </>
       }
@@ -229,11 +295,13 @@ function AddUserSheet({
  */
 export function UsersTable({
   users,
+  segments,
   roleOptions,
   currentEmail,
   canEdit,
 }: {
   users: UserRowView[];
+  segments: OrganizationChoice[];
   roleOptions: readonly RoleOption[];
   currentEmail: string;
   canEdit: boolean;
@@ -242,18 +310,25 @@ export function UsersTable({
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
-  const [roleConfirm, setRoleConfirm] = useState<((ok: boolean) => void) | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const active = users.filter((user) => user.isActive);
   const inactive = users.filter((user) => !user.isActive);
   const shown = showInactive ? [...active, ...inactive] : active;
+  const selected = users.find((user) => user.id === editing);
+  const managers = users.map((user) => ({
+    id: user.id,
+    name: displayName(user),
+    isActive: user.isActive,
+  }));
 
-  function confirmOwnRole(): Promise<boolean> {
-    return new Promise((resolve) => setRoleConfirm(() => resolve));
-  }
-
-  function answerRole(ok: boolean) {
-    roleConfirm?.(ok);
-    setRoleConfirm(null);
+  function optionsFor(user: UserRowView) {
+    return {
+      defaultSegmentId: organizationOptions(segments, user.defaultSegmentId),
+      managerId: organizationOptions(
+        managers.filter((option) => option.id !== user.id),
+        user.managerId,
+      ),
+    };
   }
 
   return (
@@ -264,7 +339,7 @@ export function UsersTable({
         actions={
           canEdit ? (
             <Button variant="primary" size="sm" onClick={() => setAdding(true)}>
-              追加
+              招待する
             </Button>
           ) : null
         }
@@ -293,22 +368,60 @@ export function UsersTable({
       <Table label="利用者">
         <TableHead {...COLUMNS}>
           <Th>名前</Th>
-          <Th sm="hide">メール</Th>
           <Th>役割</Th>
-          <Th sm="hide">操作</Th>
-          <Th />
+          {ORGANIZATION_FIELDS.map(({ key, label }) => (
+            <Th key={key}>{label}</Th>
+          ))}
         </TableHead>
-        {shown.map((user) => (
-          <UserRow
-            key={user.id}
-            user={user}
-            isSelf={user.email === currentEmail}
-            canEdit={canEdit}
-            roleOptions={roleOptions}
-            onConfirmRole={confirmOwnRole}
-          />
-        ))}
+        {shown.map((user) => {
+          const options = optionsFor(user);
+          return (
+            <TableRow key={user.id} {...COLUMNS} muted={!user.isActive}>
+              <Td>
+                {canEdit ? (
+                  <button
+                    type="button"
+                    className="max-w-full break-words text-left font-semibold hover:underline"
+                    onClick={() => setEditing(user.id)}
+                  >
+                    {displayName(user)}
+                  </button>
+                ) : (
+                  <span className="break-words font-semibold">{displayName(user)}</span>
+                )}
+                {!canEdit && user.name ? (
+                  <span className="block break-all text-xs text-muted">{user.email}</span>
+                ) : null}
+                {user.invited && user.isActive ? (
+                  <span className="block text-xs text-muted">招待中</span>
+                ) : null}
+                {user.employeeId === null ? (
+                  <span className="block text-xs text-muted">従業員でない</span>
+                ) : null}
+              </Td>
+              <Td>{roleOptions.find((option) => option.value === user.role)?.label}</Td>
+              {ORGANIZATION_FIELDS.map(({ key, label }) => (
+                <Td key={key} label={label}>
+                  {options[key].find((option) => option.value === user[key])?.label ?? (
+                    <span className="text-muted">未設定</span>
+                  )}
+                </Td>
+              ))}
+            </TableRow>
+          );
+        })}
       </Table>
+      {selected ? (
+        <EditUserSheet
+          key={selected.id}
+          user={selected}
+          organization={optionsFor(selected)}
+          roleOptions={roleOptions}
+          isSelf={selected.email === currentEmail}
+          canEdit={canEdit}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
       {inactive.length > 0 ? (
         <button
           type="button"
@@ -322,7 +435,9 @@ export function UsersTable({
       ) : null}
       {adding ? (
         <AddUserSheet
-          roleOptions={roleOptions}
+          roleOptions={roleOptions.filter(
+            (option) => option.value === "accountant" || option.value === "viewer",
+          )}
           onClose={() => setAdding(false)}
           onAdded={(email) => {
             setAdding(false);
@@ -331,15 +446,6 @@ export function UsersTable({
           }}
         />
       ) : null}
-      <ConfirmDialog
-        open={roleConfirm !== null}
-        title="自分の役割を変えますか"
-        confirmLabel="変える"
-        onCancel={() => answerRole(false)}
-        onConfirm={() => answerRole(true)}
-      >
-        <p>管理者でなくなると、利用者と締めの操作ができなくなります。</p>
-      </ConfirmDialog>
     </>
   );
 }

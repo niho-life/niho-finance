@@ -30,7 +30,10 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
     "closeYearAction",
     "reopenYearAction",
   ],
-  "(app)/settings/documents-policy/actions.ts": ["saveRecordsPolicyAction"],
+  "(app)/settings/documents-policy/actions.ts": [
+    "saveRecordsPolicyAction",
+    "saveRetentionYearAction",
+  ],
   // 銀行 API の接続・口座の選択・切断: the bank's authorization of the company's account.
   "(app)/settings/wallets/[walletId]/bank/actions.ts": [
     "connectBankAction",
@@ -49,6 +52,7 @@ const VIEWER_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 /** The argument of `authorizeRoute` per route (23 §3.2); `/api/health` and `/api/jobs/*` are not users'. */
 const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/closing/statements/export/route.ts": '"accountant"',
+  "(app)/closing/assets/export/route.ts": '"viewer", { registerFirstOwner: false }',
   "(app)/closing/assets/return/export/route.ts": '"accountant"',
   "(app)/invoices/[id]/pdf/route.ts": '"accountant"',
   "(app)/invoices/preview/pdf/route.ts": '"accountant", { json: true, registerFirstOwner: false }',
@@ -68,6 +72,8 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/settings/export/download/route.ts": "downloadMinimum(request)",
   "api/bank/gmo-aozora/authorize/route.ts": '"owner"',
   "api/bank/gmo-aozora/callback/route.ts": '"owner"',
+  "api/documents/[id]/thumbnail/route.ts": '"accountant", { registerFirstOwner: false }',
+  "api/documents/archive/route.ts": '"accountant", { json: true }',
   "api/documents/[id]/file/route.ts": '"accountant"',
   "api/documents/complete/route.ts": '"accountant", { json: true }',
   "api/documents/index.csv/route.ts": '"accountant"',
