@@ -1151,7 +1151,11 @@ export {
   loadInitialLaborFilings,
   LABOR_INSURANCE_FILING_PATH,
 } from "./labor-insurance";
-export { getCompanyFeatures, savePreapprovalEnabled } from "./company-features";
+export {
+  getCompanyFeatures,
+  getPreapprovalSettings,
+  savePreapprovalEnabled,
+} from "./company-features";
 
 export {
   documentCsvExample,
@@ -1179,3 +1183,13 @@ export * from "./business-overview-filing";
 export * from "./labor-notices";
 export * from "./retirement";
 export * from "./withholding-slip";
+export {
+  getPreapprovalRequest,
+  listPreapprovalRequests,
+  loadPreapprovalAttachment,
+  PREAPPROVAL_ATTACHMENT_LIMIT,
+  PREAPPROVAL_LABELS,
+  savePreapprovalRequest,
+  transitionPreapproval,
+} from "./preapproval-requests";
+export { preapprovalForHandoff, requirePreapprovalHandoff } from "./preapproval-links";
