@@ -9,6 +9,7 @@ export const metadata: Metadata = { title: "この画面は開けません" };
 
 /** Why the screen is refused (`proxy.ts` rewrites here with the reason). */
 const REASONS = {
+  employee: "この画面を開く権限がありません",
   role: "閲覧の役割で開けるのは 帳簿の「損益・残高」 と 書き出し だけです",
   unregistered: UNREGISTERED_USER_MESSAGE,
   unverified: new ActorError().message,
@@ -44,6 +45,11 @@ export default async function ForbiddenPage({ searchParams }: PageProps<"/forbid
               を利用者に登録したメール（seed した DB では <code>owner@example.com</code>
               ）にして、開発サーバを起動し直してください。
             </p>
+          ) : null}
+          {shown === "employee" ? (
+            <ButtonLink href="/me" variant="primary">
+              本人の画面へ戻る
+            </ButtonLink>
           ) : null}
           {shown === "role" ? (
             <div className="mt-1">

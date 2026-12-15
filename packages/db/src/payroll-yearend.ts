@@ -348,7 +348,7 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
   const employees = (await db.employee.findMany({ where: { isActive: true } }))
     .sort(employeeOrder)
     .map(toEmployeeRecord)
-    .filter((employee) => employedInPayMonth(employee.leftOn, data.payMonth));
+    .filter((employee) => employedInPayMonth(employee.leftOn, data.payMonth, employee.hiredOn));
   const byId = new Map(employees.map((employee) => [employee.id, employee]));
   const rows = new Map<string, { row: ParsedPayrollBonusRun["items"][number]; index: number }>();
   data.items.forEach((row, index) => {
@@ -856,7 +856,7 @@ export async function loadBonusDraft(db: Db, payMonth: string): Promise<BonusDra
   const employees = (await db.employee.findMany({ where: { isActive: true } }))
     .sort(employeeOrder)
     .map(toEmployeeRecord)
-    .filter((employee) => employedInPayMonth(employee.leftOn, month));
+    .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
   const draftEmployees = employees.map((employee): BonusDraftEmployee => {
     const item = previous?.items.find((candidate) => candidate.employeeId === employee.id);
     return {
@@ -2282,9 +2282,7 @@ async function statementRecipients(
         ? "not_adjusted"
         : "pending";
     const joinedOn =
-      employee.insuredFrom !== null && inYear(employee.insuredFrom, year)
-        ? employee.insuredFrom
-        : null;
+      employee.hiredOn !== null && inYear(employee.hiredOn, year) ? employee.hiredOn : null;
     const slip = buildWithholdingSlip({
       year,
       payer,

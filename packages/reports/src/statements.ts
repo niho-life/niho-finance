@@ -324,3 +324,26 @@ export function vectorOps(length: number): VectorOps<bigint[]> {
     isZero: (a) => a.every((value) => value === 0n),
   };
 }
+
+/** Merge a second period's rows by key, keeping rows unique to that period in their section. */
+export function mergeStatementRows<Row extends { key: string }>(
+  current: readonly Row[],
+  comparison: readonly Row[],
+): Row[] {
+  const currentKeys = new Set(current.map((row) => row.key));
+  const after = new Map<string | null, Row[]>();
+  let anchor: string | null = null;
+  for (const row of comparison) {
+    if (currentKeys.has(row.key)) {
+      anchor = row.key;
+    } else {
+      const run = after.get(anchor) ?? [];
+      run.push(row);
+      after.set(anchor, run);
+    }
+  }
+  return [
+    ...(after.get(null) ?? []),
+    ...current.flatMap((row) => [row, ...(after.get(row.key) ?? [])]),
+  ];
+}

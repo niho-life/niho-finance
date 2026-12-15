@@ -10,6 +10,8 @@ import {
   NONE_KEY,
   periodSearchParams,
   resolveReportPeriod,
+  type AdjustmentFilter,
+  type StatementComparison,
   type BreakdownAxis,
   type BreakdownSide,
   type BreakdownSort,
@@ -56,8 +58,13 @@ export interface ReportParams {
   /** 集計 and 総勘定元帳: an existing tag id or `none` (タグなし). */
   tag: string | null;
   breakdown: BreakdownParams;
-  /** 月次推移: 前年同月 (`compare=prior`, §15.6). */
-  comparePrior: boolean;
+  /** 月次推移: statement and prior-year display. */
+  statementDisplay: "total" | "monthly";
+  monthlyStatement: "income-statement" | "balance-sheet";
+  monthlyComparison: "none" | "difference" | "rate";
+  statementComparison: StatementComparison;
+  adjustments: AdjustmentFilter | null;
+  statementUnit: "yen" | "thousand";
 }
 
 function first(value: string | string[] | undefined | null): string | undefined {
@@ -103,6 +110,8 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
   const side = first(raw.side);
   const top = first(raw.top);
   const sort = first(raw.sort);
+  const comparison = first(raw.compare);
+  const adjustments = first(raw.adjustments);
   return {
     query: {
       fy: positiveInteger(first(raw.fy)),
@@ -130,7 +139,22 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
       top: isBreakdownTop(top) ? top : BREAKDOWN_DEFAULTS.top,
       sort: isBreakdownSort(sort) ? sort : BREAKDOWN_DEFAULTS.sort,
     },
-    comparePrior: first(raw.compare) === "prior",
+    statementDisplay: first(raw.display) === "monthly" ? "monthly" : "total",
+    monthlyStatement:
+      first(raw.statement) === "balance-sheet" ? "balance-sheet" : "income-statement",
+    monthlyComparison:
+      comparison === "rate" || (comparison === "prior" && first(raw.detail) === "rate")
+        ? "rate"
+        : comparison === "difference" || comparison === "prior"
+          ? "difference"
+          : "none",
+    statementComparison:
+      comparison === "prior" || comparison === "previous-end" ? comparison : "none",
+    adjustments:
+      adjustments === "include" || adjustments === "exclude" || adjustments === "only"
+        ? adjustments
+        : null,
+    statementUnit: first(raw.unit) === "thousand" ? "thousand" : "yen",
   };
 }
 

@@ -60,6 +60,9 @@ export interface PayrollInput {
   nonTaxablePay: Money;
   /** 標準報酬月額 as recorded, separately for health insurance and the pension. */
   standardRemuneration: { health: Money; pension: Money };
+  /** Explicit monthly bases and deductions for an itemized pay run. */
+  employmentWages?: Money;
+  postTaxDeductions?: Money;
   coverage: PayrollCoverage;
   taxColumn: TaxColumn;
   /** 住民税 (特別徴収) of the month, as notified by the municipality. */
@@ -194,6 +197,15 @@ function validateInput(input: PayrollInput): void {
         code: "INVALID_AMOUNT",
         field: key,
         message: `${label}は 0 円以上の整数（円）にしてください`,
+      });
+    }
+  }
+  for (const key of ["employmentWages", "postTaxDeductions"] as const) {
+    if (input[key] !== undefined && !isAmount(input[key])) {
+      issues.push({
+        code: "INVALID_AMOUNT",
+        field: key,
+        message: "金額は 0 円以上の整数にしてください",
       });
     }
   }
@@ -410,7 +422,7 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
   const extraPremium = extraPremiumOf(input);
   const grossPay = input.taxablePay + input.nonTaxablePay;
   const employmentInsurance = tables.employment
-    ? employmentInsurancePremium(tables.employment, grossPay)
+    ? employmentInsurancePremium(tables.employment, input.employmentWages ?? grossPay)
     : null;
   const adjustments: PayrollAdjustments = {
     incomeTax: input.adjustments?.incomeTax ?? 0n,
@@ -424,7 +436,8 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
   const withholdingBase = input.taxablePay - insuranceDeductions;
   const incomeTax = withholdingTax(tables.withholding, input.taxColumn, withholdingBase);
   const incomeTaxTotal = incomeTax + adjustments.incomeTax;
-  const totalDeductions = insuranceDeductions + incomeTaxTotal + input.residentTax;
+  const totalDeductions =
+    insuranceDeductions + incomeTaxTotal + input.residentTax + (input.postTaxDeductions ?? 0n);
   return {
     grossPay,
     socialInsurance,
