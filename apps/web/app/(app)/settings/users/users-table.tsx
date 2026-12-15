@@ -11,7 +11,12 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
-import { createUserAction, setUserActiveAction, updateUserAction } from "./actions";
+import {
+  createUserAction,
+  setDefaultExpenseApproverAction,
+  setUserActiveAction,
+  updateUserAction,
+} from "./actions";
 
 export interface UserRowView {
   id: string;
@@ -296,18 +301,21 @@ function AddUserSheet({
 export function UsersTable({
   users,
   segments,
+  defaultApprover,
   roleOptions,
   currentEmail,
   canEdit,
 }: {
   users: UserRowView[];
   segments: OrganizationChoice[];
+  defaultApprover: { id: string; name: string } | null;
   roleOptions: readonly RoleOption[];
   currentEmail: string;
   canEdit: boolean;
 }) {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
+  const [editDefault, setEditDefault] = useState(false);
   const [notice, setNotice] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -318,7 +326,7 @@ export function UsersTable({
   const managers = users.map((user) => ({
     id: user.id,
     name: displayName(user),
-    isActive: user.isActive,
+    isActive: user.isActive && user.role !== "viewer",
   }));
 
   function optionsFor(user: UserRowView) {
@@ -365,6 +373,23 @@ export function UsersTable({
           </button>
         </div>
       ) : null}
+      <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-border pb-3">
+        <p className="text-sm">
+          <span className="text-muted">既定の承認者</span> {defaultApprover?.name ?? "未設定"}
+        </p>
+        {canEdit ? (
+          <Button size="sm" variant="ghost" onClick={() => setEditDefault(true)}>
+            変更
+          </Button>
+        ) : null}
+      </div>
+      {editDefault ? (
+        <DefaultApproverSheet
+          selected={defaultApprover?.id ?? ""}
+          users={users.filter((user) => user.role === "owner" && user.isActive)}
+          close={() => setEditDefault(false)}
+        />
+      ) : null}
       <Table label="利用者">
         <TableHead {...COLUMNS}>
           <Th>名前</Th>
@@ -400,7 +425,11 @@ export function UsersTable({
               {ORGANIZATION_FIELDS.map(({ key, label }) => (
                 <Td key={key} label={label}>
                   {options[key].find((option) => option.value === user[key])?.label ?? (
-                    <span className="text-muted">未設定</span>
+                    <span className="text-muted">
+                      {key === "managerId" && defaultApprover && defaultApprover.id !== user.id
+                        ? `既定（${defaultApprover.name}）`
+                        : "未設定"}
+                    </span>
                   )}
                 </Td>
               ))}
@@ -444,5 +473,55 @@ export function UsersTable({
         />
       ) : null}
     </>
+  );
+}
+
+function DefaultApproverSheet({
+  users,
+  selected,
+  close,
+}: {
+  users: UserRowView[];
+  selected: string;
+  close: () => void;
+}) {
+  const id = useId();
+  const { onSubmit, pending, error } = useFormSubmit(
+    (form: FormData) => setDefaultExpenseApproverAction(form.get("approver")),
+    { onSuccess: close },
+  );
+  return (
+    <Sheet
+      open
+      title="既定の承認者"
+      onClose={close}
+      footer={
+        <>
+          <Button variant="ghost" onClick={close}>
+            閉じる
+          </Button>
+          <Button type="submit" form={id} variant="primary" disabled={pending}>
+            保存
+          </Button>
+        </>
+      }
+    >
+      <form id={id} onSubmit={onSubmit} className="flex flex-col gap-3">
+        <FormField label="承認者" htmlFor={`${id}-approver`}>
+          <Select id={`${id}-approver`} name="approver" defaultValue={selected}>
+            <option value="">未設定</option>
+            {users.map((user) => (
+              <option key={user.id} value={user.id}>
+                {displayName(user)}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <p className="text-sm text-muted">
+          上長がいない人の新しい申請が届きます。申請中のものは元の承認者のまま進みます。
+        </p>
+        {error ? <FormError error={error} /> : null}
+      </form>
+    </Sheet>
   );
 }

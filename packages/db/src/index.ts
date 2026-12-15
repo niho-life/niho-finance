@@ -929,3 +929,9 @@ export {
   resolveExpenseItem,
   saveExpenseItem,
 } from "./expense-items";
+
+export {
+  getDefaultExpenseApprover,
+  resolveExpenseApprover,
+  setDefaultExpenseApprover,
+} from "./expense-approver";
