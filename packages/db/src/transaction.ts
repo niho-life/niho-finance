@@ -35,6 +35,7 @@ const LOCK_KEYS = {
   walletDefaults: 7_301_009,
   notifications: 7_301_010,
   partners: 7_301_210,
+  serviceContracts: 7_301_238,
 } as const;
 
 export type SettingsLock = keyof typeof LOCK_KEYS;

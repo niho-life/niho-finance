@@ -1,0 +1,175 @@
+import { randomBytes } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import {
+  createServiceContract,
+  createWallet,
+  decideServiceRenewal,
+  getServiceContract,
+  listCalendarItems,
+  loadActionCenter,
+  loadFeeReports,
+  newId,
+  payPayable,
+  recordContractNotice,
+  recordServiceReceipt,
+  registerDocument,
+  setPartnerSpecifiedContractor,
+} from "../src";
+import { hasTestDatabase } from "./support/database";
+import { testPrisma } from "./support/prisma";
+import { createFiscalYear } from "./support/refs";
+
+const actor = "fictional-contracts@example.com";
+
+describe.skipIf(!hasTestDatabase)("service contracts", () => {
+  it("records planned terms, evidence, receipt-date tax and fee settlement together", async () => {
+    const db = testPrisma();
+    await createFiscalYear(db, {
+      no: 23801,
+      startDate: "2026-09-01",
+      endDate: "2026-10-31",
+      tax: { consumptionTax: "general", accountingMethod: "tax_exclusive" },
+    });
+    const partner = await db.partner.create({
+      data: { id: newId(), name: "架空契約制作室", kind: "vendor", isIndividual: true },
+    });
+    await setPartnerSpecifiedContractor(db, partner.id, true, actor);
+    async function evidence(originalName: string, kind: "other" | "invoice_in" = "invoice_in") {
+      return (
+        await registerDocument(
+          db,
+          {
+            storageKey: `documents/2026/09/${newId()}.pdf`,
+            originalName,
+            kind,
+            source: "upload",
+            mime: "application/pdf",
+            byteSize: 4096,
+            sha256: randomBytes(32).toString("hex"),
+          },
+          { actor },
+        )
+      ).document.id;
+    }
+    const contractDocumentId = await evidence("架空契約書.pdf", "other");
+    const input = {
+      partnerId: partner.id,
+      contractDocumentId,
+      work: "架空の誌面制作",
+      startsOn: "2026-09-01",
+      endsOn: "2027-02-28",
+      rate: "110000",
+      feeKind: "creative" as const,
+    };
+    await expect(createServiceContract(db, { ...input, dueMonths: 3 }, actor)).rejects.toThrow(
+      "60 日以内",
+    );
+    const id = await createServiceContract(db, input, actor);
+    const row = (await getServiceContract(db, id))!;
+    expect(row.installments).toHaveLength(6);
+    expect(row.installments[0]).toMatchObject({
+      plannedOn: "2026-09-30",
+      dueOn: "2026-10-31",
+      receivedOn: null,
+    });
+    expect(
+      (await loadActionCenter(db, "2027-01-15")).items.find(
+        (item) => item.key === `service-contract:${id}`,
+      )?.status,
+    ).toBe("条件の明示が未記録");
+    await recordContractNotice(
+      db,
+      id,
+      {
+        kind: "disclosure",
+        recordedOn: "2026-09-01",
+        method: "書面",
+        documentId: contractDocumentId,
+      },
+      actor,
+    );
+    const actions = await loadActionCenter(db, "2027-01-28");
+    expect(
+      actions.items
+        .filter((item) => item.href?.startsWith(`/payables/contracts/${id}`))
+        .map((item) => item.status),
+    ).toEqual(["更新するか未定"]);
+    await decideServiceRenewal(db, id, { renewal: "end" }, actor);
+    await recordContractNotice(
+      db,
+      id,
+      {
+        kind: "notice",
+        recordedOn: "2026-10-01",
+        method: "電子メール",
+        documentId: await evidence("架空予告.pdf", "other"),
+      },
+      actor,
+    );
+    expect(
+      (await listCalendarItems(db))
+        .flatMap((group) => group.open)
+        .some((item) => item.id.endsWith(id)),
+    ).toBe(false);
+
+    const bank = await createWallet(db, { name: "架空の契約支払口座", kind: "bank" }, { actor });
+    for (const [index, receivedOn, expectedCredit] of [
+      [0, "2026-09-30", 8000n],
+      [1, "2026-10-01", 7000n],
+    ] as const) {
+      const receipt = {
+        documentId: await evidence(`架空請求書${index + 1}.pdf`),
+        installmentId: row.installments[index]!.id,
+        receivedOn,
+        taxCategoryCode: "purchase_10",
+      };
+      if (index === 0) {
+        await expect(
+          recordServiceReceipt(
+            db,
+            id,
+            { ...receipt, actualAmount: "100000" },
+            { actor, today: receivedOn },
+          ),
+        ).rejects.toThrow("理由");
+      }
+      const documentId = await recordServiceReceipt(
+        db,
+        id,
+        {
+          ...receipt,
+          ...(index === 0 ? { actualAmount: "110000", baseAmount: "100000" } : {}),
+        },
+        { actor, today: receivedOn },
+      );
+      const doc = await db.document.findUniqueOrThrow({
+        where: { id: documentId },
+        include: { payableEntry: { include: { lines: { include: { account: true } } } } },
+      });
+      expect(
+        doc.payableEntry?.lines.find((line) => line.account.name === "仮払消費税")?.amount,
+      ).toBe(expectedCredit);
+      if (index === 0) {
+        await payPayable(
+          db,
+          documentId,
+          { paidOn: "2026-10-01", walletId: bank.id, amount: "99790", walletTransactionId: "" },
+          { actor, today: "2026-10-01" },
+        );
+      }
+    }
+    const report = await loadFeeReports(db, 2026);
+    expect(
+      report.aggregation.payees.find((payee) => payee.partner.id === partner.id),
+    ).toBeDefined();
+    const audit = await db.auditLog.findMany({ where: { entityId: id }, select: { action: true } });
+    expect(audit.map((item) => item.action)).toEqual(
+      expect.arrayContaining([
+        "service_contract.create",
+        "service_contract.disclosure",
+        "service_contract.notice",
+        "service_contract.receipt",
+      ]),
+    );
+  });
+});
