@@ -53,9 +53,9 @@ export function DocumentPresetsForm({
   return (
     <section
       className={`rounded-card border border-border bg-surface p-4 ${area === "mail" ? "md:col-span-2" : ""}`}
-      aria-labelledby={`preset-${area}`}
+      aria-labelledby={`preset-heading-${area}`}
     >
-      <h2 id={`preset-${area}`} className="mb-3 font-bold">
+      <h2 id={`preset-heading-${area}`} className="mb-3 font-bold">
         {title}
       </h2>
       <div role="group" aria-label={`${title}の書類の種類`} className="mb-4 flex flex-wrap gap-1.5">
