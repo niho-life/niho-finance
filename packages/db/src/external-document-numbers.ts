@@ -21,9 +21,9 @@ interface NumberPlan {
 const entrySelect = { id: true, entryDate: true } as const;
 
 interface NumberInput {
-  externalNumber?: string | null;
-  externalIssuer?: string | null;
-  duplicateReason?: string | null;
+  externalNumber?: string | null | undefined;
+  externalIssuer?: string | null | undefined;
+  duplicateReason?: string | null | undefined;
   documentId?: string | null;
   partnerId?: string | null;
   amount: bigint;

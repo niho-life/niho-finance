@@ -683,9 +683,9 @@ function checkSimpleEntryTiming(
 
 /** 収入 (11 §4.1). The amount is tax-inclusive. */
 const incomeEntryFields = z.object({
-  externalNumber: optionalText("先方番号", 100),
-  externalIssuer: optionalText("採番者", 200),
-  duplicateReason: optionalText("別取引として記録する理由", 300),
+  externalNumber: optionalText("先方番号", 100).optional(),
+  externalIssuer: optionalText("採番者", 200).optional(),
+  duplicateReason: optionalText("別取引として記録する理由", 300).optional(),
   type: z.literal("income"),
   entryDate: entryDateField,
   description: entryDescriptionField,
@@ -1268,9 +1268,9 @@ export const payableFeeSettingsSchema = z.object({
 export type PayableFeeSettingsInput = z.input<typeof payableFeeSettingsSchema>;
 
 export const payableRegisterSchema = z.object({
-  externalNumber: optionalText("先方番号", 100),
-  externalIssuer: optionalText("採番者", 200),
-  duplicateReason: optionalText("別取引として記録する理由", 300),
+  externalNumber: optionalText("先方番号", 100).optional(),
+  externalIssuer: optionalText("採番者", 200).optional(),
+  duplicateReason: optionalText("別取引として記録する理由", 300).optional(),
   documentId: idField("証憑"),
   partnerId: idField("取引先"),
   invoiceDate: requiredDate("請求書の日付"),
@@ -2687,9 +2687,9 @@ const expenseTaxCategoryField = taxCategoryCodeField().superRefine((code, ctx) =
 
 /** 立替を出す (23 §5.2, §6). The amount is tax-inclusive; the account is checked by the ledger. */
 export const expenseClaimSubmitSchema = z.object({
-  externalNumber: optionalText("先方番号", 100),
-  externalIssuer: optionalText("採番者", 200),
-  duplicateReason: optionalText("別取引として記録する理由", 300),
+  externalNumber: optionalText("先方番号", 100).optional(),
+  externalIssuer: optionalText("採番者", 200).optional(),
+  duplicateReason: optionalText("別取引として記録する理由", 300).optional(),
   claimantId: idField("立替えた人"),
   spentOn: requiredDate("利用日"),
   amount: expenseAmountField,
