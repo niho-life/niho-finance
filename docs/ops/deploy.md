@@ -15,7 +15,7 @@ NIHO finance を GCP に配備し、毎月使える状態に保つ手順です�
 | GCS | 証憑バケット | オブジェクトのバージョニング ON、保持ポリシー 7 年（ロックしない）、公開アクセス禁止、均一なバケットレベルのアクセス。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。CORS は画面の origin（`run.app` と `APP_URL`）からの `PUT`（ブラウザが署名付き URL へ直接送る。13 §6） |
 | GCS | バックアップバケット | 日次エクスポート。保持ポリシー 10 年（ロックしない）、公開アクセス禁止 |
 | Secret Manager | `niho-finance-database-url`、`niho-finance-migrate-database-url`、`niho-finance-mail-password` | 鍵の発行と更新は [secrets.md](secrets.md) |
-| Cloud Scheduler | `niho-finance-stripe-sync`（毎日 06:00 JST）、`niho-finance-backup-export`（毎日 03:00 JST）、`niho-finance-calendar-notify`（毎日 09:00 JST） | `niho-finance-jobs` の `/api/jobs/<name>` へ POST。OIDC（audience はジョブ用サービスの URL）。再試行なし |
+| Cloud Scheduler | 定期実行の一覧は [§6](#6-ジョブ) | ジョブ用サービスへ OIDC で POST。audience はジョブ用サービスの URL。再試行なし |
 | サービスアカウント | `niho-finance-runner` | 2 つのサービスとジョブの実行 ID。Secret の読み取り、Cloud SQL クライアント、バケットの読み書き |
 | サービスアカウント | `niho-finance-scheduler` | Scheduler が OIDC トークンを作る ID。`niho-finance-jobs` の `roles/run.invoker` だけ |
 | Artifact Registry | `niho-finance`（Docker） | 配備イメージ。直近 5 個だけ残す |
@@ -72,7 +72,7 @@ Cloud SQL は private IP のみなので、サービスとジョブは Direct VP
 5. Secret 3 つ。DB の 2 つは生成した値が入る。SMTP のアプリパスワードは端末があれば入力を求め、なければ仮の値（`placeholder`）を 1 版入れて配備を通す。本物は発行した人が [secrets.md §2](secrets.md) の手順で足す（それまでメールは失敗し、`calendar-notify` が失敗として記録される）
 6. 最初のビルドと配備（`scripts/deploy.sh`）。migrate ジョブが `prisma migrate deploy` と `grants.sql` を流す
 7. IAP: IAP のサービスエージェントに `run.invoker`、画面サービスで IAP を有効化、許可するアカウントに `roles/iap.httpsResourceAccessor`
-8. Scheduler 3 つ（ジョブ用サービスの URL が決まってから）
+8. Cloud Scheduler の定期ジョブ（ジョブ用サービスの URL が決まってから）
 9. 監視: 通知チャネル（メール）とアラート 2 つ
 
 ## 4. 毎回の配備
@@ -85,7 +85,10 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 1. `gcloud builds submit --config cloudbuild.yaml`（イメージのタグは git の SHA）
 2. `niho-finance-migrate` を新しいイメージで実行し、終わるまで待つ（失敗したら配備を止める）
 3. `niho-finance` と `niho-finance-jobs` を新しいイメージで配備（env と Secret も毎回渡す）
-4. ブラウザで画面の `/api/health` を開き、`db: true` と `iap: "verified"`（IAP の署名を検証できた = 書き込みが通る）と `gitSha` を確かめる
+4. Cloud Scheduler で必要なジョブがすべて有効であることを確認する
+5. ブラウザで画面の `/api/health` を開き、`db: true` と `iap: "verified"`（IAP の署名を検証できた = 書き込みが通る）と `gitSha` を確かめる
+
+ジョブが未作成または停止中の場合、配備は手順 4 で終了します。初回配備で Cloud Run が起動した後は `scripts/gcp-bootstrap.sh access` で作成します。既存環境でジョブを追加・再開するときは `scripts/gcp-bootstrap.sh scheduler` を実行し、`scripts/deploy.sh --no-build` で確認できます。
 
 Cloud Build のソースアーカイブはファイル権限を保持するため、migrate イメージは実行ユーザー `node` が `/app/scripts/db` を読めるよう Dockerfile で権限を正規化し、`migrate.sh` と `grants.sql` の読取可否を build 時に確認する。
 
@@ -104,17 +107,23 @@ Cloud Build のソースアーカイブはファイル権限を保持するた�
 
 ## 6. ジョブ
 
-| ジョブ | 周期（JST） | 内容 | 失敗のとき |
-| --- | --- | --- | --- |
-| `niho-app-sync` | 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | 取込履歴に失敗を残し、200 と `job.finished ok=false` を返す |
-| `stripe-sync` | 06:00 | 接続済みの Stripe 口座の balance transactions を明細化（12 §4） | 同期の失敗でも 200 を返し（12 §4.4）、`job.finished ok=false` を記録する |
-| `backup-export` | 03:00 | `exports/<日付>/<時刻>Z/` に、全テーブルの JSON スナップショット（復元用）・会計期間ごとの試算表・`book/`（S7 の書き出し: 設定と仕訳の JSON、仕訳 CSV、beancount、明細と証憑の索引。会社の登録後）・manifest（全ファイルの SHA-256）を、DB の同じ時点から書く | 同上 |
-| `calendar-notify` | 09:00 | 会計期間から `CalendarItem` を生成（冪等。規則から外れた未完了の項目は消す）し、7 日前・当日・超過の期限をメール。知らせる期限がない日も SMTP のログインまで確かめる（アプリパスワードの失効を期限の前に失敗として知らせる） | 同上 |
-| `document-mail` | 5 分ごと | 期限に達した送付予約を処理。DB で処理権を確保し、失敗した予約は要対応に表示 | `/api/jobs/document-mail` |
-| `mail-check` | 手動だけ | 「送信の確認」を 1 通送る（アプリパスワードを入れた・更新したとき） | 同上 |
-| `handover-package` | 依頼のたび（画面の「作成を依頼」→ Cloud Tasks） | 20 MB を超える受け渡しパッケージ（14 §16.4）を作り、バックアップバケットの `packages/<作成日時>_fy<n>_<依頼 ID>.zip` にストリームで置いて、監査ログ `export.package` に `ready` を残す。依頼ごとに 1 回（作成済みなら何もしない） | 監査ログに `failed`（利用者向けの理由）を残し、`job.finished ok=false` で 500 |
+| ジョブ | エンドポイント | 周期（JST）・起動条件 | 内容 | 失敗のとき |
+| --- | --- | --- | --- | --- |
+| `niho-finance-backup-export` | `/api/jobs/backup` | 毎日 03:00 | DB の同じ時点から、復元用 JSON・会計期間ごとの試算表・帳簿の書き出し・manifest をバックアップバケットに保存 | HTTP 500 |
+| `niho-finance-bank-sync` | `/api/jobs/bank-sync` | 銀行 API の接続後に有効化。毎日 06:15 | 接続した銀行口座の明細を同期 | HTTP 200 と失敗した口座の記録 |
+| `niho-finance-calendar-notify` | `/api/jobs/calendar` | 毎日 09:00 | 会計期間から期限を生成し、7 日前・当日・超過の期限をメール。通知対象がない日も SMTP のログインを確認 | HTTP 500 |
+| `niho-finance-document-mail` | `/api/jobs/document-mail` | 5 分ごと | 期限に達した書類の送付予約を処理 | 送付に失敗した予約は要対応に表示。処理全体の例外は HTTP 500 |
+| `niho-finance-evidence-mail` | `/api/jobs/evidence-mail` | 5 分ごと（`EVIDENCE_MAIL_URL` を設定した環境） | メールで受信した証憑を取り込む | 処理全体の例外は HTTP 500。個別の失敗は実行結果に記録 |
+| `handover-package` | `/api/jobs/handover-package` | 作成依頼ごと（Cloud Tasks） | 20 MB を超える受け渡しパッケージを作り、バックアップバケットの `packages/` に保存。作成済みの依頼は処理済みとして扱う | 監査ログに `failed` を記録して HTTP 500 |
+| `mail-check` | `/api/jobs/mail-check` | 手動 | SMTP の「送信の確認」を 1 通送る | HTTP 500 |
+| `niho-finance-niho-app-sync` | `/api/jobs/niho-app-sync` | 毎日 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | HTTP 200 と取込履歴への失敗記録 |
+| `niho-finance-notifications` | `/api/jobs/notifications` | 5 分ごと | 未送信の利用者通知を宛先・種類ごとにまとめてメールする（23 §9） | 送付の結果を通知に保存。処理全体の例外は HTTP 500 |
+| `read-document` | `/api/jobs/read-document` | 自動読み取りの依頼ごと（Cloud Tasks） | 証憑から日付・金額などの候補を読み取る | 処理全体の例外は HTTP 500 |
+| `niho-finance-registry-check` | `/api/jobs/registry-check` | 照会 API の設定後に有効化。毎月 1 日 06:30 | 取引先のインボイス登録番号を再照合 | HTTP 500 |
+| `niho-finance-stripe-sync` | `/api/jobs/stripe-sync` | 毎日 06:00 | 接続済み Stripe 口座の balance transactions を明細化（12 §4） | HTTP 200 と取込履歴への失敗記録 |
 
-- どのジョブも例外を外に投げず、`{"severity":"ERROR","event":"job.finished","job":"…","ok":false,…}` を 1 行で記録して HTTP 500 を返す。Scheduler は再試行しない（`--max-retry-attempts=0`）。
+- 定義は `ops/job-schedules.tsv` に置きます。bootstrap は定義から有効な定期ジョブを作成・更新し、配備の最後に有効なジョブの一覧を照合します。新しいルートを追加するときは定義とこの表も更新してください。
+- ジョブの実行結果は `job.finished` に記録されます。同期処理は HTTP 200 でも失敗を `ok=false` に記録することがあります。Scheduler は失敗時の再試行を行いません（`--max-retry-attempts=0`）。
 - 受け渡しパッケージのタスクは画面のサービス（実行用のサービスアカウント `niho-finance-runner`）がキューに積む。そのために `scripts/gcp-bootstrap.sh access` がキューへの `roles/cloudtasks.enqueuer` と、Scheduler のサービスアカウントへの `roles/iam.serviceAccountUser`（タスクに OIDC を付ける actAs）を付ける。ダウンロードは画面が `packages/` の V4 署名付き URL（10 分）を作って 302 で渡す（署名は既存の `roles/iam.serviceAccountTokenCreator`、読み取りは既存の `roles/storage.objectViewer`）。費用はタスク数件で 0 円。
 - 手で動かす: `scripts/run-job.sh mail-check|backup|calendar|stripe-sync|niho-app-sync`。ジョブ用サービスは内部からしか受けないので、Cloud Tasks のキュー（`niho-finance-manual`、再試行なし）から Scheduler と同じサービスアカウントの OIDC で呼び、`job.finished` のログを待って結果を出す。Scheduler のジョブは `gcloud scheduler jobs run <name> --location <リージョン>` でも動く。
 
@@ -142,7 +151,7 @@ NIHO アプリ連携は、非公開の配備設定に `NIHO_FINANCE_NIHO_APP_API
 | Cloud Run ×2（min 0）と migrate ジョブ | 0〜300 円 |
 | Cloud SQL（既存インスタンスに同居） | 0 円 |
 | GCS（証憑・バックアップ） | 50 円未満 |
-| Cloud Scheduler 3 件（無料枠 3 件は既存のジョブで使い切っている。止めていても課金される） | 約 45 円 |
+| Cloud Scheduler 7 件（証憑メールの取込を含む。無料枠 3 件は既存のジョブで使用） | 約 105 円 |
 | Cloud Tasks（手動実行。月 100 万回まで無料） | 0 円 |
 | Secret Manager（有効なバージョン 6 つまで無料） | 0 円 |
 | Artifact Registry（直近 10 イメージ） | 10 円未満 |
@@ -170,7 +179,7 @@ IAP はサービスに掛かっているので、独自ドメイン経由でも 
 
 `ops/evidence-mail/wrangler.example.toml` をひな形に、受信用サブドメインの Email Routing と R2 の非公開バケットを使います。通常ドメインの MX は変更しません。Worker に `MANUAL_ADDRESS`（証憑で表示する宛先）、`MANUAL_SENDERS`（確認済み転送元をカンマ区切り）、`FORWARD_ADDRESS`（Gmail フィルタ専用の推測困難な別宛先）、`FORWARDER`（Gmail 自動転送元のアドレス）、`INGEST_TOKEN`（32文字以上のランダムなトークン）を設定し、二つの宛先を同じ Worker に結びます。受入確認で Gmail の転送エンベロープの形式と Cloudflare の DMARC 結果を確かめます。
 
-Cloud Run 側は `EVIDENCE_MAIL_ADDRESS`、`EVIDENCE_MAIL_URL`、`EVIDENCE_MAIL_TOKEN_SECRET` を deploy.env に設定します。Cloud Run ジョブだけに Worker と同じトークンを Secret Manager から渡し、アプリ側の OIDC と内部 ingress を維持します。既存の `gcp-bootstrap.sh access` は設定がある場合、5分ごとの受信ジョブを追加します。手動確認には `scripts/run-job.sh evidence-mail` を使います。
+Cloud Run 側は `EVIDENCE_MAIL_ADDRESS`、`EVIDENCE_MAIL_URL`、`EVIDENCE_MAIL_TOKEN_SECRET` を deploy.env に設定します。Cloud Run ジョブだけに Worker と同じトークンを Secret Manager から渡し、アプリ側の OIDC と内部 ingress を維持します。`gcp-bootstrap.sh scheduler` は設定がある場合、5 分ごとの受信ジョブを作成します。手動確認には `scripts/run-job.sh evidence-mail` を使います。
 
 Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケットの `verification/` の最新の確認メールを取得して確認コードを Gmail 設定に入力します。コードはログや Issue に残しません。対象の送信元と件名をフィルタに設定し、全体転送は無効にした状態で、転送した証憑が受信箱に現れることを確かめます。一時バケットは `verification/` に短いライフサイクルを設定できます。`pending/` は取込後にアプリが削除します。未取込の受信原本を保持するため、`pending/` に期限での削除は設定しません。
 
