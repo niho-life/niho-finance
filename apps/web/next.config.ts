@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
   ],
   // The GCS client (evidence files, lib/storage/gcs.ts) is Node-only and loaded on first use:
   // keep it out of the server bundle and load it from node_modules.
-  serverExternalPackages: ["@google-cloud/storage"],
+  serverExternalPackages: ["@google-cloud/storage", "@napi-rs/canvas", "pdfjs-dist"],
   poweredByHeader: false,
   // Preserve the router's origin for internal rewrites, including explicit loopback bind addresses.
   skipProxyUrlNormalize: true,
@@ -27,7 +27,16 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: repoRoot,
   // PDF fonts are read from disk at run time (lib/pdf/font.ts), which tracing cannot see.
-  outputFileTracingIncludes: { "/**": ["./lib/pdf/fonts/*.ttf"] },
+  outputFileTracingIncludes: {
+    "/**": ["./lib/pdf/fonts/*.ttf"],
+    "/api/documents/**/thumbnail": [
+      "../../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "../../node_modules/pdfjs-dist/cmaps/*",
+      "../../node_modules/pdfjs-dist/standard_fonts/*",
+      "../../node_modules/pdfjs-dist/wasm/*",
+      "../../node_modules/@napi-rs/canvas-*/**/*",
+    ],
+  },
   experimental: {
     // A CSV file of up to 10 MB and the form around it reach the Server Actions (12-imports §1.2).
     serverActions: { bodySizeLimit: "11mb" },

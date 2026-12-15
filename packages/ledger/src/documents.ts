@@ -378,3 +378,21 @@ export function documentIndexCells(row: DocumentIndexRow): string[] {
     row.note ?? "",
   ];
 }
+
+export const DOCUMENT_GALLERY_STATUSES = [
+  "unrecorded",
+  "reading",
+  "waiting",
+  "recorded",
+  "voided",
+] as const;
+
+export type DocumentGalleryStatus = (typeof DOCUMENT_GALLERY_STATUSES)[number];
+
+export const DOCUMENT_GALLERY_STATUS_LABELS: Readonly<Record<DocumentGalleryStatus, string>> = {
+  unrecorded: "未記録",
+  reading: "読み取り中",
+  waiting: "明細待ち",
+  recorded: "記録済み",
+  voided: "無効",
+};
