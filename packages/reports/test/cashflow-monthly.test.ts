@@ -5,7 +5,7 @@ import {
   monthlyCashflowCsvRows,
   type CashflowInputs,
 } from "../src";
-import { CF_BOOK, CF_INPUTS, CF_RECURRING, CF_START } from "./fixtures/cashflow";
+import { CF_BOOK, CF_INPUTS, CF_RECURRING, CF_START, cfEntry } from "./fixtures/cashflow";
 
 describe("monthly cashflow", () => {
   it("reconciles the actual closing balance with the book and every planned month with the line", () => {
@@ -40,6 +40,53 @@ describe("monthly cashflow", () => {
       (event) => event.date === "2026-12-25" && event.amount === -45_000n,
     );
     expect(payments.map((event) => event.kind)).toEqual(["recurring", "deadline"]);
+  });
+
+  it("excludes non-cash offsets in compound payroll entries", () => {
+    const entry = cfEntry("compound", 99, "2026-12-15", "給与", [
+      ["debit", "5200", 300_000n],
+      ["credit", "2300", 50_000n],
+      ["credit", "1100", 250_000n, "bank"],
+    ]);
+    const source = { ...CF_BOOK, entries: [...CF_BOOK.entries, entry] };
+    const forecast = buildCashflowForecast(
+      source,
+      { ...CF_INPUTS, recurring: [], deadlines: [], receivables: [], payables: [] },
+      { start: CF_START },
+    );
+    const report = buildMonthlyCashflow(source, forecast);
+    const month = report.columns.find((column) => column.kind === "planned")!;
+    expect(month.movements.filter((movement) => movement.line === "payroll")).toContainEqual({
+      line: "payroll",
+      amount: -250_000n,
+    });
+    expect(month.movements.filter((movement) => movement.line === "tax")).not.toContainEqual({
+      line: "tax",
+      amount: 50_000n,
+    });
+  });
+
+  it("uses the account category for deadline payments", () => {
+    const source = {
+      ...CF_BOOK,
+      accounts: CF_BOOK.accounts.map((account) =>
+        account.code === "2120" ? { ...account, cashflowCategory: "financing" as const } : account,
+      ),
+    };
+    const forecast = buildCashflowForecast(
+      source,
+      {
+        ...CF_INPUTS,
+        recurring: [],
+        deadlines: [{ date: "2026-12-25", title: "納付", amount: 45_000n, accountCodes: ["2120"] }],
+      },
+      { start: CF_START },
+    );
+    const report = buildMonthlyCashflow(source, forecast);
+    expect(report.columns.find((column) => column.kind === "planned")?.movements).toContainEqual({
+      line: "financing",
+      amount: -45_000n,
+    });
   });
 
   it("uses account overrides while preserving the reconciled monthly balance", () => {
