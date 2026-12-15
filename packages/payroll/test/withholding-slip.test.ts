@@ -88,4 +88,20 @@ describe("源泉所得税の納付書", () => {
       taxDue: 40_210n,
     });
   });
+
+  it("includes tax adjustments without counting a zero-pay recipient", () => {
+    const rows = summarizeWithholdingPayments(
+      [
+        { kind: "salary", recipient: "paid", paidOn: "2028-10-25", pay: 250_000n, tax: 10_000n },
+        { kind: "salary", recipient: "adjusted", paidOn: "2028-10-20", pay: 0n, tax: -1_000n },
+      ],
+      true,
+    );
+    expect(rows[0]).toMatchObject({
+      headcount: 1,
+      tax: 9_000n,
+      first: "2028-10-25",
+      last: "2028-10-25",
+    });
+  });
 });

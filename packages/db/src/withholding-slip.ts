@@ -89,7 +89,7 @@ export async function loadWithholdingSlipValues(db: Db, value: string) {
     ...paidMonthly.flatMap((row) => {
       const run = toStoredRun(row);
       return run.items
-        .filter(({ result }) => result.grossPay > 0n)
+        .filter(({ result }) => result.grossPay > 0n || result.incomeTaxTotal !== 0n)
         .map((item) => ({
           kind: "salary" as const,
           recipient: item.employeeId,
@@ -102,7 +102,7 @@ export async function loadWithholdingSlipValues(db: Db, value: string) {
     ...paidBonuses.flatMap((row) => {
       const run = toStoredBonusRun(row);
       return run.items
-        .filter(({ result }) => result.bonus > 0n)
+        .filter(({ result }) => result.bonus > 0n || result.incomeTax !== 0n)
         .map((item) => ({
           kind: item.kind === "officer" ? ("officerBonus" as const) : ("bonus" as const),
           recipient: item.employeeId,
