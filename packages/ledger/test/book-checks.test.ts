@@ -112,9 +112,16 @@ it("finds live large supplies at 100,000 yen and ignores corrected or smaller li
   expect(findings).toMatchObject([{ kind: "supplies", entryId: "current" }]);
 });
 
+it("finds an overdue year when the next fiscal year has not been created", () => {
+  const year = { id: "first", no: 1, endDate: "2031-03-31" as const, status: "open" };
+  expect(
+    findBookChecks([], "2031-05-01", "2031-05-31", { year, today: "2031-06-01" }),
+  ).toMatchObject([{ kind: "previousYearOpen", destination: { type: "closing", year: 1 } }]);
+});
+
 it("adds four checks using closing balances, the transaction date and the previous filing deadline", () => {
-  const year = { id: "current", no: 2, endDate: to, status: "open" };
-  const previous = { id: "previous", no: 1, endDate: "2030-03-31", status: "closing" };
+  const year = { id: "current", no: 2, endDate: "2031-03-31" as const, status: "open" };
+  const previous = { id: "previous", no: 1, endDate: "2030-03-31" as const, status: "closing" };
   const deposit = {
     accountId: "deposit",
     accountCode: "2300",
