@@ -64,6 +64,7 @@ import { cashCsvRows, monthlyViewCsvRows, segmentsCsvRows, trialBalanceCsvRows }
 import { pdfPeriodLabel, segmentName } from "./format";
 import { loadCashflowReport } from "./load-cashflow-report";
 import { buildMonthlyView, monthlyExportBounds } from "./monthly-view";
+import { journalFilterLabels } from "./journal-query";
 import { parseReportParams, searchParamsRecord, type ReportParams } from "./query";
 import { isExportFormat, isReportTab, type ExportFormat, type ReportTab } from "./tabs";
 import { ADJUSTMENT_LABELS, buildFinancialStatementView } from "./financial-statement-view";
@@ -270,12 +271,33 @@ async function outputOf(
       };
     }
     case "journal": {
-      const entries = journalEntries(source, period, params.status);
+      const entries = journalEntries(source, period, params.status, params.journal);
       if (entries.length === 0) return null;
       return {
         name: tab,
-        csv: () => journalCsvRows(entries),
-        pdf: (header) => createElement(JournalPdf, { entries, header }),
+        csv: () => {
+          const labels = journalFilterLabels(source, params.journal);
+          return [
+            ...(labels.length
+              ? [
+                  ["期間", slashPeriod(period.from, period.to)],
+                  ["絞り込み", ...labels],
+                ]
+              : []),
+            ...journalCsvRows(entries, Boolean(params.journal.review)),
+          ];
+        },
+        pdf: (header) =>
+          createElement(JournalPdf, {
+            entries,
+            header: {
+              ...header,
+              subtitle: filterSubtitle([
+                header.subtitle,
+                ...journalFilterLabels(source, params.journal),
+              ]),
+            },
+          }),
       };
     }
     case "ledger": {
@@ -322,7 +344,10 @@ export async function exportReport(request: Request): Promise<Response> {
     return notFound("書き出す帳簿が見つかりません。会計帳簿の「CSV」「PDF」から書き出します。");
   }
 
-  const source = await loadReportSource(prisma);
+  const source = await loadReportSource(prisma, {
+    evidence: tab === "journal",
+    evidenceCandidates: tab === "journal" && url.searchParams.get("review") === "missing",
+  });
   const params = parseReportParams(searchParamsRecord(url.searchParams), source);
   const today = todayInJapan();
   const period = resolveReportPeriod(params.query, source.fiscalYears, today);

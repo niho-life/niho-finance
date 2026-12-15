@@ -56,6 +56,47 @@ describe("buildJournal", () => {
     expect(page2.debitTotal).toBe(buildJournal(BOOK, FY1_YEAR).debitTotal);
   });
 
+  it("filters by a matching line and preserves both sides in the filtered journal", () => {
+    const entry = BOOK.entries.find(({ id }) => id === "e17")!;
+    const line = entry.lines[1]!;
+    const source = { ...BOOK, entries: [{ ...entry, evidenceIds: ["proof"] }] };
+    const filtered = journalEntries(source, FY1_YEAR, "all", {
+      accountId: line.accountId,
+      taxCode: line.taxCategoryCode,
+      minimum: 330_000n,
+      maximum: 330_000n,
+      sourceKind: entry.sourceKind,
+      evidence: "present",
+    });
+    expect(filtered.map(({ id, lines }) => [id, lines.length])).toEqual([["e17", 3]]);
+    expect(journalEntries(source, FY1_YEAR, "all", { evidence: "missing" })).toEqual([]);
+  });
+
+  it("shows duplicate candidates and unattached evidence without changing the book", () => {
+    const entry = BOOK.entries.find(({ id }) => id === "e17")!;
+    const source = {
+      ...BOOK,
+      entries: [
+        entry,
+        { ...entry, id: "copy", no: 999 },
+        { ...entry, id: "cancelled", status: "voided" as const },
+      ],
+      evidenceCandidates: [
+        { id: "receipt", date: entry.entryDate, amount: 330_000n, title: "架空の証憑" },
+      ],
+    };
+    const duplicates = journalEntries(source, FY1_YEAR, "all", { review: "duplicates" });
+    expect(duplicates.map(({ finding }) => finding?.duplicates.map(({ id }) => id))).toEqual([
+      ["copy"],
+      ["e17"],
+    ]);
+    const missing = journalEntries(source, FY1_YEAR, "all", { review: "missing" });
+    expect(missing).toHaveLength(2);
+    expect(missing[0]?.finding?.candidates[0]?.id).toBe("receipt");
+    expect(journalCsvRows(missing, true)[1]).toContain("架空の証憑");
+    expect(source.entries[0]?.evidenceIds).toBeUndefined();
+  });
+
   it("is empty outside the entries", () => {
     const empty = buildJournal(BOOK, {
       ...FY1_YEAR,
