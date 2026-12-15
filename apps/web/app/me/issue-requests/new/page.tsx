@@ -7,7 +7,7 @@ import {
 } from "@niho-finance/db";
 import { INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
+import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { IssueRequestForm } from "../request-form";
@@ -26,7 +26,7 @@ export default async function NewIssueRequestPage({
   ]);
   return (
     <>
-      <PageHeader
+      <SelfServiceHeader
         title={`${kind === "receipt" ? "領収書" : INVOICE_DOC_TYPE_LABELS[kind]}の下書き`}
         back={{ href: "/me/issue-requests", label: "書類の発行申請" }}
       />

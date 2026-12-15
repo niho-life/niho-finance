@@ -5,7 +5,7 @@ import {
   SettingsError,
 } from "@niho-finance/db";
 import { redirect } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
+import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 
@@ -33,7 +33,7 @@ export default async function SelfServiceProfile() {
   ];
   return (
     <>
-      <PageHeader title="登録情報" />
+      <SelfServiceHeader title="登録情報" />
       <dl className="max-w-xl divide-y divide-border border-y border-border text-sm">
         {fields.map(([label, value]) => (
           <div key={label} className="grid grid-cols-[6em_minmax(0,1fr)] py-3">
