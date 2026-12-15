@@ -6,7 +6,7 @@ import { useState } from "react";
 export function DocumentThumbnail({ url, label }: { url: string | null; label: string }) {
   const [failed, setFailed] = useState(false);
   return (
-    <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-md bg-surface-2">
+    <div className="flex h-28 items-center justify-center overflow-hidden rounded-md border border-border bg-surface md:h-36">
       {url && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img

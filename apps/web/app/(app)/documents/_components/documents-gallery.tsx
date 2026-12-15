@@ -12,7 +12,19 @@ export function DocumentsGallery({ rows }: { rows: readonly DocumentListRow[] })
       {rows.map((row) => {
         const title = documentTitle(row);
         return (
-          <li key={row.id} className="min-w-0 rounded-card border border-border bg-surface p-2">
+          <li
+            key={row.id}
+            className="relative min-w-0 rounded-card border border-border bg-surface p-2"
+          >
+            <label className="absolute top-2 right-2 z-10 grid size-8 cursor-pointer place-items-center rounded-md border border-border bg-surface">
+              <input
+                type="checkbox"
+                name="documentId"
+                value={row.id}
+                className="size-6"
+                aria-label={`${title} を選ぶ`}
+              />
+            </label>
             <Link href={`/books/evidence/${row.id}`} className="block rounded-md">
               <DocumentThumbnail
                 url={canThumbnail(row.mime) ? `/api/documents/${row.id}/thumbnail` : null}
@@ -27,15 +39,11 @@ export function DocumentsGallery({ rows }: { rows: readonly DocumentListRow[] })
               {row.txnDate ? formatDate(row.txnDate) : "日付未整理"}
               {row.amount === null ? null : ` · ${formatYenDisplay(row.amount)} 円`}
             </p>
-            <label className="mt-1 flex min-h-8 items-center gap-2 text-[12px] text-muted">
-              <input
-                type="checkbox"
-                name="documentId"
-                value={row.id}
-                aria-label={`${title} を選択`}
-              />
-              {DOCUMENT_GALLERY_STATUS_LABELS[row.galleryStatus]}
-            </label>
+            {row.galleryStatus !== "recorded" ? (
+              <p className="mt-1 truncate text-[12px] text-muted">
+                {DOCUMENT_GALLERY_STATUS_LABELS[row.galleryStatus]}
+              </p>
+            ) : null}
           </li>
         );
       })}

@@ -567,6 +567,9 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
               ? `${formatDate(retention.date)}${retention.estimated ? "（目安）" : ""}`
               : "未確定"}
           </p>
+          <p className="text-[12px] text-muted">
+            申告期限の翌日から 7 年。欠損金がある期は 10 年です。
+          </p>
           {/* A new link can fill empty items on the server: the cells start over from them. */}
           {!isEmailOriginal ? (
             <DocumentMeta

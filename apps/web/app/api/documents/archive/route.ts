@@ -1,4 +1,10 @@
-import { appendAuditLog, getPrismaClient, loadSelectedDocumentsForArchive } from "@niho-finance/db";
+import {
+  appendAuditLog,
+  getPrismaClient,
+  documentSearchSchema,
+  loadDocumentIdsForArchive,
+  loadSelectedDocumentsForArchive,
+} from "@niho-finance/db";
 import { buildDocumentsArchive } from "@niho-finance/reports";
 import { actor } from "@/lib/actor";
 import { authorizeRoute } from "@/lib/authz";
@@ -16,15 +22,25 @@ export async function POST(request: Request): Promise<Response> {
     const body = await readBodyBytes(request, 8_192);
     if (!body) return jsonError(413, "ダウンロードの対象が多すぎます");
     const form = new URLSearchParams(new TextDecoder().decode(body));
-    const ids = [...new Set(form.getAll("documentId"))];
+    const all = form.get("all") === "1";
+    const selected = [...new Set(form.getAll("documentId"))];
     if (
-      !ids.length ||
-      ids.length > 50 ||
-      !ids.every((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id))
+      !all &&
+      (!selected.length ||
+        selected.length > 50 ||
+        !selected.every((id) => /^[A-Za-z0-9_-]{1,80}$/.test(id)))
     ) {
       return jsonError(400, "ダウンロードする証憑を選び直してください");
     }
     const db = getPrismaClient();
+    const filter = all
+      ? documentSearchSchema.parse({
+          ...Object.fromEntries(new URLSearchParams(form.get("filters") ?? "")),
+          page: "1",
+        })
+      : null;
+    const ids = filter ? await loadDocumentIdsForArchive(db, filter) : selected;
+    if (!ids.length) return jsonError(404, "ダウンロードする証憑がありません");
     const documents = await loadSelectedDocumentsForArchive(db, ids);
     if (documents.length !== ids.length) {
       return jsonError(404, "見つからない証憑があります。画面を読み込み直してください");
