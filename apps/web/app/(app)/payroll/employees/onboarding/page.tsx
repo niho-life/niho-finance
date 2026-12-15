@@ -16,7 +16,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { MaskedValue } from "@/components/ui/masked-value";
 import { PayrollHeader } from "../../_components/payroll-header";
 import { authorize } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { revealEmployeeDataAction } from "./actions";
 import { Checklist, RequestForm, ReviewActions } from "./forms";
 
@@ -77,7 +77,7 @@ export default async function OnboardingManagementPage({
           label: id ? "入社・退社の手続き" : "従業員",
         }}
         actions={
-          !review ? (
+          !review && (startRequest || (await loadCompanyFeatures()).employeeSelfService) ? (
             <RequestForm
               key={`${startRequest ? "request" : "staff"}-${selected ?? ""}`}
               initialId={available.some(({ id }) => id === selected) ? selected : undefined}

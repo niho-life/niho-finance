@@ -758,7 +758,11 @@ export function StatementsList({
                 金額（円）
               </span>
               <span role="columnheader" data-area="chips">
-                {pendingTab ? "科目 · 税区分 · 取引先 · セグメント" : "結果"}
+                {pendingTab
+                  ? options.showSegments
+                    ? "科目 · 税区分 · 取引先 · セグメント"
+                    : "科目 · 税区分 · 取引先"
+                  : "結果"}
               </span>
               <span role="columnheader" data-area="actions" className="text-right">
                 <span className="sr-only">操作</span>
@@ -766,6 +770,7 @@ export function StatementsList({
             </div>
             {visible.map((row) => (
               <StatementRowView
+                showSegments={options.showSegments}
                 key={row.id}
                 row={row}
                 draft={row.status === "pending" ? draftOf(row) : null}

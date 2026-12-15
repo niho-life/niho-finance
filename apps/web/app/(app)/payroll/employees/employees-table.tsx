@@ -563,11 +563,13 @@ function EmployeeSheet({
 
 /** 従業員 (22-payroll §6.2): the list, a sheet per person, the warnings after saving. */
 export function EmployeesTable({
+  employeeSelfService,
   employees,
   pendingRequests,
   gradeTool,
   startAdding,
 }: {
+  employeeSelfService: boolean;
   employees: EmployeeRow[];
   pendingRequests: { id: string; name: string; workerKind: WorkerKind; hiredOn: CalendarDate }[];
   gradeTool: GradeTool;
@@ -593,9 +595,11 @@ export function EmployeesTable({
         title="給与"
         section="employees"
         actions={
-          <ButtonLink href="/payroll/employees/onboarding?request=1" variant="primary" size="sm">
-            入社の依頼
-          </ButtonLink>
+          employeeSelfService ? (
+            <ButtonLink href="/payroll/employees/onboarding?request=1" variant="primary" size="sm">
+              入社の依頼
+            </ButtonLink>
+          ) : null
         }
       />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

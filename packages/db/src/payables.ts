@@ -86,6 +86,7 @@ import {
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
 import { ACTIVE_PAYMENT_REQUESTS, assertInvoiceAvailable } from "./payment-request-identity";
 import { parseDocumentExtraction } from "./reading";
+import { newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import {
@@ -2042,7 +2043,10 @@ export async function registerPayable(
     const dueDate = data.dueDate ?? defaultPayableDueDate(data.invoiceDate, termsOf(partner));
     const dueProblem = payableDueDateProblem(data.invoiceDate, dueDate);
     if (dueProblem) throw new SettingsError(dueProblem, { field: "dueDate" });
-    const segmentId = data.segmentId ?? (await defaultSegmentId(tx, partner, data.accountId));
+    const segmentId =
+      (await newEntrySegmentOverride(tx)) ??
+      data.segmentId ??
+      (await defaultSegmentId(tx, partner, data.accountId));
     const description = data.description ?? payableDescription(partner.name);
     const feePlan = payableFeePlan(data.amount, partner, data.withholding);
 

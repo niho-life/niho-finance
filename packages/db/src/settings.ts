@@ -14,6 +14,7 @@ import {
   fiscalYearEndMonthFromStartMonth,
   fiscalYearStartMonthFromEndMonth,
   isAccountGroupOf,
+  CORPORATE_SEGMENT_CODE,
   isStandardSegmentCode,
   normalizeInvoiceRegistrationNumber,
   resolveTaxRule,
@@ -1870,7 +1871,7 @@ export async function setSegmentActive(
     if (!current)
       throw new SettingsError("セグメントが見つかりません。画面を読み込み直してください");
     if (current.isActive === data.isActive) return toSegmentSettings(current);
-    if (!data.isActive && isStandardSegmentCode(current.code)) {
+    if (!data.isActive && current.code === CORPORATE_SEGMENT_CODE) {
       throw new SettingsError("標準のセグメントは無効にできません");
     }
     const row = await tx.segment.update({

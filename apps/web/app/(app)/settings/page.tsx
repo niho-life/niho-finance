@@ -11,7 +11,7 @@ import { CONSUMPTION_TAX_METHOD_LABELS } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate, formatPeriod } from "@/lib/format";
 
 export const metadata: Metadata = { title: "設定" };
@@ -26,7 +26,7 @@ interface Section {
 /** The index of the settings: one row per section with its summary (10 §4). */
 export default async function SettingsPage() {
   const prisma = await db();
-  const [summary, activeRules, policy, users, recurringCount, expenseTypes, approver] =
+  const [summary, activeRules, policy, users, recurringCount, expenseTypes, approver, features] =
     await Promise.all([
       getSettingsSummary(prisma, { today: todayInJapan() }),
       countActiveRules(prisma),
@@ -35,6 +35,7 @@ export default async function SettingsPage() {
       countActiveRecurringItems(prisma),
       prisma.expenseItem.count({ where: { isActive: true } }),
       getDefaultExpenseApprover(prisma),
+      loadCompanyFeatures(),
     ]);
   const { counts, fiscalYear } = summary;
   const sections: Section[] = [
@@ -48,6 +49,11 @@ export default async function SettingsPage() {
     },
     { label: "勘定科目", href: "/settings/accounts", summary: String(counts.accounts) },
     { label: "税区分", href: "/settings/tax-categories", summary: String(counts.taxCategories) },
+    {
+      label: "申請",
+      href: "/settings/requests",
+      summary: features.preapproval ? "事前申請を使用中" : "事前申請は無効",
+    },
     { label: "経費の種類", href: "/settings/expense-items", summary: `${expenseTypes} 種類` },
     { label: "口座", href: "/settings/wallets", summary: String(counts.wallets) },
     { label: "取引先", href: "/settings/partners", summary: String(counts.partners) },
@@ -82,7 +88,7 @@ export default async function SettingsPage() {
       label: "会社と会計",
       sections: ["会社の情報", "会計期間", "勘定科目", "税区分", "セグメント"],
     },
-    { label: "取引先と支払", sections: ["取引先", "経費の種類", "口座", "定期取引"] },
+    { label: "取引先と支払", sections: ["取引先", "経費の種類", "申請", "口座", "定期取引"] },
     { label: "人と権限", sections: ["利用者"] },
     {
       label: "記録と連携",

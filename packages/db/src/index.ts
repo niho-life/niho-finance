@@ -1146,6 +1146,7 @@ export {
   loadInitialLaborFilings,
   LABOR_INSURANCE_FILING_PATH,
 } from "./labor-insurance";
+export { getCompanyFeatures, savePreapprovalEnabled } from "./company-features";
 
 export {
   documentCsvExample,

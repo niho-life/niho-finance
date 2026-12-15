@@ -14,15 +14,25 @@ const SIDE_LABELS = { debit: "借方", credit: "貸方" } as const;
  * The lines of an entry (11 §5): 借方 / 貸方 ・ 科目（コード 名前 / 補助科目）・ 金額 ・ 税区分と税額 ・
  * セグメント ・ 取引先 ・ 摘要とタグ, and the totals.
  */
-export function EntryLinesTable({ detail }: { detail: JournalEntryDetail }) {
+export function EntryLinesTable({
+  detail,
+  showSegments,
+}: {
+  detail: JournalEntryDetail;
+  showSegments: boolean;
+}) {
+  const columns = {
+    ...COLUMNS,
+    columns: showSegments ? COLUMNS.columns : COLUMNS.columns.replace(" minmax(64px,0.7fr)", ""),
+  };
   return (
-    <Table label={`No. ${detail.no} の行`} minWidth={820}>
-      <TableHead {...COLUMNS}>
+    <Table label={`No. ${detail.no} の行`} minWidth={showSegments ? 820 : 750}>
+      <TableHead {...columns}>
         <Th>貸借</Th>
         <Th>科目</Th>
         <Th align="right">金額（円）</Th>
         <Th>税区分 · 税額</Th>
-        <Th>セグメント</Th>
+        {showSegments ? <Th>セグメント</Th> : null}
         <Th>取引先</Th>
         <Th>摘要 · タグ</Th>
       </TableHead>
@@ -34,13 +44,13 @@ export function EntryLinesTable({ detail }: { detail: JournalEntryDetail }) {
         const tags = line.memoTags.map((tag) => tag.name).join("・");
         const extras = [
           tax,
-          line.segmentName,
+          showSegments ? line.segmentName : null,
           line.partnerName,
           line.description,
           tags ? `タグ ${tags}` : null,
         ].filter(Boolean);
         return (
-          <TableRow key={line.lineNo} {...COLUMNS}>
+          <TableRow key={line.lineNo} {...columns}>
             <Td sm="hide" className="text-[13px] text-muted">
               {SIDE_LABELS[line.side]}
             </Td>
@@ -63,9 +73,11 @@ export function EntryLinesTable({ detail }: { detail: JournalEntryDetail }) {
                 <span className="num ml-1.5 text-muted">{formatYenDisplay(line.taxAmount)}</span>
               ) : null}
             </Td>
-            <Td sm="hide" className="truncate text-[13px]">
-              {line.segmentName ?? "—"}
-            </Td>
+            {showSegments ? (
+              <Td sm="hide" className="truncate text-[13px]">
+                {line.segmentName ?? "—"}
+              </Td>
+            ) : null}
             <Td sm="hide" className="truncate text-[13px]">
               {line.partnerName ?? "—"}
             </Td>
@@ -79,7 +91,7 @@ export function EntryLinesTable({ detail }: { detail: JournalEntryDetail }) {
           </TableRow>
         );
       })}
-      <TableRow {...COLUMNS} className="bg-surface-2 font-bold">
+      <TableRow {...columns} className="bg-surface-2 font-bold">
         <Td sm="hide" />
         <Td>
           合計
