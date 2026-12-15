@@ -3,6 +3,7 @@ import {
   allocateYen,
   buildAllocatedSegmentReport,
   buildSegmentReport,
+  buildTrialBalance,
   segmentLabels,
 } from "../src";
 import { BOOK, FY1_TOTALS, FY1_YEAR } from "./fixtures/book";
@@ -139,5 +140,52 @@ describe("common segment costs", () => {
     const fixed = buildAllocatedSegmentReport(BOOK, FY1_YEAR, "fixed", null);
     expect(fixed.allocation?.error).toBe("missing-ratios");
     expect(fixed.profit).toEqual(buildSegmentReport(BOOK, FY1_YEAR).profit);
+  });
+});
+
+describe("personnel costs by segment", () => {
+  it("matches the income statement and counts unassigned payroll", () => {
+    const entry = BOOK.entries[0]!;
+    const expense = entry.lines.find((line) => line.side === "debit")!;
+    const credit = entry.lines.find((line) => line.side === "credit")!;
+    const source = {
+      ...BOOK,
+      entries: [
+        ...BOOK.entries,
+        {
+          ...entry,
+          id: "unassigned-payroll",
+          fiscalYearId: FY1_YEAR.fiscalYear.id,
+          entryDate: "2027-02-27" as const,
+          no: 99,
+          kind: "normal" as const,
+          reversalOfId: null,
+          lines: [
+            {
+              ...expense,
+              accountId: "acc:5210",
+              amount: 100n,
+              segmentId: null,
+              subAccountId: null,
+            },
+            { ...credit, accountId: "acc:1100", amount: 100n, segmentId: null, subAccountId: null },
+          ],
+        },
+      ],
+    };
+    const report = buildSegmentReport(source, FY1_YEAR);
+    const subtotal = report.rows.find((row) => row.key === "subtotal:personnel");
+    const income = buildTrialBalance(source, FY1_YEAR).incomeStatement;
+    const amount = income.rows
+      .filter((row) => row.kind === "account" && ["5200", "5210", "5220"].includes(row.code ?? ""))
+      .reduce((total, row) => total + row.value.period, 0n);
+    expect(subtotal?.values.at(-1)).toBe(amount);
+    expect(
+      subtotal?.values[report.columns.findIndex((column) => column.kind === "unassigned")],
+    ).toBe(100n);
+    const allocated = buildAllocatedSegmentReport(source, FY1_YEAR, "sales", null);
+    expect(allocated.rows.find((row) => row.key === "subtotal:personnel")?.values).toEqual(
+      subtotal?.values,
+    );
   });
 });

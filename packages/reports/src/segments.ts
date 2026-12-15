@@ -147,6 +147,9 @@ export function buildSegmentReport(
   const internalRows = ofKind("internal");
   const revenue = sum(revenueRows);
   const expenses = sum(expenseRows);
+  const personnelCosts = sum(
+    expenseRows.filter(({ account }) => ["5200", "5210", "5220"].includes(account.code)),
+  );
   const internal = sum(internalRows);
   const profit = revenue.map((value, i) => value - (expenses[i] ?? 0n) - (internal[i] ?? 0n));
 
@@ -165,6 +168,17 @@ export function buildSegmentReport(
     { kind: "subtotal", key: "subtotal:revenue", label: "収益 計", level: 0, values: revenue },
     { kind: "section", key: "section:expenses", label: "費用", level: 0, values: expenses },
     ...expenseRows.map(accountRow),
+    ...(personnelCosts.some((amount) => amount !== 0n)
+      ? [
+          {
+            kind: "subtotal" as const,
+            key: "subtotal:personnel",
+            label: "人件費",
+            level: 0,
+            values: personnelCosts,
+          },
+        ]
+      : []),
     { kind: "subtotal", key: "subtotal:expenses", label: "費用 計", level: 0, values: expenses },
   ];
   if (internalRows.length > 0) {
