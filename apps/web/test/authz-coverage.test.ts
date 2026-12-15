@@ -30,7 +30,10 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
     "closeYearAction",
     "reopenYearAction",
   ],
-  "(app)/settings/documents-policy/actions.ts": ["saveRecordsPolicyAction", "saveRetentionYearAction"],
+  "(app)/settings/documents-policy/actions.ts": [
+    "saveRecordsPolicyAction",
+    "saveRetentionYearAction",
+  ],
   // 銀行 API の接続・口座の選択・切断: the bank's authorization of the company's account.
   "(app)/settings/wallets/[walletId]/bank/actions.ts": [
     "connectBankAction",
