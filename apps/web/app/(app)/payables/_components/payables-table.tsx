@@ -86,10 +86,30 @@ export function PayablesTable({
                 >
                   {row.dueDate ? formatDate(row.dueDate) : "期日なし"}
                 </Link>
-                <span className="ml-2 font-semibold break-words md:hidden">{row.partnerName}</span>
+                {row.partnerId ? (
+                  <Link
+                    href={`/settings/partners/${row.partnerId}`}
+                    className="relative ml-2 font-semibold break-words underline-offset-4 hover:underline md:hidden"
+                  >
+                    {row.partnerName}
+                  </Link>
+                ) : (
+                  <span className="ml-2 font-semibold break-words md:hidden">
+                    {row.partnerName}
+                  </span>
+                )}
               </Td>
               <Td sm="hide" className="truncate">
-                {row.partnerName}
+                {row.partnerId ? (
+                  <Link
+                    href={`/settings/partners/${row.partnerId}`}
+                    className="relative underline-offset-4 hover:underline"
+                  >
+                    {row.partnerName}
+                  </Link>
+                ) : (
+                  row.partnerName
+                )}
               </Td>
               <Td className="min-w-0">
                 <span className="block truncate">{row.title}</span>

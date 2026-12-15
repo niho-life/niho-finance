@@ -618,6 +618,13 @@ export function RunForm({
         </div>
       ) : null}
 
+      {view?.officerWarnings.length ? (
+        <ul className="text-sm text-warn" role="status">
+          {view.officerWarnings.map((message) => (
+            <li key={message}>{message}</li>
+          ))}
+        </ul>
+      ) : null}
       <Section title="支給の設定">
         <div className="grid gap-4 rounded-card border border-border bg-surface p-4 md:grid-cols-2">
           <FormField

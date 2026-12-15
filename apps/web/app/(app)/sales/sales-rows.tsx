@@ -123,13 +123,17 @@ export function SalesRows({
                 ) : null}
                 <div className="min-w-0">
                   <Link
-                    href={detail}
+                    href={row.partnerId ? `/settings/partners/${row.partnerId}` : detail}
                     className="block truncate font-bold underline-offset-4 hover:underline"
                   >
                     {row.partnerName}
-                    {row.title ? ` · ${row.title}` : ""}
                   </Link>
-                  <p className="hidden truncate text-xs text-muted md:block">{number}</p>
+                  <Link
+                    href={detail}
+                    className="block truncate text-xs text-muted underline-offset-4 hover:underline"
+                  >
+                    {row.title ? `${number} · ${row.title}` : number}
+                  </Link>
                 </div>
               </div>
               <div className="hidden truncate md:block">
