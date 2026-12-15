@@ -64,6 +64,8 @@ migration は 2 種類を併用します。
 - 生成 migration も、適用前に確かめたいときは `--create-only` を付けて SQL を読んでから `npm run db:migrate` で適用します。
 - 手書きのトリガー・関数・CHECK 制約は Prisma の差分の対象外なので、後の `migrate dev` で消されません（`npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` が空になることで確かめられます）。代わりに、トリガーが参照する列を変えるときは、トリガーを直す migration も自分で足します。
 - 適用済みの migration は書き換えません。直すときは新しい migration を足します。
+- 新規 migration のフォルダ名は Prisma が秒単位の実時刻で生成します。手で丸めた時刻を付けず、追加前に同じ先頭14桁がないことを確認します。
+- 空の検証用 DB に `npm run db:migrate` を適用し、ルートから `npm run db:check-schema` を実行すると、DB と Prisma の定義が一致するか確認できます。
 - 本番・CI は `prisma migrate deploy`（`npm run db:migrate`）だけを使います。`migrate dev` と `migrate reset` はローカル専用です。`npm run db:migrate:dev` と `npm run db:reset` は成功後にクライアントを再生成します。`npm run db:reset` は続けて seed を実行します。
 
 ### 台帳のガード（`*_ledger_guards`）

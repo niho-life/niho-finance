@@ -87,6 +87,8 @@ export function cashflowNoteText(note: CashflowNote): CashflowNoteText {
         key: note.kind,
         text: `登録済みの取引と同じ日・同じ科目の定期取引 ${count(note.count)}は、二重に数えていません`,
       };
+    case "recurringCoveredByPayroll":
+      return { key: note.kind, text: `給与に含む定期取引 · ${note.names.join("、")}` };
     case "recurringCoveredByContract":
       return {
         key: note.kind,
@@ -124,6 +126,8 @@ export function cashflowNoteStatus(note: CashflowNote): string {
       return `現預金を動かさない定期取引 · ${count(note.count)}`;
     case "recurringAlreadyBooked":
       return `仕訳に登録済みの定期取引 · ${count(note.count)}`;
+    case "recurringCoveredByPayroll":
+      return `給与に含む定期取引 · ${note.names.join("、")}`;
     case "recurringCoveredByContract":
       return `契約の予定に含む定期取引 · ${note.names.join("、")}`;
     case "recurringWithoutWallet":

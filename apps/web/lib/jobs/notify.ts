@@ -2,6 +2,7 @@ import {
   activePayrollNoticeIds,
   activeLaborNoticeIds,
   claimNotificationDelivery,
+  captureCashPlanMonthStart,
   expireUnconfirmedNotifications,
   finishNotificationDelivery,
   queueDuePayrollDeliveries,
@@ -68,6 +69,7 @@ export function notificationMessage(
 export async function notificationsJob({ prisma, startedAt }: JobContext): Promise<JobSummary> {
   const appUrl = appEnv().NIHO_FINANCE_APP_URL;
   if (!appUrl) throw new Error("本人の画面の URL を設定してください");
+  const cashPlanCaptured = await captureCashPlanMonthStart(prisma, startedAt);
   await expireUnconfirmedNotifications(prisma, startedAt);
   await queueDuePayrollDeliveries(prisma, startedAt);
   await queueYearEndReminders(prisma, startedAt);
@@ -103,5 +105,5 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
     await finishNotificationDelivery(prisma, delivery.id, new Date(), outcome);
     counts[outcome] += delivery.resourceIds.length;
   }
-  return counts;
+  return { ...counts, cashPlanCaptured };
 }

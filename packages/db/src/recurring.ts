@@ -64,6 +64,7 @@ export interface RecurringItemSettings {
   taxCategoryCode: string | null;
   note: string | null;
   isActive: boolean;
+  paidByPayroll: boolean;
   /** The change of 現預金 of one occurrence (21 §3.2): 0 for a card payment, `null` without a wallet. */
   cashEffect: Money | null;
 }
@@ -106,6 +107,7 @@ function toRecurringItemSettings(row: RecurringRow): RecurringItemSettings {
     taxCategoryCode: row.taxCategoryCode,
     note: row.note,
     isActive: row.isActive,
+    paidByPayroll: row.paidByPayroll,
     cashEffect,
   };
 }
@@ -296,6 +298,7 @@ export async function createRecurringItem(
       data: {
         id: newId(),
         name: data.name,
+        paidByPayroll: data.paidByPayroll ?? false,
         accountId,
         amount: signedAmount(data.direction, data.amount),
         frequency: data.frequency,
@@ -410,6 +413,7 @@ export async function updateRecurringItem(
     if (data.segmentId !== undefined) update.segmentId = data.segmentId;
     if (data.taxCategoryCode !== undefined) update.taxCategoryCode = data.taxCategoryCode;
     if (data.note !== undefined) update.note = data.note;
+    if (data.paidByPayroll !== undefined) update.paidByPayroll = data.paidByPayroll;
     if (data.isActive !== undefined) update.isActive = data.isActive;
 
     if (!hasChanges(current, update)) return loadRecurringItem(tx, current.id);
@@ -468,6 +472,7 @@ function toForecastItem(
     accountId: row.accountId,
     ...(row.partnerId ? { partnerId: row.partner?.mergedIntoId ?? row.partnerId } : {}),
     isActive: row.isActive,
+    paidByPayroll: row.paidByPayroll,
   };
 }
 

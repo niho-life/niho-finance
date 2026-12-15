@@ -19,7 +19,7 @@ function Amount({ amount }: { amount: bigint }) {
 }
 
 export default async function AgingPage({ searchParams }: PageProps<"/reports/aging">) {
-  await authorize("accountant");
+  await authorize("viewer", { registerFirstOwner: false });
   const [{ source, today, prisma }, raw] = await Promise.all([loadReports(), searchParams]);
   const { side, asOf } = agingQuery({ side: value(raw.side), asOf: value(raw.asOf) }, today);
   const key = value(raw.partner);

@@ -38,6 +38,26 @@ export interface ReportFiscalYear {
   accountingMethod: AccountingMethod;
 }
 
+export const PLANNING_ROLE_LABELS = {
+  sales: "売上",
+  officer_pay: "役員報酬",
+  salary: "給料手当",
+  employer_insurance: "法定福利費",
+  other_personnel: "賞与・その他の人件費",
+  contract: "業務委託費",
+  other_expense: "その他の経費",
+} as const;
+export type PlanningRole = keyof typeof PLANNING_ROLE_LABELS;
+
+export function isPersonnelRole(role: PlanningRole | null | undefined) {
+  return (
+    role === "officer_pay" ||
+    role === "salary" ||
+    role === "employer_insurance" ||
+    role === "other_personnel"
+  );
+}
+
 export interface ReportAccount {
   id: string;
   code: string;
@@ -46,6 +66,7 @@ export interface ReportAccount {
   group: AccountGroup;
   isCashLike: boolean;
   cashflowCategory?: CashflowCategory | null;
+  planningRole?: PlanningRole | null;
   isActive: boolean;
   sortOrder: number;
 }

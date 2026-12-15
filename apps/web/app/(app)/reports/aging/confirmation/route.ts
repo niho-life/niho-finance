@@ -15,7 +15,7 @@ import { LedgerViewPdf } from "../../_pdf/ledger-view";
 import { agingQuery } from "../../_lib/aging-query";
 
 export async function GET(request: Request) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("viewer");
   if (denied) return denied;
   const params = new URL(request.url).searchParams;
   const id = params.get("partner");

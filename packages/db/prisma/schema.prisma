@@ -443,6 +443,16 @@ model CashPlanVersion {
   @@map("cash_plan_version")
 }
 
+enum PlanningRole {
+  sales
+  officer_pay
+  salary
+  employer_insurance
+  other_personnel
+  contract
+  other_expense
+}
+
 model Account {
   id                     String            @id
   /// 4 digits; also the sort key
@@ -456,6 +466,7 @@ model Account {
   /// Counted in the cash report (cash, deposits, Stripe balance)
   isCashLike             Boolean           @default(false) @map("is_cash_like")
   cashflowCategory       CashflowCategory? @map("cashflow_category")
+  planningRole           PlanningRole?     @map("planning_role")
   /// e-Tax financial statements CSV (HOT010) mapping (v2)
   eTaxCode               String?           @map("e_tax_code")
   eTaxHierarchy          Int?              @map("e_tax_hierarchy")
@@ -1457,7 +1468,7 @@ model DocumentEmail {
   classifiedAt         DateTime?                 @map("classified_at") @db.Timestamptz(6)
   bodyTransaction      Boolean                   @default(false) @map("body_transaction")
   bodyTransactionGroup String?                   @map("body_transaction_group")
-  document             Document                  @relation(fields: [documentId], references: [id])
+  document             Document                  @relation(fields: [documentId], references: [id], onUpdate: NoAction)
   attachments          DocumentEmailAttachment[]
 
   @@map("document_email")
@@ -1474,8 +1485,8 @@ model DocumentEmailAttachment {
   primary          Boolean                    @default(false)
   paid             Boolean                    @default(false)
   reviewedByUser   Boolean                    @default(false) @map("reviewed_by_user")
-  email            DocumentEmail              @relation(fields: [emailId], references: [documentId])
-  document         Document                   @relation(fields: [documentId], references: [id])
+  email            DocumentEmail              @relation(fields: [emailId], references: [documentId], onUpdate: NoAction)
+  document         Document                   @relation(fields: [documentId], references: [id], onUpdate: NoAction)
 
   @@id([emailId, documentId])
   @@index([documentId])
@@ -1708,7 +1719,7 @@ model Receipt {
   voidedAt          DateTime? @map("voided_at") @db.Timestamptz(6)
   voidReason        String?   @map("void_reason")
 
-  invoice      Invoice?      @relation(fields: [invoiceId], references: [id])
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   journalEntry JournalEntry? @relation("SaleReceiptEntry", fields: [journalEntryId], references: [id], onDelete: Restrict)
   pdfDocument  Document?     @relation(fields: [pdfDocumentId], references: [id])
 
@@ -1790,6 +1801,7 @@ model RecurringItem {
   accountId        String              @map("account_id")
   /// Signed from the wallet's point of view: deposits are positive
   amount           BigInt
+  paidByPayroll    Boolean             @default(false) @map("paid_by_payroll")
   frequency        RecurrenceFrequency
   dayOfMonth       Int?                @map("day_of_month")
   monthOfYear      Int?                @map("month_of_year")
@@ -2512,7 +2524,7 @@ model ExpenseWait {
   cancelReason        String?           @map("cancel_reason")
   createdBy           String            @map("created_by")
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   wallet            Wallet             @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   partner           Partner?           @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
