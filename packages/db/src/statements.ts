@@ -6,6 +6,7 @@
  * id) → journal entry → fiscal year, and appends to the audit log per statement line.
  */
 import {
+  bookOnlyPurchase,
   abs,
   addDays,
   buildStatementEntry,
@@ -328,6 +329,7 @@ const LINE_FIELDS: Partial<Record<LedgerErrorCode, string>> = {
   TAX_CATEGORY_REQUIRED: "taxCategoryCode",
   UNKNOWN_TAX_CATEGORY: "taxCategoryCode",
   TAX_RULE_MISSING: "taxCategoryCode",
+  BOOK_ONLY_PURCHASE_INELIGIBLE: "taxCategoryCode",
   UNKNOWN_ACCOUNT: "accountId",
   ACCOUNT_INACTIVE: "accountId",
   UNKNOWN_SUB_ACCOUNT: "accountId",
@@ -1488,7 +1490,7 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
           ...base,
           mode: "register",
           accountId: main.accountId,
-          taxCategoryCode: main.taxCategoryCode,
+          taxCategoryCode: bookOnlyPurchase(main.taxCategoryCode) ? null : main.taxCategoryCode,
           partnerId: main.partnerId,
           segmentId: main.segmentId,
         };

@@ -4,6 +4,7 @@
  * one transaction and appends to the audit log. Nothing is deleted: rows are deactivated instead.
  */
 import {
+  bookOnlyPurchase,
   ACCOUNT_GROUP_LABELS,
   ACCOUNT_KIND_LABELS,
   checkFiscalYearPeriod,
@@ -2054,7 +2055,9 @@ export async function listTaxCategoryOptions(
     orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
     select: { code: true, name: true },
   });
-  return rows.map((row) => ({ value: row.code, label: row.name }));
+  return rows
+    .filter((row) => !bookOnlyPurchase(row.code))
+    .map((row) => ({ value: row.code, label: row.name }));
 }
 
 /** Active accounts for selects (`1100 普通預金`). */

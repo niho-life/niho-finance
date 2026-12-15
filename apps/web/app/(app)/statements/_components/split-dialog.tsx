@@ -7,8 +7,7 @@ import { FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { formLevelErrors, type ActionError, type ActionResult } from "@/lib/action-types";
 import { formatYenDisplay } from "@/lib/format";
-import { accountLabel } from "../../entries/_components/form-kit";
-import { TaxCategoryOptions } from "../../entries/_components/form-kit";
+import { accountLabel, fiscalYearOn, TaxCategoryOptions } from "../../entries/_components/form-kit";
 import type { SettledStatement } from "../actions";
 import { DialogAlert, Modal } from "./modal";
 import {
@@ -91,6 +90,7 @@ export function SplitDialog({
   const [pending, startTransition] = useTransition();
 
   const size = amountOf(row) < 0n ? -amountOf(row) : amountOf(row);
+  const year = fiscalYearOn(row.txnDate, options.fiscalYears);
   const parsed = lines.map((line) => parseYenInput(line.amount));
   const total = parsed.reduce<bigint>((sum, value) => sum + (value ?? 0n), 0n);
   const difference = size - total;
@@ -270,6 +270,12 @@ export function SplitDialog({
                   <TaxCategoryOptions
                     categories={options.taxCategories}
                     first={direction === "in" ? "sales" : "purchase"}
+                    bookOnly={{
+                      date: row.txnDate,
+                      year,
+                      gross: size,
+                      selected: line.taxCategoryCode,
+                    }}
                   />
                 </select>
                 <CellError message={cellError(index, "taxCategoryCode")} />

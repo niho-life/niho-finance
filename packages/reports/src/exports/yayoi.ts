@@ -12,7 +12,7 @@ import {
   type ReportSource,
   type SourceIndex,
 } from "../source";
-import { exportDescription, pairLines } from "./pairing";
+import { exportBookOnlyNotes, exportDescription, pairLines, type PairedRow } from "./pairing";
 import { isTransitionalPurchase, TAX_NAME_OUT_OF_SCOPE, yayoiTaxName } from "./tax-names";
 
 export const YAYOI_COLUMN_COUNT = 25;
@@ -49,7 +49,7 @@ function sideCells(line: ReportLine | null, index: SourceIndex): string[] {
   ];
 }
 
-function memoOf(entry: ReportEntry, index: SourceIndex): string {
+function memoOf(entry: ReportEntry, index: SourceIndex, row: PairedRow): string {
   const parts = [`No.${entry.no}`];
   if (entry.kind === "reversal") {
     const reversed = entry.reversalOfId ? index.entriesById.get(entry.reversalOfId) : undefined;
@@ -60,6 +60,7 @@ function memoOf(entry: ReportEntry, index: SourceIndex): string {
   if (entry.lines.some((line) => isTransitionalPurchase(line.taxCategoryCode))) {
     parts.push("登録番号のない仕入（経過措置）を含む");
   }
+  parts.push(...exportBookOnlyNotes(row));
   return truncateHalfWidth(parts.join(" ・ "), YAYOI_MEMO_WIDTH);
 }
 
@@ -74,7 +75,6 @@ export function yayoiJournalRows(
     if (entry.entryDate < range.from || entry.entryDate > range.to) continue;
     const closing = entry.kind === "adjusting" || entry.kind === "closing" ? "本決" : "";
     const description = truncateHalfWidth(exportDescription(entry), YAYOI_DESCRIPTION_WIDTH);
-    const memo = memoOf(entry, index);
     for (const row of pairLines(entry)) {
       const cells = [
         flagOf(row.index, row.count),
@@ -88,7 +88,7 @@ export function yayoiJournalRows(
         "",
         "0",
         "",
-        memo,
+        memoOf(entry, index, row),
         "0",
         "0",
         "no",

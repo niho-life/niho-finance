@@ -163,12 +163,7 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
       taxCategories: options.taxCategories,
       segments: options.segments,
       wallets: options.wallets.map((wallet) => ({ id: wallet.id, label: walletLabel(wallet) })),
-      fiscalYears: options.fiscalYears.map((year) => ({
-        startDate: year.startDate,
-        endDate: year.endDate,
-        lockedThrough: year.lockedThrough,
-        accountingMethod: year.accountingMethod,
-      })),
+      fiscalYears: options.fiscalYears,
       taxRules: options.taxRules,
       defaults: options.defaults,
       initial: {
