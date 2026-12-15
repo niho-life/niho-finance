@@ -16,6 +16,17 @@ import {
 import { attempt, parseId } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
 
+async function keepIssuedRequestPdf(
+  prisma: ReturnType<typeof getPrismaClient>,
+  result: { status: string; invoiceId: string | null; receiptId?: string },
+  actor: string,
+) {
+  if (result.status !== "approved") return;
+  if (result.invoiceId) await keepInvoicePdfAsDocument(prisma, result.invoiceId, { actor });
+  if (result.receiptId)
+    await keepReceiptPdfAsDocument(prisma, { receiptId: result.receiptId }, { actor });
+}
+
 function refresh(id: string) {
   revalidatePath("/actions");
   revalidatePath("/sales");
@@ -57,9 +68,12 @@ export async function submitIssueRequestAction(id: string) {
   const denied = await authorizeAction("employee");
   if (denied) return denied;
   return attempt(async () => {
-    await submitDocumentIssueRequest(getPrismaClient(), parseId(id), await selfServiceIdentity());
+    const user = await selfServiceIdentity();
+    const prisma = getPrismaClient();
+    const result = await submitDocumentIssueRequest(prisma, parseId(id), user);
+    await keepIssuedRequestPdf(prisma, result, user.email);
     refresh(id);
-    return null;
+    return result;
   });
 }
 
@@ -71,16 +85,7 @@ export async function decideIssueRequestAction(id: string, input: unknown) {
     const prisma = getPrismaClient();
     const decision = z.object({ approve: z.boolean(), reason: z.string().optional() }).parse(input);
     const result = await decideDocumentIssueRequest(prisma, parseId(id), decision, user);
-    if (result.status === "approved") {
-      if (result.invoiceId)
-        await keepInvoicePdfAsDocument(prisma, result.invoiceId, { actor: user.email });
-      if (result.receiptId)
-        await keepReceiptPdfAsDocument(
-          prisma,
-          { receiptId: result.receiptId },
-          { actor: user.email },
-        );
-    }
+    await keepIssuedRequestPdf(prisma, result, user.email);
     refresh(id);
     return result;
   });

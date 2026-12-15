@@ -2810,6 +2810,7 @@ model DocumentIssueApproval {
   issuedReceiptId String?                     @unique @map("issued_receipt_id")
   requestedById   String                      @map("requested_by_id")
   approverId      String?                     @map("approver_id")
+  approvalSkipped Boolean                     @default(false) @map("approval_skipped")
   status          DocumentIssueApprovalStatus @default(draft)
   revision        Int                         @default(0)
   receiptDraft    Json?                       @map("receipt_draft")

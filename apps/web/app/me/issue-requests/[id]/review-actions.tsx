@@ -69,7 +69,11 @@ export function IssueRequestButtons({
                 setError(result.error);
                 return;
               }
-              toast("発行の承認を申請しました");
+              toast(
+                result.data.status === "approved"
+                  ? "書類を発行しました"
+                  : "発行の承認を申請しました",
+              );
             } else if (mode) {
               const result = await decideIssueRequestAction(id, {
                 approve: mode === "approve",
