@@ -168,7 +168,7 @@ function reversalPlan(
       date: null,
       blocked: {
         code: "FISCAL_YEAR_CLOSED",
-        message: `第 ${fiscalYear.no} 期は決算済みのため、訂正・取消はできません`,
+        message: `第 ${fiscalYear.no} 期は締め済みです。通常の仕訳を直すには締めを戻し、決算整理をやめてください`,
       },
     };
   }
@@ -177,7 +177,7 @@ function reversalPlan(
       date: null,
       blocked: {
         code: "FISCAL_YEAR_CLOSING",
-        message: `第 ${fiscalYear.no} 期は決算整理中のため、訂正・取消はできません`,
+        message: `第 ${fiscalYear.no} 期は決算整理中です。通常の仕訳を直すには 月次・決算 › 決算 で決算整理をやめてください`,
       },
     };
   }

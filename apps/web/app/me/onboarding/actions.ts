@@ -1,5 +1,6 @@
 "use server";
 
+import { SELF_SERVICE_FILE_MAX_BYTES } from "@niho-finance/ledger";
 import { getPrismaClient, saveOnboardingAttachment, saveOnboardingStep } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -23,8 +24,8 @@ export async function attachOnboardingFileAction(form: FormData): Promise<Action
   if (denied) return denied;
   const user = await selfServiceIdentity();
   const file = form.get("attachment");
-  if (!(file instanceof File) || file.size === 0 || file.size > 3_000_000) {
-    return { ok: false, error: "3 MB 以下の画像か PDF を選んでください", fieldErrors: {} };
+  if (!(file instanceof File) || file.size === 0 || file.size > SELF_SERVICE_FILE_MAX_BYTES) {
+    return { ok: false, error: "10 MB 以下の画像か PDF を選んでください", fieldErrors: {} };
   }
   return attemptPayroll(async () => {
     await saveOnboardingAttachment(

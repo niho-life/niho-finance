@@ -18,6 +18,7 @@ import {
   type CalendarDate,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
+import { formatAmountDisplay } from "@/lib/format";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
@@ -75,6 +76,8 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
   let docType: InvoiceDocType = typeParam ?? "invoice";
   let initial = blankValues(docType, today);
   let sourceNote: string | null = null;
+  let billingLimit: bigint | null = null;
+  let billingError: string | null = null;
   let back = { href: listHref(listQuery), label: "請求・見積" };
 
   if (docType === "payment_notice" && !copyId) notFound();
@@ -112,10 +115,27 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     }
     const detail = to === "invoice" ? await getInvoiceDetail(prisma, source.id, { today }) : null;
     if (detail?.billing?.remaining === 0n) redirect(back.href);
-    const partial =
-      detail?.billing && detail.billing.remaining < detail.total
-        ? partialBillingLines(detail.rates, detail.billing.remaining, detail.issueDate)
-        : null;
+    let partial: ReturnType<typeof partialBillingLines> | null = null;
+    if (detail?.billing) {
+      billingLimit = detail.billing.remaining;
+      const raw = param(query.billing);
+      const mode = param(query.mode);
+      const value = raw && /^[0-9]{1,12}$/.test(raw) ? BigInt(raw) : null;
+      const requested =
+        mode === "percent"
+          ? value && value <= 100n
+            ? (detail.total * value) / 100n
+            : null
+          : mode === "amount"
+            ? value
+            : billingLimit;
+      if (requested === null || requested <= 0n || requested > billingLimit) {
+        billingError = `請求額を確認してください。残りは ${formatAmountDisplay(billingLimit)} 円です`;
+      }
+      const amount = billingError ? billingLimit : (requested ?? billingLimit);
+      if (amount < detail.total)
+        partial = partialBillingLines(detail.rates, amount, detail.issueDate);
+    }
     docType = to;
     initial = {
       ...source.values,
@@ -165,15 +185,54 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     <>
       <PageHeader title={`${INVOICE_DOC_TYPE_LABELS[docType]}の作成`} back={back} />
       {plain ? <DocTypeSwitch current={docType} list={listQuery} /> : null}
-      <InvoiceForm
-        key={`${docType}-${fromId ?? ""}-${copyId ?? ""}`}
-        mode={{ kind: "new" }}
-        docType={docType}
-        options={options}
-        initial={initial}
-        sourceNote={sourceNote}
-        listQuery={listQuery}
-      />
+      {billingLimit !== null && fromId ? (
+        <form
+          action="/invoices/new"
+          method="get"
+          className="mb-4 flex flex-wrap items-end gap-2 rounded-lg border border-border p-3"
+        >
+          <input type="hidden" name="from" value={fromId} />
+          <input type="hidden" name="type" value={docType} />
+          <input type="hidden" name="list" value={listQuery} />
+          <label className="grid gap-1 text-sm">
+            請求する額
+            <select name="mode" className="control" defaultValue={param(query.mode) || "all"}>
+              <option value="all">残りの全額</option>
+              <option value="amount">金額（税込）</option>
+              <option value="percent">元の書類に対する割合（%）</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">
+            金額または割合
+            <input
+              name="billing"
+              className="control max-w-40"
+              inputMode="numeric"
+              defaultValue={param(query.billing) ?? ""}
+            />
+          </label>
+          <button
+            type="submit"
+            className="rounded-lg border border-border px-3 py-2 text-sm font-bold"
+          >
+            明細に反映する
+          </button>
+          <p className="basis-full text-sm" role={billingError ? "alert" : undefined}>
+            {billingError ?? `請求できる残り ${formatAmountDisplay(billingLimit)} 円`}
+          </p>
+        </form>
+      ) : null}
+      {!billingError ? (
+        <InvoiceForm
+          key={`${docType}-${fromId ?? ""}-${copyId ?? ""}-${param(query.mode)}-${param(query.billing)}`}
+          mode={{ kind: "new" }}
+          docType={docType}
+          options={options}
+          initial={initial}
+          sourceNote={sourceNote}
+          listQuery={listQuery}
+        />
+      ) : null}
     </>
   );
 }

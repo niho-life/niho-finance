@@ -19,6 +19,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formatDate, formatPeriod } from "@/lib/format";
@@ -208,8 +209,10 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
 
   return (
     <>
+      <SectionTabs section="closing" current="year-end" />
       <PageHeader
         title="決算書"
+        back={{ href: `/closing?tab=year-end&year=${fyNo}`, label: "決算" }}
         meta={`第${fyNo}期 ${formatPeriod(fiscalYear.startDate, fiscalYear.endDate)}`}
         actions={
           <FiscalYearSelect action="/closing/statements" years={years} current={fiscalYear} />

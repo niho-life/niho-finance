@@ -25,7 +25,8 @@ export type UploadState = "hashing" | "uploading" | "registering";
 
 export type UploadResult =
   /** `saved`: stored now. `duplicate`: a document that is not voided already has the file. */
-  { outcome: "saved" | "duplicate"; documentId: string } | { outcome: "error"; message: string };
+  | { outcome: "saved" | "duplicate"; documentId: string; items?: CompleteResponse["items"] }
+  | { outcome: "error"; message: string };
 
 export interface UploadOptions {
   source: DocumentSource;
@@ -163,6 +164,7 @@ export async function uploadDocument(file: File, options: UploadOptions): Promis
     return {
       outcome: completed.duplicate ? "duplicate" : "saved",
       documentId: completed.documentId,
+      ...(completed.items ? { items: completed.items } : {}),
     };
   } catch (error) {
     return {

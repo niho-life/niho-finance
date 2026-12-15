@@ -71,7 +71,7 @@ function ItemRow({
         ) : payroll ? (
           // 納付を登録 posts the entry and completes the deadline there (22 §7).
           <ButtonLink
-            href="/payroll"
+            href="/payroll#payments"
             size="sm"
             variant={completed ? "ghost" : "secondary"}
             aria-label={`${item.title} を給与の画面で開く`}
@@ -86,10 +86,9 @@ function ItemRow({
                 size="sm"
                 variant="secondary"
               >
-                転記値を開く
+                申告を開く
               </ButtonLink>
-            ) : null}
-            {item.filing === "annual" && year !== undefined ? (
+            ) : item.filing === "annual" && year !== undefined ? (
               <ButtonLink
                 href={`/closing?tab=year-end&year=${year}#filing-procedure`}
                 size="sm"

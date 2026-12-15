@@ -4,6 +4,7 @@ import { ONBOARDING_CHECKS, ONBOARDING_STEPS } from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { FormField, Input, Select, Checkbox } from "@/components/ui/form";
@@ -175,6 +176,8 @@ export function ReviewActions({
   const [pending, start] = useTransition();
   const [insured, setInsured] = useState(defaults.socialInsured);
 
+  const toast = useToast();
+
   function importValues(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -194,6 +197,7 @@ export function ReviewActions({
         },
       });
       if (!result.ok) return setError(result.error);
+      toast("台帳に取り込みました");
       router.refresh();
     });
   }
@@ -209,6 +213,7 @@ export function ReviewActions({
         reason: form.get("reason"),
       });
       if (!result.ok) return setError(result.error);
+      toast("差し戻しました");
       router.refresh();
     });
   }
@@ -226,13 +231,7 @@ export function ReviewActions({
           htmlFor={`${id}-base`}
           required
         >
-          <Input
-            id={`${id}-base`}
-            name="basePay"
-            inputMode="numeric"
-            defaultValue={defaults.basePay}
-            required
-          />
+          <MoneyInput id={`${id}-base`} name="basePay" defaultValue={defaults.basePay} required />
         </FormField>
         <FormField label="既定のセグメント" htmlFor={`${id}-segment`}>
           <Select id={`${id}-segment`} name="segment">
@@ -244,14 +243,19 @@ export function ReviewActions({
             ))}
           </Select>
         </FormField>
-        <FormField label="源泉徴収の扶養親族等の数" htmlFor={`${id}-dependents`}>
+        <FormField
+          label="源泉徴収の扶養親族等の数"
+          htmlFor={`${id}-dependents`}
+          required
+          help={`本人が届けた扶養家族 ${defaults.dependents} 人`}
+        >
           <Input
             id={`${id}-dependents`}
             name="dependents"
             type="number"
             min="0"
             max="99"
-            defaultValue={defaults.dependents}
+            required
           />
         </FormField>
         <Checkbox

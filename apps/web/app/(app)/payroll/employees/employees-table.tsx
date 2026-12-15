@@ -1,5 +1,9 @@
 "use client";
 
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { InfoButton } from "@/components/ui/info-button";
+import { ProfileChangeFields } from "@/app/me/profile/change-fields";
+import { changeProfileAction } from "./profile-changes/actions";
 import {
   displayDate,
   formatYenInput,
@@ -192,6 +196,8 @@ function EmployeeSheet({
   const [remuneration, setRemuneration] = useState<string | null>(null);
   const [grade, setGrade] = useState<{ text: string } | { error: string } | null>(null);
   const [error, setError] = useState<ActionError | null>(null);
+  const [confirmDisable, setConfirmDisable] = useState(false);
+  const [recordRetirement, setRecordRetirement] = useState(false);
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [grading, startGrade] = useTransition();
@@ -276,7 +282,17 @@ function EmployeeSheet({
       footer={
         <>
           {employee ? (
-            <Button variant="ghost" className="mr-auto" onClick={toggleActive} disabled={toggling}>
+            <ProfileChangeFields save={changeProfileAction.bind(null, employee.id)} />
+          ) : null}
+          {employee ? (
+            <Button
+              variant="ghost"
+              className="mr-auto"
+              onClick={() =>
+                employee.isActive && !employee.leftOn ? setConfirmDisable(true) : toggleActive()
+              }
+              disabled={toggling}
+            >
               {toggling ? "処理中…" : employee.isActive ? "無効にする" : "有効にする"}
             </Button>
           ) : null}
@@ -395,7 +411,7 @@ function EmployeeSheet({
             />
           </FormField>
           <FormField
-            label="課税支給（円）"
+            label={draft.kind === "officer" ? "役員報酬（円）" : "基本給（円）"}
             htmlFor={field("base")}
             required
             error={fieldError("basePay")}
@@ -404,7 +420,7 @@ function EmployeeSheet({
               id={field("base")}
               value={draft.basePay}
               onValueChange={(basePay) => change({ basePay })}
-              {...describedBy(field("base"), { help: true, error: fieldError("basePay") })}
+              {...describedBy(field("base"), { error: fieldError("basePay") })}
             />
           </FormField>
           <FormField
@@ -545,6 +561,11 @@ function EmployeeSheet({
         <div className="grid grid-cols-2 gap-3">
           <FormField
             label="源泉徴収の区分"
+            info={
+              <InfoButton label="源泉徴収の区分">
+                扶養控除等申告書をこの勤務先に出している人は甲欄を選びます。
+              </InfoButton>
+            }
             htmlFor={field("column")}
             error={fieldError("taxColumn")}
           >
@@ -552,7 +573,7 @@ function EmployeeSheet({
               id={field("column")}
               value={draft.taxColumn}
               onChange={(event) => change({ taxColumn: event.currentTarget.value as TaxColumn })}
-              {...describedBy(field("column"), { help: true, error: fieldError("taxColumn") })}
+              {...describedBy(field("column"), { error: fieldError("taxColumn") })}
             >
               <option value="kou">{TAX_COLUMN_LABELS.kou}</option>
               <option value="otsu">{TAX_COLUMN_LABELS.otsu}</option>
@@ -560,6 +581,11 @@ function EmployeeSheet({
           </FormField>
           <FormField
             label="扶養親族等の数"
+            info={
+              <InfoButton label="扶養親族等の数">
+                本人が提出した扶養控除等申告書で源泉徴収に使う数を確かめてください。
+              </InfoButton>
+            }
             htmlFor={field("dependents")}
             error={fieldError("dependents")}
           >
@@ -587,15 +613,55 @@ function EmployeeSheet({
             {...describedBy(field("resident"), { help: true, error: fieldError("residentTax") })}
           />
         </FormField>
-        <FormField label="退職日" htmlFor={field("left-on")} error={fieldError("leftOn")}>
-          <Input
-            id={field("left-on")}
-            type="date"
-            value={draft.leftOn}
-            onChange={(event) => change({ leftOn: event.currentTarget.value })}
-            {...describedBy(field("left-on"), { help: true, error: fieldError("leftOn") })}
-          />
-        </FormField>
+        {employee && !draft.leftOn && !recordRetirement ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="self-start"
+            onClick={() => setRecordRetirement(true)}
+          >
+            退職を記録する
+          </Button>
+        ) : null}
+        {recordRetirement || draft.leftOn ? (
+          <FormField label="退職日" htmlFor={field("left-on")} error={fieldError("leftOn")}>
+            <Input
+              id={field("left-on")}
+              type="date"
+              value={draft.leftOn}
+              onChange={(event) => change({ leftOn: event.currentTarget.value })}
+              {...describedBy(field("left-on"), { error: fieldError("leftOn") })}
+            />
+          </FormField>
+        ) : null}
+        {draft.leftOn ? (
+          <p className="text-sm">
+            最後の支給月 {draft.leftOn.slice(0, 7).replace("-", "/")}
+            。退職の届出と交付の期限は保存後に表示します。
+          </p>
+        ) : null}
+        <ConfirmDialog
+          open={confirmDisable}
+          title="在職中の従業員を無効にしますか"
+          confirmLabel="無効にする"
+          variant="danger"
+          pending={toggling}
+          onCancel={() => setConfirmDisable(false)}
+          onConfirm={toggleActive}
+        >
+          <p className="mb-2">
+            退職のときは、退職日を保存すると届出の期限と最後の支給を確認できます。
+          </p>
+          <Button
+            size="sm"
+            onClick={() => {
+              setConfirmDisable(false);
+              setRecordRetirement(true);
+            }}
+          >
+            退職を記録する
+          </Button>
+        </ConfirmDialog>
         {toggleError ? (
           <p role="alert" className="text-[12px] font-bold text-danger">
             {toggleError}

@@ -109,6 +109,13 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
       ) : (
         <EmptyState
           title={item ? "条件に合う入金明細がありません" : "未照合の入金明細はありません"}
+          action={
+            invoice && target ? (
+              <ButtonLink href={`/invoices/${target}#invoice-sending`} size="sm">
+                請求書を開く
+              </ButtonLink>
+            ) : null
+          }
         />
       )}
       <Pagination

@@ -14,6 +14,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { CLOSING_TABS } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
+import { currentUser } from "@/lib/authz";
+import { MonthEndBalance } from "./month-end-balance";
 import { db } from "@/lib/data";
 import { agingHref } from "../../reports/_lib/aging-query";
 import { BookChecks } from "./book-checks";
@@ -58,10 +60,13 @@ export async function MonthlyReview({ params }: { params: Params }) {
     (key) => key === rawCheck,
   );
   const prisma = await db();
-  const [review, bookChecks] = await Promise.all([
+  const [review, bookChecks, user] = await Promise.all([
     loadMonthlyReview(prisma, from, to, today),
     loadMonthlyBookChecks(prisma, from, to),
+    currentUser(),
   ]);
+  const canRecord =
+    user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
   const asOf = to <= today ? to : today;
   const agingSource = await loadReportSource(prisma);
   const aging = await Promise.all([
@@ -168,6 +173,11 @@ export async function MonthlyReview({ params }: { params: Params }) {
           })}
         </ul>
       </section>
+      {review.balanceRows.length > 0 && review.balances.length === 0 && check !== "balances" ? (
+        <Link href={reviewHref(month, "balances")} className="text-sm font-bold underline">
+          口座残高を確認する
+        </Link>
+      ) : null}
       <BookChecks data={bookChecks} from={from} to={to} />
       {aging
         .filter(({ oldest }) => oldest > 0n)
@@ -190,14 +200,15 @@ export async function MonthlyReview({ params }: { params: Params }) {
             </Link>
           </div>
           {check === "balances" ? (
-            review.balances.length ? (
+            review.balanceRows.length ? (
               <ul className="divide-y divide-border border-y border-border">
-                {review.balances.map((wallet) => (
+                {review.balanceRows.map((wallet) => (
                   <li key={wallet.walletId} className="flex flex-wrap items-center gap-3 py-3">
                     <div className="min-w-0 flex-1 basis-48">
                       <p className="font-bold">{wallet.name}</p>
                       <p className="num text-[13px] text-muted">
-                        仕訳 {formatAmountDisplay(wallet.ledgerBalance)} 円 · 明細{" "}
+                        仕訳 {formatAmountDisplay(wallet.ledgerBalance)} 円 ·{" "}
+                        {wallet.manual ? "入力した残高" : "明細"}{" "}
                         {wallet.statementBalance === null
                           ? "未取得"
                           : `${formatAmountDisplay(wallet.statementBalance)} 円`}
@@ -206,8 +217,20 @@ export async function MonthlyReview({ params }: { params: Params }) {
                     <span className="num text-[13px] font-bold">
                       {wallet.difference === null
                         ? "未確認"
-                        : `差額 ${formatAmountDisplay(wallet.difference)} 円`}
+                        : wallet.difference === 0n
+                          ? "照合済み"
+                          : `差額 ${formatAmountDisplay(wallet.difference)} 円`}
                     </span>
+                    {canRecord &&
+                    to <= today &&
+                    ["bank", "card", "stripe"].includes(wallet.kind) ? (
+                      <MonthEndBalance
+                        walletId={wallet.walletId}
+                        date={to}
+                        name={wallet.name}
+                        initial={wallet.statementBalance?.toString() ?? ""}
+                      />
+                    ) : null}
                     <Link
                       href={`/actions/statements?wallet=${encodeURIComponent(wallet.walletId)}`}
                       className="text-[13px] font-bold underline"

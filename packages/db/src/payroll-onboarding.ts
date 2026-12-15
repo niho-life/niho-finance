@@ -1,3 +1,4 @@
+import { SELF_SERVICE_FILE_MAX_BYTES } from "@niho-finance/ledger";
 import { addDays, dateParts, isCalendarDate, parseYenInput } from "@niho-finance/ledger";
 import {
   emptyYearEndDeclaration,
@@ -401,7 +402,9 @@ export async function returnOnboardingRequest(db: Db, values: unknown, { actor }
   });
 }
 
-function bankSummary(profile: OnboardingProfileInput) {
+function bankSummary(
+  profile: Pick<OnboardingProfileInput, "bankName" | "bankBranch" | "bankNumber" | "bankType">,
+) {
   return profile.bankNumber
     ? `${profile.bankName} ${profile.bankBranch} ${profile.bankType === "ordinary" ? "普通" : "当座"} ••••${profile.bankNumber.slice(-4)}`
     : null;
@@ -966,7 +969,7 @@ export async function hasOnboardingRequest(db: Db, userId: string) {
   );
 }
 
-export async function ownEmployeeProfile(db: Db, employeeId: string) {
+export async function ownEmployeeProfile(db: Db, employeeId: string, actor: string) {
   const row = await db.employeeProfile.findUnique({ where: { employeeId } });
   if (!row) return null;
   const address = row.addressEncrypted
@@ -979,11 +982,14 @@ export async function ownEmployeeProfile(db: Db, employeeId: string) {
         ),
       )
     : null;
+  if (address)
+    await auditPersonalDataAccess(db, actor, "view", { id: employeeId, field: "employee_address" });
   return {
     address: address
       ? [address.postalCode, address.municipality, address.street].filter(Boolean).join(" ")
       : null,
     bank: row.bankMasked,
+    pending: row.changeRequestId !== null,
   };
 }
 
@@ -997,8 +1003,8 @@ export async function saveOnboardingAttachment(
   { actor }: ActorOptions,
 ) {
   const type = attachmentKind.parse(kind);
-  if (raw.length === 0 || raw.length > 3_000_000)
-    throw new SettingsError("3 MB 以下の画像か PDF を添付してください");
+  if (raw.length === 0 || raw.length > SELF_SERVICE_FILE_MAX_BYTES)
+    throw new SettingsError("10 MB 以下の画像か PDF を添付してください");
   const bytes = Buffer.from(raw);
   const mediaType =
     bytes.subarray(0, 5).toString("ascii") === "%PDF-"
@@ -1077,4 +1083,157 @@ export async function onboardingActionItems(db: Db): Promise<ActionItem[]> {
     label: "内容を確かめる",
     href: `/payroll/employees/onboarding?id=${id}`,
   }));
+}
+
+const employeeProfileChangeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("name"), name: requiredText("氏名", 100) }),
+  addressSchema.extend({
+    kind: z.literal("address"),
+    municipality: requiredText("市区町村", 100),
+    street: requiredText("番地・建物", 160),
+  }),
+  bankSchema.extend({
+    kind: z.literal("bank"),
+    bankType: z.enum(["ordinary", "current"]),
+    bankName: requiredText("金融機関", 100),
+    bankBranch: requiredText("支店", 100),
+    bankHolder: requiredText("口座名義", 100),
+    bankNumber: numberField(7).refine(Boolean, "口座番号を入力してください"),
+  }),
+]);
+
+type EmployeeProfileChange = z.infer<typeof employeeProfileChangeSchema>;
+const profileChangeKey = (id: string) => ({
+  id: `change:${id}`,
+  field: "employee_profile" as const,
+});
+
+async function applyProfileChange(
+  tx: Db,
+  employeeId: string,
+  change: EmployeeProfileChange,
+  actor: string,
+) {
+  const employee = await tx.employee.findUnique({ where: { id: employeeId } });
+  if (!employee) throw new SettingsError("従業員を選び直してください");
+  if (change.kind === "name") {
+    await tx.employee.update({ where: { id: employeeId }, data: { name: change.name } });
+  } else {
+    const { kind, ...value } = change;
+    const cipher = personalDataCipher();
+    const data =
+      change.kind === "bank"
+        ? {
+            bankEncrypted: cipher.encrypt(JSON.stringify(value), {
+              id: employeeId,
+              field: "employee_bank_account",
+            }),
+            bankMasked: bankSummary(change),
+          }
+        : {
+            addressEncrypted: cipher.encrypt(JSON.stringify(value), {
+              id: employeeId,
+              field: "employee_address",
+            }),
+            addressMunicipality: change.municipality,
+          };
+    await tx.employeeProfile.upsert({
+      where: { employeeId },
+      create: {
+        employeeId,
+        employmentType: employee.kind === "officer" ? "officer" : "permanent",
+        checklist: {},
+        ...data,
+      },
+      update: data,
+    });
+  }
+  await appendAuditLog(tx, {
+    actor,
+    action: "employee_profile.change",
+    entity: "employee",
+    entityId: employeeId,
+    after: { kind: change.kind },
+  });
+}
+
+export function changeEmployeeProfileFields(
+  db: Db,
+  employeeId: string,
+  input: unknown,
+  actor: string,
+) {
+  const change = employeeProfileChangeSchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    await applyProfileChange(tx, employeeId, change, actor);
+  });
+}
+
+export function requestOwnProfileChange(db: Db, employeeId: string, input: unknown, actor: string) {
+  const change = employeeProfileChangeSchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const employee = await tx.employee.findUniqueOrThrow({ where: { id: employeeId } });
+    const changeRequestId = newId();
+    const changeEncrypted = personalDataCipher().encrypt(
+      JSON.stringify(change),
+      profileChangeKey(changeRequestId),
+    );
+    await tx.employeeProfile.upsert({
+      where: { employeeId },
+      create: {
+        employeeId,
+        employmentType: employee.kind === "officer" ? "officer" : "permanent",
+        checklist: {},
+        changeRequestId,
+        changeEncrypted,
+      },
+      update: { changeRequestId, changeEncrypted },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action: "employee_profile.request_change",
+      entity: "employee",
+      entityId: employeeId,
+      after: { changeRequestId, kind: change.kind },
+    });
+  });
+}
+
+export async function readProfileChange(db: Db, id: string, actor: string) {
+  const row = await db.employeeProfile.findUnique({
+    where: { changeRequestId: id },
+    select: { changeEncrypted: true },
+  });
+  if (!row?.changeEncrypted) throw new SettingsError("変更届が見つかりません");
+  const change = employeeProfileChangeSchema.parse(
+    JSON.parse(personalDataCipher().decrypt(row.changeEncrypted, profileChangeKey(id))),
+  );
+  await auditPersonalDataAccess(db, actor, "view", profileChangeKey(id));
+  return change;
+}
+
+export function acceptProfileChange(db: Db, id: string, actor: string) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const row = await tx.employeeProfile.findUnique({
+      where: { changeRequestId: id },
+      select: { employeeId: true },
+    });
+    if (!row) throw new SettingsError("変更届が変わりました。画面を読み込み直してください");
+    await applyProfileChange(tx, row.employeeId, await readProfileChange(tx, id, actor), actor);
+    await tx.employeeProfile.update({
+      where: { employeeId: row.employeeId },
+      data: { changeRequestId: null, changeEncrypted: null },
+    });
+  });
+}
+
+export async function listProfileChanges(db: Db) {
+  return db.employeeProfile.findMany({
+    where: { changeRequestId: { not: null } },
+    select: { employeeId: true, changeRequestId: true, employee: { select: { name: true } } },
+    orderBy: [{ employee: { name: "asc" } }, { employeeId: "asc" }],
+  });
 }

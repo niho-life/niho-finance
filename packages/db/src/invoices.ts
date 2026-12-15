@@ -741,7 +741,7 @@ const STATUS_FILTERS: Readonly<Record<InvoiceStatusFilter, readonly InvoiceStatu
   open: ["draft", "issued", "sent"],
   draft: ["draft"],
   issued: ["issued", "sent"],
-  unsent: ["issued", "paid"],
+  unsent: ["issued"],
   sent: ["issued", "sent", "paid"],
   paid: ["paid"],
   void: ["void"],
@@ -2998,6 +2998,31 @@ export async function markInvoiceSent(
     }
     await assertNoDocumentMailSchedule(tx, { invoiceId: id });
     return toRecord(await recordInvoiceSending(tx, current, data, options));
+  });
+}
+
+export async function undoManualInvoiceSending(db: Db, id: string, options: ActorOptions) {
+  return runInTransaction(db, async (tx) => {
+    const current = await lockInvoice(tx, id);
+    if (current.status !== "sent" && current.status !== "paid") {
+      throw new SettingsError("送付済みの書類を選んでください");
+    }
+    if (!current.sentAt || current.sentTo || current.mailAttemptStatus !== null) {
+      throw new SettingsError("郵送・手渡しの送付記録を選んでください");
+    }
+    await assertNoDocumentMailSchedule(tx, { invoiceId: id });
+    const row = await tx.invoice.update({
+      where: { id },
+      data: { status: current.status === "paid" ? "paid" : "issued", sentAt: null, sentTo: null },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "invoice.unsend",
+      entity: "invoice",
+      entityId: id,
+      before: { status: current.status, sentAt: current.sentAt },
+      after: { status: row.status, sentAt: row.sentAt },
+    });
   });
 }
 

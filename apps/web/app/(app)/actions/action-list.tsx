@@ -30,7 +30,16 @@ import {
   type RowDraft,
   type StatementOptions,
 } from "../statements/_components/model";
-import { EditDialog, TransferDialog } from "../statements/_components/row-dialogs";
+import {
+  EditDialog,
+  IgnoreDialog,
+  NoteDialog,
+  TransferDialog,
+} from "../statements/_components/row-dialogs";
+import { RowMenu } from "../statements/_components/row-menu";
+import { SplitDialog } from "../statements/_components/split-dialog";
+import { RuleSheet } from "../settings/rules/rule-sheet";
+import { emptyRuleValues } from "../settings/rules/rule-values";
 import { StatementDocumentsSheet } from "../statements/_components/statement-documents";
 import { UndoBar, type UndoState } from "../statements/_components/undo-bar";
 import { EvidenceReview } from "./evidence-review";
@@ -68,7 +77,7 @@ const SHORTCUTS = [
 ] as const;
 
 type StatementDialog = {
-  kind: "edit" | "transfer" | "evidence" | "documents";
+  kind: "edit" | "transfer" | "evidence" | "documents" | "ignore" | "note" | "split" | "rule";
   row: ClientStatementRow;
   item: ActionItem;
 };
@@ -421,6 +430,7 @@ export function ActionList({
             variant="ghost"
             size="sm"
             aria-label="キーボード操作"
+            className="[@media(pointer:coarse)]:hidden"
             aria-haspopup="dialog"
             title="キーボード操作"
             onClick={() => setShortcutsOpen(true)}
@@ -511,11 +521,14 @@ export function ActionList({
                   <div className="min-w-0 break-words">
                     <p className="text-[14px] font-semibold">{item.title}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-muted">
-                      <span
-                        className={`${TAG} ${statusTone ? TONES[statusTone] : "border-border bg-track text-muted"}`}
-                      >
-                        {item.status}
-                      </span>
+                      {(draft?.mode === "transfer" && item.status === "証憑なし") ||
+                      (draft?.mode === "transfer" && item.status === "入金") ? null : (
+                        <span
+                          className={`${TAG} ${statusTone ? TONES[statusTone] : "border-border bg-track text-muted"}`}
+                        >
+                          {item.status}
+                        </span>
+                      )}
                       {dueText ? <span>{dueText}</span> : null}
                       {item.partner && item.partner !== item.title ? (
                         <span
@@ -643,6 +656,31 @@ export function ActionList({
                       {label}
                     </Button>
                   )}
+                  {row && options ? (
+                    <RowMenu
+                      label={`${item.title}のその他`}
+                      items={[
+                        {
+                          label: "振替にする",
+                          onSelect: () => setDialog({ kind: "transfer", item, row }),
+                        },
+                        {
+                          label: "理由をつけて無視",
+                          onSelect: () => setDialog({ kind: "ignore", item, row }),
+                        },
+                        {
+                          label: "証憑を紐づける",
+                          onSelect: () => setDialog({ kind: "documents", item, row }),
+                        },
+                        { label: "メモ", onSelect: () => setDialog({ kind: "note", item, row }) },
+                        { label: "分割", onSelect: () => setDialog({ kind: "split", item, row }) },
+                        {
+                          label: "ルールにする",
+                          onSelect: () => setDialog({ kind: "rule", item, row }),
+                        },
+                      ]}
+                    />
+                  ) : null}
                 </div>
                 {issue ? (
                   <p role="alert" className="col-span-full text-[13px] text-danger">
@@ -695,6 +733,8 @@ export function ActionList({
             closeDialog();
           }}
           onRegister={(draft) => register(dialog.item, dialog.row, draft)}
+          onTransfer={() => setDialog({ ...dialog, kind: "transfer" })}
+          onIgnore={() => setDialog({ ...dialog, kind: "ignore" })}
         />
       ) : null}
       {dialog?.kind === "transfer" && options && lookups ? (
@@ -708,6 +748,69 @@ export function ActionList({
           onTransfer={({ counterpart, fee }) =>
             transfer(dialog.item, dialog.row, draftOf(dialog.row), counterpart, fee)
           }
+        />
+      ) : null}
+      {dialog?.kind === "ignore" ? (
+        <IgnoreDialog
+          row={dialog.row}
+          initialReason={draftOf(dialog.row).ignoredReason}
+          thisYear={thisYear}
+          onCancel={closeDialog}
+          onIgnore={(reason) => ignore(dialog.item, dialog.row, reason)}
+        />
+      ) : null}
+      {dialog?.kind === "note" ? (
+        <NoteDialog
+          row={dialog.row}
+          thisYear={thisYear}
+          onCancel={closeDialog}
+          onSaved={() => {
+            closeDialog();
+            router.refresh();
+          }}
+        />
+      ) : null}
+      {dialog?.kind === "split" && options && lookups ? (
+        <SplitDialog
+          row={dialog.row}
+          draft={draftOf(dialog.row)}
+          options={options}
+          lookups={lookups}
+          thisYear={thisYear}
+          onCancel={closeDialog}
+          onSubmit={async (input) => {
+            const result = await registerStatementAction(dialog.row.id, input);
+            if (result.ok) {
+              const ids = result.data.transactionIds;
+              closeDialog();
+              remove(dialog.item, ids);
+              setUndo({
+                key: ++undoKey.current,
+                message: "明細を分割して記録しました",
+                groups: [{ id: dialog.row.id, ids }],
+              });
+              router.refresh();
+            }
+            return result;
+          }}
+        />
+      ) : null}
+      {dialog?.kind === "rule" && options ? (
+        <RuleSheet
+          rule={null}
+          initial={{
+            ...emptyRuleValues(),
+            walletId: dialog.row.walletId,
+            descriptionContains: dialog.row.descriptionRaw.slice(0, 100),
+            sign: BigInt(dialog.row.amount) < 0n ? "out" : "in",
+            mode: draftOf(dialog.row).mode,
+            accountId: draftOf(dialog.row).accountId,
+            taxCategoryCode: draftOf(dialog.row).taxCategoryCode,
+            transferToWalletId: draftOf(dialog.row).transferToWalletId,
+          }}
+          options={options}
+          onClose={closeDialog}
+          onSaved={() => router.refresh()}
         />
       ) : null}
       <UndoBar

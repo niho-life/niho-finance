@@ -10,7 +10,7 @@ const SECTIONS = [
 export function PayrollHeader({
   section,
   ...header
-}: PageHeaderProps & { section: (typeof SECTIONS)[number]["key"] }) {
+}: PageHeaderProps & { section: (typeof SECTIONS)[number]["key"] | "settings" }) {
   return (
     <>
       <PageHeader {...header} />
@@ -27,6 +27,7 @@ export function PayrollHeader({
         ))}
         <Link
           href="/payroll/settings"
+          aria-current={section === "settings" ? "page" : undefined}
           className="ml-auto px-2.5 py-2.5 text-sm font-bold text-muted hover:text-text"
         >
           設定

@@ -7,6 +7,7 @@ import {
   type CalendarNoticeStage,
 } from "@niho-finance/db";
 import { appEnv } from "../env";
+import { displayDate } from "@niho-finance/ledger";
 import { checkMail, sendMail } from "../mail";
 import { JOB_ACTOR, type JobContext, type JobSummary } from "./run";
 
@@ -19,6 +20,7 @@ import { JOB_ACTOR, type JobContext, type JobSummary } from "./run";
  */
 
 const SECTIONS: readonly (readonly [CalendarNoticeStage, string])[] = [
+  ["preparation", "電子申告の準備"],
   ["week", "7 日以内"],
   ["today", "本日"],
   ["overdue", "期限超過"],
@@ -30,10 +32,13 @@ export function calendarNoticeText(notices: readonly CalendarNotice[], appUrl?: 
   for (const [stage, heading] of SECTIONS) {
     const lines = notices
       .filter((notice) => notice.stage === stage)
-      .map(({ item }) => `- ${item.dueDate} ${item.title}${item.note ? `（${item.note}）` : ""}`);
+      .map(
+        ({ item }) =>
+          `- ${displayDate(item.dueDate)} ${item.title}${item.note ? `（${item.note}）` : ""}`,
+      );
     if (lines.length > 0) blocks.push([heading, ...lines].join("\n"));
   }
-  if (appUrl) blocks.push(appUrl);
+  if (appUrl) blocks.push(new URL("/closing?tab=deadlines", appUrl).href);
   return `${blocks.join("\n\n")}\n`;
 }
 
@@ -47,7 +52,7 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
   }
 
   const result = await sendMail({
-    subject: `期限のお知らせ（${today}）`,
+    subject: `期限のお知らせ（${displayDate(today)}）`,
     text: calendarNoticeText(notices, appEnv().NIHO_FINANCE_APP_URL),
   });
   if (!result.ok) throw new Error(result.error);

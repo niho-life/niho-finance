@@ -62,13 +62,13 @@ export async function automaticRead(documentId: string): Promise<void> {
 }
 
 /** Record the intent before returning the saved file. Only provider work runs after the response. */
-export async function scheduleAutomaticReading(documentId: string, mime: string) {
-  if (!isReadableMime(mime) && mime !== EVIDENCE_MAIL_MIME) return;
+export async function scheduleAutomaticReading(documentId: string, mime: string): Promise<boolean> {
+  if (!isReadableMime(mime) && mime !== EVIDENCE_MAIL_MIME) return false;
   const env = appEnv();
-  if (!env.NIHO_FINANCE_AUTO_READ_BUDGET_CENTS || !readerStatus().enabled) return;
+  if (!env.NIHO_FINANCE_AUTO_READ_BUDGET_CENTS || !readerStatus().enabled) return false;
   const db = getPrismaClient();
   try {
-    if (!(await queueDocumentReading(db, documentId))) return;
+    if (!(await queueDocumentReading(db, documentId))) return false;
     after(async () => {
       try {
         const queue = taskQueueConfig(env);
@@ -84,7 +84,9 @@ export async function scheduleAutomaticReading(documentId: string, mime: string)
         logEvent("ERROR", "document.auto_read_dispatch_failed", { documentId });
       }
     });
+    return true;
   } catch {
     logEvent("ERROR", "document.auto_read_queue_failed", { documentId });
+    return false;
   }
 }

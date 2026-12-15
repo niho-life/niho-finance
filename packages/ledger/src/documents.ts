@@ -396,3 +396,6 @@ export const DOCUMENT_GALLERY_STATUS_LABELS: Readonly<Record<DocumentGalleryStat
   recorded: "記録済み",
   voided: "無効",
 };
+
+/** Per file, leaving room for the form fields in the self-service upload request. */
+export const SELF_SERVICE_FILE_MAX_BYTES = 10_000_000;

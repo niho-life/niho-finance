@@ -10,6 +10,7 @@ import {
   listCalendarItems,
   listFiscalYears,
   loadOpenCalendarItems,
+  markFilingDeadline,
   markCalendarItemsNotified,
   reopenCalendarItem,
   saveElectronicBooksNotice,
@@ -411,11 +412,14 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
     const key = `deadline:${item.id}`;
     expect(
       (await loadActionCenter(prisma, today)).items.find((row) => row.key === key),
-    ).toMatchObject({ href: "/closing?tab=deadlines", calendarId: item.id });
+    ).toMatchObject({ href: "/closing?tab=year-end&year=1#filing-procedure", label: "申告を開く" });
 
-    await completeCalendarItem(prisma, item.id, { actor: owner });
+    await expect(completeCalendarItem(prisma, item.id, { actor: owner })).rejects.toThrow(
+      "申告手順",
+    );
+    await markFilingDeadline(prisma, item.id, true, { actor: owner });
     expect((await loadActionCenter(prisma, today)).items.map((row) => row.key)).not.toContain(key);
-    await reopenCalendarItem(prisma, item.id, { actor: owner });
+    await markFilingDeadline(prisma, item.id, false, { actor: owner });
     expect((await loadActionCenter(prisma, today)).items.map((row) => row.key)).toContain(key);
   });
 

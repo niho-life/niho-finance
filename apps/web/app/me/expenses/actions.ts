@@ -7,6 +7,7 @@ import {
   SettingsError,
   transitionExpenseReport,
 } from "@niho-finance/db";
+import { SELF_SERVICE_FILE_MAX_BYTES } from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
@@ -28,28 +29,6 @@ export async function saveExpenseReportAction(form: FormData) {
       await requirePreapprovalHandoff(prisma, preapprovalId, user, user.id, "reimbursement");
     const serializedLines = z.string().parse(form.get("lines"));
     const lines = receiptLines.parse(JSON.parse(serializedLines));
-    for (const [i, line] of lines.entries()) {
-      const input = form.get(`receipt-${i}`);
-      if (!(input instanceof File) || input.size === 0) continue;
-      if (input.size > 10 * 1024 * 1024) throw new SettingsError("証憑は 10 MB までです");
-      const saved = await saveBytesAsDocument(
-        prisma,
-        {
-          bytes: new Uint8Array(await input.arrayBuffer()),
-          mime: input.type,
-          originalName: input.name,
-          source: "upload",
-          kind: "receipt",
-        },
-        { actor: user.email },
-      );
-      const own = await prisma.document.findFirst({
-        where: { id: saved.documentId, uploadedBy: user.email },
-        select: { id: true },
-      });
-      if (!own && user.role === "employee") throw new SettingsError("この証憑は申請に使えません");
-      line.documentId = saved.documentId;
-    }
     const id = await saveExpenseReport(
       prisma,
       {
@@ -64,6 +43,38 @@ export async function saveExpenseReportAction(form: FormData) {
     );
     revalidatePath("/me/expenses");
     return id;
+  });
+}
+
+export async function uploadExpenseReceiptAction(form: FormData) {
+  const denied = await authorizeAction("employee");
+  if (denied) return denied;
+  return attempt(async () => {
+    const user = await selfServiceIdentity();
+    const input = form.get("file");
+    if (!(input instanceof File) || input.size === 0 || input.size > SELF_SERVICE_FILE_MAX_BYTES) {
+      throw new SettingsError("10 MB 以下の写真か PDF を選んでください");
+    }
+    const prisma = getPrismaClient();
+    const saved = await saveBytesAsDocument(
+      prisma,
+      {
+        bytes: new Uint8Array(await input.arrayBuffer()),
+        mime: input.type,
+        originalName: input.name,
+        source: "upload",
+        kind: "receipt",
+      },
+      { actor: user.email },
+    );
+    if (user.role === "employee") {
+      const own = await prisma.document.findFirst({
+        where: { id: saved.documentId, uploadedBy: user.email },
+        select: { id: true },
+      });
+      if (!own) throw new SettingsError("この証憑は申請に使えません");
+    }
+    return saved.documentId;
   });
 }
 

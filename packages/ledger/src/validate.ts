@@ -64,7 +64,8 @@ export function validateEntry(input: JournalEntryInput, ctx: ValidationContext):
   } else if (fiscalYear.status === "closing" && !KINDS_ALLOWED_WHILE_CLOSING.has(input.kind)) {
     errors.push({
       code: "FISCAL_YEAR_CLOSING",
-      message: "決算整理中の会計期間には決算整理仕訳と決算振替仕訳だけを登録できます",
+      message:
+        "決算整理中です。通常の仕訳を登録するには 月次・決算 › 決算 で決算整理をやめてください",
     });
   }
 

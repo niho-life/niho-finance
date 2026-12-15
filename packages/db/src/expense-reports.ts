@@ -298,6 +298,18 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
             ...(draft.preapprovalId ? { preapprovalId: draft.preapprovalId } : {}),
           },
         });
+    const receiptIds = [
+      ...new Set(lines.flatMap(({ documentId }) => (documentId ? [documentId] : []))),
+    ];
+    if (before)
+      await tx.expenseDraftEvidence.deleteMany({
+        where: { reportId: record.id, documentId: { notIn: receiptIds } },
+      });
+    if (receiptIds.length)
+      await tx.expenseDraftEvidence.createMany({
+        data: receiptIds.map((documentId) => ({ reportId: record.id, documentId })),
+        skipDuplicates: true,
+      });
     await appendAuditLog(tx, {
       actor: actor.email,
       entity: "expense_report",
@@ -484,6 +496,9 @@ export async function transitionExpenseReport(
       }
     }
     const updated = await tx.expenseReport.update({ where: { id: reportId }, data });
+    if (["payable", "rejected", "void"].includes(updated.status)) {
+      await tx.expenseDraftEvidence.deleteMany({ where: { reportId } });
+    }
     await appendAuditLog(tx, {
       actor: actor.email,
       entity: "expense_report",
@@ -514,6 +529,7 @@ export async function transitionExpenseReport(
         recipientId,
         resourceId: reportId,
         eventKey: `${reportId}:${updated.revision}`,
+        ...(reason ? { detail: reason.split("\n")[0] } : {}),
       });
     return { revision: updated.revision, status: updated.status };
   });

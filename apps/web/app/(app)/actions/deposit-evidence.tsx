@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { NavIcon } from "@/components/app-shell/icons";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ export function DepositEvidence({
   primary?: boolean;
   children?: ReactNode;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(initialOpen);
   return (
     <>
@@ -27,8 +29,15 @@ export function DepositEvidence({
         <NavIcon name="upload" className="size-4" />
         証憑を預ける
       </Button>
-      <Sheet open={open} onClose={() => setOpen(false)} title="証憑を預ける">
-        <Uploader />
+      <Sheet
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          router.refresh();
+        }}
+        title="証憑を預ける"
+      >
+        {open ? <Uploader stay /> : null}
         {children}
       </Sheet>
     </>

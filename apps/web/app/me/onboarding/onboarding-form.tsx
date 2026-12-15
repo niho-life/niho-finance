@@ -119,7 +119,7 @@ export function OnboardingForm({
       <FormField
         label={label}
         htmlFor={`${id}-file-${kind}`}
-        help={attachments.includes(kind) ? "添付済み" : "画像または PDF · 3 MB 以下"}
+        help={attachments.includes(kind) ? "添付済み" : "画像または PDF · 10 MB 以下"}
       >
         <Input
           id={`${id}-file-${kind}`}

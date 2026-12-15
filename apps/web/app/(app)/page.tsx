@@ -56,7 +56,6 @@ export default async function HomePage() {
       ? []
       : (await listCalendarItems(prisma))
           .flatMap(({ open }) => open)
-          .filter(({ dueDate }) => dueDate >= today)
           .sort(
             (a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title, "ja"),
           )
@@ -116,14 +115,17 @@ export default async function HomePage() {
           </h2>
           {deadlines.length ? (
             <ul className="divide-y divide-border rounded-card border border-border">
-              {deadlines.map(({ id, title, dueDate }) => (
+              {deadlines.map(({ id, title, dueDate, managedBy }) => (
                 <li key={id}>
                   <Link
                     href={`/calendar#deadline-${id}`}
                     className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-sm hover:bg-surface-2"
                   >
-                    <span className="min-w-0 break-words font-semibold">{title}</span>
+                    <span className="line-clamp-2 min-w-0 break-words font-semibold" title={title}>
+                      {managedBy === "company" ? "優良な電子帳簿の届出（任意）" : title}
+                    </span>
                     <time className="num text-muted" dateTime={dueDate}>
+                      {dueDate < today ? "期限超過 · " : ""}
                       {formatDate(dueDate)}
                     </time>
                   </Link>

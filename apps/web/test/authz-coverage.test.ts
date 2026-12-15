@@ -100,6 +100,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/payroll/employees/[id]/terms/[version]/route.ts": '"accountant"',
   "me/payslips/terms/[id]/route.ts": '"employee", { allowPayrollOnly: true }',
   "me/preapprovals/[id]/attachment/route.ts": '"employee"',
+  "me/year-end/[year]/files/[id]/route.ts": '"employee"',
   "me/payslips/[id]/pdf/route.ts": '"employee", { allowPayrollOnly: true }',
   "api/bank/gmo-aozora/authorize/route.ts": '"owner"',
   "api/bank/gmo-aozora/callback/route.ts": '"owner"',
@@ -197,6 +198,7 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
     "saveOwnYearEndAction",
     "uploadYearEndFileAction",
     "yearEndInsuranceEstimateAction",
+    "withdrawOwnYearEndAction",
   ],
   "me/payment-requests/actions.ts": [
     "uploadPaymentRequestInvoiceAction",
@@ -206,7 +208,12 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
   "me/preapprovals/actions.ts": ["savePreapprovalAction", "changePreapprovalAction"],
   "me/payslips/actions.ts": ["setConsentAction"],
   "me/payslips/terms/actions.ts": ["setNoticeConsentAction"],
-  "me/expenses/actions.ts": ["saveExpenseReportAction", "expenseReportAction"],
+  "me/expenses/actions.ts": [
+    "saveExpenseReportAction",
+    "uploadExpenseReceiptAction",
+    "expenseReportAction",
+  ],
+  "me/profile/actions.ts": ["requestProfileChangeAction"],
   "me/onboarding/actions.ts": [
     "saveStepAction",
     "attachOnboardingFileAction",

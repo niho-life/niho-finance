@@ -109,6 +109,14 @@ function Bands({ detail, blocked }: { detail: JournalEntryDetail; blocked: boole
     bands.push(
       <Band key="blocked" tone="warn">
         {blocked ? `訂正できません。${detail.blockedReason}` : detail.blockedReason}
+        {detail.fiscalYear.status === "closed" || detail.fiscalYear.status === "closing" ? (
+          <Link
+            href={`/closing?tab=year-end&year=${detail.fiscalYear.no}#year-state`}
+            className="ml-2 font-bold underline underline-offset-4"
+          >
+            決算を開く
+          </Link>
+        ) : null}
         {/* An entry of 請求 is voided on its document (decision 2026-10-29). */}
         {detail.sourceKind === "invoice" && detail.sourceId ? (
           <Link

@@ -224,7 +224,7 @@ function TransferTable({
               </Link>
               <div className="text-xs text-muted">
                 <span className="md:hidden">{formatDate(row.date)} · </span>
-                {row.detail}
+                {row.detail} · {row.paymentMethod} · 証憑{row.hasDocument ? "あり" : "なし"}
                 {withholding > 0n ? ` · 源泉 ${formatYenDisplay(withholding)} 円を差引` : ""}
               </div>
             </Td>
@@ -233,7 +233,11 @@ function TransferTable({
             </Td>
             <Td sm="full" className="flex flex-wrap items-center justify-between gap-2">
               <TransferToggle refs={refs} label={row.payee} part="status" />
-              {row.actionContent}
+              {row.actionContent ?? (
+                <ButtonLink href={row.href} size="sm" variant="primary">
+                  {row.actionLabel}
+                </ButtonLink>
+              )}
             </Td>
           </TableRow>
         );

@@ -1,6 +1,12 @@
 "use server";
 
-import { getPrismaClient, saveOwnYearEndSubmission, saveYearEndFile } from "@niho-finance/db";
+import { SELF_SERVICE_FILE_MAX_BYTES } from "@niho-finance/ledger";
+import {
+  withdrawOwnYearEndSubmission,
+  getPrismaClient,
+  saveOwnYearEndSubmission,
+  saveYearEndFile,
+} from "@niho-finance/db";
 import {
   earthquakeDeduction,
   findYearEndTable,
@@ -48,9 +54,13 @@ export async function uploadYearEndFileAction(form: FormData) {
     typeof id !== "string" ||
     !(file instanceof File) ||
     file.size < 1 ||
-    file.size > 3_000_000
+    file.size > SELF_SERVICE_FILE_MAX_BYTES
   ) {
-    return { ok: false as const, error: "3 MB 以下の写真か PDF を選んでください", fieldErrors: {} };
+    return {
+      ok: false as const,
+      error: "10 MB 以下の写真か PDF を選んでください",
+      fieldErrors: {},
+    };
   }
   return attemptPayroll(async () => {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -115,4 +125,17 @@ export async function yearEndInsuranceEstimateAction(id: string, values: unknown
     const life = lifeInsuranceDeduction(table, insurance, insurance.under23Dependent);
     return Promise.resolve((life.total + earthquakeDeduction(table, insurance)).toString());
   });
+}
+
+export async function withdrawOwnYearEndAction(id: string, revision: number) {
+  const denied = await authorizeAction("employee");
+  if (denied) return denied;
+  const user = await selfServiceIdentity();
+  if (!user.employeeId)
+    return { ok: false as const, error: "従業員の登録を確認してください", fieldErrors: {} };
+  const result = await attemptPayroll(() =>
+    withdrawOwnYearEndSubmission(getPrismaClient(), user.employeeId!, id, revision, user.email),
+  );
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
 }

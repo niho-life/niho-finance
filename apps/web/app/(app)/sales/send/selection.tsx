@@ -16,8 +16,10 @@ export function SendSelection({
   receipt,
   children,
   combine,
+  documents,
 }: {
   list: string;
+  documents: readonly { id: string; title: string; amount: string }[];
   unsent: boolean;
   receipt: boolean;
   combine?: Record<string, { partnerId?: string; pricesIncludeTax: boolean; eligible: boolean }>;
@@ -32,6 +34,8 @@ export function SendSelection({
   const [error, setError] = useState<string | null>(null);
   const [combineError, setCombineError] = useState<string | null>(null);
   const count = selected.length;
+  const chosenDocuments = documents.filter(({ id }) => selected.includes(id));
+  const total = chosenDocuments.reduce((sum, row) => sum + BigInt(row.amount), 0n);
   const inputs = combine ? selected.map((id) => combine[id]) : [];
   const combineReason = !combine
     ? null
@@ -160,7 +164,14 @@ export function SendSelection({
           });
         }}
       >
-        <p>郵送・手渡しした書類 {count} 件</p>
+        <p>
+          郵送・手渡しした書類 {count} 件 · 合計 {formatAmountDisplay(total)} 円
+        </p>
+        <ul className="mt-2 list-disc pl-5">
+          {chosenDocuments.slice(0, 5).map(({ id, title }) => (
+            <li key={id}>{title}</li>
+          ))}
+        </ul>
       </ConfirmDialog>
     </>
   );

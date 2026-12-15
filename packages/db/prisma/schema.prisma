@@ -859,20 +859,21 @@ model Wallet {
   /// Why the last sync failed; cleared by the next one that completes
   bankApiError         String?    @map("bank_api_error")
 
-  account                Account             @relation(fields: [accountId], references: [id])
-  subAccount             SubAccount?         @relation(fields: [subAccountId], references: [id])
-  defaultSegment         Segment?            @relation(fields: [defaultSegmentId], references: [id])
+  account                Account                @relation(fields: [accountId], references: [id])
+  subAccount             SubAccount?            @relation(fields: [subAccountId], references: [id])
+  defaultSegment         Segment?               @relation(fields: [defaultSegmentId], references: [id])
+  monthlyBalances        MonthlyWalletBalance[]
   stripeAccount          StripeAccountLink?
   nihoAppLink            NihoAppWalletLink?
   nihoAppSalesGroups     NihoAppSalesGroup[]
   transactions           WalletTransaction[]
   importBatches          ImportBatch[]
   rules                  Rule[]
-  recurringItems         RecurringItem[]     @relation("RecurringItemWallet")
-  recurringTransferItems RecurringItem[]     @relation("RecurringItemTransferWallet")
+  recurringItems         RecurringItem[]        @relation("RecurringItemWallet")
+  recurringTransferItems RecurringItem[]        @relation("RecurringItemTransferWallet")
   expensePayments        ExpensePayment[]
   expenseWaits           ExpenseWait[]
-  payables               Document[]          @relation("PayableWallet")
+  payables               Document[]             @relation("PayableWallet")
 
   transferBatches TransferBatch[]
 
@@ -1415,6 +1416,7 @@ model Document {
   paymentRequests PaymentRequest[]
 
   mailAttachments DocumentMailAttachment[]
+  expenseDrafts   ExpenseDraftEvidence[]
 
   @@index([txnDate, amount, partnerId])
   @@index([sha256])
@@ -1429,6 +1431,27 @@ model Document {
 
 /// Confirmed facts for a fiscal year's evidence retention display.
 /// Dismissals and hidden kinds for monthly book checks.
+model PayrollEditDraft {
+  payMonth String @id @map("pay_month")
+  input    Json
+  revision Int
+
+  @@map("payroll_edit_draft")
+}
+
+model MonthlyWalletBalance {
+  walletId  String   @map("wallet_id")
+  monthEnd  DateTime @map("month_end") @db.Date
+  amount    BigInt
+  actor     String
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@id([walletId, monthEnd])
+  @@map("monthly_wallet_balance")
+}
+
 model ReviewCheck {
   kind      String
   target    String
@@ -2163,6 +2186,8 @@ model EmployeeProfile {
   bankEncrypted       String?   @map("bank_encrypted")
   bankMasked          String?   @map("bank_masked")
   detailsEncrypted    String?   @map("details_encrypted")
+  changeRequestId     String?   @unique @map("change_request_id")
+  changeEncrypted     String?   @map("change_encrypted")
   residentTaxStart    String?   @map("resident_tax_start")
   residentTaxAmount   BigInt?   @map("resident_tax_amount")
   electronicConsentAt DateTime? @map("electronic_consent_at") @db.Timestamptz(6)
@@ -2762,6 +2787,7 @@ enum NotificationKind {
   expense_returned
   expense_rejected
   expense_paid
+  expense_payment_cancelled
   payroll_published
   labor_notice_issued
   year_end_requested
@@ -2792,6 +2818,7 @@ model Notification {
   id            String             @id
   recipientId   String             @map("recipient_id")
   kind          NotificationKind
+  detail        String?
   eventKey      String             @map("event_key")
   resourceId    String?            @map("resource_id")
   status        NotificationStatus @default(pending)
@@ -2854,11 +2881,12 @@ model ExpenseReport {
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  preapproval PreapprovalRequest? @relation(fields: [preapprovalId], references: [id], onDelete: Restrict)
-  claimant    User                @relation("ExpenseReportClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
-  approver    User?               @relation("ExpenseReportApprover", fields: [approverId], references: [id], onDelete: Restrict)
-  segment     Segment?            @relation(fields: [segmentId], references: [id], onDelete: Restrict)
-  claims      ExpenseClaim[]
+  preapproval   PreapprovalRequest?    @relation(fields: [preapprovalId], references: [id], onDelete: Restrict)
+  claimant      User                   @relation("ExpenseReportClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
+  approver      User?                  @relation("ExpenseReportApprover", fields: [approverId], references: [id], onDelete: Restrict)
+  segment       Segment?               @relation(fields: [segmentId], references: [id], onDelete: Restrict)
+  claims        ExpenseClaim[]
+  draftEvidence ExpenseDraftEvidence[]
 
   @@index([preapprovalId])
   @@index([claimantId, updatedAt])
@@ -2867,6 +2895,17 @@ model ExpenseReport {
 }
 
 /// Additional evidence selected for delivery, separate from the immutable issued PDF.
+model ExpenseDraftEvidence {
+  reportId   String        @map("report_id")
+  documentId String        @map("document_id")
+  report     ExpenseReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  document   Document      @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@id([reportId, documentId])
+  @@index([documentId])
+  @@map("expense_draft_evidence")
+}
+
 model DocumentMailAttachment {
   id         String    @id
   invoiceId  String?   @map("invoice_id")

@@ -128,13 +128,14 @@ function invoiceQueue(
   if (row.status === "void") return null;
   if (row.docType === "quote" && (row.convertedTo.length || hasInvoice(row))) return "ordered";
   if (row.docType === "delivery" && fullyBilled) return "billed";
-  if (row.status === "issued" && !row.sentAt) return "unsent";
+  if (row.docType !== "invoice" && row.status === "issued" && !row.sentAt) return "unsent";
   if (row.docType === "quote") return "awaiting-reply";
   if (row.docType === "delivery") return "awaiting-invoice";
   if (isSupplierDocument(row.docType)) return row.sentAt ? "sent" : null;
   if (row.journalEntry?.status !== "posted") return null;
   if (row.status === "paid" && balance === 0n) return "paid";
-  if (row.status !== "sent" || !row.sentAt || balance === null || balance <= 0n) return null;
+  if ((row.status !== "issued" && row.status !== "sent") || balance === null || balance <= 0n)
+    return null;
   return dueDate && dueDate < today ? "overdue" : "receivable";
 }
 
@@ -342,7 +343,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
     const states: SalesQueue[] = row.queue ? [row.queue] : [];
     // An issued quote or delivery is actionable immediately, even before it is sent.
     if (
-      (row.queue === "ordered" || row.queue === "billed") &&
+      (row.queue === "ordered" || row.queue === "billed" || row.type === "invoice") &&
       row.status === "issued" &&
       !row.sentAt
     )
@@ -372,12 +373,14 @@ export async function listSales(db: Db, filters: SalesFilters) {
   });
   const pageSize = 50;
   const total = selected.length;
+  const queueAmount = selected.reduce((sum, row) => sum + row.amount, 0n);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.max(1, Math.min(filters.page, pageCount));
   return {
     rows: selected.slice((page - 1) * pageSize, page * pageSize),
     counts,
     outstanding,
+    queueAmount,
     total,
     page,
     pageCount,

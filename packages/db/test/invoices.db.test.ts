@@ -1399,7 +1399,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(await ids({}, 99, 3)).toEqual([b.id]);
 
     expect(await ids({ type: "all", status: "sent" })).toEqual([d.id]);
-    expect(await ids({ type: "all", status: "unsent" })).toEqual([a.id, q.id, b.id, e.id]);
+    expect(await ids({ type: "all", status: "unsent" })).toEqual([a.id, q.id, b.id]);
     await markInvoiceSent(prisma, e.id, { sentTo: "paid@example.com" }, options);
     const sent = await listInvoices(
       prisma,
@@ -2055,14 +2055,17 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     await statementLine(9_999_999n, "2051-10-09");
     const filters = { today: "2051-10-10", type: "all", q: prefix, page: 1 } as const;
     const receivable = await listSales(prisma, { ...filters, queue: "receivable" });
-    expect(receivable.rows.map((row) => row.id).sort()).toEqual([dueToday.id, manual.id].sort());
+    expect(receivable.rows.map((row) => row.id).sort()).toEqual(
+      [unpaid.id, dueToday.id, manual.id].sort(),
+    );
+    expect(receivable.queueAmount).toBe(unpaid.total + dueToday.total - 1_100n + manual.balance);
     expect(receivable.outstanding).toBe(
       unpaid.total + dueToday.total - 1_100n + late.total + manual.balance,
     );
     expect(receivable.counts).toMatchObject({
       draft: 1,
       unsent: 1,
-      receivable: 2,
+      receivable: 3,
       overdue: 1,
       paid: 1,
     });

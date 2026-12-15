@@ -4,6 +4,7 @@ import type { DocumentLinkKind, DocumentSource } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { DepositedEvidence, type DepositedFile } from "@/components/app-shell/deposited-evidence";
 import { NavIcon } from "@/components/app-shell/icons";
 import { buttonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -95,6 +96,7 @@ export function Uploader({
   emailOriginalId,
   compact = false,
   home = false,
+  stay = false,
   onSaved,
   actions,
 }: {
@@ -102,6 +104,7 @@ export function Uploader({
   compact?: boolean;
   /** PC ホームの「証憑をドロップ」。クリックとドラッグドロップで同じ保存処理を使う。 */
   home?: boolean;
+  stay?: boolean;
   emailOriginalId?: string;
   onSaved?: (outcome: UploadOutcome) => void;
   actions?: ReactNode;
@@ -111,6 +114,7 @@ export function Uploader({
   const pickRef = useRef<HTMLInputElement>(null);
   const nextKey = useRef(0);
   const [rows, setRows] = useState<Row[]>([]);
+  const [deposited, setDeposited] = useState<DepositedFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
 
@@ -161,10 +165,19 @@ export function Uploader({
       saved: outcomes.flatMap((item) => (item.phase === "saved" ? [item.documentId] : [])),
       duplicates: outcomes.flatMap((item) => (item.phase === "duplicate" ? [item.documentId] : [])),
     };
+    if (stay) {
+      const saved = results.flatMap((result, index) =>
+        result.outcome === "saved"
+          ? [{ id: result.documentId, name: files[index]?.name ?? "証憑", items: result.items }]
+          : [],
+      );
+      setDeposited((previous) => [...previous, ...saved]);
+    }
     if (onSaved) {
       onSaved(outcome);
       return;
     }
+    if (stay) return;
     const [only] = outcomes;
     if (files.length === 1 && only && (only.phase === "saved" || only.phase === "duplicate")) {
       toast(
@@ -225,7 +238,7 @@ export function Uploader({
   const camera = (size: "sm" | "md", extra = "") => (
     <label className={pickLabel("primary", size, extra)}>
       <NavIcon name="camera" className={size === "md" ? "size-5" : "size-4"} />
-      撮影
+      {deposited.length ? "続けて撮る" : "撮影"}
       <input
         type="file"
         accept="image/*"
@@ -382,6 +395,7 @@ export function Uploader({
         className="hidden"
         onChange={(event) => choose(event.currentTarget, "upload")}
       />
+      {stay ? <DepositedEvidence files={deposited} /> : null}
       {progress}
     </div>
   );

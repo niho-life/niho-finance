@@ -16,6 +16,8 @@ import {
   ELECTRONIC_BOOKS_NOTICE_KEY,
   DEADLINE_WINDOW_DAYS,
   feeCalendarVisible,
+  filingCalendarSection,
+  FILING_PREPARATION_KEYS,
   isPayrollCalendarItem,
   laborNoticeCalendarHref,
 } from "./calendar";
@@ -29,14 +31,15 @@ import { expenseEvidenceProblem } from "./evidence-review";
 import { listExpenseWaits } from "./expense-waits";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
-import { listDuePayables } from "./payables";
+import { listOpenPayables } from "./payables";
 import { yearEndReviewActionItems } from "./year-end-self-service";
+import { payrollUnconfirmedActions } from "./payroll-edit-draft";
 import { payrollTableActionItems } from "./payroll-table-actions";
 import { payrollRevisionActionItems } from "./payroll-filings";
 import { residentTaxActionItems } from "./resident-tax";
 import { payrollDeliveryActionItems } from "./payroll-delivery";
 import { listUnresolvedFeePayables } from "./payable-withholding";
-import { onboardingActionItems } from "./payroll-onboarding";
+import { listProfileChanges, onboardingActionItems } from "./payroll-onboarding";
 import {
   loadReadingProposals,
   loadReadingStates,
@@ -201,7 +204,12 @@ function compareActionItems(a: ActionItem, b: ActionItem) {
     if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
     if (a.dueDate || b.dueDate) return a.dueDate ? -1 : 1;
   }
-  return (b.date ?? "").localeCompare(a.date ?? "") || a.key.localeCompare(b.key);
+  const byDate = (b.date ?? "").localeCompare(a.date ?? "");
+  if (byDate) return byDate;
+  if (a.key.startsWith("statement:") && b.key.startsWith("statement:")) {
+    return b.key.localeCompare(a.key);
+  }
+  return a.key.localeCompare(b.key);
 }
 
 const READING_LABELS: Record<ReadingState, string> = {
@@ -241,6 +249,7 @@ export async function loadActionCenter(
     manualPayments,
     claims,
     deadlines,
+    years,
     wallets,
     recurringInvoices,
     recurringEntries,
@@ -306,7 +315,7 @@ export async function loadActionCenter(
     listExpenseWaits(db, { limit: null }),
     listStatementDeposits(db, {}),
     listActionInvoices(db, today),
-    listDuePayables(db, today),
+    listOpenPayables(db, today),
     listManualOpenTrades(db, "receivable", { status: "late", today }),
     listManualOpenTrades(db, "payable"),
     db.expenseClaim.findMany({
@@ -331,6 +340,10 @@ export async function loadActionCenter(
             OR: [
               { dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) } },
               { ruleKey: { startsWith: LABOR_INSURANCE_FILING_PREFIX } },
+              {
+                ruleKey: { in: FILING_PREPARATION_KEYS },
+                dueDate: { lte: toDbDate(addDays(today, 30)) },
+              },
             ],
           },
         ],
@@ -343,6 +356,10 @@ export async function loadActionCenter(
         fiscalYearId: true,
         ruleKey: true,
       },
+    }),
+    db.fiscalYear.findMany({
+      orderBy: { no: "desc" },
+      select: { id: true, no: true, endDate: true, status: true },
     }),
     db.wallet.findMany({
       where: { isActive: true },
@@ -608,7 +625,7 @@ export async function loadActionCenter(
               ? "証憑あり"
               : line.amount < 0n
                 ? "証憑なし"
-                : "未処理",
+                : "入金",
       ...(pair || waitsForLine.length ? { tone: "ok" } : {}),
       label: waitsForLine.length ? "照合を確認" : pair ? "組み合わせを確認" : "記録",
       statementId: line.id,
@@ -742,7 +759,7 @@ export async function loadActionCenter(
                 : "証憑を確認",
       href: canSetPayable
         ? `/expenses/payables/new?document=${document.id}`
-        : `/books/evidence/${document.id}`,
+        : `/books/evidence/${document.id}?origin=actions`,
       documentId: document.id,
       canRecordReceipt:
         document.kind === "receipt" &&
@@ -795,7 +812,7 @@ export async function loadActionCenter(
   }
   for (const invoice of invoices) {
     const draft = invoice.status === "draft";
-    const unsent = (invoice.status === "issued" || invoice.status === "paid") && !invoice.sentAt;
+    const unsent = invoice.status === "issued" && !invoice.sentAt;
     const overdue =
       invoice.docType === "invoice" && invoice.overdue && (invoice.balance ?? 0n) > 0n;
     if (!draft && !unsent && !overdue) continue;
@@ -830,12 +847,8 @@ export async function loadActionCenter(
         : draft
           ? "下書き"
           : "送付待ち",
-      label: draft ? "発行内容を確認" : unsent ? "送付を確認" : "入金を確認",
-      href: draft
-        ? `${href}/edit`
-        : unsent
-          ? `${href}#invoice-sending`
-          : `/sales?tab=receivables&view=statements&target=${invoice.id}`,
+      label: draft ? "発行内容を確認" : overdue ? "請求書を開く" : "送付を確認",
+      href: draft ? `${href}/edit` : `${href}#invoice-sending`,
     });
   }
   const unresolvedFees = await listUnresolvedFeePayables(db);
@@ -876,7 +889,7 @@ export async function loadActionCenter(
   ] as const) {
     for (const trade of trades) {
       const dueDate = fromDbDate(trade.dueDate);
-      if (dueDate > soon || trade.journalEntry.status !== "posted") continue;
+      if (trade.journalEntry.status !== "posted") continue;
       const sale = category === "sales";
       items.push({
         key: `trade:${trade.id}`,
@@ -911,7 +924,54 @@ export async function loadActionCenter(
     });
   }
   items.push(...contractActions);
+  if (options.commentRole === "owner" || options.commentRole === "accountant") {
+    items.push(...(await payrollUnconfirmedActions(db, today)));
+    for (const { employeeId, employee } of await listProfileChanges(db)) {
+      items.push({
+        key: `employee-profile-change:${employeeId}`,
+        kind: "problem",
+        category: "record",
+        date: null,
+        title: `${employee.name}の登録情報の変更届`,
+        status: "確認待ち",
+        label: "変更届を確認する",
+        href: "/payroll/employees/profile-changes",
+      });
+    }
+  }
   const actionableContracts = new Set(contractActions.map((item) => item.href));
+  const byId = new Map(years.map((year) => [year.id, year]));
+  const upcomingOwnerAction =
+    options.commentRole === "owner" || options.commentRole === "accountant";
+  const [lastYear] = years;
+  if (lastYear && upcomingOwnerAction && addDays(fromDbDate(lastYear.endDate), -30) <= today) {
+    items.push({
+      key: `next-year:${lastYear.id}`,
+      kind: "deadline",
+      category: "deadline",
+      date: fromDbDate(lastYear.endDate),
+      title: `第 ${lastYear.no + 1} 期の作成`,
+      status: options.commentRole === "owner" ? "未作成" : "管理者に作成を頼む",
+      label: options.commentRole === "owner" ? "次の期を作る" : "決算を開く",
+      href:
+        options.commentRole === "owner"
+          ? "/settings/fiscal-years?next=1#create-next-year"
+          : `/closing?tab=year-end&year=${lastYear.no}#year-state`,
+    });
+  }
+  const yearToStart = years.filter((year) => fromDbDate(year.endDate) < today).at(0);
+  if (upcomingOwnerAction && yearToStart?.status === "open") {
+    items.push({
+      key: `year-end-start:${yearToStart.id}`,
+      kind: "deadline",
+      category: "deadline",
+      date: addDays(fromDbDate(yearToStart.endDate), 1),
+      title: "決算整理を始められます",
+      status: "未着手",
+      label: "決算を開く",
+      href: `/closing?tab=year-end&year=${yearToStart.no}#year-state`,
+    });
+  }
   for (const item of deadlines) {
     const contractHref = serviceContractCalendarHref(item.ruleKey);
     if (contractHref && actionableContracts.has(contractHref.split("#")[0]!)) continue;
@@ -920,10 +980,20 @@ export async function loadActionCenter(
     const payroll = isPayrollCalendarItem(item);
     const noticeHref = laborNoticeCalendarHref(item.ruleKey);
     const company = item.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY;
-    const href = company
-      ? ELECTRONIC_BOOKS_NOTICE_HREF
-      : (noticeHref ??
-        (labor ? LABOR_INSURANCE_FILING_PATH : (contractHref ?? (payroll ? "/payroll" : null))));
+    const filing = filingCalendarSection(item.ruleKey);
+    const year = item.fiscalYearId && byId.get(item.fiscalYearId);
+    const filingHref =
+      filing && year
+        ? `/closing?tab=year-end&year=${year.no}#filing-${filing === "interim" ? "interim" : "procedure"}`
+        : null;
+    const href =
+      filingHref ??
+      (company
+        ? ELECTRONIC_BOOKS_NOTICE_HREF
+        : (noticeHref ??
+          (labor
+            ? LABOR_INSURANCE_FILING_PATH
+            : (contractHref ?? (payroll ? "/payroll#payments" : null)))));
     items.push({
       key: `deadline:${item.id}`,
       kind: "deadline",
@@ -933,17 +1003,19 @@ export async function loadActionCenter(
       title: item.title,
       detail: item.note,
       status: "未完了",
-      label: company
-        ? "届出を記録"
-        : noticeHref
-          ? "通知書を開く"
-          : labor
-            ? "届出を開く"
-            : payroll
-              ? "給与を開く"
-              : contractHref
-                ? "契約を開く"
-                : "完了にする",
+      label: filingHref
+        ? "申告を開く"
+        : company
+          ? "届出を記録"
+          : noticeHref
+            ? "通知書を開く"
+            : labor
+              ? "届出を開く"
+              : payroll
+                ? "給与を開く"
+                : contractHref
+                  ? "契約を開く"
+                  : "完了にする",
       ...(href ? { href } : { calendarId: item.id, href: "/closing?tab=deadlines" }),
     });
   }

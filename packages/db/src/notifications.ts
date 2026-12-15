@@ -14,6 +14,7 @@ interface NotificationEvent {
   kind: NotificationKind;
   eventKey: string;
   resourceId?: string;
+  detail?: string;
 }
 
 export async function queueNotification(db: Db, event: NotificationEvent): Promise<void> {
@@ -78,7 +79,7 @@ export function claimNotificationDelivery(db: Db, now: Date) {
     const result = await tx.notification.updateManyAndReturn({
       where: { ...pending, recipientId, kind, eventKey },
       data: { status: "sending", deliveryId, claimedAt: now, attempts: { increment: 1 } },
-      select: { resourceId: true },
+      select: { resourceId: true, detail: true },
     });
     return {
       id: deliveryId,
@@ -86,6 +87,7 @@ export function claimNotificationDelivery(db: Db, now: Date) {
       kind,
       paymentRequest,
       resourceIds: result.map(({ resourceId }) => resourceId),
+      details: result.flatMap(({ detail }) => (detail ? [detail] : [])),
     };
   });
 }

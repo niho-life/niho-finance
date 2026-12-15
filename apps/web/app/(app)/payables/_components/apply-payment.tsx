@@ -23,6 +23,7 @@ export interface ApplyPaymentPayable {
   documentId: string;
   partnerName: string;
   remaining: string;
+  withheld: string;
 }
 
 /**
@@ -41,7 +42,8 @@ export function ApplyPaymentButton({
   const toast = useToast();
   const amount = -BigInt(line.amount);
   const remaining = BigInt(payable.remaining);
-  const outcome = paymentOutcome(amount, remaining);
+  const withheld = BigInt(payable.withheld);
+  const outcome = paymentOutcome(amount + withheld, remaining);
   const name = payableName(payable.partnerName);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<ActionError | null>(null);
@@ -87,6 +89,14 @@ export function ApplyPaymentButton({
           <dd className="num">{formatYenDisplay(amount)} 円</dd>
           <dt className="text-muted">残り</dt>
           <dd className="num">{formatYenDisplay(remaining)} 円</dd>
+          {withheld > 0n ? (
+            <>
+              <dt className="text-muted">源泉所得税</dt>
+              <dd className="num">{formatYenDisplay(withheld)} 円</dd>
+              <dt className="text-muted">差引支給額</dt>
+              <dd className="num">{formatYenDisplay(remaining - withheld)} 円</dd>
+            </>
+          ) : null}
           {outcome.applied !== null ? (
             <>
               <dt className="text-muted">充当額</dt>
@@ -94,6 +104,9 @@ export function ApplyPaymentButton({
             </>
           ) : null}
         </dl>
+        {withheld > 0n && outcome.applied === remaining ? (
+          <p className="mt-2 text-sm">支払済みになります</p>
+        ) : null}
         {outcome.text ? <p className="mt-3 text-[13px]">{outcome.text}</p> : null}
       </ConfirmDialog>
     </>

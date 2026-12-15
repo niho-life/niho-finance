@@ -219,8 +219,8 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
   {
     key: "annual.tax-return",
     kind: "filing",
-    title: "法人税・地方法人税・法人住民税・法人事業税の申告と納付（税務署・県税事務所・市役所）",
-    note: "消費税は課税事業者の場合",
+    title: "法人税等の申告と納付",
+    note: "法人税・地方法人税・法人住民税・法人事業税。消費税は課税事業者の場合",
     due: (input) => corporateTaxDueDate(input.fiscalYear.endDate),
   },
   {
@@ -496,6 +496,7 @@ export async function syncCalendarItems(
 /** A calendar item as the reminder selection sees it. */
 export interface CalendarNoticeItem {
   id: string;
+  ruleKey?: string | null;
   dueDate: CalendarDate;
   completedAt: Date | null;
   lastNotifiedOn: CalendarDate | null;
@@ -504,7 +505,7 @@ export interface CalendarNoticeItem {
   kind: CalendarItemKind;
 }
 
-export type CalendarNoticeStage = "week" | "today" | "overdue";
+export type CalendarNoticeStage = "preparation" | "week" | "today" | "overdue";
 
 export interface CalendarNotice {
   stage: CalendarNoticeStage;
@@ -512,11 +513,13 @@ export interface CalendarNotice {
 }
 
 function noticeStage(item: CalendarNoticeItem, today: CalendarDate): CalendarNoticeStage | null {
-  const weekBefore = addDays(item.dueDate, -7);
+  const preparation = FILING_PREPARATION.some(({ key }) => key === item.ruleKey);
+  const weekBefore = addDays(item.dueDate, preparation ? -30 : -7);
   const notifiedSince = (day: CalendarDate) =>
     item.lastNotifiedOn !== null && item.lastNotifiedOn >= day;
   if (today < weekBefore) return null;
-  if (today < item.dueDate) return notifiedSince(weekBefore) ? null : "week";
+  if (today < item.dueDate)
+    return notifiedSince(weekBefore) ? null : preparation ? "preparation" : "week";
   if (notifiedSince(item.dueDate)) return null;
   return today === item.dueDate ? "today" : "overdue";
 }
@@ -566,6 +569,7 @@ function toNoticeItem(
     dueDate: fromDbDate(row.dueDate),
     completedAt: row.completedAt,
     lastNotifiedOn: fromDbDateOrNull(row.lastNotifiedOn),
+    ruleKey: row.ruleKey,
     title: row.title,
     note: feeNote(row),
     kind: row.kind,
@@ -608,6 +612,21 @@ export async function markCalendarItemsNotified(
 // ---------------------------------------------------------------------------
 // The calendar screen (24): the list, 完了にする / 未完了に戻す
 // ---------------------------------------------------------------------------
+
+const ANNUAL_RETURN_KEY = "annual.tax-return";
+const INTERIM_RETURN_KEY = "annual.interim-return";
+export const FILING_PREPARATION_KEYS = FILING_PREPARATION.map(({ key }) => key);
+
+export function filingCalendarSection(ruleKey: string | null): "annual" | "interim" | undefined {
+  if (ruleKey === INTERIM_RETURN_KEY) return "interim";
+  if (
+    ruleKey === ANNUAL_RETURN_KEY ||
+    ruleKey === FILING_DEADLINE_KEY ||
+    FILING_PREPARATION.some(({ key }) => key === ruleKey)
+  )
+    return "annual";
+  return undefined;
+}
 
 export const DEADLINE_WINDOW_DAYS = 7;
 
@@ -660,6 +679,7 @@ export function laborNoticeCalendarHref(ruleKey: string | null): string | null {
 function toListItem(row: CalendarItem): CalendarListItem {
   const laborNoticeHref = laborNoticeCalendarHref(row.ruleKey);
   const withholdingPeriod = withholdingSlipValueFromRuleKey(row.ruleKey);
+  const filing = filingCalendarSection(row.ruleKey);
   return {
     ...(withholdingPeriod ? { withholdingPeriod } : {}),
     id: row.id,
@@ -678,8 +698,7 @@ function toListItem(row: CalendarItem): CalendarListItem {
             ? "payroll"
             : "calendar",
     ...(laborNoticeHref ? { laborNoticeHref } : {}),
-    ...(row.ruleKey === "annual.interim-return" ? { filing: "interim" as const } : {}),
-    ...(row.ruleKey === FILING_DEADLINE_KEY ? { filing: "annual" as const } : {}),
+    ...(filing ? { filing } : {}),
   };
 }
 
@@ -796,8 +815,8 @@ async function setCalendarItemCompleted(
     if (isPayrollCalendarItem(row)) {
       throw new SettingsError(`「${row.title}」は給与の画面で納付を記録します`);
     }
-    if (row.ruleKey === FILING_DEADLINE_KEY && !fromFiling) {
-      throw new SettingsError("決算の申告手順から受信通知を保存してください");
+    if (filingCalendarSection(row.ruleKey) && !fromFiling) {
+      throw new SettingsError("月次・決算 › 決算 の申告手順から記録してください");
     }
     if (!completed && row.ruleKey?.startsWith(LABOR_INSURANCE_FILING_PREFIX)) {
       await lockSettings(tx, "initialLaborInsurance");

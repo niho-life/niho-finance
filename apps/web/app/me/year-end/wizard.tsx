@@ -1,5 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { preparePhoto } from "@/lib/documents/prepare-photo";
 import { formatYen, parseYenInput } from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
 import {
@@ -13,6 +16,7 @@ import { Checkbox, FormField, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import {
   saveOwnYearEndAction,
+  withdrawOwnYearEndAction,
   uploadYearEndFileAction,
   yearEndInsuranceEstimateAction,
 } from "./actions";
@@ -56,6 +60,8 @@ export function YearEndWizard({
   initial,
   initialFiles,
   options,
+  readOnly = false,
+  accepted = false,
 }: {
   id: string;
   year: number;
@@ -68,7 +74,10 @@ export function YearEndWizard({
   initial: DeclarationDraft;
   initialFiles: { id: string; category: string }[];
   options: YearEndOptions;
+  readOnly?: boolean;
+  accepted?: boolean;
 }) {
+  const router = useRouter();
   const fieldId = useId();
   const [position, setPosition] = useState(step);
   const [version, setVersion] = useState(revision);
@@ -97,7 +106,10 @@ export function YearEndWizard({
       if (!result.ok) return;
       setVersion(result.data.revision);
       setPosition(result.data.step);
-      if (result.data.status === "submitted") setDone(true);
+      if (result.data.status === "submitted") {
+        setDone(true);
+        router.refresh();
+      }
     });
   }
   function numberField(
@@ -143,6 +155,7 @@ export function YearEndWizard({
       form.set("readField", ocrField);
     }
     start(async () => {
+      form.set("file", await preparePhoto(file));
       const result = await uploadYearEndFileAction(form);
       setError(result.ok ? null : result.error);
       if (!result.ok) return;
@@ -208,15 +221,41 @@ export function YearEndWizard({
 
   return (
     <div className="space-y-4">
+      {readOnly ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <p>{accepted ? "経理 確認済み" : "提出済み · 経理の確認待ち"}</p>
+          {accepted ? (
+            <Link href="/me/profile" className="underline">
+              経理に差戻しを頼む
+            </Link>
+          ) : (
+            <Button
+              size="sm"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  const result = await withdrawOwnYearEndAction(id, revision);
+                  if (result.ok) router.refresh();
+                  else setError(result.error);
+                })
+              }
+            >
+              取り下げて直す
+            </Button>
+          )}
+        </div>
+      ) : null}
       <div className="space-y-2">
         <h2 className="font-bold">
           {position + 1} / {STEPS.length} · {STEPS[position]}
-          <InfoButton label="年末調整">
-            {inherited
-              ? "昨年の入力や登録情報を引き継いでいます。変わった項目を直してください。"
-              : null}
-            次へ進むと、そのページまでの入力が保存されます。
-          </InfoButton>
+          {!readOnly ? (
+            <InfoButton label="年末調整">
+              {inherited
+                ? "昨年の入力や登録情報を引き継いでいます。変わった項目を直してください。"
+                : null}
+              次へ進むと、そのページまでの入力が保存されます。
+            </InfoButton>
+          ) : null}
         </h2>
         <progress
           className="block h-2 w-full accent-primary"
@@ -235,7 +274,7 @@ export function YearEndWizard({
           {error}
         </p>
       ) : null}
-      <div className="grid min-w-0 gap-3">
+      <fieldset disabled={readOnly} className="grid min-w-0 gap-3">
         {position === 0 ? (
           <>
             {inherited ? (
@@ -558,13 +597,24 @@ export function YearEndWizard({
             <p>証明書 {files.length} 件</p>
           </div>
         ) : null}
-      </div>
+      </fieldset>
       {notice && position >= 3 && position < 6 ? (
         <p role="status" className="text-sm">
           {notice}
         </p>
       ) : null}
-      {files.length > 0 && position >= 3 ? (
+      {readOnly && files.length > 0 ? (
+        <ul className="space-y-1 text-sm">
+          {files.map(({ id: fileId, category }) => (
+            <li key={fileId}>
+              <Link className="underline" href={`/me/year-end/${year}/files/${fileId}`}>
+                {FILES[category] ?? "証明書"}を開く
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {!readOnly && files.length > 0 && position >= 3 ? (
         <p className="text-sm text-muted">
           添付済み · {files.map(({ category }) => FILES[category]).join("、")}
         </p>
@@ -576,7 +626,9 @@ export function YearEndWizard({
             size="sm"
             disabled={pending}
             onClick={() =>
-              save(draft, inherited && changed !== true && position === 3 ? 1 : position, true)
+              readOnly
+                ? setPosition(position - 1)
+                : save(draft, inherited && changed !== true && position === 3 ? 1 : position, true)
             }
           >
             戻る
@@ -585,17 +637,21 @@ export function YearEndWizard({
         <Button
           className="ml-auto"
           variant="primary"
-          disabled={pending || (position === 0 && inherited && changed === null)}
+          disabled={
+            pending || (readOnly ? position >= 6 : position === 0 && inherited && changed === null)
+          }
           onClick={() =>
-            save(
-              draft,
-              position === 0 && inherited && changed === false ? 2 : position,
-              false,
-              position === 6,
-            )
+            readOnly
+              ? setPosition(position + 1)
+              : save(
+                  draft,
+                  position === 0 && inherited && changed === false ? 2 : position,
+                  false,
+                  position === 6,
+                )
           }
         >
-          {position === 6 ? "申告を出す" : "次へ"}
+          {position === 6 && !readOnly ? "申告を出す" : "次へ"}
         </Button>
       </div>
     </div>

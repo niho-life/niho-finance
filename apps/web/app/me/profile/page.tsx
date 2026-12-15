@@ -7,6 +7,8 @@ import {
 import { redirect } from "next/navigation";
 import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
+import { ProfileChangeFields } from "./change-fields";
+import { requestProfileChangeAction } from "./actions";
 import { db } from "@/lib/data";
 
 export default async function SelfServiceProfile() {
@@ -14,7 +16,7 @@ export default async function SelfServiceProfile() {
   const prisma = await db();
   if (await hasOnboardingRequest(prisma, user.id)) redirect("/me/onboarding");
   const [profile, approverId] = await Promise.all([
-    user.employeeId ? ownEmployeeProfile(prisma, user.employeeId) : null,
+    user.employeeId ? ownEmployeeProfile(prisma, user.employeeId, user.email) : null,
     resolveExpenseApprover(prisma, user.id).catch((error: unknown) => {
       if (error instanceof SettingsError) return null;
       throw error;
@@ -33,7 +35,15 @@ export default async function SelfServiceProfile() {
   ];
   return (
     <>
-      <SelfServiceHeader title="登録情報" />
+      <SelfServiceHeader
+        title="登録情報"
+        actions={
+          user.employeeId ? (
+            <ProfileChangeFields save={requestProfileChangeAction} employee />
+          ) : null
+        }
+      />
+      {profile?.pending ? <p className="mb-3 font-bold text-sm">変更届 · 確認待ち</p> : null}
       <dl className="max-w-xl divide-y divide-border border-y border-border text-sm">
         {fields.map(([label, value]) => (
           <div key={label} className="grid grid-cols-[6em_minmax(0,1fr)] py-3">

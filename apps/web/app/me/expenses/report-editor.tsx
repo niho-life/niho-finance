@@ -1,9 +1,19 @@
 "use client";
 
-import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import { useRouter } from "next/navigation";
 import type { ExpenseReportLine, ExpenseTransport } from "@niho-finance/db";
 import { InfoButton } from "@/components/ui/info-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { preparePhoto } from "@/lib/documents/prepare-photo";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
@@ -14,7 +24,12 @@ import {
   PreapprovalSummary,
   type PreapprovalReference,
 } from "../preapprovals/reference";
-import { expenseReportAction, saveExpenseReportAction } from "./actions";
+import { ApplicationCloseGuard } from "./application-sheet";
+import {
+  expenseReportAction,
+  saveExpenseReportAction,
+  uploadExpenseReceiptAction,
+} from "./actions";
 
 type EditorLine = Omit<ExpenseReportLine, "spentOn"> & {
   spentOn: string;
@@ -54,11 +69,13 @@ export function ReportEditor({
   claimants,
   claimantId,
   recent = [],
+  preferredItemId,
   sheet = false,
   approvalContext,
   source = null,
   threshold = null,
   allowSubmit = !report,
+  showAccountingFields = false,
 }: {
   today: string;
   types: Kind[];
@@ -66,11 +83,13 @@ export function ReportEditor({
   claimants?: { id: string; name: string }[];
   claimantId?: string;
   recent?: ExpenseTransport[];
+  preferredItemId?: string;
   sheet?: boolean;
   approvalContext?: string | undefined;
   source?: PreapprovalReference | null;
   threshold?: bigint | null;
   allowSubmit?: boolean;
+  showAccountingFields?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -80,32 +99,80 @@ export function ReportEditor({
   const [lines, setLines] = useState<EditorLine[]>(() =>
     (report?.lines ?? []).map((line, key) => ({ ...line, key })),
   );
-  const [line, setLine] = useState<EditorLine | null>(null);
+  const firstKind =
+    types.find((type) => type.available && type.id === preferredItemId) ??
+    types.find((type) => type.available && !type.transportDefault) ??
+    types.find((type) => type.available);
+  const [line, setLine] = useState<EditorLine | null>(() =>
+    !report && firstKind ? newLine(seq.current, firstKind, source) : null,
+  );
+  const [dirty, setDirty] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const uploaded = useRef(new WeakMap<File, string>());
+  const lastKind = useRef(firstKind?.id);
   const [lineError, setLineError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, startTransition] = useTransition();
   const kind = line ? types.find((type) => type.id === line.itemId) : undefined;
   const total = lines.reduce((sum, row) => sum + BigInt(row.amount), 0n);
+  const closeGuard = useContext(ApplicationCloseGuard);
+  const hasLineInput = line && (line.description || line.amount || line.receipt || line.documentId);
+  const visibleLines = line && hasLineInput ? withLine(line) : lines;
+  const visibleAmount = visibleLines.reduce(
+    (sum, item) => sum + (/^\d+$/.test(item.amount) ? BigInt(item.amount) : 0n),
+    0n,
+  );
+  const summary = `明細 ${visibleLines.length} 件 · ${yen(visibleAmount)} 円`;
+  useEffect(() => {
+    closeGuard?.({ summary: dirty ? summary : null, saving });
+    return () => closeGuard?.({ summary: null, saving: false });
+  }, [closeGuard, dirty, saving, summary]);
 
-  function startLine() {
-    const suggested = !report && source && !lines.length ? source : null;
-    const first =
-      (suggested ? types.find((type) => type.available && !type.transportDefault) : undefined) ??
-      types.find((type) => type.available && type.transportDefault) ??
-      types.find((type) => type.available);
-    if (!first) return;
-    setLineError(null);
-    setLine({
-      key: seq.current++,
-      itemId: first.id,
+  function newLine(key: number, type: Kind, suggested: PreapprovalReference | null): EditorLine {
+    return {
+      key,
+      itemId: type.id,
       spentOn: today,
       description: suggested?.title ?? "",
-      amount: suggested && !first.transportDefault ? String(suggested.estimatedAmount) : "",
-      ...(first.transportDefault ? { transport: EMPTY_TRANSPORT } : {}),
-    });
+      amount: suggested && !type.transportDefault ? String(suggested.estimatedAmount) : "",
+      ...(type.transportDefault ? { transport: EMPTY_TRANSPORT } : {}),
+    };
+  }
+
+  function startLine() {
+    const type = types.find((item) => item.id === lastKind.current && item.available) ?? firstKind;
+    if (!type) return;
+    seq.current += 1;
+    setLineError(null);
+    setLine(newLine(seq.current, type, null));
+  }
+
+  function lineErrorFor(item: EditorLine) {
+    const available = types.some((type) => type.available && type.id === item.itemId);
+    if (
+      !available ||
+      !item.spentOn ||
+      !/^[1-9][0-9]{0,8}$/.test(item.amount) ||
+      !item.description.trim()
+    ) {
+      return item.transport
+        ? "利用区間、目的、運賃を確認してください"
+        : "利用日、内容、金額を確認してください";
+    }
+    if (item.transport && (!item.transport.departure.trim() || !item.transport.arrival.trim())) {
+      return "利用区間を確認してください";
+    }
+    return null;
+  }
+
+  function withLine(current: EditorLine) {
+    return lines.some((row) => row.key === current.key)
+      ? lines.map((row) => (row.key === current.key ? current : row))
+      : [...lines, current];
   }
 
   function update(patch: Partial<EditorLine>) {
+    setDirty(true);
     setLine((current) => current && { ...current, ...patch });
   }
 
@@ -116,20 +183,14 @@ export function ReportEditor({
   function addLine(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!line) return;
-    if (
-      !line.amount ||
-      BigInt(line.amount) > 999_999_999n ||
-      !line.description.trim() ||
-      (line.transport && (!line.transport.departure.trim() || !line.transport.arrival.trim()))
-    ) {
-      setLineError("利用区間、内容、金額を確認してください");
+    const problem = lineErrorFor(line);
+    if (problem) {
+      setLineError(problem);
       return;
     }
-    setLines((rows) =>
-      rows.some((row) => row.key === line.key)
-        ? rows.map((row) => (row.key === line.key ? line : row))
-        : [...rows, line],
-    );
+    lastKind.current = line.itemId;
+    setDirty(true);
+    setLines(withLine(line));
     setLine(null);
     setLineError(null);
   }
@@ -139,30 +200,53 @@ export function ReportEditor({
     const form = new FormData(event.currentTarget);
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const submitting = allowSubmit && submitter?.getAttribute("value") === "submit";
-    if (line) {
-      setError("入力中の明細を入れるか、入力を閉じてください");
+    const inProgress = hasLineInput;
+    let nextLines = lines;
+    if (line && inProgress) {
+      const problem = lineErrorFor(line);
+      if (problem) {
+        setLineError(problem);
+        return;
+      }
+      nextLines = withLine(line);
+    }
+    if (submitting && nextLines.length === 0) {
+      setError("明細を入れてください");
       return;
     }
     if (savedId) form.set("id", savedId);
     const enteredTitle = form.get("title");
     if (typeof enteredTitle !== "string" || !enteredTitle.trim()) {
-      const first = lines[0];
+      const first = nextLines[0];
       const title =
-        lines.length > 1 ? `立替精算 ${lines.length} 件` : first?.description || "立替精算の下書き";
+        nextLines.length > 1
+          ? `立替精算 ${nextLines.length} 件`
+          : first?.description || "立替精算の下書き";
       form.set("title", title);
     }
     if (source && !report && !savedId) form.set("preapprovalId", source.id);
-    form.set(
-      "lines",
-      JSON.stringify(
-        lines.map(({ receipt, key: _key, ...item }, index) => {
-          if (receipt) form.set(`receipt-${index}`, receipt);
-          return item;
-        }),
-      ),
-    );
     setError(null);
     startTransition(async () => {
+      const payload: ExpenseReportLine[] = [];
+      for (const { receipt, key: _key, ...item } of nextLines) {
+        if (receipt) {
+          let id = uploaded.current.get(receipt);
+          if (!id) {
+            const attachment = new FormData();
+            attachment.set("file", await preparePhoto(receipt));
+            const saved = await uploadExpenseReceiptAction(attachment).catch(() => null);
+            if (!saved?.ok) {
+              setError(saved?.error ?? "写真を送れませんでした。もう一度試してください");
+              return;
+            }
+            id = saved.data;
+            uploaded.current.set(receipt, id);
+          }
+          item.documentId = id;
+        }
+        payload.push(item as ExpenseReportLine);
+      }
+      form.set("lines", JSON.stringify(payload));
       const result = await saveExpenseReportAction(form);
       if (!result.ok) {
         setError(result.error);
@@ -170,6 +254,7 @@ export function ReportEditor({
       }
       const id = result.data;
       setSavedId(id);
+      setDirty(false);
       if (submitting) {
         const approval = await expenseReportAction(id, "submit", "");
         if (!approval.ok) {
@@ -221,7 +306,7 @@ export function ReportEditor({
         form={prefix}
         value={allowSubmit ? "submit" : "draft"}
         variant="primary"
-        disabled={saving || (allowSubmit && lines.length === 0)}
+        disabled={saving}
       >
         {allowSubmit ? "申請する" : "保存"}
       </Button>
@@ -229,7 +314,7 @@ export function ReportEditor({
   );
 
   const body = (
-    <div className="space-y-4">
+    <div className="space-y-4" onChange={() => setDirty(true)}>
       <form id={prefix} onSubmit={save} className="space-y-3">
         {claimants?.length ? (
           <FormField label="立替えた人" htmlFor={`${prefix}-claimant`}>
@@ -285,7 +370,10 @@ export function ReportEditor({
                   className="ml-1 min-h-6"
                   aria-label="明細を外す"
                   disabled={line !== null || saving}
-                  onClick={() => setLines((rows) => rows.filter((row) => row.key !== item.key))}
+                  onClick={() => {
+                    setDirty(true);
+                    setLines((rows) => rows.filter((row) => row.key !== item.key));
+                  }}
                 >
                   外す
                 </Button>
@@ -301,6 +389,22 @@ export function ReportEditor({
       </p>
       {line ? (
         <form onSubmit={addLine} className="space-y-3 border-t border-border pt-4">
+          <FormField
+            label="証憑（写真または PDF）"
+            htmlFor={`${prefix}-receipt`}
+            help={line.receipt?.name ?? (line.documentId ? "保存済みの証憑があります" : undefined)}
+          >
+            <input
+              id={`${prefix}-receipt`}
+              className="block max-w-full text-sm"
+              type="file"
+              accept="image/*,application/pdf"
+              onChange={(event) => {
+                const receipt = event.target.files?.[0];
+                if (receipt) update({ receipt });
+              }}
+            />
+          </FormField>
           <FormField
             label="経費の種類"
             info={
@@ -379,7 +483,7 @@ export function ReportEditor({
               </FormField>
             </>
           )}
-          {!line.transport ? (
+          {!line.transport && showAccountingFields ? (
             <details>
               <summary className="cursor-pointer text-sm font-medium">先方番号</summary>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -410,22 +514,6 @@ export function ReportEditor({
               </div>
             </details>
           ) : null}
-          <FormField
-            label="証憑（写真または PDF）"
-            htmlFor={`${prefix}-receipt`}
-            help={line.receipt?.name ?? (line.documentId ? "保存済みの証憑があります" : undefined)}
-          >
-            <input
-              id={`${prefix}-receipt`}
-              className="block max-w-full text-sm"
-              type="file"
-              accept="image/*,application/pdf"
-              onChange={(event) => {
-                const receipt = event.target.files?.[0];
-                if (receipt) update({ receipt });
-              }}
-            />
-          </FormField>
           {lineError ? (
             <p role="alert" className="text-sm text-danger">
               {lineError}
@@ -490,11 +578,23 @@ export function ReportEditor({
       title="立替精算を申請"
       {...(approvalContext ? { description: approvalContext } : {})}
       onClose={() => {
-        if (!saving) router.replace("/me/expenses");
+        if (saving) return;
+        if (dirty) setConfirmClose(true);
+        else router.replace("/me/expenses");
       }}
       footer={actions}
     >
       {body}
+      <ConfirmDialog
+        open={confirmClose}
+        title="入力を破棄しますか"
+        confirmLabel="入力を破棄する"
+        variant="danger"
+        onCancel={() => setConfirmClose(false)}
+        onConfirm={() => router.replace("/me/expenses", { scroll: false })}
+      >
+        {summary}
+      </ConfirmDialog>
     </Sheet>
   ) : (
     body

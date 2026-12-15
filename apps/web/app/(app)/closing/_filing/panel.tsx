@@ -1,3 +1,4 @@
+import { CompletionButton } from "../../calendar/_components/completion-button";
 import { loadFilingWorkflow } from "@niho-finance/db";
 import { ButtonLink } from "@/components/ui/button";
 import { InfoButton } from "@/components/ui/info-button";
@@ -7,7 +8,14 @@ import { FilingValues } from "./values";
 import { FilingWorkflow } from "./workflow";
 
 export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; no: number }) {
-  const workflow = await loadFilingWorkflow(await db(), fiscalYearId);
+  const prisma = await db();
+  const [workflow, interim] = await Promise.all([
+    loadFilingWorkflow(prisma, fiscalYearId),
+    prisma.calendarItem.findFirst({
+      where: { fiscalYearId, ruleKey: "annual.interim-return" },
+      select: { id: true, title: true, completedAt: true },
+    }),
+  ]);
   if (!workflow) return null;
   const { corporate: filing, inputs, consumption: tax, consumptionInputs, overview } = workflow;
   return (
@@ -90,6 +98,14 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
       ) : null}
       <section id="filing-interim" className="grid gap-2">
         <h3 className="font-bold">予定申告</h3>
+        {interim ? (
+          <CompletionButton
+            id={interim.id}
+            title={interim.title}
+            completed={interim.completedAt !== null}
+            filing
+          />
+        ) : null}
         <FilingValues
           sections={tax ? [...filing.intermediate, tax.interimSection] : filing.intermediate}
         />

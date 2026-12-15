@@ -212,6 +212,11 @@ export function SalesRows({
       unsent={query.queue === "unsent"}
       receipt={receipts}
       combine={combine}
+      documents={rows.map(({ id, title, number, amount }) => ({
+        id,
+        title: title || number || "書類",
+        amount: amount.toString(),
+      }))}
     >
       {table}
     </SendSelection>

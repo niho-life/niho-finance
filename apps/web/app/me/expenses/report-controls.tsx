@@ -13,11 +13,13 @@ export function ReportControls({
   canApprove,
   canSubmit,
   canVoid,
+  withdrawRevision,
 }: {
   id: string;
   canApprove: boolean;
   canSubmit: boolean;
   canVoid: boolean;
+  withdrawRevision?: number;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -27,14 +29,14 @@ export function ReportControls({
   const [pending, startTransition] = useTransition();
   const [confirm, setConfirm] = useState<"reject" | "void" | null>(null);
 
-  function run(action: "submit" | "approve" | "return" | "reject" | "void") {
+  function run(action: "withdraw" | "submit" | "approve" | "return" | "reject" | "void") {
     if (["return", "reject", "void"].includes(action) && !reason.trim()) {
       setError("理由を書いてください");
       document.getElementById(reasonId)?.focus();
       return;
     }
     startTransition(async () => {
-      const result = await expenseReportAction(id, action, reason);
+      const result = await expenseReportAction(id, action, reason, withdrawRevision);
       if (!result.ok) setError(result.error);
       else {
         setError(null);
@@ -45,6 +47,7 @@ export function ReportControls({
           reject: "却下しました",
           return: "差し戻しました",
           submit: "申請しました",
+          withdraw: "下書きに戻しました",
           void: "取り消しました",
         };
         toast(messages[action]);
@@ -59,7 +62,7 @@ export function ReportControls({
       document.getElementById(reasonId)?.focus();
     }
   }
-  if (!canApprove && !canSubmit && !canVoid) return null;
+  if (!canApprove && !canSubmit && !canVoid && withdrawRevision === undefined) return null;
   return (
     <section className="space-y-2">
       {canApprove || canVoid ? (
@@ -104,6 +107,11 @@ export function ReportControls({
         {canSubmit ? (
           <Button variant="primary" disabled={pending} onClick={() => run("submit")}>
             申請する
+          </Button>
+        ) : null}
+        {withdrawRevision !== undefined ? (
+          <Button size="sm" disabled={pending} onClick={() => run("withdraw")}>
+            下書きに戻す
           </Button>
         ) : null}
         {canVoid ? (

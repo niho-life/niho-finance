@@ -1,5 +1,5 @@
 import { requirePageRole } from "@/lib/authz";
-import { listWallets, loadPayrollDraft, todayInJapan } from "@niho-finance/db";
+import { getPayrollEditDraft, listWallets, loadPayrollDraft, todayInJapan } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
 import {
   isYearMonth,
@@ -19,7 +19,8 @@ import { db } from "@/lib/data";
 import { walletLabel } from "@/lib/format";
 import { attemptPayroll } from "../../_lib/errors";
 import { coverageNotes, loadRunPreview } from "../../_lib/views";
-import { RunForm, type RunDraft, type RunEmployee } from "./run-form";
+import { RunForm, type RunEmployee } from "./run-form";
+import { toInput, type RunDraft } from "./run-draft";
 
 export const metadata: Metadata = { title: "支給の計算" };
 
@@ -68,7 +69,7 @@ export default async function NewPayrollRunPage({
     );
   }
 
-  const initialPreview = await attemptPayroll(() => loadRunPreview(prisma, draft.input));
+  const saved = await getPayrollEditDraft(prisma, payMonth);
   const wallets = (await listWallets(prisma)).filter((wallet) => wallet.isActive);
   const walletOptions = draft.wallets.map((wallet) => {
     const settings = wallets.find((candidate) => candidate.id === wallet.id);
@@ -114,6 +115,20 @@ export default async function NewPayrollRunPage({
     })),
   };
 
+  const restored: RunDraft = saved
+    ? {
+        ...saved.draft,
+        premiumTiming: draft.premiumTimingLocked
+          ? initialDraft.premiumTiming
+          : saved.draft.premiumTiming,
+        items: initialDraft.items.map(
+          (item) => saved.draft.items.find((row) => row.employeeId === item.employeeId) ?? item,
+        ),
+      }
+    : initialDraft;
+  const initialPreview = await attemptPayroll(() =>
+    loadRunPreview(prisma, toInput(draft.payMonth, restored)),
+  );
   return (
     <>
       {header}
@@ -129,7 +144,8 @@ export default async function NewPayrollRunPage({
           label: `${PREMIUM_TIMING_LABELS[timing]}（${yearMonthLabel(premiumMonthFor(draft.payMonth, timing))}分）`,
         }))}
         premiumTimingLocked={draft.premiumTimingLocked}
-        initialDraft={initialDraft}
+        initialDraft={restored}
+        savedRevision={saved?.revision ?? 0}
         initialPreview={initialPreview}
       />
     </>

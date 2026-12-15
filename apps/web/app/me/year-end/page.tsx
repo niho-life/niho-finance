@@ -13,6 +13,7 @@ export default async function OwnYearEndPage() {
   const data = user.employeeId
     ? await getOwnYearEndSubmission(await db(), user.employeeId, user.email)
     : null;
+  const readOnly = data?.status === "submitted" || data?.status === "accepted";
   return (
     <>
       <SelfServiceHeader
@@ -21,20 +22,18 @@ export default async function OwnYearEndPage() {
       />
       {!data ? (
         <p className="text-sm">年末調整の依頼はありません</p>
-      ) : data.status === "submitted" || data.status === "accepted" ? (
-        <p className="text-sm">
-          {data.status === "accepted" ? "経理 確認済み" : "提出済み · 経理の確認待ち"}
-        </p>
       ) : (
         <YearEndWizard
-          key={data.id}
+          key={`${data.id}:${data.status}`}
+          readOnly={readOnly}
+          accepted={data.status === "accepted"}
           id={data.id}
           year={data.year}
           revision={data.revision}
-          step={data.returnStep ?? data.step}
+          step={readOnly ? 0 : (data.returnStep ?? data.step)}
           returnStep={data.returnStep}
           reason={data.returnReason}
-          inherited={data.inherited}
+          inherited={!readOnly && data.inherited}
           askPrevious={data.askPrevious}
           initial={declarationDraftOf(data.declaration)}
           initialFiles={data.files}

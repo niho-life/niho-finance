@@ -72,13 +72,19 @@ export async function POST(request: Request): Promise<Response> {
         await attachEmailDocument(tx, body.emailOriginalId, result.document.id, by.actor);
       return result;
     });
-    if (!saved.duplicate && !body.mailAttachmentOnly) {
-      await scheduleAutomaticReading(saved.document.id, body.mime);
-    }
+    const reading =
+      !saved.duplicate &&
+      !body.mailAttachmentOnly &&
+      (await scheduleAutomaticReading(saved.document.id, body.mime));
     revalidatePath("/", "layout");
     const response: CompleteResponse = {
       documentId: saved.document.id,
       duplicate: saved.duplicate,
+      items: {
+        date: saved.document.txnDate,
+        amount: saved.document.amount?.toString() ?? null,
+        reading,
+      },
     };
     return Response.json(response, { headers: NO_STORE });
   });

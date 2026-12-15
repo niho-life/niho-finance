@@ -6,6 +6,7 @@ import {
   confirmYearEnd,
   createEmployee,
   getPrismaClient,
+  savePayrollEditDraft,
   markPayrollPaymentDone,
   postPayrollPayment,
   saveYearEndDeclaration,
@@ -375,4 +376,10 @@ export async function confirmYearEndAction(
       entryNo: record.settlementEntry?.no ?? null,
     }),
   );
+}
+
+export async function savePayrollEditDraftAction(month: string, input: unknown, revision: number) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attemptPayroll(() => savePayrollEditDraft(getPrismaClient(), month, input, revision));
 }

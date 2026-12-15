@@ -14,12 +14,7 @@ import {
 import { z } from "zod";
 import { loadBusinessOverviewFiling } from "./business-overview-filing";
 import { appendAuditLog, type Db } from "./audit";
-import {
-  completeCalendarItem,
-  markFilingDeadline,
-  reopenCalendarItem,
-  syncCalendarItems,
-} from "./calendar";
+import { markFilingDeadline, syncCalendarItems } from "./calendar";
 import { lockFiscalYears } from "./closing";
 import { loadConsumptionFiling } from "./consumption-filing";
 import { loadCorporateFiling } from "./corporate-filing";
@@ -179,8 +174,7 @@ export async function saveFilingWorkflow(
       const first = await tx.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { id: true } });
       if (!first) throw new SettingsError("会計期間が見つかりません");
       const item = await requiredDeadline(tx, first.id, change.key, options);
-      const write = change.checked ? completeCalendarItem : reopenCalendarItem;
-      await write(tx, item.id, options);
+      await markFilingDeadline(tx, item.id, change.checked, options);
       return;
     }
     await lockFiscalYears(tx, [yearId]);
@@ -257,10 +251,10 @@ export async function saveFilingWorkflow(
         const deadline = await requiredDeadline(tx, yearId, "annual.tax-return", options);
         if (change.checked) {
           next.paid = record;
-          await completeCalendarItem(tx, deadline.id, options);
+          await markFilingDeadline(tx, deadline.id, true, options);
         } else {
           delete next.paid;
-          await reopenCalendarItem(tx, deadline.id, options);
+          await markFilingDeadline(tx, deadline.id, false, options);
         }
         break;
       }

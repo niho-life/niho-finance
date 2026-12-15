@@ -40,6 +40,7 @@ import {
   InvoiceIssueButton,
   InvoiceMailOperation,
   InvoiceMarkSentOperation,
+  UndoManualSendingButton,
   type InvoiceOperationsModel,
 } from "../_components/invoice-operations";
 import {
@@ -366,7 +367,21 @@ export default async function InvoiceDetailPage({
     byteSize: document.byteSize,
   }));
   const remind =
-    detail.status === "sent" && detail.overdue && detail.balance !== null && detail.balance > 0n;
+    (detail.status === "sent" || detail.status === "issued") &&
+    detail.overdue &&
+    detail.balance !== null &&
+    detail.balance > 0n;
+  const referenceMail = [...history]
+    .reverse()
+    .find(
+      ({ action, after }) =>
+        action === "invoice.send" &&
+        after &&
+        typeof after === "object" &&
+        !Array.isArray(after) &&
+        typeof after.mailSubject === "string" &&
+        after.mailSubject.includes("お支払いのご確認"),
+    );
   const unresolved =
     detail.mailAttemptStatus === "processing" || detail.mailAttemptStatus === "uncertain";
   const scheduled = schedule?.status === "pending" || schedule?.status === "processing";
@@ -438,8 +453,7 @@ export default async function InvoiceDetailPage({
   const convert = detail.actions.convertTo.includes("invoice");
   const receiptPrimary = Boolean(receiptModel?.canIssue);
   const emailPrimary = Boolean(
-    operations.mailAttempt ||
-    (operations.mail && (remind || !detail.sentAt) && !convert && !receiptPrimary),
+    operations.mailAttempt || (operations.mail && (remind || !detail.sentAt) && !receiptPrimary),
   );
   const payPrimary = Boolean(paymentModel && !emailPrimary && !receiptPrimary);
   const conversion = (type: (typeof detail.actions.convertTo)[number], primary = false) => (
@@ -513,6 +527,9 @@ export default async function InvoiceDetailPage({
                 ) : null}
                 {!emailPrimary ? <InvoiceMailOperation model={operations} /> : null}
                 <InvoiceMarkSentOperation model={operations} />
+                {detail.sentAt && !detail.sentTo && !detail.mailAttemptStatus && !scheduled ? (
+                  <UndoManualSendingButton id={id} />
+                ) : null}
                 {detail.actions.convertTo
                   .filter(
                     (type) =>
@@ -562,6 +579,15 @@ export default async function InvoiceDetailPage({
               </p>
             ) : null}
           </div>
+          {remind ? (
+            <p className="basis-full text-sm text-muted">
+              {referenceMail ? `前回の催促 ${formatDateTime(referenceMail.at)} · ` : ""}
+              未処理の入金の候補 {paymentModel?.candidates.length ?? 0} 件
+            </p>
+          ) : null}
+          {operations.mail && (remind || !detail.sentAt) ? (
+            <InvoiceMailOperation model={operations} />
+          ) : null}
         </section>
       ) : null}
       <RelatedDocuments detail={detail} list={listQuery} />

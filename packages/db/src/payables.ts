@@ -15,7 +15,6 @@ import {
  * document's row → the statement line's row → the journal entry → the fiscal year's row.
  */
 import {
-  addDays,
   buildPayableEntry,
   buildPayablePaymentEntry,
   CORPORATE_SEGMENT_CODE,
@@ -473,6 +472,8 @@ export interface PayableForPayment {
   fee: Money;
   remainingAfter: Money;
   overdue: boolean;
+  withheld: Money;
+  net: Money;
   /** The line names the partner: listed first. */
   samePartner: boolean;
 }
@@ -1022,17 +1023,9 @@ export async function listRecordedPayables(
     );
 }
 
-/** Open payables due by today + 7 days, including overdue ones. */
-export async function listDuePayables(
-  db: Db,
-  today: CalendarDate,
-  days = PAYABLE_DUE_SOON_DAYS,
-): Promise<PayableListRow[]> {
-  const rows = await loadPayables(
-    db,
-    { ...IN_FORCE, payableDueDate: { lte: toDbDate(addDays(today, days)) } },
-    today,
-  );
+/** Open payables across all periods for the action center. */
+export async function listOpenPayables(db: Db, today: CalendarDate): Promise<PayableListRow[]> {
+  const rows = await loadPayables(db, IN_FORCE, today);
   return rows.filter((row) => isOpenPayableState(row.state)).map(toListRow);
 }
 
@@ -1839,9 +1832,21 @@ export async function loadPayableCandidates(
       payable.invoiceDate <= line.txnDate &&
       payable.remaining >= amount - PAYABLE_FEE_LIMIT,
   );
-  const payables = open
-    .map((payable): PayableForPayment & { closeness: Money } => {
-      const split = splitPayablePayment(amount, payable.remaining);
+  const candidates = await Promise.all(
+    open.map(async (payable): Promise<(PayableForPayment & { closeness: Money }) | null> => {
+      const preview = await payableFeePreview(
+        db,
+        payable.registration.id,
+        payable.amount,
+        payable.remaining,
+        line.txnDate,
+      );
+      if (preview?.kind === "unknown") return null;
+      const withheld = preview?.withheld ?? 0n;
+      const net = payable.remaining - withheld;
+      if (withheld > 0n && amount < net) return null;
+      const split = splitPayablePayment(amount + withheld, payable.remaining);
+      if (split.problem) return null;
       return {
         documentId: payable.documentId,
         partnerName: payable.partnerName,
@@ -1858,9 +1863,14 @@ export async function loadPayableCandidates(
           name: payable.partnerName,
           nameKana: payable.partnerKana,
         }),
-        closeness: closeness(amount, payable.remaining),
+        withheld,
+        net,
+        closeness: closeness(amount, net),
       };
-    })
+    }),
+  );
+  const payables = candidates
+    .filter((row) => row !== null)
     .sort((a, b) => {
       if (a.samePartner !== b.samePartner) return a.samePartner ? -1 : 1;
       if (a.closeness !== b.closeness) return a.closeness < b.closeness ? -1 : 1;
