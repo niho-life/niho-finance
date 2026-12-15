@@ -60,7 +60,7 @@ export function buildBudgetComparison(
   period: ReportPeriod,
   budget: readonly FrozenBudgetLine[],
 ) {
-  const monthly = buildMonthlyTrend(source, period);
+  const monthly = buildMonthlyTrend(source, { ...period, preset: "custom" });
   const accountActuals = new Map(
     monthly.rows.filter((row) => row.accountId).map((row) => [row.accountId, row.value]),
   );
