@@ -110,6 +110,12 @@ export async function PayrollHistory({
       </Section>
 
       <Section id="payments" title="納付の予定">
+        <Link
+          className="self-start text-sm font-semibold underline underline-offset-4"
+          href="/payroll/withholding"
+        >
+          源泉所得税の納付書
+        </Link>
         <ScheduleTable
           rows={schedule.map((row) => toScheduleRowView(row, formatDateTime))}
           wallets={wallets
