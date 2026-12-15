@@ -223,9 +223,7 @@ export function PayPayableButton({ model }: { model: PaySheetModel }) {
           <fieldset className="flex flex-col gap-1">
             <legend className="mb-1 text-[12px] font-bold text-muted">支払のもと</legend>
             {model.candidates.length === 0 ? (
-              <p className="text-[13px] text-muted">
-                充てられる未処理の出金の明細はありません。手入力で登録します
-              </p>
+              <p className="text-[13px] text-muted">未処理の出金明細がありません</p>
             ) : null}
             <ul className="flex flex-col">
               {model.candidates.map((candidate) => (
@@ -334,7 +332,7 @@ export function PayPayableButton({ model }: { model: PaySheetModel }) {
             htmlFor={`${id}-amount`}
             required
             error={fieldError("amount")}
-            help="残りを超えた分は 1,100 円まで振込手数料にします"
+            help="超過額 1,100 円まで"
           >
             <MoneyInput
               id={`${id}-amount`}

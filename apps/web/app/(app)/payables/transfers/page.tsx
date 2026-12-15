@@ -43,7 +43,7 @@ export default async function PayrollTransferPage({
           </ul>
         </TransferSelection>
       ) : (
-        <p className="text-sm text-muted">振込できる支給はありません。</p>
+        <p className="text-sm text-muted">振込できる支給はありません</p>
       )}
     </>
   );

@@ -389,7 +389,6 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
           htmlFor={field("account")}
           required
           error={fieldError("accountId")}
-          help="費用か資産の科目です（外注費が既定）"
         >
           <Select
             id={field("account")}
@@ -443,7 +442,7 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
             htmlFor={field("invoice-date")}
             required
             error={fieldError("invoiceDate")}
-            help={invoiceDateHelp ?? "この日付で計上します（費用 / 未払金）"}
+            help={invoiceDateHelp}
           >
             <Input
               id={field("invoice-date")}
@@ -504,12 +503,7 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
               ))}
             </Select>
           </FormField>
-          <FormField
-            label="支払元の予定"
-            htmlFor={field("wallet")}
-            error={fieldError("walletId")}
-            help="資金繰りの見通しのための予定です。あとで変えられます"
-          >
+          <FormField label="支払元の予定" htmlFor={field("wallet")} error={fieldError("walletId")}>
             <Select
               id={field("wallet")}
               value={draft.walletId}
@@ -545,11 +539,6 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
 
         <fieldset className="flex flex-col gap-3 rounded-card border border-border px-4 py-4">
           <legend className="px-1 text-[12px] font-bold text-muted">支払条件</legend>
-          <p className="text-[13px] text-muted">
-            {partner
-              ? `${partner.name} の締め日・何か月後・支払日です。入れると支払期日の既定になります`
-              : "取引先を選ぶと、その取引先の支払条件を出します"}
-          </p>
           <div className="grid grid-cols-3 gap-3">
             <FormField label="締め日" htmlFor={field("closing")} error={fieldError("closingDay")}>
               <Select

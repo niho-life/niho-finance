@@ -95,7 +95,7 @@ export function InvoiceIssueReview({
             label="宛先"
             htmlFor={`${id}-to`}
             error={error?.fieldErrors.to}
-            help="複数のアドレスはカンマか空白で区切ります（最大5件）"
+            help="カンマ・空白区切り"
           >
             <Input
               id={`${id}-to`}
@@ -126,7 +126,7 @@ export function InvoiceIssueReview({
               onChange={(event) => setText(event.target.value)}
             />
           </FormField>
-          <p className="text-xs text-muted">発行したPDFをメールに添付します。</p>
+          <p className="text-xs text-muted">添付 · 発行した PDF</p>
           {errors.length ? (
             <p role="alert" className="text-sm text-danger">
               {errors.join(" / ")}

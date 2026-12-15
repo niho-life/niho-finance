@@ -69,7 +69,7 @@ function Renewal({ row, today, documents }: { row: Contract; today: string; docu
             </>
           ) : null}
           <span className="text-muted">
-            更新しないときは {formatDate(row.noticeDates.noticeBy)} までに予告します。
+            更新しない場合の予告期限 {formatDate(row.noticeDates.noticeBy)}
           </span>
         </p>
       ) : null}
@@ -215,9 +215,6 @@ function Details({ row, today, documents }: { row: Contract; today: string; docu
                 operation="subject"
                 label="対象の確認を保存"
               >
-                <p className="text-sm text-muted">
-                  従業員を使わない個人、または代表者以外の役員がいなく、従業員を使わない法人が対象です。
-                </p>
                 <Choice
                   name="subject"
                   label="フリーランス法の対象"
@@ -364,9 +361,7 @@ function Payments({
             </tfoot>
           </table>
         </div>
-      ) : (
-        <p className="text-sm text-muted">受領を記録すると支払予定が作られます。</p>
-      )}
+      ) : null}
       {row.cancelledAt || (row.compensationKind === "monthly" && awaiting.length === 0) ? null : (
         <details>
           <summary className="cursor-pointer text-sm font-semibold">受領を記録</summary>

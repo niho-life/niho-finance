@@ -140,7 +140,7 @@ export function InvoiceForm({
   const editorNote = revisionSource
     ? revisionUnavailable
       ? `元の見積書 ${revisionSource.number} は無効です。この修正版は発行できません。`
-      : `見積書 ${revisionSource.number} の修正版です。元の見積書は修正版の発行まで有効です。`
+      : `修正版 · 元の見積書 ${revisionSource.number}`
     : sourceNote;
   const dueLabel = INVOICE_DUE_DATE_LABELS[docType];
 
@@ -225,7 +225,7 @@ export function InvoiceForm({
 
   // The amounts as the server computes them: lines with a quantity and a unit price.
   const issueDate = isCalendarDate(draft.issueDate) ? draft.issueDate : null;
-  const { parsed, totals, ruleProblems, incomplete } = draftLineTotals(draft.lines, {
+  const { parsed, totals, ruleProblems } = draftLineTotals(draft.lines, {
     pricesIncludeTax: draft.pricesIncludeTax,
     date: issueDate,
     taxRules: options.taxRules,
@@ -481,7 +481,6 @@ export function InvoiceForm({
               htmlFor={field("partner")}
               required
               error={fieldError("partnerId")}
-              help="名前で探します。候補にない場合は、その場で顧客として追加できます。"
             >
               <InvoiceRecipientPicker
                 id={field("partner")}
@@ -551,7 +550,6 @@ export function InvoiceForm({
               htmlFor={field("issue-date")}
               required
               error={fieldError("issueDate")}
-              help={issueDateHelp}
             >
               <Input
                 id={field("issue-date")}
@@ -582,7 +580,6 @@ export function InvoiceForm({
                 label="お支払方法（書類に記載）"
                 htmlFor={field("payment-method")}
                 error={fieldError("paymentMethod")}
-                help="支払いを実行する設定ではありません。"
               >
                 <Select
                   id={field("payment-method")}
@@ -614,6 +611,11 @@ export function InvoiceForm({
             </FormField>
           </section>
 
+          {issueDateHelp ? (
+            <p role="status" className="text-[13px] text-warn">
+              {issueDateHelp}
+            </p>
+          ) : null}
           <InvoiceLinesEditor
             idPrefix={id}
             lines={draft.lines}
@@ -646,7 +648,7 @@ export function InvoiceForm({
             label="備考"
             htmlFor={field("note")}
             error={fieldError("note")}
-            help="書類に印字します（1,000 字まで）"
+            help="1,000 字まで"
           >
             <Textarea
               id={field("note")}
@@ -660,7 +662,6 @@ export function InvoiceForm({
             label="社内メモ"
             htmlFor={field("internal-memo")}
             error={fieldError("internalMemo")}
-            help="社内での確認用です。PDF・メール・顧客向け画面には表示しません。"
           >
             <Textarea
               id={field("internal-memo")}
@@ -719,7 +720,6 @@ export function InvoiceForm({
             totals={totals}
             pricesIncludeTax={draft.pricesIncludeTax}
             hasDate={issueDate !== null}
-            incomplete={incomplete}
             noDateText="発行日を入れると集計します"
             compact
           />

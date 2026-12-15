@@ -156,7 +156,7 @@ function PaySheet({
           htmlFor={`${id}-paid-on`}
           required
           error={fieldError("paidOn")}
-          help={dateProblem ?? (candidate ? "明細の日付です" : null)}
+          help={dateProblem}
         >
           <Input
             id={`${id}-paid-on`}
@@ -234,9 +234,7 @@ function PaySheet({
         {shownCandidates.length > 0 ? (
           <fieldset className="flex flex-col gap-1">
             <legend className="mb-1 text-[12px] font-bold text-muted">明細から選ぶ</legend>
-            <p className="text-[12px] text-muted">
-              未処理の出金で、金額が合計と同じ明細です。選ぶと支払日は明細の日付になります
-            </p>
+            <p className="text-[12px] text-muted">合計額と一致する出金明細</p>
             <ul className="flex flex-col">
               {shownCandidates.map((item) => (
                 <li key={item.id} className="border-b border-border">
@@ -283,9 +281,7 @@ function PaySheet({
           </fieldset>
         ) : null}
 
-        <p className="text-[12px] text-muted">
-          支払を記録すると本人に知らせます。支払済みの申請の詳細から精算書を保存できます。
-        </p>
+        <p className="text-[12px] text-muted">支払を記録 · 本人に通知</p>
       </div>
     </Sheet>
   );

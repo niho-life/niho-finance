@@ -127,7 +127,7 @@ function Bands({ detail, blockedEdit }: { detail: InvoiceDetail; blockedEdit: bo
     const discarded = detail.issuedAt === null;
     bands.push(
       <Band key="void">
-        {discarded ? "破棄した下書きです" : `無効（理由: ${detail.voidReason ?? "—"}）。`}
+        {discarded ? "破棄した下書きです" : `無効 · 理由 ${detail.voidReason ?? "—"}`}
         {!discarded && detail.journalEntry?.reversal ? (
           <>
             反対仕訳 <EntryLink entry={detail.journalEntry.reversal} />
@@ -471,7 +471,7 @@ export default async function InvoiceDetailPage({
           </p>
           {detail.docType === "invoice" ? (
             <p className="mb-2 text-sm text-muted">
-              {formatDate(detail.issueDate)} 付で売掛金と売上を計上します。
+              計上日 {formatDate(detail.issueDate)} · 売掛金 / 売上
             </p>
           ) : null}
           <iframe

@@ -3,7 +3,6 @@
 import { useState } from "react";
 import type { CreatedInvoicePartner } from "../actions";
 import { createInvoicePartnerAction } from "../actions";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import type { InvoiceFormOptions } from "@niho-finance/db";
 
@@ -46,6 +45,7 @@ export function InvoiceRecipientPicker({
     (partner) => partner.name.trim().normalize("NFKC").toLocaleLowerCase("ja") === normalizedQuery,
   );
   const canCreate = normalizedQuery.length > 0 && !hasExactName;
+  const optionCount = matches.length + Number(canCreate);
   const listId = `${id}-options`;
 
   function choose(partner: Recipient) {
@@ -72,17 +72,17 @@ export function InvoiceRecipientPicker({
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "ArrowDown" && open && matches.length > 0) {
+    if (event.key === "ArrowDown" && open && optionCount > 0) {
       event.preventDefault();
-      setActiveIndex((index) => (index + 1) % matches.length);
-    } else if (event.key === "ArrowUp" && open && matches.length > 0) {
+      setActiveIndex((index) => (index + 1) % optionCount);
+    } else if (event.key === "ArrowUp" && open && optionCount > 0) {
       event.preventDefault();
-      setActiveIndex((index) => (index + matches.length - 1) % matches.length);
+      setActiveIndex((index) => (index + optionCount - 1) % optionCount);
     } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
       const active = matches[activeIndex];
       if (open && active?.isActive) choose(active);
-      else if (open && canCreate) void create();
+      else if (open && canCreate && activeIndex === matches.length) void create();
       else setOpen(true);
     } else if (event.key === "Escape") {
       setOpen(false);
@@ -104,7 +104,7 @@ export function InvoiceRecipientPicker({
         aria-expanded={open}
         aria-controls={listId}
         aria-activedescendant={
-          open && matches[activeIndex] ? `${listId}-${activeIndex}` : undefined
+          open && activeIndex < optionCount ? `${listId}-${activeIndex}` : undefined
         }
         aria-invalid={invalid || undefined}
         autoComplete="off"
@@ -140,24 +140,24 @@ export function InvoiceRecipientPicker({
                 {!partner.isActive ? <span className="ml-2 text-[12px]">無効</span> : null}
               </li>
             ))}
+            {canCreate ? (
+              <li
+                id={`${listId}-${matches.length}`}
+                role="option"
+                aria-selected={false}
+                aria-disabled={creating}
+                className={`cursor-pointer rounded-md px-2.5 py-2 text-[14px] font-bold hover:bg-surface-2 ${activeIndex === matches.length ? "bg-surface-2" : ""}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void create()}
+              >
+                {creating ? "追加中…" : `「${query.trim()}」を顧客に追加`}
+              </li>
+            ) : null}
           </ul>
-          {matches.length === 0 && !canCreate ? (
-            <p className="px-2.5 py-2 text-[12px] text-muted">
-              同名の取引先は無効です。設定 › 取引先 で有効にしてください。
+          {normalizedQuery && matches.length === 0 && !canCreate ? (
+            <p role="status" className="px-2.5 py-2 text-[12px] text-muted">
+              同名の取引先は無効
             </p>
-          ) : null}
-          {canCreate ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="mt-1 w-full justify-start"
-              disabled={creating}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void create()}
-            >
-              {creating ? "追加中…" : `＋ ${query.trim()} を顧客として追加`}
-            </Button>
           ) : null}
           {createError ? (
             <p role="alert" className="px-2.5 py-2 text-[12px] font-bold text-danger">

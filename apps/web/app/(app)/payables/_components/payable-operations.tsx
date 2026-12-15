@@ -115,12 +115,7 @@ export function ChangeScheduleButton({
               onChange={(event) => setDraft({ ...draft, dueDate: event.currentTarget.value })}
             />
           </FormField>
-          <FormField
-            label="支払元の予定"
-            htmlFor={`${id}-wallet`}
-            error={fieldError("walletId")}
-            help="資金繰りの見通しのための予定です。仕訳には使いません"
-          >
+          <FormField label="支払元の予定" htmlFor={`${id}-wallet`} error={fieldError("walletId")}>
             <Select
               id={`${id}-wallet`}
               value={draft.walletId}

@@ -290,12 +290,7 @@ function TransferSheet({
             ))}
           </Select>
         </FormField>
-        <FormField
-          label="振込指定日"
-          htmlFor={`${id}-date`}
-          help="選んだ行で一番早い期日を初期値にしています"
-          required
-        >
+        <FormField label="振込指定日" htmlFor={`${id}-date`} required>
           <Input
             type="date"
             id={`${id}-date`}
@@ -304,7 +299,7 @@ function TransferSheet({
             required
           />
         </FormField>
-        {late ? <p className="text-sm text-warn">{late} 件は期日を過ぎます。</p> : null}
+        {late ? <p className="text-sm text-warn">期日超過 {late} 件</p> : null}
         {walletId && needsSender ? (
           <fieldset className="grid gap-3 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-bold">振込元の口座情報</legend>
@@ -344,18 +339,12 @@ function TransferSheet({
         ) : null}
         {visibleRepeat ? (
           <Checkbox
-            label={
-              already
-                ? `${already} 件は作成済みです。選択した行のファイルを作り直す`
-                : "ファイルを作り直す"
-            }
+            label={already ? `作成済み ${already} 件を含めて作り直す` : "ファイルを作り直す"}
             checked={repeat}
             onChange={(event) => setRepeat(event.currentTarget.checked)}
           />
         ) : null}
-        <p className="text-sm text-muted">
-          ファイルは銀行に取り込めます。支払の記録は出金の明細と照合して行います。
-        </p>
+
         {message ? (
           <p role="alert" className="text-sm text-danger">
             {message}

@@ -72,11 +72,7 @@ export function FeeWithholdingFields({
       {kind ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField
-              label="対象額（円）"
-              htmlFor={`${id}-base`}
-              help="消費税が分けて書かれている場合は税抜の報酬額を入力します"
-            >
+            <FormField label="対象額（円）" htmlFor={`${id}-base`} help="消費税別記 · 税抜">
               <Input
                 id={`${id}-base`}
                 inputMode="numeric"
@@ -139,11 +135,6 @@ export function FeeWithholdingFields({
               ))}
             </dl>
           ) : null}
-          <p className="text-xs text-muted">
-            {kind === "judicial_scrivener"
-              ? "1 回 1 万円を控除した対象額に 10.21% を掛けます。"
-              : "1 回 100 万円までは 10.21%、超える部分は 20.42% です。"}
-          </p>
           <Button
             type="button"
             size="sm"
@@ -155,9 +146,7 @@ export function FeeWithholdingFields({
           </Button>
         </>
       ) : null}
-      {value.kind === "unknown" ? (
-        <p className="text-sm text-muted">登録後、要対応から報酬の種類を確かめられます。</p>
-      ) : null}
+      {value.kind === "unknown" ? <p className="text-sm text-muted">報酬の種類 未確認</p> : null}
       {(kind && value.useInvoice) || (value.kind === "none" && defaultKind) ? (
         <FormField label="理由" htmlFor={`${id}-reason`} required>
           <Input
