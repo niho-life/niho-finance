@@ -22,6 +22,7 @@
     "db:down": "docker compose down",
     "db:generate": "npm -C packages/db run generate --",
     "db:migrate": "npm -C packages/db run migrate:deploy --",
+    "db:check-schema": "npm -C packages/db run check:schema",
     "db:migrate:dev": "npm -C packages/db run migrate:dev --",
     "db:seed": "npm -C packages/db run seed --",
     "db:reset": "npm -C packages/db run migrate:reset --",
