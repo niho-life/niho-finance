@@ -23,6 +23,7 @@ describe.skipIf(!hasTestDatabase)("初めて従業員を雇った場合の届出
           basePay: "200000",
           commuteAllowance: "0",
           socialInsured: false,
+          employmentInsured: false,
           taxColumn: "kou",
           dependents: 0,
           residentTax: "0",
