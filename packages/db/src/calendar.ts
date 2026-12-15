@@ -1,4 +1,5 @@
 import { FILING_DEADLINE_KEY, FILING_PREPARATION } from "@niho-finance/reports";
+import { withholdingSlipValueFromRuleKey } from "./withholding-slip";
 import {
   addDays,
   compareDates,
@@ -628,6 +629,7 @@ export interface CalendarListItem {
   managedBy: "calendar" | "payroll" | "company" | "labor_notice";
   filing?: "interim" | "annual";
   laborNoticeHref?: string;
+  withholdingPeriod?: string;
 }
 
 /** The deadlines of one fiscal year (`fiscalYear` is `null` for items outside every year). */
@@ -659,7 +661,9 @@ export function laborNoticeCalendarHref(ruleKey: string | null): string | null {
 
 function toListItem(row: CalendarItem): CalendarListItem {
   const laborNoticeHref = laborNoticeCalendarHref(row.ruleKey);
+  const withholdingPeriod = withholdingSlipValueFromRuleKey(row.ruleKey);
   return {
+    ...(withholdingPeriod ? { withholdingPeriod } : {}),
     id: row.id,
     kind: row.kind,
     title: row.title,

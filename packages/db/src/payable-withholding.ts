@@ -153,7 +153,7 @@ export async function recordFeeWithholding(
   actor: string,
 ) {
   const kind = feeKind(plan.kind);
-  if (!kind || payment.amount <= 0n) return;
+  if (!kind) return;
   const count = await feePayeeHeadcount(tx, payment.paidOn);
   const deadline = feeWithholdingDeadline(payment.paidOn, kind, plan.specialDue, count);
   const id = deadline.ruleKey;
@@ -166,7 +166,8 @@ export async function recordFeeWithholding(
       dueDate: toDbDate(deadline.dueDate),
       title: deadline.title,
     },
-    update: { completedAt: null, completedBy: null, lastNotifiedOn: null },
+    update:
+      payment.amount > 0n ? { completedAt: null, completedBy: null, lastNotifiedOn: null } : {},
   });
   await tx.feeWithholdingPayment.create({
     data: {
