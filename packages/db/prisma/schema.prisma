@@ -1363,6 +1363,7 @@ model FixedAsset {
   name                      String
   accountId                 String             @map("account_id")
   acquisitionDate           DateTime           @map("acquisition_date") @db.Date
+  inServiceDate             DateTime?          @map("in_service_date") @db.Date
   cost                      BigInt
   method                    DepreciationMethod
   usefulLifeYears           Int?               @map("useful_life_years")

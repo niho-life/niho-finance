@@ -1,6 +1,11 @@
 "use client";
 
-import type { EntryCandidates, ExpenseFormOptions, ExpenseWaitDraft } from "@niho-finance/db";
+import type {
+  EntryCandidates,
+  ExpenseFormOptions,
+  ExpenseWaitDraft,
+  loadExpenseAssetLimits,
+} from "@niho-finance/db";
 import {
   DOCUMENT_KIND_LABELS,
   extensionForMime,
@@ -101,6 +106,7 @@ export function ExpenseRecordFlow({
   waitDraft,
   returnNext,
   initialPayment = null,
+  assetLimits,
 }: {
   options: ExpenseFormOptions;
   candidates: EntryCandidates;
@@ -111,6 +117,7 @@ export function ExpenseRecordFlow({
   waitDraft?: ExpenseWaitDraft | null;
   returnNext?: string;
   initialPayment?: Method | null;
+  assetLimits: Readonly<Awaited<ReturnType<typeof loadExpenseAssetLimits>>>;
 }) {
   const [evidence, setEvidence] = useState<ExpenseEvidenceSelection | null>(sourceEvidence ?? null);
   const [formInitial, setFormInitial] = useState(initial);
@@ -336,6 +343,8 @@ export function ExpenseRecordFlow({
                   key={`${method}:${method === "cash" ? cashWalletId : ownerWalletId}`}
                   type="expense"
                   options={options.entry}
+                  assetLimits={assetLimits}
+                  initialAssetDecision={waitDraft?.form.assetDecision}
                   candidates={candidates}
                   today={today}
                   initial={flowInitial}
@@ -362,6 +371,8 @@ export function ExpenseRecordFlow({
                   key={`company:${companyWalletId}`}
                   type="expense"
                   options={options.entry}
+                  assetLimits={assetLimits}
+                  initialAssetDecision={waitDraft?.form.assetDecision}
                   candidates={candidates}
                   today={today}
                   initial={flowInitial}
@@ -380,6 +391,8 @@ export function ExpenseRecordFlow({
                 key="unpaid"
                 type="expense"
                 options={options.entry}
+                assetLimits={assetLimits}
+                initialAssetDecision={waitDraft?.form.assetDecision}
                 candidates={candidates}
                 today={today}
                 initial={flowInitial}
