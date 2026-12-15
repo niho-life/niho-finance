@@ -8,6 +8,7 @@ import {
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { listServiceContractActions, serviceContractCalendarHref } from "./service-contracts";
+import { LABOR_INSURANCE_FILING_PATH, LABOR_INSURANCE_FILING_PREFIX } from "./labor-insurance";
 import { DEADLINE_WINDOW_DAYS, feeCalendarVisible, isPayrollCalendarItem } from "./calendar";
 import { loadCommentActions } from "./comments";
 import type { UserRole } from "./prisma";
@@ -311,8 +312,15 @@ export async function loadActionCenter(
     db.calendarItem.findMany({
       where: {
         completedAt: null,
-        ...feeCalendarVisible,
-        dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) },
+        AND: [
+          feeCalendarVisible,
+          {
+            OR: [
+              { dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) } },
+              { ruleKey: { startsWith: LABOR_INSURANCE_FILING_PREFIX } },
+            ],
+          },
+        ],
       },
       select: {
         id: true,
@@ -802,6 +810,7 @@ export async function loadActionCenter(
     const contractHref = serviceContractCalendarHref(item.ruleKey);
     if (contractHref && actionableContracts.has(contractHref.split("#")[0]!)) continue;
     const dueDate = fromDbDate(item.dueDate);
+    const labor = item.ruleKey?.startsWith(LABOR_INSURANCE_FILING_PREFIX);
     const payroll = isPayrollCalendarItem(item);
     items.push({
       key: `deadline:${item.id}`,
@@ -812,9 +821,15 @@ export async function loadActionCenter(
       title: item.title,
       detail: item.note,
       status: "未完了",
-      label: payroll ? "給与を開く" : contractHref ? "契約を開く" : "完了にする",
-      ...(payroll || contractHref
-        ? { href: contractHref ?? "/payroll" }
+      label: labor
+        ? "届出を開く"
+        : payroll
+          ? "給与を開く"
+          : contractHref
+            ? "契約を開く"
+            : "完了にする",
+      ...(labor || payroll || contractHref
+        ? { href: labor ? LABOR_INSURANCE_FILING_PATH : (contractHref ?? "/payroll") }
         : { calendarId: item.id, href: "/closing?tab=deadlines" }),
     });
   }

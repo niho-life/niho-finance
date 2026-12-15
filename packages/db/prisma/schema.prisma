@@ -288,45 +288,48 @@ enum UserRole {
 
 /// The company (one row). Real identifiers live only in the database, never in the repository.
 model Company {
-  id                        String    @id
-  name                      String
-  nameKana                  String?   @map("name_kana")
+  id                          String    @id
+  name                        String
+  nameKana                    String?   @map("name_kana")
   /// 法人番号 (13 digits)
-  corporateNumber           String?   @map("corporate_number")
+  corporateNumber             String?   @map("corporate_number")
   /// T + 13 digits, once registered
-  invoiceRegistrationNumber String?   @map("invoice_registration_number")
+  invoiceRegistrationNumber   String?   @map("invoice_registration_number")
   /// 登録日 of the qualified invoice issuer registration
-  invoiceRegisteredOn       DateTime? @map("invoice_registered_on") @db.Date
-  address                   String?
-  representative            String?
+  invoiceRegisteredOn         DateTime? @map("invoice_registered_on") @db.Date
+  address                     String?
+  representative              String?
   /// 設立日: the first fiscal year starts on this date
-  foundedOn                 DateTime  @map("founded_on") @db.Date
+  foundedOn                   DateTime  @map("founded_on") @db.Date
   /// First month of the fiscal year (決算月 + 1, e.g. 4 for a March close)
-  fiscalYearStartMonth      Int       @map("fiscal_year_start_month")
+  fiscalYearStartMonth        Int       @map("fiscal_year_start_month")
   /// Bank account printed on invoices (v2)
-  bankAccountForInvoice     Json?     @map("bank_account_for_invoice")
+  bankAccountForInvoice       Json?     @map("bank_account_for_invoice")
   /// Optional line below the issuer's address on invoices, quotes and delivery notes.
-  invoiceBuildingName       String?   @map("invoice_building_name")
+  invoiceBuildingName         String?   @map("invoice_building_name")
   /// Normalized PNG data URI for the seal on billing documents.
-  invoiceSealImage          String?   @map("invoice_seal_image")
+  invoiceSealImage            String?   @map("invoice_seal_image")
   /// Setup wizard: the 口座 step was postponed (「あとで」). Wallets can be added in the settings.
-  setupWalletsSkippedAt     DateTime? @map("setup_wallets_skipped_at") @db.Timestamptz(6)
+  setupWalletsSkippedAt       DateTime? @map("setup_wallets_skipped_at") @db.Timestamptz(6)
   /// Setup wizard: the 開始仕訳 step was postponed (「あとで」).
-  setupOpeningSkippedAt     DateTime? @map("setup_opening_skipped_at") @db.Timestamptz(6)
+  setupOpeningSkippedAt       DateTime? @map("setup_opening_skipped_at") @db.Timestamptz(6)
   /// 証憑の規程 (電子取引データの事務処理規程): 施行日. Set = the policy is in force.
-  recordsPolicyEffectiveOn  DateTime? @map("records_policy_effective_on") @db.Date
+  recordsPolicyEffectiveOn    DateTime? @map("records_policy_effective_on") @db.Date
   /// 証憑の規程: 管理責任者
-  recordsPolicyManager      String?   @map("records_policy_manager")
+  recordsPolicyManager        String?   @map("records_policy_manager")
   /// 証憑の規程: 処理責任者
-  recordsPolicyOperator     String?   @map("records_policy_operator")
+  recordsPolicyOperator       String?   @map("records_policy_operator")
   /// 証憑の規程: version of the text that was put in force (POLICY_VERSION of the app)
-  recordsPolicyVersion      String?   @map("records_policy_version")
+  recordsPolicyVersion        String?   @map("records_policy_version")
   /// 償却資産申告の申告先 (本店所在地の市町村)
-  propertyTaxMunicipality   String?   @map("property_tax_municipality")
+  propertyTaxMunicipality     String?   @map("property_tax_municipality")
+  laborInsuranceNumber        String?   @map("labor_insurance_number")
+  employmentOfficeNumber      String?   @map("employment_office_number")
+  workersCompensationIndustry String?   @map("workers_compensation_industry")
   /// First-month guide (10 §3.1): manually checked steps and when it was shown again
-  setupGuide                Json?     @map("setup_guide")
-  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                 DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  setupGuide                  Json?     @map("setup_guide")
+  createdAt                   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   fiscalYears FiscalYear[]
   cashPlan    CashPlan?
@@ -724,7 +727,7 @@ model PaymentRequest {
   id                  String              @id
   claimantId          String              @map("claimant_id")
   approverId          String?             @map("approver_id")
-  approvalSkipped Boolean @default(false) @map("approval_skipped")
+  approvalSkipped     Boolean             @default(false) @map("approval_skipped")
   partnerId           String?             @map("partner_id")
   segmentId           String?             @map("segment_id")
   accountId           String?             @map("account_id")
@@ -2655,20 +2658,20 @@ enum ExpenseReportStatus {
 }
 
 model ExpenseReport {
-  id         String              @id
-  claimantId String              @map("claimant_id")
-  approverId String?             @map("approver_id")
-  approvalSkipped Boolean @default(false) @map("approval_skipped")
-  segmentId  String?             @map("segment_id")
-  title      String
-  comment    String?
-  lines      Json
-  history    Json
-  status     ExpenseReportStatus @default(draft)
-  revision   Int                 @default(0)
-  createdBy  String              @map("created_by")
-  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id              String              @id
+  claimantId      String              @map("claimant_id")
+  approverId      String?             @map("approver_id")
+  approvalSkipped Boolean             @default(false) @map("approval_skipped")
+  segmentId       String?             @map("segment_id")
+  title           String
+  comment         String?
+  lines           Json
+  history         Json
+  status          ExpenseReportStatus @default(draft)
+  revision        Int                 @default(0)
+  createdBy       String              @map("created_by")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   claimant User           @relation("ExpenseReportClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
   approver User?          @relation("ExpenseReportApprover", fields: [approverId], references: [id], onDelete: Restrict)
