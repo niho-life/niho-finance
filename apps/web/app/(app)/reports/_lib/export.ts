@@ -19,6 +19,11 @@ import {
   buildBudgetComparison,
   buildCashflowForecast,
   buildCashReport,
+  buildCashbook,
+  buildSubsidiaryLedger,
+  chooseCashbookWallet,
+  SUBSIDIARY_AXIS_LABELS,
+  slashDate,
   buildGeneralLedger,
   buildAllocatedSegmentReport,
   CASHFLOW_DAYS,
@@ -51,6 +56,7 @@ import { CashflowPdf } from "../_pdf/cashflow";
 import { BreakdownPdf } from "../_pdf/breakdown";
 import type { PdfReportHeader } from "../_pdf/common";
 import { JournalPdf } from "../_pdf/journal";
+import { LedgerViewPdf } from "../_pdf/ledger-view";
 import { LedgerPdf } from "../_pdf/ledger";
 import { MonthlyCashflowPdf } from "../_pdf/monthly-cashflow";
 import { MonthlyPdf } from "../_pdf/monthly";
@@ -301,12 +307,92 @@ async function outputOf(
       };
     }
     case "ledger": {
+      if (params.ledgerView === "cash") {
+        const wallet = chooseCashbookWallet(source, params.wallet);
+        if (!wallet) return null;
+        const cashbook = buildCashbook(source, { ...period, segmentId: null }, wallet);
+        const rows: CsvCell[][] = [
+          ["日付", "摘要", "相手科目", "取引先", "入金", "出金", "残高", "証憑"],
+          [
+            slashDate(period.from),
+            period.preset === "month" ? "前月繰越" : "開始残高",
+            "",
+            "",
+            "",
+            "",
+            cashbook.opening,
+            "",
+          ],
+          ...cashbook.rows.map((row) => [
+            slashDate(row.entryDate),
+            row.description,
+            row.counterpart,
+            row.partnerName ?? "",
+            row.debit || "",
+            row.credit || "",
+            row.balance,
+            row.evidence,
+          ]),
+          [
+            slashDate(period.to),
+            period.preset === "month" ? "次月繰越" : "終了残高",
+            "",
+            "",
+            "",
+            "",
+            cashbook.closing,
+            "",
+          ],
+        ];
+        return {
+          name: "cashbook",
+          segmentId: null,
+          csv: () => [["口座", wallet.name], ...rows],
+          pdf: (header) =>
+            createElement(LedgerViewPdf, {
+              title: "出納帳",
+              header: { ...header, subtitle: wallet.name },
+              rows,
+              numeric: [4, 5, 6],
+              totals: [1, rows.length - 1],
+            }),
+        };
+      }
+      if (params.ledgerView === "aux") {
+        if (!params.account) return null;
+        const report = buildSubsidiaryLedger(
+          source,
+          period,
+          { accountId: params.account },
+          params.subsidiaryAxis,
+        );
+        if (!report.rows.length) return null;
+        const rows: CsvCell[][] = [
+          [SUBSIDIARY_AXIS_LABELS[report.axis], "繰越", "借方", "貸方", "期末残高"],
+          ...report.rows.map((row) => [row.name, row.opening, row.debit, row.credit, row.closing]),
+        ];
+        const subject = `${report.account.code} ${report.account.name}`;
+        return {
+          name: "subsidiary-ledger",
+          csv: () => [["科目", subject], ...rows],
+          pdf: (header) =>
+            createElement(LedgerViewPdf, {
+              title: "補助元帳",
+              header: { ...header, subtitle: filterSubtitle([header.subtitle, subject]) },
+              rows,
+              numeric: [1, 2, 3, 4],
+            }),
+        };
+      }
+
       if (!params.account) return null;
       const report = buildGeneralLedger(source, period, {
         accountId: params.account,
         subAccountId: params.sub,
         partnerId: params.partner,
         tagId: params.tag,
+        exactTagIds: params.exactTagIds,
+        segmentMissing: params.segmentMissing,
         adjustments: params.adjustments ?? undefined,
       });
       if (report.empty) return null;
@@ -345,7 +431,7 @@ export async function exportReport(request: Request): Promise<Response> {
   }
 
   const source = await loadReportSource(prisma, {
-    evidence: tab === "journal",
+    evidence: tab === "journal" || (tab === "ledger" && url.searchParams.get("view") === "cash"),
     evidenceCandidates: tab === "journal" && url.searchParams.get("review") === "missing",
   });
   const params = parseReportParams(searchParamsRecord(url.searchParams), source);

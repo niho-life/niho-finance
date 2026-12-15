@@ -8,6 +8,8 @@ import {
   isJournalStatusFilter,
   isPeriodPreset,
   NONE_KEY,
+  SUBSIDIARY_AXES,
+  type SubsidiaryAxis,
   periodSearchParams,
   resolveReportPeriod,
   type AdjustmentFilter,
@@ -54,6 +56,11 @@ export interface ReportParams {
   /** 仕訳帳: すべて / 登録済みだけ. */
   status: JournalStatusFilter;
   journal: JournalFilters;
+  ledgerView: "general" | "cash" | "aux";
+  wallet: string | null;
+  subsidiaryAxis: SubsidiaryAxis;
+  exactTagIds: readonly string[] | null;
+  segmentMissing: boolean;
   /** 総勘定元帳: the account and, optionally, one of its sub-accounts. */
   account: string | null;
   sub: string | null;
@@ -120,6 +127,9 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
   const side = first(raw.side);
   const top = first(raw.top);
   const sort = first(raw.sort);
+  const view = first(raw.view);
+  const tags = first(raw.tagSet);
+  const tagIds = tags === NONE_KEY ? [] : [...new Set(tags?.split(",") ?? [])];
   const comparison = first(raw.compare);
   const allocation = first(raw.allocation);
   const adjustments = first(raw.adjustments);
@@ -134,6 +144,12 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
     },
     page: positiveInteger(first(raw.page)) ?? 1,
     status: isJournalStatusFilter(status) ? status : "all",
+    ledgerView: view === "cash" || view === "aux" ? view : "general",
+    wallet: source.wallets.find(({ id }) => id === first(raw.wallet))?.id ?? null,
+    subsidiaryAxis: SUBSIDIARY_AXES.find((axis) => axis === first(raw.axis)) ?? "partner",
+    exactTagIds:
+      tags && tagIds.every((id) => source.memoTags.some((tag) => tag.id === id)) ? tagIds : null,
+    segmentMissing: first(raw.segmentMissing) === "1",
     journal: journalFilters(raw, source, accountId),
     account: accountId,
     sub: subAccountId,
