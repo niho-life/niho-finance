@@ -268,6 +268,10 @@ Stripe の口座は `StripeAccountLink`（stripeAccountId、Secret Manager 上�
 
 v1 は 1 ユーザー（IAP で認証した Google アカウントのメール）。v3 で役割（`owner` / `accountant` / `viewer`）を足す。役割ごとに許す操作、利用者の追加と最初の管理者、認可の入口は [23](23-users-and-expenses.md)。
 
+### 住所と振込先の保護
+
+従業員の住所（1 月 1 日時点の履歴を含む）と従業員・取引先の振込先の機微項目は、アプリで認証付き暗号化して保存する。マイナンバーは提出資料の生成時に入力する。閲覧・書き出しは権限を確認し、監査には対象と操作だけを記録する。[決定](../decisions/2026-12-15-personal-data.md)
+
 ### ExpenseClaim / ExpensePayment（立替精算、v3）
 
 社員・業務委託の立替（1 件 = 1 枚の領収書）と、その支払（1 人分を 1 つの仕訳で）。提出で 費用 / 未払金〔立替精算〕、支払で 未払金〔立替精算〕 / 口座 を登録する（`sourceKind = expense`）。状態は 未払 → 支払済み、未払は取消できる。[23 §5](23-users-and-expenses.md)。

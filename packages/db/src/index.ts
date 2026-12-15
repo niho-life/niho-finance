@@ -910,3 +910,5 @@ export {
   confirmEvidenceCorrespondence,
   loadEvidenceCorrespondence,
 } from "./evidence-correspondence";
+
+export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
