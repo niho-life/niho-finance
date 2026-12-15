@@ -1,3 +1,4 @@
+import { documentSplitSchema, documentSplitCount } from "@niho-finance/reader";
 import {
   addDays,
   daysBetween,
@@ -194,7 +195,11 @@ const READING_LABELS: Record<ReadingState, string> = {
 export async function loadActionCenter(
   db: Db,
   today: CalendarDate,
-  options: { notificationFailures?: number } = {},
+  options: {
+    notificationFailures?: number;
+    expenseApprovalActorId?: string | undefined;
+    showExpenseReportsToPay?: boolean;
+  } = {},
 ) {
   const soon = addDays(today, PAYABLE_DUE_SOON_DAYS);
   const [
@@ -246,6 +251,8 @@ export async function loadActionCenter(
         evidenceDisposition: true,
         expenseDecision: true,
         relatedEvidenceId: true,
+        splitSuggestion: true,
+        splitDismissedAt: true,
         extraction: true,
         emailReception: { select: { needsOriginal: true, readAsMessage: true, subject: true } },
         emailAttachments: {
@@ -400,6 +407,13 @@ export async function loadActionCenter(
     }),
   );
 
+  const splitSuggestions = new Map(
+    documents.flatMap((document) => {
+      if (document.status !== "inbox" || document.splitDismissedAt) return [];
+      const parsed = documentSplitSchema.safeParse(document.splitSuggestion);
+      return parsed.success ? [[document.id, parsed.data] as const] : [];
+    }),
+  );
   const { candidates, pairs } = matchActionEvidence(
     lines
       .filter(
@@ -416,6 +430,7 @@ export async function loadActionCenter(
       .filter(
         (doc) =>
           doc.status === "inbox" &&
+          !splitSuggestions.has(doc.id) &&
           doc.kind !== "invoice_in" &&
           doc.payableEntry?.status !== "posted" &&
           !expenseEvidenceProblem(doc) &&
@@ -484,6 +499,27 @@ export async function loadActionCenter(
     });
   }
   for (const document of documents) {
+    const split = splitSuggestions.get(document.id);
+    if (split) {
+      const count = documentSplitCount(split);
+      items.push({
+        key: `document:${document.id}`,
+        kind: "document",
+        category: "record",
+        date: fromDbDateOrNull(document.txnDate) ?? todayInJapan(document.uploadedAt),
+        title:
+          split.kind === "photo"
+            ? `レシートが ${count} 枚写っています`
+            : `${count} 件の証憑が含まれています`,
+        detail: document.originalName,
+        status: "分割候補",
+        amount: null,
+        label: `${count} 件に分ける`,
+        href: `/books/evidence/${document.id}/split`,
+        documentId: document.id,
+      });
+      continue;
+    }
     if (pairedDocuments.has(document.id)) continue;
     const state = states.get(document.id);
     const reading = evidence.get(document.id);
@@ -795,6 +831,48 @@ export async function loadActionCenter(
       label: "登録内容を確認",
       href: "/settings/recurring/due",
     });
+  }
+  if (options.expenseApprovalActorId) {
+    const reports = await db.expenseReport.findMany({
+      where: { approverId: options.expenseApprovalActorId, status: "pending" },
+      select: { id: true, title: true, claimant: { select: { name: true } } },
+    });
+    for (const report of reports)
+      items.push({
+        key: `expense-approval:${report.id}`,
+        kind: "payment",
+        category: "payment",
+        date: today,
+        title: report.title,
+        partner: report.claimant.name,
+        status: "承認待ち",
+        label: "申請を開く",
+        href: `/me/expenses/${report.id}`,
+      });
+  }
+  if (options.showExpenseReportsToPay) {
+    const payableReports = await db.expenseReport.findMany({
+      where: { status: "payable" },
+      select: {
+        id: true,
+        title: true,
+        claimant: { select: { name: true } },
+        claims: { select: { amount: true } },
+      },
+    });
+    for (const report of payableReports)
+      items.push({
+        key: `expense-payment:${report.id}`,
+        kind: "payment",
+        category: "payment",
+        date: today,
+        title: report.title,
+        partner: report.claimant.name,
+        status: "支払待ち",
+        label: "精算を開く",
+        amount: report.claims.reduce((total, claim) => total + claim.amount, 0n),
+        href: "/expenses?queue=claims",
+      });
   }
   items.sort(compareActionItems);
   const waiting: ActionItem[] = waits.map((wait) => ({

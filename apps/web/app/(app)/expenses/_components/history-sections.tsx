@@ -42,6 +42,11 @@ function PaymentRow({ payment }: { payment: PaymentView }) {
         <span className="block truncate text-[12px] text-muted md:hidden">
           {displayDate(payment.paidOn)} · {payment.count} 件 · {payment.walletName}
         </span>
+        {!payment.cancelled && !payment.entry.voided ? (
+          <Link className="text-sm underline" href={`/me/expenses/settlements/${payment.id}/pdf`}>
+            精算書を保存
+          </Link>
+        ) : null}
         {payment.cancelled ? (
           <span className="block truncate text-[12px] text-muted">
             取消済み{payment.cancelReason ? `（${payment.cancelReason}）` : ""}
@@ -71,8 +76,8 @@ function PaymentRow({ payment }: { payment: PaymentView }) {
             onDone={(data) => {
               toast(
                 data.reversalNo === null
-                  ? "支払を取り消しました。立替精算は未払に戻りました"
-                  : `支払を取り消しました（反対仕訳 ${entryNo(data.reversalNo)}）。立替精算は未払に戻りました`,
+                  ? "支払を取り消しました。立替精算は支払待ちに戻りました"
+                  : `支払を取り消しました（反対仕訳 ${entryNo(data.reversalNo)}）。立替精算は支払待ちに戻りました`,
               );
               router.refresh();
             }}
