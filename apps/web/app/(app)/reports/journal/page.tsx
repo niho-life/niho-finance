@@ -1,6 +1,7 @@
 import { buildJournal, type JournalEntryRow } from "@niho-finance/reports";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { loadCompanyFeatures } from "@/lib/data";
 import { Td } from "@/components/ui/table";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { AutoSubmitSelect } from "../_components/auto-submit-select";
@@ -26,7 +27,15 @@ function EntryNo({ entry }: { entry: JournalEntryRow }) {
   );
 }
 
-function EntryRows({ entry }: { entry: JournalEntryRow }) {
+function EntryRows({
+  entry,
+  showSegments,
+  columns,
+}: {
+  entry: JournalEntryRow;
+  showSegments: boolean;
+  columns: string;
+}) {
   const voided = entry.status === "voided";
   return (
     <div role="rowgroup">
@@ -50,7 +59,7 @@ function EntryRows({ entry }: { entry: JournalEntryRow }) {
         </span>
       </div>
       {entry.lines.map((line) => (
-        <WideRow key={line.lineNo} columns={COLUMNS} className={voided ? "text-muted" : ""}>
+        <WideRow key={line.lineNo} columns={columns} className={voided ? "text-muted" : ""}>
           <Td className="text-[12px] text-muted">{line.side === "debit" ? "借方" : "貸方"}</Td>
           <Td className="truncate">
             {line.accountName}
@@ -66,7 +75,7 @@ function EntryRows({ entry }: { entry: JournalEntryRow }) {
               <span className="num text-muted">（{formatAmountDisplay(line.taxAmount)}）</span>
             ) : null}
           </Td>
-          <Td className="truncate text-[13px]">{line.segmentName ?? ""}</Td>
+          {showSegments ? <Td className="truncate text-[13px]">{line.segmentName ?? ""}</Td> : null}
           <Td className="truncate text-[13px]">{line.partnerName ?? ""}</Td>
           <Td className="truncate text-[13px]">
             {line.description ?? ""}
@@ -88,7 +97,11 @@ function EntryRows({ entry }: { entry: JournalEntryRow }) {
  * its lines. Voided entries stay (muted); 「登録済みだけ」 leaves out voided entries and reversals.
  */
 export default async function JournalPage({ searchParams }: PageProps<"/reports/journal">) {
-  const { source, today } = await loadReports();
+  const [{ source, today }, { segments: showSegments }] = await Promise.all([
+    loadReports(),
+    loadCompanyFeatures(),
+  ]);
+  const columns = showSegments ? COLUMNS : COLUMNS.replace(" minmax(6rem,0.8fr)", "");
   const params = parseReportParams(await searchParams, source);
   const period = resolvePeriodOrNull(source, params.query, today);
   if (!period) return <NoFiscalYear />;
@@ -120,8 +133,8 @@ export default async function JournalPage({ searchParams }: PageProps<"/reports/
         <NoEntries />
       ) : (
         <div className="flex flex-col gap-3">
-          <WideTable label="仕訳帳" minWidth={MIN_WIDTH}>
-            <WideHead columns={COLUMNS}>
+          <WideTable label="仕訳帳" minWidth={showSegments ? MIN_WIDTH : MIN_WIDTH - 100}>
+            <WideHead columns={columns}>
               <span role="columnheader">貸借</span>
               <span role="columnheader">科目 / 補助科目</span>
               <span role="columnheader" className="text-right">
@@ -131,12 +144,17 @@ export default async function JournalPage({ searchParams }: PageProps<"/reports/
                 貸方（円）
               </span>
               <span role="columnheader">税区分（税額）</span>
-              <span role="columnheader">セグメント</span>
+              {showSegments ? <span role="columnheader">セグメント</span> : null}
               <span role="columnheader">取引先</span>
               <span role="columnheader">行の摘要</span>
             </WideHead>
             {report.entries.map((entry) => (
-              <EntryRows key={entry.id} entry={entry} />
+              <EntryRows
+                key={entry.id}
+                entry={entry}
+                showSegments={showSegments}
+                columns={columns}
+              />
             ))}
           </WideTable>
           <dl className="flex flex-wrap gap-x-5 gap-y-1 text-[13px]">

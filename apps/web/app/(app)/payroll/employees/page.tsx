@@ -16,7 +16,7 @@ import {
 } from "@niho-finance/payroll";
 import type { Metadata } from "next";
 import { currentUser } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { TABLE_MISSING_HINT } from "../_lib/labels";
 import { EmployeesTable, type EmployeeRow, type GradeTool } from "./employees-table";
 
@@ -89,6 +89,7 @@ export default async function EmployeesPage({
   return (
     <>
       <EmployeesTable
+        employeeSelfService={(await loadCompanyFeatures()).employeeSelfService}
         employees={rows}
         pendingRequests={requests.filter(
           ({ employeeId, status }) => !employeeId && status !== "imported",

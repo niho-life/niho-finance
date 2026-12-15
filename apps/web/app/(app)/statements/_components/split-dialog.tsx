@@ -209,14 +209,14 @@ export function SplitDialog({
       <div role="table" aria-label="分割の行" className="flex flex-col gap-2">
         <div
           role="row"
-          className="hidden gap-2 text-[11px] font-bold text-muted md:grid md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_minmax(0,1fr)_32px]"
+          className={`hidden gap-2 text-[11px] font-bold text-muted md:grid ${options.showSegments ? "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_minmax(0,1fr)_32px]" : "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_32px]"}`}
         >
           <span role="columnheader">科目</span>
           <span role="columnheader">税区分</span>
           <span role="columnheader" className="text-right">
             金額（税込・円）
           </span>
-          <span role="columnheader">セグメント</span>
+          {options.showSegments ? <span role="columnheader">セグメント</span> : null}
           <span role="columnheader">摘要</span>
           <span role="columnheader">
             <span className="sr-only">削除</span>
@@ -230,7 +230,7 @@ export function SplitDialog({
             <div
               key={line.key}
               role="row"
-              className="grid grid-cols-2 gap-2 border-b border-border pb-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_minmax(0,1fr)_32px] md:border-0 md:pb-0"
+              className={`grid grid-cols-2 gap-2 border-b border-border pb-2 md:border-0 md:pb-0 ${options.showSegments ? "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_minmax(0,1fr)_32px]" : "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_32px]"}`}
             >
               <span role="cell" className="col-span-2 min-w-0 md:col-span-1">
                 <select
@@ -291,28 +291,30 @@ export function SplitDialog({
                 />
                 <CellError message={cellError(index, "amount")} />
               </span>
-              <span role="cell" className="min-w-0">
-                <select
-                  aria-label={label("セグメント")}
-                  aria-invalid={invalid("segmentId")}
-                  value={line.segmentId}
-                  onChange={(event) =>
-                    change(index, {
-                      segmentId: event.currentTarget.value,
-                      touched: { ...line.touched, segmentId: true },
-                    })
-                  }
-                  className="control min-h-9! py-1! text-[14px]!"
-                >
-                  <option value="">セグメントなし</option>
-                  {options.segments.map((segment) => (
-                    <option key={segment.id} value={segment.id}>
-                      {segment.name}
-                    </option>
-                  ))}
-                </select>
-                <CellError message={cellError(index, "segmentId")} />
-              </span>
+              {options.showSegments ? (
+                <span role="cell" className="min-w-0">
+                  <select
+                    aria-label={label("セグメント")}
+                    aria-invalid={invalid("segmentId")}
+                    value={line.segmentId}
+                    onChange={(event) =>
+                      change(index, {
+                        segmentId: event.currentTarget.value,
+                        touched: { ...line.touched, segmentId: true },
+                      })
+                    }
+                    className="control min-h-9! py-1! text-[14px]!"
+                  >
+                    <option value="">セグメントなし</option>
+                    {options.segments.map((segment) => (
+                      <option key={segment.id} value={segment.id}>
+                        {segment.name}
+                      </option>
+                    ))}
+                  </select>
+                  <CellError message={cellError(index, "segmentId")} />
+                </span>
+              ) : null}
               <span role="cell" className="min-w-0">
                 <input
                   aria-label={label("摘要")}

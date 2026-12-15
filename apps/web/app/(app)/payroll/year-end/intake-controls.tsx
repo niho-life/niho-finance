@@ -28,12 +28,14 @@ const STEPS = [
 ];
 
 export function YearEndIntakeControls({
+  canRequest,
   year,
   dueDefault,
   target,
   approved,
   people,
 }: {
+  canRequest: boolean;
   year: number;
   dueDefault: string;
   target: string;
@@ -75,16 +77,18 @@ export function YearEndIntakeControls({
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button
-        variant="primary"
-        size="sm"
-        onClick={() => {
-          setError(null);
-          setOpen("request");
-        }}
-      >
-        入力を依頼
-      </Button>
+      {canRequest ? (
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => {
+            setError(null);
+            setOpen("request");
+          }}
+        >
+          入力を依頼
+        </Button>
+      ) : null}
       <Button
         size="sm"
         onClick={() => {

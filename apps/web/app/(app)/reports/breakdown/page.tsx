@@ -15,6 +15,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Td } from "@/components/ui/table";
+import { loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay } from "@/lib/format";
 import { AutoSubmitSelect } from "../_components/auto-submit-select";
 import { COMPACT_CONTROL } from "../_components/condition-form";
@@ -72,7 +73,15 @@ function drillHref(row: BreakdownRow, period: ReportPeriod, params: ReportParams
 }
 
 /** 軸 ・ 収益 / 費用 ・ 上位 ・ 並び: controls of the condition form (selects submit on change). */
-function BreakdownControls({ period, params }: { period: ReportPeriod; params: ReportParams }) {
+function BreakdownControls({
+  period,
+  params,
+  showSegments,
+}: {
+  period: ReportPeriod;
+  params: ReportParams;
+  showSegments: boolean;
+}) {
   const { axis, side, top, sort } = params.breakdown;
   return (
     <>
@@ -82,7 +91,9 @@ function BreakdownControls({ period, params }: { period: ReportPeriod; params: R
         defaultValue={axis}
         className={COMPACT_CONTROL}
       >
-        {BREAKDOWN_AXES.map((value) => (
+        {BREAKDOWN_AXES.filter(
+          (value) => showSegments || value !== "segment" || axis === "segment",
+        ).map((value) => (
           <option key={value} value={value}>
             {BREAKDOWN_AXIS_LABELS[value]}別
           </option>
@@ -143,7 +154,10 @@ function BreakdownControls({ period, params }: { period: ReportPeriod; params: R
  * and from there to the general ledger and the entries.
  */
 export default async function BreakdownPage({ searchParams }: PageProps<"/reports/breakdown">) {
-  const { source, today } = await loadReports();
+  const [{ source, today }, { segments: showSegments }] = await Promise.all([
+    loadReports(),
+    loadCompanyFeatures(),
+  ]);
   const params = parseReportParams(await searchParams, source);
   const period = resolvePeriodOrNull(source, params.query, today);
   if (!period) return <NoFiscalYear />;
@@ -192,7 +206,7 @@ export default async function BreakdownPage({ searchParams }: PageProps<"/report
       period={period}
       hidden={{ side: own.side, partner: own.partner, tag: own.tag }}
       linkParams={{ axis: own.axis, top: own.top, sort: own.sort }}
-      controls={<BreakdownControls period={period} params={params} />}
+      controls={<BreakdownControls period={period} params={params} showSegments={showSegments} />}
       segmentSwitch={axis !== "segment"}
       exportParams={own}
       meta={[

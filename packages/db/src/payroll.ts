@@ -105,6 +105,7 @@ import {
 import type { CalendarItem, Employee, FiscalYear, PayrollRun, Prisma } from "./prisma";
 import { attendanceAdjustments } from "./attendance";
 import { appendAuditLog, type Db } from "./audit";
+import { syncInitialLaborFilings } from "./labor-insurance";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules, lockFiscalYearOn, type EntryRef } from "./entries";
 import { isUniqueViolation, SettingsError } from "./errors";
@@ -487,6 +488,7 @@ export async function createEmployee(
     }
     const leaveFilings = await ensureLeaveFilings(tx, employee, options.actor);
     await ensureHireFilings(tx, employee, options.actor);
+    await syncInitialLaborFilings(tx, options.actor);
     if (employee.kind === "officer") await syncOfficerDeadlines(tx, employee.id, options.actor);
     await appendAuditLog(tx, {
       actor: options.actor,
@@ -567,6 +569,7 @@ export async function updateEmployee(
       await syncSeparationReminder(tx, employee, options.actor);
     }
     await ensureHireFilings(tx, employee, options.actor);
+    await syncInitialLaborFilings(tx, options.actor);
     if (employee.kind === "officer") await syncOfficerDeadlines(tx, employee.id, options.actor);
     await appendAuditLog(tx, {
       actor: options.actor,
