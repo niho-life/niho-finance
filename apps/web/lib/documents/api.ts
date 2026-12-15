@@ -126,10 +126,9 @@ function withNormalizedMime(body: unknown): unknown {
 /** `POST /api/documents/prepare` (`PrepareRequest` in `api-types.ts`). */
 export const prepareRequestSchema = z.preprocess(
   withNormalizedMime,
-  documentFileSchema.refine(
-    ({ mime }) => mime !== "message/rfc822",
-    "メール原本は転送で取り込んでください",
-  ),
+  documentFileSchema
+    .extend({ mailAttachmentOnly: z.boolean().default(false) })
+    .refine(({ mime }) => mime !== "message/rfc822", "メール原本は転送で取り込んでください"),
 );
 
 /**
@@ -140,6 +139,7 @@ export const completeRequestSchema = z.preprocess(
   withNormalizedMime,
   documentFileSchema
     .extend({
+      mailAttachmentOnly: z.boolean().default(false),
       key: requiredText("送信先", 300).refine(isSafeDocumentKey, {
         error: "送信先が正しくありません。もう一度アップロードしてください",
       }),
@@ -152,5 +152,10 @@ export const completeRequestSchema = z.preprocess(
         .object({ kind: enumField("紐づける先", DOCUMENT_LINK_KINDS), id: idField("紐づける先") })
         .nullish(),
     })
-    .refine(({ mime }) => mime !== "message/rfc822", "メール原本は転送で取り込んでください"),
+    .refine(({ mime }) => mime !== "message/rfc822", "メール原本は転送で取り込んでください")
+    .refine(
+      ({ mailAttachmentOnly, link, supersedesId, emailOriginalId }) =>
+        !mailAttachmentOnly || (!link && !supersedesId && !emailOriginalId),
+      "送付用のファイルは証憑に紐づけられません",
+    ),
 );

@@ -3,11 +3,13 @@ import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import {
-  assertInvoiceSourcesUnbilled,
+  storedRates,
+  partialBillingLines,
   insertInvoiceDraft,
   loadInvoiceDraftInput,
   lockInvoiceSources,
 } from "./invoices";
+import { assertInvoiceBillingCapacity, loadBillingCapacity } from "./invoice-billing";
 import type { ActorOptions } from "./journal";
 import { invoiceDraftSchema, type InvoiceDocumentLineFormInput } from "./schemas";
 import { runInTransaction } from "./transaction";
@@ -40,26 +42,44 @@ export async function createConsolidatedInvoice(
     if (rows.some((row) => row.pricesIncludeTax !== first.pricesIncludeTax)) {
       throw new SettingsError("単価の税の扱いが同じ書類を選んでください");
     }
-    await assertInvoiceSourcesUnbilled(tx, rows);
+    const budgets = await loadBillingCapacity(tx, rows);
+    const bases = rows.map((source) => ({
+      source,
+      amount: budgets.get(source.id)?.remaining ?? 0n,
+    }));
+    if (bases.some(({ amount }) => amount === 0n))
+      throw new SettingsError("選んだ書類にすでに上限までの請求書があるものが含まれています");
+    const selected = new Set(rows.map(({ id }) => id));
+    if (
+      rows.some(
+        ({ docType, sourceInvoiceId }) =>
+          docType === "delivery" && sourceInvoiceId && selected.has(sourceInvoiceId),
+      )
+    )
+      throw new SettingsError("同じ見積書と納品書を同時に選べません");
+    const hasPartial = bases.some(({ amount, source }) => amount < source.total);
 
     const lines: InvoiceDocumentLineFormInput[] = [];
     let latest = fromDbDate(first.issueDate);
     let sourceTotal = 0n;
-    for (const row of rows) {
+    for (const { source: row, amount } of bases) {
       const draft = await loadInvoiceDraftInput(tx, row.id);
       if (!draft) throw new SettingsError("変換元の書類が見つかりません");
       const day = fromDbDate(row.issueDate);
       if (day > latest) latest = day;
       const heading = [row.number, row.title].filter(Boolean).join(" ").slice(0, 200);
       lines.push({ kind: "text", date: "", name: heading });
-      for (const line of draft.values.lines) {
-        lines.push(
-          line.kind === "text"
-            ? { kind: "text", date: line.date, name: line.name }
-            : { ...line, kind: "amount", date: line.date || day },
-        );
-      }
-      sourceTotal += row.total;
+      if (hasPartial) {
+        lines.push(...partialBillingLines(storedRates(row), amount, day));
+      } else
+        for (const line of draft.values.lines) {
+          lines.push(
+            line.kind === "text"
+              ? { kind: "text", date: line.date, name: line.name }
+              : { ...line, kind: "amount", date: line.date || day },
+          );
+        }
+      sourceTotal += amount;
     }
     if (lines.length > 100)
       throw new SettingsError("区切りを含めて 100 行までの書類を選んでください");
@@ -72,7 +92,7 @@ export async function createConsolidatedInvoice(
         title: `${year}年${month}月分`,
         issueDate: today,
         dueDate: defaultDueDate("invoice", today) ?? "",
-        pricesIncludeTax: first.pricesIncludeTax,
+        pricesIncludeTax: hasPartial || first.pricesIncludeTax,
         note: "",
         revenueAccountId: "",
         segmentId: "",
@@ -81,8 +101,14 @@ export async function createConsolidatedInvoice(
       }),
       options,
     );
+    await assertInvoiceBillingCapacity(tx, bases, draft.total);
     await tx.invoiceSource.createMany({
-      data: ids.map((sourceId, position) => ({ invoiceId: draft.id, sourceId, position })),
+      data: bases.map(({ source, amount }, position) => ({
+        invoiceId: draft.id,
+        sourceId: source.id,
+        position,
+        basisAmount: amount,
+      })),
     });
     const difference = draft.total - sourceTotal;
     await appendAuditLog(tx, {

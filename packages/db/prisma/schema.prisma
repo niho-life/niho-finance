@@ -1313,6 +1313,7 @@ enum EmailAttachmentConfidence {
 
 /// Evidence file (GCS object). Never deleted; the stored file's identity columns are immutable.
 model Document {
+  mailAttachmentOnly Boolean @default(false) @map("mail_attachment_only")
   id                        String               @id
   kind                      DocumentKind
   storageKey                String               @unique @map("storage_key")
@@ -1616,6 +1617,7 @@ model InvoiceSource {
   invoiceId String @map("invoice_id")
   sourceId  String @map("source_id")
   position  Int
+  basisAmount BigInt? @map("basis_amount")
 
   invoice Invoice @relation("ConsolidatedInvoice", fields: [invoiceId], references: [id], onDelete: Restrict)
   source  Invoice @relation("ConsolidatedSource", fields: [sourceId], references: [id], onDelete: Restrict)

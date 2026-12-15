@@ -20,6 +20,7 @@ export interface PrepareRequest {
   /** `File.name`, at most 200 characters. */
   originalName: string;
   source: DocumentSource;
+  mailAttachmentOnly?: boolean;
 }
 
 export type PrepareResponse =
@@ -47,6 +48,7 @@ export interface CompleteRequest {
   byteSize: number;
   originalName: string;
   source: DocumentSource;
+  mailAttachmentOnly?: boolean;
   /** Defaults to 明細書 for CSV, 領収書 otherwise. Ignored for a replacement (inherited). */
   kind?: DocumentKind | null;
   /** Replace this document (its items and links are inherited; it is voided). */

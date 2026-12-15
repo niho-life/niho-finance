@@ -11,6 +11,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
+import { ReceiptStampInfo } from "@/components/documents/receipt-stamp-info";
 import { Button, buttonClass } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { describedBy, FormField, Input, Textarea } from "@/components/ui/form";
@@ -219,11 +220,7 @@ export function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
               onChange={(event) => setNote(event.target.value)}
             />
           </FormField>
-          {model.defaults.stampHelp ? (
-            <p className="rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
-              {model.defaults.stampHelp}。PDF には「電子領収書につき収入印紙は不要です」と入ります
-            </p>
-          ) : null}
+          {model.defaults.stampHelp ? <ReceiptStampInfo /> : null}
           <div aria-live="polite" className="rounded-lg border border-border px-3 py-2.5">
             <p className="text-[12px] font-bold text-muted">見本</p>
             <p className="text-[15px] font-bold break-words">{addressee.name}</p>

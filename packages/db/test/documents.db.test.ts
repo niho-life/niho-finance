@@ -199,6 +199,45 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
     ).toHaveLength(2);
   });
 
+  it("keeps send-only files out of evidence without hiding an existing document with the same hash", async () => {
+    const date = "2026-11-30";
+    const file = fileInput({ originalName: "架空の送付専用資料", txnDate: date });
+    const { document: attachment } = await registerDocument(
+      prisma,
+      { ...file, mailAttachmentOnly: true },
+      { actor },
+    );
+    expect(await findDocumentBySha256(prisma, attachment.sha256)).toBeNull();
+    expect(await findDocumentBySha256(prisma, attachment.sha256, true)).toMatchObject({
+      id: attachment.id,
+    });
+    expect(
+      (await searchDocuments(prisma, documentSearchSchema.parse({ q: "架空の送付専用資料" }))).rows,
+    ).toHaveLength(0);
+    expect(await loadSelectedDocumentsForArchive(prisma, [attachment.id])).toHaveLength(0);
+    expect(
+      (await loadDocumentsForArchive(prisma, { from: date, to: date }, [attachment.id])).some(
+        (row) => row.id === attachment.id,
+      ),
+    ).toBe(false);
+    expect(
+      (await loadActionCenter(prisma, todayInJapan())).items.some(
+        (row) => row.documentId === attachment.id,
+      ),
+    ).toBe(false);
+    const evidence = await registerDocument(
+      prisma,
+      { ...file, storageKey: fileInput().storageKey },
+      { actor },
+    );
+    expect(evidence.duplicate).toBe(false);
+    const reused = await registerDocument(prisma, { ...file, mailAttachmentOnly: true }, { actor });
+    expect(reused).toMatchObject({ duplicate: true, document: { id: evidence.document.id } });
+    expect(await findDocumentBySha256(prisma, attachment.sha256)).toMatchObject({
+      id: evidence.document.id,
+    });
+  });
+
   it("shares the range, state and kind filters across the page and index", async () => {
     const now = new Date();
     const search = {

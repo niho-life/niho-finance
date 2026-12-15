@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAmountDisplay } from "@/lib/format";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { Button, ButtonLink, buttonClass } from "@/components/ui/button";
@@ -100,9 +101,10 @@ export function SendSelection({
                       const result = await consolidateSalesAction(selected);
                       if (!result.ok) return setCombineError(result.error);
                       const { id, difference } = result.data;
+                      const diff = BigInt(difference ?? "0");
                       toast(
-                        difference
-                          ? `請求書の下書きを作りました · 消費税の端数差 ${difference}`
+                        diff !== 0n
+                          ? `請求書の下書きを作りました · 消費税の端数で ${formatAmountDisplay(diff < 0n ? -diff : diff)} 円の差があります`
                           : "請求書の下書きを作りました",
                       );
                       router.push(editInvoiceHref(id, list, true));

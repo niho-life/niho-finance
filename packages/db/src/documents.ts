@@ -35,7 +35,11 @@ import { ACTIVE_PAYMENT_REQUESTS } from "./payment-request-identity";
 import { documentSplitSchema, documentSplitCount, type DocumentSplit } from "@niho-finance/reader";
 import { Prisma, type Company, type Document, type WalletTransactionStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
-import { ACTIVE_SPLIT_CHILD, DOCUMENT_ARCHIVE_SCOPE, DOCUMENT_LEAF } from "./document-split-scope";
+import {
+  ACTIVE_SPLIT_CHILD,
+  DOCUMENT_ARCHIVE_SCOPE,
+  DOCUMENT_EVIDENCE_SCOPE,
+} from "./document-split-scope";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import {
   ACTION_EVIDENCE_CLASSIFICATION_WHERE,
@@ -334,10 +338,18 @@ async function lockSha256(tx: Tx, sha256: string): Promise<void> {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${sha256}))::text AS "locked"`;
 }
 
-async function findActiveBySha256(db: Db, sha256: string): Promise<DocumentRef | null> {
+async function findActiveBySha256(
+  db: Db,
+  sha256: string,
+  mailAttachmentOnly = false,
+): Promise<DocumentRef | null> {
   return db.document.findFirst({
-    where: { sha256, status: { not: "voided" } },
-    orderBy: [{ uploadedAt: "asc" }, { id: "asc" }],
+    where: {
+      sha256,
+      status: { not: "voided" },
+      ...(mailAttachmentOnly ? {} : { mailAttachmentOnly: false }),
+    },
+    orderBy: [{ mailAttachmentOnly: "asc" }, { uploadedAt: "asc" }, { id: "asc" }],
     select: { id: true, kind: true, originalName: true },
   });
 }
@@ -675,10 +687,14 @@ export async function getDocumentFile(db: Db, id: string): Promise<DocumentFile 
 }
 
 /** A document that is not voided with the same file (`prepare` skips the upload when there is one). */
-export async function findDocumentBySha256(db: Db, sha256: string): Promise<DocumentRef | null> {
+export async function findDocumentBySha256(
+  db: Db,
+  sha256: string,
+  mailAttachmentOnly = false,
+): Promise<DocumentRef | null> {
   const value = sha256.trim().toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(value)) return null;
-  return findActiveBySha256(db, value);
+  return findActiveBySha256(db, value, mailAttachmentOnly);
 }
 
 // ---------------------------------------------------------------------------
@@ -697,7 +713,7 @@ export async function registerDocument(
   const data = documentRegisterSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSha256(tx, data.sha256);
-    const existing = await findActiveBySha256(tx, data.sha256);
+    const existing = await findActiveBySha256(tx, data.sha256, data.mailAttachmentOnly);
     if (existing)
       return { document: await requireDocumentDetail(tx, existing.id), duplicate: true };
 
@@ -707,6 +723,7 @@ export async function registerDocument(
       data: {
         id: newId(),
         kind: data.kind,
+        mailAttachmentOnly: data.mailAttachmentOnly,
         storageKey: data.storageKey,
         sha256: data.sha256,
         mime: data.mime,
@@ -982,6 +999,8 @@ export async function linkDocument(
   const data = documentLinkSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const current = await lockDocument(tx, data.documentId);
+    if (current.mailAttachmentOnly)
+      throw new SettingsError("送付用のファイルを証憑として登録してから紐づけてください");
     if (
       await tx.document.count({ where: { splitParentId: data.documentId, ...ACTIVE_SPLIT_CHILD } })
     ) {
@@ -1212,7 +1231,7 @@ export async function listDocumentLinks(
  * counts use this one condition.
  */
 export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
-  ...DOCUMENT_LEAF,
+  ...DOCUMENT_EVIDENCE_SCOPE,
   NOT: [
     {
       emailReception: {
@@ -1316,7 +1335,7 @@ function documentWhere(
   now = new Date(),
 ): Prisma.DocumentWhereInput {
   const and: Prisma.DocumentWhereInput[] = [
-    DOCUMENT_LEAF,
+    DOCUMENT_EVIDENCE_SCOPE,
     { NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } } },
   ];
   if (tab === "inbox") and.push(DOCUMENT_INBOX_WHERE);
@@ -1484,7 +1503,7 @@ export async function countDocuments(db: Db): Promise<DocumentCounts> {
   const voided = await db.document.count({ where: { status: "voided" } });
   const all = await db.document.count({
     where: {
-      ...DOCUMENT_LEAF,
+      ...DOCUMENT_EVIDENCE_SCOPE,
       NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } },
     },
   });
@@ -1904,6 +1923,7 @@ const splitContextSelect = {
   sha256: true,
   storageKey: true,
   source: true,
+  mailAttachmentOnly: true,
   splitDismissedAt: true,
   splitSuggestion: true,
   splitParent: { select: { id: true, originalName: true } },
@@ -1926,6 +1946,7 @@ export async function getDocumentSplitContext(db: Db, id: string) {
   const parsed = documentSplitSchema.safeParse(row.splitSuggestion);
   const canSplit =
     row.status === "inbox" &&
+    !row.mailAttachmentOnly &&
     row.links.length === 0 &&
     row.importBatches.length === 0 &&
     row.expenseWaits.length === 0 &&
