@@ -433,7 +433,7 @@ export async function lockAvailableEvidence(
 export async function postSimpleEntry(
   db: Db,
   input: SimpleEntryFormInput,
-  options: ActorOptions,
+  options: ActorOptions & { purchaseOrder?: { id: string; requestKey: string } },
 ): Promise<PostedSimpleEntry> {
   const data = simpleEntrySchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -484,6 +484,12 @@ export async function postSimpleEntry(
           partnerId: flow.partnerId,
           amount,
           balance: amount,
+          ...(options.purchaseOrder
+            ? {
+                purchaseOrderId: options.purchaseOrder.id,
+                purchaseOrderRequestKey: options.purchaseOrder.requestKey,
+              }
+            : {}),
         },
       });
       await appendAuditLog(tx, {

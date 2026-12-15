@@ -5,6 +5,7 @@ import {
   loadDepositCandidates,
   loadInvoiceFormOptions,
   loadInvoiceHistory,
+  listOrderPayments,
   todayInJapan,
   type InvoiceDetail,
   type InvoiceRef,
@@ -13,6 +14,7 @@ import {
   formatYen,
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_STATUS_LABELS,
+  isSupplierDocument,
   type CalendarDate,
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
@@ -20,6 +22,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
+import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { invoicePdfFileNames, toInvoicePdfData } from "@/lib/pdf/invoice";
@@ -272,11 +275,22 @@ export default async function InvoiceDetailPage({
 }: PageProps<"/invoices/[id]">) {
   const { id } = await params;
   const query = await searchParams;
-  const listQuery = listContext(query.list);
+  const requestedList = listContext(query.list);
   const prisma = await db();
   const today = todayInJapan();
   const detail = await getInvoiceDetail(prisma, id, { today });
   if (!detail) notFound();
+  const supplier = isSupplierDocument(detail.docType);
+  const listQuery =
+    requestedList ||
+    (supplier
+      ? `type=${detail.docType === "purchase_order" ? "purchase-order" : "payment-notice"}`
+      : "");
+  const orderPayments =
+    detail.docType === "purchase_order" ? await listOrderPayments(prisma, id) : [];
+  const orderRemaining = detail.total - orderPayments.reduce((sum, row) => sum + row.amount, 0n);
+  const planOrder =
+    detail.docType === "purchase_order" && detail.status === "sent" && orderRemaining > 0n;
   const history = await loadInvoiceHistory(prisma, id);
   const { actions } = detail;
   const name = documentName(detail);
@@ -399,7 +413,15 @@ export default async function InvoiceDetailPage({
       {INVOICE_DOC_TYPE_LABELS[type]}にする
     </ButtonLink>
   );
-  const primary = operations.isDraft ? (
+  const primary = planOrder ? (
+    <ButtonLink
+      href={`/expenses/orders/${id}/payable?list=${encodeURIComponent(listQuery)}`}
+      variant="primary"
+      size="sm"
+    >
+      支払予定を作る
+    </ButtonLink>
+  ) : operations.isDraft ? (
     operations.revisionSourceNumber ? (
       <InvoiceIssueButton model={operations} />
     ) : (
@@ -428,9 +450,14 @@ export default async function InvoiceDetailPage({
       <PageHeader
         title={name}
         meta={meta}
-        back={{ href: listHref(listQuery), label: "売上・請求" }}
+        back={{ href: listHref(listQuery), label: supplier ? "経費・支払" : "売上・請求" }}
         actions={
           <>
+            {detail.docType === "payment_notice" ? (
+              <InfoButton label="支払通知書の説明">
+                仕入税額控除の根拠には相手の請求書を使います。
+              </InfoButton>
+            ) : null}
             {primary}
             <details className="relative">
               <summary className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm font-bold">
@@ -543,6 +570,44 @@ export default async function InvoiceDetailPage({
       ) : null}
       {detail.docType === "invoice" && issued ? <PaymentsSection detail={detail} /> : null}
       {receiptModel ? <ReceiptSection model={receiptModel} showCreate={!receiptPrimary} /> : null}
+      {detail.docType === "purchase_order" && issued ? (
+        <section className="mt-5 space-y-2">
+          <h2 className="font-bold">支払予定</h2>
+          <p className="text-sm">
+            未登録の金額 <strong className="num">{formatYenDisplay(orderRemaining)} 円</strong>
+          </p>
+          <ul className="divide-y divide-border">
+            {orderPayments.map(({ id: paymentId, amount, journalEntry }) => (
+              <li
+                key={paymentId}
+                className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+              >
+                <Link
+                  href={`/expenses/payables/manual/${paymentId}`}
+                  className="font-bold underline"
+                >
+                  {journalEntry.description}
+                </Link>
+                <span className="num">{formatYenDisplay(amount)} 円</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {detail.supplierDetails?.kind === "notice" ? (
+        <p className="mt-5 text-sm">
+          <Link
+            href={
+              detail.supplierDetails.source.kind === "manual"
+                ? `/expenses/payables/manual/${detail.supplierDetails.source.id}`
+                : `/payables/${detail.supplierDetails.source.id}`
+            }
+            className="font-bold underline"
+          >
+            元の支払予定を開く
+          </Link>
+        </p>
+      ) : null}
       <InvoiceHistory rows={history} />
     </>
   );

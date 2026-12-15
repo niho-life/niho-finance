@@ -16,6 +16,7 @@ const PAYMENT_METHOD_LABELS = {
   bank_transfer: "銀行振込",
   direct_debit: "口座振替",
   card: "カード",
+  cash: "現金",
 } as const;
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -159,6 +160,27 @@ export function InvoiceDocument({
             <Row label="番号">{invoiceNumberLabel(detail.number)}</Row>
             <Row label="発行日">{formatDate(detail.issueDate)}</Row>
             {dueLabel ? <Row label={dueLabel}>{formatDate(detail.dueDate)}</Row> : null}
+            {detail.supplierDetails?.kind === "order" ? (
+              <>
+                {detail.supplierDetails.deliveryDeadline ? (
+                  <Row label="納品期限">{formatDate(detail.supplierDetails.deliveryDeadline)}</Row>
+                ) : null}
+                {detail.supplierDetails.deliveryPlace ? (
+                  <Row label="納品場所">{detail.supplierDetails.deliveryPlace}</Row>
+                ) : null}
+              </>
+            ) : null}
+            {detail.supplierDetails?.kind === "notice" &&
+            BigInt(detail.supplierDetails.withheld) > 0n ? (
+              <>
+                <Row label="源泉徴収税額">
+                  {formatYen(BigInt(detail.supplierDetails.withheld))} 円
+                </Row>
+                <Row label="差引支払額">
+                  {formatYen(detail.total - BigInt(detail.supplierDetails.withheld))} 円
+                </Row>
+              </>
+            ) : null}
           </dl>
           <div className="text-[13px]">
             <p className="text-[15px] font-bold break-words">{issuer.name ?? "（商号が未設定）"}</p>

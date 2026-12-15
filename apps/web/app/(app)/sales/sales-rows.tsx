@@ -44,17 +44,24 @@ export function SalesRows({
   query,
   list,
   today,
+  orderPayments,
 }: {
   rows: SalesRow[];
-  query: SalesQuery;
+  query: Pick<SalesQuery, "queue"> & {
+    type: SalesQuery["type"] | "purchase_order" | "payment_notice";
+  };
+  orderPayments?: Record<string, string>;
   list: string;
   today: CalendarDate;
 }) {
-  const deadline = query.type === "invoice" || query.type === "quote";
+  const order = query.type === "purchase_order";
+  const supplier = order || query.type === "payment_notice";
+  const deadline = query.type === "invoice" || query.type === "quote" || supplier;
   const receipts = query.type === "receipt";
   const columns = {
-    columns:
-      receipts || deadline
+    columns: order
+      ? "minmax(0,1.4fr) minmax(0,1fr) 94px 108px 95px 78px minmax(0,0.8fr)"
+      : receipts || deadline
         ? "minmax(0,1.4fr) minmax(0,1fr) 94px 108px 104px minmax(0,1fr)"
         : "minmax(0,1.4fr) minmax(0,1fr) 100px 108px minmax(0,1fr)",
     mobileColumns: "minmax(0,1fr) auto",
@@ -67,11 +74,11 @@ export function SalesRows({
           番号
         </Th>
         <Th key="date" sm="hide">
-          {query.type === "delivery" ? "納品日" : "発行日"}
+          {query.type === "delivery" ? "納品日" : order ? "発注日" : supplier ? "通知日" : "発行日"}
         </Th>
         {deadline ? (
           <Th key="due" sm="hide">
-            {query.type === "quote" ? "有効期限" : "期日"}
+            {query.type === "quote" ? "有効期限" : supplier ? "支払予定日" : "期日"}
           </Th>
         ) : null}
         <Th key="amount" align="right">
@@ -80,6 +87,11 @@ export function SalesRows({
         {receipts ? (
           <Th key="source" sm="hide">
             元の請求書
+          </Th>
+        ) : null}
+        {order ? (
+          <Th key="payments" sm="hide">
+            支払予定
           </Th>
         ) : null}
         <Th key="status" sm="hide">
@@ -150,6 +162,11 @@ export function SalesRows({
             {receipts ? (
               <Td key="source" sm="hide" className="num break-words text-xs">
                 {row.type === "receipt" ? row.invoiceNumber : "—"}
+              </Td>
+            ) : null}
+            {order ? (
+              <Td key="payments" sm="hide" className="text-xs">
+                {orderPayments?.[row.id] ?? "なし"}
               </Td>
             ) : null}
             <Td

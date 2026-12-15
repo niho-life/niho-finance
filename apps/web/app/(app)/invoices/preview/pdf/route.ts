@@ -52,6 +52,8 @@ export async function POST(request: Request) {
         dueDate: input.dueDate,
         pricesIncludeTax: input.pricesIncludeTax,
         paymentMethod: input.paymentMethod ?? "",
+        deliveryDeadline: input.deliveryDeadline,
+        deliveryPlace: input.deliveryPlace,
         issuerContactName: input.issuerContactName ?? "",
         lines: input.lines.map((line) =>
           line.kind === "text"

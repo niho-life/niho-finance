@@ -62,7 +62,9 @@ interface FormDraft {
   dueDate: string;
   pricesIncludeTax: boolean;
   note: string;
-  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "";
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
+  deliveryDeadline: string;
+  deliveryPlace: string;
   issuerContactName: string;
   internalMemo: string;
   revenueAccountId: string;
@@ -83,6 +85,8 @@ const HEADER_FIELDS = new Set([
   "pricesIncludeTax",
   "note",
   "paymentMethod",
+  "deliveryDeadline",
+  "deliveryPlace",
   "issuerContactName",
   "internalMemo",
   "revenueAccountId",
@@ -162,6 +166,8 @@ export function InvoiceForm({
       pricesIncludeTax: initial.pricesIncludeTax,
       note: initial.note,
       paymentMethod: initial.paymentMethod,
+      deliveryDeadline: initial.deliveryDeadline ?? "",
+      deliveryPlace: initial.deliveryPlace ?? "",
       issuerContactName: initial.issuerContactName,
       internalMemo: initial.internalMemo,
       revenueAccountId,
@@ -282,6 +288,8 @@ export function InvoiceForm({
     pricesIncludeTax: draft.pricesIncludeTax,
     note: draft.note,
     paymentMethod: draft.paymentMethod,
+    deliveryDeadline: draft.deliveryDeadline,
+    deliveryPlace: draft.deliveryPlace,
     issuerContactName: draft.issuerContactName,
     internalMemo: draft.internalMemo,
     revenueAccountId: isInvoice ? draft.revenueAccountId : "",
@@ -575,6 +583,35 @@ export function InvoiceForm({
                 />
               </FormField>
             ) : null}
+            {docType === "purchase_order" ? (
+              <>
+                <FormField
+                  label="納品期限"
+                  htmlFor={field("delivery-deadline")}
+                  error={fieldError("deliveryDeadline")}
+                >
+                  <Input
+                    id={field("delivery-deadline")}
+                    type="date"
+                    min={draft.issueDate}
+                    value={draft.deliveryDeadline}
+                    onChange={(event) => change({ deliveryDeadline: event.currentTarget.value })}
+                  />
+                </FormField>
+                <FormField
+                  label="納品場所"
+                  htmlFor={field("delivery-place")}
+                  error={fieldError("deliveryPlace")}
+                >
+                  <Input
+                    id={field("delivery-place")}
+                    value={draft.deliveryPlace}
+                    maxLength={200}
+                    onChange={(event) => change({ deliveryPlace: event.currentTarget.value })}
+                  />
+                </FormField>
+              </>
+            ) : null}
             {docType !== "delivery" ? (
               <FormField
                 label="お支払方法（書類に記載）"
@@ -594,6 +631,7 @@ export function InvoiceForm({
                   <option value="bank_transfer">銀行振込</option>
                   <option value="direct_debit">口座振替</option>
                   <option value="card">カード</option>
+                  {docType === "purchase_order" ? <option value="cash">現金</option> : null}
                 </Select>
               </FormField>
             ) : null}

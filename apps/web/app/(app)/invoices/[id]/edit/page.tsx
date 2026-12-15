@@ -4,7 +4,7 @@ import {
   loadInvoiceFormOptions,
   todayInJapan,
 } from "@niho-finance/db";
-import { defaultDueDate, INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
+import { defaultDueDate, INVOICE_DOC_TYPE_LABELS, isSupplierDocument } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
@@ -49,6 +49,7 @@ export default async function EditInvoicePage({
     values.sourceInvoiceId = "";
   }
   const options = await loadInvoiceFormOptions(prisma, {
+    supplier: isSupplierDocument(source.docType),
     includeIds: [values.partnerId, values.revenueAccountId, values.segmentId].filter(Boolean),
   });
   const typeLabel = INVOICE_DOC_TYPE_LABELS[source.docType];
@@ -59,7 +60,10 @@ export default async function EditInvoicePage({
         title={revisionSource ? "見積書の修正版を編集" : `${typeLabel}（下書き）の編集`}
         back={
           query.from === "list" && listQuery
-            ? { href: listHref(listQuery), label: "売上・請求" }
+            ? {
+                href: listHref(listQuery),
+                label: isSupplierDocument(source.docType) ? "経費・支払" : "売上・請求",
+              }
             : { href: back, label: documentName(source) }
         }
       />

@@ -31,8 +31,19 @@ import type { JournalEntryInput, JournalLineInput } from "./types";
 // Vocabulary
 // ---------------------------------------------------------------------------
 
-export const INVOICE_DOC_TYPES = ["quote", "delivery", "invoice"] as const;
+export const CUSTOMER_DOCUMENT_TYPES = ["quote", "delivery", "invoice"] as const;
+export const INVOICE_DOC_TYPES = [
+  ...CUSTOMER_DOCUMENT_TYPES,
+  "purchase_order",
+  "payment_notice",
+] as const;
 export type InvoiceDocType = (typeof INVOICE_DOC_TYPES)[number];
+
+export function isSupplierDocument(
+  type: InvoiceDocType,
+): type is "purchase_order" | "payment_notice" {
+  return type === "purchase_order" || type === "payment_notice";
+}
 
 /** 担当者名 on a customer document (18 §16). */
 export const RECIPIENT_CONTACT_NAME_MAX = 100;
@@ -41,6 +52,8 @@ export const INVOICE_DOC_TYPE_LABELS: Readonly<Record<InvoiceDocType, string>> =
   quote: "見積書",
   delivery: "納品書",
   invoice: "請求書",
+  purchase_order: "発注書",
+  payment_notice: "支払通知書",
 };
 
 export function isInvoiceDocType(value: unknown): value is InvoiceDocType {
@@ -63,6 +76,8 @@ export const INVOICE_NUMBER_PREFIXES: Readonly<Record<InvoiceDocType, string>> =
   quote: "QT",
   delivery: "DN",
   invoice: "INV",
+  purchase_order: "PO",
+  payment_notice: "PN",
 };
 
 /** The name of the due date on each type (`null`: a delivery note has none). */
@@ -70,6 +85,8 @@ export const INVOICE_DUE_DATE_LABELS: Readonly<Record<InvoiceDocType, string | n
   quote: "有効期限",
   delivery: null,
   invoice: "支払期限",
+  purchase_order: "支払予定日",
+  payment_notice: "支払予定日",
 };
 
 /** Conversions (18 §8): 見積書 → 納品書 / 請求書, 納品書 → 請求書. */
@@ -77,6 +94,8 @@ export const INVOICE_CONVERSIONS: Readonly<Record<InvoiceDocType, readonly Invoi
   quote: ["delivery", "invoice"],
   delivery: ["invoice"],
   invoice: [],
+  purchase_order: [],
+  payment_notice: [],
 };
 
 export function canConvertInvoice(from: InvoiceDocType, to: InvoiceDocType): boolean {
@@ -587,6 +606,8 @@ export function defaultDueDate(
     case "quote":
       return addDays(issueDate, 30);
     case "delivery":
+    case "purchase_order":
+    case "payment_notice":
       return null;
   }
 }

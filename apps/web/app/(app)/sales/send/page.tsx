@@ -128,7 +128,10 @@ ${detail.issuer.name}`,
 
   return (
     <>
-      <PageHeader title="書類の送付内容を確認" back={{ href: back, label: "売上・請求" }} />
+      <PageHeader
+        title="書類の送付内容を確認"
+        back={{ href: back, label: back.startsWith("/expenses") ? "経費・支払" : "売上・請求" }}
+      />
       {rows.length ? (
         <SendReview rows={rows} back={back} />
       ) : (

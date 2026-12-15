@@ -466,6 +466,14 @@ export {
   reserveReceiptMail,
   resolveReceiptMail,
 } from "./receipt-delivery";
+export {
+  createPaymentNoticeDraft,
+  copyPaymentNoticeDraft,
+  listOrderPayments,
+  listPaymentNoticeSources,
+  postPurchaseOrderPayable,
+  type PaymentNoticeSource,
+} from "./supplier-documents";
 
 export {
   countDueRecurringOccurrences,

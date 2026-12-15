@@ -1,5 +1,6 @@
 import {
   isDraftInvoiceNumber,
+  isSupplierDocument,
   type CalendarDate,
   type InvoiceDocType,
   type InvoiceStatus,
@@ -105,6 +106,7 @@ function invoiceQueue(
   if (row.status === "issued" && !row.sentAt) return "unsent";
   if (row.docType === "quote") return "awaiting-reply";
   if (row.docType === "delivery") return "awaiting-invoice";
+  if (isSupplierDocument(row.docType)) return row.sentAt ? "sent" : null;
   if (row.journalEntry?.status !== "posted") return null;
   if (row.status === "paid" && balance === 0n) return "paid";
   if (row.status !== "sent" || !row.sentAt || balance === null || balance <= 0n) return null;

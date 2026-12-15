@@ -169,6 +169,15 @@ export function receivablesListRedirect(params: SearchParams): string {
 export function salesListHref(list: unknown): string {
   if (typeof list !== "string" || list.length > 1_000 || list.length === 0) return "/sales";
   const params = new URLSearchParams(list);
+  const type = params.get("type");
+  if (type === "purchase-order" || type === "payment-notice") {
+    const filtered = new URLSearchParams({ type });
+    for (const key of ["queue", "q", "page", "status"]) {
+      const value = params.get(key);
+      if (value) filtered.set(key, value.slice(0, 100));
+    }
+    return `/expenses?${filtered}`;
+  }
   const values = Object.fromEntries(params);
   return params.has("queue") ? salesHref(parseSalesQuery(values)) : invoiceListRedirect(values);
 }
