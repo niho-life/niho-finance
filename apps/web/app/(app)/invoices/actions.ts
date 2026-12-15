@@ -9,6 +9,7 @@ import {
   getPrismaClient,
   issueInvoice,
   issueReceipt,
+  issueSaleReceipt,
   markInvoiceSent,
   resolveInvoiceMailAttempt,
   invoiceMailSchema,
@@ -255,6 +256,34 @@ export async function issueInvoiceAction(
   );
 }
 
+export async function issueSaleReceiptAction(
+  entryId: string,
+  values: unknown,
+): Promise<ActionResult<SavedReceipt>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const id = parseId(entryId);
+      const byActor = await by();
+      const receipt = await issueSaleReceipt(
+        prisma(),
+        id,
+        valuesSchema.parse(values) as ReceiptIssueInput,
+        byActor,
+      );
+      const pdfDocumentId = await keepReceiptPdfAsDocument(
+        prisma(),
+        { receiptId: receipt.id },
+        byActor,
+      );
+      revalidatePath(`/entries/${id}`);
+      return { receipt, pdfDocumentId };
+    },
+    ({ receipt, pdfDocumentId }) => savedReceipt(receipt, pdfDocumentId),
+  );
+}
+
 /** PDF を証憑に保存: for an issued document whose PDF was not saved on issue (18 §11). */
 export async function saveInvoicePdfAction(id: string): Promise<ActionResult<string>> {
   const denied = await authorizeAction("accountant");
@@ -480,7 +509,7 @@ export async function issueReceiptAction(
       );
       const pdfDocumentId = await keepReceiptPdfAsDocument(
         prisma(),
-        { invoiceId: receipt.invoiceId, receiptId: receipt.id },
+        { invoiceId, receiptId: receipt.id },
         await by(),
       );
       return { receipt, pdfDocumentId };
