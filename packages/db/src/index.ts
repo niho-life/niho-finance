@@ -523,6 +523,13 @@ export {
   savePayrollAllowance,
 } from "./payroll-settings";
 export { attendanceTemplate, previewAttendance, saveAttendance } from "./attendance";
+export {
+  importResidentTaxNotices,
+  loadResidentTaxYear,
+  saveResidentTaxDesignation,
+  saveResidentTaxNotice,
+  taxYearForDate,
+} from "./resident-tax";
 export * from "./payroll-delivery";
 export type { PayrollDeliveryKind } from "./prisma";
 export {

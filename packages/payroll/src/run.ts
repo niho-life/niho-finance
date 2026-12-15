@@ -845,6 +845,7 @@ export interface PayrollRunItemInput {
   taxablePay: Money;
   nonTaxablePay: Money;
   residentTax: Money;
+  residentTaxMunicipality?: string;
   standardRemuneration: { health: Money; pension: Money };
   coverage: PayrollCoverage;
   taxColumn: TaxColumn;
@@ -1116,7 +1117,7 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
       "taxColumn",
       "adjustments",
     ],
-    ["extraPremium", "breakdown"],
+    ["extraPremium", "breakdown", "residentTaxMunicipality"],
   );
   const smrPath = child(path, "standardRemuneration");
   const smr = record(data.standardRemuneration, smrPath, ["health", "pension"]);
@@ -1127,6 +1128,14 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
     taxablePay: nonNegativeMoney(data.taxablePay, child(path, "taxablePay")),
     nonTaxablePay: nonNegativeMoney(data.nonTaxablePay, child(path, "nonTaxablePay")),
     residentTax: nonNegativeMoney(data.residentTax, child(path, "residentTax")),
+    ...(data.residentTaxMunicipality === undefined
+      ? {}
+      : {
+          residentTaxMunicipality: text(
+            data.residentTaxMunicipality,
+            child(path, "residentTaxMunicipality"),
+          ),
+        }),
     standardRemuneration: {
       health: nonNegativeMoney(smr.health, child(smrPath, "health")),
       pension: nonNegativeMoney(smr.pension, child(smrPath, "pension")),

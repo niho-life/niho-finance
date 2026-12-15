@@ -1823,6 +1823,7 @@ model Employee {
   payrollDeliveries PayrollDelivery[]
   attendance        AttendanceSummary[]
   attendanceAliases AttendanceAlias[]
+  residentTaxYears  ResidentTaxYear[]
 
   @@map("employee")
 }
@@ -2070,12 +2071,32 @@ model PayrollDelivery {
   @@map("payroll_delivery")
 }
 
+model ResidentTaxYear {
+  employeeId   String   @map("employee_id")
+  year         Int
+  municipality String
+  monthly      Json
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([year, employeeId])
+  @@index([employeeId])
+  @@map("resident_tax_year")
+}
+
+model ResidentTaxMunicipality {
+  name        String @id
+  designation String
+
+  @@map("resident_tax_municipality")
+}
+
 model PayrollSettings {
   id        Int                  @id
   proration PayrollProrationMode @default(calendar)
   weekdays  Int[]                @default([1, 2, 3, 4, 5])
 
-  retiredPaperOnly Boolean @default(false) @map("retired_paper_only")
+  residentTaxSpecialDue Boolean? @map("resident_tax_special_due")
+  retiredPaperOnly      Boolean  @default(false) @map("retired_paper_only")
 
   @@map("payroll_settings")
 }

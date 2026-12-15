@@ -11,18 +11,25 @@ interface PayrollSettingsValues {
   proration: ProrationMode;
   weekdays: number[];
   retiredPaperOnly: boolean;
+  residentTaxSpecialDue: boolean | null;
 }
 
 const INITIAL_SETTINGS: PayrollSettingsValues = {
   proration: "calendar",
   weekdays: [1, 2, 3, 4, 5],
   retiredPaperOnly: false,
+  residentTaxSpecialDue: null,
 };
 
 export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues> {
   const row = await db.payrollSettings.findUnique({ where: { id: 1 } });
   return row
-    ? { proration: row.proration, weekdays: row.weekdays, retiredPaperOnly: row.retiredPaperOnly }
+    ? {
+        proration: row.proration,
+        weekdays: row.weekdays,
+        retiredPaperOnly: row.retiredPaperOnly,
+        residentTaxSpecialDue: row.residentTaxSpecialDue,
+      }
     : INITIAL_SETTINGS;
 }
 
@@ -37,6 +44,7 @@ export async function listPayrollAllowances(db: Db, includeInactive = false) {
 const settingsSchema = z.object({
   proration: z.enum(PRORATION_MODES),
   retiredPaperOnly: z.boolean().optional(),
+  residentTaxSpecialDue: z.boolean().optional(),
   weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
 });
 

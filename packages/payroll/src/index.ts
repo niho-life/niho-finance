@@ -18,3 +18,4 @@ export * from "./officer-pay";
 export * from "./statements";
 export * from "./statements-csv";
 export * from "./fee-reports";
+export * from "./resident-tax";
