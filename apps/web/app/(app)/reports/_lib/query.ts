@@ -61,6 +61,8 @@ export interface ReportParams {
   /** 月次推移: statement and prior-year display. */
   monthlyCashflow: boolean;
   cashPlan: boolean;
+  budget: boolean;
+  budgetMonthly: boolean;
   cashPlanMode: "cash" | "profit";
   statementDisplay: "total" | "monthly";
   monthlyStatement: "income-statement" | "balance-sheet";
@@ -144,6 +146,8 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
     },
     monthlyCashflow: first(raw.view) === "actual",
     cashPlan: first(raw.view) === "plan",
+    budget: first(raw.view) === "budget",
+    budgetMonthly: first(raw.mode) === "monthly",
     cashPlanMode: first(raw.mode) === "profit" ? "profit" : "cash",
     statementDisplay: first(raw.display) === "monthly" ? "monthly" : "total",
     monthlyStatement:
