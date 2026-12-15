@@ -59,6 +59,8 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/invoices/preview/pdf/route.ts": '"accountant", { json: true, registerFirstOwner: false }',
   "(app)/invoices/[id]/receipt/pdf/route.ts": '"accountant"',
   "(app)/payroll/bonus/[id]/payslips/[employeeId]/pdf/route.ts": '"accountant"',
+  "(app)/payroll/employees/onboarding/attachments/[id]/[kind]/route.ts": '"accountant"',
+  "(app)/payroll/employees/onboarding/filings/[employeeId]/[kind]/route.ts": '"accountant"',
   "(app)/payroll/runs/[id]/payslips/[employeeId]/pdf/route.ts": '"accountant"',
   "(app)/payroll/statements/[year]/[employeeId]/report/pdf/route.ts": '"accountant"',
   "(app)/payroll/statements/[year]/[employeeId]/slip/pdf/route.ts": '"accountant"',
@@ -148,6 +150,14 @@ function guardArguments(
   return call.arguments.map((argument) => argument.getText(source)).join(", ");
 }
 
+const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
+  "me/onboarding/actions.ts": [
+    "saveStepAction",
+    "attachOnboardingFileAction",
+    "findOnboardingAddressAction",
+  ],
+};
+
 const actionFiles = filesUnder(appDir)
   .map((file) => ({ file, source: parse(file) }))
   .filter(({ source }) => isUseServer(source));
@@ -176,9 +186,11 @@ describe("Server Actions authorize first (23 §3.1)", () => {
           const expected =
             owners === "all" || owners?.includes(label)
               ? '"owner"'
-              : VIEWER_ACTIONS[name]?.includes(label)
-                ? '"viewer"'
-                : '"accountant"';
+              : EMPLOYEE_ACTIONS[name]?.includes(label)
+                ? '"employee"'
+                : VIEWER_ACTIONS[name]?.includes(label)
+                  ? '"viewer"'
+                  : '"accountant"';
           expect(guardArguments(fn, source, "authorizeAction"), label).toBe(expected);
         }
       });

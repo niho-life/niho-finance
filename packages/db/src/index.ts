@@ -512,6 +512,27 @@ export {
   savePayrollAllowance,
 } from "./payroll-settings";
 export {
+  EMPLOYEE_FILING_LABELS,
+  EMPLOYEE_FILING_TYPES,
+  employeeFilingSource,
+  getOnboardingReview,
+  getOwnOnboarding,
+  hasOnboardingRequest,
+  importOnboardingRequest,
+  listEmployeeProfileSummaries,
+  listOnboardingRequests,
+  loadOnboardingAttachment,
+  ownEmployeeProfile,
+  requestEmployeeOnboarding,
+  returnOnboardingRequest,
+  revealEmployeePersonalData,
+  saveOnboardingAttachment,
+  saveOnboardingStep,
+  toggleOnboardingCheck,
+  updateEmployeeProfile,
+  type OnboardingProfileInput,
+} from "./payroll-onboarding";
+export {
   confirmBonusRun,
   confirmYearEnd,
   getBonusRun,

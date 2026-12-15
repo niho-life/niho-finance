@@ -495,6 +495,8 @@ model Segment {
   expenseClaims     ExpenseClaim[]
   defaultForUsers   User[]
 
+  employeeProfiles EmployeeProfile[]
+
   @@map("segment")
 }
 
@@ -1534,13 +1536,14 @@ model User {
   defaultSegmentId String? @map("default_segment_id")
   managerId        String? @map("manager_id")
 
-  employee        Employee?        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  defaultSegment  Segment?         @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
-  manager         User?            @relation("UserManager", fields: [managerId], references: [id], onDelete: Restrict)
-  directReports   User[]           @relation("UserManager")
-  expenseClaims   ExpenseClaim[]
-  expensePayments ExpensePayment[]
-  notifications   Notification[]
+  employee           Employee?           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  defaultSegment     Segment?            @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
+  manager            User?               @relation("UserManager", fields: [managerId], references: [id], onDelete: Restrict)
+  directReports      User[]              @relation("UserManager")
+  expenseClaims      ExpenseClaim[]
+  expensePayments    ExpensePayment[]
+  employeeOnboarding EmployeeOnboarding?
+  notifications      Notification[]
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -1615,7 +1618,92 @@ model Employee {
   yearEnds            PayrollYearEnd[]
   user                User?
 
+  profile      EmployeeProfile?
+  addressYears EmployeeAddressYear[]
+  onboarding   EmployeeOnboarding?
+
   @@map("employee")
+}
+
+enum EmployeeOnboardingStatus {
+  requested
+  draft
+  submitted
+  returned
+  imported
+
+  @@map("employee_onboarding_status")
+}
+
+model EmployeeProfile {
+  employeeId          String    @id @map("employee_id")
+  employmentType      String    @map("employment_type")
+  defaultSegmentId    String?   @map("default_segment_id")
+  addressEncrypted    String?   @map("address_encrypted")
+  addressMunicipality String?   @map("address_municipality")
+  bankEncrypted       String?   @map("bank_encrypted")
+  bankMasked          String?   @map("bank_masked")
+  detailsEncrypted    String?   @map("details_encrypted")
+  residentTaxStart    String?   @map("resident_tax_start")
+  residentTaxAmount   BigInt?   @map("resident_tax_amount")
+  electronicConsentAt DateTime? @map("electronic_consent_at") @db.Timestamptz(6)
+  checklist           Json
+
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  defaultSegment Segment? @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
+
+  @@index([defaultSegmentId])
+  @@map("employee_profile")
+}
+
+model EmployeeAddressYear {
+  employeeId       String @map("employee_id")
+  year             Int
+  municipality     String
+  addressEncrypted String @map("address_encrypted")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, year])
+  @@map("employee_address_year")
+}
+
+model EmployeeOnboarding {
+  id              String                   @id
+  employeeId      String?                  @unique @map("employee_id")
+  userId          String?                  @unique @map("user_id")
+  name            String
+  email           String
+  hiredOn         DateTime                 @map("hired_on") @db.Date
+  workerKind      EmployeeKind             @map("worker_kind")
+  status          EmployeeOnboardingStatus @default(requested)
+  step            Int                      @default(0)
+  revision        Int                      @default(0)
+  draftEncrypted  String?                  @map("draft_encrypted")
+  returnEncrypted String?                  @map("return_encrypted")
+  returnStep      Int?                     @map("return_step")
+  submittedAt     DateTime?                @map("submitted_at") @db.Timestamptz(6)
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee    Employee?                      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  user        User?                          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  attachments EmployeeOnboardingAttachment[]
+
+  @@index([status, createdAt])
+  @@map("employee_onboarding")
+}
+
+model EmployeeOnboardingAttachment {
+  onboardingId String @map("onboarding_id")
+  kind         String
+  mediaType    String @map("media_type")
+  encrypted    String
+
+  onboarding EmployeeOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Restrict)
+
+  @@id([onboardingId, kind])
+  @@map("employee_onboarding_attachment")
 }
 
 /// A confirmed pay run (1 per pay month). Append-only (DB triggers): corrections are made by the
