@@ -1155,3 +1155,4 @@ export {
   setDocumentApprovalTypes,
   submitDocumentIssueRequest,
 } from "./document-issue-approvals";
+export * from "./corporate-filing";
