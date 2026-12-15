@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
   countUsers,
+  createEmployee,
   createUser,
   describeAuditTargets,
   listUsers,
@@ -10,6 +11,7 @@ import {
   resolveUserAccess,
   roleAtLeast,
   setUserActive,
+  setUserEmployeeLink,
   SettingsError,
   TRANSACTION_OPTIONS,
   UNREGISTERED_USER_MESSAGE,
@@ -218,6 +220,61 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
     });
     const cleared = await updateUser(prisma, { id: member.id, employeeId: "" }, { actor });
     expect(cleared).toMatchObject({ ...organization, employeeId: null });
+  });
+
+  it("links a ledger employee, prevents duplicate and stale changes, and audits removal", async () => {
+    await rolledBack(prisma, async (tx) => {
+      const owner = await createUser(
+        tx,
+        { email: address("link-owner"), role: "owner" },
+        { actor },
+      );
+      const accountant = await createUser(
+        tx,
+        { email: address("link-accountant"), role: "accountant" },
+        { actor },
+      );
+      const input = {
+        name: "架空 役員",
+        kind: "officer" as const,
+        birthDate: "1980-01-01",
+        basePay: "0",
+        commuteAllowance: "",
+        residentTax: "",
+        socialInsured: false,
+        employmentInsured: false,
+        taxColumn: "kou" as const,
+      };
+      const { employee } = await createEmployee(tx, input, { actor, linkedUserId: owner.id });
+      const attach = { id: accountant.id, employeeId: employee.id, expectedEmployeeId: null };
+      expect(await resolveUserAccess(tx, owner.email)).toMatchObject({
+        state: "registered",
+        user: { employeeId: employee.id },
+      });
+      await expect(setUserEmployeeLink(tx, attach, { actor })).rejects.toMatchObject({
+        field: "employeeId",
+      });
+      const [events, total] = await Promise.all([
+        auditOf(tx, owner.id),
+        tx.employee.count({ where: { name: input.name } }),
+      ]);
+      expect(events.at(-1)).toMatchObject({
+        action: "user.update",
+        after: { employeeId: employee.id },
+      });
+      expect(total).toBe(1);
+      const detach = { id: owner.id, employeeId: null, expectedEmployeeId: employee.id };
+      expect(await setUserEmployeeLink(tx, detach, { actor })).toBe("saved");
+      await expect(setUserEmployeeLink(tx, detach, { actor })).rejects.toThrow(
+        "紐づけが変わりました",
+      );
+      expect(await setUserEmployeeLink(tx, attach, { actor })).toBe("saved");
+      expect((await auditOf(tx, owner.id)).at(-1)).toMatchObject({
+        action: "user.update",
+        before: { employeeId: employee.id },
+        after: { employeeId: null },
+      });
+    });
   });
 
   it("refuses self-approval, indirect cycles and inactive managers", async () => {

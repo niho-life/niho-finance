@@ -741,6 +741,7 @@ export {
   setUserActive,
   UNREGISTERED_USER_MESSAGE,
   updateUser,
+  setUserEmployeeLink,
   USER_ROLE_LABELS,
   USER_ROLE_RANK,
   userDisplayName,
