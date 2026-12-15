@@ -2633,15 +2633,17 @@ model YearEndSettlementSetting {
 }
 
 model PayrollYearEndDeclaration {
-  id           String   @id
+  id                 String   @id
   /// 年分
-  year         Int
-  employeeId   String   @map("employee_id")
-  /// The declarations (validated by `yearEndDeclarationSchema`; amounts as decimal strings)
-  declarations Json
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy    String   @map("updated_by")
+  year               Int
+  employeeId         String   @map("employee_id")
+  /// The declaration as validated by yearEndDeclarationSchema, with amounts as decimal strings.
+  declarations       Json
+  /// Recipient and previous payer addresses encrypted together with the declaration ID as context.
+  addressesEncrypted String?  @map("addresses_encrypted")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy          String   @map("updated_by")
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
