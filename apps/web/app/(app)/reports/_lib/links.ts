@@ -6,3 +6,15 @@ export function entryHref(entryId: string, reportReturn?: string): string {
   const href = `/entries/${entryId}`;
   return reportReturn ? `${href}?${new URLSearchParams({ reportReturn })}` : href;
 }
+
+export function reportReturnHref(value: string | string[] | undefined): string | undefined {
+  return typeof value === "string" &&
+    ["/reports/journal", "/reports/ledger"].includes(value.split("?")[0] ?? "")
+    ? value
+    : undefined;
+}
+
+export function entryCorrectionHref(entryId: string, reportReturn?: string): string {
+  const href = `/entries/${entryId}/correct`;
+  return reportReturn ? `${href}?${new URLSearchParams({ reportReturn })}` : href;
+}
