@@ -223,6 +223,7 @@ export {
   listFixedAssets,
   loadFixedAssetLedger,
   loadFixedAssetSchedules,
+  loadExpenseAssetLimits,
   loadScheduleYears,
   registerFixedAsset,
   updateFixedAsset,
@@ -245,6 +246,8 @@ export {
   type DepreciableAssetsReturnData,
   type DepreciableAssetsReturnDeadline,
 } from "./fixed-assets";
+export { ASSET_EXPENSE_KEEP_ACTION, postExpenseWithAssetDecision } from "./fixed-asset-expenses";
+export { type ExpenseAssetDecision } from "./schemas";
 export { newId } from "./ids";
 export { setNihoAppBankMatch, type NihoAppBankCandidate } from "./niho-app-bank-matches";
 export { loadNihoAppSalesHandover } from "./niho-app-sales-statements";
@@ -585,6 +588,8 @@ export {
 } from "./payroll-yearend";
 export * from "./schemas";
 export * from "./settings";
+export * from "./partner-directory";
+export * from "./partner-csv";
 export * from "./monthly-review";
 export {
   getSetupProgress,
@@ -968,3 +973,9 @@ export {
 
 export * from "./payroll-delivery";
 export type { PayrollDeliveryKind } from "./prisma";
+export {
+  listExpenseItems,
+  moveExpenseItem,
+  resolveExpenseItem,
+  saveExpenseItem,
+} from "./expense-items";

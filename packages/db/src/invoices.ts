@@ -37,6 +37,7 @@ import {
   LedgerValidationError,
   nextInvoiceSequence,
   overdueDays,
+  partnerHonorific,
   parseQuantity,
   REDUCED_TAX_CATEGORY_CODES,
   SALES_TAX_CATEGORY_CODES,
@@ -1153,7 +1154,26 @@ function draftReviewToken(
 }
 
 const detailInclude = {
-  partner: { select: { id: true, name: true, address: true, email: true, isActive: true } },
+  partner: {
+    select: {
+      id: true,
+      name: true,
+      legalName: true,
+      address: true,
+      email: true,
+      isActive: true,
+      mergedInto: {
+        select: {
+          id: true,
+          name: true,
+          legalName: true,
+          address: true,
+          email: true,
+          isActive: true,
+        },
+      },
+    },
+  },
   revenueAccount: { select: { id: true, code: true, name: true } },
   segment: { select: { id: true, code: true, name: true } },
   sourceInvoice: { select: refSelect },
@@ -1311,18 +1331,23 @@ export async function getInvoiceDetail(
         qualified,
         bankAccount: row.docType === "invoice" ? (company?.bankAccount ?? null) : null,
       };
+  const recipientPartner = row.issuedAt ? row.partner : (row.partner.mergedInto ?? row.partner);
   const recipient: InvoiceRecipientView = {
     partnerId: row.partnerId,
-    name: recipientCopy?.name ?? row.partner.name,
-    address: recipientCopy ? recipientCopy.address : row.partner.address,
+    name:
+      recipientCopy?.name ??
+      (row.issuedAt
+        ? recipientPartner.name
+        : (recipientPartner.legalName ?? recipientPartner.name)),
+    address: recipientCopy ? recipientCopy.address : recipientPartner.address,
     contactName: row.issuedAt ? (recipientCopy?.contactName ?? null) : row.recipientContactName,
     honorific: row.issuedAt
       ? (recipientCopy?.honorific ?? "company")
       : row.recipientHonorific === "individual" || row.recipientHonorific === "none"
         ? row.recipientHonorific
         : "company",
-    email: row.partner.email,
-    partnerIsActive: row.partner.isActive,
+    email: row.partner.mergedInto?.email ?? recipientPartner.email,
+    partnerIsActive: recipientPartner.isActive,
   };
 
   const storedLines = readLines(row.lines);
@@ -1516,6 +1541,9 @@ export interface InvoiceFormOptions {
     kind: PartnerKind;
     address: string | null;
     email: string | null;
+    legalName?: string | null;
+    contactName?: string | null;
+    recipientHonorific?: "company" | "individual" | "none";
     defaultAccountId: string | null;
     defaultSegmentId: string | null;
     isActive: boolean;
@@ -1589,6 +1617,10 @@ export async function loadInvoiceFormOptions(
       kind: true,
       address: true,
       email: true,
+      legalName: true,
+      contactName: true,
+      recipientHonorific: true,
+      isIndividual: true,
       defaultAccountId: true,
       defaultSegmentId: true,
       isActive: true,
@@ -1638,7 +1670,13 @@ export async function loadInvoiceFormOptions(
     select: { id: true },
   });
   return {
-    partners,
+    partners: partners.map(({ isIndividual, ...partner }) => ({
+      ...partner,
+      recipientHonorific: partnerHonorific(
+        partner.recipientHonorific,
+        isIndividual === true || !!partner.contactName,
+      ),
+    })),
     itemSuggestions,
     revenueAccounts,
     segments,
@@ -2186,12 +2224,16 @@ async function assertConvertible(tx: Tx, sourceId: string, docType: InvoiceDocTy
 
 /** The partner of a document (or of a recurring invoice's template): it must exist and be active. */
 export async function requireInvoicePartner(tx: Tx, partnerId: string): Promise<Partner> {
-  const partner = await tx.partner.findUnique({ where: { id: partnerId } });
-  if (!partner) {
+  const selected = await tx.partner.findUnique({
+    where: { id: partnerId },
+    include: { mergedInto: true },
+  });
+  if (!selected) {
     throw new SettingsError("取引先が見つかりません。一覧から選んでください", {
       field: "partnerId",
     });
   }
+  const partner = selected.mergedInto ?? selected;
   if (!partner.isActive) {
     throw new SettingsError(
       `取引先「${partner.name}」は無効です。有効な取引先を選ぶか、設定 › 取引先 で有効にしてください`,
@@ -2235,8 +2277,14 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
   });
   return {
     partnerId: partner.id,
-    recipientContactName: data.recipientContactName ?? null,
-    recipientHonorific: data.recipientHonorific ?? "company",
+    recipientContactName:
+      data.recipientContactName === undefined ? partner.contactName : data.recipientContactName,
+    recipientHonorific:
+      data.recipientHonorific ??
+      partnerHonorific(
+        partner.recipientHonorific,
+        partner.isIndividual === true || !!partner.contactName,
+      ),
     title: data.title,
     issueDate: toDbDate(data.issueDate),
     dueDate: docType === "delivery" || data.dueDate === null ? null : toDbDate(data.dueDate),
@@ -2502,11 +2550,15 @@ export async function issueInvoice(
       taxRules: await loadTaxRules(tx),
     });
     const company = await loadIssuer(tx);
-    const partner = await tx.partner.findUniqueOrThrow({ where: { id: current.partnerId } });
+    const selected = await tx.partner.findUniqueOrThrow({
+      where: { id: current.partnerId },
+      include: { mergedInto: true },
+    });
+    const partner = selected.mergedInto ?? selected;
     const checklist = invoiceChecklist({
       issuer: company,
       issueDate,
-      recipientName: partner.name,
+      recipientName: partner.legalName ?? partner.name,
       recipientHonorific:
         current.recipientHonorific === "individual" || current.recipientHonorific === "none"
           ? current.recipientHonorific
@@ -2541,7 +2593,7 @@ export async function issueInvoice(
       bankAccount: docType === "invoice" ? company.bankAccount : null,
     };
     const recipientSnapshot: InvoiceRecipientSnapshot = {
-      name: partner.name,
+      name: partner.legalName ?? partner.name,
       address: partner.address,
       contactName: current.recipientContactName,
       honorific: current.recipientHonorific as "company" | "individual" | "none",
@@ -2604,6 +2656,7 @@ export async function issueInvoice(
         where: { id },
         data: {
           status: "issued",
+          partnerId: partner.id,
           number,
           issuedAt: new Date(),
           issuerSnapshot: json(issuerSnapshot),

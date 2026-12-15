@@ -731,3 +731,28 @@ export function planDeferredAmortization(
   const target = (state.cost * BigInt(months)) / BigInt(DEFERRED_AMORTIZATION_MONTHS);
   return minMoney(maxMoney(target - state.amortizedBefore, 0n), remaining);
 }
+
+export const SUPPLIES_EXPENSE_CODE = "5330";
+export const EQUIPMENT_ACCOUNT_CODE = "1510";
+
+export const EXPENSE_ASSET_REASONS = {
+  bulk: "1 つ 10 万円未満の物をまとめて買った",
+  repair: "修理・保守の費用",
+  other: "その他",
+} as const;
+
+export function suggestsFixedAsset(account: { code: string; group: AccountGroup }, cost: Money) {
+  return (
+    isDepreciableAccount(account) ||
+    (account.code === SUPPLIES_EXPENSE_CODE && cost >= SMALL_ASSET_LIMIT)
+  );
+}
+
+export function usefulLifeHint(name: string, accountCode: string): string {
+  if (accountCode === "1520" || /ソフトウェア/u.test(name)) return "5";
+  if (/サーバー/u.test(name)) return "5";
+  if (/パソコン|ノート ?PC|パーソナルコンピュータ|\bPC\b/iu.test(name)) return "4";
+  if (/複写機|複合機/u.test(name)) return "5";
+  if (/冷暖房|エアコン/u.test(name)) return "6";
+  return "";
+}

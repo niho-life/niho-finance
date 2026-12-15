@@ -574,6 +574,7 @@ export interface AccountSettings {
   defaultTaxCategoryCode: string | null;
   defaultSegmentId: string | null;
   isCashLike: boolean;
+  cashflowCategory: Account["cashflowCategory"];
   isActive: boolean;
   note: string | null;
   subAccountCount: number;
@@ -600,6 +601,7 @@ function toAccountSettings(row: AccountRow): AccountSettings {
     defaultTaxCategoryCode: row.defaultTaxCategoryCode,
     defaultSegmentId: row.defaultSegmentId,
     isCashLike: row.isCashLike,
+    cashflowCategory: row.cashflowCategory,
     isActive: row.isActive,
     note: row.note,
     subAccountCount: row._count.subAccounts,
@@ -729,6 +731,7 @@ export async function updateAccount(
       patch.defaultTaxCategoryCode = data.defaultTaxCategoryCode;
     }
     if (data.isCashLike !== undefined) patch.isCashLike = data.isCashLike;
+    if (data.cashflowCategory !== undefined) patch.cashflowCategory = data.cashflowCategory || null;
     if (data.eTaxCode !== undefined) {
       const code = data.eTaxCode === null ? "" : normalizeEtaxCodeInput(data.eTaxCode);
       if (code !== "") {
@@ -1581,6 +1584,7 @@ export interface PartnerSettings {
   defaultSegmentId: string | null;
   defaultTaxCategoryCode: string | null;
   isActive: boolean;
+  isIndividual: boolean | null;
 }
 
 function toPartnerSettings(row: Partner): PartnerSettings {
@@ -1594,6 +1598,7 @@ function toPartnerSettings(row: Partner): PartnerSettings {
     defaultSegmentId: row.defaultSegmentId,
     defaultTaxCategoryCode: row.defaultTaxCategoryCode,
     isActive: row.isActive,
+    isIndividual: row.isIndividual,
   };
 }
 
@@ -1605,15 +1610,17 @@ export async function listPartners(
   const query = options.query?.trim() ?? "";
   const number = normalizeInvoiceRegistrationNumber(query);
   const rows = await db.partner.findMany({
-    where: query
-      ? {
-          OR: [
-            { name: { contains: query, mode: "insensitive" } },
-            { nameKana: { contains: query, mode: "insensitive" } },
-            { invoiceRegistrationNumber: { contains: number || query, mode: "insensitive" } },
-          ],
-        }
-      : {},
+    where: {
+      mergedIntoId: null,
+      ...(query && {
+        OR: [
+          { name: { contains: query, mode: "insensitive" } },
+          { nameKana: { contains: query, mode: "insensitive" } },
+          { invoiceRegistrationNumber: { contains: number || query, mode: "insensitive" } },
+          { aliases: { some: { name: { contains: query, mode: "insensitive" } } } },
+        ],
+      }),
+    },
     orderBy: [{ nameKana: { sort: "asc", nulls: "last" } }, { name: "asc" }],
   });
   return rows.map(toPartnerSettings);
@@ -1621,8 +1628,8 @@ export async function listPartners(
 
 /** One partner (取引先の詳細, 14-reports §15.5); `null` for an unknown id. */
 export async function getPartner(db: Db, id: string): Promise<PartnerSettings | null> {
-  const row = await db.partner.findUnique({ where: { id } });
-  return row ? toPartnerSettings(row) : null;
+  const row = await db.partner.findUnique({ where: { id }, include: { mergedInto: true } });
+  return row ? toPartnerSettings(row.mergedInto ?? row) : null;
 }
 
 async function assertPartnerReferences(
@@ -1655,6 +1662,7 @@ export async function createPartner(
 ): Promise<PartnerSettings> {
   const data = partnerCreateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "partners");
     await assertPartnerReferences(tx, data);
     const row = await tx.partner.create({
       data: {
@@ -1672,7 +1680,7 @@ export async function createPartner(
       action: "partner.create",
       entity: "partner",
       entityId: row.id,
-      after: row,
+      after: toPartnerSettings(row),
     });
     return toPartnerSettings(row);
   });
@@ -1685,8 +1693,11 @@ export async function updatePartner(
 ): Promise<PartnerSettings> {
   const data = partnerUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "partners");
     const current = await tx.partner.findUnique({ where: { id: data.id } });
-    if (!current) throw new SettingsError("取引先が見つかりません。画面を読み込み直してください");
+    if (!current || current.mergedIntoId) {
+      throw new SettingsError("変更する取引先を一覧から選び直してください");
+    }
     await assertPartnerReferences(tx, data);
     const { id: _id, ...fields } = data;
     const patch: Prisma.PartnerUncheckedUpdateInput = {};
@@ -1707,8 +1718,8 @@ export async function updatePartner(
       action: "partner.update",
       entity: "partner",
       entityId: row.id,
-      before: current,
-      after: row,
+      before: toPartnerSettings(current),
+      after: toPartnerSettings(row),
     });
     return toPartnerSettings(row);
   });
@@ -1721,8 +1732,11 @@ export async function setPartnerActive(
 ): Promise<PartnerSettings> {
   const data = activeToggleSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "partners");
     const current = await tx.partner.findUnique({ where: { id: data.id } });
-    if (!current) throw new SettingsError("取引先が見つかりません。画面を読み込み直してください");
+    if (!current || current.mergedIntoId) {
+      throw new SettingsError("変更する取引先を一覧から選び直してください");
+    }
     if (current.isActive === data.isActive) return toPartnerSettings(current);
     const row = await tx.partner.update({
       where: { id: current.id },
@@ -1732,8 +1746,8 @@ export async function setPartnerActive(
       action: data.isActive ? "partner.activate" : "partner.deactivate",
       entity: "partner",
       entityId: row.id,
-      before: current,
-      after: row,
+      before: toPartnerSettings(current),
+      after: toPartnerSettings(row),
     });
     return toPartnerSettings(row);
   });

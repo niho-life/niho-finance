@@ -602,6 +602,11 @@ async function ownedEntryProblem(
   entry: { id: string; sourceKind: SourceKind; sourceId: string | null },
   owner: VoidOwnerOptions["owner"],
 ): Promise<string | null> {
+  const acquisition = await db.fixedAsset.findFirst({
+    where: { acquisitionEntryId: entry.id, voidedAt: null },
+    select: { id: true },
+  });
+  if (acquisition) return "固定資産の取得の仕訳です。台帳の登録を先に取り消してください";
   if (
     owner !== "manual_open_trade" &&
     (entry.sourceKind === "manual" || entry.sourceKind === "wallet_txn")

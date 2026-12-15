@@ -50,7 +50,7 @@ const entrySelect = {
 
 type EntryRow = Prisma.JournalEntryGetPayload<{ select: typeof entrySelect }>;
 
-function toReportEntry(row: EntryRow): ReportEntry {
+function toReportEntry(row: EntryRow, canonical: ReadonlyMap<string, string>): ReportEntry {
   return {
     id: row.id,
     fiscalYearId: row.fiscalYearId,
@@ -72,7 +72,7 @@ function toReportEntry(row: EntryRow): ReportEntry {
       taxCategoryCode: line.taxCategoryCode,
       taxAmount: line.taxAmount,
       segmentId: line.segmentId,
-      partnerId: line.partnerId,
+      partnerId: line.partnerId ? (canonical.get(line.partnerId) ?? line.partnerId) : null,
       description: line.description,
       memoTagIds: line.memoTags.map((tag) => tag.memoTagId),
     })),
@@ -92,9 +92,12 @@ export async function loadReportSource(db: Db): Promise<ReportSource> {
   });
   const segments = await db.segment.findMany({ orderBy: { sortOrder: "asc" } });
   const partners = await db.partner.findMany({
-    select: { id: true, name: true },
+    select: { id: true, name: true, mergedIntoId: true },
     orderBy: { name: "asc" },
   });
+  const canonical = new Map(
+    partners.map((partner) => [partner.id, partner.mergedIntoId ?? partner.id]),
+  );
   const taxCategories = await db.taxCategory.findMany({ select: { code: true, name: true } });
   const memoTags = await db.memoTag.findMany({ select: { id: true, name: true } });
   const wallets = await db.wallet.findMany({ orderBy: { createdAt: "asc" } });
@@ -121,6 +124,7 @@ export async function loadReportSource(db: Db): Promise<ReportSource> {
       kind: account.kind,
       group: account.group,
       isCashLike: account.isCashLike,
+      cashflowCategory: account.cashflowCategory,
       isActive: account.isActive,
       sortOrder: account.sortOrder,
     })),
@@ -130,7 +134,7 @@ export async function loadReportSource(db: Db): Promise<ReportSource> {
       name: sub.name,
       isActive: sub.isActive,
       sortOrder: sub.sortOrder,
-      partnerId: sub.partnerId,
+      partnerId: sub.partnerId ? (canonical.get(sub.partnerId) ?? sub.partnerId) : null,
     })),
     segments: segments.map((segment) => ({
       id: segment.id,
@@ -139,7 +143,7 @@ export async function loadReportSource(db: Db): Promise<ReportSource> {
       isActive: segment.isActive,
       sortOrder: segment.sortOrder,
     })),
-    partners,
+    partners: partners.map(({ id, name }) => ({ id, name })),
     taxCategories,
     memoTags,
     wallets: wallets.map((wallet) => ({
@@ -150,7 +154,7 @@ export async function loadReportSource(db: Db): Promise<ReportSource> {
       subAccountId: wallet.subAccountId,
       isActive: wallet.isActive,
     })),
-    entries: entries.map(toReportEntry),
+    entries: entries.map((entry) => toReportEntry(entry, canonical)),
   };
 }
 
@@ -247,6 +251,7 @@ export interface ExportLogInput {
   to?: CalendarDate | null;
   segment?: string | null;
   encoding?: string | null;
+  filters?: { query: string | null; includeInactive: boolean };
 }
 
 export interface ExportLogRow extends ExportLogInput {
@@ -272,6 +277,7 @@ export async function recordExport(
       to: input.to ?? null,
       segment: input.segment ?? null,
       encoding: input.encoding ?? null,
+      ...(input.filters ? { filters: input.filters } : {}),
     },
   });
 }
