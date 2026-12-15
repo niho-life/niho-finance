@@ -763,3 +763,5 @@ ALTER TABLE "recurring_item" ADD CONSTRAINT "recurring_item_partner_id_fkey" FOR
 
 -- AddForeignKey
 ALTER TABLE "calendar_item" ADD CONSTRAINT "calendar_item_fiscal_year_id_fkey" FOREIGN KEY ("fiscal_year_id") REFERENCES "fiscal_year"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- CI negative fixture.
