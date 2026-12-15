@@ -87,6 +87,11 @@ export function cashflowNoteText(note: CashflowNote): CashflowNoteText {
         key: note.kind,
         text: `登録済みの取引と同じ日・同じ科目の定期取引 ${count(note.count)}は、二重に数えていません`,
       };
+    case "recurringCoveredByContract":
+      return {
+        key: note.kind,
+        text: `業務委託の契約の予定を使用: ${note.names.join("、")}`,
+      };
     case "recurringWithoutWallet":
       return {
         key: note.kind,

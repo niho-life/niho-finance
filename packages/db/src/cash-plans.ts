@@ -247,8 +247,27 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
     source.entries.filter((entry) => entry.sourceKind === "payroll").map((entry) => entry.id),
   );
   const suppressed = new Set<string>();
+  const overlappingContracts = forecast.notes.find(
+    (note) => note.kind === "recurringCoveredByContract",
+  );
   const automatic = forecast.events.flatMap((event): CashPlanMovement[] => {
     if (event.amount === null) return [];
+    if (event.contractId) {
+      return [
+        {
+          key: `contract:${event.contractId}`,
+          name: event.label,
+          cashMonth: event.date.slice(0, 7),
+          profitMonth: null,
+          amount: event.amount,
+          profit: 0n,
+          accountId: event.accountId ?? null,
+          segmentId: null,
+          assumptionId: null,
+          sourceHref: `/payables/contracts/${event.contractId}`,
+        },
+      ];
+    }
     const account = event.accountId ? accounts.get(event.accountId) : undefined;
     if (
       event.kind === "recurring" &&
@@ -285,6 +304,26 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
       },
     ];
   });
+  for (const installment of inputs.contractPayments ?? []) {
+    if (
+      installment.posted ||
+      installment.isAsset ||
+      installment.plannedOn.slice(0, 7) < start.slice(0, 7)
+    )
+      continue;
+    automatic.push({
+      key: `contract:${installment.contractId}`,
+      name: installment.label,
+      cashMonth: null,
+      profitMonth: installment.plannedOn.slice(0, 7),
+      amount: 0n,
+      profit: -installment.amount,
+      accountId: installment.accountId,
+      segmentId: installment.segmentId,
+      assumptionId: null,
+      sourceHref: `/payables/contracts/${installment.contractId}`,
+    });
+  }
   for (const entry of source.entries) {
     if (
       entry.entryDate.slice(0, 7) < start.slice(0, 7) ||
@@ -354,6 +393,7 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
     today,
     opening: forecast.opening.total,
     suppressed: [...suppressed],
+    contractOverlap: overlappingContracts?.names ?? [],
     planId: plan?.id ?? null,
     revision: plan?.revision ?? 0,
   };

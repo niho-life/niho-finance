@@ -20,6 +20,7 @@ import {
 } from "@niho-finance/reports";
 import type { Prisma, RecurrenceFrequency, RecurringItem, Wallet } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
+import { loadCashflowContractPayments } from "./cash-plan-contracts";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -455,7 +456,9 @@ async function corporateTaxToPay(
 /** Rules of S8 whose deadline is a filing and a payment at once (their keys never change). */
 export const CASHFLOW_PAYMENT_RULE_KEYS = ["annual.tax-return", "annual.interim-return"] as const;
 
-function toForecastItem(row: RecurringItem): CashflowRecurringItem {
+function toForecastItem(
+  row: RecurringItem & { partner: { mergedIntoId: string | null } | null },
+): CashflowRecurringItem {
   return {
     id: row.id,
     name: row.name,
@@ -463,6 +466,7 @@ function toForecastItem(row: RecurringItem): CashflowRecurringItem {
     ...recurringScheduleOf(row),
     walletId: row.walletId,
     accountId: row.accountId,
+    ...(row.partnerId ? { partnerId: row.partner?.mergedIntoId ?? row.partnerId } : {}),
     isActive: row.isActive,
   };
 }
@@ -478,7 +482,14 @@ export async function loadCashflowInputs(
   db: Db,
   options: { start: CalendarDate; days: number },
 ): Promise<CashflowInputs> {
-  const rows = await db.recurringItem.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+  const end = addDays(options.start, options.days);
+  const [rows, contractPayments] = await Promise.all([
+    db.recurringItem.findMany({
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      include: { partner: { select: { mergedIntoId: true } } },
+    }),
+    loadCashflowContractPayments(db, options.start, end),
+  ]);
   const recurring = rows.map(toForecastItem);
 
   let deadlines: CashflowDeadline[] | null = null;
@@ -488,7 +499,7 @@ export async function loadCashflowInputs(
         completedAt: null,
         dueDate: {
           gt: toDbDate(options.start),
-          lte: toDbDate(addDays(options.start, options.days)),
+          lte: toDbDate(end),
         },
         OR: [{ kind: "payment" }, { ruleKey: { in: [...CASHFLOW_PAYMENT_RULE_KEYS] } }],
       },
@@ -545,5 +556,11 @@ export async function loadCashflowInputs(
   }
 
   // 未払の請求: what received invoices still wait for (支払, 25-payables §8.3).
-  return { recurring, deadlines, receivables, payables: await listPayablesForCashflow(db) };
+  return {
+    recurring,
+    deadlines,
+    receivables,
+    payables: await listPayablesForCashflow(db),
+    contractPayments,
+  };
 }
