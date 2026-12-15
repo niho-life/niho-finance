@@ -1736,6 +1736,7 @@ model User {
   expenseClaims      ExpenseClaim[]
   expensePayments    ExpensePayment[]
   notifications      Notification[]
+  comments           Comment[]
   employeeOnboarding EmployeeOnboarding?
   expenseReports     ExpenseReport[]     @relation("ExpenseReportClaimant")
   expenseApprovals   ExpenseReport[]     @relation("ExpenseReportApprover")
@@ -2373,6 +2374,35 @@ model PayrollYearEnd {
   @@map("payroll_year_end")
 }
 
+enum CommentTarget {
+  entry
+  document
+  closing
+
+  @@map("comment_target")
+}
+
+model Comment {
+  id         String        @id
+  target     CommentTarget
+  targetId   String        @map("target_id")
+  step       String?
+  threadId   String?       @map("thread_id")
+  authorId   String        @map("author_id")
+  outside    Boolean
+  body       String
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt DateTime?     @map("resolved_at") @db.Timestamptz(6)
+
+  author  User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  thread  Comment?  @relation("CommentThread", fields: [threadId], references: [id], onDelete: Restrict)
+  replies Comment[] @relation("CommentThread")
+
+  @@index([target, targetId, step])
+  @@index([threadId, createdAt])
+  @@map("comment")
+}
+
 enum NotificationKind {
   approval_requested
   expense_returned
@@ -2380,6 +2410,7 @@ enum NotificationKind {
   expense_paid
   payroll_published
   year_end_requested
+  comment_received
 
   @@map("notification_kind")
 }

@@ -29,6 +29,7 @@ export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) 
   const prisma = await db();
   const user = await currentUser();
   return loadActionCenter(prisma, today, {
+    ...(user.state === "registered" ? { commentRole: user.role } : {}),
     expenseApprovalActorId: user.state === "registered" ? user.id : undefined,
     showExpenseReportsToPay:
       user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant"),

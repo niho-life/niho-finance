@@ -44,6 +44,7 @@ const KIND_LABELS: Record<ActionItem["kind"], [string, NavIconName]> = {
   deadline: ["期限", "calendar"],
   problem: ["要確認", "settings"],
   waiting: ["経費", "documents"],
+  comment: ["コメント", "statements"],
 };
 
 const GRID =

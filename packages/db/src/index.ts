@@ -961,6 +961,15 @@ export {
 } from "./document-email";
 
 export {
+  listBookComments,
+  loadCommentActions,
+  postBookComment,
+  resolveBookComment,
+  type BookCommentTarget,
+  type BookCommentThread,
+} from "./comments";
+
+export {
   ACTION_CATEGORY_LABELS,
   loadActionCenter,
   matchActionEvidence,

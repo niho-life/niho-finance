@@ -23,10 +23,16 @@ describe("viewerMayOpen", () => {
       "/forbidden",
       "/closing/assets",
       "/closing/assets/export",
+      "/actions",
+      "/books/transactions/entry-1",
+      "/books/evidence/evidence-1",
+      "/api/comments",
+      "/api/documents/evidence-1/file",
     ]) {
       expect(viewerMayOpen(path), path).toBe(true);
     }
     expect(viewerMayOpen("/books", new URLSearchParams("tab=reports"))).toBe(true);
+    expect(viewerMayOpen("/closing", new URLSearchParams("tab=year-end"))).toBe(true);
   });
 
   it("opens nothing else", () => {
@@ -44,11 +50,14 @@ describe("viewerMayOpen", () => {
       "/reportsx",
       "/expenses",
       "/api/documents/prepare",
+      "/api/comments/resolve",
+      "/books/transactions/entry-1/correct",
+      "/books/evidence/evidence-1/split",
     ]) {
       expect(viewerMayOpen(path), path).toBe(false);
     }
     expect(viewerMayOpen("/books", new URLSearchParams("tab=transactions"))).toBe(false);
-    expect(viewerMayOpen("/books/transactions/entry-1")).toBe(false);
+    expect(viewerMayOpen("/closing", new URLSearchParams("tab=review"))).toBe(false);
   });
 });
 
@@ -89,6 +98,15 @@ describe("proxyDecision", () => {
       status: 403,
     });
     expect(proxyDecision(action("/settings/company"), viewer)).toMatchObject({
+      kind: "refuse",
+      status: 403,
+    });
+    expect(proxyDecision(page("/api/comments"), viewer)).toEqual({ kind: "next" });
+    expect(proxyDecision(page("/api/comments/resolve"), viewer)).toMatchObject({
+      kind: "refuse",
+      status: 403,
+    });
+    expect(proxyDecision(action("/books/transactions/entry-1"), viewer)).toMatchObject({
       kind: "refuse",
       status: 403,
     });
