@@ -79,6 +79,6 @@ export async function expenseReportAction(
       revision,
     );
     revalidatePath("/", "layout");
-    return { revision: result.revision };
+    return { revision: result.revision, status: result.status };
   });
 }

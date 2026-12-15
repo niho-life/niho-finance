@@ -1,4 +1,9 @@
-import { expenseReportHistory, EXPENSE_REPORT_LABELS, getPaymentRequest } from "@niho-finance/db";
+import {
+  APPROVAL_SKIPPED_LABEL,
+  expenseReportHistory,
+  EXPENSE_REPORT_LABELS,
+  getPaymentRequest,
+} from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
@@ -33,7 +38,11 @@ export default async function PaymentRequestDetailPage({
     <>
       <PageHeader
         title={request.description || "支払依頼"}
-        meta={EXPENSE_REPORT_LABELS[request.status]}
+        meta={
+          request.approvalSkipped
+            ? `${EXPENSE_REPORT_LABELS[request.status]} · ${APPROVAL_SKIPPED_LABEL}`
+            : EXPENSE_REPORT_LABELS[request.status]
+        }
         back={{ href: "/me/expenses", label: "申請" }}
       />
       {editable ? (

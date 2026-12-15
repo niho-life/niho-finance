@@ -114,6 +114,7 @@ import { officerAmountsAt, syncOfficerDeadlines } from "./officer-pay";
 import { postedYearEndDelta } from "./year-end-self-service";
 import { payrollRevisionCandidates } from "./payroll-filings";
 import { absencesByEmployee } from "./payroll-absences";
+import { syncSeparationReminder } from "./labor-registers";
 import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
 import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
 import { toFiscalYearContext } from "./queries";
@@ -323,9 +324,14 @@ function employeeWarnings(employee: EmployeeRecord): EmployeeWarning[] {
  * created when missing, an open one moved to the new 退職日's date, a completed one left alone.
  * Clearing the 退職日 deletes nothing (an item already made stays until completed).
  */
-async function ensureLeaveFilings(tx: Tx, employee: EmployeeRecord): Promise<LeaveFilingRow[]> {
-  if (employee.leftOn === null) return [];
+async function ensureLeaveFilings(
+  tx: Tx,
+  employee: EmployeeRecord,
+  actor: string,
+): Promise<LeaveFilingRow[]> {
   await lockSettings(tx, "payroll");
+  await syncSeparationReminder(tx, employee, actor);
+  if (employee.leftOn === null) return [];
   const rows: LeaveFilingRow[] = [];
   for (const slot of leaveFilingSlots({
     employeeId: employee.id,
@@ -466,7 +472,7 @@ export async function createEmployee(
     await lockSettings(tx, "payroll");
     const row = await tx.employee.create({ data: { id: newId(), ...employeeData(data) } });
     const employee = toEmployeeRecord(row);
-    const leaveFilings = await ensureLeaveFilings(tx, employee);
+    const leaveFilings = await ensureLeaveFilings(tx, employee, options.actor);
     await ensureHireFilings(tx, employee, options.actor);
     if (employee.kind === "officer") await syncOfficerDeadlines(tx, employee.id, options.actor);
     await appendAuditLog(tx, {
@@ -540,7 +546,13 @@ export async function updateEmployee(
     const runs = leftOnChanged ? await assertLeaveAfterRuns(tx, id, data.leftOn) : [];
     const row = await tx.employee.update({ where: { id }, data: employeeData(data) });
     const employee = toEmployeeRecord(row);
-    const leaveFilings = leftOnChanged ? await ensureLeaveFilings(tx, employee) : [];
+    const leaveFilings = leftOnChanged ? await ensureLeaveFilings(tx, employee, options.actor) : [];
+    if (
+      (!leftOnChanged && before.employmentInsured !== employee.employmentInsured) ||
+      (leftOnChanged && !employee.leftOn)
+    ) {
+      await syncSeparationReminder(tx, employee, options.actor);
+    }
     await ensureHireFilings(tx, employee, options.actor);
     if (employee.kind === "officer") await syncOfficerDeadlines(tx, employee.id, options.actor);
     await appendAuditLog(tx, {

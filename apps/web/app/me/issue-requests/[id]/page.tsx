@@ -1,4 +1,5 @@
 import {
+  APPROVAL_SKIPPED_LABEL,
   approvalCreationChoices,
   documentPresetTypes,
   getDocumentApprovalTypes,
@@ -79,6 +80,12 @@ export default async function DocumentIssueRequestPage({
           <dt className="text-muted">発行日</dt>
           <dd>{formatDate(row.issueDate.toISOString().slice(0, 10))}</dd>
         </div>
+        {row.approvalSkipped ? (
+          <div>
+            <dt className="text-muted">承認</dt>
+            <dd>{APPROVAL_SKIPPED_LABEL}</dd>
+          </div>
+        ) : null}
         {row.reason ? (
           <div>
             <dt className="text-muted">差戻しの理由</dt>

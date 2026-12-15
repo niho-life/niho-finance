@@ -55,18 +55,51 @@ export async function getDefaultExpenseApprover(db: Db) {
     : null;
 }
 
-export async function resolveExpenseApprover(db: Db, claimantId: string): Promise<string> {
+export const APPROVAL_SKIPPED_LABEL = "承認なし（承認できる人がいない）";
+
+export async function resolveRequestApproval(
+  db: Db,
+  claimantId: string,
+): Promise<{ kind: "approval"; approverId: string } | { kind: "skipped"; approverId: null }> {
   const [claimant, fallback] = await Promise.all([
-    db.user.findUnique({ where: { id: claimantId }, select: { manager: { select } } }),
+    db.user.findUnique({ where: { id: claimantId }, select: { ...select, manager: { select } } }),
     db.user.findFirst({ where: { defaultExpenseApprover: true }, select }),
   ]);
+  if (!claimant || !approver(claimant).isActive || claimant.role === "viewer") {
+    throw new SettingsError(NO_EXPENSE_APPROVER);
+  }
   const id = chooseExpenseApprover(
     claimantId,
-    claimant?.manager ? approver(claimant.manager) : null,
+    claimant.manager ? approver(claimant.manager) : null,
     fallback ? approver(fallback) : null,
   );
-  if (!id) throw new SettingsError(NO_EXPENSE_APPROVER);
-  return id;
+  if (id) return { kind: "approval", approverId: id };
+
+  const owner = await db.user.findFirst({
+    where: {
+      id: { not: claimantId },
+      role: "owner",
+      isActive: true,
+      OR: [
+        { employee: null },
+        { employee: { leftOn: null } },
+        { employee: { leftOn: { gte: toDbDate(todayInJapan()) } } },
+      ],
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  if (owner) return { kind: "approval", approverId: owner.id };
+  if (claimant.role === "owner" || claimant.role === "accountant") {
+    return { kind: "skipped", approverId: null };
+  }
+  throw new SettingsError(NO_EXPENSE_APPROVER);
+}
+
+export async function resolveExpenseApprover(db: Db, claimantId: string): Promise<string> {
+  const { approverId } = await resolveRequestApproval(db, claimantId);
+  if (!approverId) throw new SettingsError(NO_EXPENSE_APPROVER);
+  return approverId;
 }
 
 export function setDefaultExpenseApprover(db: Db, selectedId: string | null, actor: string) {
@@ -79,18 +112,10 @@ export function setDefaultExpenseApprover(db: Db, selectedId: string | null, act
     if (selectedId) {
       const candidate = await tx.user.findUnique({
         where: { id: selectedId },
-        select: { ...select, manager: { select } },
+        select,
       });
       if (!candidate || !approver(candidate).isActive || candidate.role !== "owner") {
         throw new SettingsError("有効な管理者を選んでください");
-      }
-      if (
-        !candidate.manager ||
-        candidate.manager.id === candidate.id ||
-        candidate.manager.role !== "owner" ||
-        !approver(candidate.manager).isActive
-      ) {
-        throw new SettingsError(`${userDisplayName(candidate)} さんの承認者を先に決めてください`);
       }
     }
     if ((current?.id ?? null) === selectedId) return;

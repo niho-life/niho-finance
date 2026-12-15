@@ -2,7 +2,7 @@ import { isCalendarDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { SettingsError } from "./errors";
-import { resolveExpenseApprover } from "./expense-approver";
+import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
 import { resolveExpenseItem } from "./expense-items";
 import { submitExpenseClaim, voidExpenseClaim } from "./expenses";
@@ -287,7 +287,7 @@ export async function transitionExpenseReport(
   comment: unknown,
   actor: ExpenseReportActor,
   revision?: number,
-): Promise<{ revision: number }> {
+): Promise<{ revision: number; status: ExpenseReportStatus }> {
   const action = ACTIONS.parse(command);
   const reason = z.string().trim().max(500).parse(comment);
   if ((action === "return" || action === "reject" || action === "void") && !reason) {
@@ -334,6 +334,8 @@ export async function transitionExpenseReport(
     }
     let notice: "approval_requested" | "expense_returned" | "expense_rejected" | null = null;
     let recipientId = report.claimantId;
+    let approvalSkipped = false;
+    let postingSegmentId = report.segmentId;
     if (action === "submit") {
       if (!lines.length) throw new SettingsError("明細を 1 件以上追加してください");
       const claimant = await tx.user.findFirstOrThrow({
@@ -348,18 +350,44 @@ export async function transitionExpenseReport(
         },
       });
       if (!segment) throw new SettingsError("設定 › 利用者 で有効なセグメントを選んでください");
-      const approverId = await resolveExpenseApprover(tx, report.claimantId);
+      await lockSettings(tx, "users");
+      const { approverId } = await resolveRequestApproval(tx, report.claimantId);
+      approvalSkipped = approverId === null;
+      postingSegmentId = segment.id;
       Object.assign(data, {
         revision: report.revision + 1,
         approverId,
+        approvalSkipped,
         segmentId: segment.id,
       });
-      notice = "approval_requested";
-      recipientId = approverId;
+      if (approverId) {
+        notice = "approval_requested";
+        recipientId = approverId;
+      } else {
+        data.status = "payable";
+        history.push({
+          action: APPROVAL_SKIPPED_LABEL,
+          at: new Date().toISOString(),
+          by: actor.email,
+        });
+        data.history = toAuditJson(history);
+      }
     } else if (action === "withdraw") {
       data.approverId = null;
       data.segmentId = null;
-    } else if (action === "approve") {
+    } else if (action === "return" || action === "reject") {
+      notice = action === "return" ? "expense_returned" : "expense_rejected";
+    } else if (action === "void") {
+      if (report.status === "payable") {
+        const claims = await tx.expenseClaim.findMany({
+          where: { reportId, status: "submitted" },
+          orderBy: { id: "asc" },
+        });
+        for (const claim of claims)
+          await voidExpenseClaim(tx, claim.id, { reason }, { actor: actor.email }, true);
+      }
+    }
+    if (action === "approve" || approvalSkipped) {
       const proofIds = lines.flatMap((line) => (line.documentId ? [line.documentId] : []));
       if (proofIds.length)
         await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(proofIds)}) ORDER BY id FOR UPDATE`;
@@ -371,23 +399,12 @@ export async function transitionExpenseReport(
             ...line,
             ...mapping,
             claimantId: report.claimantId,
-            segmentId: report.segmentId,
+            segmentId: postingSegmentId,
           },
           { actor: actor.email },
           undefined,
           { id: report.id, ...(line.transport ? { transport: line.transport } : {}) },
         );
-      }
-    } else if (action === "return" || action === "reject") {
-      notice = action === "return" ? "expense_returned" : "expense_rejected";
-    } else {
-      if (report.status === "payable") {
-        const claims = await tx.expenseClaim.findMany({
-          where: { reportId, status: "submitted" },
-          orderBy: { id: "asc" },
-        });
-        for (const claim of claims)
-          await voidExpenseClaim(tx, claim.id, { reason }, { actor: actor.email }, true);
       }
     }
     const updated = await tx.expenseReport.update({ where: { id: reportId }, data });
@@ -397,8 +414,12 @@ export async function transitionExpenseReport(
       entityId: reportId,
       action: `expense_report.${action}`,
       before: { status: report.status },
-      after: { status: updated.status, approverId: updated.approverId },
-      reason: reason || null,
+      after: {
+        status: updated.status,
+        approverId: updated.approverId,
+        approvalSkipped: updated.approvalSkipped,
+      },
+      reason: approvalSkipped ? APPROVAL_SKIPPED_LABEL : reason || null,
     });
     if (report.status === "pending" && status !== "pending") {
       await tx.notification.updateMany({
@@ -418,7 +439,7 @@ export async function transitionExpenseReport(
         resourceId: reportId,
         eventKey: `${reportId}:${updated.revision}`,
       });
-    return { revision: updated.revision };
+    return { revision: updated.revision, status: updated.status };
   });
 }
 

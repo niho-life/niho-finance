@@ -164,22 +164,24 @@ export function ReportEditor({
           setError(`${approval.error}。下書きに保存しました。`);
           return;
         }
-        toast("申請しました", {
-          action: {
-            label: "取り消す",
-            run: () => {
-              void expenseReportAction(id, "withdraw", "", approval.data.revision).then(
-                (undone) => {
-                  toast(
-                    undone.ok ? "申請を取り消しました。下書きに戻しました" : undone.error,
-                    undone.ok ? undefined : { tone: "error" },
-                  );
-                  router.refresh();
-                },
-              );
+        if (approval.data.status === "pending")
+          toast("申請しました", {
+            action: {
+              label: "取り消す",
+              run: () => {
+                void expenseReportAction(id, "withdraw", "", approval.data.revision).then(
+                  (undone) => {
+                    toast(
+                      undone.ok ? "申請を取り消しました。下書きに戻しました" : undone.error,
+                      undone.ok ? undefined : { tone: "error" },
+                    );
+                    router.refresh();
+                  },
+                );
+              },
             },
-          },
-        });
+          });
+        else toast("承認を省略して支払待ちにしました");
       } else {
         toast(report ? "立替精算を保存しました" : "下書きに保存しました");
       }

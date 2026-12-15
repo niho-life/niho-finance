@@ -7,17 +7,17 @@ import {
   ONBOARDING_CHECKS,
   ONBOARDING_STEPS,
   PayrollTableMissingError,
-  yearMonthOf,
 } from "@niho-finance/payroll";
 import { z } from "zod";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, type Db } from "./audit";
+import { wageCertificateFor } from "./labor-registers";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
-import { createEmployee, loadRuns, toEmployeeRecord, updateEmployee } from "./payroll";
+import { createEmployee, toEmployeeRecord, updateEmployee } from "./payroll";
 import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
 import type { EmployeeOnboarding } from "./prisma";
 import { employeeCreateSchema, idField, requiredDate, requiredText } from "./schemas";
@@ -919,26 +919,31 @@ export async function employeeFilingSource(
         ["特別徴収月額", String(row.profile?.residentTaxAmount ?? employee.residentTax)],
       );
     }
-    const wages =
-      filing === "separation"
-        ? (await loadRuns(tx))
-            .filter(({ payMonth }) => employee.leftOn && payMonth <= yearMonthOf(employee.leftOn))
-            .flatMap(({ payMonth, paymentDate, items }) => {
-              const item = items.find((entry) => entry.employeeId === employeeId);
-              if (!item) return [];
-              return [
-                [
-                  payMonth,
-                  paymentDate,
-                  String(item.input.breakdown?.employmentWages ?? item.result.grossPay),
-                  "要確認",
-                  "要確認",
-                ],
-              ];
-            })
-            .slice(-12)
-            .reverse()
-        : [];
+    const wages: string[][] = [];
+    if (filing === "separation" && employee.leftOn) {
+      const statement = await wageCertificateFor(tx, employeeId, employee.leftOn);
+      fields.push(["基礎日数11日以上の完全月", String(statement.qualifying)]);
+      if (statement.qualifying < 12)
+        fields.push(["80時間以上を含む完全月", String(statement.qualifyingWithHours)]);
+      for (const period of statement.rows)
+        wages.push([
+          period.payMonth,
+          period.paymentDate,
+          String(period.wages),
+          `${period.startsOn} – ${period.endsOn}`,
+          String(period.basisDays),
+          String(period.basisMinutes ?? ""),
+        ]);
+      for (const { run, item } of statement.unconfirmed)
+        wages.push([
+          run.payMonth,
+          run.paymentDate,
+          String(item.input.breakdown?.employmentWages ?? item.result.grossPay),
+          "要確認",
+          "要確認",
+          "",
+        ]);
+    }
     if (address.municipality)
       await auditPersonalDataAccess(tx, actor, "export", {
         id: employeeId,
