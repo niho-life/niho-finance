@@ -24,6 +24,7 @@ import {
   setWalletActive,
   updateAccount,
   updateCompany,
+  saveElectronicBooksNotice,
   updateFiscalYear,
   updateFiscalYearPeriod,
   updateInvoiceBuildingName,
@@ -83,6 +84,15 @@ export async function saveCompanyAction(
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   return write(async () => updateCompany(prisma(), formInput(formData), await by()), nothing);
+}
+
+export async function saveElectronicBooksNoticeAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return write(
+    async () => saveElectronicBooksNotice(prisma(), formInput(formData), await by()),
+    nothing,
+  );
 }
 
 export async function saveInvoiceBuildingNameAction(formData: FormData): Promise<ActionResult> {

@@ -143,6 +143,8 @@ export interface CompanySettings {
   corporateNumber: string | null;
   invoiceRegistrationNumber: string | null;
   invoiceRegisteredOn: CalendarDate | null;
+  electronicBooksNoticeFiledOn: CalendarDate | null;
+  electronicBooksNoticeOptedOut: boolean;
 }
 
 function toCompanySettings(row: Company): CompanySettings {
@@ -158,6 +160,8 @@ function toCompanySettings(row: Company): CompanySettings {
     corporateNumber: row.corporateNumber,
     invoiceRegistrationNumber: row.invoiceRegistrationNumber,
     invoiceRegisteredOn: fromDbDateOrNull(row.invoiceRegisteredOn),
+    electronicBooksNoticeFiledOn: fromDbDateOrNull(row.electronicBooksNoticeFiledOn),
+    electronicBooksNoticeOptedOut: row.electronicBooksNoticeOptedOut,
   };
 }
 
