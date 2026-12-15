@@ -151,7 +151,10 @@ export async function postSimpleEntryWithDocument(
     const draft = expenseEvidenceDetails(evidence, proposal);
     const parsedInput = simpleEntrySchema.parse(input);
     const entryInput = input.type === "transfer" ? input : { ...input, documentId: undefined };
-    const entry = await postSimpleEntry(tx, entryInput, options);
+    const entry = await postSimpleEntry(tx, entryInput, {
+      ...options,
+      numberedDocumentId: documentId,
+    });
     const transactionAmount =
       parsedInput.type === "transfer"
         ? parsedInput.amount + (parsedInput.fee ?? 0n)

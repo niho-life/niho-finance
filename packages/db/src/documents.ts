@@ -1,3 +1,5 @@
+import { normalizeEvidenceNumber } from "./evidence-correspondence";
+import { issuerFromName } from "./external-document-numbers";
 /**
  * Evidence repository (13-documents §8.3): 証憑の登録・項目の変更・無効化・差し替え・紐づけ・検索・
  * 索引簿・証憑の規程. Every write is validated with the schemas in `schemas.ts`, runs in one
@@ -137,6 +139,9 @@ export interface DocumentDetail {
   partner: { id: string; name: string; isActive: boolean } | null;
   /** What the screens show as 取引先: the master's name, else the free-text name. */
   displayPartnerName: string | null;
+  evidenceNumber: string | null;
+  evidenceReference: string | null;
+  evidenceIssuerName: string | null;
   invoiceRegistrationNumber: string | null;
   note: string | null;
   voidedAt: Date | null;
@@ -610,6 +615,9 @@ function toDocumentDetail(row: DetailRow, history: DocumentHistoryEntry[]): Docu
     partnerName: row.partnerName,
     partner: row.partner,
     displayPartnerName: row.partner?.name ?? row.partnerName,
+    evidenceNumber: row.evidenceNumber,
+    evidenceReference: row.evidenceReference,
+    evidenceIssuerName: row.evidenceIssuerName,
     invoiceRegistrationNumber: row.invoiceRegistrationNumber,
     note: row.note,
     voidedAt: row.voidedAt,
@@ -745,6 +753,31 @@ export async function updateDocument(
     if (data.amount !== undefined) patch.amount = data.amount;
     if (data.invoiceRegistrationNumber !== undefined) {
       patch.invoiceRegistrationNumber = data.invoiceRegistrationNumber;
+    }
+    if (data.evidenceNumber !== undefined)
+      patch.evidenceNumber = normalizeEvidenceNumber(data.evidenceNumber);
+    if (data.evidenceReference !== undefined)
+      patch.evidenceReference = normalizeEvidenceNumber(data.evidenceReference);
+    if (data.evidenceIssuerName !== undefined) {
+      patch.evidenceIssuerName = data.evidenceIssuerName;
+      patch.evidenceIssuerKey = issuerFromName(data.evidenceIssuerName);
+    }
+    if (
+      data.evidenceNumber !== undefined ||
+      data.evidenceReference !== undefined ||
+      data.evidenceIssuerName !== undefined
+    ) {
+      if (
+        current.evidenceDisposition === "number_conflict" &&
+        ((data.evidenceNumber !== undefined && patch.evidenceNumber !== current.evidenceNumber) ||
+          (data.evidenceReference !== undefined &&
+            patch.evidenceReference !== current.evidenceReference) ||
+          (data.evidenceIssuerName !== undefined &&
+            patch.evidenceIssuerKey !== current.evidenceIssuerKey))
+      ) {
+        patch.evidenceDisposition = null;
+      }
+      patch.evidenceNumbersEdited = true;
     }
     if (data.note !== undefined) patch.note = data.note;
     if (data.partnerId !== undefined || data.partnerName !== undefined) {
@@ -1345,8 +1378,12 @@ function documentWhere(
     });
   }
   if (filters.q !== null) {
+    const number = normalizeEvidenceNumber(filters.q);
     and.push({
       OR: [
+        ...(number
+          ? [{ evidenceNumber: { contains: number } }, { evidenceReference: { contains: number } }]
+          : []),
         { originalName: containsText(filters.q) },
         { note: containsText(filters.q) },
         { partnerName: containsText(filters.q) },

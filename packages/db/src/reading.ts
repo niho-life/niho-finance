@@ -441,6 +441,11 @@ const proposalDocumentSelect = {
   extraction: true,
   evidenceDisposition: true,
   relatedEvidenceId: true,
+  evidenceIssuerKey: true,
+  evidenceIssuerName: true,
+  evidenceNumber: true,
+  evidenceReference: true,
+  evidenceNumbersEdited: true,
   expenseDecision: true,
   partner: { select: { name: true } },
 } satisfies Prisma.DocumentSelect;
@@ -1045,8 +1050,13 @@ async function recordEvidenceFields(
     select: { name: true, invoiceRegistrationNumber: true },
   });
   let disposition: EvidenceDisposition | null = classifyEvidence(reading, company);
-  const evidenceNumber = normalizeEvidenceNumber(reading.documentNumber);
-  const evidenceReference = normalizeEvidenceNumber(reading.referencedNumber);
+  if (document.evidenceNumbersEdited) issuerKey = document.evidenceIssuerKey ?? issuerKey;
+  const evidenceNumber = document.evidenceNumbersEdited
+    ? document.evidenceNumber
+    : normalizeEvidenceNumber(reading.documentNumber);
+  const evidenceReference = document.evidenceNumbersEdited
+    ? document.evidenceReference
+    : normalizeEvidenceNumber(reading.referencedNumber);
   const total =
     reading.currency === "JPY" &&
     reading.totalAmount !== null &&
@@ -1097,6 +1107,9 @@ async function recordEvidenceFields(
   const data: Prisma.DocumentUncheckedUpdateInput = {
     evidenceDisposition: disposition,
     evidenceIssuerKey: issuerKey,
+    evidenceIssuerName: document.evidenceNumbersEdited
+      ? document.evidenceIssuerName
+      : (reading.numberIssuerName ?? reading.issuerName ?? null),
     evidenceNumber,
     evidenceReference,
   };

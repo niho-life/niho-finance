@@ -5,11 +5,13 @@
  */
 export class SettingsError extends Error {
   readonly field: string | undefined;
+  readonly relatedEntryId: string | undefined;
 
-  constructor(message: string, options: { field?: string } = {}) {
+  constructor(message: string, options: { field?: string; relatedEntryId?: string } = {}) {
     super(message);
     this.name = "SettingsError";
     this.field = options.field;
+    this.relatedEntryId = options.relatedEntryId;
   }
 }
 
