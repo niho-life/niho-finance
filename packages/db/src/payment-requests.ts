@@ -4,7 +4,7 @@ import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
-import { resolveExpenseApprover } from "./expense-approver";
+import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import {
   expenseReportHistory,
   nextExpenseReportStatus,
@@ -23,7 +23,7 @@ import {
   requiredDate,
   requiredText,
 } from "./schemas";
-import type { Prisma } from "./prisma";
+import type { Partner, PaymentRequest, Prisma } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const editable = (status: string) => status === "draft" || status === "returned";
@@ -62,7 +62,7 @@ export async function attachPaymentRequestInvoice(
   documentId: string,
   actor: ExpenseReportActor,
 ) {
-  if (accounting(actor)) throw new SettingsError("経理は要対応から未払を登録してください");
+  if (actor.role === "viewer") throw new SettingsError("支払依頼を作成できません");
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "paymentRequests");
     const doc = await tx.document.findUnique({ where: { id: documentId } });
@@ -191,6 +191,45 @@ export async function getPaymentRequest(db: Db, id: string, actor: ExpenseReport
   };
 }
 
+async function postApprovedRequest(
+  tx: Db,
+  row: PaymentRequest & { partner: Partner | null },
+  actor: ExpenseReportActor,
+) {
+  const invoiceDate = fromDbDateOrNull(row.invoiceDate);
+  if (!row.partner || !row.amount || !invoiceDate || !row.taxCategoryCode)
+    throw new SettingsError("請求書の項目を確認してください");
+  const partner = row.partner.mergedIntoId
+    ? await tx.partner.findUniqueOrThrow({ where: { id: row.partner.mergedIntoId } })
+    : row.partner;
+  const accountId =
+    row.accountId ??
+    partner.defaultAccountId ??
+    (
+      await tx.account.findUniqueOrThrow({
+        where: { code: partner.isIndividual ? "5110" : "5100" },
+        select: { id: true },
+      })
+    ).id;
+  const registered = await registerPayable(
+    tx,
+    {
+      documentId: row.documentId,
+      partnerId: partner.id,
+      invoiceDate,
+      dueDate: fromDbDateOrNull(row.dueDate) ?? "",
+      amount: row.amount,
+      accountId,
+      taxCategoryCode: row.taxCategoryCode,
+      description: row.description,
+      segmentId: row.segmentId ?? "",
+      walletId: "",
+    },
+    { actor: actor.email, paymentRequestId: row.id, invoiceNumber: row.invoiceNumber },
+  );
+  return registered.entry.id;
+}
+
 export async function savePaymentRequest(
   db: Db,
   id: string,
@@ -244,8 +283,10 @@ export async function savePaymentRequest(
     });
     const segmentId = segment?.id;
     if (submit && !segmentId) throw new SettingsError("有効なセグメントを選んでください");
-    const approverId = submit ? await resolveExpenseApprover(tx, actor.id) : row.approverId;
-    const status = submit ? ("pending" as const) : row.status;
+    if (submit) await lockSettings(tx, "users");
+    const approval = submit ? await resolveRequestApproval(tx, actor.id) : null;
+    const skipped = approval?.kind === "skipped";
+    const status = approval ? (skipped ? "payable" : "pending") : row.status;
     const savedTaxCategory =
       data.taxCategoryCode ?? (row.partnerId === partner.id ? row.taxCategoryCode : null);
     const extraction = savedTaxCategory
@@ -272,7 +313,8 @@ export async function savePaymentRequest(
         taxCategoryCode,
         accountId: data.accountId ?? partner.defaultAccountId,
         status,
-        approverId,
+        approverId: approval ? approval.approverId : row.approverId,
+        approvalSkipped: approval ? skipped : row.approvalSkipped,
         segmentId,
         submittedAt: submit ? new Date() : row.submittedAt,
         history: toAuditJson([
@@ -282,16 +324,26 @@ export async function savePaymentRequest(
             by: actor.email,
             at: new Date().toISOString(),
           },
+          ...(skipped
+            ? [{ action: APPROVAL_SKIPPED_LABEL, by: actor.email, at: new Date().toISOString() }]
+            : []),
         ]),
       },
     });
+    const registrationEntryId = skipped
+      ? await postApprovedRequest(tx, { ...stored, partner }, actor)
+      : stored.registrationEntryId;
+    if (skipped) {
+      await tx.paymentRequest.update({ where: { id }, data: { registrationEntryId } });
+    }
     await appendAuditLog(tx, {
       actor: actor.email,
       action: submit ? "payment_request.submit" : "payment_request.update",
       entity: "payment_request",
       entityId: id,
       before: row,
-      after: stored,
+      after: { ...stored, registrationEntryId },
+      reason: skipped ? APPROVAL_SKIPPED_LABEL : null,
     });
   });
 }
@@ -322,38 +374,7 @@ export async function transitionPaymentRequest(
     if (!status) throw new SettingsError("この状態の依頼は操作できません");
     let registrationEntryId = row.registrationEntryId;
     if (action === "approve") {
-      const invoiceDate = fromDbDateOrNull(row.invoiceDate);
-      if (!row.partner || !row.amount || !invoiceDate || !row.taxCategoryCode)
-        throw new SettingsError("請求書の項目を確認してください");
-      const partner = row.partner.mergedIntoId
-        ? await tx.partner.findUniqueOrThrow({ where: { id: row.partner.mergedIntoId } })
-        : row.partner;
-      const accountId =
-        row.accountId ??
-        partner.defaultAccountId ??
-        (
-          await tx.account.findUniqueOrThrow({
-            where: { code: partner.isIndividual ? "5110" : "5100" },
-            select: { id: true },
-          })
-        ).id;
-      const registered = await registerPayable(
-        tx,
-        {
-          documentId: row.documentId,
-          partnerId: partner.id,
-          invoiceDate,
-          dueDate: fromDbDateOrNull(row.dueDate) ?? "",
-          amount: row.amount,
-          accountId,
-          taxCategoryCode: row.taxCategoryCode,
-          description: row.description,
-          segmentId: row.segmentId ?? "",
-          walletId: "",
-        },
-        { actor: actor.email, paymentRequestId: id, invoiceNumber: row.invoiceNumber },
-      );
-      registrationEntryId = registered.entry.id;
+      registrationEntryId = await postApprovedRequest(tx, row, actor);
     }
     if (action === "void" && row.status === "payable") {
       await cancelPayable(tx, row.documentId, { reason }, { actor: actor.email });

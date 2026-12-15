@@ -288,47 +288,50 @@ enum UserRole {
 
 /// The company (one row). Real identifiers live only in the database, never in the repository.
 model Company {
-  id                        String    @id
-  name                      String
-  nameKana                  String?   @map("name_kana")
+  id                            String    @id
+  name                          String
+  nameKana                      String?   @map("name_kana")
   /// 法人番号 (13 digits)
-  corporateNumber           String?   @map("corporate_number")
+  corporateNumber               String?   @map("corporate_number")
   /// T + 13 digits, once registered
-  invoiceRegistrationNumber String?   @map("invoice_registration_number")
+  invoiceRegistrationNumber     String?   @map("invoice_registration_number")
   /// 登録日 of the qualified invoice issuer registration
-  invoiceRegisteredOn       DateTime? @map("invoice_registered_on") @db.Date
-  address                   String?
-  representative            String?
+  invoiceRegisteredOn           DateTime? @map("invoice_registered_on") @db.Date
+  electronicBooksNoticeFiledOn  DateTime? @map("electronic_books_notice_filed_on") @db.Date
+  electronicBooksNoticeOptedOut Boolean   @default(false) @map("electronic_books_notice_opted_out")
+  address                       String?
+  representative                String?
   /// 設立日: the first fiscal year starts on this date
-  foundedOn                 DateTime  @map("founded_on") @db.Date
+  foundedOn                     DateTime  @map("founded_on") @db.Date
   /// First month of the fiscal year (決算月 + 1, e.g. 4 for a March close)
-  fiscalYearStartMonth      Int       @map("fiscal_year_start_month")
+  fiscalYearStartMonth          Int       @map("fiscal_year_start_month")
   /// Bank account printed on invoices (v2)
-  bankAccountForInvoice     Json?     @map("bank_account_for_invoice")
+  bankAccountForInvoice         Json?     @map("bank_account_for_invoice")
   /// Optional line below the issuer's address on invoices, quotes and delivery notes.
-  invoiceBuildingName       String?   @map("invoice_building_name")
+  invoiceBuildingName           String?   @map("invoice_building_name")
   /// Normalized PNG data URI for the seal on billing documents.
-  invoiceSealImage          String?   @map("invoice_seal_image")
-  invoiceLogoImage          String?   @map("invoice_logo_image")
-  documentPresets           Json?     @map("document_presets")
+  invoiceSealImage              String?   @map("invoice_seal_image")
+  invoiceLogoImage              String?   @map("invoice_logo_image")
+  documentApprovalTypes         String[]  @default([]) @map("document_approval_types")
+  documentPresets               Json?     @map("document_presets")
   /// Setup wizard: the 口座 step was postponed (「あとで」). Wallets can be added in the settings.
-  setupWalletsSkippedAt     DateTime? @map("setup_wallets_skipped_at") @db.Timestamptz(6)
+  setupWalletsSkippedAt         DateTime? @map("setup_wallets_skipped_at") @db.Timestamptz(6)
   /// Setup wizard: the 開始仕訳 step was postponed (「あとで」).
-  setupOpeningSkippedAt     DateTime? @map("setup_opening_skipped_at") @db.Timestamptz(6)
+  setupOpeningSkippedAt         DateTime? @map("setup_opening_skipped_at") @db.Timestamptz(6)
   /// 証憑の規程 (電子取引データの事務処理規程): 施行日. Set = the policy is in force.
-  recordsPolicyEffectiveOn  DateTime? @map("records_policy_effective_on") @db.Date
+  recordsPolicyEffectiveOn      DateTime? @map("records_policy_effective_on") @db.Date
   /// 証憑の規程: 管理責任者
-  recordsPolicyManager      String?   @map("records_policy_manager")
+  recordsPolicyManager          String?   @map("records_policy_manager")
   /// 証憑の規程: 処理責任者
-  recordsPolicyOperator     String?   @map("records_policy_operator")
+  recordsPolicyOperator         String?   @map("records_policy_operator")
   /// 証憑の規程: version of the text that was put in force (POLICY_VERSION of the app)
-  recordsPolicyVersion      String?   @map("records_policy_version")
+  recordsPolicyVersion          String?   @map("records_policy_version")
   /// 償却資産申告の申告先 (本店所在地の市町村)
-  propertyTaxMunicipality   String?   @map("property_tax_municipality")
+  propertyTaxMunicipality       String?   @map("property_tax_municipality")
   /// First-month guide (10 §3.1): manually checked steps and when it was shown again
-  setupGuide                Json?     @map("setup_guide")
-  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                 DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  setupGuide                    Json?     @map("setup_guide")
+  createdAt                     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   fiscalYears FiscalYear[]
   cashPlan    CashPlan?
@@ -727,6 +730,7 @@ model PaymentRequest {
   id                  String              @id
   claimantId          String              @map("claimant_id")
   approverId          String?             @map("approver_id")
+  approvalSkipped     Boolean             @default(false) @map("approval_skipped")
   partnerId           String?             @map("partner_id")
   segmentId           String?             @map("segment_id")
   accountId           String?             @map("account_id")
@@ -1150,6 +1154,8 @@ model JournalEntry {
   depositAllocation DepositAllocation?
 
   paymentRequests PaymentRequest[]
+
+  receiptApprovalSources DocumentIssueApproval[] @relation("ReceiptApprovalJournal")
 
   @@unique([fiscalYearId, no])
   @@index([fiscalYearId, entryDate])
@@ -1577,6 +1583,9 @@ model Invoice {
 
   mailSchedules DocumentMailSchedule[]
 
+  issueApproval          DocumentIssueApproval?  @relation("InvoiceIssueApproval")
+  receiptApprovalSources DocumentIssueApproval[] @relation("ReceiptApprovalInvoice")
+
   @@unique([docType, number])
   @@index([partnerId])
   @@index([status, dueDate])
@@ -1675,6 +1684,8 @@ model Receipt {
   mailAttachments DocumentMailAttachment[]
 
   mailSchedules DocumentMailSchedule[]
+
+  issueApproval DocumentIssueApproval? @relation("IssuedReceiptApproval")
 
   @@index([invoiceId])
   @@index([journalEntryId])
@@ -1878,6 +1889,9 @@ model User {
 
   paymentRequests  PaymentRequest[] @relation("PaymentRequestClaimant")
   paymentApprovals PaymentRequest[] @relation("PaymentRequestApprover")
+
+  documentIssueRequests DocumentIssueApproval[] @relation("RequestedDocumentIssue")
+  documentIssueReviews  DocumentIssueApproval[] @relation("AssignedDocumentIssue")
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -2695,6 +2709,9 @@ enum NotificationKind {
   labor_notice_issued
   year_end_requested
   comment_received
+  document_approval_requested
+  document_approval_returned
+  document_approval_completed
 
   @@map("notification_kind")
 }
@@ -2760,19 +2777,20 @@ enum ExpenseReportStatus {
 }
 
 model ExpenseReport {
-  id         String              @id
-  claimantId String              @map("claimant_id")
-  approverId String?             @map("approver_id")
-  segmentId  String?             @map("segment_id")
-  title      String
-  comment    String?
-  lines      Json
-  history    Json
-  status     ExpenseReportStatus @default(draft)
-  revision   Int                 @default(0)
-  createdBy  String              @map("created_by")
-  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id              String              @id
+  claimantId      String              @map("claimant_id")
+  approverId      String?             @map("approver_id")
+  approvalSkipped Boolean             @default(false) @map("approval_skipped")
+  segmentId       String?             @map("segment_id")
+  title           String
+  comment         String?
+  lines           Json
+  history         Json
+  status          ExpenseReportStatus @default(draft)
+  revision        Int                 @default(0)
+  createdBy       String              @map("created_by")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   claimant User           @relation("ExpenseReportClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
   approver User?          @relation("ExpenseReportApprover", fields: [approverId], references: [id], onDelete: Restrict)
@@ -2836,4 +2854,46 @@ model DocumentMailSchedule {
   @@index([invoiceId])
   @@index([receiptId])
   @@map("document_mail_schedule")
+}
+
+enum DocumentIssueApprovalStatus {
+  draft
+  pending
+  returned
+  approved
+
+  @@map("document_issue_approval_status")
+}
+
+model DocumentIssueApproval {
+  id              String                      @id
+  docType         String                      @map("doc_type")
+  invoiceId       String?                     @unique @map("invoice_id")
+  sourceInvoiceId String?                     @map("source_invoice_id")
+  journalEntryId  String?                     @map("journal_entry_id")
+  issuedReceiptId String?                     @unique @map("issued_receipt_id")
+  requestedById   String                      @map("requested_by_id")
+  approverId      String?                     @map("approver_id")
+  approvalSkipped Boolean                     @default(false) @map("approval_skipped")
+  status          DocumentIssueApprovalStatus @default(draft)
+  revision        Int                         @default(0)
+  receiptDraft    Json?                       @map("receipt_draft")
+  reason          String?
+  title           String
+  issueDate       DateTime                    @map("issue_date") @db.Date
+  createdAt       DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  invoice       Invoice?      @relation("InvoiceIssueApproval", fields: [invoiceId], references: [id], onDelete: Restrict)
+  sourceInvoice Invoice?      @relation("ReceiptApprovalInvoice", fields: [sourceInvoiceId], references: [id], onDelete: Restrict)
+  journalEntry  JournalEntry? @relation("ReceiptApprovalJournal", fields: [journalEntryId], references: [id], onDelete: Restrict)
+  issuedReceipt Receipt?      @relation("IssuedReceiptApproval", fields: [issuedReceiptId], references: [id], onDelete: Restrict)
+  requestedBy   User          @relation("RequestedDocumentIssue", fields: [requestedById], references: [id], onDelete: Restrict)
+  approver      User?         @relation("AssignedDocumentIssue", fields: [approverId], references: [id], onDelete: Restrict)
+
+  @@index([requestedById, updatedAt])
+  @@index([approverId, status])
+  @@index([sourceInvoiceId])
+  @@index([journalEntryId])
+  @@map("document_issue_approval")
 }

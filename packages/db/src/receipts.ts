@@ -29,7 +29,11 @@ import {
 import type { FiscalYear, Invoice, Prisma, Receipt } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
-import { loadTaxRules } from "./entries";
+import { loadTaxRules, lockFiscalYearOn } from "./entries";
+import {
+  assertApprovalIssuePeriod,
+  assertReceiptApprovalForIssue,
+} from "./document-approval-guards";
 import { assertNoDocumentMailSchedule } from "./document-mail-schedules";
 import { listDocumentPresets } from "./document-presets";
 import { linkDocument } from "./documents";
@@ -331,12 +335,13 @@ export async function issueSaleReceipt(
   db: Db,
   entryId: string,
   input: ReceiptIssueInput,
-  options: ActorOptions & { today?: CalendarDate },
+  options: ActorOptions & { today?: CalendarDate; approvalId?: string },
 ): Promise<ReceiptView> {
   const data = receiptIssueSchema.parse(input);
   const today = options.today ?? todayInJapan();
   return runInTransaction(db, async (tx) => {
     await lockSaleSource(tx, entryId);
+    await assertReceiptApprovalForIssue(tx, { journalEntryId: entryId }, options.approvalId);
     const row = await tx.journalEntry.findFirst({
       where: { ...eligibleSales, id: entryId },
       select: saleSource,
@@ -400,8 +405,11 @@ export async function issueSaleReceipt(
       ];
     });
     await lockNumbering(tx);
-    const year = await fiscalYearOn(tx, data.issueDate);
+    const year = options.approvalId
+      ? await lockFiscalYearOn(tx, data.issueDate)
+      : await fiscalYearOn(tx, data.issueDate);
     if (!year) throw new SettingsError(noFiscalYearMessage(data.issueDate), { field: "issueDate" });
+    assertApprovalIssuePeriod(year, toDbDate(data.issueDate), options.approvalId);
     const receipt = await tx.receipt.create({
       data: {
         id: newId(),
@@ -601,12 +609,13 @@ export async function issueReceipt(
   db: Db,
   invoiceId: string,
   input: ReceiptIssueInput,
-  options: ActorOptions & { today?: CalendarDate },
+  options: ActorOptions & { today?: CalendarDate; approvalId?: string },
 ): Promise<ReceiptView> {
   const data = receiptIssueSchema.parse(input);
   const today = options.today ?? todayInJapan();
   return runInTransaction(db, async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
+    await assertReceiptApprovalForIssue(tx, { sourceInvoiceId: invoiceId }, options.approvalId);
     if (invoice.docType !== "invoice" || invoice.status !== "paid") {
       const state = INVOICE_STATUS_LABELS[invoice.status];
       throw new SettingsError(
@@ -648,10 +657,13 @@ export async function issueReceipt(
     };
 
     await lockNumbering(tx);
-    const fiscalYear = await fiscalYearOn(tx, data.issueDate);
+    const fiscalYear = options.approvalId
+      ? await lockFiscalYearOn(tx, data.issueDate)
+      : await fiscalYearOn(tx, data.issueDate);
     if (!fiscalYear) {
       throw new SettingsError(noFiscalYearMessage(data.issueDate), { field: "issueDate" });
     }
+    assertApprovalIssuePeriod(fiscalYear, toDbDate(data.issueDate), options.approvalId);
     const number = await nextReceiptNumber(tx, fiscalYear);
     let row: Receipt;
     try {
