@@ -899,14 +899,23 @@ const invoiceTextLineSchema = z.object({
 });
 
 /** A document line, including print-only text. Existing callers without `kind` remain amount rows. */
-export const invoiceDocumentLineSchema = z.union([
-  invoiceLineSchema
-    .extend({ kind: z.literal("amount").optional() })
-    .transform(({ kind: _kind, ...line }) => ({ ...line, kind: "amount" as const })),
-  invoiceTextLineSchema,
-]);
-export type InvoiceDocumentLineFormInput = z.input<typeof invoiceDocumentLineSchema>;
-export type ParsedInvoiceDocumentLine = z.output<typeof invoiceDocumentLineSchema>;
+export type InvoiceDocumentLineFormInput =
+  (InvoiceLineFormInput & { kind?: "amount" }) | z.input<typeof invoiceTextLineSchema>;
+export type ParsedInvoiceDocumentLine =
+  (ParsedInvoiceLine & { kind: "amount" }) | z.output<typeof invoiceTextLineSchema>;
+export const invoiceDocumentLineSchema: z.ZodType<
+  ParsedInvoiceDocumentLine,
+  InvoiceDocumentLineFormInput
+> = z.preprocess(
+  (value) =>
+    value && typeof value === "object" && !Array.isArray(value) && !("kind" in value)
+      ? { ...value, kind: "amount" }
+      : value,
+  z.discriminatedUnion("kind", [
+    invoiceLineSchema.extend({ kind: z.literal("amount") }),
+    invoiceTextLineSchema,
+  ]),
+);
 
 export const invoiceRecipientHonorificSchema = z.enum(["company", "individual", "none"]).optional();
 export const invoicePaymentMethodSchema = z
