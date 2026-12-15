@@ -11,7 +11,18 @@ import { listManualOpenTrades } from "./manual-trades";
 import type { InvoiceMailAttemptStatus, Prisma } from "./prisma";
 import type { InvoiceStatusFilter } from "./schemas";
 
-export type SalesQueue = "draft" | "unsent" | "receivable" | "overdue" | "paid" | "all";
+export type SalesQueue =
+  | "draft"
+  | "unsent"
+  | "receivable"
+  | "overdue"
+  | "paid"
+  | "awaiting-reply"
+  | "ordered"
+  | "awaiting-invoice"
+  | "billed"
+  | "sent"
+  | "all";
 export type SalesType = InvoiceDocType | "receipt" | "all";
 
 interface SalesFilters {
@@ -47,7 +58,12 @@ export type SalesRow = SalesRowFields &
         converted: boolean;
         mailAttemptStatus: InvoiceMailAttemptStatus | null;
       }
-    | { type: "receipt"; invoiceId: string }
+    | {
+        type: "receipt";
+        invoiceId: string;
+        invoiceNumber: string;
+        mailAttemptStatus: InvoiceMailAttemptStatus | null;
+      }
     | { type: "manual" }
   );
 
@@ -68,9 +84,8 @@ const saleSelect = {
   mailAttemptStatus: true,
   journalEntry: { select: { status: true } },
   convertedTo: {
-    where: { status: { not: "void" }, docType: "invoice" },
-    take: 1,
-    select: { id: true },
+    where: { status: { not: "void" }, docType: { in: ["invoice", "delivery"] } },
+    select: { docType: true },
   },
 } satisfies Prisma.InvoiceSelect;
 
@@ -83,7 +98,13 @@ function invoiceQueue(
   today: CalendarDate,
 ): SalesRow["queue"] {
   if (row.status === "draft") return "draft";
+  if (row.status === "void") return null;
+  if (row.docType === "quote" && row.convertedTo.length) return "ordered";
+  if (row.docType === "delivery" && row.convertedTo.some(({ docType }) => docType === "invoice"))
+    return "billed";
   if (row.status === "issued" && !row.sentAt) return "unsent";
+  if (row.docType === "quote") return "awaiting-reply";
+  if (row.docType === "delivery") return "awaiting-invoice";
   if (row.journalEntry?.status !== "posted") return null;
   if (row.status === "paid" && balance === 0n) return "paid";
   if (row.status !== "sent" || !row.sentAt || balance === null || balance <= 0n) return null;
@@ -102,14 +123,24 @@ export async function listSales(db: Db, filters: SalesFilters) {
       ? []
       : db.invoice.findMany({
           where: {
-            ...invoicesWhere({ type, status: legacyStatus ?? "all", partner }),
+            ...invoicesWhere({
+              type,
+              status: legacyStatus ?? (type === "all" ? "all" : "active"),
+              partner,
+            }),
             issueDate,
           },
           select: saleSelect,
         }),
-    !legacyStatus && (type === "receipt" || type === "all")
+    type === "receipt" || (!legacyStatus && type === "all")
       ? db.receipt.findMany({
-          where: { issueDate, ...(partner ? { invoice: { partnerId: partner } } : {}) },
+          where: {
+            issueDate,
+            ...(type === "receipt"
+              ? { voidedAt: legacyStatus === "void" ? { not: null } : null }
+              : {}),
+            ...(partner ? { invoice: { partnerId: partner } } : {}),
+          },
           select: {
             id: true,
             invoiceId: true,
@@ -119,11 +150,14 @@ export async function listSales(db: Db, filters: SalesFilters) {
             proviso: true,
             recipientSnapshot: true,
             voidedAt: true,
-            invoice: { select: { partnerId: true, partner: { select: { name: true } } } },
+            delivery: { select: { sentAt: true, status: true } },
+            invoice: {
+              select: { number: true, partnerId: true, partner: { select: { name: true } } },
+            },
           },
         })
       : [],
-    !legacyStatus && type === "all"
+    !legacyStatus && (type === "all" || type === "invoice")
       ? listManualOpenTrades(db, "receivable", { status: "all", partnerId: partner })
       : [],
   ]);
@@ -169,10 +203,11 @@ export async function listSales(db: Db, filters: SalesFilters) {
   for (const receipt of receipts) {
     const partnerName =
       readRecipientSnapshot(receipt.recipientSnapshot)?.name ?? receipt.invoice.partner.name;
-    if (!matches(partnerName, receipt.number, receipt.proviso)) continue;
+    if (!matches(partnerName, receipt.number, receipt.invoice.number, receipt.proviso)) continue;
     rows.push({
       id: receipt.id,
       invoiceId: receipt.invoiceId,
+      invoiceNumber: receipt.invoice.number,
       type: "receipt",
       number: receipt.number,
       title: receipt.proviso,
@@ -181,9 +216,11 @@ export async function listSales(db: Db, filters: SalesFilters) {
       issueDate: fromDbDate(receipt.issueDate),
       dueDate: null,
       amount: receipt.amount,
-      status: receipt.voidedAt ? "void" : "issued",
-      sentAt: null,
-      queue: null,
+      status: receipt.voidedAt ? "void" : receipt.delivery?.sentAt ? "sent" : "issued",
+      sentAt: receipt.delivery?.sentAt ?? null,
+      mailAttemptStatus: receipt.delivery?.status ?? null,
+      queue:
+        type === "all" || receipt.voidedAt ? null : receipt.delivery?.sentAt ? "sent" : "unsent",
     });
   }
   for (const trade of trades) {
@@ -194,6 +231,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
     const dueDate = fromDbDate(trade.dueDate);
     const active = !trade.cancelEntryId && trade.journalEntry.status === "posted";
     if (active && trade.balance > 0n) outstanding += trade.balance;
+    if (type === "invoice" && !active) continue;
     rows.push({
       id: trade.id,
       type: "manual",
@@ -216,11 +254,38 @@ export async function listSales(db: Db, filters: SalesFilters) {
     });
   }
 
-  const counts = { draft: 0, unsent: 0, receivable: 0, overdue: 0, paid: 0, all: rows.length };
-  for (const row of rows) {
-    if (row.queue) counts[row.queue]++;
+  const counts = {
+    draft: 0,
+    unsent: 0,
+    receivable: 0,
+    overdue: 0,
+    paid: 0,
+    all: rows.length,
+    "awaiting-reply": 0,
+    ordered: 0,
+    "awaiting-invoice": 0,
+    billed: 0,
+    sent: 0,
+  };
+  function queues(row: SalesRow): SalesQueue[] {
+    const states: SalesQueue[] = row.queue ? [row.queue] : [];
+    // An issued quote or delivery is actionable immediately, even before it is sent.
+    if (
+      (row.queue === "ordered" || row.queue === "billed") &&
+      row.status === "issued" &&
+      !row.sentAt
+    )
+      states.push("unsent");
+    if (row.queue === "unsent" && row.type === "quote") states.push("awaiting-reply");
+    if (row.queue === "unsent" && row.type === "delivery") states.push("awaiting-invoice");
+    return states;
   }
-  const selected = rows.filter((row) => filters.queue === "all" || row.queue === filters.queue);
+  for (const row of rows) {
+    for (const state of queues(row)) counts[state]++;
+  }
+  const selected = rows.filter(
+    (row) => filters.queue === "all" || queues(row).includes(filters.queue),
+  );
   selected.sort((a, b) => {
     if (legacyStatus === "sent") {
       const bySent = (b.sentAt?.getTime() ?? 0) - (a.sentAt?.getTime() ?? 0);

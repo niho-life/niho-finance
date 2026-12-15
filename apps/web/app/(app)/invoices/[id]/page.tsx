@@ -29,7 +29,9 @@ import { InvoiceIssueReview } from "../_components/invoice-issue-review";
 import { InvoiceHistory } from "../_components/invoice-history";
 import {
   InvoiceOperations,
-  InvoiceSendingActions,
+  InvoiceIssueButton,
+  InvoiceMailOperation,
+  InvoiceMarkSentOperation,
   type InvoiceOperationsModel,
 } from "../_components/invoice-operations";
 import {
@@ -41,8 +43,13 @@ import {
 } from "../_components/list-query";
 import { RecordPaymentButton, type PaymentSheetModel } from "../_components/payment-controls";
 import { PaymentsSection } from "../_components/payments-section";
-import { ReceiptSection, type ReceiptSectionModel } from "../_components/receipt-section";
+import {
+  IssueReceiptButton,
+  ReceiptSection,
+  type ReceiptSectionModel,
+} from "../_components/receipt-section";
 import { SavePdfButton } from "../_components/save-pdf-button";
+import { receiptDetailHref } from "../../sales/receipt-links";
 import { buildInvoiceMailDraft, buildInvoiceReminderDraft } from "../_lib/mail-draft";
 
 export const metadata: Metadata = { title: "請求・見積の詳細" };
@@ -218,17 +225,15 @@ function Bands({ detail, blockedEdit }: { detail: InvoiceDetail; blockedEdit: bo
 }
 
 function RelatedDocuments({ detail, list }: { detail: InvoiceDetail; list: string }) {
-  const conversions = detail.actions.convertTo;
   const { source, revisionSource, revision, convertedTo } = detail;
-  if (!source && !revisionSource && !revision && !convertedTo.length && !conversions.length)
-    return null;
+  if (!source && !revisionSource && !revision && !convertedTo.length) return null;
   return (
     <section
       aria-labelledby="invoice-related"
       className="mb-4 rounded-card border border-border p-4"
     >
       <h2 id="invoice-related" className="mb-2 text-[15px] font-extrabold">
-        関連書類
+        関連する書類
       </h2>
       {source ? (
         <p className="mb-2 text-[13px]">
@@ -255,15 +260,6 @@ function RelatedDocuments({ detail, list }: { detail: InvoiceDetail; list: strin
             </li>
           ))}
         </ul>
-      ) : null}
-      {conversions.length ? (
-        <div className="flex flex-wrap gap-2">
-          {conversions.map((type) => (
-            <ButtonLink key={type} href={newInvoiceHref({ type, from: detail.id, list })} size="sm">
-              {INVOICE_DOC_TYPE_LABELS[type]}を作る
-            </ButtonLink>
-          ))}
-        </div>
       ) : null}
     </section>
   );
@@ -320,11 +316,7 @@ export default async function InvoiceDetailPage({
   }
 
   const remind =
-    query.remind === "1" &&
-    detail.status === "sent" &&
-    detail.overdue &&
-    detail.balance !== null &&
-    detail.balance > 0n;
+    detail.status === "sent" && detail.overdue && detail.balance !== null && detail.balance > 0n;
   const unresolved =
     detail.mailAttemptStatus === "processing" || detail.mailAttemptStatus === "uncertain";
   const operations: InvoiceOperationsModel = {
@@ -375,6 +367,7 @@ export default async function InvoiceDetailPage({
         current: receipts.current ? receiptRow(receipts.current) : null,
         voided: receipts.voided.map(receiptRow),
         canIssue: receipts.canIssue,
+        startOpen: query.receipt === "create",
         blocked: receipts.blocked,
         today,
         defaults: {
@@ -388,6 +381,41 @@ export default async function InvoiceDetailPage({
         },
       }
     : null;
+
+  const convert = detail.actions.convertTo.includes("invoice");
+  const receiptPrimary = Boolean(receiptModel?.canIssue);
+  const emailPrimary = Boolean(
+    operations.mailAttempt ||
+    (operations.mail && (remind || !detail.sentAt) && !convert && !receiptPrimary),
+  );
+  const payPrimary = Boolean(paymentModel && !emailPrimary && !receiptPrimary);
+  const conversion = (type: (typeof detail.actions.convertTo)[number], primary = false) => (
+    <ButtonLink
+      key={type}
+      href={newInvoiceHref({ type, from: detail.id, list: listQuery })}
+      size="sm"
+      variant={primary ? "primary" : "secondary"}
+    >
+      {INVOICE_DOC_TYPE_LABELS[type]}にする
+    </ButtonLink>
+  );
+  const primary = operations.isDraft ? (
+    operations.revisionSourceNumber ? (
+      <InvoiceIssueButton model={operations} />
+    ) : (
+      <ButtonLink href="#invoice-document" size="sm" variant="primary">
+        発行内容を確認
+      </ButtonLink>
+    )
+  ) : emailPrimary ? (
+    <InvoiceMailOperation model={operations} primary />
+  ) : payPrimary && paymentModel ? (
+    <RecordPaymentButton model={paymentModel} />
+  ) : receiptPrimary && receiptModel ? (
+    <IssueReceiptButton model={receiptModel} />
+  ) : convert ? (
+    conversion("invoice", true)
+  ) : null;
 
   const meta = [
     INVOICE_STATUS_LABELS[detail.status],
@@ -403,20 +431,40 @@ export default async function InvoiceDetailPage({
         back={{ href: listHref(listQuery), label: "売上・請求" }}
         actions={
           <>
-            {paymentModel ? <RecordPaymentButton model={paymentModel} /> : null}
-            <InvoiceOperations model={operations} />
-            {/* プレビューは PDF そのもの (18 §11): drawn from the stored document, in a new tab. */}
-            <a
-              href={pdfHref}
-              target="_blank"
-              rel="noopener"
-              className={buttonClass({ size: "sm", variant: "ghost" })}
-            >
-              PDF を開く
-            </a>
-            <a href={`${pdfHref}?download=1`} className={buttonClass({ size: "sm" })}>
-              PDFを書き出す
-            </a>
+            {primary}
+            <details className="relative">
+              <summary className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm font-bold">
+                その他
+              </summary>
+              <div className="absolute right-0 z-10 grid w-64 gap-2 rounded-card border border-border bg-surface p-2 shadow-sm">
+                {paymentModel && !payPrimary ? (
+                  <RecordPaymentButton model={paymentModel} primary={false} />
+                ) : null}
+                {!emailPrimary ? <InvoiceMailOperation model={operations} /> : null}
+                <InvoiceMarkSentOperation model={operations} />
+                {detail.actions.convertTo
+                  .filter(
+                    (type) =>
+                      type !== "invoice" || Boolean(emailPrimary || payPrimary || receiptPrimary),
+                  )
+                  .map((type) => conversion(type))}
+                <InvoiceOperations model={operations} />
+                <a
+                  href={pdfHref}
+                  target="_blank"
+                  rel="noopener"
+                  className={buttonClass({ size: "sm", variant: "ghost" })}
+                >
+                  PDF を開く
+                </a>
+                <a
+                  href={`${pdfHref}?download=1`}
+                  className={buttonClass({ size: "sm", variant: "ghost" })}
+                >
+                  PDF を保存
+                </a>
+              </div>
+            </details>
           </>
         }
       />
@@ -438,51 +486,52 @@ export default async function InvoiceDetailPage({
                   : "未送付"}
             </h2>
             {detail.sentAt ? (
-              <>
-                <p className="num mt-1 break-words text-[13px] text-muted">
-                  {formatDateTime(detail.sentAt)} · 宛先 {detail.sentTo || "記録なし"}
-                </p>
-                <Link
-                  href="/sales?queue=all&period=all&status=sent"
-                  className="text-[13px] font-bold text-primary-ink underline underline-offset-4"
-                >
-                  送付済み一覧を見る
-                </Link>
-              </>
+              <p className="num mt-1 break-words text-[13px] text-muted">
+                {formatDateTime(detail.sentAt)} · 宛先 {detail.sentTo || "記録なし"}
+              </p>
             ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <InvoiceSendingActions model={operations} sent={detail.sentAt !== null} />
           </div>
         </section>
       ) : null}
       <RelatedDocuments detail={detail} list={listQuery} />
-      {reviewToken ? (
-        <InvoiceIssueReview
-          key={reviewToken}
-          invoiceId={detail.id}
-          token={reviewToken}
-          allowed={actions.canIssue}
-          defaults={buildInvoiceMailDraft(detail)}
-        >
-          <p className="mb-2 text-sm">
-            {detail.plannedNumber ? `予定番号 ${detail.plannedNumber} · ` : ""}
-            {formatYenDisplay(detail.total)} 円（税込）
-          </p>
-          {detail.docType === "invoice" ? (
-            <p className="mb-2 text-sm text-muted">
-              計上日 {formatDate(detail.issueDate)} · 売掛金 / 売上
+      {receipts?.current ? (
+        <p className="mb-4 text-sm">
+          <Link
+            className="font-bold underline underline-offset-4"
+            href={receiptDetailHref(receipts.current.id, listQuery)}
+          >
+            領収書 {receipts.current.number}
+          </Link>
+        </p>
+      ) : null}
+      <div id="invoice-document" className="scroll-mt-20">
+        {reviewToken ? (
+          <InvoiceIssueReview
+            key={reviewToken}
+            invoiceId={detail.id}
+            token={reviewToken}
+            allowed={actions.canIssue}
+            defaults={buildInvoiceMailDraft(detail)}
+          >
+            <p className="mb-2 text-sm">
+              {detail.plannedNumber ? `予定番号 ${detail.plannedNumber} · ` : ""}
+              {formatYenDisplay(detail.total)} 円（税込）
             </p>
-          ) : null}
-          <iframe
-            title="発行前のPDF"
-            src={`${pdfHref}?review=${reviewToken}`}
-            className="h-[27rem] w-full rounded-lg border border-border bg-surface-2"
-          />
-        </InvoiceIssueReview>
-      ) : (
-        <InvoiceDocument detail={toInvoicePdfData(detail)} />
-      )}
+            {detail.docType === "invoice" ? (
+              <p className="mb-2 text-sm text-muted">
+                計上日 {formatDate(detail.issueDate)} · 売掛金 / 売上
+              </p>
+            ) : null}
+            <iframe
+              title="発行前のPDF"
+              src={`${pdfHref}?review=${reviewToken}`}
+              className="h-[27rem] w-full rounded-lg border border-border bg-surface-2"
+            />
+          </InvoiceIssueReview>
+        ) : (
+          <InvoiceDocument detail={toInvoicePdfData(detail)} />
+        )}
+      </div>
       {detail.internalMemo ? (
         <section
           aria-label="社内メモ"
@@ -493,7 +542,7 @@ export default async function InvoiceDetailPage({
         </section>
       ) : null}
       {detail.docType === "invoice" && issued ? <PaymentsSection detail={detail} /> : null}
-      {receiptModel ? <ReceiptSection model={receiptModel} /> : null}
+      {receiptModel ? <ReceiptSection model={receiptModel} showCreate={!receiptPrimary} /> : null}
       <InvoiceHistory rows={history} />
     </>
   );

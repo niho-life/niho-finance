@@ -40,6 +40,7 @@ export interface ReceiptSectionModel {
   /** Void receipts, the newest first. */
   voided: ReceiptRowModel[];
   canIssue: boolean;
+  startOpen?: boolean;
   /** Why it cannot be issued now (e.g. a payment dated later), when none is in force. */
   blocked: string | null;
   today: CalendarDate;
@@ -65,11 +66,11 @@ function pdfHref(invoiceId: string, receipt: ReceiptRowModel, voided: boolean): 
  * 領収書を発行 (18 §15.1, §15.4): a sheet with 発行日 (on or after the last payment, not after
  * today), 但し書き, the stamp duty's help and the 見本 of the recipient and the amount.
  */
-function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
+export function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(model.startOpen));
   const [issueDate, setIssueDate] = useState<string>(model.today);
   const [proviso, setProviso] = useState(model.defaults.proviso);
   const [recipientContactName, setRecipientContactName] = useState(
@@ -228,7 +229,7 @@ function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
 }
 
 /** 無効にする (18 §15.1): a danger confirmation with the reason; the number stays. */
-function VoidReceiptButton({ receipt }: { receipt: ReceiptRowModel }) {
+export function VoidReceiptButton({ receipt }: { receipt: ReceiptRowModel }) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -343,7 +344,13 @@ function SaveReceiptPdfButton({ invoiceId, receiptId }: { invoiceId: string; rec
  * number ・ 発行日 ・ 金額 ・ PDF ・ 無効にする and whether its PDF is kept as a 証憑; the void ones below,
  * small (番号・無効の理由).
  */
-export function ReceiptSection({ model }: { model: ReceiptSectionModel }) {
+export function ReceiptSection({
+  model,
+  showCreate = true,
+}: {
+  model: ReceiptSectionModel;
+  showCreate?: boolean;
+}) {
   const { current } = model;
   return (
     <section aria-labelledby="invoice-receipt" className="mt-8">
@@ -391,7 +398,7 @@ export function ReceiptSection({ model }: { model: ReceiptSectionModel }) {
             </p>
           )}
         </div>
-      ) : model.canIssue ? (
+      ) : model.canIssue && showCreate ? (
         <div className="flex flex-wrap items-center gap-3">
           <IssueReceiptButton model={model} />
           <span className="text-[13px] text-muted">

@@ -1,9 +1,9 @@
-import { getDocumentFile, getReceiptPdfData } from "@niho-finance/db";
+import { getReceiptPdfData } from "@niho-finance/db";
 import { authorizeRoute } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { contentDisposition, pdfResponse } from "@/lib/pdf/download";
-import { receiptPdfFileNames, renderReceiptPdf } from "@/lib/pdf/receipt";
-import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
+import { receiptPdfFileNames } from "@/lib/pdf/receipt";
+import { receiptPdfBytes } from "../../../_lib/issued-receipt-pdf";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,20 +35,7 @@ export async function GET(
   if (!data) return notFound();
   const { fileName, utf8FileName } = receiptPdfFileNames(data);
 
-  let bytes: Uint8Array | null = null;
-  if (data.receipt.pdfDocumentId && !data.receipt.voided) {
-    const file = await getDocumentFile(prisma, data.receipt.pdfDocumentId);
-    if (file) {
-      try {
-        bytes = await getDocumentStorage().read(file.storageKey);
-      } catch (error) {
-        // The copy's file is missing from the storage: draw it again rather than fail.
-        if (!(error instanceof StoredFileNotFoundError)) throw error;
-        console.error("[niho-finance] the stored PDF of a receipt is missing", error);
-      }
-    }
-  }
-  bytes ??= await renderReceiptPdf(data);
+  const bytes = await receiptPdfBytes(prisma, data);
 
   const response = pdfResponse(bytes, fileName, utf8FileName);
   if (search.get("download") !== "1") {

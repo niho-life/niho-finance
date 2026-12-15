@@ -10,6 +10,8 @@ import { sendSaleMailAction } from "./actions";
 
 export interface SaleMailReviewRow {
   id: string;
+  receipt?: boolean;
+  pdfHref?: string;
   label: string;
   detailHref: string | null;
   mail: (InvoiceMailDraft & { filename: string; pdfDocumentId: string | null }) | null;
@@ -62,6 +64,7 @@ export function SendReview({ rows, back }: { rows: SaleMailReviewRow[]; back: st
         try {
           const result = await sendSaleMailAction({
             id: row.id,
+            receipt: row.receipt,
             key: crypto.randomUUID(),
             pdfDocumentId: row.mail.pdfDocumentId,
             mail: {
@@ -97,7 +100,7 @@ export function SendReview({ rows, back }: { rows: SaleMailReviewRow[]; back: st
               <h2 className="font-bold break-words">{row.label}</h2>
               {row.mail ? (
                 <a
-                  href={`/invoices/${row.id}/pdf`}
+                  href={row.pdfHref ?? `/invoices/${row.id}/pdf`}
                   target="_blank"
                   rel="noopener"
                   className="my-2 block text-sm font-bold break-words text-primary-ink underline underline-offset-4"

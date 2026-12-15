@@ -460,6 +460,14 @@ export {
   type ReceiptView,
 } from "./receipts";
 export {
+  canResolveReceiptMail,
+  finishReceiptMail,
+  markReceiptDelivered,
+  reserveReceiptMail,
+  resolveReceiptMail,
+} from "./receipt-delivery";
+
+export {
   countDueRecurringOccurrences,
   describeRecurringSource,
   listDueRecurringOccurrences,

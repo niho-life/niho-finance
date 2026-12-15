@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import InvoicesPage from "../app/(app)/invoices/page";
+import RecurringPage from "../app/(app)/invoices/recurring/page";
 import ReceivablesPage from "../app/(app)/receivables/page";
 import { listContext, listHref } from "../app/(app)/invoices/_components/list-query";
 import { parseSalesQuery, reviewedSaleIds, salesHref, salesPeriod } from "@/lib/sales-query";
@@ -23,7 +24,9 @@ describe("売上・請求の URL", () => {
       "/sales?queue=all&type=quote&period=all&q=2027-0001&partner=fictional-partner&status=sent&page=3",
     );
     await InvoicesPage({ params: Promise.resolve({}), searchParams: Promise.resolve({}) });
-    expect(redirect).toHaveBeenLastCalledWith("/sales?queue=all&period=all&status=active");
+    expect(redirect).toHaveBeenLastCalledWith(
+      "/sales?queue=all&type=invoice&period=all&status=active",
+    );
   });
 
   it("moves receivables queue and statement conditions to the new screen", async () => {
@@ -37,13 +40,13 @@ describe("売上・請求の URL", () => {
       }),
     });
     expect(redirect).toHaveBeenLastCalledWith(
-      "/sales?queue=receivable&period=all&tab=statements&target=invoice-1&view=partial&page=2",
+      "/sales?queue=receivable&type=invoice&period=all&tab=statements&target=invoice-1&view=partial&page=2",
     );
     await ReceivablesPage({
       params: Promise.resolve({}),
       searchParams: Promise.resolve({ status: "late" }),
     });
-    expect(redirect).toHaveBeenLastCalledWith("/sales?queue=overdue&period=all");
+    expect(redirect).toHaveBeenLastCalledWith("/sales?queue=overdue&type=invoice&period=all");
   });
 
   it("round trips list context from an invoice detail and supports old bookmarked details", () => {
@@ -53,9 +56,20 @@ describe("売上・請求の URL", () => {
       "/sales?queue=all&type=delivery&period=all&status=void",
     );
     expect(salesHref(parseSalesQuery({ queue: "bad", page: "-1", target: "../bad" }))).toBe(
-      "/sales?queue=receivable",
+      "/sales?queue=receivable&type=invoice",
     );
     expect(listHref(undefined)).toBe("/sales");
+  });
+
+  it("uses each document tab's queue and preserves recurring filters on return", async () => {
+    expect(parseSalesQuery({ type: "quote", queue: "receivable" }).queue).toBe("awaiting-reply");
+    expect(parseSalesQuery({ type: "delivery" }).queue).toBe("awaiting-invoice");
+    expect(parseSalesQuery({ type: "receipt" }).queue).toBe("all");
+    expect(parseSalesQuery({ type: "all" }).type).toBe("invoice");
+    const filter = "queue=paused&type=recurring&period=month&q=sample&page=2";
+    expect(listHref(filter)).toBe(`/sales?${filter}`);
+    await RecurringPage({ params: Promise.resolve({}), searchParams: Promise.resolve({}) });
+    expect(redirect).toHaveBeenLastCalledWith("/sales?queue=active&type=recurring&period=all");
   });
 
   it("selects date-only reporting periods, including the previous year and leap day", () => {

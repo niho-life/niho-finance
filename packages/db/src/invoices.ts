@@ -2718,13 +2718,16 @@ export async function markInvoiceSent(
   db: Db,
   id: string,
   input: InvoiceSendInput,
-  options: ActorOptions,
+  options: ActorOptions & { onlyUnsent?: boolean },
 ): Promise<InvoiceRecord> {
   const data = invoiceSendSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
     if (current.mailAttemptStatus === "processing" || current.mailAttemptStatus === "uncertain") {
       throw new SettingsError("メールの送付結果を先に確認してください");
+    }
+    if (options.onlyUnsent && current.sentAt !== null && current.status !== "void") {
+      return toRecord(current);
     }
     return toRecord(await recordInvoiceSending(tx, current, data, options));
   });

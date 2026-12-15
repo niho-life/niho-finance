@@ -72,7 +72,13 @@ function startingDraft(model: PaymentSheetModel): PaymentDraft {
  * chosen one fixes the date, the wallet and the amount) or 手入力, and the shortfall offered as the
  * transfer fee. The applied amount and the balance after are said before sending.
  */
-export function RecordPaymentButton({ model }: { model: PaymentSheetModel }) {
+export function RecordPaymentButton({
+  model,
+  primary = true,
+}: {
+  model: PaymentSheetModel;
+  primary?: boolean;
+}) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -147,7 +153,7 @@ export function RecordPaymentButton({ model }: { model: PaymentSheetModel }) {
 
   return (
     <>
-      <Button variant="primary" size="sm" onClick={openSheet}>
+      <Button variant={primary ? "primary" : "secondary"} size="sm" onClick={openSheet}>
         入金を登録
       </Button>
       <Sheet

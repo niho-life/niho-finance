@@ -15,6 +15,7 @@ import {
   documentName,
   editInvoiceHref,
   listContext,
+  listHref,
 } from "../../_components/list-query";
 
 export const metadata: Metadata = { title: "書類の編集" };
@@ -27,7 +28,8 @@ export default async function EditInvoicePage({
   searchParams,
 }: PageProps<"/invoices/[id]/edit">) {
   const { id } = await params;
-  const listQuery = listContext((await searchParams).list);
+  const query = await searchParams;
+  const listQuery = listContext(query.list);
   const back = detailHref(id, listQuery);
   const prisma = await db();
   const source = await loadInvoiceDraftInput(prisma, id);
@@ -55,7 +57,11 @@ export default async function EditInvoicePage({
     <>
       <PageHeader
         title={revisionSource ? "見積書の修正版を編集" : `${typeLabel}（下書き）の編集`}
-        back={{ href: back, label: documentName(source) }}
+        back={
+          query.from === "list" && listQuery
+            ? { href: listHref(listQuery), label: "売上・請求" }
+            : { href: back, label: documentName(source) }
+        }
       />
       <InvoiceForm
         mode={revise ? { kind: "revision", sourceId: id } : { kind: "edit", id }}

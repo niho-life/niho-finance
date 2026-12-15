@@ -1,78 +1,43 @@
 import type { SalesRow } from "@niho-finance/db";
-import {
-  daysBetween,
-  INVOICE_DOC_TYPE_LABELS,
-  INVOICE_STATUS_LABELS,
-  type CalendarDate,
-} from "@niho-finance/ledger";
+import { daysBetween, INVOICE_STATUS_LABELS, type CalendarDate } from "@niho-finance/ledger";
 import Link from "next/link";
-import { ButtonLink } from "@/components/ui/button";
+import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formatDate, formatYenDisplay } from "@/lib/format";
-import { detailHref, newInvoiceHref } from "../invoices/_components/list-query";
-import { salesHref, type SalesQuery } from "@/lib/sales-query";
+import type { SalesQuery } from "@/lib/sales-query";
+import { detailHref, editInvoiceHref } from "../invoices/_components/list-query";
+import { receiptDetailHref } from "./receipt-links";
 import { SendSelection } from "./send/selection";
 
 function documentHref(row: SalesRow, list: string): string {
   if (row.type === "manual")
     return `/receivables/manual/${row.id}?list=${encodeURIComponent(list)}`;
-  if (row.type === "receipt") return `${detailHref(row.invoiceId, list)}#invoice-receipt`;
-  return detailHref(row.id, list);
-}
-
-function nextAction(row: SalesRow, query: SalesQuery, list: string) {
-  const detail = documentHref(row, list);
-  if (row.queue === "draft") return { href: `${detail}#invoice-document`, label: "発行内容を確認" };
-  if (row.queue === "unsent") {
-    if (
-      "mailAttemptStatus" in row &&
-      (row.mailAttemptStatus === "uncertain" || row.mailAttemptStatus === "processing")
-    ) {
-      return { href: `${detail}#invoice-sending`, label: "送付結果を確認" };
-    }
-    return { href: `${detail}#invoice-sending`, label: "送付" };
-  }
-  if (row.queue === "overdue" && row.type !== "manual") {
-    const params = new URLSearchParams({ list, remind: "1" });
-    return { href: `/invoices/${row.id}?${params}#invoice-sending`, label: "催促" };
-  }
-  if (row.queue === "receivable" || row.queue === "overdue") {
-    return {
-      href: salesHref({
-        ...query,
-        queue: "receivable",
-        tab: "statements",
-        target: row.id,
-        page: 1,
-      }),
-      label: "入金を確認",
-    };
-  }
-  if (row.type === "quote" && row.sentAt && row.status === "sent" && !row.converted) {
-    return { href: newInvoiceHref({ type: "invoice", from: row.id, list }), label: "請求書にする" };
-  }
-  return { href: detail, label: "詳細を開く" };
+  if (row.type === "receipt") return receiptDetailHref(row.id, list);
+  return row.status === "draft" ? editInvoiceHref(row.id, list, true) : detailHref(row.id, list);
 }
 
 function statusLabel(row: SalesRow, today: CalendarDate): string {
   if (row.queue === "overdue" && row.dueDate)
     return `期日超過 ${daysBetween(row.dueDate, today)} 日`;
-  if (row.queue === "unsent" && "mailAttemptStatus" in row) {
-    if (row.mailAttemptStatus === "processing") return "送付処理中";
-    if (row.mailAttemptStatus === "uncertain") return "結果確認中";
-    return "送付待ち";
+  if (row.type === "receipt" && row.queue === "sent") return "送付済み";
+  if (row.queue === "receivable") return "入金待ち";
+  if ("mailAttemptStatus" in row && row.mailAttemptStatus === "processing") return "送付処理中";
+  if ("mailAttemptStatus" in row && row.mailAttemptStatus === "uncertain") return "結果確認中";
+  if (row.queue === "ordered") return "受注済み";
+  if (row.queue === "billed") return "請求済み";
+  if (
+    row.type === "quote" &&
+    row.dueDate &&
+    row.dueDate < today &&
+    row.status !== "draft" &&
+    row.status !== "void"
+  ) {
+    return "期限切れ";
   }
-  if (row.queue === "receivable" && row.type === "manual") return "入金待ち";
+  if (row.queue === "awaiting-reply") return "回答待ち";
+  if (row.queue === "awaiting-invoice") return "請求待ち";
+  if (row.queue === "unsent") return "送付待ち";
   return INVOICE_STATUS_LABELS[row.status];
 }
-
-function typeLabel(row: SalesRow): string {
-  if (row.type === "receipt") return "領収書";
-  if (row.type === "manual") return "手入力の売掛";
-  return INVOICE_DOC_TYPE_LABELS[row.type];
-}
-
-const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 md:grid-cols-[minmax(0,1fr)_94px_104px_120px_124px]";
 
 export function SalesRows({
   rows,
@@ -85,86 +50,123 @@ export function SalesRows({
   list: string;
   today: CalendarDate;
 }) {
-  const selectable = query.queue === "unsent";
+  const deadline = query.type === "invoice" || query.type === "quote";
+  const receipts = query.type === "receipt";
+  const columns = {
+    columns:
+      receipts || deadline
+        ? "minmax(0,1.4fr) minmax(0,1fr) 94px 108px 104px minmax(0,1fr)"
+        : "minmax(0,1.4fr) minmax(0,1fr) 100px 108px minmax(0,1fr)",
+    mobileColumns: "minmax(0,1fr) auto",
+  };
   const table = (
-    <div className="rounded-card border border-border">
-      <div
-        aria-hidden="true"
-        className={`${ROW_GRID} hidden rounded-t-card bg-surface-2 py-2 text-xs font-bold text-muted md:grid`}
-      >
-        <span>取引先・件名</span>
-        <span>期日</span>
-        <span className="text-right">金額（円）</span>
-        <span>状態</span>
-        <span className="text-right">次の操作</span>
-      </div>
-      <ul className="divide-y divide-border" aria-label="売上・請求の一覧">
-        {rows.map((row) => {
-          const detail = documentHref(row, list);
-          const action = nextAction(row, query, list);
-          const status = statusLabel(row, today);
-          const statusClass = row.queue === "overdue" ? "font-bold text-warn" : "text-muted";
-          const eligible =
-            "mailAttemptStatus" in row &&
-            row.mailAttemptStatus !== "processing" &&
-            row.mailAttemptStatus !== "uncertain";
-          const number = row.number ? `${typeLabel(row)} ${row.number}` : typeLabel(row);
-          return (
-            <li key={row.id} className={`${ROW_GRID} py-2.5 text-sm`}>
-              <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
-                {selectable && eligible ? (
-                  <input
-                    type="checkbox"
-                    name="id"
-                    value={row.id}
-                    aria-label={`${row.partnerName} ${row.title ?? number} を選択`}
-                    className="size-4 shrink-0 accent-primary"
-                  />
-                ) : null}
-                <div className="min-w-0">
-                  <Link
-                    href={row.partnerId ? `/settings/partners/${row.partnerId}` : detail}
-                    className="block truncate font-bold underline-offset-4 hover:underline"
-                  >
-                    {row.partnerName}
-                  </Link>
-                  <Link
-                    href={detail}
-                    className="block truncate text-xs text-muted underline-offset-4 hover:underline"
-                  >
-                    {row.title ? `${number} · ${row.title}` : number}
-                  </Link>
-                </div>
-              </div>
-              <div className="hidden truncate md:block">
-                {row.dueDate ? formatDate(row.dueDate) : "—"}
-              </div>
-              <div className="num col-start-2 row-start-1 text-right font-bold whitespace-nowrap md:col-start-3">
-                {formatYenDisplay(row.amount)}
-                <span className="ml-1 text-xs md:sr-only">円</span>
-              </div>
-              <div
-                className={`col-start-1 row-start-2 flex min-w-0 items-center gap-2 text-xs md:col-start-4 md:row-start-1 md:text-sm ${statusClass}`}
-              >
-                <span className="min-w-0 truncate text-muted md:hidden" title={number}>
-                  {row.number ?? typeLabel(row)}
-                </span>
-                <span className="shrink-0 whitespace-nowrap">{status}</span>
-              </div>
-              <div className="col-start-2 row-start-2 justify-self-end whitespace-nowrap md:col-start-5 md:row-start-1">
-                <ButtonLink
-                  href={action.href}
-                  size="sm"
-                  variant={action.label === "詳細を開く" ? "ghost" : "primary"}
+    <Table label="書類の一覧">
+      <TableHead {...columns}>
+        <Th key="partner">取引先</Th>
+        <Th key="number" sm="hide">
+          番号
+        </Th>
+        <Th key="date" sm="hide">
+          {query.type === "delivery" ? "納品日" : "発行日"}
+        </Th>
+        {deadline ? (
+          <Th key="due" sm="hide">
+            {query.type === "quote" ? "有効期限" : "期日"}
+          </Th>
+        ) : null}
+        <Th key="amount" align="right">
+          金額（円）
+        </Th>
+        {receipts ? (
+          <Th key="source" sm="hide">
+            元の請求書
+          </Th>
+        ) : null}
+        <Th key="status" sm="hide">
+          状態
+        </Th>
+      </TableHead>
+      {rows.map((row) => {
+        const href = documentHref(row, list);
+        const status = statusLabel(row, today);
+        const selectable =
+          row.type !== "manual" &&
+          (query.queue !== "unsent" ||
+            ("mailAttemptStatus" in row &&
+              row.status === "issued" &&
+              !row.sentAt &&
+              row.mailAttemptStatus !== "processing" &&
+              row.mailAttemptStatus !== "uncertain"));
+        const number = row.number ?? (row.type === "manual" ? "手入力の売掛" : "—");
+        return (
+          <TableRow
+            {...columns}
+            key={row.id}
+            className="relative hover:bg-surface-2"
+            muted={row.status === "void"}
+          >
+            <Td key="partner" className="flex min-w-0 items-center gap-2">
+              {selectable ? (
+                <input
+                  type="checkbox"
+                  name="id"
+                  value={row.id}
+                  aria-label={`${row.partnerName} ${row.title ?? number} を選択`}
+                  className="relative z-10 size-4 shrink-0 accent-primary"
+                />
+              ) : null}
+              <div className="min-w-0">
+                <Link
+                  href={href}
+                  className="block break-words font-bold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
                 >
-                  {action.label}
-                </ButtonLink>
+                  <span className="relative">{row.partnerName}</span>
+                  {row.title ? (
+                    <span className="relative block break-words text-xs font-normal text-muted">
+                      {row.title}
+                    </span>
+                  ) : null}
+                  <span className="relative block text-xs font-normal text-muted md:hidden">
+                    {number} · {formatDate(row.issueDate)}
+                  </span>
+                </Link>
               </div>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+            </Td>
+            <Td key="number" sm="hide" className="num break-words text-xs">
+              {number}
+            </Td>
+            <Td key="date" sm="hide" className="num text-xs">
+              {formatDate(row.issueDate)}
+            </Td>
+            {deadline ? (
+              <Td key="due" sm="hide" className="num text-xs">
+                {formatDate(row.dueDate)}
+              </Td>
+            ) : null}
+            <Td key="amount" align="right" className="font-bold">
+              {formatYenDisplay(row.amount)}
+              <span className="block text-xs font-normal text-muted md:hidden">{status}</span>
+            </Td>
+            {receipts ? (
+              <Td key="source" sm="hide" className="num break-words text-xs">
+                {row.type === "receipt" ? row.invoiceNumber : "—"}
+              </Td>
+            ) : null}
+            <Td
+              key="status"
+              sm="hide"
+              className={`text-xs ${row.queue === "overdue" ? "font-bold text-warn" : "text-muted"}`}
+            >
+              {status}
+            </Td>
+          </TableRow>
+        );
+      })}
+    </Table>
   );
-  return selectable ? <SendSelection list={list}>{table}</SendSelection> : table;
+  return (
+    <SendSelection key={list} list={list} unsent={query.queue === "unsent"} receipt={receipts}>
+      {table}
+    </SendSelection>
+  );
 }

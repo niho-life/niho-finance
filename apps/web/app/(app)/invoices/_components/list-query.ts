@@ -40,9 +40,12 @@ export function detailHref(id: string, listQuery: string): string {
   return listQuery ? `/invoices/${id}?list=${encodeURIComponent(listQuery)}` : `/invoices/${id}`;
 }
 
-export function editInvoiceHref(id: string, listQuery: string): string {
+export function editInvoiceHref(id: string, listQuery: string, fromList = false): string {
   const path = `/invoices/${id}/edit`;
-  return listQuery ? `${path}?list=${encodeURIComponent(listQuery)}` : path;
+  if (!listQuery) return path;
+  const params = new URLSearchParams({ list: listQuery });
+  if (fromList) params.set("from", "list");
+  return `${path}?${params}`;
 }
 
 export function newInvoiceHref(options: {
