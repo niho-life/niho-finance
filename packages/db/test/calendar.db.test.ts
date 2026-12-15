@@ -89,6 +89,38 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
     expect(blueReturn.note).toBe("少額減価償却資産の特例の前提。最優先");
   });
 
+  it("refreshes a pre-existing open founding deadline and preserves a completed filing", async () => {
+    const registration = await ruleItem("founding.establishment-notice-tax-office");
+    const bonus = await ruleItem("founding.prescheduled-salary-notice");
+    const oldDate = toDbDate("2027-01-02");
+    const completedAt = new Date("2026-11-20T00:00:00Z");
+    const rollback = new Error("restore the seeded state");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.calendarItem.update({
+          where: { id: registration.id },
+          data: { dueDate: oldDate },
+        });
+        await tx.calendarItem.update({
+          where: { id: bonus.id },
+          data: { dueDate: oldDate, completedAt },
+        });
+        expect(await syncCalendarItems(tx, { actor })).toEqual({
+          created: 0,
+          updated: 1,
+          removed: 0,
+        });
+        const [actual, preserved] = await Promise.all([
+          tx.calendarItem.findUniqueOrThrow({ where: { id: registration.id } }),
+          tx.calendarItem.findUniqueOrThrow({ where: { id: bonus.id } }),
+        ]);
+        expect(fromDbDate(actual.dueDate)).toBe("2027-01-01");
+        expect(preserved).toMatchObject({ dueDate: oldDate, completedAt });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("changes nothing on the next run", async () => {
     expect(await syncCalendarItems(prisma, { actor })).toEqual({
       created: 0,

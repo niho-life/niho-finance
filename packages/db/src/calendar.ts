@@ -1,6 +1,7 @@
 import { FILING_DEADLINE_KEY, FILING_PREPARATION } from "@niho-finance/reports";
 import {
   addDays,
+  addMonthsClamped as addMonths,
   compareDates,
   corporateTaxDueDate,
   dateParts,
@@ -8,6 +9,7 @@ import {
   FEE_WITHHOLDING_CALENDAR_PREFIX,
   formatYen,
   lastDayOfMonth,
+  monthsAfterInclusive,
   parseCalendarDate,
   SIMPLIFIED_TAX_SALES_LIMIT,
   TAXABLE_SALES_LIMIT,
@@ -71,16 +73,6 @@ function calendarDate(year: number, month: number, day: number): CalendarDate {
   return parseCalendarDate(`${yyyy}-${mm}-${dd}`);
 }
 
-/** Adds whole months; a day the target month lacks becomes its last day (11-30 + 3 → 02-28). */
-function addMonths(date: CalendarDate, months: number): CalendarDate {
-  const { year, month, day } = dateParts(date);
-  const monthIndex = year * 12 + (month - 1) + months;
-  const targetYear = Math.floor(monthIndex / 12);
-  const targetMonth = monthIndex - targetYear * 12 + 1;
-  const monthEnd = lastDayOfMonth(targetYear, targetMonth);
-  return day >= dateParts(monthEnd).day ? monthEnd : calendarDate(targetYear, targetMonth, day);
-}
-
 function earlier(a: CalendarDate, b: CalendarDate): CalendarDate {
   return a < b ? a : b;
 }
@@ -131,7 +123,7 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     key: "founding.establishment-notice-tax-office",
     kind: "filing",
     title: "法人設立届出書（税務署）",
-    due: firstYearOnly((foundedOn) => addMonths(foundedOn, 2)),
+    due: firstYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
   },
   {
     key: "founding.blue-return-application",
@@ -180,7 +172,7 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     kind: "filing",
     title: "事前確定届出給与に関する届出書（税務署）",
     note: "役員に賞与を出す場合",
-    due: firstYearOnly((foundedOn) => addMonths(foundedOn, 2)),
+    due: firstYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
   },
   {
     key: "founding.invoice-registration",
