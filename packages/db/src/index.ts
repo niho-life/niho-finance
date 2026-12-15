@@ -994,6 +994,7 @@ export {
   queueNotification,
 } from "./notifications";
 
+export { loadSegmentAllocation, saveSegmentAllocation } from "./segment-allocations";
 export {
   listExpenseItems,
   moveExpenseItem,
