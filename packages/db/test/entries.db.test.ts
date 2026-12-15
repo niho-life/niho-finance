@@ -5,6 +5,8 @@ import { ZodError } from "zod";
 import {
   chainedEntryIds,
   correctJournalEntry,
+  correctJournalEntries,
+  previewBulkCorrection,
   createTaxRateRule,
   getJournalEntryDetail,
   listJournalEntries,
@@ -692,6 +694,234 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
       ["debit", "1400", 210n, "na", 0n],
       ["credit", "2100", 3_310n, "na", 0n],
     ]);
+  });
+
+  it("一括訂正 preserves amounts and links each original, reversal and replacement", async () => {
+    const first = await postVoucherEntry(prisma, voucher({ description: "一括の標本 A" }), {
+      actor,
+    });
+    const second = await postVoucherEntry(prisma, voucher({ description: "一括の標本 B" }), {
+      actor,
+    });
+    const values = {
+      ids: [second.id, first.id],
+      change: { kind: "segment", to: refs.segment("platform") },
+      reason: "セグメントの訂正",
+    };
+    const preview = await previewBulkCorrection(prisma, values);
+    expect(preview).toMatchObject({ count: 2, amount: 4000n });
+    const results = await correctJournalEntries(prisma, values, { actor, expected: preview });
+    expect(results).toHaveLength(2);
+    for (const { voided, reversal, replacement } of results) {
+      expect(reversal.reversalOfId).toBe(voided.id);
+      expect(voided.replacedById).toBe(replacement.id);
+      expect(replacement.lines[0]?.segmentId).toBe(refs.segment("platform"));
+      expect(replacement.lines.map(({ amount, taxAmount }) => [amount, taxAmount])).toEqual(
+        voided.lines.map(({ amount, taxAmount }) => [amount, taxAmount]),
+      );
+    }
+  });
+
+  it("一括訂正 rolls back earlier writes if a later replacement is invalid", async () => {
+    const first = await postVoucherEntry(prisma, voucher({ description: "一括の有効な取引" }), {
+      actor,
+    });
+    const second = await postVoucherEntry(
+      prisma,
+      voucher({
+        description: "一括で無効と判定される取引",
+        lines: [debitLine({ accountId: refs.account("5450") }), creditLine()],
+      }),
+      { actor },
+    );
+    const countBefore = await prisma.journalEntry.count();
+    const auditBefore = await prisma.auditLog.count();
+    await prisma.account.update({ where: { id: refs.account("5450") }, data: { isActive: false } });
+    try {
+      await expect(
+        correctJournalEntries(
+          prisma,
+          {
+            ids: [first.id, second.id],
+            change: { kind: "tag", to: tagId },
+            reason: "タグを追加",
+          },
+          { actor },
+        ),
+      ).rejects.toBeInstanceOf(LedgerValidationError);
+    } finally {
+      await prisma.account.update({
+        where: { id: refs.account("5450") },
+        data: { isActive: true },
+      });
+    }
+    expect(await prisma.journalEntry.count()).toBe(countBefore);
+    expect(await prisma.auditLog.count()).toBe(auditBefore);
+    expect(
+      await prisma.journalEntry.count({
+        where: { id: { in: [first.id, second.id] }, status: "posted", replacedById: null },
+      }),
+    ).toBe(2);
+  });
+
+  it("一括の科目変更 shows separate tax categories and uses the new account default", async () => {
+    const first = await postVoucherEntry(prisma, voucher(), { actor });
+    const second = await postVoucherEntry(
+      prisma,
+      voucher({
+        lines: [debitLine({ taxCategoryCode: "purchase_exempt" }), creditLine()],
+      }),
+      { actor },
+    );
+    const values = {
+      ids: [first.id, second.id],
+      change: { kind: "account", from: refs.account("5330"), to: refs.account("5440") },
+      reason: "科目の訂正",
+    };
+    const preview = await previewBulkCorrection(prisma, values);
+    expect(preview.taxChanges).toHaveLength(2);
+    expect(preview.taxChanges.map(({ after, count }) => [after, count])).toEqual([
+      ["対象外", 1],
+      ["対象外", 1],
+    ]);
+    const results = await correctJournalEntries(prisma, values, { actor, expected: preview });
+    for (const { replacement } of results) {
+      expect(replacement.lines[0]).toMatchObject({
+        accountId: refs.account("5440"),
+        taxCategoryCode: "na",
+        taxAmount: 0n,
+      });
+    }
+  });
+
+  it("一括訂正 recalculates separate tax lines while preserving the tax-inclusive amount", async () => {
+    const source = await postSimpleEntry(
+      prisma,
+      expense({ entryDate: "2042-05-18", amount: "1,100" }),
+      { actor },
+    );
+    const [removed] = await correctJournalEntries(
+      prisma,
+      {
+        ids: [source.id],
+        change: { kind: "account", from: refs.account("5320"), to: refs.account("5440") },
+        reason: "税区分を対象外に訂正",
+      },
+      { actor },
+    );
+    expect(removed?.replacement.lines).toHaveLength(2);
+    expect(removed?.replacement.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          accountId: refs.account("5440"),
+          amount: 1100n,
+          taxAmount: 0n,
+          side: "debit",
+        }),
+        expect.objectContaining({ amount: 1100n, side: "credit" }),
+      ]),
+    );
+
+    const [added] = await correctJournalEntries(
+      prisma,
+      {
+        ids: [removed!.replacement.id],
+        change: { kind: "account", from: refs.account("5440"), to: refs.account("5320") },
+        reason: "課税仕入に訂正",
+      },
+      { actor },
+    );
+    expect(added?.replacement.lines).toHaveLength(3);
+    expect(added?.replacement.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          accountId: refs.account("5320"),
+          amount: 1000n,
+          taxAmount: 100n,
+        }),
+        expect.objectContaining({ accountId: refs.account("1400"), amount: 100n, taxAmount: 0n }),
+        expect.objectContaining({ amount: 1100n, side: "credit" }),
+      ]),
+    );
+  });
+
+  it("一括訂正 recalculates the deductible share when the tax rate stays the same", async () => {
+    const existing = await prisma.taxRateRule.findFirst({
+      where: { taxCategoryCode: "purchase_10_ni", effectiveFrom: new Date("2042-04-01T00:00:00Z") },
+    });
+    if (!existing) {
+      await createTaxRateRule(
+        prisma,
+        {
+          taxCategoryCode: "purchase_10_ni",
+          effectiveFrom: "2042-04-01",
+          effectiveTo: "2043-03-31",
+          ratePercent: "10",
+          deductiblePercent: "70",
+          note: "テスト用の経過措置",
+        },
+        { actor },
+      );
+    }
+    const source = await postSimpleEntry(
+      prisma,
+      expense({
+        entryDate: "2042-07-03",
+        amount: "1,100",
+        taxCategoryCode: "purchase_10_ni",
+      }),
+      { actor },
+    );
+    const [result] = await correctJournalEntries(
+      prisma,
+      {
+        ids: [source.id],
+        change: { kind: "account", from: refs.account("5320"), to: refs.account("5330") },
+        reason: "適格請求書の税区分に訂正",
+      },
+      { actor },
+    );
+    expect(await linesOf(result!.replacement.id)).toEqual([
+      ["debit", "5330", 1000n, "purchase_10", 100n],
+      ["debit", "1400", 100n, "na", 0n],
+      ["credit", "2100", 1100n, "na", 0n],
+    ]);
+  });
+
+  it("一括訂正 asks for individual review when a tax line cannot be reconciled", async () => {
+    const source = await postVoucherEntry(prisma, voucher({ entryDate: "2042-05-19" }), { actor });
+    const input = {
+      ids: [source.id],
+      change: { kind: "account", from: refs.account("5330"), to: refs.account("5440") },
+      reason: "税区分を対象外に訂正",
+    };
+    await expect(correctJournalEntries(prisma, input, { actor })).rejects.toThrow(
+      "個別に確認して訂正",
+    );
+    expect((await getJournalEntryDetail(prisma, source.id))?.status).toBe("posted");
+  });
+
+  it("コピー can keep different tags on each line without changing its source", async () => {
+    const first = await postVoucherEntry(
+      prisma,
+      voucher({
+        lines: [debitLine({ memoTagIds: [tagId] }), creditLine()],
+      }),
+      { actor },
+    );
+    const copy = await postVoucherEntry(
+      prisma,
+      voucher({
+        entryDate: "2041-07-02",
+        lines: [debitLine({ memoTagIds: [tagId] }), creditLine()],
+      }),
+      { actor, copyFrom: first.id },
+    );
+    expect(copy.id).not.toBe(first.id);
+    expect(copy.entryDate).toBe("2041-07-02");
+    expect(copy.lines.map((line) => line.memoTagIds)).toEqual([[tagId], []]);
+    expect(await prisma.documentLink.count({ where: { journalEntryId: copy.id } })).toBe(0);
+    expect((await getJournalEntryDetail(prisma, first.id))?.status).toBe("posted");
   });
 
   it("取消 of the same entry at the same time succeeds once, without gaps in the numbers", async () => {

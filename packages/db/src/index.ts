@@ -137,6 +137,10 @@ export {
 export {
   chainedEntryIds,
   correctJournalEntry,
+  correctJournalEntries,
+  previewBulkCorrection,
+  type BulkCorrectionInput,
+  type BulkCorrectionPreview,
   ENTRY_PAGE_SIZE,
   getJournalEntryDetail,
   listJournalEntries,
@@ -519,6 +523,17 @@ export {
   savePayrollSettings,
   savePayrollAllowance,
 } from "./payroll-settings";
+export { attendanceTemplate, previewAttendance, saveAttendance } from "./attendance";
+export {
+  importResidentTaxNotices,
+  loadResidentTaxYear,
+  saveResidentTaxDesignation,
+  saveResidentTaxNotice,
+  taxYearForDate,
+} from "./resident-tax";
+export { loadPayrollFilings, payrollRevisionCandidates } from "./payroll-filings";
+export * from "./payroll-delivery";
+export type { PayrollDeliveryKind } from "./prisma";
 export {
   EMPLOYEE_FILING_LABELS,
   EMPLOYEE_FILING_TYPES,
@@ -991,8 +1006,7 @@ export {
   queueNotification,
 } from "./notifications";
 
-export * from "./payroll-delivery";
-export type { PayrollDeliveryKind } from "./prisma";
+export { loadSegmentAllocation, saveSegmentAllocation } from "./segment-allocations";
 export {
   listExpenseItems,
   moveExpenseItem,
@@ -1000,22 +1014,13 @@ export {
   saveExpenseItem,
 } from "./expense-items";
 
-export { attendanceTemplate, previewAttendance, saveAttendance } from "./attendance";
-
-export {
-  importResidentTaxNotices,
-  loadResidentTaxYear,
-  saveResidentTaxDesignation,
-  saveResidentTaxNotice,
-  taxYearForDate,
-} from "./resident-tax";
+export * from "./service-contracts";
 export {
   getDefaultExpenseApprover,
   resolveExpenseApprover,
   setDefaultExpenseApprover,
 } from "./expense-approver";
 
-export { loadPayrollFilings, payrollRevisionCandidates } from "./payroll-filings";
 export {
   EXPENSE_REPORT_LABELS,
   expenseReportHistory,

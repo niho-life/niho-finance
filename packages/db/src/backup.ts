@@ -79,6 +79,9 @@ export const BACKUP_TABLES = [
   // A document points at its payable's entry (25-payables §8.1), so it comes after the journal.
   { table: "document", model: "Document" },
   { table: "document_retention", model: "DocumentRetention" },
+  { table: "service_contract", model: "ServiceContract" },
+  { table: "contract_notice", model: "ContractNotice" },
+  { table: "contract_installment", model: "ContractInstallment" },
   { table: "review_check", model: "ReviewCheck" },
   { table: "document_email", model: "DocumentEmail" },
   { table: "document_email_attachment", model: "DocumentEmailAttachment" },
@@ -107,6 +110,7 @@ export const BACKUP_TABLES = [
   { table: "cash_plan", model: "CashPlan" },
   { table: "cash_plan_line", model: "CashPlanLine" },
   { table: "cash_plan_version", model: "CashPlanVersion" },
+  { table: "segment_allocation", model: "SegmentAllocation" },
   { table: "audit_log", model: "AuditLog" },
   { table: "external_api_usage", model: "ExternalApiUsage" },
   { table: "app_user", model: "User" },
