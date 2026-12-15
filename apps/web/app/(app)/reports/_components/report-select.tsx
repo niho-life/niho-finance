@@ -6,17 +6,21 @@ import { Select } from "@/components/ui/form";
 export function ReportSelect({
   groups,
   current,
+  label = "報告の種類",
+  className = "min-h-9 w-full",
 }: {
   groups: { label: string; entries: { href: string; label: string }[] }[];
   current: string;
+  label?: string;
+  className?: string;
 }) {
   const router = useRouter();
   return (
     <Select
-      aria-label="報告の種類"
+      aria-label={label}
       value={current}
       onChange={(event) => router.push(event.currentTarget.value)}
-      className="min-h-9 w-full"
+      className={className}
     >
       {groups.map((group) => (
         <optgroup key={group.label} label={group.label}>

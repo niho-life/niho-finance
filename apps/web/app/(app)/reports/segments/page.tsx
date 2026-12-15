@@ -7,6 +7,7 @@ import { formatAmountDisplay } from "@/lib/format";
 import { SegmentBars } from "../../_home/segment-bars";
 import { NoEntries, NoFiscalYear } from "../_components/empty";
 import { Note, SectionHeading } from "../_components/notices";
+import { ReportSwitch } from "../_components/report-switch";
 import { ReportsFrame } from "../_components/reports-frame";
 import { stickyCell, WideGroupRow, WideHead, WideRow, WideTable } from "../_components/wide-table";
 import { loadReports, parseReportParams, reportHref, resolvePeriodOrNull } from "../_lib/query";
@@ -44,18 +45,14 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/reports
       exportParams={{ allocation: stored }}
       hidden={{ allocation: stored }}
       controls={
-        <nav aria-label="共通費の配り方" className="flex flex-wrap gap-1">
-          {Object.entries(SEGMENT_ALLOCATION_LABELS).map(([value, label]) => (
-            <Link
-              key={value}
-              href={reportHref("segments", period, { allocation: value })}
-              aria-current={allocation === value ? "page" : undefined}
-              className="whitespace-nowrap rounded-md border border-border px-2.5 py-1 text-[13px] aria-[current=page]:border-text aria-[current=page]:font-bold"
-            >
-              {label}
-            </Link>
-          ))}
-        </nav>
+        <ReportSwitch
+          label="共通費の配り方"
+          choices={Object.entries(SEGMENT_ALLOCATION_LABELS).map(([value, label]) => ({
+            label,
+            href: reportHref("segments", period, { allocation: value }),
+            current: allocation === value,
+          }))}
+        />
       }
     >
       {report.allocation?.error === "missing-ratios" ? (

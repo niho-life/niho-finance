@@ -25,6 +25,8 @@ export function ReportsFrame({
   conditions = true,
   segmentSwitch,
   meta,
+  headerActions,
+  leadingControls,
   children,
 }: {
   tab: ReportTab;
@@ -45,6 +47,8 @@ export function ReportsFrame({
   segmentSwitch?: boolean;
   /** Replaces 「第 n 期 …」 next to the title (資金繰り shows its 90 days). */
   meta?: ReactNode;
+  headerActions?: ReactNode;
+  leadingControls?: ReactNode;
   children: ReactNode;
 }) {
   // Plain links (not next/link): a download must not be prefetched or fetched as a page, or the
@@ -60,23 +64,12 @@ export function ReportsFrame({
   );
   return (
     <>
-      <SectionTabs section="books" current="reports" />
       <PageHeader
         title="帳簿"
         meta={meta ?? fiscalYearLabel(period)}
         actions={
           <>
-            {conditions ? (
-              <ConditionForm
-                tab={tab}
-                source={source}
-                period={period}
-                hidden={hidden}
-                linkParams={linkParams}
-                controls={controls}
-                segmentSwitch={segmentSwitch}
-              />
-            ) : null}
+            {headerActions}
             {exportable || combinedTrialBalance ? (
               <details className="relative">
                 <summary className="control min-h-8 w-max cursor-pointer whitespace-nowrap py-1 text-[13px]">
@@ -85,14 +78,16 @@ export function ReportsFrame({
                 <div className="absolute right-0 z-20 mt-1 grid w-max gap-1 rounded-card border border-border bg-surface p-2 shadow-md">
                   {exportable ? (
                     <>
-                      {exportLink("csv", "CSV")}
-                      {exportParams.view === "plan" ? null : exportLink("pdf", "PDF")}
+                      {exportLink("csv", combinedTrialBalance ? "この表（CSV）" : "CSV")}
+                      {exportParams.view === "plan"
+                        ? null
+                        : exportLink("pdf", combinedTrialBalance ? "この表（PDF）" : "PDF")}
                     </>
                   ) : null}
                   {combinedTrialBalance ? (
                     <>
-                      {exportLink("csv", "試算表 CSV", "trial-balance")}
-                      {exportLink("pdf", "試算表 PDF", "trial-balance")}
+                      {exportLink("csv", "試算表（CSV）", "trial-balance")}
+                      {exportLink("pdf", "試算表（PDF）", "trial-balance")}
                     </>
                   ) : null}
                 </div>
@@ -101,6 +96,7 @@ export function ReportsFrame({
           </>
         }
       />
+      <SectionTabs section="books" current="reports" />
       <ReportTabs
         current={tab}
         period={period}
@@ -108,6 +104,22 @@ export function ReportsFrame({
           tab === "balance-sheet" || tab === "income-statement" ? linkParams : undefined
         }
       />
+      {conditions || leadingControls ? (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          {leadingControls}
+          {conditions ? (
+            <ConditionForm
+              tab={tab}
+              source={source}
+              period={period}
+              hidden={hidden}
+              linkParams={linkParams}
+              controls={controls}
+              segmentSwitch={segmentSwitch}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {children}
     </>
   );

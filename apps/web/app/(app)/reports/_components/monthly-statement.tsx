@@ -3,8 +3,6 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Td } from "@/components/ui/table";
 import { formatAmountDisplay } from "@/lib/format";
-import { AutoSubmitSelect } from "./auto-submit-select";
-import { COMPACT_CONTROL } from "./condition-form";
 import { DisclosureRows } from "./disclosure-rows";
 import { NoEntries } from "./empty";
 import { Note, SectionHeading } from "./notices";
@@ -18,7 +16,8 @@ import {
 } from "../_lib/monthly-view";
 import { reportHref, type ReportParams } from "../_lib/query";
 import type { StatementTab } from "../_lib/tabs";
-import { StatementDisplaySelect } from "./statement-display-select";
+import { ReportSwitch } from "./report-switch";
+import { StatementDisplaySwitch } from "./statement-display-switch";
 
 function AmountCells({
   row,
@@ -155,31 +154,36 @@ export function MonthlyStatement({
       period={report.period}
       segmentSwitch={!isBalanceSheet}
       linkParams={formParams}
+      hidden={formParams}
       controls={
         <>
-          <StatementDisplaySelect monthly />
           {report.hasPriorYear ? (
-            <AutoSubmitSelect
-              name="compare"
-              aria-label="比較"
-              defaultValue={formParams.compare}
-              className={COMPACT_CONTROL}
-            >
-              <option value="none">比較なし</option>
-              <option value="prior">前年同月</option>
-            </AutoSubmitSelect>
+            <ReportSwitch
+              label="比較"
+              showLabel
+              choices={(["none", "prior"] as const).map((value) => ({
+                label: value === "none" ? "なし" : "前年同月",
+                href: reportHref(tab, report.period, {
+                  ...formParams,
+                  compare: value,
+                  detail:
+                    value !== "none" && view.comparison === "none" ? "difference" : view.comparison,
+                }),
+                current: formParams.compare === value,
+              }))}
+            />
           ) : null}
           {view.comparison !== "none" ? (
-            <AutoSubmitSelect
-              name="detail"
-              aria-label="比較の表示"
-              defaultValue={view.comparison}
-              className={COMPACT_CONTROL}
-            >
-              <option value="difference">{MONTHLY_COMPARISON_LABELS.difference}</option>
-              <option value="rate">{MONTHLY_COMPARISON_LABELS.rate}</option>
-            </AutoSubmitSelect>
+            <ReportSwitch
+              label="比較の表示"
+              choices={(["difference", "rate"] as const).map((detail) => ({
+                label: MONTHLY_COMPARISON_LABELS[detail],
+                href: reportHref(tab, report.period, { ...formParams, detail }),
+                current: view.comparison === detail,
+              }))}
+            />
           ) : null}
+          <StatementDisplaySwitch tab={tab} period={report.period} params={formParams} monthly />
         </>
       }
       exportParams={formParams}
