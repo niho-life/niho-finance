@@ -322,11 +322,7 @@ export function ReportEditor({
       <form id={prefix} onSubmit={save} className="space-y-3">
         {claimants?.length ? (
           <FormField label="立替えた人" htmlFor={`${prefix}-claimant`}>
-            <Select
-              id={`${prefix}-claimant`}
-              name="claimantId"
-              defaultValue={claimantId}
-            >
+            <Select id={`${prefix}-claimant`} name="claimantId" defaultValue={claimantId}>
               {claimants.map(({ id, name }) => (
                 <option key={id} value={id}>
                   {name}
