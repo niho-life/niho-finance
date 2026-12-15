@@ -15,6 +15,12 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Td } from "@/components/ui/table";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { AutoSubmitSelect } from "../_components/auto-submit-select";
+import {
+  CashbookView,
+  GeneralLedgerFilters,
+  LedgerViewTabs,
+  SubsidiaryLedgerView,
+} from "../_components/ledger-views";
 import { NoFiscalYear } from "../_components/empty";
 import { FilterChips } from "../_components/filter-chips";
 import { SectionHeading } from "../_components/notices";
@@ -23,6 +29,7 @@ import { WideHead, WideRow, WideTable } from "../_components/wide-table";
 import { ADJUSTMENT_LABELS } from "../_lib/financial-statement-view";
 import { entryHref } from "../_lib/links";
 import {
+  ledgerSplitLabels,
   loadReports,
   parseReportParams,
   reportHref,
@@ -198,10 +205,16 @@ function LedgerTable({ report }: { report: GeneralLedgerReport }) {
  * to choose from.
  */
 export default async function LedgerPage({ searchParams }: PageProps<"/reports/ledger">) {
-  const { source, today } = await loadReports();
-  const params = parseReportParams(await searchParams, source);
+  const raw = await searchParams;
+  const { source, today } = await loadReports(raw.view === "cash");
+  const params = parseReportParams(raw, source);
   const period = resolvePeriodOrNull(source, params.query, today);
   if (!period) return <NoFiscalYear />;
+
+  if (params.ledgerView === "cash")
+    return <CashbookView source={source} period={{ ...period, segmentId: null }} params={params} />;
+  if (params.ledgerView === "aux")
+    return <SubsidiaryLedgerView source={source} period={period} params={params} />;
 
   const choices = ledgerAccountChoices(source, period);
   const report = params.account
@@ -210,13 +223,28 @@ export default async function LedgerPage({ searchParams }: PageProps<"/reports/l
         subAccountId: params.sub,
         partnerId: params.partner,
         tagId: params.tag,
+        exactTagIds: params.exactTagIds,
+        segmentMissing: params.segmentMissing,
         adjustments: params.adjustments ?? undefined,
       })
     : null;
   // 集計's filters (§15.3) stay on every link of the tab until their chip's × removes them.
-  const filters = { partner: params.partner, tag: params.tag, adjustments: params.adjustments };
+  const split = {
+    tagSet: params.exactTagIds ? params.exactTagIds.join(",") || "none" : null,
+    segmentMissing: params.segmentMissing ? "1" : null,
+  };
+  const filters = {
+    partner: params.partner,
+    tag: params.tag,
+    adjustments: params.adjustments,
+    ...split,
+  };
   const kept = { account: params.account, sub: params.sub, ...filters };
   const chips = [
+    ...ledgerSplitLabels(source, params).map((filter) => ({
+      filter,
+      removeHref: reportHref("ledger", period, { ...kept, [filter.value]: null }),
+    })),
     ...(params.adjustments && params.adjustments !== "include"
       ? [
           {
@@ -252,10 +280,18 @@ export default async function LedgerPage({ searchParams }: PageProps<"/reports/l
       tab="ledger"
       source={source}
       period={period}
-      hidden={kept}
+      hidden={{
+        account: params.account,
+        sub: params.sub,
+        adjustments: params.adjustments,
+        ...split,
+      }}
+      linkParams={filters}
+      controls={<GeneralLedgerFilters source={source} params={params} />}
       exportParams={kept}
       exportable={report !== null && !report.empty}
     >
+      <LedgerViewTabs view="general" period={period} account={params.account} />
       <AccountPicker
         period={period}
         accountId={params.account}
