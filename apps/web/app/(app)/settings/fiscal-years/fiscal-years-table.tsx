@@ -245,7 +245,7 @@ function PeriodLock({
   options: readonly CalendarDate[];
 }) {
   const [open, setOpen] = useState(false);
-  if (year.status === "closed") return <p className="text-muted">決算済み</p>;
+  if (year.status === "closed") return <p className="text-muted">締め済み</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="num text-muted">締め日 {formatDate(year.lockedThrough)}</span>

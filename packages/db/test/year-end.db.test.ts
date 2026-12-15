@@ -696,7 +696,7 @@ describe.skipIf(!hasTestDatabase)("year-end closing (決算)", () => {
       ),
     ).toEqual(["FISCAL_YEAR_CLOSED"]);
     expect((await getJournalEntryDetail(prisma, incomeEntry))?.blockedReason).toBe(
-      "第 160 期は決算済みのため、訂正・取消はできません",
+      "第 160 期は締め済みです。通常の仕訳を直すには締めを戻し、決算整理をやめてください",
     );
     const adjusting = (await loadYearEndChecklist(prisma, year.id, { today })).adjustingEntries[0]!;
     await expect(

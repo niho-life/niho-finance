@@ -129,8 +129,8 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     expect(near.items.find((row) => row.dueDate === "2027-05-31")).toMatchObject({
       category: "deadline",
       title: taxReturn,
-      href: "/closing?tab=deadlines",
-      label: "完了にする",
+      href: "/closing?tab=year-end&year=1#filing-procedure",
+      label: "申告を開く",
     });
     const late = await loadActionCenter(prisma, "2027-06-02");
     const dueDates = late.items.flatMap((row) => row.dueDate ?? []);

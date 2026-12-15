@@ -368,7 +368,9 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
     await prisma.fiscalYear.update({ where: { id: closedYear.id }, data: { status: "closed" } });
     await expect(
       closeFiscalYearThrough(prisma, closedYear.id, { lockedThrough: "2046-04-30" }, { actor }),
-    ).rejects.toThrow("第 46 期は決算済みのため、締めは変えられません");
+    ).rejects.toThrow(
+      "第 46 期は締め済みです。締め日を変えるには、決算で締めを戻し、決算整理をやめてください",
+    );
     expect(
       ledgerErrors(
         await rejectionOf(
@@ -377,7 +379,7 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
       ),
     ).toEqual([{ code: "FISCAL_YEAR_CLOSED", field: undefined }]);
     expect((await getJournalEntryDetail(prisma, entry.id))?.blockedReason).toBe(
-      "第 46 期は決算済みのため、訂正・取消はできません",
+      "第 46 期は締め済みです。通常の仕訳を直すには締めを戻し、決算整理をやめてください",
     );
   });
 
@@ -412,7 +414,7 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
       ),
     ).toEqual([{ code: "FISCAL_YEAR_CLOSING", field: undefined }]);
     expect((await getJournalEntryDetail(prisma, entry.id))?.blockedReason).toBe(
-      "第 47 期は決算整理中のため、訂正・取消はできません",
+      "第 47 期は決算整理中です。通常の仕訳を直すには 月次・決算 › 決算 で決算整理をやめてください",
     );
     // Nothing was written: still posted, no reversal, no number used.
     expect((await prisma.journalEntry.findUniqueOrThrow({ where: { id: entry.id } })).status).toBe(
