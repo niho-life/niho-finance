@@ -84,7 +84,12 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
   }
 
   it("orders the roles 管理者 > 経理 > 閲覧", () => {
-    expect(USER_ROLE_LABELS).toEqual({ owner: "管理者", accountant: "経理", viewer: "閲覧" });
+    expect(USER_ROLE_LABELS).toEqual({
+      owner: "管理者",
+      accountant: "経理",
+      viewer: "閲覧",
+      employee: "従業員",
+    });
     expect(roleAtLeast("owner", "owner")).toBe(true);
     expect(roleAtLeast("owner", "viewer")).toBe(true);
     expect(roleAtLeast("accountant", "accountant")).toBe(true);
@@ -93,7 +98,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
     expect(roleAtLeast("viewer", "accountant")).toBe(false);
   });
 
-  it("adds a user (email trimmed and lower-cased, 閲覧 by default) with user.create", async () => {
+  it("adds a user (email trimmed and lower-cased, 閲覧 by default) with user.invite", async () => {
     const email = address("viewer");
     const user = await createUser(
       prisma,
@@ -104,7 +109,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
     expect(await auditOf(prisma, user.id)).toEqual([
       {
         actor,
-        action: "user.create",
+        action: "user.invite",
         entity: "user",
         before: null,
         after: {
@@ -115,6 +120,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
           employeeId: null,
           defaultSegmentId: null,
           managerId: null,
+          acceptedAt: null,
         },
         reason: null,
       },
@@ -145,7 +151,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
     expect(promoted).toMatchObject({ name: "架空 次郎", role: "owner" });
 
     const audit = await auditOf(prisma, user.id);
-    expect(audit.map((row) => row.action)).toEqual(["user.create", "user.update", "user.update"]);
+    expect(audit.map((row) => row.action)).toEqual(["user.invite", "user.update", "user.update"]);
     expect(audit[1]).toMatchObject({
       before: { email, name: null, role: "accountant", isActive: true },
       after: { email, name: "架空 次郎", role: "accountant", isActive: true },
@@ -198,7 +204,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
       user: organization,
     });
     expect(await auditOf(prisma, member.id)).toMatchObject([
-      { action: "user.create" },
+      { action: "user.invite" },
       {
         action: "user.update",
         before: { employeeId: null, defaultSegmentId: null, managerId: null },
@@ -277,7 +283,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
 
     const audit = await auditOf(prisma, user.id);
     expect(audit.map((row) => row.action)).toEqual([
-      "user.create",
+      "user.invite",
       "user.deactivate",
       "user.reactivate",
     ]);
@@ -431,6 +437,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
             employeeId: null,
             defaultSegmentId: null,
             managerId: null,
+            acceptedAt: first.user.acceptedAt?.toISOString(),
           },
           reason: "最初の利用者を管理者として登録",
         },
@@ -479,7 +486,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
     await setUserActive(prisma, { id: inactive.id, isActive: false }, { actor });
 
     const users = await listUsers(prisma);
-    const rank = { owner: 0, accountant: 1, viewer: 2 } as const;
+    const rank = { owner: 0, accountant: 1, viewer: 2, employee: 3 } as const;
     const sorted = [...users].sort(
       (a: UserRecord, b: UserRecord) =>
         rank[a.role] - rank[b.role] || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0),

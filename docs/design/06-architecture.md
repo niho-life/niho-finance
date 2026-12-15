@@ -48,13 +48,13 @@ Prisma CLI と seed 用の `tsx` は migrate コンテナで実行するため�
 - Cloud Run: 同じイメージから `niho-finance`（画面。IAP）と `niho-finance-jobs`（ジョブ。IAP なし、Cloud Run の IAM で Scheduler のサービスアカウントだけ）の 2 サービス（どちらも min 0 / max 1。[決定](../decisions/2026-10-28-jobs-service-without-iap.md)）。配備のたびに Cloud Run ジョブ `niho-finance-migrate` が migration を流す。コールドスタートは許容。
 - Cloud SQL: 既存インスタンス（PostgreSQL 15、private IP のみ）に新しいデータベース `niho_finance` と専用ロール 2 つ（migration 用とアプリ用）を作る（追加の固定費なし）。アプリのロールには `audit_log`・`journal_line` への UPDATE / DELETE を与えない（`scripts/db/grants.sql`）。
 - GCS: 証憑（オブジェクトのバージョニング ON、保持ポリシー 7 年）と日次エクスポート（保持ポリシー 10 年）の 2 バケット。名前はプロジェクトを前置するのでリポには書かない。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。
-- Secret Manager: Stripe の制限付きキー、DB 接続（ロールごと）、メールのアプリパスワード、銀行 API のキー。発行と更新は `docs/ops/secrets.md`。
+- Secret Manager: Stripe の制限付きキー、DB 接続（ロールごと）、メールのアプリパスワード、銀行 API のキー、個人情報の暗号鍵。個人情報の鍵セットはバージョンを固定して画面サービスに渡す。発行と更新は `docs/ops/secrets.md`。
 - Cloud Scheduler: 日次の Stripe 同期、日次バックアップ、月次の登録番号照合、期限の通知。
 - 通知: 期限や取込の失敗はメール（Gmail API または SendGrid）。LINE は使わない。
 
 ### 3.2 認証
 
-Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウント（会社のアカウント）だけを通す。アプリは IAP の署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証し、そのメールを actor として記録する（`apps/web/lib/actor.ts`）。ジョブ用サービスは IAP を通さず（IAP は呼び出し元の ID を置き換えるため）、Cloud Run の IAM で Scheduler のサービスアカウントだけを通す。IAP が使えない構成なら Auth.js の Google ログインで許可メールを固定する。複数の利用者（管理者・経理・閲覧・従業員）が使う。IAP は入口でアカウントを確認し、アプリは DB の有効状態・役割・本人との紐づけで操作と閲覧範囲を制限する（`apps/web/lib/authz.ts` と `apps/web/proxy.ts`。[23](23-users-and-expenses.md)）。従業員のログイン方法と招待・無効化の手順は H3 で確定する。ホーム画面のアプリ（PWA）も同じ IAP を通る。manifest はクッキー付きで取り、iOS は Safari で開く（[10 §1.1](10-settings-and-setup.md)）。
+Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウント（会社のアカウント）だけを通す。アプリは IAP の署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証し、そのメールを actor として記録する（`apps/web/lib/actor.ts`）。ジョブ用サービスは IAP を通さず（IAP は呼び出し元の ID を置き換えるため）、Cloud Run の IAM で Scheduler のサービスアカウントだけを通す。IAP が使えない構成なら Auth.js の Google ログインで許可メールを固定する。複数の利用者（管理者・経理・閲覧・従業員）が使う。IAP は入口でアカウントを確認し、アプリは DB の有効状態・役割・本人との紐づけで操作と閲覧範囲を制限する（`apps/web/lib/authz.ts` と `apps/web/proxy.ts`。[23](23-users-and-expenses.md)）。従業員は会社の Google アカウントで IAP を通る。会社のポリシーで 2 段階認証を必須にする。招待・退職・無効化の運用は [配備手順 §5](../ops/deploy.md) を参照。ホーム画面のアプリ（PWA）も同じ IAP を通る。manifest はクッキー付きで取り、iOS は Safari で開く（[10 §1.1](10-settings-and-setup.md)）。
 
 ### 3.3 ドメイン
 
@@ -137,3 +137,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 - 税区分は「申告書の集計区分」（課税売上 10% / 軽減 8% / 非課税 / 不課税 / 輸出 / 課税仕入 10% / 8% / インボイスなし / 対象外 / 簡易課税の事業区分）を固定コードにし、税率・控除割合・適用期間は `TaxRateRule` として別表で持つ。
 - 勘定科目に e-Tax の勘定科目コードを持ち、財務諸表 CSV（HOT010）へ直結する。
 - beancount の `balance` アサーション相当として、口座の残高（明細の `balanceAfter`・Stripe の残高・現金の実査）と帳簿残高の一致を月次の締めで検証する。
+
+## 利用者への通知（#225）
+
+利用者宛ての通知はトランザクション内で Notification に追加し、ジョブ `notifications` が同じ宛先・種類をまとめて送る。送信結果は監査ログに記録する。通知本文は件数と本人の画面へのリンクを含める。

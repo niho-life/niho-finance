@@ -28,6 +28,7 @@ export interface EmployeeRow {
   name: string;
   kind: WorkerKind;
   birthDate: string;
+  hiredOn: string;
   basePay: string;
   commuteAllowance: string;
   socialInsured: boolean;
@@ -52,6 +53,7 @@ interface Draft {
   name: string;
   kind: WorkerKind;
   birthDate: string;
+  hiredOn: string;
   basePay: string;
   commuteAllowance: string;
   socialInsured: boolean;
@@ -84,6 +86,7 @@ const FIELDS = new Set([
   "name",
   "kind",
   "birthDate",
+  "hiredOn",
   "basePay",
   "commuteAllowance",
   "socialInsured",
@@ -103,6 +106,7 @@ function draftOf(employee: EmployeeRow | null, firstPerson: boolean): Draft {
       name: employee.name,
       kind: employee.kind,
       birthDate: employee.birthDate,
+      hiredOn: employee.hiredOn,
       basePay: employee.basePay,
       commuteAllowance: employee.commuteAllowance,
       socialInsured: employee.socialInsured,
@@ -122,6 +126,7 @@ function draftOf(employee: EmployeeRow | null, firstPerson: boolean): Draft {
     name: "",
     kind,
     birthDate: "",
+    hiredOn: "",
     basePay: "",
     commuteAllowance: "",
     socialInsured: true,
@@ -326,6 +331,19 @@ function EmployeeSheet({
           />
         </FormField>
         <div className="grid grid-cols-2 gap-3">
+          <FormField
+            label={draft.kind === "officer" ? "就任日" : "入社日"}
+            htmlFor={field("hired")}
+            error={fieldError("hiredOn")}
+          >
+            <Input
+              id={field("hired")}
+              type="date"
+              value={draft.hiredOn}
+              onChange={(event) => change({ hiredOn: event.currentTarget.value })}
+              {...describedBy(field("hired"), { error: fieldError("hiredOn") })}
+            />
+          </FormField>
           <FormField
             label="課税支給（円）"
             htmlFor={field("base")}

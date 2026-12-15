@@ -1,6 +1,11 @@
 "use server";
 
-import { getPrismaClient, saveRecordsPolicy } from "@niho-finance/db";
+import {
+  getPrismaClient,
+  saveRecordsPolicy,
+  saveDocumentRetentionYear,
+  SettingsError,
+} from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { attempt, formInput } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
@@ -25,5 +30,26 @@ export async function saveRecordsPolicyAction(formData: FormData): Promise<Actio
   if (!result.ok) return result;
   // The settings index shows the 施行日.
   revalidatePath("/", "layout");
+  return { ok: true, data: null };
+}
+
+export async function saveRetentionYearAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  const id = formData.get("fiscalYearId");
+  if (typeof id !== "string" || !id)
+    return attempt(() => {
+      throw new SettingsError("事業年度を選んでください");
+    });
+  const result = await attempt(async () =>
+    saveDocumentRetentionYear(
+      getPrismaClient(),
+      id,
+      { filingDueDate: formData.get("filingDueDate"), taxLoss: formData.get("taxLoss") },
+      await actor(),
+    ),
+  );
+  if (!result.ok) return result;
+  revalidatePath("/settings/documents-policy");
   return { ok: true, data: null };
 }

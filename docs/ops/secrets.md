@@ -42,3 +42,11 @@ scripts/set-smtp-password.sh
 ## 4. ローカル
 
 `.env` は docker compose の使い捨ての値だけ。本番の Secret をローカルに写さない。メールはローカルでは `NIHO_FINANCE_MAIL=log`（送らずログに出す）。
+
+## 5. 個人情報の鍵セット
+
+画面サービスに、Secret Manager の `niho-finance-personal-data-keyset` の版番号を固定して `NIHO_FINANCE_PERSONAL_DATA_KEYS` として渡します。設定形は `{"active":"v1","keys":{"v1":"<32-byte-base64url>"}}`。値は端末ログに出さず、実行サービスアカウントに対象の Secret の読取りだけを許可します。[Cloud Run の Secret](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
+
+1. 新しいランダムな 32 バイト鍵を作り、既存の鍵とともに新しい Secret の版に追加します。最初は従来の鍵を active にしたままデプロイし、切戻しに使える版でも両方の鍵を読めるようにします。
+2. 次の版で新しい鍵を active に設定し、`PERSONAL_DATA_KEYSET_VERSION` をその版番号に変えてデプロイします。設定の読取りと暗号文の復号を、架空データの検証で確認します。
+3. 保存データを新しい鍵で暗号化し直して件数を確認します。旧鍵で暗号化されたデータと保持中のバックアップがなくなり、切戻しにも不要になった後に旧鍵を外します。

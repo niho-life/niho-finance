@@ -251,6 +251,15 @@ export async function describeAuditTargets(
     });
     for (const user of users) label("user", user.id, user.name ?? user.email);
   }
+  if (ids.has("personal_data")) {
+    const where = { id: of("personal_data") };
+    const [employees, partners] = await Promise.all([
+      db.employee.findMany({ where, select }),
+      db.partner.findMany({ where, select }),
+    ]);
+    for (const person of [...employees, ...partners])
+      label("personal_data", person.id, person.name);
+  }
   // 「立替精算 2026/11/05 タクシー代」 (23 §5.2).
   if (ids.has("expense_claim")) {
     const claims = await db.expenseClaim.findMany({
