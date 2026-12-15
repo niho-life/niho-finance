@@ -90,6 +90,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/settings/audit-log/export/route.ts": '"owner", { registerFirstOwner: false }',
   "(app)/settings/export/package/download/route.ts": '"viewer"',
   "(app)/settings/export/download/route.ts": "downloadMinimum(request)",
+  "(app)/payroll/withholding/csv/route.ts": '"accountant"',
   "(app)/payroll/employees/[id]/retirement/pdf/route.ts": '"accountant"',
   "(app)/payroll/employees/[id]/terms/[version]/route.ts": '"accountant"',
   "me/payslips/terms/[id]/route.ts": '"employee", { allowPayrollOnly: true }',
