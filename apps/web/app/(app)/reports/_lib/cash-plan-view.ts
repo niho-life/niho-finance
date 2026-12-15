@@ -8,6 +8,7 @@ export interface CashPlanViewRow {
   assumptionId?: string | null;
   sourceHref?: string;
   detail?: boolean;
+  group?: boolean;
 }
 
 export function cashPlanViewRows(
@@ -33,34 +34,39 @@ export function cashPlanViewRows(
       ? { ...movement, name: "給与・会社負担 合計", sourceHref: undefined }
       : movement;
     const row = rows.get(key) ?? { source, values: view.columns.map(() => null) };
-    row.values[index] = (row.values[index] ?? 0n) + (amount > 0n ? amount : -amount);
+    row.values[index] = (row.values[index] ?? 0n) + amount;
     rows.set(key, row);
   }
-  const groups = (incoming: boolean) => [
-    {
-      key: incoming ? "in" : "out",
-      label: mode === "cash" ? (incoming ? "入金" : "出金") : incoming ? "売上" : "費用",
-      values: view.columns.map((column) =>
-        mode === "cash"
-          ? incoming
-            ? column.cashIn
-            : column.cashOut
-          : incoming
-            ? column.income
-            : column.expense,
-      ),
-    },
-    ...Array.from(rows)
-      .filter(([key]) => key.startsWith(incoming ? "in:" : "out:"))
-      .map(([key, { source, values }]) => ({
+  const groups = (incoming: boolean): CashPlanViewRow[] => {
+    const key = incoming ? "in" : "out";
+    const label = mode === "cash" ? (incoming ? "入金" : "出金") : incoming ? "売上" : "費用";
+    return [
+      { key: `group:${key}`, label, values: [], group: true },
+      ...Array.from(rows)
+        .filter(([rowKey]) => rowKey.startsWith(`${key}:`))
+        .map(([rowKey, { source, values }]) => ({
+          key: rowKey,
+          label: source.name,
+          values,
+          detail: true,
+          assumptionId: source.assumptionId,
+          sourceHref: source.sourceHref,
+        })),
+      {
         key,
-        label: source.name,
-        values,
-        detail: true,
-        assumptionId: source.assumptionId,
-        sourceHref: source.sourceHref,
-      })),
-  ];
+        label: `${label} 計`,
+        values: view.columns.map((column) =>
+          mode === "cash"
+            ? incoming
+              ? column.cashIn
+              : -column.cashOut
+            : incoming
+              ? column.income
+              : -column.expense,
+        ),
+      },
+    ];
+  };
   return [
     ...(mode === "cash"
       ? [
