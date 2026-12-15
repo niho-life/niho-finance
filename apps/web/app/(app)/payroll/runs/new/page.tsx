@@ -92,6 +92,7 @@ export default async function NewPayrollRunPage({
   );
   const initialDraft: RunDraft = {
     paymentDate: draft.input.paymentDate,
+    wageCutoffDate: draft.input.wageCutoffDate ?? "",
     daysOff: "",
     extraWorkdays: "",
     premiumTiming: draft.input.premiumTiming,

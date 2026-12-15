@@ -1,5 +1,5 @@
 import type { Money } from "@niho-finance/ledger";
-import minimumRates from "../data/2026/attendance-premiums.json";
+import { findAttendancePremiumTable } from "./registry";
 import type { YearMonth } from "./month";
 import { add, floorToYen, fromDecimalString, ratio } from "./rational";
 
@@ -30,7 +30,6 @@ export interface AttendanceInput {
 
 const MINUTES_PER_MONTH = 31 * 24 * 60;
 const OVERTIME_LIMIT = 60 * 60;
-const TABLES = [minimumRates];
 
 export function attendanceMinutes(text: string): number | null {
   const normalized = text
@@ -90,8 +89,7 @@ export function calculateAttendance(
   if (problems.length) throw new RangeError(problems.join("。"));
   if (monthlyWage < 0n || fixedOvertime < 0n)
     throw new RangeError("割増の基礎と固定残業代は 0 円以上にしてください");
-  const rates = TABLES.filter((table) => table.effectiveFrom <= payMonth).at(-1);
-  if (!rates) throw new RangeError("支給月に有効な割増率がありません");
+  const rates = findAttendancePremiumTable(payMonth);
   const average = BigInt(input.averageWorkMinutes);
   const amount = (minutesAtRates: bigint) => {
     const cost = ratio(monthlyWage * minutesAtRates, average * 100n);

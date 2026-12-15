@@ -1,5 +1,6 @@
 import { dateParts, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import pension2020 from "../data/2020/pension.json";
+import attendance2023 from "../data/2026/attendance-premiums.json";
 import employment2026 from "../data/2026/employment-insurance.json";
 import kenpo2026 from "../data/2026/kyokai-kenpo-kanagawa.json";
 import bonusWithholding2026 from "../data/2026/withholding-bonus.json";
@@ -12,6 +13,7 @@ import { PayrollInputError, PayrollTableMissingError } from "./errors";
 import { isYearMonth, yearMonthParts, type YearMonth } from "./month";
 import {
   parseBonusWithholdingTable,
+  parseAttendancePremiumTable,
   parseEmploymentInsuranceTable,
   parseKenpoTable,
   parsePensionTable,
@@ -64,6 +66,7 @@ const BONUS_WITHHOLDING_TABLES = versions([
   parseBonusWithholdingTable(bonusWithholding2026),
   parseBonusWithholdingTable(bonusWithholding2027),
 ]);
+const ATTENDANCE_TABLES = versions([parseAttendancePremiumTable(attendance2023)]);
 const YEAR_END_TABLES = versions([parseYearEndTable(yearEnd2026)]);
 
 /** Rejects an id registered twice (ids are what a payroll run stores). */
@@ -84,6 +87,7 @@ export const REGISTERED_TABLES: readonly PayrollTable[] = uniqueIds([
   ...EMPLOYMENT_INSURANCE_TABLES,
   ...BONUS_WITHHOLDING_TABLES,
   ...YEAR_END_TABLES,
+  ...ATTENDANCE_TABLES,
 ]);
 
 /** The version in force at `when`: the latest one starting on or before it, unless it has ended. */
@@ -195,7 +199,7 @@ export function findPensionTable(premiumMonth: YearMonth): PensionTable {
   );
 }
 
-/** 雇用保険料率（一般の事業）of the premium month (年度: 4 月〜翌年 3 月). */
+/** 雇用保険料率（一般の事業）of the wage cutoff month (年度: 4 月〜翌年 3 月). */
 export function findEmploymentInsuranceTable(premiumMonth: YearMonth): EmploymentInsuranceTable {
   const { year, month } = checkMonth(premiumMonth);
   const table = select(EMPLOYMENT_INSURANCE_TABLES, premiumMonth);
@@ -205,5 +209,17 @@ export function findEmploymentInsuranceTable(premiumMonth: YearMonth): Employmen
     "employment-insurance",
     premiumMonth,
     `対象月 ${year} 年 ${month} 月分の雇用保険料率（${fiscalYear} 年度）が登録されていません。${fiscalYear} 年度の雇用保険料率を取り込んでください`,
+  );
+}
+
+/** Statutory overtime, holiday and night premiums in effect in the pay month. */
+export function findAttendancePremiumTable(payMonth: YearMonth) {
+  checkMonth(payMonth);
+  const table = select(ATTENDANCE_TABLES, payMonth);
+  if (table) return table;
+  throw new PayrollTableMissingError(
+    "attendance-premiums",
+    payMonth,
+    `${payMonth} の勤怠の割増率の表が登録されていません`,
   );
 }
