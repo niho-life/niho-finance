@@ -104,7 +104,7 @@ export function PaymentRequestEdit({
       className="grid max-w-xl gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        const submitter = (event.nativeEvent as SubmitEvent).submitter;
+        const submitter = event.nativeEvent.submitter;
         const submit = submitter?.getAttribute("value") === "submit";
         const form = new FormData(event.currentTarget);
         startTransition(async () => {
