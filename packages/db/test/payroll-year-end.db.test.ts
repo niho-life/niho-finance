@@ -40,6 +40,7 @@ import {
   getYearEndDeclaration,
   loadBonusPayslip,
   loadPayslip,
+  loadWithholdingSlipValues,
   requestYearEndSubmissions,
   reviewYearEndSubmission,
   saveOwnYearEndSubmission,
@@ -781,6 +782,12 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       expect(slot?.amount).toBe(
         decemberTax + shortfall.result.difference + refund.result.difference,
       );
+      expect((await loadWithholdingSlipValues(tx, "2026-12"))?.totals).toMatchObject({
+        shortage: shortfall.result.difference,
+        excess: -refund.result.difference,
+        applied: -refund.result.difference,
+        taxDue: slot?.amount,
+      });
       expect(slot?.amount ?? 0n).toBeGreaterThan(0n);
 
       // The audit log, the second confirmation, the declaration after 確定.
