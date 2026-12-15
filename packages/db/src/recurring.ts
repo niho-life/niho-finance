@@ -505,15 +505,27 @@ export async function loadCashflowInputs(
     });
     // 申告と納付 carries 法人税等, and 源泉所得税・住民税・社会保険料 the amount the confirmed pay
     // runs give (22-payroll §7.2); a deadline with nothing left to pay is not a payment at all.
-    const payroll = new Map((await listPayrollSchedule(db)).map((row) => [row.id, row.amount]));
+    const payroll = new Map((await listPayrollSchedule(db)).map((row) => [row.id, row]));
     deadlines = [];
     for (const item of items) {
+      const payment = payroll.get(item.id);
+      if (payment?.paymentEntry) continue;
+      const taxReturn = item.ruleKey === "annual.tax-return";
       const amount =
-        item.ruleKey === "annual.tax-return" && item.fiscalYearId
+        taxReturn && item.fiscalYearId
           ? await corporateTaxToPay(db, item.fiscalYearId, options.start)
-          : payroll.get(item.id);
+          : payment?.amount;
       if (amount !== undefined && amount <= 0n) continue;
-      deadlines.push({ date: fromDbDate(item.dueDate), title: item.title, amount: amount ?? null });
+      deadlines.push({
+        date: fromDbDate(item.dueDate),
+        title: item.title,
+        amount: amount ?? null,
+        ...(taxReturn
+          ? { accountCodes: ["2120", "8000"] }
+          : payment
+            ? { accountCodes: ["2300"] }
+            : {}),
+      });
     }
   }
 

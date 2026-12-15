@@ -18,6 +18,8 @@ import type {
   WalletKind,
 } from "@niho-finance/ledger";
 
+import type { CashflowCategory } from "./cashflow-monthly";
+
 export interface ReportCompany {
   name: string;
   /** 設立日: the books start here (beancount `open` directives). */
@@ -43,6 +45,7 @@ export interface ReportAccount {
   kind: AccountKind;
   group: AccountGroup;
   isCashLike: boolean;
+  cashflowCategory?: CashflowCategory | null;
   isActive: boolean;
   sortOrder: number;
 }
