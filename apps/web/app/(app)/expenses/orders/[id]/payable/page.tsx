@@ -54,7 +54,9 @@ export default async function NewPurchasePayablePage({
           accounts={options.accounts.filter(
             (account) => account.isActive && account.kind === "expense",
           )}
-          segments={options.segments.filter((segment) => segment.isActive)}
+          segments={
+            options.showSegments ? options.segments.filter((segment) => segment.isActive) : []
+          }
           segmentId={
             partner?.defaultSegmentId ??
             options.segments.find((segment) => segment.code === "common" && segment.isActive)?.id ??

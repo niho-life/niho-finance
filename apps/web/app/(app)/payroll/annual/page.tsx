@@ -10,7 +10,7 @@ import { dateParts } from "@niho-finance/ledger";
 import { annualReportDueDate } from "@niho-finance/payroll";
 import Link from "next/link";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { PayrollHeader } from "../_components/payroll-header";
 
@@ -27,8 +27,9 @@ export default async function PayrollAnnualPage() {
   const statementsYear = month <= 3 ? year - 1 : year;
   const residentYear = taxYearForDate(new Date()) + (month === 5 ? 1 : 0);
   const prisma = await db();
-  const [submissions, juneRun, bonuses, residentYearData, deadlines] = await Promise.all([
+  const [submissions, features, juneRun, bonuses, residentYearData, deadlines] = await Promise.all([
     listYearEndSubmissions(prisma, year),
+    loadCompanyFeatures(),
     prisma.payrollRun.findUnique({
       where: { payMonth: `${year}-06` },
       select: { payEntryId: true },
@@ -80,7 +81,11 @@ export default async function PayrollAnnualPage() {
     {
       href: `/payroll/year-end?year=${year}`,
       label: "年末調整",
-      state: submissions.length ? `確認済み ${confirmed} / ${submissions.length} 人` : "依頼なし",
+      state: features.employeeSelfService
+        ? submissions.length
+          ? `確認済み ${confirmed} / ${submissions.length} 人`
+          : "依頼なし"
+        : "経理で入力",
       due: intakeDue,
     },
     {
@@ -95,12 +100,16 @@ export default async function PayrollAnnualPage() {
       state: assessment?.completedAt ? "提出済み" : juneReady ? "書き出し可" : "6 月の支給待ち",
       due: assessment ? fromDbDate(assessment.dueDate) : null,
     },
-    {
-      href: `${filingsHref}#labor`,
-      label: "年度更新",
-      state: juneReady ? "書き出し可" : "6 月の支給待ち",
-      due: null,
-    },
+    ...(features.annualLaborRenewal
+      ? [
+          {
+            href: `${filingsHref}#labor`,
+            label: "年度更新",
+            state: juneReady ? "書き出し可" : "6 月の支給待ち",
+            due: null,
+          },
+        ]
+      : []),
     {
       href: `/payroll/statements?year=${statementsYear}`,
       label: "法定調書",
