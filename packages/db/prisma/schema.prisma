@@ -728,6 +728,7 @@ model PaymentRequest {
   id                  String              @id
   claimantId          String              @map("claimant_id")
   approverId          String?             @map("approver_id")
+  approvalSkipped     Boolean             @default(false) @map("approval_skipped")
   partnerId           String?             @map("partner_id")
   segmentId           String?             @map("segment_id")
   accountId           String?             @map("account_id")
@@ -2737,19 +2738,20 @@ enum ExpenseReportStatus {
 }
 
 model ExpenseReport {
-  id         String              @id
-  claimantId String              @map("claimant_id")
-  approverId String?             @map("approver_id")
-  segmentId  String?             @map("segment_id")
-  title      String
-  comment    String?
-  lines      Json
-  history    Json
-  status     ExpenseReportStatus @default(draft)
-  revision   Int                 @default(0)
-  createdBy  String              @map("created_by")
-  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id              String              @id
+  claimantId      String              @map("claimant_id")
+  approverId      String?             @map("approver_id")
+  approvalSkipped Boolean             @default(false) @map("approval_skipped")
+  segmentId       String?             @map("segment_id")
+  title           String
+  comment         String?
+  lines           Json
+  history         Json
+  status          ExpenseReportStatus @default(draft)
+  revision        Int                 @default(0)
+  createdBy       String              @map("created_by")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   claimant User           @relation("ExpenseReportClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
   approver User?          @relation("ExpenseReportApprover", fields: [approverId], references: [id], onDelete: Restrict)
@@ -2833,6 +2835,7 @@ model DocumentIssueApproval {
   issuedReceiptId String?                     @unique @map("issued_receipt_id")
   requestedById   String                      @map("requested_by_id")
   approverId      String?                     @map("approver_id")
+  approvalSkipped Boolean                     @default(false) @map("approval_skipped")
   status          DocumentIssueApprovalStatus @default(draft)
   revision        Int                         @default(0)
   receiptDraft    Json?                       @map("receipt_draft")

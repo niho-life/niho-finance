@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  APPROVAL_SKIPPED_LABEL,
   cancelExpensePayment,
   createUser,
   getExpenseReport,
@@ -17,6 +18,65 @@ import { testPrisma } from "./support/prisma";
 import { createFiscalYear } from "./support/refs";
 
 describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
+  it("posts once for a sole owner and snapshots the reviewer once another owner joins", async () => {
+    const db = testPrisma();
+    const rollback = new Error("roll back approval fixtures");
+    await expect(
+      db.$transaction(async (tx) => {
+        const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+        await tx.user.updateMany({ where: { id: { not: owner.id } }, data: { isActive: false } });
+        const actor = { id: owner.id, email: owner.email, role: "owner" as const };
+        const item = (await listExpenseItems(tx)).find((row) => row.transportDefault);
+        if (!item) throw new Error("missing expense item");
+        const input = {
+          title: "架空の立替",
+          lines: [
+            { itemId: item.id, amount: "1200", description: "架空の利用料", spentOn: "2026-12-01" },
+          ],
+        };
+        const first = await saveExpenseReport(tx, input, actor);
+        expect(await transitionExpenseReport(tx, first, "submit", "", actor)).toMatchObject({
+          status: "payable",
+        });
+        const saved = await getExpenseReport(tx, first, actor);
+        expect(saved).toMatchObject({
+          status: "payable",
+          approverId: null,
+          claims: [{ amount: 1200n }],
+        });
+        expect(saved?.claims[0]?.journalEntry?.no).toBeTypeOf("number");
+        expect(
+          await tx.auditLog.findFirst({
+            where: { entityId: first, action: "expense_report.submit" },
+          }),
+        ).toMatchObject({ reason: APPROVAL_SKIPPED_LABEL });
+        expect(await tx.notification.count({ where: { resourceId: first } })).toBe(0);
+        await expect(transitionExpenseReport(tx, first, "submit", "", actor)).rejects.toThrow(
+          "操作できません",
+        );
+        const another = await createUser(
+          tx,
+          { email: "second-approval@example.com", role: "owner" },
+          { actor: owner.email },
+        );
+        const second = await saveExpenseReport(tx, input, actor);
+        expect(await transitionExpenseReport(tx, second, "submit", "", actor)).toMatchObject({
+          status: "pending",
+        });
+        expect(await getExpenseReport(tx, second, actor)).toMatchObject({
+          status: "pending",
+          approverId: another.id,
+          claims: [],
+        });
+        expect(await getExpenseReport(tx, first, actor)).toMatchObject({
+          status: "payable",
+          approverId: null,
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("scopes reports, checks the close, approves all lines, pays and reverses", async () => {
     const db = testPrisma();
     const owner = await db.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });

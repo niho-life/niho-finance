@@ -73,6 +73,38 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
     lines: [{ name: "架空の制作", quantity: "1", unitPrice: "10000", taxCategoryCode: "sales_10" }],
   });
 
+  it("issues a sole owner's request and records the skipped approval", () =>
+    withFixtures(async () => {
+      const owner = await db.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+      await db.user.updateMany({ where: { id: { not: owner.id } }, data: { isActive: false } });
+      await setDocumentApprovalTypes(db, ["invoice"], owner.email);
+      const request = await createDocumentIssueRequest(
+        db,
+        { type: "invoice", values: values() },
+        owner,
+      );
+      expect(await submitDocumentIssueRequest(db, request.id, owner)).toMatchObject({
+        status: "approved",
+        invoiceId: request.invoiceId,
+      });
+      const issued = await getDocumentIssueApproval(db, request.id, owner.id);
+      expect(issued?.row).toMatchObject({ approvalSkipped: true, approverId: null });
+      expect(issued?.document?.number).toMatch(/^INV-2193-\d+$/);
+      expect(
+        await db.auditLog.findFirst({
+          where: { entityId: request.invoiceId!, action: "invoice.approval.submit" },
+        }),
+      ).toMatchObject({
+        reason: "承認なし（承認できる人がいない）",
+      });
+      expect(
+        await db.notification.count({
+          where: { resourceId: request.id, kind: "document_approval_requested" },
+        }),
+      ).toBe(0);
+      await expect(submitDocumentIssueRequest(db, request.id, owner)).rejects.toThrow(/下書き/);
+    }));
+
   it("uses the standard issue path when unset and only issues a submitted document by its assigned approver", () =>
     withFixtures(async () => {
       expect(await getDocumentApprovalTypes(db)).toEqual([]);

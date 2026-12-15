@@ -18,7 +18,6 @@ export async function uploadPaymentRequestInvoiceAction(form: FormData) {
   if (denied) return denied;
   return attempt(async () => {
     const user = await selfServiceIdentity();
-    if (user.role !== "employee") throw new SettingsError("経理は要対応から未払を登録してください");
     const file = form.get("invoice");
     if (!(file instanceof File) || !file.size) throw new SettingsError("請求書を添えてください");
     if (file.size > 10 * 1024 * 1024) throw new SettingsError("請求書のファイルは 10 MB までです");

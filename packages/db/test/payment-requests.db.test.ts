@@ -24,7 +24,8 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
       db.$transaction(
         async (tx) => {
           const refs = await seededRefs(tx);
-          const owner = await tx.user.findFirstOrThrow({ where: { role: "owner" } });
+          const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+          await tx.user.updateMany({ where: { id: { not: owner.id } }, data: { isActive: false } });
           const { id, email } = await tx.user.create({
             data: {
               id: newId(),
@@ -109,6 +110,22 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             amount: "11000",
             description: "架空の仕入",
           };
+          const skipped = await attachPaymentRequestInvoice(tx, await invoice(), approver);
+          await savePaymentRequest(
+            tx,
+            skipped,
+            { ...input, invoiceNumber: "架空の承認なし" },
+            approver,
+            true,
+          );
+          const saved = await getPaymentRequest(tx, skipped, approver);
+          expect(saved).toMatchObject({ status: "payable", approverId: null });
+          expect(saved?.registrationEntryId).toBeTypeOf("string");
+          expect(
+            await tx.auditLog.findFirst({
+              where: { entityId: skipped, action: "payment_request.submit" },
+            }),
+          ).toMatchObject({ reason: "承認なし（承認できる人がいない）" });
           // Changing the partner must refresh the tax category inherited from its default.
           await tx.partner.update({
             where: { id: partner.id },
