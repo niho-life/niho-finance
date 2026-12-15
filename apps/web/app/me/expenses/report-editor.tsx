@@ -278,7 +278,7 @@ export function ReportEditor({
             </div>
           ))
         ) : (
-          <p className="py-3 text-sm text-muted">明細がありません。</p>
+          <p className="py-3 text-sm text-muted">明細がありません</p>
         )}
       </div>
       <p className="text-sm font-semibold" aria-live="polite">
@@ -532,8 +532,8 @@ function TransportFields({
       </p>
       <p className="text-xs text-muted">
         {amount && BigInt(amount) >= 30_000n
-          ? "3 万円以上の交通費には証憑を追加してください。"
-          : "電車・バスは、区間と目的があれば領収書なしで申請できます。"}
+          ? "証憑必須 · 3 万円以上"
+          : "証憑任意 · 3 万円未満の電車・バス"}
       </p>
     </>
   );

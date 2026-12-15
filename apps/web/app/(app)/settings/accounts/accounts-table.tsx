@@ -354,9 +354,7 @@ function AccountSheet({
             ))}
           </Table>
         ) : (
-          <p className="text-[13px] text-muted">
-            補助科目はありません。口座や取引先ごとに分けたいときに追加します。
-          </p>
+          <p className="text-[13px] text-muted">補助科目はありません</p>
         )}
         <InactiveToggle
           count={inactive.length}
@@ -468,15 +466,12 @@ export function AccountsTable({
   subAccounts,
   taxOptions,
   codes = {},
-  editionLabel,
 }: {
   accounts: AccountSettings[];
   subAccounts: SubAccountSettings[];
   taxOptions: SelectOption[];
   /** 勘定科目コード by account id (internal accounts have none). */
   codes?: Readonly<Record<string, AccountCodeCell>>;
-  /** The code table of today's fiscal year (「2019 年版・一般商工業」). */
-  editionLabel?: string;
 }) {
   const [showInactive, setShowInactive] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -524,16 +519,6 @@ export function AccountsTable({
         open={showInactive}
         onToggle={() => setShowInactive(!showInactive)}
       />
-      <p className="mt-2 text-[12px] text-muted">
-        コードは 4 桁（1 資産・2 負債・3 純資産・4 収益・5〜8 費用・9
-        内部）。削除はできず、使わない科目は無効にします。
-      </p>
-      {editionLabel ? (
-        <p className="mt-1 text-[12px] text-muted">
-          勘定科目コードは e-Tax の財務諸表 CSV と決算書の行に使います（{editionLabel}
-          のコード表）。空にすると標準のコードに戻ります。
-        </p>
-      ) : null}
       {opened ? (
         <AccountSheet
           key={opened.id}

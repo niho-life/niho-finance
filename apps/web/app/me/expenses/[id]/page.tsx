@@ -82,7 +82,7 @@ export default async function ExpenseReportPage({
               );
             })}
             {!waiting.length ? (
-              <li className="px-3 py-4 text-sm text-muted">承認待ちはありません。</li>
+              <li className="px-3 py-4 text-sm text-muted">承認待ちはありません</li>
             ) : null}
           </ul>
         </nav>

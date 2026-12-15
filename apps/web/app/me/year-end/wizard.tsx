@@ -150,10 +150,10 @@ export function YearEndWizard({
       if (result.data.yen !== null && picked) {
         const amount = result.data.yen.toString();
         setDraft((draft) => ({ ...draft, insurance: { ...draft.insurance, [picked]: amount } }));
-        setNotice("証明書から読み取った金額を入れました。原本の額と確かめてください。");
+        setNotice("証明書の金額を読み取り済み · 原本と照合");
       } else if (allowOCR && position === 4) {
-        setNotice("証明書を添付しました。申告額は手で入れてください。");
-      } else setNotice("証明書を添付しました。");
+        setNotice("証明書を添付済み · 申告額は未入力");
+      } else setNotice("証明書を添付済み");
     });
   }
   function fileControl(category: string, camera: boolean) {
@@ -201,7 +201,7 @@ export function YearEndWizard({
     });
   }
 
-  if (done) return <p role="status">提出しました。経理が内容を確かめます。</p>;
+  if (done) return <p role="status">提出済み · 経理の確認待ち</p>;
   const certificateCategory =
     ocrField === "earthquake" || ocrField === "oldLongTerm" ? "earthquake" : "life";
 
@@ -234,8 +234,8 @@ export function YearEndWizard({
             {inherited ? (
               <>
                 <p className="text-sm">
-                  記録から配偶者 {draft.hasSpouse ? "あり" : "なし"}・扶養する家族{" "}
-                  {draft.dependents.length} 人の入力を引き継ぎました。
+                  記録から配偶者 {draft.hasSpouse ? "あり" : "なし"}・扶養する家族 引継ぎ済み{" "}
+                  {draft.dependents.length} 人
                 </p>
                 <p className="text-sm font-bold">去年や登録時から変わりはありますか</p>
                 <div className="flex gap-2">
@@ -464,7 +464,7 @@ export function YearEndWizard({
                 ) : null}
               </>
             ) : draft.hasPreviousEmployer ? (
-              <p className="text-sm">入社時に確認した前職の金額を引き継いでいます。</p>
+              <p className="text-sm">前職の金額 · 入社時の登録から引継ぎ済み</p>
             ) : null}
           </>
         ) : null}
@@ -549,7 +549,6 @@ export function YearEndWizard({
               {draft.housingLoanCredit || "0"} 円
             </p>
             <p>証明書 {files.length} 件</p>
-            <p>提出後は経理が内容を確かめます。</p>
           </div>
         ) : null}
       </div>
@@ -592,7 +591,6 @@ export function YearEndWizard({
           {position === 6 ? "申告を出す" : "次へ"}
         </Button>
       </div>
-      <p className="text-xs text-muted">次へ進むと入力を保存します。</p>
     </div>
   );
 }

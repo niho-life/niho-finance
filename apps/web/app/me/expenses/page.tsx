@@ -112,7 +112,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           {!rows.length ? (
             <tr>
               <td colSpan={2} className="px-1 py-4 text-muted">
-                申請はありません。
+                申請はありません
               </td>
             </tr>
           ) : null}

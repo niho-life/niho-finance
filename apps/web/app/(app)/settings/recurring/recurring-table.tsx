@@ -20,6 +20,7 @@ import {
   OpenButton,
   SheetField,
 } from "@/components/settings/row-parts";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { gridStyle, Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
@@ -79,8 +80,8 @@ export interface MaybeInactiveOption extends SelectOption {
 }
 
 interface Options {
-  wallets: readonly SelectOption[];
-  accounts: readonly SelectOption[];
+  wallets: readonly (SelectOption & { kind: string })[];
+  accounts: readonly (SelectOption & { code: string })[];
   partners: readonly MaybeInactiveOption[];
   segments: readonly MaybeInactiveOption[];
   taxOptions: readonly SelectOption[];
@@ -515,6 +516,9 @@ const ADD_COLUMNS = {
 function AddRecurringRow({ options }: { options: Options }) {
   const toast = useToast();
   const [frequency, setFrequency] = useState("monthly");
+  const form = useRef<HTMLFormElement>(null);
+  const confirmed = useRef(false);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const { onSubmit, pending, error } = useFormSubmit(createRecurringItemAction, {
     onSuccess: () => {
       setFrequency("monthly");
@@ -523,7 +527,33 @@ function AddRecurringRow({ options }: { options: Options }) {
   });
   return (
     <form
-      onSubmit={onSubmit}
+      ref={form}
+      onSubmit={(event) => {
+        if (confirmed.current) {
+          confirmed.current = false;
+          onSubmit(event);
+          return;
+        }
+        const fields = new FormData(event.currentTarget);
+        const wallet = options.wallets.find((choice) => choice.value === fields.get("walletId"));
+        const account = options.accounts.find((choice) => choice.value === fields.get("accountId"));
+        const notices = [
+          wallet?.kind === "card"
+            ? "カード払いは、銀行口座からの引落しを登録するまで資金繰りに反映されません。"
+            : null,
+          fields.get("direction") === "withdrawal" &&
+          account &&
+          ["2120", "2300"].includes(account.code)
+            ? "給与の納付や法人税等が支払予定にある場合は、定期取引と重ならないか確かめてください。"
+            : null,
+        ].filter((notice) => notice !== null);
+        if (notices.length === 0) {
+          onSubmit(event);
+          return;
+        }
+        event.preventDefault();
+        setWarnings(notices);
+      }}
       role="row"
       aria-label="定期取引の追加"
       className="data-row bg-surface-2"
@@ -632,6 +662,22 @@ function AddRecurringRow({ options }: { options: Options }) {
         {pending ? "追加中…" : "追加"}
       </Button>
       <FormError error={error} className="col-span-full" />
+      <ConfirmDialog
+        open={warnings.length > 0}
+        title="定期取引を追加しますか"
+        confirmLabel="追加する"
+        onConfirm={() => {
+          confirmed.current = true;
+          setWarnings([]);
+          form.current?.requestSubmit();
+          confirmed.current = false;
+        }}
+        onCancel={() => setWarnings([])}
+      >
+        {warnings.map((warning) => (
+          <p key={warning}>{warning}</p>
+        ))}
+      </ConfirmDialog>
     </form>
   );
 }
@@ -667,9 +713,7 @@ export function RecurringTable({
           <Th />
         </TableHead>
         {shown.length === 0 ? (
-          <p className="px-4 py-5 text-[14px] text-muted">
-            定期取引はまだありません。下の行から名前・金額・周期・日・口座・科目を入れて追加します。
-          </p>
+          <p className="px-4 py-5 text-[14px] text-muted">定期取引はまだありません</p>
         ) : null}
         {shown.map((item) => (
           <RecurringItemRow

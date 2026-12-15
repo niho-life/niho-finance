@@ -53,7 +53,7 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
     return (
       <>
         <PageHeader title="給与明細" back={back} />
-        <p>まだ公開されていません。</p>
+        <p>未公開</p>
       </>
     );
   }

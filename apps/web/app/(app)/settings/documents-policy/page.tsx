@@ -19,9 +19,6 @@ import { RetentionForm } from "./retention-form";
 
 export const metadata: Metadata = { title: "証憑の規程" };
 
-const COMPLIANCE_URL =
-  "https://github.com/niho-life/niho-finance/blob/main/docs/ops/electronic-records-compliance.md";
-
 /** `2026年11月10日` (the Western calendar, as the text is written). */
 function japaneseDate(date: CalendarDate): string {
   const { year, month, day } = dateParts(date);
@@ -76,25 +73,6 @@ function PolicyText({ blocks }: { blocks: readonly PolicyBlock[] }) {
   );
 }
 
-const SUPPORTS = [
-  {
-    label: "追記のみ",
-    text: "証憑は削除できません。誤りは理由つきで無効にし、直したファイルは差し替え（新しい証憑）で残します。",
-  },
-  {
-    label: "SHA-256",
-    text: "保存するときにファイルの SHA-256 を記録し、受け取ったファイルと照合します。同じファイルは二重に保存しません。",
-  },
-  {
-    label: "監査ログ",
-    text: "保存・変更・紐づけ・無効化・差し替えを、誰がいつ行ったか、変更前と変更後とともに残します。",
-  },
-  {
-    label: "検索と索引簿",
-    text: "取引年月日・金額の範囲と取引先を組み合わせて検索でき、同じ条件の索引簿を CSV で書き出せます。",
-  },
-] as const;
-
 /**
  * 設定 › 証憑の規程 (13 §5): the state (未制定 / 制定済み), the form (施行日・責任者), how the system
  * backs the policy, and the whole text with the company and the people filled in, printable.
@@ -125,7 +103,7 @@ export default async function DocumentsPolicyPage() {
         `管理責任者 ${policy.manager ?? "—"}`,
         `処理責任者 ${policy.operator ?? "—"}`,
       ].join(" · ")
-    : "未制定です。施行日を入れて保存すると制定済みになります";
+    : "未制定";
 
   return (
     <>
@@ -159,9 +137,6 @@ export default async function DocumentsPolicyPage() {
           <h2 id="document-retention" className="mb-2 text-[15px] font-extrabold">
             保存期限
           </h2>
-          <p className="text-[13px] text-muted">
-            申告書に基づいて期ごとの申告期限と欠損金の有無を設定します。空欄の期は証憑に目安を表示します。
-          </p>
           {retentionYears.map((year) => (
             <RetentionForm key={year.id} year={year} />
           ))}
@@ -188,35 +163,6 @@ export default async function DocumentsPolicyPage() {
             </span>
           </li>
         </ul>
-      </section>
-
-      <section aria-labelledby="policy-support" className="mt-8">
-        <h2 id="policy-support" className="mb-2 text-[15px] font-extrabold">
-          この規程をシステムがどう支えるか
-        </h2>
-        <ul className="overflow-hidden rounded-card border border-border">
-          {SUPPORTS.map((item) => (
-            <li
-              key={item.label}
-              className="grid gap-x-4 gap-y-0.5 border-b border-border px-3.5 py-2.5 text-[14px] last:border-b-0 md:grid-cols-[140px_minmax(0,1fr)]"
-            >
-              <span className="font-bold">{item.label}</span>
-              <span className="text-muted">{item.text}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-2 text-[13px]">
-          規則ごとの対応と証跡は{" "}
-          <a
-            href={COMPLIANCE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-bold underline underline-offset-4"
-          >
-            要件対応表
-          </a>{" "}
-          にまとめています。
-        </p>
       </section>
 
       <section aria-labelledby="policy-text" className="mt-8">

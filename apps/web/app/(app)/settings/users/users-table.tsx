@@ -195,9 +195,7 @@ function EditUserSheet({
                 </Select>
               </FormField>
             ))}
-            <p className="text-sm text-muted">
-              承認者には上長を指定できます。設定を変更しても、申請中の申請と過去の給与の記録は変わりません。
-            </p>
+            <p className="text-sm text-muted">承認者 · 新規の申請から適用</p>
             {error ? <FormError error={error} /> : null}
             {!(isSelf && user.isActive) ? (
               <Button
@@ -287,7 +285,7 @@ function AddUserSheet({
           htmlFor={`${id}-email`}
           required
           error={error?.fieldErrors.email}
-          help="Google アカウントのメール。前後の空白を除き、小文字で登録します"
+          help="Google のメール"
         >
           <Input
             id={`${id}-email`}
@@ -406,7 +404,7 @@ export function UsersTable({
             変更
           </Button>
         ) : null}
-        <p className="basis-full text-xs text-muted">上長がいない人の新しい申請が届きます。</p>
+        <p className="basis-full text-xs text-muted">承認者の指定がない新規申請</p>
       </div>
       {editDefault ? (
         <DefaultApproverSheet
@@ -545,9 +543,7 @@ function DefaultApproverSheet({
             ))}
           </Select>
         </FormField>
-        <p className="text-sm text-muted">
-          上長がいない人の新しい申請が届きます。申請中のものは元の承認者のまま進みます。
-        </p>
+        <p className="text-sm text-muted">承認者の指定がない新規申請</p>
         {error ? <FormError error={error} /> : null}
       </form>
     </Sheet>

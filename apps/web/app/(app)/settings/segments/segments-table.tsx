@@ -126,10 +126,6 @@ export function SegmentsTable({ segments }: { segments: SegmentSettings[] }) {
         open={showInactive}
         onToggle={() => setShowInactive(!showInactive)}
       />
-      <p className="mt-2 text-[12px] text-muted">
-        収益・費用の行はセグメントごとに集計します。拠点が増えたら追加します。標準の 4
-        つはコードを変えられず、無効にもできません。
-      </p>
     </>
   );
 }

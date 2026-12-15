@@ -37,7 +37,6 @@ export default async function AccountsPage() {
         subAccounts={subAccounts}
         taxOptions={taxOptions}
         codes={codes}
-        editionLabel={edition.label}
       />
     </>
   );

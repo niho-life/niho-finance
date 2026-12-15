@@ -11,6 +11,7 @@ import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { displayActor, formatPeriod } from "@/lib/format";
 import { formatDateTime, segmentName } from "../../reports/_lib/format";
+import { ExportContents, type ExportContent } from "./_components/export-contents";
 import { JournalExportForm } from "./_components/journal-export-form";
 import { EXPORT_ERRORS, EXPORT_FORMAT_LABELS, EXPORT_KIND_LABELS } from "./labels";
 
@@ -21,24 +22,13 @@ const RECENT_COLUMNS = {
   mobileColumns: "auto minmax(0,1fr)",
 };
 
-function Section({
-  id,
-  title,
-  description,
-  children,
-}: {
-  id: string;
-  title: string;
-  description: ReactNode;
-  children: ReactNode;
-}) {
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="border-t border-border pt-5 pb-7">
       <h2 id={id} className="text-[15px] font-extrabold">
         {title}
       </h2>
-      <div className="mt-1 mb-3 text-[13px] text-muted">{description}</div>
-      {children}
+      <div className="mt-3">{children}</div>
     </section>
   );
 }
@@ -65,6 +55,37 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
   }));
   const errorMessage = typeof error === "string" ? EXPORT_ERRORS[error] : undefined;
 
+  const catalog: ExportContent[] = [
+    {
+      name: "freee 会計",
+      format: "CSV / 警告付き ZIP",
+      encoding: "UTF-8（既定）",
+      contents: "仕訳・取消・反対仕訳",
+    },
+    {
+      name: "弥生会計",
+      format: "CSV",
+      encoding: "Shift_JIS（既定）",
+      contents: "仕訳・取消・反対仕訳",
+    },
+    { name: "beancount", format: "テキスト", encoding: "UTF-8", contents: "会計帳簿" },
+    {
+      name: "受け渡しパッケージ",
+      format: "ZIP",
+      contents: "帳簿・決算書・証憑索引・証憑のファイル（任意）",
+    },
+    ...(viewer
+      ? []
+      : [
+          { name: "証憑一式", format: "ZIP", contents: "索引 CSV・証憑のファイル" },
+          { name: "バックアップ", format: "ZIP", contents: "設定・仕訳・明細・証憑の情報" },
+          {
+            name: "決算・申告",
+            format: "PDF / CSV / HTML",
+            contents: "決算書・申告用データ・決算公告",
+          },
+        ]),
+  ];
   return (
     <>
       <PageHeader
@@ -81,24 +102,12 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
         </p>
       ) : null}
 
-      <Section
-        id="export-journal"
-        title="仕訳の書き出し"
-        description="freee 会計・弥生会計の「仕訳データのインポート」で読める形式で書き出します。取消済みの仕訳と反対仕訳も含みます。freee の未対応の税区分がある場合は、取込用 CSV と除外した仕訳の警告を ZIP にまとめます。"
-      >
+      <ExportContents label="書き出せるもの" entries={catalog} />
+      <Section id="export-journal" title="仕訳の書き出し">
         <JournalExportForm years={yearOptions} defaultYear={current?.no ?? null} />
       </Section>
 
-      <Section
-        id="export-beancount"
-        title="beancount"
-        description={
-          <>
-            帳簿をテキストの複式簿記（beancount）で書き出します。
-            <code className="mx-1">bean-check</code>と Fava で検算できます。
-          </>
-        }
-      >
+      <Section id="export-beancount" title="beancount">
         <form
           method="get"
           action="/settings/export/download"
@@ -121,11 +130,7 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
         </form>
       </Section>
 
-      <Section
-        id="export-package"
-        title="受け渡しパッケージ"
-        description="税理士や経理の担当に渡すため、期を選んで帳簿・決算書・証憑の索引簿（任意で証憑のファイル）を 1 つの zip にまとめます。"
-      >
+      <Section id="export-package" title="受け渡しパッケージ">
         <ButtonLink href="/settings/export/package" variant="primary">
           受け渡しパッケージを開く
         </ButtonLink>
@@ -133,11 +138,7 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
 
       {viewer ? null : (
         <>
-          <Section
-            id="export-documents"
-            title="証憑一式"
-            description="索引の CSV（証憑 ID・種類・日付・金額・取引先・登録番号・仕訳 No.・明細・ファイル名・SHA-256）と証憑のファイルを zip で書き出します。"
-          >
+          <Section id="export-documents" title="証憑一式">
             <form
               method="get"
               action="/settings/export/download"
@@ -169,11 +170,7 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
             </form>
           </Section>
 
-          <Section
-            id="export-backup"
-            title="バックアップ"
-            description="設定・仕訳・明細・証憑の情報・仕訳帳の CSV・beancount を 1 つの zip にします（毎日のバックアップと同じ中身）。"
-          >
+          <Section id="export-backup" title="バックアップ">
             <form method="get" action="/settings/export/download">
               <input type="hidden" name="kind" value="backup" />
               <Button type="submit" variant="primary">
@@ -182,11 +179,7 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
             </form>
           </Section>
 
-          <Section
-            id="export-statements"
-            title="決算書と申告用データ"
-            description="計算書類の PDF、e-Tax の財務諸表 CSV、勘定科目内訳の元データ、消費税の集計、決算公告の HTML は決算書の画面から書き出します。"
-          >
+          <Section id="export-statements" title="決算書と申告用データ">
             <div className="flex flex-wrap items-center gap-2">
               <ButtonLink href="/closing/statements" variant="primary">
                 決算書を開く
@@ -202,7 +195,6 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
             {recent.length === 0 ? (
               <EmptyState
                 title="書き出しの記録はまだありません"
-                description="会計帳簿の「CSV」「PDF」やこのページの「書き出す」で書き出すと、ここに残ります。"
                 action={
                   <ButtonLink href="/books?tab=reports" size="sm">
                     帳簿を開く

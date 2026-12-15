@@ -50,11 +50,9 @@ export async function PaymentRequestEditor({
     <div className="grid gap-3">
       <PaymentRequestEvidence request={request} />
       {manual || !reading ? (
-        <p className="text-xs text-muted">読み取れなかった項目は、請求書を見て入力してください。</p>
+        <p className="text-xs text-muted">読み取れなかった項目あり · 請求書を確認</p>
       ) : (
-        <p className="text-xs text-muted">
-          読み取った項目を入力しました。請求書と照らし合わせてください。
-        </p>
+        <p className="text-xs text-muted">読み取り済み · 請求書と照合</p>
       )}
       <PaymentRequestEdit
         id={request.id}

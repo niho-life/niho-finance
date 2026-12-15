@@ -111,19 +111,13 @@ export function CompanyForm({
 
         {locked ? (
           <>
-            <FormField
-              label="設立日"
-              htmlFor={field("foundedOn")}
-              help="会計期間を作った後は変えられません"
-              error={fieldError("foundedOn")}
-            >
+            <FormField label="設立日" htmlFor={field("foundedOn")} error={fieldError("foundedOn")}>
               <Input id={field("foundedOn")} value={formatDate(initial.foundedOn)} readOnly />
               <input type="hidden" name="foundedOn" value={initial.foundedOn} />
             </FormField>
             <FormField
               label="決算月"
               htmlFor={field("fiscalYearEndMonth")}
-              help="決算月は会計期間を作った後は変えられません"
               error={fieldError("fiscalYearEndMonth")}
             >
               <Input
@@ -140,7 +134,6 @@ export function CompanyForm({
               label="設立日"
               htmlFor={field("foundedOn")}
               required
-              help="第 1 期はこの日から始まります"
               error={fieldError("foundedOn")}
             >
               <Input
@@ -158,7 +151,7 @@ export function CompanyForm({
             <FormField
               label="決算月"
               htmlFor={field("fiscalYearEndMonth")}
-              help="事業年度の最後の月（定款のとおり）"
+              help="定款の決算月"
               error={fieldError("fiscalYearEndMonth")}
             >
               <Select
@@ -183,7 +176,7 @@ export function CompanyForm({
         <FormField
           label="法人番号"
           htmlFor={field("corporateNumber")}
-          help="13 桁（任意）。先頭の 1 桁で番号の誤りを確かめます"
+          help="13 桁"
           error={fieldError("corporateNumber")}
         >
           <Input
@@ -201,7 +194,7 @@ export function CompanyForm({
         <FormField
           label="インボイス登録番号"
           htmlFor={field("invoiceRegistrationNumber")}
-          help="T と 13 桁（任意）。法人は T と法人番号です"
+          help="T と 13 桁"
           error={fieldError("invoiceRegistrationNumber")}
         >
           <Input
@@ -219,7 +212,6 @@ export function CompanyForm({
           <FormField
             label="登録日"
             htmlFor={field("invoiceRegisteredOn")}
-            help="適格請求書発行事業者の登録日（任意）"
             error={fieldError("invoiceRegisteredOn")}
           >
             <Input

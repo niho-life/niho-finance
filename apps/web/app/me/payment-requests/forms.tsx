@@ -210,12 +210,7 @@ export function PaymentRequestEdit({
         </div>
       </details>
       <p className="text-sm text-muted">
-        {approver === null
-          ? "承認者が設定されると申請できます。"
-          : approver
-            ? `承認者は ${approver} さんです。`
-            : ""}
-        承認されると、経理の支払予定に入ります。
+        {approver === null ? "承認者 未設定" : approver ? `承認者 ${approver}` : null}
       </p>
       <ErrorMessage message={message} />
       <div className="flex flex-wrap justify-end gap-2">

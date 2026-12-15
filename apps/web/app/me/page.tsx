@@ -12,5 +12,5 @@ export default async function SelfServiceHome() {
     ({ href, enabled }) => enabled && (!user.payrollOnly || href === "/me/payslips"),
   );
   if (entry) redirect(entry.href);
-  return <p className="text-sm text-muted">公開済みの給与資料はありません。</p>;
+  return <p className="text-sm text-muted">公開済みの給与資料はありません</p>;
 }

@@ -108,9 +108,7 @@ function RulesSheet({ category, onClose }: { category: TaxCategorySettings; onCl
         open={showDisabled}
         onToggle={() => setShowDisabled(!showDisabled)}
       />
-      <p className="mt-2 text-[12px] text-muted">
-        期間が重なるときは開始が遅い規則が使われます。既存の規則の数値は変えられません。誤りは新しい規則を追加し、古い規則を無効にして直します。
-      </p>
+      <p className="mt-2 text-[12px] text-muted">適用順 · 開始日が新しい規則を優先</p>
 
       <form
         onSubmit={add.onSubmit}

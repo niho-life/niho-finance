@@ -313,7 +313,6 @@ export function PartnersTable({
           />
         ))}
       </Table>
-      <p className="mt-2 text-xs text-muted">行を押すと詳細を開きます。一覧では名前を直せます。</p>
       <InactiveToggle
         count={inactiveCount}
         open={showInactive}
@@ -327,7 +326,7 @@ export function PartnersTable({
       <p className="mt-2 text-[12px] text-muted">
         {ntaEnabled
           ? "登録番号は形式と検査用数字を確かめ、国税庁の公表サイトで照合します（毎月 1 日に再照合）"
-          : "登録番号は形式と検査用数字を確かめます。国税庁の公表サイトとの照合は、アプリケーション ID を設定すると使えます"}
+          : "登録番号の形式確認 · 公表サイトとの照合 未設定"}
       </p>
       {opened ? (
         <PartnerSheet

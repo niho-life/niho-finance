@@ -82,10 +82,6 @@ export default async function RecurringPage() {
   return (
     <>
       <PageHeader title="定期取引" back={{ href: "/settings", label: "設定" }} />
-      <p className="mb-3 text-[13px] text-muted">
-        毎月・毎年決まって起きる入出金です。資金繰りの予測に使い、予定日が来たら 1
-        クリックで取引として登録できます（自動では登録しません）
-      </p>
       {dueCount > 0 ? (
         <p className="mb-2 text-[13px]">
           <Link
@@ -103,7 +99,7 @@ export default async function RecurringPage() {
         items={rows}
         wallets={wallets
           .filter((wallet) => wallet.isActive)
-          .map((wallet) => ({ value: wallet.id, label: wallet.name }))}
+          .map((wallet) => ({ value: wallet.id, label: wallet.name, kind: wallet.kind }))}
         accounts={accounts}
         partners={partners.map((partner) => ({
           value: partner.id,
@@ -117,13 +113,6 @@ export default async function RecurringPage() {
         }))}
         taxOptions={taxOptions}
       />
-      <p className="mt-2 text-[12px] text-muted">
-        カード払いの定期取引は線を動かしません。カードの引落しを銀行の定期取引（科目:
-        未払金）として登録してください
-      </p>
-      <p className="mt-1 text-[12px] text-muted">
-        給与の納付（源泉所得税・住民税・社会保険料）と法人税等（均等割を含む）は、額つきで線に入ります。定期取引に重ねて登録しないでください
-      </p>
     </>
   );
 }

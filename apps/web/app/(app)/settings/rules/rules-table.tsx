@@ -53,9 +53,7 @@ export function RulesTable({
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-muted">
-          明細の推定に使います。自動のルールは取込時に一致した明細を片付けます。
-        </p>
+        <p className="text-[13px] text-muted">取込時のルール</p>
         <Button variant="primary" size="sm" onClick={() => setEditing("new")}>
           ルールを追加
         </Button>
@@ -126,7 +124,7 @@ export function RulesTable({
         </Table>
       ) : rules.length === 0 ? (
         <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
-          ルールがありません。明細の行で R（ルールにする）を押すか、ここから追加します。
+          ルールがありません
         </p>
       ) : null}
       <InactiveToggle

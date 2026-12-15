@@ -68,7 +68,7 @@ export function ReportControls({
           <Textarea
             id={reasonId}
             rows={2}
-            placeholder={canApprove ? "承認では任意。差し戻し・却下では理由を入力" : undefined}
+            placeholder={canApprove ? "差し戻し・却下は必須" : undefined}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             maxLength={500}

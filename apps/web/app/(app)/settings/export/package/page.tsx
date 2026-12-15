@@ -1,6 +1,7 @@
 import { listHandoverRequests, todayInJapan, type HandoverRequest } from "@niho-finance/db";
 import {
   handoverDelivery,
+  HANDOVER_FORMATS,
   HANDOVER_INDEX_PATH,
   HANDOVER_MANIFEST_PATH,
   HANDOVER_README_PATH,
@@ -16,6 +17,7 @@ import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { formatPeriod } from "@/lib/format";
 import { formatDateTime } from "../../../reports/_lib/format";
+import { ExportContents } from "../_components/export-contents";
 import { AutoSubmitCheckbox } from "./_components/auto-submit-checkbox";
 import { RequestButton } from "./_components/request-button";
 import { requestHandoverPackage } from "./actions";
@@ -60,25 +62,6 @@ function Section({
       {description ? <div className="mt-1 text-[13px] text-muted">{description}</div> : null}
       <div className="mt-3">{children}</div>
     </section>
-  );
-}
-
-function ContentItem({
-  path,
-  description,
-  detail,
-}: {
-  path: string;
-  description: string;
-  detail: string;
-}) {
-  return (
-    <li className="flex min-w-0 flex-col gap-0.5 border-b border-border px-4 py-2.5 last:border-b-0">
-      <span className="text-[14px] font-bold break-words">{description}</span>
-      <span className="text-[12px] break-all text-muted">
-        <code>{path}</code> · {detail}
-      </span>
-    </li>
   );
 }
 
@@ -139,7 +122,6 @@ export default async function HandoverPackagePage({
         {header}
         <EmptyState
           title="会計期間がありません"
-          description="設定 › 会計期間 で期を作ってから書き出します。"
           action={
             <ButtonLink href="/settings/fiscal-years" size="sm">
               会計期間を開く
@@ -171,10 +153,6 @@ export default async function HandoverPackagePage({
   return (
     <>
       {header}
-      <p className="mb-4 text-[14px] text-muted">
-        税理士や経理の担当に渡すため、1 つの期の帳簿・決算書・証憑の索引簿を 1 つの zip
-        にまとめます。中身はほかの書き出しと同じ形式で、README.txt に一覧と形式の説明が入ります。
-      </p>
       {error ? (
         <p role="alert" className="mb-4 rounded-card bg-warn-soft px-4 py-3 text-[14px] text-warn">
           {error}
@@ -216,51 +194,57 @@ export default async function HandoverPackagePage({
       <Section
         id="contents"
         title="中身"
-        description={`第${year.no}期 ${formatPeriod(year.startDate, year.endDate)}。ファイルの一覧と SHA-256 は README.txt と manifest.json にも入ります。`}
+        description={`第 ${year.no} 期 · ${formatPeriod(year.startDate, year.endDate)}`}
       >
-        <ul className="overflow-hidden rounded-card border border-border bg-surface">
-          {books.entries.map((entry) => (
-            <ContentItem
-              key={entry.path}
-              path={entry.path}
-              description={entry.description}
-              detail={
-                entry.rows === undefined
-                  ? entry.format
-                  : `${entry.format}・${entry.rows.toLocaleString("ja-JP")} 件`
-              }
-            />
-          ))}
-          {includeDocuments ? (
-            <ContentItem
-              path="documents/files/"
-              description="証憑のファイル（索引簿の行と 1 対 1）"
-              detail={`元の形式・${documentSummary}`}
-            />
-          ) : null}
-          <ContentItem
-            path={HANDOVER_INDEX_PATH}
-            description="証憑の索引簿（無効にした証憑を含む）"
-            detail={`UTF-8（BOM 付き）・CSV・${basis.documents.length.toLocaleString("ja-JP")} 件`}
-          />
-          <ContentItem
-            path={HANDOVER_README_PATH}
-            description="README（会社・期・中身の一覧・形式・注意）"
-            detail="UTF-8（BOM 付き）・テキスト"
-          />
-          <ContentItem
-            path={HANDOVER_MANIFEST_PATH}
-            description="機械向けの一覧（パス・件数・バイト数・SHA-256）"
-            detail="JSON"
-          />
-        </ul>
-        <ul className="mt-3 flex list-disc flex-col gap-1 pl-5 text-[13px] text-muted">
-          {year.status !== "closed" ? <li>決算書は締めた期だけ入ります。</li> : null}
-          {!includeDocuments ? <li>証憑のファイルは含めません（索引簿だけ）。</li> : null}
-          {books.notes.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-        </ul>
+        <ExportContents
+          label="パッケージの中身"
+          entries={[
+            ...books.entries.map((entry) => ({
+              path: entry.path,
+              name: entry.description,
+              ...(entry.format === HANDOVER_FORMATS.utf8Csv
+                ? { format: "CSV", encoding: "UTF-8（BOM 付き）" }
+                : entry.format === HANDOVER_FORMATS.sjisCsv
+                  ? { format: "CSV", encoding: "Shift_JIS" }
+                  : { format: entry.format }),
+              contents: entry.rows === undefined ? "—" : `${entry.rows.toLocaleString("ja-JP")} 件`,
+            })),
+            ...(includeDocuments
+              ? [
+                  {
+                    path: "documents/files/",
+                    name: "証憑のファイル",
+                    format: "元の形式",
+                    contents: documentSummary,
+                  },
+                ]
+              : []),
+            {
+              path: HANDOVER_INDEX_PATH,
+              name: "証憑の索引簿",
+              format: "CSV",
+              encoding: "UTF-8（BOM 付き）",
+              contents: `${basis.documents.length.toLocaleString("ja-JP")} 件 · 無効分を含む`,
+            },
+            {
+              path: HANDOVER_README_PATH,
+              name: "README",
+              format: "テキスト",
+              encoding: "UTF-8（BOM 付き）",
+              contents: "会社・期・ファイル一覧・形式",
+            },
+            {
+              path: HANDOVER_MANIFEST_PATH,
+              name: "ファイル一覧",
+              format: "JSON",
+              encoding: "UTF-8",
+              contents: "パス・件数・バイト数・SHA-256",
+            },
+          ]}
+        />
+        {year.status !== "closed" ? (
+          <p className="mt-2 text-[13px] text-muted">決算書 · 未締めの期は対象外</p>
+        ) : null}
       </Section>
 
       <Section
@@ -287,10 +271,6 @@ export default async function HandoverPackagePage({
         ) : (
           <form action={submitPackageRequest} className="flex flex-col gap-2">
             {hidden}
-            <p className="text-[13px] text-muted">
-              20 MB
-              を超えるため、作成を依頼します。作成済みになったら下の一覧からダウンロードします。
-            </p>
             <div>
               <RequestButton />
             </div>
@@ -309,7 +289,6 @@ export default async function HandoverPackagePage({
         {requests.length === 0 ? (
           <EmptyState
             title="作成を依頼したパッケージはまだありません"
-            description="20 MB を超えるパッケージは「作成を依頼」で作り、ここからダウンロードします。"
             action={
               <ButtonLink href="#make" size="sm">
                 パッケージを書き出す
