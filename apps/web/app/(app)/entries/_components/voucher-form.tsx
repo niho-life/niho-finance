@@ -4,6 +4,7 @@ import type { EntryCandidates, EntryFormOptions } from "@niho-finance/db";
 import {
   ENTRY_KIND_LABELS,
   formatYen,
+  getTaxCategory,
   isCalendarDate,
   parseYenInput,
   voucherLineTaxAmount,
@@ -230,6 +231,27 @@ export function VoucherForm({
   const year = fiscalYearOn(draft.entryDate, options.fiscalYears);
   const method = year?.accountingMethod ?? "tax_inclusive";
   const kept = keptTaxes(draft.lines, mode, method);
+
+  function purchaseGross(line: VoucherLineDraft, selected: string): bigint {
+    const partner = line.partnerId || draft.partnerId;
+    return draft.lines.reduce((total, current, index) => {
+      if (current.side !== line.side || (current.partnerId || draft.partnerId) !== partner)
+        return total;
+      const code = current === line ? selected : current.taxCategoryCode;
+      if (getTaxCategory(code)?.direction !== "purchase") return total;
+      const amount = amountOf(current.amount);
+      const tax = current.taxCategoryCode === code ? kept[index] : undefined;
+      return (
+        total +
+        amount +
+        (method === "tax_exclusive" && isCalendarDate(draft.entryDate)
+          ? (tax ??
+            voucherLineTaxAmount(amount, code, draft.entryDate, method, options.taxRules) ??
+            0n)
+          : 0n)
+      );
+    }, 0n);
+  }
 
   const change = (patch: Partial<VoucherDraft>) => setDraft({ ...draft, ...patch });
 
@@ -636,7 +658,15 @@ export function VoucherForm({
                       })
                     }
                   >
-                    <TaxCategoryOptions categories={options.taxCategories} />
+                    <TaxCategoryOptions
+                      categories={options.taxCategories}
+                      bookOnly={{
+                        date: draft.entryDate,
+                        year,
+                        gross: (code) => purchaseGross(line, code),
+                        selected: line.taxCategoryCode,
+                      }}
+                    />
                   </select>
                   {errorText("taxCategoryCode")}
                 </div>

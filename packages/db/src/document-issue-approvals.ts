@@ -5,7 +5,7 @@ import { todayInJapan, toDbDate } from "./dates";
 import { ApprovalIssueDateClosed } from "./document-approval-guards";
 import { documentPresetTypes, type DocumentPresetType } from "./document-presets";
 import { SettingsError, isUniqueViolation } from "./errors";
-import { resolveExpenseApprover } from "./expense-approver";
+import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { newId } from "./ids";
 import {
   createInvoiceDraft,
@@ -378,6 +378,19 @@ function approvalAudit(
   });
 }
 
+async function issueRequestedDocument(tx: Tx, row: DocumentIssueApproval, actor: string) {
+  const options = { actor, approvalId: row.id };
+  if (row.invoiceId) {
+    await issueInvoice(tx, row.invoiceId, options);
+    return undefined;
+  }
+  const input = receiptIssueSchema.parse(row.receiptDraft);
+  const receipt = row.sourceInvoiceId
+    ? await issueReceipt(tx, row.sourceInvoiceId, input, options)
+    : await issueSaleReceipt(tx, row.journalEntryId!, input, options);
+  return receipt.id;
+}
+
 export async function submitDocumentIssueRequest(db: Db, id: string, applicant: Applicant) {
   try {
     return await runInTransaction(db, async (tx) => {
@@ -399,12 +412,29 @@ export async function submitDocumentIssueRequest(db: Db, id: string, applicant: 
           throw new SettingsError("元の取引から領収書を発行できるか確認してください");
         }
       }
-      const approverId = await resolveExpenseApprover(tx, applicant.id);
+      await lockSettings(tx, "users");
+      const { approverId } = await resolveRequestApproval(tx, applicant.id);
       const revision = row.revision + 1;
       await tx.documentIssueApproval.update({
         where: { id },
         data: { status: "pending", approverId, revision, reason: null },
       });
+      if (!approverId) {
+        const receiptId = await issueRequestedDocument(tx, row, applicant.email);
+        await tx.documentIssueApproval.update({
+          where: { id },
+          data: { status: "approved", issuedReceiptId: receiptId, approvalSkipped: true },
+        });
+        await approvalAudit(
+          tx,
+          row,
+          "submit",
+          applicant.email,
+          { status: "approved", approverId, approvalSkipped: true, revision, receiptId },
+          APPROVAL_SKIPPED_LABEL,
+        );
+        return { status: "approved" as const, invoiceId: row.invoiceId, receiptId };
+      }
       await queueNotification(tx, {
         kind: "document_approval_requested",
         recipientId: approverId,
@@ -416,6 +446,7 @@ export async function submitDocumentIssueRequest(db: Db, id: string, applicant: 
         approverId,
         revision,
       });
+      return { status: "pending" as const, invoiceId: row.invoiceId, receiptId: undefined };
     });
   } catch (error) {
     if (isUniqueViolation(error)) throw new SettingsError("同じ元取引の領収書を申請済みです");
@@ -440,18 +471,9 @@ export async function decideDocumentIssueRequest(
     }
     let issuedReceiptId: string | undefined;
     let reason = decision.approve ? null : reasonSchema.parse(decision.reason);
-    const options = { actor: approver.email, approvalId: id };
     if (decision.approve) {
       try {
-        if (row.invoiceId) {
-          await issueInvoice(tx, row.invoiceId, options);
-        } else {
-          const input = receiptIssueSchema.parse(row.receiptDraft);
-          const receipt = row.sourceInvoiceId
-            ? await issueReceipt(tx, row.sourceInvoiceId, input, options)
-            : await issueSaleReceipt(tx, row.journalEntryId!, input, options);
-          issuedReceiptId = receipt.id;
-        }
+        issuedReceiptId = await issueRequestedDocument(tx, row, approver.email);
       } catch (error) {
         if (!(error instanceof ApprovalIssueDateClosed)) throw error;
         reason = error.message;

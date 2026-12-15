@@ -1,3 +1,4 @@
+import { APPROVAL_SKIPPED_LABEL } from "@niho-finance/db";
 import {
   expenseReportHistory,
   expenseReportLines,
@@ -57,6 +58,7 @@ export async function ReportDetail({
           {EXPENSE_REPORT_LABELS[report.status]}
         </span>
         {report.approver?.name ? <span>承認者 {report.approver.name}</span> : null}
+        {report.approvalSkipped ? <span>{APPROVAL_SKIPPED_LABEL}</span> : null}
       </p>
       {report.comment ? (
         <p className="whitespace-pre-wrap break-words text-sm">{report.comment}</p>

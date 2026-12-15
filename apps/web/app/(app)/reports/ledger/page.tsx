@@ -155,6 +155,11 @@ function LedgerTable({ report }: { report: GeneralLedgerReport }) {
               {row.lineDescription ? (
                 <span className="text-muted">（{row.lineDescription}）</span>
               ) : null}
+              {row.bookOnlyNote ? (
+                <span className="block whitespace-normal text-[11px] font-semibold text-muted">
+                  {row.bookOnlyNote}
+                </span>
+              ) : null}
               {row.stateLabel ? (
                 <span className="ml-2 text-[11px] font-semibold text-muted">{row.stateLabel}</span>
               ) : null}
