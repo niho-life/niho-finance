@@ -568,7 +568,6 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
         taxCategoryCode: "sales_10",
         accountId: refs.account("4040"),
         segmentId: refs.segment("corporate"),
-        walletId: bankWalletId,
       },
       options,
     );
