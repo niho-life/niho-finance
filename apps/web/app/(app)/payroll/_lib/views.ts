@@ -230,6 +230,7 @@ export interface RunPreviewView {
   items: RunItemResultView[];
   differences: ReturnType<typeof runDifferences>;
   digest: string;
+  officerWarnings: string[];
   tableTitles: string[];
   totals: RunTotalsView;
   entries: { pay: EntryView; employer: EntryView | null };
@@ -352,6 +353,7 @@ export async function loadRunPreview(
     premiumMonthLabel: `${yearMonthLabel(preview.premiumMonth)}分`,
     differences: runDifferences(preview.items, preview.previous),
     digest: preview.digest,
+    officerWarnings: preview.officerWarnings,
     items: preview.items.map((item) =>
       toItemResultView(
         item,
