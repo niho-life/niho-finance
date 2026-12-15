@@ -16,7 +16,8 @@ type PersonalDataField =
   | "employee_profile"
   | "employee_onboarding"
   | "partner_bank_account"
-  | "transfer_batch";
+  | "transfer_batch"
+  | "year_end_submission";
 
 interface PersonalDataTarget {
   field: PersonalDataField;

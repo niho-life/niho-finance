@@ -161,6 +161,7 @@ export interface YearEndPreviewView {
   ineligible: string[];
   warnings: string[];
   annualTax: string;
+  settlementLabel: string;
   settlement: { kind: "refund" | "shortfall" | "none"; text: string };
   /** Why 確定 is not possible now (empty: it is). */
   blockers: string[];
@@ -183,6 +184,7 @@ export function toYearEndPreviewView(preview: YearEndPreview): YearEndPreviewVie
   const totals = preview.confirmed?.input.salary ?? preview.totals;
   return {
     steps: yearEndSteps(result),
+    settlementLabel: preview.settlementLabel,
     totals: {
       pay: formatYenDisplay(totals.pay),
       bonus: formatYenDisplay(totals.bonus),

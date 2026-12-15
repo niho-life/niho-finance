@@ -4,6 +4,7 @@ import {
   expireUnconfirmedNotifications,
   finishNotificationDelivery,
   queueDuePayrollDeliveries,
+  queueYearEndReminders,
 } from "@niho-finance/db";
 import { appEnv } from "../env";
 import { sendMail } from "../mail";
@@ -50,6 +51,7 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
   if (!appUrl) throw new Error("本人の画面の URL を設定してください");
   await expireUnconfirmedNotifications(prisma, startedAt);
   await queueDuePayrollDeliveries(prisma, startedAt);
+  await queueYearEndReminders(prisma, startedAt);
   const counts = { sent: 0, retry: 0, uncertain: 0, skipped: 0 };
   for (let batch = 0; batch < 20; batch += 1) {
     const delivery = await claimNotificationDelivery(prisma, startedAt);

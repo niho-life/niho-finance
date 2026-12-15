@@ -532,6 +532,22 @@ export {
   taxYearForDate,
 } from "./resident-tax";
 export { loadPayrollFilings, payrollRevisionCandidates } from "./payroll-filings";
+export {
+  finishYearEndReview,
+  getOwnYearEndSubmission,
+  getYearEndSettlementSetting,
+  listYearEndSubmissions,
+  queueYearEndReminders,
+  readYearEndFile,
+  requestYearEndSubmissions,
+  reviewYearEndSubmission,
+  saveOwnYearEndSubmission,
+  saveYearEndFile,
+  saveYearEndSettlementSetting,
+  YEAR_END_CERTIFICATES,
+  YEAR_END_SETTLEMENTS,
+  yearEndSettlementLabel,
+} from "./year-end-self-service";
 export * from "./payroll-delivery";
 export type { PayrollDeliveryKind } from "./prisma";
 export {

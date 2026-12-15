@@ -164,6 +164,6 @@ export function isMorePath(pathname: string): boolean {
 export const SELF_SERVICE_ITEMS: readonly { href: string; label: string; enabled: boolean }[] = [
   { href: "/me/expenses", label: "申請", enabled: true },
   { href: "/me/payslips", label: "給与明細", enabled: true },
-  { href: "/me/year-end", label: "年末調整", enabled: false },
+  { href: "/me/year-end", label: "年末調整", enabled: true },
   { href: "/me/profile", label: "登録情報", enabled: true },
 ] as const;

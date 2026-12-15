@@ -3074,6 +3074,7 @@ export type YearEndDeclarationSaveInput = z.input<typeof yearEndDeclarationSaveS
 export const yearEndConfirmSchema = z.object({
   year: integerInRange("年分", 2000, 2100),
   employeeId: idField("従業員"),
+  settlementLabel: z.string().max(60).optional(),
   /** 年調年税額 and 過不足 shown: the confirmation is refused when they changed meanwhile. */
   expected: z
     .object({

@@ -62,6 +62,7 @@ import {
   PayrollInputError,
   PayrollTableMissingError,
   pinnedTables,
+  parseYearMonth,
   premiumDueForMonth,
   PREMIUM_TIMING_LABELS,
   premiumMonthFor,
@@ -107,6 +108,7 @@ import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import { officerAmountsAt, syncOfficerDeadlines } from "./officer-pay";
+import { postedYearEndDelta } from "./year-end-self-service";
 import { payrollRevisionCandidates } from "./payroll-filings";
 import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
 import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
@@ -652,7 +654,12 @@ export async function loadYearEndSummaries(
 ): Promise<PayrollRunSummary[]> {
   const rows = await db.payrollYearEnd.findMany({
     where: { difference: { not: 0n } },
-    select: { id: true, settledRunId: true, difference: true },
+    select: {
+      id: true,
+      settledRunId: true,
+      settledBonusRun: { select: { payMonth: true, withholdingSpecialDue: true } },
+      difference: true,
+    },
     orderBy: { confirmedAt: "asc" },
   });
   const byId = new Map(runs.map((run) => [run.row.id, run]));
@@ -660,8 +667,9 @@ export async function loadYearEndSummaries(
     const run = byId.get(row.settledRunId);
     if (!run) throw new Error(`payroll year-end ${row.id}: run ${row.settledRunId} is missing`);
     return summarizeYearEndSettlement({
-      payMonth: run.payMonth,
-      withholdingSpecialDue: run.row.withholdingSpecialDue,
+      payMonth: row.settledBonusRun ? parseYearMonth(row.settledBonusRun.payMonth) : run.payMonth,
+      withholdingSpecialDue:
+        row.settledBonusRun?.withholdingSpecialDue ?? run.row.withholdingSpecialDue,
       difference: row.difference,
     });
   });
@@ -2177,6 +2185,7 @@ export interface Payslip {
     total: Money;
   };
   netPay: Money;
+  yearEndDelta?: Money;
   reference: {
     /** `null` when not covered in the premium month. */
     healthSmr: Money | null;
@@ -2201,6 +2210,7 @@ export async function loadPayslip(
   if (!item) return null;
   const company = await db.company.findFirst({ select: { name: true } });
   const { input, result } = item;
+  const delta = await postedYearEndDelta(db, "monthly", runId, employeeId);
   return {
     runId: row.id,
     companyName: company?.name ?? "",
@@ -2229,7 +2239,8 @@ export async function loadPayslip(
         : null,
       total: result.totalDeductions,
     },
-    netPay: result.netPay,
+    netPay: result.netPay - delta,
+    ...(delta !== 0n ? { yearEndDelta: delta } : {}),
     reference: {
       healthSmr: input.coverage.health ? input.standardRemuneration.health : null,
       pensionSmr: input.coverage.pension ? input.standardRemuneration.pension : null,

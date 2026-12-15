@@ -573,8 +573,11 @@ describe.skipIf(!hasTestDatabase)("bonus runs (賞与の計算と確定)", () =>
       /append-only/,
     );
     await expect(prisma.$executeRawUnsafe(`TRUNCATE "payroll_bonus_run"`)).rejects.toThrow(
-      /ledger guard: TRUNCATE on payroll_bonus_run is not allowed/,
+      /cannot truncate a table referenced in a foreign key constraint/,
     );
+    await expect(
+      prisma.$executeRawUnsafe(`TRUNCATE "payroll_bonus_run", "payroll_year_end"`),
+    ).rejects.toThrow(/ledger guard: TRUNCATE on payroll_bonus_run is not allowed/);
     await expect(
       prisma.payrollBonusRun.create({
         data: {
