@@ -9,6 +9,9 @@ export type ReadableMime = (typeof READABLE_MIMES)[number];
 
 /** The API's limit for one image. PDFs are bounded by the document size limit of S6. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const EVIDENCE_MAIL_MIME = "message/rfc822";
+export const MAIL_READING_MAX_BYTES = 12 * 1024 * 1024;
+export const MAIL_READING_MAX_FILES = 8;
 
 export function isReadableMime(value: unknown): value is ReadableMime {
   return typeof value === "string" && (READABLE_MIMES as readonly string[]).includes(value);
@@ -30,6 +33,7 @@ export interface ProviderInput {
   mime: string;
   /** SHA-256 of `bytes` (lower-case hex), the key of recorded answers. */
   sha256: string;
+  email?: { subject: string; text: string; files: readonly { bytes: Uint8Array; mime: string }[] };
 }
 
 export interface ReaderProvider {

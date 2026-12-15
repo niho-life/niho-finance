@@ -25,6 +25,10 @@ import {
 } from "@niho-finance/ledger";
 import {
   estimatePurchaseTaxCategory,
+  EVIDENCE_MAIL_MIME,
+  MAIL_READING_MAX_BYTES,
+  MAIL_READING_MAX_FILES,
+  MAX_IMAGE_BYTES,
   fromStoredReading,
   isBlockingReadingIssue,
   isReadableMime,
@@ -49,7 +53,7 @@ import {
   type RegistrationStatusAtDate,
   type StoredReading,
 } from "@niho-finance/reader";
-import { Prisma, type Partner } from "./prisma";
+import { Prisma, type EvidenceDisposition, type Partner } from "./prisma";
 import { z } from "zod";
 import { recordApiUsage, type ApiUsageCall } from "./api-usage";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
@@ -57,6 +61,14 @@ import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { updateDocument, type DocumentDetail } from "./documents";
 import { DOCUMENT_INBOX_WHERE } from "./documents";
 import { loadTaxRules } from "./entries";
+import {
+  evidenceIssuerKey,
+  findSameEvidence,
+  lockEvidenceIssuer,
+  normalizeEvidenceNumber,
+  relateEvidence,
+} from "./evidence-correspondence";
+import { classifyEvidence, evidenceRegistrationNumber } from "./evidence-review";
 import { SettingsError } from "./errors";
 import {
   lookupErrors,
@@ -154,6 +166,8 @@ export interface DocumentReadingRecord {
   extraction: DocumentExtraction;
   /** The external calls of this reading (the provider's, the registry's). */
   usage: readonly ApiUsageCall[];
+  /** A combined mail exceeding the provider capacity can still be read as separate attachments. */
+  releaseMailAttachments?: boolean;
   /** Defaults to today in Japan. */
   today?: CalendarDate;
 }
@@ -380,6 +394,10 @@ function readingAuditSummary(extraction: DocumentExtraction): Record<string, unk
     ...head,
     issues: extraction.issues.map((issue) => issue.code),
     reading: {
+      role: reading.role,
+      recipientName: reading.recipientName,
+      documentNumber: reading.documentNumber,
+      referencedNumber: reading.referencedNumber,
       transactionDate: reading.transactionDate,
       totalAmount: reading.totalAmount,
       ...(reading.foreignAmount ? { foreignAmount: reading.foreignAmount } : {}),
@@ -414,6 +432,9 @@ const proposalDocumentSelect = {
   invoiceRegistrationNumber: true,
   note: true,
   extraction: true,
+  evidenceDisposition: true,
+  relatedEvidenceId: true,
+  expenseDecision: true,
   partner: { select: { name: true } },
 } satisfies Prisma.DocumentSelect;
 
@@ -751,6 +772,7 @@ export async function findReadingDuplicates(
     amount: Money | null;
     registrationNumber: string | null;
     issuerName: string | null;
+    excludeIds?: readonly string[];
   },
 ): Promise<ReadingDuplicate[]> {
   const { txnDate, amount, registrationNumber } = input;
@@ -764,7 +786,7 @@ export async function findReadingDuplicates(
   });
   const rows = await db.document.findMany({
     where: {
-      id: { not: input.documentId },
+      id: { notIn: [input.documentId, ...(input.excludeIds ?? [])] },
       status: { not: "voided" },
       OR: [
         { txnDate: toDbDate(txnDate), amount },
@@ -856,7 +878,12 @@ function unreadInboxWhere(ids?: readonly string[]): Prisma.DocumentWhereInput {
     AND: [
       DOCUMENT_INBOX_WHERE,
       ...(ids ? [{ id: { in: [...ids] } }] : []),
-      { mime: { in: [...READABLE_MIMES] } },
+      {
+        OR: [
+          { mime: { in: [...READABLE_MIMES] } },
+          { mime: EVIDENCE_MAIL_MIME, emailReception: { is: { readAsMessage: true } } },
+        ],
+      },
       { extraction: { equals: Prisma.AnyNull } },
       {
         OR: [
@@ -914,10 +941,6 @@ export async function loadReadingStates(
   let partners: MatchablePartner[] | null = null;
   for (const document of documents) {
     const extraction = parseDocumentExtraction(document.extraction);
-    if (document.emailReception?.needsOriginal && !document.emailReception.attachments.length) {
-      states.set(document.id, "awaiting_original");
-      continue;
-    }
     if (document.readLeaseUntil && document.readLeaseUntil.getTime() > Date.now()) {
       states.set(document.id, "reading");
       continue;
@@ -932,6 +955,11 @@ export async function loadReadingStates(
           document.id,
           Date.now() - document.autoReadQueuedAt.getTime() > 5 * 60_000 ? "failed" : "queued",
         );
+      } else if (
+        document.emailReception?.needsOriginal &&
+        !document.emailReception.attachments.length
+      ) {
+        states.set(document.id, "awaiting_original");
       }
       continue;
     }
@@ -941,12 +969,23 @@ export async function loadReadingStates(
     }
     partners ??= await loadMatchablePartners(db);
     const match = matchReadingPartner(extraction.reading, partners);
-    let state: ReadingState = extraction.issues.some(isBlockingReadingIssue)
+    let state: ReadingState = extraction.issues.some(
+      (issue) =>
+        isBlockingReadingIssue(issue) &&
+        (!document.emailReception || !MAIL_ADVISORY_ISSUES.has(issue.code)),
+    )
       ? "needs_review"
       : "proposed";
-    if (state !== "needs_review" && isAllSaved(proposalRows(document, extraction, match))) {
+    if (
+      document.emailReception?.needsOriginal &&
+      !document.emailReception.attachments.length &&
+      (extraction.reading.documentType === "other" ||
+        !extraction.reading.transactionDate ||
+        extraction.reading.totalAmount === null)
+    )
+      state = "awaiting_original";
+    if (state === "proposed" && isAllSaved(proposalRows(document, extraction, match)))
       state = "saved";
-    }
     states.set(document.id, state);
   }
   return states;
@@ -955,6 +994,141 @@ export async function loadReadingStates(
 // ---------------------------------------------------------------------------
 // Writes
 // ---------------------------------------------------------------------------
+
+const MAIL_ADVISORY_ISSUES = new Set<ReadingIssueCode>([
+  "rates_missing",
+  "rate_tax",
+  "registration_format",
+  "registration_check_digit",
+  "registration_not_found",
+  "registration_inactive",
+]);
+
+async function recordEvidenceFields(
+  tx: Tx,
+  document: ProposalDocument,
+  reading: Reading,
+  mail: {
+    readAsMessage: boolean;
+    skippedAttachments: number;
+    attachments: { documentId: string }[];
+  } | null,
+  issuerKey: string | null,
+  actor: string,
+): Promise<string[]> {
+  if (mail?.readAsMessage && reading.role === "multiple_transactions") {
+    await tx.documentEmail.update({
+      where: { documentId: document.id },
+      data: { readAsMessage: false, needsOriginal: false, originalDueDate: null },
+    });
+    return mail.attachments.map(({ documentId }) => documentId);
+  }
+  const company = await tx.company.findFirst({
+    select: { name: true, invoiceRegistrationNumber: true },
+  });
+  let disposition: EvidenceDisposition | null = classifyEvidence(reading, company);
+  const evidenceNumber = normalizeEvidenceNumber(reading.documentNumber);
+  const evidenceReference = normalizeEvidenceNumber(reading.referencedNumber);
+  const total =
+    reading.currency === "JPY" &&
+    reading.totalAmount !== null &&
+    reading.totalAmount > 0n &&
+    reading.totalAmount <= 100_000_000n
+      ? reading.totalAmount
+      : null;
+  const transaction = reading.documentType === "receipt" || reading.documentType === "invoice";
+  const date = reading.transactionDate ? toDbDate(reading.transactionDate) : null;
+  let relatedId = document.relatedEvidenceId;
+  const reminders: string[] = [];
+  if (
+    relatedId === null &&
+    (disposition === null || disposition === "reminder") &&
+    (transaction || disposition === "reminder")
+  ) {
+    const candidates = await findSameEvidence(tx, {
+      id: document.id,
+      evidenceIssuerKey: issuerKey,
+      evidenceNumber,
+      evidenceReference,
+      amount: total,
+      txnDate: date,
+    });
+    const roots = candidates.filter((candidate) => candidate.evidenceDisposition !== "reminder");
+    if (roots.length === 1) {
+      const root = roots[0]!;
+      if (disposition === "reminder" || (total !== null && root.amount === total)) {
+        relatedId = root.id;
+        await relateEvidence(
+          tx,
+          root.id,
+          document.id,
+          actor,
+          disposition !== "reminder" && reading.documentType === "receipt",
+        );
+      } else disposition = "number_conflict";
+    } else if (roots.length > 1) {
+      disposition = "number_conflict";
+    } else if (disposition === null) {
+      reminders.push(
+        ...candidates
+          .filter((candidate) => candidate.evidenceDisposition === "reminder")
+          .map(({ id }) => id),
+      );
+    }
+  }
+  const data: Prisma.DocumentUncheckedUpdateInput = {
+    evidenceDisposition: disposition,
+    evidenceIssuerKey: issuerKey,
+    evidenceNumber,
+    evidenceReference,
+  };
+  if (document.status === "inbox") {
+    if (disposition === "outgoing")
+      data.kind = reading.documentType === "invoice" ? "invoice_out" : "receipt";
+    if (disposition === "settlement") data.kind = "statement";
+    if (mail?.readAsMessage && transaction && disposition !== "reminder") {
+      if (document.kind === "other" && disposition !== "outgoing" && disposition !== "settlement") {
+        data.kind = reading.documentType === "receipt" ? "receipt" : "invoice_in";
+      }
+      if (!document.txnDate && date) data.txnDate = date;
+      if (document.amount === null && total !== null) data.amount = total;
+      if (!document.partnerId && !document.partnerName && reading.issuerName) {
+        const match = matchReadingPartner(
+          toStoredReading(reading),
+          await loadMatchablePartners(tx),
+        );
+        if (match) data.partnerId = match.partner.id;
+        else data.partnerName = reading.issuerName;
+      }
+      if (!document.invoiceRegistrationNumber) {
+        const number = evidenceRegistrationNumber(reading.registrationNumber);
+        if (number) data.invoiceRegistrationNumber = number;
+      }
+    }
+  }
+  await tx.document.update({ where: { id: document.id }, data });
+  if (mail?.readAsMessage) {
+    const needsOriginal =
+      disposition !== "non_transaction" &&
+      disposition !== "settlement" &&
+      (reading.role === "original_link" ||
+        (!mail.attachments.length && mail.skippedAttachments > 0));
+    await tx.documentEmail.update({
+      where: { documentId: document.id },
+      data: {
+        needsOriginal,
+        originalDueDate:
+          needsOriginal && reading.originalDueDate ? toDbDate(reading.originalDueDate) : null,
+      },
+    });
+  }
+  for (const reminder of reminders) await relateEvidence(tx, document.id, reminder, actor);
+  return [
+    ...(relatedId ? [relatedId] : []),
+    ...reminders,
+    ...(mail?.attachments.map(({ documentId }) => documentId) ?? []),
+  ];
+}
 
 /**
  * Stores a reading (20-reader §5.2) in one transaction: the document row is locked (a voided one is
@@ -970,6 +1144,17 @@ export async function recordDocumentReading(
   if (!parsed) throw new TypeError("recordDocumentReading: not a version 1 extraction");
   const today = input.today ?? todayInJapan();
   return runInTransaction(db, async (tx) => {
+    const reading = readingOf(parsed);
+    const mailIdentity = reading
+      ? await tx.documentEmail.findUnique({
+          where: { documentId: input.documentId },
+          select: { senderDomain: true },
+        })
+      : null;
+    const issuerKey = reading
+      ? evidenceIssuerKey(reading, mailIdentity?.senderDomain ?? null)
+      : null;
+    if (issuerKey) await lockEvidenceIssuer(tx, issuerKey);
     const document = await lockProposalDocument(tx, input.documentId);
     if (document.status === "voided") throw new SettingsError(VOIDED_IS_NOT_READ);
     if (input.leaseId) {
@@ -987,14 +1172,42 @@ export async function recordDocumentReading(
     }
 
     let extraction = parsed;
-    const reading = readingOf(parsed);
     if (parsed.status === "proposed" && reading) {
+      const mail = mailIdentity
+        ? await tx.documentEmail.findUnique({
+            where: { documentId: document.id },
+            select: {
+              readAsMessage: true,
+              skippedAttachments: true,
+              attachments: {
+                where: { document: { status: { not: "voided" } } },
+                select: { documentId: true },
+              },
+            },
+          })
+        : null;
+      if (mail && !mail.readAsMessage && !mail.attachments.length) {
+        await tx.documentEmail.update({
+          where: { documentId: document.id },
+          data: { readAsMessage: true },
+        });
+        mail.readAsMessage = true;
+      }
+      const excludeIds = await recordEvidenceFields(
+        tx,
+        document,
+        reading,
+        mail,
+        issuerKey,
+        options.actor,
+      );
       const duplicates = await findReadingDuplicates(tx, {
         documentId: document.id,
         txnDate: reading.transactionDate,
         amount: reading.currency === "JPY" ? reading.totalAmount : null,
         registrationNumber: reading.registrationNumber,
         issuerName: reading.issuerName,
+        excludeIds,
       });
       const date = reading.transactionDate ?? today;
       const issues = validateReading(reading, {
@@ -1006,19 +1219,38 @@ export async function recordDocumentReading(
       extraction = { ...parsed, issues };
     }
 
-    await tx.document.update({
+    if (input.releaseMailAttachments) {
+      await tx.documentEmail.updateMany({
+        where: { documentId: document.id, attachments: { some: {} } },
+        data: { readAsMessage: false, needsOriginal: false, originalDueDate: null },
+      });
+    }
+    const saved = await tx.document.update({
       where: { id: document.id },
       data: { extraction: toAuditJson(extraction) },
+      select: { evidenceDisposition: true, kind: true },
     });
     for (const call of input.usage) {
       await recordApiUsage(tx, { ...call, documentId: document.id, actor: options.actor });
     }
+    const classificationChanged =
+      saved.kind !== document.kind || saved.evidenceDisposition !== document.evidenceDisposition;
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "document.read",
       entity: "document",
       entityId: document.id,
-      after: readingAuditSummary(extraction),
+      ...(classificationChanged
+        ? {
+            before: { kind: document.kind, disposition: document.evidenceDisposition },
+          }
+        : {}),
+      after: {
+        ...readingAuditSummary(extraction),
+        ...(classificationChanged
+          ? { kind: saved.kind, disposition: saved.evidenceDisposition }
+          : {}),
+      },
     });
     return resultOf(extraction);
   });
@@ -1040,11 +1272,37 @@ export async function performDocumentReading(
   const today = deps.today ?? todayInJapan();
   const document = await db.document.findUnique({
     where: { id: documentId },
-    select: { id: true, status: true, mime: true, storageKey: true, sha256: true },
+    select: {
+      id: true,
+      status: true,
+      mime: true,
+      storageKey: true,
+      sha256: true,
+      emailReception: {
+        select: {
+          readAsMessage: true,
+          subject: true,
+          previewText: true,
+          receivedOn: true,
+          attachments: {
+            where: { document: { status: { not: "voided" } } },
+            select: { document: { select: { mime: true, storageKey: true, byteSize: true } } },
+            orderBy: { documentId: "asc" },
+            take: MAIL_READING_MAX_FILES + 1,
+          },
+        },
+      },
+    },
   });
   if (!document) throw new SettingsError(NOT_FOUND);
   if (document.status === "voided") throw new SettingsError(VOIDED_IS_NOT_READ);
-  if (!isReadableMime(document.mime)) {
+  const mail =
+    document.mime === EVIDENCE_MAIL_MIME &&
+    document.emailReception &&
+    (document.emailReception.readAsMessage || !document.emailReception.attachments.length)
+      ? document.emailReception
+      : null;
+  if (!mail && !isReadableMime(document.mime)) {
     throw new SettingsError(READER_ERROR_MESSAGES.unsupported_mime);
   }
 
@@ -1065,11 +1323,41 @@ export async function performDocumentReading(
   });
   const head = { version: 1 as const, provider: reader.provider, model: reader.model };
 
-  const bytes = await deps.readFile(document.storageKey);
+  const bytes = mail ? new Uint8Array() : await deps.readFile(document.storageKey);
   let usage: ProviderUsage | null = null;
   let reading: Reading;
   try {
-    const answer = await reader.read({ bytes, mime: document.mime, sha256: document.sha256 });
+    let email: Parameters<ReaderProvider["read"]>[0]["email"];
+    if (mail) {
+      const files: { bytes: Uint8Array; mime: string }[] = [];
+      let size = 0;
+      for (const { document: file } of mail.attachments) {
+        if (files.length >= MAIL_READING_MAX_FILES || size + file.byteSize > MAIL_READING_MAX_BYTES)
+          break;
+        if (
+          !isReadableMime(file.mime) ||
+          (file.mime !== "application/pdf" && file.byteSize > MAX_IMAGE_BYTES)
+        )
+          continue;
+        files.push({ bytes: await deps.readFile(file.storageKey), mime: file.mime });
+        size += file.byteSize;
+      }
+      const sentOn = fromDbDateOrNull(mail.receivedOn);
+      const withoutUrls = (value: string) =>
+        value.replace(/https?:\/\/[^\s<>"'「」]+/giu, "（リンク）");
+      const text = withoutUrls(mail.previewText);
+      email = {
+        subject: withoutUrls(mail.subject ?? ""),
+        text: sentOn ? `送信日: ${sentOn}\n${text}` : text,
+        files,
+      };
+    }
+    const answer = await reader.read({
+      bytes,
+      mime: document.mime,
+      sha256: document.sha256,
+      ...(email ? { email } : {}),
+    });
     usage = answer.usage;
     reading = parseReading(answer.raw);
   } catch (error) {
@@ -1093,6 +1381,7 @@ export async function performDocumentReading(
         leaseId: input.leaseId,
         extraction,
         usage: [readerCall("failed", billed, error.message)],
+        releaseMailAttachments: Boolean(mail?.attachments.length && error.code === "too_large"),
         today,
       },
       options,

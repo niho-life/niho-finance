@@ -9,6 +9,10 @@ import {
   searchDocuments,
   documentSearchSchema,
   documentEmailDetails,
+  fromDbDate,
+  fromDbDateOrNull,
+  expenseEvidenceProblem,
+  loadEvidenceCorrespondence,
   findLinkCandidates,
   getDocumentDetail,
   listPartners,
@@ -42,6 +46,7 @@ import { documentTitle } from "../_components/list-query";
 import { ReadingSection } from "../_components/reading-section";
 import { ExpenseReview, type ExpenseReviewProps } from "../_components/expense-review";
 import { ReadingProgress } from "../_components/reading-progress";
+import { EvidenceAssessment } from "../_components/evidence-assessment";
 import { EmailEvidenceAttachments } from "../_components/email-evidence";
 import { ReplaceDocumentButton } from "../_components/replace-document";
 import { VoidDocumentButton } from "../_components/void-document";
@@ -187,12 +192,13 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   const detail = await getDocumentDetail(prisma, id);
   if (!detail) notFound();
   const voided = detail.status === "voided";
-  const [proposal, readingStates, emailDetails] = await Promise.all([
+  const [proposal, readingStates, emailDetails, correspondence] = await Promise.all([
     buildReadingProposal(prisma, detail.id),
     loadReadingStates(prisma, [detail.id]),
     detail.source === "email" || detail.mime !== "message/rfc822"
       ? documentEmailDetails(prisma, detail.id)
       : null,
+    loadEvidenceCorrespondence(prisma, detail.id),
   ]);
   const readingState = readingStates.get(detail.id);
   const draft = expenseEvidenceDetails(detail, proposal);
@@ -202,7 +208,25 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
       .filter(({ document }) => document.status !== "voided")
       .map(({ document }) => document) ?? [];
   const awaitingOriginal = Boolean(email?.needsOriginal && !attachments.length);
-  const canRecordEmail = !email || (!awaitingOriginal && attachments.length === 0);
+  const problem = correspondence ? expenseEvidenceProblem(correspondence) : null;
+  const canManuallyRecordEmail =
+    email?.readAsMessage &&
+    !attachments.length &&
+    proposal?.status !== "proposed" &&
+    readingState !== "queued" &&
+    readingState !== "reading";
+  const manualEmailKind = detail.kind === "receipt" || detail.kind === "invoice_in";
+  const canRecordEmail =
+    !problem &&
+    (!email ||
+      (email.readAsMessage
+        ? (canManuallyRecordEmail && manualEmailKind) ||
+          correspondence?.expenseDecision === true ||
+          readingState === "saved" ||
+          readingState === "proposed"
+        : !awaitingOriginal && attachments.length === 0));
+  const recipient = correspondence?.recipientName ?? null;
+  const originalDue = fromDbDateOrNull(email?.originalDueDate ?? null);
   const candidates = voided
     ? null
     : await findLinkCandidates(prisma, {
@@ -223,7 +247,7 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
       label: partner.isActive ? partner.name : `${partner.name}（無効）`,
     }));
 
-  const title = documentTitle(detail);
+  const title = email?.subject ?? documentTitle(detail);
   const meta = [
     DOCUMENT_KIND_LABELS[detail.kind],
     `${formatDateTime(detail.uploadedAt)} に ${detail.uploadedBy} が保存`,
@@ -421,6 +445,22 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
               awaiting={awaitingOriginal}
               skipped={email.skippedAttachments}
               attachments={attachments}
+              separateAvailable={
+                email.readAsMessage &&
+                attachments.length > 0 &&
+                detail.status === "inbox" &&
+                !detail.links.length &&
+                !hasPayable &&
+                !correspondence?.parent &&
+                !correspondence?.followUps.length &&
+                proposal?.status !== "proposed" &&
+                readingState !== "queued" &&
+                readingState !== "reading"
+              }
+              showManualHint={Boolean(canManuallyRecordEmail && !manualEmailKind && !problem)}
+              senderDomain={email.senderDomain}
+              linkDomains={email.linkDomains}
+              due={originalDue ? formatDate(originalDue) : null}
             />
           ) : null}
           {emailDetails?.sources.map((source) => (
@@ -432,10 +472,45 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
               元のメールを開く
             </Link>
           ))}
+          {correspondence && !voided ? (
+            <EvidenceAssessment
+              id={detail.id}
+              message={problem}
+              recipient={recipient}
+              allowExpense={
+                correspondence.evidenceDisposition === "other_recipient" ||
+                correspondence.evidenceDisposition === "non_transaction"
+              }
+              decision={correspondence.expenseDecision}
+              parent={
+                correspondence.parent
+                  ? {
+                      id: correspondence.parent.id,
+                      title: correspondence.parent.originalName ?? "代表の証憑",
+                    }
+                  : null
+              }
+              followUps={correspondence.followUps.map((row) => ({
+                id: row.id,
+                title: row.originalName ?? "関連する証憑",
+              }))}
+              candidates={correspondence.candidates.map((row) => ({
+                id: row.id,
+                title: row.originalName ?? "証憑",
+                detail: [
+                  row.txnDate ? formatDate(fromDbDate(row.txnDate)) : null,
+                  row.amount === null ? null : `${formatYenDisplay(row.amount)} 円`,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              }))}
+            />
+          ) : null}
           {expenseReview ? <ExpenseReview key={detail.id} {...expenseReview} /> : null}
           <ReadingSection
             documentId={detail.id}
             mime={detail.mime}
+            readAsMessage={Boolean(email && (email.readAsMessage || attachments.length === 0))}
             voided={voided}
             proposal={proposal}
             reader={readerStatus()}

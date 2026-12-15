@@ -874,7 +874,11 @@ export {
   postSimpleEntryWithDocument,
   postStatementWithDocument,
 } from "./document-expenses";
-export { attachEmailDocument, documentEmailDetails } from "./document-email";
+export {
+  attachEmailDocument,
+  documentEmailDetails,
+  separateEmailAttachments,
+} from "./document-email";
 
 export {
   ACTION_CATEGORY_LABELS,
@@ -896,3 +900,9 @@ export {
   type InvoiceMailFailure,
   type InvoiceMailReservation,
 } from "./invoice-mail-attempts";
+
+export * from "./evidence-review";
+export {
+  confirmEvidenceCorrespondence,
+  loadEvidenceCorrespondence,
+} from "./evidence-correspondence";

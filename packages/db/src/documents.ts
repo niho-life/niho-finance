@@ -29,6 +29,10 @@ import {
 import type { Company, Document, Prisma, WalletTransactionStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
+import {
+  ACTION_EVIDENCE_CLASSIFICATION_WHERE,
+  EXPENSE_EVIDENCE_CLASSIFICATION_WHERE,
+} from "./evidence-review";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
@@ -1168,7 +1172,21 @@ export async function listDocumentLinks(
  * counts use this one condition.
  */
 export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
-  NOT: { emailReception: { attachments: { some: { document: { status: { not: "voided" } } } } } },
+  NOT: [
+    {
+      emailReception: {
+        is: {
+          readAsMessage: false,
+          attachments: { some: { document: { status: { not: "voided" } } } },
+        },
+      },
+    },
+    {
+      emailAttachments: {
+        some: { email: { readAsMessage: true, document: { status: { not: "voided" } } } },
+      },
+    },
+  ],
   importBatches: { none: {} },
   OR: [
     { status: "inbox" },
@@ -1181,7 +1199,11 @@ export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
 
 /** Unsorted or unlinked evidence that is not already assigned to a waiting expense. */
 export const ACTION_EVIDENCE_WHERE: Prisma.DocumentWhereInput = {
-  AND: [DOCUMENT_INBOX_WHERE, { expenseWaits: { none: { status: "waiting" } } }],
+  AND: [
+    DOCUMENT_INBOX_WHERE,
+    ACTION_EVIDENCE_CLASSIFICATION_WHERE,
+    { expenseWaits: { none: { status: "waiting" } } },
+  ],
 };
 
 export function countActionEvidence(db: Db): Promise<number> {
@@ -1289,12 +1311,13 @@ function toListRow(row: ListRow): DocumentListRow {
 export async function searchDocuments(
   db: Db,
   filters: DocumentSearchFilters,
-  options: { page?: number; pageSize?: number } = {},
+  options: { page?: number; pageSize?: number; forExpense?: boolean } = {},
 ): Promise<DocumentSearchResult> {
   const tab = filters.tab ?? "inbox";
   const pageSize = Math.max(1, Math.trunc(options.pageSize ?? DOCUMENT_PAGE_SIZE));
   const page = Math.max(1, Math.trunc(options.page ?? filters.page));
-  const where = documentWhere(filters, tab);
+  const base = documentWhere(filters, tab);
+  const where = options.forExpense ? { AND: [base, EXPENSE_EVIDENCE_CLASSIFICATION_WHERE] } : base;
   const total = await db.document.count({ where });
   const rows = await db.document.findMany({
     where,

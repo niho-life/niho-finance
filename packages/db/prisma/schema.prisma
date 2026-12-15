@@ -985,60 +985,77 @@ model ManualOpenTradeSettlement {
 // Evidence
 // ---------------------------------------------------------------------------
 
+enum EvidenceDisposition {
+  outgoing
+  settlement
+  other_recipient
+  non_transaction
+  reminder
+  number_conflict
+}
+
 /// Evidence file (GCS object). Never deleted; the stored file's identity columns are immutable.
 model Document {
-  id                        String         @id
+  id                        String               @id
   kind                      DocumentKind
-  storageKey                String         @unique @map("storage_key")
+  storageKey                String               @unique @map("storage_key")
   sha256                    String
   mime                      String
-  byteSize                  Int            @map("byte_size")
-  originalName              String?        @map("original_name")
-  uploadedBy                String         @map("uploaded_by")
-  uploadedAt                DateTime       @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+  byteSize                  Int                  @map("byte_size")
+  originalName              String?              @map("original_name")
+  uploadedBy                String               @map("uploaded_by")
+  uploadedAt                DateTime             @default(now()) @map("uploaded_at") @db.Timestamptz(6)
   source                    DocumentSource
   /// Search keys required by 電子帳簿保存法: date, amount, partner
-  txnDate                   DateTime?      @map("txn_date") @db.Date
+  txnDate                   DateTime?            @map("txn_date") @db.Date
   amount                    BigInt?
-  partnerId                 String?        @map("partner_id")
-  partnerName               String?        @map("partner_name")
-  invoiceRegistrationNumber String?        @map("invoice_registration_number")
+  partnerId                 String?              @map("partner_id")
+  partnerName               String?              @map("partner_name")
+  invoiceRegistrationNumber String?              @map("invoice_registration_number")
   extraction                Json?
-  autoReadQueuedAt          DateTime?      @map("auto_read_queued_at") @db.Timestamptz(6)
-  autoReadError             String?        @map("auto_read_error")
-  readLeaseId               String?        @map("read_lease_id")
-  readLeaseUntil            DateTime?      @map("read_lease_until") @db.Timestamptz(6)
-  autoReadReservation       BigInt?        @map("auto_read_reservation")
-  status                    DocumentStatus @default(inbox)
+  evidenceDisposition       EvidenceDisposition? @map("evidence_disposition")
+  expenseDecision           Boolean?             @map("expense_decision")
+  evidenceIssuerKey         String?              @map("evidence_issuer_key")
+  evidenceNumber            String?              @map("evidence_number")
+  evidenceReference         String?              @map("evidence_reference")
+  relatedEvidenceId         String?              @map("related_evidence_id")
+  autoReadQueuedAt          DateTime?            @map("auto_read_queued_at") @db.Timestamptz(6)
+  autoReadError             String?              @map("auto_read_error")
+  readLeaseId               String?              @map("read_lease_id")
+  readLeaseUntil            DateTime?            @map("read_lease_until") @db.Timestamptz(6)
+  autoReadReservation       BigInt?              @map("auto_read_reservation")
+  status                    DocumentStatus       @default(inbox)
   /// A replacement points to the document it supersedes (the old one becomes `voided`)
-  supersedesId              String?        @map("supersedes_id")
+  supersedesId              String?              @map("supersedes_id")
   /// Set when voided (with the reason); never cleared (DB guard)
-  voidedAt                  DateTime?      @map("voided_at") @db.Timestamptz(6)
-  voidReason                String?        @map("void_reason")
+  voidedAt                  DateTime?            @map("voided_at") @db.Timestamptz(6)
+  voidReason                String?              @map("void_reason")
   note                      String?
   /// 支払 (25-payables §8.1): the 計上 entry of a received invoice (kept after a cancel; a new
   /// registration overwrites it). The rest and the state are derived from the ledger, never stored
-  payableEntryId            String?        @map("payable_entry_id")
+  payableEntryId            String?              @map("payable_entry_id")
   /// 支払期日
-  payableDueDate            DateTime?      @map("payable_due_date") @db.Date
+  payableDueDate            DateTime?            @map("payable_due_date") @db.Date
   /// 支払元の予定
-  payableWalletId           String?        @map("payable_wallet_id")
-  createdAt                 DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                 DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  payableWalletId           String?              @map("payable_wallet_id")
+  createdAt                 DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partner          Partner?                  @relation(fields: [partnerId], references: [id])
-  supersedes       Document?                 @relation("Supersession", fields: [supersedesId], references: [id])
-  supersededBy     Document[]                @relation("Supersession")
-  payableEntry     JournalEntry?             @relation("PayableEntry", fields: [payableEntryId], references: [id])
-  payableWallet    Wallet?                   @relation("PayableWallet", fields: [payableWalletId], references: [id])
-  links            DocumentLink[]
-  importBatches    ImportBatch[]
-  invoicePdfs      Invoice[]
-  receiptPdfs      Receipt[]
-  expenseClaims    ExpenseClaim[]
-  expenseWaits     ExpenseWait[]
-  emailReception   DocumentEmail?
-  emailAttachments DocumentEmailAttachment[]
+  partner           Partner?                  @relation(fields: [partnerId], references: [id])
+  supersedes        Document?                 @relation("Supersession", fields: [supersedesId], references: [id])
+  supersededBy      Document[]                @relation("Supersession")
+  payableEntry      JournalEntry?             @relation("PayableEntry", fields: [payableEntryId], references: [id])
+  payableWallet     Wallet?                   @relation("PayableWallet", fields: [payableWalletId], references: [id])
+  links             DocumentLink[]
+  importBatches     ImportBatch[]
+  invoicePdfs       Invoice[]
+  receiptPdfs       Receipt[]
+  expenseClaims     ExpenseClaim[]
+  expenseWaits      ExpenseWait[]
+  relatedEvidence   Document?                 @relation("RelatedEvidence", fields: [relatedEvidenceId], references: [id], onDelete: Restrict)
+  evidenceFollowUps Document[]                @relation("RelatedEvidence")
+  emailReception    DocumentEmail?
+  emailAttachments  DocumentEmailAttachment[]
 
   /// Readings of this document (20-reader §9)
   apiUsages ExternalApiUsage[]
@@ -1047,6 +1064,9 @@ model Document {
   @@index([sha256])
   @@index([status])
   @@index([payableDueDate])
+  @@index([evidenceIssuerKey, evidenceNumber])
+  @@index([evidenceIssuerKey, evidenceReference])
+  @@index([relatedEvidenceId])
   @@map("document")
 }
 
@@ -1057,6 +1077,12 @@ model DocumentEmail {
   previewText        String                    @map("preview_text")
   needsOriginal      Boolean                   @map("needs_original")
   skippedAttachments Int                       @default(0) @map("skipped_attachments")
+  subject            String?
+  senderDomain       String?                   @map("sender_domain")
+  linkDomains        String[]                  @default([]) @map("link_domains")
+  receivedOn         DateTime?                 @map("received_on") @db.Date
+  originalDueDate    DateTime?                 @map("original_due_date") @db.Date
+  readAsMessage      Boolean                   @default(false) @map("read_as_message")
   document           Document                  @relation(fields: [documentId], references: [id])
   attachments        DocumentEmailAttachment[]
 

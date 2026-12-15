@@ -68,6 +68,12 @@ interface ProviderResult {
 
 ## 3. 提案の形（JSON Schema）
 
+メールの読み取りはメールの役割、添付ごとの種類・確信度・理由、同じ取引のまとまり、支払済みの根拠も返す。本文と添付は信頼できない入力として扱い、指示文には会社情報を含めない。読めない形式や上限超過では原本を残し、確認できる範囲を個別に読む。
+
+## 指摘の扱い
+
+日付・合計の欠落、不正な範囲、判読不能、内訳の不一致、別取引との重複は確認に回す。税率別内訳・消費税額・登録番号・公表状況の指摘は税区分の判断材料として表示し、単独では記録を止めない。免税の会計期間では仕入税額控除に関する指摘を出さない。外貨額は原文の通貨とともに示し、円の金額はカード明細との照合で決める。読み取り値を円として保存しない。
+
 `READING_JSON_SCHEMA`（すべての object は `additionalProperties: false`、すべてのキーが `required`。null は `anyOf` で表す）。
 
 | キー | 型 | 意味 |
@@ -75,6 +81,12 @@ interface ProviderResult {
 | `documentType` | `"receipt"` / `"invoice"` / `"other"` | 領収書・レシート / 請求書 / それ以外。種別の提案に使う（`receipt` → 領収書、`invoice` → 受領した請求書） |
 | `legible` | boolean | 全体が読めたか。かすれ・切れ・ピンぼけで読めない部分があれば false |
 | `issuerName` | string \| null | 発行者の名称（印字どおり） |
+| `recipientName` / `recipientRegistrationNumber` | string \| null | 印字された宛名・宛名側の登録番号。発行者やメールの宛先アドレスから補わない |
+| `role` | string \| null | 取引の書類、原本が別途必要な案内、督促、受取明細、取引の対象外 |
+| `documentNumber` / `referencedNumber` | string \| null | 自身の書類番号と、本文や書類が参照する取引の書類番号 |
+| `numberIssuerName` / `numberIssuerRegistrationNumber` | string \| null | 売り手と別に請求代行などの採番者が印字されているときの名称・登録番号 |
+| `dueDate` / `originalDueDate` | string \| null | 支払期日と原本の取得期限。基準日と期間が明記された取得期限は暦日に直す |
+| `unpaidAmount` | integer \| null | 印字された未払額。請求額や支払総額から推測しない |
 | `registrationNumber` | string \| null | 登録番号（印字どおり。T と 13 桁） |
 | `transactionDate` | string(`date`) \| null | 取引年月日（YYYY-MM-DD）。請求書で取引日がなければ請求日 |
 | `currency` | string | ISO 4217（`JPY` など） |
@@ -87,6 +99,8 @@ interface ProviderResult {
 | `description` | string \| null | 但し書き・品目の要約（60 字まで） |
 
 `parseReading(raw)` が Zod で検査し（負の金額・小数・安全な整数を超える金額は提案全体を `invalid_output` にする）、正規化する: 登録番号は `normalizeInvoiceRegistrationNumber`、発行者名と但し書きは前後の空白を除いて 200 字・60 字まで、日付は暦日として正しいものだけ（正しくなければ null にして検証で警告）、金額は 0 以上の整数（安全な整数の範囲）を `bigint` に。税率別の内訳には税込の額 `inclusiveAmount` を足す（税込ならそのまま、税抜なら `amount + taxAmount`、税額が null なら `exclusiveToInclusive`）。
+
+メールの読み取りでは件名・本文のテキストと上限内の添付を入力にする。本文と添付は読み取り対象のデータとして渡す。会社の名称・登録番号は provider に渡さず、戻った発行者・宛名をデータベース側で照合する。
 
 ## 4. 検証層（`validateReading`、純粋関数）
 

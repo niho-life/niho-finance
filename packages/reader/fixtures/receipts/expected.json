@@ -5,6 +5,7 @@
     "reading": {
       "documentType": "receipt",
       "legible": true,
+      "recipientName": null,
       "issuerName": "架空食堂",
       "registrationNumber": "T8999999999901",
       "transactionDate": "2026-10-02",
@@ -116,6 +117,7 @@
     "reading": {
       "documentType": "invoice",
       "legible": true,
+      "recipientName": "架空商事株式会社",
       "issuerName": "架空クラウドサービス株式会社",
       "registrationNumber": "T2999999999907",
       "transactionDate": "2026-10-20",
@@ -156,6 +158,22 @@
         { "ratePercent": 10, "amount": 1000, "taxIncluded": false, "taxAmount": 100 }
       ],
       "description": "菓子詰め合わせ・配送料"
+    }
+  },
+  "r11": {
+    "file": "r11.png",
+    "mime": "image/png",
+    "reading": {
+      "documentType": "receipt",
+      "legible": true,
+      "issuerName": "架空文具店",
+      "recipientName": "上様",
+      "registrationNumber": null,
+      "transactionDate": "2026-10-24",
+      "currency": "JPY",
+      "totalAmount": 1100,
+      "rates": [{ "ratePercent": 10, "amount": 1100, "taxIncluded": true, "taxAmount": 100 }],
+      "description": "事務用紙"
     }
   }
 }

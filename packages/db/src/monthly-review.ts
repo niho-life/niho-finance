@@ -3,11 +3,12 @@ import type { Db } from "./audit";
 import { listCalendarItems } from "./calendar";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { ACTION_EVIDENCE_WHERE } from "./documents";
+import { waitForOriginalWhere } from "./evidence-correspondence";
 import { countOpenReceivableInvoices } from "./invoices";
 import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
 import { listWalletBalanceRows } from "./year-end";
 
-export type MonthlyReviewList = "statements" | "evidence" | "waiting";
+export type MonthlyReviewList = "statements" | "evidence" | "waiting" | "originals";
 export const MONTHLY_REVIEW_PAGE_SIZE = 50;
 
 function reviewScopes(from: CalendarDate, to: CalendarDate) {
@@ -16,6 +17,14 @@ function reviewScopes(from: CalendarDate, to: CalendarDate) {
     statements: { ...PENDING_STATEMENT_WORK_WHERE, txnDate: range },
     evidence: { AND: [ACTION_EVIDENCE_WHERE, { OR: [{ txnDate: range }, { txnDate: null }] }] },
     waiting: { status: "waiting" as const, spentOn: range },
+    originals: {
+      ...waitForOriginalWhere,
+      OR: [
+        { document: { txnDate: range } },
+        { document: { txnDate: null }, receivedOn: range },
+        { document: { txnDate: null }, receivedOn: null },
+      ],
+    },
   };
 }
 
@@ -27,14 +36,16 @@ export async function loadMonthlyReview(
   today: CalendarDate,
 ) {
   const scope = reviewScopes(from, to);
-  const [statements, evidence, waiting, wallets, calendar, receivables] = await Promise.all([
-    db.walletTransaction.count({ where: scope.statements }),
-    db.document.count({ where: scope.evidence }),
-    db.expenseWait.count({ where: scope.waiting }),
-    listWalletBalanceRows(db, to),
-    listCalendarItems(db),
-    countOpenReceivableInvoices(db, today),
-  ]);
+  const [statements, evidence, waiting, originals, wallets, calendar, receivables] =
+    await Promise.all([
+      db.walletTransaction.count({ where: scope.statements }),
+      db.document.count({ where: scope.evidence }),
+      db.expenseWait.count({ where: scope.waiting }),
+      db.documentEmail.count({ where: scope.originals }),
+      listWalletBalanceRows(db, to),
+      listCalendarItems(db),
+      countOpenReceivableInvoices(db, today),
+    ]);
   const balances = wallets.filter((wallet) =>
     wallet.difference === null
       ? ["bank", "card", "stripe"].includes(wallet.kind)
@@ -43,7 +54,7 @@ export async function loadMonthlyReview(
   const deadlines = calendar
     .flatMap((group) => group.open)
     .filter((item) => item.dueDate <= to && item.dueDate < today).length;
-  return { statements, evidence, waiting, balances, deadlines, receivables };
+  return { statements, evidence, waiting, originals, balances, deadlines, receivables };
 }
 
 export interface MonthlyReviewItem {
@@ -68,7 +79,9 @@ export async function listMonthlyReviewItems(
       ? await db.walletTransaction.count({ where: scope.statements })
       : kind === "evidence"
         ? await db.document.count({ where: scope.evidence })
-        : await db.expenseWait.count({ where: scope.waiting });
+        : kind === "originals"
+          ? await db.documentEmail.count({ where: scope.originals })
+          : await db.expenseWait.count({ where: scope.waiting });
   const pageCount = Math.max(1, Math.ceil(total / MONTHLY_REVIEW_PAGE_SIZE));
   const page = Math.min(pageCount, Math.max(1, Math.trunc(requestedPage) || 1));
   const pagination = {
@@ -128,6 +141,33 @@ export async function listMonthlyReviewItems(
         date: fromDbDateOrNull(row.txnDate),
         amount: row.amount,
         href: `/documents/${row.id}`,
+      })),
+    };
+  }
+  if (kind === "originals") {
+    const rows = await db.documentEmail.findMany({
+      where: scope.originals,
+      orderBy: [{ originalDueDate: { sort: "asc", nulls: "last" } }, { documentId: "asc" }],
+      select: {
+        documentId: true,
+        subject: true,
+        originalDueDate: true,
+        receivedOn: true,
+        document: { select: { originalName: true, txnDate: true, amount: true } },
+      },
+      ...pagination,
+    });
+    return {
+      total,
+      page,
+      pageCount,
+      rows: rows.map((row) => ({
+        id: row.documentId,
+        title: row.subject ?? row.document.originalName ?? "原本待ちの証憑",
+        detail: row.originalDueDate ? `取得期限 ${fromDbDate(row.originalDueDate)}` : null,
+        date: fromDbDateOrNull(row.document.txnDate ?? row.receivedOn),
+        amount: row.document.amount,
+        href: `/books/evidence/${row.documentId}`,
       })),
     };
   }

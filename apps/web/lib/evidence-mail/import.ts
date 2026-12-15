@@ -4,18 +4,28 @@ import {
   findDocumentBySha256,
   registerDocument,
   runInTransaction,
+  toDbDate,
+  todayInJapan,
   type Db,
   type DocumentRegisterInput,
 } from "@niho-finance/db";
 import { DOCUMENT_MAX_BYTES, extensionForMime, normalizeDocumentMime } from "@niho-finance/ledger";
+import {
+  isReadableMime,
+  MAIL_READING_MAX_BYTES,
+  MAIL_READING_MAX_FILES,
+  MAX_IMAGE_BYTES,
+} from "@niho-finance/reader";
 import PostalMime from "postal-mime";
 import { matchesDeclaredMime, sniffDocumentMime } from "@/lib/storage/mime";
 import { sha256Hex } from "@/lib/storage/save";
 import { StoredFileExistsError, type DocumentStorage } from "@/lib/storage/types";
 
+import { evidenceMailDomains } from "./domains";
+
 const TEXT_LIMIT = 6_000;
 export type EvidenceMailChannel = "automatic" | "manual";
-type StagedOriginal = DocumentRegisterInput & { sha256: string };
+type StagedOriginal = DocumentRegisterInput & { sha256: string; byteSize: number; mime: string };
 
 function clean(text: string, limit: number) {
   return (
@@ -81,12 +91,14 @@ async function previousResult(db: Db, messageKey: string) {
     where: { messageKey },
     select: {
       documentId: true,
+      readAsMessage: true,
       attachments: { select: { document: { select: { id: true, mime: true } } } },
     },
   });
   return (
     previous && {
       id: previous.documentId,
+      readAsMessage: previous.readAsMessage,
       attachments: previous.attachments.map(({ document }) => document),
       duplicate: true,
     }
@@ -135,6 +147,11 @@ export async function importEvidenceEmail(
     .replaceAll("&yen;", "¥")
     .replaceAll("&amp;", "&");
   const text = clean(message.text || fallback, TEXT_LIMIT);
+  const { senderDomain, linkDomains } = evidenceMailDomains(from, text, html);
+  const sentAt = message.date ? new Date(message.date) : null;
+  const receivedOn = toDbDate(
+    todayInJapan(sentAt && Number.isFinite(sentAt.getTime()) ? sentAt : undefined),
+  );
   const alreadyImported = await previousResult(db, messageKey);
   if (alreadyImported) return alreadyImported;
   const original = await stageOriginal(db, storage, {
@@ -194,16 +211,26 @@ export async function importEvidenceEmail(
       const { document: file } = await registerDocument(tx, staged, { actor });
       attachments.set(file.id, { id: file.id, mime: file.mime });
     }
-    const possibleLinkOnly =
-      /@(?:[a-z0-9.-]+\.)?amazon\.(?:co\.jp|com)$/i.test(from) ||
-      (!/[\d０-９][\d０-９,，.．]*\s*(?:円|JPY)|[¥￥]\s*[\d０-９]/i.test(text) &&
-        /https?:/i.test(text + html));
+    const originals = [...stagedFiles.values()];
+    const readAsMessage =
+      originals.length <= MAIL_READING_MAX_FILES &&
+      originals.reduce((size, file) => size + file.byteSize, 0) <= MAIL_READING_MAX_BYTES &&
+      originals.every(
+        (file) =>
+          isReadableMime(file.mime) &&
+          (file.mime === "application/pdf" || file.byteSize <= MAX_IMAGE_BYTES),
+      );
     await tx.documentEmail.create({
       data: {
         documentId: id,
         messageKey,
         previewText: text,
-        needsOriginal: !attachments.size && (possibleLinkOnly || skippedAttachments > 0),
+        subject,
+        senderDomain,
+        linkDomains,
+        receivedOn,
+        readAsMessage,
+        needsOriginal: !attachments.size && (linkDomains.length > 0 || skippedAttachments > 0),
         skippedAttachments,
       },
     });
@@ -215,6 +242,6 @@ export async function importEvidenceEmail(
       action: "document.email_received",
       after: { channel, attachmentCount: attachments.size, skippedAttachments },
     });
-    return { id, attachments: [...attachments.values()], duplicate: false };
+    return { id, readAsMessage, attachments: [...attachments.values()], duplicate: false };
   });
 }

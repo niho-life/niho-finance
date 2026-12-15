@@ -51,6 +51,7 @@ export interface PayableFormModel {
   initial: {
     partnerId: string;
     invoiceDate: string;
+    evidenceDueDate: CalendarDate | null;
     amount: string;
     walletId: string;
   };
@@ -183,7 +184,7 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
   }
 
   const [edited, setEdited] = useState<Edited>({
-    dueDate: false,
+    dueDate: model.initial.evidenceDueDate !== null,
     accountId: false,
     taxCategoryCode: false,
     segmentId: false,
@@ -194,7 +195,7 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
       {
         partnerId: model.initial.partnerId,
         invoiceDate: model.initial.invoiceDate,
-        dueDate: "",
+        dueDate: model.initial.evidenceDueDate ?? "",
         amount: model.initial.amount,
         accountId: "",
         taxCategoryCode: "purchase_10",

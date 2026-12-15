@@ -33,6 +33,14 @@ const LEGAL_FORMS = [
   "(財)",
 ];
 
+export function hasLegalEntityForm(value: string): boolean {
+  const name = value.normalize("NFKC").toLowerCase();
+  return (
+    LEGAL_FORMS.some((form) => name.includes(form)) ||
+    /\b(?:inc|corp|corporation|ltd|limited|llc|llp)\.?\s*(?:御中|様)?$/iu.test(name)
+  );
+}
+
 /** NFKC, no whitespace, lower case, legal entity forms removed: `㈱ 架空 商事` → `架空商事`. */
 export function normalizeIssuerName(name: string): string {
   let value = name.normalize("NFKC").replace(/\s+/gu, "").toLowerCase();

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EVIDENCE_MAIL_MIME } from "@niho-finance/reader";
 import { DOCUMENT_MAX_BYTES } from "@niho-finance/ledger";
 import { appEnv } from "@/lib/env";
 import { JOB_ACTOR, type JobContext } from "@/lib/jobs/run";
@@ -49,7 +50,9 @@ export async function importEvidenceMailInbox({ prisma }: JobContext) {
         channel,
         JOB_ACTOR,
       );
-      for (const file of imported.attachments) await scheduleAutomaticReading(file.id, file.mime);
+      if (imported.readAsMessage) await scheduleAutomaticReading(imported.id, EVIDENCE_MAIL_MIME);
+      else
+        for (const file of imported.attachments) await scheduleAutomaticReading(file.id, file.mime);
       if (!(await request(path, "DELETE")).ok)
         throw new Error("failed to acknowledge staged email");
       received++;

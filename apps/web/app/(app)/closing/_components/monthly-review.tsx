@@ -33,6 +33,7 @@ const LABELS: Record<Check, string> = {
   statements: "未処理の明細",
   evidence: "確認が必要な証憑",
   waiting: "明細待ちの経費",
+  originals: "原本待ち",
   balances: "口座残高の確認",
 };
 
@@ -48,7 +49,7 @@ export async function MonthlyReview({ params }: { params: Params }) {
   const { year, month: monthNumber } = dateParts(from);
   const to = lastDayOfMonth(year, monthNumber);
   const rawCheck = value(params, "check");
-  const check = (["statements", "evidence", "waiting", "balances"] as const).find(
+  const check = (["statements", "evidence", "waiting", "originals", "balances"] as const).find(
     (key) => key === rawCheck,
   );
   const prisma = await db();
@@ -67,6 +68,7 @@ export async function MonthlyReview({ params }: { params: Params }) {
     { key: "statements", count: review.statements, description: "対象月の明細" },
     { key: "evidence", count: review.evidence, description: "対象月と日付未入力の証憑" },
     { key: "waiting", count: review.waiting, description: "明細との照合待ち" },
+    { key: "originals", count: review.originals, description: "メールから取得する原本" },
     { key: "balances", count: review.balances.length, description: "月末の仕訳と明細の残高" },
     { key: "deadlines", count: review.deadlines, description: "月末までに期限を過ぎたもの" },
   ];

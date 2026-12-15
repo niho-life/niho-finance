@@ -11,6 +11,7 @@ import {
   summarizeGoldSet,
 } from "../src/gold-set";
 import { createRecordedReader, loadRecordingFile } from "../src/recorded";
+import { parseReading } from "../src/reading";
 import { validateReading } from "../src/validate";
 
 const entries = loadGoldSet();
@@ -20,11 +21,11 @@ const recorded = loadRecordingFile(defaultRecordingsPath());
 const synthetic = loadRecordingFile(join(GOLD_SET_DIR, "recorded.synthetic.json"));
 
 describe("the gold set (20-reader §12)", () => {
-  it("has seven images and three PDFs, each small", () => {
+  it("has eight images and three PDFs, each small", () => {
     expect(entries.map((entry) => entry.id)).toEqual(
-      Array.from({ length: 10 }, (_, index) => `r${String(index + 1).padStart(2, "0")}`),
+      Array.from({ length: 11 }, (_, index) => `r${String(index + 1).padStart(2, "0")}`),
     );
-    expect(entries.filter((entry) => entry.mime.startsWith("image/"))).toHaveLength(7);
+    expect(entries.filter((entry) => entry.mime.startsWith("image/"))).toHaveLength(8);
     expect(entries.filter((entry) => entry.mime === "application/pdf")).toHaveLength(3);
     for (const entry of entries) {
       expect(entry.bytes.byteLength).toBeLessThanOrEqual(200 * 1024);
@@ -65,13 +66,26 @@ describe("the gold set (20-reader §12)", () => {
   });
 
   it.each([
+    ["r01", null],
+    ["r08", "架空商事株式会社"],
+    ["r11", "上様"],
+  ])("checks the addressee of %s with a synthetic provider response", async (id, recipient) => {
+    const fixture = entries.find((entry) => entry.id === id)!;
+    const response = await createRecordedReader({ recordings: synthetic }).read(fixture);
+    expect(fixture.expected.recipientName).toBe(recipient);
+    expect(parseReading(response.raw).recipientName).toBe(recipient);
+  });
+
+  it.each([
     ["recorded.json", recorded],
     ["recorded.synthetic.json", synthetic],
   ])("%s has an answer for every fixture", (_name, recordings) => {
+    const recordedEntries =
+      recordings === recorded ? entries.filter(({ id }) => id !== "r11") : entries;
     expect(Object.keys(recordings.responses).sort()).toEqual(
-      entries.map((entry) => entry.sha256).sort(),
+      recordedEntries.map((entry) => entry.sha256).sort(),
     );
-    for (const entry of entries) {
+    for (const entry of recordedEntries) {
       expect(recordings.responses[entry.sha256]?.fixture).toBe(entry.id);
     }
   });
@@ -80,7 +94,9 @@ describe("the gold set (20-reader §12)", () => {
     ["recorded.json", recorded],
     ["recorded.synthetic.json", synthetic],
   ])("%s: 8 or more fixtures read right, every misread one warned", async (_name, recordings) => {
-    const results = await evaluateGoldSet(createRecordedReader({ recordings }), entries);
+    const recordedEntries =
+      recordings === recorded ? entries.filter(({ id }) => id !== "r11") : entries;
+    const results = await evaluateGoldSet(createRecordedReader({ recordings }), recordedEntries);
     const summary = summarizeGoldSet(results);
 
     expect(summary.matched).toBeGreaterThanOrEqual(8);

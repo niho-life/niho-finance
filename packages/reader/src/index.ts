@@ -6,6 +6,9 @@
 export {
   assertReadable,
   isReadableMime,
+  EVIDENCE_MAIL_MIME,
+  MAIL_READING_MAX_BYTES,
+  MAIL_READING_MAX_FILES,
   MAX_IMAGE_BYTES,
   READABLE_MIMES,
   READER_ERROR_CODES,
@@ -87,6 +90,7 @@ export {
 export {
   compareWithExpected,
   normalizeIssuerName,
+  hasLegalEntityForm,
   sameRates,
   type ReadingComparison,
 } from "./match";

@@ -158,6 +158,7 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
       initial: {
         partnerId: values.partnerId ?? "",
         invoiceDate: values.invoiceDate ?? todayInJapan(),
+        evidenceDueDate: document.evidenceDueDate,
         amount: formatYenInput(values.amount),
         walletId: values.walletId ?? "",
       },

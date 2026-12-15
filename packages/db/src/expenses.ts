@@ -27,7 +27,7 @@ import {
 import { Prisma, type ExpenseClaim, type ExpensePayment, type FiscalYear } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
-import { linkDocument, searchDocuments, type DocumentListRow } from "./documents";
+import { searchDocuments, type DocumentListRow } from "./documents";
 import {
   loadEntryFormOptions,
   loadSimpleEntryContext,
@@ -38,6 +38,8 @@ import {
   type EntryFormOptions,
   type EntryFormWallet,
 } from "./entries";
+import { expenseEvidenceProblem } from "./evidence-review";
+import { linkEvidenceGroup } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
@@ -855,7 +857,7 @@ export async function loadExpenseFormOptions(db: Db): Promise<ExpenseFormOptions
   const { rows: inboxDocuments } = await searchDocuments(
     db,
     documentSearchSchema.parse({ tab: "inbox" }),
-    { pageSize: INBOX_LIMIT },
+    { pageSize: INBOX_LIMIT, forExpense: true },
   );
   return {
     claimants: users
@@ -1035,13 +1037,20 @@ export async function submitExpenseClaim(
         await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${data.documentId} FOR UPDATE`;
       const document = await tx.document.findUnique({
         where: { id: data.documentId },
-        select: { status: true },
+        select: {
+          status: true,
+          evidenceDisposition: true,
+          expenseDecision: true,
+          relatedEvidenceId: true,
+        },
       });
       if (!document) {
         throw new SettingsError("証憑が見つかりません。画面を読み込み直してください", {
           field: "documentId",
         });
       }
+      const evidenceProblem = expenseEvidenceProblem(document);
+      if (evidenceProblem) throw new SettingsError(evidenceProblem, { field: "documentId" });
       if (document.status === "voided") {
         throw new SettingsError("無効にした証憑は紐づけられません。有効な証憑を選んでください", {
           field: "documentId",
@@ -1092,7 +1101,7 @@ export async function submitExpenseClaim(
       },
     });
     if (data.documentId) {
-      await linkDocument(
+      await linkEvidenceGroup(
         tx,
         { kind: "journal_entry", id: posted.id, documentId: data.documentId },
         retained ? { ...options, transactionAmount: data.amount } : options,
