@@ -167,6 +167,62 @@ describe.skipIf(!hasTestDatabase)("rules (ルール)", () => {
     ).toHaveLength(1);
   });
 
+  it("omits a suggestion covered by an existing NIHO app category rule", async () => {
+    const dates = ["2065-05-13", "2065-06-13", "2065-07-13"] as const;
+    const now = new Date("2065-07-13T12:00:00Z");
+    let latest = "";
+    for (const [index, date] of dates.entries()) {
+      latest = await addLine(bank, date, -3_800n, "架空のカテゴリ照合");
+      await prisma.nihoAppRecord.create({
+        data: {
+          spotId: "fixture_rules",
+          recordId: `fixture_rule_${index}`,
+          version: 1,
+          matchedTransactionId: latest,
+          matchedVersion: 1,
+          revision: {
+            kind: "movement",
+            method: "cash",
+            recordId: `fixture_rule_${index}`,
+            version: 1,
+            type: "expense",
+            occurredAt: `${date}T01:00:00.000Z`,
+            amountYen: 3800,
+            categoryKey: "fictional_supplies",
+            categoryName: "架空の消耗品",
+            taxCategoryCode: "purchase_10",
+          },
+        },
+      });
+      await registerWalletTransaction(
+        prisma,
+        latest,
+        {
+          partnerId: realtyId,
+          lines: [
+            {
+              accountId: refs.account("5320"),
+              taxCategoryCode: "purchase_10",
+              segmentId: refs.segment("kamakura"),
+            },
+          ],
+        },
+        { actor },
+      );
+    }
+    expect(await loadRuleSuggestions(prisma, { now, statementId: latest })).toHaveLength(1);
+    await createRule(
+      prisma,
+      rent({
+        match: { nihoAppCategory: "fictional_supplies" },
+        action: { mode: "suggest", accountId: refs.account("5320") },
+        autoPost: "",
+      }),
+      { actor },
+    );
+    expect(await loadRuleSuggestions(prisma, { now, statementId: latest })).toEqual([]);
+  });
+
   it("creates, updates, deactivates and activates a rule, with the audit log", async () => {
     const activeBefore = await countActiveRules(prisma);
     const created = await createRule(prisma, rent(), { actor });
