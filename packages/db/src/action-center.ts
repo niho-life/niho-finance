@@ -7,7 +7,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
-import { DEADLINE_WINDOW_DAYS, isPayrollCalendarItem } from "./calendar";
+import { DEADLINE_WINDOW_DAYS, feeCalendarVisible, isPayrollCalendarItem } from "./calendar";
 import { loadCommentActions } from "./comments";
 import type { UserRole } from "./prisma";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
@@ -19,6 +19,7 @@ import { listExpenseWaits } from "./expense-waits";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listDuePayables } from "./payables";
+import { listUnresolvedFeePayables } from "./payable-withholding";
 import { onboardingActionItems } from "./payroll-onboarding";
 import {
   loadReadingProposals,
@@ -304,6 +305,7 @@ export async function loadActionCenter(
     db.calendarItem.findMany({
       where: {
         completedAt: null,
+        ...feeCalendarVisible,
         dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) },
       },
       select: {
@@ -708,7 +710,24 @@ export async function loadActionCenter(
           : `/sales?tab=receivables&view=statements&target=${invoice.id}`,
     });
   }
+  const unresolvedFees = await listUnresolvedFeePayables(db);
+  const unresolvedIds = new Set(unresolvedFees.map((row) => row.id));
+  for (const row of unresolvedFees) {
+    items.push({
+      key: `payable:${row.id}`,
+      kind: "payment",
+      category: "payment",
+      date: fromDbDateOrNull(row.txnDate),
+      dueDate: fromDbDateOrNull(row.payableDueDate),
+      title: row.originalName ?? "受領した請求書",
+      partner: row.partner?.name ?? row.partnerName,
+      status: "源泉徴収するか未定",
+      label: "報酬の種類を選ぶ",
+      href: `/payables/${row.id}#fee-withholding`,
+    });
+  }
   for (const payable of payables) {
+    if (unresolvedIds.has(payable.documentId)) continue;
     items.push({
       key: `payable:${payable.documentId}`,
       kind: "payment",

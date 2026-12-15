@@ -3,12 +3,14 @@ import {
   compareDates,
   dateParts,
   daysBetween,
+  FEE_WITHHOLDING_CALENDAR_PREFIX,
+  formatYen,
   lastDayOfMonth,
   parseCalendarDate,
   type CalendarDate,
 } from "@niho-finance/ledger";
 import { paymentCategoryOfRuleKey } from "@niho-finance/payroll";
-import type { CalendarItem, CalendarItemKind } from "./prisma";
+import type { CalendarItem, CalendarItemKind, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
@@ -397,14 +399,35 @@ export function selectCalendarNotices(
   return notices.sort((a, b) => compareDates(a.item.dueDate, b.item.dueDate));
 }
 
-function toNoticeItem(row: CalendarItem): CalendarNoticeItem {
+export const feeCalendarVisible = {
+  OR: [
+    { ruleKey: null },
+    { ruleKey: { not: { startsWith: FEE_WITHHOLDING_CALENDAR_PREFIX } } },
+    { feeWithholdingPayments: { some: { entry: { status: "posted" } } } },
+  ],
+} satisfies Prisma.CalendarItemWhereInput;
+
+const feePaymentNotes = {
+  feeWithholdingPayments: { where: { entry: { status: "posted" } }, select: { amount: true } },
+} satisfies Prisma.CalendarItemInclude;
+
+function feeNote(row: CalendarItem & { feeWithholdingPayments: { amount: bigint }[] }) {
+  const payments = row.feeWithholdingPayments;
+  return payments.length
+    ? `${payments.length} 件 · 源泉所得税 ${formatYen(payments.reduce((total, payment) => total + payment.amount, 0n))} 円`
+    : row.note;
+}
+
+function toNoticeItem(
+  row: CalendarItem & { feeWithholdingPayments: { amount: bigint }[] },
+): CalendarNoticeItem {
   return {
     id: row.id,
     dueDate: fromDbDate(row.dueDate),
     completedAt: row.completedAt,
     lastNotifiedOn: fromDbDateOrNull(row.lastNotifiedOn),
     title: row.title,
-    note: row.note,
+    note: feeNote(row),
     kind: row.kind,
   };
 }
@@ -412,7 +435,8 @@ function toNoticeItem(row: CalendarItem): CalendarNoticeItem {
 /** Open (not completed) items, by due date. */
 export async function loadOpenCalendarItems(db: Db): Promise<CalendarNoticeItem[]> {
   const rows = await db.calendarItem.findMany({
-    where: { completedAt: null },
+    where: { completedAt: null, ...feeCalendarVisible },
+    include: feePaymentNotes,
     orderBy: [{ dueDate: "asc" }, { id: "asc" }],
   });
   return rows.map(toNoticeItem);
@@ -513,13 +537,15 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
     endDate: fromDbDate(year.endDate),
   }));
   const rows = await db.calendarItem.findMany({
+    where: { OR: [{ completedAt: { not: null } }, feeCalendarVisible] },
+    include: feePaymentNotes,
     orderBy: [{ dueDate: "asc" }, { title: "asc" }, { id: "asc" }],
   });
   const groups = new Map<string | null, CalendarGroup>(
     fiscalYears.map((year) => [year.id, { fiscalYear: year, open: [], completed: [] }]),
   );
   for (const row of rows) {
-    const item = toListItem(row);
+    const item = toListItem({ ...row, note: feeNote(row) });
     const yearId =
       row.fiscalYearId ??
       fiscalYears.find((year) => year.startDate <= item.dueDate && item.dueDate <= year.endDate)

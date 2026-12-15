@@ -2,11 +2,13 @@
 
 import {
   displayDate,
+  feeWithholdingForPayment,
   formatYen,
   isCalendarDate,
   PAYABLE_FEE_LIMIT,
   parseYenInput,
   type CalendarDate,
+  type FeeWithholdingKind,
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
@@ -38,6 +40,13 @@ export interface PaySheetModel {
   name: string;
   /** 残り as decimal text. */
   remaining: string;
+  withholding?: {
+    kind: FeeWithholdingKind;
+    total: string;
+    base: string;
+    override: string | null;
+    estimatedTax: string;
+  };
   invoiceDate: CalendarDate;
   today: CalendarDate;
   /** 支払元の予定: the wallet chosen first for 手入力. */
@@ -48,7 +57,7 @@ export interface PaySheetModel {
 }
 
 const MANUAL = "manual";
-const FIELDS = new Set(["paidOn", "walletId", "amount", "walletTransactionId"]);
+const FIELDS = new Set(["paidOn", "walletId", "amount", "walletTransactionId", "grossPayment"]);
 
 interface PaymentDraft {
   /** A candidate's id, or `manual`. */
@@ -61,7 +70,7 @@ interface PaymentDraft {
 function startingDraft(model: PaySheetModel): PaymentDraft {
   // The closest outflow is chosen when it plausibly is this payment: the rest exactly, or with a
   // transfer fee of at most 1,100 yen on top.
-  const remaining = BigInt(model.remaining);
+  const remaining = BigInt(model.remaining) - BigInt(model.withholding?.estimatedTax ?? "0");
   const [closest] = model.candidates;
   if (closest) {
     const amount = BigInt(closest.amount);
@@ -97,15 +106,32 @@ export function PayPayableButton({ model }: { model: PaySheetModel }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<PaymentDraft>(() => startingDraft(model));
+  const [gross, setGross] = useState(model.remaining);
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
 
   const remaining = BigInt(model.remaining);
   const fromStatement = draft.source !== MANUAL;
-  const outcome = paymentOutcome(parseYenInput(draft.amount), remaining);
+  function withholdingFor(grossText: string) {
+    const charge = parseYenInput(grossText);
+    const plan = model.withholding;
+    if (!plan || charge === null || charge <= 0n || charge > remaining) return 0n;
+    return feeWithholdingForPayment({
+      kind: plan.kind,
+      total: BigInt(plan.total),
+      base: BigInt(plan.base),
+      paidGross: BigInt(plan.total) - remaining,
+      gross: charge,
+      override: plan.override === null ? null : BigInt(plan.override),
+    });
+  }
+  const withheld = withholdingFor(gross);
+  const cash = parseYenInput(draft.amount);
+  const outcome = paymentOutcome(cash === null ? null : cash + withheld, remaining);
 
   function openSheet() {
     setDraft(startingDraft(model));
+    setGross(model.remaining);
     setError(null);
     setOpen(true);
   }
@@ -132,6 +158,7 @@ export function PayPayableButton({ model }: { model: PaySheetModel }) {
         walletId: draft.walletId,
         amount: draft.amount,
         walletTransactionId: fromStatement ? draft.source : "",
+        ...(model.withholding ? { grossPayment: gross } : {}),
       });
       if (!result.ok) {
         setError(result);
@@ -282,6 +309,26 @@ export function PayPayableButton({ model }: { model: PaySheetModel }) {
               ))}
             </Select>
           </FormField>
+          {model.withholding ? (
+            <FormField
+              label="差し引く前に支払う額（円）"
+              htmlFor={`${id}-gross`}
+              error={fieldError("grossPayment")}
+              help={`源泉所得税 ${formatYenDisplay(withheld)} 円`}
+            >
+              <MoneyInput
+                id={`${id}-gross`}
+                value={gross}
+                onValueChange={(text) => {
+                  setGross(text);
+                  const value = parseYenInput(text);
+                  if (!fromStatement && value !== null) {
+                    setDraft({ ...draft, amount: formatYen(value - withholdingFor(text)) });
+                  }
+                }}
+              />
+            </FormField>
+          ) : null}
           <FormField
             label="出金額（円）"
             htmlFor={`${id}-amount`}
