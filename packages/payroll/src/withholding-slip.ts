@@ -43,21 +43,24 @@ export function summarizeWithholdingPayments(
     let gross = 0n;
     let tax = 0n;
     for (const row of rows) {
-      const month = yearMonthOf(row.paidOn);
-      const members = people.get(month) ?? new Set<string>();
-      members.add(row.recipient);
-      people.set(month, members);
+      if ((row.gross ?? row.pay) > 0n) {
+        const month = yearMonthOf(row.paidOn);
+        const members = people.get(month) ?? new Set<string>();
+        members.add(row.recipient);
+        people.set(month, members);
+      }
       pay += row.pay;
       gross += row.gross ?? row.pay;
       tax += row.tax;
     }
+    const paid = rows.filter((row) => (row.gross ?? row.pay) > 0n);
     return {
       kind,
       pay,
       gross,
       tax,
-      first: special ? (rows[0]?.paidOn ?? null) : null,
-      last: rows.at(-1)?.paidOn ?? null,
+      first: special ? (paid[0]?.paidOn ?? null) : null,
+      last: paid.at(-1)?.paidOn ?? null,
       headcount: [...people.values()].reduce((total, members) => total + members.size, 0),
     };
   });
