@@ -719,6 +719,12 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
     };
     const hiredOn = fromDbDate(row.hiredOn);
     const year = dateParts(hiredOn).year;
+    const existingEmployee = row.employeeId
+      ? await tx.employee.findUnique({ where: { id: row.employeeId } })
+      : null;
+    if (row.employeeId && !existingEmployee) {
+      throw new SettingsError("従業員台帳の対象が見つかりません");
+    }
     const payroll = employeeCreateSchema.parse({
       ...input.payroll,
       name: profile.legalName,
@@ -730,7 +736,11 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
       residentTax: profile.residentAmount,
     });
     const result = row.employeeId
-      ? await updateEmployee(tx, { ...payroll, id: row.employeeId }, options)
+      ? await updateEmployee(
+          tx,
+          { ...payroll, id: row.employeeId, leftOn: toEmployeeRecord(existingEmployee!).leftOn },
+          options,
+        )
       : await createEmployee(tx, payroll, options);
     const employeeId = result.employee.id;
     const user = await tx.user.findUnique({ where: { id: row.userId } });

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  createEmployee,
   employeeFilingSource,
   getOwnOnboarding,
   getYearEndDeclaration,
   importOnboardingRequest,
   loadOnboardingAttachment,
+  loadPayrollDraft,
   requestEmployeeOnboarding,
   returnOnboardingRequest,
   revealEmployeePersonalData,
@@ -37,6 +39,26 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
     };
     let employeeId: string | undefined;
     try {
+      const existing = await createEmployee(
+        db,
+        {
+          name: "架空 入社",
+          kind: "employee",
+          birthDate: "1991-05-05",
+          basePay: "0",
+          commuteAllowance: "0",
+          socialInsured: false,
+          insuredFrom: "",
+          healthSmr: "",
+          pensionSmr: "",
+          employmentInsured: false,
+          taxColumn: "kou",
+          dependents: 0,
+          residentTax: "0",
+          hiredOn: "2026-12-15",
+        },
+        owner,
+      );
       const { id } = await requestEmployeeOnboarding(
         db,
         {
@@ -44,11 +66,12 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
           email: staff.actor,
           hiredOn: "2026-12-15",
           workerKind: "employee",
+          employeeId: existing.employee.id,
         },
         owner,
       );
       const user = await db.user.findUniqueOrThrow({ where: { email: staff.actor } });
-      expect(user.employeeId).toBeNull();
+      expect(user.employeeId).toBe(existing.employee.id);
       expect(await getOwnOnboarding(db, "another-user")).toBeNull();
       await expect(
         saveOnboardingStep(
@@ -90,7 +113,7 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
           previousTax: "10000",
           previousCertified: true,
           residentTransfer: "continue",
-          residentStart: "2026-12",
+          residentStart: "2027-01",
           residentAmount: "1600",
         },
         { electronicPayslipConsent: true },
@@ -140,6 +163,7 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
       expect(await loadOnboardingAttachment(db, id, "previous", owner)).toMatchObject({
         mediaType: "application/pdf",
       });
+      await updateEmployee(db, { ...existing.employee, leftOn: "2027-02-15" }, owner);
       employeeId = (
         await importOnboardingRequest(
           db,
@@ -155,6 +179,19 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
       expect((await db.employeeOnboarding.findUniqueOrThrow({ where: { id } })).status).toBe(
         "imported",
       );
+      expect((await db.employee.findUniqueOrThrow({ where: { id: employeeId } })).leftOn).toEqual(
+        new Date("2027-02-15T00:00:00.000Z"),
+      );
+      expect(
+        (await loadPayrollDraft(db, "2026-12")).input.items.find(
+          ({ employeeId: id }) => id === employeeId,
+        )?.residentTax,
+      ).toBe(0n);
+      expect(
+        (await loadPayrollDraft(db, "2027-01")).input.items.find(
+          ({ employeeId: id }) => id === employeeId,
+        )?.residentTax,
+      ).toBe(1_600n);
       expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).employeeId).toBe(
         employeeId,
       );
@@ -200,6 +237,7 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
         taxColumn: "kou",
         commuteAllowance: "1200",
         residentTax: "1600",
+        leftOn: "2027-02-15",
       };
       await updateEmployee(db, changed, owner);
       await updateEmployee(db, changed, owner);
