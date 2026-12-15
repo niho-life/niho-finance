@@ -24,6 +24,8 @@ import { payableAuditName } from "./payables";
 import type { AuditLogFilter } from "./schemas";
 import { formatStatementAmount } from "./statements";
 
+import { redactYearEndAuditPayload } from "./year-end-addresses";
+
 export const AUDIT_PAGE_SIZE = 50;
 
 /** The filters of the list; left out = not narrowed. */
@@ -93,7 +95,14 @@ async function auditWhere(db: Db, filters: AuditLogFilters): Promise<Prisma.Audi
       const keyword = filters.q.toLocaleLowerCase("ja-JP");
       const matches = await db.$queryRaw<{ id: string }[]>`
         SELECT id FROM audit_log
-        WHERE strpos(lower(concat_ws(' ', actor, reason, before::text, after::text)), lower(${filters.q})) > 0
+        WHERE strpos(lower(concat_ws(' ', actor, reason,
+          CASE WHEN entity = 'payroll_year_end_declaration'
+            THEN (before #- '{declarations,recipient,address}' #- '{declarations,previousEmployer,payer,address}')::text
+            ELSE before::text END,
+          CASE WHEN entity = 'payroll_year_end_declaration'
+            THEN (after #- '{declarations,recipient,address}' #- '{declarations,previousEmployer,payer,address}')::text
+            ELSE after::text END
+        )), lower(${filters.q})) > 0
       `;
       and.push({
         OR: [
@@ -360,6 +369,12 @@ async function toAuditRows(
   const targets = await describeAuditTargets(db, rows);
   return rows.map((row) => ({
     ...row,
+    ...(row.entity === "payroll_year_end_declaration"
+      ? {
+          before: redactYearEndAuditPayload(row.before),
+          after: redactYearEndAuditPayload(row.after),
+        }
+      : {}),
     target: row.entityId
       ? (targets.get(key(row.entity, row.entityId)) ?? null)
       : row.entity === "standard_data" || row.entity === "document"
@@ -384,11 +399,12 @@ export async function exportAuditLog(
     orderBy: [{ at: "desc" }, { id: "desc" }],
   });
   const visible = await toAuditRows(db, rows);
+  const { q, ...recordedFilters } = filters;
   await appendAuditLog(db, {
     actor,
     action: "audit_log.export",
     entity: "export",
-    after: { count: visible.length, filters },
+    after: { count: visible.length, filters: recordedFilters, keywordUsed: Boolean(q) },
   });
   return visible;
 }

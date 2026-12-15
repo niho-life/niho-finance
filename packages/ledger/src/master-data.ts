@@ -295,6 +295,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "payroll_bonus_run.confirm": "賞与の確定",
   // 年末調整 (22-payroll §11.4)
   "payroll_year_end_declaration.save": "年末調整の申告の保存",
+  "payroll_year_end_declaration.encrypt_addresses": "年末調整の住所を暗号化",
   "payroll_year_end.confirm": "年末調整の確定",
   "calendar_item.complete": "完了にする",
   // 期限 (24-calendar §2)

@@ -156,6 +156,11 @@ import {
   type YearEndStatementSaveInput,
 } from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";
+import {
+  redactYearEndAuditPayload,
+  restoreYearEndAddresses,
+  storeYearEndDeclaration,
+} from "./year-end-addresses";
 
 // ---------------------------------------------------------------------------------------------
 // Stored bonus runs
@@ -1124,7 +1129,7 @@ function toDeclarationRecord(row: PayrollYearEndDeclaration): YearEndDeclaration
     id: row.id,
     year: row.year,
     employeeId: row.employeeId,
-    declaration: readStoredDeclaration(json, row.id),
+    declaration: readStoredDeclaration(restoreYearEndAddresses(row), row.id),
     declared: !statementOnly,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -1172,6 +1177,17 @@ function keepStatementFields(
   };
 }
 
+function declarationAddressChanged(
+  previous: YearEndDeclaration | undefined,
+  current: YearEndDeclaration,
+) {
+  return (
+    (previous?.recipient?.address ?? "") !== (current.recipient?.address ?? "") ||
+    (previous?.previousEmployer?.payer?.address ?? "") !==
+      (current.previousEmployer?.payer?.address ?? "")
+  );
+}
+
 /** The saved declaration of `employeeId` for `year`, or `null`. */
 export async function getYearEndDeclaration(
   db: Db,
@@ -1214,22 +1230,21 @@ export async function saveYearEndDeclaration(
       );
     }
     const existing = await tx.payrollYearEndDeclaration.findUnique({ where: key });
-    const declaration = keepStatementFields(
-      data.declaration,
-      existing ? toDeclarationRecord(existing).declaration : null,
-    );
-    const declarations = toAuditJson(declaration);
+    const previous = existing ? toDeclarationRecord(existing).declaration : undefined;
+    const declaration = keepStatementFields(data.declaration, previous ?? null);
+    const id = existing?.id ?? newId();
+    const stored = storeYearEndDeclaration(id, declaration);
     const row = existing
       ? await tx.payrollYearEndDeclaration.update({
-          where: { id: existing.id },
-          data: { declarations, updatedBy: options.actor },
+          where: { id },
+          data: { ...stored, updatedBy: options.actor },
         })
       : await tx.payrollYearEndDeclaration.create({
           data: {
-            id: newId(),
+            id,
             year: data.year,
             employeeId: data.employeeId,
-            declarations,
+            ...stored,
             updatedBy: options.actor,
           },
         });
@@ -1240,14 +1255,19 @@ export async function saveYearEndDeclaration(
       entityId: row.id,
       ...(existing
         ? {
-            before: {
+            before: redactYearEndAuditPayload({
               year: existing.year,
               employeeId: existing.employeeId,
               declarations: existing.declarations,
-            },
+            }),
           }
         : {}),
-      after: { year: data.year, employeeId: data.employeeId, declarations: declaration },
+      after: {
+        year: data.year,
+        employeeId: data.employeeId,
+        declarations: stored.declarations,
+        addressChanged: declarationAddressChanged(previous, declaration),
+      },
     });
     return toDeclarationRecord(row);
   });
@@ -2540,20 +2560,24 @@ export async function saveStatementFields(
           ? { ...base.previousEmployer, payer: data.previousPayer }
           : base.previousEmployer,
     };
-    const json = toAuditJson(merged) as Record<string, Prisma.InputJsonValue>;
-    const declarations: Prisma.InputJsonValue =
-      current && current.declared ? json : { ...json, [STATEMENT_ONLY_KEY]: true };
+    const id = existing?.id ?? newId();
+    const stored = storeYearEndDeclaration(id, merged);
+    const declarations =
+      current && current.declared
+        ? stored.declarations
+        : { ...stored.declarations, [STATEMENT_ONLY_KEY]: true };
+    const values = { addressesEncrypted: stored.addressesEncrypted, declarations };
     const row = existing
       ? await tx.payrollYearEndDeclaration.update({
-          where: { id: existing.id },
-          data: { declarations, updatedBy: options.actor },
+          where: { id },
+          data: { ...values, updatedBy: options.actor },
         })
       : await tx.payrollYearEndDeclaration.create({
           data: {
-            id: newId(),
+            id,
             year: data.year,
             employeeId: data.employeeId,
-            declarations,
+            ...values,
             updatedBy: options.actor,
           },
         });
@@ -2562,8 +2586,15 @@ export async function saveStatementFields(
       action: "payroll_year_end_declaration.save_statement",
       entity: "payroll_year_end_declaration",
       entityId: row.id,
-      ...(existing ? { before: { declarations: existing.declarations } } : {}),
-      after: { year: data.year, employeeId: data.employeeId, declarations: merged },
+      ...(existing
+        ? { before: redactYearEndAuditPayload({ declarations: existing.declarations }) }
+        : {}),
+      after: {
+        year: data.year,
+        employeeId: data.employeeId,
+        declarations,
+        addressChanged: declarationAddressChanged(current?.declaration, merged),
+      },
     });
     return toDeclarationRecord(row);
   });
