@@ -1976,15 +1976,30 @@ model Employee {
   officerTerms     OfficerTerms?
   officerRevisions OfficerPayRevision[]
 
-  payrollDeliveries PayrollDelivery[]
-  attendance        AttendanceSummary[]
-  attendanceAliases AttendanceAlias[]
-  absences          EmploymentAbsence[]
-  laborRoster       LaborRoster?
-  wagePeriods       WagePeriod[]
-  residentTaxYears  ResidentTaxYear[]
+  payrollDeliveries    PayrollDelivery[]
+  attendance           AttendanceSummary[]
+  attendanceAliases    AttendanceAlias[]
+  absences             EmploymentAbsence[]
+  laborRoster          LaborRoster?
+  wagePeriods          WagePeriod[]
+  laborNotices         LaborNotice[]
+  laborNoticeConsentAt DateTime?           @map("labor_notice_consent_at") @db.Timestamptz(6)
+  residentTaxYears     ResidentTaxYear[]
 
   @@map("employee")
+}
+
+model LaborNotice {
+  id         String    @id
+  employeeId String    @map("employee_id")
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  version    Int
+  encrypted  String
+  consentAt  DateTime? @map("consent_at") @db.Timestamptz(6)
+  issuedAt   DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+
+  @@unique([employeeId, version])
+  @@map("labor_notice")
 }
 
 model LaborRoster {
@@ -2673,6 +2688,7 @@ enum NotificationKind {
   expense_rejected
   expense_paid
   payroll_published
+  labor_notice_issued
   year_end_requested
   comment_received
   document_approval_requested

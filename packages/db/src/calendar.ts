@@ -611,8 +611,9 @@ export interface CalendarListItem {
    * Where the completion is recorded: on the calendar screen, or on the payroll screen for the
    * payments a pay run added (22 §7: 納付を登録 posts the entry and completes the item).
    */
-  managedBy: "calendar" | "payroll" | "company";
+  managedBy: "calendar" | "payroll" | "company" | "labor_notice";
   filing?: "interim";
+  laborNoticeHref?: string;
 }
 
 /** The deadlines of one fiscal year (`fiscalYear` is `null` for items outside every year). */
@@ -634,7 +635,16 @@ export function isPayrollCalendarItem(
   return row.fiscalYearId === null && paymentCategoryOfRuleKey(row.ruleKey ?? "") !== null;
 }
 
+/** The employee's current notice is where a fixed-term renewal is recorded. */
+export function laborNoticeCalendarHref(ruleKey: string | null): string | null {
+  const employeeId = ruleKey?.match(
+    /^payroll\.contract\.([A-Za-z0-9_-]+)\.\d{4}-\d{2}-\d{2}$/,
+  )?.[1];
+  return employeeId ? `/payroll/employees/${encodeURIComponent(employeeId)}/terms` : null;
+}
+
 function toListItem(row: CalendarItem): CalendarListItem {
+  const laborNoticeHref = laborNoticeCalendarHref(row.ruleKey);
   return {
     id: row.id,
     kind: row.kind,
@@ -646,9 +656,12 @@ function toListItem(row: CalendarItem): CalendarListItem {
     managedBy:
       row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY
         ? "company"
-        : isPayrollCalendarItem(row)
-          ? "payroll"
-          : "calendar",
+        : laborNoticeHref
+          ? "labor_notice"
+          : isPayrollCalendarItem(row)
+            ? "payroll"
+            : "calendar",
+    ...(laborNoticeHref ? { laborNoticeHref } : {}),
     ...(row.ruleKey === "annual.interim-return" ? { filing: "interim" as const } : {}),
   };
 }
@@ -760,6 +773,8 @@ async function setCalendarItemCompleted(
     // entry (22 §7): completing or reopening it here would put the schedule and the ledger apart.
     if (row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY)
       throw new SettingsError("提出日は 設定 › 事業所 から記録してください");
+    if (laborNoticeCalendarHref(row.ruleKey))
+      throw new SettingsError("契約の更新は対象の労働条件通知書から記録してください");
     if (isPayrollCalendarItem(row)) {
       throw new SettingsError(`「${row.title}」は給与の画面で納付を記録します`);
     }
