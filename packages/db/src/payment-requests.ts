@@ -241,7 +241,8 @@ export async function savePaymentRequest(
     if (submit && !segmentId) throw new SettingsError("有効なセグメントを選んでください");
     const approverId = submit ? await resolveExpenseApprover(tx, actor.id) : row.approverId;
     const status = submit ? ("pending" as const) : row.status;
-    const savedTaxCategory = data.taxCategoryCode ?? row.taxCategoryCode;
+    const savedTaxCategory =
+      data.taxCategoryCode ?? (row.partnerId === partner.id ? row.taxCategoryCode : null);
     const extraction = savedTaxCategory
       ? null
       : (
