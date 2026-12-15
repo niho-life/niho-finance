@@ -143,7 +143,15 @@ export interface ReportEntry {
   reversalOfId: string | null;
   replacedById: string | null;
   voidReason: string | null;
+  evidenceIds?: readonly string[];
   lines: readonly ReportLine[];
+}
+
+export interface ReportEvidence {
+  id: string;
+  date: CalendarDate;
+  amount: Money;
+  title: string;
 }
 
 export interface ReportSource {
@@ -159,6 +167,7 @@ export interface ReportSource {
   wallets: readonly ReportWallet[];
   /** Every entry of the book (all fiscal years, voided ones and reversals included), any order. */
   entries: readonly ReportEntry[];
+  evidenceCandidates?: readonly ReportEvidence[];
 }
 
 /**

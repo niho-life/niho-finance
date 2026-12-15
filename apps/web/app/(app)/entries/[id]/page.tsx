@@ -26,6 +26,7 @@ import { entryNo, formatDate, formatDateTime } from "@/lib/format";
 import { CommentPanel } from "../../_comments/comment-panel";
 import { manualTradeHref } from "../../_manual-trades/view";
 import { EntryDocuments } from "../../documents/_components/entry-documents";
+import { entryCorrectionHref, reportReturnHref } from "../../reports/_lib/links";
 import { newSaleReceiptHref, receiptDetailHref } from "../../sales/receipt-links";
 import { EntryHistory } from "../_components/entry-history";
 import { EntryLinesTable } from "../_components/entry-lines-table";
@@ -149,6 +150,7 @@ export default async function EntryDetailPage({
 }: PageProps<"/entries/[id]">) {
   const { id } = await params;
   const query = await searchParams;
+  const reportReturn = reportReturnHref(query.reportReturn);
   const prisma = await db();
   const detail = await getJournalEntryDetail(prisma, id);
   if (!detail) notFound();
@@ -187,7 +189,9 @@ export default async function EntryDetailPage({
         back={
           viewer
             ? { href: "/actions?category=record", label: "要対応" }
-            : { href: listHref(query.list), label: "取引" }
+            : reportReturn
+              ? { href: reportReturn, label: "帳簿" }
+              : { href: listHref(query.list), label: "取引" }
         }
         actions={
           canWrite ? (
@@ -211,7 +215,7 @@ export default async function EntryDetailPage({
               ) : null}
               {canChange && detail.reversalDate ? (
                 <>
-                  <ButtonLink href={`/entries/${detail.id}/correct`} size="sm">
+                  <ButtonLink href={entryCorrectionHref(detail.id, reportReturn)} size="sm">
                     訂正
                   </ButtonLink>
                   <VoidEntryButton

@@ -10,6 +10,7 @@ import type {
   BackupSource,
   BackupWalletTransaction,
   ReportEntry,
+  ReportEvidence,
   ReportSource,
   WalletStatus,
 } from "@niho-finance/reports";
@@ -83,7 +84,10 @@ function toReportEntry(row: EntryRow, canonical: ReadonlyMap<string, string>): R
  * The whole book for the reports: master data and every entry with its lines. v1 reads it all on
  * every request (a few thousand entries at most); narrow it by year when that gets slow.
  */
-export async function loadReportSource(db: Db): Promise<ReportSource> {
+export async function loadReportSource(
+  db: Db,
+  options: { evidence?: boolean; evidenceCandidates?: boolean } = {},
+): Promise<ReportSource> {
   const company = await requireCompanyRow(db);
   const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
   const accounts = await db.account.findMany({ orderBy: { code: "asc" } });
@@ -105,6 +109,34 @@ export async function loadReportSource(db: Db): Promise<ReportSource> {
     select: entrySelect,
     orderBy: [{ entryDate: "asc" }, { no: "asc" }],
   });
+  const evidence = options.evidence ? await loadReportEvidence(db) : null;
+  const evidenceCandidates: ReportEvidence[] = options.evidenceCandidates
+    ? (
+        await db.document.findMany({
+          where: {
+            status: "inbox",
+            txnDate: { not: null },
+            amount: { not: null },
+            splitChildren: { none: {} },
+            relatedEvidenceId: null,
+            links: { none: {} },
+          },
+          select: { id: true, txnDate: true, amount: true, originalName: true, kind: true },
+          orderBy: [{ txnDate: "asc" }, { id: "asc" }],
+        })
+      ).flatMap((row) =>
+        row.txnDate && row.amount !== null
+          ? [
+              {
+                id: row.id,
+                date: fromDbDate(row.txnDate),
+                amount: row.amount,
+                title: row.originalName ?? DOCUMENT_KIND_LABELS[row.kind],
+              },
+            ]
+          : [],
+      )
+    : [];
   return {
     company: { name: company.name, foundedOn: fromDbDate(company.foundedOn) },
     fiscalYears: fiscalYears.map((year) => ({
@@ -155,8 +187,57 @@ export async function loadReportSource(db: Db): Promise<ReportSource> {
       subAccountId: wallet.subAccountId,
       isActive: wallet.isActive,
     })),
-    entries: entries.map((entry) => toReportEntry(entry, canonical)),
+    entries: entries.map((entry) => ({
+      ...toReportEntry(entry, canonical),
+      ...(evidence ? { evidenceIds: [...(evidence.get(entry.id) ?? [])] } : {}),
+    })),
+    ...(options.evidenceCandidates ? { evidenceCandidates } : {}),
   };
+}
+
+async function loadReportEvidence(db: Db): Promise<Map<string, Set<string>>> {
+  const [links, invoices, receipts, payables] = await Promise.all([
+    db.documentLink.findMany({
+      where: { document: { status: { not: "voided" } } },
+      select: {
+        documentId: true,
+        journalEntryId: true,
+        walletTransaction: { select: { journalEntryId: true } },
+        invoice: { select: { journalEntryId: true } },
+      },
+    }),
+    db.invoice.findMany({
+      where: { journalEntryId: { not: null }, pdfDocument: { status: { not: "voided" } } },
+      select: { journalEntryId: true, pdfDocumentId: true },
+    }),
+    db.receipt.findMany({
+      where: {
+        journalEntryId: { not: null },
+        voidedAt: null,
+        pdfDocument: { status: { not: "voided" } },
+      },
+      select: { journalEntryId: true, pdfDocumentId: true },
+    }),
+    db.document.findMany({
+      where: { payableEntryId: { not: null }, status: { not: "voided" } },
+      select: { id: true, payableEntryId: true },
+    }),
+  ]);
+  const evidence = new Map<string, Set<string>>();
+  function attach(entryId: string | null | undefined, documentId: string | null) {
+    if (!entryId || !documentId) return;
+    const ids = evidence.get(entryId) ?? new Set<string>();
+    ids.add(documentId);
+    evidence.set(entryId, ids);
+  }
+  for (const link of links)
+    attach(
+      link.journalEntryId ?? link.walletTransaction?.journalEntryId ?? link.invoice?.journalEntryId,
+      link.documentId,
+    );
+  for (const row of [...invoices, ...receipts]) attach(row.journalEntryId, row.pdfDocumentId);
+  for (const row of payables) attach(row.payableEntryId, row.id);
+  return evidence;
 }
 
 function bankApiStatusOf(value: string | null): WalletStatus["bankApiStatus"] {
