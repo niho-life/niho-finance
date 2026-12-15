@@ -78,6 +78,7 @@ export async function POST(request: Request) {
         dueDate: input.dueDate,
         pricesIncludeTax: input.pricesIncludeTax,
         paymentMethod: input.paymentMethod ?? "",
+        deliveryDate: input.deliveryDate,
         deliveryDeadline: input.deliveryDeadline,
         deliveryPlace: input.deliveryPlace,
         supplierDetails,

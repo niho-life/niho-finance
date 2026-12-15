@@ -1,3 +1,4 @@
+import { listDocumentPresets } from "./document-presets";
 import { formatYenInput, type CalendarDate, type Money } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { fromDbDate, todayInJapan } from "./dates";
@@ -125,7 +126,8 @@ export async function createPaymentNoticeDraft(
   const today = options.today ?? todayInJapan();
   return runInTransaction(db, async (tx) => {
     const values = await noticeValues(tx, source, today);
-    return insertInvoiceDraft(tx, noticeInput(values, today), options, null, {
+    const note = (await listDocumentPresets(tx)).payment_notice?.note ?? null;
+    return insertInvoiceDraft(tx, { ...noticeInput(values, today), note }, options, null, {
       kind: "notice",
       source,
       withheld: String(values.withheld),

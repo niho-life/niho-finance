@@ -1,6 +1,7 @@
 import {
   loadInvoiceDraftInput,
   loadInvoiceFormOptions,
+  listDocumentPresets,
   todayInJapan,
   type InvoiceDraftFormValues,
 } from "@niho-finance/db";
@@ -135,6 +136,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     sourceNote = `${documentName(source)} を複製します`;
   }
 
+  if (!fromId && !copyId) initial.note = (await listDocumentPresets(prisma))[docType]?.note ?? "";
   const options = await loadInvoiceFormOptions(prisma, {
     supplier: isSupplierDocument(docType),
     includeIds: [initial.partnerId, initial.revenueAccountId, initial.segmentId].filter(Boolean),

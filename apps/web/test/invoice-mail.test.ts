@@ -75,6 +75,30 @@ describe("the default mail of a document", () => {
     expect(draft.text).not.toContain("お振込先");
   });
 
+  it("expands each configured placeholder and offers the partner's CC", () => {
+    const invoice = source({ title: "架空サイトの保守" });
+    invoice.recipient.cc = ["copy@example.com"];
+    expect(
+      buildInvoiceMailDraft(invoice, {
+        subject: "{{書類番号}} {{件名}}",
+        text: "{{取引先名}} {{担当者名}} {{金額}} {{期日}}",
+      }),
+    ).toEqual({
+      to: "billing@example.com",
+      cc: "copy@example.com",
+      subject: "INV-2026-0001 架空サイトの保守",
+      text: "架空デザイン合同会社 架空担当 138,622 円 2027年1月31日",
+    });
+    expect(
+      invoiceMailSchema.parse({
+        to: "billing@example.com",
+        cc: "a@example.com,a@example.com",
+        subject: "書類",
+        text: "見本",
+      }).cc,
+    ).toEqual(["a@example.com"]);
+  });
+
   it("falls back to the last mail destination, never to a recorded method", () => {
     const noMail = { ...source().recipient, email: null };
     expect(

@@ -1,4 +1,8 @@
-import { canResolveReceiptMail, getReceiptPdfDataById } from "@niho-finance/db";
+import {
+  canResolveReceiptMail,
+  getReceiptPdfDataById,
+  listDocumentMailAttachments,
+} from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
@@ -8,6 +12,7 @@ import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { salesHref, salesListHref } from "@/lib/sales-query";
 import { detailHref, listContext } from "../../../invoices/_components/list-query";
+import { MailAttachments } from "../../../invoices/_components/mail-attachments";
 import {
   SaveReceiptPdfButton,
   VoidReceiptButton,
@@ -31,6 +36,22 @@ export default async function SalesReceiptPage({
   const detail = await getReceiptPdfDataById(prisma, id);
   if (!detail) notFound();
   const { receipt } = detail;
+  const [files, sendLog] = await Promise.all([
+    listDocumentMailAttachments(prisma, { receiptId: id }),
+    prisma.auditLog.findFirst({
+      where: { entity: "receipt", entityId: id, action: "receipt.mail.finish" },
+      orderBy: { at: "desc" },
+      select: { after: true },
+    }),
+  ]);
+  const sentDetails = sendLog?.after;
+  const sentFiles =
+    sentDetails &&
+    typeof sentDetails === "object" &&
+    !Array.isArray(sentDetails) &&
+    Array.isArray(sentDetails.attachments)
+      ? sentDetails.attachments.filter((file) => typeof file === "string")
+      : [];
   const delivery = row.delivery;
   const blocked = delivery?.status === "processing" || delivery?.status === "uncertain";
   const resolvable = canResolveReceiptMail(delivery);
@@ -106,6 +127,15 @@ export default async function SalesReceiptPage({
         src={pdf}
         className="h-[32rem] w-full rounded-card border border-border"
       />
+      <MailAttachments
+        target={{ receiptId: id }}
+        files={files.map(({ id, filename, document }) => ({
+          id,
+          filename,
+          byteSize: document.byteSize,
+        }))}
+        editable={!receipt.voided && !blocked}
+      />
       <section className="mt-6 space-y-3">
         <h2 className="font-bold">関連する書類</h2>
         <Link
@@ -125,6 +155,9 @@ export default async function SalesReceiptPage({
           <p className="text-sm">
             {formatDateTime(delivery.sentAt)} · {delivery.sentTo ?? "郵送・手渡し"}
           </p>
+          {sentFiles.length ? (
+            <p className="text-sm break-words">添付 {sentFiles.join("、")}</p>
+          ) : null}
         </section>
       ) : null}
     </>

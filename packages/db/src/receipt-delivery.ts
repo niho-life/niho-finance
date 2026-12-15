@@ -1,4 +1,5 @@
 import { appendAuditLog, type Db } from "./audit";
+import { matchDocumentMailAttachments } from "./document-mail-attachments";
 import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
 import type { ReceiptDelivery } from "./prisma";
@@ -22,7 +23,12 @@ export async function reserveReceiptMail(
   db: Db,
   receiptId: string,
   key: string,
-  { actor, pdfDocumentId, to }: ActorOptions & { pdfDocumentId: string | null; to: string },
+  {
+    actor,
+    pdfDocumentId,
+    to,
+    attachmentIds,
+  }: ActorOptions & { pdfDocumentId: string | null; to: string; attachmentIds?: string[] },
 ) {
   return runInTransaction(db, async (tx) => {
     const { row } = await lockReceipt(tx, receiptId);
@@ -31,7 +37,11 @@ export async function reserveReceiptMail(
     if (delivery?.sentAt) return "sent" as const;
     if (delivery?.status === "processing" || delivery?.status === "uncertain")
       return "pending" as const;
-    if (row.pdfDocumentId !== pdfDocumentId) return "changed" as const;
+    if (
+      row.pdfDocumentId !== pdfDocumentId ||
+      (attachmentIds && !(await matchDocumentMailAttachments(tx, { receiptId }, attachmentIds)))
+    )
+      return "changed" as const;
     if (delivery?.attemptKey === key) return "used" as const;
     const data = {
       status: "processing" as const,
@@ -59,7 +69,9 @@ export async function finishReceiptMail(
   db: Db,
   receiptId: string,
   key: string,
-  result: { status: "failed" | "uncertain" } | { status: "succeeded"; to: string; subject: string },
+  result:
+    | { status: "failed" | "uncertain" }
+    | { status: "succeeded"; to: string; subject: string; cc?: string[]; attachments?: string[] },
   { actor }: ActorOptions,
 ): Promise<boolean> {
   return runInTransaction(db, async (tx) => {

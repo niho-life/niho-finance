@@ -28,25 +28,28 @@ function sendMessage(issued: string, outcome: InvoiceMailOutcome): string {
   }
 }
 
-const MAIL_FIELDS = ["to", "subject", "text"];
+const MAIL_FIELDS = ["to", "cc", "subject", "text"];
 
 export function InvoiceIssueReview({
   invoiceId,
   token,
   allowed,
   defaults,
+  attachments,
   children,
 }: {
   invoiceId: string;
   token: string;
   allowed: boolean;
   defaults: InvoiceMailDraft;
+  attachments: { id: string; filename: string }[];
   children: ReactNode;
 }) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
   const [to, setTo] = useState(defaults.to);
+  const [cc, setCc] = useState(defaults.cc ?? "");
   const [subject, setSubject] = useState(defaults.subject);
   const [text, setText] = useState(defaults.text);
   const [error, setError] = useState<ActionError | null>(null);
@@ -61,7 +64,18 @@ export function InvoiceIssueReview({
     startTransition(async () => {
       const result = await issueInvoiceAction(invoiceId, {
         token,
-        ...(send ? { mail: { key: crypto.randomUUID(), to, subject, text } } : {}),
+        ...(send
+          ? {
+              mail: {
+                key: crypto.randomUUID(),
+                to,
+                cc,
+                subject,
+                text,
+                attachmentIds: attachments.map(({ id }) => id),
+              },
+            }
+          : {}),
       });
       if (!result.ok) {
         setError(result);
@@ -91,6 +105,11 @@ export function InvoiceIssueReview({
         <div className="min-w-0">{children}</div>
         <div className="flex min-w-0 flex-col gap-3">
           <h3 className="text-sm font-bold">メール送付</h3>
+          {attachments.length ? (
+            <p className="text-sm break-words">
+              添付 {attachments.map(({ filename }) => filename).join("、")}
+            </p>
+          ) : null}
           <FormField
             label="宛先"
             htmlFor={`${id}-to`}
@@ -105,6 +124,15 @@ export function InvoiceIssueReview({
               maxLength={1280}
               disabled={disabled}
               onChange={(event) => setTo(event.target.value)}
+            />
+          </FormField>
+          <FormField label="CC（任意）" htmlFor={`${id}-cc`} error={error?.fieldErrors.cc}>
+            <Input
+              id={`${id}-cc`}
+              value={cc}
+              onChange={(event) => setCc(event.target.value)}
+              maxLength={1280}
+              disabled={disabled}
             />
           </FormField>
           <FormField label="件名" htmlFor={`${id}-subject`} error={error?.fieldErrors.subject}>
