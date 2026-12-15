@@ -105,6 +105,7 @@ describe.skipIf(!hasTestDatabase)("労働条件通知書", () => {
       expect(deadlines.map(({ dueDate }) => dueDate.toISOString().slice(0, 10))).toEqual([
         "2028-03-01",
       ]);
+      expect(deadlines[0]?.title).toBe("契約の更新（架空 契約）");
     } finally {
       vi.unstubAllEnvs();
     }

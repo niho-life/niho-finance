@@ -171,7 +171,13 @@ export async function issueLaborNotice(db: Db, employeeId: string, raw: unknown,
       tx,
       prefix,
       kind === "fixed" && endsOn
-        ? [{ key: prefix + endsOn, title: "契約の更新", date: addDays(endsOn, -30) }]
+        ? [
+            {
+              key: prefix + endsOn,
+              title: `契約の更新（${employee.name}）`,
+              date: addDays(endsOn, -30),
+            },
+          ]
         : [],
       actor,
     );

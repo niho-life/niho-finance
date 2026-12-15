@@ -14,6 +14,7 @@ import {
   DEADLINE_WINDOW_DAYS,
   feeCalendarVisible,
   isPayrollCalendarItem,
+  laborNoticeCalendarHref,
 } from "./calendar";
 import { loadCommentActions } from "./comments";
 import type { UserRole } from "./prisma";
@@ -860,10 +861,11 @@ export async function loadActionCenter(
     if (contractHref && actionableContracts.has(contractHref.split("#")[0]!)) continue;
     const dueDate = fromDbDate(item.dueDate);
     const payroll = isPayrollCalendarItem(item);
+    const noticeHref = laborNoticeCalendarHref(item.ruleKey);
     const company = item.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY;
     const href = company
       ? ELECTRONIC_BOOKS_NOTICE_HREF
-      : (contractHref ?? (payroll ? "/payroll" : null));
+      : (noticeHref ?? contractHref ?? (payroll ? "/payroll" : null));
     items.push({
       key: `deadline:${item.id}`,
       kind: "deadline",
@@ -875,11 +877,13 @@ export async function loadActionCenter(
       status: "未完了",
       label: company
         ? "届出を記録"
-        : payroll
-          ? "給与を開く"
-          : contractHref
-            ? "契約を開く"
-            : "完了にする",
+        : noticeHref
+          ? "通知書を開く"
+          : payroll
+            ? "給与を開く"
+            : contractHref
+              ? "契約を開く"
+              : "完了にする",
       ...(href ? { href } : { calendarId: item.id, href: "/closing?tab=deadlines" }),
     });
   }

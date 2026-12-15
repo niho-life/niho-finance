@@ -4,6 +4,7 @@ import {
   buildCalendarItems,
   CALENDAR_RULES,
   calendarItemStatus,
+  laborNoticeCalendarHref,
   selectCalendarNotices,
   type BuiltCalendarItem,
   type CalendarNoticeItem,
@@ -193,6 +194,16 @@ describe("selectCalendarNotices", () => {
       ["today", "today"],
       ["late", "week"],
     ]);
+  });
+});
+
+describe("labor notice calendar links", () => {
+  it("links only a contract renewal to the matching employee's notice", () => {
+    expect(laborNoticeCalendarHref("payroll.contract.employee-1.2028-03-31")).toBe(
+      "/payroll/employees/employee-1/terms",
+    );
+    expect(laborNoticeCalendarHref("payroll.contract.../other")).toBeNull();
+    expect(laborNoticeCalendarHref(null)).toBeNull();
   });
 });
 
