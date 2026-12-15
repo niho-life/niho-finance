@@ -4,14 +4,16 @@ import { getPrismaClient, saveSegmentAllocation, SettingsError } from "@niho-fin
 import { revalidatePath } from "next/cache";
 import { toActionError } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
-import { authorize } from "@/lib/authz";
+import { actor } from "@/lib/actor";
+import { authorizeAction } from "@/lib/authz";
 
 export async function saveSegmentAllocationAction(
   fiscalYearId: string,
   form: FormData,
 ): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
   try {
-    const actor = await authorize("accountant");
     const entries = [];
     for (const [id, raw] of form) {
       if (!id.startsWith("weight:")) continue;
@@ -23,7 +25,7 @@ export async function saveSegmentAllocationAction(
       entries.push([id.slice(7), value] as const);
     }
     await saveSegmentAllocation(getPrismaClient(), fiscalYearId, Object.fromEntries(entries), {
-      actor,
+      actor: await actor(),
     });
     revalidatePath("/settings/segments");
     revalidatePath("/reports/segments");

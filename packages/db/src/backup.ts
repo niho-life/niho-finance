@@ -94,6 +94,7 @@ export const BACKUP_TABLES = [
   { table: "cash_plan", model: "CashPlan" },
   { table: "cash_plan_line", model: "CashPlanLine" },
   { table: "cash_plan_version", model: "CashPlanVersion" },
+  { table: "segment_allocation", model: "SegmentAllocation" },
   { table: "audit_log", model: "AuditLog" },
   { table: "external_api_usage", model: "ExternalApiUsage" },
   { table: "app_user", model: "User" },
