@@ -87,7 +87,7 @@ export function draftDocument(
     },
     recipient: {
       partnerId: partner?.id ?? "",
-      name: partner?.name ?? "",
+      name: partner?.legalName ?? partner?.name ?? "",
       address: partner?.address ?? null,
       contactName: input.recipientContactName?.trim() || null,
       honorific: input.recipientHonorific,

@@ -11,6 +11,7 @@ import {
   importPartnerCsv,
   issueInvoice,
   listPartnerDuplicates,
+  loadReportSource,
   listPartners,
   newId,
   partnerMergeCounts,
@@ -111,6 +112,16 @@ describe.skipIf(!hasTestDatabase)("partner directory", () => {
       where: { journalEntryId: invoiceBefore.journalEntryId ?? "", partnerId: source.id },
     });
 
+    const receivables = await db.account.findUniqueOrThrow({ where: { code: "1200" } });
+    const sub = await db.subAccount.create({
+      data: {
+        id: newId(),
+        accountId: receivables.id,
+        name: "架空の補助科目",
+        partnerId: source.id,
+      },
+    });
+
     const duplicates = await listPartnerDuplicates(db);
     expect(
       duplicates.some(
@@ -127,6 +138,11 @@ describe.skipIf(!hasTestDatabase)("partner directory", () => {
     await decidePartnerDuplicate(db, source.id, target.id, "merge", actor);
 
     expect(await db.journalLine.findUnique({ where: { id: line.id } })).toEqual(line);
+    const reportSource = await loadReportSource(db);
+    expect(reportSource.subAccounts.find((row) => row.id === sub.id)?.partnerId).toBe(target.id);
+    expect(
+      reportSource.entries.find((row) => row.id === invoiceBefore.journalEntryId)?.lines,
+    ).toContainEqual(expect.objectContaining({ partnerId: target.id }));
     expect(await db.invoice.findUnique({ where: { id: draft.id } })).toEqual(invoiceBefore);
     const linkedDocument = await db.document.findUniqueOrThrow({ where: { id: document.id } });
     for (const id of [line.partnerId, invoiceBefore.partnerId, linkedDocument.partnerId]) {

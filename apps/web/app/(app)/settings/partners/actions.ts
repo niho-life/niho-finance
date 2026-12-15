@@ -135,7 +135,7 @@ export async function savePartnerPaymentAction(id: string, form: FormData) {
 
 export async function revealPartnerBankAction(id: string) {
   const denied = await authorizeAction("accountant");
-  if (denied) return { ok: false } as const;
+  if (denied) return denied;
   try {
     return {
       ok: true,
