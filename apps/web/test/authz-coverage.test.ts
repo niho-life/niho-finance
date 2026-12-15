@@ -74,6 +74,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "api/bank/gmo-aozora/authorize/route.ts": '"owner"',
   "api/bank/gmo-aozora/callback/route.ts": '"owner"',
   "api/documents/[id]/thumbnail/route.ts": '"accountant", { registerFirstOwner: false }',
+  "api/documents/[id]/split-preview/route.ts": '"accountant", { registerFirstOwner: false }',
   "api/documents/archive/route.ts": '"accountant", { json: true }',
   "api/documents/[id]/file/route.ts": '"accountant"',
   "api/documents/complete/route.ts": '"accountant", { json: true }',

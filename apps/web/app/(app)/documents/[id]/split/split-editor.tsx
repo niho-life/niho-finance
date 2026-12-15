@@ -1,6 +1,10 @@
 "use client";
 
-import { MAX_SPLIT_PARTS, type DocumentSplit, type SplitBox } from "@niho-finance/reader/document-split";
+import {
+  MAX_SPLIT_PARTS,
+  type DocumentSplit,
+  type SplitBox,
+} from "@niho-finance/reader/document-split";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type KeyboardEvent, type PointerEvent } from "react";
 import { Button } from "@/components/ui/button";
