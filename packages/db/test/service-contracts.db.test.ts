@@ -258,9 +258,11 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
           await cancelServiceContract(db, cancelled, "架空の訂正", actor);
           const replacement = await createServiceContract(db, next, actor);
           expect(replacement).not.toBe(cancelled);
-          expect(
-            await db.serviceContract.findUniqueOrThrow({ where: { id: cancelled } }),
-          ).toMatchObject({ renewedFromId: id, cancelledAt: expect.any(Date) });
+          const cancelledRow = await db.serviceContract.findUniqueOrThrow({
+            where: { id: cancelled },
+          });
+          expect(cancelledRow.renewedFromId).toBe(id);
+          expect(cancelledRow.cancelledAt).toBeInstanceOf(Date);
           await setPartnerSpecifiedContractor(db, target.id, true, actor);
           await db.partner.update({
             where: { id: source.id },
