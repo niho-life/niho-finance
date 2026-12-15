@@ -17,6 +17,7 @@ const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../ap
 const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/actions.ts": [
     "saveCompanyAction",
+    "saveElectronicBooksNoticeAction",
     "updateFiscalYearAction",
     "saveFiscalYearInvoiceRegistrationAction",
     "previewFiscalYearPeriodAction",

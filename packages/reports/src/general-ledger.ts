@@ -3,7 +3,13 @@
  * per line with the counter account and the running balance, with the opening and the totals.
  * 集計 (§15.3) narrows it further to one partner or one tag.
  */
-import { normalSide, type CalendarDate, type EntryStatus, type Money } from "@niho-finance/ledger";
+import {
+  bookOnlyPurchase,
+  normalSide,
+  type CalendarDate,
+  type EntryStatus,
+  type Money,
+} from "@niho-finance/ledger";
 import {
   matchesPartnerFilter,
   matchesTagFilter,
@@ -37,6 +43,7 @@ export interface LedgerRow {
   description: string;
   /** The line's own 摘要, if any. */
   lineDescription: string | null;
+  bookOnlyNote?: string;
   /** 相手科目: the account on the other side (「科目 / 補助」), or 諸口 when there are several. */
   counterpart: string;
   debit: Money;
@@ -171,7 +178,9 @@ export function buildGeneralLedger(
       running += debit - credit;
       const segment = line.segmentId ? index.segmentsById.get(line.segmentId) : undefined;
       const partner = line.partnerId ? index.partnersById.get(line.partnerId) : undefined;
+      const bookOnly = bookOnlyPurchase(line.taxCategoryCode);
       rows.push({
+        ...(bookOnly ? { bookOnlyNote: bookOnly.note } : {}),
         entryId: entry.id,
         no: entry.no,
         entryDate: entry.entryDate,
@@ -249,7 +258,12 @@ export function ledgerCsvRows(report: GeneralLedgerReport): (string | bigint | n
     rows.push([
       slashDate(row.entryDate),
       row.no,
-      row.lineDescription ? `${row.description}（${row.lineDescription}）` : row.description,
+      [
+        row.lineDescription ? `${row.description}（${row.lineDescription}）` : row.description,
+        row.bookOnlyNote,
+      ]
+        .filter(Boolean)
+        .join(" "),
       row.counterpart,
       row.debit,
       row.credit,
