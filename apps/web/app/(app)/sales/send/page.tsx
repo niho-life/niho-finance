@@ -1,6 +1,8 @@
 import {
   canResolveInvoiceMailAttempt,
   getInvoiceDetail,
+  activeDocumentMailSchedule,
+  readDocumentMailSchedule,
   listDocumentPresets,
   listDocumentMailAttachments,
   getReceiptPdfDataById,
@@ -10,6 +12,7 @@ import type { Metadata } from "next";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
+import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { receiptPdfFileNames } from "@/lib/pdf/receipt";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
@@ -22,20 +25,47 @@ import { SendReview, type SaleMailReviewRow } from "./review";
 export const metadata: Metadata = { title: "書類の送付内容を確認" };
 
 export default async function SendReviewPage({ searchParams }: PageProps<"/sales/send">) {
+  await authorize("accountant");
   const params = await searchParams;
   const ids = reviewedSaleIds(params.id);
   const list = listContext(params.list);
   const receipt = params.type === "receipt";
   const singleReceipt = receipt && ids.length === 1;
+  const directDocument = !receipt && ids.length === 1 && params.detail === "1";
   const back =
     singleReceipt && ids[0]
       ? receiptDetailHref(ids[0], list)
-      : list
-        ? salesListHref(list)
-        : salesHref({ type: receipt ? "receipt" : "invoice", queue: "unsent" });
+      : directDocument && ids[0]
+        ? detailHref(ids[0], list)
+        : list
+          ? salesListHref(list)
+          : salesHref({ type: receipt ? "receipt" : "invoice", queue: "unsent" });
   const rows: SaleMailReviewRow[] = [];
   const prisma = await db();
   const presets = ids.length ? await listDocumentPresets(prisma) : {};
+  const schedules = new Map(
+    await Promise.all(
+      ids.map(async (id) => {
+        const current = await activeDocumentMailSchedule(
+          prisma,
+          receipt ? { receiptId: id } : { invoiceId: id },
+        );
+        return [id, current ? readDocumentMailSchedule(current) : null] as const;
+      }),
+    ),
+  );
+  function reviewSchedule(id: string) {
+    const row = schedules.get(id);
+    if (!row || row.status !== "pending") return undefined;
+    return {
+      id: row.id,
+      at: new Date(row.scheduledAt.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 16),
+    };
+  }
+  function scheduledMail(id: string) {
+    const mail = schedules.get(id)?.mail;
+    return mail ? { ...mail, to: mail.to.join(", "), cc: mail.cc?.join(", ") } : null;
+  }
 
   if (ids.length && receipt) {
     for (const id of ids) {
@@ -50,14 +80,17 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
       const outcome =
         !detail || detail.receipt.voided
           ? ({ status: "unavailable" } as const)
-          : row?.delivery?.sentAt
-            ? ({ status: "already_sent" } as const)
-            : row?.delivery?.status === "processing" || row?.delivery?.status === "uncertain"
-              ? ({ status: "uncertain" } as const)
-              : null;
+          : schedules.get(id)?.status === "processing"
+            ? ({ status: "processing" } as const)
+            : row?.delivery?.sentAt
+              ? ({ status: "already_sent" } as const)
+              : row?.delivery?.status === "processing" || row?.delivery?.status === "uncertain"
+                ? ({ status: "uncertain" } as const)
+                : null;
       rows.push({
         id,
         receipt: true,
+        schedule: reviewSchedule(id),
         label: detail
           ? `${detail.recipient.name} · 領収書 ${detail.receipt.number}`
           : "領収書が見つかりません",
@@ -94,6 +127,7 @@ ${detail.issuer.name}`,
                     dueDate: null,
                   },
                 ),
+                ...scheduledMail(id),
                 filename: receiptPdfFileNames(detail).utf8FileName,
                 pdfDocumentId: detail.receipt.pdfDocumentId,
                 attachments: (await listDocumentMailAttachments(prisma, { receiptId: id })).map(
@@ -127,21 +161,23 @@ ${detail.issuer.name}`,
         }
         const outcome = canResolveInvoiceMailAttempt(detail)
           ? ({ status: "uncertain" } as const)
-          : detail.mailAttemptStatus === "processing"
+          : detail.mailAttemptStatus === "processing" || schedules.get(id)?.status === "processing"
             ? ({ status: "processing" } as const)
             : detail.sentAt
               ? ({ status: "already_sent" } as const)
-              : detail.status !== "issued"
+              : detail.status !== "issued" && !(detail.status === "paid" && reviewSchedule(id))
                 ? ({ status: "unavailable" } as const)
                 : null;
         rows.push({
           id,
           label: `${detail.recipient.name} · ${documentName(detail)}${detail.title ? ` · ${detail.title}` : ""}`,
           detailHref: `${detailHref(id, list)}#invoice-sending`,
+          schedule: reviewSchedule(id),
           mail: outcome
             ? null
             : {
                 ...buildInvoiceMailDraft(detail, presets[detail.docType]),
+                ...scheduledMail(id),
                 filename: invoicePdfFileNames(detail).utf8FileName,
                 pdfDocumentId: detail.pdfDocumentId,
                 attachments: (await listDocumentMailAttachments(prisma, { invoiceId: id })).map(
@@ -161,7 +197,7 @@ ${detail.issuer.name}`,
         back={{ href: back, label: back.startsWith("/expenses") ? "経費・支払" : "売上・請求" }}
       />
       {rows.length ? (
-        <SendReview rows={rows} back={back} />
+        <SendReview rows={rows} back={back} startScheduled={params.schedule === "1"} />
       ) : (
         <EmptyState
           title="送付する書類が選ばれていません"

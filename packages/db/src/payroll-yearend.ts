@@ -95,6 +95,9 @@ import {
   type YearEndResult,
   type YearEndTable,
   type YearMonth,
+  bonusLeaveExemption,
+  coverageAfterLeave,
+  bonusInputOf,
 } from "@niho-finance/payroll";
 import type {
   Employee,
@@ -104,6 +107,7 @@ import type {
   Prisma,
 } from "./prisma";
 import { z } from "zod";
+import { absencesByEmployee } from "./payroll-absences";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import type { EntryRef } from "./entries";
@@ -350,6 +354,10 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
     .sort(employeeOrder)
     .map(toEmployeeRecord)
     .filter((employee) => employedInPayMonth(employee.leftOn, data.payMonth, employee.hiredOn));
+  const absences = await absencesByEmployee(
+    db,
+    employees.map(({ id }) => id),
+  );
   const byId = new Map(employees.map((employee) => [employee.id, employee]));
   const rows = new Map<string, { row: ParsedPayrollBonusRun["items"][number]; index: number }>();
   data.items.forEach((row, index) => {
@@ -395,9 +403,14 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
     );
     // No bonus: the person is not in this run.
     if (row.bonus === 0n) continue;
+    const normalCoverage = employeeCoverage(employee, data.payMonth);
+    const exempt =
+      (normalCoverage.health || normalCoverage.pension) &&
+      bonusLeaveExemption(absences.get(employee.id) ?? [], data.payMonth);
     const input: PayrollBonusItemInput = {
       bonus: row.bonus,
-      coverage: employeeCoverage(employee, data.payMonth),
+      coverage: normalCoverage,
+      ...(exempt ? { socialInsuranceExempt: true } : {}),
       taxColumn: taxColumnOf(employee),
       previousMonth:
         row.previousMonthPay === null
@@ -412,17 +425,7 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
         name: employee.name,
         kind: employee.kind,
         input,
-        result: calculateBonus({
-          paymentDate: run.paymentDate,
-          calcPeriodOver6Months: run.calcPeriodOver6Months,
-          worker: employee.kind,
-          bonus: input.bonus,
-          coverage: input.coverage,
-          taxColumn: input.taxColumn,
-          previousMonth: input.previousMonth,
-          priorHealthStandardBonus: input.priorHealthStandardBonus,
-          ...(tables ? { tables } : {}),
-        }),
+        result: calculateBonus(bonusInputOf(run, { kind: employee.kind, input }, tables)),
       });
     } catch (error) {
       if (error instanceof PayrollInputError) throw itemInputError(error, index, employee.name);
@@ -858,11 +861,18 @@ export async function loadBonusDraft(db: Db, payMonth: string): Promise<BonusDra
     .sort(employeeOrder)
     .map(toEmployeeRecord)
     .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
+  const absences = await absencesByEmployee(
+    db,
+    employees.map(({ id }) => id),
+  );
   const draftEmployees = employees.map((employee): BonusDraftEmployee => {
     const item = previous?.items.find((candidate) => candidate.employeeId === employee.id);
     return {
       employee,
-      coverage: employeeCoverage(employee, month),
+      coverage: coverageAfterLeave(
+        employeeCoverage(employee, month),
+        bonusLeaveExemption(absences.get(employee.id) ?? [], month),
+      ),
       taxColumn: taxColumnOf(employee),
       previousMonth: item
         ? { pay: item.result.withholdingBase, incomeTax: item.result.incomeTax }
@@ -1019,6 +1029,7 @@ export interface BonusPayslip {
     withholding: PayrollBonusItem["result"]["withholding"];
     previousMonthPay: Money | null;
     coverage: PayrollCoverage;
+    socialInsuranceExempt: boolean;
   };
 }
 
@@ -1062,6 +1073,7 @@ export async function loadBonusPayslip(
       withholding: result.withholding,
       previousMonthPay: input.previousMonth?.pay ?? null,
       coverage: input.coverage,
+      socialInsuranceExempt: input.socialInsuranceExempt ?? false,
     },
   };
 }

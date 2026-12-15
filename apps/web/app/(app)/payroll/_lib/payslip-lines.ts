@@ -67,8 +67,16 @@ export function payslipData(payslip: Payslip): PayslipData {
             },
           ]
         : []),
-      { label: "健康保険（介護・支援金を含む）", amount: formatYen(deductions.health) },
-      { label: "厚生年金", amount: formatYen(deductions.pension) },
+      {
+        label: reference.socialInsuranceExempt
+          ? "健康保険（免除）"
+          : "健康保険（介護・支援金を含む）",
+        amount: formatYen(deductions.health),
+      },
+      {
+        label: reference.socialInsuranceExempt ? "厚生年金（免除）" : "厚生年金",
+        amount: formatYen(deductions.pension),
+      },
       ...(deductions.extraPremium
         ? [
             {
@@ -170,8 +178,16 @@ export function bonusPayslipData(payslip: BonusPayslip): PayslipData {
             },
           ]
         : []),
-      { label: "健康保険（介護・支援金を含む）", amount: formatYen(deductions.health) },
-      { label: "厚生年金", amount: formatYen(deductions.pension) },
+      {
+        label: reference.socialInsuranceExempt
+          ? "健康保険（免除）"
+          : "健康保険（介護・支援金を含む）",
+        amount: formatYen(deductions.health),
+      },
+      {
+        label: reference.socialInsuranceExempt ? "厚生年金（免除）" : "厚生年金",
+        amount: formatYen(deductions.pension),
+      },
       { label: "雇用保険", amount: formatYen(deductions.employmentInsurance) },
       { label: "所得税", amount: formatYen(deductions.incomeTax) },
     ],
