@@ -39,6 +39,8 @@ export function blankEditorLine(key: string, taxCategoryCode = "sales_10"): Edit
 
 const DATED_GRID = "lg:grid-cols-[132px_minmax(0,1fr)_76px_68px_120px_156px_104px_40px]";
 const UNDATED_GRID = "lg:grid-cols-[minmax(0,1fr)_76px_68px_120px_156px_104px_40px]";
+const COMPACT_DATED_GRID = "lg:grid-cols-[96px_minmax(0,1fr)_56px_64px_96px_100px_80px_40px]";
+const COMPACT_UNDATED_GRID = "lg:grid-cols-[minmax(0,1fr)_56px_64px_96px_100px_80px_40px]";
 
 /**
  * 行の表 (18 §8): 日付 ・ 品名 ・ 数量 ・ 単位 ・ 単価 ・ 税区分 ・ 金額（自動）・ ×, folded into two
@@ -108,7 +110,32 @@ export function InvoiceLinesEditor({
   );
   const withUnit = !compact || showExtras || extrasHaveErrors;
   const showDate = withDate && withUnit;
-  const grid = compact ? "" : withDate ? DATED_GRID : UNDATED_GRID;
+  const grid = compact
+    ? showDate
+      ? COMPACT_DATED_GRID
+      : COMPACT_UNDATED_GRID
+    : withDate
+      ? DATED_GRID
+      : UNDATED_GRID;
+  const compactColumns = showDate
+    ? {
+        name: "lg:col-start-2",
+        quantity: "lg:col-start-3",
+        unit: "lg:col-start-4",
+        price: "lg:col-start-5",
+        tax: "lg:col-start-6",
+        amount: "lg:col-start-7",
+        remove: "lg:col-start-8",
+      }
+    : {
+        name: "lg:col-start-1",
+        quantity: "lg:col-start-2",
+        unit: "lg:col-start-3",
+        price: "lg:col-start-4",
+        tax: "lg:col-start-5",
+        amount: "lg:col-start-6",
+        remove: "lg:col-start-7",
+      };
   return (
     <section aria-labelledby={`${idPrefix}-lines`} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -123,32 +150,43 @@ export function InvoiceLinesEditor({
       <div className="flex flex-wrap items-center gap-2">
         {controls}
         {compact ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={withUnit}
-            onClick={() => setShowExtras(!showExtras)}
-            disabled={extrasHaveErrors}
-          >
-            {withUnit ? "日付・単位を隠す" : "日付・単位を表示"}
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={withUnit}
+              onClick={() => setShowExtras(!showExtras)}
+              disabled={extrasHaveErrors}
+              className="lg:hidden"
+            >
+              {withUnit ? "日付・単位を隠す" : "日付・単位を表示"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={showDate}
+              onClick={() => setShowExtras(!showExtras)}
+              disabled={extrasHaveErrors}
+              className="hidden lg:inline-flex"
+            >
+              {showDate ? "日付を隠す" : "日付を表示"}
+            </Button>
+          </>
         ) : null}
       </div>
-      {!compact ? (
-        <div
-          aria-hidden="true"
-          className={`hidden rounded-t-lg bg-surface-2 px-3 py-2 text-[11px] font-bold text-muted lg:grid ${grid} lg:gap-x-2.5`}
-        >
-          {withDate ? <span>日付</span> : null}
-          <span>品名</span>
-          <span className="text-right">数量</span>
-          <span>単位</span>
-          <span className="text-right">単価（円）</span>
-          <span>税区分</span>
-          <span className="text-right">金額（円）</span>
-          <span />
-        </div>
-      ) : null}
+      <div
+        aria-hidden="true"
+        className={`hidden rounded-t-lg bg-surface-2 px-3 py-2 text-[11px] font-bold text-muted lg:grid ${grid} lg:gap-x-2.5`}
+      >
+        {showDate ? <span>日付</span> : null}
+        <span>品名</span>
+        <span className="text-right">数量</span>
+        <span>単位</span>
+        <span className="text-right">単価（円）</span>
+        <span>税区分</span>
+        <span className="text-right">金額（円）</span>
+        <span />
+      </div>
       <ol className="flex flex-col">
         {lines.map((line, index) => {
           const at = `${idPrefix}-line-${line.key}`;
@@ -158,10 +196,7 @@ export function InvoiceLinesEditor({
           const lineError = (name: string) => fieldError(`lines.${index}.${name}`);
           const taxProblem = lineError("taxCategoryCode") ?? ruleProblems.get(index);
           const label = (text: string, htmlFor: string) => (
-            <label
-              htmlFor={htmlFor}
-              className={`text-[11px] font-bold text-muted ${compact ? "" : "lg:sr-only"}`}
-            >
+            <label htmlFor={htmlFor} className="text-[11px] font-bold text-muted lg:sr-only">
               {row} 行目の{text}
             </label>
           );
@@ -174,10 +209,10 @@ export function InvoiceLinesEditor({
           return (
             <li
               key={line.key}
-              className={`grid grid-cols-2 gap-x-2.5 gap-y-2 border-b border-border px-3 py-3 ${compact ? "sm:grid-cols-3" : "md:grid-cols-6"} ${grid} lg:items-start`}
+              className={`relative grid gap-y-2 border-b border-border lg:items-start ${compact ? `grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)] gap-x-1 px-1 py-2 lg:px-3 lg:py-3 ${grid} lg:gap-x-2.5` : `grid-cols-2 gap-x-2.5 px-3 py-3 md:grid-cols-6 ${grid}`}`}
             >
               <div
-                className={`flex min-w-0 flex-col gap-1 ${compact ? "col-span-full" : withDate ? "col-span-2 md:col-span-4 lg:col-span-1" : "col-span-2 md:col-span-6 lg:col-span-1"}`}
+                className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-4 pr-9 lg:col-span-1 lg:pr-0 ${compactColumns.name}` : withDate ? "col-span-2 md:col-span-4 lg:col-span-1" : "col-span-2 md:col-span-6 lg:col-span-1"}`}
               >
                 {label("品名", `${at}-name`)}
                 <input
@@ -192,7 +227,7 @@ export function InvoiceLinesEditor({
               </div>
               {showDate ? (
                 <div
-                  className={`flex min-w-0 flex-col gap-1 ${compact ? "" : "md:col-span-2 lg:order-first lg:col-span-1"}`}
+                  className={`flex min-w-0 flex-col gap-1 ${compact ? "col-span-2 lg:col-span-1 lg:col-start-1" : "md:col-span-2 lg:order-first lg:col-span-1"}`}
                 >
                   {label("日付（任意）", `${at}-date`)}
                   <input
@@ -206,7 +241,9 @@ export function InvoiceLinesEditor({
                   {errorText(lineError("date"))}
                 </div>
               ) : null}
-              <div className="flex min-w-0 flex-col gap-1">
+              <div
+                className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.quantity}` : ""}`}
+              >
                 {label("数量", `${at}-quantity`)}
                 <input
                   id={`${at}-quantity`}
@@ -221,8 +258,10 @@ export function InvoiceLinesEditor({
                 />
                 {errorText(lineError("quantity"))}
               </div>
-              {withUnit ? (
-                <div className="flex min-w-0 flex-col gap-1">
+              {compact || withUnit ? (
+                <div
+                  className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-2 lg:col-span-1 ${compactColumns.unit}` : ""} ${compact && !withUnit ? "hidden lg:flex" : ""}`}
+                >
                   {label("単位", `${at}-unit`)}
                   <input
                     id={`${at}-unit`}
@@ -236,7 +275,9 @@ export function InvoiceLinesEditor({
                   {errorText(lineError("unit"))}
                 </div>
               ) : null}
-              <div className="flex min-w-0 flex-col gap-1">
+              <div
+                className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.price}` : ""}`}
+              >
                 {label("単価（円）", `${at}-price`)}
                 <MoneyInput
                   id={`${at}-price`}
@@ -247,7 +288,9 @@ export function InvoiceLinesEditor({
                 />
                 {errorText(lineError("unitPrice"))}
               </div>
-              <div className="flex min-w-0 flex-col gap-1">
+              <div
+                className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.tax}` : ""}`}
+              >
                 {label("税区分", `${at}-tax`)}
                 <select
                   id={`${at}-tax`}
@@ -266,15 +309,21 @@ export function InvoiceLinesEditor({
                 </select>
                 {errorText(taxProblem)}
               </div>
-              <div className="flex min-w-0 flex-col gap-1 lg:justify-center">
-                <span className={`text-[11px] font-bold text-muted ${compact ? "" : "lg:sr-only"}`}>
+              <div
+                className={`flex min-w-0 flex-col gap-1 lg:justify-center ${compact ? `col-span-1 ${compactColumns.amount}` : ""}`}
+              >
+                <span className="text-[11px] font-bold text-muted lg:sr-only">
                   {row} 行目の金額（円）
                 </span>
-                <span className="num min-h-10 content-center text-right text-[14px] font-bold">
+                <span
+                  className={`num min-h-10 content-center text-right font-bold ${compact ? "text-[11px] lg:text-[14px]" : "text-[14px]"}`}
+                >
                   {amount === null ? "—" : formatYenDisplay(amount)}
                 </span>
               </div>
-              <div className="flex items-start justify-end">
+              <div
+                className={`flex items-start justify-end ${compact ? `absolute right-1 top-2 lg:static ${compactColumns.remove}` : ""}`}
+              >
                 <button
                   type="button"
                   onClick={() => removeLine(line.key)}
@@ -311,6 +360,7 @@ export function InvoiceTotalsSummary({
   hasDate,
   incomplete,
   noDateText,
+  compact = false,
 }: {
   totals: InvoiceTotals | null;
   pricesIncludeTax: boolean;
@@ -319,12 +369,18 @@ export function InvoiceTotalsSummary({
   incomplete: boolean;
   /** Said while there is no date. */
   noDateText: string;
+  /** Rate details for the invoice form's sticky bottom bar; its total is shown beside it. */
+  compact?: boolean;
 }) {
   return (
     <section
-      aria-label="集計"
+      aria-label={compact ? "税率ごとの内訳" : "集計"}
       aria-live="polite"
-      className="flex flex-col gap-1.5 border-t border-border pt-3 text-[14px] md:ml-auto md:w-[min(460px,100%)]"
+      className={
+        compact
+          ? "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-[11px]"
+          : "flex flex-col gap-1.5 border-t border-border pt-3 text-[14px] md:ml-auto md:w-[min(460px,100%)]"
+      }
     >
       {!hasDate ? (
         <p className="text-[13px] text-muted">{noDateText}</p>
@@ -338,7 +394,11 @@ export function InvoiceTotalsSummary({
           {totals.rates.map((rate) => (
             <div
               key={rate.taxCategoryCode}
-              className="flex flex-wrap items-baseline justify-between gap-x-4"
+              className={
+                compact
+                  ? "flex flex-wrap items-baseline gap-x-1"
+                  : "flex flex-wrap items-baseline justify-between gap-x-4"
+              }
             >
               <span>
                 {invoiceRateLabel(rate)}
@@ -348,23 +408,27 @@ export function InvoiceTotalsSummary({
                 {formatYenDisplay(pricesIncludeTax ? rate.amountInclusive : rate.amountExclusive)}{" "}
                 円
                 {rate.taxable ? (
-                  <span className="ml-3 text-muted">
+                  <span className={`${compact ? "ml-1" : "ml-3"} text-muted`}>
                     消費税 {formatYenDisplay(rate.taxAmount)} 円
                   </span>
                 ) : null}
               </span>
             </div>
           ))}
-          <div className="flex items-baseline justify-between gap-4 border-t border-border pt-2">
-            <span className="font-bold">合計</span>
-            <span className="num text-[20px] font-extrabold">
-              {formatYenDisplay(totals.total)} 円
-            </span>
-          </div>
+          {!compact ? (
+            <div className="flex items-baseline justify-between gap-4 border-t border-border pt-2">
+              <span className="font-bold">合計</span>
+              <span className="num text-[20px] font-extrabold">
+                {formatYenDisplay(totals.total)} 円
+              </span>
+            </div>
+          ) : null}
         </>
       )}
       {incomplete ? (
-        <p className="text-[12px] text-muted">数量か単価のない行は集計に入っていません</p>
+        <p className={`text-muted ${compact ? "text-[11px]" : "text-[12px]"}`}>
+          数量か単価のない行は集計に入っていません
+        </p>
       ) : null}
     </section>
   );
