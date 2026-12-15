@@ -7,6 +7,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { formatAmountDisplay, formatDate, formatYenDisplay } from "@/lib/format";
+import { BudgetPage } from "../_components/budget-page";
 import { CashPlanPage } from "../_components/cash-plan-page";
 import { CashflowViewTabs } from "../_components/cashflow-view-tabs";
 import { ForecastChart } from "../_components/forecast-chart";
@@ -66,6 +67,10 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
   const params = parseReportParams(await searchParams, source);
   const period = resolvePeriodOrNull(source, params.query, today);
   if (!period) return <NoFiscalYear />;
+  if (params.budget)
+    return (
+      <BudgetPage prisma={prisma} source={source} period={period} monthly={params.budgetMonthly} />
+    );
   if (params.cashPlan)
     return (
       <CashPlanPage

@@ -362,6 +362,7 @@ export async function lockAvailableEvidence(
         where: { id: documentId },
         select: {
           status: true,
+          splitChildren: { select: { id: true }, take: 1 },
           evidenceDisposition: true,
           expenseDecision: true,
           relatedEvidenceId: true,
@@ -394,6 +395,11 @@ export async function lockAvailableEvidence(
     : null;
   if (!evidence || evidence.status === "voided") {
     throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
+  }
+  if (evidence.splitChildren.length) {
+    throw new SettingsError("元の証憑を分けたため、分けた証憑から記録してください", {
+      field: "documentId",
+    });
   }
   const problem =
     (expense ? expenseEvidenceProblem(evidence) : null) ??

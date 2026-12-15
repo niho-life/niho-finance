@@ -142,6 +142,35 @@ describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () =>
       ).toBe(1);
     }));
 
+  it("excludes a read split original from matching and duplicate checks for its child", () =>
+    fixture(async (tx) => {
+      const parent = await document(tx, { email: false });
+      const reading = { ...receipt, documentNumber: "SPLIT-001" };
+      await record(tx, parent, reading);
+      const child = await document(tx, { email: false });
+      await tx.document.update({ where: { id: child }, data: { splitParentId: parent } });
+      await record(tx, child, reading);
+      expect(await tx.document.findUniqueOrThrow({ where: { id: child } })).toMatchObject({
+        relatedEvidenceId: null,
+        evidenceDisposition: null,
+      });
+      await expect(lockAvailableEvidence(tx, child)).resolves.toBeUndefined();
+      expect(
+        await findReadingDuplicates(tx, {
+          documentId: child,
+          txnDate: "2026-12-10",
+          amount: 1100n,
+          registrationNumber: null,
+          issuerName: receipt.issuerName,
+        }),
+      ).toEqual([]);
+      const another = await document(tx, { email: false });
+      await record(tx, another, reading);
+      expect(await tx.document.findUniqueOrThrow({ where: { id: another } })).toMatchObject({
+        relatedEvidenceId: child,
+      });
+    }));
+
   it("checks a stored reading amount even before the PDF fields are saved", () =>
     fixture(async (tx) => {
       const pdf = await document(tx, { email: false });

@@ -96,6 +96,10 @@ export {
   findImportBatchDocument,
   findLinkCandidates,
   getDocumentDetail,
+  getDocumentSplitContext,
+  dismissDocumentSplit,
+  registerDocumentSplit,
+  saveDocumentSplitSuggestion,
   getDocumentFile,
   getRecordsPolicy,
   linkDocument,
@@ -974,6 +978,8 @@ export {
   setCashPlanLineDeleted,
   type CashPlanLineInput,
 } from "./cash-plans";
+
+export { freezeBudget, loadFrozenBudget, previewBudget } from "./budgets";
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
 
 export {
@@ -1004,8 +1010,13 @@ export {
   expenseReportLines,
   getExpenseReport,
   listExpenseReports,
+  recentExpenseTransport,
   saveExpenseReport,
   transitionExpenseReport,
   type ExpenseReportActor,
   type ExpenseReportLine,
 } from "./expense-reports";
+
+export { type ExpenseTransport, transportAmount } from "./expense-transport";
+
+export { loadExpenseSettlement, type ExpenseSettlement } from "./expense-settlement";
