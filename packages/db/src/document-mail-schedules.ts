@@ -40,7 +40,7 @@ interface ScheduleInput {
   mail: z.output<typeof invoiceMailSchema>;
 }
 
-async function lockedDocument(tx: Tx, target: DocumentMailTarget) {
+async function lockedDocument(tx: Tx, target: DocumentMailTarget, allowPaid = false) {
   if ("invoiceId" in target) {
     const invoice = await lockInvoice(tx, target.invoiceId);
     return {
@@ -48,7 +48,7 @@ async function lockedDocument(tx: Tx, target: DocumentMailTarget) {
       kind: "invoice" as const,
       pdfDocumentId: invoice.pdfDocumentId,
       available:
-        invoice.status === "issued" &&
+        (invoice.status === "issued" || (allowPaid && invoice.status === "paid")) &&
         !invoice.sentAt &&
         invoice.mailAttemptStatus !== "processing" &&
         invoice.mailAttemptStatus !== "uncertain",
@@ -117,7 +117,7 @@ export async function scheduleDocumentMail(
   );
   return runInTransaction(db, async (tx) => {
     for (const { target, timestamp, review, mail } of ordered) {
-      const document = await lockedDocument(tx, target);
+      const document = await lockedDocument(tx, target, Boolean(review.scheduleId));
       if (!document.available || document.pdfDocumentId !== review.pdfDocumentId) {
         throw new SettingsError("書類の状態が変わりました。送付内容を確認し直してください");
       }

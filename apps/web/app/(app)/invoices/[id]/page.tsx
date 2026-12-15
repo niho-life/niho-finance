@@ -556,7 +556,9 @@ export default async function InvoiceDetailPage({
         </section>
       ) : null}
       <RelatedDocuments detail={detail} list={listQuery} />
-      {detail.status === "issued" && !detail.sentAt && (!unresolved || schedule) ? (
+      {(detail.status === "issued" || (detail.status === "paid" && schedule)) &&
+      !detail.sentAt &&
+      (!unresolved || schedule) ? (
         <ScheduleControls
           id={id}
           schedule={schedule}

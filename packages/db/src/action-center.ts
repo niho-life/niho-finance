@@ -486,7 +486,7 @@ export async function loadActionCenter(
       OR: [
         {
           invoice: {
-            status: "issued",
+            status: { in: ["issued", "paid"] },
             sentAt: null,
             mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
           },
@@ -512,6 +512,12 @@ export async function loadActionCenter(
   for (const failure of sendFailures) {
     const document = failure.invoice ?? failure.receipt;
     if (!document || seen.has(document.id)) continue;
+    const latest = await db.documentMailSchedule.findFirst({
+      where: failure.invoice ? { invoiceId: document.id } : { receiptId: document.id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true },
+    });
+    if (latest?.id !== failure.id) continue;
     seen.add(document.id);
     items.push({
       key: `document-send:${failure.id}`,
