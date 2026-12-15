@@ -103,6 +103,7 @@ function PendingChips({
   row,
   draft,
   lookups,
+  showSegments,
   thisYear,
   error,
   handlers,
@@ -110,6 +111,7 @@ function PendingChips({
   row: ClientStatementRow;
   draft: RowDraft;
   lookups: Lookups;
+  showSegments: boolean;
   thisYear: number;
   error: ActionError | null;
   handlers: RowHandlers;
@@ -178,16 +180,19 @@ function PendingChips({
         invalid={invalid("partner")}
         onClick={() => handlers.onChip(row, "partner")}
       />,
-      <Chip
-        key="segment"
-        name="セグメント"
-        value={lookups.segments.get(draft.segmentId) ?? null}
-        emptyLabel="セグメントを選ぶ"
-        tone={toneOf(sources?.segment, draft.edited, same("segmentId"))}
-        invalid={invalid("segment")}
-        onClick={() => handlers.onChip(row, "segment")}
-      />,
     );
+    if (showSegments)
+      chips.push(
+        <Chip
+          key="segment"
+          name="セグメント"
+          value={lookups.segments.get(draft.segmentId) ?? null}
+          emptyLabel="セグメントを選ぶ"
+          tone={toneOf(sources?.segment, draft.edited, same("segmentId"))}
+          invalid={invalid("segment")}
+          onClick={() => handlers.onChip(row, "segment")}
+        />,
+      );
   }
   if (amountOf(row) < 0n && !row.hasDocument) {
     chips.push(<NoDocumentChip key="document" row={row} handlers={handlers} />);
@@ -349,6 +354,7 @@ export function StatementRowView({
   row,
   draft,
   lookups,
+  showSegments,
   thisYear,
   current,
   selected,
@@ -360,6 +366,7 @@ export function StatementRowView({
   /** `null` for settled rows. */
   draft: RowDraft | null;
   lookups: Lookups;
+  showSegments: boolean;
   thisYear: number;
   /** The row that takes Tab (roving tabindex). */
   current: boolean;
@@ -451,6 +458,7 @@ export function StatementRowView({
                   row={row}
                   draft={draft}
                   lookups={lookups}
+                  showSegments={showSegments}
                   thisYear={thisYear}
                   error={error}
                   handlers={handlers}

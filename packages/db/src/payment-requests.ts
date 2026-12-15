@@ -2,6 +2,7 @@ import { defaultPayableDueDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
+import { newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
@@ -274,14 +275,19 @@ export async function savePaymentRequest(
       where: { id: actor.id },
       select: { defaultSegmentId: true },
     });
-    const segment = await tx.segment.findFirst({
-      where: {
-        isActive: true,
-        ...(claimant.defaultSegmentId ? { id: claimant.defaultSegmentId } : { code: "corporate" }),
-      },
-      select: { id: true },
-    });
-    const segmentId = segment?.id;
+    const commonSegment = await newEntrySegmentOverride(tx);
+    const segment = commonSegment
+      ? null
+      : await tx.segment.findFirst({
+          where: {
+            isActive: true,
+            ...(claimant.defaultSegmentId
+              ? { id: claimant.defaultSegmentId }
+              : { code: "corporate" }),
+          },
+          select: { id: true },
+        });
+    const segmentId = commonSegment ?? segment?.id;
     if (submit && !segmentId) throw new SettingsError("有効なセグメントを選んでください");
     if (submit) await lockSettings(tx, "users");
     const approval = submit ? await resolveRequestApproval(tx, actor.id) : null;

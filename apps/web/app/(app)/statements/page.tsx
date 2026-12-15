@@ -91,6 +91,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
           taxCategories: options.taxCategories,
           partners: options.partners,
           segments: options.segments,
+          showSegments: options.showSegments,
           wallets: options.wallets,
           fiscalYears: options.fiscalYears,
         }}

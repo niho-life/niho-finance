@@ -660,29 +660,31 @@ export function VoucherForm({
                     ×
                   </button>
                 </div>
-                <div style={{ gridArea: "segment" }} className="flex min-w-0 flex-col gap-1">
-                  {label("セグメント", `${at}-segment`)}
-                  <select
-                    id={`${at}-segment`}
-                    className="control"
-                    value={line.segmentId}
-                    aria-invalid={lineError("segmentId") ? true : undefined}
-                    onChange={(event) =>
-                      changeLine(line.key, {
-                        segmentId: event.currentTarget.value,
-                        edited: { ...line.edited, segmentId: true },
-                      })
-                    }
-                  >
-                    <option value="">セグメントなし</option>
-                    {options.segments.map((segment) => (
-                      <option key={segment.id} value={segment.id}>
-                        {segment.isActive ? segment.name : `${segment.name}（無効）`}
-                      </option>
-                    ))}
-                  </select>
-                  {errorText("segmentId")}
-                </div>
+                {options.showSegments ? (
+                  <div style={{ gridArea: "segment" }} className="flex min-w-0 flex-col gap-1">
+                    {label("セグメント", `${at}-segment`)}
+                    <select
+                      id={`${at}-segment`}
+                      className="control"
+                      value={line.segmentId}
+                      aria-invalid={lineError("segmentId") ? true : undefined}
+                      onChange={(event) =>
+                        changeLine(line.key, {
+                          segmentId: event.currentTarget.value,
+                          edited: { ...line.edited, segmentId: true },
+                        })
+                      }
+                    >
+                      <option value="">セグメントなし</option>
+                      {options.segments.map((segment) => (
+                        <option key={segment.id} value={segment.id}>
+                          {segment.isActive ? segment.name : `${segment.name}（無効）`}
+                        </option>
+                      ))}
+                    </select>
+                    {errorText("segmentId")}
+                  </div>
+                ) : null}
                 <div style={{ gridArea: "partner" }} className="flex min-w-0 flex-col gap-1">
                   {label("取引先", `${at}-partner`)}
                   <select

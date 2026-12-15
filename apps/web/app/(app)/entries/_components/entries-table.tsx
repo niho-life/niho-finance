@@ -48,11 +48,13 @@ export function statusLabels(row: JournalEntryListRow): string[] {
  */
 export function EntriesTable({
   rows,
+  showSegments,
   listQuery,
   bulkOptions,
   commentCounts,
 }: {
   rows: readonly JournalEntryListRow[];
+  showSegments: boolean;
   /** The list's query, carried to the detail so that 戻る keeps the filters. */
   listQuery: string;
   bulkOptions: BulkOptions | null;
@@ -67,9 +69,11 @@ export function EntriesTable({
     ids.length === 1
       ? eligible.find((row) => row.id === ids[0] && canCopyEntry(row.kind))?.id
       : undefined;
-  const columns = bulkOptions
-    ? { columns: `24px ${COLUMNS.columns}`, mobileColumns: `24px ${COLUMNS.mobileColumns}` }
-    : COLUMNS;
+  const grid = showSegments ? COLUMNS.columns : COLUMNS.columns.replace(" minmax(72px,0.6fr)", "");
+  const columns = {
+    columns: bulkOptions ? `24px ${grid}` : grid,
+    mobileColumns: bulkOptions ? `24px ${COLUMNS.mobileColumns}` : COLUMNS.mobileColumns,
+  };
 
   function toggleAll(checked: boolean) {
     setSelected(checked ? eligible.map((row) => row.id) : []);
@@ -128,7 +132,7 @@ export function EntriesTable({
           }}
         />
       ) : null}
-      <Table label="仕訳帳" minWidth={880}>
+      <Table label="仕訳帳" minWidth={showSegments ? 880 : 800}>
         <TableHead {...columns}>
           {bulkOptions ? <Th>{selectAll()}</Th> : null}
           <Th>日付</Th>
@@ -137,7 +141,7 @@ export function EntriesTable({
           <Th>借方</Th>
           <Th>貸方</Th>
           <Th align="right">金額（円）</Th>
-          <Th>セグメント</Th>
+          {showSegments ? <Th>セグメント</Th> : null}
           <Th>状態</Th>
         </TableHead>
         {rows.map((row) => {
@@ -219,9 +223,11 @@ export function EntriesTable({
               <Td align="right" className="font-bold">
                 {formatYenDisplay(row.amount)}
               </Td>
-              <Td sm="hide" className="truncate text-[13px]">
-                {row.segment ? `${row.segment.name}${row.segment.others ? " ほか" : ""}` : "—"}
-              </Td>
+              {showSegments ? (
+                <Td sm="hide" className="truncate text-[13px]">
+                  {row.segment ? `${row.segment.name}${row.segment.others ? " ほか" : ""}` : "—"}
+                </Td>
+              ) : null}
               <Td sm="hide" className="text-[11px] text-muted">
                 {bulkOptions && row.bulkBlockedReason ? (
                   <span id={`entry-desktop-blocked-${row.id}`}>{row.bulkBlockedReason}</span>

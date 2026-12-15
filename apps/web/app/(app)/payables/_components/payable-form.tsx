@@ -488,21 +488,27 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
               ))}
             </Select>
           </FormField>
-          <FormField label="セグメント" htmlFor={field("segment")} error={fieldError("segmentId")}>
-            <Select
-              id={field("segment")}
-              value={draft.segmentId}
-              aria-invalid={invalid("segmentId")}
-              onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
+          {model.segments.length ? (
+            <FormField
+              label="セグメント"
+              htmlFor={field("segment")}
+              error={fieldError("segmentId")}
             >
-              <option value="">選んでください</option>
-              {model.segments.map((segment) => (
-                <option key={segment.id} value={segment.id}>
-                  {segment.name}
-                </option>
-              ))}
-            </Select>
-          </FormField>
+              <Select
+                id={field("segment")}
+                value={draft.segmentId}
+                aria-invalid={invalid("segmentId")}
+                onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
+              >
+                <option value="">選んでください</option>
+                {model.segments.map((segment) => (
+                  <option key={segment.id} value={segment.id}>
+                    {segment.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : null}
           <FormField label="支払元の予定" htmlFor={field("wallet")} error={fieldError("walletId")}>
             <Select
               id={field("wallet")}

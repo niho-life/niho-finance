@@ -1,5 +1,6 @@
 import {
   getCompany,
+  getCompanyFeatures,
   countNotificationFailures,
   getPrismaClient,
   getSetupProgress,
@@ -21,6 +22,8 @@ export async function db(): Promise<PrismaClient> {
   await connection();
   return getPrismaClient();
 }
+
+export const loadCompanyFeatures = cache(async () => getCompanyFeatures(await db()));
 
 export const loadSetupProgress = cache(async () => getSetupProgress(await db()));
 

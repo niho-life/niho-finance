@@ -1163,3 +1163,4 @@ export {
   setDocumentApprovalTypes,
   submitDocumentIssueRequest,
 } from "./document-issue-approvals";
+export { getCompanyFeatures, savePreapprovalEnabled } from "./company-features";
