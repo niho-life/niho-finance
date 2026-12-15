@@ -164,12 +164,14 @@ function PlanSheet({
                     defaultValue={current?.growthYen.toString() ?? ""}
                   />
                 </Field>
-                <Field label="毎月の増減率（万分率）">
+                <Field label="毎月の増減率（%）">
                   <Input
-                    name="growthBps"
+                    name="growthPercent"
                     type="number"
-                    step="1"
-                    defaultValue={current?.growthBps ?? ""}
+                    min="-100"
+                    max="100"
+                    step="0.01"
+                    defaultValue={current ? current.growthBps / 100 : ""}
                   />
                 </Field>
               </>

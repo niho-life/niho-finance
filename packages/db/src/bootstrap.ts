@@ -11,6 +11,7 @@ import {
 } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
 import { toDbDate } from "./dates";
+import type { Prisma } from "./prisma";
 import { bootstrapExpenseItems } from "./expense-items";
 import { newId } from "./ids";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
@@ -71,6 +72,16 @@ async function bootstrapInTransaction(tx: Tx, options: BootstrapOptions): Promis
       segment.id,
     ]),
   );
+  const standardPlanningRoles: Partial<
+    Record<string, NonNullable<Prisma.AccountCreateManyInput["planningRole"]>>
+  > = {
+    "4090": "sales",
+    "5110": "contract",
+    "5200": "officer_pay",
+    "5210": "salary",
+    "5220": "employer_insurance",
+    "5490": "other_expense",
+  };
   const accounts = await tx.account.createMany({
     data: CHART_TEMPLATE.map((account) => ({
       id: newId(),
@@ -83,6 +94,7 @@ async function bootstrapInTransaction(tx: Tx, options: BootstrapOptions): Promis
         ? (segmentIds.get(account.defaultSegmentCode) ?? null)
         : null,
       isCashLike: account.isCashLike,
+      planningRole: standardPlanningRoles[account.code] ?? null,
       sortOrder: Number(account.code),
       note: account.note ?? null,
     })),

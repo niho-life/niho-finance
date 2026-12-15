@@ -1,5 +1,6 @@
 "use client";
 
+import { PLANNING_ROLE_LABELS } from "@niho-finance/reports";
 import type { AccountSettings, SelectOption, SubAccountSettings } from "@niho-finance/db";
 import {
   ACCOUNT_GROUP_LABELS,
@@ -310,6 +311,23 @@ function AccountSheet({
               onCommit={(value) => commit("cashflowCategory", value)}
             />
           </SheetField>
+          {account.kind === "revenue" || account.kind === "expense" ? (
+            <SheetField label="計画での用途">
+              <SelectCell
+                label="計画での用途"
+                value={account.planningRole ?? ""}
+                options={[
+                  { value: "", label: "指定なし" },
+                  ...Object.entries(PLANNING_ROLE_LABELS)
+                    .filter(([value]) =>
+                      account.kind === "revenue" ? value === "sales" : value !== "sales",
+                    )
+                    .map(([value, label]) => ({ value, label })),
+                ]}
+                onCommit={(value) => commit("planningRole", value)}
+              />
+            </SheetField>
+          ) : null}
         </details>
         <SheetField label="既定の税区分">
           <SelectCell

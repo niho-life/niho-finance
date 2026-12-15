@@ -79,6 +79,7 @@ import {
   type SimplifiedTaxClass,
 } from "@niho-finance/reports";
 import { z } from "zod";
+import { PLANNING_ROLE_LABELS } from "@niho-finance/reports";
 
 type Conversion<T> = { ok: true; value: T } | { ok: false; message: string };
 
@@ -414,6 +415,12 @@ export const accountUpdateSchema = z.object({
   isCashLike: booleanField("現預金").optional(),
   cashflowCategory: z
     .union([enumField("資金繰りの区分", CASHFLOW_CATEGORIES), z.literal(""), z.null()])
+    .optional(),
+  planningRole: z
+    .preprocess(
+      (value) => (value === "" ? null : value),
+      z.enum(Object.keys(PLANNING_ROLE_LABELS) as (keyof typeof PLANNING_ROLE_LABELS)[]).nullable(),
+    )
     .optional(),
   /** 勘定科目コードの上書き (17-financial-statements §6.4). Empty = back to the standard code. */
   eTaxCode: optionalText("勘定科目コード", 30).optional(),
@@ -2810,7 +2817,11 @@ const recurringFields = {
 
 /** A 振替 takes its account from the other wallet; anything else needs 科目. */
 export const recurringItemCreateSchema = z
-  .object({ ...recurringFields, accountId: optionalIdField("科目") })
+  .object({
+    ...recurringFields,
+    accountId: optionalIdField("科目"),
+    paidByPayroll: booleanField("給与で払う").optional(),
+  })
   .superRefine((value, ctx) => {
     if (value.transferWalletId === null && value.accountId === null) {
       ctx.addIssue({ code: "custom", path: ["accountId"], message: "科目を選んでください" });
@@ -2836,6 +2847,7 @@ export const recurringItemUpdateSchema = z.object({
   segmentId: recurringFields.segmentId.optional(),
   taxCategoryCode: recurringFields.taxCategoryCode.optional(),
   note: recurringFields.note.optional(),
+  paidByPayroll: booleanField("給与で払う").optional(),
   isActive: booleanField("状態").optional(),
 });
 export type RecurringItemUpdateInput = z.input<typeof recurringItemUpdateSchema>;

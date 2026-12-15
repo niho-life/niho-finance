@@ -5,6 +5,7 @@ import {
   tagFilterLabel,
 } from "@niho-finance/reports";
 import Link from "next/link";
+import { InfoButton } from "@/components/ui/info-button";
 import { FormField, Select } from "@/components/ui/form";
 import { formatAmountDisplay, withDisplayMinus } from "@/lib/format";
 import {
@@ -191,7 +192,15 @@ export async function FinancialStatementPage({
             ))}
           </Select>
         </FormField>
-        <FormField label="表示単位" htmlFor="statement-unit">
+        <FormField
+          label="表示単位"
+          htmlFor="statement-unit"
+          info={
+            <InfoButton label="千円単位">
+              各行と合計はそれぞれ千円未満を切り捨てるため、行を足した額が合計と異なることがあります。
+            </InfoButton>
+          }
+        >
           <Select id="statement-unit" name="unit" defaultValue={params.statementUnit}>
             <option value="yen">円</option>
             <option value="thousand">千円（端数切捨て）</option>

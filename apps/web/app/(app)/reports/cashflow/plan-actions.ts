@@ -30,6 +30,13 @@ export async function saveCashPlanLineAction(
       const entry = data.get(name);
       return typeof entry === "string" ? entry.trim() : "";
     };
+    const percent = value("growthPercent");
+    const rate = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(percent || "0");
+    if (!rate)
+      return { ok: false, error: "増減率は小数点以下2桁まで入力してください", fieldErrors: {} };
+    const [, sign, whole, fraction] = rate;
+    const growthBps =
+      (sign === "-" ? -1 : 1) * (Number(whole) * 100 + Number((fraction ?? "").padEnd(2, "0")));
     await saveCashPlanLine(
       getPrismaClient(),
       id,
@@ -41,7 +48,7 @@ export async function saveCashPlanLineAction(
         startMonth: value("startMonth"),
         endMonth: value("endMonth") || null,
         growthYen: value("growthYen") || "0",
-        growthBps: Number(value("growthBps") || "0"),
+        growthBps,
         timing: value("timing") === "" ? null : Number(value("timing")),
         accountId: value("accountId") || null,
         partnerId: value("partnerId") || null,
@@ -79,7 +86,7 @@ export async function previewCashPlanImportAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   try {
-    return { ok: true, data: await previewCashPlanImport(getPrismaClient(), text) };
+    return { ok: true, data: await previewCashPlanImport(getPrismaClient(), text, await actor()) };
   } catch (error) {
     return toActionError(error);
   }

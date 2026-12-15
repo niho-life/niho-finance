@@ -314,6 +314,7 @@ describe.skipIf(!hasTestDatabase)("recurring items", () => {
         walletId: bank.id,
         accountId: refs.account("5300"),
         isActive: false,
+        paidByPayroll: false,
       });
       expect(inputs.receivables).not.toBeNull();
       // 未払の請求 (25-payables): connected; payables.db.test.ts checks what it holds.

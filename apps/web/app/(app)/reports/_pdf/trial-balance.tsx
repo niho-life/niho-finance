@@ -100,9 +100,6 @@ export function TrialBalancePdf({
             </Text>
           ))}
       <Text style={pdfStyles.heading}>貸借対照表（{slashDate(period.to)} 時点）</Text>
-      {view.report.incomeStatement.filteredBySegment ? (
-        <Text style={pdfStyles.note}>貸借対照表は全社の数字です。</Text>
-      ) : null}
       <PdfTable>
         <Header />
         {view.balanceSheet.map((line) => (

@@ -1052,6 +1052,7 @@ export {
   importCashPlanLines,
   loadCashPlan,
   previewCashPlanImport,
+  captureCashPlanMonthStart,
   saveCashPlanLine,
   setCashPlanLineDeleted,
   type CashPlanLineInput,

@@ -17,11 +17,10 @@ import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { AutoSubmitSelect } from "../_components/auto-submit-select";
 import { NoFiscalYear } from "../_components/empty";
 import { FilterChips } from "../_components/filter-chips";
-import { Note, SectionHeading } from "../_components/notices";
+import { SectionHeading } from "../_components/notices";
 import { ReportsFrame } from "../_components/reports-frame";
 import { WideHead, WideRow, WideTable } from "../_components/wide-table";
 import { ADJUSTMENT_LABELS } from "../_lib/financial-statement-view";
-import { segmentName } from "../_lib/format";
 import { entryHref } from "../_lib/links";
 import {
   loadReports,
@@ -214,7 +213,6 @@ export default async function LedgerPage({ searchParams }: PageProps<"/reports/l
         adjustments: params.adjustments ?? undefined,
       })
     : null;
-  const segment = period.segmentId ? segmentName(source.segments, period.segmentId) : null;
   // 集計's filters (§15.3) stay on every link of the tab until their chip's × removes them.
   const filters = { partner: params.partner, tag: params.tag, adjustments: params.adjustments };
   const kept = { account: params.account, sub: params.sub, ...filters };
@@ -297,12 +295,6 @@ export default async function LedgerPage({ searchParams }: PageProps<"/reports/l
             {report.account.code} {report.account.name}
             {report.subAccount ? ` / ${report.subAccount.name}` : ""}
           </SectionHeading>
-          {segment ? <Note>{segment} の行だけを足しています（繰越も同じ）。</Note> : null}
-          {chips.length > 0 ? (
-            <Note>
-              絞り込みに当たる行だけを足しています（繰越も同じ）。取引先は集計と同じ決め方です。
-            </Note>
-          ) : null}
           {report.empty ? (
             <EmptyState title="この期間にこの科目の仕訳はありません" />
           ) : (

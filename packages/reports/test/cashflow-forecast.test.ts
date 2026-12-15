@@ -328,6 +328,31 @@ describe("buildCashflowForecast", () => {
     expect(forecast.notes.some((note) => note.kind === "recurringAlreadyBooked")).toBe(false);
   });
 
+  it("omits a payroll-managed occurrence even when the booked payment falls on another day", () => {
+    const payroll = cfEntry("cf-payroll", 11, "2026-12-24", "確定給与", [
+      ["debit", "5200", 300_000n],
+      ["credit", "1100", 300_000n, "bank"],
+    ]);
+    const marked = CF_RECURRING.map((item) =>
+      item.accountId === "acc:5200" ? { ...item, paidByPayroll: true } : item,
+    );
+    const result = forecastOf(
+      { ...CF_INPUTS, recurring: marked },
+      {
+        ...CF_BOOK,
+        entries: [...CF_BOOK.entries, payroll],
+      },
+    );
+    expect(
+      result.events.some((event) => event.kind === "recurring" && event.accountId === "acc:5200"),
+    ).toBe(false);
+    expect(result.events.filter((event) => event.entryId === payroll.id)).toHaveLength(1);
+    expect(result.notes).toContainEqual({
+      kind: "recurringCoveredByPayroll",
+      names: marked.filter((item) => item.paidByPayroll).map((item) => item.name),
+    });
+  });
+
   it("notes inputs that are not connected and the lack of recurring items", () => {
     const bare = forecastOf({ recurring: [], deadlines: null, receivables: null, payables: null });
     expect(bare.notes).toEqual([

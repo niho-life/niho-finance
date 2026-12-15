@@ -11,6 +11,7 @@ import {
   compareSegments,
   indexSource,
   withoutClosingOf,
+  isPersonnelRole,
   type ReportAccount,
   type ReportSegment,
   type ReportSource,
@@ -148,7 +149,7 @@ export function buildSegmentReport(
   const revenue = sum(revenueRows);
   const expenses = sum(expenseRows);
   const personnelCosts = sum(
-    expenseRows.filter(({ account }) => ["5200", "5210", "5220"].includes(account.code)),
+    expenseRows.filter(({ account }) => isPersonnelRole(account.planningRole)),
   );
   const internal = sum(internalRows);
   const profit = revenue.map((value, i) => value - (expenses[i] ?? 0n) - (internal[i] ?? 0n));
