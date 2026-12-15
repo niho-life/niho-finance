@@ -52,5 +52,14 @@ describe.skipIf(!hasTestDatabase)("notification outbox", () => {
     expect(
       await db.auditLog.count({ where: { entity: "notification", action: "notification.sent" } }),
     ).toBe(1);
+    expect(
+      await db.auditLog.findFirst({
+        where: { entity: "notification", action: "notification.skipped" },
+      }),
+    ).toMatchObject({
+      actor: "system",
+      after: { recipientId: disabled.id, count: 1 },
+      reason: "利用者が無効",
+    });
   });
 });

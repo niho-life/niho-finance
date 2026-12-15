@@ -23,7 +23,7 @@ function smrText(amount: Money | null): string {
 
 /** 給与明細 (22-payroll §6.5) as text: the same lines on the printable page and in the PDF. */
 export function payslipData(payslip: Payslip): PayslipData {
-  const { deductions, reference } = payslip;
+  const { breakdown, deductions, reference } = payslip;
   const { incomeTax: taxAdjustment, socialInsurance: socialAdjustment } = deductions.adjustments;
   const adjustmentParts = [
     taxAdjustment !== 0n ? `所得税 ${signed(taxAdjustment)}` : null,
@@ -39,10 +39,24 @@ export function payslipData(payslip: Payslip): PayslipData {
     paymentDate: displayDate(payslip.paymentDate),
     employeeName: payslip.employee.name,
     kindLabel: WORKER_KIND_LABELS[payslip.employee.kind],
-    pay: [
-      { label: "課税支給", amount: formatYen(payslip.pay.taxablePay) },
-      { label: "通勤手当", amount: formatYen(payslip.pay.commuteAllowance) },
-    ],
+    pay: breakdown
+      ? [
+          {
+            label: payslip.employee.kind === "officer" ? "役員報酬" : "基本給",
+            amount: formatYen(breakdown.basePay),
+          },
+          { label: "通勤手当", amount: formatYen(breakdown.commutePay) },
+          ...breakdown.allowances
+            .filter(({ amount, kind, taxable }) => amount !== 0n && (kind === "payment" || taxable))
+            .map(({ name, amount, kind }) => ({
+              label: name,
+              amount: formatYen(kind === "deduction" ? -amount : amount),
+            })),
+        ]
+      : [
+          { label: "課税支給", amount: formatYen(payslip.pay.taxablePay) },
+          { label: "通勤手当", amount: formatYen(payslip.pay.commuteAllowance) },
+        ],
     grossPay: formatYen(payslip.pay.grossPay),
     deductions: [
       { label: "健康保険（介護・支援金を含む）", amount: formatYen(deductions.health) },
@@ -62,6 +76,12 @@ export function payslipData(payslip: Payslip): PayslipData {
       { label: "雇用保険", amount: formatYen(deductions.employmentInsurance) },
       { label: "所得税", amount: formatYen(deductions.incomeTax) },
       { label: "住民税", amount: formatYen(deductions.residentTax) },
+      ...(breakdown?.allowances
+        .filter(({ amount, kind, taxable }) => amount !== 0n && kind === "deduction" && !taxable)
+        .map(({ name, amount }) => ({
+          label: name,
+          amount: formatYen(amount),
+        })) ?? []),
       {
         label: "調整",
         amount: formatYen(taxAdjustment + socialAdjustment),

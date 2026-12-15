@@ -339,6 +339,7 @@ describe.skipIf(!hasTestDatabase)("法定調書・退職 (§12)", () => {
           tx,
           person({
             name: "法定 一郎",
+            hiredOn: "2026-04-15",
             kind: "officer",
             birthDate: "1985-05-05",
             basePay: 300_000n,
@@ -351,10 +352,22 @@ describe.skipIf(!hasTestDatabase)("法定調書・退職 (§12)", () => {
         )
       ).employee;
       const employee = (
-        await createEmployee(tx, person({ name: "法定 二子", dependents: 1 }), {
-          actor,
-          today: TODAY,
-        })
+        await createEmployee(
+          tx,
+          person({
+            name: "法定 二子",
+            dependents: 1,
+            hiredOn: "2026-05-01",
+            socialInsured: false,
+            insuredFrom: null,
+            healthSmr: null,
+            pensionSmr: null,
+          }),
+          {
+            actor,
+            today: TODAY,
+          },
+        )
       ).employee;
       const smallLeaver = (
         await createEmployee(
@@ -519,10 +532,14 @@ describe.skipIf(!hasTestDatabase)("法定調書・退職 (§12)", () => {
         totalDeductions: record.result.deductions.total,
         basicDeduction: record.result.deductions.basic,
         recipient: { furigana: "ﾎｳﾃｲ ｲﾁﾛｳ", recipientNo: "A-001", municipalityCode: "149998" },
-        employmentChange: { kind: "joined", date: "2026-12-01" },
+        employmentChange: { kind: "joined", date: "2026-04-15" },
       });
       expect(officerSlip.missing).toEqual([]);
       expect(byId.get(employee.id)?.state).toBe("pending");
+      expect(byId.get(employee.id)?.slip.employmentChange).toEqual({
+        kind: "joined",
+        date: "2026-05-01",
+      });
 
       const small = byId.get(smallLeaver.id)!;
       expect(small.state).toBe("not_adjusted");

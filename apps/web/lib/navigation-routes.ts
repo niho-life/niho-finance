@@ -95,10 +95,10 @@ export function legacyNavigationTarget(url: URL): URL | null {
 
   if (path === "/reports/export") return null;
   if (path === "/reports" || path.startsWith("/reports/")) {
-    const report = path === "/reports" ? "trial-balance" : path.slice("/reports/".length);
+    const report = path === "/reports" ? "balance-sheet" : path.slice("/reports/".length);
     if (report.includes("/")) return null;
     const result = setTab(target(url, "/books"), "reports");
-    result.searchParams.set("report", report || "trial-balance");
+    result.searchParams.set("report", report || "balance-sheet");
     return result;
   }
 
@@ -170,9 +170,11 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
         result.pathname = "/documents";
         break;
       case "reports": {
-        const report = url.searchParams.get("report") ?? "trial-balance";
+        const report = url.searchParams.get("report") ?? "balance-sheet";
         const allowed = new Set([
           "trial-balance",
+          "balance-sheet",
+          "income-statement",
           "monthly",
           "segments",
           "breakdown",
@@ -181,7 +183,7 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
           "journal",
           "ledger",
         ]);
-        result.pathname = `/reports/${allowed.has(report) ? report : "trial-balance"}`;
+        result.pathname = `/reports/${allowed.has(report) ? report : "balance-sheet"}`;
         break;
       }
       default:
