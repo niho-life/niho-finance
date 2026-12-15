@@ -474,6 +474,7 @@ export {
   postPurchaseOrderPayable,
   type PaymentNoticeSource,
 } from "./supplier-documents";
+export { createConsolidatedInvoice } from "./invoice-consolidation";
 
 export {
   countDueRecurringOccurrences,

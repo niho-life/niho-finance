@@ -7,6 +7,7 @@ import {
   attachInvoicePdf,
   cancelInvoicePayment,
   createInvoiceDraft,
+  createConsolidatedInvoice,
   createPartner,
   createPaymentNoticeDraft,
   postPurchaseOrderPayable,
@@ -2203,6 +2204,60 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     await voidInvoice(prisma, notice.id, { reason: "架空の書類を訂正" }, options);
     await voidInvoice(prisma, order.id, { reason: "架空の書類を訂正" }, options);
     expect(await prisma.journalEntry.count()).toBe(entryCount + 2);
+  });
+
+  it("consolidates unbilled deliveries and releases them after discard or void", async () => {
+    const choices = await Promise.all(
+      [1, 2, 3].map((index) =>
+        issued({
+          docType: "delivery",
+          issueDate: "2051-10-11",
+          title: `合算の納品 ${index}`,
+          lines: [fixtureLine(0, { unitPrice: "20000" })],
+        }),
+      ),
+    );
+    const ids = choices.map(({ id }) => id);
+    const expected = choices.reduce((total, item) => total + item.total, 0n);
+    const when = { ...options, today: "2051-10-13" as const };
+    const initialEntries = await prisma.journalEntry.count();
+    const first = await createConsolidatedInvoice(prisma, ids, when);
+    expect(first.draft.total).toBe(expected);
+    expect(first.difference).toBe(0n);
+    const detail = await getInvoiceDetail(prisma, first.draft.id, when);
+    expect(detail?.consolidationSources.map(({ id }) => id)).toEqual(ids);
+    expect(detail?.lines).toHaveLength(6);
+    await expect(createConsolidatedInvoice(prisma, ids, when)).rejects.toThrow("請求書がある");
+    const query = { type: "delivery", q: "合算の納品", today: when.today, page: 1 } as const;
+    expect((await listSales(prisma, { ...query, queue: "billed" })).total).toBe(3);
+    expect(await prisma.journalEntry.count()).toBe(initialEntries);
+    await discardInvoiceDraft(prisma, first.draft.id, options);
+    expect((await listSales(prisma, { ...query, queue: "awaiting-invoice" })).total).toBe(3);
+    const otherPartner = await createPartner(
+      prisma,
+      { name: "同時に選べない架空の顧客", kind: "customer" },
+      options,
+    );
+    const different = await issued({
+      docType: "delivery",
+      partnerId: otherPartner.id,
+      issueDate: "2051-10-12",
+      title: "別の取引先",
+    });
+    await expect(createConsolidatedInvoice(prisma, [ids[0]!, different.id], when)).rejects.toThrow(
+      "同じ取引先",
+    );
+    const race = await Promise.allSettled([
+      createConsolidatedInvoice(prisma, ids, when),
+      createConsolidatedInvoice(prisma, [...ids].reverse(), when),
+    ]);
+    const made = race.filter((result) => result.status === "fulfilled");
+    expect(made).toHaveLength(1);
+    const consolidated = await issueInvoice(prisma, made[0]!.value.draft.id, options);
+    expect(consolidated.journalEntryId).not.toBeNull();
+    expect(await prisma.journalEntry.count()).toBe(initialEntries + 1);
+    await voidInvoice(prisma, consolidated.id, { reason: "架空の合算請求の取消" }, options);
+    expect((await listSales(prisma, { ...query, queue: "awaiting-invoice" })).total).toBe(3);
   });
 
   it("issues a reviewed draft once and rejects a stale review before posting", async () => {
