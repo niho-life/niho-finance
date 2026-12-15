@@ -38,7 +38,11 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
         </div>
       </header>
       {onboarding ? null : (
-        <SelfServiceNav payrollOnly={user.payrollOnly === true} issueRequests={issueRequests} />
+        <SelfServiceNav
+          payrollOnly={user.payrollOnly === true}
+          hasEmployee={Boolean(user.employeeId)}
+          issueRequests={issueRequests}
+        />
       )}
       <main className="min-w-0 px-4 pt-5 pb-[calc(72px+env(safe-area-inset-bottom))] md:rounded-b-card md:border-x md:border-b md:border-border md:px-5 md:pb-6">
         {children}

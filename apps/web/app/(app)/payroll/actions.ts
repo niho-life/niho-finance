@@ -35,7 +35,7 @@ import { z } from "zod";
 import { parseBoolean, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
-import { authorizeAction } from "@/lib/authz";
+import { authorize, authorizeAction } from "@/lib/authz";
 import { formatYenDisplay } from "@/lib/format";
 import { loadBonusPreview, type BonusPreviewView } from "./_lib/bonus-views";
 import { attemptPayroll } from "./_lib/errors";
@@ -108,13 +108,22 @@ export async function saveEmployeeAction(
   return write(
     async () => {
       const input = valuesSchema.parse(values);
-      return id === null
-        ? createEmployee(prisma(), input as EmployeeCreateInput, await by())
-        : updateEmployee(
-            prisma(),
-            { ...input, id: parseId(id) } as EmployeeUpdateInput,
-            await by(),
-          );
+      if (id !== null) {
+        return updateEmployee(
+          prisma(),
+          { ...input, id: parseId(id) } as EmployeeUpdateInput,
+          await by(),
+        );
+      }
+      const link =
+        input.linkedUserId !== undefined && input.linkedUserId !== ""
+          ? parseId(input.linkedUserId)
+          : null;
+      if (link) await authorize("owner");
+      return createEmployee(prisma(), input as EmployeeCreateInput, {
+        ...(await by()),
+        ...(link ? { linkedUserId: link } : {}),
+      });
     },
     ({ employee, warnings, leaveFilings }) => ({
       name: employee.name,

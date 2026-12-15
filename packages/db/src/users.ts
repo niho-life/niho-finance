@@ -5,12 +5,14 @@
  * transaction under the `users` advisory lock, keeps one active 管理者 at least and is in the audit
  * log (entity `user`). Rows are never deleted (無効にする) and an email never changes.
  */
+import { z } from "zod";
 import type { User } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
 import {
+  idField,
   normalizeUserEmail,
   userActiveSchema,
   userCreateSchema,
@@ -408,6 +410,46 @@ export async function updateUser(
       after: auditSnapshot(row),
     });
     return toRecord(row);
+  });
+}
+
+const employeeLinkInput = z.object({
+  id: idField("利用者"),
+  employeeId: idField("従業員台帳").nullable(),
+  expectedEmployeeId: idField("現在の従業員台帳").nullable(),
+  confirmed: z.boolean().optional(),
+});
+
+/** A payroll record remains attributable to its employee after the account is unlinked. */
+export function setUserEmployeeLink(db: Db, input: unknown, options: ActorOptions) {
+  const { id, employeeId, expectedEmployeeId, confirmed } = employeeLinkInput.parse(input);
+  return runInTransaction(db, async (tx) => {
+    // Match the lock order used by onboarding and employee creation.
+    await lockSettings(tx, "payroll");
+    await lockSettings(tx, "users");
+    const current = await requireUser(tx, id);
+    if (current.role !== "owner" && current.role !== "accountant") {
+      throw new SettingsError("管理者・経理の利用者を選んでください", { field: "employeeId" });
+    }
+    if (current.employeeId !== expectedEmployeeId) {
+      throw new SettingsError("紐づけが変わりました。画面を読み込み直してください", {
+        field: "employeeId",
+      });
+    }
+    if (employeeId === current.employeeId) return "saved" as const;
+    if (employeeId && (!current.isActive || current.employeeId)) {
+      throw new SettingsError("有効で未紐づけの利用者を選んでください", { field: "employeeId" });
+    }
+    if (current.employeeId && !employeeId && !confirmed) {
+      const match = { array_contains: [{ employeeId: current.employeeId }] };
+      const [monthly, bonus] = await Promise.all([
+        tx.payrollRun.findFirst({ where: { items: match }, select: { id: true } }),
+        tx.payrollBonusRun.findFirst({ where: { items: match }, select: { id: true } }),
+      ]);
+      if (monthly || bonus) return "needs_confirmation" as const;
+    }
+    await updateUser(tx, { id, employeeId }, options);
+    return "saved" as const;
   });
 }
 

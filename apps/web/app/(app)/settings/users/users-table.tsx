@@ -1,6 +1,7 @@
 "use client";
 
 import type { UserRole } from "@niho-finance/db";
+import { EmployeeLinkSheet, type EmployeeLinkChoice } from "./employee-link-sheet";
 import { useId, useState, useTransition } from "react";
 import { useFormSubmit, type Option } from "@/components/settings/inline";
 import { FormError } from "@/components/settings/row-parts";
@@ -339,6 +340,7 @@ function AddUserSheet({
 export function UsersTable({
   users,
   segments,
+  employees,
   defaultApprover,
   roleOptions,
   currentEmail,
@@ -346,6 +348,7 @@ export function UsersTable({
 }: {
   users: UserRowView[];
   segments: OrganizationChoice[];
+  employees: EmployeeLinkChoice[];
   defaultApprover: { id: string; name: string } | null;
   roleOptions: readonly RoleOption[];
   currentEmail: string;
@@ -357,10 +360,14 @@ export function UsersTable({
   const [notice, setNotice] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [linking, setLinking] = useState<string | null>(null);
   const active = users.filter((user) => user.isActive);
   const inactive = users.filter((user) => !user.isActive);
   const shown = showInactive ? [...active, ...inactive] : active;
   const selected = users.find((user) => user.id === editing);
+  const linkingUser = users.find((user) => user.id === linking);
+  const employeeById = new Map(employees.map((employee) => [employee.id, employee]));
+  const availableEmployees = employees.filter((employee) => employee.isActive && !employee.user);
   const managers = users.map((user) => ({
     id: user.id,
     name: displayName(user),
@@ -446,6 +453,12 @@ export function UsersTable({
         </TableHead>
         {shown.map((user) => {
           const options = optionsFor(user);
+          const employee = user.employeeId ? employeeById.get(user.employeeId) : null;
+          const employeeLabel = employee ? employee.name : "従業員でない";
+          const canLink =
+            canEdit &&
+            (user.role === "owner" || user.role === "accountant") &&
+            (user.isActive || Boolean(employee));
           return (
             <TableRow key={user.id} {...COLUMNS} muted={!user.isActive}>
               <Td>
@@ -460,9 +473,18 @@ export function UsersTable({
                   <span className="hidden break-all text-xs text-muted md:block">{user.email}</span>
                 ) : null}
                 <span className="block text-xs text-muted md:hidden">{userStatus(user)}</span>
-                {user.employeeId === null ? (
-                  <span className="block text-xs text-muted">従業員でない</span>
-                ) : null}
+                {canLink ? (
+                  <button
+                    type="button"
+                    onClick={() => setLinking(user.id)}
+                    aria-label={`${displayName(user)}の従業員台帳の紐づけ（${employeeLabel}）`}
+                    className="block max-w-full break-words text-left text-xs text-muted underline underline-offset-2"
+                  >
+                    {employeeLabel}
+                  </button>
+                ) : (
+                  <span className="block break-words text-xs text-muted">{employeeLabel}</span>
+                )}
               </Td>
               <Td>{roleOptions.find((option) => option.value === user.role)?.label}</Td>
               {ORGANIZATION_FIELDS.map(({ key, label }) => (
@@ -483,6 +505,16 @@ export function UsersTable({
           );
         })}
       </Table>
+      {linkingUser ? (
+        <EmployeeLinkSheet
+          key={linkingUser.id}
+          userId={linkingUser.id}
+          userName={displayName(linkingUser)}
+          employee={linkingUser.employeeId ? employeeById.get(linkingUser.employeeId) : undefined}
+          choices={availableEmployees}
+          close={() => setLinking(null)}
+        />
+      ) : null}
       {selected ? (
         <EditUserSheet
           key={selected.id}

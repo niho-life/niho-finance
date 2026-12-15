@@ -4,6 +4,7 @@ import {
   createUser,
   getPrismaClient,
   setUserActive,
+  setUserEmployeeLink,
   setDefaultExpenseApprover,
   updateUser,
   type UserCreateInput,
@@ -102,4 +103,14 @@ export async function setDefaultExpenseApproverAction(id: unknown): Promise<Acti
     async () => setDefaultExpenseApprover(prisma(), id === "" ? null : parseId(id), await actor()),
     () => null,
   );
+}
+
+export async function setUserEmployeeLinkAction(
+  input: unknown,
+): Promise<ActionResult<"saved" | "needs_confirmation">> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  const result = await attempt(async () => setUserEmployeeLink(prisma(), input, await by()));
+  if (result.ok && result.data === "saved") revalidatePath("/", "layout");
+  return result;
 }
