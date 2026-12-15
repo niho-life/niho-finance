@@ -35,7 +35,6 @@ export type ContractOperation =
 export async function writeContract(
   operation: ContractOperation,
   id: string,
-  _previous: ActionResult | null,
   form: FormData,
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");

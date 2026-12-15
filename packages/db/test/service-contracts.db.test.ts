@@ -60,6 +60,7 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
       endsOn: "2027-02-28",
       rate: "110000",
       feeKind: "creative" as const,
+      dueDay: 29,
     };
     await expect(createServiceContract(db, { ...input, dueMonths: 3 }, actor)).rejects.toThrow(
       "60 日以内",
@@ -69,7 +70,7 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
     expect(row.installments).toHaveLength(6);
     expect(row.installments[0]).toMatchObject({
       plannedOn: "2026-09-30",
-      dueOn: "2026-10-31",
+      dueOn: "2026-10-29",
       receivedOn: null,
     });
     expect(
@@ -154,7 +155,7 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
           db,
           documentId,
           { paidOn: "2026-10-01", walletId: bank.id, amount: "99790", walletTransactionId: "" },
-          { actor, today: "2026-10-01" },
+          { actor },
         );
       }
     }

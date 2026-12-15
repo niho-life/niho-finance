@@ -342,10 +342,14 @@ function Payments({
             <div
               key={item.id}
               role="row"
-              className="grid grid-cols-2 gap-x-2 gap-y-1 border-b border-border py-2 sm:grid-cols-6"
+              className="grid grid-cols-4 gap-x-2 gap-y-1 border-b border-border py-2 sm:grid-cols-6"
             >
-              <span role="cell">{item.plannedOn.slice(0, 7)}</span>
-              <span role="cell">{formatDate(item.dueOn)}</span>
+              <span role="cell" className="col-span-2 sm:col-span-1">
+                {item.plannedOn.slice(0, 7)}
+              </span>
+              <span role="cell" className="col-span-2 sm:col-span-1">
+                {formatDate(item.dueOn)}
+              </span>
               <span role="cell" className="num">
                 報酬 {yen(item.gross)}
               </span>

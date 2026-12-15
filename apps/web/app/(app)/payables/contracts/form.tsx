@@ -1,9 +1,18 @@
 "use client";
 
 import { servicePeriodEnd, parseCalendarDate } from "@niho-finance/ledger";
-import { useActionState, useId, useState, type ComponentProps, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  useState,
+  useTransition,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
+import { Checkbox, describedBy, FormField, Input, Select } from "@/components/ui/form";
+import type { ActionResult } from "@/lib/action-types";
 import { writeContract, type ContractOperation } from "./actions";
 
 export const feeLabels = {
@@ -35,6 +44,8 @@ export type Conditions = {
   feeKind?: string;
 };
 
+const DueDayError = createContext<string | undefined>(undefined);
+
 export function ContractForm({
   id = "",
   operation,
@@ -48,12 +59,21 @@ export function ContractForm({
   children: ReactNode;
   primary?: boolean;
 }) {
-  const [result, act, pending] = useActionState(writeContract.bind(null, operation, id), null);
+  const [result, setResult] = useState<ActionResult | null>(null);
+  const [pending, startTransition] = useTransition();
   const error = result?.ok === false ? result : null;
   return (
-    <form action={act} className="grid max-w-xl gap-3">
-      {children}
-      {error ? (
+    <form
+      className="grid max-w-xl gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending) return;
+        const values = new FormData(event.currentTarget);
+        startTransition(async () => setResult(await writeContract(operation, id, values)));
+      }}
+    >
+      <DueDayError.Provider value={error?.fieldErrors.dueDay}>{children}</DueDayError.Provider>
+      {error && !error.fieldErrors.dueDay ? (
         <p className="text-sm text-danger" role="alert">
           {error.error}
         </p>
@@ -79,9 +99,11 @@ export function ContractForm({
 
 export function TextField({ label, ...props }: ComponentProps<typeof Input> & { label: string }) {
   const id = useId();
+  const dueDayError = useContext(DueDayError);
+  const error = props.name === "dueDay" ? dueDayError : undefined;
   return (
-    <FormField label={label} htmlFor={id} required={props.required}>
-      <Input id={id} {...props} />
+    <FormField label={label} htmlFor={id} required={props.required} error={error}>
+      <Input id={id} {...describedBy(id, { error })} {...props} />
     </FormField>
   );
 }
@@ -118,6 +140,7 @@ export function ContractConditions({
   values?: Conditions;
   closed?: boolean;
 }) {
+  const dueDayError = useContext(DueDayError);
   const content = (
     <div className="grid gap-3 sm:grid-cols-2">
       <TextField
@@ -178,7 +201,7 @@ export function ContractConditions({
     </div>
   );
   return closed ? (
-    <details className="rounded-md border border-border p-3">
+    <details className="rounded-md border border-border p-3" open={dueDayError ? true : undefined}>
       <summary className="cursor-pointer text-sm font-bold">そのほかの条件</summary>
       <div className="mt-3">{content}</div>
     </details>
