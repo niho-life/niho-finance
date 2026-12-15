@@ -1,0 +1,455 @@
+import {
+  writeZenginTransfer,
+  ZENGIN_TRANSFER_KINDS,
+  type ZenginAccount,
+  type ZenginSender,
+  type ZenginTransferKind,
+} from "@niho-finance/importers";
+import type { CalendarDate } from "@niho-finance/ledger";
+import banks from "zengin-code";
+import { z } from "zod";
+import { appendAuditLog, type Db } from "./audit";
+import { personalDataCipher } from "./crypto";
+import { fromDbDate, toDbDate, todayInJapan } from "./dates";
+import { SettingsError } from "./errors";
+import { loadExpenseOverview } from "./expenses";
+import { newId } from "./ids";
+import { listManualOpenTrades } from "./manual-trades";
+import { normalizeTransferKana, readPartnerBankAccount } from "./partner-directory";
+import { payableFeePreview } from "./payable-withholding";
+import { listPayables } from "./payables";
+import { getPayrollRun } from "./payroll";
+import { getBonusRun } from "./payroll-yearend";
+import { Prisma } from "./prisma";
+import { idField, optionalIdField, positiveYen, requiredDate } from "./schemas";
+import { lockSettings, runInTransaction, type Tx } from "./transaction";
+
+const holder = (length: number) =>
+  z
+    .string()
+    .trim()
+    .transform(normalizeTransferKana)
+    .pipe(
+      z
+        .string()
+        .max(length)
+        .regex(/^[0-9A-Z .()\-ｦ-ﾟ]+$/, "口座名義のカナを確認してください"),
+    );
+const senderSchema = z.object({
+  clientCode: z.string().regex(/^\d{10}$/, "委託者コードは半角数字 10 桁です"),
+  bankCode: z.string().regex(/^\d{4}$/, "金融機関コードは半角数字 4 桁です"),
+  branchCode: z.string().regex(/^\d{3}$/, "支店コードは半角数字 3 桁です"),
+  accountType: z.enum(["ordinary", "checking"]),
+  accountNumber: z.string().regex(/^\d{7}$/, "口座番号は半角数字 7 桁です"),
+  holderKana: holder(40),
+});
+const storedPayload = z.object({ file: z.string(), sender: senderSchema });
+const batchInput = z.object({
+  kind: z.enum(ZENGIN_TRANSFER_KINDS),
+  runId: optionalIdField("支給"),
+  refs: z.array(z.string().max(110)).min(1).max(999),
+  requestKey: z.uuid(),
+  walletId: idField("振込元"),
+  transferDate: requiredDate("振込指定日"),
+  expectedTotal: positiveYen("選択した振込額"),
+  repeat: z.boolean().default(false),
+  sender: senderSchema.optional(),
+});
+export type TransferBatchInput = z.input<typeof batchInput>;
+
+interface TransferCandidate {
+  ref: string;
+  label: string;
+  dueOn: CalendarDate;
+  amount: bigint;
+  recipient: ZenginAccount | null;
+  claimantId?: string;
+  problem: string | null;
+  settingsHref: string;
+}
+
+const employeeBank = z.object({
+  bankName: z.string(),
+  bankBranch: z.string(),
+  bankType: z.enum(["ordinary", "current"]).default("ordinary"),
+  bankNumber: z.string().regex(/^\d{7}$/),
+  bankHolder: holder(30),
+});
+
+const transferTarget = (id: string) => ({ id, field: "transfer_batch" as const });
+const normalizeBankText = (name: string) => name.normalize("NFKC").replace(/\s/g, "").toUpperCase();
+
+/** Match the master name and its formal bank suffix without guessing between institutions. */
+export function matchesTransferBankName(
+  input: string,
+  bank: { name: string; kana: string; hira: string },
+) {
+  const text = normalizeBankText(input);
+  const names = [bank.name, bank.kana, bank.hira];
+  if (names.some((name) => normalizeBankText(name) === text)) return true;
+  if (!text.endsWith("銀行")) return false;
+  const name = normalizeBankText(bank.name);
+  return (
+    !/(銀行|信金|信用金庫|信組|信用組合|金庫|組合|農協|連合会)$/.test(name) &&
+    text === `${name}銀行`
+  );
+}
+
+async function employeeTransferAccount(db: Db, employeeId: string | null) {
+  if (!employeeId) return null;
+  const profile = await db.employeeProfile.findUnique({
+    where: { employeeId },
+    select: { bankEncrypted: true },
+  });
+  if (!profile?.bankEncrypted) return null;
+  try {
+    const data = employeeBank.parse(
+      JSON.parse(
+        personalDataCipher().decrypt(profile.bankEncrypted, {
+          id: employeeId,
+          field: "employee_bank_account",
+        }),
+      ),
+    );
+    const bankText = normalizeBankText(data.bankName);
+    const branchText = normalizeBankText(data.bankBranch);
+    const bank =
+      banks[bankText] ??
+      (() => {
+        const matches = Object.values(banks).filter((item) =>
+          matchesTransferBankName(bankText, item),
+        );
+        return matches.length === 1 ? matches[0] : undefined;
+      })();
+    const branch =
+      bank &&
+      (bank.branches[branchText] ??
+        Object.values(bank.branches).find((item) =>
+          [item.name, item.kana, `${item.name}支店`].some(
+            (name) => normalizeBankText(name) === branchText,
+          ),
+        ));
+    return bank && branch
+      ? {
+          bankCode: bank.code,
+          branchCode: branch.code,
+          accountType: data.bankType === "current" ? ("checking" as const) : ("ordinary" as const),
+          accountNumber: data.bankNumber,
+          holderKana: data.bankHolder,
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function partnerAccount(db: Db, id: string | null) {
+  if (!id) return null;
+  try {
+    return await readPartnerBankAccount(db, id);
+  } catch {
+    return null;
+  }
+}
+
+async function collectTransferCandidates(
+  db: Db,
+  kind: ZenginTransferKind,
+  runId?: string | null,
+  refs?: readonly string[],
+): Promise<TransferCandidate[]> {
+  const today = todayInJapan();
+  const selected = refs ? new Set(refs) : null;
+  const has = (ref: string) => !selected || selected.has(ref);
+  if (kind !== "general") {
+    const run = runId
+      ? await (kind === "bonus" ? getBonusRun(db, runId) : getPayrollRun(db, runId))
+      : null;
+    if (!run) return [];
+    const rows = run.items.filter(
+      (row) => row.result.netPay > 0n && has(`${kind}:${run.id}:${row.employeeId}`),
+    );
+    return Promise.all(
+      rows.map(async (row) => ({
+        ref: `${kind}:${run.id}:${row.employeeId}`,
+        label: row.name,
+        dueOn: run.paymentDate,
+        amount: row.result.netPay,
+        recipient: await employeeTransferAccount(db, row.employeeId),
+        problem: null,
+        settingsHref: "/payroll/employees",
+      })),
+    );
+  }
+  const [payables, manual, expense] = await Promise.all([
+    listPayables(db, { view: "due", status: "open" }, 1, { today, pageSize: 100_000 }),
+    listManualOpenTrades(db, "payable", { limit: 100_000 }),
+    loadExpenseOverview(db, { paymentsLimit: 1 }),
+  ]);
+  const payableRows = await Promise.all(
+    payables.rows
+      .filter((row) => has(`payable:${row.documentId}`))
+      .map(async (row) => {
+        const dueOn = row.dueDate ?? row.invoiceDate;
+        const fee = await payableFeePreview(
+          db,
+          row.registration.id,
+          row.amount,
+          row.remaining,
+          dueOn,
+        );
+        return {
+          ref: `payable:${row.documentId}`,
+          label: row.partnerName,
+          dueOn,
+          amount: fee?.net ?? row.remaining,
+          recipient: await partnerAccount(db, row.partnerId),
+          problem: fee?.kind === "unknown" ? "源泉徴収を確かめる" : null,
+          settingsHref:
+            fee?.kind === "unknown"
+              ? `/payables/${row.documentId}#fee-withholding`
+              : `/settings/partners/${row.partnerId ?? ""}#partner-payment`,
+        };
+      }),
+  );
+  const manualRows = await Promise.all(
+    manual
+      .filter((row) => has(`manual:${row.id}`))
+      .map(async (row) => ({
+        ref: `manual:${row.id}`,
+        label: row.partner.name,
+        dueOn: fromDbDate(row.dueDate),
+        amount: row.balance,
+        recipient: await partnerAccount(db, row.partnerId),
+        problem: null,
+        settingsHref: `/settings/partners/${row.partnerId}#partner-payment`,
+      })),
+  );
+  const claimRows = (
+    await Promise.all(
+      expense.unpaid.groups.map(async (group) => {
+        const claims = group.claims.filter((row) => has(`claim:${row.id}`));
+        if (!claims.length) return [];
+        const claimant = await db.user.findUnique({
+          where: { id: group.claimant.id },
+          select: { employeeId: true },
+        });
+        const recipient = await employeeTransferAccount(db, claimant?.employeeId ?? null);
+        return claims.map((row) => ({
+          ref: `claim:${row.id}`,
+          claimantId: group.claimant.id,
+          label: group.claimant.displayName,
+          dueOn: row.spentOn > today ? row.spentOn : today,
+          amount: row.amount,
+          recipient,
+          problem: null,
+          settingsHref: claimant?.employeeId ? "/payroll/employees" : "/settings/users",
+        }));
+      }),
+    )
+  ).flat();
+  return [...payableRows, ...manualRows, ...claimRows];
+}
+
+function issue(row: TransferCandidate) {
+  return (
+    row.problem ?? (row.amount <= 0n ? "振込額を確かめる" : row.recipient ? null : "振込先を登録")
+  );
+}
+
+export async function loadTransferOptions(
+  db: Db,
+  kind: ZenginTransferKind,
+  runId?: string,
+  refs?: readonly string[],
+) {
+  const [rows, wallets, latest] = await Promise.all([
+    collectTransferCandidates(db, kind, runId, refs),
+    db.wallet.findMany({
+      where: { isActive: true, kind: "bank" },
+      select: { id: true, name: true },
+    }),
+    db.transferBatch.findMany({
+      where: { kind },
+      orderBy: { createdAt: "desc" },
+      distinct: ["walletId"],
+      select: { walletId: true },
+    }),
+  ]);
+  const batches = rows.length
+    ? await db.transferBatch.findMany({
+        where: { kind, sourceRefs: { hasSome: rows.map(({ ref }) => ref) } },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, sourceRefs: true, transferDate: true },
+      })
+    : [];
+  const previous = new Map<string, { id: string; date: CalendarDate }>();
+  for (const batch of batches)
+    for (const ref of batch.sourceRefs) {
+      if (!previous.has(ref))
+        previous.set(ref, { id: batch.id, date: fromDbDate(batch.transferDate) });
+    }
+  return {
+    rows: rows.map((row) => ({
+      ref: row.ref,
+      label: row.label,
+      dueOn: row.dueOn,
+      amount: row.amount,
+      problem: issue(row),
+      settingsHref: row.settingsHref,
+      previous: previous.get(row.ref) ?? null,
+    })),
+    wallets: wallets.map((row) => ({
+      ...row,
+      hasSender: latest.some(({ walletId }) => walletId === row.id),
+    })),
+    walletId:
+      latest.find(({ walletId }) => wallets.some(({ id }) => id === walletId))?.walletId ??
+      (wallets.length === 1 ? wallets[0]!.id : ""),
+  };
+}
+
+function payload(batch: { id: string; encrypted: string }) {
+  return storedPayload.parse(
+    JSON.parse(personalDataCipher().decrypt(batch.encrypted, transferTarget(batch.id))),
+  );
+}
+
+async function lockSources(tx: Tx, refs: ReadonlySet<string>) {
+  const within = (prefix: string) =>
+    [...refs].filter((ref) => ref.startsWith(prefix)).map((ref) => ref.slice(prefix.length));
+  const payables = within("payable:");
+  const manual = within("manual:");
+  const claims = within("claim:");
+  if (payables.length)
+    await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(payables)}) ORDER BY id FOR UPDATE`;
+  if (manual.length)
+    await tx.$queryRaw`SELECT id FROM manual_open_trade WHERE id IN (${Prisma.join(manual)}) ORDER BY id FOR UPDATE`;
+  if (claims.length)
+    await tx.$queryRaw`SELECT id FROM expense_claim WHERE id IN (${Prisma.join(claims)}) ORDER BY id FOR UPDATE`;
+}
+
+export async function createTransferBatch(db: Db, input: TransferBatchInput, actor: string) {
+  const data = batchInput.parse(input);
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "transferBatches");
+    const existing = await tx.transferBatch.findUnique({
+      where: { requestKey: data.requestKey },
+      select: { id: true, createdBy: true },
+    });
+    if (existing?.createdBy === actor) return existing.id;
+    if (existing) throw new SettingsError("画面を読み込み直してください");
+    const wallet = await tx.wallet.findUnique({
+      where: { id: data.walletId },
+      select: { kind: true, isActive: true },
+    });
+    if (!wallet?.isActive || wallet.kind !== "bank")
+      throw new SettingsError("振込元の銀行口座を選んでください");
+    const refs = new Set(data.refs);
+    await lockSources(tx, refs);
+    const rows = await collectTransferCandidates(tx, data.kind, data.runId, [...refs]);
+    if (rows.length !== refs.size)
+      throw new SettingsError("支払の状態が変わりました。選び直してください");
+    const repeated = await tx.transferBatch.findMany({
+      where: { kind: data.kind, sourceRefs: { hasSome: [...refs] } },
+      select: { sourceRefs: true },
+    });
+    const repeatedCount = new Set(
+      repeated.flatMap(({ sourceRefs }) => sourceRefs.filter((ref) => refs.has(ref))),
+    ).size;
+    if (repeatedCount && !data.repeat)
+      throw new SettingsError(`${repeatedCount} 件は作成済みです。再作成を確認してください`, {
+        field: "repeat",
+      });
+    const amount = rows.reduce((sum, row) => sum + row.amount, 0n);
+    if (amount !== data.expectedTotal)
+      throw new SettingsError("支払額が変わりました。選び直してください");
+    const grouped = new Map<string, { recipient: ZenginAccount; amount: bigint }>();
+    for (const row of rows) {
+      if (issue(row) || !row.recipient)
+        throw new SettingsError(`${row.label} の振込先・振込額を確かめてください`);
+      const group = row.claimantId ?? row.ref;
+      const previous = grouped.get(group);
+      grouped.set(group, {
+        recipient: row.recipient,
+        amount: (previous?.amount ?? 0n) + row.amount,
+      });
+    }
+    const transfers = [...grouped.values()];
+    const last = data.sender
+      ? null
+      : await tx.transferBatch.findFirst({
+          where: { walletId: data.walletId, kind: data.kind },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, encrypted: true },
+        });
+    const sender: ZenginSender | undefined =
+      data.sender ?? (last ? payload(last).sender : undefined);
+    if (!sender) throw new SettingsError("振込元の口座と委託者コードを入力してください");
+    let file: Buffer;
+    try {
+      file = writeZenginTransfer({
+        kind: data.kind,
+        transferDate: data.transferDate,
+        sender,
+        transfers,
+      });
+    } catch (error) {
+      if (error instanceof RangeError) throw new SettingsError(error.message);
+      throw error;
+    }
+    const id = newId();
+    const encrypted = personalDataCipher().encrypt(
+      JSON.stringify({ file: file.toString("base64"), sender }),
+      transferTarget(id),
+    );
+    await tx.transferBatch.create({
+      data: {
+        id,
+        requestKey: data.requestKey,
+        kind: data.kind,
+        walletId: data.walletId,
+        transferDate: toDbDate(data.transferDate),
+        sourceRefs: [...refs],
+        count: transfers.length,
+        total: amount,
+        encrypted,
+        createdBy: actor,
+      },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action: "transfer_batch.create",
+      entity: "transfer_batch",
+      entityId: id,
+      after: {
+        kind: data.kind,
+        walletId: data.walletId,
+        transferDate: data.transferDate,
+        sourceRefs: [...refs],
+        count: transfers.length,
+        amount,
+      },
+    });
+    return id;
+  });
+}
+
+export async function downloadTransferBatch(db: Db, id: string, actor: string) {
+  return runInTransaction(db, async (tx) => {
+    const batch = await tx.transferBatch.findUnique({ where: { id } });
+    if (!batch) return null;
+    const prefix =
+      batch.kind === "payroll" ? "kyuyo" : batch.kind === "bonus" ? "shoyo" : "furikomi";
+    const fileName = `${prefix}-${fromDbDate(batch.transferDate).replaceAll("-", "")}-${batch.count}.txt`;
+    const bytes = Buffer.from(payload(batch).file, "base64");
+    await appendAuditLog(tx, {
+      actor,
+      action: "transfer_batch.download",
+      entity: "transfer_batch",
+      entityId: id,
+      after: { kind: batch.kind, count: batch.count, transferDate: fromDbDate(batch.transferDate) },
+    });
+    return { bytes, fileName };
+  });
+}
