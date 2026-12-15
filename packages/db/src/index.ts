@@ -159,6 +159,7 @@ export {
   loadEntryHistory,
   postSimpleEntry,
   postVoucherEntry,
+  previewVoucherCopyTax,
   voidJournalEntryWithOpenDate,
   type CorrectJournalEntryResult,
   type EntryCandidates,

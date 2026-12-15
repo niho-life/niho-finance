@@ -61,6 +61,7 @@ import { Prisma, type EvidenceDisposition, type Partner } from "./prisma";
 import { z } from "zod";
 import { recordApiUsage, type ApiUsageCall } from "./api-usage";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { DOCUMENT_LEAF } from "./document-split-scope";
 import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { updateDocument, type DocumentDetail } from "./documents";
 import { DOCUMENT_INBOX_WHERE } from "./documents";
@@ -805,7 +806,7 @@ export async function findReadingDuplicates(
     where: {
       id: { notIn: [input.documentId, ...(input.excludeIds ?? [])] },
       status: { not: "voided" },
-      splitChildren: { none: {} },
+      ...DOCUMENT_LEAF,
       OR: [
         { txnDate: toDbDate(txnDate), amount },
         {
