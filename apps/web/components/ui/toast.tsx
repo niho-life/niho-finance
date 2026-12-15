@@ -14,11 +14,16 @@ interface ToastState {
   message: string;
   tone: "default" | "error";
   link: ToastLink | null;
+  action: { label: string; run: () => void } | null;
 }
 
 type ShowToast = (
   message: string,
-  options?: { tone?: "default" | "error"; link?: ToastLink },
+  options?: {
+    tone?: "default" | "error";
+    link?: ToastLink;
+    action?: NonNullable<ToastState["action"]>;
+  },
 ) => void;
 
 const ToastContext = createContext<ShowToast>(() => {});
@@ -43,6 +48,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       message,
       tone: options.tone ?? "default",
       link: options.link ?? null,
+      action: options.action ?? null,
     });
     timer.current = setTimeout(() => setToast(null), DURATION_MS);
   };
@@ -71,6 +77,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               >
                 {toast.link.label}
               </Link>
+            ) : null}
+            {toast.action ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setToast(null);
+                  toast.action?.run();
+                }}
+                className="font-bold whitespace-nowrap text-accent underline underline-offset-4"
+              >
+                {toast.action.label}
+              </button>
             ) : null}
             <button
               type="button"

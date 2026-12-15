@@ -1,0 +1,253 @@
+import { dateParts, lastDayOfMonth, type CalendarDate, type Money } from "@niho-finance/ledger";
+import {
+  aggregateSocialInsurance,
+  calculatePayroll,
+  determineStandardRemuneration,
+  employedInPayMonth,
+  employmentInsurancePremium,
+  findEmploymentInsuranceTable,
+  findKenpoTable,
+  findPensionTable,
+  findWithholdingTable,
+  floorToYen,
+  payrollBreakdown,
+  PayrollTableMissingError,
+  premiumMonthFor,
+  prorationFor,
+  REGISTERED_TABLES,
+  socialInsurancePremiums,
+  socialInsuranceSlot,
+  withholdingSlot,
+  residentTaxSlot,
+  yearMonthParts,
+  type PayrollTable,
+  type YearMonth,
+} from "@niho-finance/payroll";
+import { cashPlanMonths, type CashPlanMovement, type ReportSource } from "@niho-finance/reports";
+import type { Db } from "./audit";
+import { fromDbDate } from "./dates";
+import { employeeCoverage, listEmployees, taxColumnOf } from "./payroll";
+import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
+
+function planningTable<Table extends PayrollTable>(
+  kind: Table["kind"],
+  month: YearMonth,
+  select: (period: YearMonth) => Table,
+): Table {
+  try {
+    return select(month);
+  } catch (error) {
+    if (!(error instanceof PayrollTableMissingError)) throw error;
+    const latest = REGISTERED_TABLES.filter((table) => table.kind === kind).at(-1);
+    if (!latest) throw error;
+    const effectiveFrom = kind === "withholding-monthly" ? (`${month}-01` as CalendarDate) : month;
+    return { ...latest, effectiveFrom, effectiveTo: null } as Table;
+  }
+}
+
+function tablesFor(month: YearMonth) {
+  return {
+    kenpo: planningTable("kyokai-kenpo", month, findKenpoTable),
+    pension: planningTable("pension", month, findPensionTable),
+    employment: planningTable("employment-insurance", month, findEmploymentInsuranceTable),
+  };
+}
+
+export function estimateCashPlanHiringCost(
+  month: YearMonth,
+  salary: Money,
+  insured: boolean,
+): Money {
+  const tables = tablesFor(month);
+  const standard = determineStandardRemuneration(tables, salary);
+  const social = socialInsurancePremiums(
+    tables.kenpo,
+    tables.pension,
+    month,
+    { health: standard.health.smr, pension: standard.pension.smr },
+    { health: insured, care: false, pension: insured },
+  );
+  return (
+    aggregateSocialInsurance([social]).employerTotal +
+    floorToYen(employmentInsurancePremium(tables.employment, salary).employer)
+  );
+}
+
+export async function cashPlanPayroll(
+  db: Db,
+  source: ReportSource,
+  start: CalendarDate,
+  today: CalendarDate,
+): Promise<{ moves: CashPlanMovement[]; payrollDays: Set<CalendarDate> }> {
+  const [employees, settings, allowances, runs] = await Promise.all([
+    listEmployees(db),
+    getPayrollSettings(db),
+    listPayrollAllowances(db),
+    db.payrollRun.findMany({
+      select: {
+        payMonth: true,
+        paymentDate: true,
+        premiumTiming: true,
+        withholdingSpecialDue: true,
+        residentTaxSpecialDue: true,
+      },
+      orderBy: { payMonth: "asc" },
+    }),
+  ]);
+  const confirmed = new Set(runs.map((run) => run.payMonth));
+  const current = runs.at(-1);
+  const payDay = current ? dateParts(fromDbDate(current.paymentDate)).day : 25;
+  const account = (code: string) =>
+    source.accounts.find((candidate) => candidate.code === code)?.id ?? null;
+  const payrollDays = new Set<CalendarDate>();
+  const moves: CashPlanMovement[] = [];
+  for (const column of cashPlanMonths(start)) {
+    const month = column.key as YearMonth;
+    const { year, month: number } = yearMonthParts(month);
+    const day = Math.min(payDay, dateParts(lastDayOfMonth(year, number)).day);
+    const date = `${month}-${String(day).padStart(2, "0")}` as CalendarDate;
+    if (date <= today || confirmed.has(month)) continue;
+    const covered = employees.filter(
+      (employee) =>
+        employee.isActive && employedInPayMonth(employee.leftOn, month, employee.hiredOn),
+    );
+    if (covered.length === 0) continue;
+    payrollDays.add(date);
+    const premiumMonth = premiumMonthFor(month, current?.premiumTiming ?? "next_month");
+    const tables = tablesFor(premiumMonth);
+    const withholding = planningTable("withholding-monthly", month, (period) =>
+      findWithholdingTable(`${period}-01` as CalendarDate),
+    );
+    const results = covered.map((employee) => {
+      const proration = prorationFor(
+        month,
+        employee.hiredOn,
+        employee.leftOn,
+        settings.proration,
+        settings.weekdays,
+      );
+      const components = allowances.flatMap(({ employeeAllowances, ...allowance }) => {
+        const entry = employeeAllowances.find(({ employeeId }) => employeeId === employee.id);
+        return entry ? [{ ...allowance, amount: entry.amount }] : [];
+      });
+      const pay = payrollBreakdown(
+        employee.basePay,
+        employee.commuteAllowance,
+        components,
+        proration,
+      );
+      const standard = determineStandardRemuneration(tables, pay.socialRemuneration);
+      const result = calculatePayroll({
+        paymentDate: date,
+        premiumMonth,
+        worker: employee.kind,
+        taxablePay: pay.taxablePay,
+        nonTaxablePay: pay.nonTaxablePay,
+        employmentWages: pay.employmentWages,
+        postTaxDeductions: pay.postTaxDeductions,
+        residentTax: employee.residentTax,
+        standardRemuneration: {
+          health: employee.healthSmr ?? standard.health.smr,
+          pension: employee.pensionSmr ?? standard.pension.smr,
+        },
+        coverage: employeeCoverage(employee, premiumMonth),
+        taxColumn: taxColumnOf(employee),
+        tables: { ...tables, withholding },
+      });
+      return { ...result, kind: employee.kind };
+    });
+    const employer = aggregateSocialInsurance(
+      results.map((result) => result.socialInsurance),
+    ).employerTotal;
+    const employment = results.reduce(
+      (sum, result) =>
+        sum + (result.employmentInsurance ? floorToYen(result.employmentInsurance.employer) : 0n),
+      0n,
+    );
+    const net = results.reduce((sum, result) => sum + result.netPay, 0n);
+    if (net !== 0n) {
+      moves.push({
+        key: "payroll:net",
+        name: "給与の差引支給",
+        cashMonth: month,
+        profitMonth: null,
+        amount: -net,
+        profit: 0n,
+        accountId: null,
+        segmentId: null,
+        assumptionId: null,
+        sourceHref: "/payroll",
+      });
+    }
+    const remittances = [
+      {
+        slot: withholdingSlot(month, current?.withholdingSpecialDue ?? false),
+        amount: results.reduce((sum, result) => sum + result.incomeTaxTotal, 0n),
+      },
+      {
+        slot: residentTaxSlot(month, current?.residentTaxSpecialDue ?? false),
+        amount: results.reduce((sum, result) => sum + result.residentTax, 0n),
+      },
+      {
+        slot: socialInsuranceSlot(premiumMonth),
+        amount:
+          results.reduce((sum, result) => sum + result.socialInsuranceEmployeeTotal, 0n) + employer,
+      },
+    ];
+    for (const { slot, amount } of remittances) {
+      if (amount === 0n || slot.dueDate <= today) continue;
+      moves.push({
+        key: `payroll:remittance:${slot.ruleKey}`,
+        name: slot.title,
+        cashMonth: slot.dueDate.slice(0, 7),
+        profitMonth: null,
+        amount: -amount,
+        profit: 0n,
+        accountId: null,
+        segmentId: null,
+        assumptionId: null,
+        sourceHref: "/payroll",
+      });
+    }
+    const rows = [
+      {
+        key: "officer",
+        label: "役員報酬",
+        code: "5200",
+        total: results
+          .filter((result) => result.kind === "officer")
+          .reduce((sum, result) => sum + result.grossPay, 0n),
+      },
+      {
+        key: "salary",
+        label: "給与",
+        code: "5210",
+        total: results
+          .filter((result) => result.kind === "employee")
+          .reduce((sum, result) => sum + result.grossPay, 0n),
+      },
+      {
+        key: "employer",
+        label: "会社負担の保険料",
+        code: "5220",
+        total: employer + employment,
+      },
+    ];
+    for (const row of rows) {
+      if (row.total <= 0n) continue;
+      moves.push({
+        key: `payroll:${row.key}`,
+        name: row.label,
+        cashMonth: month,
+        profitMonth: month,
+        amount: 0n,
+        profit: -row.total,
+        accountId: account(row.code),
+        segmentId: null,
+        assumptionId: null,
+        sourceHref: "/payroll",
+      });
+    }
+  }
+  return { moves, payrollDays };
+}

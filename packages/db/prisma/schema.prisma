@@ -327,6 +327,7 @@ model Company {
   updatedAt                 DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   fiscalYears FiscalYear[]
+  cashPlan    CashPlan?
 
   @@map("company")
 }
@@ -369,6 +370,58 @@ enum CashflowCategory {
   other
 
   @@map("cashflow_category")
+}
+
+/// The company's rolling cash plan and the versions saved when a month or budget is fixed.
+model CashPlan {
+  id        String            @id
+  companyId String            @unique @map("company_id")
+  startedOn DateTime          @map("started_on") @db.Date
+  revision  Int               @default(0)
+  company   Company           @relation(fields: [companyId], references: [id])
+  lines     CashPlanLine[]
+  versions  CashPlanVersion[]
+
+  @@map("cash_plan")
+}
+
+model CashPlanLine {
+  id           String    @id
+  planId       String    @map("plan_id")
+  kind         String
+  name         String
+  direction    String
+  amount       BigInt
+  startMonth   String    @map("start_month")
+  endMonth     String?   @map("end_month")
+  growthYen    BigInt    @default(0) @map("growth_yen")
+  growthBps    Int       @default(0) @map("growth_bps")
+  timing       Int       @default(0)
+  accountId    String?   @map("account_id")
+  segmentId    String?   @map("segment_id")
+  partnerId    String?   @map("partner_id")
+  counterparty String?
+  insured      Boolean   @default(false)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plan         CashPlan  @relation(fields: [planId], references: [id])
+
+  @@index([planId, deletedAt])
+  @@map("cash_plan_line")
+}
+
+model CashPlanVersion {
+  id        String   @id
+  planId    String   @map("plan_id")
+  kind      String
+  key       String
+  values    Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  plan      CashPlan @relation(fields: [planId], references: [id])
+
+  @@index([planId, kind, key, createdAt])
+  @@map("cash_plan_version")
 }
 
 model Account {
