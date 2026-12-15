@@ -40,6 +40,18 @@ describe("standard chart of accounts", () => {
     expect(STANDARD_SEGMENTS.map((segment) => segment.code)).toEqual([...SEGMENT_CODES]);
   });
 
+  it("keeps internal tax and account codes out of every account note", () => {
+    const accountCodes = new Set(CHART_TEMPLATE.map((account) => account.code));
+    for (const account of CHART_TEMPLATE) {
+      const note = account.note ?? "";
+      expect(note, account.name).not.toMatch(/(?:purchase|sales)_[a-z0-9_]+/i);
+      expect(
+        note.match(/\d{4}/g)?.filter((code) => accountCodes.has(code)) ?? [],
+        account.name,
+      ).toEqual([]);
+    }
+  });
+
   it("matches the key rows of 02-accounting-rules §2", () => {
     expect(findTemplateAccount("1100")).toMatchObject({
       name: "普通預金",

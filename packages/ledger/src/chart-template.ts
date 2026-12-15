@@ -148,13 +148,13 @@ const REVENUE: readonly Row[] = [
 ];
 
 const EXPENSES: readonly Row[] = [
-  ["5100", "外注費", "sga", "purchase_10", { note: "法人への外注。個人の業務委託は 5110" }],
+  ["5100", "外注費", "sga", "purchase_10", { note: "法人への外注。個人への委託は業務委託費" }],
   ["5110", "業務委託費", "sga", "purchase_10", { note: "個人への報酬は源泉徴収の対象になりうる" }],
   ["5200", "役員報酬", "sga", "na"],
   ["5210", "給料手当", "sga", "na"],
   ["5220", "法定福利費", "sga", "na", { note: "社会保険の会社負担" }],
   ["5230", "福利厚生費", "sga", "purchase_10"],
-  ["5300", "地代家賃", "sga", "purchase_10", { note: "居住用は非課税（purchase_exempt）" }],
+  ["5300", "地代家賃", "sga", "purchase_10", { note: "居住用の家賃は非課税" }],
   ["5310", "水道光熱費", "sga", "purchase_10"],
   ["5320", "通信費", "sga", "purchase_10", { note: "回線・クラウド・SaaS" }],
   [
@@ -162,13 +162,19 @@ const EXPENSES: readonly Row[] = [
     "ソフトウェア利用料",
     "sga",
     "purchase_10",
-    { note: "海外 SaaS でインボイスなしなら purchase_10_ni" },
+    { note: "海外 SaaS は取引内容やインボイスの有無に応じて税区分を確認" },
   ],
   ["5330", "消耗品費", "sga", "purchase_10", { note: "10 万円未満の備品" }],
   ["5340", "修繕費", "sga", "purchase_10"],
   ["5350", "広告宣伝費", "sga", "purchase_10"],
   ["5360", "旅費交通費", "sga", "purchase_10", { note: "公共交通はインボイス不要の特例あり" }],
-  ["5370", "会議費", "sga", "purchase_10", { note: "飲食は軽減税率の可能性（purchase_8r）" }],
+  [
+    "5370",
+    "会議費",
+    "sga",
+    "purchase_10",
+    { note: "持ち帰りの飲食料品には軽減税率（8%）が適用されることがある" },
+  ],
   ["5380", "交際費", "sga", "purchase_10"],
   ["5400", "支払手数料", "sga", "purchase_10", { note: "振込手数料・Stripe の決済手数料" }],
   ["5410", "支払報酬料", "sga", "purchase_10", { note: "税理士・司法書士（源泉徴収あり）" }],

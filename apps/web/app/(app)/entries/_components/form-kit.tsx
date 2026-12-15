@@ -2,6 +2,7 @@
 
 import type { EntryFormAccount, EntryFormFiscalYear, EntryFormOptions } from "@niho-finance/db";
 import {
+  CHART_TEMPLATE,
   displayDate,
   isCalendarDate,
   TAX_DIRECTION_LABELS,
@@ -167,6 +168,20 @@ export function partnerLabel(partner: { name: string; isActive: boolean }): stri
   return partner.isActive ? partner.name : `${partner.name}（無効）`;
 }
 
+const INTERNAL_TAX_CODE = /(?:purchase|sales)_[a-z0-9_]+/i;
+
+/** Hides a custom note from normal forms when it contains an internal tax or account code. */
+export function accountGuidanceNote(
+  note: string | null | undefined,
+  accountCodes: ReadonlySet<string>,
+): string | null {
+  if (!note) return null;
+  const normalized = note.normalize("NFKC");
+  if (INTERNAL_TAX_CODE.test(normalized)) return null;
+  const mentionedAccountCodes = normalized.match(/\d{4}/g) ?? [];
+  return mentionedAccountCodes.some((code) => accountCodes.has(code)) ? null : note;
+}
+
 export interface Choice {
   value: string;
   label: string;
@@ -225,11 +240,19 @@ export function AccountAutocomplete({
   const query = queryState.accountId === value ? queryState.text : (selected?.name ?? "");
   const expenses = accounts.filter((account) => expenseAccountGroup(account) === "expense");
   const otherAccounts = accounts.filter((account) => expenseAccountGroup(account) !== "expense");
+  const accountCodes = useMemo(
+    () =>
+      new Set([
+        ...CHART_TEMPLATE.map((account) => account.code),
+        ...accounts.map((account) => account.code),
+      ]),
+    [accounts],
+  );
   const filter = (rows: readonly EntryFormAccount[]) => {
     const needle = (value ? "" : query).normalize("NFKC").trim().toLocaleLowerCase("ja");
     return needle
       ? rows.filter((account) =>
-          `${account.name} ${account.note ?? ""}`
+          `${account.name} ${accountGuidanceNote(account.note, accountCodes) ?? ""}`
             .normalize("NFKC")
             .toLocaleLowerCase("ja")
             .includes(needle),
@@ -251,20 +274,23 @@ export function AccountAutocomplete({
   }
 
   const options = (rows: readonly EntryFormAccount[]) =>
-    filter(rows).map((account) => (
-      <li key={account.id}>
-        <button
-          type="button"
-          role="option"
-          aria-selected={account.id === value}
-          className="flex min-h-10 w-full flex-col items-start rounded-md px-3 py-2 text-left text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary"
-          onClick={() => choose(account)}
-        >
-          <span>{account.name}</span>
-          {account.note ? <span className="text-[11px] text-muted">{account.note}</span> : null}
-        </button>
-      </li>
-    ));
+    filter(rows).map((account) => {
+      const guidance = accountGuidanceNote(account.note, accountCodes);
+      return (
+        <li key={account.id}>
+          <button
+            type="button"
+            role="option"
+            aria-selected={account.id === value}
+            className="flex min-h-10 w-full flex-col items-start rounded-md px-3 py-2 text-left text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary"
+            onClick={() => choose(account)}
+          >
+            <span>{account.name}</span>
+            {guidance ? <span className="text-[11px] text-muted">{guidance}</span> : null}
+          </button>
+        </li>
+      );
+    });
 
   return (
     <div
