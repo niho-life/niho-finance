@@ -22,6 +22,8 @@ import {
   registerDocument,
   registerPayable,
   saveExpenseReport,
+  savePreapprovalEnabled,
+  savePreapprovalRequest,
   setPayrollDeliveryConsent,
   setDocumentApprovalTypes,
   toDbDate,
@@ -341,6 +343,19 @@ export async function prepareSmokeFixtures(storage: string) {
         description: "架空支払申請",
       },
     });
+    await savePreapprovalEnabled(db, true, actors.owner);
+    const preapproval = await savePreapprovalRequest(
+      db,
+      null,
+      {
+        title: "架空事前申請",
+        purpose: "架空出張",
+        plannedOn: date,
+        estimatedAmount: "15000",
+        method: "reimbursement",
+      },
+      staffActor,
+    );
     const issueDraft = await createInvoiceDraft(db, { ...values, docType: "quote" }, options);
     await setDocumentApprovalTypes(db, ["quote"], actors.owner);
     const issueRequest = await db.documentIssueApproval.create({
@@ -374,6 +389,7 @@ export async function prepareSmokeFixtures(storage: string) {
       order: order.id,
       partner: customer.id,
       payable: payable.openTradeId,
+      preapproval: preapproval.id,
       receipt: receipt.id,
       receivable: receivable.openTradeId,
       recurring: recurring.id,

@@ -51,6 +51,7 @@ function dynamicRoutes(data: Fixtures): Record<string, string> {
     order,
     partner,
     payable,
+    preapproval,
     receipt,
     receivable,
     recurring,
@@ -95,6 +96,7 @@ function dynamicRoutes(data: Fixtures): Record<string, string> {
     "/me/expenses/[id]": `/me/expenses/${expense}`,
     "/me/issue-requests/[id]": `/me/issue-requests/${issueRequest}`,
     "/me/payment-requests/[id]": `/me/payment-requests/${request}`,
+    "/me/preapprovals/[id]": `/me/preapprovals/${preapproval}`,
     "/me/payslips/[id]": `/me/payslips/${delivery}`,
   };
 }
