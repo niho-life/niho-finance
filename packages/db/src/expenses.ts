@@ -43,7 +43,6 @@ import {
   type EntryFormWallet,
 } from "./entries";
 import { type ExpenseTransport, transportAmount } from "./expense-transport";
-import { expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import { applyNewEntrySegment, newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
@@ -1045,30 +1044,12 @@ export async function submitExpenseClaim(
     }
     if (data.documentId) {
       // Match the document → fiscal-year order used by simple postings.
-      if (retained) await lockAvailableEvidence(tx, data.documentId);
-      else
-        await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${data.documentId} FOR UPDATE`;
-      const document = await tx.document.findUnique({
-        where: { id: data.documentId },
-        select: {
-          status: true,
-          evidenceDisposition: true,
-          expenseDecision: true,
-          relatedEvidenceId: true,
-        },
-      });
-      if (!document) {
-        throw new SettingsError("証憑が見つかりません。画面を読み込み直してください", {
-          field: "documentId",
-        });
-      }
-      const evidenceProblem = expenseEvidenceProblem(document);
-      if (evidenceProblem) throw new SettingsError(evidenceProblem, { field: "documentId" });
-      if (document.status === "voided") {
-        throw new SettingsError("無効にした証憑は紐づけられません。有効な証憑を選んでください", {
-          field: "documentId",
-        });
-      }
+      await lockAvailableEvidence(
+        tx,
+        data.documentId,
+        true,
+        report ? { id: report.id, amount: data.amount } : undefined,
+      );
     }
     const numberPlan = await prepareExternalDocumentNumber(tx, { ...data, payable: false });
     const payable = await requirePayableAccount(tx);

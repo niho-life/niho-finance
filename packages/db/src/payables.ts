@@ -77,6 +77,7 @@ import {
   loadEntryFormFiscalYears,
   loadSimpleEntryContext,
   loadTaxRules,
+  lockAvailableEvidence,
   lockFiscalYearOn,
   voidJournalEntryWithOpenDate,
   type EntryFormFiscalYear,
@@ -2031,6 +2032,7 @@ export async function registerPayable(
     }
     const { problem } = await registrationProblem(tx, document, options.paymentRequestId);
     if (problem) throw new SettingsError(problem, { field: "documentId" });
+    await lockAvailableEvidence(tx, document.id);
 
     const partner = await tx.partner.findUnique({ where: { id: data.partnerId } });
     if (!partner) {
