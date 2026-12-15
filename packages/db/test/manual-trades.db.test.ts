@@ -303,9 +303,25 @@ describe.skipIf(!hasTestDatabase)("manual open trades", () => {
   });
 
   it("serializes equivalent supplier numbers and checks a receipt reference against the open trade", async () => {
+    const supplier = await db.partner.create({
+      data: {
+        id: newId(),
+        name: "架空の仕入先835",
+        kind: "vendor",
+        invoiceRegistrationNumber: "T0000000000835",
+      },
+    });
     const results = await Promise.allSettled([
-      postSimpleEntry(db, expense({ externalNumber: "Ｎｏ． 架空－８３５" }), options),
-      postSimpleEntry(db, expense({ externalNumber: "#架空-835" }), options),
+      postSimpleEntry(
+        db,
+        expense({ partnerId: supplier.id, externalNumber: "Ｎｏ． 架空－８３５" }),
+        options,
+      ),
+      postSimpleEntry(
+        db,
+        expense({ partnerId: supplier.id, externalNumber: "#架空-835" }),
+        options,
+      ),
     ]);
     const recorded = results.find((row) => row.status === "fulfilled");
     expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
@@ -330,6 +346,7 @@ describe.skipIf(!hasTestDatabase)("manual open trades", () => {
       options,
     );
     const receipt = expense({
+      partnerId: supplier.id,
       timing: "settled",
       counterpart: `wallet:${walletId}`,
       documentId: document.id,

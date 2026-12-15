@@ -4,7 +4,7 @@ import { fromDbDate } from "./dates";
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
 import type { Prisma } from "./prisma";
-import type { Tx } from "./transaction";
+import { lockSettings, type Tx } from "./transaction";
 
 export function issuerFromName(name: string | null | undefined): string | null {
   const normalized = name ? normalizeIssuerName(name) : "";
@@ -65,12 +65,13 @@ export async function prepareExternalDocumentNumber(
     : partner;
   const partnerId = canonical?.id ?? null;
   const registration = canonical?.invoiceRegistrationNumber ?? document?.invoiceRegistrationNumber;
+  const knownName = issuerFromName(canonical?.name);
+  const knownRegistration = registration ? `registration:${registration}` : null;
+  const givenIssuer = issuerFromName(input.externalIssuer) ?? document?.evidenceIssuerKey;
   const issuerKey =
-    issuerFromName(input.externalIssuer) ??
-    document?.evidenceIssuerKey ??
-    (registration
-      ? `registration:${registration}`
-      : issuerFromName(canonical?.name ?? document?.partnerName));
+    givenIssuer === knownName || !givenIssuer
+      ? (knownRegistration ?? givenIssuer ?? knownName ?? issuerFromName(document?.partnerName))
+      : givenIssuer;
   if (!issuerKey) {
     if (!normalizeEvidenceNumber(input.externalNumber)) return null;
     throw new SettingsError("先方番号を記録するには取引先か採番者を入力してください", {
@@ -86,12 +87,10 @@ export async function prepareExternalDocumentNumber(
     payable: input.payable,
   };
 
-  // Different files of the same issuer and different issuer spellings used with the same
-  // registered partner must queue before checking their existing postings.
-  const locks = [`issuer:${issuerKey}`, ...(partnerId ? [`partner:${partnerId}`] : [])].sort();
-  for (const key of locks) {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`external-document-post:${key}`}))::text`;
-  }
+  // Reports with several postings take this same lock before the first fiscal-year lock.
+  await lockSettings(tx, "externalDocumentNumbers");
+  const issuerKeys = [issuerKey];
+  if (issuerKey === knownRegistration && knownName) issuerKeys.push(knownName);
   const identities = [number, ...(reference && reference !== number ? [reference] : [])];
   const aliases = partnerId
     ? (
@@ -114,7 +113,7 @@ export async function prepareExternalDocumentNumber(
       where: {
         voidedAt: null,
         OR: [{ number: { in: identities } }, { reference: { in: identities } }],
-        issuerKey,
+        issuerKey: { in: issuerKeys },
       },
       orderBy: { entry: { entryDate: "asc" } },
       select: { amount: true, entry: { select: entrySelect } },
@@ -128,7 +127,7 @@ export async function prepareExternalDocumentNumber(
           AND: [
             {
               OR: [
-                { evidenceIssuerKey: issuerKey },
+                { evidenceIssuerKey: { in: issuerKeys } },
                 ...(aliases.length
                   ? [{ evidenceIssuerKey: null, partnerId: { in: aliases } }]
                   : []),

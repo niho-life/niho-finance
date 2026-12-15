@@ -42,6 +42,7 @@ const LOCK_KEYS = {
   serviceContracts: 7_301_238,
   paymentRequests: 7_301_230,
   transferBatches: 7_301_211,
+  externalDocumentNumbers: 7_301_183,
 } as const;
 
 export type SettingsLock = keyof typeof LOCK_KEYS;

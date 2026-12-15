@@ -52,6 +52,9 @@ const DOCUMENT_FIELDS = [
   "partnerId",
   "partnerName",
   "invoiceRegistrationNumber",
+  "evidenceNumber",
+  "evidenceReference",
+  "evidenceIssuerName",
   "note",
 ] as const;
 
@@ -64,6 +67,9 @@ function documentValues(document: DocumentDetail): RowValues {
     partnerId: document.partnerId ?? "",
     partnerName: document.partnerName ?? "",
     invoiceRegistrationNumber: document.invoiceRegistrationNumber ?? "",
+    evidenceNumber: document.evidenceNumber ?? "",
+    evidenceReference: document.evidenceReference ?? "",
+    evidenceIssuerName: document.evidenceIssuerName ?? "",
     note: document.note ?? "",
   };
 }
