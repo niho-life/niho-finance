@@ -7,6 +7,7 @@ export function buildBusinessOverviewFiling(
   source: FinancialStatementsSource,
   report: FinancialStatementsReport,
   employees: number | null,
+  paymentEntryIds: ReadonlySet<string>,
 ): FilingSection {
   const year = report.fiscalYear;
   const accounts = new Map(source.accounts.map((row) => [row.id, row]));
@@ -32,7 +33,8 @@ export function buildBusinessOverviewFiling(
       if (account?.group === "sales") amounts.sales -= debit;
       if (account?.group === "cost_of_sales") amounts.purchases += debit;
       if (account?.code === "5200" || account?.code === "5210") amounts.payroll += debit;
-      if (line.subAccountId && withholding.has(line.subAccountId)) amounts.withheld -= debit;
+      if (!paymentEntryIds.has(entry.id) && line.subAccountId && withholding.has(line.subAccountId))
+        amounts.withheld -= debit;
     }
   }
   const rows = [

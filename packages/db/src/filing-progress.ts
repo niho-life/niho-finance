@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
   buildFilingChecks,
+  ETAX_STATEMENTS,
+  hot010SourceRows,
   FILING_DEADLINE_KEY,
   FILING_PREPARATION,
   FILING_RECEIPTS,
@@ -102,6 +104,12 @@ export async function loadFilingWorkflow(db: Db, fiscalYearId: string) {
   });
   const revision = createHash("sha256")
     .update(filingCsv([...data.filing.sections, overview]))
+    .update(
+      JSON.stringify(
+        ETAX_STATEMENTS.map((statement) => hot010SourceRows(data.statements, statement)),
+        (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+      ),
+    )
     .update(consumption ? filingCsv(consumption.sections) : "")
     .update(
       JSON.stringify(checks.checks, (_key, value: unknown) =>

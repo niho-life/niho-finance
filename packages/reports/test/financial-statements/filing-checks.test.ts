@@ -6,7 +6,7 @@ import {
   compareFilingValues,
   type CorporateFilingInputs,
 } from "../../src";
-import { BOOK, FY1, withSource } from "./fixture";
+import { BOOK, FY1, FY2, withSource } from "./fixture";
 
 describe("申告前の検算", () => {
   it("matches all sources in a closed-out fictional period and flags a moved amount", () => {
@@ -57,5 +57,30 @@ describe("申告前の検算", () => {
         "#",
       ),
     ).toMatchObject({ status: "pending" });
+  });
+
+  it("checks confirmed opening losses when the preceding return is unavailable", () => {
+    const source = withSource({ entries: [] });
+    const statements = buildFinancialStatements(source, FY2.id);
+    const inputs: CorporateFilingInputs = {
+      confirmedAdjustments: true,
+      confirmedMeals: true,
+      taxPayments: [],
+      priorLosses: [],
+    };
+    const corporate = buildCorporateFiling(source, statements, [], inputs, null, [])!;
+    const result = buildFilingChecks({
+      source,
+      statements,
+      corporate,
+      inputs,
+      previousInput: null,
+      previousCorporate: null,
+      consumption: null,
+    });
+    expect(result.checks.find((check) => check.key === "loss")).toMatchObject({
+      status: "match",
+      values: [{ value: 0n }, { name: "確認済みの初期明細", value: 0n }],
+    });
   });
 });
