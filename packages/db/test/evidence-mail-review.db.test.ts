@@ -3,6 +3,7 @@ import type { ProviderInput } from "@niho-finance/reader";
 import { describe, expect, it, vi } from "vitest";
 import {
   confirmEvidenceCorrespondence,
+  findReadingDuplicates,
   listMonthlyReviewItems,
   loadActionCenter,
   loadDocumentPayableStatus,
@@ -13,6 +14,7 @@ import {
   performDocumentReading,
   postSimpleEntry,
   setExpenseEvidenceDecision,
+  setEmailAttachmentDisposition,
   toDbDate,
 } from "../src";
 import { lockAvailableEvidence } from "../src/entries";
@@ -153,6 +155,303 @@ describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () =>
         parent: null,
         candidates: [expect.objectContaining({ id: pdf, amount: 1100n })],
       });
+    }));
+
+  it("classifies every attachment once, groups one transaction and keeps paid and manual values safe", () =>
+    fixture(async (tx) => {
+      const root = await document(tx);
+      const invoiceFile = await document(tx, { email: false });
+      const receiptFile = await document(tx, { email: false });
+      const sealFile = await document(tx, { email: false });
+      const termsFile = await document(tx, { email: false });
+      for (const id of [invoiceFile, receiptFile, sealFile, termsFile])
+        await attachEmailDocument(tx, root, id, actor);
+      await tx.document.update({
+        where: { id: receiptFile },
+        data: {
+          txnDate: toDbDate("2026-12-01"),
+          amount: 999n,
+          partnerName: "利用者が確認した架空商店",
+        },
+      });
+      const combined = {
+        role: "transaction",
+        attachments: [
+          {
+            fileId: invoiceFile,
+            type: "invoice",
+            confidence: "high",
+            reason: "請求額と支払期限がある",
+            transactionGroup: "purchase-1",
+          },
+          {
+            fileId: receiptFile,
+            type: "receipt",
+            confidence: "high",
+            reason: "同じ請求番号の領収書",
+            transactionGroup: "purchase-1",
+          },
+          {
+            fileId: sealFile,
+            type: "non_transaction",
+            confidence: "high",
+            reason: "購入した印影データ",
+            transactionGroup: null,
+          },
+          {
+            fileId: termsFile,
+            type: "non_transaction",
+            confidence: "high",
+            reason: "利用規約",
+            transactionGroup: null,
+          },
+        ],
+        transactions: [
+          {
+            groupId: "purchase-1",
+            primaryFileId: receiptFile,
+            paid: true,
+            reading: {
+              ...receipt,
+              documentNumber: "R-175",
+              referencedNumber: "I-175",
+            },
+          },
+        ],
+      };
+      const calls = await record(tx, root, combined);
+      expect(calls.read).toHaveBeenCalledTimes(1);
+      expect(calls.read.mock.calls[0]?.[0].email?.files).toHaveLength(4);
+
+      const joins = await tx.documentEmailAttachment.findMany({
+        where: { emailId: root },
+        orderBy: { documentId: "asc" },
+      });
+      expect(joins.find(({ documentId }) => documentId === receiptFile)).toMatchObject({
+        disposition: "evidence",
+        primary: true,
+        paid: true,
+        transactionGroup: "purchase-1",
+      });
+      expect(joins.find(({ documentId }) => documentId === sealFile)).toMatchObject({
+        disposition: "other",
+        type: "non_transaction",
+      });
+      expect(await tx.document.findUniqueOrThrow({ where: { id: invoiceFile } })).toMatchObject({
+        relatedEvidenceId: receiptFile,
+      });
+      await tx.document.update({
+        where: { id: invoiceFile },
+        data: {
+          txnDate: toDbDate("2026-12-10"),
+          amount: 1100n,
+          partnerName: receipt.issuerName,
+        },
+      });
+      const duplicates = await findReadingDuplicates(tx, {
+        documentId: receiptFile,
+        txnDate: "2026-12-10",
+        amount: 1100n,
+        registrationNumber: null,
+        issuerName: receipt.issuerName,
+      });
+      expect(duplicates.some(({ documentId }) => documentId === invoiceFile)).toBe(false);
+      expect(await tx.document.findUniqueOrThrow({ where: { id: receiptFile } })).toMatchObject({
+        txnDate: toDbDate("2026-12-01"),
+        amount: 999n,
+        partnerName: "利用者が確認した架空商店",
+      });
+      const work = (await loadActionCenter(tx, today)).items.filter(({ documentId }) =>
+        [root, invoiceFile, receiptFile, sealFile, termsFile].includes(documentId ?? ""),
+      );
+      expect(work.map(({ documentId }) => documentId)).toEqual([receiptFile]);
+      expect(work[0]).toMatchObject({ canRecordReceipt: true });
+      expect((await loadDocumentPayableStatus(tx, receiptFile))?.canRegister).toBe(false);
+
+      await expect(lockAvailableEvidence(tx, sealFile)).rejects.toThrow("証憑として確認");
+      await expect(
+        setEmailAttachmentDisposition(
+          tx,
+          {
+            documentIds: [sealFile, termsFile],
+            disposition: "evidence",
+            reason: "証憑として確認",
+          },
+          actor,
+        ),
+      ).rejects.toThrow("一覧を確認");
+      await setEmailAttachmentDisposition(
+        tx,
+        {
+          documentIds: [sealFile, termsFile],
+          confirmedDocumentIds: [termsFile, sealFile],
+          disposition: "evidence",
+          reason: "証憑として確認",
+        },
+        actor,
+      );
+      expect(
+        await tx.auditLog.count({
+          where: { entityId: sealFile, action: "document.email_attachment_review" },
+        }),
+      ).toBeGreaterThan(0);
+      await expect(lockAvailableEvidence(tx, sealFile)).resolves.toBeUndefined();
+      await record(tx, root, combined);
+      expect(
+        await tx.documentEmailAttachment.findUniqueOrThrow({
+          where: { emailId_documentId: { emailId: root, documentId: receiptFile } },
+        }),
+      ).toMatchObject({ disposition: "evidence" });
+      expect(
+        await tx.documentEmailAttachment.findUniqueOrThrow({
+          where: { emailId_documentId: { emailId: root, documentId: sealFile } },
+        }),
+      ).toMatchObject({ disposition: "evidence", reviewedByUser: true });
+
+      const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "cash" } });
+      const refs = await seededRefs(tx);
+      const entry = await postSimpleEntry(
+        tx,
+        {
+          documentId: receiptFile,
+          type: "expense",
+          amount: "999",
+          counterpart: `wallet:${wallet.id}`,
+          accountId: refs.account("5325"),
+          segmentId: refs.segment("corporate"),
+          taxCategoryCode: "purchase_10",
+          entryDate: "2026-12-01",
+          description: "架空の商品代",
+        },
+        { actor },
+      );
+      expect(
+        await tx.documentLink.count({
+          where: { documentId: { in: [receiptFile, invoiceFile] }, journalEntryId: entry.id },
+        }),
+      ).toBe(2);
+      expect(
+        await tx.documentLink.count({
+          where: { documentId: { in: [sealFile, termsFile] }, journalEntryId: entry.id },
+        }),
+      ).toBe(0);
+      await expect(
+        setEmailAttachmentDisposition(
+          tx,
+          { documentIds: [receiptFile], disposition: "other", reason: "誤分類" },
+          actor,
+        ),
+      ).rejects.toThrow("紐づいている");
+    }));
+
+  it("keeps an already posted or manually completed file visible for review", () =>
+    fixture(async (tx) => {
+      const root = await document(tx);
+      const posted = await document(tx, { email: false });
+      const manual = await document(tx, { email: false });
+      const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "cash" } });
+      const refs = await seededRefs(tx);
+      const entry = await postSimpleEntry(
+        tx,
+        {
+          documentId: posted,
+          type: "expense",
+          amount: "1100",
+          counterpart: `wallet:${wallet.id}`,
+          accountId: refs.account("5325"),
+          segmentId: refs.segment("corporate"),
+          taxCategoryCode: "purchase_10",
+          entryDate: "2026-12-10",
+          description: "架空の経費",
+        },
+        { actor },
+      );
+      await tx.document.update({ where: { id: manual }, data: { note: "確認済みの架空の書類" } });
+      for (const id of [posted, manual]) await attachEmailDocument(tx, root, id, actor);
+      await record(tx, root, {
+        role: "non_transaction",
+        transactions: [],
+        attachments: [posted, manual].map((fileId) => ({
+          fileId,
+          type: "non_transaction",
+          confidence: "high",
+          reason: "規約と判定",
+          transactionGroup: null,
+        })),
+      });
+      expect(
+        await tx.documentEmailAttachment.findMany({
+          where: { emailId: root },
+          select: { disposition: true },
+        }),
+      ).toEqual([{ disposition: "review" }, { disposition: "review" }]);
+      expect(
+        await tx.documentLink.count({ where: { documentId: posted, journalEntryId: entry.id } }),
+      ).toBe(1);
+      expect(await tx.document.findUniqueOrThrow({ where: { id: manual } })).toMatchObject({
+        note: "確認済みの架空の書類",
+      });
+    }));
+
+  it("keeps uncertain non-evidence reviewable and different groups separate", () =>
+    fixture(async (tx) => {
+      const root = await document(tx);
+      const first = await document(tx, { email: false });
+      const second = await document(tx, { email: false });
+      const signature = await document(tx, { email: false });
+      const ambiguous = await document(tx, { email: false });
+      for (const id of [first, second, signature, ambiguous])
+        await attachEmailDocument(tx, root, id, actor);
+      await record(tx, root, {
+        role: "transaction",
+        attachments: [
+          {
+            fileId: first,
+            type: "receipt",
+            confidence: "high",
+            reason: "1 件目の領収書",
+            transactionGroup: "g1",
+          },
+          {
+            fileId: second,
+            type: "receipt",
+            confidence: "high",
+            reason: "2 件目の領収書",
+            transactionGroup: "g2",
+          },
+          {
+            fileId: signature,
+            type: "non_transaction",
+            confidence: "high",
+            reason: "署名画像だけ",
+            transactionGroup: null,
+          },
+          {
+            fileId: ambiguous,
+            type: "non_transaction",
+            confidence: "low",
+            reason: "署名画像か取引書類か不確実",
+            transactionGroup: null,
+          },
+        ],
+        transactions: [
+          { groupId: "g1", primaryFileId: first, paid: true, reading: receipt },
+          { groupId: "g2", primaryFileId: second, paid: true, reading: receipt },
+        ],
+      });
+      const items = (await loadActionCenter(tx, today)).items.filter(({ documentId }) =>
+        [first, second, signature, ambiguous].includes(documentId ?? ""),
+      );
+      expect(items).toHaveLength(3);
+      expect(items.some(({ documentId }) => documentId === signature)).toBe(false);
+      expect(items.find(({ documentId }) => documentId === ambiguous)).toMatchObject({
+        status: "証憑ではないかもしれません",
+      });
+      const secondExtraction = await tx.document.findUniqueOrThrow({
+        where: { id: second },
+        select: { extraction: true },
+      });
+      expect(JSON.stringify(secondExtraction.extraction)).toContain('"duplicate"');
     }));
 
   it("reads body fields without accessing links and keeps a recorded transaction on original wait", () =>

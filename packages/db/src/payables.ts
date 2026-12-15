@@ -79,7 +79,11 @@ import {
   voidJournalEntryWithOpenDate,
 } from "./entries";
 import { linkEvidenceGroup } from "./evidence-correspondence";
-import { expenseEvidenceProblem, EXPENSE_EVIDENCE_CLASSIFICATION_WHERE } from "./evidence-review";
+import {
+  emailAttachmentProblem,
+  expenseEvidenceProblem,
+  EXPENSE_EVIDENCE_CLASSIFICATION_WHERE,
+} from "./evidence-review";
 import { parseDocumentExtraction } from "./reading";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
@@ -1355,6 +1359,7 @@ export async function loadDocumentPayableStatus(
       evidenceDisposition: true,
       expenseDecision: true,
       relatedEvidenceId: true,
+      emailAttachments: { where: { paid: true }, select: { emailId: true }, take: 1 },
     },
   });
   if (!document) return null;
@@ -1362,6 +1367,7 @@ export async function loadDocumentPayableStatus(
   return {
     canRegister:
       document.status !== "voided" &&
+      document.emailAttachments.length === 0 &&
       !expenseEvidenceProblem(document) &&
       (payable === null || payable.state === "cancelled") &&
       !(await hasPaymentEvidence(db, document)),
@@ -1409,15 +1415,31 @@ async function registrationProblem(
       };
     }
   }
-  const evidenceProblem = expenseEvidenceProblem(document);
+  const evidenceProblem =
+    expenseEvidenceProblem(document) ?? (await emailAttachmentProblem(db, document.id));
   if (evidenceProblem) return { problem: evidenceProblem, registered: false };
   if (await hasPaymentEvidence(db, document)) {
     return { problem: "領収書で支払を確認済みのため未払には登録できません", registered: false };
   }
+  const settled = await db.documentEmailAttachment.findFirst({
+    where: { documentId: document.id, paid: true },
+    select: { emailId: true },
+  });
+  if (settled) {
+    return {
+      problem: "支払済みの書類が同じ取引にあるため、未払として登録できません",
+      registered: false,
+    };
+  }
   const grouped = await db.documentEmailAttachment.count({
     where: {
       documentId: document.id,
-      email: { readAsMessage: true, document: { status: { not: "voided" } } },
+      primary: false,
+      email: {
+        readAsMessage: true,
+        classifiedAt: null,
+        document: { status: { not: "voided" } },
+      },
     },
   });
   if (grouped) return { problem: "メールの代表の証憑から登録してください", registered: false };
@@ -1464,11 +1486,17 @@ export async function loadPayableFormOptions(
           NOT: {
             emailAttachments: {
               some: {
-                email: { readAsMessage: true, document: { status: { not: "voided" } } },
+                primary: false,
+                email: {
+                  readAsMessage: true,
+                  classifiedAt: null,
+                  document: { status: { not: "voided" } },
+                },
               },
             },
           },
         },
+        { emailAttachments: { none: { paid: true } } },
         NOT_REGISTERED,
         {
           links: { none: { journalEntry: { status: "posted", manualOpenTrade: { isNot: null } } } },

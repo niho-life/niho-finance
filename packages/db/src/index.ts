@@ -878,6 +878,10 @@ export {
   attachEmailDocument,
   documentEmailDetails,
   separateEmailAttachments,
+  previewEmailAttachmentDispositionChange,
+  setEmailAttachmentDisposition,
+  type EmailAttachmentChangePreview,
+  type EmailAttachmentDispositionChange,
 } from "./document-email";
 
 export {

@@ -89,6 +89,7 @@ export const DOCUMENT_AUDIT_ACTIONS = [
   "document.read",
   "document.email_received",
   "document.email_attachment",
+  "document.email_attachment_review",
   "document.related_evidence",
   "document.expense_review",
 ] as const;
@@ -105,6 +106,7 @@ export const DOCUMENT_AUDIT_ACTION_LABELS: Readonly<Record<DocumentAuditAction, 
   "document.read": "読み取り",
   "document.email_received": "メール受信",
   "document.email_attachment": "メールの添付",
+  "document.email_attachment_review": "添付の扱いを変更",
   "document.related_evidence": "同じ取引に紐づけ",
   "document.expense_review": "経費の対象を確認",
 };

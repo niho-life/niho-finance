@@ -74,6 +74,19 @@ export function expenseEvidenceProblem(document: ExpenseEvidence): string | null
     : null;
 }
 
+/** Attachments classified as other or uncertain require an explicit review before posting. */
+export async function emailAttachmentProblem(db: Db, documentId: string): Promise<string | null> {
+  const row = await db.documentEmailAttachment.findFirst({
+    where: {
+      documentId,
+      disposition: { in: ["other", "review"] },
+      email: { document: { status: { not: "voided" } } },
+    },
+    select: { disposition: true },
+  });
+  return row ? "メールの添付を証憑として確認してから記録してください" : null;
+}
+
 /** These documents remain in the books and the search, but need no expense work. */
 export const ACTION_EVIDENCE_CLASSIFICATION_WHERE: Prisma.DocumentWhereInput = {
   relatedEvidenceId: null,
