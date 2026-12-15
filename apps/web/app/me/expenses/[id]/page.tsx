@@ -3,6 +3,7 @@ import {
   expenseReportLines,
   EXPENSE_REPORT_LABELS,
   getExpenseReport,
+  recentExpenseTransport,
   listExpenseItems,
   todayInJapan,
 } from "@niho-finance/db";
@@ -30,6 +31,8 @@ export default async function ExpenseReportPage({ params }: PageProps<"/me/expen
   const canEdit = (draft && requester) || (roleCanAccount && report.status === "pending");
   const lines = expenseReportLines(report.lines);
   const types = canEdit ? await listExpenseItems(prisma) : [];
+  const recent = canEdit ? await recentExpenseTransport(prisma, user.id) : [];
+  const settlementId = report.status === "paid" ? report.claims[0]?.paymentId : null;
   const total = lines.reduce((sum, line) => sum + BigInt(line.amount), 0n);
   return (
     <>
@@ -49,6 +52,16 @@ export default async function ExpenseReportPage({ params }: PageProps<"/me/expen
         }
         summary={`${lines.length} 件 · ${formatYenDisplay(total)} 円`}
       />
+      {settlementId ? (
+        <p className="mb-4">
+          <Link
+            className="font-semibold underline"
+            href={`/me/expenses/settlements/${settlementId}/pdf`}
+          >
+            精算書を保存
+          </Link>
+        </p>
+      ) : null}
       <section className="mb-5">
         <h2 className="mb-2 font-semibold">明細</h2>
         <ul className="divide-y divide-border border-y border-border">
@@ -59,6 +72,12 @@ export default async function ExpenseReportPage({ params }: PageProps<"/me/expen
                   {line.spentOn} · {line.itemName}
                 </div>
                 <p>{line.description}</p>
+                {line.transport ? (
+                  <p className="text-sm text-muted">
+                    {line.transport.departure} → {line.transport.arrival} ·{" "}
+                    {line.transport.direction === "round_trip" ? "往復" : "片道"}
+                  </p>
+                ) : null}
                 {line.documentId ? (
                   <Link
                     className="text-sm underline"
@@ -92,11 +111,13 @@ export default async function ExpenseReportPage({ params }: PageProps<"/me/expen
             key={report.updatedAt.toISOString()}
             today={todayInJapan()}
             report={{ ...report, lines }}
-            types={types.map(({ id, name, description, isActive, problem }) => ({
+            recent={recent}
+            types={types.map(({ id, name, description, isActive, problem, transportDefault }) => ({
               id,
               name,
               description,
               available: isActive && !problem,
+              transportDefault,
             }))}
           />
         </details>

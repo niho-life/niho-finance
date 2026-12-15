@@ -4,6 +4,7 @@ import {
   createUser,
   getExpenseReport,
   listExpenseItems,
+  loadExpenseSettlement,
   listExpenseReports,
   payExpenseClaims,
   saveExpenseReport,
@@ -82,7 +83,34 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
       "理由",
     );
     await transitionExpenseReport(db, report, "return", "利用日を確かめてください", approver);
-    await saveExpenseReport(db, { id: report, title: "架空の精算", lines: [line, line] }, actor);
+    const transport = {
+      departure: "架空駅",
+      arrival: "例示駅",
+      oneWayFare: "550",
+      direction: "round_trip",
+      purpose: "架空の訪問",
+    };
+    const largeFare = await saveExpenseReport(
+      db,
+      {
+        title: "架空の長距離移動",
+        lines: [{ ...line, transport: { ...transport, oneWayFare: "15000" } }],
+      },
+      actor,
+    );
+    await expect(transitionExpenseReport(db, largeFare, "submit", "", actor)).rejects.toThrow(
+      "3 万円以上",
+    );
+    expect((await getExpenseReport(db, largeFare, actor))?.status).toBe("draft");
+    await saveExpenseReport(
+      db,
+      {
+        id: report,
+        title: "架空の精算",
+        lines: [line, { ...line, amount: "1", transport }],
+      },
+      actor,
+    );
     await transitionExpenseReport(db, report, "submit", "", actor);
     await transitionExpenseReport(db, report, "approve", "", approver);
     const claims = await db.expenseClaim.findMany({ where: { reportId: report } });
@@ -103,6 +131,16 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
     ).rejects.toThrow("まとめて");
     const paid = await payExpenseClaims(db, input, { actor: owner.email });
     expect(paid.payment.amount).toBe(2200n);
+    expect(
+      await loadExpenseSettlement(db, paid.payment.id, { ...actor, id: "other-user" }),
+    ).toBeNull();
+    const settlement = await loadExpenseSettlement(db, paid.payment.id, actor);
+    expect(settlement?.total).toBe(2200n);
+    const trip = settlement?.lines.find((row) => row.transport !== null);
+    expect(trip).toMatchObject({
+      amount: 1100n,
+      transport: { departure: "架空駅", direction: "round_trip" },
+    });
     expect((await getExpenseReport(db, report, actor))?.status).toBe("paid");
     expect(
       await db.notification.count({ where: { kind: "expense_paid", resourceId: report } }),
@@ -185,5 +223,31 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
         actor,
       ),
     ).rejects.toThrow("証憑");
+    const approvalTransport = {
+      departure: "架空駅A",
+      arrival: "架空駅B",
+      direction: "one_way" as const,
+      oneWayFare: "29000",
+      purpose: "架空の訪問",
+    };
+    const travel = await saveExpenseReport(
+      db,
+      { title: "架空の交通費", lines: [{ ...line, transport: approvalTransport }] },
+      actor,
+    );
+    await transitionExpenseReport(db, travel, "submit", "", actor);
+    await saveExpenseReport(
+      db,
+      {
+        id: travel,
+        title: "架空の交通費",
+        lines: [{ ...line, transport: { ...approvalTransport, oneWayFare: "30000" } }],
+      },
+      approver,
+    );
+    await expect(transitionExpenseReport(db, travel, "approve", "", approver)).rejects.toThrow(
+      "証憑",
+    );
+    expect(await db.expenseClaim.count({ where: { reportId: travel } })).toBe(0);
   });
 });

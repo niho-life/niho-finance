@@ -32,6 +32,7 @@ import {
   type Money,
 } from "@niho-finance/ledger";
 import { ACTIVE_PAYMENT_REQUESTS } from "./payment-request-identity";
+import { documentSplitSchema, documentSplitCount, type DocumentSplit } from "@niho-finance/reader";
 import { Prisma, type Company, type Document, type WalletTransactionStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
@@ -954,6 +955,9 @@ export async function linkDocument(
   const data = documentLinkSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const current = await lockDocument(tx, data.documentId);
+    if (await tx.document.count({ where: { splitParentId: data.documentId } })) {
+      throw new SettingsError("分けた証憑を紐づけてください");
+    }
     if (current.status === "voided") {
       throw new SettingsError("無効にした証憑は紐づけられません。有効な証憑を選んでください");
     }
@@ -1179,6 +1183,7 @@ export async function listDocumentLinks(
  * counts use this one condition.
  */
 export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
+  splitChildren: { none: {} },
   NOT: [
     {
       emailReception: {
@@ -1282,6 +1287,7 @@ function documentWhere(
   now = new Date(),
 ): Prisma.DocumentWhereInput {
   const and: Prisma.DocumentWhereInput[] = [
+    { splitChildren: { none: {} } },
     { NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } } },
   ];
   if (tab === "inbox") and.push(DOCUMENT_INBOX_WHERE);
@@ -1448,7 +1454,10 @@ export async function countDocuments(db: Db): Promise<DocumentCounts> {
   const inbox = await db.document.count({ where: DOCUMENT_INBOX_WHERE });
   const voided = await db.document.count({ where: { status: "voided" } });
   const all = await db.document.count({
-    where: { NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } } },
+    where: {
+      splitChildren: { none: {} },
+      NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } },
+    },
   });
   return { inbox, all, voided };
 }
@@ -1732,6 +1741,7 @@ export async function loadSelectedDocumentsForArchive(db: Db, ids: readonly stri
   const rows = await db.document.findMany({
     where: {
       id: { in: [...ids] },
+      splitChildren: { none: {} },
       NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } },
     },
     select: {
@@ -1854,5 +1864,126 @@ export async function saveRecordsPolicy(
       after: policySnapshot(row),
     });
     return toRecordsPolicy(row);
+  });
+}
+
+const splitContextSelect = {
+  id: true,
+  kind: true,
+  originalName: true,
+  status: true,
+  mime: true,
+  sha256: true,
+  storageKey: true,
+  splitDismissedAt: true,
+  splitSuggestion: true,
+  splitParent: { select: { id: true, originalName: true } },
+  splitChildren: {
+    select: { id: true, originalName: true, sha256: true },
+    orderBy: { originalName: "asc" },
+  },
+  links: { select: { id: true }, take: 1 },
+  importBatches: { select: { id: true }, take: 1 },
+  expenseWaits: { where: { status: "waiting" }, select: { id: true }, take: 1 },
+  emailReception: { select: { documentId: true } },
+  emailAttachments: { select: { documentId: true }, take: 1 },
+} satisfies Prisma.DocumentSelect;
+
+export async function getDocumentSplitContext(db: Db, id: string) {
+  const row = await db.document.findUnique({ where: { id }, select: splitContextSelect });
+  if (!row) return null;
+  const parsed = documentSplitSchema.safeParse(row.splitSuggestion);
+  const canSplit =
+    row.status === "inbox" &&
+    row.links.length === 0 &&
+    row.importBatches.length === 0 &&
+    row.expenseWaits.length === 0 &&
+    row.splitChildren.length === 0 &&
+    !row.emailReception &&
+    row.emailAttachments.length === 0 &&
+    (row.mime === "application/pdf" ||
+      ["image/jpeg", "image/png", "image/webp", "image/heic"].includes(row.mime));
+  return {
+    ...row,
+    canSplit,
+    suggestion: parsed.success && !row.splitDismissedAt ? parsed.data : null,
+  };
+}
+
+export async function saveDocumentSplitSuggestion(
+  db: Db,
+  id: string,
+  split: DocumentSplit,
+  options: WriteOptions,
+) {
+  const data = documentSplitSchema.parse(split);
+  await runInTransaction(db, async (tx) => {
+    await lockDocument(tx, id);
+    const file = await getDocumentSplitContext(tx, id);
+    if (!file?.canSplit || file.splitDismissedAt || file.suggestion) return;
+    await tx.document.update({ where: { id }, data: { splitSuggestion: data } });
+    await audit(tx, options, { action: "document.split.suggest", entityId: id, after: data });
+  });
+}
+
+export async function dismissDocumentSplit(db: Db, id: string, options: WriteOptions) {
+  await runInTransaction(db, async (tx) => {
+    const file = await lockDocument(tx, id);
+    if (file.splitDismissedAt) return;
+    await tx.document.update({ where: { id }, data: { splitDismissedAt: new Date() } });
+    await audit(tx, options, { action: "document.split.dismiss", entityId: id });
+  });
+}
+
+export async function registerDocumentSplit(
+  db: Db,
+  id: string,
+  parts: readonly DocumentRegisterInput[],
+  split: DocumentSplit,
+  options: WriteOptions,
+) {
+  const data = documentSplitSchema.parse(split);
+  const files = parts.map((part) => documentRegisterSchema.parse(part));
+  if (
+    files.length !== documentSplitCount(data) ||
+    new Set(files.map((file) => file.sha256)).size !== files.length
+  ) {
+    throw new SettingsError("同じ部分が含まれています。分ける枠やページを確認してください");
+  }
+  return runInTransaction(db, async (tx) => {
+    await lockDocument(tx, id);
+    const parent = await getDocumentSplitContext(tx, id);
+    if (
+      parent?.splitChildren.length === files.length &&
+      files.every((file) => parent.splitChildren.some((child) => child.sha256 === file.sha256))
+    )
+      return parent.splitChildren;
+    if (!parent?.canSplit)
+      throw new SettingsError("この証憑は分割できません。状態を確認してください");
+    // Always acquire duplicate-file locks in the same order.
+    for (const hash of files.map((file) => file.sha256).sort()) await lockSha256(tx, hash);
+    const children: { id: string; originalName: string | null; sha256: string }[] = [];
+    for (const file of files) {
+      const registration = await registerDocument(
+        tx,
+        {
+          ...file,
+          kind: parent.kind,
+          source: "generated",
+        },
+        options,
+      );
+      if (registration.duplicate)
+        throw new SettingsError("分けた証憑と同じファイルが保存されています");
+      const { id, originalName, sha256 } = registration.document;
+      await tx.document.update({ where: { id }, data: { splitParentId: parent.id } });
+      children.push({ id, originalName, sha256 });
+    }
+    await audit(tx, options, {
+      action: "document.split",
+      entityId: parent.id,
+      after: { parentSha256: parent.sha256, children, split: data },
+    });
+    return children;
   });
 }
