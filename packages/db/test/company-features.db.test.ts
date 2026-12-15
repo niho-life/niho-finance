@@ -139,7 +139,43 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
 
         const added = await createSegment(tx, { name: "店舗", code: "store" }, { actor });
         expect((await loadEntryFormOptions(tx)).showSegments).toBe(true);
-        expect((await book(added.id)).lines[0]?.segmentId).toBe(added.id);
+        const historical = await book(added.id);
+        expect(historical.lines[0]?.segmentId).toBe(added.id);
+        await setSegmentActive(tx, { id: added.id, isActive: false }, { actor });
+        const changed = await correctJournalEntry(
+          tx,
+          historical.id,
+          {
+            reason: "金額と科目を訂正",
+            replacement: {
+              entryDate: "2026-12-10",
+              kind: "normal",
+              description: "架空の利用料",
+              lines: [
+                {
+                  side: "debit",
+                  accountId: refs.account("5330"),
+                  amount: "2000",
+                  taxCategoryCode: "purchase_10",
+                  segmentId: added.id,
+                },
+                {
+                  side: "credit",
+                  accountId: refs.account("2110"),
+                  amount: "2000",
+                  taxCategoryCode: "na",
+                  segmentId: added.id,
+                },
+              ],
+            },
+          },
+          { actor },
+        );
+        expect(changed.replacement.lines.map((line) => line.segmentId)).toEqual([
+          added.id,
+          added.id,
+        ]);
+        await setSegmentActive(tx, { id: added.id, isActive: true }, { actor });
         expect(
           await tx.journalLine.count({
             where: { journalEntryId: before.id, segmentId: refs.segment("corporate") },

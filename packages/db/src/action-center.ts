@@ -872,7 +872,9 @@ export async function loadActionCenter(
     const company = item.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY;
     const href = company
       ? ELECTRONIC_BOOKS_NOTICE_HREF
-      : labor ? LABOR_INSURANCE_FILING_PATH : (contractHref ?? (payroll ? "/payroll" : null));
+      : labor
+        ? LABOR_INSURANCE_FILING_PATH
+        : (contractHref ?? (payroll ? "/payroll" : null));
     items.push({
       key: `deadline:${item.id}`,
       kind: "deadline",
@@ -886,12 +888,14 @@ export async function loadActionCenter(
         ? "届出を記録"
         : labor
           ? "届出を開く"
-        : payroll
-          ? "給与を開く"
-          : contractHref
-            ? "契約を開く"
-            : "完了にする",
-      ...(href || labor ? { href: href ?? LABOR_INSURANCE_FILING_PATH } : { calendarId: item.id, href: "/closing?tab=deadlines" }),
+          : payroll
+            ? "給与を開く"
+            : contractHref
+              ? "契約を開く"
+              : "完了にする",
+      ...(href || labor
+        ? { href: href ?? LABOR_INSURANCE_FILING_PATH }
+        : { calendarId: item.id, href: "/closing?tab=deadlines" }),
     });
   }
   for (const wallet of wallets) {

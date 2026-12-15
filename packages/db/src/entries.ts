@@ -572,6 +572,7 @@ async function postVoucherInTransaction(
   const fiscalYear = await lockFiscalYearOn(tx, data.entryDate);
   const commonSegment = await newEntrySegmentOverride(tx);
   const unmatched = [...(original?.lines ?? [])];
+  const historicalSegments = new Set(unmatched.map((line) => line.segmentId));
   const segmentedLines =
     preserveSegments && commonSegment
       ? data.lines.map((line) => {
@@ -584,7 +585,13 @@ async function postVoucherInTransaction(
               row.taxCategoryCode === line.taxCategoryCode,
           );
           const [prior] = index < 0 ? [] : unmatched.splice(index, 1);
-          return { ...line, segmentId: prior ? prior.segmentId : commonSegment };
+          const segmentId =
+            line.segmentId && historicalSegments.has(line.segmentId)
+              ? line.segmentId
+              : prior
+                ? prior.segmentId
+                : commonSegment;
+          return { ...line, segmentId };
         })
       : applyNewEntrySegment(data.lines, commonSegment);
   const lines = keepUnchangedTax(segmentedLines, original, fiscalYear.accountingMethod);
