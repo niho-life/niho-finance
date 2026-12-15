@@ -124,7 +124,7 @@ export function withActionReturn(href: string, backHref: string | undefined) {
 
 export function actionWorkHref(href: string, query: ActionQuery) {
   // Only destinations that understand the return context receive it.
-  return /^\/(?:record|entries\/new|(?:expenses\/)?payables\/(?!manual\/|contracts\/|transfers\/)[\w-]+|(?:sales\/)?invoices\/(?!recurring\/|apply\b)[\w-]+|(?:documents|books\/evidence|sales\/receipts)\/[\w-]+)(?=[?#]|$)/u.test(
+  return /^\/(?:record|entries\/new|(?:expenses\/)?payables\/(?!manual\/|contracts\/|transfers\/)[\w-]+|(?:sales\/)?invoices\/(?!recurring\/|apply\b)[\w-]+(?:\/edit)?|(?:documents|books\/evidence|sales\/receipts)\/[\w-]+)(?=[?#]|$)/u.test(
     href,
   )
     ? withActionReturn(href, actionHref(query))
