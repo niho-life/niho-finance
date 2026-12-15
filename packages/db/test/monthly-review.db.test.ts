@@ -81,10 +81,13 @@ describe.skipIf(!hasTestDatabase)("月次確認と会計期間", () => {
           );
           expect(statements.rows.some((row) => row.id === statementIds[1])).toBe(false);
           const evidence = await listMonthlyReviewItems(tx, "evidence", from, to, 1);
-          expect(evidence.rows.map((row) => row.id)).toEqual(
-            expect.arrayContaining([documentIds[0], documentIds[2]]),
-          );
-          expect(evidence.rows.some((row) => row.id === documentIds[1])).toBe(false);
+          const evidenceIds = evidence.rows.map((row) => row.id);
+          for (let page = 2; page <= evidence.pageCount; page++) {
+            const next = await listMonthlyReviewItems(tx, "evidence", from, to, page);
+            evidenceIds.push(...next.rows.map((row) => row.id));
+          }
+          expect(evidenceIds).toEqual(expect.arrayContaining([documentIds[0], documentIds[2]]));
+          expect(evidenceIds).not.toContain(documentIds[1]);
           const waiting = await listMonthlyReviewItems(tx, "waiting", from, to, 999);
           expect(waiting.page).toBe(waiting.pageCount);
           expect(waiting.rows.some((row) => row.id === waitId)).toBe(true);
