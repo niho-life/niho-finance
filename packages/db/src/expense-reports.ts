@@ -103,7 +103,9 @@ export function expenseReportHistory(history: Prisma.JsonValue): HistoryRow[] {
 export async function listExpenseReports(db: Db, actor: ExpenseReportActor) {
   const [own, approvals] = await Promise.all([
     db.expenseReport.findMany({
-      where: { claimantId: actor.id },
+      where: accounting(actor)
+        ? { OR: [{ claimantId: actor.id }, { createdBy: actor.email }] }
+        : { claimantId: actor.id },
       orderBy: { updatedAt: "desc" },
       take: 100,
     }),
@@ -142,14 +144,28 @@ export function expenseReportLines(lines: Prisma.JsonValue): ExpenseReportLine[]
   return z.array(lineSchema).parse(lines);
 }
 
-async function checkReceipts(db: Db, lines: ExpenseReportLine[], actor: ExpenseReportActor) {
+async function checkReceipts(
+  db: Db,
+  lines: ExpenseReportLine[],
+  actor: ExpenseReportActor,
+  existing: ExpenseReportLine[],
+) {
   const ids = [...new Set(lines.flatMap(({ documentId }) => (documentId ? [documentId] : [])))];
   if (!ids.length) return;
   const allowed = await db.document.count({
     where: {
       id: { in: ids },
       status: { not: "voided" },
-      ...(accounting(actor) ? {} : { uploadedBy: actor.email }),
+      ...(accounting(actor)
+        ? {}
+        : {
+            OR: [
+              { uploadedBy: actor.email },
+              {
+                id: { in: existing.flatMap((line) => (line.documentId ? [line.documentId] : [])) },
+              },
+            ],
+          }),
     },
   });
   if (allowed !== ids.length) throw new SettingsError("申請に使える証憑を選んでください");
@@ -176,7 +192,7 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
       select: { id: true },
     });
     if (!claimant) throw new SettingsError("立替えた人を選んでください");
-    await checkReceipts(tx, draft.lines, actor);
+    await checkReceipts(tx, draft.lines, actor, before ? expenseReportLines(before.lines) : []);
     const lines = await Promise.all(
       draft.lines.map(async (line) => {
         const mapped = await resolveExpenseItem(tx, line.itemId);
@@ -302,18 +318,18 @@ export async function transitionExpenseReport(
       history: toAuditJson(history),
     };
     const lines = expenseReportLines(report.lines);
+    if (
+      (action === "submit" || action === "approve") &&
+      lines.some(
+        (line) => line.transport && transportAmount(line.transport) >= 30_000n && !line.documentId,
+      )
+    ) {
+      throw new SettingsError("3 万円以上の交通費には証憑を追加してください");
+    }
     let notice: "approval_requested" | "expense_returned" | "expense_rejected" | null = null;
     let recipientId = report.claimantId;
     if (action === "submit") {
       if (!lines.length) throw new SettingsError("明細を 1 件以上追加してください");
-      if (
-        lines.some(
-          (line) =>
-            line.transport && transportAmount(line.transport) >= 30_000n && !line.documentId,
-        )
-      ) {
-        throw new SettingsError("3 万円以上の交通費には証憑を追加してください");
-      }
       const claimant = await tx.user.findFirstOrThrow({
         where: { id: report.claimantId, isActive: true },
       });

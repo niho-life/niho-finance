@@ -5,6 +5,7 @@ import {
   getExpenseReport,
   listExpenseItems,
   loadExpenseSettlement,
+  listExpenseReports,
   payExpenseClaims,
   saveExpenseReport,
   transitionExpenseReport,
@@ -169,5 +170,84 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
     await transitionExpenseReport(db, rejected, "reject", "申請の対象外です", approver);
     expect((await getExpenseReport(db, rejected, actor))?.status).toBe("rejected");
     expect(await db.expenseClaim.count({ where: { reportId: rejected } })).toBe(0);
+
+    const document = await db.document.create({
+      data: {
+        id: newId(),
+        storageKey: `documents/${newId()}.pdf`,
+        sha256: "a".repeat(64),
+        mime: "application/pdf",
+        byteSize: 100,
+        kind: "receipt",
+        source: "upload",
+        uploadedBy: owner.email,
+      },
+    });
+    const delegated = await saveExpenseReport(
+      db,
+      {
+        claimantId: actor.id,
+        title: "架空の代理下書き",
+        lines: [{ ...line, documentId: document.id }],
+      },
+      approver,
+    );
+    expect((await listExpenseReports(db, approver)).own.some((row) => row.id === delegated)).toBe(
+      true,
+    );
+    await saveExpenseReport(
+      db,
+      {
+        id: delegated,
+        title: "架空の修正",
+        lines: [{ ...line, description: "修正", documentId: document.id }],
+      },
+      actor,
+    );
+    const other = await db.document.create({
+      data: {
+        id: newId(),
+        storageKey: `documents/${newId()}.pdf`,
+        sha256: "b".repeat(64),
+        mime: "application/pdf",
+        byteSize: 100,
+        kind: "receipt",
+        source: "upload",
+        uploadedBy: owner.email,
+      },
+    });
+    await expect(
+      saveExpenseReport(
+        db,
+        { id: delegated, title: "架空の修正", lines: [{ ...line, documentId: other.id }] },
+        actor,
+      ),
+    ).rejects.toThrow("証憑");
+    const transport = {
+      departure: "架空駅A",
+      arrival: "架空駅B",
+      direction: "one_way" as const,
+      oneWayFare: "29000",
+      purpose: "架空の訪問",
+    };
+    const travel = await saveExpenseReport(
+      db,
+      { title: "架空の交通費", lines: [{ ...line, transport }] },
+      actor,
+    );
+    await transitionExpenseReport(db, travel, "submit", "", actor);
+    await saveExpenseReport(
+      db,
+      {
+        id: travel,
+        title: "架空の交通費",
+        lines: [{ ...line, transport: { ...transport, oneWayFare: "30000" } }],
+      },
+      approver,
+    );
+    await expect(transitionExpenseReport(db, travel, "approve", "", approver)).rejects.toThrow(
+      "証憑",
+    );
+    expect(await db.expenseClaim.count({ where: { reportId: travel } })).toBe(0);
   });
 });
