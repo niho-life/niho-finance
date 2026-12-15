@@ -66,7 +66,7 @@ export async function updateUserAction(
     async () =>
       updateUser(
         prisma(),
-        inlinePatch(id, patch, ["name", "role", "employeeId", "defaultSegmentId", "managerId"]),
+        inlinePatch(id, patch, ["name", "role", "defaultSegmentId", "managerId"]),
         await by(),
       ),
     (user) => ({
