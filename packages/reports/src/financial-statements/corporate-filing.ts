@@ -315,6 +315,10 @@ export function buildCorporateFiling(
     }
     return { entry, entertainment, interest };
   });
+  // Only a reversal in this fiscal year cancels the original meal input in this year's report.
+  const inPeriodReversals = new Set(
+    entries.flatMap(({ entry }) => (entry.reversalOfId ? [entry.reversalOfId] : [])),
+  );
   const interest = sum(entries.map((row) => row.interest));
   const entertainment = positive(sum(entries.map((row) => row.entertainment)));
   const mealEntries = new Map((inputs.meals ?? []).map((meal) => [meal.entryNo, meal]));
@@ -646,7 +650,10 @@ export function buildCorporateFiling(
     mealEntries: entries
       .filter(
         ({ entry, entertainment }) =>
-          entry.status === "posted" && !entry.reversalOfId && entertainment > 0n,
+          !entry.reversalOfId &&
+          entertainment > 0n &&
+          (entry.status === "posted" ||
+            (entry.status === "voided" && !inPeriodReversals.has(entry.id))),
       )
       .map(({ entry, entertainment }) => ({
         entryNo: entry.no,
