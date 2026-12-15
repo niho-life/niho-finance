@@ -312,9 +312,9 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
     await expect(
       prisma.$executeRaw`DELETE FROM "receipt" WHERE "id" = ${receipt.id}`,
     ).rejects.toThrow(/ledger guard: receipt .* cannot be deleted/);
-    await expect(prisma.$executeRawUnsafe(`TRUNCATE "receipt"`)).rejects.toThrow(
-      /ledger guard: TRUNCATE on receipt is not allowed/,
-    );
+    await expect(
+      prisma.$executeRawUnsafe(`TRUNCATE "receipt", "receipt_delivery"`),
+    ).rejects.toThrow(/ledger guard: TRUNCATE on receipt is not allowed/);
     await expect(
       prisma.$executeRaw`UPDATE "receipt" SET "voided_at" = now() WHERE "id" = ${receipt.id}`,
     ).rejects.toThrow(/receipt_void_fields/);

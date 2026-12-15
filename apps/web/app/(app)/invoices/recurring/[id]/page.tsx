@@ -17,6 +17,8 @@ import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
+import { salesHref } from "@/lib/sales-query";
+import { listContext, listHref } from "../../_components/list-query";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { InvoiceHistory } from "../../_components/invoice-history";
 import { PauseButton } from "../_components/pause-button";
@@ -60,8 +62,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  */
 export default async function RecurringInvoiceDetailPage({
   params,
+  searchParams,
 }: PageProps<"/invoices/recurring/[id]">) {
   const { id } = await params;
+  const list = listContext((await searchParams).list);
   const prisma = await db();
   const today = todayInJapan();
   const detail = await getRecurringInvoiceDetail(prisma, id, { today });
@@ -79,7 +83,7 @@ export default async function RecurringInvoiceDetailPage({
         meta={[detail.isActive ? "有効" : "停止", detail.scheduleLabel, detail.partner.name].join(
           " · ",
         )}
-        back={{ href: "/invoices/recurring", label: "定期請求" }}
+        back={{ href: list ? listHref(list) : salesHref({ type: "recurring" }), label: "定期請求" }}
         actions={
           <>
             <ButtonLink href={`/invoices/recurring/${detail.id}/edit`} size="sm">

@@ -281,7 +281,10 @@ async function nextReceiptNumber(tx: Tx, fiscalYear: FiscalYear): Promise<string
 }
 
 /** Locks the receipt's invoice, then the receipt, and reads it. */
-async function lockReceipt(tx: Tx, receiptId: string): Promise<{ invoice: Invoice; row: Receipt }> {
+export async function lockReceipt(
+  tx: Tx,
+  receiptId: string,
+): Promise<{ invoice: Invoice; row: Receipt }> {
   const found = await tx.receipt.findUnique({
     where: { id: receiptId },
     select: { invoiceId: true },
@@ -411,6 +414,10 @@ export async function voidReceipt(
   const data = receiptVoidSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const { row: current } = await lockReceipt(tx, receiptId);
+    const delivery = await tx.receiptDelivery.findUnique({ where: { receiptId } });
+    if (delivery?.status === "processing" || delivery?.status === "uncertain") {
+      throw new SettingsError("領収書の送付結果を確かめてください");
+    }
     if (current.voidedAt !== null) {
       throw new SettingsError("この領収書はすでに無効です。画面を読み込み直してください");
     }
@@ -451,6 +458,10 @@ export async function attachReceiptPdf(
     if (current.pdfDocumentId === input.documentId) return toView(current);
     if (current.pdfDocumentId !== null) {
       throw new SettingsError("この領収書の PDF はすでに証憑に保存しています");
+    }
+    const delivery = await tx.receiptDelivery.findUnique({ where: { receiptId } });
+    if (delivery?.status === "processing" || delivery?.status === "uncertain") {
+      throw new SettingsError("領収書の送付結果を確かめてください");
     }
     await linkDocument(
       tx,

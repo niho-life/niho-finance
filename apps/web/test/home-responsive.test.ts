@@ -30,6 +30,9 @@ describe("home metrics", () => {
 describe("phone capture and narrow evidence views", () => {
   it("starts the phone create menu with camera capture while keeping the desktop menu", () => {
     expect(PHONE_CREATE_ITEMS[0]).toEqual({ kind: "camera", label: "証憑を撮影" });
+    expect([...DESKTOP_CREATE_ITEMS, ...PHONE_CREATE_ITEMS]).not.toContainEqual(
+      expect.objectContaining({ href: "/invoices/new" }),
+    );
     expect(PHONE_CAMERA_INPUT).toEqual({ accept: "image/*", capture: "environment" });
     expect(DESKTOP_CREATE_ITEMS[0]).toMatchObject({
       kind: "link",

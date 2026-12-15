@@ -111,7 +111,7 @@ function Facts({ rows }: { rows: readonly [string, ReactNode][] }) {
 }
 
 /** 発行 (18 §9.3): the confirmation tells the planned number, the form and the 売掛金 entry. */
-function IssueButton({ model }: { model: InvoiceOperationsModel }) {
+export function InvoiceIssueButton({ model }: { model: InvoiceOperationsModel }) {
   const router = useRouter();
   const toast = useToast();
   const dialog = useDialog();
@@ -234,10 +234,12 @@ function MailButton({
   model,
   mail,
   sent,
+  primary,
 }: {
   model: InvoiceOperationsModel;
   mail: NonNullable<InvoiceOperationsModel["mail"]>;
   sent: boolean;
+  primary: boolean;
 }) {
   const id = useId();
   const router = useRouter();
@@ -252,13 +254,13 @@ function MailButton({
     <>
       <Button
         size="sm"
-        variant={sent && !model.remind ? "secondary" : "primary"}
+        variant={primary ? "primary" : "secondary"}
         onClick={() => {
           setKey(crypto.randomUUID());
           dialog.show();
         }}
       >
-        {model.remind ? "催促メールを送付" : sent ? "メールで再送" : "メールで送付"}
+        {model.remind ? "催促のメールを送る" : sent ? "メールで再送" : "メールで送る"}
       </Button>
       <ConfirmDialog
         open={dialog.open}
@@ -554,24 +556,25 @@ function ResolveMailAttempt({
   );
 }
 
-export function InvoiceSendingActions({
+export function InvoiceMailOperation({
   model,
-  sent,
+  primary = false,
 }: {
   model: InvoiceOperationsModel;
-  sent: boolean;
+  primary?: boolean;
 }) {
   if (model.mailAttempt) {
     return model.mailAttempt.canResolve ? (
       <ResolveMailAttempt model={model} attempt={model.mailAttempt} />
     ) : null;
   }
-  return (
-    <>
-      {model.mail ? <MailButton model={model} mail={model.mail} sent={sent} /> : null}
-      {model.canSend ? <SendButton model={model} /> : null}
-    </>
-  );
+  return model.mail ? (
+    <MailButton model={model} mail={model.mail} sent={model.sentAt !== null} primary={primary} />
+  ) : null;
+}
+
+export function InvoiceMarkSentOperation({ model }: { model: InvoiceOperationsModel }) {
+  return model.canSend && !model.mailAttempt ? <SendButton model={model} /> : null;
 }
 
 export function InvoiceOperations({ model }: { model: InvoiceOperationsModel }) {
@@ -582,7 +585,6 @@ export function InvoiceOperations({ model }: { model: InvoiceOperationsModel }) 
           編集する
         </ButtonLink>
       ) : null}
-      {model.isDraft && model.revisionSourceNumber ? <IssueButton model={model} /> : null}
       {model.canCopy ? (
         <ButtonLink
           href={newInvoiceHref({ copy: model.id, list: model.listQuery })}

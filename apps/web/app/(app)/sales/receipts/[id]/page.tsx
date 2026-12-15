@@ -1,0 +1,119 @@
+import { canResolveReceiptMail, getReceiptPdfData } from "@niho-finance/db";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ButtonLink, buttonClass } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { authorize } from "@/lib/authz";
+import { db } from "@/lib/data";
+import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { salesHref, salesListHref } from "@/lib/sales-query";
+import { detailHref, listContext } from "../../../invoices/_components/list-query";
+import { VoidReceiptButton } from "../../../invoices/_components/receipt-section";
+import { receiptSourcePdfHref } from "../../receipt-links";
+import { ReceiptDeliveryAction } from "./delivery-actions";
+
+export default async function SalesReceiptPage({
+  params,
+  searchParams,
+}: PageProps<"/sales/receipts/[id]">) {
+  await authorize("accountant");
+  const { id } = await params;
+  const list = listContext((await searchParams).list);
+  const prisma = await db();
+  const row = await prisma.receipt.findUnique({
+    where: { id },
+    select: { invoiceId: true, delivery: true },
+  });
+  if (!row) notFound();
+  const detail = await getReceiptPdfData(prisma, row.invoiceId, { receiptId: id });
+  if (!detail) notFound();
+  const { receipt } = detail;
+  const delivery = row.delivery;
+  const blocked = delivery?.status === "processing" || delivery?.status === "uncertain";
+  const resolvable = canResolveReceiptMail(delivery);
+  const canSend = !receipt.voided && !blocked && !delivery?.sentAt;
+  const status = receipt.voided
+    ? "無効"
+    : delivery?.sentAt
+      ? "送付済み"
+      : resolvable
+        ? "結果確認中"
+        : blocked
+          ? "送付処理中"
+          : "送付待ち";
+  const pdf = receiptSourcePdfHref(receipt.invoiceId, id);
+  const send = new URLSearchParams({ type: "receipt", id, list });
+  return (
+    <>
+      <PageHeader
+        title={`領収書 ${receipt.number}`}
+        meta={`${status} · ${formatDate(receipt.issueDate)} · ${detail.recipient.name}`}
+        back={{
+          href: list ? salesListHref(list) : salesHref({ type: "receipt" }),
+          label: "領収書",
+        }}
+        actions={
+          <>
+            {canSend ? (
+              <ButtonLink href={`/sales/send?${send}`} size="sm" variant="primary">
+                メールで送る
+              </ButtonLink>
+            ) : null}
+            <details className="relative">
+              <summary className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm font-bold">
+                その他
+              </summary>
+              <div className="absolute right-0 z-10 grid w-48 gap-2 rounded-card border border-border bg-surface p-2 shadow-sm">
+                <a className={buttonClass({ size: "sm" })} href={`${pdf}&download=1`}>
+                  PDF を保存
+                </a>
+                {canSend ? <ReceiptDeliveryAction id={id} /> : null}
+                {!receipt.voided && !blocked ? (
+                  <VoidReceiptButton
+                    receipt={{
+                      id,
+                      number: receipt.number,
+                      issueDate: receipt.issueDate,
+                      amountText: formatYenDisplay(receipt.amount),
+                      proviso: receipt.proviso,
+                      pdfDocumentId: receipt.pdfDocumentId,
+                      voidReason: receipt.voidReason,
+                    }}
+                  />
+                ) : null}
+              </div>
+            </details>
+          </>
+        }
+      />
+      {resolvable && delivery?.attemptKey ? (
+        <div className="mb-4 flex flex-wrap gap-2">
+          <ReceiptDeliveryAction id={id} attemptKey={delivery.attemptKey} />
+        </div>
+      ) : null}
+      <iframe
+        title={`領収書 ${receipt.number} の PDF`}
+        key={receipt.voided ? "void" : "active"}
+        src={pdf}
+        className="h-[32rem] w-full rounded-card border border-border"
+      />
+      <section className="mt-6 space-y-3">
+        <h2 className="font-bold">関連する書類</h2>
+        <Link
+          className="text-sm font-bold underline underline-offset-4"
+          href={detailHref(receipt.invoiceId, list)}
+        >
+          請求書 {detail.invoice.number}
+        </Link>
+      </section>
+      {delivery?.sentAt ? (
+        <section className="mt-6 space-y-3">
+          <h2 className="font-bold">送付履歴</h2>
+          <p className="text-sm">
+            {formatDateTime(delivery.sentAt)} · {delivery.sentTo ?? "郵送・手渡し"}
+          </p>
+        </section>
+      ) : null}
+    </>
+  );
+}

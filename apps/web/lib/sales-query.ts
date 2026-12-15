@@ -1,22 +1,41 @@
-import type { InvoiceStatusFilter, SalesQueue, SalesType } from "@niho-finance/db";
+import type { InvoiceStatusFilter, SalesQueue } from "@niho-finance/db";
 import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
 
-export const SALES_QUEUES = [
-  ["draft", "下書き"],
-  ["unsent", "送付待ち"],
-  ["receivable", "入金待ち"],
-  ["overdue", "期日超過"],
-  ["paid", "入金済み"],
-  ["all", "すべて"],
-] as const satisfies readonly (readonly [SalesQueue, string])[];
-
 export const SALES_TYPES = [
-  ["all", "すべての種別"],
   ["invoice", "請求書"],
   ["quote", "見積書"],
   ["delivery", "納品書"],
   ["receipt", "領収書"],
-] as const satisfies readonly (readonly [SalesType, string])[];
+  ["recurring", "定期請求"],
+] as const;
+export type SalesTab = (typeof SALES_TYPES)[number][0];
+type Queue = SalesQueue | "active" | "paused";
+
+const DRAFT = ["draft", "下書き"] as const;
+const UNSENT = ["unsent", "送付待ち"] as const;
+const ALL = ["all", "すべて"] as const;
+export const SALES_QUEUES = {
+  invoice: [
+    DRAFT,
+    UNSENT,
+    ["receivable", "入金待ち"],
+    ["overdue", "期日超過"],
+    ["paid", "入金済み"],
+    ALL,
+  ],
+  quote: [DRAFT, UNSENT, ["awaiting-reply", "回答待ち"], ["ordered", "受注済み"], ALL],
+  delivery: [DRAFT, UNSENT, ["awaiting-invoice", "請求待ち"], ["billed", "請求済み"], ALL],
+  receipt: [UNSENT, ["sent", "送付済み"], ALL],
+  recurring: [["active", "有効"], ["paused", "停止中"], ALL],
+} as const satisfies Record<SalesTab, readonly (readonly [Queue, string])[]>;
+
+export const DEFAULT_SALES_QUEUE: Record<SalesTab, Queue> = {
+  invoice: "receivable",
+  quote: "awaiting-reply",
+  delivery: "awaiting-invoice",
+  receipt: "all",
+  recurring: "active",
+};
 
 export const SALES_PERIODS = [
   ["fiscal", "今期"],
@@ -43,8 +62,8 @@ type SalesPeriod = (typeof SALES_PERIODS)[number][0];
 type SearchParams = Record<string, string | string[] | undefined>;
 
 export interface SalesQuery {
-  queue: SalesQueue;
-  type: SalesType;
+  queue: Queue;
+  type: SalesTab;
   period: SalesPeriod;
   q: string | null;
   page: number;
@@ -69,7 +88,12 @@ function id(value: unknown): string | undefined {
 }
 
 export function parseSalesQuery(params: SearchParams): SalesQuery {
-  const queue = oneOf(params.queue, SALES_QUEUES, params.tab === "invoices" ? "all" : "receivable");
+  const type = oneOf(params.type, SALES_TYPES, "invoice");
+  const queue = oneOf<Queue>(
+    params.queue,
+    SALES_QUEUES[type],
+    params.tab === "invoices" ? "all" : DEFAULT_SALES_QUEUE[type],
+  );
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const page =
     typeof params.page === "string" && /^\d{1,8}$/.test(params.page) ? Number(params.page) : 1;
@@ -77,18 +101,21 @@ export function parseSalesQuery(params: SearchParams): SalesQuery {
     typeof params.status === "string" && Object.hasOwn(LEGACY_INVOICE_STATES, params.status)
       ? (params.status as InvoiceStatusFilter)
       : undefined;
-  const tab = queue === "receivable" && params.tab === "statements" ? "statements" : undefined;
+  const tab =
+    type === "invoice" && queue === "receivable" && params.tab === "statements"
+      ? "statements"
+      : undefined;
   const target = tab ? id(params.target) : undefined;
   const view = tab && params.view === "partial" ? "partial" : undefined;
   const registered = id(params.registered);
   return {
     queue,
-    type: oneOf(params.type, SALES_TYPES, "all"),
+    type,
     period: oneOf(params.period, SALES_PERIODS, "fiscal"),
     q: q && q.length <= 100 ? q : null,
     page: Math.max(1, page),
     partner: id(params.partner) ?? null,
-    ...(queue === "all" && status ? { status } : {}),
+    ...(type !== "recurring" && queue === "all" && status ? { status } : {}),
     ...(tab ? { tab } : {}),
     ...(target ? { target } : {}),
     ...(view ? { view } : {}),
@@ -99,7 +126,7 @@ export function parseSalesQuery(params: SearchParams): SalesQuery {
 export function salesQuery(query: Partial<SalesQuery>): string {
   const params = new URLSearchParams();
   if (query.queue) params.set("queue", query.queue);
-  if (query.type && query.type !== "all") params.set("type", query.type);
+  if (query.type) params.set("type", query.type);
   if (query.period && query.period !== "fiscal") params.set("period", query.period);
   if (query.q) params.set("q", query.q);
   if (query.partner) params.set("partner", query.partner);
@@ -122,7 +149,7 @@ export function invoiceListRedirect(params: SearchParams): string {
   // Pre-sales links defaulted to active documents and used no issue-date range.
   return salesHref({
     ...query,
-    type: query.type === "receipt" ? "all" : query.type,
+    type: query.type === "recurring" ? "invoice" : query.type,
     status: query.status ?? "active",
   });
 }
@@ -136,7 +163,7 @@ export function receivablesListRedirect(params: SearchParams): string {
         : params.status === "paid"
           ? "paid"
           : "receivable";
-  return salesHref(parseSalesQuery({ ...params, queue, period: "all" }));
+  return salesHref(parseSalesQuery({ ...params, type: "invoice", queue, period: "all" }));
 }
 
 export function salesListHref(list: unknown): string {

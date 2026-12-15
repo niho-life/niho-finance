@@ -322,6 +322,8 @@ export async function countDueRecurringInvoices(
 export interface RecurringInvoiceListRow {
   id: string;
   name: string;
+  title: string | null;
+  startDate: CalendarDate;
   partnerId: string;
   partnerName: string;
   partnerIsActive: boolean;
@@ -370,6 +372,8 @@ export async function listRecurringInvoices(
     return {
       id: row.id,
       name: row.name,
+      title: row.title,
+      startDate: fromDbDate(row.startDate),
       partnerId: row.partnerId,
       partnerName: row.partner.name,
       partnerIsActive: row.partner.isActive,

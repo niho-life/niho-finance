@@ -1626,8 +1626,24 @@ model Receipt {
   invoice     Invoice   @relation(fields: [invoiceId], references: [id])
   pdfDocument Document? @relation(fields: [pdfDocumentId], references: [id])
 
+  delivery ReceiptDelivery?
+
   @@index([invoiceId])
   @@map("receipt")
+}
+
+/// Delivery metadata is separate from the immutable issued receipt.
+model ReceiptDelivery {
+  receiptId   String                   @id @map("receipt_id")
+  status      InvoiceMailAttemptStatus
+  attemptKey  String?                  @map("attempt_key")
+  attemptedAt DateTime?                @map("attempted_at") @db.Timestamptz(6)
+  sentAt      DateTime?                @map("sent_at") @db.Timestamptz(6)
+  sentTo      String?                  @map("sent_to")
+
+  receipt Receipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+
+  @@map("receipt_delivery")
 }
 
 model FixedAsset {

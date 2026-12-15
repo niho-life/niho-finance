@@ -7,7 +7,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
-import { documentName } from "../../_components/list-query";
+import { salesHref } from "@/lib/sales-query";
+import { documentName, listContext, listHref } from "../../_components/list-query";
 import { RecurringInvoiceForm } from "../_components/recurring-invoice-form";
 
 export const metadata: Metadata = { title: "定期請求の追加" };
@@ -25,6 +26,7 @@ export default async function NewRecurringInvoicePage({
   searchParams,
 }: PageProps<"/invoices/recurring/new">) {
   const query = await searchParams;
+  const list = listContext(query.list);
   const prisma = await db();
   const today = todayInJapan();
   const form = await loadRecurringInvoiceFormOptions(prisma, { today, from: param(query.from) });
@@ -41,7 +43,7 @@ export default async function NewRecurringInvoicePage({
         back={
           form.source
             ? { href: `/invoices/${form.source.id}`, label: documentName(form.source) }
-            : { href: "/invoices/recurring", label: "定期請求" }
+            : { href: list ? listHref(list) : salesHref({ type: "recurring" }), label: "定期請求" }
         }
       />
       <RecurringInvoiceForm

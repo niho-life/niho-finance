@@ -177,7 +177,7 @@ describe("navigation URL compatibility", () => {
       url("/receivables?tab=statements&view=partial&target=inv-1&page=3"),
     );
     expect(statementTab?.toString()).toBe(
-      "https://finance.example/sales?queue=receivable&period=all&tab=statements&target=inv-1&view=partial&page=3",
+      "https://finance.example/sales?queue=receivable&type=invoice&period=all&tab=statements&target=inv-1&view=partial&page=3",
     );
     expect(legacyNavigationTarget(url("/payables?page=2"))?.pathname).toBe("/expenses");
     expect(legacyNavigationTarget(url("/payables/apply?statement=st-1"))?.pathname).toBe(
@@ -228,7 +228,7 @@ describe("navigation URL compatibility", () => {
       url("/sales?tab=receivables&view=statements&target=inv-1"),
     );
     expect(statementTab?.toString()).toBe(
-      "https://finance.example/sales?queue=receivable&period=all&tab=statements&target=inv-1",
+      "https://finance.example/sales?queue=receivable&type=invoice&period=all&tab=statements&target=inv-1",
     );
     expect(
       legacyNavigationTarget(url("/sales?tab=invoices&type=invoice"))?.searchParams.get("queue"),

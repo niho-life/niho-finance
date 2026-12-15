@@ -9,11 +9,6 @@ import { NavIcon } from "./icons";
 import { RECORD_GROUPS } from "./record-items";
 
 const { expense, income, transfer } = RECORD_GROUPS;
-const invoice = {
-  label: "請求書・見積書",
-  href: "/invoices/new",
-  description: "取引先に渡す書類を作成",
-};
 const evidence = {
   label: "証憑を預ける",
   href: "/actions?upload=1",
@@ -22,13 +17,9 @@ const evidence = {
 type LinkItem = { kind: "link"; href: string; label: string; description: string };
 type CreateItem = LinkItem | { kind: "camera"; label: string };
 
-export const DESKTOP_CREATE_ITEMS: readonly LinkItem[] = [
-  expense,
-  income,
-  invoice,
-  evidence,
-  transfer,
-].map((item) => ({ ...item, kind: "link" }));
+export const DESKTOP_CREATE_ITEMS: readonly LinkItem[] = [expense, income, evidence, transfer].map(
+  (item) => ({ ...item, kind: "link" }),
+);
 export const PHONE_CREATE_ITEMS: readonly CreateItem[] = [
   { kind: "camera", label: "証憑を撮影" },
   ...DESKTOP_CREATE_ITEMS.filter((item) => item.href !== evidence.href),

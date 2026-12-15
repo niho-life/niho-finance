@@ -1,13 +1,20 @@
-import { canResolveInvoiceMailAttempt, getInvoiceDetail, todayInJapan } from "@niho-finance/db";
+import {
+  canResolveInvoiceMailAttempt,
+  getInvoiceDetail,
+  getReceiptPdfData,
+  todayInJapan,
+} from "@niho-finance/db";
 import type { Metadata } from "next";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
+import { receiptPdfFileNames } from "@/lib/pdf/receipt";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
 import { detailHref, documentName, listContext } from "../../invoices/_components/list-query";
 import { buildInvoiceMailDraft } from "../../invoices/_lib/mail-draft";
 import { reviewedSaleIds, salesHref, salesListHref } from "@/lib/sales-query";
+import { receiptDetailHref, receiptSourcePdfHref } from "../receipt-links";
 import { SendReview, type SaleMailReviewRow } from "./review";
 
 export const metadata: Metadata = { title: "書類の送付内容を確認" };
@@ -16,10 +23,62 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
   const params = await searchParams;
   const ids = reviewedSaleIds(params.id);
   const list = listContext(params.list);
-  const back = list ? salesListHref(list) : salesHref({ queue: "unsent" });
+  const receipt = params.type === "receipt";
+  const singleReceipt = receipt && ids.length === 1;
+  const back =
+    singleReceipt && ids[0]
+      ? receiptDetailHref(ids[0], list)
+      : list
+        ? salesListHref(list)
+        : salesHref({ type: receipt ? "receipt" : "invoice", queue: "unsent" });
   const rows: SaleMailReviewRow[] = [];
 
-  if (ids.length) {
+  if (ids.length && receipt) {
+    const prisma = await db();
+    for (const id of ids) {
+      const row = await prisma.receipt.findUnique({
+        where: { id },
+        select: {
+          invoiceId: true,
+          invoice: { select: { partner: { select: { email: true } } } },
+          delivery: { select: { sentAt: true, status: true } },
+        },
+      });
+      const detail = row ? await getReceiptPdfData(prisma, row.invoiceId, { receiptId: id }) : null;
+      const outcome =
+        !detail || detail.receipt.voided
+          ? ({ status: "unavailable" } as const)
+          : row?.delivery?.sentAt
+            ? ({ status: "already_sent" } as const)
+            : row?.delivery?.status === "processing" || row?.delivery?.status === "uncertain"
+              ? ({ status: "uncertain" } as const)
+              : null;
+      rows.push({
+        id,
+        receipt: true,
+        label: detail
+          ? `${detail.recipient.name} · 領収書 ${detail.receipt.number}`
+          : "領収書が見つかりません",
+        detailHref: detail ? receiptDetailHref(id, list) : null,
+        ...(row ? { pdfHref: receiptSourcePdfHref(row.invoiceId, id) } : {}),
+        mail:
+          detail && !outcome
+            ? {
+                to: row?.invoice.partner.email ?? "",
+                subject: `領収書 ${detail.receipt.number}`,
+                text: `${detail.recipient.name} 様
+
+領収書をお送りします。
+
+${detail.issuer.name}`,
+                filename: receiptPdfFileNames(detail).utf8FileName,
+                pdfDocumentId: detail.receipt.pdfDocumentId,
+              }
+            : null,
+        outcome,
+      });
+    }
+  } else if (ids.length) {
     const prisma = await db();
     const today = todayInJapan();
     // Keep concurrent detail reads within the connection pool on the largest permitted selection.
