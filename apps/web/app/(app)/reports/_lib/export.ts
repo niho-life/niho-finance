@@ -49,7 +49,7 @@ import { TrialBalancePdf } from "../_pdf/trial-balance";
 import { cashflowPeriodLabel } from "./cashflow-text";
 import { cashCsvRows, monthlyViewCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
 import { pdfPeriodLabel, segmentName } from "./format";
-import { buildMonthlyView } from "./monthly-view";
+import { buildMonthlyView, monthlyExportBounds } from "./monthly-view";
 import { parseReportParams, searchParamsRecord, type ReportParams } from "./query";
 import { isExportFormat, isReportTab, type ExportFormat, type ReportTab } from "./tabs";
 import { ADJUSTMENT_LABELS, buildFinancialStatementView } from "./financial-statement-view";
@@ -65,7 +65,7 @@ interface ReportOutput {
    * Dates of its own instead of the URL's period (資金繰り: the start and 90 days later, 21 §6):
    * the file name, the PDF header and the audit log use them, without a fiscal year or segment.
    */
-  range?: { from: CalendarDate; to: CalendarDate; label: string };
+  range?: { from: CalendarDate; to: CalendarDate; label: string; fiscalYearNo?: number };
   /**
    * The segment the output is narrowed to, when it differs from the URL's (集計's segment axis
    * ignores the switch): the PDF header and the audit log use it.
@@ -93,7 +93,17 @@ function monthlyOutput(
 ): ReportOutput | null {
   const view = buildMonthlyView(source, period, params);
   if (view.report.empty) return null;
+  const bounds = monthlyExportBounds(view.statement, view.report.columns);
   return {
+    ...(bounds
+      ? {
+          range: {
+            ...bounds,
+            label: pdfPeriodLabel({ ...period, ...bounds, segmentId: null }),
+            fiscalYearNo: period.fiscalYear.no,
+          },
+        }
+      : {}),
     name: view.statement === "balance-sheet" ? "monthly-balance-sheet" : "monthly",
     csv: () => monthlyViewCsvRows(view),
     pdf: (header) =>
@@ -280,7 +290,7 @@ export async function exportReport(request: Request): Promise<Response> {
     {
       kind: tab,
       format,
-      fiscalYearNo: range ? null : period.fiscalYear.no,
+      fiscalYearNo: range ? (range.fiscalYearNo ?? null) : period.fiscalYear.no,
       from: range ? range.from : period.from,
       to: range ? range.to : period.to,
       segment: range ? null : output.segmentId !== undefined ? output.segmentId : period.segmentId,
