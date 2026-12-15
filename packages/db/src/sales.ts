@@ -50,6 +50,7 @@ interface SalesRowFields {
   queue: Exclude<SalesQueue, "all"> | null;
   status: InvoiceStatus;
   sentAt: Date | null;
+  mailScheduled?: boolean;
 }
 
 export type SalesRow = SalesRowFields &
@@ -90,6 +91,11 @@ const saleSelect = {
   },
   payments: true,
   sentAt: true,
+  mailSchedules: {
+    where: { status: { in: ["pending", "processing"] } },
+    take: 1,
+    select: { id: true },
+  },
   mailAttemptStatus: true,
   journalEntry: { select: { status: true } },
   convertedTo: {
@@ -179,6 +185,11 @@ export async function listSales(db: Db, filters: SalesFilters) {
             proviso: true,
             recipientSnapshot: true,
             voidedAt: true,
+            mailSchedules: {
+              where: { status: { in: ["pending", "processing"] } },
+              take: 1,
+              select: { id: true },
+            },
             delivery: { select: { sentAt: true, status: true } },
             invoice: {
               select: {
@@ -229,6 +240,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
         queue === "overdue" || queue === "receivable" ? (balance ?? invoice.total) : invoice.total,
       status: invoice.status,
       sentAt: invoice.sentAt,
+      mailScheduled: invoice.mailSchedules.length > 0,
       converted: invoice.convertedTo.length > 0 || hasInvoice(invoice),
       invoiced: hasInvoice(invoice),
       pricesIncludeTax: invoice.pricesIncludeTax,
@@ -261,6 +273,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       amount: receipt.amount,
       status: receipt.voidedAt ? "void" : receipt.delivery?.sentAt ? "sent" : "issued",
       sentAt: receipt.delivery?.sentAt ?? null,
+      mailScheduled: receipt.mailSchedules.length > 0,
       mailAttemptStatus: receipt.delivery?.status ?? null,
       queue:
         type === "all" || receipt.voidedAt ? null : receipt.delivery?.sentAt ? "sent" : "unsent",
