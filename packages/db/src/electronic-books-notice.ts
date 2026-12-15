@@ -15,8 +15,8 @@ const noticeInput = z.object({
 export async function saveElectronicBooksNotice(db: Db, input: unknown, options: WriteOptions) {
   const { status, filedOn } = noticeInput.parse(input);
   await runInTransaction(db, async (tx) => {
-    await lockSettings(tx, "fiscalYears");
     await lockSettings(tx, "company");
+    await lockSettings(tx, "fiscalYears");
     const company = await requireCompanyRow(tx);
     if (
       status === "filed" &&
