@@ -12,7 +12,11 @@ export function isBlankRow(row: readonly string[]): boolean {
  * inside quotes, and CRLF / LF / CR record ends. Trailing empty lines are dropped. Cells are
  * returned as written (not trimmed); a quote that does not open a cell is kept as a character.
  */
-export function parseCsvTable(text: string, delimiter: "," | "\t" = ","): string[][] {
+export function parseCsvTable(
+  text: string,
+  delimiter: "," | "\t" = ",",
+  options: { rejectUnclosedQuote?: boolean } = {},
+): string[][] {
   const source = text.startsWith("\uFEFF") ? text.slice(1) : text;
   const rows: string[][] = [];
   let row: string[] = [];
@@ -68,6 +72,7 @@ export function parseCsvTable(text: string, delimiter: "," | "\t" = ","): string
         cellStarted = true;
     }
   }
+  if (quoted && options.rejectUnclosedQuote) throw new Error("Unclosed CSV quote");
   if (cellStarted || cell !== "" || row.length > 0) endRow();
 
   while (rows.length > 0 && rows[rows.length - 1]?.every((value) => value === "")) rows.pop();
