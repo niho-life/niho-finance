@@ -101,6 +101,36 @@ export function cashflowNoteText(note: CashflowNote): CashflowNoteText {
   }
 }
 
+/** Short labels for the screen's forecast conditions. The export keeps its full notes. */
+export function cashflowNoteStatus(note: CashflowNote): string {
+  switch (note.kind) {
+    case "noRecurring":
+      return "定期取引 · 登録なし";
+    case "deadlinesNotConnected":
+      return "税金・社会保険の期限 · 登録なし";
+    case "deadlinesWithoutAmount":
+      return `納付額未定 · ${count(note.count)}`;
+    case "receivablesNotConnected":
+      return "未入金の請求 · 登録なし";
+    case "receivablesOverdue":
+      return `期日を過ぎた未入金 · ${count(note.count)} · ${formatAmount(note.amount)} 円`;
+    case "receivablesWithoutDate":
+      return `期日のない未入金 · ${count(note.count)} · ${formatAmount(note.amount)} 円`;
+    case "payablesNotConnected":
+      return "未払の請求 · 登録なし";
+    case "cardUnpaid":
+      return `${note.walletName}の未払 · ${formatAmount(note.amount)} 円`;
+    case "recurringWithoutCashEffect":
+      return `現預金を動かさない定期取引 · ${count(note.count)}`;
+    case "recurringAlreadyBooked":
+      return `仕訳に登録済みの定期取引 · ${count(note.count)}`;
+    case "recurringCoveredByContract":
+      return `契約の予定に含む定期取引 · ${note.names.join("、")}`;
+    case "recurringWithoutWallet":
+      return `口座のない定期取引 · ${count(note.count)}`;
+  }
+}
+
 /** The muted line under 「入っていないもの」 (§1, §6). */
 export const CASHFLOW_BASIS_NOTE =
   "起点は登録済みの仕訳の残高です。取り込んでいない明細の分はずれます。土日祝の日付はずらしていません";

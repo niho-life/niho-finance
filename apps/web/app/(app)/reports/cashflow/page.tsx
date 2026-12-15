@@ -15,7 +15,7 @@ import { NoFiscalYear } from "../_components/empty";
 import { MonthlyCashflowTable } from "../_components/monthly-cashflow-table";
 import { SectionHeading } from "../_components/notices";
 import { ReportsFrame } from "../_components/reports-frame";
-import { negativeWarning } from "../_lib/cashflow-text";
+import { cashflowNoteStatus, cashflowNoteText, negativeWarning } from "../_lib/cashflow-text";
 import { loadCashflowReport } from "../_lib/load-cashflow-report";
 import { loadReports, parseReportParams, reportHref, resolvePeriodOrNull } from "../_lib/query";
 
@@ -84,6 +84,10 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
     ),
     countPendingWalletTransactions(prisma, start),
   ]);
+  const notes = chart.notes.map((note) => {
+    const { key, href } = cashflowNoteText(note);
+    return { key, href, status: cashflowNoteStatus(note) };
+  });
   const unpaidCards = chart.notes.filter((note) => note.kind === "cardUnpaid").length;
   const excluded = [
     pending > 0 ? `未処理の明細 ${pending.toLocaleString("ja-JP")} 件` : null,
@@ -98,7 +102,7 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
       period={period}
       conditions={false}
       meta={
-        <span id="cashflow-notes">
+        <span>
           {formatDate(chart.start)} 時点{excluded ? ` · ${excluded}を除く` : ""}
         </span>
       }
@@ -129,6 +133,26 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
           <SectionHeading id="cashflow-months">月ごと</SectionHeading>
           <MonthlyCashflowTable report={monthly} />
         </section>
+        {notes.length > 0 ? (
+          <details id="cashflow-notes" className="text-sm">
+            <summary className="cursor-pointer font-semibold">予測の条件</summary>
+            <ul className="mt-2 space-y-2 text-muted">
+              {notes.map((note) => (
+                <li key={note.key}>
+                  {note.status}
+                  {note.href ? (
+                    <>
+                      {" "}
+                      <Link className="font-semibold underline" href={note.href}>
+                        定期取引の設定
+                      </Link>
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
       </div>
     </ReportsFrame>
   );
