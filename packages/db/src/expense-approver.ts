@@ -1,0 +1,110 @@
+import { appendAuditLog, type Db } from "./audit";
+import { todayInJapan, toDbDate } from "./dates";
+import { SettingsError } from "./errors";
+import { lockSettings, runInTransaction } from "./transaction";
+import type { UserRole } from "./users";
+import { userDisplayName } from "./users";
+
+interface ApproverCandidate {
+  id: string;
+  role: UserRole;
+  isActive: boolean;
+}
+export const NO_EXPENSE_APPROVER = "承認する人がいません。設定 › 利用者 で承認者を決めてください";
+
+export function chooseExpenseApprover(
+  claimantId: string,
+  manager: ApproverCandidate | null,
+  fallback: ApproverCandidate | null,
+): string | null {
+  const valid = (user: ApproverCandidate | null) =>
+    user?.isActive && user.id !== claimantId && user.role !== "viewer";
+  if (valid(manager) && (fallback?.id !== claimantId || manager?.role === "owner")) {
+    return manager?.id ?? null;
+  }
+  return valid(fallback) && fallback?.role === "owner" ? fallback.id : null;
+}
+
+const select = {
+  id: true,
+  email: true,
+  name: true,
+  isActive: true,
+  role: true,
+  employee: { select: { leftOn: true } },
+} as const;
+
+function approver(row: {
+  id: string;
+  role: UserRole;
+  isActive: boolean;
+  employee: { leftOn: Date | null } | null;
+}): ApproverCandidate {
+  const leftOn = row.employee?.leftOn;
+  return {
+    id: row.id,
+    role: row.role,
+    isActive: row.isActive && (!leftOn || leftOn >= toDbDate(todayInJapan())),
+  };
+}
+
+export async function getDefaultExpenseApprover(db: Db) {
+  const selected = await db.user.findFirst({ where: { defaultExpenseApprover: true }, select });
+  return selected && approver(selected).isActive && selected.role === "owner"
+    ? { id: selected.id, name: userDisplayName(selected) }
+    : null;
+}
+
+export async function resolveExpenseApprover(db: Db, claimantId: string): Promise<string> {
+  const [claimant, fallback] = await Promise.all([
+    db.user.findUnique({ where: { id: claimantId }, select: { manager: { select } } }),
+    db.user.findFirst({ where: { defaultExpenseApprover: true }, select }),
+  ]);
+  const id = chooseExpenseApprover(
+    claimantId,
+    claimant?.manager ? approver(claimant.manager) : null,
+    fallback ? approver(fallback) : null,
+  );
+  if (!id) throw new SettingsError(NO_EXPENSE_APPROVER);
+  return id;
+}
+
+export function setDefaultExpenseApprover(db: Db, selectedId: string | null, actor: string) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "users");
+    const current = await tx.user.findFirst({
+      where: { defaultExpenseApprover: true },
+      select: { id: true },
+    });
+    if (selectedId) {
+      const candidate = await tx.user.findUnique({
+        where: { id: selectedId },
+        select: { ...select, manager: { select } },
+      });
+      if (!candidate || !approver(candidate).isActive || candidate.role !== "owner") {
+        throw new SettingsError("有効な管理者を選んでください");
+      }
+      if (
+        !candidate.manager ||
+        candidate.manager.id === candidate.id ||
+        candidate.manager.role !== "owner" ||
+        !approver(candidate.manager).isActive
+      ) {
+        throw new SettingsError(`${userDisplayName(candidate)} さんの承認者を先に決めてください`);
+      }
+    }
+    if ((current?.id ?? null) === selectedId) return;
+    if (current)
+      await tx.user.update({ where: { id: current.id }, data: { defaultExpenseApprover: false } });
+    if (selectedId)
+      await tx.user.update({ where: { id: selectedId }, data: { defaultExpenseApprover: true } });
+    await appendAuditLog(tx, {
+      actor,
+      entity: "user",
+      action: "user.expense_approver",
+      entityId: selectedId ?? current?.id ?? null,
+      before: { defaultExpenseApproverId: current?.id ?? null },
+      after: { defaultExpenseApproverId: selectedId },
+    });
+  });
+}
