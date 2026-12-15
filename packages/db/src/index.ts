@@ -1125,4 +1125,15 @@ export {
   type DocumentMailTarget,
 } from "./document-mail-attachments";
 
+export {
+  activeDocumentMailSchedule,
+  cancelDocumentMailSchedule,
+  claimScheduledDocumentMail,
+  closeStalledDocumentMail,
+  documentMailScheduleSummary,
+  finishScheduledDocumentMail,
+  readDocumentMailSchedule,
+  scheduleDocumentMail,
+} from "./document-mail-schedules";
+
 export * from "./labor-registers";
