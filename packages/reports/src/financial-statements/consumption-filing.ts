@@ -142,12 +142,13 @@ function simplify(
   inputs: ConsumptionFilingInputs,
   fallback: SimplifiedTaxClass | null,
 ) {
-  const { classes, amounts, netByRate, candidates, selected, unclassified } =
+  const { classes, amounts, netByRate, candidates, selected, unclassified, classificationLines } =
     calculateSimplifiedConsumption(source, lines, output, returnTax, inputs, fallback);
   const credits = selected?.credit ?? null;
   return {
     credits,
     unclassified,
+    classificationLines,
     rows: [
       ...byRate("④", "控除対象仕入税額の基礎となる消費税額", netByRate, CALCULATED),
       ...amounts.flatMap((row) => [
@@ -521,6 +522,7 @@ export function buildConsumptionFiling(
     validBasis,
     issues,
     unclassified: simpleDetails?.unclassified ?? [],
+    classificationLines: simpleDetails?.classificationLines ?? [],
     figures: {
       taxableBase: validBasis ? totalOf(base) : null,
       output: validBasis ? totalOf(output) : null,

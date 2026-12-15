@@ -2,7 +2,7 @@
 
 import type { FilingReceiptKey } from "@niho-finance/reports";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { uploadDocument } from "@/lib/documents/upload-client";
@@ -12,34 +12,43 @@ export function FilingStatusButton({
   yearId,
   input,
   checked,
-  disabled,
+  disabledReason,
   label,
 }: {
   yearId: string;
   input: { kind: "task" | "preparation"; key: string } | { kind: "paid" };
   checked: boolean;
-  disabled?: boolean;
+  disabledReason?: string;
   label?: string;
 }) {
   const [pending, transition] = useTransition();
+  const reasonId = useId();
   const router = useRouter();
   const toast = useToast();
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant="secondary"
-      disabled={pending || disabled}
-      onClick={() => {
-        transition(async () => {
-          const result = await saveFilingWorkflowAction(yearId, { ...input, checked: !checked });
-          if (!result.ok) toast(result.error);
-          else router.refresh();
-        });
-      }}
-    >
-      {pending ? "保存中…" : checked ? "済みを戻す" : (label ?? "済みにする")}
-    </Button>
+    <div className="grid justify-items-end gap-1 text-right">
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={pending || Boolean(disabledReason)}
+        aria-describedby={disabledReason ? reasonId : undefined}
+        onClick={() => {
+          transition(async () => {
+            const result = await saveFilingWorkflowAction(yearId, { ...input, checked: !checked });
+            if (!result.ok) toast(result.error, { tone: "error" });
+            else router.refresh();
+          });
+        }}
+      >
+        {pending ? "保存中…" : checked ? "済みを戻す" : (label ?? "済みにする")}
+      </Button>
+      {disabledReason ? (
+        <p id={reasonId} className="max-w-52 text-xs text-muted">
+          {disabledReason}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

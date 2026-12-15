@@ -61,6 +61,7 @@ export interface FilingAsset {
 export interface CorporateFilingReport {
   sections: FilingSection[];
   intermediate: FilingSection[];
+  mealEntries: { entryNo: number; date: CalendarDate; description: string; amount: bigint }[];
   adjustments: FilingSection[];
   local: FilingSection[];
   figures: {
@@ -642,6 +643,17 @@ export function buildCorporateFiling(
     adjustments,
     local,
     intermediate: previousTaxSections(period, statements.previousFiscalYear, previous, localScope),
+    mealEntries: entries
+      .filter(
+        ({ entry, entertainment }) =>
+          entry.status === "posted" && !entry.reversalOfId && entertainment > 0n,
+      )
+      .map(({ entry, entertainment }) => ({
+        entryNo: entry.no,
+        date: entry.entryDate,
+        description: entry.description,
+        amount: entertainment,
+      })),
     figures: {
       netIncome,
       assessableIncome: beforeLoss,

@@ -19,6 +19,7 @@ import {
   formatYenInput,
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { closingTab } from "@/components/app-shell/nav-items";
@@ -66,10 +67,18 @@ export async function generateMetadata({ searchParams }: PageProps<"/closing">):
 }
 
 /** The year select of the header (GET, sent on change; 表示 without JS). */
-function YearSelect({ years, current }: { years: readonly ClosingYearOption[]; current: number }) {
+function YearSelect({
+  years,
+  current,
+  tab = "year-end",
+}: {
+  years: readonly ClosingYearOption[];
+  current: number;
+  tab?: "year-end" | "filing";
+}) {
   return (
     <form method="get" action="/closing" className="flex items-center gap-2">
-      <input type="hidden" name="tab" value="year-end" />
+      <input type="hidden" name="tab" value={tab} />
       <AutoSubmitSelect
         name="year"
         aria-label="会計期間"
@@ -149,15 +158,16 @@ function Waiting({ children }: { children: ReactNode }) {
 export default async function ClosingPage({ searchParams }: PageProps<"/closing">) {
   const params = await searchParams;
   const tab = closingTab(params.tab);
-  if (tab.key !== "year-end") return <MonthlyReview params={params} />;
+  if (tab.key !== "year-end" && tab.key !== "filing") return <MonthlyReview params={params} />;
   const query = closingQuerySchema.parse(params);
   const prisma = await db();
   const [found, user] = await Promise.all([findClosingYear(prisma, query.year), currentUser()]);
   const viewer = user.state === "registered" && user.role === "viewer";
+  if (viewer && tab.key === "filing") redirect("/closing?tab=year-end");
   if (!found) {
     return (
       <>
-        {viewer ? null : <SectionTabs section="closing" current="year-end" />}
+        {viewer ? null : <SectionTabs section="closing" current={tab.key} />}
         <PageHeader title={tab.label} />
         <EmptyState
           title="会計期間がありません"
@@ -169,6 +179,25 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
             )
           }
         />
+      </>
+    );
+  }
+
+  if (tab.key === "filing") {
+    const { selected, years } = found;
+    return (
+      <>
+        <SectionTabs section="closing" current="filing" year={selected.no} />
+        <PageHeader
+          title={tab.label}
+          meta={`第 ${selected.no} 期`}
+          actions={
+            years.length > 1 ? (
+              <YearSelect years={years} current={selected.no} tab="filing" />
+            ) : undefined
+          }
+        />
+        <FilingPanel key={selected.id} fiscalYearId={selected.id} no={selected.no} />
       </>
     );
   }
@@ -470,7 +499,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
 
   return (
     <>
-      <SectionTabs section="closing" current="year-end" />
+      <SectionTabs section="closing" current="year-end" year={year.no} />
       <PageHeader
         title={tab.label}
         meta={`第 ${year.no} 期 · ${FISCAL_YEAR_STATUS_LABELS[year.status]}`}
@@ -501,7 +530,11 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
       {checklist.adjustingEntries.length > 0 || mode === "closing" ? (
         <AdjustingEntries entries={checklist.adjustingEntries} readOnly={readOnly} />
       ) : null}
-      <FilingPanel fiscalYearId={year.id} no={year.no} />
+      <div id="filing-procedure" className="mt-5">
+        <ButtonLink href={`/closing?tab=filing&year=${year.no}`} size="sm">
+          申告を開く
+        </ButtonLink>
+      </div>
     </>
   );
 }

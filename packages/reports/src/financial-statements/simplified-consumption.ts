@@ -68,6 +68,10 @@ export function calculateSimplifiedConsumption(
   );
   const names = new Map(source.partners.map((partner) => [partner.id, partner.name]));
   const classes = Object.fromEntries(CLASS_KEYS.map((key) => [key, zeroRates()])) as ClassAmounts;
+  const classificationLines = new Map<
+    string,
+    { entryNo: number; lineNo: number; description: string }
+  >();
   const unclassified: { entryNo: number; lineNo: number; description: string }[] = [];
   for (const item of lines) {
     const rate = taxRateKeyOf(item.code);
@@ -78,6 +82,8 @@ export function calculateSimplifiedConsumption(
     const entry = original ?? item.entry;
     const key = `${entry.no}/${item.line.lineNo}`;
     const detail = item.line.description ?? entry.description;
+    const choice = { entryNo: entry.no, lineNo: item.line.lineNo, description: detail };
+    classificationLines.set(key, choice);
     const partner = names.get(item.line.partnerId ?? "");
     const taxClass =
       override.get(key) ??
@@ -86,7 +92,7 @@ export function calculateSimplifiedConsumption(
       inputs.classDefault ??
       fallback;
     if (taxClass === null) {
-      unclassified.push({ entryNo: entry.no, lineNo: item.line.lineNo, description: detail });
+      unclassified.push(choice);
       continue;
     }
     classes[taxClass][rate] += item.exclusive;
@@ -153,5 +159,13 @@ export function calculateSimplifiedConsumption(
     (best, row) => (best === null || totalOf(row.credit) > totalOf(best.credit) ? row : best),
     null,
   );
-  return { classes, amounts, netByRate, candidates, selected, unclassified };
+  return {
+    classes,
+    amounts,
+    netByRate,
+    candidates,
+    selected,
+    unclassified,
+    classificationLines: [...classificationLines.values()],
+  };
 }

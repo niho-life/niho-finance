@@ -25,12 +25,28 @@ const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
 };
 
 /** Switch between existing screens that share one task-oriented navigation area. */
-export function SectionTabs({ section, current }: { section: Section; current: string }) {
+export function SectionTabs({
+  section,
+  current,
+  year,
+}: {
+  section: Section;
+  current: string;
+  year?: number;
+}) {
   const group = TABS[section];
   return (
     <SectionTabLinks
       label={group.label}
-      items={group.items}
+      items={
+        section === "closing" && year !== undefined
+          ? group.items.map((item) =>
+              item.key === "year-end" || item.key === "filing"
+                ? { ...item, href: `${item.href}&year=${year}` }
+                : item,
+            )
+          : group.items
+      }
       current={current}
       underline={section === "books"}
     />

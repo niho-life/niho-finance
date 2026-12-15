@@ -82,7 +82,7 @@ function ItemRow({
           <div className="flex flex-wrap justify-end gap-1">
             {item.filing === "interim" && year !== undefined ? (
               <ButtonLink
-                href={`/closing?tab=year-end&year=${year}#filing-interim`}
+                href={`/closing?tab=filing&year=${year}#filing-interim`}
                 size="sm"
                 variant="secondary"
               >
@@ -91,7 +91,7 @@ function ItemRow({
             ) : null}
             {item.filing === "annual" && year !== undefined ? (
               <ButtonLink
-                href={`/closing?tab=year-end&year=${year}#filing-procedure`}
+                href={`/closing?tab=filing&year=${year}#filing-procedure`}
                 size="sm"
                 variant="secondary"
               >
