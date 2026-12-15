@@ -1,7 +1,7 @@
 import {
   canResolveInvoiceMailAttempt,
   getInvoiceDetail,
-  getReceiptPdfData,
+  getReceiptPdfDataById,
   todayInJapan,
 } from "@niho-finance/db";
 import type { Metadata } from "next";
@@ -14,7 +14,7 @@ import { invoicePdfFileNames } from "@/lib/pdf/invoice";
 import { detailHref, documentName, listContext } from "../../invoices/_components/list-query";
 import { buildInvoiceMailDraft } from "../../invoices/_lib/mail-draft";
 import { reviewedSaleIds, salesHref, salesListHref } from "@/lib/sales-query";
-import { receiptDetailHref, receiptSourcePdfHref } from "../receipt-links";
+import { receiptDetailHref, receiptPdfHref } from "../receipt-links";
 import { SendReview, type SaleMailReviewRow } from "./review";
 
 export const metadata: Metadata = { title: "書類の送付内容を確認" };
@@ -39,12 +39,11 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
       const row = await prisma.receipt.findUnique({
         where: { id },
         select: {
-          invoiceId: true,
           invoice: { select: { partner: { select: { email: true } } } },
           delivery: { select: { sentAt: true, status: true } },
         },
       });
-      const detail = row ? await getReceiptPdfData(prisma, row.invoiceId, { receiptId: id }) : null;
+      const detail = await getReceiptPdfDataById(prisma, id);
       const outcome =
         !detail || detail.receipt.voided
           ? ({ status: "unavailable" } as const)
@@ -60,13 +59,16 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
           ? `${detail.recipient.name} · 領収書 ${detail.receipt.number}`
           : "領収書が見つかりません",
         detailHref: detail ? receiptDetailHref(id, list) : null,
-        ...(row ? { pdfHref: receiptSourcePdfHref(row.invoiceId, id) } : {}),
+        ...(row ? { pdfHref: receiptPdfHref(id) } : {}),
         mail:
           detail && !outcome
             ? {
-                to: row?.invoice.partner.email ?? "",
+                to:
+                  row?.invoice?.partner.email ??
+                  (detail.sale?.partner?.isActive ? detail.sale.partner.email : null) ??
+                  "",
                 subject: `領収書 ${detail.receipt.number}`,
-                text: `${detail.recipient.name} 様
+                text: `${detail.recipient.name}${detail.recipient.honorific === "none" ? "" : " 様"}
 
 領収書をお送りします。
 

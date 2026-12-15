@@ -207,6 +207,7 @@ export async function listMonthlyReviewItems(
 
 export interface MonthlyBookCheck extends BookCheckFinding {
   reason: string | null;
+  fiscalYear?: { no: number; startDate: CalendarDate };
 }
 
 export interface MonthlyBookChecks {
@@ -224,9 +225,14 @@ export async function loadMonthlyBookChecks(
     where: { startDate: { lte: toDbDate(to) } },
     orderBy: { startDate: "desc" },
     take: 2,
-    select: { id: true, no: true, endDate: true, status: true },
+    select: { id: true, no: true, startDate: true, endDate: true, status: true },
   });
-  const [year, previous] = fiscalYears.map((row) => ({ ...row, endDate: fromDbDate(row.endDate) }));
+  const years = fiscalYears.map((row) => ({
+    ...row,
+    startDate: fromDbDate(row.startDate),
+    endDate: fromDbDate(row.endDate),
+  }));
+  const [year, previous] = years;
   const ending = [year, previous].find(
     (item) => item && from <= item.endDate && item.endDate <= to,
   );
@@ -349,14 +355,21 @@ export async function loadMonthlyBookChecks(
   );
   const result: MonthlyBookChecks = { open: [], confirmed: [], hidden };
   for (const finding of findings) {
+    const fiscalYear = years.find(
+      (row) => row.startDate <= finding.date && finding.date <= row.endDate,
+    );
+    const datedFinding = {
+      ...finding,
+      ...(fiscalYear ? { fiscalYear: { no: fiscalYear.no, startDate: fiscalYear.startDate } } : {}),
+    };
     const reason =
       confirmedReasons.get(JSON.stringify([finding.kind, finding.key])) ??
       (finding.kind === "supplies" && finding.entryId
         ? retainedReasons.get(finding.entryId)
         : null) ??
       null;
-    if (reason !== null) result.confirmed.push({ ...finding, reason });
-    else if (!hidden.includes(finding.kind)) result.open.push({ ...finding, reason });
+    if (reason !== null) result.confirmed.push({ ...datedFinding, reason });
+    else if (!hidden.includes(finding.kind)) result.open.push({ ...datedFinding, reason });
   }
   return result;
 }

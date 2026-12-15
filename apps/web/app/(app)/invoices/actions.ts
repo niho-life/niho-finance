@@ -9,6 +9,7 @@ import {
   getPrismaClient,
   issueInvoice,
   issueReceipt,
+  issueSaleReceipt,
   markInvoiceSent,
   resolveInvoiceMailAttempt,
   invoiceMailSchema,
@@ -255,6 +256,34 @@ export async function issueInvoiceAction(
   );
 }
 
+export async function issueSaleReceiptAction(
+  entryId: string,
+  values: unknown,
+): Promise<ActionResult<SavedReceipt>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const id = parseId(entryId);
+      const byActor = await by();
+      const receipt = await issueSaleReceipt(
+        prisma(),
+        id,
+        valuesSchema.parse(values) as ReceiptIssueInput,
+        byActor,
+      );
+      const pdfDocumentId = await keepReceiptPdfAsDocument(
+        prisma(),
+        { receiptId: receipt.id },
+        byActor,
+      );
+      revalidatePath(`/entries/${id}`);
+      return { receipt, pdfDocumentId };
+    },
+    ({ receipt, pdfDocumentId }) => savedReceipt(receipt, pdfDocumentId),
+  );
+}
+
 /** PDF を証憑に保存: for an issued document whose PDF was not saved on issue (18 §11). */
 export async function saveInvoicePdfAction(id: string): Promise<ActionResult<string>> {
   const denied = await authorizeAction("accountant");
@@ -480,7 +509,7 @@ export async function issueReceiptAction(
       );
       const pdfDocumentId = await keepReceiptPdfAsDocument(
         prisma(),
-        { invoiceId: receipt.invoiceId, receiptId: receipt.id },
+        { invoiceId, receiptId: receipt.id },
         await by(),
       );
       return { receipt, pdfDocumentId };
@@ -491,7 +520,7 @@ export async function issueReceiptAction(
 
 /** PDF を証憑に保存: for a receipt whose PDF was not saved on issue (18 §15.3). */
 export async function saveReceiptPdfAction(
-  invoiceId: string,
+  invoiceId: string | null,
   receiptId: string,
 ): Promise<ActionResult<string>> {
   const denied = await authorizeAction("accountant");
@@ -500,7 +529,7 @@ export async function saveReceiptPdfAction(
     async () => {
       const documentId = await keepReceiptPdfAsDocument(
         prisma(),
-        { invoiceId: parseId(invoiceId), receiptId: parseId(receiptId) },
+        { ...(invoiceId ? { invoiceId: parseId(invoiceId) } : {}), receiptId: parseId(receiptId) },
         await by(),
       );
       if (!documentId) throw new SettingsError(PDF_NOT_SAVED);

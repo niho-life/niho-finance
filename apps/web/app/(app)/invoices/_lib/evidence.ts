@@ -2,7 +2,7 @@ import {
   attachInvoicePdf,
   attachReceiptPdf,
   getInvoiceDetail,
-  getReceiptPdfData,
+  getReceiptPdfDataById,
   todayInJapan,
   type Db,
 } from "@niho-finance/db";
@@ -63,14 +63,21 @@ export async function keepInvoicePdfAsDocument(
  */
 export async function keepReceiptPdfAsDocument(
   db: Db,
-  input: { invoiceId: string; receiptId: string },
+  input: { invoiceId?: string; receiptId: string },
   options: { actor: string },
 ): Promise<string | null> {
   try {
-    const data = await getReceiptPdfData(db, input.invoiceId, { receiptId: input.receiptId });
-    if (!data || data.receipt.voided) return null;
+    const data = await getReceiptPdfDataById(db, input.receiptId);
+    if (
+      !data ||
+      data.receipt.voided ||
+      (input.invoiceId && data.receipt.invoiceId !== input.invoiceId)
+    )
+      return null;
     if (data.receipt.pdfDocumentId) return data.receipt.pdfDocumentId;
-    const invoice = await getInvoiceDetail(db, input.invoiceId, { today: todayInJapan() });
+    const invoice = data.invoice
+      ? await getInvoiceDetail(db, data.invoice.id, { today: todayInJapan() })
+      : null;
     const bytes = await renderReceiptPdf(data);
     const saved = await saveBytesAsDocument(
       db,
@@ -83,7 +90,11 @@ export async function keepReceiptPdfAsDocument(
         txnDate: data.receipt.issueDate,
         amount: data.receipt.amount,
         // A partner deactivated since cannot be chosen on a document: its name is kept instead.
-        partnerId: invoice?.recipient.partnerIsActive ? invoice.recipient.partnerId : null,
+        partnerId: invoice?.recipient.partnerIsActive
+          ? invoice.recipient.partnerId
+          : data.sale?.partner?.isActive
+            ? data.sale.partner.id
+            : null,
         partnerName: data.recipient.name,
         note: `領収書 ${data.receipt.number} の控え（発行した PDF）`,
       },

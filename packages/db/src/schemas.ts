@@ -1223,6 +1223,7 @@ export type RecurringInvoiceDraftsInput = z.input<typeof recurringInvoiceDraftsS
 export const receiptIssueSchema = z.object({
   issueDate: requiredDate("発行日"),
   proviso: optionalText("但し書き", RECEIPT_PROVISO_MAX),
+  recipientName: optionalText("宛名", 160),
   recipientContactName: recipientContactNameField,
 });
 export type ReceiptIssueInput = z.input<typeof receiptIssueSchema>;

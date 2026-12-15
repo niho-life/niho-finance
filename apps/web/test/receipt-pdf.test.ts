@@ -12,6 +12,7 @@ function receiptData(overrides: Partial<ReceiptPdfData["receipt"]> = {}): Receip
     receipt: {
       id: "01RECEIPT0000000000000000A",
       invoiceId: "01INVOICE0000000000000000A",
+      journalEntryId: null,
       number: "RC-2026-0001",
       issueDate: "2026-12-15",
       receivedOn: "2026-12-10",
@@ -31,6 +32,7 @@ function receiptData(overrides: Partial<ReceiptPdfData["receipt"]> = {}): Receip
       number: "INV-2026-0001",
       title: "架空サイトの開発",
     },
+    sale: null,
     recipient: { name: "架空デザイン合同会社", address: "架空県架空市 1-2-3", contactName: null },
     issuer: {
       name: "架空商会株式会社",
@@ -96,9 +98,9 @@ it("normalizes and embeds a PNG seal in invoices and receipts", async () => {
   const receiptPdf = await renderReceiptPdf(receipt);
   const invoicePdf = await renderInvoicePdf({
     docType: "invoice",
-    number: receipt.invoice.number,
+    number: receipt.invoice!.number,
     status: "issued",
-    title: receipt.invoice.title,
+    title: receipt.invoice!.title,
     issueDate: receipt.receipt.issueDate,
     dueDate: null,
     pricesIncludeTax: false,
