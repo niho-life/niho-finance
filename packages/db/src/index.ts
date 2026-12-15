@@ -1114,6 +1114,7 @@ export {
   saveFiscalYearInvoiceRegistration,
 } from "./consumption-tax-assessment";
 
+export * from "./payroll-absences";
 export {
   addDocumentMailAttachment,
   listDocumentMailAttachments,

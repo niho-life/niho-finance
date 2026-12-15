@@ -848,6 +848,7 @@ export interface PayrollRunItemInput {
   residentTaxMunicipality?: string;
   standardRemuneration: { health: Money; pension: Money };
   coverage: PayrollCoverage;
+  socialInsuranceExempt?: boolean;
   taxColumn: TaxColumn;
   adjustments: PayrollAdjustments;
   /** 退職者の最後の給与で併せて控除する退職月 (§12.3); left out otherwise. */
@@ -1117,7 +1118,7 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
       "taxColumn",
       "adjustments",
     ],
-    ["extraPremium", "breakdown", "residentTaxMunicipality"],
+    ["extraPremium", "breakdown", "residentTaxMunicipality", "socialInsuranceExempt"],
   );
   const smrPath = child(path, "standardRemuneration");
   const smr = record(data.standardRemuneration, smrPath, ["health", "pension"]);
@@ -1141,6 +1142,14 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
       pension: nonNegativeMoney(smr.pension, child(smrPath, "pension")),
     },
     coverage: readCoverage(data.coverage, child(path, "coverage")),
+    ...(data.socialInsuranceExempt === undefined
+      ? {}
+      : {
+          socialInsuranceExempt: bool(
+            data.socialInsuranceExempt,
+            child(path, "socialInsuranceExempt"),
+          ),
+        }),
     taxColumn: readTaxColumn(data.taxColumn, child(path, "taxColumn")),
     adjustments: adjustmentsOf(data.adjustments, child(path, "adjustments")),
     ...(data.extraPremium === undefined

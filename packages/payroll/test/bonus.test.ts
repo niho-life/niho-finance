@@ -247,6 +247,14 @@ describe("calculateBonus", () => {
     expect(result.netPay + result.totalDeductions).toBe(result.bonus);
   });
 
+  it("keeps the standard bonus in the annual cap when premiums are exempt", () => {
+    const ordinary = calculateBonus(EMPLOYEE);
+    const exempt = calculateBonus({ ...EMPLOYEE, socialInsuranceExempt: true });
+    expect(exempt.standardBonus.health).toBe(ordinary.standardBonus.health);
+    expect(exempt.socialInsurance.employeeTotal).toBe(0n);
+    expect(exempt.employmentInsurance).toEqual(ordinary.employmentInsurance);
+  });
+
   it("applies the caps to the premiums and the 10-times exception to a large bonus", () => {
     const capped = calculateBonus({
       ...OFFICER,
