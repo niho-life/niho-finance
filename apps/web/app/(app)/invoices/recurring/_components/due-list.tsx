@@ -3,6 +3,7 @@
 import { displayDate, type CalendarDate } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
@@ -103,9 +104,9 @@ export function DueList({ rows }: { rows: readonly DueRowModel[] }) {
           <Button variant="secondary" onClick={() => setConfirming(true)} disabled={pending}>
             まとめて下書きを作る（{rows.length} 件）
           </Button>
-          <span className="text-[12px] text-muted">
-            下書きは自動では発行しません。請求の一覧で確かめて発行します
-          </span>
+          <InfoButton label="定期請求の下書き">
+            下書きは請求の一覧で確認してから発行します。
+          </InfoButton>
         </div>
       ) : null}
       <Table label="下書きを作る定期請求" minWidth={720}>

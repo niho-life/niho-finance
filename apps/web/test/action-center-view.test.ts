@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   actionHref,
   actionQuery,
+  actionReturn,
+  actionWorkHref,
   filterActionItems,
   selectedActionIndex,
 } from "@/lib/action-center-view";
@@ -71,5 +73,42 @@ describe("要対応", () => {
     expect(actionHref({ category: "waiting", item: "wait:a", next: "wait:b" })).toBe(
       "/actions?category=waiting&item=wait%3Aa&next=wait%3Ab",
     );
+  });
+});
+
+describe("action list returns", () => {
+  it("keeps the filter and fragment and selects the next row after completion", () => {
+    const query = actionQuery({
+      category: "payment",
+      q: "架空商店",
+      page: "2",
+      item: "payable:a",
+      next: "payable:b",
+    });
+    const href = actionWorkHref("/expenses/payables/a?mode=payment#withholding", query);
+    const target = new URL(href, "https://example.com");
+    expect(target.hash).toBe("#withholding");
+    expect(target.searchParams.get("mode")).toBe("payment");
+    const result = actionReturn(target.searchParams.get("actionReturn") ?? undefined);
+    expect(result?.back).toEqual({ href: actionHref(query), label: "要対応" });
+    expect(result?.completed).toBe(actionHref({ ...query, item: "payable:b", next: "" }));
+  });
+
+  it("keeps a document conversion's source and accepts only the action list as a return", () => {
+    const target = new URL(
+      actionWorkHref("/invoices/new?type=invoice&from=quote-a", actionQuery({ item: "invoice:a" })),
+      "https://example.com",
+    );
+    expect(target.searchParams.get("from")).toBe("quote-a");
+    expect(actionReturn(target.searchParams.get("actionReturn") ?? undefined)?.completed).toBe(
+      "/actions",
+    );
+    for (const value of [
+      "https://example.com/actions",
+      "//example.com/actions",
+      "/actions/other",
+    ]) {
+      expect(actionReturn(value)).toBeNull();
+    }
   });
 });

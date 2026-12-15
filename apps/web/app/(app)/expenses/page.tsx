@@ -444,7 +444,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     <EmptyState
       title="記録済みの経費はありません"
       action={
-        <ButtonLink href="/record?type=expense" size="sm">
+        <ButtonLink href="/record?type=expense&from=expenses" size="sm">
           経費を記録
         </ButtonLink>
       }
@@ -509,7 +509,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
               </ButtonLink>
             ) : null}
             {filters.queue !== "claims" ? (
-              <ButtonLink href="/record?type=expense" variant="primary" size="sm">
+              <ButtonLink href="/record?type=expense&from=expenses" variant="primary" size="sm">
                 経費を記録
               </ButtonLink>
             ) : null}

@@ -148,7 +148,13 @@ function sameTerms(a: PaymentTerms | null, b: PaymentTerms | null): boolean {
  * defaults follow the partner, the date and the account until the owner chooses them
  * (`payableDefaults`, the server's rule).
  */
-export function PayableForm({ model }: { model: PayableFormModel }) {
+export function PayableForm({
+  model,
+  completedHref,
+}: {
+  model: PayableFormModel;
+  completedHref?: string;
+}) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -321,7 +327,7 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
       toast(
         `${result.data.partnerName} の請求書を未払として登録しました（${entryNo(result.data.entryNo)}）`,
       );
-      router.push(`/payables/${result.data.documentId}`);
+      router.push(completedHref ?? `/payables/${result.data.documentId}`);
     });
   }
 

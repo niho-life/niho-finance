@@ -33,7 +33,9 @@ export interface ApplyPaymentPayable {
 export function ApplyPaymentButton({
   line,
   payable,
+  completedHref,
 }: {
+  completedHref: string;
   line: ApplyPaymentLine;
   payable: ApplyPaymentPayable;
 }) {
@@ -61,7 +63,7 @@ export function ApplyPaymentButton({
       }
       setOpen(false);
       toast(`${name} に支払を登録し、明細を片付けました`);
-      router.push("/statements");
+      router.push(completedHref);
     });
   }
 
