@@ -13,11 +13,13 @@ export function ReportControls({
   canApprove,
   canSubmit,
   canVoid,
+  draft,
 }: {
   id: string;
   canApprove: boolean;
   canSubmit: boolean;
   canVoid: boolean;
+  draft: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -28,7 +30,7 @@ export function ReportControls({
   const [confirm, setConfirm] = useState<"reject" | "void" | null>(null);
 
   function run(action: "submit" | "approve" | "return" | "reject" | "void") {
-    if (["return", "reject", "void"].includes(action) && !reason.trim()) {
+    if (["return", "reject", ...(draft ? [] : ["void"])].includes(action) && !reason.trim()) {
       setError("理由を書いてください");
       document.getElementById(reasonId)?.focus();
       return;
@@ -48,12 +50,13 @@ export function ReportControls({
           void: "取り消しました",
         };
         toast(messages[action]);
-        router.refresh();
+        if (action === "void" && draft) router.push("/me/expenses");
+        else router.refresh();
       }
     });
   }
   function ask(action: "reject" | "void") {
-    if (reason.trim()) setConfirm(action);
+    if ((action === "void" && draft) || reason.trim()) setConfirm(action);
     else {
       setError("理由を書いてください");
       document.getElementById(reasonId)?.focus();
@@ -62,7 +65,7 @@ export function ReportControls({
   if (!canApprove && !canSubmit && !canVoid) return null;
   return (
     <section className="space-y-2">
-      {canApprove || canVoid ? (
+      {canApprove || (canVoid && !draft) ? (
         <label htmlFor={reasonId} className="block text-sm">
           {canApprove ? "コメント" : "取消理由"}
           <Textarea
@@ -114,8 +117,14 @@ export function ReportControls({
       </div>
       <ConfirmDialog
         open={confirm !== null}
-        title={confirm === "reject" ? "申請を却下しますか" : "申請を取り消しますか"}
-        confirmLabel={confirm === "reject" ? "却下する" : "取り消す"}
+        title={
+          confirm === "reject"
+            ? "申請を却下しますか"
+            : draft
+              ? "下書きを削除しますか"
+              : "申請を取り消しますか"
+        }
+        confirmLabel={confirm === "reject" ? "却下する" : draft ? "削除する" : "取り消す"}
         variant="danger"
         onCancel={() => setConfirm(null)}
         onConfirm={() => {
@@ -127,7 +136,9 @@ export function ReportControls({
         <p>
           {confirm === "reject"
             ? "却下した申請は出し直せません。"
-            : "支払待ちの申請では、取消の仕訳を登録します。"}
+            : draft
+              ? "下書きを一覧から削除します。"
+              : "申請の取り消しを確認してください。"}
         </p>
       </ConfirmDialog>
     </section>

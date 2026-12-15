@@ -124,7 +124,12 @@ export async function listExpenseReports(db: Db, actor: ExpenseReportActor) {
       take: 100,
     }),
   ]);
-  return { own, approvals };
+  return {
+    own: own.filter(
+      (row) => !expenseReportHistory(row.history).some((entry) => entry.action === "下書きを削除"),
+    ),
+    approvals,
+  };
 }
 
 export async function getExpenseReport(db: Db, id: string, actor: ExpenseReportActor) {
@@ -355,7 +360,7 @@ export async function transitionExpenseReport(
 ): Promise<{ revision: number; status: ExpenseReportStatus }> {
   const action = ACTIONS.parse(command);
   const reason = z.string().trim().max(500).parse(comment);
-  if ((action === "return" || action === "reject" || action === "void") && !reason) {
+  if ((action === "return" || action === "reject") && !reason) {
     throw new SettingsError("理由を書いてください", { field: "reason" });
   }
   return runInTransaction(db, async (tx) => {
@@ -364,6 +369,8 @@ export async function transitionExpenseReport(
       where: { id: reportId, ...allowedView(actor) },
     });
     if (!report) throw new SettingsError("申請が見つかりません");
+    if (action === "void" && report.status !== "draft" && !reason)
+      throw new SettingsError("理由を書いてください", { field: "reason" });
     const requester =
       report.claimantId === actor.id || (accounting(actor) && report.createdBy === actor.email);
     const approver = report.approverId === actor.id && actor.id !== report.claimantId;
@@ -378,7 +385,8 @@ export async function transitionExpenseReport(
     const history = [
       ...expenseReportHistory(report.history),
       {
-        action: ACTION_LABEL[action],
+        action:
+          action === "void" && report.status === "draft" ? "下書きを削除" : ACTION_LABEL[action],
         at: new Date().toISOString(),
         by: actor.email,
         ...(reason ? { reason } : {}),
@@ -420,7 +428,7 @@ export async function transitionExpenseReport(
           });
       postingSegmentId = commonSegment ?? segment?.id ?? null;
       if (!postingSegmentId)
-        throw new SettingsError("設定 › 利用者 で有効なセグメントを選んでください");
+        throw new SettingsError("管理者に所属の設定を確認してもらってください");
       await lockSettings(tx, "users");
       const { approverId } = await resolveRequestApproval(tx, report.claimantId);
       approvalSkipped = approverId === null;

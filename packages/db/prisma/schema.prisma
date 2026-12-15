@@ -1235,6 +1235,7 @@ model JournalLine {
   @@unique([journalEntryId, lineNo])
   @@index([accountId])
   @@index([segmentId])
+  @@index([partnerId])
   @@map("journal_line")
 }
 

@@ -1,7 +1,7 @@
 import type { DocumentHistoryEntry } from "@niho-finance/db";
 import { DOCUMENT_AUDIT_ACTION_LABELS } from "@niho-finance/ledger";
 import { JsonPair } from "@/components/ui/json-pair";
-import { displayActor, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 
 const ACTION_LABELS: Readonly<Record<string, string>> = DOCUMENT_AUDIT_ACTION_LABELS;
 
@@ -12,7 +12,13 @@ const GRID =
  * 履歴 (13 §4): the audit log of the document (保存 / 変更 / 紐づけ / 紐づけを外す / 無効), oldest
  * first, in the look of 取引の履歴 (11 §5). A row opens to its before / after.
  */
-export function DocumentHistory({ rows }: { rows: readonly DocumentHistoryEntry[] }) {
+export function DocumentHistory({
+  rows,
+  names,
+}: {
+  rows: readonly DocumentHistoryEntry[];
+  names: Record<string, string>;
+}) {
   return (
     <section aria-labelledby="document-history" className="mt-8">
       <h2 id="document-history" className="mb-2 text-[15px] font-extrabold">
@@ -41,7 +47,9 @@ export function DocumentHistory({ rows }: { rows: readonly DocumentHistoryEntry[
                   <span className="text-right font-bold md:text-left">
                     {ACTION_LABELS[row.action] ?? "変更"}
                   </span>
-                  <span className="truncate text-[13px] text-muted">{displayActor(row.actor)}</span>
+                  <span className="truncate text-[13px] text-muted">
+                    {names[row.actor] ?? "名前未登録"}
+                  </span>
                   <span className="text-[13px] break-words md:col-auto">{row.reason ?? "—"}</span>
                 </summary>
                 <div className="px-3.5 pb-3">

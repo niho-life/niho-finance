@@ -1,3 +1,4 @@
+import { MoreMenu } from "@/components/ui/more-menu";
 import {
   canResolveReceiptMail,
   getReceiptPdfDataById,
@@ -87,30 +88,25 @@ export default async function SalesReceiptPage({
                 メールで送る
               </ButtonLink>
             ) : null}
-            <details className="relative">
-              <summary className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm font-bold">
-                その他
-              </summary>
-              <div className="absolute right-0 z-10 grid w-48 gap-2 rounded-card border border-border bg-surface p-2 shadow-sm">
-                <a className={buttonClass({ size: "sm" })} href={receiptPdfHref(id, true)}>
-                  PDF を保存
-                </a>
-                {canSend ? <ReceiptDeliveryAction id={id} /> : null}
-                {!receipt.voided && !blocked && !scheduleActive ? (
-                  <VoidReceiptButton
-                    receipt={{
-                      id,
-                      number: receipt.number,
-                      issueDate: receipt.issueDate,
-                      amountText: formatYenDisplay(receipt.amount),
-                      proviso: receipt.proviso,
-                      pdfDocumentId: receipt.pdfDocumentId,
-                      voidReason: receipt.voidReason,
-                    }}
-                  />
-                ) : null}
-              </div>
-            </details>
+            <MoreMenu>
+              <a className={buttonClass({ size: "sm" })} href={receiptPdfHref(id, true)}>
+                PDF を保存
+              </a>
+              {canSend ? <ReceiptDeliveryAction id={id} /> : null}
+              {!receipt.voided && !blocked && !scheduleActive ? (
+                <VoidReceiptButton
+                  receipt={{
+                    id,
+                    number: receipt.number,
+                    issueDate: receipt.issueDate,
+                    amountText: formatYenDisplay(receipt.amount),
+                    proviso: receipt.proviso,
+                    pdfDocumentId: receipt.pdfDocumentId,
+                    voidReason: receipt.voidReason,
+                  }}
+                />
+              ) : null}
+            </MoreMenu>
           </>
         }
       />

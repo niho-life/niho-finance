@@ -10,7 +10,7 @@ interface ApproverCandidate {
   role: UserRole;
   isActive: boolean;
 }
-export const NO_EXPENSE_APPROVER = "承認する人がいません。設定 › 利用者 で承認者を決めてください";
+export const NO_EXPENSE_APPROVER = "承認する人がいません。管理者に承認者の設定を頼んでください";
 
 export function chooseExpenseApprover(
   claimantId: string,
@@ -53,6 +53,25 @@ export async function getDefaultExpenseApprover(db: Db) {
   return selected && approver(selected).isActive && selected.role === "owner"
     ? { id: selected.id, name: userDisplayName(selected) }
     : null;
+}
+
+export async function getEffectiveExpenseApprover(db: Db) {
+  const selected = await getDefaultExpenseApprover(db);
+  if (selected) return selected;
+  const fallback = await db.user.findFirst({
+    where: {
+      role: "owner",
+      isActive: true,
+      OR: [
+        { employee: null },
+        { employee: { leftOn: null } },
+        { employee: { leftOn: { gte: toDbDate(todayInJapan()) } } },
+      ],
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select,
+  });
+  return fallback ? { id: fallback.id, name: userDisplayName(fallback) } : null;
 }
 
 export const APPROVAL_SKIPPED_LABEL = "承認なし（承認できる人がいない）";
