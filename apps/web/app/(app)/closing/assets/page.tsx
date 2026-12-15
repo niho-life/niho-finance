@@ -54,7 +54,7 @@ function AssetRow({
   const status = voided
     ? FIXED_ASSET_STATUS_LABELS.voided
     : disposed
-      ? `除却 ${formatDate(disposed)}`
+      ? `${FIXED_ASSET_STATUS_LABELS[row.status]} ${formatDate(disposed)}`
       : null;
   // The accounting ledger omits rows with all-zero amounts. An asset still in use can have one.
   const noMovement = !voided && !disposed && periodEnd ? 0n : undefined;
