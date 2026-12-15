@@ -2,6 +2,7 @@ import {
   getManualOpenTrade,
   listRecurringInvoices,
   listSales,
+  listSaleReceiptCandidates,
   loadCurrentFiscalYear,
   todayInJapan,
 } from "@niho-finance/db";
@@ -13,7 +14,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { db } from "@/lib/data";
-import { formatYenDisplay } from "@/lib/format";
+import { entryNo, formatDate, formatYenDisplay } from "@/lib/format";
 import {
   DEFAULT_SALES_QUEUE,
   LEGACY_INVOICE_STATES,
@@ -28,6 +29,7 @@ import {
 } from "@/lib/sales-query";
 import { detailHref, newInvoiceHref } from "../invoices/_components/list-query";
 import { DepositList } from "../receivables/deposit-list";
+import { newSaleReceiptHref } from "./receipt-links";
 import { ReceiptPicker } from "./receipt-picker";
 import { RecurringSalesRows } from "./recurring-sales-rows";
 import { SalesRows } from "./sales-rows";
@@ -93,35 +95,37 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   const today = todayInJapan();
   const fiscal = await loadCurrentFiscalYear(prisma, today);
   const dates = salesPeriod(period, today, fiscal);
-  const [documents, recurring, registered, receiptCandidates] = await Promise.all([
-    type !== "recurring" && queue !== "active" && queue !== "paused"
-      ? listSales(prisma, {
-          ...dates,
-          type,
-          queue,
-          q,
-          partner,
-          legacyStatus: query.status,
-          page: query.page,
-          today,
-        })
-      : null,
-    type === "recurring" ? listRecurringInvoices(prisma, { today }) : null,
-    query.registered ? getManualOpenTrade(prisma, query.registered) : null,
-    type === "receipt"
-      ? prisma.invoice.findMany({
-          where: {
-            docType: "invoice",
-            status: "paid",
-            total: { gt: 0n },
-            journalEntry: { is: { status: "posted" } },
-            receipts: { none: { voidedAt: null } },
-          },
-          select: { id: true, number: true, title: true, partner: { select: { name: true } } },
-          orderBy: [{ issueDate: "desc" }, { id: "desc" }],
-        })
-      : [],
-  ]);
+  const [documents, recurring, registered, receiptCandidates, saleReceiptCandidates] =
+    await Promise.all([
+      type !== "recurring" && queue !== "active" && queue !== "paused"
+        ? listSales(prisma, {
+            ...dates,
+            type,
+            queue,
+            q,
+            partner,
+            legacyStatus: query.status,
+            page: query.page,
+            today,
+          })
+        : null,
+      type === "recurring" ? listRecurringInvoices(prisma, { today }) : null,
+      query.registered ? getManualOpenTrade(prisma, query.registered) : null,
+      type === "receipt"
+        ? prisma.invoice.findMany({
+            where: {
+              docType: "invoice",
+              status: "paid",
+              total: { gt: 0n },
+              journalEntry: { is: { status: "posted" } },
+              receipts: { none: { voidedAt: null } },
+            },
+            select: { id: true, number: true, title: true, partner: { select: { name: true } } },
+            orderBy: [{ issueDate: "desc" }, { id: "desc" }],
+          })
+        : [],
+      type === "receipt" ? listSaleReceiptCandidates(prisma, today) : [],
+    ]);
   const matchingRecurring = (recurring?.rows ?? []).filter((row) => {
     if (partner && row.partnerId !== partner) return false;
     if (
@@ -182,11 +186,18 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             </details>
             {type === "receipt" ? (
               <ReceiptPicker
-                candidates={receiptCandidates.map(({ id, number, title, partner }) => ({
+                invoices={receiptCandidates.map(({ id, number, title, partner }) => ({
                   href: `${detailHref(id, list)}${list ? "&" : "?"}receipt=create#invoice-receipt`,
                   number,
                   title,
                   partner: partner.name,
+                }))}
+                sales={saleReceiptCandidates.map((sale) => ({
+                  href: newSaleReceiptHref(sale.id, list),
+                  number: entryNo(sale.no),
+                  title: sale.description,
+                  partner: sale.recipientName ?? "取引先なし",
+                  payment: `${formatDate(sale.receivedOn)} · ${formatYenDisplay(sale.amount)}`,
                 }))}
               />
             ) : (

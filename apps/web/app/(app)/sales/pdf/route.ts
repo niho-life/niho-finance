@@ -1,4 +1,9 @@
-import { getInvoiceDetail, getReceiptPdfData, recordExport, todayInJapan } from "@niho-finance/db";
+import {
+  getInvoiceDetail,
+  getReceiptPdfDataById,
+  recordExport,
+  todayInJapan,
+} from "@niho-finance/db";
 import { zipFiles, type BackupFile } from "@niho-finance/reports";
 import { actor } from "@/lib/actor";
 import { authorizeRoute } from "@/lib/authz";
@@ -29,13 +34,7 @@ export async function GET(request: Request): Promise<Response> {
   for (const id of ids) {
     let data: { bytes: Uint8Array; number: string | null } | null = null;
     if (receipts) {
-      const receipt = await prisma.receipt.findUnique({
-        where: { id },
-        select: { invoiceId: true },
-      });
-      const detail = receipt
-        ? await getReceiptPdfData(prisma, receipt.invoiceId, { receiptId: id })
-        : null;
+      const detail = await getReceiptPdfDataById(prisma, id);
       if (detail)
         data = { bytes: await receiptPdfBytes(prisma, detail), number: detail.receipt.number };
     } else {
