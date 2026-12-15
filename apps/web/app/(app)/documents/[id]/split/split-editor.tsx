@@ -7,6 +7,7 @@ import {
 } from "@niho-finance/reader/document-split";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type KeyboardEvent, type PointerEvent } from "react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { dismissDocumentSplitAction, splitDocumentAction } from "./actions";
@@ -57,6 +58,7 @@ export function SplitEditor({
   const toast = useToast();
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const [broken, setBroken] = useState(false);
   const [boxes, setBoxes] = useState<Box[]>(() =>
     initial?.kind === "photo" ? initial.boxes.map((box, index) => ({ ...box, id: index })) : [],
@@ -157,6 +159,22 @@ export function SplitEditor({
   const preview = `/api/documents/${id}/split-preview`;
   return (
     <div className="max-w-4xl">
+      <ConfirmDialog
+        open={confirming}
+        title={`${count} 件に分けますか`}
+        confirmLabel={`${count} 件に分ける`}
+        pending={pending}
+        error={confirming ? error : null}
+        onCancel={() => {
+          setConfirming(false);
+          setError("");
+        }}
+        onConfirm={() => save(true)}
+      >
+        <p>
+          分けた {count} 件はそれぞれ証憑になり、要対応の記録に並びます。元のファイルも残ります。
+        </p>
+      </ConfirmDialog>
       <p className="mb-3 text-[13px] text-muted">
         {pages ? "元の PDF も残ります。" : "元の写真も残ります。"}
       </p>
@@ -312,7 +330,7 @@ export function SplitEditor({
           </div>
         </>
       )}
-      {error ? (
+      {error && !confirming ? (
         <p role="alert" className="mt-3 text-sm text-danger">
           {error}
         </p>
@@ -322,16 +340,19 @@ export function SplitEditor({
           {pages ? "分ける位置を選んでください。" : "枠を 2 つ以上置くと分けられます。"}
         </p>
       ) : null}
-      <div className="mt-4 flex flex-wrap gap-2 border-t border-border py-3">
+      <div className="mt-4 flex flex-wrap justify-between gap-2 border-t border-border py-3">
+        <Button disabled={pending} onClick={() => save(false)}>
+          分けない
+        </Button>
         <Button
           variant="primary"
           disabled={pending || broken || count < 2}
-          onClick={() => save(true)}
+          onClick={() => {
+            setError("");
+            setConfirming(true);
+          }}
         >
           {pending ? "処理中" : `${count} 件に分ける`}
-        </Button>
-        <Button disabled={pending} onClick={() => save(false)}>
-          分けない
         </Button>
       </div>
     </div>

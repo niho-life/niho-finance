@@ -18,6 +18,7 @@ import {
   INPUT_TAX_ACCOUNT_CODE,
   OUTPUT_TAX_ACCOUNT_CODE,
   resolveTaxRule,
+  parseYenInput,
   splitTaxInclusive,
   isLocked,
   LedgerValidationError,
@@ -1185,7 +1186,10 @@ export interface JournalEntryPage {
   pageCount: number;
 }
 
-function entriesWhere(filters: JournalEntryFilters): Prisma.JournalEntryWhereInput {
+async function entriesWhere(
+  db: Db,
+  filters: JournalEntryFilters,
+): Promise<Prisma.JournalEntryWhereInput> {
   const and: Prisma.JournalEntryWhereInput[] = [];
   if (filters.from || filters.to) {
     and.push({
@@ -1207,10 +1211,23 @@ function entriesWhere(filters: JournalEntryFilters): Prisma.JournalEntryWhereInp
     and.push({ lines: { some: { memoTags: { some: { memoTagId: filters.tag } } } } });
   }
   if (filters.q) {
+    const amount = parseYenInput(filters.q);
+    const amounts =
+      amount === null
+        ? []
+        : await db.$queryRaw<{ id: string }[]>`
+      SELECT journal_entry_id AS id
+      FROM journal_line
+      WHERE side = 'debit'
+      GROUP BY journal_entry_id
+      HAVING SUM(amount) = ${amount}
+    `;
     and.push({
       OR: [
         { description: { contains: filters.q, mode: "insensitive" } },
         { lines: { some: { description: { contains: filters.q, mode: "insensitive" } } } },
+        { lines: { some: { partner: { name: { contains: filters.q, mode: "insensitive" } } } } },
+        ...(amounts.length ? [{ id: { in: amounts.map(({ id }) => id) } }] : []),
       ],
     });
   }
@@ -1321,7 +1338,7 @@ export async function listJournalEntries(
   options: { pageSize?: number } = {},
 ): Promise<JournalEntryPage> {
   const pageSize = options.pageSize ?? ENTRY_PAGE_SIZE;
-  const where = entriesWhere(filters);
+  const where = await entriesWhere(db, filters);
   const total = await db.journalEntry.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, Math.trunc(page)), pageCount);

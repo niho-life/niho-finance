@@ -15,6 +15,7 @@ export function DocumentPreview({
   sha256,
   readModel,
   emailText,
+  compact = false,
 }: {
   id: string;
   title: string;
@@ -23,6 +24,7 @@ export function DocumentPreview({
   sha256: string;
   readModel?: string | null;
   emailText?: string;
+  compact?: boolean;
 }) {
   const fileHref = `/api/documents/${id}/file`;
   const format = (extensionForMime(mime) ?? mime).toUpperCase();
@@ -46,7 +48,11 @@ export function DocumentPreview({
       <iframe
         src={fileHref}
         title={`${title} のプレビュー`}
-        className="block h-[50vh] w-full bg-surface lg:h-[70vh]"
+        className={
+          compact
+            ? "block h-[38dvh] w-full bg-surface"
+            : "block h-[50vh] w-full bg-surface lg:h-[70vh]"
+        }
       />
     );
   } else {
@@ -55,7 +61,7 @@ export function DocumentPreview({
       <img
         src={fileHref}
         alt={`${title} のプレビュー`}
-        className="mx-auto block max-h-[50vh] w-auto max-w-full object-contain lg:max-h-[70vh]"
+        className={`mx-auto block w-auto max-w-full object-contain ${compact ? "max-h-[38dvh]" : "max-h-[50vh] lg:max-h-[70vh]"}`}
       />
     );
   }
@@ -77,31 +83,33 @@ export function DocumentPreview({
           {formatByteSize(byteSize)} · {format}
         </span>
       </div>
-      <details className="mt-2 text-[12px] text-muted">
-        <summary className="min-h-11 cursor-pointer py-3 font-medium focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-          保存・読み取り情報
-        </summary>
-        <dl className="mt-2 flex flex-col gap-1">
-          <div className="min-w-0">
-            <dt className="inline font-bold">SHA-256</dt>{" "}
-            <dd className="inline">
-              <code className="num break-all">{sha256}</code>
-            </dd>
-          </div>
-          <div>
-            <dt className="inline font-bold">証憑 ID</dt>{" "}
-            <dd className="inline">
-              <code className="num break-all">{id}</code>
-            </dd>
-          </div>
-          {readModel ? (
-            <div>
-              <dt className="inline font-bold">読み取りモデル</dt>{" "}
-              <dd className="inline">{readModel}</dd>
+      {compact ? null : (
+        <details className="mt-2 text-[12px] text-muted">
+          <summary className="min-h-11 cursor-pointer py-3 font-medium focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            保存・読み取り情報
+          </summary>
+          <dl className="mt-2 flex flex-col gap-1">
+            <div className="min-w-0">
+              <dt className="inline font-bold">SHA-256</dt>{" "}
+              <dd className="inline">
+                <code className="num break-all">{sha256}</code>
+              </dd>
             </div>
-          ) : null}
-        </dl>
-      </details>
+            <div>
+              <dt className="inline font-bold">証憑 ID</dt>{" "}
+              <dd className="inline">
+                <code className="num break-all">{id}</code>
+              </dd>
+            </div>
+            {readModel ? (
+              <div>
+                <dt className="inline font-bold">読み取りモデル</dt>{" "}
+                <dd className="inline">{readModel}</dd>
+              </div>
+            ) : null}
+          </dl>
+        </details>
+      )}
     </section>
   );
 }

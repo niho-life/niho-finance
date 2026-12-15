@@ -1,6 +1,6 @@
 "use client";
 
-import type { AuditLogFilter } from "@niho-finance/db";
+import type { AuditLogFilter, AuditLogView } from "@niho-finance/db";
 import {
   AUDIT_ENTITIES,
   AUDIT_ENTITY_LABELS,
@@ -17,11 +17,15 @@ const ROOT = "/settings/audit-log";
 const FIELD = "flex min-w-0 flex-col gap-1 text-[12px] font-bold text-muted";
 
 export function AuditFilters({
+  view,
   filters,
   actors,
+  actorNames,
   narrowed,
 }: {
+  view: AuditLogView;
   filters: AuditLogFilter;
+  actorNames: Readonly<Record<string, string>>;
   actors: readonly string[];
   narrowed: boolean;
 }) {
@@ -36,6 +40,7 @@ export function AuditFilters({
       aria-label="監査ログの絞り込み"
       className="mb-4 flex flex-wrap items-end gap-3"
     >
+      <input name="view" type="hidden" value={view} />
       <div className="flex w-full min-w-0 gap-2 sm:w-auto">
         <label className={`${FIELD} flex-1`}>
           開始
@@ -69,52 +74,56 @@ export function AuditFilters({
       <Button type="submit" size="sm">
         検索する
       </Button>
-      <button
-        type="button"
-        className="text-[13px] font-bold text-muted underline md:hidden"
-        aria-expanded={expanded}
-        aria-controls={id}
-        onClick={() => setExpanded(!expanded)}
-      >
-        条件
-      </button>
-      <div id={id} className={expanded ? "contents" : "hidden md:contents"}>
-        <label className={`${FIELD} grow basis-40`}>
-          対象
-          <AutoSubmitSelect name="entity" defaultValue={filters.entity ?? ""}>
-            <option value="">すべて</option>
-            {AUDIT_ENTITIES.map((entity) => (
-              <option key={entity} value={entity}>
-                {AUDIT_ENTITY_LABELS[entity]}
-              </option>
-            ))}
-          </AutoSubmitSelect>
-        </label>
-        <label className={`${FIELD} grow basis-40`}>
-          実行者
-          <AutoSubmitSelect name="actor" defaultValue={filters.actor ?? ""}>
-            <option value="">すべて</option>
-            {actors.map((actor) => (
-              <option key={actor} value={actor}>
-                {displayActor(actor)}
-              </option>
-            ))}
-          </AutoSubmitSelect>
-        </label>
-        <label className={`${FIELD} grow basis-40`}>
-          操作
-          <AutoSubmitSelect name="operation" defaultValue={filters.operation ?? ""}>
-            <option value="">すべて</option>
-            {AUDIT_OPERATIONS.map((kind) => (
-              <option key={kind} value={kind}>
-                {AUDIT_OPERATION_LABELS[kind]}
-              </option>
-            ))}
-          </AutoSubmitSelect>
-        </label>
-      </div>
+      {view === "operations" ? (
+        <>
+          <button
+            type="button"
+            className="text-[13px] font-bold text-muted underline md:hidden"
+            aria-expanded={expanded}
+            aria-controls={id}
+            onClick={() => setExpanded(!expanded)}
+          >
+            条件
+          </button>
+          <div id={id} className={expanded ? "contents" : "hidden md:contents"}>
+            <label className={`${FIELD} grow basis-40`}>
+              対象
+              <AutoSubmitSelect name="entity" defaultValue={filters.entity ?? ""}>
+                <option value="">すべて</option>
+                {AUDIT_ENTITIES.map((entity) => (
+                  <option key={entity} value={entity}>
+                    {AUDIT_ENTITY_LABELS[entity]}
+                  </option>
+                ))}
+              </AutoSubmitSelect>
+            </label>
+            <label className={`${FIELD} grow basis-40`}>
+              実行者
+              <AutoSubmitSelect name="actor" defaultValue={filters.actor ?? ""}>
+                <option value="">すべて</option>
+                {actors.map((actor) => (
+                  <option key={actor} value={actor}>
+                    {actorNames[actor] ?? displayActor(actor)}
+                  </option>
+                ))}
+              </AutoSubmitSelect>
+            </label>
+            <label className={`${FIELD} grow basis-40`}>
+              操作
+              <AutoSubmitSelect name="operation" defaultValue={filters.operation ?? ""}>
+                <option value="">すべて</option>
+                {AUDIT_OPERATIONS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {AUDIT_OPERATION_LABELS[kind]}
+                  </option>
+                ))}
+              </AutoSubmitSelect>
+            </label>
+          </div>
+        </>
+      ) : null}
       {narrowed ? (
-        <ButtonLink href={ROOT} size="sm" variant="ghost">
+        <ButtonLink href={`${ROOT}?view=${view}`} size="sm" variant="ghost">
           条件を消す
         </ButtonLink>
       ) : null}

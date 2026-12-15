@@ -159,7 +159,7 @@ export function EntriesFilter({
             name="q"
             type="search"
             defaultValue={values.q}
-            placeholder="摘要"
+            placeholder="摘要・取引先・金額で探す"
             className="control"
           />
         </label>

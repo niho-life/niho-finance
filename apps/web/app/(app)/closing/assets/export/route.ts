@@ -43,7 +43,11 @@ export async function GET(request: Request): Promise<Response> {
   if (!year) redirect("/closing/assets");
   const ledger = view === "ledger" && year ? await loadFixedAssetLedger(db, year.id) : null;
   const rows = ledger
-    ? fixedAssetLedgerCsvRows(ledger.rows)
+    ? fixedAssetLedgerCsvRows(
+        params.get("scope") === "active"
+          ? ledger.rows.filter((row) => row.disposedAt === null || row.disposedAt > year.endDate)
+          : ledger.rows,
+      )
     : fixedAssetScheduleCsvRows(
         (await loadFixedAssetSchedules(db)).map((asset) => ({
           ...asset,

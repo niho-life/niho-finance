@@ -13,9 +13,8 @@ import { formatDate, formatYenDisplay } from "@/lib/format";
 import { documentTitle } from "./list-query";
 
 const COLUMNS = {
-  columns:
-    "28px 92px minmax(0,0.9fr) minmax(0,1.1fr) 104px minmax(0,1.4fr) minmax(0,0.9fr) minmax(0,0.9fr) 116px",
-  mobileColumns: "minmax(0,1fr) auto",
+  columns: "28px 92px minmax(120px,1fr) minmax(160px,1.6fr) 104px minmax(92px,0.8fr) 116px",
+  mobileColumns: "24px minmax(0,1fr) auto",
 };
 
 /** An empty search item (取引年月日・取引先・金額). */
@@ -64,31 +63,30 @@ export function DocumentsTable({
   rows,
   readingStates,
   retentionYears,
+  previewHref,
 }: {
   rows: readonly DocumentListRow[];
+  previewHref: (id: string) => string;
   retentionYears: Readonly<Awaited<ReturnType<typeof listDocumentRetentionYears>>>;
   /** 提案あり / 要確認 / 読み取れず after 状態 (muted like the state: no red in the list). */
   readingStates?: ReadonlyMap<string, ReadingState>;
 }) {
   return (
-    <Table label="証憑" minWidth={1000}>
+    <Table label="証憑" minWidth={790}>
       <TableHead {...COLUMNS}>
         <Th>
           <span className="sr-only">選択</span>
         </Th>
         <Th>取引年月日</Th>
-        <Th>種別</Th>
+        <Th>種類</Th>
         <Th>取引先</Th>
         <Th align="right">金額（円）</Th>
-        <Th>ファイル</Th>
-        <Th>紐づけ</Th>
         <Th>状態</Th>
         <Th>保存期限</Th>
       </TableHead>
       {rows.map((row) => {
         const voided = row.status === "voided";
         const date = orUnsorted(row.txnDate ? formatDate(row.txnDate) : null);
-        const partner = orUnsorted(row.partnerName);
         const amount = orUnsorted(row.amount === null ? null : formatYenDisplay(row.amount));
         const readingState = readingStates?.get(row.id);
         const reading = readingState === undefined ? null : READING_STATE_LABELS[readingState];
@@ -125,45 +123,33 @@ export function DocumentsTable({
             <Td sm="hide" className="truncate text-[13px]">
               {DOCUMENT_KIND_LABELS[row.kind]}
             </Td>
-            <Td sm="hide" className="truncate">
-              {partner}
-            </Td>
-            <Td sm="hide" align="right" className="font-bold">
-              {amount}
-            </Td>
-            <Td>
+            <Td className="col-span-2 md:col-span-1">
               <Link
-                href={`/books/evidence/${row.id}`}
+                href={previewHref(row.id)}
+                scroll={false}
                 className="block truncate font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
               >
-                {documentTitle(row)}
+                {row.partnerName ?? documentTitle(row)}
               </Link>
-              {phoneStatus ? (
-                <span className="block truncate text-[11px] text-muted md:hidden">
-                  {phoneStatus}
-                </span>
-              ) : null}
+              <span className="num block truncate text-[11px] text-muted md:hidden">
+                {date} · {DOCUMENT_KIND_LABELS[row.kind]}
+                {phoneStatus ? ` · ${phoneStatus}` : ""}
+              </span>
             </Td>
-            <Td sm="hide" className="truncate text-[13px] text-muted">
-              {linkSummary(row.linkCounts)}
+            <Td align="right" className="col-start-3 font-bold md:col-start-auto">
+              {amount}
             </Td>
             <Td sm="hide" className="text-[12px] text-muted">
-              {/* The clamp sets `display`: keep it off the cell, which phones hide. */}
-              <span className="line-clamp-2">{phoneStatus}</span>
+              <span className="line-clamp-2">
+                {phoneStatus || DOCUMENT_GALLERY_STATUS_LABELS[row.galleryStatus]}
+              </span>
             </Td>
-            <Td className="num text-[12px] text-muted" sm="full" label="保存期限">
+            <Td
+              className="col-start-2 row-start-2 num text-[12px] text-muted md:col-start-auto md:row-start-auto"
+              label="保存期限"
+            >
               {dateLabel}
             </Td>
-            {/* Phones: 取引年月日 beside the file name, then 取引先・金額. */}
-            <span role="cell" className="num text-[12px] text-muted md:hidden">
-              {date}
-            </span>
-            <span role="cell" className="min-w-0 truncate text-[13px] md:hidden">
-              {partner}
-            </span>
-            <span role="cell" className="num text-right font-bold md:hidden">
-              {amount}
-            </span>
           </TableRow>
         );
       })}

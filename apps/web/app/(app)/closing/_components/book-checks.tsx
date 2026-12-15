@@ -61,14 +61,19 @@ export function BookChecks({
     <section aria-labelledby="book-checks" className="mt-6">
       <h2 id="book-checks" className="text-[16px] font-extrabold">
         帳簿の点検
+        <span className="ml-2 num text-[13px] font-semibold text-muted">
+          {data.open.length.toLocaleString("ja-JP")} 件
+        </span>
       </h2>
-      <p className="mb-3 text-[13px] text-muted">訂正しても、元の記録は残ります。</p>
+      <p className="mb-3 text-[13px] text-muted">
+        記録の誤りでよくある形を探します。訂正しても、元の記録は残ります。
+      </p>
       <div className="divide-y divide-border border-y border-border">
         {BOOK_CHECK_KINDS.filter((kind) => !data.hidden.includes(kind)).map((kind) => {
           const items = data.open.filter((item) => item.kind === kind);
           const total = items.reduce((sum, item) => sum + item.amount, 0n);
           return (
-            <details key={kind} className="py-3">
+            <details key={kind} open={items.length > 0 || undefined} className="py-3">
               <summary className="cursor-pointer text-sm font-bold">
                 {BOOK_CHECK_LABELS[kind]}{" "}
                 <span className="num inline-block pl-1 text-[13px] text-muted">
@@ -108,7 +113,7 @@ export function BookChecks({
       {data.confirmed.length || data.hidden.length ? (
         <details className="mt-3">
           <summary className="cursor-pointer text-sm font-bold">
-            確認済み（{data.confirmed.length} 件）
+            問題なしにした {data.confirmed.length} 件
           </summary>
           <ul className="mt-2 divide-y divide-border text-sm">
             {data.confirmed.map((item) => (

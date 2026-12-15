@@ -153,6 +153,34 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
     ).rejects.toBe(rollback);
   });
 
+  it("uses the same audit tab scope for paging and CSV export", async () => {
+    const rollback = new Error("rollback");
+    await expect(
+      testPrisma().$transaction(async (tx) => {
+        const actor = "audit-view@example.com";
+        for (const [action, entity] of [
+          ["journal_entry.post", "journal_entry"],
+          ["notification.sent", "notification"],
+          ["personal_data.view", "personal_data"],
+          ["personal_data.export", "personal_data"],
+        ]) {
+          if (action && entity) await appendAuditLog(tx, { actor, action, entity });
+        }
+        for (const [view, expected] of [
+          ["operations", ["journal_entry.post", "personal_data.export"]],
+          ["notifications", ["notification.sent"]],
+          ["personal", ["personal_data.view"]],
+        ] as const) {
+          const filters = { view, actor };
+          const page = await listAuditLog(tx, filters);
+          expect(page.rows.map((row) => row.action).sort()).toEqual([...expected].sort());
+          expect(await exportAuditLog(tx, filters, "audit-export@example.com")).toEqual(page.rows);
+        }
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("closes through a month end, counting the entries that become read-only", async () => {
     april = (await postSimpleEntry(prisma, expense("2043-04-15"), { actor })).id;
     aprilLate = (await postSimpleEntry(prisma, expense("2043-04-20"), { actor })).id;
