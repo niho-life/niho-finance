@@ -101,12 +101,16 @@ export function monthlyCsvRows(report: MonthlyReport): CsvRow[] {
 /** Rows × segments (the last column is 合計). */
 export function segmentsCsvRows(report: SegmentReport): CsvRow[] {
   const rows: CsvRow[] = [["科目コード", "科目", ...report.columns.map((c) => c.label)]];
+  if (report.allocation) rows.unshift([`セグメント損益（${report.allocation.label}）`]);
   for (const row of report.rows) {
     rows.push(
       row.kind === "section"
         ? [row.code ?? "", row.label]
         : [row.code ?? "", row.label, ...row.values],
     );
+    if (row.key === "cost:common" && report.allocation) {
+      rows.push(["", "共通費の比率", ...report.allocation.ratios]);
+    }
   }
   return rows;
 }
