@@ -1050,7 +1050,7 @@ export async function submitExpenseClaim(
           true,
           report ? { id: report.id, amount: data.amount } : undefined,
         )
-      : [];
+      : undefined;
     const numberPlan = await prepareExternalDocumentNumber(
       tx,
       { ...data, payable: false },
