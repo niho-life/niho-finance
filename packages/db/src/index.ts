@@ -518,6 +518,27 @@ export {
   savePayrollAllowance,
 } from "./payroll-settings";
 export {
+  EMPLOYEE_FILING_LABELS,
+  EMPLOYEE_FILING_TYPES,
+  employeeFilingSource,
+  getOnboardingReview,
+  getOwnOnboarding,
+  hasOnboardingRequest,
+  importOnboardingRequest,
+  listEmployeeProfileSummaries,
+  listOnboardingRequests,
+  loadOnboardingAttachment,
+  ownEmployeeProfile,
+  requestEmployeeOnboarding,
+  returnOnboardingRequest,
+  revealEmployeePersonalData,
+  saveOnboardingAttachment,
+  saveOnboardingStep,
+  toggleOnboardingCheck,
+  updateEmployeeProfile,
+  type OnboardingProfileInput,
+} from "./payroll-onboarding";
+export {
   confirmBonusRun,
   confirmYearEnd,
   getBonusRun,
@@ -567,6 +588,8 @@ export {
 } from "./payroll-yearend";
 export * from "./schemas";
 export * from "./settings";
+export * from "./partner-directory";
+export * from "./partner-csv";
 export * from "./monthly-review";
 export {
   getSetupProgress,
@@ -954,3 +977,9 @@ export {
   resolveExpenseItem,
   saveExpenseItem,
 } from "./expense-items";
+
+export {
+  getDefaultExpenseApprover,
+  resolveExpenseApprover,
+  setDefaultExpenseApprover,
+} from "./expense-approver";

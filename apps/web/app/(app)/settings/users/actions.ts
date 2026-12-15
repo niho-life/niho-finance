@@ -4,6 +4,7 @@ import {
   createUser,
   getPrismaClient,
   setUserActive,
+  setDefaultExpenseApprover,
   updateUser,
   type UserCreateInput,
 } from "@niho-finance/db";
@@ -90,6 +91,15 @@ export async function setUserActiveAction(id: string, isActive: boolean): Promis
   return write(
     async () =>
       setUserActive(prisma(), { id: parseId(id), isActive: parseBoolean(isActive) }, await by()),
+    () => null,
+  );
+}
+
+export async function setDefaultExpenseApproverAction(id: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return write(
+    async () => setDefaultExpenseApprover(prisma(), id === "" ? null : parseId(id), await actor()),
     () => null,
   );
 }

@@ -3,6 +3,7 @@
 import type { PartnerSettings, SelectOption } from "@niho-finance/db";
 import { PARTNER_KIND_LABELS, PARTNER_KINDS } from "@niho-finance/ledger";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   activeToggledMessage,
@@ -10,24 +11,16 @@ import {
   SaveStatus,
   SelectCell,
   TextCell,
-  useFormSubmit,
   useRowSave,
 } from "@/components/settings/inline";
-import {
-  ActiveToggleButton,
-  FormError,
-  OpenButton,
-  SheetField,
-} from "@/components/settings/row-parts";
-import { Button } from "@/components/ui/button";
+import { ActiveToggleButton, OpenButton, SheetField } from "@/components/settings/row-parts";
 import { Sheet } from "@/components/ui/sheet";
-import { gridStyle, Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { useToast } from "@/components/ui/toast";
-import { createPartnerAction, setPartnerActiveAction, updatePartnerAction } from "../actions";
+import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
+import { setPartnerActiveAction, updatePartnerAction } from "../actions";
 
 const COLUMNS = {
   columns:
-    "minmax(140px,1.3fr) minmax(110px,1fr) 92px 150px 160px 150px 110px 150px 96px minmax(64px,120px)",
+    "minmax(140px,1.3fr) minmax(110px,1fr) 92px 150px 160px 150px 110px 150px 100px 96px minmax(64px,120px)",
   mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
 };
 
@@ -173,6 +166,9 @@ function PartnerRow({
       <Td sm="hide">{cell.defaultAccountId}</Td>
       <Td sm="hide">{cell.defaultSegmentId}</Td>
       <Td sm="hide">{cell.defaultTaxCategoryCode}</Td>
+      <Td sm="hide">
+        {partner.isIndividual === null ? "—" : partner.isIndividual ? "個人" : "法人"}
+      </Td>
       <Td sm="hide">{cell.active}</Td>
       <Td className="flex items-center justify-end gap-1">
         <span className="md:hidden">
@@ -240,53 +236,6 @@ function PartnerSheet({
   );
 }
 
-function AddPartnerRow() {
-  const toast = useToast();
-  const { onSubmit, pending, error } = useFormSubmit(createPartnerAction, {
-    onSuccess: () => toast("取引先を追加しました"),
-  });
-  return (
-    <form
-      onSubmit={onSubmit}
-      role="row"
-      aria-label="取引先の追加"
-      className="data-row bg-surface-2"
-      style={gridStyle({
-        columns: "minmax(0,1.3fr) 120px 180px auto",
-        mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
-      })}
-    >
-      <input
-        name="name"
-        aria-label="名前"
-        placeholder="名前"
-        maxLength={200}
-        autoComplete="off"
-        className="cell-input"
-      />
-      <select name="kind" aria-label="区分" className="cell-input" defaultValue="vendor">
-        {KIND_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <input
-        name="invoiceRegistrationNumber"
-        aria-label="登録番号"
-        placeholder="登録番号（任意）"
-        maxLength={20}
-        autoComplete="off"
-        className="cell-input"
-      />
-      <Button type="submit" size="sm" variant="primary" disabled={pending}>
-        {pending ? "追加中…" : "追加"}
-      </Button>
-      <FormError error={error} className="col-span-full" />
-    </form>
-  );
-}
-
 export function PartnersTable({
   partners,
   accounts,
@@ -294,14 +243,16 @@ export function PartnersTable({
   taxOptions,
   registrations,
   ntaEnabled = false,
+  showInactive = false,
 }: {
   partners: PartnerSettings[];
+  showInactive?: boolean;
   /** 照合 by partner ID. */
   registrations?: ReadonlyMap<string, RegistrationCell>;
   /** The application ID is set: the numbers are looked up at the publication. */
   ntaEnabled?: boolean;
 } & Options) {
-  const [showInactive, setShowInactive] = useState(false);
+  const router = useRouter();
   const [openId, setOpenId] = useState<string | null>(null);
   const options: Options = { accounts, segments, taxOptions };
   const shown = partners.filter((partner) => partner.isActive || showInactive);
@@ -310,7 +261,7 @@ export function PartnersTable({
 
   return (
     <>
-      <Table label="取引先" minWidth={1300}>
+      <Table label="取引先" minWidth={1400}>
         <TableHead {...COLUMNS}>
           <Th>名前</Th>
           <Th sm="hide">カナ</Th>
@@ -320,12 +271,13 @@ export function PartnersTable({
           <Th sm="hide">既定の科目</Th>
           <Th sm="hide">既定のセグメント</Th>
           <Th sm="hide">既定の税区分</Th>
+          <Th sm="hide">法人・個人</Th>
           <Th sm="hide">状態</Th>
           <Th />
         </TableHead>
         {shown.length === 0 ? (
           <p className="px-4 py-5 text-[14px] text-muted">
-            取引先はまだありません。下の行から名前と区分を入れて追加します。
+            取引先はまだありません。「取引先を追加」から名前と区分を登録します。
           </p>
         ) : null}
         {shown.map((partner) => (
@@ -337,12 +289,16 @@ export function PartnersTable({
             onOpen={() => setOpenId(partner.id)}
           />
         ))}
-        <AddPartnerRow />
       </Table>
       <InactiveToggle
         count={inactiveCount}
         open={showInactive}
-        onToggle={() => setShowInactive(!showInactive)}
+        onToggle={() => {
+          const url = new URL(window.location.href);
+          if (showInactive) url.searchParams.delete("inactive");
+          else url.searchParams.set("inactive", "1");
+          router.replace(url.pathname + url.search, { scroll: false });
+        }}
       />
       <p className="mt-2 text-[12px] text-muted">
         {ntaEnabled

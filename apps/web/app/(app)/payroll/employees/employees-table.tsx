@@ -1,6 +1,7 @@
 "use client";
 
 import { formatYenInput, parseYenInput } from "@niho-finance/ledger";
+import Link from "next/link";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { InactiveToggle } from "@/components/settings/inline";
 import { OpenButton } from "@/components/settings/row-parts";
@@ -606,6 +607,14 @@ export function EmployeesTable({
           従業員を追加
         </Button>
       </div>
+      <p className="mb-3 text-sm">
+        <Link
+          href="/payroll/employees/onboarding"
+          className="font-bold underline underline-offset-4"
+        >
+          入社・退社の手続き
+        </Link>
+      </p>
       {notice ? (
         <div
           role="status"
@@ -676,7 +685,12 @@ export function EmployeesTable({
           {shown.map((employee) => (
             <TableRow key={employee.id} {...COLUMNS} muted={!employee.isActive}>
               <Td className="font-bold">
-                {employee.name}
+                <Link
+                  href={`/payroll/employees/onboarding?employee=${employee.id}`}
+                  className="underline underline-offset-4"
+                >
+                  {employee.name}
+                </Link>
                 <span className="block text-[12px] font-normal text-muted md:hidden">
                   {WORKER_KIND_LABELS[employee.kind]}
                   {employee.isActive ? "" : " · 無効"}

@@ -44,6 +44,7 @@ import {
   findKenpoTable,
   findPensionTable,
   findTableById,
+  hireFilingSlots,
   isTableEffective,
   leaveFilingSlots,
   parseBonusRunItems,
@@ -362,7 +363,34 @@ async function ensureLeaveFilings(tx: Tx, employee: EmployeeRecord): Promise<Lea
   return rows;
 }
 
-async function ensureFiling(tx: Tx, slot: LeaveFilingSlot): Promise<LeaveFilingRow> {
+async function ensureHireFilings(tx: Tx, employee: EmployeeRecord, actor: string) {
+  if (!employee.hiredOn) return [];
+  const slots = hireFilingSlots({
+    ...employee,
+    employeeId: employee.id,
+    hiredOn: employee.hiredOn,
+  });
+  const rows: LeaveFilingRow[] = [];
+  for (const slot of slots) {
+    const row = await ensureFiling(tx, slot);
+    if (row.state === "created" || row.state === "moved") {
+      await appendAuditLog(tx, {
+        actor,
+        action: row.state === "created" ? "calendar_item.create" : "calendar_item.update",
+        entity: "calendar_item",
+        entityId: row.id,
+        after: { ruleKey: row.ruleKey, dueDate: row.dueDate, employeeId: employee.id },
+      });
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+async function ensureFiling(
+  tx: Tx,
+  slot: Pick<LeaveFilingSlot, "ruleKey" | "title" | "dueDate">,
+): Promise<LeaveFilingRow> {
   const existing = await tx.calendarItem.findFirst({
     where: { fiscalYearId: null, ruleKey: slot.ruleKey },
   });
@@ -462,6 +490,7 @@ export async function createEmployee(
     const row = await tx.employee.create({ data: { id: newId(), ...employeeData(data) } });
     const employee = toEmployeeRecord(row);
     const leaveFilings = await ensureLeaveFilings(tx, employee);
+    await ensureHireFilings(tx, employee, options.actor);
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "employee.create",
@@ -524,6 +553,7 @@ export async function updateEmployee(
     const row = await tx.employee.update({ where: { id }, data: employeeData(data) });
     const employee = toEmployeeRecord(row);
     const leaveFilings = leftOnChanged ? await ensureLeaveFilings(tx, employee) : [];
+    await ensureHireFilings(tx, employee, options.actor);
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "employee.update",
@@ -1919,11 +1949,25 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
   const [settings, allowances, rows] = await Promise.all([
     getPayrollSettings(db),
     listPayrollAllowances(db),
-    db.employee.findMany({ where: { isActive: true } }),
+    db.employee.findMany({
+      where: { isActive: true },
+      include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
+    }),
   ]);
   const employees = rows
     .sort(employeeOrder)
-    .map(toEmployeeRecord)
+    .map((row) => {
+      const employee = toEmployeeRecord(row);
+      const transfer = row.profile;
+      if (
+        transfer?.residentTaxStart &&
+        transfer.residentTaxStart <= month &&
+        transfer.residentTaxAmount !== null
+      ) {
+        employee.residentTax = transfer.residentTaxAmount;
+      }
+      return employee;
+    })
     .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
   return {
     payMonth: month,
