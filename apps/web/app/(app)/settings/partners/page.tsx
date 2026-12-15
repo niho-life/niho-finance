@@ -32,7 +32,7 @@ function checkedDay(at: Date): string {
 /** 設定 › 取引先: search, edit in the list, add at the end (10 §4.6). */
 export default async function PartnersPage({ searchParams }: PageProps<"/settings/partners">) {
   await authorize("accountant", { registerFirstOwner: false });
-  const { q, inactive, partner: selection } = await searchParams;
+  const { q, inactive, partner: selection, section } = await searchParams;
   const showInactive = inactive === "1";
   const query = typeof q === "string" ? q.trim() : "";
   const prisma = await db();
@@ -74,7 +74,13 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
       <PageHeader
         title="取引先"
         back={{ href: "/settings", label: "設定" }}
-        actions={<PartnerDirectoryMenu query={query} showInactive={showInactive} />}
+        actions={
+          <PartnerDirectoryMenu
+            initialImport={section === "import"}
+            query={query}
+            showInactive={showInactive}
+          />
+        }
       />
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <details open={Boolean(query)} className="w-full max-w-md text-sm">
