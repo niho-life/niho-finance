@@ -612,6 +612,7 @@ export function buildConsumptionFiling(
         ((gross.standard - refunds.standard) * 100n) / 110n +
         ((gross.reduced - refunds.reduced) * 100n) / 108n,
       refundTax: totalOf(returnTax),
+      refundGross: refunds,
       national,
       local,
       total,
