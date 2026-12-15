@@ -92,7 +92,11 @@ export function DocumentsTable({
         const amount = orUnsorted(row.amount === null ? null : formatYenDisplay(row.amount));
         const readingState = readingStates?.get(row.id);
         const reading = readingState === undefined ? null : READING_STATE_LABELS[readingState];
-        const status = voided ? statusText(row) : DOCUMENT_GALLERY_STATUS_LABELS[row.galleryStatus];
+        const status = voided
+          ? statusText(row)
+          : row.galleryStatus === "recorded"
+            ? null
+            : DOCUMENT_GALLERY_STATUS_LABELS[row.galleryStatus];
         const phoneStatus = [status, reading !== status ? reading : null]
           .filter(Boolean)
           .join(" · ");
@@ -112,7 +116,7 @@ export function DocumentsTable({
                 type="checkbox"
                 name="documentId"
                 value={row.id}
-                aria-label={`${documentTitle(row)} を選択`}
+                aria-label={`${documentTitle(row)} を選ぶ`}
               />
             </Td>
             <Td sm="hide" className="num">

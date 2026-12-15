@@ -27,7 +27,7 @@ import { Uploader } from "./_components/uploader";
 export const metadata: Metadata = { title: "証憑" };
 
 function chipClass(active: boolean): string {
-  return `inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold ${
+  return `inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold ${
     active
       ? "border-text text-text"
       : "border-border text-muted hover:border-border-2 hover:text-text"
@@ -84,10 +84,15 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
     <>
       <SectionTabs section="books" current="evidence" />
       <PageHeader title="証憑" />
-      <Uploader />
-      {mailAddress ? <EmailForwarding address={mailAddress} /> : null}
+      <details className="mb-3">
+        <summary className="cursor-pointer text-[13px] font-bold text-muted">証憑を預ける</summary>
+        <div className="mt-2">
+          <Uploader compact />
+          {mailAddress ? <EmailForwarding address={mailAddress} /> : null}
+        </div>
+      </details>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <nav aria-label="証憑の状態" className="flex flex-wrap gap-1.5">
+        <nav aria-label="証憑の状態" className="flex max-w-full gap-1.5 overflow-x-auto pb-1">
           <Link
             href={documentsHref({ ...conditions, status: null }, view)}
             aria-current={filters.status === null ? "page" : undefined}
@@ -178,7 +183,12 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
               索引簿を書き出す
             </a>
           </div>
-          <ArchiveSelection key={documentsHref(filters, view)}>
+          <ArchiveSelection
+            key={documentsHref(filters, view)}
+            filters={documentsQuery(conditions, { explicitTab: true })}
+            total={result.total}
+            pageCount={result.rows.length}
+          >
             {view === "table" ? (
               <DocumentsTable
                 rows={result.rows}

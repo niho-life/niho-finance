@@ -100,6 +100,7 @@ export {
   listDocumentLinks,
   loadDocumentIndex,
   loadSelectedDocumentsForArchive,
+  loadDocumentIdsForArchive,
   countDocumentFacets,
   registerDocument,
   replaceDocument,

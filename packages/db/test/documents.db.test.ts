@@ -124,7 +124,7 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
       amountMin: "1000",
       amountMax: "2000",
       partner: "架空サムネイル商店",
-      kind: "statement_or_other",
+      kind: "statement",
     } as const;
     const document = await register({
       txnDate: "2040-07-12",
@@ -149,8 +149,9 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
       [document.id, "unrecorded"],
     ]);
     expect(index.map((row) => row.id)).toEqual([document.id]);
-    expect(facets.statuses).toContainEqual({ value: "reading", count: 1 });
-    expect(facets.kinds).toContainEqual({ value: "statement_or_other", count: 1 });
+    expect(facets.statuses).toContainEqual({ value: "unrecorded", count: 1 });
+    expect(facets.kinds).toContainEqual({ value: "statement", count: 1 });
+    expect(facets.kinds).toContainEqual({ value: "other", count: 1 });
 
     const period = await loadDocumentsForArchive(prisma, { from: "2040-07-01", to: "2040-07-31" });
     const [selected] = await loadSelectedDocumentsForArchive(prisma, [document.id]);

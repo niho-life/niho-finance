@@ -396,21 +396,3 @@ export const DOCUMENT_GALLERY_STATUS_LABELS: Readonly<Record<DocumentGalleryStat
   recorded: "記録済み",
   voided: "無効",
 };
-
-export const DOCUMENT_GALLERY_KINDS = [
-  "receipt",
-  "invoice_in",
-  "invoice_out",
-  "contract",
-  "statement_or_other",
-] as const;
-
-export type DocumentGalleryKind = (typeof DOCUMENT_GALLERY_KINDS)[number];
-
-export const DOCUMENT_GALLERY_KIND_LABELS: Readonly<Record<DocumentGalleryKind, string>> = {
-  receipt: "領収書",
-  invoice_in: "受け取った請求書",
-  invoice_out: "発行した請求書の控え",
-  contract: "契約書",
-  statement_or_other: "明細書とその他",
-};

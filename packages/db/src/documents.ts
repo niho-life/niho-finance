@@ -11,11 +11,12 @@ import {
   addDays,
   daysBetween,
   DOCUMENT_CANDIDATE_LIMIT,
-  DOCUMENT_GALLERY_KINDS,
+  DOCUMENT_KINDS,
   DOCUMENT_GALLERY_STATUSES,
   DOCUMENT_CANDIDATE_WINDOW_DAYS,
   DOCUMENT_LINK_KIND_LABELS,
   DOCUMENT_STATUS_LABELS,
+  DOCUMENT_KIND_LABELS,
   DOCUMENT_UNDATED_CANDIDATE_DAYS,
   DOCUMENT_UNPRICED_CANDIDATE_DAYS,
   isUnsortedDocument,
@@ -1268,7 +1269,7 @@ function galleryStatusWhere(now: Date): Record<DocumentGalleryStatus, Prisma.Doc
     recorded: { AND: [active, RECORDED] },
     waiting: { AND: [active, WAITING], NOT: RECORDED },
     reading: { AND: [active, reading], NOT: [RECORDED, WAITING] },
-    unrecorded: { AND: [active], NOT: [RECORDED, WAITING, reading] },
+    unrecorded: { AND: [active], NOT: [RECORDED, WAITING] },
   };
 }
 
@@ -1296,11 +1297,7 @@ function documentWhere(
       ],
     });
   }
-  if (filters.kind === "statement_or_other") {
-    and.push({ kind: { in: ["statement", "other"] } });
-  } else if (filters.kind !== null) {
-    and.push({ kind: filters.kind });
-  }
+  if (filters.kind !== null) and.push({ kind: filters.kind });
   if (filters.status !== null) and.push(galleryStatusWhere(now)[filters.status]);
   if (facts.length) {
     and.push({
@@ -1429,13 +1426,13 @@ export async function countDocumentFacets(db: Db, filters: DocumentSearchFilters
   const tab = filters.tab ?? "all";
   const [statuses, kinds] = await Promise.all([
     Promise.all(
-      DOCUMENT_GALLERY_STATUSES.map(async (status) => ({
+      DOCUMENT_GALLERY_STATUSES.filter((status) => status !== "reading").map(async (status) => ({
         value: status,
         count: await db.document.count({ where: documentWhere({ ...filters, status }, tab, now) }),
       })),
     ),
     Promise.all(
-      DOCUMENT_GALLERY_KINDS.map(async (kind) => ({
+      DOCUMENT_KINDS.map(async (kind) => ({
         value: kind,
         count: await db.document.count({ where: documentWhere({ ...filters, kind }, tab, now) }),
       })),
@@ -1703,6 +1700,14 @@ function toIndexRecord(row: Omit<IndexRow, "thumbnail">): DocumentIndexRecord {
   };
 }
 
+export async function loadDocumentIdsForArchive(db: Db, filters: DocumentSearchFilters) {
+  const rows = await db.document.findMany({
+    where: documentWhere(filters, filters.tab ?? "all"),
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
+}
+
 /**
  * The rows of the index (索引簿, 13 §7) for `filters` (`tab` defaults to all, voided included), in
  * the list's order. Format them with `documentIndexCells` and `toCsv` (`@niho-finance/ledger`).
@@ -1720,16 +1725,6 @@ export async function loadDocumentIndex(
   });
   return rows.map(toIndexRecord);
 }
-
-// The labels used in the settings ZIP's existing index (14 §10).
-const ARCHIVE_KIND_LABELS: Readonly<Record<DocumentKind, string>> = {
-  receipt: "領収書",
-  invoice_in: "請求書（受取）",
-  invoice_out: "請求書（発行）",
-  contract: "契約書",
-  statement: "明細書",
-  other: "その他",
-};
 
 export async function loadSelectedDocumentsForArchive(db: Db, ids: readonly string[]) {
   const rows = await db.document.findMany({
@@ -1761,7 +1756,7 @@ export async function loadSelectedDocumentsForArchive(db: Db, ids: readonly stri
     ...row,
     txnDate: fromDbDateOrNull(row.txnDate),
     partnerName: partner?.name ?? row.partnerName,
-    kindLabel: ARCHIVE_KIND_LABELS[row.kind],
+    kindLabel: DOCUMENT_KIND_LABELS[row.kind],
     statusLabel: DOCUMENT_STATUS_LABELS[row.status],
     entryNos: links
       .flatMap((link) => (link.journalEntry ? [link.journalEntry.no] : []))

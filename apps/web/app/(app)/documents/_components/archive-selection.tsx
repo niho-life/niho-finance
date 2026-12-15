@@ -1,24 +1,46 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
-export function ArchiveSelection({ children }: { children: ReactNode }) {
+export function ArchiveSelection({
+  children,
+  filters,
+  total,
+  pageCount,
+}: {
+  children: ReactNode;
+  filters: string;
+  total: number;
+  pageCount: number;
+}) {
+  const form = useRef<HTMLFormElement>(null);
   const [count, setCount] = useState(0);
+  const [all, setAll] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+
+  function clear() {
+    form.current?.reset();
+    setCount(0);
+    setAll(false);
+    setError("");
+  }
 
   async function download(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setPending(true);
     try {
-      const body = new URLSearchParams(
-        new FormData(event.currentTarget)
-          .getAll("documentId")
-          .filter((id) => typeof id === "string")
-          .map((id) => ["documentId", id]),
-      );
+      const body = new URLSearchParams();
+      if (all) {
+        body.set("all", "1");
+        body.set("filters", filters);
+      } else {
+        for (const id of new FormData(event.currentTarget).getAll("documentId")) {
+          if (typeof id === "string") body.append("documentId", id);
+        }
+      }
       const response = await fetch("/api/documents/archive", { method: "POST", body });
       if (!response.ok) {
         const result: unknown = await response.json().catch(() => null);
@@ -47,19 +69,32 @@ export function ArchiveSelection({ children }: { children: ReactNode }) {
 
   return (
     <form
+      ref={form}
       method="post"
       action="/api/documents/archive"
       onSubmit={(event) => void download(event)}
-      onChange={(event) => setCount(new FormData(event.currentTarget).getAll("documentId").length)}
+      onChange={(event) => {
+        setCount(new FormData(event.currentTarget).getAll("documentId").length);
+        setAll(false);
+      }}
     >
-      <div className="mb-2 flex flex-wrap items-center gap-3">
-        <Button type="submit" size="sm" variant="secondary" disabled={count === 0 || pending}>
-          {pending ? "ZIP を作成中" : "選んだ証憑をダウンロード"}
-        </Button>
-        <span className="num text-[13px] text-muted" aria-live="polite">
-          {count} 件を選択
-        </span>
-      </div>
+      {count > 0 ? (
+        <div className="mb-2 flex flex-wrap items-center gap-2 border-b border-border bg-surface pb-2">
+          <Button type="submit" size="sm" variant="secondary" disabled={pending}>
+            {pending
+              ? "ZIP を作成中"
+              : `${(all ? total : count).toLocaleString("ja-JP")} 件をダウンロード`}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={clear} disabled={pending}>
+            選択を外す
+          </Button>
+          {!all && count === pageCount && total > pageCount ? (
+            <Button size="sm" variant="ghost" onClick={() => setAll(true)} disabled={pending}>
+              条件に合う {total.toLocaleString("ja-JP")} 件をすべて選ぶ
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {error ? (
         <p role="alert" className="mb-2 text-danger">
           {error}

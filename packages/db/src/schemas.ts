@@ -1939,7 +1939,7 @@ export const documentSearchSchema = z
     amountMax: optionalNonNegativeYen("金額の上限"),
     /** Part of the partner's name (the master's or the free-text one). */
     partner: optionalText("取引先", 200),
-    kind: optionalEnumField("種類", [...DOCUMENT_KINDS, "statement_or_other"] as const),
+    kind: optionalEnumField("種類", DOCUMENT_KINDS),
     status: optionalEnumField("状態", DOCUMENT_GALLERY_STATUSES),
     /** Part of the file name, the note or the partner's name. */
     q: optionalText("キーワード", 200),
