@@ -1,6 +1,7 @@
 import { isCalendarDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
@@ -341,24 +342,28 @@ export async function transitionExpenseReport(
       const claimant = await tx.user.findFirstOrThrow({
         where: { id: report.claimantId, isActive: true },
       });
-      const segment = await tx.segment.findFirst({
-        where: {
-          isActive: true,
-          ...(claimant.defaultSegmentId
-            ? { id: claimant.defaultSegmentId }
-            : { code: "corporate" }),
-        },
-      });
-      if (!segment) throw new SettingsError("設定 › 利用者 で有効なセグメントを選んでください");
+      const commonSegment = await newEntrySegmentOverride(tx);
+      const segment = commonSegment
+        ? null
+        : await tx.segment.findFirst({
+            where: {
+              isActive: true,
+              ...(claimant.defaultSegmentId
+                ? { id: claimant.defaultSegmentId }
+                : { code: "corporate" }),
+            },
+          });
+      postingSegmentId = commonSegment ?? segment?.id ?? null;
+      if (!postingSegmentId)
+        throw new SettingsError("設定 › 利用者 で有効なセグメントを選んでください");
       await lockSettings(tx, "users");
       const { approverId } = await resolveRequestApproval(tx, report.claimantId);
       approvalSkipped = approverId === null;
-      postingSegmentId = segment.id;
       Object.assign(data, {
         revision: report.revision + 1,
         approverId,
         approvalSkipped,
-        segmentId: segment.id,
+        segmentId: postingSegmentId,
       });
       if (approverId) {
         notice = "approval_requested";

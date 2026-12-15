@@ -323,6 +323,7 @@ model Company {
   recordsPolicyVersion        String?   @map("records_policy_version")
   /// 償却資産申告の申告先 (本店所在地の市町村)
   propertyTaxMunicipality     String?   @map("property_tax_municipality")
+  preapprovalEnabled          Boolean   @default(false) @map("preapproval_enabled")
   laborInsuranceNumber        String?   @map("labor_insurance_number")
   employmentOfficeNumber      String?   @map("employment_office_number")
   workersCompensationIndustry String?   @map("workers_compensation_industry")

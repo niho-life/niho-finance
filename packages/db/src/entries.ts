@@ -52,6 +52,7 @@ import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
+import { applyNewEntrySegment, newEntrySegmentOverride, usesSegments } from "./company-features";
 import { newId } from "./ids";
 import {
   JournalEntryNotFoundError,
@@ -453,13 +454,27 @@ export async function postSimpleEntry(
     try {
       const fiscalYear = await lockFiscalYearOn(tx, data.entryDate);
       const context = await loadSimpleEntryContext(tx, fiscalYear);
+      const commonSegment = await newEntrySegmentOverride(tx);
       journal =
         data.type === "transfer"
           ? buildSimpleEntry(data, context)
-          : buildDetailedSimpleEntry(data, context);
+          : buildDetailedSimpleEntry(
+              {
+                ...data,
+                segmentId: commonSegment ?? data.segmentId,
+                detailLines: applyNewEntrySegment(data.detailLines, commonSegment),
+              },
+              context,
+            );
+      const lines = applyNewEntrySegment(journal.lines, commonSegment);
       const entry = await postJournalEntryInTransaction(
         tx,
-        { ...journal, fiscalYearId: fiscalYear.id, ...(tradeId ? { sourceId: tradeId } : {}) },
+        {
+          ...journal,
+          lines,
+          fiscalYearId: fiscalYear.id,
+          ...(tradeId ? { sourceId: tradeId } : {}),
+        },
         options,
       );
       if (!flow) return entry;
@@ -562,14 +577,25 @@ async function postVoucherInTransaction(
   data: Parameters<typeof buildVoucherEntry>[0],
   options: ActorOptions,
   original?: OriginalRows,
+  preserveSegments = false,
 ): Promise<StoredJournalEntry> {
   const fiscalYear = await lockFiscalYearOn(tx, data.entryDate);
-  const lines = keepUnchangedTax(data.lines, original, fiscalYear.accountingMethod);
+  const commonSegment = preserveSegments ? null : await newEntrySegmentOverride(tx);
+  const lines = keepUnchangedTax(
+    applyNewEntrySegment(data.lines, commonSegment),
+    original,
+    fiscalYear.accountingMethod,
+  );
   const entry = buildVoucherEntry(
     { ...data, lines },
     { accountingMethod: fiscalYear.accountingMethod, taxRules: await loadTaxRules(tx) },
   );
-  return postJournalEntryInTransaction(tx, { ...entry, fiscalYearId: fiscalYear.id }, options);
+  const postingLines = applyNewEntrySegment(entry.lines, commonSegment);
+  return postJournalEntryInTransaction(
+    tx,
+    { ...entry, lines: postingLines, fiscalYearId: fiscalYear.id },
+    options,
+  );
 }
 
 /** Posts a 伝票 (11 §4.4). An unbalanced one is rejected with `UNBALANCED`. */
@@ -793,10 +819,16 @@ export async function correctJournalEntry(
     assertCorrectionKind(data.replacement.kind, target.kind);
     return replaceJournalEntry(tx, entryId, target.date, data.reason, options, async (original) => {
       try {
-        return await postVoucherInTransaction(tx, data.replacement, options, {
-          accountingMethod: target.accountingMethod,
-          lines: original.lines,
-        });
+        return await postVoucherInTransaction(
+          tx,
+          data.replacement,
+          options,
+          {
+            accountingMethod: target.accountingMethod,
+            lines: original.lines,
+          },
+          true,
+        );
       } catch (error) {
         if (error instanceof LedgerValidationError) {
           throw withFields(error, (item) => {
@@ -1641,6 +1673,7 @@ export interface EntryFormOptions {
     direction: TaxDirection;
     isActive: boolean;
   }[];
+  showSegments: boolean;
   segments: { id: string; code: string; name: string; isActive: boolean }[];
   partners: {
     id: string;
@@ -1740,6 +1773,7 @@ export async function loadEntryFormOptions(
     })),
     subAccounts,
     taxCategories,
+    showSegments: usesSegments(segments),
     segments,
     partners,
     memoTags,

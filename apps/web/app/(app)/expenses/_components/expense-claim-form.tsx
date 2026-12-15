@@ -488,7 +488,9 @@ export function ExpenseClaimForm({
               const tax = options.taxCategories.find(
                 (item) => item.code === line.taxCategoryCode,
               )?.name;
-              const segment = options.segments.find((item) => item.id === line.segmentId)?.name;
+              const segment = options.showSegments
+                ? options.segments.find((item) => item.id === line.segmentId)?.name
+                : null;
               return (
                 <li key={index} className="break-words">
                   {[account ?? "既存の科目", `${formatYenDisplay(line.amount)} 円`, tax, segment]
@@ -546,25 +548,27 @@ export function ExpenseClaimForm({
               </Select>
             </FormField>
           )}
-          <FormField
-            label="セグメント"
-            htmlFor={`${id}-segment`}
-            error={fieldError("segmentId")}
-            help="費用の科目では必須です"
-          >
-            <Select
-              id={`${id}-segment`}
-              value={draft.segmentId}
-              onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
+          {options.showSegments ? (
+            <FormField
+              label="セグメント"
+              htmlFor={`${id}-segment`}
+              error={fieldError("segmentId")}
+              help="費用の科目では必須です"
             >
-              <option value="">なし</option>
-              {options.segments.map((segment) => (
-                <option key={segment.id} value={segment.id}>
-                  {segment.isActive ? segment.name : `${segment.name}（無効）`}
-                </option>
-              ))}
-            </Select>
-          </FormField>
+              <Select
+                id={`${id}-segment`}
+                value={draft.segmentId}
+                onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
+              >
+                <option value="">なし</option>
+                {options.segments.map((segment) => (
+                  <option key={segment.id} value={segment.id}>
+                    {segment.isActive ? segment.name : `${segment.name}（無効）`}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : null}
         </div>
         {preview ? (
           <ul
