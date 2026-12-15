@@ -205,11 +205,12 @@ export default async function LedgerPage({ searchParams }: PageProps<"/reports/l
         subAccountId: params.sub,
         partnerId: params.partner,
         tagId: params.tag,
+        adjustments: params.adjustments ?? undefined,
       })
     : null;
   const segment = period.segmentId ? segmentName(source.segments, period.segmentId) : null;
   // 集計's filters (§15.3) stay on every link of the tab until their chip's × removes them.
-  const filters = { partner: params.partner, tag: params.tag };
+  const filters = { partner: params.partner, tag: params.tag, adjustments: params.adjustments };
   const kept = { account: params.account, sub: params.sub, ...filters };
   const chips = [
     ...(report?.partnerFilter

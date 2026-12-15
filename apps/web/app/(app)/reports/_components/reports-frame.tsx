@@ -85,7 +85,13 @@ export function ReportsFrame({
           </>
         }
       />
-      <ReportTabs current={tab} period={period} />
+      <ReportTabs
+        current={tab}
+        period={period}
+        statementParams={
+          tab === "balance-sheet" || tab === "income-statement" ? linkParams : undefined
+        }
+      />
       {children}
     </>
   );
