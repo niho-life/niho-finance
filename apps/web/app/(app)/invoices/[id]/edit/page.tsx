@@ -9,6 +9,7 @@ import { defaultDueDate, INVOICE_DOC_TYPE_LABELS, isSupplierDocument } from "@ni
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
+import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import { db } from "@/lib/data";
 import { InvoiceForm } from "../../_components/invoice-form";
 import {
@@ -30,6 +31,7 @@ export default async function EditInvoicePage({
 }: PageProps<"/invoices/[id]/edit">) {
   const { id } = await params;
   const query = await searchParams;
+  const origin = actionReturn(query.actionReturn);
   const listQuery = listContext(query.list);
   const back = detailHref(id, listQuery);
   const prisma = await db();
@@ -38,11 +40,12 @@ export default async function EditInvoicePage({
     prisma.documentIssueApproval.findUnique({ where: { invoiceId: id }, select: { status: true } }),
   ]);
   if (!source) notFound();
-  if (approval?.status === "pending") redirect(back);
+  if (approval?.status === "pending") redirect(withActionReturn(back, origin?.back.href));
   const revise = canReviseQuote(source);
-  if (source.status !== "draft" && !revise) redirect(`${back}${listQuery ? "&" : "?"}blocked=edit`);
+  if (source.status !== "draft" && !revise)
+    redirect(withActionReturn(`${back}${listQuery ? "&" : "?"}blocked=edit`, origin?.back.href));
   if (revise && source.revisionDraftId)
-    redirect(editInvoiceHref(source.revisionDraftId, listQuery));
+    redirect(withActionReturn(editInvoiceHref(source.revisionDraftId, listQuery), origin?.back.href));
 
   const values = { ...source.values };
   if (revise) {
@@ -68,12 +71,13 @@ export default async function EditInvoicePage({
       <PageHeader
         title={revisionSource ? "見積書の修正版を編集" : `${typeLabel}（下書き）の編集`}
         back={
-          query.from === "list" && listQuery
+          origin?.back ??
+          (query.from === "list" && listQuery
             ? {
                 href: listHref(listQuery),
                 label: isSupplierDocument(source.docType) ? "経費・支払" : "売上・請求",
               }
-            : { href: back, label: documentName(source) }
+            : { href: back, label: documentName(source) })
         }
       />
       <InvoiceForm
@@ -84,6 +88,7 @@ export default async function EditInvoicePage({
         initial={values}
         supplierDetails={supplierDetails ?? null}
         listQuery={listQuery}
+        completedHref={origin?.completed}
       />
     </>
   );
