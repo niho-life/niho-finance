@@ -15,6 +15,7 @@
     "migrate:reset": "prisma migrate reset --force",
     "postmigrate:reset": "npm run generate && npm run seed",
     "seed": "prisma db seed",
+    "encrypt-year-end-addresses": "tsx scripts/encrypt-year-end-addresses.ts",
     "restore": "tsx scripts/restore-snapshot.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:unit": "vitest run",

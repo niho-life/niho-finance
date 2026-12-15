@@ -146,7 +146,17 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
         expect(
           await tx.auditLog.findFirst({ where: { action: "audit_log.export", actor } }),
         ).toMatchObject({
-          after: { filters, count: 1 },
+          after: {
+            filters: {
+              entity: "journal_entry",
+              actor,
+              operation: "correction",
+              from: today,
+              to: today,
+            },
+            count: 1,
+            keywordUsed: true,
+          },
         });
         throw rollback;
       }),

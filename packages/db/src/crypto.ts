@@ -20,7 +20,8 @@ type PersonalDataField =
   | "retirement_payment"
   | "partner_bank_account"
   | "transfer_batch"
-  | "year_end_submission";
+  | "year_end_submission"
+  | "payroll_year_end_addresses";
 
 interface PersonalDataTarget {
   field: PersonalDataField;
