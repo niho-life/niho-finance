@@ -51,6 +51,10 @@ export interface ReaderProvider {
   readonly provider: "anthropic" | "recorded";
   readonly model: string;
   read(input: ProviderInput): Promise<ProviderResult>;
+  readCertificateAmount?(
+    input: Pick<ProviderInput, "bytes" | "mime">,
+    field: string,
+  ): Promise<unknown>;
 }
 
 export const READER_ERROR_CODES = [

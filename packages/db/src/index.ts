@@ -999,3 +999,20 @@ export {
 } from "./expense-approver";
 
 export { loadPayrollFilings, payrollRevisionCandidates } from "./payroll-filings";
+
+export {
+  finishYearEndReview,
+  getOwnYearEndSubmission,
+  getYearEndSettlementSetting,
+  listYearEndSubmissions,
+  queueYearEndReminders,
+  readYearEndFile,
+  requestYearEndSubmissions,
+  reviewYearEndSubmission,
+  saveOwnYearEndSubmission,
+  saveYearEndFile,
+  saveYearEndSettlementSetting,
+  YEAR_END_CERTIFICATES,
+  YEAR_END_SETTLEMENTS,
+  yearEndSettlementLabel,
+} from "./year-end-self-service";

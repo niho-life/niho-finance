@@ -1,0 +1,535 @@
+import { addDays } from "@niho-finance/ledger";
+import { emptyYearEndDeclaration, findYearEndTable } from "@niho-finance/payroll";
+import { z } from "zod";
+import type { ActionItem } from "./action-center";
+import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
+import { fromDbDate, toDbDate, todayInJapan } from "./dates";
+import { SettingsError } from "./errors";
+import { newId } from "./ids";
+import type { ActorOptions } from "./journal";
+import { queueNotification } from "./notifications";
+import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
+import type { YearEndSubmission } from "./prisma";
+import { idField, requiredDate, requiredText, yearEndDeclarationSchema } from "./schemas";
+import { lockSettings, runInTransaction } from "./transaction";
+
+const yearInput = z.number().int().min(2000).max(2100);
+const stepInput = z.number().int().min(0).max(6);
+const writable = ["requested", "draft", "returned"];
+const reviewable = ["submitted", "accepted", "returned"];
+
+function cipherKey(id: string) {
+  return { field: "year_end_submission" as const, id };
+}
+
+function decryptDeclaration(row: YearEndSubmission) {
+  if (!row.encrypted) return null;
+  return yearEndDeclarationSchema.parse(
+    JSON.parse(personalDataCipher().decrypt(row.encrypted, cipherKey(row.id))),
+  );
+}
+
+function viewSubmission(row: YearEndSubmission) {
+  return {
+    id: row.id,
+    year: row.year,
+    status: row.status,
+    step: row.step,
+    revision: row.revision,
+    returnStep: row.returnStep,
+    due: fromDbDate(row.dueDate),
+    returnReason: row.returnReason
+      ? personalDataCipher().decrypt(row.returnReason, cipherKey(`${row.id}:return`))
+      : null,
+  };
+}
+
+const requestInput = z.object({
+  year: yearInput,
+  due: requiredDate("提出期限"),
+  employeeId: idField("従業員").optional(),
+});
+
+export async function requestYearEndSubmissions(db: Db, input: unknown, { actor }: ActorOptions) {
+  const { year, due, employeeId } = requestInput.parse(input);
+  findYearEndTable(year);
+  if (due < todayInJapan()) throw new SettingsError("提出期限は今日以降の日付を選んでください");
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const last = toDbDate(`${year}-12-31`);
+    const employees = await tx.employee.findMany({
+      where: {
+        id: employeeId,
+        isActive: true,
+        taxColumn: "kou",
+        OR: [{ leftOn: null }, { leftOn: { gte: last } }],
+        AND: [{ OR: [{ hiredOn: null }, { hiredOn: { lte: last } }] }],
+        user: { is: { isActive: true, role: { not: "viewer" } } },
+      },
+      include: { user: { select: { id: true } } },
+    });
+    let count = 0;
+    for (const employee of employees) {
+      if (!employee.user) continue;
+      const key = { year_employeeId: { year, employeeId: employee.id } };
+      if (await tx.payrollYearEnd.findUnique({ where: key, select: { id: true } })) continue;
+      const previous = await tx.yearEndSubmission.findUnique({ where: key });
+      if (previous && !writable.includes(previous.status)) continue;
+      const data = { dueDate: toDbDate(due), reminderAt: null };
+      const row = await tx.yearEndSubmission.upsert({
+        where: key,
+        create: { ...data, id: newId(), year, employeeId: employee.id },
+        update: data,
+      });
+      await queueNotification(tx, {
+        recipientId: employee.user.id,
+        kind: "year_end_requested",
+        eventKey: `year-end:${row.id}:${due}`,
+        resourceId: row.id,
+      });
+      await appendAuditLog(tx, {
+        actor,
+        action: "year_end_submission.request",
+        entity: "year_end_submission",
+        entityId: row.id,
+        after: { year, due },
+      });
+      count += 1;
+    }
+    if (count === 0)
+      throw new SettingsError(
+        "依頼できる従業員がいません。本人の利用者登録と源泉徴収の区分を確かめてください",
+      );
+    return count;
+  });
+}
+
+async function prepareDeclaration(db: Db, year: number, employeeId: string) {
+  const [current, previous, employee] = await Promise.all([
+    getYearEndDeclaration(db, year, employeeId),
+    getYearEndDeclaration(db, year - 1, employeeId),
+    db.employee.findUniqueOrThrow({
+      where: { id: employeeId },
+      select: { hiredOn: true, profile: { select: { detailsEncrypted: true } } },
+    }),
+  ]);
+  const prior = previous?.declaration;
+  const joined = employee.hiredOn ? fromDbDate(employee.hiredOn) : null;
+  const needsPreviousEmployer =
+    joined !== null && joined > `${year}-01-01` && joined <= `${year}-12-31`;
+  const declaration = current?.declaration ?? emptyYearEndDeclaration();
+  let inherited = current?.declared === true || Boolean(prior);
+  if (!current?.declared && prior) {
+    Object.assign(declaration, {
+      self: prior.self,
+      spouse: prior.spouse,
+      dependents: prior.dependents,
+    });
+  }
+  if (!current?.declared && !prior && employee.profile?.detailsEncrypted) {
+    const target = { id: employeeId, field: "employee_profile" as const };
+    const raw: unknown = JSON.parse(
+      personalDataCipher().decrypt(employee.profile.detailsEncrypted, target),
+    );
+    const family = z
+      .object({
+        dependents: z.array(z.object({ relation: z.string(), birthDate: z.string() })).default([]),
+      })
+      .safeParse(raw);
+    if (family.success) {
+      for (const { relation, birthDate } of family.data.dependents) {
+        if (/配偶者|妻|夫/.test(relation)) {
+          declaration.spouse = { totalIncome: 0n, disability: "none", elderly: false };
+          inherited = true;
+        } else if (birthDate) {
+          const age = year - Number(birthDate.slice(0, 4));
+          declaration.dependents.push({
+            category:
+              age < 16
+                ? "minor"
+                : age >= 70
+                  ? "elderly"
+                  : age >= 19 && age <= 22
+                    ? "specific"
+                    : "general",
+            disability: "none",
+            under23: age >= 16 && age < 19,
+          });
+          inherited = true;
+        }
+      }
+    }
+  }
+  return {
+    declaration,
+    inherited,
+    askPrevious: needsPreviousEmployer && !current?.declaration.previousEmployer,
+  };
+}
+
+export async function getOwnYearEndSubmission(
+  db: Db,
+  employeeId: string,
+  actor: string,
+  year?: number,
+) {
+  const row = await db.yearEndSubmission.findFirst({
+    where: { employeeId, year },
+    orderBy: { year: "desc" },
+    include: { attachments: { select: { id: true, category: true } } },
+  });
+  if (!row) return null;
+  const initial = await prepareDeclaration(db, row.year, employeeId);
+  const saved = decryptDeclaration(row);
+  if (saved || row.returnReason)
+    await auditPersonalDataAccess(db, actor, "view", cipherKey(row.id));
+  return {
+    ...initial,
+    ...viewSubmission(row),
+    declaration: saved ?? initial.declaration,
+    files: row.attachments,
+  };
+}
+
+const submissionInput = z.object({
+  id: idField("年末調整の依頼"),
+  step: stepInput,
+  revision: z.number().int().min(0),
+  back: z.boolean().optional(),
+  submit: z.boolean().optional(),
+  declaration: yearEndDeclarationSchema,
+});
+
+export async function saveOwnYearEndSubmission(
+  db: Db,
+  employeeId: string,
+  values: unknown,
+  { actor }: ActorOptions,
+) {
+  const input = submissionInput.parse(values);
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const row = await tx.yearEndSubmission.findFirst({ where: { id: input.id, employeeId } });
+    if (!row || !writable.includes(row.status))
+      throw new SettingsError("編集できる年末調整の依頼を開いてください");
+    if (row.revision !== input.revision)
+      throw new SettingsError("入力が変わりました。画面を読み込み直してください");
+    if (input.submit && input.step !== 6)
+      throw new SettingsError("最後の段で内容を確かめてください");
+    const saved = await tx.yearEndSubmission.update({
+      where: { id: row.id },
+      data: {
+        status: input.submit ? "submitted" : row.status === "returned" ? "returned" : "draft",
+        step: input.submit ? 6 : Math.max(0, Math.min(6, input.step + (input.back ? -1 : 1))),
+        encrypted: personalDataCipher().encrypt(
+          JSON.stringify(toAuditJson(input.declaration)),
+          cipherKey(row.id),
+        ),
+        revision: { increment: 1 },
+        ...(input.submit ? { submittedAt: new Date(), returnStep: null, returnReason: null } : {}),
+      },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action: input.submit ? "year_end_submission.submit" : "year_end_submission.save",
+      entity: "year_end_submission",
+      entityId: row.id,
+      before: { status: row.status },
+      after: { step: input.step, status: saved.status, revision: saved.revision },
+    });
+    return { status: saved.status, revision: saved.revision, step: saved.step };
+  });
+}
+
+export async function listYearEndSubmissions(db: Db, year: number) {
+  return db.yearEndSubmission.findMany({
+    where: { year },
+    select: { id: true, employeeId: true, status: true, dueDate: true },
+  });
+}
+
+export async function reviewYearEndSubmission(
+  db: Db,
+  year: number,
+  employeeId: string,
+  actor: string,
+) {
+  const row = await db.yearEndSubmission.findFirst({
+    where: { year, employeeId, status: { in: ["submitted", "returned", "accepted"] } },
+    include: { attachments: { select: { id: true, category: true } } },
+  });
+  if (!row) return null;
+  const declaration = decryptDeclaration(row);
+  if (declaration) await auditPersonalDataAccess(db, actor, "view", cipherKey(row.id));
+  return { ...viewSubmission(row), declaration, files: row.attachments };
+}
+
+const reviewInput = z.object({
+  id: idField("年末調整の依頼"),
+  revision: z.number().int().min(0),
+  outcome: z.enum(["accept", "return"]),
+  reason: requiredText("差し戻す理由", 400).optional(),
+  step: stepInput.optional(),
+});
+
+export async function finishYearEndReview(db: Db, input: unknown, { actor }: ActorOptions) {
+  const data = reviewInput.parse(input);
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const row = await tx.yearEndSubmission.findUnique({ where: { id: data.id } });
+    if (row?.status !== "submitted" || row.revision !== data.revision) {
+      throw new SettingsError("提出内容が変わりました。画面を読み込み直してください");
+    }
+    const accepting = data.outcome === "accept";
+    if (accepting) {
+      const declaration = decryptDeclaration(row);
+      if (!declaration) throw new SettingsError("提出された申告がありません");
+      await saveYearEndDeclaration(
+        tx,
+        { year: row.year, employeeId: row.employeeId, declaration },
+        { actor },
+      );
+    } else if (!data.reason || data.step === undefined) {
+      throw new SettingsError("差し戻す段と理由を入れてください");
+    }
+    const updated = await tx.yearEndSubmission.update({
+      where: { id: row.id },
+      data: {
+        status: accepting ? "accepted" : "returned",
+        step: accepting ? row.step : data.step,
+        revision: { increment: 1 },
+        ...(!accepting && data.reason
+          ? {
+              returnStep: data.step,
+              returnReason: personalDataCipher().encrypt(
+                data.reason,
+                cipherKey(`${row.id}:return`),
+              ),
+            }
+          : {}),
+      },
+    });
+    if (!accepting) {
+      const user = await tx.user.findFirst({
+        where: { employeeId: row.employeeId, isActive: true },
+        select: { id: true },
+      });
+      if (user)
+        await queueNotification(tx, {
+          recipientId: user.id,
+          kind: "year_end_requested",
+          resourceId: row.id,
+          eventKey: `year-end-return:${row.id}:${updated.revision}`,
+        });
+    }
+    await appendAuditLog(tx, {
+      actor,
+      action: accepting ? "year_end_submission.accept" : "year_end_submission.return",
+      entity: "year_end_submission",
+      entityId: row.id,
+      before: { status: row.status },
+      after: {
+        status: updated.status,
+        returnStep: updated.returnStep,
+        encryptedReason: updated.returnReason,
+      },
+    });
+  });
+}
+
+export const YEAR_END_CERTIFICATES = [
+  "life",
+  "earthquake",
+  "social",
+  "mutual",
+  "housing",
+  "previous",
+] as const;
+
+export async function saveYearEndFile(
+  db: Db,
+  employeeId: string,
+  id: string,
+  categoryInput: unknown,
+  raw: Uint8Array,
+  { actor }: ActorOptions,
+) {
+  const category = z.enum(YEAR_END_CERTIFICATES).parse(categoryInput);
+  if (!raw.length || raw.length > 3_000_000)
+    throw new SettingsError("3 MB 以下の画像か PDF を選んでください");
+  const bytes = Buffer.from(raw);
+  const mime =
+    bytes.subarray(0, 5).toString("ascii") === "%PDF-"
+      ? "application/pdf"
+      : bytes.subarray(0, 3).toString("hex") === "ffd8ff"
+        ? "image/jpeg"
+        : bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+          ? "image/png"
+          : null;
+  if (!mime) throw new SettingsError("JPEG、PNG または PDF を選んでください");
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const row = await tx.yearEndSubmission.findFirst({ where: { id, employeeId } });
+    if (!row || !writable.includes(row.status))
+      throw new SettingsError("この依頼には添付できません");
+    if ((await tx.yearEndSubmissionFile.count({ where: { submissionId: row.id } })) >= 18) {
+      throw new SettingsError("添付は 18 件までです");
+    }
+    const fileId = newId();
+    await tx.yearEndSubmissionFile.create({
+      data: {
+        id: fileId,
+        submissionId: row.id,
+        category,
+        mime,
+        encrypted: personalDataCipher().encrypt(bytes.toString("base64"), cipherKey(fileId)),
+      },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action: "year_end_submission.attach",
+      entity: "year_end_submission",
+      entityId: row.id,
+      after: { category, fileId },
+    });
+    return { id: fileId, category, mime };
+  });
+}
+
+export async function readYearEndFile(
+  db: Db,
+  year: number,
+  employeeId: string,
+  id: string,
+  actor: string,
+) {
+  const file = await db.yearEndSubmissionFile.findFirst({
+    where: { id, submission: { year, employeeId } },
+    include: { submission: { select: { status: true } } },
+  });
+  if (!file || !reviewable.includes(file.submission.status)) return null;
+  const key = cipherKey(file.id);
+  await auditPersonalDataAccess(db, actor, "export", key);
+  return {
+    mime: file.mime,
+    bytes: Buffer.from(personalDataCipher().decrypt(file.encrypted, key), "base64"),
+  };
+}
+
+export async function yearEndReviewActionItems(db: Db): Promise<ActionItem[]> {
+  const rows = await db.yearEndSubmission.groupBy({
+    by: ["year"],
+    where: { status: "submitted" },
+    _count: true,
+  });
+  return rows.map(({ year, _count: count }) => ({
+    key: `year-end-submitted:${year}`,
+    date: null,
+    kind: "problem",
+    category: "payment",
+    title: `年末調整の申告を確かめる（${count} 人）`,
+    status: "提出済み",
+    label: "申告を確かめる",
+    href: `/payroll/year-end?year=${year}`,
+  }));
+}
+
+export async function queueYearEndReminders(db: Db, now: Date) {
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const rows = await tx.yearEndSubmission.findMany({
+      where: {
+        status: { in: ["requested", "draft", "returned"] },
+        reminderAt: null,
+        dueDate: { gte: toDbDate(todayInJapan(now)), lte: toDbDate(addDays(todayInJapan(now), 3)) },
+      },
+      include: { employee: { select: { user: { select: { id: true, isActive: true } } } } },
+    });
+    for (const row of rows) {
+      const user = row.employee.user;
+      if (!user?.isActive) continue;
+      await queueNotification(tx, {
+        recipientId: user.id,
+        kind: "year_end_requested",
+        resourceId: row.id,
+        eventKey: `year-end-remind:${row.id}:${fromDbDate(row.dueDate)}`,
+      });
+      await tx.yearEndSubmission.update({ where: { id: row.id }, data: { reminderAt: now } });
+    }
+  });
+}
+
+export const YEAR_END_SETTLEMENTS = [
+  "december_salary",
+  "january_salary",
+  "december_bonus",
+  "january_bonus",
+] as const;
+export type YearEndSettlement = (typeof YEAR_END_SETTLEMENTS)[number];
+
+export async function saveYearEndSettlementSetting(
+  db: Db,
+  input: unknown,
+  { actor }: ActorOptions,
+) {
+  const data = z
+    .object({
+      year: yearInput,
+      target: z.enum(YEAR_END_SETTLEMENTS),
+      januaryApproved: z.boolean(),
+    })
+    .parse(input);
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    if (await tx.payrollYearEnd.count({ where: { year: data.year } })) {
+      throw new SettingsError("年末調整を確定した年の精算先は変更できません");
+    }
+    await tx.yearEndSettlementSetting.upsert({
+      where: { year: data.year },
+      create: data,
+      update: data,
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action: "year_end_settlement_setting.save",
+      entity: "year_end_settlement_setting",
+      entityId: String(data.year),
+      after: data,
+    });
+  });
+}
+
+export function yearEndSettlementLabel(year: number, target: YearEndSettlement) {
+  const january = target.startsWith("january");
+  return `${year + Number(january)} 年 ${january ? "1" : "12"} 月の${target.endsWith("bonus") ? "賞与" : "給与"}`;
+}
+
+export async function getYearEndSettlementSetting(db: Db, year: number) {
+  const row = await db.yearEndSettlementSetting.findUnique({ where: { year } });
+  const target = z.enum(YEAR_END_SETTLEMENTS).parse(row?.target ?? "december_salary");
+  return {
+    target,
+    januaryApproved: row?.januaryApproved ?? false,
+    label: yearEndSettlementLabel(year, target),
+  };
+}
+
+export async function postedYearEndDelta(
+  db: Db,
+  kind: "monthly" | "bonus",
+  runId: string,
+  employeeId: string,
+) {
+  const records = await db.payrollYearEnd.findMany({
+    where: {
+      employeeId,
+      ...(kind === "monthly"
+        ? { settledRunId: runId, settledBonusRunId: null }
+        : { settledBonusRunId: runId }),
+      settlementEntry: { status: "posted" },
+    },
+    select: { difference: true },
+  });
+  return records.reduce((sum, { difference }) => sum + difference, 0n);
+}

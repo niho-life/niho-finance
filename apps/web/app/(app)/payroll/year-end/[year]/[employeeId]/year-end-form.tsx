@@ -125,6 +125,7 @@ export function YearEndForm({
   initialView,
   options,
   readOnly,
+  settlementSummary,
   ledgerHref,
 }: {
   year: number;
@@ -137,6 +138,14 @@ export function YearEndForm({
   options: YearEndOptions;
   /** Confirmed: the declaration and the result are read only. */
   readOnly: boolean;
+  settlementSummary: {
+    label: string;
+    count: number;
+    refunds: number;
+    refundAmount: bigint;
+    collections: number;
+    collectionAmount: bigint;
+  };
   ledgerHref: string;
 }) {
   const id = useId();
@@ -811,6 +820,13 @@ export function YearEndForm({
             ) : (
               <p className="text-[13px]">過不足がないので、仕訳は作りません。</p>
             )}
+            <p className="text-sm">
+              確認済み {settlementSummary.count} 人 · 還付 {settlementSummary.refunds} 人{" "}
+              {settlementSummary.refundAmount.toLocaleString("ja-JP")} 円 · 徴収{" "}
+              {settlementSummary.collections} 人{" "}
+              {settlementSummary.collectionAmount.toLocaleString("ja-JP")} 円
+            </p>
+            <p className="text-sm">反映する支給 · {settlementSummary.label}</p>
             {view.slot && view.settlement.kind !== "none" ? (
               <p className="text-[13px]">
                 納付予定: {view.slot.title} · 期限 <span className="num">{view.slot.dueDate}</span>
