@@ -4536,10 +4536,13 @@ const ACT = {
   /* 作成・編集 */
   deSave: () => toast("下書きを保存しました"),
   deIssue: el => {
-    const box = el.closest("[data-dek]"), k = box.dataset.kind, p = $('[data-mf="p"]', box)?.value || "";
+    const box = el.closest("[data-dek]"), k = box.dataset.kind;
+    const form = el.closest("[data-rcsrc], [data-pnsrc]") || box;
+    const p = $('[data-mf="p"]', form)?.value.trim() || "";
     if (!p) return toast(k === "receipt" ? "宛名を入れてください" : "取引先を選んでください");
     const tot = el.closest(".edit-foot").querySelector("b").textContent;
-    confirmDlg({ title: `${KIND[k]}を発行しますか`, body: `<table class="t"><tbody><tr><td>${k === "receipt" ? "宛名" : "取引先"}</td><td class="num">${p}</td></tr><tr><td>${k === "pn" ? "差引の支払額" : "合計"}</td><td class="num">${tot} 円</td></tr></tbody></table>`, ok: "発行する",
+    const name = p.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    confirmDlg({ title: `${KIND[k]}を発行しますか`, body: `<table class="t"><tbody><tr><td>${k === "receipt" ? "宛名" : "取引先"}</td><td class="num">${name}</td></tr><tr><td>${k === "pn" ? "差引の支払額" : "合計"}</td><td class="num">${tot} 円</td></tr></tbody></table>`, ok: "発行する",
       onOk: () => { toast(`${KIND[k]}を発行しました`); go(LISTOF[k]); } });
   },
   deApply: () => confirmDlg({ title: "承認を申請しますか", body: "承認者 田中 翔", ok: "承認を申請", onOk: () => { toast("承認を申請しました（承認者 田中 翔）"); go("sales-quote/draft"); } }),
