@@ -1959,9 +1959,32 @@ model Employee {
   attendance        AttendanceSummary[]
   attendanceAliases AttendanceAlias[]
   absences          EmploymentAbsence[]
+  laborRoster       LaborRoster?
+  wagePeriods       WagePeriod[]
   residentTaxYears  ResidentTaxYear[]
 
   @@map("employee")
+}
+
+model LaborRoster {
+  employeeId String @id @map("employee_id")
+  encrypted String
+  separationRequested Boolean @default(false) @map("separation_requested")
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  @@map("labor_roster")
+}
+
+model WagePeriod {
+  employeeId String @map("employee_id")
+  payMonth String @map("pay_month")
+  startsOn DateTime @map("starts_on") @db.Date
+  endsOn DateTime @map("ends_on") @db.Date
+  basisDays Int @map("basis_days")
+  basisMinutes Int? @map("basis_minutes")
+  workMinutes Int? @map("work_minutes")
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  @@id([employeeId, payMonth])
+  @@map("wage_period")
 }
 
 enum EmploymentAbsenceKind {

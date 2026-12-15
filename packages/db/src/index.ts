@@ -1124,3 +1124,5 @@ export {
   DOCUMENT_MAIL_MAX_BYTES,
   type DocumentMailTarget,
 } from "./document-mail-attachments";
+
+export * from "./labor-registers";
