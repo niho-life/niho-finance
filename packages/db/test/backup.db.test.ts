@@ -28,10 +28,17 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
   let source: PrismaClient;
   let target: PrismaClient;
   let snapshot: BackupSnapshot;
+  let createdPayrollSettings = false;
 
   beforeAll(async () => {
     source = testPrisma();
     target = restoreTestPrisma();
+    if (!(await source.payrollSettings.findUnique({ where: { id: 1 } }))) {
+      await source.payrollSettings.create({
+        data: { id: 1, proration: "workdays", weekdays: [1, 3, 5] },
+      });
+      createdPayrollSettings = true;
+    }
     const wallet = await source.wallet.findFirstOrThrow({ orderBy: { id: "asc" } });
     await source.importBatch.create({
       data: {
@@ -48,6 +55,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
   // The test database is shared by the files: take the batch out again.
   afterAll(async () => {
     await source?.importBatch.deleteMany({ where: { id: BYTES_BATCH_ID } });
+    if (createdPayrollSettings) await source.payrollSettings.delete({ where: { id: 1 } });
   });
 
   it("exports every table with JSON-safe values and the applied migration", async () => {
@@ -84,6 +92,9 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       expect(await delegate?.count(), table).toBe(snapshot.tables[table]?.length);
     }
     expect(await target.auditLog.count()).toBe(await source.auditLog.count());
+    expect(await target.payrollSettings.findUnique({ where: { id: 1 } })).toEqual(
+      await source.payrollSettings.findUnique({ where: { id: 1 } }),
+    );
     const batch = await target.importBatch.findUniqueOrThrow({ where: { id: BYTES_BATCH_ID } });
     expect(Buffer.from(batch.fileBytes ?? new Uint8Array()).toString("utf8")).toBe(CSV_TEXT);
     expect(await target.journalEntry.count({ where: { status: "voided" } })).toBeGreaterThan(0);
