@@ -281,6 +281,14 @@ function EmployeeSheet({
         </>
       }
     >
+      {employee ? (
+        <Link
+          className="mb-4 block border-b border-border pb-3 text-sm font-semibold underline underline-offset-4"
+          href={`/payroll/employees/${employee.id}/leave`}
+        >
+          休業
+        </Link>
+      ) : null}
       <form id={formId} onSubmit={submit} className="flex flex-col gap-4" noValidate>
         {alerts.length > 0 ? (
           <div role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">

@@ -16,6 +16,7 @@ import {
   parseQuantity,
   parseYenInput,
   RECIPIENT_CONTACT_NAME_MAX,
+  type CalendarDate,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
@@ -63,6 +64,7 @@ interface FormDraft {
   pricesIncludeTax: boolean;
   note: string;
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
+  deliveryDate: string;
   deliveryDeadline: string;
   deliveryPlace: string;
   issuerContactName: string;
@@ -85,6 +87,7 @@ const HEADER_FIELDS = new Set([
   "pricesIncludeTax",
   "note",
   "paymentMethod",
+  "deliveryDate",
   "deliveryDeadline",
   "deliveryPlace",
   "issuerContactName",
@@ -168,6 +171,7 @@ export function InvoiceForm({
       pricesIncludeTax: initial.pricesIncludeTax,
       note: initial.note,
       paymentMethod: initial.paymentMethod,
+      deliveryDate: initial.deliveryDate ?? "",
       deliveryDeadline: initial.deliveryDeadline ?? "",
       deliveryPlace: initial.deliveryPlace ?? "",
       issuerContactName: initial.issuerContactName,
@@ -290,6 +294,7 @@ export function InvoiceForm({
     pricesIncludeTax: draft.pricesIncludeTax,
     note: draft.note,
     paymentMethod: draft.paymentMethod,
+    deliveryDate: draft.deliveryDate,
     deliveryDeadline: draft.deliveryDeadline,
     deliveryPlace: draft.deliveryPlace,
     issuerContactName: draft.issuerContactName,
@@ -309,6 +314,12 @@ export function InvoiceForm({
             note: values.note.trim() || null,
             issueDate,
             dueDate: isCalendarDate(values.dueDate) ? values.dueDate : null,
+            deliveryDate: isCalendarDate(values.deliveryDate ?? "")
+              ? (values.deliveryDate as CalendarDate)
+              : null,
+            deliveryDeadline: isCalendarDate(values.deliveryDeadline ?? "")
+              ? (values.deliveryDeadline as CalendarDate)
+              : null,
             lines: draft.lines.flatMap<DraftDocumentInput["lines"][number]>((line, index) => {
               const common = {
                 date: isCalendarDate(line.date) ? line.date : null,
@@ -587,7 +598,21 @@ export function InvoiceForm({
                 />
               </FormField>
             ) : null}
-            {docType === "purchase_order" ? (
+            {docType === "delivery" ? (
+              <FormField
+                label="納品日"
+                htmlFor={field("delivery-date")}
+                error={fieldError("deliveryDate")}
+              >
+                <Input
+                  id={field("delivery-date")}
+                  type="date"
+                  value={draft.deliveryDate || draft.issueDate}
+                  onChange={(event) => change({ deliveryDate: event.currentTarget.value })}
+                />
+              </FormField>
+            ) : null}
+            {docType === "purchase_order" || docType === "quote" ? (
               <>
                 <FormField
                   label="納品期限"

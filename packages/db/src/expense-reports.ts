@@ -288,7 +288,7 @@ export async function transitionExpenseReport(
   comment: unknown,
   actor: ExpenseReportActor,
   revision?: number,
-): Promise<{ revision: number }> {
+): Promise<{ revision: number; status: ExpenseReportStatus }> {
   const action = ACTIONS.parse(command);
   const reason = z.string().trim().max(500).parse(comment);
   if ((action === "return" || action === "reject" || action === "void") && !reason) {
@@ -444,7 +444,7 @@ export async function transitionExpenseReport(
         resourceId: reportId,
         eventKey: `${reportId}:${updated.revision}`,
       });
-    return { revision: updated.revision };
+    return { revision: updated.revision, status: updated.status };
   });
 }
 

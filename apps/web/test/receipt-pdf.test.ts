@@ -18,6 +18,7 @@ function receiptData(overrides: Partial<ReceiptPdfData["receipt"]> = {}): Receip
       receivedOn: "2026-12-10",
       amount: 138_622n,
       proviso: "架空サイトの開発 の代金として",
+      note: null,
       recipientName: "架空デザイン合同会社",
       pdfDocumentId: null,
       issuedAt: new Date("2026-12-15T01:00:00Z"),

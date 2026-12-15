@@ -16,6 +16,12 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   "invoice.cancel_payment": "入金の取消",
   "invoice.void": "無効",
   "invoice.discard": "破棄",
+  "document.mail.schedule": "送付予約",
+  "document.mail.reschedule": "送付予約の変更",
+  "document.mail.cancel": "送付予約の取消",
+  "document.mail.finish_schedule": "予約送付の結果",
+  "document.attach_for_mail": "添付を追加",
+  "document.detach_for_mail": "添付を外す",
   "invoice.attach_pdf": "PDF の保存",
   "receipt.issue": "領収書の発行",
   "receipt.attach_pdf": "領収書の PDF の保存",
@@ -41,6 +47,9 @@ function sending(row: InvoiceHistoryRow) {
   return {
     operation: typeof row.after.mailSubject === "string" ? "メールで送付" : "送付を記録",
     subject: typeof row.after.mailSubject === "string" ? row.after.mailSubject : null,
+    attachments: Array.isArray(row.after.attachments)
+      ? row.after.attachments.filter((item) => typeof item === "string")
+      : [],
     recipient:
       typeof row.after.sentTo === "string" && row.after.sentTo
         ? row.after.sentTo
@@ -122,7 +131,12 @@ export function InvoiceHistory({ rows }: { rows: readonly InvoiceHistoryRow[] })
                     {mail ? (
                       <p className="text-sm text-muted">{mail}</p>
                     ) : mailHistory ? (
-                      <p className="text-sm text-muted">{sent.subject ?? sent.recipient}</p>
+                      <>
+                        <p className="text-sm text-muted">{sent.subject ?? sent.recipient}</p>
+                        {sent.attachments.length ? (
+                          <p className="text-sm text-muted">添付 {sent.attachments.join("、")}</p>
+                        ) : null}
+                      </>
                     ) : (
                       <JsonPair before={row.before} after={row.after} />
                     )}

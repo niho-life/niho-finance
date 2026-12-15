@@ -1,6 +1,7 @@
 import {
   finishInvoiceMail,
   getInvoiceDetail,
+  matchDocumentMailAttachments,
   invoiceMailSchema,
   reserveInvoiceMail,
   SettingsError,
@@ -11,6 +12,7 @@ import {
 } from "@niho-finance/db";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
 import { sendMail, type MailTransport } from "@/lib/mail";
+import { extraMailFiles, type ScheduledDelivery } from "./extra-mail-files";
 import { invoicePdfBytes } from "./issued-pdf";
 
 export interface SentInvoiceMail {
@@ -27,6 +29,8 @@ export type InvoiceMailOutcome =
 export interface InvoiceMailReview {
   key: string;
   pdfDocumentId: string | null;
+  attachmentIds?: string[];
+  schedule?: ScheduledDelivery;
   review: Parameters<typeof reserveInvoiceMail>[2]["review"];
 }
 
@@ -38,8 +42,24 @@ export async function deliverReviewedInvoiceMail(
   options: { actor: string },
 ): Promise<InvoiceMailOutcome> {
   const detail = await getInvoiceDetail(db, id, { today: todayInJapan() });
-  if (!detail || detail.pdfDocumentId !== reviewed.pdfDocumentId) return { status: "unavailable" };
-  const reserved = await reserveInvoiceMail(db, id, reviewed, options);
+  if (
+    !detail ||
+    (detail.pdfDocumentId !== reviewed.pdfDocumentId &&
+      !(reviewed.schedule && reviewed.pdfDocumentId === null))
+  )
+    return { status: "unavailable" };
+  const files = await matchDocumentMailAttachments(db, { invoiceId: id }, reviewed.attachmentIds);
+  if (!files) return { status: "unavailable" };
+  const reserved = await reserveInvoiceMail(
+    db,
+    id,
+    {
+      ...reviewed,
+      attachmentIds: reviewed.schedule ? undefined : files.map(({ id }) => id),
+      scheduleId: reviewed.schedule?.id,
+    },
+    options,
+  );
   if (reserved !== "reserved") return { status: reserved };
 
   async function recordFailure(failure: InvoiceMailFailure, outcome: InvoiceMailOutcome) {
@@ -52,13 +72,16 @@ export async function deliverReviewedInvoiceMail(
     }
   }
 
-  let attachment: { filename: string; content: Buffer; contentType: string };
+  let attachments: { filename: string; content: Buffer; contentType: string }[];
   try {
-    attachment = {
-      filename: invoicePdfFileNames(detail).utf8FileName,
-      content: Buffer.from(await invoicePdfBytes(db, detail)),
-      contentType: "application/pdf",
-    };
+    attachments = [
+      {
+        filename: invoicePdfFileNames(detail).utf8FileName,
+        content: Buffer.from(await invoicePdfBytes(db, detail)),
+        contentType: "application/pdf",
+      },
+      ...(await extraMailFiles(reviewed.schedule?.files ?? files)),
+    ];
   } catch {
     return recordFailure(
       { status: "failed", error: "before_smtp" },
@@ -72,11 +95,12 @@ export async function deliverReviewedInvoiceMail(
   try {
     const result = await sendMail({
       to: data.to,
+      cc: data.cc,
       subject: data.subject,
       text: data.text,
       prefixSubject: false,
       trackDelivery: true,
-      attachments: [attachment],
+      attachments,
     });
     if (!result.ok) {
       const error = result.deliveryFailure;
@@ -109,6 +133,8 @@ export async function deliverReviewedInvoiceMail(
         status: "succeeded",
         sentTo: data.to.join(", "),
         subject: data.subject,
+        cc: data.cc,
+        attachments: (reviewed.schedule?.files ?? files).map(({ filename }) => filename),
       },
       options,
     );

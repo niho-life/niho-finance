@@ -11,6 +11,7 @@ export interface SmtpSettings {
 export interface SmtpMessage {
   from: string;
   to: string[];
+  cc?: string[];
   subject: string;
   text: string;
   attachments: MailAttachment[];
@@ -41,6 +42,7 @@ export async function sendSmtp(
     const info = await transport.sendMail({
       from: message.from,
       to: message.to,
+      cc: message.cc,
       subject: message.subject,
       text: message.text,
       attachments: message.attachments.map((attachment) => ({

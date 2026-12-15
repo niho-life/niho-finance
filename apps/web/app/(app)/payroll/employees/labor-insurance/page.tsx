@@ -130,7 +130,7 @@ export default async function InitialLaborInsurancePage({
             <li key={filing.key} className="flex flex-wrap justify-between gap-2 px-3 py-2 text-sm">
               <strong>{filing.title}</strong>
               <span>{filing.office}</span>
-              <span>{filing.completed ? "完了" : `期限 ${formatDate(filing.dueDate!)}`}</span>
+              <span>{filing.completed ? "完了" : `期限 ${formatDate(filing.dueDate)}`}</span>
             </li>
           ))}
       </ul>

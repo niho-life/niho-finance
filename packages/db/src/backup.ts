@@ -54,6 +54,7 @@ export const BACKUP_TABLES = [
   { table: "partner", model: "Partner" },
   { table: "partner_bank_account", model: "PartnerBankAccount" },
   { table: "employee", model: "Employee" },
+  { table: "employment_absence", model: "EmploymentAbsence" },
   { table: "year_end_submission", model: "YearEndSubmission" },
   { table: "year_end_submission_file", model: "YearEndSubmissionFile" },
   { table: "year_end_settlement_setting", model: "YearEndSettlementSetting" },
@@ -109,6 +110,8 @@ export const BACKUP_TABLES = [
   // A receipt points at its invoice and at the stored PDF (document), so it comes after both.
   { table: "receipt", model: "Receipt" },
   { table: "receipt_delivery", model: "ReceiptDelivery" },
+  { table: "document_mail_attachment", model: "DocumentMailAttachment" },
+  { table: "document_mail_schedule", model: "DocumentMailSchedule" },
   { table: "document_link", model: "DocumentLink" },
   { table: "fixed_asset", model: "FixedAsset" },
   { table: "recurring_item", model: "RecurringItem" },
