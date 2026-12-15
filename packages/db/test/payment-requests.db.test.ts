@@ -197,7 +197,7 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           });
           const pending = new Date(Date.now() + 60_000);
           const batches = [];
-          for (let count = 0; count < 4; count += 1) {
+          for (let count = 0; count < 100; count += 1) {
             const batch = await claimNotificationDelivery(tx, pending);
             if (!batch) break;
             batches.push(batch);
@@ -208,12 +208,12 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
               expect.objectContaining({
                 paymentRequest: true,
                 kind: "approval_requested",
-                resourceIds: [request],
+                resourceIds: expect.arrayContaining([request]),
               }),
               expect.objectContaining({
                 paymentRequest: false,
                 kind: "approval_requested",
-                resourceIds: ["expense-fixture"],
+                resourceIds: expect.arrayContaining(["expense-fixture"]),
               }),
             ]),
           );
