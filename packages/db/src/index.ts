@@ -620,6 +620,8 @@ export { runInTransaction, TRANSACTION_OPTIONS, type Tx } from "./transaction";
 export {
   countUsers,
   createUser,
+  acceptUserInvitation,
+  EMPLOYEE_CANNOT_OPEN_MESSAGE,
   isUserRole,
   listUsers,
   OWNER_ONLY_MESSAGE,

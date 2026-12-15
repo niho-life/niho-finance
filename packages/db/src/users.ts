@@ -33,6 +33,7 @@ export const USER_ROLE_LABELS: Readonly<Record<UserRole, string>> = {
   owner: "管理者",
   accountant: "経理",
   viewer: "閲覧",
+  employee: "従業員",
 };
 
 /** owner > accountant > viewer (23 §3.1). */
@@ -40,10 +41,12 @@ export const USER_ROLE_RANK: Readonly<Record<UserRole, number>> = {
   owner: 3,
   accountant: 2,
   viewer: 1,
+  employee: 0,
 };
 
 /** True when `role` may do what needs `minimum`. */
 export function roleAtLeast(role: UserRole, minimum: UserRole): boolean {
+  if (minimum === "employee") return role !== "viewer";
   return USER_ROLE_RANK[role] >= USER_ROLE_RANK[minimum];
 }
 
@@ -56,6 +59,8 @@ export const UNREGISTERED_USER_MESSAGE =
   "このアカウントは利用者に登録されていません。管理者に追加を頼んでください";
 export const VIEWER_CANNOT_WRITE_MESSAGE =
   "閲覧の役割では保存できません。必要なら管理者に役割の変更を頼んでください";
+export const EMPLOYEE_CANNOT_OPEN_MESSAGE =
+  "この画面を開く権限がありません。本人の画面から操作してください";
 export const OWNER_ONLY_MESSAGE =
   "この操作は管理者だけができます（締め・事業所・会計期間・証憑の規程・銀行 API の接続・利用者）";
 
@@ -85,6 +90,7 @@ export interface UserRecord extends UserOrganization {
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
+  acceptedAt: Date | null;
 }
 
 /** The name, or the email when there is none (「利用者 <名前（なければメール）>」). */
@@ -102,6 +108,7 @@ function toRecord(row: User): UserRecord {
     ...organizationOf(row),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    acceptedAt: row.acceptedAt,
   };
 }
 
@@ -113,6 +120,7 @@ function auditSnapshot(row: User) {
     role: row.role,
     isActive: row.isActive,
     ...organizationOf(row),
+    acceptedAt: row.acceptedAt,
   };
 }
 
@@ -156,7 +164,7 @@ export async function countUsers(db: Db): Promise<UserCounts> {
 /** Who the actor is (23 §2). */
 export type UserAccess =
   /** An active row with the same email: its role. */
-  | { state: "registered"; user: UserRecord }
+  | { state: "registered"; user: UserRecord; payrollOnly?: boolean }
   /** No row at all (a new book): treated as 管理者 until `registerFirstOwner`. */
   | { state: "first_owner" }
   /** Rows exist, none active for this email: refused. */
@@ -164,6 +172,8 @@ export type UserAccess =
 
 interface AccessRow extends UserOrganization {
   hasUsers: boolean;
+  acceptedAt: Date | null;
+  payrollOnly: boolean | null;
   id: string | null;
   email: string | null;
   name: string | null;
@@ -184,9 +194,11 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
            u."id", u."email", u."name", u."role"::text AS "role", u."is_active" AS "isActive",
            u."created_at" AS "createdAt", u."updated_at" AS "updatedAt",
            u."employee_id" AS "employeeId", u."default_segment_id" AS "defaultSegmentId",
-           u."manager_id" AS "managerId"
+           u."manager_id" AS "managerId", u."accepted_at" AS "acceptedAt",
+           COALESCE(e."left_on" < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo')::date, false) AS "payrollOnly"
     FROM (SELECT 1) AS "one"
-    LEFT JOIN "app_user" AS u ON u."email" = ${normalized} AND u."is_active"`;
+    LEFT JOIN "app_user" AS u ON u."email" = ${normalized} AND u."is_active"
+    LEFT JOIN "employee" AS e ON e."id" = u."employee_id"`;
   if (!row?.hasUsers) return { state: "first_owner" };
   if (
     row.id === null ||
@@ -199,6 +211,7 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
   }
   return {
     state: "registered",
+    payrollOnly: row.payrollOnly === true,
     user: {
       id: row.id,
       email: row.email,
@@ -208,6 +221,7 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
       ...organizationOf(row),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      acceptedAt: row.acceptedAt,
     },
   };
 }
@@ -249,7 +263,7 @@ export async function registerFirstOwner(
     await lockSettings(tx, "users");
     if ((await tx.user.count()) === 0) {
       const row = await tx.user.create({
-        data: { id: newId(), email: normalized, role: "owner" },
+        data: { id: newId(), email: normalized, role: "owner", acceptedAt: new Date() },
       });
       await appendAuditLog(tx, {
         actor: options.actor,
@@ -328,6 +342,9 @@ export async function createUser(
     if (data.role !== "owner" && (await activeOwnerCount(tx)) === 0) {
       throw new SettingsError(NO_OWNER_YET_MESSAGE, { field: "role" });
     }
+    if (data.role === "employee" && !data.employeeId) {
+      throw new SettingsError("従業員台帳との紐づけが必要です", { field: "employeeId" });
+    }
     const id = newId();
     await validateOrganization(tx, id, organizationOf(data));
     const row = await tx.user.create({ data: { id, ...data } }).catch((error: unknown) => {
@@ -338,7 +355,7 @@ export async function createUser(
     });
     await appendAuditLog(tx, {
       actor: options.actor,
-      action: "user.create",
+      action: "user.invite",
       entity: "user",
       entityId: row.id,
       after: auditSnapshot(row),
@@ -369,6 +386,12 @@ export async function updateUser(
       managerId: data.managerId === current.managerId ? undefined : data.managerId,
     };
     if (Object.values(changes).every((value) => value === undefined)) return toRecord(current);
+    if (
+      (changes.role ?? current.role) === "employee" &&
+      (changes.employeeId === undefined ? current.employeeId : changes.employeeId) === null
+    ) {
+      throw new SettingsError("従業員台帳との紐づけが必要です", { field: "employeeId" });
+    }
     await validateOrganization(tx, current.id, changes);
     if (current.isActive && current.role === "owner" && changes.role !== undefined) {
       if ((await activeOwnerCount(tx)) <= 1) {
@@ -424,5 +447,24 @@ export async function setUserActive(
       after: auditSnapshot(row),
     });
     return toRecord(row);
+  });
+}
+
+/** Called after the first verified sign-in, once, even across concurrent requests. */
+export async function acceptUserInvitation(db: Db, id: string, actor: string): Promise<void> {
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "users");
+    const user = await tx.user.findUnique({ where: { id } });
+    if (!user?.isActive || user.acceptedAt !== null || user.email !== normalizeUserEmail(actor))
+      return;
+    const acceptedAt = new Date();
+    await tx.user.update({ where: { id }, data: { acceptedAt } });
+    await appendAuditLog(tx, {
+      actor,
+      action: "user.accept_invitation",
+      entity: "user",
+      entityId: id,
+      after: { acceptedAt },
+    });
   });
 }

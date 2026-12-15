@@ -275,6 +275,7 @@ enum UserRole {
   owner
   accountant
   viewer
+  employee
 
   @@map("user_role")
 }
@@ -1477,6 +1478,8 @@ model User {
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
 
   employeeId       String? @unique @map("employee_id")
   defaultSegmentId String? @map("default_segment_id")

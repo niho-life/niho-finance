@@ -2503,7 +2503,7 @@ export type StatementSettingsPatch = z.output<typeof statementSettingsSchema>;
 // ---------------------------------------------------------------------------
 
 /** The roles of 23 §1, strongest first (the order of the list and of the select). */
-export const USER_ROLES = ["owner", "accountant", "viewer"] as const;
+export const USER_ROLES = ["owner", "accountant", "viewer", "employee"] as const;
 
 const EMAIL_MAX_LENGTH = 254;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
