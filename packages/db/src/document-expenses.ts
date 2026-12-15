@@ -125,6 +125,9 @@ async function unpostedEvidence(tx: Tx, id: string) {
   ) {
     throw new SettingsError("メールに対応する領収書または支払い明細書から登録してください");
   }
+  if (await tx.document.count({ where: { splitParentId: id } })) {
+    throw new SettingsError("元の証憑を分けたため、分けた証憑から記録してください");
+  }
   const postedLink = await tx.documentLink.findFirst({
     where: {
       documentId: id,

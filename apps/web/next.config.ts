@@ -4,6 +4,14 @@ import type { NextConfig } from "next";
 // The monorepo root: workspace packages are traced into the standalone output from here.
 const repoRoot = path.join(typeof __dirname === "string" ? __dirname : process.cwd(), "../../");
 
+const pdfPreviewFiles = [
+  "../../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+  "../../node_modules/pdfjs-dist/cmaps/*",
+  "../../node_modules/pdfjs-dist/standard_fonts/*",
+  "../../node_modules/pdfjs-dist/wasm/*",
+  "../../node_modules/@napi-rs/canvas-*/**/*",
+];
+
 const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source.
   transpilePackages: [
@@ -29,13 +37,9 @@ const nextConfig: NextConfig = {
   // PDF fonts are read from disk at run time (lib/pdf/font.ts), which tracing cannot see.
   outputFileTracingIncludes: {
     "/**": ["./lib/pdf/fonts/*.ttf"],
-    "/api/documents/**/thumbnail": [
-      "../../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
-      "../../node_modules/pdfjs-dist/cmaps/*",
-      "../../node_modules/pdfjs-dist/standard_fonts/*",
-      "../../node_modules/pdfjs-dist/wasm/*",
-      "../../node_modules/@napi-rs/canvas-*/**/*",
-    ],
+    "/api/documents/**": pdfPreviewFiles,
+    "/api/jobs/read-document": pdfPreviewFiles,
+    "/documents/**": pdfPreviewFiles,
   },
   experimental: {
     // A CSV file of up to 10 MB and the form around it reach the Server Actions (12-imports §1.2).
