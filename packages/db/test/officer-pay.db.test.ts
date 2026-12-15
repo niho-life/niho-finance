@@ -45,12 +45,40 @@ describe.skipIf(!hasTestDatabase)("役員の就任、報酬と期限", () => {
       );
       const page = await loadOfficerPay(db, employee.id);
       expect(
-        page.deadlines.map(({ ruleKey, dueDate }) => [ruleKey?.split(".").at(-1), dueDate]),
+        page.deadlines.map(({ ruleKey, dueDate }) => [ruleKey?.split(".").at(3), dueDate]),
       ).toEqual([
         ["social_insurance", "2026-12-20"],
         ["appointment", "2026-12-29"],
         ["advance_bonus", "2027-01-14"],
       ]);
+      for (const reappointedOn of ["2027-01-05", "2027-01-12"]) {
+        await saveOfficerTerms(
+          db,
+          {
+            employeeId: employee.id,
+            resolutionOn: reappointedOn,
+            reappointedOn,
+            extraordinaryOn: "",
+            bonusPlanned: true,
+          },
+          actor,
+        );
+        const key = `payroll.officer.${employee.id}.`;
+        const next = await db.calendarItem.findMany({
+          where: {
+            completedAt: null,
+            OR: [
+              { ruleKey: `${key}renewal.${reappointedOn}` },
+              { ruleKey: { startsWith: `${key}advance_bonus.`, endsWith: `.${reappointedOn}` } },
+            ],
+          },
+        });
+        expect(next).toHaveLength(2);
+        await db.calendarItem.updateMany({
+          where: { id: { in: next.map(({ id }) => id) } },
+          data: { completedAt: new Date(), completedBy: actor.actor },
+        });
+      }
       const saved = await saveOfficerRevision(
         db,
         {
