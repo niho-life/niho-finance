@@ -63,6 +63,7 @@ export type SalesRow = SalesRowFields &
       }
     | {
         type: "receipt";
+        invoiceId: string | null;
         invoiceNumber: string | null;
         mailAttemptStatus: InvoiceMailAttemptStatus | null;
       }
@@ -180,7 +181,12 @@ export async function listSales(db: Db, filters: SalesFilters) {
             voidedAt: true,
             delivery: { select: { sentAt: true, status: true } },
             invoice: {
-              select: { number: true, partnerId: true, partner: { select: { name: true } } },
+              select: {
+                id: true,
+                number: true,
+                partnerId: true,
+                partner: { select: { name: true } },
+              },
             },
           },
         })
@@ -240,6 +246,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
     const entryPartners = new Set(receipt.journalEntry?.lines.map(({ partnerId }) => partnerId));
     rows.push({
       id: receipt.id,
+      invoiceId: receipt.invoice?.id ?? null,
       invoiceNumber: receipt.invoice?.number ?? null,
       type: "receipt",
       number: receipt.number,

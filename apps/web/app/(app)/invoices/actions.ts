@@ -520,7 +520,7 @@ export async function issueReceiptAction(
 
 /** PDF を証憑に保存: for a receipt whose PDF was not saved on issue (18 §15.3). */
 export async function saveReceiptPdfAction(
-  invoiceId: string,
+  invoiceId: string | null,
   receiptId: string,
 ): Promise<ActionResult<string>> {
   const denied = await authorizeAction("accountant");
@@ -529,7 +529,7 @@ export async function saveReceiptPdfAction(
     async () => {
       const documentId = await keepReceiptPdfAsDocument(
         prisma(),
-        { invoiceId: parseId(invoiceId), receiptId: parseId(receiptId) },
+        { ...(invoiceId ? { invoiceId: parseId(invoiceId) } : {}), receiptId: parseId(receiptId) },
         await by(),
       );
       if (!documentId) throw new SettingsError(PDF_NOT_SAVED);

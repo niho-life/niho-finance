@@ -8,7 +8,10 @@ import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { salesHref, salesListHref } from "@/lib/sales-query";
 import { detailHref, listContext } from "../../../invoices/_components/list-query";
-import { VoidReceiptButton } from "../../../invoices/_components/receipt-section";
+import {
+  SaveReceiptPdfButton,
+  VoidReceiptButton,
+} from "../../../invoices/_components/receipt-section";
 import { receiptPdfHref } from "../../receipt-links";
 import { ReceiptDeliveryAction } from "./delivery-actions";
 
@@ -89,6 +92,12 @@ export default async function SalesReceiptPage({
       {resolvable && delivery?.attemptKey ? (
         <div className="mb-4 flex flex-wrap gap-2">
           <ReceiptDeliveryAction id={id} attemptKey={delivery.attemptKey} />
+        </div>
+      ) : null}
+      {!receipt.voided && !receipt.pdfDocumentId && !blocked ? (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-warn-soft p-3 text-sm text-warn">
+          <span>領収書の PDF がまだ証憑に保存されていません</span>
+          <SaveReceiptPdfButton invoiceId={receipt.invoiceId} receiptId={id} />
         </div>
       ) : null}
       <iframe

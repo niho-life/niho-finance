@@ -314,7 +314,13 @@ export function VoidReceiptButton({ receipt }: { receipt: ReceiptRowModel }) {
 }
 
 /** PDF を証憑に保存 (18 §15.3): for a receipt whose PDF was not saved on issue. */
-function SaveReceiptPdfButton({ invoiceId, receiptId }: { invoiceId: string; receiptId: string }) {
+export function SaveReceiptPdfButton({
+  invoiceId,
+  receiptId,
+}: {
+  invoiceId: string | null;
+  receiptId: string;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [pending, startTransition] = useTransition();
