@@ -8,7 +8,7 @@ import {
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
+import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatAmountDisplay, formatDateTime } from "@/lib/format";
@@ -16,6 +16,7 @@ import { approvalRows, paymentRow, reportRow } from "./application-rows";
 import { ApplicationSheet } from "./application-sheet";
 import { NewExpenseReportForm } from "./new-report";
 import { ReportDetail } from "./report-detail";
+import { hasIssueRequestEntry } from "../issue-requests/entry";
 
 export const metadata = { title: "申請" };
 
@@ -24,10 +25,11 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
   const prisma = await db();
   const query = await searchParams;
   const reportId = typeof query.report === "string" && query.new !== "1" ? query.report : null;
-  const [{ own, approvals }, requests, report] = await Promise.all([
+  const [{ own, approvals }, requests, report, issueRequests] = await Promise.all([
     listExpenseReports(prisma, user),
     listPaymentRequests(prisma, user, "self_service"),
     reportId ? getExpenseReport(prisma, reportId, user) : null,
+    user.role !== "employee" ? hasIssueRequestEntry(user.id) : false,
   ]);
   if (reportId && !report) notFound();
 
@@ -37,8 +39,35 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
     ...requests.filter((row) => row.claimantId === user.id).map(paymentRow),
   ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
+  const header = (
+    <SelfServiceHeader
+      title="申請"
+      actions={
+        <>
+          {user.role === "employee" ? (
+            <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
+          ) : null}
+          <ButtonLink href="/me/expenses?new=1" scroll={false} variant="primary">
+            立替精算を申請
+          </ButtonLink>
+        </>
+      }
+    />
+  );
+
   return (
     <>
+      {user.role === "employee" ? null : header}
+      {issueRequests ? (
+        <p className="mb-4">
+          <Link
+            href="/me/issue-requests"
+            className="text-sm font-bold underline underline-offset-4"
+          >
+            書類の発行申請
+          </Link>
+        </p>
+      ) : null}
       {waiting.length ? (
         <section aria-labelledby="waiting-title" className="mb-6">
           <h2 id="waiting-title" className="mb-2 font-bold">
@@ -65,17 +94,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           </ul>
         </section>
       ) : null}
-      <PageHeader
-        title="申請"
-        actions={
-          <>
-            <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
-            <ButtonLink href="/me/expenses?new=1" scroll={false} variant="primary">
-              立替精算を申請
-            </ButtonLink>
-          </>
-        }
-      />
+      {user.role === "employee" ? header : null}
       <table className="w-full table-fixed text-sm">
         <thead className="border-b border-border text-xs text-muted">
           <tr>

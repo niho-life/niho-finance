@@ -9,7 +9,7 @@ import {
 import { notFound } from "next/navigation";
 import { InvoiceDocument } from "@/app/(app)/invoices/_components/invoice-document";
 import { ButtonLink } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
+import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
@@ -53,7 +53,7 @@ export default async function DocumentIssueRequestPage({
   const amount = receipt?.receipt.amount ?? receiptSource?.amount;
   return (
     <>
-      <PageHeader
+      <SelfServiceHeader
         title={row.title}
         meta={STATUS[row.status]}
         back={{ href: "/me/issue-requests", label: "書類の発行申請" }}

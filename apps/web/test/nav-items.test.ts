@@ -55,7 +55,7 @@ describe("navigation", () => {
   it("matches the 10 §1 PC navigation table, with 設定 at the bottom", () => {
     expect(tableAfter("**ナビの群**")).toEqual([
       ["通常", labels(NAV_ITEMS)],
-      ["（最下部）", [SETTINGS_NAV_ITEM.label]],
+      ["（最下部）", ["管理者・経理の名前と役割", SETTINGS_NAV_ITEM.label]],
     ]);
     expect(labels(NAV_ITEMS)).toEqual([
       "ホーム",
@@ -92,7 +92,7 @@ describe("navigation", () => {
   it("matches the 10 §1 その他 sections and keeps a summary for every row", () => {
     expect(tableAfter("**「その他」（`/more`）**")).toEqual([
       ...MORE_GROUPS.map((group) => [group.label, labels(group.items)]),
-      ["（最後）", [MORE_SETTINGS_ITEM.label]],
+      ["（最後）", ["管理者・経理の名前と役割", MORE_SETTINGS_ITEM.label]],
     ]);
     for (const item of [...MORE_GROUPS.flatMap((group) => group.items), MORE_SETTINGS_ITEM]) {
       expect(item.summary, item.label).not.toBe("");
@@ -112,6 +112,9 @@ describe("navigation", () => {
     for (const path of [
       "/more",
       "/search",
+      "/me",
+      "/me/expenses/new",
+      "/me/payslips",
       "/sales",
       "/sales/invoices/inv-1",
       "/expenses",

@@ -1,7 +1,7 @@
 import { getDocumentApprovalTypes, listDocumentIssueApprovals } from "@niho-finance/db";
 import { INVOICE_DOC_TYPE_LABELS, isInvoiceDocType } from "@niho-finance/ledger";
 import Link from "next/link";
-import { PageHeader } from "@/components/ui/page-header";
+import { SelfServiceHeader } from "@/app/me/header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -29,7 +29,7 @@ export default async function IssueRequestsPage() {
   const own = requests.filter((row) => row.requestedById === applicant.id);
   return (
     <>
-      <PageHeader title="書類の発行申請" />
+      <SelfServiceHeader title="書類の発行申請" />
       {types.length ? (
         <nav aria-label="申請する書類の種類" className="mb-5 flex flex-wrap gap-2">
           {types.map((type) => (

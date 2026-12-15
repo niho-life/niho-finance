@@ -1,6 +1,6 @@
 import { getOwnOnboarding } from "@niho-finance/db";
 import { redirect } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
+import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { OnboardingForm } from "./onboarding-form";
@@ -12,7 +12,7 @@ export default async function OnboardingPage() {
   if (onboarding.status === "submitted") {
     return (
       <>
-        <PageHeader title="入社の入力" />
+        <SelfServiceHeader title="入社の入力" />
         <p className="text-sm">提出済み · 経理の確認待ち</p>
       </>
     );

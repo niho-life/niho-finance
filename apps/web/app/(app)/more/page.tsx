@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
+import { AccountNavLink } from "@/components/app-shell/account-nav";
+import { companyAccount } from "@/components/app-shell/company-shell";
 import { MORE_GROUPS, MORE_SETTINGS_ITEM, type MoreItem } from "@/components/app-shell/nav-items";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
+import { currentUser } from "@/lib/authz";
 
 export const metadata: Metadata = { title: "その他" };
 
@@ -32,7 +35,8 @@ function MoreRow({ item }: { item: MoreItem }) {
  * その他 (10 §1): on phones, the search and the sections the bottom tabs leave out, in the groups of
  * the side navigation (`MORE_GROUPS`), with 設定 last.
  */
-export default function MorePage() {
+export default async function MorePage() {
+  const account = companyAccount(await currentUser());
   return (
     <>
       <PageHeader title="その他" />
@@ -68,6 +72,11 @@ export default function MorePage() {
           );
         })}
         <ul className="mt-3">
+          {account ? (
+            <li>
+              <AccountNavLink account={account} />
+            </li>
+          ) : null}
           <MoreRow item={MORE_SETTINGS_ITEM} />
         </ul>
       </div>
