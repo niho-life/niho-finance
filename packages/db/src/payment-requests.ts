@@ -11,6 +11,7 @@ import {
   nextExpenseReportStatus,
   type ExpenseReportActor,
 } from "./expense-reports";
+import { PREAPPROVAL_SUMMARY, requirePreapprovalHandoff } from "./preapproval-links";
 import { newId } from "./ids";
 import { PAYMENT_REQUEST_NOTIFICATION_PREFIX, queueNotification } from "./notifications";
 import { assertInvoiceAvailable } from "./payment-request-identity";
@@ -63,6 +64,7 @@ export async function attachPaymentRequestInvoice(
   db: Db,
   documentId: string,
   actor: ExpenseReportActor,
+  preapprovalId?: string,
 ) {
   if (actor.role === "viewer") throw new SettingsError("支払依頼を作成できません");
   return runInTransaction(db, async (tx) => {
@@ -71,21 +73,60 @@ export async function attachPaymentRequestInvoice(
     if (!doc || doc.status === "voided" || (doc.kind !== "invoice_in" && doc.kind !== "other")) {
       throw new SettingsError("受領した請求書を選んでください");
     }
+    const source = preapprovalId
+      ? await requirePreapprovalHandoff(tx, preapprovalId, actor, actor.id, "invoice")
+      : null;
     const ownDraft = await tx.paymentRequest.findFirst({
       where: { documentId, claimantId: actor.id, status: { in: ["draft", "returned"] } },
-      select: { id: true },
+      select: { id: true, preapprovalId: true, description: true, amount: true },
     });
-    if (ownDraft) return ownDraft.id;
+    if (ownDraft) {
+      if (source && ownDraft.preapprovalId !== source.id) {
+        if (ownDraft.preapprovalId)
+          throw new SettingsError("この下書きは別の事前申請に紐づいています");
+        const after = await tx.paymentRequest.update({
+          where: { id: ownDraft.id },
+          data: {
+            preapprovalId: source.id,
+            description: ownDraft.description || source.title,
+            amount: ownDraft.amount ?? source.estimatedAmount,
+          },
+          select: { preapprovalId: true, description: true, amount: true },
+        });
+        await appendAuditLog(tx, {
+          actor: actor.email,
+          action: "payment_request.link_preapproval",
+          entity: "payment_request",
+          entityId: ownDraft.id,
+          before: ownDraft,
+          after,
+        });
+      }
+      return ownDraft.id;
+    }
     await assertInvoiceAvailable(tx, { documentId, requesterId: actor.id });
     const request = await tx.paymentRequest.create({
-      data: { id: newId(), claimantId: actor.id, documentId, history: [] },
+      data: {
+        id: newId(),
+        claimantId: actor.id,
+        documentId,
+        history: [],
+        ...(source
+          ? { preapprovalId: source.id, description: source.title, amount: source.estimatedAmount }
+          : {}),
+      },
     });
     await appendAuditLog(tx, {
       actor: actor.email,
       action: "payment_request.create",
       entity: "payment_request",
       entityId: request.id,
-      after: { documentId, claimantId: actor.id, status: request.status },
+      after: {
+        documentId,
+        claimantId: actor.id,
+        status: request.status,
+        preapprovalId: request.preapprovalId,
+      },
     });
     return request.id;
   });
@@ -132,6 +173,7 @@ export async function getPaymentRequest(db: Db, id: string, actor: ExpenseReport
     include: {
       claimant: { select: { name: true } },
       approver: { select: { name: true } },
+      preapproval: { select: PREAPPROVAL_SUMMARY },
       document: {
         select: {
           id: true,

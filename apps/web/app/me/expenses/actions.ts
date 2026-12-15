@@ -2,6 +2,7 @@
 
 import {
   getPrismaClient,
+  requirePreapprovalHandoff,
   saveExpenseReport,
   SettingsError,
   transitionExpenseReport,
@@ -20,6 +21,11 @@ export async function saveExpenseReportAction(form: FormData) {
   return attempt(async () => {
     const user = await selfServiceIdentity();
     const prisma = getPrismaClient();
+    const preapprovalId = form.get("preapprovalId")
+      ? parseId(form.get("preapprovalId"))
+      : undefined;
+    if (preapprovalId)
+      await requirePreapprovalHandoff(prisma, preapprovalId, user, user.id, "reimbursement");
     const serializedLines = z.string().parse(form.get("lines"));
     const lines = receiptLines.parse(JSON.parse(serializedLines));
     for (const [i, line] of lines.entries()) {
@@ -49,6 +55,7 @@ export async function saveExpenseReportAction(form: FormData) {
       {
         id: form.get("id") || undefined,
         claimantId: form.get("claimantId") || undefined,
+        preapprovalId,
         title: form.get("title"),
         comment: form.get("comment") || undefined,
         lines,

@@ -12,4 +12,10 @@ it("opens individual payment requests and links grouped messages to the applicat
   expect(notificationMessage("expense_rejected", ["report"], base).text).toContain(
     "/me/expenses/report",
   );
+  expect(notificationMessage("preapproval_requested", ["request"], base).text).toContain(
+    "/me/preapprovals/request",
+  );
+  expect(notificationMessage("preapproval_returned", ["request", "another"], base).text).toContain(
+    "/me/expenses",
+  );
 });

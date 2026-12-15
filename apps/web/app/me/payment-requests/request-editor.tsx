@@ -1,6 +1,7 @@
 import {
   parseDocumentExtraction,
   APPROVAL_SKIPPED_LABEL,
+  getPreapprovalSettings,
   resolveRequestApproval,
   SettingsError,
   todayInJapan,
@@ -32,12 +33,13 @@ export async function PaymentRequestEditor({
   request: Request;
   manual: boolean;
 }) {
-  const [partners, approval] = await Promise.all([
+  const [partners, preferences, approval] = await Promise.all([
     prisma.partner.findMany({
       where: { isActive: true, mergedIntoId: null },
       select: { id: true, name: true, isIndividual: true, withholdingKind: true },
       orderBy: { name: "asc" },
     }),
+    getPreapprovalSettings(prisma),
     resolveRequestApproval(prisma, request.claimantId).catch((error: unknown) => {
       if (error instanceof SettingsError) return null;
       throw error;
@@ -67,6 +69,7 @@ export async function PaymentRequestEditor({
               ? `承認者 ${approver?.name || "設定済み"}`
               : "承認者 未設定"
         }
+        threshold={preferences.enabled && !request.preapproval ? preferences.threshold : null}
         today={todayInJapan()}
       />
     </div>
