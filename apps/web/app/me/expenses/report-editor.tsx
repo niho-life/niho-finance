@@ -249,8 +249,8 @@ export function ReportEditor({
                   }}
                   disabled={line !== null || saving}
                 >
-                  {item.itemName ??
-                    types.find((type) => type.id === item.itemId)?.name ??
+                  {types.find((type) => type.id === item.itemId)?.name ??
+                    item.itemName ??
                     item.description}
                 </Button>
                 <p className="text-xs text-muted">
