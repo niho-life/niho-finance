@@ -1,6 +1,6 @@
 import {
   finishReceiptMail,
-  getReceiptPdfData,
+  getReceiptPdfDataById,
   reserveReceiptMail,
   type Db,
   type invoiceMailSchema,
@@ -17,8 +17,7 @@ export async function deliverReceiptMail(
   mail: ReturnType<typeof invoiceMailSchema.parse>,
   actor: string,
 ): Promise<InvoiceMailOutcome> {
-  const row = await db.receipt.findUnique({ where: { id }, select: { invoiceId: true } });
-  const detail = row ? await getReceiptPdfData(db, row.invoiceId, { receiptId: id }) : null;
+  const detail = await getReceiptPdfDataById(db, id);
   if (!detail || detail.receipt.voided || detail.receipt.pdfDocumentId !== review.pdfDocumentId) {
     return { status: "unavailable" };
   }

@@ -1125,6 +1125,7 @@ model JournalEntry {
   walletTransactions      WalletTransaction[]
   documentLinks           DocumentLink[]
   invoices                Invoice[]
+  saleReceipts            Receipt[]              @relation("SaleReceiptEntry")
   disposedAssets          FixedAsset[]           @relation("FixedAssetDisposal")
   acquiredAssets          FixedAsset[]           @relation("FixedAssetAcquisition")
   expenseClaims           ExpenseClaim[]         @relation("ExpenseClaimEntry")
@@ -1630,7 +1631,8 @@ model RecurringInvoice {
 /// receipt in force per invoice: the partial unique index `receipt_invoice_in_force_key`.
 model Receipt {
   id                String    @id
-  invoiceId         String    @map("invoice_id")
+  invoiceId         String?   @map("invoice_id")
+  journalEntryId    String?   @map("journal_entry_id")
   /// RC-2026-0001: per fiscal year of the issue date, like the invoices' numbers (18 §2)
   number            String    @unique
   issueDate         DateTime  @map("issue_date") @db.Date
@@ -1650,12 +1652,14 @@ model Receipt {
   voidedAt          DateTime? @map("voided_at") @db.Timestamptz(6)
   voidReason        String?   @map("void_reason")
 
-  invoice     Invoice   @relation(fields: [invoiceId], references: [id])
-  pdfDocument Document? @relation(fields: [pdfDocumentId], references: [id])
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id])
+  journalEntry JournalEntry? @relation("SaleReceiptEntry", fields: [journalEntryId], references: [id], onDelete: Restrict)
+  pdfDocument  Document?     @relation(fields: [pdfDocumentId], references: [id])
 
   delivery ReceiptDelivery?
 
   @@index([invoiceId])
+  @@index([journalEntryId])
   @@map("receipt")
 }
 

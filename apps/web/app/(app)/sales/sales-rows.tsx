@@ -180,7 +180,7 @@ export function SalesRows({
             </Td>
             {receipts ? (
               <Td key="source" sm="hide" className="num break-words text-xs">
-                {row.type === "receipt" ? row.invoiceNumber : "—"}
+                {row.type === "receipt" ? (row.invoiceNumber ?? "取引") : "—"}
               </Td>
             ) : null}
             {order ? (
