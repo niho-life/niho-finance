@@ -1,12 +1,17 @@
-import { loadCorporateFiling } from "@niho-finance/db";
+import { loadConsumptionFiling, loadCorporateFiling } from "@niho-finance/db";
 import { ButtonLink } from "@/components/ui/button";
 import { InfoButton } from "@/components/ui/info-button";
 import { db } from "@/lib/data";
-import { CorporateFilingForm } from "./filing-form";
+import { ConsumptionFilingForm, CorporateFilingForm } from "./filing-form";
 import { FilingValues } from "./values";
 
 export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; no: number }) {
-  const { filing, inputs } = await loadCorporateFiling(await db(), fiscalYearId);
+  const prisma = await db();
+  const [{ filing, inputs }, consumption] = await Promise.all([
+    loadCorporateFiling(prisma, fiscalYearId),
+    loadConsumptionFiling(prisma, fiscalYearId),
+  ]);
+  const tax = consumption?.filing;
   if (!filing) return null;
   return (
     <section id="filing" className="mt-5 grid gap-3">
@@ -40,9 +45,50 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
       </div>
       <CorporateFilingForm fiscalYearId={fiscalYearId} inputs={inputs} />
       <FilingValues sections={filing.sections} />
+      {tax && consumption ? (
+        <section id="consumption-filing" className="grid gap-2">
+          <h3 className="font-bold">消費税の申告</h3>
+          <div className="flex flex-wrap gap-3 text-sm">
+            <a
+              href={`/closing/filing-export?fy=${no}&kind=consumption-tax-return`}
+              className="text-primary underline"
+            >
+              消費税の転記値（CSV）
+            </a>
+            <span className="text-muted">{tax.summary.methodLabel}</span>
+          </div>
+          {tax.issues.length ? (
+            <ul className="list-disc pl-5 text-sm text-warn">
+              {tax.issues.map((issue) => (
+                <li key={issue}>{issue}</li>
+              ))}
+            </ul>
+          ) : null}
+          {tax.unclassified.length ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer">事業区分が未入力の明細</summary>
+              <ul>
+                {tax.unclassified.map((row) => (
+                  <li key={`${row.entryNo}/${row.lineNo}`}>
+                    No.{row.entryNo} 第{row.lineNo}行 {row.description}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          <ConsumptionFilingForm
+            fiscalYearId={fiscalYearId}
+            inputs={consumption.inputs}
+            simple={tax.summary.method === "simplified"}
+          />
+          <FilingValues sections={tax.sections} />
+        </section>
+      ) : null}
       <section id="filing-interim" className="grid gap-2">
         <h3 className="font-bold">予定申告</h3>
-        <FilingValues sections={filing.intermediate} />
+        <FilingValues
+          sections={tax ? [...filing.intermediate, tax.interimSection] : filing.intermediate}
+        />
       </section>
     </section>
   );
