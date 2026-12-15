@@ -53,18 +53,16 @@ export function buildFinancialStatementView(
 ): FinancialStatementView {
   const income = tab === "income-statement";
   const selected = income ? period : { ...period, segmentId: null };
+  const supportedComparison = income ? "prior" : "previous-end";
+  const comparisonMode =
+    options.statementComparison === supportedComparison ? supportedComparison : "none";
   const adjustments = options.adjustments ?? "include";
   const filters = {
     partnerId: income ? options.partner : null,
     tagId: income ? options.tag : null,
     adjustments,
   };
-  const comparisonReports = buildTrialBalanceComparison(
-    source,
-    selected,
-    options.statementComparison,
-    filters,
-  );
+  const comparisonReports = buildTrialBalanceComparison(source, selected, comparisonMode, filters);
   const current = trialBalanceView(comparisonReports.current);
   const previous = comparisonReports.previous && trialBalanceView(comparisonReports.previous);
   const comparison = previous?.report.period;
@@ -81,19 +79,16 @@ export function buildFinancialStatementView(
     : current.report.balanceSheet.totals.assets.balance;
   const divisor = options.statementUnit === "thousand" ? 1_000n : 1n;
   const unit = divisor === 1n ? "円" : "千円";
-  const columns = [`${income ? "当期" : "残高"}（${unit}）`, "構成比"];
+  const columns = [`${income ? "当期" : "残高"}（${unit}）`];
   if (comparison) {
-    columns.push(
-      `${COMPARISON_LABELS[options.statementComparison]}（${unit}）`,
-      `増減（${unit}）`,
-      "増減率",
-    );
+    columns.push(`${COMPARISON_LABELS[comparisonMode]}（${unit}）`, `増減（${unit}）`, "増減率");
   }
+  if (!comparison) columns.push("構成比");
   const amount = (row: TrialBalanceLine | undefined) => (income ? row?.period : row?.balance) ?? 0n;
   const rows = mergeStatementRows(currentLines, previousLines).map((line) => {
     if (line.kind === "section") return { line, values: [] };
     const value = amount(currentRows.get(line.key));
-    const values: StatementCell[] = [value / divisor, percentageText(value, denominator)];
+    const values: StatementCell[] = [value / divisor];
     if (comparison) {
       const prior = amount(previousRows.get(line.key));
       const diff = value - prior;
@@ -102,6 +97,8 @@ export function buildFinancialStatementView(
         diff / divisor,
         percentageText(diff, prior < 0n ? -prior : prior),
       );
+    } else {
+      values.push(percentageText(value, denominator));
     }
     return { line, values };
   });
@@ -117,7 +114,7 @@ export function buildFinancialStatementView(
       ADJUSTMENT_LABELS[adjustments],
     ].filter((label): label is string => Boolean(label)),
     comparisonRange: comparison
-      ? `${COMPARISON_LABELS[options.statementComparison]}: ${range(comparison)}`
+      ? `${COMPARISON_LABELS[comparisonMode]}: ${range(comparison)}`
       : null,
     columns,
     rows,
