@@ -29,7 +29,11 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay } from "@/lib/format";
-import { correctEntryAction, postVoucherEntryAction, previewVoucherCopyTaxAction } from "../actions";
+import {
+  correctEntryAction,
+  postVoucherEntryAction,
+  previewVoucherCopyTaxAction,
+} from "../actions";
 import { defaultEntryDate } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
 import {
@@ -130,12 +134,20 @@ function keptTaxes(
 }
 
 function matchesPreview(lines: readonly VoucherLineDraft[], rows: readonly OriginalRow[]): boolean {
-  return lines.length === rows.length && lines.every((line, index) => {
-    const row = rows[index];
-    return row && line.side === row.side && line.accountId === row.accountId &&
-      line.subAccountId === row.subAccountId && parseYenInput(line.amount) === BigInt(row.amount) &&
-      line.taxCategoryCode === row.taxCategoryCode;
-  });
+  return (
+    lines.length === rows.length &&
+    lines.every((line, index) => {
+      const row = rows[index];
+      return (
+        row &&
+        line.side === row.side &&
+        line.accountId === row.accountId &&
+        line.subAccountId === row.subAccountId &&
+        parseYenInput(line.amount) === BigInt(row.amount) &&
+        line.taxCategoryCode === row.taxCategoryCode
+      );
+    })
+  );
 }
 
 /** Header fields with an error line under them. Errors of anything not drawn go above the form. */
@@ -252,39 +264,53 @@ export function VoucherForm({
     draft.lines,
     copy && copyPreview && previewReady
       ? { kind: "new", copy: copyPreview }
-      : dateChangedSincePreview ? { kind: "new" } : mode,
+      : dateChangedSincePreview
+        ? { kind: "new" }
+        : mode,
     method,
   );
 
   useEffect(() => {
-    if (!copyId || !copyPreview || draft.entryDate === copyPreview.previewDate ||
-      !isCalendarDate(draft.entryDate)) return;
+    if (
+      !copyId ||
+      !copyPreview ||
+      draft.entryDate === copyPreview.previewDate ||
+      !isCalendarDate(draft.entryDate)
+    )
+      return;
     let cancelled = false;
     const date = draft.entryDate;
     const previous = copyPreview;
-    void previewVoucherCopyTaxAction(copyId, date).then((result) => {
-      if (cancelled) return;
-      if (!result.ok) {
-        setPreviewError(result.error);
-        return;
-      }
-      const next = result.data;
-      setDraft((current) => {
-        if (!matchesPreview(current.lines, previous.original.rows) ||
-          next.original.rows.length !== current.lines.length) return current;
-        return {
-          ...current,
-          lines: current.lines.map((line, index) => ({
-            ...line,
-            amount: formatYen(BigInt(next.original.rows[index]!.amount)),
-          })),
-        };
+    void previewVoucherCopyTaxAction(copyId, date)
+      .then((result) => {
+        if (cancelled) return;
+        if (!result.ok) {
+          setPreviewError(result.error);
+          return;
+        }
+        const next = result.data;
+        setDraft((current) => {
+          if (
+            !matchesPreview(current.lines, previous.original.rows) ||
+            next.original.rows.length !== current.lines.length
+          )
+            return current;
+          return {
+            ...current,
+            lines: current.lines.map((line, index) => ({
+              ...line,
+              amount: formatYen(BigInt(next.original.rows[index]!.amount)),
+            })),
+          };
+        });
+        setCopyPreview({ entryId: copyId, previewDate: date, ...next });
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewError("消費税を確認できませんでした。日付を選び直してください。");
       });
-      setCopyPreview({ entryId: copyId, previewDate: date, ...next });
-    }).catch(() => {
-      if (!cancelled) setPreviewError("消費税を確認できませんでした。日付を選び直してください。");
-    });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [copyId, copyPreview, draft.entryDate]);
 
   function purchaseGross(line: VoucherLineDraft, selected: string): bigint {
@@ -888,7 +914,11 @@ export function VoucherForm({
         />
       ) : (
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="submit" variant="primary" disabled={pending || difference !== 0n || !previewReady}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending || difference !== 0n || !previewReady}
+          >
             {pending ? "登録中…" : mode.kind === "correct" ? "訂正を登録" : "登録する"}
           </Button>
         </div>
