@@ -1,4 +1,4 @@
-import { loadCashflowInputs } from "@niho-finance/db";
+import { countPendingWalletTransactions, loadCashflowInputs } from "@niho-finance/db";
 import {
   forecastStartDate,
   type CashflowForecast,
@@ -13,9 +13,9 @@ import { CashflowViewTabs } from "../_components/cashflow-view-tabs";
 import { ForecastChart } from "../_components/forecast-chart";
 import { NoFiscalYear } from "../_components/empty";
 import { MonthlyCashflowTable } from "../_components/monthly-cashflow-table";
-import { Note, SectionHeading } from "../_components/notices";
+import { SectionHeading } from "../_components/notices";
 import { ReportsFrame } from "../_components/reports-frame";
-import { CASHFLOW_BASIS_NOTE, cashflowNoteText, negativeWarning } from "../_lib/cashflow-text";
+import { negativeWarning } from "../_lib/cashflow-text";
 import { loadCashflowReport } from "../_lib/load-cashflow-report";
 import { loadReports, parseReportParams, reportHref, resolvePeriodOrNull } from "../_lib/query";
 
@@ -78,25 +78,31 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
     );
 
   const start = forecastStartDate(source.fiscalYears, today);
-  const { chart, monthly } = await loadCashflowReport(source, start, (date, days) =>
-    loadCashflowInputs(prisma, { start: date, days }),
-  );
-  const notes = chart.notes.map(cashflowNoteText);
+  const [{ chart, monthly }, pending] = await Promise.all([
+    loadCashflowReport(source, start, (date, days) =>
+      loadCashflowInputs(prisma, { start: date, days }),
+    ),
+    countPendingWalletTransactions(prisma, start),
+  ]);
+  const unpaidCards = chart.notes.filter((note) => note.kind === "cardUnpaid").length;
+  const excluded = [
+    pending > 0 ? `未処理の明細 ${pending.toLocaleString("ja-JP")} 件` : null,
+    unpaidCards > 0 ? `カードの未払 ${unpaidCards.toLocaleString("ja-JP")} 口座` : null,
+  ]
+    .filter(Boolean)
+    .join("・");
   return (
     <ReportsFrame
       tab="cashflow"
       source={source}
       period={period}
       conditions={false}
-      meta=""
-      leadingControls={
-        <>
-          <CashflowViewTabs view="actual" period={period} />
-          <span className="text-xs text-muted">
-            過去 3 か月の実績と、分かっている予定 · 起点 今日（{formatDate(chart.start)}）
-          </span>
-        </>
+      meta={
+        <span id="cashflow-notes">
+          {formatDate(chart.start)} 時点{excluded ? ` · ${excluded}を除く` : ""}
+        </span>
       }
+      leadingControls={<CashflowViewTabs view="actual" period={period} />}
       exportParams={{ view: "actual" }}
       exportable
     >
@@ -106,7 +112,6 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
           <div role="alert" className="rounded-card bg-danger-soft px-3 py-2.5 text-sm text-danger">
             <p className="font-bold">{negativeWarning(chart.firstNegative, formatYenDisplay)}</p>
             <p>
-              分かっている予定で集計しています。{" "}
               <Link
                 href={reportHref("cashflow", period, { view: "plan" })}
                 className="font-semibold underline underline-offset-4"
@@ -123,29 +128,7 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
         <section aria-labelledby="cashflow-months">
           <SectionHeading id="cashflow-months">月ごと</SectionHeading>
           <MonthlyCashflowTable report={monthly} />
-          <Note>今月の実績は今日まで、予定は明日以降を集計しています。</Note>
         </section>
-        {notes.length > 0 ? (
-          <details id="cashflow-notes" className="text-sm">
-            <summary className="cursor-pointer font-semibold">予測の内訳と条件</summary>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
-              {notes.map((note) => (
-                <li key={note.key}>
-                  {note.text}
-                  {note.href ? (
-                    <>
-                      {" "}
-                      <Link href={note.href} className="underline underline-offset-4">
-                        定期取引の設定
-                      </Link>
-                    </>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            <Note>{CASHFLOW_BASIS_NOTE}</Note>
-          </details>
-        ) : null}
       </div>
     </ReportsFrame>
   );

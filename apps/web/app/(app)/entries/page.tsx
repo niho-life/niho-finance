@@ -140,7 +140,6 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
         narrowed ? (
           <EmptyState
             title="条件に合う取引がありません"
-            description="絞り込みを変えるか、外してください"
             action={
               <ButtonLink href={BOOKS.href} size="sm">
                 絞り込みを外す
@@ -148,10 +147,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
             }
           />
         ) : (
-          <EmptyState
-            title="取引がありません"
-            description="取引を追加するには「＋ 記録する」を開きます"
-          />
+          <EmptyState title="取引がありません" />
         )
       ) : (
         <>

@@ -75,8 +75,6 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/reports
             決めた比率で配る
           </Link>
         </Note>
-      ) : report.allocation ? (
-        <Note>共通とセグメント未設定の費用を各セグメントに配った表示です。仕訳は作りません。</Note>
       ) : null}
       {report.empty ? (
         <NoEntries />
@@ -94,7 +92,7 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/reports
             />
           </section>
           <section aria-labelledby="segment-table">
-            <SectionHeading id="segment-table" aside="金額の単位は円">
+            <SectionHeading id="segment-table" aside="金額（円）">
               セグメント別の損益
             </SectionHeading>
             <WideTable label="セグメント損益" minWidth={minWidth}>
@@ -149,11 +147,6 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/reports
                 );
               })}
             </WideTable>
-            <p className="mt-2 text-[12px] text-muted">
-              利益 = 収益 − 費用 − 内部取引
-              {report.allocation && !report.allocation.error ? " − 共通費の負担" : ""}
-              。内部取引は会社全体で 0 です。
-            </p>
           </section>
         </div>
       )}

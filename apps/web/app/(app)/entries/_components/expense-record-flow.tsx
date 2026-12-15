@@ -79,7 +79,6 @@ export function EvidencePreview({ evidence }: { evidence: ExpenseEvidenceSelecti
           <span className="num">
             {evidence.foreignAmount.currency} {evidence.foreignAmount.amount}
           </span>
-          。円額はカード明細を選んで確認してください。
         </p>
       ) : null}
       {evidence.readingIssues?.length ? (
@@ -258,10 +257,7 @@ export function ExpenseRecordFlow({
       ) : null}
       <section className="min-w-0" aria-labelledby="expense-method-title">
         {waitDraft && method !== "company" ? (
-          <p className="mb-4 rounded-lg bg-surface-2 px-3.5 py-2.5 text-sm">
-            支払方法を選び、内容を確認して記録すると、会社明細待ちを終了します。
-            会社の口座・カードで支払った場合は、明細と照合して記録します。
-          </p>
+          <p className="mb-4 text-sm text-muted">会社明細待ち</p>
         ) : null}
         {!method ? (
           <>
@@ -309,7 +305,7 @@ export function ExpenseRecordFlow({
                 </label>
               ) : (
                 <div className="rounded-lg bg-warn-soft px-3.5 py-3 text-sm">
-                  会社の口座・カードがありません。口座を登録すると明細と照合できます。
+                  会社の口座・カードがありません
                   <ButtonLink href="/settings/wallets" size="sm" className="mt-2">
                     口座を登録
                   </ButtonLink>
@@ -334,7 +330,7 @@ export function ExpenseRecordFlow({
                 />
               ) : (
                 <p className="rounded-lg bg-warn-soft px-3.5 py-3 text-sm">
-                  立替えた人に選べる利用者がいません。設定 › 利用者 で追加してください
+                  立替えた人に選べる利用者がいません
                 </p>
               )
             ) : method === "cash" || method === "owner" ? (
@@ -361,7 +357,7 @@ export function ExpenseRecordFlow({
               ) : (
                 <div className="flex flex-col items-start gap-2 rounded-lg bg-warn-soft px-3.5 py-3 text-sm">
                   {method === "cash" ? "現金" : "役員立替"}
-                  を支払元に使うには、口座を用意してください。
+                  の口座がありません
                   <DefaultWalletsButton variant="secondary" onCreated={setCreatedWallets} />
                 </div>
               )

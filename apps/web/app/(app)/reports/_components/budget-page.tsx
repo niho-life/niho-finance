@@ -162,7 +162,7 @@ export async function BudgetPage({
             <>
               <BudgetBars title="売上高" cells={report.sales.months} labels={labels} />
               <BudgetBars title="営業利益" cells={report.operating.months} labels={labels} />
-              <Note>各月のセルは予算、実績、差額、予算比の順です。</Note>
+              <Note>各月 · 予算 / 実績 / 差額 / 予算比</Note>
             </>
           ) : null}
           <WideTable label="科目別の予実" minWidth={135 + labels.length * 111}>

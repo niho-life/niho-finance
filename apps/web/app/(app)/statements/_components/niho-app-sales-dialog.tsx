@@ -101,9 +101,7 @@ function PayoutControls({ id, payout }: { id: string; payout: NonNullable<View["
             </ul>
           </fieldset>
         ) : (
-          <p className="text-muted">
-            銀行の入金明細を、この精算口座からの振替として登録してください。
-          </p>
+          <p className="text-muted">振替に使える銀行の入金明細がありません</p>
         )}
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1.5">
@@ -125,17 +123,13 @@ function PayoutControls({ id, payout }: { id: string; payout: NonNullable<View["
             精算を保存
           </Button>
         </div>
-        {current.isProvisional ? (
-          <p className="text-muted">予約サイトの利用月の額が確定すると、差額を確認できます。</p>
-        ) : null}
+        {current.isProvisional ? <p className="text-muted">予約サイトの利用額 未確定</p> : null}
         {current.amount ? (
           <p>
             支払手数料の候補 <span className="num font-bold">{signedAmount(current.amount)}</span>
           </p>
         ) : null}
-        {current.feeChanged ? (
-          <p className="text-danger">手数料に訂正があります。元の仕訳を確認してください。</p>
-        ) : null}
+        {current.feeChanged ? <p className="text-danger">手数料の訂正あり</p> : null}
         {current.feeEntryId ? (
           <Link href={`/entries/${current.feeEntryId}`} className="text-primary underline">
             手数料の仕訳を開く
@@ -275,9 +269,7 @@ export function NihoAppSalesDialog({
           <p className="text-[13px] text-muted">仕訳日 {displayDate(view.date)}</p>
           {view.pending && !view.token ? (
             <p role="status" className="text-[13px] text-muted">
-              {view.syncing
-                ? "同期完了後に登録できます。"
-                : "登録できる会計期間を確認してください。"}
+              {view.syncing ? "同期中" : "登録できる会計期間がありません"}
             </p>
           ) : null}
           {view.buckets.length ? (

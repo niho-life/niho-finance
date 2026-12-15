@@ -125,15 +125,15 @@ export async function CashPlanPage({
       ) : null}
       {mode === "cash" && view.firstNegative ? (
         <p role="alert" className="mb-3 text-sm font-bold text-danger">
-          {view.firstNegative.label} の月末に現預金が 0 円を割る見込みです（
-          {formatAmountDisplay(view.firstNegative.closing)} 円）。
+          {view.firstNegative.label} 月末の現預金の見込み（
+          {formatAmountDisplay(view.firstNegative.closing)} 円）
         </p>
       ) : null}
       {data.suppressed.length > 0 ? (
-        <Note>給与と重なる定期取引は給与の行に含めています。{data.suppressed.join("、")}</Note>
+        <Note>給与に含む定期取引 · {data.suppressed.join("、")}</Note>
       ) : null}
       {data.contractOverlap.length > 0 ? (
-        <Note>業務委託の契約の予定を使用: {data.contractOverlap.join("、")}</Note>
+        <Note>契約の予定を使用 · {data.contractOverlap.join("、")}</Note>
       ) : null}
       <div className="[--plan-label-width:7rem] md:[--plan-label-width:16rem]">
         <WideTable
