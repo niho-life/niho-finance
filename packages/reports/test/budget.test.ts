@@ -23,7 +23,12 @@ describe("budget comparison", () => {
   });
 
   it("limits the month preset to the selected month", () => {
-    const period = { ...FY1_YEAR, preset: "month" as const, from: "2026-12-01", to: "2026-12-31" };
+    const period = {
+      ...FY1_YEAR,
+      preset: "month" as const,
+      from: "2026-12-01" as const,
+      to: "2026-12-31" as const,
+    };
     const report = buildBudgetComparison(BOOK, period, [
       { month: "2026-12", accountId: "acc:4040", segmentId: "seg:contract", amount: 310_000n },
       { month: "2027-01", accountId: "acc:4040", segmentId: "seg:contract", amount: 99_000n },
