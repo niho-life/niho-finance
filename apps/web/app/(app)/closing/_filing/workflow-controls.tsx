@@ -3,10 +3,52 @@
 import type { FilingReceiptKey } from "@niho-finance/reports";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
+import { Select } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { uploadDocument } from "@/lib/documents/upload-client";
 import { saveFilingWorkflowAction } from "./actions";
+
+export function FilingMethodForm({
+  yearId,
+  method,
+}: {
+  yearId: string;
+  method: "self" | "tax_accountant";
+}) {
+  const [pending, transition] = useTransition();
+  const router = useRouter();
+  const toast = useToast();
+
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const next = new FormData(event.currentTarget).get("method");
+        if (next === method) return;
+        transition(async () => {
+          const result = await saveFilingWorkflowAction(yearId, { kind: "method", method: next });
+          if (result.ok) {
+            router.refresh();
+            toast("申告の担当を保存しました");
+          } else toast(result.error, { tone: "error" });
+        });
+      }}
+    >
+      <label className="grid gap-1 text-sm font-bold">
+        申告の担当
+        <Select name="method" defaultValue={method} disabled={pending}>
+          <option value="self">自社で申告</option>
+          <option value="tax_accountant">税理士に依頼</option>
+        </Select>
+      </label>
+      <Button type="submit" size="sm" disabled={pending}>
+        {pending ? "保存中…" : "担当を保存"}
+      </Button>
+    </form>
+  );
+}
 
 export function FilingStatusButton({
   yearId,

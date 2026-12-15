@@ -29,13 +29,16 @@ const preparationNames = FILING_PREPARATION.map((item) => item.key);
 const receiptNames = FILING_RECEIPTS.map((item) => item.key);
 const recordSchema = z.object({ at: z.iso.datetime(), by: z.string(), revision: z.string() });
 const receiptSchema = recordSchema.extend({ documentId: z.string().min(1).max(64) });
+const filingMethod = z.enum(["self", "tax_accountant"]);
 const stateSchema = z.object({
+  method: filingMethod.default("self"),
   steps: z.partialRecord(z.enum(stepNames), recordSchema).default({}),
   receipts: z.partialRecord(z.enum(receiptNames), receiptSchema).default({}),
   paid: recordSchema.optional(),
 });
 type FilingProgress = z.infer<typeof stateSchema>;
 const changeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("method"), method: filingMethod }),
   z.object({ kind: z.literal("preparation"), key: z.enum(preparationNames), checked: z.boolean() }),
   z.object({ kind: z.literal("task"), key: z.enum(stepNames), checked: z.boolean() }),
   z.object({
@@ -198,6 +201,10 @@ export async function saveFilingWorkflow(
         throw new SettingsError("電子申告の準備を済ませてください");
     }
     switch (change.kind) {
+      case "method":
+        if (progress.method === change.method) return;
+        next.method = change.method;
+        break;
       case "task": {
         const group = FILING_TASK_GROUPS.find((section) =>
           section.tasks.some((task) => task.key === change.key),

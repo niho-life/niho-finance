@@ -98,6 +98,22 @@ describe.skipIf(!hasTestDatabase)("申告の済みと受信通知", () => {
               where: { entityId: year.id, action: "filing.receipt.update", actor: options.actor },
             }),
           ).toBe(3);
+          expect((await loadFilingWorkflow(tx, year.id))?.progress.method).toBe("self");
+          await saveFilingWorkflow(
+            tx,
+            year.id,
+            { kind: "method", method: "tax_accountant" },
+            options,
+          );
+          expect((await loadFilingWorkflow(tx, year.id))?.progress).toMatchObject({
+            method: "tax_accountant",
+            paid: { by: options.actor },
+          });
+          expect(
+            await tx.auditLog.count({
+              where: { entityId: year.id, action: "filing.method.update", actor: options.actor },
+            }),
+          ).toBe(1);
           throw rollback;
         },
         { timeout: 30_000 },

@@ -108,6 +108,8 @@ export function ReportEditor({
   );
   const [dirty, setDirty] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [confirmLineClose, setConfirmLineClose] = useState(false);
+  const [lineChanged, setLineChanged] = useState(false);
   const uploaded = useRef(new WeakMap<File, string>());
   const lastKind = useRef(firstKind?.id);
   const [lineError, setLineError] = useState<string | null>(null);
@@ -173,6 +175,7 @@ export function ReportEditor({
 
   function update(patch: Partial<EditorLine>) {
     setDirty(true);
+    setLineChanged(true);
     setLine((current) => current && { ...current, ...patch });
   }
 
@@ -192,6 +195,7 @@ export function ReportEditor({
     setDirty(true);
     setLines(withLine(line));
     setLine(null);
+    setLineChanged(false);
     setLineError(null);
   }
 
@@ -318,7 +322,11 @@ export function ReportEditor({
       <form id={prefix} onSubmit={save} className="space-y-3">
         {claimants?.length ? (
           <FormField label="立替えた人" htmlFor={`${prefix}-claimant`}>
-            <Select id={`${prefix}-claimant`} name="claimantId" defaultValue={claimantId}>
+            <Select
+              id={`${prefix}-claimant`}
+              name="claimantId"
+              defaultValue={claimantId}
+            >
               {claimants.map(({ id, name }) => (
                 <option key={id} value={id}>
                   {name}
@@ -520,9 +528,25 @@ export function ReportEditor({
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setLine(null)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => (lineChanged ? setConfirmLineClose(true) : setLine(null))}
+            >
               入力を閉じる
             </Button>
+            <ConfirmDialog
+              open={confirmLineClose}
+              title="明細の入力を破棄しますか"
+              confirmLabel="入力を破棄する"
+              variant="danger"
+              onCancel={() => setConfirmLineClose(false)}
+              onConfirm={() => {
+                setConfirmLineClose(false);
+                setLineChanged(false);
+                setLine(null);
+              }}
+            />
             <Button size="sm" type="submit" disabled={!kind?.available}>
               明細に入れる
             </Button>
