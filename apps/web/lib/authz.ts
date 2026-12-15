@@ -174,6 +174,7 @@ const VIEWER_PATHS = ["/reports", "/settings/export", "/forbidden"] as const;
 /** True for `/books?tab=reports`, legacy `/reports`, exports, the refusal page and their pages. */
 export function viewerMayOpen(pathname: string, searchParams?: URLSearchParams): boolean {
   if (pathname === "/books") return searchParams?.get("tab") === "reports";
+  if (pathname === "/closing/assets" || pathname === "/closing/assets/export") return true;
   return VIEWER_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 

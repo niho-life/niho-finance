@@ -1,16 +1,21 @@
 import {
   FIXED_ASSET_STATUS_LABELS,
   listFixedAssets,
+  loadFixedAssetSchedules,
+  loadScheduleYears,
   type FixedAssetListRow,
 } from "@niho-finance/db";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ButtonLink } from "@/components/ui/button";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
+import { authorize, currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatAmountDisplay, formatDate, formatYenDisplay } from "@/lib/format";
+import { AnnualSchedule } from "./_components/annual-schedule";
 import { methodLabel } from "./_components/asset-kit";
 
 export const metadata: Metadata = { title: "固定資産台帳" };
@@ -25,18 +30,22 @@ function methodText(row: FixedAssetListRow): string {
   return row.usefulLifeYears !== null ? `${label}（${row.usefulLifeYears} 年）` : label;
 }
 
-function AssetRow({ row }: { row: FixedAssetListRow }) {
+function AssetRow({ row, viewer }: { row: FixedAssetListRow; viewer: boolean }) {
   const voided = row.status === "voided";
   const status = FIXED_ASSET_STATUS_LABELS[row.status];
   return (
     <TableRow {...COLUMNS} muted={voided} className="relative hover:bg-black/[0.02]">
       <Td>
-        <Link
-          href={`/closing/assets/${row.id}`}
-          className="font-semibold break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
-        >
-          {row.name}
-        </Link>
+        {viewer ? (
+          row.name
+        ) : (
+          <Link
+            href={`/closing/assets/${row.id}`}
+            className="font-semibold break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
+          >
+            {row.name}
+          </Link>
+        )}
       </Td>
       <Td sm="hide" className="truncate text-[13px]">
         {row.accountName}
@@ -66,10 +75,19 @@ function AssetRow({ row }: { row: FixedAssetListRow }) {
 
 /** 固定資産台帳 (16 §5): newest acquisition first; voided registrations folded. */
 export default async function FixedAssetsPage({ searchParams }: PageProps<"/closing/assets">) {
+  await authorize("viewer", { registerFirstOwner: false });
+  const user = await currentUser();
+  const viewer = user.state !== "unregistered" && user.role === "viewer";
   const query = await searchParams;
+  const schedule = query.view === "schedule";
+  const prisma = await db();
   const showVoided = query.voided === "1";
-  const list = await listFixedAssets(await db(), { includeVoided: showVoided });
-  const register = (
+  const [list, years, assets] = await Promise.all([
+    listFixedAssets(prisma, { includeVoided: showVoided }),
+    schedule ? [] : loadScheduleYears(prisma),
+    schedule ? loadFixedAssetSchedules(prisma) : [],
+  ]);
+  const register = viewer ? null : (
     <ButtonLink href="/closing/assets/new" variant="primary" size="sm">
       固定資産を登録
     </ButtonLink>
@@ -86,11 +104,12 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
 
   return (
     <>
+      {viewer ? null : <SectionTabs section="closing" current="assets" />}
       <PageHeader
         title="固定資産台帳"
-        back={{ href: "/closing", label: "決算" }}
+        back={viewer ? undefined : { href: "/closing?tab=year-end", label: "決算" }}
         actions={
-          list.rows.length > 0 || list.voidedCount > 0 ? (
+          !viewer && (list.rows.length > 0 || list.voidedCount > 0) ? (
             <>
               {returnLink}
               {register}
@@ -98,7 +117,52 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
           ) : undefined
         }
       />
-      {list.rows.length === 0 && list.voidedCount === 0 ? (
+      <nav aria-label="固定資産台帳の表示" className="mb-3 flex gap-2">
+        <Link
+          className="control px-3 aria-[current=page]:font-bold"
+          href="/closing/assets"
+          aria-current={!schedule ? "page" : undefined}
+        >
+          台帳
+        </Link>
+        <Link
+          className="control px-3 aria-[current=page]:font-bold"
+          href="/closing/assets?view=schedule"
+          aria-current={schedule ? "page" : undefined}
+        >
+          年度別の償却予定
+        </Link>
+      </nav>
+      {schedule || years.length ? (
+        <form action="/closing/assets/export" className="mb-4 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="view" value={schedule ? "schedule" : "ledger"} />
+          {schedule ? null : (
+            <label className="flex flex-col gap-1 text-[13px] font-bold">
+              書き出す会計期間
+              <select
+                name="year"
+                defaultValue={list.fiscalYear?.no ?? years.at(-1)?.no}
+                className="control"
+              >
+                {years.slice().reverse().map((year) => (
+                  <option key={year.id} value={year.no}>
+                    第 {year.no} 期
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <Button type="submit" name="format" value="csv" size="sm" variant="secondary">
+            CSV を書き出す
+          </Button>
+          <Button type="submit" name="format" value="pdf" size="sm" variant="secondary">
+            PDF を書き出す
+          </Button>
+        </form>
+      ) : null}
+      {schedule ? (
+        <AnnualSchedule assets={assets} viewer={viewer} />
+      ) : list.rows.length === 0 && list.voidedCount === 0 ? (
         <EmptyState
           title="固定資産がありません"
           description="10 万円以上の備品やソフトウェアを買ったら登録します"
@@ -126,7 +190,7 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
                 <Th sm="hide">状態</Th>
               </TableHead>
               {list.rows.map((row) => (
-                <AssetRow key={row.id} row={row} />
+                <AssetRow key={row.id} row={row} viewer={viewer} />
               ))}
             </Table>
           )}
