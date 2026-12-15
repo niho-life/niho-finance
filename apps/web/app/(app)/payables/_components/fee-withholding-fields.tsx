@@ -58,9 +58,11 @@ export function FeeWithholdingFields({
         htmlFor={`${id}-kind`}
         info={
           <InfoButton label="報酬の種類">
-            {kind === "judicial_scrivener"
-              ? "1 回 1 万円を控除した対象額に 10.21% を掛けます。"
-              : "1 回 100 万円までは 10.21%、超える部分は 20.42% です。"}
+            {kind
+              ? kind === "judicial_scrivener"
+                ? "1 回 1 万円を控除した対象額に 10.21% を掛けます。"
+                : "1 回 100 万円までは 10.21%、超える部分は 20.42% です。"
+              : "源泉徴収する報酬は、種類に応じて納付額と期限を計算します。"}
           </InfoButton>
         }
       >
