@@ -21,7 +21,9 @@ const INITIAL_SETTINGS: PayrollSettingsValues = {
 
 export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues> {
   const row = await db.payrollSettings.findUnique({ where: { id: 1 } });
-  return row ? { proration: row.proration, weekdays: row.weekdays, retiredPaperOnly: row.retiredPaperOnly } : INITIAL_SETTINGS;
+  return row
+    ? { proration: row.proration, weekdays: row.weekdays, retiredPaperOnly: row.retiredPaperOnly }
+    : INITIAL_SETTINGS;
 }
 
 export async function listPayrollAllowances(db: Db, includeInactive = false) {
