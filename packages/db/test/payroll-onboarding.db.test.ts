@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  createEmployee,
   employeeFilingSource,
   getOwnOnboarding,
   getYearEndDeclaration,
   importOnboardingRequest,
   loadOnboardingAttachment,
+  loadPayrollDraft,
   requestEmployeeOnboarding,
   returnOnboardingRequest,
   revealEmployeePersonalData,
@@ -37,9 +39,25 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
     };
     let employeeId: string | undefined;
     try {
+      const existing = await createEmployee(
+        db,
+        {
+          ...payroll,
+          name: "架空 入社",
+          kind: "employee",
+          birthDate: "1991-05-05",
+          hiredOn: "2026-12-15",
+          leftOn: "2027-02-01",
+          commuteAllowance: "0",
+          taxColumn: "kou",
+          residentTax: "400",
+        },
+        owner,
+      );
       const { id } = await requestEmployeeOnboarding(
         db,
         {
+          employeeId: existing.employee.id,
           name: "架空 入社",
           email: staff.actor,
           hiredOn: "2026-12-15",
@@ -48,7 +66,7 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
         owner,
       );
       const user = await db.user.findUniqueOrThrow({ where: { email: staff.actor } });
-      expect(user.employeeId).toBeNull();
+      expect(user.employeeId).toBe(existing.employee.id);
       expect(await getOwnOnboarding(db, "another-user")).toBeNull();
       await expect(
         saveOnboardingStep(
@@ -90,7 +108,7 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
           previousTax: "10000",
           previousCertified: true,
           residentTransfer: "continue",
-          residentStart: "2026-12",
+          residentStart: "2027-01",
           residentAmount: "1600",
         },
         { electronicPayslipConsent: true },
@@ -158,6 +176,16 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
       expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).employeeId).toBe(
         employeeId,
       );
+      expect(employeeId).toBe(existing.employee.id);
+      expect((await db.employee.findUniqueOrThrow({ where: { id: employeeId } })).leftOn).toEqual(
+        new Date("2027-02-01"),
+      );
+      const draftTax = async (month: string) =>
+        (await loadPayrollDraft(db, month)).input.items.find(
+          (item) => item.employeeId === employeeId,
+        )?.residentTax;
+      expect(await draftTax("2026-12")).toBe(400n);
+      expect(await draftTax("2027-01")).toBe(1600n);
       const profile = await db.employeeProfile.findUniqueOrThrow({ where: { employeeId } });
       expect(profile.bankMasked).toBe("架空銀行 架空支店 普通 ••••4567");
       expect(profile.bankEncrypted).not.toContain("1234567");
