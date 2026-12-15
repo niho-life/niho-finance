@@ -282,7 +282,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
               >
                 取引先ごとの残高を見る
               </Link>
-              <ButtonLink href="/record?type=income" size="sm" variant="ghost">
+              <ButtonLink href="/record?type=income&from=sales" size="sm" variant="ghost">
                 売掛を記録
               </ButtonLink>
             </div>

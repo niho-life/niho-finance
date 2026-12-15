@@ -1,9 +1,11 @@
+import { actionHref, actionReturn, withActionReturn } from "@/lib/action-center-view";
 import { loadPayableCandidates, todayInJapan } from "@niho-finance/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
@@ -25,7 +27,13 @@ const COLUMNS = {
  * settled.
  */
 export default async function ApplyPaymentPage({ searchParams }: PageProps<"/payables/apply">) {
-  const { statement } = await searchParams;
+  const query = await searchParams;
+  const { statement } = query;
+  const origin = actionReturn(query.actionReturn);
+  const back = origin?.back ?? {
+    href: actionHref({ category: "record", source: "statement" }),
+    label: "要対応",
+  };
   const lineId = typeof statement === "string" && statement.length <= 64 ? statement : null;
   if (!lineId) notFound();
   const result = await loadPayableCandidates(await db(), lineId, { today: todayInJapan() });
@@ -41,7 +49,7 @@ export default async function ApplyPaymentPage({ searchParams }: PageProps<"/pay
 
   return (
     <>
-      <PageHeader title="明細を支払に充てる" back={{ href: "/statements", label: "明細" }} />
+      <PageHeader title="明細を支払に充てる" back={back} />
       <section
         aria-label="充てる明細"
         className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-border pb-4"
@@ -64,8 +72,8 @@ export default async function ApplyPaymentPage({ searchParams }: PageProps<"/pay
       {problem ? (
         <p className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[14px] text-warn">
           {problem}
-          <Link href="/statements" className="ml-2 font-bold underline underline-offset-4">
-            明細へ戻る
+          <Link href={back.href} className="ml-2 font-bold underline underline-offset-4">
+            要対応へ戻る
           </Link>
         </p>
       ) : payables.length === 0 ? (
@@ -79,10 +87,12 @@ export default async function ApplyPaymentPage({ searchParams }: PageProps<"/pay
         />
       ) : (
         <>
-          <p className="mb-2 text-[13px] text-muted">
-            明細の取引先の支払を先に、残りが出金額に近い順に出します。残りを超えた分は 1,100
-            円まで振込手数料（支払手数料）にし、足りない分は一部支払として残ります
-          </p>
+          <div className="mb-2 flex items-center gap-1 text-sm font-semibold">
+            支払の候補
+            <InfoButton label="支払の候補">
+              同じ取引先の支払を先に表示します。超過分は1,100円まで手数料とし、不足分は未払いとして残します。
+            </InfoButton>
+          </div>
           <Table label="充てられる支払" minWidth={820}>
             <TableHead {...COLUMNS}>
               <Th>支払期日</Th>
@@ -96,7 +106,7 @@ export default async function ApplyPaymentPage({ searchParams }: PageProps<"/pay
               <TableRow key={payable.documentId} {...COLUMNS}>
                 <Td sm="hide" className="num text-[13px]">
                   <Link
-                    href={`/payables/${payable.documentId}`}
+                    href={withActionReturn(`/payables/${payable.documentId}`, origin?.back.href)}
                     className="underline underline-offset-4"
                   >
                     {payable.dueDate ? formatDate(payable.dueDate) : "期日なし"}
@@ -126,6 +136,7 @@ export default async function ApplyPaymentPage({ searchParams }: PageProps<"/pay
                 <span role="cell" className="flex justify-end" data-sm="full">
                   <ApplyPaymentButton
                     line={clientLine}
+                    completedHref={origin?.completed ?? back.href}
                     payable={{
                       documentId: payable.documentId,
                       partnerName: payable.partnerName,

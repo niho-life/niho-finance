@@ -127,12 +127,9 @@ export function CommentPanel({
         コメント {count}
       </Button>
     ) : (
-      <details className="text-sm">
-        <summary className="cursor-pointer py-1 text-muted">操作</summary>
-        <Button variant="ghost" size="sm" onClick={() => begin({})}>
-          コメントを書く
-        </Button>
-      </details>
+      <Button variant="ghost" size="sm" onClick={() => begin({})}>
+        コメント
+      </Button>
     );
   }
 

@@ -1,3 +1,4 @@
+import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   getPayableDetail,
   loadPayableFormOptions,
@@ -287,6 +288,7 @@ export default async function PayableDetailPage({
 }: PageProps<"/payables/[id]">) {
   const { id } = await params;
   const query = await searchParams;
+  const origin = actionReturn(query.actionReturn);
   const prisma = await db();
   const today = todayInJapan();
   const detail = await getPayableDetail(prisma, id, { today });
@@ -348,10 +350,12 @@ export default async function PayableDetailPage({
       <PageHeader
         title={<span className="wrap-anywhere">{name}</span>}
         meta={meta}
-        back={{ href: payablesListHref(query.list), label: "経費・支払" }}
+        back={origin?.back ?? { href: payablesListHref(query.list), label: "経費・支払" }}
         actions={
           <>
-            {payModel ? <PayPayableButton model={payModel} /> : null}
+            {payModel ? (
+              <PayPayableButton model={payModel} completedHref={origin?.completed} />
+            ) : null}
             {actions.update ? (
               <ChangeScheduleButton
                 documentId={id}
@@ -370,7 +374,11 @@ export default async function PayableDetailPage({
               />
             ) : null}
             {actions.reregister ? (
-              <ButtonLink href={`/payables/new?document=${id}`} size="sm" variant="primary">
+              <ButtonLink
+                href={withActionReturn(`/payables/new?document=${id}`, origin?.back.href)}
+                size="sm"
+                variant="primary"
+              >
                 登録し直す
               </ButtonLink>
             ) : null}

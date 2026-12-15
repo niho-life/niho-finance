@@ -1,3 +1,4 @@
+import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   loadPayableFormOptions,
   todayInJapan,
@@ -10,6 +11,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
@@ -23,7 +25,13 @@ function param(value: string | string[] | undefined): string | null {
 }
 
 /** The chosen document (25 §7.1): its file, the search items and 「証憑を開く」. */
-function ChosenDocument({ document }: { document: PayableFormDocument }) {
+function ChosenDocument({
+  document,
+  backHref,
+}: {
+  document: PayableFormDocument;
+  backHref?: string;
+}) {
   return (
     <section
       aria-label="選んだ証憑"
@@ -64,7 +72,10 @@ function ChosenDocument({ document }: { document: PayableFormDocument }) {
           >
             証憑を開く
           </a>
-          <Link href="/payables/new" className="text-muted underline underline-offset-4">
+          <Link
+            href={withActionReturn("/payables/new", backHref)}
+            className="text-muted underline underline-offset-4"
+          >
             別の証憑を選ぶ
           </Link>
         </div>
@@ -74,7 +85,7 @@ function ChosenDocument({ document }: { document: PayableFormDocument }) {
 }
 
 /** 候補 (25 §7.1): 要対応の証憑か受領した請求書で、支払の登録がないもの, newest first. */
-function Candidates({ options }: { options: PayableFormOptions }) {
+function Candidates({ options, backHref }: { options: PayableFormOptions; backHref?: string }) {
   if (options.candidates.length === 0) {
     return (
       <EmptyState
@@ -90,17 +101,16 @@ function Candidates({ options }: { options: PayableFormOptions }) {
   return (
     <section aria-labelledby="payable-candidates">
       <h2 id="payable-candidates" className="mb-1 text-[15px] font-extrabold">
-        受領した請求書を選ぶ
+        受領した請求書を選ぶ{" "}
+        <InfoButton label="受領した請求書の候補">
+          未登録の証憑を新しい順に表示します。候補がなければ証憑を預けてください。
+        </InfoButton>
       </h2>
-      <p className="mb-3 text-[13px] text-muted">
-        要対応の証憑と受領した請求書のうち、まだ登録していないものを新しい順に出します。ないときは
-        証憑 に保存してから選びます
-      </p>
       <ul className="overflow-hidden rounded-card border border-border bg-surface">
         {options.candidates.map((candidate) => (
           <li key={candidate.id} className="border-b border-border last:border-b-0">
             <Link
-              href={`/payables/new?document=${candidate.id}`}
+              href={withActionReturn(`/payables/new?document=${candidate.id}`, backHref)}
               className="flex min-h-12 flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3.5 py-2.5 hover:bg-black/[0.02]"
             >
               <span className="min-w-0 flex-1 font-bold break-words">
@@ -130,6 +140,7 @@ function Candidates({ options }: { options: PayableFormOptions }) {
  */
 export default async function NewPayablePage({ searchParams }: PageProps<"/payables/new">) {
   const query = await searchParams;
+  const origin = actionReturn(query.actionReturn);
   const documentId = param(query.document);
   const prisma = await db();
   const options = await loadPayableFormOptions(prisma, { documentId });
@@ -138,15 +149,18 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
 
   let body;
   if (!document) {
-    body = <Candidates options={options} />;
+    body = <Candidates options={options} backHref={origin?.back.href} />;
   } else if (document.problem || !values) {
     body = (
       <>
-        <ChosenDocument document={document} />
+        <ChosenDocument document={document} backHref={origin?.back.href} />
         <p className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-warn-soft px-3.5 py-2.5 text-[14px] text-warn">
           {document.problem}
           {document.registered ? (
-            <ButtonLink href={`/payables/${document.id}`} size="sm">
+            <ButtonLink
+              href={withActionReturn(`/payables/${document.id}`, origin?.back.href)}
+              size="sm"
+            >
               支払を開く
             </ButtonLink>
           ) : null}
@@ -178,8 +192,8 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
     };
     body = (
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <ChosenDocument document={document} />
-        <PayableForm key={document.id} model={model} />
+        <ChosenDocument document={document} backHref={origin?.back.href} />
+        <PayableForm key={document.id} model={model} completedHref={origin?.completed} />
       </div>
     );
   }
@@ -188,7 +202,7 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
     <>
       <PageHeader
         title="支払予定を登録"
-        back={{ href: "/expenses?queue=due", label: "経費・支払" }}
+        back={origin?.back ?? { href: "/expenses?queue=due", label: "経費・支払" }}
       />
       {body}
     </>

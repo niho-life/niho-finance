@@ -102,3 +102,31 @@ export function filterActionItems(items: readonly ActionItem[], query: ActionQue
             ].some((value) => value && searchText(value).includes(search)))),
   );
 }
+
+/** A return to the filtered action list, including the current row and its neighbor. */
+export function actionReturn(value: string | string[] | undefined) {
+  if (typeof value !== "string" || !/^\/actions(?:\?|$)/u.test(value)) return null;
+  const query = actionQuery(
+    Object.fromEntries(new URLSearchParams(value.slice("/actions?".length))),
+  );
+  return {
+    back: { href: actionHref(query), label: "要対応" },
+    completed: actionHref({ ...query, item: query.next, next: "" }),
+  };
+}
+
+/** Carry a canonical action URL in application links, including ones with an existing fragment. */
+export function withActionReturn(href: string, backHref: string | undefined) {
+  if (!backHref) return href;
+  const [path, fragment] = href.split("#", 2);
+  return `${path}${path?.includes("?") ? "&" : "?"}${new URLSearchParams({ actionReturn: backHref })}${fragment === undefined ? "" : "#" + fragment}`;
+}
+
+export function actionWorkHref(href: string, query: ActionQuery) {
+  // Only destinations that understand the return context receive it.
+  return /^\/(?:record|entries\/new|(?:expenses\/)?payables\/(?!manual\/|contracts\/|transfers\/)[\w-]+|(?:sales\/)?invoices\/(?!recurring\/|apply\b)[\w-]+(?:\/edit)?|(?:documents|books\/evidence|sales\/receipts)\/[\w-]+)(?=[?#]|$)/u.test(
+    href,
+  )
+    ? withActionReturn(href, actionHref(query))
+    : href;
+}
