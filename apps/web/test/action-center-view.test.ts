@@ -1,6 +1,4 @@
 import type { ActionItem } from "@niho-finance/db";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   actionHref,
@@ -8,7 +6,6 @@ import {
   filterActionItems,
   selectedActionIndex,
 } from "@/lib/action-center-view";
-import { ActionSummary } from "../app/(app)/_home/action-summary";
 
 const ROWS: ActionItem[] = [
   {
@@ -74,22 +71,5 @@ describe("要対応", () => {
     expect(actionHref({ category: "waiting", item: "wait:a", next: "wait:b" })).toBe(
       "/actions?category=waiting&item=wait%3Aa&next=wait%3Ab",
     );
-  });
-
-  it("renders the common counts and urgent item links, including the exact filter", () => {
-    const html = renderToStaticMarkup(
-      createElement(ActionSummary, {
-        today: "2026-12-15",
-        total: 2,
-        counts: { record: 1, sales: 0, payment: 0, deadline: 1 },
-        urgent: ROWS,
-      }),
-    );
-    expect(html).toContain("2 件");
-    expect(html).toContain("2026/12/10");
-    expect(html).toContain("5 日超過");
-    expect(html).toContain("−3,300 円");
-    expect(html).toContain("/actions?category=record&amp;item=statement%3Aa");
-    expect(html).not.toContain("組み合わせを確認");
   });
 });

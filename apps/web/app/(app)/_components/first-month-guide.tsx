@@ -1,6 +1,5 @@
 import { loadFirstMonthGuide, todayInJapan, type FirstMonthGuide as Guide } from "@niho-finance/db";
 import { db } from "@/lib/data";
-import { formatDate } from "@/lib/format";
 import { FirstMonthGuideCard, type GuideView } from "./first-month-guide-client";
 import { shouldRenderFirstMonthGuide } from "./first-month-guide-visibility";
 
@@ -14,20 +13,10 @@ function toGuideView(guide: Guide): GuideView {
     steps: guide.steps.map((step) => ({
       key: step.key,
       title: step.title,
-      description: step.description,
       href: step.href,
       cta: step.cta,
       done: step.done,
       doneBy: step.doneBy,
-      deadlines: step.deadlines.map((deadline) => ({
-        id: deadline.id,
-        title: deadline.title,
-        dateText: formatDate(deadline.dueDate),
-        statusText: deadline.statusText,
-        status: deadline.status,
-      })),
-      moreDeadlines: step.moreDeadlines,
-      noDeadlinesYet: step.noDeadlinesYet,
     })),
   };
 }

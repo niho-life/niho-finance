@@ -48,7 +48,6 @@ export default async function BonusRunsPage() {
           {activeCount === 0 ? (
             <EmptyState
               title="従業員がいません"
-              description="賞与を計算するには、まず役員・従業員を登録します。"
               action={
                 <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
                   従業員を追加

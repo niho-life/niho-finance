@@ -95,7 +95,6 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
                 ? `${documentName(source)} は発行していないため、変換できません`
                 : `${INVOICE_DOC_TYPE_LABELS[source.docType]}からは変換できません`
             }
-            description="見積書から納品書・請求書を、納品書から請求書を、発行した書類から作れます"
             action={
               <ButtonLink href={back.href} size="sm">
                 元の書類へ戻る

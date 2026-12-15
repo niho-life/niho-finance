@@ -81,33 +81,23 @@ export async function MonthlyReview({ params }: { params: Params }) {
   return (
     <>
       <SectionTabs section="closing" current="review" />
-      <PageHeader
-        title={CLOSING_TABS[0].label}
-        meta={formatMonth(from)}
-        actions={
-          <>
-            <ButtonLink href="/closing/assets" size="sm">
-              固定資産台帳を開く
-            </ButtonLink>
-            <form method="get" action="/closing" className="flex flex-wrap items-center gap-2">
-              <input type="hidden" name="tab" value="review" />
-              <label className="text-[13px] font-bold" htmlFor="review-month">
-                対象月
-              </label>
-              <input
-                id="review-month"
-                type="month"
-                name="month"
-                defaultValue={month}
-                className="control min-h-9 w-auto"
-              />
-              <Button type="submit" size="sm">
-                表示
-              </Button>
-            </form>
-          </>
-        }
-      />
+      <PageHeader title={CLOSING_TABS[0].label} meta={formatMonth(from)} />
+      <form method="get" action="/closing" className="mb-4 flex flex-wrap items-center gap-2">
+        <input type="hidden" name="tab" value="review" />
+        <label className="text-[13px] font-bold" htmlFor="review-month">
+          対象月
+        </label>
+        <input
+          id="review-month"
+          type="month"
+          name="month"
+          defaultValue={month}
+          className="control min-h-9 w-auto"
+        />
+        <Button type="submit" size="sm">
+          表示
+        </Button>
+      </form>
       <section aria-labelledby="review-checks" className="border-t border-border">
         <h2 id="review-checks" className="py-4 text-[16px] font-extrabold">
           締める前の確認
@@ -253,11 +243,27 @@ export async function MonthlyReview({ params }: { params: Params }) {
           </Link>
         </section>
       ) : null}
-      <div className="mt-6 border-t border-border pt-4">
-        <ButtonLink href="/settings/fiscal-years" size="sm">
-          会計期間を開く
-        </ButtonLink>
-      </div>
+      <ul
+        aria-label="関連する台帳と設定"
+        className="mt-6 divide-y divide-border border-y border-border"
+      >
+        <li>
+          <Link
+            className="block py-3 font-semibold underline-offset-4 hover:underline"
+            href="/closing/assets"
+          >
+            固定資産台帳
+          </Link>
+        </li>
+        <li>
+          <Link
+            className="block py-3 font-semibold underline-offset-4 hover:underline"
+            href="/settings/fiscal-years"
+          >
+            会計期間
+          </Link>
+        </li>
+      </ul>
     </>
   );
 }

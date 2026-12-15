@@ -299,10 +299,7 @@ export default async function LedgerPage({ searchParams }: PageProps<"/reports/l
             </Note>
           ) : null}
           {report.empty ? (
-            <EmptyState
-              title="この期間にこの科目の仕訳はありません"
-              description="期間か科目を変えて表示します。"
-            />
+            <EmptyState title="この期間にこの科目の仕訳はありません" />
           ) : (
             <LedgerTable report={report} />
           )}
