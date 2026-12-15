@@ -21,8 +21,8 @@ import { testPrisma } from "./support/prisma";
 import { createFiscalYear } from "./support/refs";
 
 const actor = "scheduler-test@example.com";
-const options = { actor, now: new Date("2070-05-01T00:05:00.000Z") };
-const timestamp = new Date("2070-05-01T00:30:00.000Z");
+const options = { actor, now: new Date("2280-05-01T00:05:00.000Z") };
+const timestamp = new Date("2280-05-01T00:30:00.000Z");
 
 describe.skipIf(!hasTestDatabase)("document mail schedules", () => {
   let db: PrismaClient;
@@ -30,7 +30,7 @@ describe.skipIf(!hasTestDatabase)("document mail schedules", () => {
 
   beforeAll(async () => {
     db = testPrisma();
-    await createFiscalYear(db, { no: 70, startDate: "2070-04-01", endDate: "2071-03-31" });
+    await createFiscalYear(db, { no: 280, startDate: "2280-04-01", endDate: "2281-03-31" });
     partnerId = (await db.partner.findFirstOrThrow({ where: { kind: "customer" } })).id;
   });
 
@@ -44,8 +44,8 @@ describe.skipIf(!hasTestDatabase)("document mail schedules", () => {
       {
         docType: "quote",
         partnerId,
-        issueDate: "2070-04-20",
-        dueDate: "2070-05-31",
+        issueDate: "2280-04-20",
+        dueDate: "2280-05-31",
         pricesIncludeTax: false,
         title: "架空の見積り",
         lines: [
@@ -138,7 +138,7 @@ describe.skipIf(!hasTestDatabase)("document mail schedules", () => {
     await scheduleDocumentMail(db, [schedule(second.id)], options);
     const claimed = await claimScheduledDocumentMail(db, timestamp);
     expect(claimed).toMatchObject({ invoiceId: second.id, status: "processing" });
-    await closeStalledDocumentMail(db, new Date("2070-05-01T01:00:00.000Z"), options);
+    await closeStalledDocumentMail(db, new Date("2280-05-01T01:00:00.000Z"), options);
     expect(
       await db.documentMailSchedule.findUniqueOrThrow({ where: { id: claimed!.id } }),
     ).toMatchObject({ status: "failed" });
