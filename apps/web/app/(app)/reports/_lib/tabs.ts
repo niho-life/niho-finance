@@ -7,7 +7,6 @@ import type { PdfOrientation } from "@/lib/pdf/document";
 export const REPORT_TABS = [
   "balance-sheet",
   "income-statement",
-  "monthly",
   "segments",
   "breakdown",
   "cash",
@@ -16,7 +15,7 @@ export const REPORT_TABS = [
   "ledger",
 ] as const;
 export type StatementTab = "balance-sheet" | "income-statement";
-export type ReportTab = (typeof REPORT_TABS)[number] | "trial-balance";
+export type ReportTab = (typeof REPORT_TABS)[number] | "trial-balance" | "monthly";
 
 export const REPORT_TAB_LABELS: Readonly<Record<ReportTab, string>> = {
   "trial-balance": "試算表",
@@ -61,6 +60,7 @@ export const SEGMENT_TABS: ReadonlySet<ReportTab> = new Set([
 export function isReportTab(value: unknown): value is ReportTab {
   return (
     value === "trial-balance" ||
+    value === "monthly" ||
     (typeof value === "string" && (REPORT_TABS as readonly string[]).includes(value))
   );
 }

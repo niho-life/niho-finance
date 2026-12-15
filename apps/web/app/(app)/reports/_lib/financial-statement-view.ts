@@ -1,5 +1,6 @@
 import {
   buildTrialBalanceComparison,
+  mergeStatementRows,
   partnerFilterLabel,
   percentageText,
   slashDate,
@@ -44,29 +45,6 @@ export interface FinancialStatementView {
   empty: boolean;
 }
 
-/** Keep each comparative-only account in its own section, beside the shared rows. */
-function mergeLines(
-  current: readonly TrialBalanceLine[],
-  previous: readonly TrialBalanceLine[],
-): TrialBalanceLine[] {
-  const currentKeys = new Set(current.map((line) => line.key));
-  const before = new Map<string | null, TrialBalanceLine[]>();
-  let anchor: string | null = null;
-  for (const line of previous) {
-    if (currentKeys.has(line.key)) {
-      anchor = line.key;
-      continue;
-    }
-    const run = before.get(anchor) ?? [];
-    run.push(line);
-    before.set(anchor, run);
-  }
-  return [
-    ...(before.get(null) ?? []),
-    ...current.flatMap((line) => [line, ...(before.get(line.key) ?? [])]),
-  ];
-}
-
 export function buildFinancialStatementView(
   tab: StatementTab,
   source: ReportSource,
@@ -107,7 +85,7 @@ export function buildFinancialStatementView(
   }
   if (!comparison) columns.push("構成比");
   const amount = (row: TrialBalanceLine | undefined) => (income ? row?.period : row?.balance) ?? 0n;
-  const rows = mergeLines(currentLines, previousLines).map((line) => {
+  const rows = mergeStatementRows(currentLines, previousLines).map((line) => {
     if (line.kind === "section") return { line, values: [] };
     const value = amount(currentRows.get(line.key));
     const values: StatementCell[] = [value / divisor];

@@ -27,6 +27,8 @@ import { FilterChips } from "./filter-chips";
 import { Note, SectionHeading, WarningBand } from "./notices";
 import { ReportFilters } from "./report-filters";
 import { ReportsFrame } from "./reports-frame";
+import { MonthlyStatement } from "./monthly-statement";
+import { StatementDisplaySelect } from "./statement-display-select";
 
 function FinancialStatementTable({
   view,
@@ -114,6 +116,8 @@ export async function FinancialStatementPage({
   const params = parseReportParams(searchParams, source);
   const period = resolvePeriodOrNull(source, params.query, today);
   if (!period) return <NoFiscalYear />;
+  if (params.statementDisplay === "monthly")
+    return <MonthlyStatement tab={tab} source={source} period={period} params={params} />;
 
   const income = tab === "income-statement";
   const selected = income ? period : { ...period, segmentId: null };
@@ -131,6 +135,7 @@ export async function FinancialStatementPage({
   };
   const controls = (
     <>
+      <StatementDisplaySelect monthly={false} />
       {compareAvailable ? (
         <AutoSubmitSelect
           name="compare"
