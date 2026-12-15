@@ -362,27 +362,37 @@ model FiscalYear {
   @@map("fiscal_year")
 }
 
+enum CashflowCategory {
+  operating
+  investing
+  financing
+  other
+
+  @@map("cashflow_category")
+}
+
 model Account {
-  id                     String       @id
+  id                     String            @id
   /// 4 digits; also the sort key
-  code                   String       @unique
+  code                   String            @unique
   name                   String
   kind                   AccountKind
   /// Statement presentation group (決算書の表示区分)
-  group                  AccountGroup @map("statement_group")
-  defaultTaxCategoryCode String?      @map("default_tax_category_code")
-  defaultSegmentId       String?      @map("default_segment_id")
+  group                  AccountGroup      @map("statement_group")
+  defaultTaxCategoryCode String?           @map("default_tax_category_code")
+  defaultSegmentId       String?           @map("default_segment_id")
   /// Counted in the cash report (cash, deposits, Stripe balance)
-  isCashLike             Boolean      @default(false) @map("is_cash_like")
+  isCashLike             Boolean           @default(false) @map("is_cash_like")
+  cashflowCategory       CashflowCategory? @map("cashflow_category")
   /// e-Tax financial statements CSV (HOT010) mapping (v2)
-  eTaxCode               String?      @map("e_tax_code")
-  eTaxHierarchy          Int?         @map("e_tax_hierarchy")
-  eTaxRowKind            String?      @map("e_tax_row_kind")
-  isActive               Boolean      @default(true) @map("is_active")
-  sortOrder              Int          @default(0) @map("sort_order")
+  eTaxCode               String?           @map("e_tax_code")
+  eTaxHierarchy          Int?              @map("e_tax_hierarchy")
+  eTaxRowKind            String?           @map("e_tax_row_kind")
+  isActive               Boolean           @default(true) @map("is_active")
+  sortOrder              Int               @default(0) @map("sort_order")
   note                   String?
-  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   defaultTaxCategory TaxCategory?       @relation(fields: [defaultTaxCategoryCode], references: [code])
   defaultSegment     Segment?           @relation(fields: [defaultSegmentId], references: [id])

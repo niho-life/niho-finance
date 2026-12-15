@@ -574,6 +574,7 @@ export interface AccountSettings {
   defaultTaxCategoryCode: string | null;
   defaultSegmentId: string | null;
   isCashLike: boolean;
+  cashflowCategory: Account["cashflowCategory"];
   isActive: boolean;
   note: string | null;
   subAccountCount: number;
@@ -600,6 +601,7 @@ function toAccountSettings(row: AccountRow): AccountSettings {
     defaultTaxCategoryCode: row.defaultTaxCategoryCode,
     defaultSegmentId: row.defaultSegmentId,
     isCashLike: row.isCashLike,
+    cashflowCategory: row.cashflowCategory,
     isActive: row.isActive,
     note: row.note,
     subAccountCount: row._count.subAccounts,
@@ -729,6 +731,7 @@ export async function updateAccount(
       patch.defaultTaxCategoryCode = data.defaultTaxCategoryCode;
     }
     if (data.isCashLike !== undefined) patch.isCashLike = data.isCashLike;
+    if (data.cashflowCategory !== undefined) patch.cashflowCategory = data.cashflowCategory || null;
     if (data.eTaxCode !== undefined) {
       const code = data.eTaxCode === null ? "" : normalizeEtaxCodeInput(data.eTaxCode);
       if (code !== "") {
