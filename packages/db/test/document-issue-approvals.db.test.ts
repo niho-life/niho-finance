@@ -1,0 +1,183 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  createDocumentIssueRequest,
+  createInvoiceDraft,
+  decideDocumentIssueRequest,
+  getDocumentApprovalTypes,
+  getDocumentIssueApproval,
+  issueInvoice,
+  issueSaleReceipt,
+  postSimpleEntry,
+  loadActionCenter,
+  newId,
+  saveDocumentIssueRequest,
+  setDocumentApprovalTypes,
+  submitDocumentIssueRequest,
+  type PrismaClient,
+} from "../src";
+import { hasTestDatabase } from "./support/database";
+import { testPrisma } from "./support/prisma";
+import { createFiscalYear, seededRefs } from "./support/refs";
+
+const applicant = { id: newId(), email: "document-applicant@example.com" };
+const manager = { id: newId(), email: "document-manager@example.com" };
+const stranger = { id: newId(), email: "document-stranger@example.com" };
+const actor = "document-accountant@example.com";
+
+describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
+  let db: PrismaClient;
+  let partnerId: string;
+
+  beforeAll(async () => {
+    db = testPrisma();
+    await createFiscalYear(db, {
+      no: 71,
+      startDate: "2071-04-01",
+      endDate: "2072-03-31",
+      lockedThrough: "2071-04-30",
+    });
+    await db.user.create({ data: { ...manager, name: "架空承認者", role: "employee" } });
+    await db.user.create({
+      data: { ...applicant, name: "架空申請者", role: "employee", managerId: manager.id },
+    });
+    await db.user.create({ data: { ...stranger, name: "架空の別利用者", role: "employee" } });
+    partnerId = (await db.partner.findFirstOrThrow({ where: { kind: "customer" } })).id;
+  });
+
+  afterAll(async () => {
+    if (db) {
+      await setDocumentApprovalTypes(db, [], actor);
+      await db.$disconnect();
+    }
+  });
+
+  const values = (issueDate = "2071-06-01") => ({
+    partnerId,
+    title: "架空の発行申請",
+    issueDate,
+    dueDate: "2071-06-30",
+    pricesIncludeTax: false,
+    note: "",
+    lines: [{ name: "架空の制作", quantity: "1", unitPrice: "10000", taxCategoryCode: "sales_10" }],
+  });
+
+  it("uses the standard issue path when unset and only issues a submitted document by its assigned approver", async () => {
+    expect(await getDocumentApprovalTypes(db)).toEqual([]);
+    await expect(
+      createDocumentIssueRequest(db, { type: "invoice", values: values() }, applicant),
+    ).rejects.toThrow("設定されていません");
+    const standard = await createInvoiceDraft(db, { ...values(), docType: "invoice" }, { actor });
+    await expect(issueInvoice(db, standard.id, { actor })).resolves.toMatchObject({
+      status: "issued",
+    });
+
+    await setDocumentApprovalTypes(db, ["invoice", "quote"], actor);
+    const request = await createDocumentIssueRequest(
+      db,
+      { type: "invoice", values: values() },
+      applicant,
+    );
+    expect(request.status).toBe("draft");
+    expect(await getDocumentIssueApproval(db, request.id, stranger.id)).toBeNull();
+    await submitDocumentIssueRequest(db, request.id, applicant);
+    await expect(issueInvoice(db, request.invoiceId!, { actor })).rejects.toThrow("承認");
+    await expect(saveDocumentIssueRequest(db, request.id, values(), applicant)).rejects.toThrow(
+      "本人の下書き",
+    );
+    await expect(
+      decideDocumentIssueRequest(db, request.id, { approve: true }, stranger),
+    ).rejects.toThrow("割り当て");
+    const action = await loadActionCenter(db, "2071-06-01", {
+      commentRole: "accountant",
+      expenseApprovalActorId: manager.id,
+    });
+    expect(action.items.some((item) => item.href === `/me/issue-requests/${request.id}`)).toBe(
+      true,
+    );
+    expect(
+      await db.notification.count({
+        where: {
+          recipientId: manager.id,
+          kind: "document_approval_requested",
+          resourceId: request.id,
+        },
+      }),
+    ).toBe(1);
+    const previous = await db.journalEntry.count();
+    const result = await decideDocumentIssueRequest(db, request.id, { approve: true }, manager);
+    expect(result.status).toBe("approved");
+    expect(await db.journalEntry.count()).toBe(previous + 1);
+    const document = await getDocumentIssueApproval(db, request.id, applicant.id);
+    expect(document?.document?.number).toMatch(/^INV-2071-\d+$/);
+    expect(
+      await db.notification.count({
+        where: {
+          recipientId: applicant.id,
+          kind: "document_approval_completed",
+          resourceId: request.id,
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it("returns an application dated in a closed month, then issues after the author edits and resubmits", async () => {
+    await setDocumentApprovalTypes(db, ["quote"], actor);
+    const request = await createDocumentIssueRequest(
+      db,
+      { type: "quote", values: values("2071-04-25") },
+      applicant,
+    );
+    await submitDocumentIssueRequest(db, request.id, applicant);
+    const rejected = await decideDocumentIssueRequest(db, request.id, { approve: true }, manager);
+    expect(rejected.status).toBe("returned");
+    expect(rejected.reason).toContain("締めた期間");
+    expect((await getDocumentIssueApproval(db, request.id, applicant.id))?.document?.status).toBe(
+      "draft",
+    );
+    await saveDocumentIssueRequest(db, request.id, values(), applicant);
+    await submitDocumentIssueRequest(db, request.id, applicant);
+    await expect(
+      decideDocumentIssueRequest(db, request.id, { approve: true }, manager),
+    ).resolves.toMatchObject({ status: "approved" });
+  });
+  it("allows an employee to request a receipt only for their own paid sale", async () => {
+    await setDocumentApprovalTypes(db, ["receipt"], actor);
+    await createFiscalYear(db, { no: 91, startDate: "2021-04-01", endDate: "2022-03-31" });
+    const refs = await seededRefs(db);
+    const wallet = await db.wallet.findFirstOrThrow({ where: { name: "架空銀行 普通" } });
+    const entry = await postSimpleEntry(
+      db,
+      {
+        type: "income",
+        timing: "settled",
+        description: "架空の受領額",
+        entryDate: "2021-08-20",
+        amount: "1100",
+        accountId: refs.account("4040"),
+        segmentId: refs.segment("corporate"),
+        taxCategoryCode: "sales_10",
+        counterpart: `wallet:${wallet.id}`,
+      },
+      { actor: applicant.email },
+    );
+    const payload = {
+      type: "receipt",
+      source: { kind: "sale", id: entry.id },
+      values: { issueDate: "2021-08-21" },
+    };
+    await expect(createDocumentIssueRequest(db, payload, stranger)).rejects.toThrow("本人が扱う");
+    const request = await createDocumentIssueRequest(db, payload, applicant);
+    await submitDocumentIssueRequest(db, request.id, applicant);
+    await expect(issueSaleReceipt(db, entry.id, payload.values, { actor })).rejects.toThrow(
+      "承認の申請",
+    );
+    const count = await db.journalEntry.count();
+    const result = await decideDocumentIssueRequest(db, request.id, { approve: true }, manager);
+    expect(result.status).toBe("approved");
+    expect(await db.receipt.findUnique({ where: { id: result.receiptId! } })).toMatchObject({
+      journalEntryId: entry.id,
+      amount: 1100n,
+    });
+    expect(await db.journalEntry.count()).toBe(count);
+  });
+});
