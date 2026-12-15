@@ -95,7 +95,7 @@ import {
   type InvoiceStatusFilter,
   type InvoiceVoidInput,
   type ParsedInvoiceDraft,
-  type ParsedInvoiceLine,
+  type ParsedInvoiceDocumentLine,
 } from "./schemas";
 import { requireCompanyRow } from "./settings";
 import { settleWalletTransactionWithEntry } from "./statements";
@@ -112,6 +112,13 @@ export const INVOICE_LIST_LIMIT = 1_000;
 /** Statement lines read for the deposit candidates, and how many are offered (18 §9.4). */
 const CANDIDATE_SCAN = 200;
 const CANDIDATE_LIMIT = 20;
+const INVOICE_PAYMENT_METHODS = ["bank_transfer", "direct_debit", "card"] as const;
+
+function invoicePaymentMethod(
+  value: string | null,
+): (typeof INVOICE_PAYMENT_METHODS)[number] | null {
+  return INVOICE_PAYMENT_METHODS.find((method) => method === value) ?? null;
+}
 
 /**
  * Transaction-scoped advisory lock keys of the numbering, one per type (18 §2). Apart from the
@@ -154,8 +161,9 @@ const ACCOUNT_CODES: ReadonlySet<LedgerErrorCode> = new Set([
 // Stored JSON (18 §3.3): amounts are decimal strings, never floating point
 // ---------------------------------------------------------------------------
 
-/** A line as stored in `lines`. */
-export interface StoredInvoiceLine {
+/** An amount-bearing line as stored in `lines`. Older rows have no `kind` key. */
+export interface StoredInvoiceAmountLine {
+  kind: "amount";
   date: CalendarDate | null;
   name: string;
   /** `formatQuantity`: `"1.5"`. */
@@ -165,6 +173,15 @@ export interface StoredInvoiceLine {
   taxCategoryCode: string;
   amount: string;
 }
+
+/** A print-only line. It has no quantity, price, tax or amount. */
+export interface StoredInvoiceTextLine {
+  kind: "text";
+  date: CalendarDate | null;
+  name: string;
+}
+
+export type StoredInvoiceLine = StoredInvoiceAmountLine | StoredInvoiceTextLine;
 
 /** One tax category of `subtotalByRate`; its tax is in `taxByRate`. */
 export interface StoredRateTotal {
@@ -205,6 +222,7 @@ export interface InvoiceIssuerSnapshot {
   /** PNG data URI. Absent on documents issued without a registered seal. */
   sealImage?: string;
   representative: string | null;
+  contactName?: string | null;
   /** Only on a 適格請求書; `null` on a 区分記載請求書. */
   invoiceRegistrationNumber: string | null;
   /** Only on a 適格請求書. */
@@ -219,6 +237,7 @@ export interface InvoiceRecipientSnapshot {
   name: string;
   address: string | null;
   contactName: string | null;
+  honorific?: "company" | "individual" | "none";
 }
 
 /** Internal (recurring invoices and receipts): the JSON of a column. */
@@ -247,7 +266,25 @@ export function stableJson(value: unknown): string {
 }
 
 function readLines(value: Prisma.JsonValue): StoredInvoiceLine[] {
-  return Array.isArray(value) ? (value as unknown as StoredInvoiceLine[]) : [];
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): StoredInvoiceLine[] => {
+    if (!isRecord(item) || typeof item.name !== "string") return [];
+    if (item.kind === "text") {
+      return [
+        {
+          kind: "text",
+          date: typeof item.date === "string" ? (item.date as CalendarDate) : null,
+          name: item.name,
+        },
+      ];
+    }
+    return [
+      {
+        ...(item as unknown as Omit<StoredInvoiceAmountLine, "kind">),
+        kind: "amount",
+      },
+    ];
+  });
 }
 
 export function readPayments(value: Prisma.JsonValue | null): StoredInvoicePayment[] {
@@ -272,9 +309,14 @@ export function readRecipientSnapshot(
   value: Prisma.JsonValue | null,
 ): InvoiceRecipientSnapshot | null {
   if (!isRecord(value)) return null;
+  const honorific = value.honorific;
   return {
     ...(value as unknown as InvoiceRecipientSnapshot),
     contactName: typeof value.contactName === "string" ? value.contactName : null,
+    honorific:
+      honorific === "individual" || honorific === "none" || honorific === "company"
+        ? honorific
+        : "company",
   };
 }
 
@@ -340,7 +382,9 @@ function storedTotals(row: Invoice): InvoiceTotals {
   }
   return {
     pricesIncludeTax: row.pricesIncludeTax,
-    lineAmounts: readLines(row.lines).map((line) => BigInt(line.amount)),
+    lineAmounts: readLines(row.lines)
+      .filter((line): line is StoredInvoiceAmountLine => line.kind === "amount")
+      .map((line) => BigInt(line.amount)),
     rates,
     amountExclusive,
     taxTotal,
@@ -350,6 +394,7 @@ function storedTotals(row: Invoice): InvoiceTotals {
 
 /** A line with its quantity in hundredths, as the totals take it. */
 interface DraftLine {
+  kind: "amount";
   date: CalendarDate | null;
   name: string;
   quantity: bigint;
@@ -358,8 +403,17 @@ interface DraftLine {
   taxCategoryCode: string;
 }
 
-function fromStoredLine(line: StoredInvoiceLine): DraftLine {
+interface DraftTextLine {
+  kind: "text";
+  date: CalendarDate | null;
+  name: string;
+}
+
+type DraftDocumentLine = DraftLine | DraftTextLine;
+
+function fromStoredLine(line: StoredInvoiceAmountLine): DraftLine {
   return {
+    kind: "amount",
     date: line.date,
     name: line.name,
     quantity: parseQuantity(line.quantity) ?? 0n,
@@ -378,16 +432,25 @@ function amountInputs(lines: readonly DraftLine[]): InvoiceLineAmountInput[] {
 }
 
 /** The columns of the body that hold the lines and their totals (18 §3.3). */
-function totalsColumns(lines: readonly DraftLine[], totals: InvoiceTotals) {
-  const stored: StoredInvoiceLine[] = lines.map((line, index) => ({
-    date: line.date,
-    name: line.name,
-    quantity: formatQuantity(line.quantity),
-    unit: line.unit,
-    unitPrice: line.unitPrice.toString(),
-    taxCategoryCode: line.taxCategoryCode,
-    amount: (totals.lineAmounts[index] ?? 0n).toString(),
-  }));
+function totalsColumns(lines: readonly DraftDocumentLine[], totals: InvoiceTotals) {
+  let amountIndex = 0;
+  const stored: StoredInvoiceLine[] = lines.map((line) => {
+    if (line.kind === "text") {
+      return { kind: "text", date: line.date, name: line.name };
+    }
+    const index = amountIndex;
+    amountIndex += 1;
+    return {
+      kind: "amount",
+      date: line.date,
+      name: line.name,
+      quantity: formatQuantity(line.quantity),
+      unit: line.unit,
+      unitPrice: line.unitPrice.toString(),
+      taxCategoryCode: line.taxCategoryCode,
+      amount: (totals.lineAmounts[index] ?? 0n).toString(),
+    };
+  });
   const subtotalByRate: Record<string, StoredRateTotal> = {};
   const taxByRate: Record<string, string> = {};
   for (const rate of totals.rates) {
@@ -881,7 +944,8 @@ export async function loadInvoiceHome(db: Db) {
 // Reads: the detail (18 §9)
 // ---------------------------------------------------------------------------
 
-export interface InvoiceDocLine {
+export interface InvoiceAmountDocLine {
+  kind: "amount";
   date: CalendarDate | null;
   name: string;
   /** The quantity as text (`"1.5"`). */
@@ -893,6 +957,14 @@ export interface InvoiceDocLine {
   reduced: boolean;
   amount: Money;
 }
+
+export interface InvoiceTextDocLine {
+  kind: "text";
+  date: CalendarDate | null;
+  name: string;
+}
+
+export type InvoiceDocLine = InvoiceAmountDocLine | InvoiceTextDocLine;
 
 /** A tax category of the totals, as stored, with its name on the documents (「10%」「8%（軽減）」). */
 export interface InvoiceRateRow extends InvoiceRateTotal {
@@ -906,6 +978,7 @@ export interface InvoiceIssuerView {
   buildingName: string | null;
   sealImage?: string;
   representative: string | null;
+  contactName: string | null;
   /** Shown only on a 適格請求書. */
   invoiceRegistrationNumber: string | null;
   invoiceRegisteredOn: CalendarDate | null;
@@ -920,6 +993,7 @@ export interface InvoiceRecipientView {
   name: string;
   address: string | null;
   contactName: string | null;
+  honorific: "company" | "individual" | "none";
   /** The partner's email: the default destination of 送付済みにする. */
   email: string | null;
   partnerIsActive: boolean;
@@ -990,6 +1064,10 @@ export interface InvoiceDetail {
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
   note: string | null;
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | null;
+  issuerContactName: string | null;
+  /** Internal only; must never be included in InvoicePdfData or mail payloads. */
+  internalMemo: string | null;
   revenueAccount: { id: string; code: string; name: string } | null;
   segment: { id: string; code: string; name: string } | null;
   issuer: InvoiceIssuerView;
@@ -1185,13 +1263,18 @@ export async function getInvoiceDetail(
   const company = issuerCopy ? null : await loadIssuer(db);
   const qualified = issuerCopy?.qualified ?? isQualifiedInvoice(company, issueDate);
   const issuer: InvoiceIssuerView = issuerCopy
-    ? { ...issuerCopy, buildingName: issuerCopy.buildingName ?? null }
+    ? {
+        ...issuerCopy,
+        buildingName: issuerCopy.buildingName ?? null,
+        contactName: issuerCopy.contactName ?? row.issuerContactName,
+      }
     : {
         name: company?.name ?? null,
         address: company?.address ?? null,
         buildingName: company?.buildingName ?? null,
         sealImage: company?.sealImage,
         representative: company?.representative ?? null,
+        contactName: row.issuerContactName,
         invoiceRegistrationNumber: qualified ? (company?.invoiceRegistrationNumber ?? null) : null,
         invoiceRegisteredOn: qualified ? (company?.invoiceRegisteredOn ?? null) : null,
         qualified,
@@ -1202,21 +1285,31 @@ export async function getInvoiceDetail(
     name: recipientCopy?.name ?? row.partner.name,
     address: recipientCopy ? recipientCopy.address : row.partner.address,
     contactName: row.issuedAt ? (recipientCopy?.contactName ?? null) : row.recipientContactName,
+    honorific: row.issuedAt
+      ? (recipientCopy?.honorific ?? "company")
+      : row.recipientHonorific === "individual" || row.recipientHonorific === "none"
+        ? row.recipientHonorific
+        : "company",
     email: row.partner.email,
     partnerIsActive: row.partner.isActive,
   };
 
   const storedLines = readLines(row.lines);
-  const lines: InvoiceDocLine[] = storedLines.map((line) => ({
-    date: line.date,
-    name: line.name,
-    quantity: line.quantity,
-    unit: line.unit,
-    unitPrice: BigInt(line.unitPrice),
-    taxCategoryCode: line.taxCategoryCode,
-    reduced: (REDUCED_TAX_CATEGORY_CODES as readonly string[]).includes(line.taxCategoryCode),
-    amount: BigInt(line.amount),
-  }));
+  const lines: InvoiceDocLine[] = storedLines.map((line) =>
+    line.kind === "text"
+      ? { kind: "text", date: line.date, name: line.name }
+      : {
+          kind: "amount",
+          date: line.date,
+          name: line.name,
+          quantity: line.quantity,
+          unit: line.unit,
+          unitPrice: BigInt(line.unitPrice),
+          taxCategoryCode: line.taxCategoryCode,
+          reduced: (REDUCED_TAX_CATEGORY_CODES as readonly string[]).includes(line.taxCategoryCode),
+          amount: BigInt(line.amount),
+        },
+  );
   const totals = storedTotals(row);
 
   const stored = readPayments(row.payments);
@@ -1273,10 +1366,14 @@ export async function getInvoiceDetail(
       issuer: company,
       issueDate,
       recipientName: row.partner.name,
+      recipientHonorific:
+        row.recipientHonorific === "individual" || row.recipientHonorific === "none"
+          ? row.recipientHonorific
+          : "company",
       lines: storedLines.map((line) => ({
         name: line.name,
         date: line.date,
-        taxCategoryCode: line.taxCategoryCode,
+        taxCategoryCode: line.kind === "amount" ? line.taxCategoryCode : "",
       })),
       totals,
     });
@@ -1307,6 +1404,9 @@ export async function getInvoiceDetail(
     dueDate: fromDbDateOrNull(row.dueDate),
     pricesIncludeTax: row.pricesIncludeTax,
     note: row.note,
+    paymentMethod: invoicePaymentMethod(row.paymentMethod),
+    issuerContactName: row.issuerContactName,
+    internalMemo: row.internalMemo,
     revenueAccount: row.revenueAccount,
     segment: row.segment,
     issuer,
@@ -1314,7 +1414,7 @@ export async function getInvoiceDetail(
     qualified,
     lines,
     rates: storedRates(row),
-    hasReducedRate: lines.some((line) => line.reduced),
+    hasReducedRate: lines.some((line) => line.kind === "amount" && line.reduced),
     amountExclusive: totals.amountExclusive,
     taxTotal: totals.taxTotal,
     total: row.total,
@@ -1388,6 +1488,8 @@ export interface InvoiceFormOptions {
     defaultSegmentId: string | null;
     isActive: boolean;
   }[];
+  /** Distinct item names from recently issued documents, for suggestions only. */
+  itemSuggestions?: string[];
   /** 収益の科目 */
   revenueAccounts: {
     id: string;
@@ -1460,6 +1562,20 @@ export async function loadInvoiceFormOptions(
       isActive: true,
     },
   });
+  const recentItems = await db.invoice.findMany({
+    where: { status: { in: ["issued", "sent", "paid"] } },
+    orderBy: { issuedAt: "desc" },
+    take: 60,
+    select: { lines: true },
+  });
+  const itemSuggestions = unique(
+    recentItems.flatMap((invoice) =>
+      readLines(invoice.lines)
+        .filter((line): line is StoredInvoiceAmountLine => line.kind === "amount")
+        .map((line) => line.name.trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, 20);
   const revenueAccounts = await db.account.findMany({
     where: { kind: "revenue", ...activeOr },
     orderBy: { code: "asc" },
@@ -1491,6 +1607,7 @@ export async function loadInvoiceFormOptions(
   });
   return {
     partners,
+    itemSuggestions,
     revenueAccounts,
     segments,
     taxCategories: categories
@@ -1536,6 +1653,7 @@ export async function loadInvoiceFormOptions(
 
 /** A line of the form, as text. */
 export interface InvoiceLineFormValues {
+  kind: "amount" | "text";
   date: string;
   name: string;
   quantity: string;
@@ -1549,11 +1667,15 @@ export interface InvoiceDraftFormValues {
   docType: InvoiceDocType;
   partnerId: string;
   recipientContactName: string;
+  recipientHonorific: "company" | "individual" | "none";
   title: string;
   issueDate: string;
   dueDate: string;
   pricesIncludeTax: boolean;
   note: string;
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "";
+  issuerContactName: string;
+  internalMemo: string;
   revenueAccountId: string;
   segmentId: string;
   sourceInvoiceId: string;
@@ -1599,22 +1721,46 @@ export async function loadInvoiceDraftInput(
         (row.issuedAt
           ? readRecipientSnapshot(row.recipientSnapshot)?.contactName
           : row.recipientContactName) ?? "",
+      recipientHonorific: row.issuedAt
+        ? (readRecipientSnapshot(row.recipientSnapshot)?.honorific ?? "company")
+        : row.recipientHonorific === "individual" || row.recipientHonorific === "none"
+          ? row.recipientHonorific
+          : "company",
       title: row.title ?? "",
       issueDate: fromDbDate(row.issueDate),
       dueDate: dueDate ?? "",
       pricesIncludeTax: row.pricesIncludeTax,
       note: row.note ?? "",
+      paymentMethod: invoicePaymentMethod(row.paymentMethod) ?? "",
+      issuerContactName:
+        (row.issuedAt
+          ? readIssuerSnapshot(row.issuerSnapshot)?.contactName
+          : row.issuerContactName) ?? "",
+      internalMemo: row.internalMemo ?? "",
       revenueAccountId: row.revenueAccountId ?? "",
       segmentId: row.segmentId ?? "",
       sourceInvoiceId: row.sourceInvoiceId ?? "",
-      lines: readLines(row.lines).map((line) => ({
-        date: line.date ?? "",
-        name: line.name,
-        quantity: line.quantity,
-        unit: line.unit ?? "",
-        unitPrice: line.unitPrice,
-        taxCategoryCode: line.taxCategoryCode,
-      })),
+      lines: readLines(row.lines).map((line) =>
+        line.kind === "text"
+          ? {
+              kind: "text",
+              date: line.date ?? "",
+              name: line.name,
+              quantity: "",
+              unit: "",
+              unitPrice: "",
+              taxCategoryCode: "",
+            }
+          : {
+              kind: "amount",
+              date: line.date ?? "",
+              name: line.name,
+              quantity: line.quantity,
+              unit: line.unit ?? "",
+              unitPrice: line.unitPrice,
+              taxCategoryCode: line.taxCategoryCode,
+            },
+      ),
     },
   };
 }
@@ -1890,14 +2036,18 @@ export async function getInvoiceSettings(db: Db): Promise<InvoiceSettings> {
 interface DraftFields {
   partnerId: string;
   recipientContactName?: string | null;
+  recipientHonorific?: "company" | "individual" | "none";
   title: string | null;
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
   note: string | null;
+  paymentMethod?: "bank_transfer" | "direct_debit" | "card" | null;
+  issuerContactName?: string | null;
+  internalMemo?: string | null;
   revenueAccountId: string | null;
   segmentId: string | null;
-  lines: ParsedInvoiceLine[];
+  lines: ParsedInvoiceDocumentLine[];
 }
 
 function usableRevenueAccount(account: Account | null): account is Account {
@@ -2040,7 +2190,13 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
     ]);
   }
   // Throws naming the line (`lines.<n>.taxCategoryCode`) for a category without a rule.
-  const totals = computeInvoiceTotals(amountInputs(data.lines), {
+  const lines: DraftDocumentLine[] = data.lines.map((line) =>
+    line.kind === "text"
+      ? { kind: "text", date: line.date, name: line.name }
+      : { ...line, kind: "amount" },
+  );
+  const amountLines = lines.filter((line): line is DraftLine => line.kind === "amount");
+  const totals = computeInvoiceTotals(amountInputs(amountLines), {
     pricesIncludeTax: data.pricesIncludeTax,
     issueDate: data.issueDate,
     taxRules: await loadTaxRules(tx),
@@ -2048,14 +2204,18 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
   return {
     partnerId: partner.id,
     recipientContactName: data.recipientContactName ?? null,
+    recipientHonorific: data.recipientHonorific ?? "company",
     title: data.title,
     issueDate: toDbDate(data.issueDate),
     dueDate: docType === "delivery" || data.dueDate === null ? null : toDbDate(data.dueDate),
     pricesIncludeTax: data.pricesIncludeTax,
     note: data.note,
+    paymentMethod: data.paymentMethod ?? null,
+    issuerContactName: data.issuerContactName ?? null,
+    internalMemo: data.internalMemo ?? null,
     revenueAccountId,
     segmentId,
-    ...totalsColumns(data.lines, totals),
+    ...totalsColumns(lines, totals),
   };
 }
 
@@ -2144,11 +2304,15 @@ function assertDraft(row: Invoice, notDraft: { issued: string; void: string }): 
 const BODY_KEYS = [
   "partnerId",
   "recipientContactName",
+  "recipientHonorific",
   "title",
   "issueDate",
   "dueDate",
   "pricesIncludeTax",
   "note",
+  "paymentMethod",
+  "issuerContactName",
+  "internalMemo",
   "revenueAccountId",
   "segmentId",
   "lines",
@@ -2177,6 +2341,18 @@ export async function updateInvoiceDraft(
         data.recipientContactName === undefined && data.partnerId === current.partnerId
           ? current.recipientContactName
           : data.recipientContactName,
+      recipientHonorific:
+        data.recipientHonorific ??
+        (current.recipientHonorific === "individual" || current.recipientHonorific === "none"
+          ? current.recipientHonorific
+          : "company"),
+      paymentMethod:
+        data.paymentMethod === undefined
+          ? invoicePaymentMethod(current.paymentMethod)
+          : data.paymentMethod,
+      issuerContactName:
+        data.issuerContactName === undefined ? current.issuerContactName : data.issuerContactName,
+      internalMemo: data.internalMemo === undefined ? current.internalMemo : data.internalMemo,
     });
     const pick = (row: Record<string, unknown>) =>
       Object.fromEntries(BODY_KEYS.map((key) => [key, row[key]]));
@@ -2276,8 +2452,19 @@ export async function issueInvoice(
     await lockNumbering(tx, docType);
     const fiscalYear = await lockFiscalYearFor(tx, issueDate, "issueDate");
 
-    const lines = readLines(current.lines).map(fromStoredLine);
-    const totals = computeInvoiceTotals(amountInputs(lines), {
+    const storedLines = readLines(current.lines);
+    const lines: DraftDocumentLine[] = storedLines.map((line) =>
+      line.kind === "text"
+        ? { kind: "text", date: line.date, name: line.name }
+        : fromStoredLine(line),
+    );
+    const amountLines = lines.filter((line): line is DraftLine => line.kind === "amount");
+    if (docType === "invoice" && amountLines.length === 0) {
+      throw new SettingsError("請求書の発行には金額のある行を 1 行以上入れてください", {
+        field: "lines",
+      });
+    }
+    const totals = computeInvoiceTotals(amountInputs(amountLines), {
       pricesIncludeTax: current.pricesIncludeTax,
       issueDate,
       taxRules: await loadTaxRules(tx),
@@ -2288,7 +2475,15 @@ export async function issueInvoice(
       issuer: company,
       issueDate,
       recipientName: partner.name,
-      lines,
+      recipientHonorific:
+        current.recipientHonorific === "individual" || current.recipientHonorific === "none"
+          ? current.recipientHonorific
+          : "company",
+      lines: lines.map((line) => ({
+        name: line.name,
+        date: line.date,
+        taxCategoryCode: line.kind === "amount" ? line.taxCategoryCode : "",
+      })),
       totals,
     });
     if (!checklist.ready || !company) {
@@ -2308,6 +2503,7 @@ export async function issueInvoice(
       buildingName: company.buildingName,
       sealImage: company.sealImage,
       representative: company.representative,
+      contactName: current.issuerContactName,
       invoiceRegistrationNumber: qualified ? company.invoiceRegistrationNumber : null,
       invoiceRegisteredOn: qualified ? company.invoiceRegisteredOn : null,
       qualified,
@@ -2317,6 +2513,7 @@ export async function issueInvoice(
       name: partner.name,
       address: partner.address,
       contactName: current.recipientContactName,
+      honorific: current.recipientHonorific as "company" | "individual" | "none",
     };
 
     let journalEntryId: string | null = null;

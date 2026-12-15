@@ -892,10 +892,44 @@ export const invoiceLineSchema = z.object({
 export type InvoiceLineFormInput = z.input<typeof invoiceLineSchema>;
 export type ParsedInvoiceLine = z.output<typeof invoiceLineSchema>;
 
+const invoiceTextLineSchema = z.object({
+  kind: z.literal("text"),
+  date: optionalDate("日付"),
+  name: requiredText("品名", INVOICE_TEXT_MAX.lineName),
+});
+
+/** A document line, including print-only text. Existing callers without `kind` remain amount rows. */
+export type InvoiceDocumentLineFormInput =
+  (InvoiceLineFormInput & { kind?: "amount" }) | z.input<typeof invoiceTextLineSchema>;
+export type ParsedInvoiceDocumentLine =
+  (ParsedInvoiceLine & { kind: "amount" }) | z.output<typeof invoiceTextLineSchema>;
+export const invoiceDocumentLineSchema: z.ZodType<
+  ParsedInvoiceDocumentLine,
+  InvoiceDocumentLineFormInput
+> = z.preprocess(
+  (value) =>
+    value && typeof value === "object" && !Array.isArray(value) && !("kind" in value)
+      ? { ...value, kind: "amount" }
+      : value,
+  z.discriminatedUnion("kind", [
+    invoiceLineSchema.extend({ kind: z.literal("amount") }),
+    invoiceTextLineSchema,
+  ]),
+);
+
+export const invoiceRecipientHonorificSchema = z.enum(["company", "individual", "none"]).optional();
+export const invoicePaymentMethodSchema = z
+  .union([z.enum(["bank_transfer", "direct_debit", "card"]), z.literal("")])
+  .transform((value) => (value === "" ? null : value))
+  .nullish();
+const invoiceIssuerContactNameField = optionalText("自社担当", RECIPIENT_CONTACT_NAME_MAX);
+const invoiceInternalMemoField = optionalText("社内メモ", INVOICE_TEXT_MAX.note);
+
 /** The body of a draft, shared by the new and the edit forms (18 §8). */
 const invoiceDraftFields = {
   partnerId: idField("取引先"),
   recipientContactName: recipientContactNameField,
+  recipientHonorific: invoiceRecipientHonorificSchema,
   title: optionalText("件名", INVOICE_TEXT_MAX.title),
   issueDate: requiredDate("発行日"),
   /** 支払期限 (請求書) / 有効期限 (見積書); a delivery note has none. */
@@ -903,12 +937,15 @@ const invoiceDraftFields = {
   /** Unit prices include the tax (税込) instead of excluding it (税抜). */
   pricesIncludeTax: booleanField("単価の税"),
   note: optionalText("備考", INVOICE_TEXT_MAX.note),
+  paymentMethod: invoicePaymentMethodSchema,
+  issuerContactName: invoiceIssuerContactNameField,
+  internalMemo: invoiceInternalMemoField,
   /** 請求書 only; empty → the default (4040 売上高 受託開発). */
   revenueAccountId: optionalIdField("売上の科目"),
   /** 請求書 only; empty → the account's, then the partner's default, then 受託. */
   segmentId: optionalIdField("セグメント"),
   lines: z
-    .array(invoiceLineSchema, { error: "行の形式が正しくありません" })
+    .array(invoiceDocumentLineSchema, { error: "行の形式が正しくありません" })
     .min(1, { error: "行は 1 行以上にしてください" })
     .max(100, { error: "行は 100 行までにしてください" }),
 };

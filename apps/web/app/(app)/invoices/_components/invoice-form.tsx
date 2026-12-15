@@ -18,7 +18,6 @@ import {
   RECIPIENT_CONTACT_NAME_MAX,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -28,7 +27,7 @@ import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { formatYenDisplay } from "@/lib/format";
 import { recipientAddressee } from "@/lib/recipient-addressee";
-import { draftDocument } from "../_lib/draft-document";
+import { draftDocument, type DraftDocumentInput } from "../_lib/draft-document";
 import { defaultRevenueAccountId, defaultSegmentId, draftLineTotals } from "../_lib/line-totals";
 import {
   createInvoiceDraftAction,
@@ -37,6 +36,8 @@ import {
   updateInvoiceDraftAction,
 } from "../actions";
 import { InvoiceLivePreview } from "./invoice-live-preview";
+import { InvoiceRecipientPicker } from "./recipient-picker";
+import type { CreatedInvoicePartner } from "../actions";
 import { detailHref } from "./list-query";
 import { useDraftNavigation } from "./use-draft-navigation";
 import {
@@ -55,11 +56,15 @@ type LineDraft = EditorLine & InvoiceLineFormValues;
 interface FormDraft {
   partnerId: string;
   recipientContactName: string;
+  recipientHonorific: "company" | "individual" | "none";
   title: string;
   issueDate: string;
   dueDate: string;
   pricesIncludeTax: boolean;
   note: string;
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "";
+  issuerContactName: string;
+  internalMemo: string;
   revenueAccountId: string;
   segmentId: string;
   lines: LineDraft[];
@@ -70,18 +75,23 @@ interface FormDraft {
 const HEADER_FIELDS = new Set([
   "partnerId",
   "recipientContactName",
+  "recipientHonorific",
+  "lines",
   "title",
   "issueDate",
   "dueDate",
   "pricesIncludeTax",
   "note",
+  "paymentMethod",
+  "issuerContactName",
+  "internalMemo",
   "revenueAccountId",
   "segmentId",
 ]);
-const LINE_FIELD = /^lines\.(\d+)\.(date|name|quantity|unit|unitPrice|taxCategoryCode)$/;
+const LINE_FIELD = /^lines\.(\d+)\.(kind|date|name|quantity|unit|unitPrice|taxCategoryCode)$/;
 
 function blankLine(key: string): LineDraft {
-  return { ...blankEditorLine(key), date: "" };
+  return { ...blankEditorLine(key), kind: "amount", date: "" };
 }
 
 function dueDateFor(docType: InvoiceDocType, issueDate: string): string {
@@ -118,7 +128,7 @@ export function InvoiceForm({
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
   const [dirty, setDirty] = useState(false);
-  const [search, setSearch] = useState("");
+  const [newPartners, setNewPartners] = useState<CreatedInvoicePartner[]>([]);
   const [previewOnly, setPreviewOnly] = useState(false);
   const [showAccounting, setShowAccounting] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -134,7 +144,8 @@ export function InvoiceForm({
     : sourceNote;
   const dueLabel = INVOICE_DUE_DATE_LABELS[docType];
 
-  const partners = new Map(options.partners.map((partner) => [partner.id, partner]));
+  const partnerOptions = [...options.partners, ...newPartners];
+  const partners = new Map(partnerOptions.map((partner) => [partner.id, partner]));
   const defaultAccount = (partnerId: string) => defaultRevenueAccountId(options, partnerId);
   const defaultSegment = (accountId: string, partnerId: string) =>
     defaultSegmentId(options, accountId, partnerId);
@@ -144,16 +155,24 @@ export function InvoiceForm({
     return {
       partnerId: initial.partnerId,
       recipientContactName: initial.recipientContactName,
+      recipientHonorific: initial.recipientHonorific,
       title: initial.title,
       issueDate: initial.issueDate,
       dueDate: initial.dueDate,
       pricesIncludeTax: initial.pricesIncludeTax,
       note: initial.note,
+      paymentMethod: initial.paymentMethod,
+      issuerContactName: initial.issuerContactName,
+      internalMemo: initial.internalMemo,
       revenueAccountId,
       segmentId: initial.segmentId || defaultSegment(revenueAccountId, initial.partnerId),
       lines:
         initial.lines.length > 0
-          ? initial.lines.map((line, index) => ({ ...line, key: `line-${index}` }))
+          ? initial.lines.map((line, index) => ({
+              ...line,
+              kind: line.kind ?? "amount",
+              key: `line-${index}`,
+            }))
           : [blankLine("line-0")],
       edited: {
         dueDate: initial.dueDate !== dueDateFor(docType, initial.issueDate),
@@ -193,7 +212,11 @@ export function InvoiceForm({
   function changeLines(lines: EditorLine[]) {
     change({
       ...draft,
-      lines: lines.map((line) => ({ ...line, date: line.date ?? "" })),
+      lines: lines.map((line) => ({
+        ...line,
+        kind: line.kind ?? "amount",
+        date: line.date ?? "",
+      })),
     });
   }
 
@@ -205,12 +228,18 @@ export function InvoiceForm({
     taxRules: options.taxRules,
   });
   const partner = partners.get(draft.partnerId);
-  const addressee = recipientAddressee(partner?.name ?? "", draft.recipientContactName, "御中");
+  const addressee = recipientAddressee(
+    partner?.name ?? "",
+    draft.recipientContactName,
+    "御中",
+    draft.recipientHonorific,
+  );
   const checklist = issueDate
     ? invoiceChecklist({
         issuer: options.issuer,
         issueDate,
         recipientName: partner?.name ?? null,
+        recipientHonorific: draft.recipientHonorific,
         lines: draft.lines.map((line) => ({
           name: line.name,
           date: isCalendarDate(line.date) ? line.date : null,
@@ -243,11 +272,15 @@ export function InvoiceForm({
     docType,
     partnerId: draft.partnerId,
     recipientContactName: draft.recipientContactName,
+    recipientHonorific: draft.recipientHonorific,
     title: draft.title,
     issueDate: draft.issueDate,
     dueDate: docType === "delivery" ? "" : draft.dueDate,
     pricesIncludeTax: draft.pricesIncludeTax,
     note: draft.note,
+    paymentMethod: draft.paymentMethod,
+    issuerContactName: draft.issuerContactName,
+    internalMemo: draft.internalMemo,
     revenueAccountId: isInvoice ? draft.revenueAccountId : "",
     segmentId: isInvoice ? draft.segmentId : "",
     sourceInvoiceId: initial.sourceInvoiceId,
@@ -262,17 +295,15 @@ export function InvoiceForm({
             note: values.note.trim() || null,
             issueDate,
             dueDate: isCalendarDate(values.dueDate) ? values.dueDate : null,
-            lines: draft.lines.flatMap((line, index) => {
+            lines: draft.lines.flatMap<DraftDocumentInput["lines"][number]>((line, index) => {
+              const common = {
+                date: isCalendarDate(line.date) ? line.date : null,
+                name: line.name.trim() || "（品名未入力）",
+              };
+              if (line.kind === "text") return [{ kind: "text" as const, ...common }];
               const input = parsed[index];
               return input
-                ? [
-                    {
-                      ...input,
-                      date: isCalendarDate(line.date) ? line.date : null,
-                      name: line.name.trim() || "（品名未入力）",
-                      unit: line.unit.trim() || null,
-                    },
-                  ]
+                ? [{ kind: "amount" as const, ...input, ...common, unit: line.unit.trim() || null }]
                 : [];
             }),
           },
@@ -292,11 +323,15 @@ export function InvoiceForm({
   draft.lines.forEach((line, index) => {
     const key = `lines.${index}`;
     if (!line.name.trim()) reviewErrors[`${key}.name`] = "品名を入力してください";
+    if (line.kind === "text") return;
     if (parseQuantity(line.quantity) === null)
       reviewErrors[`${key}.quantity`] = "数量を確認してください（0 より大きく、小数 2 桁まで）";
     if (parseYenInput(line.unitPrice, { allowNegative: true }) === null)
       reviewErrors[`${key}.unitPrice`] = "単価を円の整数で入力してください";
   });
+  if (isInvoice && !draft.lines.some((line) => line.kind === "amount")) {
+    reviewErrors.lines = "請求書の発行には金額のある行を 1 行以上入れてください";
+  }
   const issuanceProblems =
     checklist?.items.filter(
       (item) => item.state === "error" && (item.key === "issuer" || item.key === "amounts"),
@@ -367,6 +402,7 @@ export function InvoiceForm({
   const shows = (field: string) => {
     if (HEADER_FIELDS.has(field)) {
       if (field === "dueDate") return dueLabel !== null;
+      if (field === "paymentMethod") return docType !== "delivery";
       if (field === "revenueAccountId" || field === "segmentId") return isInvoice;
       return true;
     }
@@ -376,14 +412,6 @@ export function InvoiceForm({
   const alerts = formLevelErrors(error, shows);
   const field = (name: string) => `${id}-${name}`;
 
-  const matchingPartners = options.partners.filter(
-    (item) =>
-      item.id === draft.partnerId ||
-      item.name
-        .normalize("NFKC")
-        .toLocaleLowerCase("ja")
-        .includes(search.trim().normalize("NFKC").toLocaleLowerCase("ja")),
-  );
   const accountingError = Boolean(fieldError("revenueAccountId") || fieldError("segmentId"));
   const priceControls = (
     <label className="flex flex-wrap items-center gap-1.5 text-[12px] font-bold text-muted">
@@ -444,51 +472,26 @@ export function InvoiceForm({
           ) : null}
 
           <section aria-label="基本情報" className="grid min-w-0 gap-3 sm:grid-cols-2">
-            <div className="grid min-w-0 gap-3">
-              <FormField
-                label="取引先"
-                htmlFor={field("partner")}
-                required
-                error={fieldError("partnerId")}
-                help={
-                  <Link
-                    href="/settings/partners"
-                    className="font-bold underline underline-offset-4"
-                  >
-                    取引先を追加
-                  </Link>
-                }
-              >
-                <Input
-                  type="search"
-                  aria-label="取引先を名前で検索"
-                  placeholder="取引先を名前で検索"
-                  value={search}
-                  onChange={(event) => setSearch(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      document.getElementById(field("partner"))?.focus();
-                    }
-                  }}
-                />
-                <Select
-                  id={field("partner")}
-                  value={draft.partnerId}
-                  aria-invalid={fieldError("partnerId") ? true : undefined}
-                  onChange={(event) => changePartner(event.currentTarget.value)}
-                >
-                  <option value="">選んでください</option>
-                  {matchingPartners.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.isActive ? item.name : `${item.name}（無効）`}
-                    </option>
-                  ))}
-                </Select>
-                {matchingPartners.length === 0 ? (
-                  <p className="text-[12px] text-muted">該当する取引先がありません</p>
-                ) : null}
-              </FormField>
+            <FormField
+              label="取引先"
+              htmlFor={field("partner")}
+              required
+              error={fieldError("partnerId")}
+              help="名前で探します。候補にない場合は、その場で顧客として追加できます。"
+            >
+              <InvoiceRecipientPicker
+                id={field("partner")}
+                partners={partnerOptions}
+                selectedId={draft.partnerId}
+                invalid={Boolean(fieldError("partnerId"))}
+                onSelect={changePartner}
+                onCreated={(created) => {
+                  setNewPartners((current) => [...current, created]);
+                  changePartner(created.id);
+                }}
+              />
+            </FormField>
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
               <FormField
                 label="担当者名（任意）"
                 htmlFor={field("recipient-contact-name")}
@@ -504,8 +507,33 @@ export function InvoiceForm({
                   onChange={(event) => change({ recipientContactName: event.currentTarget.value })}
                 />
               </FormField>
+              <FormField
+                label="敬称"
+                htmlFor={field("recipient-honorific")}
+                error={fieldError("recipientHonorific")}
+              >
+                <Select
+                  id={field("recipient-honorific")}
+                  value={draft.recipientHonorific}
+                  onChange={(event) =>
+                    change({
+                      recipientHonorific: event.currentTarget
+                        .value as FormDraft["recipientHonorific"],
+                    })
+                  }
+                >
+                  <option value="company">御中</option>
+                  <option value="individual">様</option>
+                  <option value="none">なし</option>
+                </Select>
+              </FormField>
             </div>
-            <FormField label="件名" htmlFor={field("title")} error={fieldError("title")}>
+            <FormField
+              label="件名"
+              htmlFor={field("title")}
+              error={fieldError("title")}
+              className="sm:col-span-2"
+            >
               <Input
                 id={field("title")}
                 value={draft.title}
@@ -545,6 +573,41 @@ export function InvoiceForm({
                 />
               </FormField>
             ) : null}
+            {docType !== "delivery" ? (
+              <FormField
+                label="お支払方法（書類に記載）"
+                htmlFor={field("payment-method")}
+                error={fieldError("paymentMethod")}
+                help="支払いを実行する設定ではありません。"
+              >
+                <Select
+                  id={field("payment-method")}
+                  value={draft.paymentMethod}
+                  onChange={(event) =>
+                    change({
+                      paymentMethod: event.currentTarget.value as FormDraft["paymentMethod"],
+                    })
+                  }
+                >
+                  <option value="">記載しない</option>
+                  <option value="bank_transfer">銀行振込</option>
+                  <option value="direct_debit">口座振替</option>
+                  <option value="card">カード</option>
+                </Select>
+              </FormField>
+            ) : null}
+            <FormField
+              label="自社担当（任意）"
+              htmlFor={field("issuer-contact-name")}
+              error={fieldError("issuerContactName")}
+            >
+              <Input
+                id={field("issuer-contact-name")}
+                value={draft.issuerContactName}
+                maxLength={RECIPIENT_CONTACT_NAME_MAX}
+                onChange={(event) => change({ issuerContactName: event.currentTarget.value })}
+              />
+            </FormField>
           </section>
 
           <InvoiceLinesEditor
@@ -556,10 +619,17 @@ export function InvoiceForm({
             pricesIncludeTax={draft.pricesIncludeTax}
             withDate
             compact
+            allowTextLines
+            itemSuggestions={options.itemSuggestions}
             controls={priceControls}
             fieldError={fieldError}
             ruleProblems={ruleProblems}
           />
+          {fieldError("lines") ? (
+            <p role="alert" className="text-[13px] font-bold text-danger">
+              {fieldError("lines")}
+            </p>
+          ) : null}
 
           {checking && issuanceProblems.length > 0 ? (
             <ul role="alert" className="space-y-1 text-[13px] text-danger">
@@ -580,6 +650,20 @@ export function InvoiceForm({
               maxLength={1000}
               rows={2}
               onChange={(event) => change({ note: event.currentTarget.value })}
+            />
+          </FormField>
+          <FormField
+            label="社内メモ"
+            htmlFor={field("internal-memo")}
+            error={fieldError("internalMemo")}
+            help="社内での確認用です。PDF・メール・顧客向け画面には表示しません。"
+          >
+            <Textarea
+              id={field("internal-memo")}
+              value={draft.internalMemo}
+              maxLength={1000}
+              rows={2}
+              onChange={(event) => change({ internalMemo: event.currentTarget.value })}
             />
           </FormField>
 

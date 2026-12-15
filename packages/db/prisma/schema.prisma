@@ -1075,6 +1075,7 @@ model Invoice {
   number               String
   partnerId            String                    @map("partner_id")
   recipientContactName String?                   @map("recipient_contact_name")
+  recipientHonorific   String                    @default("company") @map("recipient_honorific")
   issueDate            DateTime                  @map("issue_date") @db.Date
   dueDate              DateTime?                 @map("due_date") @db.Date
   title                String?
@@ -1091,8 +1092,14 @@ model Invoice {
   segmentId            String?                   @map("segment_id")
   /// 備考 printed on the document
   note                 String?
+  /// 取引先へ案内する入金方法; does not execute a payment
+  paymentMethod        String?                   @map("payment_method")
+  /// 自社担当 printed on the document
+  issuerContactName    String?                   @map("issuer_contact_name")
+  /// Internal only; never included in customer-facing document data
+  internalMemo         String?                   @map("internal_memo")
   issuerSnapshot       Json?                     @map("issuer_snapshot")
-  /// Recipient (name, address and contact name) copied on issue
+  /// Recipient (name, address, contact name and honorific) copied on issue
   recipientSnapshot    Json?                     @map("recipient_snapshot")
   status               InvoiceStatus             @default(draft)
   /// Converted from (quote → delivery → invoice), or the preceding quote of a revision.

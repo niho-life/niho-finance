@@ -417,6 +417,7 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
       name: "架空受領株式会社",
       address: "架空県架空市 1-2-3",
       contactName: null,
+      honorific: "company",
     });
     expect(after).toMatchObject({
       receipt: { id: receipt.id, amount: 110_000n },

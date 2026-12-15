@@ -1049,6 +1049,7 @@ export async function createRecurringInvoiceDraft(
     const offset = row.targetMonthOffset;
     const expand = (text: string) => expandTargetMonth(text, date, offset);
     const lines = readLines(row.lines).map((line) => ({
+      kind: "amount" as const,
       date: null,
       name: expand(line.name),
       quantity: quantityOf(line),
@@ -1066,11 +1067,15 @@ export async function createRecurringInvoiceDraft(
         {
           docType: "invoice",
           partnerId: row.partnerId,
+          recipientHonorific: "company",
           title,
           issueDate: date,
           dueDate: recurringInvoiceDueDate(date, row),
           pricesIncludeTax: row.pricesIncludeTax,
           note,
+          paymentMethod: null,
+          issuerContactName: null,
+          internalMemo: null,
           revenueAccountId: row.revenueAccountId,
           segmentId: row.segmentId,
           sourceInvoiceId: null,

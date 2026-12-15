@@ -22,6 +22,7 @@ import { accountLabel } from "../../entries/_components/form-kit";
 /** A line as the forms hold it; `date` only on a document's lines. */
 export interface EditorLine {
   key: string;
+  kind?: "amount" | "text";
   date?: string;
   name: string;
   quantity: string;
@@ -34,7 +35,16 @@ export interface EditorLine {
 export const MAX_LINES = 100;
 
 export function blankEditorLine(key: string, taxCategoryCode = "sales_10"): EditorLine {
-  return { key, date: "", name: "", quantity: "1", unit: "", unitPrice: "", taxCategoryCode };
+  return {
+    key,
+    kind: "amount",
+    date: "",
+    name: "",
+    quantity: "1",
+    unit: "",
+    unitPrice: "",
+    taxCategoryCode,
+  };
 }
 
 const DATED_GRID = "lg:grid-cols-[132px_minmax(0,1fr)_76px_68px_120px_156px_104px_40px]";
@@ -56,6 +66,8 @@ export function InvoiceLinesEditor({
   pricesIncludeTax,
   withDate,
   compact = false,
+  allowTextLines = false,
+  itemSuggestions = [],
   controls,
   fieldError,
   ruleProblems,
@@ -70,6 +82,9 @@ export function InvoiceLinesEditor({
   /** A document's lines have a date (取引年月日); a template's do not. */
   withDate: boolean;
   compact?: boolean;
+  /** A document can contain print-only lines with no amount or tax category. */
+  allowTextLines?: boolean;
+  itemSuggestions?: readonly string[];
   controls?: React.ReactNode;
   fieldError: (field: string) => string | undefined;
   ruleProblems: ReadonlyMap<number, string>;
@@ -88,11 +103,12 @@ export function InvoiceLinesEditor({
     onLinesChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   }
 
-  function addLine(discount: boolean) {
+  function addLine(discount: boolean, kind: "amount" | "text" = "amount") {
     if (lines.length >= MAX_LINES) return;
     nextKey.current += 1;
     const key = `added-${nextKey.current}`;
     const line = blankEditorLine(key, lines[0]?.taxCategoryCode ?? "sales_10");
+    line.kind = kind;
     if (discount) {
       line.name = "値引き";
       line.unitPrice = "-";
@@ -212,12 +228,13 @@ export function InvoiceLinesEditor({
               className={`relative grid gap-y-2 border-b border-border lg:items-start ${compact ? `grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)] gap-x-1 px-1 py-2 lg:px-3 lg:py-3 ${grid} lg:gap-x-2.5` : `grid-cols-2 gap-x-2.5 px-3 py-3 md:grid-cols-6 ${grid}`}`}
             >
               <div
-                className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-4 pr-9 lg:col-span-1 lg:pr-0 ${compactColumns.name}` : withDate ? "col-span-2 md:col-span-4 lg:col-span-1" : "col-span-2 md:col-span-6 lg:col-span-1"}`}
+                className={`flex min-w-0 flex-col gap-1 ${line.kind === "text" ? `col-span-4 pr-9 lg:col-span-6 ${showDate ? "lg:col-start-2" : compact ? compactColumns.name : "lg:col-start-1"}` : compact ? `col-span-4 pr-9 lg:col-span-1 lg:pr-0 ${compactColumns.name}` : withDate ? "col-span-2 md:col-span-4 lg:col-span-1" : "col-span-2 md:col-span-6 lg:col-span-1"}`}
               >
-                {label("品名", `${at}-name`)}
+                {label(line.kind === "text" ? "テキスト行" : "品名", `${at}-name`)}
                 <input
                   id={`${at}-name`}
                   className="control"
+                  list={itemSuggestions.length > 0 ? `${idPrefix}-item-suggestions` : undefined}
                   value={line.name}
                   maxLength={200}
                   aria-invalid={lineError("name") ? true : undefined}
@@ -225,115 +242,155 @@ export function InvoiceLinesEditor({
                 />
                 {errorText(lineError("name"))}
               </div>
-              {showDate ? (
-                <div
-                  className={`flex min-w-0 flex-col gap-1 ${compact ? "col-span-2 lg:col-span-1 lg:col-start-1" : "md:col-span-2 lg:order-first lg:col-span-1"}`}
-                >
-                  {label("日付（任意）", `${at}-date`)}
-                  <input
-                    id={`${at}-date`}
-                    type="date"
-                    className="control"
-                    value={line.date ?? ""}
-                    aria-invalid={lineError("date") ? true : undefined}
-                    onChange={(event) => changeLine(line.key, { date: event.currentTarget.value })}
-                  />
-                  {errorText(lineError("date"))}
-                </div>
-              ) : null}
-              <div
-                className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.quantity}` : ""}`}
-              >
-                {label("数量", `${at}-quantity`)}
-                <input
-                  id={`${at}-quantity`}
-                  className="control num text-right"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={line.quantity}
-                  aria-invalid={lineError("quantity") ? true : undefined}
-                  onChange={(event) =>
-                    changeLine(line.key, { quantity: event.currentTarget.value })
-                  }
-                />
-                {errorText(lineError("quantity"))}
-              </div>
-              {compact || withUnit ? (
-                <div
-                  className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-2 lg:col-span-1 ${compactColumns.unit}` : ""} ${compact && !withUnit ? "hidden lg:flex" : ""}`}
-                >
-                  {label("単位", `${at}-unit`)}
-                  <input
-                    id={`${at}-unit`}
-                    className="control"
-                    value={line.unit}
-                    maxLength={20}
-                    placeholder="式"
-                    aria-invalid={lineError("unit") ? true : undefined}
-                    onChange={(event) => changeLine(line.key, { unit: event.currentTarget.value })}
-                  />
-                  {errorText(lineError("unit"))}
-                </div>
-              ) : null}
-              <div
-                className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.price}` : ""}`}
-              >
-                {label("単価（円）", `${at}-price`)}
-                <MoneyInput
-                  id={`${at}-price`}
-                  allowNegative
-                  value={line.unitPrice}
-                  aria-invalid={lineError("unitPrice") ? true : undefined}
-                  onValueChange={(text) => changeLine(line.key, { unitPrice: text })}
-                />
-                {errorText(lineError("unitPrice"))}
-              </div>
-              <div
-                className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.tax}` : ""}`}
-              >
-                {label("税区分", `${at}-tax`)}
-                <select
-                  id={`${at}-tax`}
-                  className="control"
-                  value={line.taxCategoryCode}
-                  aria-invalid={taxProblem ? true : undefined}
-                  onChange={(event) =>
-                    changeLine(line.key, { taxCategoryCode: event.currentTarget.value })
-                  }
-                >
-                  {taxCategories.map((category) => (
-                    <option key={category.code} value={category.code}>
-                      {category.isActive ? category.name : `${category.name}（無効）`}
-                    </option>
-                  ))}
-                </select>
-                {errorText(taxProblem)}
-              </div>
-              <div
-                className={`flex min-w-0 flex-col gap-1 lg:justify-center ${compact ? `col-span-1 ${compactColumns.amount}` : ""}`}
-              >
-                <span className="text-[11px] font-bold text-muted lg:sr-only">
-                  {row} 行目の金額（円）
-                </span>
-                <span
-                  className={`num min-h-10 content-center text-right font-bold ${compact ? "text-[11px] lg:text-[14px]" : "text-[14px]"}`}
-                >
-                  {amount === null ? "—" : formatYenDisplay(amount)}
-                </span>
-              </div>
-              <div
-                className={`flex items-start justify-end ${compact ? `absolute right-1 top-2 lg:static ${compactColumns.remove}` : ""}`}
-              >
-                <button
-                  type="button"
-                  onClick={() => removeLine(line.key)}
-                  disabled={lines.length <= 1}
-                  aria-label={`${row} 行目を消す`}
-                  className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[18px] text-muted hover:bg-black/5 hover:text-text disabled:opacity-30"
-                >
-                  ×
-                </button>
-              </div>
+              {line.kind === "text" ? (
+                <>
+                  {showDate ? (
+                    <div className="col-span-2 flex min-w-0 flex-col gap-1 lg:col-span-1 lg:col-start-1">
+                      {label("日付（任意）", `${at}-date`)}
+                      <input
+                        id={`${at}-date`}
+                        type="date"
+                        className="control"
+                        value={line.date ?? ""}
+                        aria-invalid={lineError("date") ? true : undefined}
+                        onChange={(event) =>
+                          changeLine(line.key, { date: event.currentTarget.value })
+                        }
+                      />
+                      {errorText(lineError("date"))}
+                    </div>
+                  ) : null}
+                  <div
+                    className={`absolute right-1 top-2 flex items-start justify-end lg:static ${showDate ? "lg:col-start-8" : "lg:col-start-7"}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => removeLine(line.key)}
+                      disabled={lines.length <= 1}
+                      aria-label={`${row} 行目を消す`}
+                      className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[18px] text-muted hover:bg-black/5 hover:text-text disabled:opacity-30"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {showDate ? (
+                    <div
+                      className={`flex min-w-0 flex-col gap-1 ${compact ? "col-span-2 lg:col-span-1 lg:col-start-1" : "md:col-span-2 lg:order-first lg:col-span-1"}`}
+                    >
+                      {label("日付（任意）", `${at}-date`)}
+                      <input
+                        id={`${at}-date`}
+                        type="date"
+                        className="control"
+                        value={line.date ?? ""}
+                        aria-invalid={lineError("date") ? true : undefined}
+                        onChange={(event) =>
+                          changeLine(line.key, { date: event.currentTarget.value })
+                        }
+                      />
+                      {errorText(lineError("date"))}
+                    </div>
+                  ) : null}
+                  <div
+                    className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.quantity}` : ""}`}
+                  >
+                    {label("数量", `${at}-quantity`)}
+                    <input
+                      id={`${at}-quantity`}
+                      className="control num text-right"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={line.quantity}
+                      aria-invalid={lineError("quantity") ? true : undefined}
+                      onChange={(event) =>
+                        changeLine(line.key, { quantity: event.currentTarget.value })
+                      }
+                    />
+                    {errorText(lineError("quantity"))}
+                  </div>
+                  {compact || withUnit ? (
+                    <div
+                      className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-2 lg:col-span-1 ${compactColumns.unit}` : ""} ${compact && !withUnit ? "hidden lg:flex" : ""}`}
+                    >
+                      {label("単位", `${at}-unit`)}
+                      <input
+                        id={`${at}-unit`}
+                        className="control"
+                        value={line.unit}
+                        maxLength={20}
+                        placeholder="式"
+                        aria-invalid={lineError("unit") ? true : undefined}
+                        onChange={(event) =>
+                          changeLine(line.key, { unit: event.currentTarget.value })
+                        }
+                      />
+                      {errorText(lineError("unit"))}
+                    </div>
+                  ) : null}
+                  <div
+                    className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.price}` : ""}`}
+                  >
+                    {label("単価（円）", `${at}-price`)}
+                    <MoneyInput
+                      id={`${at}-price`}
+                      allowNegative
+                      value={line.unitPrice}
+                      aria-invalid={lineError("unitPrice") ? true : undefined}
+                      onValueChange={(text) => changeLine(line.key, { unitPrice: text })}
+                    />
+                    {errorText(lineError("unitPrice"))}
+                  </div>
+                  <div
+                    className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.tax}` : ""}`}
+                  >
+                    {label("税区分", `${at}-tax`)}
+                    <select
+                      id={`${at}-tax`}
+                      className="control"
+                      value={line.taxCategoryCode}
+                      aria-invalid={taxProblem ? true : undefined}
+                      onChange={(event) =>
+                        changeLine(line.key, { taxCategoryCode: event.currentTarget.value })
+                      }
+                    >
+                      {taxCategories.map((category) => (
+                        <option key={category.code} value={category.code}>
+                          {category.isActive ? category.name : `${category.name}（無効）`}
+                        </option>
+                      ))}
+                    </select>
+                    {errorText(taxProblem)}
+                  </div>
+                  <div
+                    className={`flex min-w-0 flex-col gap-1 lg:justify-center ${compact ? `col-span-1 ${compactColumns.amount}` : ""}`}
+                  >
+                    <span className="text-[11px] font-bold text-muted lg:sr-only">
+                      {row} 行目の金額（円）
+                    </span>
+                    <span
+                      className={`num min-h-10 content-center text-right font-bold ${compact ? "text-[11px] lg:text-[14px]" : "text-[14px]"}`}
+                    >
+                      {amount === null ? "—" : formatYenDisplay(amount)}
+                    </span>
+                  </div>
+                  <div
+                    className={`flex items-start justify-end ${compact ? `absolute right-1 top-2 lg:static ${compactColumns.remove}` : ""}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => removeLine(line.key)}
+                      disabled={lines.length <= 1}
+                      aria-label={`${row} 行目を消す`}
+                      className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[18px] text-muted hover:bg-black/5 hover:text-text disabled:opacity-30"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </>
+              )}
             </li>
           );
         })}
@@ -345,10 +402,26 @@ export function InvoiceLinesEditor({
         <Button variant="ghost" onClick={() => addLine(true)} disabled={lines.length >= MAX_LINES}>
           ＋ 値引きを追加
         </Button>
+        {allowTextLines ? (
+          <Button
+            variant="ghost"
+            onClick={() => addLine(false, "text")}
+            disabled={lines.length >= MAX_LINES}
+          >
+            ＋ テキスト行を追加
+          </Button>
+        ) : null}
         {lines.length >= MAX_LINES ? (
           <span className="text-[12px] text-muted">行は {MAX_LINES} 行までです</span>
         ) : null}
       </div>
+      {itemSuggestions.length > 0 ? (
+        <datalist id={`${idPrefix}-item-suggestions`}>
+          {itemSuggestions.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      ) : null}
     </section>
   );
 }

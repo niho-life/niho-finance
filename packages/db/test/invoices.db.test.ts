@@ -154,6 +154,11 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       endDate: "2054-03-31",
       lockedThrough: "2053-06-30",
     });
+    await createFiscalYear(prisma, {
+      no: 54,
+      startDate: "2054-04-01",
+      endDate: "2055-03-31",
+    });
     company = await prisma.company.findFirstOrThrow({ orderBy: { createdAt: "asc" } });
     // Start from a company without a registration (区分記載請求書); restored afterwards.
     await prisma.company.update({
@@ -280,6 +285,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(stored.total).toBe(138_622n);
     expect(stored.lines).toEqual([
       {
+        kind: "amount",
         date: null,
         name: "設計・開発 一式",
         quantity: "1",
@@ -289,6 +295,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         amount: "100000",
       },
       {
+        kind: "amount",
         date: null,
         name: "保守（2 か月）",
         quantity: "2",
@@ -298,6 +305,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         amount: "30010",
       },
       {
+        kind: "amount",
         date: null,
         name: "打合せの飲料",
         quantity: "3",
@@ -307,6 +315,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         amount: "1035",
       },
       {
+        kind: "amount",
         date: null,
         name: "値引き",
         quantity: "1",
@@ -354,6 +363,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       address: company.address,
       buildingName: null,
       representative: company.representative,
+      contactName: null,
       invoiceRegistrationNumber: null,
       invoiceRegisteredOn: null,
       qualified: false,
@@ -363,6 +373,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       name: "架空デザイン合同会社",
       address: null,
       contactName: null,
+      honorific: "company",
     });
 
     const entry = await prisma.journalEntry.findUniqueOrThrow({
@@ -413,12 +424,69 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         ["8%（軽減）", 1_117n, 82n],
       ],
     );
-    expect(detail?.lines.map((line) => [line.quantity, line.amount, line.reduced])).toEqual([
+    expect(
+      detail?.lines
+        .filter((line) => line.kind === "amount")
+        .map((line) => [line.quantity, line.amount, line.reduced]),
+    ).toEqual([
       ["1", 100_000n, false],
       ["2", 30_010n, false],
       ["3", 1_035n, true],
       ["1", -5_005n, false],
     ]);
+  });
+
+  it("keeps text rows out of totals and freezes the document fields on issue", async () => {
+    const draft = await createInvoiceDraft(
+      prisma,
+      draftInput({
+        issueDate: "2054-06-01",
+        recipientHonorific: "individual",
+        paymentMethod: "bank_transfer",
+        issuerContactName: "架空担当",
+        internalMemo: "社内だけの確認メモ",
+        lines: [{ kind: "text", date: "", name: "作業内容の補足" }, ...FIXTURE_LINES],
+      }),
+      options,
+    );
+    expect(draft.total).toBe(138_622n);
+    const before = await getInvoiceDetail(prisma, draft.id, { today: "2054-06-01" });
+    expect(before).toMatchObject({
+      internalMemo: "社内だけの確認メモ",
+      paymentMethod: "bank_transfer",
+      issuerContactName: "架空担当",
+      recipient: { honorific: "individual" },
+    });
+    expect(before?.lines.slice(0, 2)).toMatchObject([
+      { kind: "text", name: "作業内容の補足" },
+      { kind: "amount" },
+    ]);
+
+    await issueInvoice(prisma, draft.id, options);
+    const after = await getInvoiceDetail(prisma, draft.id, { today: "2054-06-02" });
+    expect(after).toMatchObject({
+      internalMemo: "社内だけの確認メモ",
+      paymentMethod: "bank_transfer",
+      recipient: { honorific: "individual" },
+      issuer: { contactName: "架空担当" },
+    });
+    expect(after?.lines.slice(0, 2)).toMatchObject([
+      { kind: "text", name: "作業内容の補足" },
+      { kind: "amount" },
+    ]);
+
+    const textOnly = await createInvoiceDraft(
+      prisma,
+      draftInput({
+        issueDate: "2054-06-01",
+        lines: [{ kind: "text", date: "", name: "作業内容の補足" }],
+      }),
+      options,
+    );
+    expect(textOnly.total).toBe(0n);
+    expect(
+      settingsError(await rejectionOf(issueInvoice(prisma, textOnly.id, options))).message,
+    ).toBe("請求書の発行には金額のある行を 1 行以上入れてください");
   });
 
   it("books tax-exclusive amounts and 仮受消費税 in a tax-exclusive year", async () => {
