@@ -44,6 +44,10 @@ describe("calendar rules", () => {
       "founding.simplified-tax-election": "2027-03-31",
       "founding.depreciation-method-notice": "2027-05-31",
       "annual.electronic-books-notice": "2027-05-31",
+      "founding.etax-registration": "2027-05-31",
+      "founding.eltax-registration": "2027-05-31",
+      "founding.filing-certificate": "2027-05-31",
+      "annual.tax-filing": "2027-05-31",
       "annual.tax-return": "2027-05-31",
       "annual.shareholders-meeting": "2027-06-30",
       "annual.legal-records": "2027-01-31",
@@ -58,6 +62,7 @@ describe("calendar rules", () => {
     expect(Object.keys(due).filter((key) => key.startsWith("founding."))).toEqual([]);
     expect(due).toEqual({
       "annual.electronic-books-notice": "2028-05-31",
+      "annual.tax-filing": "2028-05-31",
       "annual.tax-return": "2028-05-31",
       "annual.shareholders-meeting": "2028-06-30",
       "annual.legal-records": "2028-01-31",

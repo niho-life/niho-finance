@@ -1,3 +1,4 @@
+import { FILING_DEADLINE_KEY, FILING_PREPARATION } from "@niho-finance/reports";
 import {
   addDays,
   compareDates,
@@ -197,12 +198,25 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     due: firstYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
   },
 
+  ...FILING_PREPARATION.map(({ key, label }): CalendarRule => ({
+    key,
+    title: label,
+    kind: "filing",
+    due: firstYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
+  })),
+
   // Every fiscal year.
   {
     key: ELECTRONIC_BOOKS_NOTICE_KEY,
     title: ELECTRONIC_BOOKS_NOTICE_TITLE,
     kind: "filing",
     due: electronicBooksNoticeDue,
+  },
+  {
+    key: FILING_DEADLINE_KEY,
+    kind: "filing",
+    title: "確定申告の受信通知（法人税・地方税・課税期の消費税）",
+    due: (input) => addMonths(input.fiscalYear.endDate, 2),
   },
   {
     key: "annual.tax-return",
@@ -612,7 +626,7 @@ export interface CalendarListItem {
    * payments a pay run added (22 §7: 納付を登録 posts the entry and completes the item).
    */
   managedBy: "calendar" | "payroll" | "company" | "labor_notice";
-  filing?: "interim";
+  filing?: "interim" | "annual";
   laborNoticeHref?: string;
 }
 
@@ -663,6 +677,7 @@ function toListItem(row: CalendarItem): CalendarListItem {
             : "calendar",
     ...(laborNoticeHref ? { laborNoticeHref } : {}),
     ...(row.ruleKey === "annual.interim-return" ? { filing: "interim" as const } : {}),
+    ...(row.ruleKey === FILING_DEADLINE_KEY ? { filing: "annual" as const } : {}),
   };
 }
 
@@ -763,6 +778,7 @@ async function setCalendarItemCompleted(
   id: string,
   completed: boolean,
   options: WriteOptions,
+  fromFiling = false,
 ): Promise<CalendarListItem> {
   return runInTransaction(db, async (tx) => {
     // The sync's lock: a sync that read the item as open cannot overwrite it once completed.
@@ -777,6 +793,9 @@ async function setCalendarItemCompleted(
       throw new SettingsError("契約の更新は対象の労働条件通知書から記録してください");
     if (isPayrollCalendarItem(row)) {
       throw new SettingsError(`「${row.title}」は給与の画面で納付を記録します`);
+    }
+    if (row.ruleKey === FILING_DEADLINE_KEY && !fromFiling) {
+      throw new SettingsError("決算の申告手順から受信通知を保存してください");
     }
     // Already so (another tab, a second click): nothing to write, nothing to log.
     if ((row.completedAt !== null) === completed) return toListItem(row);
@@ -820,4 +839,14 @@ export async function reopenCalendarItem(
   options: WriteOptions,
 ): Promise<CalendarListItem> {
   return setCalendarItemCompleted(db, id, false, options);
+}
+
+/** Records the filing deadline through the workflow after a receipt has been checked. */
+export async function markFilingDeadline(
+  db: Db,
+  id: string,
+  completed: boolean,
+  options: WriteOptions,
+) {
+  return setCalendarItemCompleted(db, id, completed, options, true);
 }

@@ -1,20 +1,18 @@
-import { loadConsumptionFiling, loadCorporateFiling } from "@niho-finance/db";
+import { loadFilingWorkflow } from "@niho-finance/db";
 import { ButtonLink } from "@/components/ui/button";
 import { InfoButton } from "@/components/ui/info-button";
 import { db } from "@/lib/data";
 import { ConsumptionFilingForm, CorporateFilingForm } from "./filing-form";
 import { FilingValues } from "./values";
+import { FilingWorkflow } from "./workflow";
 
 export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; no: number }) {
-  const prisma = await db();
-  const [{ filing, inputs }, consumption] = await Promise.all([
-    loadCorporateFiling(prisma, fiscalYearId),
-    loadConsumptionFiling(prisma, fiscalYearId),
-  ]);
-  const tax = consumption?.filing;
-  if (!filing) return null;
+  const workflow = await loadFilingWorkflow(await db(), fiscalYearId);
+  if (!workflow) return null;
+  const { corporate: filing, inputs, consumption: tax, consumptionInputs, overview } = workflow;
   return (
     <section id="filing" className="mt-5 grid gap-3">
+      <FilingWorkflow workflow={workflow} />
       <h2 className="flex items-center gap-1 text-lg font-bold">
         申告に入力する値
         <InfoButton label="申告に入力する値">
@@ -44,8 +42,14 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
         </div>
       </div>
       <CorporateFilingForm fiscalYearId={fiscalYearId} inputs={inputs} />
-      <FilingValues sections={filing.sections} />
-      {tax && consumption ? (
+      <FilingValues sections={[...filing.sections, overview]} />
+      <a
+        href={`/closing/filing-export?fy=${no}&kind=corporate-business-overview`}
+        className="text-sm text-primary underline"
+      >
+        法人事業概況説明書（CSV）
+      </a>
+      {tax && consumptionInputs ? (
         <section id="consumption-filing" className="grid gap-2">
           <h3 className="font-bold">消費税の申告</h3>
           <div className="flex flex-wrap gap-3 text-sm">
@@ -78,7 +82,7 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
           ) : null}
           <ConsumptionFilingForm
             fiscalYearId={fiscalYearId}
-            inputs={consumption.inputs}
+            inputs={consumptionInputs}
             simple={tax.summary.method === "simplified"}
           />
           <FilingValues sections={tax.sections} />
