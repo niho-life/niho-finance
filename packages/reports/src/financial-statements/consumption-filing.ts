@@ -117,8 +117,16 @@ export function consumptionInterim(
   if (!previous || countMonths(year.startDate, year.endDate) <= 1)
     return { ...result, required: 0 };
   if (prior === null || !months) return result;
+  const annualized = prior * 12n;
+  const duration = BigInt(months);
   const planned =
-    prior > 48_000_000n ? 11 : prior > 4_000_000n ? 3 : prior > 480_000n || voluntary ? 1 : 0;
+    annualized > 48_000_000n * duration
+      ? 11
+      : annualized > 4_000_000n * duration
+        ? 3
+        : annualized > 480_000n * duration || voluntary
+          ? 1
+          : 0;
   if (planned === 0) return { ...result, required: 0 };
   const interval = planned === 11 ? 1 : planned === 3 ? 3 : 6;
   const national = roundDown((prior * BigInt(interval)) / BigInt(months), 100n);
@@ -306,6 +314,8 @@ export function buildConsumptionFiling(
   const refunds = zeroRates();
   const purchaseTax = zeroRates();
   const purchaseGross = zeroRates();
+  const transitionalTax = zeroRates();
+  const transitionalGross = zeroRates();
   let unsupportedRate = false;
   for (const item of counted) {
     const rate = taxRateKeyOf(item.code);
@@ -318,10 +328,12 @@ export function buildConsumptionFiling(
     if (ratePercent !== (rate === "standard" ? 10 : 8)) unsupportedRate = true;
     if (item.direction === "purchase") {
       purchaseTax[rate] += item.tax;
-      // In tax-exclusive accounting the creditable tax may differ from the full invoice amount.
-      const full = item.line.side === "debit" ? item.line.taxAmount : -item.line.taxAmount;
-      purchaseGross[rate] +=
-        year.accountingMethod === "tax_exclusive" ? item.exclusive + full : item.inclusive;
+      if (item.code === "purchase_10_ni" || item.code === "purchase_8r_ni") {
+        transitionalTax[rate] += item.tax;
+        transitionalGross[rate] += item.inclusive;
+      } else {
+        purchaseGross[rate] += item.inclusive;
+      }
     } else if (item.inclusive >= 0n) gross[rate] += item.inclusive;
     else refunds[rate] -= item.inclusive;
   }
@@ -330,12 +342,16 @@ export function buildConsumptionFiling(
   const output = zeroRates();
   const returnTax = zeroRates();
   const inputTax = zeroRates();
+  const transitionalInputTax = zeroRates();
+  const ordinaryInputTax = zeroRates();
   for (const rate of TAX_RATE_KEYS) {
     salesExcludingTax[rate] = (gross[rate] * 100n) / (rate === "standard" ? 110n : 108n);
     base[rate] = roundDown(salesExcludingTax[rate], 1_000n);
     output[rate] = nationalTax(base[rate], rate);
     returnTax[rate] = nationalPart(refunds[rate], rate);
     inputTax[rate] = (purchaseTax[rate] * 78n) / 100n;
+    transitionalInputTax[rate] = (transitionalTax[rate] * 78n) / 100n;
+    ordinaryInputTax[rate] = inputTax[rate] - transitionalInputTax[rate];
   }
   const simple = year.consumptionTax === "simplified";
   const months = BigInt(countMonths(summary.excludedBefore ?? year.startDate, year.endDate));
@@ -549,10 +565,30 @@ export function buildConsumptionFiling(
               validBasis ? purchaseGross : null,
               LEDGER,
             ),
+            ...byRate(
+              "⑩",
+              "課税仕入れに係る消費税額",
+              validBasis ? ordinaryInputTax : null,
+              LEDGER,
+            ),
+            ...byRate(
+              "⑪",
+              "経過措置対象の課税仕入れに係る支払対価の額（税込）",
+              validBasis ? transitionalGross : null,
+              LEDGER,
+            ),
+            ...byRate(
+              "⑫",
+              "経過措置によりみなされる消費税額",
+              validBasis ? transitionalInputTax : null,
+              LEDGER,
+            ),
             ...byRate("⑰", "課税仕入れ等の税額の合計額", validBasis ? inputTax : null, LEDGER),
             ...byRate(
-              full ? "⑱" : "⑳",
-              "控除対象仕入税額",
+              full ? "⑱" : "㉒",
+              full
+                ? "全額控除する課税仕入れ等の税額"
+                : "一括比例配分方式により控除する課税仕入れ等の税額",
               validBasis ? deductible : null,
               CALCULATED,
             ),
