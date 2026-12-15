@@ -580,17 +580,31 @@ async function postVoucherInTransaction(
   preserveSegments = false,
 ): Promise<StoredJournalEntry> {
   const fiscalYear = await lockFiscalYearOn(tx, data.entryDate);
-  const commonSegment = preserveSegments ? null : await newEntrySegmentOverride(tx);
-  const lines = keepUnchangedTax(
-    applyNewEntrySegment(data.lines, commonSegment),
-    original,
-    fiscalYear.accountingMethod,
-  );
+  const commonSegment = await newEntrySegmentOverride(tx);
+  const unmatched = [...(original?.lines ?? [])];
+  const segmentedLines =
+    preserveSegments && commonSegment
+      ? data.lines.map((line) => {
+          const index = unmatched.findIndex(
+            (row) =>
+              row.side === line.side &&
+              row.accountId === line.accountId &&
+              (row.subAccountId ?? null) === (line.subAccountId ?? null) &&
+              row.amount === line.amount &&
+              row.taxCategoryCode === line.taxCategoryCode,
+          );
+          const [prior] = index < 0 ? [] : unmatched.splice(index, 1);
+          return { ...line, segmentId: prior ? prior.segmentId : commonSegment };
+        })
+      : applyNewEntrySegment(data.lines, commonSegment);
+  const lines = keepUnchangedTax(segmentedLines, original, fiscalYear.accountingMethod);
   const entry = buildVoucherEntry(
     { ...data, lines },
     { accountingMethod: fiscalYear.accountingMethod, taxRules: await loadTaxRules(tx) },
   );
-  const postingLines = applyNewEntrySegment(entry.lines, commonSegment);
+  const postingLines = preserveSegments
+    ? entry.lines
+    : applyNewEntrySegment(entry.lines, commonSegment);
   return postJournalEntryInTransaction(
     tx,
     { ...entry, lines: postingLines, fiscalYearId: fiscalYear.id },

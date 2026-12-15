@@ -41,7 +41,7 @@ import {
 import { type ExpenseTransport, transportAmount } from "./expense-transport";
 import { expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
-import { newEntrySegmentOverride } from "./company-features";
+import { applyNewEntrySegment, newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
@@ -1070,7 +1070,8 @@ export async function submitExpenseClaim(
     const subAccountId = await ensureExpenseSubAccount(tx, payable.id, options);
 
     const claimId = newId();
-    const segmentId = (await newEntrySegmentOverride(tx)) ?? data.segmentId;
+    const commonSegment = await newEntrySegmentOverride(tx);
+    const segmentId = commonSegment ?? data.segmentId;
     let posted: { id: string; no: number };
     try {
       const fiscalYear = await lockFiscalYearFor(tx, data.spentOn, "spentOn");
@@ -1083,7 +1084,14 @@ export async function submitExpenseClaim(
           payableAccountId: payable.id,
           subAccountId,
           context: await loadSimpleEntryContext(tx, fiscalYear),
-          ...(retained ? { retained } : {}),
+          ...(retained
+            ? {
+                retained: {
+                  ...retained,
+                  detailLines: applyNewEntrySegment(retained.detailLines, commonSegment),
+                },
+              }
+            : {}),
         },
       );
       posted = await postJournalEntryInTransaction(

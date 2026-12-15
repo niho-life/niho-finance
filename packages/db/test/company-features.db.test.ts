@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createSegment,
+  correctJournalEntry,
   getCompanyFeatures,
   loadEntryFormOptions,
   postVoucherEntry,
@@ -89,6 +90,52 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           refs.segment("corporate"),
           refs.segment("corporate"),
         ]);
+        const corrected = await correctJournalEntry(
+          tx,
+          before.id,
+          {
+            reason: "内訳を追加",
+            replacement: {
+              entryDate: "2026-12-10",
+              kind: "normal",
+              description: "架空の利用料",
+              lines: [
+                {
+                  side: "debit",
+                  accountId: refs.account("5320"),
+                  amount: "1000",
+                  taxCategoryCode: "purchase_10",
+                  segmentId: "",
+                },
+                {
+                  side: "credit",
+                  accountId: refs.account("2110"),
+                  amount: "1000",
+                  taxCategoryCode: "na",
+                  segmentId: "",
+                },
+                {
+                  side: "debit",
+                  accountId: refs.account("5330"),
+                  amount: "100",
+                  taxCategoryCode: "purchase_10",
+                  segmentId: "",
+                },
+                {
+                  side: "credit",
+                  accountId: refs.account("2110"),
+                  amount: "100",
+                  taxCategoryCode: "na",
+                  segmentId: "",
+                },
+              ],
+            },
+          },
+          { actor },
+        );
+        expect(
+          corrected.replacement.lines.every((line) => line.segmentId === refs.segment("corporate")),
+        ).toBe(true);
 
         const added = await createSegment(tx, { name: "店舗", code: "store" }, { actor });
         expect((await loadEntryFormOptions(tx)).showSegments).toBe(true);
