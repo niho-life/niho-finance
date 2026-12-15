@@ -308,7 +308,7 @@ export function Uploader({
           role="button"
           tabIndex={busy ? -1 : 0}
           aria-disabled={busy || undefined}
-          aria-label="証憑をドロップ。クリックして選ぶこともできます"
+          aria-label="証憑をドロップまたは選ぶ"
           onClick={openPicker}
           onKeyDown={onKeyDown}
           onDragOver={onDragOver}
@@ -326,7 +326,7 @@ export function Uploader({
           </span>
           <span className="min-w-0">
             <span className="block text-[14px] font-extrabold">証憑をドロップ</span>
-            <span className="mt-0.5 block text-[12px] text-muted">PDF・写真。要対応に入ります</span>
+            <span className="mt-0.5 block text-[12px] text-muted">PDF・写真</span>
           </span>
         </div>
         <input
@@ -354,7 +354,7 @@ export function Uploader({
         role="button"
         tabIndex={busy ? -1 : 0}
         aria-disabled={busy || undefined}
-        aria-label="証憑を保存する。ここにドロップ、または選ぶ"
+        aria-label="証憑をドロップまたは選ぶ"
         onClick={openPicker}
         onKeyDown={onKeyDown}
         onDragOver={onDragOver}
@@ -369,9 +369,7 @@ export function Uploader({
           ここにドロップ、または
           <span className="text-primary-ink underline underline-offset-4">選ぶ</span>
         </span>
-        <span className="text-[12px] text-muted">
-          画像・PDF・CSV、1 ファイル 20 MB まで。複数まとめて保存できます
-        </span>
+        <span className="text-[12px] text-muted">画像・PDF・CSV · 20 MB / ファイル</span>
       </div>
       {/* Outside the drop zone: its click must not bubble back into the zone. */}
       <input

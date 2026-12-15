@@ -175,13 +175,9 @@ export function SplitEditor({
           分けた {count} 件はそれぞれ証憑になり、要対応の記録に並びます。元のファイルも残ります。
         </p>
       </ConfirmDialog>
-      <p className="mb-3 text-[13px] text-muted">
-        {pages ? "元の PDF も残ります。" : "元の写真も残ります。"}
-      </p>
       {pages ? (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <p className="text-[13px]">次の証憑が始まるページを選びます。</p>
             {pages <= MAX_SPLIT_PARTS ? (
               <Button
                 size="sm"
@@ -232,9 +228,6 @@ export function SplitEditor({
         </>
       ) : (
         <>
-          <p className="mb-3 text-[13px]">
-            枠を動かしてレシートに合わせます。矢印で移動、Shift と矢印で大きさを変更できます。
-          </p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_220px]">
             <div ref={photo} className="relative min-w-0 self-start">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -248,6 +241,7 @@ export function SplitEditor({
                 <div
                   key={box.id}
                   id={`split-box-${box.id}`}
+                  title="矢印で移動・Shift と矢印で大きさを変更"
                   tabIndex={0}
                   role="group"
                   aria-label={`枠 ${index + 1}`}
@@ -337,7 +331,7 @@ export function SplitEditor({
       ) : null}
       {count < 2 ? (
         <p className="mt-3 text-[13px] text-muted">
-          {pages ? "分ける位置を選んでください。" : "枠を 2 つ以上置くと分けられます。"}
+          {pages ? "分割位置 0 か所" : "分割に必要な枠 2 つ以上"}
         </p>
       ) : null}
       <div className="mt-4 flex flex-wrap justify-between gap-2 border-t border-border py-3">

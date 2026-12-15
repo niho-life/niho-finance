@@ -516,9 +516,9 @@ export function CsvImportForm({
               htmlFor={`${id}-format`}
               help={
                 preview.format !== null && preview.format === wallet.importer
-                  ? "口座に保存した形式で読みました"
+                  ? "口座の登録形式"
                   : preview.format !== null && preview.format === preview.detectedFormat
-                    ? "ファイルから判別しました。違うときは選び直してください"
+                    ? "自動判別"
                     : undefined
               }
             >
@@ -572,14 +572,7 @@ export function CsvImportForm({
                 </Button>
               </div>
               {mappingEdited ? (
-                <p className="text-[13px] font-bold text-warn">
-                  列の対応を変えました。「この対応で読む」で読み直してから取り込みます。
-                </p>
-              ) : null}
-              {preview.config === null && preview.rowCount === 0 ? (
-                <p className="text-[13px] text-muted">
-                  日付・摘要と、金額（符号付き）か出金・入金の列を選んで「この対応で読む」を押します。
-                </p>
+                <p className="text-[13px] font-bold text-warn">列の対応 · 読み直し待ち</p>
               ) : null}
             </fieldset>
           ) : null}
@@ -588,8 +581,7 @@ export function CsvImportForm({
 
           {preview.alreadyImported ? (
             <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
-              このファイルは {formatDateTime(preview.alreadyImported.executedAt)}{" "}
-              に取り込み済みです。
+              取込済み · {formatDateTime(preview.alreadyImported.executedAt)}
               <Link
                 href={`/imports/${preview.alreadyImported.batchId}`}
                 className="ml-1 font-bold underline underline-offset-4"
@@ -604,7 +596,7 @@ export function CsvImportForm({
               <h3 className="text-[13px] font-bold text-muted">
                 明細
                 {preview.rowCount > preview.rows.length
-                  ? `（先頭 ${preview.rows.length} 行。全 ${preview.rowCount.toLocaleString("ja-JP")} 行）`
+                  ? `（先頭 ${preview.rows.length} 行 / 全 ${preview.rowCount.toLocaleString("ja-JP")} 行）`
                   : ""}
               </h3>
               <PreviewRowsTable rows={preview.rows} />
@@ -613,14 +605,11 @@ export function CsvImportForm({
 
           {preview.failures.length > 0 ? (
             <div className="flex min-w-0 flex-col gap-2">
-              <h3 className="text-[13px] font-bold text-muted">失敗した行（取り込まれません）</h3>
-              {preview.failures.length > FAILURES_SHOWN ? (
-                <p className="text-[12px] text-muted">
-                  先頭 {FAILURES_SHOWN} 行を出しています。ほか{" "}
-                  {(preview.failures.length - FAILURES_SHOWN).toLocaleString("ja-JP")}{" "}
-                  行は取込の結果で見られます。
-                </p>
-              ) : null}
+              <h3 className="text-[13px] font-bold text-muted">
+                失敗した行（
+                {Math.min(preview.failures.length, FAILURES_SHOWN).toLocaleString("ja-JP")} /{" "}
+                {preview.failures.length.toLocaleString("ja-JP")} 行）
+              </h3>
               <FailuresTable failures={preview.failures.slice(0, FAILURES_SHOWN)} />
             </div>
           ) : null}

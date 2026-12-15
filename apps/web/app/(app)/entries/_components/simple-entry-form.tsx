@@ -549,7 +549,7 @@ export function SimpleEntryForm({
     }
     const loaded = await loadExpenseWaitCandidatesAction(saved.data.id);
     if (!loaded.ok || !loaded.data) {
-      setFlowMessage(loaded.ok ? "保存しました。待機中一覧から確認できます" : loaded.error);
+      setFlowMessage(loaded.ok ? "待機中に保存しました" : loaded.error);
       return null;
     }
     setError(null);
@@ -565,7 +565,7 @@ export function SimpleEntryForm({
       if (!loaded) return;
       setFlowMessage(
         loaded.candidates.length
-          ? "候補が見つかりました。明細を確認して記録してください"
+          ? "照合できる明細があります"
           : "仕訳はまだ作成せず、明細を待機中にしました",
       );
       if (!loaded.candidates.length) router.push("/actions?category=waiting");
@@ -579,7 +579,7 @@ export function SimpleEntryForm({
       const latest = await persistWaitingExpense();
       if (!latest) return;
       if (!latest.candidates.some((candidate) => candidate.id === statementId)) {
-        setFlowMessage("入力内容を保存し、候補を更新しました。表示された明細を選び直してください");
+        setFlowMessage("入力内容を保存済み · 明細候補を更新");
         return;
       }
       const result = await registerExpenseWaitFromStatementAction(latest.id, statementId);
@@ -920,9 +920,7 @@ export function SimpleEntryForm({
         role="status"
       >
         <h2 className="text-base font-bold">経費を記録しました</h2>
-        <p className="text-sm">
-          仕訳 {entryNo(matched.entryNo)} を作成し、選んだ明細と照合しました。
-        </p>
+        <p className="text-sm">照合済み · 仕訳 {entryNo(matched.entryNo)}</p>
         {undoSeconds > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
             <p className="text-sm">あと {undoSeconds} 秒間は登録直後の取消ができます</p>
@@ -1107,11 +1105,7 @@ export function SimpleEntryForm({
         htmlFor={`${id}-description`}
         required
         error={fieldError("description")}
-        help={
-          evidenceHints.descriptionTruncated
-            ? "証憑のメモが 200 字を超えるため、先頭 200 字を候補にしています"
-            : undefined
-        }
+        help={evidenceHints.descriptionTruncated ? "先頭 200 字" : undefined}
         className="md:col-span-2"
       >
         <Input
@@ -1212,9 +1206,9 @@ export function SimpleEntryForm({
                   if (taxNote?.warn)
                     return <span className="font-bold text-warn">{taxNote.text}</span>;
                   if (evidenceHints.registrationNumberPresent === true)
-                    return "証憑から登録番号を読み取りました。税区分を確認してください";
+                    return "登録番号 読み取り済み";
                   if (evidenceHints.registrationNumberPresent === false)
-                    return "登録番号を確認できませんでした。原本も確認してください";
+                    return "登録番号 未確認 · 原本を確認";
                   return undefined;
                 })()}
               >
@@ -1229,12 +1223,7 @@ export function SimpleEntryForm({
                 </Select>
               </FormField>
             )}
-            <FormField
-              label="セグメント"
-              htmlFor={`${id}-segment`}
-              error={fieldError("segmentId")}
-              help="収益・費用の科目では必須です"
-            >
+            <FormField label="セグメント" htmlFor={`${id}-segment`} error={fieldError("segmentId")}>
               <Select
                 id={`${id}-segment`}
                 value={draft.segmentId}
@@ -1501,9 +1490,7 @@ export function SimpleEntryForm({
               ))}
             </ul>
           ) : (
-            <p className="mt-2 text-sm text-muted">
-              明細はまだ届いていません。経費は仕訳にせず待機中です。
-            </p>
+            <p className="mt-2 text-sm text-muted">会社明細待ち</p>
           )}
           <div className="mt-3">
             <ButtonLink href="/actions?category=waiting" size="sm" variant="secondary">

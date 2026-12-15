@@ -21,9 +21,10 @@ import {
   type RawSearchParams,
 } from "../_lib/query";
 import type { StatementTab } from "../_lib/tabs";
+import { segmentName } from "../_lib/format";
 import { NoEntries, NoFiscalYear } from "./empty";
 import { FilterChips } from "./filter-chips";
-import { Note, SectionHeading, WarningBand } from "./notices";
+import { SectionHeading, WarningBand } from "./notices";
 import { ReportFilters } from "./report-filters";
 import { ReportsFrame } from "./reports-frame";
 import { MonthlyStatement } from "./monthly-statement";
@@ -193,7 +194,7 @@ export async function FinancialStatementPage({
         <FormField label="表示単位" htmlFor="statement-unit">
           <Select id="statement-unit" name="unit" defaultValue={params.statementUnit}>
             <option value="yen">円</option>
-            <option value="thousand">千円</option>
+            <option value="thousand">千円（端数切捨て）</option>
           </Select>
         </FormField>
       </ReportFilters>
@@ -246,14 +247,13 @@ export async function FinancialStatementPage({
       exportable={!view.empty}
     >
       {view.warnings.length ? <WarningBand messages={view.warnings} /> : null}
-      <SectionHeading id="financial-statement" aside={view.range}>
+      <SectionHeading
+        id="financial-statement"
+        aside={`${income && selected.segmentId ? segmentName(source.segments, selected.segmentId) : "全社"} · ${view.range}`}
+      >
         {view.title}
       </SectionHeading>
       <FilterChips chips={chips} />
-      {income ? null : <Note>貸借対照表は全社の数字です。</Note>}
-      {params.statementUnit === "thousand" ? (
-        <Note>千円未満の端数により、合計と各行の和が一致しないことがあります。</Note>
-      ) : null}
       {view.comparisonRange ? (
         <p className="mb-2 text-xs text-muted">{view.comparisonRange}</p>
       ) : null}

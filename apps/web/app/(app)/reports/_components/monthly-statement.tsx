@@ -5,7 +5,7 @@ import { Td } from "@/components/ui/table";
 import { formatAmountDisplay } from "@/lib/format";
 import { DisclosureRows } from "./disclosure-rows";
 import { NoEntries } from "./empty";
-import { Note, SectionHeading } from "./notices";
+import { SectionHeading } from "./notices";
 import { ReportsFrame } from "./reports-frame";
 import { stickyCell, WideGroupRow, WideHead, wideGrid, WideRow, WideTable } from "./wide-table";
 import { segmentName } from "../_lib/format";
@@ -189,18 +189,22 @@ export function MonthlyStatement({
       exportParams={formParams}
       exportable={!report.empty}
     >
-      <SectionHeading id="monthly-statement">{view.statementLabel}</SectionHeading>
+      <SectionHeading
+        id="monthly-statement"
+        aside={[
+          report.period.segmentId ? segmentName(source.segments, report.period.segmentId) : "全社",
+          isBalanceSheet ? "月末残高（円）" : "期間損益（円）",
+          view.comparisonLabel ? `前年同月との${view.comparisonLabel}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      >
+        {view.statementLabel}
+      </SectionHeading>
       {report.empty ? (
         <NoEntries />
       ) : (
         <>
-          <Note>
-            {report.period.segmentId
-              ? `${segmentName(source.segments, report.period.segmentId)} · `
-              : ""}
-            {isBalanceSheet ? "月末残高（円）" : "期間損益（円）"}
-            {view.comparisonLabel ? ` · 前年同月との${view.comparisonLabel}` : ""}
-          </Note>
           <WideTable label="月次推移" minWidth={minWidth}>
             <WideHead columns={columns}>
               <span role="columnheader" className={stickyCell({ background: "surface-2" })}>
