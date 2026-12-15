@@ -32,14 +32,14 @@ describe("calendar rules", () => {
   it("give the founding filings and the annual deadlines of 第 1 期 (founded 2026-11-10)", () => {
     const due = build("2026-11-10", { no: 1, startDate: "2026-11-10", endDate: "2027-03-31" });
     expect(due).toEqual({
-      "founding.establishment-notice-tax-office": "2027-01-10",
+      "founding.establishment-notice-tax-office": "2027-01-09",
       "founding.blue-return-application": "2027-02-09",
       "founding.salary-office-notice": "2026-12-10",
       "founding.withholding-special-application": "2026-12-10",
       "founding.social-insurance-application": "2026-11-15",
       "founding.local-notice-city": "2026-12-10",
       "founding.local-notice-prefecture": "2027-01-10",
-      "founding.prescheduled-salary-notice": "2027-01-10",
+      "founding.prescheduled-salary-notice": "2027-01-09",
       "founding.invoice-registration": "2027-03-31",
       "founding.simplified-tax-election": "2027-03-31",
       "founding.depreciation-method-notice": "2027-05-31",
@@ -97,9 +97,25 @@ describe("calendar rules", () => {
     const due = build("2026-11-30", { no: 1, startDate: "2026-11-30", endDate: "2027-03-31" });
     // 2026-11-30 + 3 months = 2027-02-28 (no 02-30); the day before is 02-27.
     expect(due["founding.blue-return-application"]).toBe("2027-02-27");
-    expect(due["founding.establishment-notice-tax-office"]).toBe("2027-01-30");
+    expect(due["founding.establishment-notice-tax-office"]).toBe("2027-01-29");
     expect(due["founding.salary-office-notice"]).toBe("2026-12-30");
   });
+
+  it.each([
+    ["2026-04-01", "2026-05-31"],
+    ["2026-04-15", "2026-06-14"],
+    ["2026-01-31", "2026-03-30"],
+    ["2024-02-29", "2024-04-28"],
+    ["2023-12-31", "2024-02-29"],
+    ["2025-12-31", "2026-02-28"],
+  ] as const)(
+    "includes the founding day in the two national filings (%s)",
+    (foundedOn, dueDate) => {
+      const due = build(foundedOn, { no: 1, startDate: foundedOn, endDate: "2027-03-31" });
+      expect(due["founding.establishment-notice-tax-office"]).toBe(dueDate);
+      expect(due["founding.prescheduled-salary-notice"]).toBe(dueDate);
+    },
+  );
 
   it("take the day before the end of 第 1 期 when it comes before founding + 3 months", () => {
     const due = build("2027-01-15", { no: 1, startDate: "2027-01-15", endDate: "2027-03-31" });

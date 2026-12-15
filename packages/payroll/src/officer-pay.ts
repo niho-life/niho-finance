@@ -1,11 +1,9 @@
 import {
-  addDays,
-  dateParts,
-  lastDayOfMonth,
+  addMonthsClamped,
+  monthsAfterInclusive,
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
-import { addMonthsClamped } from "./leave";
 import { shiftYearMonth, type YearMonth } from "./month";
 
 export const OFFICER_REVISION_REASONS = [
@@ -24,9 +22,7 @@ export const OFFICER_REVISION_LABELS: Record<OfficerRevisionReason, string> = {
 
 /** A period that starts at midnight includes its first day (民法第 143 条). */
 export function fiscalMonthsDeadline(start: CalendarDate, months: number): CalendarDate {
-  const target = addMonthsClamped(start, months);
-  const { year, month, day } = dateParts(target);
-  return day === dateParts(start).day ? addDays(target, -1) : lastDayOfMonth(year, month);
+  return monthsAfterInclusive(start, months);
 }
 
 export function regularPayRevisionDeadline(start: CalendarDate): CalendarDate {
@@ -85,7 +81,7 @@ export function officerBonusDeadline(input: {
   const eventDeadline = addMonthsClamped(event, 1);
   const fiscalDeadline = fiscalMonthsDeadline(input.fiscalStart, 4);
   const regular = input.foundedOn
-    ? addMonthsClamped(input.foundedOn, 2)
+    ? monthsAfterInclusive(input.foundedOn, 2)
     : eventDeadline < fiscalDeadline
       ? eventDeadline
       : fiscalDeadline;
