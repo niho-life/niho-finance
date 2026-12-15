@@ -45,12 +45,14 @@ import { JournalPdf } from "../_pdf/journal";
 import { LedgerPdf } from "../_pdf/ledger";
 import { MonthlyPdf } from "../_pdf/monthly";
 import { SegmentsPdf } from "../_pdf/segments";
+import { FinancialStatementPdf } from "../_pdf/financial-statement";
 import { TrialBalancePdf } from "../_pdf/trial-balance";
 import { cashflowPeriodLabel } from "./cashflow-text";
 import { cashCsvRows, monthlyCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
 import { pdfPeriodLabel, segmentName } from "./format";
 import { parseReportParams, searchParamsRecord, type ReportParams } from "./query";
 import { isExportFormat, isReportTab, type ExportFormat, type ReportTab } from "./tabs";
+import { ADJUSTMENT_LABELS, buildFinancialStatementView } from "./financial-statement-view";
 import { buildTrialBalanceView } from "./trial-balance-view";
 
 /** What a tab writes: CSV rows and the PDF document of the same report. */
@@ -95,6 +97,26 @@ async function outputOf(
 ): Promise<ReportOutput | null> {
   const segment = period.segmentId ? segmentName(source.segments, period.segmentId) : null;
   switch (tab) {
+    case "balance-sheet":
+    case "income-statement": {
+      const view = buildFinancialStatementView(tab, source, period, params);
+      if (view.empty) return null;
+      return {
+        name: tab,
+        csv: () => [
+          [view.title, view.range],
+          view.filters,
+          ...(view.comparisonRange ? [[view.comparisonRange]] : []),
+          ["科目", ...view.columns],
+          ...view.rows.map(({ line, values }) => [
+            line.parentLabel ? `${line.parentLabel} / ${line.label}` : line.label,
+            ...values.map((value) => value ?? "—"),
+          ]),
+        ],
+        pdf: (header) => createElement(FinancialStatementPdf, { view, header }),
+        ...(tab === "balance-sheet" ? { segmentId: null } : {}),
+      };
+    }
     case "trial-balance": {
       const view = buildTrialBalanceView(source, period);
       if (view.report.empty) return null;
@@ -182,10 +204,12 @@ async function outputOf(
         subAccountId: params.sub,
         partnerId: params.partner,
         tagId: params.tag,
+        adjustments: params.adjustments ?? undefined,
       });
       if (report.empty) return null;
       const subject = filterSubtitle([
         `${report.account.code} ${report.account.name}${report.subAccount ? ` / ${report.subAccount.name}` : ""}`,
+        params.adjustments && ADJUSTMENT_LABELS[params.adjustments],
         report.partnerFilter && `${report.partnerFilter.name}: ${report.partnerFilter.label}`,
         report.tagFilter && `${report.tagFilter.name}: ${report.tagFilter.label}`,
       ]);
