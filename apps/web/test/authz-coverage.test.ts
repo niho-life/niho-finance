@@ -74,6 +74,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/payroll/statements/[year]/fees/pdf/route.ts": '"accountant"',
   "(app)/payroll/statements/[year]/summary/pdf/route.ts": '"accountant"',
   "(app)/payroll/statements/[year]/totals/pdf/route.ts": '"accountant"',
+  "(app)/payroll/year-end/[year]/[employeeId]/files/[id]/route.ts": '"accountant"',
   "(app)/payroll/year-end/[year]/[employeeId]/ledger/pdf/route.ts": '"accountant"',
   "(app)/entries/export/route.ts": '"accountant", { registerFirstOwner: false }',
   "(app)/reports/export/route.ts": '"viewer"',
@@ -162,6 +163,11 @@ function guardArguments(
 }
 
 const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
+  "me/year-end/actions.ts": [
+    "saveOwnYearEndAction",
+    "uploadYearEndFileAction",
+    "yearEndInsuranceEstimateAction",
+  ],
   "me/payment-requests/actions.ts": [
     "uploadPaymentRequestInvoiceAction",
     "savePaymentRequestAction",

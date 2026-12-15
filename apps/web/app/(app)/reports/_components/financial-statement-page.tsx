@@ -5,6 +5,7 @@ import {
   tagFilterLabel,
 } from "@niho-finance/reports";
 import Link from "next/link";
+import { FormField, Select } from "@/components/ui/form";
 import { formatAmountDisplay, withDisplayMinus } from "@/lib/format";
 import {
   ADJUSTMENT_LABELS,
@@ -20,15 +21,14 @@ import {
   type RawSearchParams,
 } from "../_lib/query";
 import type { StatementTab } from "../_lib/tabs";
-import { AutoSubmitSelect } from "./auto-submit-select";
-import { COMPACT_CONTROL } from "./condition-form";
 import { NoEntries, NoFiscalYear } from "./empty";
 import { FilterChips } from "./filter-chips";
 import { Note, SectionHeading, WarningBand } from "./notices";
 import { ReportFilters } from "./report-filters";
 import { ReportsFrame } from "./reports-frame";
 import { MonthlyStatement } from "./monthly-statement";
-import { StatementDisplaySelect } from "./statement-display-select";
+import { ReportSwitch } from "./report-switch";
+import { StatementDisplaySwitch } from "./statement-display-switch";
 
 function FinancialStatementTable({
   view,
@@ -135,72 +135,67 @@ export async function FinancialStatementPage({
   };
   const controls = (
     <>
-      <StatementDisplaySelect monthly={false} />
       {compareAvailable ? (
-        <AutoSubmitSelect
-          name="compare"
-          aria-label="比較"
-          defaultValue={comparison}
-          className={COMPACT_CONTROL}
-        >
-          <option value="none">{COMPARISON_LABELS.none}</option>
-          <option value={comparisonMode}>{COMPARISON_LABELS[comparisonMode]}</option>
-        </AutoSubmitSelect>
+        <ReportSwitch
+          label="比較"
+          showLabel
+          choices={(["none", comparisonMode] as const).map((value) => ({
+            label: value === "none" ? "なし" : COMPARISON_LABELS[value],
+            href: reportHref(tab, selected, { ...exportParams, compare: value }),
+            current: comparison === value,
+          }))}
+        />
       ) : null}
-      <ReportFilters>
+      <StatementDisplaySwitch tab={tab} period={selected} params={exportParams} />
+      <ReportFilters
+        values={{
+          partner: exportParams.partner,
+          tag: exportParams.tag,
+          adjustments,
+          unit: params.statementUnit,
+        }}
+      >
         {income ? (
           <>
-            <AutoSubmitSelect
-              name="partner"
-              aria-label="取引先"
-              defaultValue={params.partner ?? ""}
-              className={`${COMPACT_CONTROL} max-w-56`}
-            >
-              <option value="">取引先: すべて</option>
-              <option value={NONE_KEY}>取引先なし</option>
-              {source.partners.map((partner) => (
-                <option key={partner.id} value={partner.id}>
-                  {partner.name}
-                </option>
-              ))}
-            </AutoSubmitSelect>
-            <AutoSubmitSelect
-              name="tag"
-              aria-label="タグ"
-              defaultValue={params.tag ?? ""}
-              className={`${COMPACT_CONTROL} max-w-56`}
-            >
-              <option value="">タグ: すべて</option>
-              <option value={NONE_KEY}>タグなし</option>
-              {source.memoTags.map((tag) => (
-                <option key={tag.id} value={tag.id}>
-                  {tag.name}
-                </option>
-              ))}
-            </AutoSubmitSelect>
+            <FormField label="取引先" htmlFor="statement-partner">
+              <Select id="statement-partner" name="partner" defaultValue={params.partner ?? ""}>
+                <option value="">すべて</option>
+                <option value={NONE_KEY}>取引先なし</option>
+                {source.partners.map((partner) => (
+                  <option key={partner.id} value={partner.id}>
+                    {partner.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="タグ" htmlFor="statement-tag">
+              <Select id="statement-tag" name="tag" defaultValue={params.tag ?? ""}>
+                <option value="">すべて</option>
+                <option value={NONE_KEY}>タグなし</option>
+                {source.memoTags.map((tag) => (
+                  <option key={tag.id} value={tag.id}>
+                    {tag.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
           </>
         ) : null}
-        <AutoSubmitSelect
-          name="adjustments"
-          aria-label="決算整理"
-          defaultValue={adjustments}
-          className={COMPACT_CONTROL}
-        >
-          {Object.entries(ADJUSTMENT_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </AutoSubmitSelect>
-        <AutoSubmitSelect
-          name="unit"
-          aria-label="表示単位"
-          defaultValue={params.statementUnit}
-          className={COMPACT_CONTROL}
-        >
-          <option value="yen">円</option>
-          <option value="thousand">千円</option>
-        </AutoSubmitSelect>
+        <FormField label="決算整理" htmlFor="statement-adjustments">
+          <Select id="statement-adjustments" name="adjustments" defaultValue={adjustments}>
+            {Object.entries(ADJUSTMENT_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <FormField label="表示単位" htmlFor="statement-unit">
+          <Select id="statement-unit" name="unit" defaultValue={params.statementUnit}>
+            <option value="yen">円</option>
+            <option value="thousand">千円</option>
+          </Select>
+        </FormField>
       </ReportFilters>
     </>
   );
@@ -245,6 +240,7 @@ export async function FinancialStatementPage({
       source={source}
       period={selected}
       controls={controls}
+      hidden={{ compare: exportParams.compare }}
       linkParams={exportParams}
       exportParams={exportParams}
       exportable={!view.empty}

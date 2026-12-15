@@ -347,6 +347,7 @@ export async function confirmYearEndAction(
   year: number,
   employeeId: string,
   expected: { annualTax: string; difference: string },
+  settlementLabel: string,
 ): Promise<ActionResult<ConfirmedYearEnd>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -354,6 +355,7 @@ export async function confirmYearEndAction(
     async () =>
       confirmYearEnd(prisma(), yearSchema.parse(year), parseId(employeeId), {
         ...(await by()),
+        settlementLabel,
         expected: z.object({ annualTax: z.string(), difference: z.string() }).parse(expected),
       }),
     (record) => ({
