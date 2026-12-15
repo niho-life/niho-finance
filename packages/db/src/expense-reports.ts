@@ -3,6 +3,7 @@ import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
+import { lockExternalDocumentNumbers } from "./external-document-numbers";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
 import { resolveExpenseItem } from "./expense-items";
@@ -411,6 +412,9 @@ export async function transitionExpenseReport(
       const proofIds = lines.flatMap((line) => (line.documentId ? [line.documentId] : []));
       if (proofIds.length)
         await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(proofIds)}) ORDER BY id FOR UPDATE`;
+      await lockExternalDocumentNumbers(tx, lines.map((line) => ({
+        ...line, amount: BigInt(line.amount), payable: false,
+      })));
       for (const line of [...lines].sort((a, b) => a.spentOn.localeCompare(b.spentOn))) {
         const mapping = await resolveExpenseItem(tx, line.itemId);
         await submitExpenseClaim(

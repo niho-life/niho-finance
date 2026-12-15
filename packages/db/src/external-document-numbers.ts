@@ -20,19 +20,17 @@ interface NumberPlan {
 
 const entrySelect = { id: true, entryDate: true } as const;
 
-/** Must precede the fiscal-year lock, and run in the same transaction as the posting. */
-export async function prepareExternalDocumentNumber(
-  tx: Tx,
-  input: {
-    externalNumber?: string | null;
-    externalIssuer?: string | null;
-    duplicateReason?: string | null;
-    documentId?: string | null;
-    partnerId?: string | null;
-    amount: bigint;
-    payable: boolean;
-  },
-): Promise<NumberPlan | null> {
+interface NumberInput {
+  externalNumber?: string | null;
+  externalIssuer?: string | null;
+  duplicateReason?: string | null;
+  documentId?: string | null;
+  partnerId?: string | null;
+  amount: bigint;
+  payable: boolean;
+}
+
+async function resolveNumberIdentity(tx: Tx, input: NumberInput) {
   const document = input.documentId
     ? await tx.document.findUnique({
         where: { id: input.documentId },
@@ -86,12 +84,33 @@ export async function prepareExternalDocumentNumber(
     payable: input.payable,
   };
 
-  // Different files of the same issuer and different issuer spellings used with the same
-  // registered partner must queue before checking their existing postings.
-  const locks = [`issuer:${issuerKey}`, ...(partnerId ? [`partner:${partnerId}`] : [])].sort();
-  for (const key of locks) {
+  const issuerKeys = [...new Set([
+    issuerKey,
+    ...(canonical?.name ? [issuerFromName(canonical.name)] : []),
+    ...(registration ? [`registration:${registration}`] : []),
+  ].filter((key): key is string => key !== null))];
+  return { use, issuerKeys, partnerId };
+}
+
+/** Acquire every number lock before any fiscal-year lock, in a stable order. */
+export async function lockExternalDocumentNumbers(tx: Tx, inputs: readonly NumberInput[]) {
+  const resolved = await Promise.all(inputs.map((input) => resolveNumberIdentity(tx, input)));
+  const keys = [...new Set(resolved.flatMap((identity) => identity ? [
+    ...identity.issuerKeys.map((key) => `issuer:${key}`),
+    ...(identity.partnerId ? [`partner:${identity.partnerId}`] : []),
+  ] : []))].sort();
+  for (const key of keys) {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`external-document-post:${key}`}))::text`;
   }
+}
+
+/** Must precede the fiscal-year lock, and run in the same transaction as the posting. */
+export async function prepareExternalDocumentNumber(tx: Tx, input: NumberInput): Promise<NumberPlan | null> {
+  const resolved = await resolveNumberIdentity(tx, input);
+  if (!resolved) return null;
+  const { use, issuerKeys, partnerId } = resolved;
+  const { number, reference } = use;
+  await lockExternalDocumentNumbers(tx, [input]);
   const identities = [number, ...(reference && reference !== number ? [reference] : [])];
   const aliases = partnerId
     ? (
@@ -113,8 +132,8 @@ export async function prepareExternalDocumentNumber(
     (await tx.externalDocumentNumber.findFirst({
       where: {
         voidedAt: null,
-        OR: [{ number: { in: identities } }, { reference: { in: identities } }],
-        issuerKey,
+        AND: [{ OR: [{ number: { in: identities } }, { reference: { in: identities } }] }],
+        OR: [{ issuerKey: { in: issuerKeys } }, ...(aliases.length ? [{ partnerId: { in: aliases } }] : [])],
       },
       orderBy: { entry: { entryDate: "asc" } },
       select: { amount: true, entry: { select: entrySelect } },
@@ -128,9 +147,9 @@ export async function prepareExternalDocumentNumber(
           AND: [
             {
               OR: [
-                { evidenceIssuerKey: issuerKey },
+                { evidenceIssuerKey: { in: issuerKeys } },
                 ...(aliases.length
-                  ? [{ evidenceIssuerKey: null, partnerId: { in: aliases } }]
+                  ? [{ partnerId: { in: aliases } }]
                   : []),
               ],
             },
