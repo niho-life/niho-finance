@@ -87,8 +87,9 @@ export function lastDayOfMonth(year: number, month: number): CalendarDate {
 export function addMonthsClamped(date: CalendarDate, months: number): CalendarDate {
   const { year, month, day } = dateParts(date);
   const index = year * 12 + month - 1 + months;
-  const targetYear = Math.floor(index / 12);
-  const targetMonth = index - targetYear * 12 + 1;
+  const offset = ((index % 12) + 12) % 12;
+  const targetYear = (index - offset) / 12;
+  const targetMonth = offset + 1;
   const end = lastDayOfMonth(targetYear, targetMonth);
   return day >= dateParts(end).day
     ? end
