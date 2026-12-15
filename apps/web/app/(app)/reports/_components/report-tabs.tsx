@@ -6,7 +6,7 @@ import { ReportSelect } from "./report-select";
 
 const GROUPS = [
   { label: "決算書", tabs: ["balance-sheet", "income-statement", "segments"] },
-  { label: "お金", tabs: ["cash", "cashflow"] },
+  { label: "お金", tabs: ["cash", "cashflow", "aging"] },
   { label: "帳簿", tabs: ["journal", "ledger", "breakdown"] },
 ] as const satisfies readonly { label: string; tabs: readonly ReportTab[] }[];
 
