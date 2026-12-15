@@ -17,6 +17,7 @@ export const PAYROLL_TABLE_KINDS = [
   "employment-insurance",
   "withholding-bonus",
   "year-end",
+  "attendance-premiums",
 ] as const;
 export type PayrollTableKind = (typeof PAYROLL_TABLE_KINDS)[number];
 
@@ -269,13 +270,21 @@ export interface YearEndTable extends TableHeader<"year-end", CalendarDate> {
   };
 }
 
+export interface AttendancePremiumTable extends TableHeader<"attendance-premiums", YearMonth> {
+  overtime: number;
+  over60: number;
+  holiday: number;
+  night: number;
+}
+
 export type PayrollTable =
   | WithholdingTable
   | KenpoTable
   | PensionTable
   | EmploymentInsuranceTable
   | BonusWithholdingTable
-  | YearEndTable;
+  | YearEndTable
+  | AttendancePremiumTable;
 
 export function tableRef(table: PayrollTable): TableRef {
   return {
@@ -1390,6 +1399,30 @@ export function parseYearEndTable(json: unknown): YearEndTable {
   };
 }
 
+export function parseAttendancePremiumTable(json: unknown): AttendancePremiumTable {
+  const { context, object, header } = readHeader(
+    json,
+    "attendance-premiums",
+    ["overtime", "over60", "holiday", "night"],
+    readYearMonth,
+  );
+  const rate = (key: "overtime" | "over60" | "holiday" | "night", minimum: number) => {
+    const value = object[key];
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum) {
+      fail(context, key, `must be a whole percentage of at least ${minimum}`);
+    }
+    return value;
+  };
+  const overtime = rate("overtime", 125);
+  return {
+    ...header,
+    overtime,
+    over60: rate("over60", Math.max(150, overtime)),
+    holiday: rate("holiday", 135),
+    night: rate("night", 25),
+  };
+}
+
 /** Parses any table JSON by its `kind`. */
 export function parsePayrollTable(json: unknown): PayrollTable {
   const kind = isJsonObject(json) ? json.kind : undefined;
@@ -1406,6 +1439,8 @@ export function parsePayrollTable(json: unknown): PayrollTable {
       return parseBonusWithholdingTable(json);
     case "year-end":
       return parseYearEndTable(json);
+    case "attendance-premiums":
+      return parseAttendancePremiumTable(json);
     default:
       throw new PayrollTableFormatError(
         "(unknown)",

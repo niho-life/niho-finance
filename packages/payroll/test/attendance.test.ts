@@ -12,6 +12,32 @@ describe("勤怠から割増と控除を算出", () => {
     ]);
   });
 
+  it("keeps exactly 60 hours at the regular overtime rate and never offsets other premiums", () => {
+    const result = calculateAttendance(
+      "2026-12",
+      {
+        scheduledDays: 20,
+        attendedDays: 20,
+        absentDays: 0,
+        latenessMinutes: 0,
+        overtimeMinutes: 3600,
+        over60Minutes: 0,
+        holidayMinutes: 0,
+        nightMinutes: 60,
+        averageWorkMinutes: 9600,
+      },
+      320_000n,
+      150_000n,
+    );
+    expect(result.rates.id).toBe("japan-attendance-minimum-2023-04");
+    expect(result).toMatchObject({
+      overtime: 150_000n,
+      overtimeDifference: 0n,
+      night: 500n,
+      premium: 500n,
+    });
+  });
+
   it("charges the 60-hour boundary, applies fixed overtime only to overtime, and adds overlapping night pay", () => {
     const result = calculateAttendance(
       "2026-12",

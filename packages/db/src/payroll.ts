@@ -43,6 +43,8 @@ import {
   findKenpoTable,
   findPensionTable,
   findTableById,
+  findAttendancePremiumTable,
+  nextWageCutoffDate,
   hireFilingSlots,
   isTableEffective,
   leaveFilingSlots,
@@ -1382,7 +1384,7 @@ function checkRunRules(data: ParsedPayrollRun, runs: readonly StoredRun[]): Year
  */
 function requestedTables(
   ids: PayrollTableIds | null,
-  run: { paymentDate: CalendarDate; premiumMonth: YearMonth },
+  run: { paymentDate: CalendarDate; premiumMonth: YearMonth; wageCutoffDate?: CalendarDate | null },
 ): Partial<PayrollTables> | undefined {
   if (!ids) return undefined;
   const kinds = {
@@ -1400,7 +1402,12 @@ function requestedTables(
         `計算に使う表の版（${id}）が見つかりません。画面を読み込み直してから、もう一度計算してください`,
       );
     }
-    const when = key === "withholding" ? run.paymentDate : run.premiumMonth;
+    const when =
+      key === "withholding"
+        ? run.paymentDate
+        : key === "employment"
+          ? yearMonthOf(run.wageCutoffDate ?? run.paymentDate)
+          : run.premiumMonth;
     if (!isTableEffective(table, when)) {
       throw new SettingsError(
         `支払日か対象月が変わったので、計算に使う表の版（${table.title}）が変わります。もう一度計算してから確定してください`,
@@ -1489,7 +1496,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
     );
   }
 
-  const run = { paymentDate: data.paymentDate, premiumMonth };
+  const run = { paymentDate: data.paymentDate, premiumMonth, wageCutoffDate: data.wageCutoffDate };
   const tables = requestedTables(data.tableIds, run);
   const officerWarnings: string[] = [];
   const items = employees.map((employee): PayrollRunItem => {
@@ -1925,6 +1932,8 @@ export async function confirmPayrollRun(
           id: runId,
           payMonth: data.payMonth,
           paymentDate: toDbDate(data.paymentDate),
+          wageCutoffDate: toDbDate(data.wageCutoffDate ?? data.paymentDate),
+          attendanceTableId: findAttendancePremiumTable(data.payMonth).id,
           premiumTiming: data.premiumTiming,
           premiumMonth: plan.premiumMonth,
           payFromWalletId: data.payFromWalletId,
@@ -2025,6 +2034,7 @@ export interface PayrollRunItemValues {
 
 /** A complete input of `previewPayrollRun` / `confirmPayrollRun`, typed. */
 export interface PayrollRunValues {
+  wageCutoffDate?: CalendarDate | null;
   payMonth: YearMonth;
   paymentDate: CalendarDate;
   premiumTiming: PremiumTiming;
@@ -2078,6 +2088,14 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
   const lastDay = dateParts(lastDayOfMonth(year, monthNumber)).day;
   const previousDay = previous ? dateParts(fromDbDate(previous.paymentDate)).day : 25;
   const day = previousDay > lastDay ? lastDay : previousDay;
+  const paymentDate = dateOf(year, monthNumber, day);
+  const wageCutoffDate = previous
+    ? nextWageCutoffDate(
+        fromDbDateOrNull(previous.wageCutoffDate),
+        fromDbDate(previous.paymentDate),
+        paymentDate,
+      )
+    : null;
 
   const wallets = await db.wallet.findMany({
     where: { isActive: true },
@@ -2124,7 +2142,8 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     confirmedRunId: confirmed?.id ?? null,
     input: {
       payMonth: month,
-      paymentDate: dateOf(year, monthNumber, day),
+      paymentDate,
+      wageCutoffDate,
       premiumTiming,
       payFromWalletId,
       withholdingSpecialDue:
