@@ -38,9 +38,20 @@ export function CashCard({
         {owed ? <span className="num">{owed}</span> : null}
       </p>
       {wallets.length > 0 ? (
-        <div className="mt-3">
-          <WalletCards wallets={wallets} />
-        </div>
+        <>
+          <details className="mt-3 rounded-lg border border-border px-3 md:hidden">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-[13px] font-bold marker:hidden">
+              口座内訳
+              <span aria-hidden="true" className="text-muted-2">
+                ＋
+              </span>
+            </summary>
+            <WalletCards wallets={wallets} />
+          </details>
+          <div className="mt-3 hidden md:block">
+            <WalletCards wallets={wallets} />
+          </div>
+        </>
       ) : (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[14px] text-muted">
           <p>現預金の口座は未登録です</p>

@@ -12,7 +12,7 @@ export function HomeCard({
   children,
 }: {
   id: string;
-  title: string;
+  title: ReactNode;
   /** The report behind the numbers (the heading becomes a link). */
   href?: string;
   aside?: ReactNode;

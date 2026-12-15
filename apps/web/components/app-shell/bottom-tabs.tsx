@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { CreateMenu } from "./create-menu";
 import { NavIcon, type NavIconName } from "./icons";
 import { NavPendingHint } from "./nav-pending-hint";
 import { BOTTOM_TAB_ITEMS, isActivePath, isMorePath, VIEWER_NAV_ITEMS } from "./nav-items";
+import { useNavigationPathname } from "./use-navigation-pathname";
 
 interface TabItem {
   key: NavIconName | "more";
@@ -69,7 +69,7 @@ export function BottomTabs({
   viewer?: boolean;
   pendingCount?: number;
 }) {
-  const pathname = usePathname();
+  const pathname = useNavigationPathname();
   if (viewer) return <ViewerTabs pathname={pathname} />;
   const [home, actions, books] = BOTTOM_TAB_ITEMS;
   return (

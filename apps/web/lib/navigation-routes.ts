@@ -228,3 +228,17 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
 
   return null;
 }
+
+/** Resolve both directions together so an internal rewrite cannot redirect back. */
+export function resolveNavigation(
+  url: URL,
+  method: string,
+  internalDestination: string | null,
+): { legacyTarget: URL | null; internalTarget: URL | null } {
+  if (internalDestination === url.pathname) return { legacyTarget: null, internalTarget: null };
+  const legacyTarget = method === "GET" || method === "HEAD" ? legacyNavigationTarget(url) : null;
+  return {
+    legacyTarget,
+    internalTarget: legacyTarget ? null : canonicalNavigationRewrite(url),
+  };
+}

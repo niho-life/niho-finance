@@ -4,7 +4,7 @@ import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
 import { logEvent } from "@/lib/log";
 import { firstRequestTiming, type RequestTiming } from "@/lib/startup";
-import { canonicalNavigationRewrite, legacyNavigationTarget } from "@/lib/navigation-routes";
+import { resolveNavigation } from "@/lib/navigation-routes";
 
 /*
  * The early refusal of the screens (23-users-and-expenses §3.3), before every page, RSC request,
@@ -31,10 +31,13 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 async function decide(request: NextRequest, timing: RequestTiming | null): Promise<NextResponse> {
-  const legacyTarget =
-    request.method === "GET" || request.method === "HEAD"
-      ? legacyNavigationTarget(request.nextUrl)
-      : null;
+  // A rewrite can pass through the proxy again. Keep the destination's page
+  // from redirecting back to its canonical URL on that pass.
+  const { legacyTarget, internalTarget } = resolveNavigation(
+    request.nextUrl,
+    request.method,
+    request.headers.get("x-niho-internal-destination"),
+  );
   let user: CurrentUser | null;
   try {
     const email = await actorFromHeaders(request.headers);
@@ -72,8 +75,11 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
   switch (decision.kind) {
     case "next": {
       if (legacyTarget) return NextResponse.redirect(legacyTarget);
-      const internalTarget = canonicalNavigationRewrite(request.nextUrl);
-      if (internalTarget) return NextResponse.rewrite(internalTarget);
+      if (internalTarget) {
+        const headers = new Headers(request.headers);
+        headers.set("x-niho-internal-destination", internalTarget.pathname);
+        return NextResponse.rewrite(internalTarget, { request: { headers } });
+      }
       return NextResponse.next();
     }
     case "redirect":

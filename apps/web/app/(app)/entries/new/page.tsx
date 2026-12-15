@@ -251,10 +251,18 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
         back={
           waitDraft
             ? { href: "/actions?category=waiting", label: "待機中" }
-            : { href: "/entries", label: "取引" }
+            : entryType === "expense"
+              ? undefined
+              : { href: "/books?tab=transactions", label: "取引" }
         }
       />
-      {waitDraft ? null : (
+      {waitDraft ? null : entryType === "expense" ? (
+        templates.length > 0 ? (
+          <div className="mb-5">
+            <TemplatePicker templates={templates} current={template?.recurringItemId ?? null} />
+          </div>
+        ) : null
+      ) : (
         <EntryTypeSwitch
           current={entryType}
           aside={
