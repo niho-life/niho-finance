@@ -4,6 +4,7 @@ import {
   listJournalEntries,
   recordExport,
   todayInJapan,
+  type EntrySideSummary,
 } from "@niho-finance/db";
 import { CSV_CONTENT_TYPES, csvText, encodeCsv } from "@niho-finance/reports";
 import { actor } from "@/lib/actor";
@@ -13,6 +14,14 @@ import { csvResponse } from "@/lib/pdf/download";
 
 function spreadsheetText(text: string): string {
   return /^[\s\uFEFF]*[=+\-@]|^[\r\n\t]/u.test(text) ? "'" + text : text;
+}
+
+function sideSummary(side: EntrySideSummary | null): string {
+  if (!side) return "";
+  const name = side.subAccountName
+    ? `${side.accountName} / ${side.subAccountName}`
+    : side.accountName;
+  return side.others > 0 ? `${name}（ほか ${side.others} 行）` : name;
 }
 
 export async function GET(request: Request): Promise<Response> {
@@ -29,9 +38,11 @@ export async function GET(request: Request): Promise<Response> {
       ...rows.map((row) => [
         formatDate(row.entryDate),
         spreadsheetText(row.description),
-        spreadsheetText(row.debit?.accountName ?? ""),
-        spreadsheetText(row.credit?.accountName ?? ""),
-        spreadsheetText(row.segment?.name ?? ""),
+        spreadsheetText(sideSummary(row.debit)),
+        spreadsheetText(sideSummary(row.credit)),
+        spreadsheetText(
+          row.segment ? `${row.segment.name}${row.segment.others ? " ほか" : ""}` : "",
+        ),
         row.amount,
       ]),
     ]),

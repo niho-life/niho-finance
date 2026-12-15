@@ -90,7 +90,7 @@ export function AuditFilters({
               対象
               <AutoSubmitSelect name="entity" defaultValue={filters.entity ?? ""}>
                 <option value="">すべて</option>
-                {AUDIT_ENTITIES.map((entity) => (
+                {AUDIT_ENTITIES.filter((entity) => entity !== "notification").map((entity) => (
                   <option key={entity} value={entity}>
                     {AUDIT_ENTITY_LABELS[entity]}
                   </option>
