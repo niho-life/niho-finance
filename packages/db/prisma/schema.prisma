@@ -1014,6 +1014,14 @@ model Rule {
   @@map("rule")
 }
 
+/// A dismissed suggestion, keyed by the hash of its matching combination.
+model RuleSuggestionDismissal {
+  key            String   @id
+  dismissedUntil DateTime @map("dismissed_until") @db.Timestamptz(6)
+
+  @@map("rule_suggestion_dismissal")
+}
+
 // ---------------------------------------------------------------------------
 // Ledger
 // ---------------------------------------------------------------------------

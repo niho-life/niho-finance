@@ -265,6 +265,50 @@ function taxFits(code: string, direction: StatementDirection): boolean {
   return category.direction === (direction === "in" ? "sales" : "purchase");
 }
 
+/** The window for suggesting a rule from recent statement registrations (15 §4.1). */
+export const RULE_SUGGESTION_LOOKBACK_DAYS = 180;
+export const RULE_SUGGESTION_DISMISS_DAYS = 90;
+
+export interface RuleSuggestionHistory extends StatementLine {
+  settledAt: Date;
+  /** Null for settlements that cannot supply a single account for the next statement. */
+  accountId: string | null;
+  partnerId: string | null;
+}
+
+export function repeatedRuleSuggestions<T extends RuleSuggestionHistory>(
+  history: readonly T[],
+  today: CalendarDate,
+  rules: readonly SuggestRule[],
+) {
+  const from = addDays(today, 1 - RULE_SUGGESTION_LOOKBACK_DAYS);
+  const groups = new Map<string, { description: string; sign: RuleSign; rows: T[] }>();
+  const ordered = [...history].sort(
+    (a, b) => b.settledAt.getTime() - a.settledAt.getTime() || b.id.localeCompare(a.id),
+  );
+  for (const row of ordered) {
+    if (row.txnDate < from || row.txnDate > today || row.amount === 0n) continue;
+    const description = descriptionKey(row.descriptionRaw);
+    if (!description || description.length > 100) continue;
+    const sign = statementDirection(row.amount);
+    const key = JSON.stringify([row.walletId, description, sign]);
+    const group = groups.get(key) ?? { description, sign, rows: [] };
+    // The fourth result distinguishes a new streak from another registration in the same streak.
+    if (group.rows.length < 4) group.rows.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()].flatMap(({ description, sign, rows }) => {
+    const [latest, second, third, previous] = rows;
+    if (!latest?.accountId || !second || !third) return [];
+    const same = (row: T) =>
+      row.accountId === latest.accountId && row.partnerId === latest.partnerId;
+    if (!same(second) || !same(third)) return [];
+    const recent = [latest, second, third];
+    if (rules.some((rule) => recent.every((row) => matchesRule(rule, row)))) return [];
+    return [{ description, sign, recent, latest, newlyEligible: !previous || !same(previous) }];
+  });
+}
+
 // ---------------------------------------------------------------------------
 // suggest
 // ---------------------------------------------------------------------------

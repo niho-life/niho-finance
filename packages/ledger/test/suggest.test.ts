@@ -15,6 +15,8 @@ import {
   matchesRule,
   normalizeText,
   partnerNameKey,
+  repeatedRuleSuggestions,
+  type RuleSuggestionHistory,
   RULE_MODE_LABELS,
   RULE_MODES,
   suggest,
@@ -879,5 +881,60 @@ describe("suggest: the recurring stage", () => {
     // An account the line cannot take (a 収益 for money out) is not a match at all.
     const wrong = recurring({ id: "rc_wrong", accountId: "acc_sales" });
     expect(suggest(january, context({ recurring: [wrong] })).recurringItemId).toBeNull();
+  });
+});
+
+describe("繰り返す明細のルール提案", () => {
+  const today = "2027-07-05";
+  const recorded = (
+    index: number,
+    overrides: Partial<RuleSuggestionHistory> = {},
+  ): RuleSuggestionHistory => ({
+    ...line({
+      id: `sample-${index}`,
+      descriptionRaw: index % 2 === 0 ? `ＡＢＣ商店 4/${index}` : `abc 商店 5/${index}`,
+      txnDate: "2027-07-01",
+    }),
+    settledAt: new Date(Date.UTC(2027, 6, 1, 0, index)),
+    accountId: "acc_comm",
+    partnerId: "partner",
+    ...overrides,
+  });
+
+  it("requires three recent registrations with the same normalized description and wallet", () => {
+    const two = [recorded(1), recorded(2)];
+    expect(repeatedRuleSuggestions(two, today, [])).toEqual([]);
+    for (const mismatched of [
+      recorded(3, { walletId: "other" }),
+      recorded(3, { amount: 5_000n }),
+      recorded(3, { descriptionRaw: "別の摘要" }),
+      recorded(3, { txnDate: "2027-01-06" }),
+      recorded(3, { txnDate: "2027-07-06" }),
+    ]) {
+      expect(repeatedRuleSuggestions([...two, mismatched], today, [])).toEqual([]);
+    }
+    const third = recorded(3, { txnDate: "2027-01-07" });
+    const [proposal] = repeatedRuleSuggestions([third, ...two], today, []);
+    expect(proposal).toMatchObject({ description: "abc商店", sign: "out", newlyEligible: true });
+    expect(proposal?.recent.map((row) => row.id)).toEqual(["sample-3", "sample-2", "sample-1"]);
+  });
+
+  it("uses consecutive choices and only alerts at the start of a streak", () => {
+    for (const different of [
+      recorded(3, { accountId: "acc_fee" }),
+      recorded(3, { partnerId: null }),
+      recorded(3, { accountId: null, partnerId: null }),
+    ]) {
+      expect(
+        repeatedRuleSuggestions([recorded(1), recorded(2), different, recorded(4)], today, []),
+      ).toEqual([]);
+    }
+    const four = [recorded(1), recorded(2), recorded(3), recorded(4)];
+    expect(repeatedRuleSuggestions(four, today, [])[0]).toMatchObject({ newlyEligible: false });
+    const active = rule({
+      id: "existing",
+      match: { ...NO_MATCH, sign: "out", descriptionContains: "abc商店" },
+    });
+    expect(repeatedRuleSuggestions(four, today, [active])).toEqual([]);
   });
 });

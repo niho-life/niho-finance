@@ -2,6 +2,8 @@
 
 import {
   applyNihoAppCorrection,
+  dismissRuleSuggestion,
+  loadRuleSuggestions,
   getPrismaClient,
   ignoreWalletTransaction,
   loadStatementDocuments,
@@ -36,6 +38,7 @@ import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
+import { logEvent } from "@/lib/log";
 
 /*
  * Server Actions of /statements (15 §5, §7). The repository validates every input with its Zod
@@ -66,6 +69,7 @@ export interface SettledStatement {
   entry: { id: string; no: number } | null;
   /** The lines settled (2 for a pair of transfer lines); the first is the line acted on. */
   transactionIds: string[];
+  ruleSuggestionId?: string;
 }
 
 const settled = (result: StatementSettleResult): SettledStatement => ({
@@ -80,7 +84,7 @@ export async function registerStatementAction(
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
+  const result = await write(
     async () =>
       registerWalletTransaction(
         prisma(),
@@ -89,6 +93,24 @@ export async function registerStatementAction(
         await by(),
       ),
     settled,
+  );
+  if (!result.ok) return result;
+  try {
+    const [suggestion] = await loadRuleSuggestions(prisma(), { statementId: id, onlyNew: true });
+    if (suggestion) result.data.ruleSuggestionId = suggestion.statementId;
+  } catch {
+    // A transient failure loading the prompt cannot undo a registration that already succeeded.
+    logEvent("WARNING", "statements.rule_suggestion.unavailable");
+  }
+  return result;
+}
+
+export async function dismissRuleSuggestionAction(id: string): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => dismissRuleSuggestion(prisma(), parseId(id), await by()),
+    () => null,
   );
 }
 
