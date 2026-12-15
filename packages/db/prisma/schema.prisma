@@ -361,6 +361,7 @@ model FiscalYear {
   /// 決算書の設定 (17-financial-statements §3.1): words and dates of the statements, never numbers
   statementSettings          Json?                @map("statement_settings")
   filingInputs               Json?                @map("filing_inputs")
+  consumptionFiling           Json?                @map("consumption_filing")
   createdAt                  DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 

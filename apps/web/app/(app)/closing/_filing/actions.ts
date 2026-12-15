@@ -3,6 +3,7 @@
 import {
   getPrismaClient,
   saveCorporateFilingInputs,
+  saveConsumptionFilingInputs,
   saveFilingShareholders,
   SettingsError,
 } from "@niho-finance/db";
@@ -117,5 +118,44 @@ export async function saveFilingShareholdersAction(formData: FormData) {
     revalidatePath("/settings/company");
     revalidatePath("/closing");
   }
+  return result;
+}
+
+export async function saveConsumptionFilingAction(fiscalYearId: string, formData: FormData) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  const result = await attempt(async () => {
+    const values = formValues(formData);
+    const matches = (field: string) =>
+      table(values[field] ?? "", 2, 2, field).map(([match, taxClass]) => ({
+        match,
+        taxClass: Number(taxClass),
+      }));
+    await saveConsumptionFilingInputs(
+      getPrismaClient(),
+      parseId(fiscalYearId),
+      {
+        interimNational: values.interimNational?.trim() || undefined,
+        interimLocal: values.interimLocal?.trim() || undefined,
+        finalNational: values.finalNational?.trim() || undefined,
+        classDefault: values.classDefault ? Number(values.classDefault) : undefined,
+        byPartner: matches("byPartner"),
+        byItem: matches("byItem"),
+        overrides: table(values.overrides ?? "", 3, 3, "overrides").map(
+          ([entryNo, lineNo, taxClass]) => ({
+            entryNo: Number(entryNo),
+            lineNo: Number(lineNo),
+            taxClass: Number(taxClass),
+          }),
+        ),
+        proportional: values.proportional === "on",
+        ordinaryTransactions: values.ordinaryTransactions === "on",
+        voluntaryInterim: values.voluntaryInterim === "on",
+      },
+      { actor: await actor() },
+    );
+    return null;
+  });
+  if (result.ok) revalidatePath("/closing");
   return result;
 }

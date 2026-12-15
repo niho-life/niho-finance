@@ -1161,3 +1161,4 @@ export {
   submitDocumentIssueRequest,
 } from "./document-issue-approvals";
 export * from "./corporate-filing";
+export * from "./consumption-filing";
