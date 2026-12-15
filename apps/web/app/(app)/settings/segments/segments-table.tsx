@@ -1,6 +1,7 @@
 "use client";
 
 import type { SegmentSettings } from "@niho-finance/db";
+import { CORPORATE_SEGMENT_CODE } from "@niho-finance/ledger";
 import { useState } from "react";
 import {
   activeToggledMessage,
@@ -49,7 +50,7 @@ function SegmentRow({ segment }: { segment: SegmentSettings }) {
         <ActiveToggleButton
           isActive={segment.isActive}
           disabled={row.pending}
-          lockedReason={segment.isStandard ? "標準" : undefined}
+          lockedReason={segment.code === CORPORATE_SEGMENT_CODE ? "共通" : undefined}
           onToggle={() =>
             row.run(
               () => setSegmentActiveAction(segment.id, !segment.isActive),

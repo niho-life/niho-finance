@@ -200,32 +200,34 @@ export function EditDialog({
               ))}
             </Select>
           </FormField>
-          <FormField
-            label="セグメント"
-            htmlFor={`${id}-segment`}
-            error={fieldError("lines.0.segmentId")}
-          >
-            <Select
-              id={`${id}-segment`}
-              value={draft.segmentId}
-              {...autofocus("segment")}
-              {...describedBy(`${id}-segment`, { error: fieldError("lines.0.segmentId") })}
-              onChange={(event) =>
-                setDraft({
-                  ...draft,
-                  segmentId: event.currentTarget.value,
-                  touched: { ...draft.touched, segmentId: true },
-                })
-              }
+          {options.showSegments ? (
+            <FormField
+              label="セグメント"
+              htmlFor={`${id}-segment`}
+              error={fieldError("lines.0.segmentId")}
             >
-              <option value="">なし</option>
-              {options.segments.map((segment) => (
-                <option key={segment.id} value={segment.id}>
-                  {segment.isActive ? segment.name : `${segment.name}（無効）`}
-                </option>
-              ))}
-            </Select>
-          </FormField>
+              <Select
+                id={`${id}-segment`}
+                value={draft.segmentId}
+                {...autofocus("segment")}
+                {...describedBy(`${id}-segment`, { error: fieldError("lines.0.segmentId") })}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    segmentId: event.currentTarget.value,
+                    touched: { ...draft.touched, segmentId: true },
+                  })
+                }
+              >
+                <option value="">なし</option>
+                {options.segments.map((segment) => (
+                  <option key={segment.id} value={segment.id}>
+                    {segment.isActive ? segment.name : `${segment.name}（無効）`}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : null}
         </div>
         <FormField label="摘要" htmlFor={`${id}-description`} error={fieldError("description")}>
           <Input

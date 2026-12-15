@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/form";
 import { PayrollHeader } from "../_components/payroll-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { TABLE_MISSING_HINT, TAX_COLUMN_LABELS, WORKER_KIND_LABELS } from "../_lib/labels";
 import { settlementText } from "../_lib/year-end-views";
@@ -47,9 +47,10 @@ export default async function YearEndListPage({
   const { year: yearParam, status } = await searchParams;
   const year = readYear(yearParam, dateParts(todayInJapan()).year);
   const prisma = await db();
-  const [requests, settlement] = await Promise.all([
+  const [requests, settlement, { employeeSelfService }] = await Promise.all([
     listYearEndSubmissions(prisma, year),
     getYearEndSettlementSetting(prisma, year),
+    loadCompanyFeatures(),
   ]);
   const states = new Map(requests.map(({ employeeId, status }) => [employeeId, status]));
   const labels = {
@@ -126,6 +127,7 @@ export default async function YearEndListPage({
         ) : overview ? (
           <>
             <YearEndIntakeControls
+              canRequest={employeeSelfService}
               year={year}
               dueDefault={addDays(todayInJapan(), 14)}
               target={settlement.target}
@@ -135,14 +137,16 @@ export default async function YearEndListPage({
                 .map(({ employee }) => ({ id: employee.id, name: employee.name }))}
             />
             <p className="text-sm">
-              確認済み {rows.filter(({ employee }) => stateOf(employee.id) === "accepted").length}{" "}
-              人 · 反映する支給 {settlement.label}
+              {employeeSelfService
+                ? `確認済み ${rows.filter(({ employee }) => stateOf(employee.id) === "accepted").length} 人 · `
+                : null}
+              反映する支給 {settlement.label}
             </p>
             {!overview.decemberRun ? (
               <p className="text-sm text-muted">{year} 年 12 月の支給待ち</p>
             ) : null}
 
-            {rows.length ? (
+            {rows.length && employeeSelfService ? (
               <nav aria-label="申告の絞り込み" className="flex flex-wrap gap-1.5">
                 {filters.map(({ key, label }) => {
                   const count =
@@ -221,7 +225,9 @@ export default async function YearEndListPage({
                           ? labels[selfStatus]
                           : row.declaration
                             ? `保存済み · ${formatDateTime(row.declaration.updatedAt)}`
-                            : "依頼前"}
+                            : employeeSelfService
+                              ? "依頼前"
+                              : "—"}
                       </Td>
                       <Td align="right" sm="hide">
                         {formatYenDisplay(row.result.annualTax)}

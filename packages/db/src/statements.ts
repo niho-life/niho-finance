@@ -52,6 +52,7 @@ import {
   type LinkedDocument,
 } from "./documents";
 import { voidJournalEntryWithOpenDate } from "./entries";
+import { applyNewEntrySegment, newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
 import type { AfterImportHook } from "./imports";
 import {
@@ -572,6 +573,7 @@ async function registerInTransaction(
         throw new SettingsError("ルールの税区分が NIHO アプリの税区分と一致しません");
       }
     }
+    const commonSegment = await newEntrySegmentOverride(tx);
     const entry: JournalEntryInput = buildStatementEntry(
       {
         walletId: row.walletId,
@@ -581,13 +583,17 @@ async function registerInTransaction(
         salesRefund: hint?.salesRefund,
         description: data.description ?? (cut(row.descriptionRaw) || "明細"),
         partnerId: data.partnerId,
-        lines,
+        lines: applyNewEntrySegment(lines, commonSegment),
       },
       await loadSimpleEntryContext(tx, fiscalYear),
     );
     posted = await postJournalEntryInTransaction(
       tx,
-      { ...entry, fiscalYearId: fiscalYear.id },
+      {
+        ...entry,
+        lines: applyNewEntrySegment(entry.lines, commonSegment),
+        fiscalYearId: fiscalYear.id,
+      },
       { actor: options.actor },
     );
   } catch (error) {
@@ -812,6 +818,7 @@ export async function registerNihoAppSalesStatement(
     }
     const fiscalYear = await lockFiscalYearOn(tx, date);
     const base = await loadSuggestBase(tx);
+    const commonSegment = await newEntrySegmentOverride(tx);
     const buckets = raw.buckets.map((bucket) => {
       const amount = BigInt(bucket.amount);
       const suggestion = suggest(
@@ -826,11 +833,12 @@ export async function registerNihoAppSalesStatement(
         { ...base, candidates: [] },
       );
       const tax = suggestion.taxCategoryCode;
+      const segmentId = commonSegment ?? suggestion.segmentId;
       if (
         suggestion.source !== "rule" ||
         suggestion.mode !== "register" ||
         !suggestion.accountId ||
-        !suggestion.segmentId ||
+        !segmentId ||
         !tax ||
         !isTaxCategoryCode(tax) ||
         (bucket.taxCategoryCode !== null && bucket.taxCategoryCode !== tax)
@@ -844,7 +852,7 @@ export async function registerNihoAppSalesStatement(
         amount,
         accountId: suggestion.accountId,
         taxCategoryCode: tax,
-        segmentId: suggestion.segmentId,
+        segmentId,
       };
     });
     if (projection.reversalOf) {

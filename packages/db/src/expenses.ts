@@ -41,6 +41,7 @@ import {
 import { type ExpenseTransport, transportAmount } from "./expense-transport";
 import { expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
+import { applyNewEntrySegment, newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
@@ -1069,18 +1070,30 @@ export async function submitExpenseClaim(
     const subAccountId = await ensureExpenseSubAccount(tx, payable.id, options);
 
     const claimId = newId();
+    const commonSegment = await newEntrySegmentOverride(tx);
+    const segmentId = commonSegment ?? data.segmentId;
     let posted: { id: string; no: number };
     try {
       const fiscalYear = await lockFiscalYearFor(tx, data.spentOn, "spentOn");
       assertOpenDate(fiscalYear, data.spentOn, "spentOn", "利用日");
-      const entry = buildAccrualEntry(data, {
-        claimId,
-        claimantName: userDisplayName(claimant),
-        payableAccountId: payable.id,
-        subAccountId,
-        context: await loadSimpleEntryContext(tx, fiscalYear),
-        ...(retained ? { retained } : {}),
-      });
+      const entry = buildAccrualEntry(
+        { ...data, segmentId },
+        {
+          claimId,
+          claimantName: userDisplayName(claimant),
+          payableAccountId: payable.id,
+          subAccountId,
+          context: await loadSimpleEntryContext(tx, fiscalYear),
+          ...(retained
+            ? {
+                retained: {
+                  ...retained,
+                  detailLines: applyNewEntrySegment(retained.detailLines, commonSegment),
+                },
+              }
+            : {}),
+        },
+      );
       posted = await postJournalEntryInTransaction(
         tx,
         { ...entry, fiscalYearId: fiscalYear.id },
@@ -1099,7 +1112,7 @@ export async function submitExpenseClaim(
         amount: data.amount,
         accountId: data.accountId,
         taxCategoryCode: data.taxCategoryCode,
-        segmentId: data.segmentId,
+        segmentId,
         partnerId: data.partnerId,
         description: data.description,
         documentId: data.documentId,

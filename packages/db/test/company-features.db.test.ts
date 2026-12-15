@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import {
+  createSegment,
+  correctJournalEntry,
+  getCompanyFeatures,
+  loadEntryFormOptions,
+  postVoucherEntry,
+  saveLaborInsuranceSettings,
+  savePreapprovalEnabled,
+  setSegmentActive,
+} from "../src";
+import { hasTestDatabase } from "./support/database";
+import { testPrisma } from "./support/prisma";
+import { seededRefs } from "./support/refs";
+
+const actor = "owner@example.com";
+
+describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
+  it("3 人と 10 人の会社で表示を切り替え、過去の仕訳を保持する", async () => {
+    const db = testPrisma();
+    const refs = await seededRefs(db);
+    const rollback = new Error("rollback test data");
+    await expect(
+      db.$transaction(async (tx) => {
+        await tx.employee.updateMany({ data: { isActive: false } });
+        const segments = await tx.segment.findMany({
+          where: { code: { not: "corporate" }, isActive: true },
+          select: { id: true },
+        });
+        for (const segment of segments) {
+          await setSegmentActive(tx, { id: segment.id, isActive: false }, { actor });
+        }
+        expect(await getCompanyFeatures(tx)).toEqual({
+          segments: false,
+          preapproval: false,
+          employeeSelfService: false,
+          annualLaborRenewal: false,
+        });
+
+        const people = (size: number, start = 0) =>
+          Array.from({ length: size }, (_, index) => ({
+            id: `company-features-person-${start + index}`,
+            name: `架空 ${start + index}`,
+            kind: start + index === 0 ? ("officer" as const) : ("employee" as const),
+            birthDate: new Date("1990-01-01"),
+            basePay: 0n,
+            employmentInsured: false,
+            socialInsured: false,
+            taxColumn: "kou" as const,
+          }));
+        await tx.employee.createMany({ data: people(3) });
+        expect(
+          (await loadEntryFormOptions(tx, { includeIds: [refs.segment("platform")] })).showSegments,
+        ).toBe(false);
+        expect(await getCompanyFeatures(tx)).toEqual({
+          segments: false,
+          preapproval: false,
+          employeeSelfService: true,
+          annualLaborRenewal: false,
+        });
+
+        const book = (segmentId: string) =>
+          postVoucherEntry(
+            tx,
+            {
+              entryDate: "2026-12-10",
+              kind: "normal",
+              description: "架空の利用料",
+              lines: [
+                {
+                  side: "debit",
+                  accountId: refs.account("5320"),
+                  amount: "1000",
+                  taxCategoryCode: "purchase_10",
+                  segmentId,
+                },
+                {
+                  side: "credit",
+                  accountId: refs.account("2110"),
+                  amount: "1000",
+                  taxCategoryCode: "na",
+                  segmentId,
+                },
+              ],
+            },
+            { actor },
+          );
+        const before = await book(refs.segment("platform"));
+        expect(before.lines.map((line) => line.segmentId)).toEqual([
+          refs.segment("corporate"),
+          refs.segment("corporate"),
+        ]);
+        const corrected = await correctJournalEntry(
+          tx,
+          before.id,
+          {
+            reason: "内訳を追加",
+            replacement: {
+              entryDate: "2026-12-10",
+              kind: "normal",
+              description: "架空の利用料",
+              lines: [
+                {
+                  side: "debit",
+                  accountId: refs.account("5320"),
+                  amount: "1000",
+                  taxCategoryCode: "purchase_10",
+                  segmentId: "",
+                },
+                {
+                  side: "credit",
+                  accountId: refs.account("2110"),
+                  amount: "1000",
+                  taxCategoryCode: "na",
+                  segmentId: "",
+                },
+                {
+                  side: "debit",
+                  accountId: refs.account("5330"),
+                  amount: "100",
+                  taxCategoryCode: "purchase_10",
+                  segmentId: "",
+                },
+                {
+                  side: "credit",
+                  accountId: refs.account("2110"),
+                  amount: "100",
+                  taxCategoryCode: "na",
+                  segmentId: "",
+                },
+              ],
+            },
+          },
+          { actor },
+        );
+        expect(
+          corrected.replacement.lines.every((line) => line.segmentId === refs.segment("corporate")),
+        ).toBe(true);
+
+        const added = await createSegment(tx, { name: "店舗", code: "store" }, { actor });
+        expect((await loadEntryFormOptions(tx)).showSegments).toBe(true);
+        expect((await book(added.id)).lines[0]?.segmentId).toBe(added.id);
+        expect(
+          await tx.journalLine.count({
+            where: { journalEntryId: before.id, segmentId: refs.segment("corporate") },
+          }),
+        ).toBe(2);
+
+        await tx.employee.createMany({ data: people(7, 3) });
+        await savePreapprovalEnabled(tx, true, actor);
+        await saveLaborInsuranceSettings(
+          tx,
+          {
+            laborInsuranceNumber: "00000000000000",
+            employmentOfficeNumber: "",
+            workersCompensationIndustry: "",
+          },
+          actor,
+        );
+        expect(await getCompanyFeatures(tx)).toEqual({
+          segments: true,
+          preapproval: true,
+          employeeSelfService: true,
+          annualLaborRenewal: true,
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+});

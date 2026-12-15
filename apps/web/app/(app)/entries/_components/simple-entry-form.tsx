@@ -721,6 +721,9 @@ export function SimpleEntryForm({
     return { warn: false, text: `うち消費税 ${formatYenDisplay(split.taxAmount)} 円${separate}` };
   })();
 
+  const commonSegment = options.showSegments
+    ? null
+    : options.segments.find((segment) => segment.code === CORPORATE_SEGMENT_CODE)?.id;
   const preview = (() => {
     if (!isCalendarDate(draft.entryDate) || !year) return null;
     const amount = parseYenInput(draft.amount);
@@ -730,7 +733,7 @@ export function SimpleEntryForm({
       const value = parseYenInput(row.amount, { allowNegative: true });
       return value === null || !row.accountId
         ? []
-        : [{ ...row, amount: value, segmentId: row.segmentId || null }];
+        : [{ ...row, amount: value, segmentId: commonSegment ?? (row.segmentId || null) }];
     });
     if (parsed.length !== parts.length) return null;
     const [kind, counterpartId] = draft.counterpart.split(":");
@@ -750,7 +753,7 @@ export function SimpleEntryForm({
           entryDate: draft.entryDate,
           amount,
           counterpart: later ? null : counterpart,
-          segmentId: draft.segmentId || null,
+          segmentId: commonSegment ?? (draft.segmentId || null),
           partnerId: draft.partnerId || null,
           detailLines: parsed,
         },
@@ -1223,20 +1226,28 @@ export function SimpleEntryForm({
                 </Select>
               </FormField>
             )}
-            <FormField label="セグメント" htmlFor={`${id}-segment`} error={fieldError("segmentId")}>
-              <Select
-                id={`${id}-segment`}
-                value={draft.segmentId}
-                onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
+            {options.showSegments ? (
+              <FormField
+                label="セグメント"
+                htmlFor={`${id}-segment`}
+                error={fieldError("segmentId")}
               >
-                <option value="">なし</option>
-                {options.segments.map((segment) => (
-                  <option key={segment.id} value={segment.id}>
-                    {segment.isActive ? segment.name : `${segment.name}（無効）`}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
+                <Select
+                  id={`${id}-segment`}
+                  value={draft.segmentId}
+                  onChange={(event) =>
+                    change({ segmentId: event.currentTarget.value }, "segmentId")
+                  }
+                >
+                  <option value="">なし</option>
+                  {options.segments.map((segment) => (
+                    <option key={segment.id} value={segment.id}>
+                      {segment.isActive ? segment.name : `${segment.name}（無効）`}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ) : null}
             <TagsField
               idPrefix={id}
               tags={options.memoTags}
@@ -1308,26 +1319,28 @@ export function SimpleEntryForm({
                     <TaxCategoryOptions categories={options.taxCategories} first={text.direction} />
                   </Select>
                 </FormField>
-                <FormField
-                  label="セグメント"
-                  htmlFor={`${prefix}-segment`}
-                  error={problem("segmentId")}
-                >
-                  <Select
-                    id={`${prefix}-segment`}
-                    value={row.segmentId}
-                    onChange={(event) =>
-                      changeDetail(row.key, { segmentId: event.currentTarget.value })
-                    }
+                {options.showSegments ? (
+                  <FormField
+                    label="セグメント"
+                    htmlFor={`${prefix}-segment`}
+                    error={problem("segmentId")}
                   >
-                    <option value="">なし</option>
-                    {options.segments.map((segment) => (
-                      <option key={segment.id} value={segment.id}>
-                        {segment.name}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
+                    <Select
+                      id={`${prefix}-segment`}
+                      value={row.segmentId}
+                      onChange={(event) =>
+                        changeDetail(row.key, { segmentId: event.currentTarget.value })
+                      }
+                    >
+                      <option value="">なし</option>
+                      {options.segments.map((segment) => (
+                        <option key={segment.id} value={segment.id}>
+                          {segment.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
+                ) : null}
                 <TagsField
                   idPrefix={prefix}
                   tags={options.memoTags}

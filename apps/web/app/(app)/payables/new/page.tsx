@@ -11,7 +11,7 @@ import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
 import { PayableForm, type PayableFormModel } from "../_components/payable-form";
 
@@ -161,7 +161,7 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
       partners: options.partners,
       accounts: options.accounts,
       taxCategories: options.taxCategories,
-      segments: options.segments,
+      segments: (await loadCompanyFeatures()).segments ? options.segments : [],
       wallets: options.wallets.map((wallet) => ({ id: wallet.id, label: walletLabel(wallet) })),
       fiscalYears: options.fiscalYears.map((year) => ({
         startDate: year.startDate,
