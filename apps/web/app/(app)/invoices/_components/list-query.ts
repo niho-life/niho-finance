@@ -1,4 +1,4 @@
-import type { InvoicesFilter } from "@niho-finance/db";
+import { salesListHref } from "@/lib/sales-query";
 import {
   INVOICE_DOC_TYPE_LABELS,
   invoiceNumberLabel,
@@ -6,26 +6,25 @@ import {
   type InvoiceDocType,
 } from "@niho-finance/ledger";
 
-/** The parameters of `/invoices` (18 §7) that differ from the defaults, in a stable order. */
-export function invoicesQuery(filters: Partial<InvoicesFilter>): string {
-  const params = new URLSearchParams();
-  if (filters.type && filters.type !== "all") params.set("type", filters.type);
-  if (filters.status && filters.status !== "active") params.set("status", filters.status);
-  if (filters.partner) params.set("partner", filters.partner);
-  if (filters.q) params.set("q", filters.q);
-  if (filters.page && filters.page > 1) params.set("page", String(filters.page));
-  return params.toString();
-}
-
-const LIST_KEYS = new Set(["type", "status", "partner", "q", "page"]);
+const LIST_KEYS = new Set([
+  "queue",
+  "type",
+  "period",
+  "status",
+  "partner",
+  "q",
+  "page",
+  "tab",
+  "target",
+  "view",
+]);
 
 /**
  * The list a detail was opened from (`?list=` carries its query), so that 戻る keeps the filters
  * (18 §9.1). Only the list's own parameters are kept.
  */
 export function listHref(list: unknown): string {
-  const query = listContext(list);
-  return query ? `/invoices?${query}` : "/invoices";
+  return salesListHref(listContext(list));
 }
 
 export function listContext(list: unknown): string {

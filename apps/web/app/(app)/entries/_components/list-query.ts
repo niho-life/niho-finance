@@ -30,8 +30,23 @@ const LIST_KEYS = new Set([
  */
 export function listHref(list: unknown): string {
   if (typeof list !== "string" || list.length > 1_000) return "/entries";
+  const source = new URLSearchParams(list);
+  const expenseKeys = new Set(["queue", "q", "method", "period", "partner", "page", "payments"]);
+  if (
+    source.has("queue") ||
+    source.has("method") ||
+    source.has("period") ||
+    source.has("payments")
+  ) {
+    const expenses = new URLSearchParams();
+    for (const [key, value] of source) {
+      if (expenseKeys.has(key) && value.length <= 100) expenses.set(key, value);
+    }
+    const query = expenses.toString();
+    return query ? `/expenses?${query}` : "/expenses";
+  }
   const kept = new URLSearchParams();
-  for (const [key, value] of new URLSearchParams(list)) {
+  for (const [key, value] of source) {
     if (LIST_KEYS.has(key) && value.length <= 100) kept.set(key, value);
   }
   const query = kept.toString();

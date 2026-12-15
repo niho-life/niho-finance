@@ -25,6 +25,7 @@ export function findRepoRoot(startDir: string = process.cwd()): string | null {
 
 /** Only databases named `niho_finance` or `niho_finance_*` are ever touched. */
 const DATABASE_NAME_PATTERN = /^niho_finance(_[a-z0-9_]+)?$/;
+const DATABASE_URL_PATTERN = /^postgres(ql)?:\/\//;
 
 export interface DatabaseLocation {
   host: string;
@@ -44,7 +45,10 @@ export function describeDatabaseUrl(url: string): DatabaseLocation {
 
 export function isNihoFinanceDatabaseUrl(url: string): boolean {
   try {
-    return DATABASE_NAME_PATTERN.test(describeDatabaseUrl(url).database);
+    return (
+      DATABASE_URL_PATTERN.test(url) &&
+      DATABASE_NAME_PATTERN.test(describeDatabaseUrl(url).database)
+    );
   } catch {
     return false;
   }
@@ -112,7 +116,7 @@ const databaseUrlSchema = z
     error:
       "DATABASE_URL is not set. Copy .env.example to .env (local) or set it in the environment.",
   })
-  .regex(/^postgres(ql)?:\/\//, { error: "DATABASE_URL must be a postgresql:// URL" });
+  .regex(DATABASE_URL_PATTERN, { error: "DATABASE_URL must be a postgresql:// URL" });
 
 /** `DATABASE_URL` (after the root `.env`), checked to be a niho-finance database. Throws when unset. */
 export function requireDatabaseUrl(): string {

@@ -35,7 +35,7 @@ import {
   type SimpleEntryInput,
   type SuggestRecurringItem,
 } from "@niho-finance/ledger";
-import type { Prisma, RecurringItem } from "@prisma/client";
+import type { Prisma, RecurringItem } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import {
@@ -46,7 +46,6 @@ import {
 } from "./entries";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import type { HomeTodoSource } from "./reports-query";
 import { recurringPostSchema, type RecurringPostInput } from "./schemas";
 import { runInTransaction } from "./transaction";
 
@@ -508,21 +507,6 @@ export async function listDueRecurringOccurrences(
 export async function countDueRecurringOccurrences(db: Db, today: CalendarDate): Promise<number> {
   return (await loadDue(db, today)).length;
 }
-
-/** 定期取引を登録する n 件 → `/settings/recurring/due` (§10.3); nothing when none is due. */
-export const recurringDueTodo: HomeTodoSource = async (db, today) => {
-  const count = await countDueRecurringOccurrences(db, today);
-  if (count === 0) return [];
-  return [
-    {
-      key: "recurring-due",
-      badge: String(count),
-      tone: "count",
-      label: "定期取引を登録する",
-      href: "/settings/recurring/due",
-    },
-  ];
-};
 
 // ---------------------------------------------------------------------------
 // 登録 (§10.5)

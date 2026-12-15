@@ -24,7 +24,7 @@ export default async function DueRecurringInvoicesPage() {
       {rows.length === 0 ? (
         <EmptyState
           title="下書きを作る定期請求はありません"
-          description="予定日が来ると、こことホームの「やること」に出ます"
+          description="予定日が来ると、ここと「要対応」の請求・入金に出ます"
           action={
             <ButtonLink href="/invoices/recurring" size="sm">
               定期請求の一覧を開く

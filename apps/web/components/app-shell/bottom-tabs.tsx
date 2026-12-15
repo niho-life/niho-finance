@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CaptureTab } from "./capture-tab";
+import { CreateMenu } from "./create-menu";
 import { NavIcon, type NavIconName } from "./icons";
 import { NavPendingHint } from "./nav-pending-hint";
 import { BOTTOM_TAB_ITEMS, isActivePath, isMorePath, VIEWER_NAV_ITEMS } from "./nav-items";
@@ -16,7 +16,7 @@ interface TabItem {
 const MORE_TAB: TabItem = { key: "more", label: "その他", href: "/more" };
 
 /** 現在地: the icon sits on the light grey pill of the side navigation, the label is bold (10 §1). */
-function Tab({ item, active }: { item: TabItem; active: boolean }) {
+function Tab({ item, active, count }: { item: TabItem; active: boolean; count?: number }) {
   return (
     <Link
       href={item.href}
@@ -33,7 +33,13 @@ function Tab({ item, active }: { item: TabItem; active: boolean }) {
         <NavIcon name={item.key} className="size-[22px]" />
       </span>
       {item.label}
-      <NavPendingHint className="absolute right-1.5 top-1.5" />
+      {count !== undefined ? (
+        <span className="absolute right-2 top-0.5 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-white">
+          {count}
+          <span className="sr-only">件</span>
+        </span>
+      ) : null}
+      <NavPendingHint className="absolute left-1.5 top-1.5" />
     </Link>
   );
 }
@@ -41,7 +47,7 @@ function Tab({ item, active }: { item: TabItem; active: boolean }) {
 const BAR =
   "fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-surface px-1.5 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden";
 
-/** 閲覧 on phones: 報告 / 書き出し only (23 §3.4). */
+/** 閲覧 on phones: 帳簿の報告タブ / 書き出し only (23 §3.4). */
 function ViewerTabs({ pathname }: { pathname: string }) {
   return (
     <nav aria-label="メイン" className={`${BAR} grid-cols-2`}>
@@ -53,20 +59,25 @@ function ViewerTabs({ pathname }: { pathname: string }) {
 }
 
 /**
- * Phone navigation under 768px: ホーム / 明細 / 証憑を撮影 (the camera, 10 §1.1) / 報告 / その他. その他
- * is current on its own sections, `/search` and `/more` (`isMorePath`, 10 §1); 証憑 too, as the
- * centre tab opens the camera and the list is reached through その他.
+ * Phone navigation under 768px: ホーム / 要対応 / ＋ / 帳簿 / その他. その他 is current on its
+ * own sections, `/search` and `/more` (`isMorePath`, 10 §1).
  */
-export function BottomTabs({ viewer = false }: { viewer?: boolean }) {
+export function BottomTabs({
+  viewer = false,
+  pendingCount = 0,
+}: {
+  viewer?: boolean;
+  pendingCount?: number;
+}) {
   const pathname = usePathname();
   if (viewer) return <ViewerTabs pathname={pathname} />;
-  const [home, statements, reports] = BOTTOM_TAB_ITEMS;
+  const [home, actions, books] = BOTTOM_TAB_ITEMS;
   return (
     <nav aria-label="メイン" className={`${BAR} grid-cols-5`}>
       <Tab item={home} active={isActivePath(pathname, home.href)} />
-      <Tab item={statements} active={isActivePath(pathname, statements.href)} />
-      <CaptureTab />
-      <Tab item={reports} active={isActivePath(pathname, reports.href)} />
+      <Tab item={actions} active={isActivePath(pathname, actions.href)} count={pendingCount} />
+      <CreateMenu variant="tab" />
+      <Tab item={books} active={isActivePath(pathname, books.href)} />
       <Tab item={MORE_TAB} active={isMorePath(pathname)} />
     </nav>
   );

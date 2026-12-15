@@ -7,6 +7,7 @@ import { describedBy, FormField, Input, Select, Textarea } from "@/components/ui
 import { MoneyInput } from "@/components/ui/money-input";
 import type { FieldErrors } from "@/lib/action-types";
 import { entryNo } from "@/lib/format";
+import { accountLabel } from "../../entries/_components/form-kit";
 import { TaxCategoryOptions } from "../../entries/_components/form-kit";
 import { noteStatementAction } from "../actions";
 import { DialogLink, Modal } from "./modal";
@@ -60,8 +61,8 @@ export function EditDialog({
   /** 反映: keep as the row's draft. */
   onApply: (draft: RowDraft) => void;
   onRegister: (draft: RowDraft) => void;
-  onSplit: (draft: RowDraft) => void;
-  onRule: (draft: RowDraft) => void;
+  onSplit?: (draft: RowDraft) => void;
+  onRule?: (draft: RowDraft) => void;
 }) {
   const id = useId();
   const direction = directionOf(row);
@@ -100,10 +101,14 @@ export function EditDialog({
       }}
       footer={
         <>
-          <span className="mr-auto flex gap-2">
-            <DialogLink onClick={() => onSplit(result())}>分割</DialogLink>
-            <DialogLink onClick={() => onRule(result())}>ルールにする</DialogLink>
-          </span>
+          {onSplit || onRule ? (
+            <span className="mr-auto flex gap-2">
+              {onSplit ? <DialogLink onClick={() => onSplit(result())}>分割</DialogLink> : null}
+              {onRule ? (
+                <DialogLink onClick={() => onRule(result())}>ルールにする</DialogLink>
+              ) : null}
+            </span>
+          ) : null}
           <Button variant="ghost" onClick={onCancel}>
             キャンセル
           </Button>
@@ -146,7 +151,7 @@ export function EditDialog({
               <optgroup key={group.kind} label={ACCOUNT_KIND_LABELS[group.kind]}>
                 {group.accounts.map((account) => (
                   <option key={account.id} value={account.id}>
-                    {account.code} {account.name}
+                    {accountLabel(account, group.accounts)}
                   </option>
                 ))}
               </optgroup>

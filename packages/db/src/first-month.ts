@@ -5,7 +5,7 @@
  * checked by hand and 「ホームに表示する」 are stored, on `Company.setupGuide`.
  */
 import type { CalendarDate } from "@niho-finance/ledger";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { calendarItemStatus, listCalendarItems } from "./calendar";
@@ -20,8 +20,12 @@ import { lockSettings, runInTransaction } from "./transaction";
 // Steps
 // ---------------------------------------------------------------------------
 
-/** In the order of the card: the filings with legal deadlines first, then 07 §1's order. */
+/** In the order of the card: the first actions, then legal deadlines and 07 §1's remaining order. */
 export const FIRST_MONTH_STEP_KEYS = [
+  "account",
+  "default-wallets",
+  "evidence",
+  "first-expense",
   "filings",
   "import",
   "stripe",
@@ -98,6 +102,14 @@ function toStoredState(state: SetupGuideState): Prisma.InputJsonObject {
 
 /** What the lanes' reads say about the book (10 §3.1's 「済み（自動の判定）」). */
 export interface FirstMonthFacts {
+  /** An active bank or card wallet is available. */
+  hasBankOrCardWallet: boolean;
+  /** Both of the standard cash and owner wallets are active. */
+  hasDefaultWallets: boolean;
+  /** At least one non-voided receipt document exists. */
+  hasEvidence: boolean;
+  /** A posted journal entry has a line in an expense account. */
+  hasFirstExpense: boolean;
   /** A CSV import or a bank API sync went through once (a Stripe sync is the next step; a sync
    *  that failed as a whole, `ImportBatch.error`, does not count). */
   hasImportBatch: boolean;
@@ -169,6 +181,34 @@ interface StepText {
 
 function stepText(key: FirstMonthStepKey, facts: FirstMonthFacts): StepText {
   switch (key) {
+    case "account":
+      return {
+        title: "口座をつなぐ",
+        description: "銀行口座やカードを登録して、取引の支払元に使えるようにします",
+        href: "/settings/wallets",
+        cta: "口座を登録する",
+      };
+    case "default-wallets":
+      return {
+        title: "現金・役員立替を確かめる",
+        description: "現金で払った経費や役員が立て替えた経費を記録できるようにします",
+        href: "/settings/wallets",
+        cta: "口座を確かめる",
+      };
+    case "evidence":
+      return {
+        title: "手元の領収書を預ける",
+        description: "領収書を登録すると、取引と一緒に保管できます",
+        href: "/documents",
+        cta: "領収書を預ける",
+      };
+    case "first-expense":
+      return {
+        title: "最初の経費を記録する",
+        description: "支払元を選んで、最初の経費を取引として記録します",
+        href: "/entries/new",
+        cta: "経費を記録する",
+      };
     case "filings":
       return {
         title: "税務の届出",
@@ -200,7 +240,7 @@ function stepText(key: FirstMonthStepKey, facts: FirstMonthFacts): StepText {
     case "recurring":
       return {
         title: "定期取引の登録（家賃・役員報酬）",
-        description: "家賃や役員報酬など毎月の支払いを登録すると、予定日に「やること」に出ます",
+        description: "家賃や役員報酬など毎月の支払いを登録すると、予定日に「要対応」の記録に出ます",
         href: "/settings/recurring",
         cta: "登録する",
       };
@@ -224,6 +264,14 @@ function stepText(key: FirstMonthStepKey, facts: FirstMonthFacts): StepText {
 /** 10 §3.1's table: when the book itself shows the step is done. */
 function doneAutomatically(key: FirstMonthStepKey, facts: FirstMonthFacts): boolean {
   switch (key) {
+    case "account":
+      return facts.hasBankOrCardWallet;
+    case "default-wallets":
+      return facts.hasDefaultWallets;
+    case "evidence":
+      return facts.hasEvidence;
+    case "first-expense":
+      return facts.hasFirstExpense;
     case "filings":
       return (
         facts.foundingDeadlines.length > 0 &&
@@ -325,27 +373,50 @@ export function buildFirstMonthGuide(
 
 /** The facts from each lane's own reads (10 §3.1). The company must exist. */
 export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
-  const [importedBatches, wallets, activeRecurringCount, policy, partners, calendar, foundingRows] =
-    await Promise.all([
-      // The import history (`listImportBatches`) has every source and failed syncs: count the
-      // bank and card statements that came in.
-      db.importBatch.count({ where: { source: { in: ["csv", "api"] }, error: null } }),
-      listImportableWallets(db),
-      countActiveRecurringItems(db),
-      getRecordsPolicy(db),
-      listPartners(db),
-      listCalendarItems(db),
-      // The calendar's list has no rule keys: which of its items are founding filings.
-      db.calendarItem.findMany({
-        where: { ruleKey: { startsWith: FOUNDING_RULE_KEY_PREFIX } },
-        select: { id: true },
-      }),
-    ]);
+  const [
+    importedBatches,
+    wallets,
+    activeRecurringCount,
+    policy,
+    partners,
+    calendar,
+    foundingRows,
+    activeWallets,
+    activeDocuments,
+    postedExpenseEntries,
+  ] = await Promise.all([
+    // The import history (`listImportBatches`) has every source and failed syncs: count the
+    // bank and card statements that came in.
+    db.importBatch.count({ where: { source: { in: ["csv", "api"] }, error: null } }),
+    listImportableWallets(db),
+    countActiveRecurringItems(db),
+    getRecordsPolicy(db),
+    listPartners(db),
+    listCalendarItems(db),
+    // The calendar's list has no rule keys: which of its items are founding filings.
+    db.calendarItem.findMany({
+      where: { ruleKey: { startsWith: FOUNDING_RULE_KEY_PREFIX } },
+      select: { id: true },
+    }),
+    db.wallet.findMany({ where: { isActive: true }, select: { kind: true } }),
+    db.document.count({ where: { kind: "receipt", status: { not: "voided" } } }),
+    db.journalEntry.count({
+      where: {
+        status: "posted",
+        lines: { some: { account: { kind: "expense" } } },
+      },
+    }),
+  ]);
   const stripeWallets = wallets.filter((wallet) => wallet.kind === "stripe");
+  const activeWalletKinds = new Set(activeWallets.map((wallet) => wallet.kind));
   const foundingIds = new Set(foundingRows.map((row) => row.id));
   const firstYear = calendar.find((group) => group.fiscalYear?.no === 1);
   const firstYearItems = firstYear ? [...firstYear.open, ...firstYear.completed] : [];
   return {
+    hasBankOrCardWallet: activeWalletKinds.has("bank") || activeWalletKinds.has("card"),
+    hasDefaultWallets: activeWalletKinds.has("cash") && activeWalletKinds.has("owner"),
+    hasEvidence: activeDocuments > 0,
+    hasFirstExpense: postedExpenseEntries > 0,
     hasImportBatch: importedBatches > 0,
     stripe: {
       hasWallet: stripeWallets.length > 0,

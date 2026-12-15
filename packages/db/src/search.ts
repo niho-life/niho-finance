@@ -11,7 +11,7 @@ import {
   type PartnerKind,
   type WalletTransactionStatus,
 } from "@niho-finance/ledger";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "./prisma";
 import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull } from "./dates";
 

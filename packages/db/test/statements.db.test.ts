@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assertSequence, LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
-import type { FiscalYear, PrismaClient } from "@prisma/client";
+import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   countPendingWalletTransactions,
@@ -15,6 +15,8 @@ import {
   listWalletTransactions,
   loadStatementDocuments,
   registerDocument,
+  postStatementWithDocument,
+  newId,
   registerWalletTransaction,
   reopenWalletTransaction,
   setWalletActive,
@@ -126,6 +128,113 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
         ...overrides,
       },
     ],
+  });
+
+  it("posts a reviewed document with one card entry and links both in the same transaction", async () => {
+    const txnDate = "2061-06-20";
+    const lineId = await addLine(card, txnDate, -2_620n, "架空のカード購入");
+    const docId = newId();
+    const { document } = await registerDocument(
+      prisma,
+      {
+        storageKey: `documents/2061/06/${docId}.pdf`,
+        sha256: createHash("sha256").update(docId).digest("hex"),
+        mime: "application/pdf",
+        byteSize: 100,
+        source: "upload",
+        kind: "receipt",
+        amount: 2_620n,
+        txnDate,
+        partnerName: "架空商店",
+      },
+      { actor },
+    );
+    const values = {
+      documentId: document.id,
+      statementId: lineId,
+      date: txnDate,
+      amount: "2620",
+      accountId: refs.account("5330"),
+      taxCategoryCode: "purchase_10",
+      segmentId: refs.segment("corporate"),
+      partner: "架空商店",
+      partnerId: null,
+      readAt: "",
+    };
+    await expect(
+      postStatementWithDocument(prisma, { ...values, amount: "2621" }, { actor }),
+    ).rejects.toThrow();
+    expect(await prisma.documentLink.count({ where: { documentId: document.id } })).toBe(0);
+    const results = await Promise.allSettled([
+      postStatementWithDocument(prisma, values, { actor }),
+      postStatementWithDocument(prisma, values, { actor }),
+    ]);
+    const failures = results.flatMap((result) =>
+      result.status === "rejected" ? [String(result.reason)] : [],
+    );
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+      failures.join("\n"),
+    ).toHaveLength(1);
+    const line = await getWalletTransaction(prisma, lineId);
+    expect(line).toMatchObject({ status: "registered", hasDocument: true });
+    expect(await prisma.documentLink.findMany({ where: { documentId: document.id } })).toHaveLength(
+      2,
+    );
+    expect(await prisma.journalEntry.count({ where: { sourceId: lineId } })).toBe(1);
+  });
+
+  it("keeps a registered partner ID when posting a reviewed document", async () => {
+    const partner = await prisma.partner.findFirstOrThrow({
+      where: { name: "架空クラウド株式会社" },
+      select: { id: true, name: true },
+    });
+    const otherPartner = await prisma.partner.findFirstOrThrow({
+      where: { name: "架空デザイン合同会社" },
+      select: { id: true },
+    });
+    const txnDate = "2061-06-21";
+    const lineId = await addLine(card, txnDate, -2_620n, "架空カード購入");
+    const documentId = newId();
+    const { document } = await registerDocument(
+      prisma,
+      {
+        storageKey: `documents/2061/06/${documentId}.pdf`,
+        sha256: createHash("sha256").update(documentId).digest("hex"),
+        mime: "application/pdf",
+        byteSize: 100,
+        source: "upload",
+        kind: "receipt",
+        amount: 2_620n,
+        txnDate,
+        partnerId: partner.id,
+      },
+      { actor },
+    );
+    const values = {
+      documentId: document.id,
+      statementId: lineId,
+      date: txnDate,
+      amount: "2620",
+      accountId: refs.account("5330"),
+      taxCategoryCode: "purchase_10",
+      segmentId: refs.segment("corporate"),
+      partner: partner.name,
+      partnerId: partner.id,
+      readAt: "",
+    };
+
+    await expect(
+      postStatementWithDocument(prisma, { ...values, partnerId: otherPartner.id }, { actor }),
+    ).rejects.toThrow();
+    expect(await prisma.documentLink.count({ where: { documentId: document.id } })).toBe(0);
+
+    const posted = await postStatementWithDocument(prisma, values, { actor });
+    const debitLines = await prisma.journalLine.findMany({
+      where: { journalEntryId: posted.entry.id, side: "debit" },
+      select: { partnerId: true },
+    });
+    expect(debitLines.map(({ partnerId }) => partnerId)).toEqual([partner.id]);
   });
 
   async function linesOf(entryId: string) {

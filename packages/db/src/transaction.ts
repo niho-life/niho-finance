@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "./prisma";
 import type { Db } from "./audit";
 
 export type Tx = Prisma.TransactionClient;
@@ -31,6 +31,8 @@ const LOCK_KEYS = {
   /** 立替精算: making (or turning back on) 未払金〔立替精算〕 on the first submission (23 §5.1). */
   expenses: 7_301_007,
   nihoApp: 7_301_008,
+  /** Creates or reactivates the standard cash and owner wallets (10-settings-and-setup §3). */
+  walletDefaults: 7_301_009,
 } as const;
 
 export type SettingsLock = keyof typeof LOCK_KEYS;

@@ -94,7 +94,7 @@ import {
   type WorkerKind,
   type YearMonth,
 } from "@niho-finance/payroll";
-import type { CalendarItem, Employee, FiscalYear, PayrollRun, Prisma } from "@prisma/client";
+import type { CalendarItem, Employee, FiscalYear, PayrollRun, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules, lockFiscalYearOn, type EntryRef } from "./entries";

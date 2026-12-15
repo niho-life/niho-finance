@@ -21,7 +21,7 @@ import {
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Invoice, Receipt } from "@prisma/client";
+import type { FiscalYear, Invoice, Receipt } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { linkDocument } from "./documents";

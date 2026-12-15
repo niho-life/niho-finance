@@ -18,7 +18,7 @@ import {
   pinnedBonusTables,
   serializeBonusRunItems,
 } from "@niho-finance/payroll";
-import type { FiscalYear, PrismaClient } from "@prisma/client";
+import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   completeCalendarItem,

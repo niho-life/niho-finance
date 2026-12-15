@@ -15,9 +15,15 @@ export default async function NewExpenseClaimPage() {
   const prisma = await db();
   const options = await loadExpenseFormOptions(prisma);
   const self = options.claimants.find((claimant) => claimant.email === user.email);
+  const ownerWallet = options.entry.wallets.find(
+    (wallet) => wallet.kind === "owner" && wallet.isActive,
+  );
   return (
     <>
-      <PageHeader title="立替を出す" back={{ href: "/expenses", label: "立替精算" }} />
+      <PageHeader
+        title="立替を出す"
+        back={{ href: "/expenses?queue=claims", label: "経費・支払" }}
+      />
       {options.claimants.length === 0 ? (
         <p className="mb-4 rounded-lg bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn">
           立替えた人に選べる利用者がいません。設定 › 利用者 で追加してください
@@ -42,6 +48,7 @@ export default async function NewExpenseClaimPage() {
           amount: row.amount === null ? null : formatYenDisplay(row.amount),
           partner: row.partnerName,
         }))}
+        ownerWalletId={ownerWallet?.id ?? null}
         today={todayInJapan()}
       />
     </>

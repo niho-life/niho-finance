@@ -6,7 +6,7 @@
 
 FROM node:22-bookworm-slim AS base
 ENV NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false
-# Prisma's query engine needs OpenSSL at runtime.
+# The Prisma CLI schema engine in the migrate image needs OpenSSL.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
@@ -22,7 +22,9 @@ COPY packages/db/package.json packages/db/
 COPY packages/ledger/package.json packages/ledger/
 COPY packages/importers/package.json packages/importers/
 COPY packages/reports/package.json packages/reports/
-# postinstall runs `prisma generate` in packages/db: it needs the schema and the config.
+COPY packages/payroll/package.json packages/payroll/
+COPY packages/reader/package.json packages/reader/
+# postinstall generates the client and backup model metadata using the schema and config.
 COPY packages/db/prisma ./packages/db/prisma
 COPY packages/db/prisma.config.ts ./packages/db/prisma.config.ts
 COPY packages/db/src/env.ts ./packages/db/src/env.ts
@@ -54,7 +56,12 @@ CMD ["node", "apps/web/server.js"]
 # ---------------------------------------------------------------------------
 FROM deps AS migrate
 ENV NODE_ENV=production
+# Keep only the runtime dependencies used by Prisma migrate and the seed script.
+RUN npm prune --omit=dev
 COPY packages/db ./packages/db
 COPY scripts/db ./scripts/db
+# Cloud Build can preserve restrictive modes from its source archive. The job runs as `node`.
+RUN chmod -R a+rX /app/scripts/db
 USER node
+RUN test -r /app/scripts/db/migrate.sh && test -r /app/scripts/db/grants.sql
 CMD ["bash", "/app/scripts/db/migrate.sh"]

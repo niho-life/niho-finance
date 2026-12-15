@@ -7,7 +7,7 @@
  * (DB triggers). Locks: the claims (id order) → the payment → the statement line → the fiscal year.
  */
 import {
-  buildSimpleEntry,
+  buildDetailedSimpleEntry,
   displayDate,
   formatYen,
   isLocked,
@@ -22,14 +22,16 @@ import {
   type LedgerErrorCode,
   type Money,
   type SimpleEntryContext,
+  type SimpleEntryDetail,
 } from "@niho-finance/ledger";
-import { Prisma, type ExpenseClaim, type ExpensePayment, type FiscalYear } from "@prisma/client";
+import { Prisma, type ExpenseClaim, type ExpensePayment, type FiscalYear } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { linkDocument, searchDocuments, type DocumentListRow } from "./documents";
 import {
   loadEntryFormOptions,
   loadSimpleEntryContext,
+  lockAvailableEvidence,
   lockFiscalYearOn,
   voidJournalEntryWithOpenDate,
   type EntryFormAccount,
@@ -482,6 +484,45 @@ export interface ExpenseOverview {
   voided: ExpenseClaimRow[];
 }
 
+export type RecordedExpensePaymentMethod =
+  "company" | "cash" | "owner" | "employee" | "unpaid" | "mixed";
+
+export interface RecordedExpenseRow {
+  /** The expense claim id or journal entry id, for a stable row key. */
+  id: string;
+  /** The posted journal entry to open in the books. */
+  entryId: string;
+  entryNo: number;
+  spentOn: CalendarDate;
+  partnerId: string | null;
+  payee: string;
+  description: string;
+  accounts: string[];
+  amount: Money;
+  paymentMethod: RecordedExpensePaymentMethod;
+  walletName: string | null;
+  hasDocument: boolean;
+}
+
+export interface RecordedExpenseFilter {
+  from?: CalendarDate | null;
+  to?: CalendarDate | null;
+  query?: string | null;
+  partnerId?: string | null;
+  paymentMethod?: RecordedExpensePaymentMethod | null;
+  withoutDocument?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface RecordedExpensePage {
+  rows: RecordedExpenseRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+}
+
 const claimantSelect = { id: true, email: true, name: true, isActive: true } as const;
 const entryRefSelect = { id: true, no: true, status: true } as const;
 
@@ -489,7 +530,17 @@ const claimRowInclude = {
   claimant: { select: claimantSelect },
   account: { select: { code: true, name: true } },
   partner: { select: { name: true } },
-  journalEntry: { select: { ...entryRefSelect, _count: { select: { documentLinks: true } } } },
+  document: { select: { status: true } },
+  journalEntry: {
+    select: {
+      ...entryRefSelect,
+      _count: {
+        select: {
+          documentLinks: { where: { document: { status: { not: "voided" } } } },
+        },
+      },
+    },
+  },
   reversalEntry: { select: entryRefSelect },
 } as const satisfies Prisma.ExpenseClaimInclude;
 
@@ -511,7 +562,8 @@ function toClaimRow(row: ClaimRowData): ExpenseClaimRow {
     partnerId: row.partnerId,
     partnerName: row.partner?.name ?? null,
     documentId: row.documentId,
-    hasDocument: row.documentId !== null || _count.documentLinks > 0,
+    hasDocument:
+      (row.document !== null && row.document.status !== "voided") || _count.documentLinks > 0,
     status: row.status,
     entry,
     voidReason: row.voidReason,
@@ -603,6 +655,179 @@ export async function loadExpenseOverview(
   };
 }
 
+/**
+ * The recorded-expense rows of the unified expenses queue (05 §2.4): in-force direct expense
+ * entries plus paid employee claims. Open payables and submitted employee claims stay in their
+ * own queues, so the same expense never appears twice. The filter is applied before paging.
+ */
+export async function listRecordedExpenses(
+  db: Db,
+  filter: RecordedExpenseFilter = {},
+): Promise<RecordedExpensePage> {
+  const pageSize = Math.min(Math.max(Math.trunc(filter.pageSize ?? 50), 1), 100_000);
+  const requestedPage = Math.max(Math.trunc(filter.page ?? 1), 1);
+  const dateFilter = {
+    ...(filter.from ? { gte: toDbDate(filter.from) } : {}),
+    ...(filter.to ? { lte: toDbDate(filter.to) } : {}),
+  };
+  const dateWhere = Object.keys(dateFilter).length > 0 ? { spentOn: dateFilter } : {};
+  const entryDateWhere = Object.keys(dateFilter).length > 0 ? { entryDate: dateFilter } : {};
+  const [wallets, entries, paidClaims] = await Promise.all([
+    db.wallet.findMany({
+      select: { id: true, name: true, kind: true, accountId: true, subAccountId: true },
+    }),
+    db.journalEntry.findMany({
+      where: {
+        ...entryDateWhere,
+        status: "posted",
+        kind: { not: "reversal" },
+        sourceKind: { in: ["manual", "wallet_txn"] },
+        payables: { none: {} },
+        manualOpenTrade: { is: null },
+        lines: { some: { side: "debit", account: { kind: "expense" } } },
+      },
+      orderBy: [{ entryDate: "desc" }, { no: "desc" }, { id: "desc" }],
+      include: {
+        fiscalYear: { select: { accountingMethod: true } },
+        lines: {
+          orderBy: { lineNo: "asc" },
+          include: {
+            account: { select: { name: true, kind: true } },
+            partner: { select: { name: true } },
+          },
+        },
+        documentLinks: {
+          where: { document: { status: { not: "voided" } } },
+          select: { id: true },
+          take: 1,
+        },
+      },
+    }),
+    db.expenseClaim.findMany({
+      where: {
+        ...dateWhere,
+        status: "paid",
+        journalEntry: { status: "posted" },
+      },
+      orderBy: [{ spentOn: "desc" }, { id: "desc" }],
+      include: {
+        claimant: { select: claimantSelect },
+        account: { select: { name: true } },
+        partner: { select: { name: true } },
+        document: { select: { status: true } },
+        journalEntry: {
+          select: {
+            id: true,
+            no: true,
+            _count: {
+              select: {
+                documentLinks: {
+                  where: { document: { status: { not: "voided" } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+  const walletByCounterpart = new Map<string, (typeof wallets)[number]>(
+    wallets.map((wallet) => [`${wallet.accountId}|${wallet.subAccountId ?? ""}`, wallet] as const),
+  );
+  const rows: RecordedExpenseRow[] = entries.map((entry) => {
+    const expenses = entry.lines.filter(
+      (line) => line.side === "debit" && line.account.kind === "expense",
+    );
+    const creditLines = entry.lines.filter((line) => line.side === "credit");
+    const usedWallets = new Map(
+      creditLines.flatMap((line) => {
+        const key = `${line.accountId}|${line.subAccountId ?? ""}`;
+        const wallet = walletByCounterpart.get(key);
+        return wallet ? [[key, wallet] as const] : [];
+      }),
+    );
+    const counterpart = [...usedWallets.values()][0];
+    const methods = new Set(
+      [...usedWallets.values()].map((wallet) =>
+        wallet.kind === "cash" ? "cash" : wallet.kind === "owner" ? "owner" : "company",
+      ),
+    );
+    const method: RecordedExpensePaymentMethod =
+      usedWallets.size > 1 || methods.size > 1 ? "mixed" : ([...methods][0] ?? "unpaid");
+    const partner = expenses.find((line) => line.partner);
+    const partnerName = partner?.partner?.name ?? "";
+    return {
+      id: entry.id,
+      entryId: entry.id,
+      entryNo: entry.no,
+      spentOn: fromDbDate(entry.entryDate),
+      partnerId: partner?.partnerId ?? null,
+      payee: partnerName || "支払先なし",
+      description: entry.description,
+      accounts: [...new Set(expenses.map((line) => line.account.name))],
+      amount: expenses.reduce(
+        (total, line) =>
+          total +
+          line.amount +
+          (entry.fiscalYear.accountingMethod === "tax_exclusive" ? line.taxAmount : 0n),
+        0n,
+      ),
+      paymentMethod: method,
+      walletName:
+        method === "mixed"
+          ? "複数の支払元"
+          : counterpart?.kind === "cash" || counterpart?.kind === "owner"
+            ? null
+            : (counterpart?.name ?? null),
+      hasDocument: entry.documentLinks.length > 0,
+    };
+  });
+  rows.push(
+    ...paidClaims.map((claim): RecordedExpenseRow => ({
+      id: claim.id,
+      entryId: claim.journalEntry.id,
+      entryNo: claim.journalEntry.no,
+      spentOn: fromDbDate(claim.spentOn),
+      partnerId: claim.partnerId,
+      payee: claim.partner?.name ?? claim.description,
+      description: claim.description,
+      accounts: [claim.account.name],
+      amount: claim.amount,
+      paymentMethod: "employee",
+      walletName: null,
+      hasDocument:
+        (claim.document !== null && claim.document.status !== "voided") ||
+        claim.journalEntry._count.documentLinks > 0,
+    })),
+  );
+
+  const query = filter.query?.normalize("NFKC").trim().toLocaleLowerCase("ja") ?? "";
+  const matching = rows
+    .filter((row) => !filter.partnerId || row.partnerId === filter.partnerId)
+    .filter((row) => !filter.paymentMethod || row.paymentMethod === filter.paymentMethod)
+    .filter((row) => !filter.withoutDocument || !row.hasDocument)
+    .filter(
+      (row) =>
+        !query ||
+        [row.payee, row.description, ...row.accounts].some((value) =>
+          value.normalize("NFKC").toLocaleLowerCase("ja").includes(query),
+        ),
+    )
+    .sort((a, b) =>
+      a.spentOn === b.spentOn ? b.entryNo - a.entryNo : a.spentOn > b.spentOn ? -1 : 1,
+    );
+  const total = matching.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, pageCount);
+  return {
+    rows: matching.slice((page - 1) * pageSize, page * pageSize),
+    total,
+    page,
+    pageSize,
+    pageCount,
+  };
+}
+
 export interface ExpenseFormOptions {
   /** 立替えた人: the active users (the screen defaults to the actor). */
   claimants: ExpenseClaimant[];
@@ -691,12 +916,17 @@ export async function loadExpensePaymentCandidates(
 // ---------------------------------------------------------------------------
 
 /**
- * The accrual entry: 支出 (`buildSimpleEntry`, 支払元 = the account 未払金) with 〔立替精算〕 on the
+ * The accrual entry: 支出 (`buildDetailedSimpleEntry`, 支払元 = the account 未払金) with 〔立替精算〕 on the
  * credit line. 未払金 is also the account of the card wallets, which 支出 keeps for them: here it is
  * the counterpart on purpose, so those wallets are left out of the build, and the chosen account is
  * checked against every wallet first (the same accounts as 支出). The partner is the shop's: it
  * stays on the expense line, not on the payable (owed to the claimant, not the shop).
  */
+interface RetainedExpenseDetails {
+  detailLines: readonly SimpleEntryDetail[];
+  memoTagIds: readonly string[];
+}
+
 function buildAccrualEntry(
   data: ParsedExpenseClaimSubmit,
   refs: {
@@ -705,6 +935,7 @@ function buildAccrualEntry(
     payableAccountId: string;
     subAccountId: string;
     context: SimpleEntryContext;
+    retained?: RetainedExpenseDetails;
   },
 ): JournalEntryInput {
   const { context, payableAccountId } = refs;
@@ -720,20 +951,34 @@ function buildAccrualEntry(
       field: "accountId",
     });
   }
+  const details = refs.retained?.detailLines ?? [];
+  const walletAccounts = walletAccountIdsOf(context.wallets.values());
+  for (const [index, detail] of details.entries()) {
+    const saved = context.accounts.get(detail.accountId);
+    if (saved && isReservedAccount(saved, walletAccounts)) {
+      problems.push({
+        code: "ACCOUNT_NOT_ALLOWED",
+        message: `内訳の勘定科目「${saved.code} ${saved.name}」はここでは選べません`,
+        field: `detailLines.${index}.accountId`,
+      });
+    }
+  }
   const wallets = new Map(
     [...context.wallets].filter(([, wallet]) => wallet.accountId !== payableAccountId),
   );
   const description = `立替精算 ${refs.claimantName} ${data.description}`;
   let built: JournalEntryInput | undefined;
   try {
-    built = buildSimpleEntry(
+    built = buildDetailedSimpleEntry(
       {
         type: "expense",
         entryDate: data.spentOn,
         description,
         counterpart: { kind: "account", accountId: payableAccountId },
         accountId: data.accountId,
-        amount: data.amount,
+        amount: data.amount - sum(details.map((item) => item.amount)),
+        detailLines: details,
+        memoTagIds: refs.retained?.memoTagIds ?? [],
         taxCategoryCode: data.taxCategoryCode,
         segmentId: data.segmentId,
         partnerId: data.partnerId,
@@ -745,15 +990,14 @@ function buildAccrualEntry(
     problems.push(...error.errors.filter((item) => !(reserved && item.field === "accountId")));
   }
   if (problems.length > 0 || !built) throw new LedgerValidationError(problems);
-  // The 支払元 line: 未払金 on the credit side (the chosen account is on the debit side).
-  const isPayable = (line: (typeof built.lines)[number]) =>
-    line.side === "credit" && line.accountId === payableAccountId;
+  // The existing detail builder puts the expense's one payable counterpart last.
+  const payableLine = built.lines.length - 1;
   return {
     ...built,
     sourceKind: "expense",
     sourceId: refs.claimId,
-    lines: built.lines.map((line) =>
-      isPayable(line) ? { ...line, subAccountId: refs.subAccountId, partnerId: null } : line,
+    lines: built.lines.map((line, index) =>
+      index === payableLine ? { ...line, subAccountId: refs.subAccountId, partnerId: null } : line,
     ),
   };
 }
@@ -774,6 +1018,7 @@ export async function submitExpenseClaim(
   db: Db,
   input: ExpenseClaimSubmitInput,
   options: ActorOptions,
+  retained?: RetainedExpenseDetails,
 ): Promise<SubmitExpenseClaimResult> {
   const data = expenseClaimSubmitSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -784,6 +1029,10 @@ export async function submitExpenseClaim(
       });
     }
     if (data.documentId) {
+      // Match the document → fiscal-year order used by simple postings.
+      if (retained) await lockAvailableEvidence(tx, data.documentId);
+      else
+        await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${data.documentId} FOR UPDATE`;
       const document = await tx.document.findUnique({
         where: { id: data.documentId },
         select: { status: true },
@@ -813,6 +1062,7 @@ export async function submitExpenseClaim(
         payableAccountId: payable.id,
         subAccountId,
         context: await loadSimpleEntryContext(tx, fiscalYear),
+        ...(retained ? { retained } : {}),
       });
       posted = await postJournalEntryInTransaction(
         tx,
@@ -845,7 +1095,7 @@ export async function submitExpenseClaim(
       await linkDocument(
         tx,
         { kind: "journal_entry", id: posted.id, documentId: data.documentId },
-        options,
+        retained ? { ...options, transactionAmount: data.amount } : options,
       );
     }
     await appendAuditLog(tx, {

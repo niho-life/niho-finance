@@ -1,5 +1,5 @@
 import { addDays, daysBetween, type CalendarDate } from "@niho-finance/ledger";
-import type { NihoAppRecord, Prisma, WalletKind, WalletTransaction } from "@prisma/client";
+import type { NihoAppRecord, Prisma, WalletKind, WalletTransaction } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { linkDocument, unlinkDocument } from "./documents";

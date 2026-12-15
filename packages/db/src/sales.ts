@@ -1,0 +1,244 @@
+import {
+  isDraftInvoiceNumber,
+  type CalendarDate,
+  type InvoiceDocType,
+  type InvoiceStatus,
+} from "@niho-finance/ledger";
+import type { Db } from "./audit";
+import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import { balanceOf, invoicesWhere, readRecipientSnapshot } from "./invoices";
+import { listManualOpenTrades } from "./manual-trades";
+import type { InvoiceMailAttemptStatus, Prisma } from "./prisma";
+import type { InvoiceStatusFilter } from "./schemas";
+
+export type SalesQueue = "draft" | "unsent" | "receivable" | "overdue" | "paid" | "all";
+export type SalesType = InvoiceDocType | "receipt" | "all";
+
+interface SalesFilters {
+  queue: SalesQueue;
+  type: SalesType;
+  from?: CalendarDate;
+  to?: CalendarDate;
+  q?: string | null;
+  partner?: string | null;
+  legacyStatus?: InvoiceStatusFilter;
+  page: number;
+  today: CalendarDate;
+}
+
+interface SalesRowFields {
+  id: string;
+  number: string | null;
+  partnerName: string;
+  title: string | null;
+  issueDate: CalendarDate;
+  dueDate: CalendarDate | null;
+  amount: bigint;
+  queue: Exclude<SalesQueue, "all"> | null;
+  status: InvoiceStatus;
+  sentAt: Date | null;
+}
+
+export type SalesRow = SalesRowFields &
+  (
+    | {
+        type: InvoiceDocType;
+        converted: boolean;
+        mailAttemptStatus: InvoiceMailAttemptStatus | null;
+      }
+    | { type: "receipt"; invoiceId: string }
+    | { type: "manual" }
+  );
+
+const saleSelect = {
+  id: true,
+  docType: true,
+  status: true,
+  number: true,
+  partner: { select: { name: true } },
+  recipientSnapshot: true,
+  title: true,
+  issueDate: true,
+  dueDate: true,
+  total: true,
+  payments: true,
+  sentAt: true,
+  mailAttemptStatus: true,
+  journalEntry: { select: { status: true } },
+  convertedTo: {
+    where: { status: { not: "void" }, docType: "invoice" },
+    take: 1,
+    select: { id: true },
+  },
+} satisfies Prisma.InvoiceSelect;
+
+type SaleInvoice = Prisma.InvoiceGetPayload<{ select: typeof saleSelect }>;
+
+function invoiceQueue(
+  row: SaleInvoice,
+  balance: bigint | null,
+  dueDate: CalendarDate | null,
+  today: CalendarDate,
+): SalesRow["queue"] {
+  if (row.status === "draft") return "draft";
+  if (row.status === "issued" && !row.sentAt) return "unsent";
+  if (row.journalEntry?.status !== "posted") return null;
+  if (row.status === "paid" && balance === 0n) return "paid";
+  if (row.status !== "sent" || !row.sentAt || balance === null || balance <= 0n) return null;
+  return dueDate && dueDate < today ? "overdue" : "receivable";
+}
+
+/** All queue counts, the receivables total and a page from the same filtered result. */
+export async function listSales(db: Db, filters: SalesFilters) {
+  const { type, from, to, q, partner, legacyStatus, today } = filters;
+  const issueDate = {
+    ...(from ? { gte: toDbDate(from) } : {}),
+    ...(to ? { lte: toDbDate(to) } : {}),
+  };
+  const [invoices, receipts, trades] = await Promise.all([
+    type === "receipt"
+      ? []
+      : db.invoice.findMany({
+          where: {
+            ...invoicesWhere({ type, status: legacyStatus ?? "all", partner }),
+            issueDate,
+          },
+          select: saleSelect,
+        }),
+    !legacyStatus && (type === "receipt" || type === "all")
+      ? db.receipt.findMany({
+          where: { issueDate, ...(partner ? { invoice: { partnerId: partner } } : {}) },
+          select: {
+            id: true,
+            invoiceId: true,
+            number: true,
+            issueDate: true,
+            amount: true,
+            proviso: true,
+            recipientSnapshot: true,
+            voidedAt: true,
+            invoice: { select: { partner: { select: { name: true } } } },
+          },
+        })
+      : [],
+    !legacyStatus && type === "all"
+      ? listManualOpenTrades(db, "receivable", { status: "all", partnerId: partner })
+      : [],
+  ]);
+  const needle = q?.toLowerCase();
+  const matches = (...labels: (string | null)[]) =>
+    !needle || labels.some((label) => label?.toLowerCase().includes(needle));
+  const rows: SalesRow[] = [];
+  let outstanding = 0n;
+  for (const invoice of invoices) {
+    const partnerName =
+      readRecipientSnapshot(invoice.recipientSnapshot)?.name ?? invoice.partner.name;
+    const number = isDraftInvoiceNumber(invoice.number) ? null : invoice.number;
+    if (!matches(partnerName, number, invoice.title)) continue;
+    const dueDate = fromDbDateOrNull(invoice.dueDate);
+    const balance = balanceOf(invoice);
+    if (
+      invoice.journalEntry?.status === "posted" &&
+      (invoice.status === "issued" || invoice.status === "sent") &&
+      balance !== null &&
+      balance > 0n
+    ) {
+      outstanding += balance;
+    }
+    const queue = invoiceQueue(invoice, balance, dueDate, today);
+    rows.push({
+      id: invoice.id,
+      type: invoice.docType,
+      number,
+      title: invoice.title,
+      partnerName,
+      issueDate: fromDbDate(invoice.issueDate),
+      dueDate,
+      amount:
+        queue === "overdue" || queue === "receivable" ? (balance ?? invoice.total) : invoice.total,
+      status: invoice.status,
+      sentAt: invoice.sentAt,
+      converted: invoice.convertedTo.length > 0,
+      mailAttemptStatus: invoice.mailAttemptStatus,
+      queue,
+    });
+  }
+  for (const receipt of receipts) {
+    const partnerName =
+      readRecipientSnapshot(receipt.recipientSnapshot)?.name ?? receipt.invoice.partner.name;
+    if (!matches(partnerName, receipt.number, receipt.proviso)) continue;
+    rows.push({
+      id: receipt.id,
+      invoiceId: receipt.invoiceId,
+      type: "receipt",
+      number: receipt.number,
+      title: receipt.proviso,
+      partnerName,
+      issueDate: fromDbDate(receipt.issueDate),
+      dueDate: null,
+      amount: receipt.amount,
+      status: receipt.voidedAt ? "void" : "issued",
+      sentAt: null,
+      queue: null,
+    });
+  }
+  for (const trade of trades) {
+    const issueDate = fromDbDate(trade.journalEntry.entryDate);
+    if ((from && issueDate < from) || (to && issueDate > to)) continue;
+    const title = trade.journalEntry.description;
+    if (!matches(trade.partner.name, title)) continue;
+    const dueDate = fromDbDate(trade.dueDate);
+    const active = !trade.cancelEntryId && trade.journalEntry.status === "posted";
+    if (active && trade.balance > 0n) outstanding += trade.balance;
+    rows.push({
+      id: trade.id,
+      type: "manual",
+      number: null,
+      title,
+      partnerName: trade.partner.name,
+      issueDate,
+      dueDate,
+      amount: active && trade.balance > 0n ? trade.balance : trade.amount,
+      status: active ? (trade.balance === 0n ? "paid" : "issued") : "void",
+      sentAt: null,
+      queue: active
+        ? trade.balance === 0n
+          ? "paid"
+          : dueDate < today
+            ? "overdue"
+            : "receivable"
+        : null,
+    });
+  }
+
+  const counts = { draft: 0, unsent: 0, receivable: 0, overdue: 0, paid: 0, all: rows.length };
+  for (const row of rows) {
+    if (row.queue) counts[row.queue]++;
+  }
+  const selected = rows.filter((row) => filters.queue === "all" || row.queue === filters.queue);
+  selected.sort((a, b) => {
+    if (legacyStatus === "sent") {
+      const bySent = (b.sentAt?.getTime() ?? 0) - (a.sentAt?.getTime() ?? 0);
+      if (bySent !== 0) return bySent;
+    }
+    if (a.queue === "overdue" && b.queue === "overdue" && a.dueDate && b.dueDate) {
+      const byDueDate = a.dueDate.localeCompare(b.dueDate);
+      if (byDueDate !== 0) return byDueDate;
+    }
+    if (a.queue === "overdue" && b.queue !== "overdue") return -1;
+    if (b.queue === "overdue" && a.queue !== "overdue") return 1;
+    return b.issueDate.localeCompare(a.issueDate) || b.id.localeCompare(a.id);
+  });
+  const pageSize = 50;
+  const total = selected.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.max(1, Math.min(filters.page, pageCount));
+  return {
+    rows: selected.slice((page - 1) * pageSize, page * pageSize),
+    counts,
+    outstanding,
+    total,
+    page,
+    pageCount,
+  };
+}

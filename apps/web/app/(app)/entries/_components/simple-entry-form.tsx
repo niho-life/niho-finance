@@ -1,30 +1,54 @@
 "use client";
 
-import type { EntryCandidates, EntryFormOptions } from "@niho-finance/db";
+import type {
+  EntryCandidates,
+  EntryFormOptions,
+  ExpenseFormOptions,
+  ExpenseWaitDraft,
+  ExpenseWaitListRow,
+} from "@niho-finance/db";
 import {
+  buildDetailedSimpleEntry,
+  CORPORATE_SEGMENT_CODE,
+  formatYenInput,
   getTaxCategory,
   isCalendarDate,
   isReservedAccount,
   LedgerValidationError,
   parseYenInput,
+  SIMPLE_DETAIL_LIMIT,
   splitTaxInclusive,
   walletAccountIdsOf,
   type CalendarDate,
+  type EntryCounterpart,
   type TaxDirection,
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
+import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
+import { Uploader } from "../../documents/_components/uploader";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
-import { linkDocumentAction } from "../../documents/actions";
+import { actionHref } from "@/lib/action-center-view";
 import { postSimpleEntryAction } from "../actions";
+import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
+import {
+  loadExpenseWaitCandidatesAction,
+  registerExpenseWaitFromStatementAction,
+  recordExpenseWaitAction,
+  saveExpenseWaitAction,
+  undoExpenseWaitMatchAction,
+} from "../../expenses/waiting/actions";
+import { defaultSimpleEntryCounterpart } from "./default-counterpart";
 import { defaultEntryDate } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
 import {
   accountLabel,
+  AccountAutocomplete,
   ChoiceOptions,
   DateField,
   EntryFormActions,
@@ -50,6 +74,23 @@ interface Draft {
   memoTagIds: string[];
 }
 
+type Detail = Pick<
+  Draft,
+  "accountId" | "amount" | "taxCategoryCode" | "segmentId" | "memoTagIds"
+> & {
+  key: number;
+  deduction: boolean;
+};
+
+function detailValues(row: Detail) {
+  const { key: _key, deduction, ...fields } = row;
+  const amount = parseYenInput(fields.amount);
+  return {
+    ...fields,
+    amount: amount !== null && deduction ? (-amount).toString() : fields.amount,
+  };
+}
+
 /** The fields the owner chose by hand: defaults no longer overwrite them (11 §4). */
 interface Edited {
   accountId: boolean;
@@ -67,6 +108,7 @@ const FIELDS = new Set([
   "segmentId",
   "partnerId",
   "memoTagIds",
+  "dueDate",
 ]);
 
 const TEXT = {
@@ -156,9 +198,29 @@ export interface SimpleEntryInitial {
   counterpart?: string;
   accountId?: string;
   taxCategoryCode?: string;
+  /** The unmatched read or saved free-text vendor name; shown as a candidate, never auto-created. */
+  partnerNameCandidate?: string;
+  registrationNumberPresent?: boolean;
+  descriptionTruncated?: boolean;
+  documentId?: string;
+  documentName?: string;
+  memoTagIds?: string[];
+  detailLines?: {
+    accountId: string;
+    amount: string;
+    taxCategoryCode: string;
+    segmentId?: string;
+    memoTagIds?: string[];
+  }[];
   segmentId?: string;
   description?: string;
 }
+
+export type GuidedExpensePayment = {
+  kind: "company" | "cash" | "owner" | "unpaid";
+  walletId?: string;
+  requestId?: string;
+};
 
 export function SimpleEntryForm({
   type,
@@ -167,6 +229,11 @@ export function SimpleEntryForm({
   today,
   initial,
   linkDocument,
+  guidedPayment,
+  waitResolution,
+  returnNext,
+  evidenceChoices = [],
+  onEvidenceChange,
 }: {
   type: FlowType;
   options: EntryFormOptions;
@@ -174,12 +241,19 @@ export function SimpleEntryForm({
   candidates: EntryCandidates;
   today: CalendarDate;
   /**
-   * First values from 「この証憑から取引を登録」 (date, amount, partner) or 「テンプレートから」
-   * (21-cashflow §10.7: the recurring item's wallet, account, tax, partner, segment, amount, name).
+   * First values from 「この証憑から取引を登録」 (date, amount, partner, memo, tax hint) or
+   * 「テンプレートから」 (21-cashflow §10.7: the recurring item's wallet, account, tax, partner,
+   * segment, amount, name).
    */
   initial?: SimpleEntryInitial;
   /** The document to link to the entry once it is registered (13 §4). */
   linkDocument?: { id: string; name: string };
+  /** The five-route expense screen fixes the payment method chosen above the form. */
+  guidedPayment?: GuidedExpensePayment;
+  waitResolution?: Pick<ExpenseWaitDraft, "id" | "documentId" | "updatedAt">;
+  returnNext?: string;
+  evidenceChoices?: readonly ExpenseFormOptions["inboxDocuments"][number][];
+  onEvidenceChange?: (evidence: ExpenseEvidenceSelection | null) => void;
 }) {
   const id = useId();
   const router = useRouter();
@@ -221,11 +295,12 @@ export function SimpleEntryForm({
     const wallet = draft.counterpart.startsWith("wallet:")
       ? lookups.wallets.get(draft.counterpart.slice("wallet:".length))
       : undefined;
-    const tax = [
-      last?.taxCategoryCode,
-      partner?.defaultTaxCategoryCode,
-      account?.defaultTaxCategoryCode,
-    ].find((code) => fitsDirection(code, text.direction) && lookups.taxCodes.has(code));
+    const exempt = fiscalYearOn(draft.entryDate, options.fiscalYears)?.consumptionTax === "exempt";
+    const tax = (
+      exempt
+        ? [account?.defaultTaxCategoryCode]
+        : [last?.taxCategoryCode, partner?.defaultTaxCategoryCode, account?.defaultTaxCategoryCode]
+    ).find((code) => fitsDirection(code, text.direction) && lookups.taxCodes.has(code));
     const segment = [
       last?.segmentId,
       partner?.defaultSegmentId,
@@ -235,60 +310,252 @@ export function SimpleEntryForm({
     return {
       ...draft,
       accountId,
-      taxCategoryCode: edited.taxCategoryCode
-        ? draft.taxCategoryCode
-        : (tax ?? draft.taxCategoryCode),
+      taxCategoryCode:
+        (exempt && !waitResolution) || !edited.taxCategoryCode
+          ? (tax ?? draft.taxCategoryCode)
+          : draft.taxCategoryCode,
       segmentId: edited.segmentId ? draft.segmentId : (segment ?? ""),
     };
   }
 
-  const firstWallet = options.wallets.find((wallet) => wallet.isActive);
   const initialEdited: Edited = {
     accountId: Boolean(initial?.accountId),
     taxCategoryCode: Boolean(initial?.taxCategoryCode),
     segmentId: Boolean(initial?.segmentId),
   };
-  const [edited, setEdited] = useState<Edited>(initialEdited);
+  const fixedWalletCounterpart = guidedPayment?.walletId
+    ? `wallet:${guidedPayment.walletId}`
+    : undefined;
+  const edited = useRef<Edited>(initialEdited);
   const [draft, setDraft] = useState<Draft>(() =>
     withDefaults(
       {
         entryDate: initial?.entryDate ?? defaultEntryDate(today, options.fiscalYears),
         description: initial?.description ?? "",
         counterpart:
-          initial?.counterpart ??
-          (firstWallet
-            ? `wallet:${firstWallet.id}`
-            : lookups.counterAccounts[0]
-              ? `account:${lookups.counterAccounts[0].id}`
-              : ""),
+          fixedWalletCounterpart ??
+          defaultSimpleEntryCounterpart(options.wallets, initial?.counterpart),
         accountId: initial?.accountId ?? "",
         amount: initial?.amount ?? "",
         taxCategoryCode: initial?.taxCategoryCode || text.defaultTax,
         segmentId: initial?.segmentId ?? "",
         partnerId: initial?.partnerId ?? "",
-        memoTagIds: [],
+        memoTagIds: initial?.memoTagIds ?? [],
       },
       initialEdited,
     ),
   );
+  const [timing, setTiming] = useState<"settled" | "later">(
+    guidedPayment?.kind === "unpaid" ? "later" : "settled",
+  );
+  const later = timing === "later";
+  const [dueDate, setDueDate] = useState("");
+  const [details, setDetails] = useState<Detail[]>(() =>
+    (initial?.detailLines ?? []).map((line, key) => {
+      const amount = parseYenInput(line.amount, { allowNegative: true });
+      const deduction = amount !== null && amount < 0n;
+      return {
+        key,
+        deduction,
+        accountId: line.accountId,
+        amount: amount === null ? line.amount : (deduction ? -amount : amount).toString(),
+        taxCategoryCode: line.taxCategoryCode,
+        segmentId: line.segmentId ?? "",
+        memoTagIds: line.memoTagIds ?? [],
+      };
+    }),
+  );
+  const nextDetail = useRef(initial?.detailLines?.length ?? 0);
+
+  function addDetail(deduction: boolean) {
+    const key = nextDetail.current++;
+    setDetails((rows) => [
+      ...rows,
+      {
+        key,
+        deduction,
+        accountId: "",
+        amount: "",
+        taxCategoryCode: text.defaultTax,
+        segmentId: draft.segmentId,
+        memoTagIds: [],
+      },
+    ]);
+  }
+
+  function changeDetail(key: number, patch: Partial<Detail>) {
+    setDetails((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  }
+
   /** The date's problem is told once the date is changed (11 §4: none on opening). */
   const [dateChanged, setDateChanged] = useState(false);
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
   /** Linked to the first entry registered here only (続けて登録 does not link it again). */
   const [pendingLink, setPendingLink] = useState(linkDocument ?? null);
+  const [evidenceHints, setEvidenceHints] = useState({
+    partnerNameCandidate: initial?.partnerNameCandidate,
+    registrationNumberPresent: initial?.registrationNumberPresent,
+    descriptionTruncated: initial?.descriptionTruncated,
+  });
+  const [requestId] = useState(() => guidedPayment?.requestId ?? globalThis.crypto.randomUUID());
+  const [wait, setWait] = useState<ExpenseWaitListRow | null>(null);
+  const [matched, setMatched] = useState<{
+    entryId: string;
+    entryNo: number;
+    waitId: string;
+  } | null>(null);
+  const [undoSeconds, setUndoSeconds] = useState(0);
+  const [flowMessage, setFlowMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!matched) return;
+    const deadline = Date.now() + 5_000;
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, deadline - Date.now());
+      setUndoSeconds(Math.ceil(left / 1_000));
+      if (left <= 0) window.clearInterval(timer);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [matched]);
 
   function change(patch: Partial<Draft>, by?: keyof Edited) {
-    const nextEdited = by ? { ...edited, [by]: true } : edited;
-    if (by) setEdited(nextEdited);
-    setDraft(withDefaults({ ...draft, ...patch }, nextEdited));
+    const nextEdited = by ? { ...edited.current, [by]: true } : edited.current;
+    edited.current = nextEdited;
+    setDraft((current) => withDefaults({ ...current, ...patch }, nextEdited));
   }
 
-  const fieldError = (field: keyof Draft) => error?.fieldErrors[field];
+  async function selectEvidence(documentId: string) {
+    if (!documentId) {
+      setPendingLink(null);
+      onEvidenceChange?.(null);
+      return;
+    }
+    const result = await loadExpenseEvidenceAction(documentId);
+    if (!result.ok) {
+      setError(result);
+      return;
+    }
+    const evidence = result.data;
+    const partnerId =
+      evidence.partnerId &&
+      options.partners.some((partner) => partner.id === evidence.partnerId && partner.isActive)
+        ? evidence.partnerId
+        : "";
+    setError(null);
+    setPendingLink({ id: evidence.id, name: evidence.title });
+    onEvidenceChange?.(evidence);
+    setEvidenceHints({
+      partnerNameCandidate: partnerId ? undefined : (evidence.partnerName ?? undefined),
+      registrationNumberPresent: evidence.registrationNumberPresent ?? undefined,
+      descriptionTruncated: evidence.description !== null && evidence.description.length > 200,
+    });
+    const amount = evidence.amount === null ? null : BigInt(evidence.amount);
+    change({
+      ...(evidence.txnDate && !waitResolution ? { entryDate: evidence.txnDate } : {}),
+      ...(amount !== null && amount > 0n ? { amount: formatYenInput(amount) } : {}),
+      partnerId,
+      ...(evidence.description ? { description: evidence.description.slice(0, 200) } : {}),
+    });
+    if (evidence.txnDate) setDateChanged(true);
+  }
+
+  async function persistWaitingExpense(): Promise<ExpenseWaitListRow | null> {
+    if (!guidedPayment?.walletId) return null;
+    const form = {
+      type: "expense",
+      ...draft,
+      counterpart: `wallet:${guidedPayment.walletId}`,
+      timing: "settled",
+      dueDate: "",
+      documentId: pendingLink?.id ?? "",
+      detailLines: details.map(detailValues),
+    };
+    const saved = await saveExpenseWaitAction({
+      requestId,
+      walletId: guidedPayment.walletId,
+      form,
+      partnerName: evidenceHints.partnerNameCandidate ?? null,
+      documentId: pendingLink?.id ?? null,
+    });
+    if (!saved.ok) {
+      setError(saved);
+      return null;
+    }
+    const loaded = await loadExpenseWaitCandidatesAction(saved.data.id);
+    if (!loaded.ok || !loaded.data) {
+      setFlowMessage(loaded.ok ? "保存しました。待機中一覧から確認できます" : loaded.error);
+      return null;
+    }
+    setError(null);
+    setWait(loaded.data);
+    return loaded.data;
+  }
+
+  function saveWaitingExpense() {
+    if (!guidedPayment?.walletId) return;
+    setFlowMessage(null);
+    startTransition(async () => {
+      const loaded = await persistWaitingExpense();
+      if (!loaded) return;
+      setFlowMessage(
+        loaded.candidates.length
+          ? "候補が見つかりました。明細を確認して記録してください"
+          : "仕訳はまだ作成せず、明細を待機中にしました",
+      );
+      if (!loaded.candidates.length) router.push("/actions?category=waiting");
+    });
+  }
+
+  function matchWaitingExpense(statementId: string) {
+    if (!wait) return;
+    setFlowMessage(null);
+    startTransition(async () => {
+      const latest = await persistWaitingExpense();
+      if (!latest) return;
+      if (!latest.candidates.some((candidate) => candidate.id === statementId)) {
+        setFlowMessage("入力内容を保存し、候補を更新しました。表示された明細を選び直してください");
+        return;
+      }
+      const result = await registerExpenseWaitFromStatementAction(latest.id, statementId);
+      if (!result.ok) {
+        setError(result);
+        return;
+      }
+      setWait(null);
+      setMatched({
+        entryId: result.data.entryId,
+        entryNo: result.data.entryNo,
+        waitId: latest.id,
+      });
+      setUndoSeconds(5);
+      setFlowMessage(`仕訳 ${entryNo(result.data.entryNo)} で記録しました`);
+    });
+  }
+
+  function undoWaitingMatch() {
+    if (!matched || undoSeconds < 1) return;
+    const { waitId } = matched;
+    startTransition(async () => {
+      const result = await undoExpenseWaitMatchAction(waitId);
+      if (!result.ok) {
+        setError(result);
+        return;
+      }
+      const loaded = await loadExpenseWaitCandidatesAction(waitId);
+      setMatched(null);
+      setUndoSeconds(0);
+      setWait(loaded.ok ? loaded.data : null);
+      setFlowMessage(`仕訳 ${entryNo(result.data.reversalNo)} を反対仕訳で取り消しました`);
+    });
+  }
+
+  const fieldError = (field: keyof Draft | "dueDate") => error?.fieldErrors[field];
   const year = fiscalYearOn(draft.entryDate, options.fiscalYears);
   // The same split the ledger makes (`splitTaxInclusive`): in tax-exclusive years the 仮受・仮払
   // line, which for a purchase without a qualified invoice is only the creditable share (経過措置).
   const taxNote = (() => {
+    if (year?.consumptionTax === "exempt") return null;
     const amount = parseYenInput(draft.amount);
     if (amount === null || amount <= 0n || !isCalendarDate(draft.entryDate)) return null;
     let split: ReturnType<typeof splitTaxInclusive>;
@@ -312,40 +579,123 @@ export function SimpleEntryForm({
     return { warn: false, text: `うち消費税 ${formatYenDisplay(split.taxAmount)} 円${separate}` };
   })();
 
+  const preview = (() => {
+    if (!isCalendarDate(draft.entryDate) || !year) return null;
+    const amount = parseYenInput(draft.amount);
+    if (amount === null || !draft.accountId) return null;
+    const parts = details.map(detailValues);
+    const parsed = parts.flatMap((row) => {
+      const value = parseYenInput(row.amount, { allowNegative: true });
+      return value === null || !row.accountId
+        ? []
+        : [{ ...row, amount: value, segmentId: row.segmentId || null }];
+    });
+    if (parsed.length !== parts.length) return null;
+    const [kind, counterpartId] = draft.counterpart.split(":");
+    const counterpart: EntryCounterpart | null = !counterpartId
+      ? null
+      : kind === "wallet"
+        ? { kind: "wallet", walletId: counterpartId }
+        : { kind: "account", accountId: counterpartId };
+    if (!later && !counterpart) return null;
+    try {
+      const journal = buildDetailedSimpleEntry(
+        {
+          ...draft,
+          type,
+          entryDate: draft.entryDate,
+          amount,
+          counterpart: later ? null : counterpart,
+          segmentId: draft.segmentId || null,
+          partnerId: draft.partnerId || null,
+          detailLines: parsed,
+        },
+        {
+          accountingMethod: year.accountingMethod,
+          accounts: new Map(options.accounts.map((account) => [account.id, account])),
+          wallets: new Map(options.wallets.map((wallet) => [wallet.id, wallet])),
+          corporateSegmentId:
+            options.segments.find((segment) => segment.code === CORPORATE_SEGMENT_CODE)?.id ?? null,
+          taxRules: options.taxRules,
+        },
+      );
+      return { lines: journal.lines };
+    } catch (problem) {
+      return {
+        error: problem instanceof LedgerValidationError ? problem.errors[0]?.message : undefined,
+      };
+    }
+  })();
+
   /** 続けて登録 (Enter on the button, Cmd+Enter) stays on the form; 登録して開く opens the entry. */
   function send(keepGoing: boolean) {
-    const values = { type, ...draft };
+    if (guidedPayment?.kind === "company") {
+      saveWaitingExpense();
+      return;
+    }
+    const values = {
+      type,
+      ...draft,
+      timing,
+      dueDate: later ? dueDate : "",
+      detailLines: details.map(detailValues),
+    };
+    const method = guidedPayment?.kind;
+    if (waitResolution && method) {
+      startTransition(async () => {
+        const { id, updatedAt, documentId } = waitResolution;
+        const result = await recordExpenseWaitAction({ id, updatedAt }, method, {
+          ...values,
+          documentId: pendingLink?.id ?? documentId ?? "",
+        });
+        if (!result.ok) {
+          setError(result);
+          return;
+        }
+        toast(`${entryNo(result.data.no)} を記録し、会社明細待ちを終了しました`, {
+          link: result.data.openTradeId
+            ? { href: `/expenses/payables/manual/${result.data.openTradeId}`, label: "支払を開く" }
+            : { href: `/entries/${result.data.id}`, label: "仕訳を開く" },
+        });
+        router.replace(
+          actionHref({
+            category: "waiting",
+            item: `wait:${id}`,
+            ...(returnNext ? { next: returnNext } : {}),
+          }),
+        );
+      });
+      return;
+    }
     startTransition(async () => {
-      const result = await postSimpleEntryAction(values);
+      const result = await postSimpleEntryAction(values, pendingLink?.id);
       if (!result.ok) {
         setError(result);
         return;
       }
       setError(null);
       const no = entryNo(result.data.no);
+      if (result.data.openTradeId) {
+        const target = type === "income" ? "/receivables" : "/payables";
+        if (pendingLink) {
+          setPendingLink(null);
+          onEvidenceChange?.(null);
+        }
+        toast(pendingLink ? `${no} を登録し、証憑を紐づけました` : `${no} を登録しました`);
+        router.push(`${target}?registered=${result.data.openTradeId}`);
+        return;
+      }
       const link = keepGoing ? { link: { href: `/entries/${result.data.id}`, label: "開く" } } : {};
+      toast(pendingLink ? `${no} を登録し、証憑を紐づけました` : `${no} を登録しました`, link);
       if (pendingLink) {
         setPendingLink(null);
-        const linked = await linkDocumentAction({
-          kind: "journal_entry",
-          id: result.data.id,
-          documentId: pendingLink.id,
-        });
-        // A failed link is told, and the entry still opens: it is registered.
-        if (linked.ok) toast(`${no} を登録し、証憑を紐づけました`, link);
-        else {
-          toast(`${no} を登録しました。証憑は紐づけられませんでした（${linked.error}）`, {
-            tone: "error",
-            ...link,
-          });
-        }
-      } else {
-        toast(`${no} を登録しました`, link);
+        onEvidenceChange?.(null);
       }
       if (keepGoing) {
+        setDetails([]);
         // The type, the date and the 支払元 / 入金先 stay; the rest starts over (11 §4.5).
         const none: Edited = { accountId: false, taxCategoryCode: false, segmentId: false };
-        setEdited(none);
+        edited.current = none;
         setDraft((current) =>
           withDefaults(
             {
@@ -370,23 +720,55 @@ export function SimpleEntryForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    send(true);
+    send(!later);
   }
 
   // Errors of fields that are not drawn (the tags when there are none) go above the form.
-  const alerts = formLevelErrors(
-    error,
-    (field) => FIELDS.has(field) && (field !== "memoTagIds" || options.memoTags.length > 0),
-  );
+  const alerts = formLevelErrors(error, (field) => {
+    if (field === "dueDate") return later;
+    if (field === "counterpart") return !later && !guidedPayment;
+    if (field.endsWith("memoTagIds") && !options.memoTags.length) return false;
+    return (
+      FIELDS.has(field) ||
+      /^detailLines\.\d+\.(accountId|amount|taxCategoryCode|segmentId|memoTagIds)$/.test(field)
+    );
+  });
   const wallets = options.wallets.filter((wallet) => wallet.isActive);
   const accountChoiceList = lookups.choices.map((account) => ({
     value: account.id,
-    label: accountLabel(account),
+    label: accountLabel(account, lookups.choices),
   }));
   const partnerChoiceList = options.partners.map((partner) => ({
     value: partner.id,
     label: partnerLabel(partner),
   }));
+
+  if (matched) {
+    return (
+      <section
+        className="flex max-w-3xl flex-col gap-3 rounded-card border border-border p-4"
+        role="status"
+      >
+        <h2 className="text-base font-bold">経費を記録しました</h2>
+        <p className="text-sm">
+          仕訳 {entryNo(matched.entryNo)} を作成し、選んだ明細と照合しました。
+        </p>
+        {undoSeconds > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+            <p className="text-sm">あと {undoSeconds} 秒間は登録直後の取消ができます</p>
+            <Button variant="secondary" disabled={pending} onClick={undoWaitingMatch}>
+              取り消す
+            </Button>
+          </div>
+        ) : (
+          <ButtonLink href={`/entries/${matched.entryId}`} size="sm">
+            取引を開く
+          </ButtonLink>
+        )}
+        <FormAlerts messages={alerts} />
+      </section>
+    );
+  }
 
   return (
     <form
@@ -400,10 +782,31 @@ export function SimpleEntryForm({
           証憑「{pendingLink.name}」を紐づけて登録します
         </p>
       ) : null}
+      {flowMessage ? (
+        <p role="status" className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-sm">
+          {flowMessage}
+        </p>
+      ) : null}
       <FormAlerts messages={alerts} />
+      {!guidedPayment ? (
+        <FormField label="入出金状況" htmlFor={`${id}-timing`} className="max-w-xs">
+          <Select
+            id={`${id}-timing`}
+            value={timing}
+            onChange={(event) => {
+              setTiming(event.currentTarget.value === "later" ? "later" : "settled");
+              setError(null);
+            }}
+          >
+            <option value="settled">入出金済み</option>
+            <option value="later">後日入出金</option>
+          </Select>
+        </FormField>
+      ) : null}
       <div className="grid gap-4 md:grid-cols-2">
         <DateField
           id={`${id}-date`}
+          label={later ? "発生日" : "日付"}
           value={draft.entryDate}
           onChange={(entryDate) => {
             setDateChanged(true);
@@ -411,39 +814,87 @@ export function SimpleEntryForm({
           }}
           fiscalYears={options.fiscalYears}
           error={fieldError("entryDate")}
-          periodHint={dateChanged}
+          periodHint={Boolean(waitResolution) || dateChanged}
+          readOnly={Boolean(waitResolution)}
         />
-        <FormField
-          label={text.counterpart}
-          htmlFor={`${id}-counterpart`}
-          required
-          error={fieldError("counterpart")}
-        >
-          <Select
-            id={`${id}-counterpart`}
-            value={draft.counterpart}
-            onChange={(event) => change({ counterpart: event.currentTarget.value })}
+        {later ? (
+          <FormField
+            label={type === "income" ? "入金期日" : "支払期日"}
+            htmlFor={`${id}-due`}
+            required
+            error={fieldError("dueDate")}
           >
-            {draft.counterpart === "" ? <option value="">選んでください</option> : null}
-            {wallets.length > 0 ? (
-              <optgroup label="口座">
-                {wallets.map((wallet) => (
-                  <option key={wallet.id} value={`wallet:${wallet.id}`}>
-                    {walletLabel(wallet)}
-                  </option>
-                ))}
-              </optgroup>
+            <Input
+              id={`${id}-due`}
+              type="date"
+              min={draft.entryDate}
+              value={dueDate}
+              onChange={(event) => setDueDate(event.currentTarget.value)}
+            />
+          </FormField>
+        ) : (
+          <>
+            {guidedPayment?.kind === "cash" || guidedPayment?.kind === "owner" ? (
+              <FormField label="支払元" htmlFor={`${id}-fixed-counterpart`}>
+                <Input
+                  id={`${id}-fixed-counterpart`}
+                  readOnly
+                  value={(() => {
+                    const wallet = wallets.find((item) => item.id === guidedPayment.walletId);
+                    return wallet ? walletLabel(wallet) : "口座未登録";
+                  })()}
+                />
+              </FormField>
+            ) : !guidedPayment ? (
+              <FormField
+                label={text.counterpart}
+                htmlFor={`${id}-counterpart`}
+                required
+                error={fieldError("counterpart")}
+              >
+                <Select
+                  id={`${id}-counterpart`}
+                  value={draft.counterpart}
+                  onChange={(event) => change({ counterpart: event.currentTarget.value })}
+                >
+                  {draft.counterpart === "" ? <option value="">選んでください</option> : null}
+                  {wallets.length > 0 ? (
+                    <optgroup label="口座">
+                      {wallets.map((wallet) => (
+                        <option key={wallet.id} value={`wallet:${wallet.id}`}>
+                          {walletLabel(wallet)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                  <optgroup label="科目">
+                    {lookups.counterAccounts.map((account) => (
+                      <option key={account.id} value={`account:${account.id}`}>
+                        {accountLabel(account)}
+                      </option>
+                    ))}
+                  </optgroup>
+                </Select>
+              </FormField>
             ) : null}
-            <optgroup label="科目">
-              {lookups.counterAccounts.map((account) => (
-                <option key={account.id} value={`account:${account.id}`}>
-                  {accountLabel(account)}
-                </option>
-              ))}
-            </optgroup>
-          </Select>
-        </FormField>
-        <FormField label="取引先" htmlFor={`${id}-partner`} error={fieldError("partnerId")}>
+            {!guidedPayment &&
+            type === "expense" &&
+            !["cash", "owner"].every((kind) =>
+              options.wallets.some((wallet) => wallet.kind === kind && wallet.isActive),
+            ) ? (
+              <DefaultWalletsButton
+                variant="secondary"
+                onCreated={({ cashWalletId }) => change({ counterpart: `wallet:${cashWalletId}` })}
+              />
+            ) : null}
+          </>
+        )}
+        <FormField
+          label="取引先"
+          htmlFor={`${id}-partner`}
+          required={later}
+          error={fieldError("partnerId")}
+        >
           <Select
             id={`${id}-partner`}
             value={draft.partnerId}
@@ -453,20 +904,36 @@ export function SimpleEntryForm({
             <ChoiceOptions choices={partnerChoiceList} recent={candidates.recentPartnerIds} />
           </Select>
         </FormField>
+        {evidenceHints.partnerNameCandidate && !draft.partnerId ? (
+          <p className="-mt-3 text-[12px] text-muted">
+            取引先候補: {evidenceHints.partnerNameCandidate}
+          </p>
+        ) : null}
         <FormField
           label={text.account}
           htmlFor={`${id}-account`}
           required
           error={fieldError("accountId")}
         >
-          <Select
-            id={`${id}-account`}
-            value={draft.accountId}
-            onChange={(event) => change({ accountId: event.currentTarget.value }, "accountId")}
-          >
-            <option value="">選んでください</option>
-            <ChoiceOptions choices={accountChoiceList} recent={candidates.recentAccounts[type]} />
-          </Select>
+          {type === "expense" ? (
+            <AccountAutocomplete
+              id={`${id}-account`}
+              accounts={lookups.choices}
+              value={draft.accountId}
+              recent={candidates.recentAccounts.expense}
+              error={fieldError("accountId")}
+              onChange={(accountId) => change({ accountId }, "accountId")}
+            />
+          ) : (
+            <Select
+              id={`${id}-account`}
+              value={draft.accountId}
+              onChange={(event) => change({ accountId: event.currentTarget.value }, "accountId")}
+            >
+              <option value="">選んでください</option>
+              <ChoiceOptions choices={accountChoiceList} recent={candidates.recentAccounts[type]} />
+            </Select>
+          )}
         </FormField>
         <FormField
           label="金額（税込・円）"
@@ -482,29 +949,15 @@ export function SimpleEntryForm({
           />
         </FormField>
         <FormField
-          label="税区分"
-          htmlFor={`${id}-tax`}
-          required
-          error={fieldError("taxCategoryCode")}
-          help={
-            taxNote?.warn ? <span className="font-bold text-warn">{taxNote.text}</span> : undefined
-          }
-        >
-          <Select
-            id={`${id}-tax`}
-            value={draft.taxCategoryCode}
-            onChange={(event) =>
-              change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
-            }
-          >
-            <TaxCategoryOptions categories={options.taxCategories} first={text.direction} />
-          </Select>
-        </FormField>
-        <FormField
           label="摘要"
           htmlFor={`${id}-description`}
           required
           error={fieldError("description")}
+          help={
+            evidenceHints.descriptionTruncated
+              ? "証憑のメモが 200 字を超えるため、先頭 200 字を候補にしています"
+              : undefined
+          }
           className="md:col-span-2"
         >
           <Input
@@ -514,34 +967,352 @@ export function SimpleEntryForm({
             onChange={(event) => change({ description: event.currentTarget.value })}
           />
         </FormField>
-        <FormField
-          label="セグメント"
-          htmlFor={`${id}-segment`}
-          error={fieldError("segmentId")}
-          help="収益・費用の科目では必須です"
-        >
-          <Select
-            id={`${id}-segment`}
-            value={draft.segmentId}
-            onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
-          >
-            <option value="">なし</option>
-            {options.segments.map((segment) => (
-              <option key={segment.id} value={segment.id}>
-                {segment.isActive ? segment.name : `${segment.name}（無効）`}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <TagsField
-          idPrefix={id}
-          tags={options.memoTags}
-          value={draft.memoTagIds}
-          onChange={(memoTagIds) => change({ memoTagIds })}
-          error={fieldError("memoTagIds")}
-        />
       </div>
-      <EntryFormActions pending={pending} onOpen={() => send(false)} />
+      <details open={!guidedPayment} className="rounded-card border border-border px-3 py-2">
+        <summary className="cursor-pointer text-sm font-bold">
+          詳細（税区分・内訳・控除・仕訳プレビュー）
+        </summary>
+        <div className="mt-3 flex flex-col gap-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            {year?.consumptionTax === "exempt" ? null : (
+              <FormField
+                label="税区分"
+                htmlFor={`${id}-tax`}
+                required
+                error={fieldError("taxCategoryCode")}
+                help={(() => {
+                  if (taxNote?.warn)
+                    return <span className="font-bold text-warn">{taxNote.text}</span>;
+                  if (evidenceHints.registrationNumberPresent === true)
+                    return "証憑から登録番号を読み取りました。税区分を確認してください";
+                  if (evidenceHints.registrationNumberPresent === false)
+                    return "登録番号を確認できませんでした。原本も確認してください";
+                  return undefined;
+                })()}
+              >
+                <Select
+                  id={`${id}-tax`}
+                  value={draft.taxCategoryCode}
+                  onChange={(event) =>
+                    change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
+                  }
+                >
+                  <TaxCategoryOptions categories={options.taxCategories} first={text.direction} />
+                </Select>
+              </FormField>
+            )}
+            <FormField
+              label="セグメント"
+              htmlFor={`${id}-segment`}
+              error={fieldError("segmentId")}
+              help="収益・費用の科目では必須です"
+            >
+              <Select
+                id={`${id}-segment`}
+                value={draft.segmentId}
+                onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
+              >
+                <option value="">なし</option>
+                {options.segments.map((segment) => (
+                  <option key={segment.id} value={segment.id}>
+                    {segment.isActive ? segment.name : `${segment.name}（無効）`}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <TagsField
+              idPrefix={id}
+              tags={options.memoTags}
+              value={draft.memoTagIds}
+              onChange={(memoTagIds) => change({ memoTagIds })}
+              error={fieldError("memoTagIds")}
+            />
+          </div>
+          {details.map((row, index) => {
+            const prefix = `${id}-detail-${row.key}`;
+            const problem = (field: keyof Detail) =>
+              error?.fieldErrors[`detailLines.${index}.${field}`];
+            return (
+              <fieldset
+                key={row.key}
+                className="grid min-w-0 gap-4 rounded-card border border-border p-3 md:grid-cols-2"
+              >
+                <legend className="px-1 text-[13px] font-bold">
+                  {row.deduction ? "控除" : "内訳"} {index + 2}
+                </legend>
+                <FormField
+                  label={text.account}
+                  htmlFor={`${prefix}-account`}
+                  required
+                  error={problem("accountId")}
+                >
+                  <Select
+                    id={`${prefix}-account`}
+                    value={row.accountId}
+                    onChange={(event) => {
+                      const accountId = event.currentTarget.value;
+                      const account = lookups.choices.find((choice) => choice.id === accountId);
+                      changeDetail(row.key, {
+                        accountId,
+                        taxCategoryCode: account?.defaultTaxCategoryCode ?? row.taxCategoryCode,
+                        segmentId: account?.defaultSegmentId ?? row.segmentId,
+                      });
+                    }}
+                  >
+                    <option value="">選んでください</option>
+                    <ChoiceOptions choices={accountChoiceList} />
+                  </Select>
+                </FormField>
+                <FormField
+                  label={row.deduction ? "控除額（税込・円）" : "金額（税込・円）"}
+                  htmlFor={`${prefix}-amount`}
+                  required
+                  error={problem("amount")}
+                >
+                  <MoneyInput
+                    id={`${prefix}-amount`}
+                    value={row.amount}
+                    onValueChange={(amount) => changeDetail(row.key, { amount })}
+                  />
+                </FormField>
+                <FormField
+                  label="税区分"
+                  htmlFor={`${prefix}-tax`}
+                  required
+                  error={problem("taxCategoryCode")}
+                >
+                  <Select
+                    id={`${prefix}-tax`}
+                    value={row.taxCategoryCode}
+                    onChange={(event) =>
+                      changeDetail(row.key, { taxCategoryCode: event.currentTarget.value })
+                    }
+                  >
+                    <TaxCategoryOptions categories={options.taxCategories} first={text.direction} />
+                  </Select>
+                </FormField>
+                <FormField
+                  label="セグメント"
+                  htmlFor={`${prefix}-segment`}
+                  error={problem("segmentId")}
+                >
+                  <Select
+                    id={`${prefix}-segment`}
+                    value={row.segmentId}
+                    onChange={(event) =>
+                      changeDetail(row.key, { segmentId: event.currentTarget.value })
+                    }
+                  >
+                    <option value="">なし</option>
+                    {options.segments.map((segment) => (
+                      <option key={segment.id} value={segment.id}>
+                        {segment.name}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+                <TagsField
+                  idPrefix={prefix}
+                  tags={options.memoTags}
+                  value={row.memoTagIds}
+                  error={problem("memoTagIds")}
+                  onChange={(memoTagIds) => changeDetail(row.key, { memoTagIds })}
+                />
+                <div className="flex justify-end md:col-span-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`${row.deduction ? "控除" : "内訳"} ${index + 2} を削除`}
+                    onClick={() =>
+                      setDetails((rows) => rows.filter((item) => item.key !== row.key))
+                    }
+                  >
+                    削除
+                  </Button>
+                </div>
+              </fieldset>
+            );
+          })}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              disabled={details.length >= SIMPLE_DETAIL_LIMIT}
+              onClick={() => addDetail(false)}
+            >
+              内訳を追加
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={details.length >= SIMPLE_DETAIL_LIMIT}
+              onClick={() => addDetail(true)}
+            >
+              控除を追加
+            </Button>
+          </div>
+          {preview?.lines ? (
+            <section aria-label="仕訳プレビュー" className="rounded-lg bg-surface-2 px-3 py-2">
+              <h3 className="text-sm font-bold">仕訳プレビュー</h3>
+              <ul className="mt-2 divide-y divide-border text-sm">
+                {preview.lines.map((line, index) => {
+                  const account = options.accounts.find(
+                    (candidate) => candidate.id === line.accountId,
+                  );
+                  const subAccount = options.subAccounts.find(
+                    (candidate) => candidate.id === line.subAccountId,
+                  );
+                  return (
+                    <li
+                      key={index}
+                      className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2 py-1.5"
+                    >
+                      <span className="text-muted">{line.side === "debit" ? "借方" : "貸方"}</span>
+                      <span className="break-words">
+                        {account?.name}
+                        {subAccount ? `（${subAccount.name}）` : ""}
+                      </span>
+                      <span className="num text-right">{formatYenDisplay(line.amount)} 円</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : preview?.error ? (
+            <p className="text-sm text-warn">{preview.error}</p>
+          ) : null}
+        </div>
+      </details>
+      {guidedPayment && !waitResolution?.documentId ? (
+        <section aria-labelledby={`${id}-evidence`} className="flex flex-col gap-2">
+          <h2 id={`${id}-evidence`} className="text-[12px] font-bold text-muted">
+            証憑
+          </h2>
+          {pendingLink ? (
+            <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-sm">
+              「{pendingLink.name}」を経費に紐づけます
+            </p>
+          ) : null}
+          <Uploader
+            compact
+            onSaved={(outcome) => {
+              const documentId = outcome.saved[0] ?? outcome.duplicates[0];
+              if (documentId) void selectEvidence(documentId);
+            }}
+          />
+          {evidenceChoices.length ? (
+            <FormField label="保存済みの証憑から選ぶ" htmlFor={`${id}-inbox`}>
+              <Select
+                id={`${id}-inbox`}
+                value={
+                  evidenceChoices.some((document) => document.id === pendingLink?.id)
+                    ? (pendingLink?.id ?? "")
+                    : ""
+                }
+                onChange={(event) => void selectEvidence(event.currentTarget.value)}
+              >
+                <option value="">選ばない</option>
+                {evidenceChoices.map((document) => (
+                  <option key={document.id} value={document.id}>
+                    {[
+                      document.originalName ?? document.kind,
+                      document.txnDate,
+                      document.amount === null ? null : `${formatYenDisplay(document.amount)} 円`,
+                      document.partnerName,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : null}
+          {pendingLink ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="self-start"
+              onClick={() => void selectEvidence("")}
+            >
+              証憑を外す
+            </Button>
+          ) : null}
+        </section>
+      ) : null}
+      {guidedPayment?.kind === "company" && wait ? (
+        <section
+          className="rounded-card border border-border p-4"
+          aria-labelledby={`${id}-wait-candidates`}
+        >
+          <h2 id={`${id}-wait-candidates`} className="font-bold">
+            明細候補
+          </h2>
+          {wait.candidates.length ? (
+            <ul className="mt-3 flex flex-col gap-2">
+              {wait.candidates.map((candidate) => (
+                <li
+                  key={candidate.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface-2 p-3"
+                >
+                  <span className="min-w-0">
+                    <span className="block break-words text-sm font-semibold">
+                      {candidate.description}
+                    </span>
+                    <span className="mt-0.5 block text-[12px] text-muted">
+                      {candidate.txnDate} · {formatYenDisplay(BigInt(candidate.amount))} 円
+                      {candidate.samePartner ? " · 取引先も一致" : ""}
+                    </span>
+                  </span>
+                  <Button
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => matchWaitingExpense(candidate.id)}
+                  >
+                    この明細で記録
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-muted">
+              明細はまだ届いていません。経費は仕訳にせず待機中です。
+            </p>
+          )}
+          <div className="mt-3">
+            <ButtonLink href="/actions?category=waiting" size="sm" variant="secondary">
+              待機中の経費を開く
+            </ButtonLink>
+          </div>
+        </section>
+      ) : null}
+      {guidedPayment?.kind === "company" ? (
+        <div className="flex justify-end border-t border-border pt-4">
+          <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
+            {pending ? "候補を確認中…" : "候補を確認"}
+          </Button>
+        </div>
+      ) : waitResolution ? (
+        <div className="flex justify-end border-t border-border pt-4">
+          <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
+            {pending ? "記録中…" : "選んだ支払方法で記録する"}
+          </Button>
+        </div>
+      ) : later ? (
+        <div className="flex justify-end border-t border-border pt-4">
+          <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
+            {pending
+              ? "登録中…"
+              : type === "income"
+                ? "登録して入金確認を開く"
+                : "登録して支払を開く"}
+          </Button>
+        </div>
+      ) : (
+        <EntryFormActions
+          pending={pending}
+          onOpen={() => send(false)}
+          {...(guidedPayment ? { openLabel: "経費を記録", continueLabel: "記録して次へ" } : {})}
+        />
+      )}
     </form>
   );
 }

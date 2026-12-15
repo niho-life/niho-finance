@@ -2,6 +2,7 @@ import {
   getCompany,
   getPrismaClient,
   getSetupProgress,
+  loadActionCenter,
   loadCurrentFiscalYear,
   todayInJapan,
   type PrismaClient,
@@ -20,6 +21,11 @@ export async function db(): Promise<PrismaClient> {
 }
 
 export const loadSetupProgress = cache(async () => getSetupProgress(await db()));
+
+/** A request shares one action collection across the shell, home and action center. */
+export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) =>
+  loadActionCenter(await db(), today),
+);
 
 /** The app needs the setup's steps 1–3 (事業所・会計期間・勘定科目); otherwise the wizard opens. */
 export async function requireSetupReady(): Promise<void> {

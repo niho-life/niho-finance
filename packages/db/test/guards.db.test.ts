@@ -2,7 +2,7 @@
  * The DB triggers of migration `*_ledger_guards`, exercised with direct SQL / Prisma writes that
  * bypass the repository layer (as a buggy caller would).
  */
-import type { FiscalYear, Prisma, PrismaClient } from "@prisma/client";
+import type { FiscalYear, Prisma, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { newId, postJournalEntry, toDbDate } from "../src";
 import { hasTestDatabase } from "./support/database";

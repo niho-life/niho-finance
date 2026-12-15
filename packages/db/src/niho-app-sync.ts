@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Prisma, type NihoAppWalletLink, type WalletTransaction } from "@prisma/client";
+import { Prisma, type NihoAppWalletLink, type WalletTransaction } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { toDbDate, todayInJapan } from "./dates";
 import { linkDocument } from "./documents";

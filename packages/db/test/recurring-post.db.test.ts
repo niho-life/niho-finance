@@ -1,6 +1,6 @@
 import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
 import { CSV_FORMAT_KEYS } from "@niho-finance/importers";
-import type { PrismaClient, Wallet } from "@prisma/client";
+import type { PrismaClient, Wallet } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   countDueRecurringOccurrences,
@@ -15,7 +15,7 @@ import {
   listRecurringEntryTemplates,
   listRecurringItems,
   postRecurringOccurrence,
-  recurringDueTodo,
+  loadActionCenter,
   recurringEntryTemplate,
   registerWalletTransaction,
   SettingsError,
@@ -420,17 +420,10 @@ describe.skipIf(!hasTestDatabase)("registering recurring items (21 §10)", () =>
     const refused = await rejectionOf(post(imported.id, "2082-05", "45,000"));
     expect(refused).toBeInstanceOf(SettingsError);
     expect((refused as Error).message).toBe("この口座は明細から登録します。明細を開いてください");
-    expect(await countDueRecurringOccurrences(prisma, TODAY)).toBe(
-      (await listDueRecurringOccurrences(prisma, TODAY)).length,
-    );
-    expect(await recurringDueTodo(prisma, TODAY)).toEqual([
-      expect.objectContaining({
-        key: "recurring-due",
-        tone: "count",
-        label: "定期取引を登録する",
-        href: "/settings/recurring/due",
-      }),
-    ]);
+    const dueCount = await countDueRecurringOccurrences(prisma, TODAY);
+    expect(dueCount).toBe((await listDueRecurringOccurrences(prisma, TODAY)).length);
+    const { items } = await loadActionCenter(prisma, TODAY);
+    expect(items.filter((row) => row.key.startsWith("recurring-entry:"))).toHaveLength(dueCount);
   });
 
   it("posts a 振替 to the other wallet, chosen as the item's account", async () => {

@@ -3,7 +3,7 @@
  * is derived by `@niho-finance/reports` from what is loaded here; nothing is stored. Exports are
  * recorded in the audit log (`export.download`, 01-domain-model §8).
  */
-import { addDays, PAYABLE_DUE_SOON_DAYS, type CalendarDate } from "@niho-finance/ledger";
+import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import type {
   ArchiveDocument,
   BackupDocument,
@@ -13,16 +13,10 @@ import type {
   ReportSource,
   WalletStatus,
 } from "@niho-finance/reports";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
-import { countInboxDocuments } from "./documents";
-import { listInvoices } from "./invoices";
-import { countPayablesDue } from "./payables";
-import { recurringInvoicesDueTodo } from "./recurring-invoices";
-import { recurringDueTodo } from "./recurring-post";
 import { requireCompanyRow } from "./settings";
-import { countPendingWalletTransactions } from "./statements";
 
 const entrySelect = {
   id: true,
@@ -234,171 +228,6 @@ export async function loadWalletStatus(
       bankApiStatus: bankApiStatusOf(wallet.bankApiStatus),
     });
   }
-  return rows;
-}
-
-// ---------------------------------------------------------------------------
-// Home: やること (14-reports §9)
-// ---------------------------------------------------------------------------
-
-export interface HomeTodo {
-  /** Stable key (React). */
-  key: string;
-  /** The badge: a count (`"23"`) or a date (`"1/12"`). */
-  badge: string;
-  tone: "count" | "warn" | "date";
-  /** 「未処理の明細」, 「法人設立届出書」… */
-  label: string;
-  /** The screen to go to; `null` while that screen does not exist yet. */
-  href: string | null;
-  /** For deadlines: the due date (sorting, 「期限切れ」). */
-  dueDate?: CalendarDate;
-}
-
-/** A source of rows for 「やること」. S5 / S6 / S8 add theirs to `HOME_TODO_SOURCES`. */
-export type HomeTodoSource = (db: Db, today: CalendarDate) => Promise<HomeTodo[]>;
-
-/** 未処理の明細 n 件 → 明細 (15-statements §2; the count is `countPendingWalletTransactions`). */
-export const pendingStatementsTodo: HomeTodoSource = async (db) => {
-  const count = await countPendingWalletTransactions(db);
-  if (count === 0) return [];
-  return [
-    {
-      key: "pending-statements",
-      badge: String(count),
-      tone: "count",
-      label: "未処理の明細",
-      href: "/statements",
-    },
-  ];
-};
-
-/**
- * 受信箱の証憑 n 件 (S6, 13-documents §3.2): documents not linked yet, or linked but without a
- * date, an amount or a partner (未整理). The month is closed with the inbox empty (07 §2).
- */
-export const inboxDocumentsTodo: HomeTodoSource = async (db) => {
-  const count = await countInboxDocuments(db);
-  if (count === 0) return [];
-  return [
-    {
-      key: "inbox-documents",
-      badge: String(count),
-      tone: "warn",
-      label: "受信箱の証憑",
-      href: "/documents",
-    },
-  ];
-};
-
-/**
- * 7 日以内に支払う請求 n 件 (25-payables §8.3): 未払・一部支払 due within 7 days, the overdue ones
- * included (then `warn`); opens the list of 支払.
- */
-export const payablesDueSoonTodo: HomeTodoSource = async (db, today) => {
-  const due = await countPayablesDue(db, { today, days: PAYABLE_DUE_SOON_DAYS });
-  if (due.count === 0) return [];
-  return [
-    {
-      key: "payables-due",
-      badge: String(due.count),
-      tone: due.overdueCount > 0 ? "warn" : "count",
-      label: "7 日以内に支払う請求",
-      href: "/payables",
-    },
-  ];
-};
-
-export const DEADLINE_WINDOW_DAYS = 7;
-
-/** Deadlines due within 7 days (overdue ones first); each row opens the calendar screen (24). */
-export const upcomingDeadlinesTodo: HomeTodoSource = async (db, today) => {
-  const items = await db.calendarItem.findMany({
-    where: { completedAt: null, dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) } },
-    orderBy: [{ dueDate: "asc" }, { title: "asc" }],
-    select: { id: true, title: true, dueDate: true },
-  });
-  return items.map((item) => {
-    const dueDate = fromDbDate(item.dueDate);
-    const [, month, day] = dueDate.split("-");
-    return {
-      key: `deadline:${item.id}`,
-      badge: `${Number(month)}/${Number(day)}`,
-      tone: "date",
-      label: dueDate < today ? `${item.title}（期限切れ）` : item.title,
-      href: "/calendar",
-      dueDate,
-    };
-  });
-};
-
-/**
- * 銀行 API の再接続 n 件 (19-bank-api §1.2): active bank wallets whose authorization lapsed. One
- * wallet goes to its connection page, several to 設定 › 口座.
- */
-export const bankReconnectTodo: HomeTodoSource = async (db) => {
-  const wallets = await db.wallet.findMany({
-    where: { isActive: true, kind: "bank", bankApiStatus: "reauth_required" },
-    orderBy: { id: "asc" },
-    select: { id: true },
-  });
-  const [only] = wallets;
-  if (only === undefined) return [];
-  return [
-    {
-      key: "bank-reconnect",
-      badge: String(wallets.length),
-      tone: "warn",
-      label: "銀行 API の再接続",
-      href: wallets.length === 1 ? `/settings/wallets/${only.id}/bank` : "/settings/wallets",
-    },
-  ];
-};
-
-/**
- * 発行する請求書 n 件 (18-invoicing §7): the invoices still in draft, counted by the list of the
- * 請求 screen with the 下書き filter (`listInvoices`), the page that the row opens.
- */
-export const draftInvoicesTodo: HomeTodoSource = async (db, today) => {
-  const { total } = await listInvoices(db, { type: "invoice", status: "draft" }, 1, {
-    today,
-    pageSize: 1,
-  });
-  if (total === 0) return [];
-  return [
-    {
-      key: "draft-invoices",
-      badge: String(total),
-      tone: "count",
-      label: "発行する請求書",
-      href: "/invoices?type=invoice&status=draft",
-    },
-  ];
-};
-
-/** The order of 「やること」 (14-reports §9). */
-export const HOME_TODO_SOURCES: readonly HomeTodoSource[] = [
-  pendingStatementsTodo,
-  inboxDocumentsTodo,
-  bankReconnectTodo,
-  upcomingDeadlinesTodo,
-  // 7 日以内に支払う請求 n 件 (25-payables §8.3)
-  payablesDueSoonTodo,
-  // 定期請求の下書きを作る n 件 (18 §14.4): once made, a draft counts in 発行する請求書
-  recurringInvoicesDueTodo,
-  draftInvoicesTodo,
-  // 定期取引を登録する n 件 (21-cashflow §10.3)
-  recurringDueTodo,
-];
-
-/** The rows of 「やること」 in the order of the sources (rows with nothing to do are left out). */
-export async function loadHomeTodos(
-  db: Db,
-  today: CalendarDate,
-  sources: readonly HomeTodoSource[] = HOME_TODO_SOURCES,
-): Promise<HomeTodo[]> {
-  const rows: HomeTodo[] = [];
-  for (const source of sources) rows.push(...(await source(db, today)));
   return rows;
 }
 

@@ -61,9 +61,10 @@ import {
   type TaxRateRule,
   type WalletKind,
 } from "@niho-finance/ledger";
-import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "@prisma/client";
+import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import { cancelDepositAllocation } from "./statement-deposits";
 import { linkDocument } from "./documents";
 import {
   loadSimpleEntryContext,
@@ -94,7 +95,7 @@ import {
   type InvoiceStatusFilter,
   type InvoiceVoidInput,
   type ParsedInvoiceDraft,
-  type ParsedInvoiceLine,
+  type ParsedInvoiceDocumentLine,
 } from "./schemas";
 import { requireCompanyRow } from "./settings";
 import { settleWalletTransactionWithEntry } from "./statements";
@@ -111,6 +112,13 @@ export const INVOICE_LIST_LIMIT = 1_000;
 /** Statement lines read for the deposit candidates, and how many are offered (18 §9.4). */
 const CANDIDATE_SCAN = 200;
 const CANDIDATE_LIMIT = 20;
+const INVOICE_PAYMENT_METHODS = ["bank_transfer", "direct_debit", "card"] as const;
+
+function invoicePaymentMethod(
+  value: string | null,
+): (typeof INVOICE_PAYMENT_METHODS)[number] | null {
+  return INVOICE_PAYMENT_METHODS.find((method) => method === value) ?? null;
+}
 
 /**
  * Transaction-scoped advisory lock keys of the numbering, one per type (18 §2). Apart from the
@@ -153,8 +161,9 @@ const ACCOUNT_CODES: ReadonlySet<LedgerErrorCode> = new Set([
 // Stored JSON (18 §3.3): amounts are decimal strings, never floating point
 // ---------------------------------------------------------------------------
 
-/** A line as stored in `lines`. */
-export interface StoredInvoiceLine {
+/** An amount-bearing line as stored in `lines`. Older rows have no `kind` key. */
+export interface StoredInvoiceAmountLine {
+  kind: "amount";
   date: CalendarDate | null;
   name: string;
   /** `formatQuantity`: `"1.5"`. */
@@ -164,6 +173,15 @@ export interface StoredInvoiceLine {
   taxCategoryCode: string;
   amount: string;
 }
+
+/** A print-only line. It has no quantity, price, tax or amount. */
+export interface StoredInvoiceTextLine {
+  kind: "text";
+  date: CalendarDate | null;
+  name: string;
+}
+
+export type StoredInvoiceLine = StoredInvoiceAmountLine | StoredInvoiceTextLine;
 
 /** One tax category of `subtotalByRate`; its tax is in `taxByRate`. */
 export interface StoredRateTotal {
@@ -204,6 +222,7 @@ export interface InvoiceIssuerSnapshot {
   /** PNG data URI. Absent on documents issued without a registered seal. */
   sealImage?: string;
   representative: string | null;
+  contactName?: string | null;
   /** Only on a 適格請求書; `null` on a 区分記載請求書. */
   invoiceRegistrationNumber: string | null;
   /** Only on a 適格請求書. */
@@ -218,6 +237,7 @@ export interface InvoiceRecipientSnapshot {
   name: string;
   address: string | null;
   contactName: string | null;
+  honorific?: "company" | "individual" | "none";
 }
 
 /** Internal (recurring invoices and receipts): the JSON of a column. */
@@ -246,7 +266,25 @@ export function stableJson(value: unknown): string {
 }
 
 function readLines(value: Prisma.JsonValue): StoredInvoiceLine[] {
-  return Array.isArray(value) ? (value as unknown as StoredInvoiceLine[]) : [];
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): StoredInvoiceLine[] => {
+    if (!isRecord(item) || typeof item.name !== "string") return [];
+    if (item.kind === "text") {
+      return [
+        {
+          kind: "text",
+          date: typeof item.date === "string" ? (item.date as CalendarDate) : null,
+          name: item.name,
+        },
+      ];
+    }
+    return [
+      {
+        ...(item as unknown as Omit<StoredInvoiceAmountLine, "kind">),
+        kind: "amount",
+      },
+    ];
+  });
 }
 
 export function readPayments(value: Prisma.JsonValue | null): StoredInvoicePayment[] {
@@ -271,9 +309,14 @@ export function readRecipientSnapshot(
   value: Prisma.JsonValue | null,
 ): InvoiceRecipientSnapshot | null {
   if (!isRecord(value)) return null;
+  const honorific = value.honorific;
   return {
     ...(value as unknown as InvoiceRecipientSnapshot),
     contactName: typeof value.contactName === "string" ? value.contactName : null,
+    honorific:
+      honorific === "individual" || honorific === "none" || honorific === "company"
+        ? honorific
+        : "company",
   };
 }
 
@@ -293,7 +336,7 @@ function paymentAmounts(payment: StoredInvoicePayment): InvoicePaymentAmounts {
 }
 
 /** 残高 of an invoice; `null` for quotes and delivery notes (18 §1). */
-function balanceOf(row: Pick<Invoice, "docType" | "total" | "payments">): Money | null {
+export function balanceOf(row: Pick<Invoice, "docType" | "total" | "payments">): Money | null {
   if (row.docType !== "invoice") return null;
   return invoiceBalance(row.total, readPayments(row.payments).map(paymentAmounts));
 }
@@ -339,7 +382,9 @@ function storedTotals(row: Invoice): InvoiceTotals {
   }
   return {
     pricesIncludeTax: row.pricesIncludeTax,
-    lineAmounts: readLines(row.lines).map((line) => BigInt(line.amount)),
+    lineAmounts: readLines(row.lines)
+      .filter((line): line is StoredInvoiceAmountLine => line.kind === "amount")
+      .map((line) => BigInt(line.amount)),
     rates,
     amountExclusive,
     taxTotal,
@@ -349,6 +394,7 @@ function storedTotals(row: Invoice): InvoiceTotals {
 
 /** A line with its quantity in hundredths, as the totals take it. */
 interface DraftLine {
+  kind: "amount";
   date: CalendarDate | null;
   name: string;
   quantity: bigint;
@@ -357,8 +403,17 @@ interface DraftLine {
   taxCategoryCode: string;
 }
 
-function fromStoredLine(line: StoredInvoiceLine): DraftLine {
+interface DraftTextLine {
+  kind: "text";
+  date: CalendarDate | null;
+  name: string;
+}
+
+type DraftDocumentLine = DraftLine | DraftTextLine;
+
+function fromStoredLine(line: StoredInvoiceAmountLine): DraftLine {
   return {
+    kind: "amount",
     date: line.date,
     name: line.name,
     quantity: parseQuantity(line.quantity) ?? 0n,
@@ -377,16 +432,25 @@ function amountInputs(lines: readonly DraftLine[]): InvoiceLineAmountInput[] {
 }
 
 /** The columns of the body that hold the lines and their totals (18 §3.3). */
-function totalsColumns(lines: readonly DraftLine[], totals: InvoiceTotals) {
-  const stored: StoredInvoiceLine[] = lines.map((line, index) => ({
-    date: line.date,
-    name: line.name,
-    quantity: formatQuantity(line.quantity),
-    unit: line.unit,
-    unitPrice: line.unitPrice.toString(),
-    taxCategoryCode: line.taxCategoryCode,
-    amount: (totals.lineAmounts[index] ?? 0n).toString(),
-  }));
+function totalsColumns(lines: readonly DraftDocumentLine[], totals: InvoiceTotals) {
+  let amountIndex = 0;
+  const stored: StoredInvoiceLine[] = lines.map((line) => {
+    if (line.kind === "text") {
+      return { kind: "text", date: line.date, name: line.name };
+    }
+    const index = amountIndex;
+    amountIndex += 1;
+    return {
+      kind: "amount",
+      date: line.date,
+      name: line.name,
+      quantity: formatQuantity(line.quantity),
+      unit: line.unit,
+      unitPrice: line.unitPrice.toString(),
+      taxCategoryCode: line.taxCategoryCode,
+      amount: (totals.lineAmounts[index] ?? 0n).toString(),
+    };
+  });
   const subtotalByRate: Record<string, StoredRateTotal> = {};
   const taxByRate: Record<string, string> = {};
   for (const rate of totals.rates) {
@@ -658,7 +722,7 @@ const STATUS_FILTERS: Readonly<Record<InvoiceStatusFilter, readonly InvoiceStatu
   all: null,
 };
 
-function invoicesWhere(filters: InvoiceListFilters): Prisma.InvoiceWhereInput {
+export function invoicesWhere(filters: InvoiceListFilters): Prisma.InvoiceWhereInput {
   const and: Prisma.InvoiceWhereInput[] = [];
   const type = filters.type ?? "invoice";
   if (type !== "all") and.push({ docType: type });
@@ -784,6 +848,66 @@ export async function listInvoices(
   };
 }
 
+/** The status and due-date predicates shared by 入金確認 and the home. */
+function receivableInvoiceWhere(
+  today: CalendarDate,
+  status: "open" | "late" | "paid",
+): Prisma.InvoiceWhereInput {
+  return {
+    docType: "invoice",
+    status: status === "paid" ? "paid" : { in: ["issued", "sent"] },
+    journalEntry: { is: { status: "posted" } },
+    ...(status === "late" ? { dueDate: { lt: toDbDate(today) } } : {}),
+  };
+}
+
+/** Outstanding receivables (including matching targets), unsent documents and invoice drafts. */
+export async function listActionInvoices(db: Db, today: CalendarDate): Promise<InvoiceListRow[]> {
+  const rows = await db.invoice.findMany({
+    where: {
+      OR: [
+        receivableInvoiceWhere(today, "open"),
+        invoicesWhere({ type: "all", status: "unsent" }),
+        invoicesWhere({ type: "invoice", status: "draft" }),
+      ],
+    },
+    include: listInclude,
+  });
+  return rows.map((row) => toListRow(row, today));
+}
+
+export function countOverdueReceivableInvoices(db: Db, today: CalendarDate) {
+  return db.invoice.count({ where: receivableInvoiceWhere(today, "late") });
+}
+
+export function countOpenReceivableInvoices(db: Db, today: CalendarDate) {
+  return db.invoice.count({ where: receivableInvoiceWhere(today, "open") });
+}
+
+export function countUnsentInvoices(db: Db) {
+  return db.invoice.count({ where: invoicesWhere({ type: "all", status: "unsent" }) });
+}
+
+/** Independently of sending, select issued invoices by outstanding/paid status and due date. */
+export async function listReceivableInvoices(
+  db: Db,
+  options: { today: CalendarDate; status: "open" | "late" | "paid"; page: number },
+) {
+  const where = receivableInvoiceWhere(options.today, options.status);
+  const pageSize = INVOICE_PAGE_SIZE;
+  const total = await db.invoice.count({ where });
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(pageCount, Math.max(1, options.page));
+  const rows = await db.invoice.findMany({
+    where,
+    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { issueDate: "asc" }, { id: "asc" }],
+    include: listInclude,
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+  });
+  return { rows: rows.map((row) => toListRow(row, options.today)), total, page, pageCount };
+}
+
 const HOME_INVOICE_STATUSES = ["draft", "unsent", "sent"] as const;
 
 /** The counts use the same predicates as the linked lists. Only a few summaries are read. */
@@ -824,7 +948,8 @@ export async function loadInvoiceHome(db: Db) {
 // Reads: the detail (18 §9)
 // ---------------------------------------------------------------------------
 
-export interface InvoiceDocLine {
+export interface InvoiceAmountDocLine {
+  kind: "amount";
   date: CalendarDate | null;
   name: string;
   /** The quantity as text (`"1.5"`). */
@@ -836,6 +961,14 @@ export interface InvoiceDocLine {
   reduced: boolean;
   amount: Money;
 }
+
+export interface InvoiceTextDocLine {
+  kind: "text";
+  date: CalendarDate | null;
+  name: string;
+}
+
+export type InvoiceDocLine = InvoiceAmountDocLine | InvoiceTextDocLine;
 
 /** A tax category of the totals, as stored, with its name on the documents (「10%」「8%（軽減）」). */
 export interface InvoiceRateRow extends InvoiceRateTotal {
@@ -849,6 +982,7 @@ export interface InvoiceIssuerView {
   buildingName: string | null;
   sealImage?: string;
   representative: string | null;
+  contactName: string | null;
   /** Shown only on a 適格請求書. */
   invoiceRegistrationNumber: string | null;
   invoiceRegisteredOn: CalendarDate | null;
@@ -863,6 +997,7 @@ export interface InvoiceRecipientView {
   name: string;
   address: string | null;
   contactName: string | null;
+  honorific: "company" | "individual" | "none";
   /** The partner's email: the default destination of 送付済みにする. */
   email: string | null;
   partnerIsActive: boolean;
@@ -933,6 +1068,10 @@ export interface InvoiceDetail {
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
   note: string | null;
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | null;
+  issuerContactName: string | null;
+  /** Internal only; must never be included in InvoicePdfData or mail payloads. */
+  internalMemo: string | null;
   revenueAccount: { id: string; code: string; name: string } | null;
   segment: { id: string; code: string; name: string } | null;
   issuer: InvoiceIssuerView;
@@ -968,6 +1107,9 @@ export interface InvoiceDetail {
   /** The number the issue would give now (drafts only; not reserved). */
   plannedNumber: string | null;
   issuedAt: Date | null;
+  mailAttemptKey: Invoice["mailAttemptKey"];
+  mailAttemptStatus: Invoice["mailAttemptStatus"];
+  mailAttemptStartedAt: Invoice["mailAttemptStartedAt"];
   sentAt: Date | null;
   sentTo: string | null;
   voidedAt: Date | null;
@@ -1125,13 +1267,18 @@ export async function getInvoiceDetail(
   const company = issuerCopy ? null : await loadIssuer(db);
   const qualified = issuerCopy?.qualified ?? isQualifiedInvoice(company, issueDate);
   const issuer: InvoiceIssuerView = issuerCopy
-    ? { ...issuerCopy, buildingName: issuerCopy.buildingName ?? null }
+    ? {
+        ...issuerCopy,
+        buildingName: issuerCopy.buildingName ?? null,
+        contactName: issuerCopy.contactName ?? row.issuerContactName,
+      }
     : {
         name: company?.name ?? null,
         address: company?.address ?? null,
         buildingName: company?.buildingName ?? null,
         sealImage: company?.sealImage,
         representative: company?.representative ?? null,
+        contactName: row.issuerContactName,
         invoiceRegistrationNumber: qualified ? (company?.invoiceRegistrationNumber ?? null) : null,
         invoiceRegisteredOn: qualified ? (company?.invoiceRegisteredOn ?? null) : null,
         qualified,
@@ -1142,21 +1289,31 @@ export async function getInvoiceDetail(
     name: recipientCopy?.name ?? row.partner.name,
     address: recipientCopy ? recipientCopy.address : row.partner.address,
     contactName: row.issuedAt ? (recipientCopy?.contactName ?? null) : row.recipientContactName,
+    honorific: row.issuedAt
+      ? (recipientCopy?.honorific ?? "company")
+      : row.recipientHonorific === "individual" || row.recipientHonorific === "none"
+        ? row.recipientHonorific
+        : "company",
     email: row.partner.email,
     partnerIsActive: row.partner.isActive,
   };
 
   const storedLines = readLines(row.lines);
-  const lines: InvoiceDocLine[] = storedLines.map((line) => ({
-    date: line.date,
-    name: line.name,
-    quantity: line.quantity,
-    unit: line.unit,
-    unitPrice: BigInt(line.unitPrice),
-    taxCategoryCode: line.taxCategoryCode,
-    reduced: (REDUCED_TAX_CATEGORY_CODES as readonly string[]).includes(line.taxCategoryCode),
-    amount: BigInt(line.amount),
-  }));
+  const lines: InvoiceDocLine[] = storedLines.map((line) =>
+    line.kind === "text"
+      ? { kind: "text", date: line.date, name: line.name }
+      : {
+          kind: "amount",
+          date: line.date,
+          name: line.name,
+          quantity: line.quantity,
+          unit: line.unit,
+          unitPrice: BigInt(line.unitPrice),
+          taxCategoryCode: line.taxCategoryCode,
+          reduced: (REDUCED_TAX_CATEGORY_CODES as readonly string[]).includes(line.taxCategoryCode),
+          amount: BigInt(line.amount),
+        },
+  );
   const totals = storedTotals(row);
 
   const stored = readPayments(row.payments);
@@ -1213,10 +1370,14 @@ export async function getInvoiceDetail(
       issuer: company,
       issueDate,
       recipientName: row.partner.name,
+      recipientHonorific:
+        row.recipientHonorific === "individual" || row.recipientHonorific === "none"
+          ? row.recipientHonorific
+          : "company",
       lines: storedLines.map((line) => ({
         name: line.name,
         date: line.date,
-        taxCategoryCode: line.taxCategoryCode,
+        taxCategoryCode: line.kind === "amount" ? line.taxCategoryCode : "",
       })),
       totals,
     });
@@ -1247,6 +1408,9 @@ export async function getInvoiceDetail(
     dueDate: fromDbDateOrNull(row.dueDate),
     pricesIncludeTax: row.pricesIncludeTax,
     note: row.note,
+    paymentMethod: invoicePaymentMethod(row.paymentMethod),
+    issuerContactName: row.issuerContactName,
+    internalMemo: row.internalMemo,
     revenueAccount: row.revenueAccount,
     segment: row.segment,
     issuer,
@@ -1254,7 +1418,7 @@ export async function getInvoiceDetail(
     qualified,
     lines,
     rates: storedRates(row),
-    hasReducedRate: lines.some((line) => line.reduced),
+    hasReducedRate: lines.some((line) => line.kind === "amount" && line.reduced),
     amountExclusive: totals.amountExclusive,
     taxTotal: totals.taxTotal,
     total: row.total,
@@ -1277,6 +1441,9 @@ export async function getInvoiceDetail(
     checklist,
     plannedNumber,
     issuedAt: row.issuedAt,
+    mailAttemptKey: row.mailAttemptKey,
+    mailAttemptStatus: row.mailAttemptStatus,
+    mailAttemptStartedAt: row.mailAttemptStartedAt,
     sentAt: row.sentAt,
     sentTo: row.sentTo,
     voidedAt: row.voidedAt,
@@ -1325,6 +1492,8 @@ export interface InvoiceFormOptions {
     defaultSegmentId: string | null;
     isActive: boolean;
   }[];
+  /** Distinct item names from recently issued documents, for suggestions only. */
+  itemSuggestions?: string[];
   /** 収益の科目 */
   revenueAccounts: {
     id: string;
@@ -1397,6 +1566,20 @@ export async function loadInvoiceFormOptions(
       isActive: true,
     },
   });
+  const recentItems = await db.invoice.findMany({
+    where: { status: { in: ["issued", "sent", "paid"] } },
+    orderBy: { issuedAt: "desc" },
+    take: 60,
+    select: { lines: true },
+  });
+  const itemSuggestions = unique(
+    recentItems.flatMap((invoice) =>
+      readLines(invoice.lines)
+        .filter((line): line is StoredInvoiceAmountLine => line.kind === "amount")
+        .map((line) => line.name.trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, 20);
   const revenueAccounts = await db.account.findMany({
     where: { kind: "revenue", ...activeOr },
     orderBy: { code: "asc" },
@@ -1428,6 +1611,7 @@ export async function loadInvoiceFormOptions(
   });
   return {
     partners,
+    itemSuggestions,
     revenueAccounts,
     segments,
     taxCategories: categories
@@ -1473,6 +1657,7 @@ export async function loadInvoiceFormOptions(
 
 /** A line of the form, as text. */
 export interface InvoiceLineFormValues {
+  kind: "amount" | "text";
   date: string;
   name: string;
   quantity: string;
@@ -1486,11 +1671,15 @@ export interface InvoiceDraftFormValues {
   docType: InvoiceDocType;
   partnerId: string;
   recipientContactName: string;
+  recipientHonorific: "company" | "individual" | "none";
   title: string;
   issueDate: string;
   dueDate: string;
   pricesIncludeTax: boolean;
   note: string;
+  paymentMethod: "bank_transfer" | "direct_debit" | "card" | "";
+  issuerContactName: string;
+  internalMemo: string;
   revenueAccountId: string;
   segmentId: string;
   sourceInvoiceId: string;
@@ -1536,22 +1725,46 @@ export async function loadInvoiceDraftInput(
         (row.issuedAt
           ? readRecipientSnapshot(row.recipientSnapshot)?.contactName
           : row.recipientContactName) ?? "",
+      recipientHonorific: row.issuedAt
+        ? (readRecipientSnapshot(row.recipientSnapshot)?.honorific ?? "company")
+        : row.recipientHonorific === "individual" || row.recipientHonorific === "none"
+          ? row.recipientHonorific
+          : "company",
       title: row.title ?? "",
       issueDate: fromDbDate(row.issueDate),
       dueDate: dueDate ?? "",
       pricesIncludeTax: row.pricesIncludeTax,
       note: row.note ?? "",
+      paymentMethod: invoicePaymentMethod(row.paymentMethod) ?? "",
+      issuerContactName:
+        (row.issuedAt
+          ? readIssuerSnapshot(row.issuerSnapshot)?.contactName
+          : row.issuerContactName) ?? "",
+      internalMemo: row.internalMemo ?? "",
       revenueAccountId: row.revenueAccountId ?? "",
       segmentId: row.segmentId ?? "",
       sourceInvoiceId: row.sourceInvoiceId ?? "",
-      lines: readLines(row.lines).map((line) => ({
-        date: line.date ?? "",
-        name: line.name,
-        quantity: line.quantity,
-        unit: line.unit ?? "",
-        unitPrice: line.unitPrice,
-        taxCategoryCode: line.taxCategoryCode,
-      })),
+      lines: readLines(row.lines).map((line) =>
+        line.kind === "text"
+          ? {
+              kind: "text",
+              date: line.date ?? "",
+              name: line.name,
+              quantity: "",
+              unit: "",
+              unitPrice: "",
+              taxCategoryCode: "",
+            }
+          : {
+              kind: "amount",
+              date: line.date ?? "",
+              name: line.name,
+              quantity: line.quantity,
+              unit: line.unit ?? "",
+              unitPrice: line.unitPrice,
+              taxCategoryCode: line.taxCategoryCode,
+            },
+      ),
     },
   };
 }
@@ -1616,6 +1829,7 @@ export async function loadDepositCandidates(
 /** An invoice a statement line can pay (18 §9.4: 明細から「この請求に充てる」). */
 export interface InvoiceForDeposit {
   id: string;
+  partnerId: string;
   number: string;
   partnerName: string;
   title: string | null;
@@ -1626,6 +1840,45 @@ export interface InvoiceForDeposit {
   /** 残高 − 入金額: the shortfall (a fee or a partial payment). */
   difference: Money;
   overdue: boolean;
+}
+
+export async function listReceivableInvoiceTargets(
+  db: Db,
+  depositDate: CalendarDate,
+  today: CalendarDate,
+) {
+  const rows = await db.invoice.findMany({
+    where: { ...receivableInvoiceWhere(today, "open"), issueDate: { lte: toDbDate(depositDate) } },
+    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
+    select: {
+      id: true,
+      docType: true,
+      number: true,
+      total: true,
+      payments: true,
+      title: true,
+      dueDate: true,
+      partnerId: true,
+      partner: { select: { name: true, nameKana: true } },
+    },
+  });
+  return rows.flatMap((row) => {
+    const balance = balanceOf(row);
+    return balance && balance > 0n
+      ? [
+          {
+            id: row.id,
+            number: row.number,
+            partnerId: row.partnerId,
+            partnerName: row.partner.name,
+            partnerKana: row.partner.nameKana,
+            title: row.title,
+            dueDate: fromDbDateOrNull(row.dueDate),
+            balance,
+          },
+        ]
+      : [];
+  });
 }
 
 /** A deposit of the statement and the invoices it can pay. */
@@ -1703,6 +1956,7 @@ export async function loadInvoicesForDeposit(
       return [
         {
           id: invoice.id,
+          partnerId: invoice.partnerId,
           number: invoice.number,
           partnerName: recipient?.name ?? invoice.partner.name,
           title: invoice.title,
@@ -1786,14 +2040,18 @@ export async function getInvoiceSettings(db: Db): Promise<InvoiceSettings> {
 interface DraftFields {
   partnerId: string;
   recipientContactName?: string | null;
+  recipientHonorific?: "company" | "individual" | "none";
   title: string | null;
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
   note: string | null;
+  paymentMethod?: "bank_transfer" | "direct_debit" | "card" | null;
+  issuerContactName?: string | null;
+  internalMemo?: string | null;
   revenueAccountId: string | null;
   segmentId: string | null;
-  lines: ParsedInvoiceLine[];
+  lines: ParsedInvoiceDocumentLine[];
 }
 
 function usableRevenueAccount(account: Account | null): account is Account {
@@ -1936,7 +2194,13 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
     ]);
   }
   // Throws naming the line (`lines.<n>.taxCategoryCode`) for a category without a rule.
-  const totals = computeInvoiceTotals(amountInputs(data.lines), {
+  const lines: DraftDocumentLine[] = data.lines.map((line) =>
+    line.kind === "text"
+      ? { kind: "text", date: line.date, name: line.name }
+      : { ...line, kind: "amount" },
+  );
+  const amountLines = lines.filter((line): line is DraftLine => line.kind === "amount");
+  const totals = computeInvoiceTotals(amountInputs(amountLines), {
     pricesIncludeTax: data.pricesIncludeTax,
     issueDate: data.issueDate,
     taxRules: await loadTaxRules(tx),
@@ -1944,14 +2208,18 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
   return {
     partnerId: partner.id,
     recipientContactName: data.recipientContactName ?? null,
+    recipientHonorific: data.recipientHonorific ?? "company",
     title: data.title,
     issueDate: toDbDate(data.issueDate),
     dueDate: docType === "delivery" || data.dueDate === null ? null : toDbDate(data.dueDate),
     pricesIncludeTax: data.pricesIncludeTax,
     note: data.note,
+    paymentMethod: data.paymentMethod ?? null,
+    issuerContactName: data.issuerContactName ?? null,
+    internalMemo: data.internalMemo ?? null,
     revenueAccountId,
     segmentId,
-    ...totalsColumns(data.lines, totals),
+    ...totalsColumns(lines, totals),
   };
 }
 
@@ -2040,11 +2308,15 @@ function assertDraft(row: Invoice, notDraft: { issued: string; void: string }): 
 const BODY_KEYS = [
   "partnerId",
   "recipientContactName",
+  "recipientHonorific",
   "title",
   "issueDate",
   "dueDate",
   "pricesIncludeTax",
   "note",
+  "paymentMethod",
+  "issuerContactName",
+  "internalMemo",
   "revenueAccountId",
   "segmentId",
   "lines",
@@ -2073,6 +2345,18 @@ export async function updateInvoiceDraft(
         data.recipientContactName === undefined && data.partnerId === current.partnerId
           ? current.recipientContactName
           : data.recipientContactName,
+      recipientHonorific:
+        data.recipientHonorific ??
+        (current.recipientHonorific === "individual" || current.recipientHonorific === "none"
+          ? current.recipientHonorific
+          : "company"),
+      paymentMethod:
+        data.paymentMethod === undefined
+          ? invoicePaymentMethod(current.paymentMethod)
+          : data.paymentMethod,
+      issuerContactName:
+        data.issuerContactName === undefined ? current.issuerContactName : data.issuerContactName,
+      internalMemo: data.internalMemo === undefined ? current.internalMemo : data.internalMemo,
     });
     const pick = (row: Record<string, unknown>) =>
       Object.fromEntries(BODY_KEYS.map((key) => [key, row[key]]));
@@ -2162,12 +2446,29 @@ export async function issueInvoice(
         : null;
     if (revisionSource && !canReviseQuote(revisionSource))
       throw new SettingsError(QUOTE_REVISION_BLOCKED);
+    if (
+      revisionSource?.mailAttemptStatus === "processing" ||
+      revisionSource?.mailAttemptStatus === "uncertain"
+    ) {
+      throw new SettingsError("元の見積書のメールの送付結果を確認してから発行してください");
+    }
     const issueDate = fromDbDate(current.issueDate);
     await lockNumbering(tx, docType);
     const fiscalYear = await lockFiscalYearFor(tx, issueDate, "issueDate");
 
-    const lines = readLines(current.lines).map(fromStoredLine);
-    const totals = computeInvoiceTotals(amountInputs(lines), {
+    const storedLines = readLines(current.lines);
+    const lines: DraftDocumentLine[] = storedLines.map((line) =>
+      line.kind === "text"
+        ? { kind: "text", date: line.date, name: line.name }
+        : fromStoredLine(line),
+    );
+    const amountLines = lines.filter((line): line is DraftLine => line.kind === "amount");
+    if (docType === "invoice" && amountLines.length === 0) {
+      throw new SettingsError("請求書の発行には金額のある行を 1 行以上入れてください", {
+        field: "lines",
+      });
+    }
+    const totals = computeInvoiceTotals(amountInputs(amountLines), {
       pricesIncludeTax: current.pricesIncludeTax,
       issueDate,
       taxRules: await loadTaxRules(tx),
@@ -2178,7 +2479,15 @@ export async function issueInvoice(
       issuer: company,
       issueDate,
       recipientName: partner.name,
-      lines,
+      recipientHonorific:
+        current.recipientHonorific === "individual" || current.recipientHonorific === "none"
+          ? current.recipientHonorific
+          : "company",
+      lines: lines.map((line) => ({
+        name: line.name,
+        date: line.date,
+        taxCategoryCode: line.kind === "amount" ? line.taxCategoryCode : "",
+      })),
       totals,
     });
     if (!checklist.ready || !company) {
@@ -2198,6 +2507,7 @@ export async function issueInvoice(
       buildingName: company.buildingName,
       sealImage: company.sealImage,
       representative: company.representative,
+      contactName: current.issuerContactName,
       invoiceRegistrationNumber: qualified ? company.invoiceRegistrationNumber : null,
       invoiceRegisteredOn: qualified ? company.invoiceRegisteredOn : null,
       qualified,
@@ -2207,6 +2517,7 @@ export async function issueInvoice(
       name: partner.name,
       address: partner.address,
       contactName: current.recipientContactName,
+      honorific: current.recipientHonorific as "company" | "individual" | "none",
     };
 
     let journalEntryId: string | null = null;
@@ -2315,43 +2626,59 @@ export async function markInvoiceSent(
   const data = invoiceSendSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
-    let status: InvoiceStatus = current.status;
-    switch (current.status) {
-      case "draft":
-        throw new SettingsError("下書きは送付済みにできません。先に発行してください");
-      case "void":
-        throw new SettingsError("無効の書類は送付済みにできません");
-      case "paid":
-        // A paid document is marked sent once by hand; a mail (re)sending is always recorded.
-        if (current.sentAt !== null && data.mailSubject === null) {
-          throw new SettingsError("送付の記録があります。画面を読み込み直してください");
-        }
-        break;
-      case "issued":
-        status = "sent";
-        break;
-      case "sent":
-        break;
+    if (current.mailAttemptStatus === "processing" || current.mailAttemptStatus === "uncertain") {
+      throw new SettingsError("メールの送付結果を先に確認してください");
     }
-    const row = await tx.invoice.update({
-      where: { id },
-      data: { status, sentAt: new Date(), sentTo: data.sentTo },
-    });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "invoice.send",
-      entity: "invoice",
-      entityId: id,
-      before: { status: current.status, sentAt: current.sentAt, sentTo: current.sentTo },
-      after: {
-        status: row.status,
-        sentAt: row.sentAt,
-        sentTo: row.sentTo,
-        ...(data.mailSubject === null ? {} : { mailSubject: data.mailSubject }),
-      },
-    });
-    return toRecord(row);
+    return toRecord(await recordInvoiceSending(tx, current, data, options));
   });
+}
+
+export async function recordInvoiceSending(
+  tx: Tx,
+  current: Invoice,
+  data: { sentTo: string | null; mailSubject: string | null },
+  options: ActorOptions & { completeMailAttempt?: true },
+) {
+  if (current.status === "draft") {
+    throw new SettingsError("下書きは送付済みにできません。先に発行してください");
+  }
+  if (current.status === "void") throw new SettingsError("無効の書類は送付済みにできません");
+  if (
+    current.status === "paid" &&
+    current.sentAt !== null &&
+    data.mailSubject === null &&
+    !options.completeMailAttempt
+  ) {
+    throw new SettingsError("送付の記録があります。画面を読み込み直してください");
+  }
+  const row = await tx.invoice.update({
+    where: { id: current.id },
+    data: {
+      status: current.status === "issued" ? "sent" : current.status,
+      sentAt: new Date(),
+      sentTo: data.sentTo,
+      ...(options.completeMailAttempt
+        ? { mailAttemptStatus: "succeeded", mailAttemptError: null }
+        : {}),
+    },
+  });
+  await appendAuditLog(tx, {
+    actor: options.actor,
+    action: "invoice.send",
+    entity: "invoice",
+    entityId: current.id,
+    before: { status: current.status, sentAt: current.sentAt, sentTo: current.sentTo },
+    after: {
+      status: row.status,
+      sentAt: row.sentAt,
+      sentTo: row.sentTo,
+      ...(data.mailSubject === null ? {} : { mailSubject: data.mailSubject }),
+      ...(options.completeMailAttempt
+        ? { attemptKey: current.mailAttemptKey, attemptStatus: "succeeded" }
+        : {}),
+    },
+  });
+  return row;
 }
 
 /**
@@ -2397,6 +2724,9 @@ export async function voidInvoice(
     }
     if (current.status === "void") {
       throw new SettingsError("この書類はすでに無効です。画面を読み込み直してください");
+    }
+    if (current.mailAttemptStatus === "processing" || current.mailAttemptStatus === "uncertain") {
+      throw new SettingsError("メールの送付結果を確認してから無効にしてください");
     }
     await assertNoReceiptInForce(tx, id);
     const inForce = readPayments(current.payments).filter((payment) => !payment.cancelledAt);
@@ -2471,30 +2801,7 @@ export async function recordInvoicePayment(
   const data = invoicePaymentSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
-    if (current.docType !== "invoice") {
-      throw new SettingsError("入金を登録できるのは請求書だけです");
-    }
-    switch (current.status) {
-      case "draft":
-        throw new SettingsError("下書きには入金を登録できません。先に発行してください");
-      case "void":
-        throw new SettingsError("無効の書類には入金を登録できません");
-      case "paid":
-        throw new SettingsError("入金済みのため残高はありません。画面を読み込み直してください");
-      case "issued":
-      case "sent":
-        break;
-    }
-    if (current.journalEntryId) {
-      const receivable = await tx.journalEntry.findUnique({
-        where: { id: current.journalEntryId },
-        select: { no: true, status: true },
-      });
-      if (receivable?.status === "voided") {
-        throw new SettingsError(voidedReceivableMessage(receivable.no));
-      }
-    }
-
+    await assertInvoicePayable(tx, current);
     let { paidOn, walletId, amount } = data;
     const fee = data.fee;
     let statementLineId: string | null = null;
@@ -2524,85 +2831,142 @@ export async function recordInvoicePayment(
       statementLineId = line.id;
     }
 
-    if (paidOn < fromDbDate(current.issueDate)) {
-      throw new SettingsError("入金日は発行日以後にしてください", { field: "paidOn" });
-    }
-    const payments = readPayments(current.payments);
-    const balance = invoiceBalance(current.total, payments.map(paymentAmounts));
-    if (amount + fee > balance) {
-      throw new SettingsError(`入金額と手数料の合計が残高 ${formatYen(balance)} 円を超えています`, {
-        field: "amount",
-      });
-    }
-
-    const fiscalYear = await lockFiscalYearFor(tx, paidOn, "paidOn");
-    const recipient = readRecipientSnapshot(current.recipientSnapshot);
-    const partnerName =
-      recipient?.name ??
-      (await tx.partner.findUniqueOrThrow({ where: { id: current.partnerId } })).name;
-    let entry: JournalEntryInput | undefined;
-    let journalEntryId: string;
-    try {
-      entry = buildInvoicePaymentEntry(
-        {
-          invoiceId: id,
-          number: current.number,
-          partnerId: current.partnerId,
-          partnerName,
-          paidOn,
-          walletId,
-          amount,
-          fee,
-          segmentId: current.segmentId,
-        },
-        await loadSimpleEntryContext(tx, fiscalYear),
-      );
-      const posted = await postJournalEntryInTransaction(
-        tx,
-        { ...entry, fiscalYearId: fiscalYear.id },
-        options,
-      );
-      journalEntryId = posted.id;
-    } catch (error) {
-      if (error instanceof LedgerValidationError) {
-        throw withLedgerFields(error, paymentField(entry));
-      }
-      throw error;
-    }
-
+    const result = await postInvoicePaymentInTransaction(
+      tx,
+      current,
+      {
+        paidOn,
+        walletId,
+        amount,
+        fee,
+        statementLineId,
+      },
+      options,
+    );
     if (statementLineId) {
-      await settleWalletTransactionWithEntry(tx, statementLineId, journalEntryId, options);
+      await settleWalletTransactionWithEntry(tx, statementLineId, result.journalEntryId, options);
     }
-
-    const payment: StoredInvoicePayment = {
-      id: newId(),
-      paidOn,
-      walletId,
-      walletTransactionId: statementLineId,
-      amount: amount.toString(),
-      fee: fee.toString(),
-      journalEntryId,
-      createdAt: new Date().toISOString(),
-      createdBy: options.actor,
-      cancelledAt: null,
-      cancelReason: null,
-      reversalEntryId: null,
-    };
-    const next = [...payments, payment];
-    const remaining = invoiceBalance(current.total, next.map(paymentAmounts));
-    const row = await tx.invoice.update({
-      where: { id },
-      data: { payments: json(next), status: remaining === 0n ? "paid" : current.status },
-    });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "invoice.pay",
-      entity: "invoice",
-      entityId: id,
-      after: payment,
-    });
-    return toRecord(row);
+    return result.invoice;
   });
+}
+
+export async function assertInvoicePayable(tx: Tx, current: Invoice): Promise<void> {
+  if (current.docType !== "invoice") {
+    throw new SettingsError("入金を登録できるのは請求書だけです");
+  }
+  switch (current.status) {
+    case "draft":
+      throw new SettingsError("下書きには入金を登録できません。先に発行してください");
+    case "void":
+      throw new SettingsError("無効の書類には入金を登録できません");
+    case "paid":
+      throw new SettingsError("入金済みのため残高はありません。画面を読み込み直してください");
+    case "issued":
+    case "sent":
+      break;
+  }
+  if (current.journalEntryId) {
+    const receivable = await tx.journalEntry.findUnique({
+      where: { id: current.journalEntryId },
+      select: { no: true, status: true },
+    });
+    if (receivable?.status === "voided") {
+      throw new SettingsError(voidedReceivableMessage(receivable.no));
+    }
+  }
+}
+
+export interface InvoicePaymentPosting {
+  paidOn: CalendarDate;
+  walletId: string;
+  amount: Money;
+  fee: Money;
+  statementLineId: string | null;
+}
+
+/** Records one allocation on the locked invoice. The caller owns the statement state. */
+export async function postInvoicePaymentInTransaction(
+  tx: Tx,
+  current: Invoice,
+  data: InvoicePaymentPosting,
+  options: ActorOptions,
+) {
+  const id = current.id;
+  const { paidOn, walletId, amount, fee, statementLineId } = data;
+  if (paidOn < fromDbDate(current.issueDate)) {
+    throw new SettingsError("入金日は発行日以後にしてください", { field: "paidOn" });
+  }
+  const payments = readPayments(current.payments);
+  const balance = invoiceBalance(current.total, payments.map(paymentAmounts));
+  if (amount + fee > balance) {
+    throw new SettingsError(`入金額と手数料の合計が残高 ${formatYen(balance)} 円を超えています`, {
+      field: "amount",
+    });
+  }
+
+  const fiscalYear = await lockFiscalYearFor(tx, paidOn, "paidOn");
+  const recipient = readRecipientSnapshot(current.recipientSnapshot);
+  const partnerName =
+    recipient?.name ??
+    (await tx.partner.findUniqueOrThrow({ where: { id: current.partnerId } })).name;
+  let entry: JournalEntryInput | undefined;
+  let journalEntryId: string;
+  try {
+    entry = buildInvoicePaymentEntry(
+      {
+        invoiceId: id,
+        number: current.number,
+        partnerId: current.partnerId,
+        partnerName,
+        paidOn,
+        walletId,
+        amount,
+        fee,
+        segmentId: current.segmentId,
+      },
+      await loadSimpleEntryContext(tx, fiscalYear),
+    );
+    const posted = await postJournalEntryInTransaction(
+      tx,
+      { ...entry, fiscalYearId: fiscalYear.id },
+      options,
+    );
+    journalEntryId = posted.id;
+  } catch (error) {
+    if (error instanceof LedgerValidationError) {
+      throw withLedgerFields(error, paymentField(entry));
+    }
+    throw error;
+  }
+
+  const payment: StoredInvoicePayment = {
+    id: newId(),
+    paidOn,
+    walletId,
+    walletTransactionId: statementLineId,
+    amount: amount.toString(),
+    fee: fee.toString(),
+    journalEntryId,
+    createdAt: new Date().toISOString(),
+    createdBy: options.actor,
+    cancelledAt: null,
+    cancelReason: null,
+    reversalEntryId: null,
+  };
+  const next = [...payments, payment];
+  const remaining = invoiceBalance(current.total, next.map(paymentAmounts));
+  const row = await tx.invoice.update({
+    where: { id },
+    data: { payments: json(next), status: remaining === 0n ? "paid" : current.status },
+  });
+  await appendAuditLog(tx, {
+    actor: options.actor,
+    action: "invoice.pay",
+    entity: "invoice",
+    entityId: id,
+    after: payment,
+  });
+  return { invoice: toRecord(row), journalEntryId };
 }
 
 /**
@@ -2649,7 +3013,15 @@ export async function cancelInvoicePayment(
       reversalEntryId = reversal.id;
     }
 
-    if (line && line.status === "registered" && line.journalEntryId === payment.journalEntryId) {
+    const cancelledAllocation = line
+      ? await cancelDepositAllocation(tx, payment.journalEntryId, options)
+      : false;
+    if (
+      !cancelledAllocation &&
+      line &&
+      line.status === "registered" &&
+      line.journalEntryId === payment.journalEntryId
+    ) {
       await tx.walletTransaction.update({
         where: { id: line.id },
         data: { status: "pending", journalEntryId: null, settledAt: null },

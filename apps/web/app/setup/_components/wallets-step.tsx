@@ -32,6 +32,13 @@ const INITIAL_ROWS: WalletRow[] = [
     defaultSegmentId: "",
   },
   {
+    key: "cash",
+    include: true,
+    name: "現金",
+    kind: "cash",
+    defaultSegmentId: "",
+  },
+  {
     key: "owner",
     include: true,
     name: "役員立替",

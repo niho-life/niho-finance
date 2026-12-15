@@ -1,14 +1,22 @@
 "use client";
 
-import type { EntryFormAccount, EntryFormOptions } from "@niho-finance/db";
+import type {
+  EntryCandidates,
+  EntryFormAccount,
+  EntryFormOptions,
+  ExpenseWaitDraft,
+} from "@niho-finance/db";
 import {
+  buildDetailedSimpleEntry,
   CORPORATE_SEGMENT_CODE,
+  formatYenInput,
   getTaxCategory,
   isCalendarDate,
   LedgerValidationError,
   parseYenInput,
   splitTaxInclusive,
 } from "@niho-finance/ledger";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useMemo, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -17,17 +25,19 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay } from "@/lib/format";
+import { actionHref } from "@/lib/action-center-view";
 import { Uploader } from "../../documents/_components/uploader";
 import {
-  accountLabel,
+  AccountAutocomplete,
   dateProblem,
   fiscalYearOn,
   FormAlerts,
   TaxCategoryOptions,
 } from "../../entries/_components/form-kit";
 import { submitExpenseClaimAction } from "../actions";
+import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../actions";
 
-/** An inbox document to choose (受信箱から選ぶ). */
+/** An inbox document to choose (要対応の証憑から選ぶ). */
 export interface InboxDocumentView {
   id: string;
   title: string;
@@ -42,6 +52,21 @@ export interface InboxDocumentView {
 export interface ClaimantOption {
   id: string;
   label: string;
+}
+
+export interface ExpenseClaimInitial {
+  spentOn?: string;
+  amount?: string;
+  description?: string;
+  accountId?: string;
+  taxCategoryCode?: string;
+  segmentId?: string;
+  partnerId?: string;
+  partnerNameCandidate?: string;
+  documentId?: string;
+  descriptionTruncated?: boolean;
+  registrationNumberPresent?: boolean;
+  documentName?: string;
 }
 
 interface Draft {
@@ -95,7 +120,13 @@ export function ExpenseClaimForm({
   options,
   accounts,
   inbox,
+  ownerWalletId,
   today,
+  initial,
+  candidates,
+  onEvidenceChange,
+  waitResolution,
+  returnNext,
 }: {
   claimants: readonly ClaimantOption[];
   defaultClaimantId: string;
@@ -103,7 +134,13 @@ export function ExpenseClaimForm({
   /** What 支出 offers (`loadExpenseFormOptions().expenseAccounts`). */
   accounts: readonly EntryFormAccount[];
   inbox: readonly InboxDocumentView[];
+  ownerWalletId: string | null;
   today: string;
+  initial?: ExpenseClaimInitial;
+  candidates?: EntryCandidates;
+  onEvidenceChange?: (evidence: ExpenseEvidenceSelection | null) => void;
+  waitResolution?: ExpenseWaitDraft | undefined;
+  returnNext?: string;
 }) {
   const id = useId();
   const router = useRouter();
@@ -131,15 +168,19 @@ export function ExpenseClaimForm({
       accountId = partner.defaultAccountId;
     }
     const account = lookups.accounts.get(accountId);
-    const tax = [partner?.defaultTaxCategoryCode, account?.defaultTaxCategoryCode].find(
-      fitsPurchase,
-    );
+    const exempt = fiscalYearOn(draft.spentOn, options.fiscalYears)?.consumptionTax === "exempt";
+    const tax = (
+      exempt
+        ? [account?.defaultTaxCategoryCode]
+        : [partner?.defaultTaxCategoryCode, account?.defaultTaxCategoryCode]
+    ).find(fitsPurchase);
     return {
       ...draft,
       accountId,
-      taxCategoryCode: edited.taxCategoryCode
-        ? draft.taxCategoryCode
-        : (tax ?? draft.taxCategoryCode),
+      taxCategoryCode:
+        (exempt && !waitResolution) || !edited.taxCategoryCode
+          ? (tax ?? draft.taxCategoryCode)
+          : draft.taxCategoryCode,
       segmentId: edited.segmentId
         ? draft.segmentId
         : (partner?.defaultSegmentId ?? account?.defaultSegmentId ?? lookups.corporateSegmentId),
@@ -147,28 +188,37 @@ export function ExpenseClaimForm({
   }
 
   const [edited, setEdited] = useState<Edited>({
-    accountId: false,
-    taxCategoryCode: false,
-    segmentId: false,
+    accountId: Boolean(initial?.accountId),
+    taxCategoryCode: Boolean(initial?.taxCategoryCode),
+    segmentId: Boolean(initial?.segmentId),
   });
   const [draft, setDraft] = useState<Draft>(() =>
     withDefaults(
       {
         claimantId: defaultClaimantId,
-        spentOn: today,
-        amount: "",
-        description: "",
-        accountId: "",
-        taxCategoryCode: DEFAULT_TAX,
-        segmentId: "",
-        partnerId: "",
-        documentId: "",
+        spentOn: initial?.spentOn ?? today,
+        amount: initial?.amount ?? "",
+        description: (initial?.description ?? "").slice(0, 60),
+        accountId: initial?.accountId ?? "",
+        taxCategoryCode: initial?.taxCategoryCode ?? DEFAULT_TAX,
+        segmentId: initial?.segmentId ?? "",
+        partnerId: initial?.partnerId ?? "",
+        documentId: initial?.documentId ?? waitResolution?.documentId ?? "",
       },
-      { accountId: false, taxCategoryCode: false, segmentId: false },
+      {
+        accountId: Boolean(initial?.accountId),
+        taxCategoryCode: Boolean(initial?.taxCategoryCode),
+        segmentId: Boolean(initial?.segmentId),
+      },
     ),
   );
   /** A file added here (not in the inbox list yet). */
   const [uploaded, setUploaded] = useState<{ id: string; title: string } | null>(null);
+  const [evidenceHints, setEvidenceHints] = useState({
+    partnerNameCandidate: initial?.partnerNameCandidate,
+    registrationNumberPresent: initial?.registrationNumberPresent,
+    descriptionTruncated: initial?.descriptionTruncated,
+  });
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -178,14 +228,60 @@ export function ExpenseClaimForm({
     setDraft(withDefaults({ ...draft, ...patch }, nextEdited));
   }
 
+  async function selectEvidence(documentId: string) {
+    if (!documentId) {
+      setUploaded(null);
+      change({ documentId: "" });
+      onEvidenceChange?.(null);
+      return;
+    }
+    const result = await loadExpenseEvidenceAction(documentId);
+    if (!result.ok) {
+      setError(result);
+      return;
+    }
+    const evidence = result.data;
+    const partnerId =
+      evidence.partnerId &&
+      options.partners.some((partner) => partner.id === evidence.partnerId && partner.isActive)
+        ? evidence.partnerId
+        : "";
+    const amount = evidence.amount === null ? null : BigInt(evidence.amount);
+    setError(null);
+    setUploaded({ id: evidence.id, title: evidence.title });
+    setEvidenceHints({
+      partnerNameCandidate: partnerId ? undefined : (evidence.partnerName ?? undefined),
+      registrationNumberPresent: evidence.registrationNumberPresent ?? undefined,
+      descriptionTruncated: evidence.description !== null && evidence.description.length > 60,
+    });
+    onEvidenceChange?.(evidence);
+    change({
+      documentId: evidence.id,
+      ...(evidence.txnDate && !waitResolution ? { spentOn: evidence.txnDate } : {}),
+      ...(amount !== null && amount > 0n && !waitResolution
+        ? { amount: formatYenInput(amount) }
+        : {}),
+      partnerId,
+      ...(evidence.description ? { description: evidence.description.slice(0, 60) } : {}),
+    });
+  }
+
   const fieldError = (field: keyof Draft) => error?.fieldErrors[field];
   const year = fiscalYearOn(draft.spentOn, options.fiscalYears);
+  const retainedDetails = (waitResolution?.form.detailLines ?? []).map((line) => ({
+    ...line,
+    amount: BigInt(line.amount),
+    segmentId: line.segmentId || null,
+  }));
+  const total = parseYenInput(draft.amount);
+  const mainAmount =
+    total === null ? null : retainedDetails.reduce((amount, line) => amount - line.amount, total);
   // The split the ledger makes (`splitTaxInclusive`), as 支出 shows it.
   const taxNote = (() => {
-    const amount = parseYenInput(draft.amount);
-    if (amount === null || amount <= 0n || !isCalendarDate(draft.spentOn)) return null;
+    if (year?.consumptionTax === "exempt") return null;
+    if (mainAmount === null || mainAmount <= 0n || !isCalendarDate(draft.spentOn)) return null;
     try {
-      const split = splitTaxInclusive(amount, draft.taxCategoryCode, draft.spentOn, {
+      const split = splitTaxInclusive(mainAmount, draft.taxCategoryCode, draft.spentOn, {
         accountingMethod: year?.accountingMethod ?? "tax_inclusive",
         taxRules: options.taxRules,
       });
@@ -193,7 +289,10 @@ export function ExpenseClaimForm({
         split.taxLineAmount > 0n
           ? `（税抜経理: 仮払消費税 ${formatYenDisplay(split.taxLineAmount)} 円の行を足します）`
           : "";
-      return { warn: false, text: `うち消費税 ${formatYenDisplay(split.taxAmount)} 円${separate}` };
+      return {
+        warn: false,
+        text: `${retainedDetails.length ? "主明細の消費税" : "うち消費税"} ${formatYenDisplay(split.taxAmount)} 円${separate}`,
+      };
     } catch (problem) {
       const message =
         problem instanceof LedgerValidationError ? problem.errors[0]?.message : undefined;
@@ -201,17 +300,70 @@ export function ExpenseClaimForm({
     }
   })();
 
+  const preview = (() => {
+    const payable = options.accounts.find((account) => account.code === "2100");
+    if (!mainAmount || !draft.accountId || !year || !payable || !isCalendarDate(draft.spentOn))
+      return null;
+    try {
+      return buildDetailedSimpleEntry(
+        {
+          type: "expense",
+          entryDate: draft.spentOn,
+          description: draft.description,
+          amount: mainAmount,
+          accountId: draft.accountId,
+          taxCategoryCode: draft.taxCategoryCode,
+          segmentId: draft.segmentId || null,
+          partnerId: draft.partnerId || null,
+          memoTagIds: waitResolution?.form.memoTagIds ?? [],
+          detailLines: retainedDetails,
+          counterpart: { kind: "account", accountId: payable.id },
+        },
+        {
+          accountingMethod: year.accountingMethod,
+          accounts: new Map(options.accounts.map((account) => [account.id, account])),
+          wallets: new Map(
+            options.wallets
+              .filter((wallet) => wallet.accountId !== payable.id)
+              .map((wallet) => [wallet.id, wallet]),
+          ),
+          corporateSegmentId: lookups.corporateSegmentId || null,
+          taxRules: options.taxRules,
+        },
+      ).lines;
+    } catch {
+      return null;
+    }
+  })();
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     startTransition(async () => {
-      const result = await submitExpenseClaimAction({ ...draft });
+      const wait = waitResolution
+        ? { id: waitResolution.id, updatedAt: waitResolution.updatedAt }
+        : undefined;
+      const result = await submitExpenseClaimAction({ ...draft }, wait);
       if (!result.ok) {
         setError(result);
         return;
       }
       setError(null);
-      toast(`立替精算を提出しました（仕訳 ${entryNo(result.data.entryNo)}）`);
-      router.push("/expenses");
+      const number = entryNo(result.data.entryNo);
+      if (waitResolution) {
+        toast(`立替精算を提出し、会社明細待ちを終了しました（仕訳 ${number}）`, {
+          link: { href: `/entries/${result.data.entryId}`, label: "仕訳を開く" },
+        });
+        router.replace(
+          actionHref({
+            category: "waiting",
+            item: `wait:${waitResolution.id}`,
+            ...(returnNext ? { next: returnNext } : {}),
+          }),
+        );
+      } else {
+        toast(`立替精算を提出しました（仕訳 ${number}）`);
+        router.push("/expenses?queue=claims");
+      }
     });
   }
 
@@ -220,7 +372,9 @@ export function ExpenseClaimForm({
   const chosenDocument =
     uploaded && uploaded.id === draft.documentId
       ? uploaded.title
-      : inbox.find((document) => document.id === draft.documentId)?.title;
+      : (inbox.find((document) => document.id === draft.documentId)?.title ??
+        initial?.documentName ??
+        waitResolution?.documentName);
 
   return (
     <form onSubmit={submit} noValidate className="flex max-w-3xl flex-col gap-4">
@@ -256,12 +410,17 @@ export function ExpenseClaimForm({
             id={`${id}-spent-on`}
             type="date"
             required
+            readOnly={Boolean(waitResolution)}
             value={draft.spentOn}
             onChange={(event) => change({ spentOn: event.currentTarget.value })}
           />
         </FormField>
         <FormField
-          label="金額（税込・円）"
+          label={
+            waitResolution?.form.detailLines.length
+              ? "内訳を含む合計（税込・円）"
+              : "金額（税込・円）"
+          }
           htmlFor={`${id}-amount`}
           required
           error={fieldError("amount")}
@@ -278,7 +437,13 @@ export function ExpenseClaimForm({
           htmlFor={`${id}-description`}
           required
           error={fieldError("description")}
-          help="例: 客先までのタクシー代"
+          help={
+            evidenceHints.descriptionTruncated
+              ? waitResolution
+                ? "待機中の摘要の先頭 60 字を引き継ぎました。提出する内容を確認してください"
+                : "証憑のメモが 60 字を超えるため、先頭 60 字を候補にしています"
+              : "例: 客先までのタクシー代"
+          }
         >
           <Input
             id={`${id}-description`}
@@ -288,61 +453,14 @@ export function ExpenseClaimForm({
           />
         </FormField>
         <FormField label="科目" htmlFor={`${id}-account`} required error={fieldError("accountId")}>
-          <Select
+          <AccountAutocomplete
             id={`${id}-account`}
+            accounts={accounts}
             value={draft.accountId}
-            onChange={(event) => change({ accountId: event.currentTarget.value }, "accountId")}
-          >
-            <option value="">選んでください</option>
-            {accounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {accountLabel(account)}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <FormField
-          label="税区分"
-          htmlFor={`${id}-tax`}
-          required
-          error={fieldError("taxCategoryCode")}
-          help={
-            taxNote?.warn ? <span className="font-bold text-warn">{taxNote.text}</span> : undefined
-          }
-        >
-          <Select
-            id={`${id}-tax`}
-            value={draft.taxCategoryCode}
-            onChange={(event) =>
-              change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
-            }
-          >
-            <TaxCategoryOptions
-              categories={options.taxCategories.filter(
-                (category) => category.direction !== "sales",
-              )}
-              first="purchase"
-            />
-          </Select>
-        </FormField>
-        <FormField
-          label="セグメント"
-          htmlFor={`${id}-segment`}
-          error={fieldError("segmentId")}
-          help="費用の科目では必須です"
-        >
-          <Select
-            id={`${id}-segment`}
-            value={draft.segmentId}
-            onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
-          >
-            <option value="">なし</option>
-            {options.segments.map((segment) => (
-              <option key={segment.id} value={segment.id}>
-                {segment.isActive ? segment.name : `${segment.name}（無効）`}
-              </option>
-            ))}
-          </Select>
+            recent={candidates?.recentAccounts.expense ?? []}
+            error={fieldError("accountId")}
+            onChange={(accountId) => change({ accountId }, "accountId")}
+          />
         </FormField>
         <FormField label="取引先" htmlFor={`${id}-partner`} error={fieldError("partnerId")}>
           <Select
@@ -360,6 +478,113 @@ export function ExpenseClaimForm({
         </FormField>
       </div>
 
+      {waitResolution &&
+      (waitResolution.form.detailLines.length > 0 || waitResolution.form.memoTagIds.length > 0) ? (
+        <details className="rounded-card border border-border px-3 py-2 text-[13px]">
+          <summary className="cursor-pointer font-bold">引き継ぐ内訳・メモタグ</summary>
+          <ul className="mt-2 space-y-1">
+            {retainedDetails.map((line, index) => {
+              const account = options.accounts.find((item) => item.id === line.accountId)?.name;
+              const tax = options.taxCategories.find(
+                (item) => item.code === line.taxCategoryCode,
+              )?.name;
+              const segment = options.segments.find((item) => item.id === line.segmentId)?.name;
+              return (
+                <li key={index} className="break-words">
+                  {[account ?? "既存の科目", `${formatYenDisplay(line.amount)} 円`, tax, segment]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-muted">
+            主明細の金額は、合計から上の内訳を差し引いた金額です。各行のメモタグも引き継ぎます。
+          </p>
+        </details>
+      ) : null}
+      {evidenceHints.partnerNameCandidate && !draft.partnerId ? (
+        <p className="-mt-2 text-[12px] text-muted">
+          取引先候補: {evidenceHints.partnerNameCandidate}
+        </p>
+      ) : null}
+
+      <details className="rounded-card border border-border px-3 py-2">
+        <summary className="cursor-pointer text-sm font-bold">
+          詳細（税区分・仕訳プレビュー）
+        </summary>
+        <div className="mt-3 grid gap-4 md:grid-cols-2">
+          {year?.consumptionTax === "exempt" ? null : (
+            <FormField
+              label="税区分"
+              htmlFor={`${id}-tax`}
+              required
+              error={fieldError("taxCategoryCode")}
+              help={
+                taxNote?.warn ? (
+                  <span className="font-bold text-warn">{taxNote.text}</span>
+                ) : evidenceHints.registrationNumberPresent === true ? (
+                  "証憑から登録番号を読み取りました。税区分を確認してください"
+                ) : evidenceHints.registrationNumberPresent === false ? (
+                  "登録番号を確認できませんでした。原本も確認してください"
+                ) : undefined
+              }
+            >
+              <Select
+                id={`${id}-tax`}
+                value={draft.taxCategoryCode}
+                onChange={(event) =>
+                  change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
+                }
+              >
+                <TaxCategoryOptions
+                  categories={options.taxCategories.filter(
+                    (category) => category.direction !== "sales",
+                  )}
+                  first="purchase"
+                />
+              </Select>
+            </FormField>
+          )}
+          <FormField
+            label="セグメント"
+            htmlFor={`${id}-segment`}
+            error={fieldError("segmentId")}
+            help="費用の科目では必須です"
+          >
+            <Select
+              id={`${id}-segment`}
+              value={draft.segmentId}
+              onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
+            >
+              <option value="">なし</option>
+              {options.segments.map((segment) => (
+                <option key={segment.id} value={segment.id}>
+                  {segment.isActive ? segment.name : `${segment.name}（無効）`}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        </div>
+        {preview ? (
+          <ul
+            className="mt-3 divide-y divide-border rounded-lg bg-surface-2 px-3 text-sm"
+            aria-label="仕訳プレビュー"
+          >
+            {preview.map((line, index) => {
+              const account = options.accounts.find((candidate) => candidate.id === line.accountId);
+              return (
+                <li key={index} className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2 py-1.5">
+                  <span className="text-muted">{line.side === "debit" ? "借方" : "貸方"}</span>
+                  <span>{account?.name}</span>
+                  <span className="num">{formatYenDisplay(line.amount)} 円</span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </details>
+
       <section aria-labelledby={`${id}-documents`} className="flex flex-col gap-2">
         <h2 id={`${id}-documents`} className="text-[12px] font-bold text-muted">
           証憑
@@ -369,9 +594,11 @@ export function ExpenseClaimForm({
             <span className="min-w-0 flex-1 break-words">
               「{chosenDocument}」を計上の仕訳に紐づけます
             </span>
-            <Button size="sm" variant="ghost" onClick={() => change({ documentId: "" })}>
-              外す
-            </Button>
+            {waitResolution?.documentId ? null : (
+              <Button size="sm" variant="ghost" onClick={() => void selectEvidence("")}>
+                外す
+              </Button>
+            )}
           </p>
         ) : null}
         {fieldError("documentId") ? (
@@ -379,23 +606,24 @@ export function ExpenseClaimForm({
             {fieldError("documentId")}
           </p>
         ) : null}
-        <Uploader
-          compact
-          onSaved={(outcome) => {
-            const documentId = outcome.saved[0] ?? outcome.duplicates[0];
-            if (!documentId) return;
-            setUploaded({ id: documentId, title: "追加したファイル" });
-            change({ documentId });
-          }}
-        />
-        {inbox.length > 0 ? (
-          <FormField label="受信箱から選ぶ" htmlFor={`${id}-inbox`}>
+        {!waitResolution?.documentId ? (
+          <Uploader
+            compact
+            onSaved={(outcome) => {
+              const documentId = outcome.saved[0] ?? outcome.duplicates[0];
+              if (!documentId) return;
+              void selectEvidence(documentId);
+            }}
+          />
+        ) : null}
+        {!waitResolution?.documentId && inbox.length > 0 ? (
+          <FormField label="要対応の証憑から選ぶ" htmlFor={`${id}-inbox`}>
             <Select
               id={`${id}-inbox`}
               value={
                 inbox.some((document) => document.id === draft.documentId) ? draft.documentId : ""
               }
-              onChange={(event) => change({ documentId: event.currentTarget.value })}
+              onChange={(event) => void selectEvidence(event.currentTarget.value)}
             >
               <option value="">選ばない</option>
               {inbox.map((document) => (
@@ -415,10 +643,30 @@ export function ExpenseClaimForm({
         ) : null}
       </section>
 
-      <p className="text-[12px] text-muted">役員の立替は 明細 › 役員立替 で登録します。</p>
+      {waitResolution ? null : (
+        <p className="text-[12px] text-muted">
+          役員が自分のお金で支払った経費は{" "}
+          {ownerWalletId ? (
+            <Link
+              href={`/entries/new?type=expense&counterpart=wallet:${ownerWalletId}`}
+              className="font-bold text-text underline underline-offset-4"
+            >
+              役員立替を支払元にして取引を登録
+            </Link>
+          ) : (
+            <Link
+              href="/settings/wallets#default-wallets"
+              className="font-bold text-text underline underline-offset-4"
+            >
+              現金と役員立替を作る
+            </Link>
+          )}
+          。
+        </p>
+      )}
       <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
         <Button type="submit" variant="primary" disabled={pending}>
-          {pending ? "提出中…" : "提出"}
+          {pending ? "提出中…" : waitResolution ? "社員立替として記録する" : "提出"}
         </Button>
       </div>
     </form>

@@ -1,143 +1,153 @@
-import { loadInvoicesForDeposit, todayInJapan } from "@niho-finance/db";
-import { invoiceNumberLabel } from "@niho-finance/ledger";
+import {
+  getDepositAllocationResult,
+  listStatementDeposits,
+  loadDepositReview,
+  todayInJapan,
+} from "@niho-finance/db";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
-import { ApplyDepositButton } from "../_components/apply-deposit";
+import { DepositForm } from "../_components/deposit-form";
+import { salesListHref } from "@/lib/sales-query";
+import { CancelDepositButton } from "../_components/deposit-result";
 
-export const metadata: Metadata = { title: "明細を請求に充てる" };
+export const metadata: Metadata = { title: "入金明細の照合" };
+const yen = (amount: bigint) => `${formatYenDisplay(amount)} 円`;
 
-const COLUMNS = {
-  columns: "128px minmax(0,1fr) minmax(0,1.2fr) 96px 112px 96px 148px",
-  mobileColumns: "minmax(0,1fr) auto",
-};
+function queryId(value: string | string[] | undefined) {
+  return typeof value === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(value) ? value : undefined;
+}
 
-/**
- * 明細から「この請求に充てる」 (18 §9.4): one deposit of the statements (S5's row menu) and the
- * issued invoices it can pay, the closest balance first. Choosing one registers the payment with
- * the line (普通預金 / 売掛金, a shortfall as 支払手数料) and the line is settled.
- */
 export default async function ApplyDepositPage({ searchParams }: PageProps<"/invoices/apply">) {
-  const { statement } = await searchParams;
-  const lineId = typeof statement === "string" && statement.length <= 64 ? statement : null;
-  if (!lineId) notFound();
-  const result = await loadInvoicesForDeposit(await db(), lineId, { today: todayInJapan() });
-  if (!result) notFound();
-  const { line, problem, invoices } = result;
-  const clientLine = {
-    id: line.id,
-    walletId: line.walletId,
-    txnDate: line.txnDate,
-    amount: line.amount.toString(),
-  };
+  const params = await searchParams;
+  const statement = queryId(params.statement);
+  if (!statement) notFound();
+  const group = queryId(params.result);
+  const target = queryId(params.target);
+  const fromSales = params.from === "sales";
+  const viaReceivables = fromSales || params.from === "receivables";
+  const backSearch = new URLSearchParams({ tab: "statements" });
+  if (target) backSearch.set("target", target);
+  const statementFilters =
+    typeof params.list === "string" && params.list.length <= 1000
+      ? new URLSearchParams(params.list)
+      : new URLSearchParams();
+  const kept = new URLSearchParams();
+  for (const key of ["wallet", "status", "q", "by", "page"]) {
+    const value = statementFilters.get(key);
+    if (value) kept.set(key, value);
+  }
+  if (params.view === "partial") backSearch.set("view", "partial");
+  const back = fromSales
+    ? salesListHref(params.list)
+    : viaReceivables
+      ? `/receivables?${backSearch}`
+      : kept.size
+        ? `/statements?${kept}`
+        : "/statements";
+  const query = new URLSearchParams({ statement });
+  if (viaReceivables) query.set("from", fromSales ? "sales" : "receivables");
+  if (target) query.set("target", target);
+  if (fromSales && typeof params.list === "string" && params.list.length <= 1000) {
+    query.set("list", params.list);
+  } else if (kept.size) query.set("list", kept.toString());
+  if (params.view === "partial") query.set("view", "partial");
+  const prisma = await db();
+  const [review, result] = await Promise.all([
+    loadDepositReview(prisma, statement, todayInJapan()),
+    getDepositAllocationResult(prisma, statement, group),
+  ]);
+  if (!review) notFound();
+  const next =
+    result && group
+      ? (await listStatementDeposits(prisma, {})).find((item) => item.id !== statement)
+      : null;
+  const { deposit, problem, choices } = review;
 
   return (
     <>
-      <PageHeader title="明細を請求に充てる" back={{ href: "/statements", label: "明細" }} />
+      <PageHeader
+        title="入金明細の照合"
+        back={{ href: back, label: viaReceivables ? "入金明細" : "明細" }}
+      />
       <section
-        aria-label="充てる明細"
-        className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-border pb-4"
+        aria-label="入金明細"
+        className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-4 py-3"
       >
         <div className="min-w-0">
-          <p className="num text-[13px] text-muted">
-            {formatDate(line.txnDate)} · {line.walletName}
+          <p className="font-bold break-words">{deposit.description}</p>
+          <p className="text-[13px] break-words text-muted">
+            {formatDate(deposit.date)} · {deposit.walletName} · 入金額 {yen(deposit.amount)}
           </p>
-          <p className="font-bold break-words">{line.description}</p>
-          {line.counterparty ? (
-            <p className="text-[13px] break-words text-muted">{line.counterparty}</p>
-          ) : null}
         </div>
-        <p className="num text-[24px] font-extrabold">
-          {formatYenDisplay(line.amount)}
-          <span className="ml-1 text-[14px] font-semibold text-muted">円</span>
+        <p className="text-right">
+          <span className="mr-2 text-[13px] text-muted">未照合残額</span>
+          <strong className="num">{yen(deposit.remaining)}</strong>
         </p>
       </section>
-
+      {result ? (
+        <section
+          aria-label="照合結果"
+          className="mb-4 rounded-xl border border-border bg-surface-2 p-3"
+        >
+          <h2 className="font-bold">{group ? "照合結果" : "入金照合の履歴"}</h2>
+          <p className="mt-1 text-[13px]">
+            振込手数料 {yen(result.rows.reduce((total, row) => total + row.fee, 0n))} ·
+            明細の未照合残額 {yen(result.deposit.remaining)}
+          </p>
+          <ul className="mt-2 divide-y divide-border">
+            {result.rows.map((row) => (
+              <li key={row.journalEntryId} className="flex flex-wrap items-center gap-2 py-2">
+                <span className="min-w-0 flex-1 break-words">
+                  {row.journal.description} · {yen(row.amount + row.fee)}
+                  <span className="ml-2 text-[13px] text-muted">
+                    {row.paid ? "入金済み" : "一部入金"}
+                  </span>
+                </span>
+                <ButtonLink href={`/entries/${row.journal.id}`} size="sm">
+                  仕訳を見る
+                </ButtonLink>
+                <CancelDepositButton statement={statement} journalEntryId={row.journalEntryId} />
+              </li>
+            ))}
+          </ul>
+          {next ? (
+            <ButtonLink
+              size="sm"
+              variant="primary"
+              href={`/invoices/apply?${new URLSearchParams({ ...Object.fromEntries(query), statement: next.id })}`}
+            >
+              次の明細を照合
+            </ButtonLink>
+          ) : null}
+        </section>
+      ) : null}
       {problem ? (
-        <p className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[14px] text-warn">
-          {problem}
-          <Link href="/statements" className="ml-2 font-bold underline underline-offset-4">
-            明細へ戻る
-          </Link>
-        </p>
-      ) : invoices.length === 0 ? (
+        <p className="rounded-lg bg-surface-2 px-4 py-3 text-[14px] text-muted">{problem}</p>
+      ) : choices.length ? (
+        <DepositForm
+          statementId={statement}
+          remaining={deposit.remaining.toString()}
+          targetId={target}
+          resultUrl={`/invoices/apply?${query}`}
+          choices={choices.map(({ balance, ...choice }) => ({
+            ...choice,
+            balance: balance.toString(),
+          }))}
+        />
+      ) : (
         <EmptyState
-          title="充てられる請求書がありません"
-          description="発行日が入金日以前で、残高が入金額以上の請求書を出します。請求書を発行してから選びます"
+          title="この入金に配分できる取引がありません"
           action={
-            <ButtonLink href="/invoices" size="sm">
-              請求を開く
+            <ButtonLink href={back} size="sm">
+              入金待ちを確認
             </ButtonLink>
           }
         />
-      ) : (
-        <>
-          <p className="mb-2 text-[13px] text-muted">
-            残高が入金額に近い順です。差額は振込手数料（支払手数料）か、一部入金として残せます
-          </p>
-          <Table label="充てられる請求書" minWidth={860}>
-            <TableHead {...COLUMNS}>
-              <Th>番号</Th>
-              <Th>取引先</Th>
-              <Th>件名</Th>
-              <Th>支払期限</Th>
-              <Th align="right">残高（円）</Th>
-              <Th align="right">差額（円）</Th>
-              <Th />
-            </TableHead>
-            {invoices.map((invoice) => (
-              <TableRow key={invoice.id} {...COLUMNS}>
-                <Td sm="hide">
-                  <Link
-                    href={`/invoices/${invoice.id}`}
-                    className="num font-bold underline underline-offset-4"
-                  >
-                    {invoiceNumberLabel(invoice.number)}
-                  </Link>
-                </Td>
-                <Td sm="full">
-                  <span className="num mr-2 text-[12px] text-muted md:hidden">
-                    {invoiceNumberLabel(invoice.number)}
-                  </span>
-                  <span className="font-semibold break-words">{invoice.partnerName}</span>
-                </Td>
-                <Td sm="hide" className="truncate text-[13px]">
-                  {invoice.title ?? "—"}
-                </Td>
-                <Td sm="hide" className="num text-[13px]">
-                  {formatDate(invoice.dueDate)}
-                  {invoice.overdue ? (
-                    <span className="block text-[11px] font-bold text-warn">期限超過</span>
-                  ) : null}
-                </Td>
-                <Td align="right" label="残高">
-                  {formatYenDisplay(invoice.balance)}
-                </Td>
-                <Td sm="hide" align="right" className="text-muted">
-                  {invoice.difference === 0n ? "一致" : formatYenDisplay(invoice.difference)}
-                </Td>
-                <span role="cell" className="flex justify-end" data-sm="full">
-                  <ApplyDepositButton
-                    line={clientLine}
-                    invoice={{
-                      id: invoice.id,
-                      number: invoice.number,
-                      partnerName: invoice.partnerName,
-                      balance: invoice.balance.toString(),
-                      difference: invoice.difference.toString(),
-                    }}
-                  />
-                </span>
-              </TableRow>
-            ))}
-          </Table>
-        </>
       )}
     </>
   );

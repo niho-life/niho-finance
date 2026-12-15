@@ -46,7 +46,7 @@ import {
   type DepreciableAssetsReturn,
   type PropertyTaxAssetType,
 } from "@niho-finance/reports";
-import type { FixedAsset, Prisma } from "@prisma/client";
+import type { FixedAsset, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import {
   corporateSegmentId,

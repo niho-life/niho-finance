@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "../../src/client";
 import { describeDatabaseUrl } from "../../src/env";
 import { seedDatabase } from "../../src/seed";
 import { resolveTestDatabase } from "./database";
@@ -31,7 +31,7 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
   const restoreName = databaseName(database.restoreUrl);
   const { host, port } = describeDatabaseUrl(database.testUrl);
 
-  const admin = new PrismaClient({ datasourceUrl: database.mainUrl });
+  const admin = createPrismaClient({ databaseUrl: database.mainUrl });
   try {
     await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${emptyName}" WITH (FORCE)`);
     await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${restoreName}" WITH (FORCE)`);
@@ -50,7 +50,7 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
     await admin.$disconnect();
   }
 
-  const prisma = new PrismaClient({ datasourceUrl: database.testUrl });
+  const prisma = createPrismaClient({ databaseUrl: database.testUrl });
   try {
     await seedDatabase(prisma);
   } finally {
@@ -61,7 +61,7 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
   );
 
   return async () => {
-    const teardown = new PrismaClient({ datasourceUrl: database.mainUrl });
+    const teardown = createPrismaClient({ databaseUrl: database.mainUrl });
     try {
       await teardown.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${emptyName}" WITH (FORCE)`);
       await teardown.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${restoreName}" WITH (FORCE)`);

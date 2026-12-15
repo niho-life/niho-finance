@@ -43,7 +43,7 @@ export function FilterBar({
         <ul className="flex w-max gap-1.5 md:w-auto md:flex-wrap">
           <li>
             <Link
-              href={statementsHref({ ...filters, wallet: null, page: 1 })}
+              href={statementsHref({ ...filters, wallet: null, item: null, page: 1 })}
               aria-current={filters.wallet === null ? "page" : undefined}
               className={chip(filters.wallet === null)}
             >
@@ -53,7 +53,7 @@ export function FilterBar({
           {page.wallets.map((wallet) => (
             <li key={wallet.id}>
               <Link
-                href={statementsHref({ ...filters, wallet: wallet.id, page: 1 })}
+                href={statementsHref({ ...filters, wallet: wallet.id, item: null, page: 1 })}
                 aria-current={filters.wallet === wallet.id ? "page" : undefined}
                 className={chip(filters.wallet === wallet.id)}
               >
@@ -72,7 +72,7 @@ export function FilterBar({
               return (
                 <li key={tab.value}>
                   <Link
-                    href={statementsHref({ ...filters, status: tab.value, page: 1 })}
+                    href={statementsHref({ ...filters, status: tab.value, item: null, page: 1 })}
                     aria-current={active ? "page" : undefined}
                     className={[
                       "-mb-px inline-flex min-h-10 items-center gap-1.5 border-b-2 px-3 text-[14px] font-bold whitespace-nowrap",
@@ -90,7 +90,7 @@ export function FilterBar({
           </ul>
         </nav>
         <Form
-          action="/statements"
+          action={settledTab ? "/statements" : "/actions/statements"}
           role="search"
           aria-label="明細の検索"
           className="mb-2 flex w-full min-w-0 items-center gap-2 md:ml-auto md:w-auto"

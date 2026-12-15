@@ -1,0 +1,78 @@
+import {
+  claimDocumentReading,
+  failQueuedDocumentReading,
+  finishDocumentReading,
+  getPrismaClient,
+  queueDocumentReading,
+  todayInJapan,
+} from "@niho-finance/db";
+import { isReadableMime } from "@niho-finance/reader";
+import { after } from "next/server";
+import { appEnv } from "@/lib/env";
+import { enqueueJob, taskQueueConfig } from "@/lib/jobs/enqueue";
+import { JOB_ACTOR } from "@/lib/jobs/run";
+import { logEvent } from "@/lib/log";
+import { getAutoReader, readerStatus } from "./config";
+import { japanMonthRange } from "./month";
+import { readWithLease } from "./read-document";
+
+export const AUTO_READ_JOB_PATH = "/api/jobs/read-document";
+const QUEUE_ERROR = "読み取りを開始できませんでした。手動で読み取れます";
+const NOT_CONFIGURED = "自動読み取りは設定されていません";
+const RUN_ERROR = "自動読み取りに失敗しました。手動で読み取れます";
+// Haiku's maximum automatic input/output allowance, rounded up to USD 0.005.
+const RESERVATION = 5_000_000n;
+const ONE_CENT = 10_000_000n;
+
+export async function automaticRead(documentId: string): Promise<void> {
+  const db = getPrismaClient();
+  const cents = appEnv().NIHO_FINANCE_AUTO_READ_BUDGET_CENTS;
+  const reader = getAutoReader();
+  if (!reader || !cents) {
+    await failQueuedDocumentReading(db, documentId, NOT_CONFIGURED);
+    return;
+  }
+  const lease = await claimDocumentReading(db, documentId, {
+    ...japanMonthRange(todayInJapan()),
+    limit: BigInt(cents) * ONE_CENT,
+    reservation: RESERVATION,
+  });
+  if (!lease) return;
+  let reason: string | null = null;
+  try {
+    await readWithLease(documentId, JOB_ACTOR, reader, lease);
+  } catch {
+    reason = RUN_ERROR;
+    logEvent("ERROR", "document.auto_read_failed", { documentId });
+  } finally {
+    await finishDocumentReading(db, documentId, lease, reason);
+  }
+}
+
+/** Record the intent before returning the saved file. Only provider work runs after the response. */
+export async function scheduleAutomaticReading(documentId: string, mime: string) {
+  if (!isReadableMime(mime)) return;
+  const env = appEnv();
+  if (!env.NIHO_FINANCE_AUTO_READ_BUDGET_CENTS || !readerStatus().enabled) return;
+  const db = getPrismaClient();
+  try {
+    if (!(await queueDocumentReading(db, documentId))) return;
+    after(async () => {
+      try {
+        const queue = taskQueueConfig(env);
+        if (queue) {
+          await enqueueJob(queue, { path: AUTO_READ_JOB_PATH, body: { documentId } });
+        } else if (env.NIHO_FINANCE_ENV === "local") {
+          await automaticRead(documentId);
+        } else {
+          await failQueuedDocumentReading(db, documentId, QUEUE_ERROR);
+        }
+      } catch {
+        await failQueuedDocumentReading(db, documentId, QUEUE_ERROR);
+        logEvent("ERROR", "document.auto_read_dispatch_failed", { documentId });
+      }
+    });
+  } catch {
+    logEvent("ERROR", "document.auto_read_queue_failed", { documentId });
+  }
+}

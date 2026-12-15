@@ -1,4 +1,4 @@
-import { Prisma, type PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   checkFirstMonthStep,
@@ -74,10 +74,10 @@ describe.skipIf(!hasTestDatabase)("first-month guide on the seeded book (10 §3.
     return open.key;
   }
 
-  it("reads the six steps with the facts of the book", async () => {
+  it("reads the ten steps with the facts of the book", async () => {
     const loaded = await guide();
-    expect(loaded.steps).toHaveLength(6);
-    expect(loaded.total).toBe(6);
+    expect(loaded.steps).toHaveLength(10);
+    expect(loaded.total).toBe(10);
     expect(loaded.shownAgain).toBe(false);
 
     const facts = await loadFirstMonthFacts(prisma);
@@ -89,6 +89,25 @@ describe.skipIf(!hasTestDatabase)("first-month guide on the seeded book (10 §3.
     const founding = await prisma.calendarItem.findMany({
       where: { ruleKey: { startsWith: "founding." }, fiscalYear: { no: 1 } },
     });
+    const activeWallets = await prisma.wallet.findMany({
+      where: { isActive: true },
+      select: { kind: true },
+    });
+    const activeDocuments = await prisma.document.count({
+      where: { kind: "receipt", status: { not: "voided" } },
+    });
+    const postedExpenseEntries = await prisma.journalEntry.count({
+      where: { status: "posted", lines: { some: { account: { kind: "expense" } } } },
+    });
+    const activeWalletKinds = new Set(activeWallets.map((wallet) => wallet.kind));
+    expect(facts.hasBankOrCardWallet).toBe(
+      activeWalletKinds.has("bank") || activeWalletKinds.has("card"),
+    );
+    expect(facts.hasDefaultWallets).toBe(
+      activeWalletKinds.has("cash") && activeWalletKinds.has("owner"),
+    );
+    expect(facts.hasEvidence).toBe(activeDocuments > 0);
+    expect(facts.hasFirstExpense).toBe(postedExpenseEntries > 0);
     expect(facts.hasImportBatch).toBe(
       (await prisma.importBatch.count({ where: { source: { in: ["csv", "api"] }, error: null } })) >
         0,
@@ -109,6 +128,10 @@ describe.skipIf(!hasTestDatabase)("first-month guide on the seeded book (10 §3.
     );
 
     const expectedDone = [
+      facts.hasBankOrCardWallet,
+      facts.hasDefaultWallets,
+      facts.hasEvidence,
+      facts.hasFirstExpense,
       founding.length > 0 && founding.every((item) => item.completedAt !== null),
       facts.hasImportBatch,
       facts.stripe.connected,

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
-import type { FiscalYear, PrismaClient } from "@prisma/client";
+import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
@@ -8,12 +8,15 @@ import {
   createUser,
   describeAuditTargets,
   EXPENSE_SUB_ACCOUNT_NAME,
+  listRecordedExpenses,
   loadExpenseFormOptions,
   loadExpenseOverview,
   loadExpensePaymentCandidates,
   payExpenseClaims,
+  postSimpleEntry,
   registerDocument,
   reopenWalletTransaction,
+  replaceDocument,
   setUserActive,
   SettingsError,
   submitExpenseClaim,
@@ -116,6 +119,145 @@ describe.skipIf(!hasTestDatabase)("expense claims (立替精算)", () => {
     description: "タクシー代",
     documentId: "",
     ...overrides,
+  });
+
+  it("lists recorded expenses with the payment method and current evidence state", async () => {
+    await createFiscalYear(prisma, {
+      no: 242,
+      startDate: "2120-04-01",
+      endDate: "2121-03-31",
+    });
+    const recordedEntry = async (date: string, description: string, walletId: string) =>
+      postSimpleEntry(
+        prisma,
+        {
+          type: "expense",
+          entryDate: date,
+          description,
+          counterpart: `wallet:${walletId}`,
+          accountId: refs.account("5360"),
+          amount: "1,100",
+          taxCategoryCode: "purchase_10",
+          segmentId: refs.segment("platform"),
+          partnerId: "",
+          memoTagIds: [],
+        },
+        options,
+      );
+
+    const cash = await recordedEntry("2120-06-01", "現金支払", cashWalletId);
+    const owner = await recordedEntry(
+      "2120-06-02",
+      "役員立替の支払",
+      (await prisma.wallet.findFirstOrThrow({ where: { kind: "owner" } })).id,
+    );
+    const company = await recordedEntry("2120-06-03", "カード支払", cardWalletId);
+    const pending = await submitExpenseClaim(
+      prisma,
+      claimInput({ spentOn: "2120-06-04", amount: "2,200", description: "未精算" }),
+      options,
+    );
+    const pendingView = await listRecordedExpenses(prisma, {
+      from: "2120-04-01",
+      to: "2121-03-31",
+    });
+    expect(pendingView.rows.some((row) => row.id === pending.claim.id)).toBe(false);
+
+    const settled = await submitExpenseClaim(
+      prisma,
+      claimInput({ spentOn: "2120-06-05", amount: "3,300", description: "社員立替" }),
+      options,
+    );
+    await payExpenseClaims(
+      prisma,
+      {
+        claimantId: claimant.id,
+        claimIds: [settled.claim.id],
+        paidOn: "2120-06-10",
+        walletId: bankWalletId,
+      },
+      options,
+    );
+
+    const { document: originalDocument } = await registerDocument(
+      prisma,
+      {
+        storageKey: `documents/2120/06/${newId()}.pdf`,
+        sha256: randomBytes(32).toString("hex"),
+        mime: "application/pdf",
+        byteSize: 2_048,
+        originalName: "receipt-v1.pdf",
+        source: "upload",
+      },
+      options,
+    );
+    const replacedEvidenceClaim = await submitExpenseClaim(
+      prisma,
+      claimInput({
+        spentOn: "2120-06-06",
+        amount: "4,400",
+        description: "差し替え後の証憑",
+        documentId: originalDocument.id,
+      }),
+      options,
+    );
+    await payExpenseClaims(
+      prisma,
+      {
+        claimantId: claimant.id,
+        claimIds: [replacedEvidenceClaim.claim.id],
+        paidOn: "2120-06-10",
+        walletId: bankWalletId,
+      },
+      options,
+    );
+    await replaceDocument(
+      prisma,
+      {
+        id: originalDocument.id,
+        reason: "読みやすい証憑に差し替え",
+        replacement: {
+          storageKey: `documents/2120/06/${newId()}.pdf`,
+          sha256: randomBytes(32).toString("hex"),
+          mime: "application/pdf",
+          byteSize: 2_304,
+          originalName: "receipt-v2.pdf",
+          source: "upload",
+        },
+      },
+      options,
+    );
+
+    const result = await listRecordedExpenses(prisma, {
+      from: "2120-04-01",
+      to: "2121-03-31",
+    });
+    const byId = new Map(result.rows.map((row) => [row.id, row]));
+    expect(byId.get(cash.id)).toMatchObject({ paymentMethod: "cash", hasDocument: false });
+    expect(byId.get(owner.id)).toMatchObject({ paymentMethod: "owner", hasDocument: false });
+    expect(byId.get(company.id)).toMatchObject({
+      paymentMethod: "company",
+      walletName: "架空カード",
+      hasDocument: false,
+    });
+    expect(byId.get(settled.claim.id)).toMatchObject({
+      paymentMethod: "employee",
+      hasDocument: false,
+      description: "社員立替",
+    });
+    expect(byId.get(replacedEvidenceClaim.claim.id)).toMatchObject({
+      paymentMethod: "employee",
+      hasDocument: true,
+      description: "差し替え後の証憑",
+    });
+    expect(result.rows.some((row) => row.id === pending.claim.id)).toBe(false);
+    const missingEvidence = await listRecordedExpenses(prisma, {
+      from: "2120-04-01",
+      to: "2121-03-31",
+      withoutDocument: true,
+      paymentMethod: "employee",
+    });
+    expect(missingEvidence.rows.map((row) => row.id)).toContain(settled.claim.id);
   });
 
   async function expenseSubAccountId(): Promise<string> {
@@ -857,6 +999,12 @@ describe.skipIf(!hasTestDatabase)("expense claims (立替精算)", () => {
       hasDocument: true,
       entry: { id: submitted.entry.id, no: submitted.entry.no, status: "posted" },
     });
+    await voidDocument(prisma, { id: document.id, reason: "判読できない証憑" }, options);
+    const overviewAfterVoid = await loadExpenseOverview(prisma);
+    const rowAfterVoid = overviewAfterVoid.unpaid.groups
+      .flatMap((group) => group.claims)
+      .find((claim) => claim.id === submitted.claim.id);
+    expect(rowAfterVoid?.hasDocument).toBe(false);
 
     // A voided document cannot be chosen.
     const voidedDocument = await registerDocument(

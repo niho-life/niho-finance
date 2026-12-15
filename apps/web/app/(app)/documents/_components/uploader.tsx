@@ -12,7 +12,7 @@ import {
   type UploadResult,
   type UploadState,
 } from "@/lib/documents/upload-client";
-import { linkDocumentAction } from "../actions";
+import { attachEmailDocumentAction, linkDocumentAction } from "../actions";
 
 /** Images (HEIC too), PDF and CSV (13 §3.1). */
 export const DOCUMENT_ACCEPT = "image/*,.heic,.heif,application/pdf,.pdf,text/csv,.csv";
@@ -92,12 +92,14 @@ function ProgressText({ progress }: { progress: Progress }) {
  */
 export function Uploader({
   link,
+  emailOriginalId,
   compact = false,
   onSaved,
   actions,
 }: {
   link?: { kind: DocumentLinkKind; id: string };
   compact?: boolean;
+  emailOriginalId?: string;
   onSaved?: (outcome: UploadOutcome) => void;
   actions?: ReactNode;
 }) {
@@ -129,6 +131,7 @@ export function Uploader({
     const results = await uploadDocuments(files, {
       source,
       link: link ?? null,
+      emailOriginalId: emailOriginalId ?? null,
       onState: (index, state) => update(index, { phase: state }),
       onResult: (index, result) => update(index, toProgress(result)),
     });
@@ -136,8 +139,10 @@ export function Uploader({
     for (const [index, result] of results.entries()) {
       let progress = toProgress(result);
       // The file is already stored: link that document instead (the same as `complete` does).
-      if (result.outcome === "duplicate" && link) {
-        const linked = await linkDocumentAction({ ...link, documentId: result.documentId });
+      if (result.outcome === "duplicate" && (link || emailOriginalId)) {
+        const linked = emailOriginalId
+          ? await attachEmailDocumentAction(emailOriginalId, result.documentId)
+          : await linkDocumentAction({ ...link!, documentId: result.documentId });
         progress = linked.ok
           ? { phase: "duplicate", documentId: result.documentId, linked: true }
           : { phase: "error", message: linked.error };
@@ -285,7 +290,7 @@ export function Uploader({
       <div className="min-w-0">
         <div className="flex flex-wrap gap-2">
           {camera("sm", "md:hidden")}
-          {picker("証憑を追加", "sm")}
+          {picker(emailOriginalId ? "原本を追加する" : "証憑を追加", "sm")}
           {actions}
         </div>
         {progress}

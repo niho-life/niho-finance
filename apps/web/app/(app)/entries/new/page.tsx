@@ -1,5 +1,7 @@
 import {
   getDocumentDetail,
+  getExpenseWaitDraft,
+  loadExpenseFormOptions,
   listRecurringEntryTemplates,
   loadEntryCandidates,
   loadEntryFormOptions,
@@ -15,11 +17,14 @@ import {
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Form from "next/form";
+import { redirect } from "next/navigation";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
+import { currentUser } from "@/lib/authz";
 import { EntryTypeSwitch, isEntryType } from "../_components/entry-type-switch";
+import { ExpenseRecordFlow } from "../_components/expense-record-flow";
 import { SimpleEntryForm, type SimpleEntryInitial } from "../_components/simple-entry-form";
 import { TransferForm, type TransferInitial } from "../_components/transfer-form";
 import { VoucherForm } from "../_components/voucher-form";
@@ -96,7 +101,15 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     date,
     amount,
     partner,
+    partnerName: partnerNameParam,
+    description: descriptionParam,
+    tax: taxParam,
+    registered: registeredParam,
+    counterpart: counterpartParam,
     document: documentParam,
+    payment,
+    wait: waitParam,
+    returnNext: returnNextParam,
     template: templateParam,
   } = await searchParams;
   const prisma = await db();
@@ -107,7 +120,8 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     : null;
   // A template opens the form of its type (収入 / 支出 / 振替); the registration is a manual entry.
   const entryType = template ? template.type : isEntryType(type) ? type : "expense";
-  const options = await loadEntryFormOptions(prisma);
+  const expenseOptions = entryType === "expense" ? await loadExpenseFormOptions(prisma) : null;
+  const options = expenseOptions?.entry ?? (await loadEntryFormOptions(prisma));
   const candidates = await loadEntryCandidates(prisma);
   const today = todayInJapan();
   const entryDate = queryText(date, 10);
@@ -128,24 +142,128 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   if (partnerId && options.partners.some((item) => item.id === partnerId)) {
     initial.partnerId = partnerId;
   }
+  const partnerName = queryText(partnerNameParam, 200);
+  if (partnerName) initial.partnerNameCandidate = partnerName;
+  const description = queryText(descriptionParam, 1_000);
+  if (description) {
+    initial.description = description.slice(0, 200);
+    initial.descriptionTruncated = description.length > 200;
+  }
+  const taxCategoryCode = queryText(taxParam, 64);
+  const suggestedTaxCategory = options.taxCategories.find(
+    (category) =>
+      category.code === taxCategoryCode &&
+      (category.direction === "purchase" || category.direction === "none"),
+  );
+  if (suggestedTaxCategory) initial.taxCategoryCode = suggestedTaxCategory.code;
+  const registered = queryText(registeredParam, 1);
+  if (registered === "1") initial.registrationNumberPresent = true;
+  if (registered === "0") initial.registrationNumberPresent = false;
+  const counterpart = queryText(counterpartParam, 64);
+  if (counterpart?.startsWith("wallet:")) {
+    const walletId = counterpart.slice("wallet:".length);
+    if (options.wallets.some((wallet) => wallet.id === walletId && wallet.isActive)) {
+      initial.counterpart = counterpart;
+    }
+  }
   const documentId = queryText(documentParam, 64);
+  const waitId = queryText(waitParam, 64);
+  const waitDraft =
+    entryType === "expense" && waitId ? await getExpenseWaitDraft(prisma, waitId) : null;
+  if (waitParam !== undefined && !waitDraft) redirect("/actions?category=waiting");
+  const returnNextCandidate = queryText(returnNextParam, 96);
+  const returnNext =
+    returnNextCandidate && /^wait:[a-zA-Z0-9_-]{1,64}$/u.test(returnNextCandidate)
+      ? returnNextCandidate
+      : undefined;
+  if (waitDraft) {
+    initial.entryDate = waitDraft.form.entryDate;
+    initial.amount = formatYenInput(BigInt(waitDraft.form.amount));
+    initial.description = waitDraft.form.description;
+    initial.counterpart = `wallet:${waitDraft.walletId}`;
+    initial.accountId = waitDraft.form.accountId;
+    initial.taxCategoryCode = waitDraft.form.taxCategoryCode;
+    initial.segmentId = waitDraft.form.segmentId;
+    initial.partnerId = waitDraft.form.partnerId;
+    initial.partnerNameCandidate = waitDraft.partnerName ?? undefined;
+    initial.memoTagIds = waitDraft.form.memoTagIds;
+    initial.detailLines = waitDraft.form.detailLines;
+    initial.documentId = waitDraft.documentId ?? undefined;
+    initial.documentName = waitDraft.documentName ?? undefined;
+  }
   const simple = entryType === "income" || entryType === "expense";
-  const source = documentId && simple ? await getDocumentDetail(prisma, documentId) : null;
+  const sourceId = waitDraft?.documentId ?? documentId;
+  const source = sourceId && simple ? await getDocumentDetail(prisma, sourceId) : null;
   const linkDocument =
     source && source.status !== "voided"
       ? { id: source.id, name: source.originalName ?? DOCUMENT_KIND_LABELS[source.kind] }
       : undefined;
+  if (source && linkDocument) {
+    initial.documentId = source.id;
+    initial.documentName = linkDocument.name;
+    if (!initial.entryDate && source.txnDate) initial.entryDate = source.txnDate;
+    if (!initial.amount && source.amount !== null && source.amount > 0n) {
+      initial.amount = formatYenInput(source.amount);
+    }
+    if (
+      !initial.partnerId &&
+      source.partnerId &&
+      options.partners.some((row) => row.id === source.partnerId)
+    ) {
+      initial.partnerId = source.partnerId;
+    }
+    if (!initial.partnerNameCandidate && source.displayPartnerName) {
+      initial.partnerNameCandidate = source.displayPartnerName;
+    }
+    if (!initial.description && source.note) {
+      initial.description = source.note.slice(0, 200);
+      initial.descriptionTruncated = source.note.length > 200;
+    }
+    if (initial.registrationNumberPresent === undefined && source.invoiceRegistrationNumber) {
+      initial.registrationNumberPresent = true;
+    }
+  }
+  const sourceEvidence =
+    source && linkDocument
+      ? {
+          id: source.id,
+          title: linkDocument.name,
+          mime: source.mime,
+          byteSize: source.byteSize,
+          txnDate: source.txnDate,
+          amount: source.amount?.toString() ?? null,
+          partnerId: source.partnerId,
+          partnerName: source.displayPartnerName,
+          description: source.note,
+          registrationNumberPresent: source.invoiceRegistrationNumber ? true : null,
+        }
+      : undefined;
+  const user = expenseOptions ? await currentUser() : null;
+  const defaultClaimantId = expenseOptions
+    ? (expenseOptions.claimants.find((claimant) => claimant.email === user?.email)?.id ??
+      expenseOptions.claimants[0]?.id ??
+      "")
+    : "";
   return (
     <>
-      <PageHeader title="取引の登録" back={{ href: "/entries", label: "取引" }} />
-      <EntryTypeSwitch
-        current={entryType}
-        aside={
-          templates.length > 0 ? (
-            <TemplatePicker templates={templates} current={template?.recurringItemId ?? null} />
-          ) : undefined
+      <PageHeader
+        title={entryType === "expense" ? "経費を記録" : "取引の登録"}
+        back={
+          waitDraft
+            ? { href: "/actions?category=waiting", label: "待機中" }
+            : { href: "/entries", label: "取引" }
         }
       />
+      {waitDraft ? null : (
+        <EntryTypeSwitch
+          current={entryType}
+          aside={
+            templates.length > 0 ? (
+              <TemplatePicker templates={templates} current={template?.recurringItemId ?? null} />
+            ) : undefined
+          }
+        />
+      )}
       {entryType === "voucher" ? (
         <VoucherForm
           key={dateParam ?? "voucher"}
@@ -163,6 +281,21 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           today={today}
           initial={transferInitial}
         />
+      ) : entryType === "expense" && expenseOptions ? (
+        <ExpenseRecordFlow
+          key={waitDraft?.id ?? initial.documentId ?? "new-expense"}
+          options={expenseOptions}
+          candidates={candidates}
+          today={today}
+          initial={initial}
+          sourceEvidence={sourceEvidence}
+          defaultClaimantId={defaultClaimantId}
+          waitDraft={waitDraft}
+          returnNext={returnNext}
+          initialPayment={
+            payment === "company" || payment === "cash" || payment === "owner" ? payment : null
+          }
+        />
       ) : (
         <SimpleEntryForm
           key={[
@@ -172,6 +305,12 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
             initial.entryDate,
             initial.amount,
             initial.partnerId,
+            initial.partnerNameCandidate,
+            initial.description,
+            initial.taxCategoryCode,
+            initial.registrationNumberPresent,
+            initial.descriptionTruncated,
+            initial.counterpart,
           ].join("|")}
           type={entryType}
           options={options}

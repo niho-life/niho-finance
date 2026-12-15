@@ -9,6 +9,7 @@ import {
   type WalletKind,
 } from "@niho-finance/ledger";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { InactiveToggle, useFormSubmit } from "@/components/settings/inline";
 import { FormError, OpenButton } from "@/components/settings/row-parts";
@@ -57,6 +58,7 @@ function WalletSheet({
   segments,
   foundedOn,
   onClose,
+  onCreated,
 }: {
   /** `null`: a new wallet. */
   wallet: WalletRow | null;
@@ -64,6 +66,7 @@ function WalletSheet({
   segments: readonly SelectOption[];
   foundedOn: string | null;
   onClose: () => void;
+  onCreated?: (() => void) | undefined;
 }) {
   const id = useId();
   const toast = useToast();
@@ -78,6 +81,7 @@ function WalletSheet({
     reset: false,
     onSuccess: () => {
       toast(wallet ? "口座を保存しました" : "口座を追加しました");
+      if (!wallet && kind !== "owner") onCreated?.();
       onClose();
     },
   });
@@ -266,15 +270,18 @@ export function WalletsTable({
   accounts,
   segments,
   foundedOn,
+  fromImports = false,
 }: {
   wallets: WalletRow[];
   accounts: AccountOption[];
   segments: SelectOption[];
   foundedOn: string | null;
+  fromImports?: boolean;
 }) {
+  const router = useRouter();
   const [showInactive, setShowInactive] = useState(false);
   /** `"new"`, a wallet id, or `null` when the sheet is closed. */
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(fromImports ? "new" : null);
   const shown = wallets.filter((wallet) => wallet.isActive || showInactive);
   const inactiveCount = wallets.filter((wallet) => !wallet.isActive).length;
   const edited = wallets.find((wallet) => wallet.id === editing) ?? null;
@@ -388,6 +395,7 @@ export function WalletsTable({
           segments={segments}
           foundedOn={foundedOn}
           onClose={() => setEditing(null)}
+          onCreated={fromImports ? () => router.push("/imports") : undefined}
         />
       ) : null}
     </>

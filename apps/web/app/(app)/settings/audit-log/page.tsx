@@ -10,7 +10,7 @@ import { JsonPair } from "@/components/ui/json-pair";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { db } from "@/lib/data";
-import { formatDateTime } from "@/lib/format";
+import { displayActor, formatDateTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "監査ログ" };
 
@@ -124,7 +124,7 @@ export default async function AuditLogPage({ searchParams }: PageProps<"/setting
                         {row.target ?? <span className="text-muted">{row.entity}</span>}
                       </span>
                       <span className="col-span-2 truncate text-[13px] text-muted md:col-span-1">
-                        {row.actor}
+                        {displayActor(row.actor)}
                       </span>
                       <span className="col-span-2 text-[13px] md:col-span-1">
                         {row.reason ?? "—"}

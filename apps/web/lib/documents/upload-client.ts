@@ -33,6 +33,7 @@ export interface UploadOptions {
   kind?: DocumentKind | null;
   /** Replace this document (its items and links move to the new one; it is voided). */
   supersedesId?: string | null;
+  emailOriginalId?: string | null;
   /** Required with `supersedesId`. */
   reason?: string | null;
   /** Link the new document in the same transaction. */
@@ -151,6 +152,7 @@ export async function uploadDocument(file: File, options: UploadOptions): Promis
       source: options.source,
       kind: options.kind ?? null,
       supersedesId: options.supersedesId ?? null,
+      emailOriginalId: options.emailOriginalId ?? null,
       reason: options.reason ?? null,
       link: options.link ?? null,
     };

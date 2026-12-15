@@ -42,7 +42,7 @@ import {
   type WalletKind,
   type WalletTransactionStatus,
 } from "@niho-finance/ledger";
-import { Prisma, type FiscalYear, type WalletTransaction } from "@prisma/client";
+import { Prisma, type FiscalYear, type WalletTransaction } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import {
@@ -108,6 +108,7 @@ export type StatementErrorCode =
   | "WALLET_INACTIVE"
   | "ZERO_AMOUNT"
   | "CANDIDATE_MISMATCH"
+  | "EXPENSE_WAIT"
   /** The line paid an invoice (請求, #16): it is reopened by cancelling that payment there. */
   | "INVOICE_PAYMENT"
   /** The line paid 立替精算 (#21): it is reopened by cancelling that payment there. */
@@ -131,6 +132,11 @@ const NOT_FOUND = "明細が見つかりません。画面を読み込み直し�
 const NOT_PENDING = "この明細は処理済みです。画面を読み込み直してください";
 const ZERO_AMOUNT = "金額が 0 円の明細は無視だけできます";
 const CANDIDATE_MISMATCH = "相手の明細と金額か日付が合いません。候補から選び直してください";
+export const EXPENSE_WAIT_MATCH_DAYS = 3;
+
+function normalizedExpensePartner(value: string | null): string {
+  return (value ?? "").normalize("NFKC").trim().replace(/\s+/gu, " ");
+}
 
 // ---------------------------------------------------------------------------
 // Shared: rows, locks and the ledger context
@@ -493,6 +499,30 @@ async function registerInTransaction(
   assertPending(row);
   assertWalletActive(row);
   assertNonZero(row);
+  const date = fromDbDate(row.txnDate);
+  const possibleWaits = await tx.expenseWait.findMany({
+    where: {
+      status: "waiting",
+      walletId: row.walletId,
+      amount: -row.amount,
+      spentOn: {
+        gte: toDbDate(addDays(date, -EXPENSE_WAIT_MATCH_DAYS)),
+        lte: toDbDate(addDays(date, EXPENSE_WAIT_MATCH_DAYS)),
+      },
+    },
+    select: { id: true, partnerName: true },
+  });
+  const matchingWait = possibleWaits.find((wait) => {
+    const waitPartner = normalizedExpensePartner(wait.partnerName);
+    const statementPartner = normalizedExpensePartner(row.counterpartyRaw);
+    return !waitPartner || !statementPartner || waitPartner === statementPartner;
+  });
+  if (matchingWait) {
+    throw new StatementError(
+      "EXPENSE_WAIT",
+      "この明細に合う待機中の経費があります。要対応 › 待機中で候補を確認してください",
+    );
+  }
   const size = abs(row.amount);
   const lines = data.lines.map((line, index) => {
     if (line.amount !== null) return { ...line, amount: line.amount };
@@ -701,10 +731,11 @@ export async function registerWalletTransaction(
   id: string,
   input: RegisterStatementInput,
   options: ActorOptions,
+  approvedEntryDate?: CalendarDate,
 ): Promise<StatementSettleResult> {
   const data = registerStatementSchema.parse(input);
   return runInTransaction(db, (tx) =>
-    registerInTransaction(tx, id, data, { actor: options.actor }),
+    registerInTransaction(tx, id, data, { actor: options.actor }, approvedEntryDate),
   );
 }
 
@@ -1030,6 +1061,12 @@ export async function reopenWalletTransaction(
       throw new StatementError(
         "STATEMENT_NOT_SETTLED",
         "この明細は未処理です。画面を読み込み直してください",
+      );
+    }
+    if (await tx.depositAllocation.count({ where: { statementId: row.id, cancelledAt: null } })) {
+      throw new StatementError(
+        "INVOICE_PAYMENT",
+        "この明細は入金照合の画面で配分を取り消してください",
       );
     }
     if (row.journalEntryId !== entryId) {
@@ -1496,6 +1533,7 @@ export interface StatementRow {
   /** A document is linked to the line (S6); 出金 without one shows 「証憑なし」. */
   hasDocument: boolean;
   entry: StatementEntrySummary | null;
+  hasDepositAllocation?: boolean;
   /** The chips of a pending line (computed on every read); `null` for settled lines. */
   suggestion: Suggestion | null;
   /** The recurring item the suggestion came from (「定期取引 家賃」, 21-cashflow §10.6). */
@@ -1554,7 +1592,7 @@ const listInclude = {
       },
     },
   },
-  _count: { select: { documentLinks: true } },
+  _count: { select: { documentLinks: true, depositAllocations: { where: { cancelledAt: null } } } },
 } as const;
 
 type ListRow = Prisma.WalletTransactionGetPayload<{ include: typeof listInclude }>;
@@ -1676,6 +1714,7 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
           }
         : null,
       hasDocument: row._count.documentLinks > 0,
+      hasDepositAllocation: row._count.depositAllocations > 0,
       entry: entrySummary(row, wallets),
       suggestion,
       recurring: recurringId
@@ -1734,6 +1773,7 @@ export async function listWalletTransactions(
   const status = filters.status ?? "pending";
   const and: Prisma.WalletTransactionWhereInput[] = [{ status }];
   if (filters.wallet) and.push({ walletId: filters.wallet });
+  if (filters.item) and.push({ id: filters.item });
   if (filters.by === "rule" && status !== "pending") and.push({ autoPosted: true });
   if (filters.q) {
     const amount = amountQuery(filters.q);
@@ -1771,6 +1811,25 @@ export async function listWalletTransactions(
   };
 }
 
+/** Shared scope for actionable pending imports and closing checklist step 1. */
+export const PENDING_STATEMENT_WORK_WHERE = {
+  status: "pending",
+  autoPosted: false,
+} satisfies Prisma.WalletTransactionWhereInput;
+
+/** Load suggestions only for the visible action-center statement rows. */
+export async function loadPendingStatementDetails(
+  db: Db,
+  ids: readonly string[],
+): Promise<StatementRow[]> {
+  if (!ids.length) return [];
+  const rows = await db.walletTransaction.findMany({
+    where: { ...PENDING_STATEMENT_WORK_WHERE, id: { in: [...ids] } },
+    include: listInclude,
+  });
+  return toRows(db, rows);
+}
+
 /** One statement line as a row of the list (with its suggestion when pending), or `null`. */
 export async function getWalletTransaction(db: Db, id: string): Promise<StatementRow | null> {
   const row = await db.walletTransaction.findUnique({ where: { id }, include: listInclude });
@@ -1779,9 +1838,14 @@ export async function getWalletTransaction(db: Db, id: string): Promise<Statemen
   return result ?? null;
 }
 
-/** Pending lines of every wallet: the home's 「やること」 (S7). */
-export async function countPendingWalletTransactions(db: Db): Promise<number> {
-  return db.walletTransaction.count({ where: { status: "pending" } });
+/** Pending lines of every wallet, optionally through the closing date. */
+export function countPendingWalletTransactions(db: Db, through?: CalendarDate): Promise<number> {
+  return db.walletTransaction.count({
+    where: {
+      ...PENDING_STATEMENT_WORK_WHERE,
+      ...(through ? { txnDate: { lte: toDbDate(through) } } : {}),
+    },
+  });
 }
 
 /** Pending lines per wallet id (wallets without any are left out). */

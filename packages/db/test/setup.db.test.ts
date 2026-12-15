@@ -6,7 +6,7 @@ import {
   STANDARD_TAX_RATE_RULES,
   TAX_CATEGORIES,
 } from "@niho-finance/ledger";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
@@ -15,6 +15,7 @@ import {
   createFirstFiscalYear,
   createNextFiscalYear,
   createWallets,
+  ensureDefaultWallets,
   getCompany,
   getSettingsSummary,
   getSetupProgress,
@@ -28,6 +29,7 @@ import {
   proposeFirstFiscalYear,
   SettingsError,
   skipSetupStep,
+  setWalletActive,
   updateCompany,
   updateFiscalYear,
   type CompanyInput,
@@ -310,6 +312,25 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
     expect(progress.current).toBe("opening");
   });
 
+  it("ensures cash and owner wallets without duplicates and audits reactivation", async () => {
+    const existingOwnerId = await walletId("役員立替");
+    const first = await ensureDefaultWallets(prisma, { actor });
+    expect(first.cash).toMatchObject({ name: "現金", kind: "cash", accountCode: "1000" });
+    expect(first.owner).toMatchObject({ id: existingOwnerId, kind: "owner", accountCode: "2400" });
+    expect(await auditCount("wallet.create")).toBe(3);
+    expect(await auditCount("sub_account.create")).toBe(3);
+
+    const repeated = await ensureDefaultWallets(prisma, { actor });
+    expect(repeated).toMatchObject({ cash: { id: first.cash.id }, owner: { id: first.owner.id } });
+    expect(await auditCount("wallet.create")).toBe(3);
+
+    await setWalletActive(prisma, { id: first.owner.id, isActive: false }, { actor });
+    const restored = await ensureDefaultWallets(prisma, { actor });
+    expect(restored.owner).toMatchObject({ id: first.owner.id, isActive: true });
+    expect(await auditCount("wallet.deactivate")).toBe(1);
+    expect(await auditCount("wallet.activate")).toBe(1);
+  });
+
   async function walletId(name: string): Promise<string> {
     const wallet = (await listWallets(prisma)).find((item) => item.name === name);
     if (!wallet) throw new Error(`wallet ${name} missing`);
@@ -452,6 +473,7 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
     expect(cash.total).toBe(50_000n);
     expect(cash.wallets.map((wallet) => [wallet.name, wallet.balance])).toEqual([
       ["架空銀行 普通", 50_000n],
+      ["現金", 0n],
     ]);
     expect((await loadCashPosition(prisma, "2026-11-01")).total).toBe(0n);
   });
@@ -502,7 +524,7 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       counts: {
         accounts: CHART_TEMPLATE.length,
         taxCategories: TAX_CATEGORIES.length,
-        wallets: 2,
+        wallets: 3,
         partners: 0,
         segments: STANDARD_SEGMENTS.length,
         memoTags: 0,
@@ -526,8 +548,10 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       "journal_entry.post": 3,
       "setup.skip": 2,
       "standard_data.bootstrap": 1,
-      "sub_account.create": 2,
-      "wallet.create": 2,
+      "sub_account.create": 3,
+      "wallet.activate": 1,
+      "wallet.create": 3,
+      "wallet.deactivate": 1,
     });
     expect(await prisma.auditLog.count({ where: { actor: { not: actor } } })).toBe(0);
   });

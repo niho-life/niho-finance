@@ -1,5 +1,5 @@
 import type { CalendarDate } from "@niho-finance/ledger";
-import type { InvoiceStatus, Prisma, PrismaClient, Wallet } from "@prisma/client";
+import type { InvoiceStatus, Prisma, PrismaClient, Wallet } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {

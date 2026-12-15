@@ -48,7 +48,7 @@ export function CloseYearButton({
       );
       // Stay on the closed year (the default year would move to the next one) to show its
       // closing entry and the next year's opening balances.
-      router.replace(`/closing?year=${result.data.no}`);
+      router.replace(`/closing?tab=year-end&year=${result.data.no}`);
       router.refresh();
     });
   }

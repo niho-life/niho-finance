@@ -6,7 +6,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { newInvoiceHref } from "./list-query";
 
-const TYPES = ["quote", "invoice", "delivery"] as const;
+const TYPES = ["invoice", "quote", "delivery"] as const;
 
 export function CreateInvoiceMenu({ list }: { list?: string }) {
   const [open, setOpen] = useState(false);
@@ -26,6 +26,9 @@ export function CreateInvoiceMenu({ list }: { list?: string }) {
               {INVOICE_DOC_TYPE_LABELS[type]}を作る
             </ButtonLink>
           ))}
+          <ButtonLink href="/sales?queue=paid&type=invoice" onClick={() => setOpen(false)}>
+            領収書を作る請求書を探す
+          </ButtonLink>
         </div>
       </Sheet>
     </>

@@ -84,3 +84,29 @@ export function buildInvoiceMailDraft(invoice: InvoiceMailSource): InvoiceMailDr
     text: `${lines.join("\n")}\n`,
   };
 }
+
+/** 催促: the reminder uses the remaining balance after any partial payments. */
+export function buildInvoiceReminderDraft(
+  invoice: InvoiceMailSource & Pick<InvoiceDetail, "balance">,
+): InvoiceMailDraft {
+  const draft = buildInvoiceMailDraft(invoice);
+  const number = invoiceNumberLabel(invoice.number);
+  return {
+    ...draft,
+    subject: `請求書（${number}）のお支払いのご確認`,
+    text: [
+      `${invoice.recipient.name} ご担当者様`,
+      "",
+      `いつもお世話になっております。${invoice.issuer.name ? `${invoice.issuer.name}です。` : ""}`,
+      `請求書（${number}）のお支払いについてご連絡いたしました。`,
+      ...(invoice.dueDate ? [`お支払期限：${japaneseDate(invoice.dueDate)}`] : []),
+      `未入金額：¥ ${formatYen(invoice.balance ?? 0n)}`,
+      "",
+      "お手数ですが、お支払いの状況をご確認いただけますでしょうか。",
+      "行き違いでお支払い済みの場合はご容赦ください。",
+      "よろしくお願いいたします。",
+      ...(invoice.issuer.name ? ["", invoice.issuer.name] : []),
+      "",
+    ].join("\n"),
+  };
+}

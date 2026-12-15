@@ -215,6 +215,9 @@ access() {
     --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/iam.serviceAccountUser > /dev/null
   ensure_scheduler_job niho-finance-stripe-sync "0 6 * * *" /api/jobs/stripe-sync > /dev/null
   ensure_scheduler_job niho-finance-niho-app-sync "0 6 * * *" /api/jobs/niho-app-sync > /dev/null
+  if [[ -n "${EVIDENCE_MAIL_URL:-}" ]]; then
+    ensure_scheduler_job niho-finance-evidence-mail "*/5 * * * *" /api/jobs/evidence-mail > /dev/null
+  fi
   local job
   for job in niho-finance-niho-app-sync niho-finance-backup-export niho-finance-calendar-notify niho-finance-stripe-sync; do
     if [[ "$(gcp scheduler jobs describe "$job" --location "$GCP_REGION" --format='value(state)')" == PAUSED ]]; then

@@ -7,5 +7,6 @@ package-lock.json
 docs/
 *.md
 packages/db/prisma/migrations/
+packages/db/src/generated/
 apps/web/next-env.d.ts
 packages/reports/data/etax/**/*.json

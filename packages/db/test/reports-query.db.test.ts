@@ -1,35 +1,28 @@
+import { randomBytes } from "node:crypto";
 import {
   buildBackupFiles,
   buildCashReport,
   buildTrialBalance,
   resolveReportPeriod,
 } from "@niho-finance/reports";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  bankReconnectTodo,
   CALENDAR_RULES,
-  countInboxDocuments,
   createInvoiceDraft,
-  draftInvoicesTodo,
-  HOME_TODO_SOURCES,
-  inboxDocumentsTodo,
   listRecentExports,
+  loadActionCenter,
   loadBackupSource,
   loadCashPosition,
   loadDocumentsForArchive,
-  loadHomeTodos,
   loadReportSource,
   loadTrialBalance,
   loadWalletStatus,
-  pendingStatementsTodo,
+  newId,
   recordExport,
-  recurringDueTodo,
-  recurringInvoicesDueTodo,
+  registerDocument,
   toDbDate,
   TRANSACTION_OPTIONS,
-  payablesDueSoonTodo,
-  upcomingDeadlinesTodo,
   type InvoiceDraftInput,
 } from "../src";
 import { SEED_FISCAL_YEAR } from "../src/seed";
@@ -120,48 +113,74 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     }
   });
 
-  it("lists pending statements, inbox documents and the deadlines within 7 days", async () => {
-    const pending = await prisma.walletTransaction.count({ where: { status: "pending" } });
-    const inbox = await countInboxDocuments(prisma);
-    const far = await loadHomeTodos(prisma, "2026-12-15");
-    expect(far.filter((row) => row.tone === "date")).toEqual([]);
-    expect(far.find((row) => row.key === "pending-statements")?.badge).toBe(
-      pending > 0 ? String(pending) : undefined,
-    );
-    expect(far.find((row) => row.key === "inbox-documents")?.badge).toBe(
-      inbox > 0 ? String(inbox) : undefined,
-    );
-    // The seed holds 第 1 期's tax return as the calendar rule gives it (S8, calendar.ts).
+  it("sorts overdue deadlines first and summarizes the same rows", async () => {
+    const far = await loadActionCenter(prisma, "2026-12-15");
+    expect(far.items.filter((row) => row.category === "deadline")).toEqual([]);
+    expect(far.total).toBe(far.items.length);
+    expect(Object.values(far.counts).reduce((sum, count) => sum + count, 0)).toBe(far.total);
+    expect(far.urgent).toEqual(far.items.slice(0, 3));
     const taxReturn = CALENDAR_RULES.find((rule) => rule.key === "annual.tax-return")?.title;
-    const near = (await loadHomeTodos(prisma, "2027-05-28")).filter((row) => row.tone === "date");
-    expect(near.find((row) => row.dueDate === "2027-05-31")).toMatchObject({
-      badge: "5/31",
-      label: taxReturn,
-      href: "/calendar",
+    const near = await loadActionCenter(prisma, "2027-05-28");
+    expect(near.items.find((row) => row.dueDate === "2027-05-31")).toMatchObject({
+      category: "deadline",
+      title: taxReturn,
+      href: "/closing?tab=deadlines",
+      label: "完了にする",
     });
-    const overdue = (await loadHomeTodos(prisma, "2027-06-02")).filter(
-      (row) => row.tone === "date",
-    );
-    expect(overdue.find((row) => row.dueDate === "2027-05-31")?.label).toBe(
-      `${taxReturn}（期限切れ）`,
-    );
-    const custom = await loadHomeTodos(prisma, "2026-12-15", [
-      () => Promise.resolve([{ key: "x", badge: "3", tone: "count", label: "テスト", href: "/x" }]),
-    ]);
-    expect(custom.map((row) => row.key)).toEqual(["x"]);
+    const late = await loadActionCenter(prisma, "2027-06-02");
+    const dueDates = late.items.flatMap((row) => row.dueDate ?? []);
+    expect(dueDates).toContain("2027-05-31");
+    expect(dueDates).toEqual([...dueDates].sort());
   });
 
-  it("lists the draft invoices and keeps the sources in the order of 14 §9", async () => {
-    expect(HOME_TODO_SOURCES).toEqual([
-      pendingStatementsTodo,
-      inboxDocumentsTodo,
-      bankReconnectTodo,
-      upcomingDeadlinesTodo,
-      payablesDueSoonTodo,
-      recurringInvoicesDueTodo,
-      draftInvoicesTodo,
-      recurringDueTodo,
-    ]);
+  it("uses one row for a unique matching statement and receipt without linking or posting", async () => {
+    await rolledBack(prisma, async (tx) => {
+      const today = "2026-12-15";
+      const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "bank" } });
+      const before = await loadActionCenter(tx, today);
+      const journalCount = await tx.journalEntry.count();
+      const line = await tx.walletTransaction.create({
+        data: {
+          id: newId(),
+          walletId: wallet.id,
+          txnDate: toDbDate("2026-12-12"),
+          descriptionRaw: "サンプル購入",
+          counterpartyRaw: "架空 Ａ商店",
+          amount: -72_831n,
+          externalId: newId(),
+        },
+      });
+      const { document } = await registerDocument(
+        tx,
+        {
+          storageKey: `documents/2026/12/${newId()}.pdf`,
+          sha256: randomBytes(32).toString("hex"),
+          mime: "application/pdf",
+          byteSize: 123,
+          originalName: "架空レシート.pdf",
+          source: "upload",
+          kind: "receipt",
+          txnDate: today,
+          amount: "72831",
+          partnerName: "架空 A商店",
+        },
+        { actor: "action-center-tester@example.com" },
+      );
+
+      const center = await loadActionCenter(tx, today);
+      expect(center.total).toBe(before.total + 1);
+      expect(center.counts.record).toBe(before.counts.record + 1);
+      expect(center.items.find((row) => row.documentId === document.id)).toMatchObject({
+        key: `statement:${line.id}`,
+        status: "領収書と明細がそろっています",
+        evidence: [{ samePartner: true, days: 3 }],
+      });
+      expect(await tx.documentLink.count({ where: { documentId: document.id } })).toBe(0);
+      expect(await tx.journalEntry.count()).toBe(journalCount);
+    });
+  });
+
+  it("lists invoice drafts in the sales category", async () => {
     const today = "2026-12-15";
     const actor = "home-todo-tester@example.com";
 
@@ -173,9 +192,8 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
         voidReason: "テストで外す",
       };
       await tx.invoice.updateMany({ where: { status: "draft" }, data: setAside });
-      expect(await draftInvoicesTodo(tx, today)).toEqual([]);
-      const none = (await loadHomeTodos(tx, today)).map((row) => row.key);
-      expect(none).not.toContain("draft-invoices");
+      const none = (await loadActionCenter(tx, today)).items;
+      expect(none.some((row) => row.status === "下書き")).toBe(false);
 
       // A year of its own (after every other file's years); everything here is rolled back.
       await createFiscalYear(tx, {
@@ -213,14 +231,10 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
       // A draft quote is not an invoice to issue.
       await createInvoiceDraft(tx, draft("quote"), { actor });
 
-      const rows = await loadHomeTodos(tx, today);
-      expect(rows.find((row) => row.key === "draft-invoices")).toEqual({
-        key: "draft-invoices",
-        badge: "1",
-        tone: "count",
-        label: "発行する請求書",
-        href: "/invoices?type=invoice&status=draft",
-      });
+      const { items } = await loadActionCenter(tx, today);
+      expect(items.filter((row) => row.status === "下書き")).toMatchObject([
+        { category: "sales", kind: "invoice", title: "架空サイトの保守", label: "発行内容を確認" },
+      ]);
     });
   });
 
