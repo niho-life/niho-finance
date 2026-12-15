@@ -530,7 +530,17 @@ const claimRowInclude = {
   claimant: { select: claimantSelect },
   account: { select: { code: true, name: true } },
   partner: { select: { name: true } },
-  journalEntry: { select: { ...entryRefSelect, _count: { select: { documentLinks: true } } } },
+  document: { select: { status: true } },
+  journalEntry: {
+    select: {
+      ...entryRefSelect,
+      _count: {
+        select: {
+          documentLinks: { where: { document: { status: { not: "voided" } } } },
+        },
+      },
+    },
+  },
   reversalEntry: { select: entryRefSelect },
 } as const satisfies Prisma.ExpenseClaimInclude;
 
@@ -552,7 +562,8 @@ function toClaimRow(row: ClaimRowData): ExpenseClaimRow {
     partnerId: row.partnerId,
     partnerName: row.partner?.name ?? null,
     documentId: row.documentId,
-    hasDocument: row.documentId !== null || _count.documentLinks > 0,
+    hasDocument:
+      (row.document !== null && row.document.status !== "voided") || _count.documentLinks > 0,
     status: row.status,
     entry,
     voidReason: row.voidReason,
@@ -677,6 +688,7 @@ export async function listRecordedExpenses(
       },
       orderBy: [{ entryDate: "desc" }, { no: "desc" }, { id: "desc" }],
       include: {
+        fiscalYear: { select: { accountingMethod: true } },
         lines: {
           orderBy: { lineNo: "asc" },
           include: {
@@ -753,8 +765,11 @@ export async function listRecordedExpenses(
       payee: partnerName || "支払先なし",
       description: entry.description,
       accounts: [...new Set(expenses.map((line) => line.account.name))],
-      amount: entry.lines.reduce(
-        (total, line) => (line.side === "debit" ? total + line.amount : total),
+      amount: expenses.reduce(
+        (total, line) =>
+          total +
+          line.amount +
+          (entry.fiscalYear.accountingMethod === "tax_exclusive" ? line.taxAmount : 0n),
         0n,
       ),
       paymentMethod: method,

@@ -999,6 +999,12 @@ describe.skipIf(!hasTestDatabase)("expense claims (立替精算)", () => {
       hasDocument: true,
       entry: { id: submitted.entry.id, no: submitted.entry.no, status: "posted" },
     });
+    await voidDocument(prisma, { id: document.id, reason: "判読できない証憑" }, options);
+    const overviewAfterVoid = await loadExpenseOverview(prisma);
+    const rowAfterVoid = overviewAfterVoid.unpaid.groups
+      .flatMap((group) => group.claims)
+      .find((claim) => claim.id === submitted.claim.id);
+    expect(rowAfterVoid?.hasDocument).toBe(false);
 
     // A voided document cannot be chosen.
     const voidedDocument = await registerDocument(

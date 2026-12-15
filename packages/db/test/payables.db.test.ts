@@ -19,6 +19,7 @@ import {
   listPayables,
   listPayablesForCashflow,
   listRecordedPayables,
+  listRecordedExpenses,
   loadCashflowInputs,
   loadDocumentPayableStatus,
   loadActionCenter,
@@ -678,6 +679,11 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
       ["debit", "5400", 660n, "purchase_10"],
       ["credit", "1100", 120_660n, "na"],
     ]);
+    expect(
+      (await listRecordedExpenses(prisma, { from: "2056-10-01", to: "2057-03-31" })).rows.find(
+        (row) => row.entryId === full.entry.id,
+      ),
+    ).toMatchObject({ amount: 660n, accounts: ["支払手数料"] });
     expect(await loadPaymentCandidates(prisma, document.id)).toEqual([]);
     const open = await listPayables(prisma, { partner: outsource.id }, 1, { today: "2056-12-01" });
     expect(open.rows.some((row) => row.documentId === document.id)).toBe(false);
