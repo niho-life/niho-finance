@@ -171,15 +171,15 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
         withheld: 10_000n,
       });
       expect(await getOwnOnboarding(db, user.id)).toBeNull();
-      expect(await employeeFilingSource(db, employeeId, "social-acquire", owner)).toMatchObject({
-        fields: expect.arrayContaining([
+      const source = await employeeFilingSource(db, employeeId, "social-acquire", owner);
+      expect(source.fields).toEqual(
+        expect.arrayContaining([
           ["氏名", "架空 入社"],
           ["資格取得日", "2026-12-16"],
           ["入社日", "2026-12-15"],
           ["標準報酬月額（厚生年金）", "300000"],
         ]),
-      });
-
+      );
       const calendar = () =>
         db.calendarItem.findMany({
           where: { ruleKey: { startsWith: `payroll.hire.${employeeId}.` } },

@@ -82,6 +82,19 @@ const profileInput = z.object({
   electronicPayslipConsent: flag,
 });
 
+const addressSchema = profileInput.pick({ postalCode: true, municipality: true, street: true });
+const bankSchema = profileInput.pick({
+  bankName: true,
+  bankBranch: true,
+  bankNumber: true,
+  bankHolder: true,
+});
+const filingProfileSchema = profileInput.pick({
+  kana: true,
+  pensionNumber: true,
+  employmentNumber: true,
+});
+
 export type OnboardingProfileInput = z.output<typeof profileInput>;
 
 const stepFields = [
@@ -547,13 +560,13 @@ export async function revealEmployeePersonalData(
     id: employeeId,
     field: type === "address" ? "employee_address" : "employee_bank_account",
   } as const;
-  const value = JSON.parse(personalDataCipher().decrypt(envelope, target));
+  const decoded: unknown = JSON.parse(personalDataCipher().decrypt(envelope, target));
+  const fields =
+    type === "address"
+      ? Object.values(addressSchema.parse(decoded))
+      : Object.values(bankSchema.parse(decoded));
   await auditPersonalDataAccess(db, actor, "view", target);
-  if (type === "address")
-    return [value.postalCode, value.municipality, value.street].filter(Boolean).join(" ");
-  return [value.bankName, value.bankBranch, value.bankNumber, value.bankHolder]
-    .filter(Boolean)
-    .join(" ");
+  return fields.filter(Boolean).join(" ");
 }
 
 const requestInput = z.object({
@@ -834,7 +847,7 @@ export async function employeeFilingSource(
     const employee = toEmployeeRecord(row);
     const cipher =
       row.profile?.addressEncrypted || row.profile?.detailsEncrypted ? personalDataCipher() : null;
-    const address =
+    const address = addressSchema.parse(
       row.profile?.addressEncrypted && cipher
         ? JSON.parse(
             cipher.decrypt(row.profile.addressEncrypted, {
@@ -842,8 +855,9 @@ export async function employeeFilingSource(
               field: "employee_address",
             }),
           )
-        : {};
-    const profile =
+        : {},
+    );
+    const profile = filingProfileSchema.parse(
       row.profile?.detailsEncrypted && cipher
         ? JSON.parse(
             cipher.decrypt(row.profile.detailsEncrypted, {
@@ -851,7 +865,8 @@ export async function employeeFilingSource(
               field: "employee_profile",
             }),
           )
-        : {};
+        : {},
+    );
     const employer = await tx.company.findFirst({ select: { name: true } });
     const fields = [
       ["事業所", employer?.name ?? ""],
@@ -940,11 +955,13 @@ export async function ownEmployeeProfile(db: Db, employeeId: string) {
   const row = await db.employeeProfile.findUnique({ where: { employeeId } });
   if (!row) return null;
   const address = row.addressEncrypted
-    ? JSON.parse(
-        personalDataCipher().decrypt(row.addressEncrypted, {
-          id: employeeId,
-          field: "employee_address",
-        }),
+    ? addressSchema.parse(
+        JSON.parse(
+          personalDataCipher().decrypt(row.addressEncrypted, {
+            id: employeeId,
+            field: "employee_address",
+          }),
+        ),
       )
     : null;
   return {
