@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildConsumptionFiling, consumptionInterim, filingCsv } from "../../src";
+import {
+  buildConsumptionFiling,
+  buildConsumptionTaxSummary,
+  consumptionInterim,
+  filingCsv,
+} from "../../src";
 import { BOOK, entry, FY1, FY2, withSource } from "./fixture";
 
 const inYear = { fy: FY2, date: "2027-06-15" as const };
@@ -67,6 +72,26 @@ describe("消費税の申告書への転記", () => {
     expect(report.sections[0]?.rows.find((row) => row.field === "④")?.value).toBe(10_140n);
     expect(report.figures.national).toBe(3_900n);
     expect(report.sections[3]?.title).toContain("付表5-3");
+  });
+
+  it("uses the same multiple-business 75 percent calculation for closing and filing", () => {
+    const year = { ...FY2, consumptionTax: "simplified" as const };
+    const source = withSource({
+      fiscalYears: [FY1, year],
+      entries: [sale(1, 800_000n), sale(2, 200_000n, true)],
+    });
+    const inputs = {
+      ...filingInputs,
+      classDefault: 5 as const,
+      byItem: [{ match: "卸売", taxClass: 1 as const }],
+    };
+    const filing = buildConsumptionFiling(source, year.id, inputs, null, 0n)!;
+    const estimate = buildConsumptionTaxSummary(source, year.id, undefined, inputs).simplified;
+    expect(estimate.note).toContain("75%特例");
+    expect(estimate.rows.find((row) => row.key === "deductibleTax")?.total).toBe(
+      filing.sections[0]?.rows.find((row) => row.field === "④")?.value,
+    );
+    expect(estimate.rows.find((row) => row.key === "netTax")?.total).toBe(filing.figures.national);
   });
 
   it("shows no return for an exempt year and leaves unconfirmed tax values blank", () => {

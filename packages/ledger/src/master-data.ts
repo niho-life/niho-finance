@@ -111,10 +111,16 @@ export const FEE_WITHHOLDING_KINDS = ["creative", "professional", "judicial_scri
 export type FeeWithholdingKind = (typeof FEE_WITHHOLDING_KINDS)[number];
 
 export const FEE_WITHHOLDING_LABELS: Record<FeeWithholdingKind, string> = {
-  creative: "デザイン・原稿・講演など",
-  professional: "士業（弁護士・税理士・社会保険労務士など）",
-  judicial_scrivener: "司法書士・土地家屋調査士など",
+  creative: "原稿・デザイン・講演など",
+  professional: "弁護士・税理士など",
+  judicial_scrivener: "司法書士など",
 };
+
+export const FEE_TREATMENT_LABELS = {
+  none: "対象外（システム開発など）",
+  ...FEE_WITHHOLDING_LABELS,
+  unknown: "確かめる",
+} as const;
 
 export function partnerHonorific(explicit: string | null, personal: boolean): PartnerHonorific {
   if (explicit === "company" || explicit === "individual" || explicit === "none") return explicit;

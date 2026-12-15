@@ -34,18 +34,23 @@ const headings = [
   "メール",
   "既定の科目コード",
   "既定のセグメントコード",
-  "既定の税区分コード",
+  "既定の税区分",
   "締め日",
   "何か月後",
   "支払日",
   "源泉徴収の報酬区分",
 ] as const;
-type Heading = (typeof headings)[number];
+type Heading = (typeof headings)[number] | "既定の税区分コード";
 
 const honorifics = { company: "御中", individual: "様", none: "なし" } as const;
 const legalTypes = { individual: "個人", company: "法人" } as const;
 const kinds = Object.entries(PARTNER_KIND_LABELS);
-const withholdingKinds = Object.entries(FEE_WITHHOLDING_LABELS);
+const withholdingKinds = [
+  ...Object.entries(FEE_WITHHOLDING_LABELS),
+  ["creative", "デザイン・原稿・講演など"],
+  ["professional", "士業（弁護士・税理士・社会保険労務士など）"],
+  ["judicial_scrivener", "司法書士・土地家屋調査士など"],
+];
 const formula = /^[\s\uFEFF]*[=+@-]/;
 const maxCsvCharacters = 1_000_000;
 const maxCsvRows = 1_000;
@@ -60,6 +65,7 @@ export async function exportPartnerCsv(db: Db, query?: string, includeInactive =
     include: {
       defaultAccount: { select: { code: true } },
       defaultSegment: { select: { code: true } },
+      defaultTaxCategory: { select: { name: true } },
     },
   });
   return encodeCsv(
@@ -79,7 +85,7 @@ export async function exportPartnerCsv(db: Db, query?: string, includeInactive =
           row.email,
           row.defaultAccount?.code,
           row.defaultSegment?.code,
-          row.defaultTaxCategoryCode,
+          row.defaultTaxCategory?.name,
           row.paymentClosingDay,
           row.paymentDueMonths,
           row.paymentDueDay,
@@ -116,7 +122,10 @@ async function planCsv(db: Db, text: string) {
     !header?.includes("名前") ||
     !header.includes("区分") ||
     new Set(header).size !== header.length ||
-    header.some((value) => !headings.includes(value as Heading))
+    header.some(
+      (value) => value !== "既定の税区分コード" && !headings.some((heading) => heading === value),
+    ) ||
+    (header.includes("既定の税区分") && header.includes("既定の税区分コード"))
   ) {
     throw new SettingsError(
       "「名前」と「区分」を含む取引先 CSV を選んでください。書き出した CSV をひな形にできます",
@@ -128,7 +137,7 @@ async function planCsv(db: Db, text: string) {
     db.partner.findMany({ where: { mergedIntoId: null } }),
     db.account.findMany({ select: { id: true, code: true } }),
     db.segment.findMany({ select: { id: true, code: true } }),
-    db.taxCategory.findMany({ select: { code: true } }),
+    db.taxCategory.findMany({ select: { code: true, name: true } }),
   ]);
   const columns = new Map(header.map((value, index) => [value, index]));
   const seen = new Set<string>();
@@ -189,9 +198,12 @@ async function planCsv(db: Db, text: string) {
           "既定のセグメント",
         ),
         defaultTaxCategoryCode: pick(
-          field("既定の税区分コード"),
+          field("既定の税区分") ?? field("既定の税区分コード"),
           old?.defaultTaxCategoryCode,
-          taxes.map(({ code }) => ({ code, id: code })),
+          taxes.flatMap(({ code, name }) => [
+            { code, id: code },
+            { code: name, id: code },
+          ]),
           "既定の税区分",
         ),
       } satisfies PartnerCreateInput;

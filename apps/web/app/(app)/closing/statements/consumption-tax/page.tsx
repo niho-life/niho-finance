@@ -1,3 +1,4 @@
+import { getPrismaClient, loadConsumptionFilingInputs } from "@niho-finance/db";
 import {
   buildConsumptionTaxSummary,
   DEEMED_PURCHASE_PERCENT,
@@ -122,8 +123,7 @@ function EstimateTable({ estimate }: { estimate: ConsumptionTaxEstimate }) {
 
 /**
  * 消費税の集計 (17-financial-statements §8.3): 税区分別の集計 and the estimates of 本則課税 and 簡易課税
- * for one fiscal year. An exempt year's figures are 参考. Owners read it to decide and to check; the
- * return itself is the tax accountant's.
+ * for one fiscal year. An exempt year's figures are 参考. The filing and closing screens use the same simplified deduction.
  */
 export default async function ConsumptionTaxPage({
   searchParams,
@@ -134,7 +134,8 @@ export default async function ConsumptionTaxPage({
   const fiscalYear = resolveStatementsYear(years, firstParam(raw.fy), today);
   if (!fiscalYear) return <NoFiscalYear title="消費税の集計" />;
 
-  const summary = buildConsumptionTaxSummary(source, fiscalYear.id);
+  const inputs = await loadConsumptionFilingInputs(getPrismaClient(), fiscalYear.id);
+  const summary = buildConsumptionTaxSummary(source, fiscalYear.id, undefined, inputs);
   const sales = summary.categories.filter((row) => row.direction === "sales");
   const purchases = summary.categories.filter((row) => row.direction === "purchase");
   const hasEntries = source.entries.some((entry) => entry.fiscalYearId === fiscalYear.id);

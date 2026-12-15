@@ -2,6 +2,7 @@ import {
   getPrismaClient,
   getSetupProgress,
   loadFinancialStatementsSource,
+  loadConsumptionFilingInputs,
   loadFixedAssetRegister,
   recordExport,
   todayInJapan,
@@ -158,7 +159,8 @@ async function write(
       };
     }
     case "consumption-tax": {
-      const csv = consumptionTaxCsv(buildConsumptionTaxSummary(source, year.id));
+      const inputs = await loadConsumptionFilingInputs(getPrismaClient(), year.id);
+      const csv = consumptionTaxCsv(buildConsumptionTaxSummary(source, year.id, undefined, inputs));
       return {
         response: csvResponse(csv.bytes, csv.fileName, CSV_CONTENT_TYPES.utf8),
         encoding: "utf8",
