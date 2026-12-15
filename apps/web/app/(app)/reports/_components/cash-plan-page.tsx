@@ -148,7 +148,7 @@ export async function CashPlanPage({
               <span
                 key={column.key}
                 role="columnheader"
-                className={`text-right ${firstPlan === index ? "border-l border-border-2 pl-2" : ""}`}
+                className={`text-right ${firstPlan === index ? "pl-2" : ""}`}
               >
                 {column.label}
                 {column.closing !== null ? (
@@ -193,7 +193,7 @@ export async function CashPlanPage({
                     <Td
                       key={column?.key}
                       align="right"
-                      className={`${firstPlan === index ? "border-l border-border-2 pl-2" : ""} ${row.key === "closing" && (amount ?? 0n) < 0n ? "text-danger" : ""}`}
+                      className={`${firstPlan === index ? "pl-2" : ""} ${row.key === "closing" && (amount ?? 0n) < 0n ? "text-danger" : ""}`}
                     >
                       {formatAmountDisplay(amount)}
                       {difference !== null && difference !== undefined ? (

@@ -1,0 +1,345 @@
+[
+  {
+    "rule": "corporate-number",
+    "sha256": "0eb509a4ea38d87607fc4760dd5a3ba9b11c04daca3de72f7fd62bc28e42b8f8",
+    "paths": ["packages/ledger/test/identifiers.test.ts"]
+  },
+  {
+    "rule": "corporate-number",
+    "sha256": "2c5f8bdadc16bc3a3cb753867c6615c161cef980f4cd9f87259099d226c2a0f0",
+    "paths": ["packages/payroll/test/fee-reports.test.ts"]
+  },
+  {
+    "rule": "corporate-number",
+    "sha256": "45df139772a81b6011bdc1c9cc3d1cb408fc0b10ec0c5cb9d4d4e107f0ddc49d",
+    "paths": ["packages/importers/test/nta.test.ts"]
+  },
+  {
+    "rule": "corporate-number",
+    "sha256": "674281451e890b548c58349d699d1dc1f652a334fc7d776cbd3a0bed451297aa",
+    "paths": [
+      "packages/payroll/test/fee-reports.test.ts",
+      "packages/payroll/test/statements.test.ts"
+    ]
+  },
+  {
+    "rule": "corporate-number",
+    "sha256": "6f901903d07f988b3c863c330ed813b42eb74bf0a21f104a8e6b63a533d3dfd0",
+    "paths": ["packages/ledger/test/identifiers.test.ts"]
+  },
+  {
+    "rule": "corporate-number",
+    "sha256": "b1873aa6941730caf66908c225327c7ec632c524402465e96066e779fcc060e0",
+    "paths": ["packages/db/test/support/bank-api.ts"]
+  },
+  {
+    "rule": "corporate-number",
+    "sha256": "d4dcf874d2f83eb7aa319d178fe3b736672fb2ecd4ba15187d9e895671e59727",
+    "paths": ["packages/importers/test/nta.test.ts"]
+  },
+  {
+    "rule": "corporate-number",
+    "sha256": "d5bebd351c9abed955d495688343af556a9af275b08824083ec31d8af561f794",
+    "paths": ["packages/db/test/setup.db.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "0c83554d856d6c0bf6c275475f6b7ba96fc3e4e1bb04518d9bfdf9792ce39126",
+    "paths": ["packages/db/test/invoices.db.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "0eb835c5d543d98e175b2df3744d4daff260a82b173c394b033e9960361ae76f",
+    "paths": ["packages/payroll/test/run.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "1469b3d5cbb27e3c3c5aa7ff66a06bcfe4ac1fa3c93e141736229f5707d41bda",
+    "paths": ["packages/db/test/retirement.db.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "27495da742cedf4b1fd0bb5875738dd47a7eedd74f5ae3412191edab669d91c3",
+    "paths": ["packages/db/test/invoices.db.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "40cbf7dafa6c28f30f6bdebac6e218107ff18ba435ddd32d1b24709e3397ca41",
+    "paths": ["apps/web/test/sales-send.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "6e3b8e0801a368d778776d2b4d678ae347e504279db3beeacaade5643996266d",
+    "paths": ["packages/db/test/payroll.db.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "9b5fce8218e920740620b2cd895234ac0bd62ce7f533d21316d70596165f5e21",
+    "paths": ["apps/web/lib/bank/oauth-routes.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "9e6e2ce535a2be39ae4c4fbbf74470287c6c178256b02d34bf76e0c14961c779",
+    "paths": [
+      "packages/db/test/payroll-year-end.db.test.ts",
+      "packages/payroll/test/year-end-schedule.test.ts"
+    ]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "c26a495f4761e78a0be17f139965f80a55ea2dbfe1fd9d927266e00bfdb2f505",
+    "paths": ["packages/db/test/recurring.db.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "ca167be4e12ea0f9c219c6b56cc49ef9fb548c744c365f13c45ecdedefa8e2d0",
+    "paths": ["packages/db/test/payroll-year-end.db.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "dfea19603ff68ac48a524d4f60839205492ec20ab3b6e340e1346ba110445133",
+    "paths": ["packages/payroll/test/run.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "e14304ed64afb89b643049690794f3093d7f3a18f0e0354d1d8c1b9131a77893",
+    "paths": ["packages/payroll/test/run.test.ts"]
+  },
+  {
+    "rule": "gitleaks:generic-api-key",
+    "sha256": "e2736117d2372ba66172eada69ee5d13780df61f747ff6a32f79eac3351b640e",
+    "paths": ["packages/db/test/consumption-tax-assessment.db.test.ts"]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "08e4ab4c45ec37c51d1acfbf6bce66a8739505acef92b88df9aef22165cf8039",
+    "paths": [
+      "packages/importers/src/nta/fixture.ts",
+      "packages/importers/test/fixtures/nta/history.json",
+      "packages/importers/test/nta.test.ts",
+      "packages/reader/fixtures/receipts/expected.json",
+      "packages/reader/fixtures/receipts/recorded.json",
+      "packages/reader/fixtures/receipts/recorded.synthetic.json",
+      "packages/reader/scripts/make-receipt-fixtures.sh",
+      "packages/reader/test/estimate-match-pricing.test.ts"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "2309860ce2bf8a2ce2d5f7f5c43554e8a30c1019c440475142d1ab35a2df6df6",
+    "paths": [
+      "packages/db/test/reading.db.test.ts",
+      "packages/importers/src/nta/fixture.ts",
+      "packages/importers/test/fixtures/nta/history.json",
+      "packages/importers/test/nta.test.ts"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "29d5be6eed59f1622b1f4cb76b6b29f5878c7694eda3a0a0e28de765593ba90d",
+    "paths": [
+      "packages/importers/src/nta/fixture.ts",
+      "packages/reader/fixtures/receipts/expected.json",
+      "packages/reader/test/reading.test.ts"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "30e1375a8a0cf2bf20816b90e3aaa9bce2777bf97cc189402ba648d781346e33",
+    "paths": [
+      "packages/importers/src/nta/fixture.ts",
+      "packages/reader/fixtures/receipts/expected.json",
+      "packages/reader/fixtures/receipts/recorded.json",
+      "packages/reader/fixtures/receipts/recorded.synthetic.json",
+      "packages/reader/scripts/make-receipt-fixtures.sh"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "34eab853a99c69376ccda58d9e967fa493bf233d06422a084f1dea5ee2dcdc16",
+    "paths": ["packages/ledger/test/identifiers.test.ts"]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "476aba5d78633e3f903b5b66f0157761f2d487cf9e7f10606cf08e8fc845b96a",
+    "paths": [
+      "packages/importers/src/nta/fixture.ts",
+      "packages/importers/test/fixtures/nta/registered.json",
+      "packages/importers/test/nta.test.ts"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "55a273f5d45b2e25565f73f1c4335dba90c76ba972ed48690c26cd8654eb2db6",
+    "paths": [
+      "packages/importers/src/nta/fixture.ts",
+      "packages/reader/fixtures/receipts/expected.json",
+      "packages/reader/fixtures/receipts/recorded.json",
+      "packages/reader/fixtures/receipts/recorded.synthetic.json",
+      "packages/reader/scripts/make-receipt-fixtures.sh"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "6ffeb6febb46a30eb4080acbc952f7ca52fe6783371b1857437ef2a1db85313b",
+    "paths": [
+      "apps/web/test/receipt-pdf.test.ts",
+      "packages/db/test/search.test.ts",
+      "packages/ledger/test/invoice-math.test.ts",
+      "packages/ledger/test/payables.test.ts",
+      "packages/reports/test/backup.test.ts"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "77b352760e020d5acf73d8493520cc4fd8b8967840ff2308f86e0adfc7351917",
+    "paths": [
+      "packages/importers/src/nta/fixture.ts",
+      "packages/importers/test/fixtures/nta/history.json",
+      "packages/importers/test/nta.test.ts"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "7d439cbe80fd2e65d9c0417666d1c3e247e66e986f85e5b41f5c6da85b4002e5",
+    "paths": ["docs/design/mock/uiux-refine.html", "docs/research/uiux-refine-mock.html"]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "867b12954b31176e2f3b2fbbb82baef84ff0a9311fef2445ddc8b1d19f605143",
+    "paths": ["packages/ledger/test/identifiers.test.ts"]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "9275110c313453c05543d36847d560a8793e9a5a26d03887b0c057856ad4ae88",
+    "paths": ["packages/db/test/settings.db.test.ts"]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "9fa7d7e2220ee24e219066c57e8610c3226dd4332a4fc243aba645bd0e9d4ed8",
+    "paths": [
+      "packages/importers/src/nta/fixture.ts",
+      "packages/importers/test/fixtures/nta/registered.json",
+      "packages/importers/test/nta.test.ts",
+      "packages/reader/fixtures/receipts/expected.json",
+      "packages/reader/fixtures/receipts/recorded.json",
+      "packages/reader/fixtures/receipts/recorded.synthetic.json",
+      "packages/reader/scripts/make-receipt-fixtures.sh",
+      "packages/reader/test/anthropic.test.ts",
+      "packages/reader/test/reading.test.ts",
+      "packages/reader/test/validate.test.ts"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "c3c5d667034183645de1e2675a02520ffa6869a7b70e918422e92b65c998c914",
+    "paths": [
+      "packages/db/test/reading.db.test.ts",
+      "packages/importers/src/nta/fixture.ts",
+      "packages/reader/fixtures/receipts/expected.json",
+      "packages/reader/fixtures/receipts/recorded.json",
+      "packages/reader/fixtures/receipts/recorded.synthetic.json",
+      "packages/reader/scripts/make-receipt-fixtures.sh"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "c78a1457c751fcc1f24c79e5688c03823767c16526fba738d19c87944b845294",
+    "paths": ["packages/importers/src/nta/fixture.ts"]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "c846361a70c9788fccf0933038a3385f2756c5f487ef848628ae7f9a6c431c55",
+    "paths": [
+      "packages/db/test/reading.db.test.ts",
+      "packages/importers/src/nta/fixture.ts",
+      "packages/importers/test/nta.test.ts",
+      "packages/reader/fixtures/receipts/expected.json",
+      "packages/reader/fixtures/receipts/recorded.json",
+      "packages/reader/fixtures/receipts/recorded.synthetic.json",
+      "packages/reader/scripts/make-receipt-fixtures.sh"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "cc5942bcd611f0f636205a5550470371c0177075d55f8596972acf5fadf76b1d",
+    "paths": [
+      "packages/importers/src/nta/fixture.ts",
+      "packages/reader/fixtures/receipts/expected.json",
+      "packages/reader/fixtures/receipts/recorded.json",
+      "packages/reader/fixtures/receipts/recorded.synthetic.json",
+      "packages/reader/scripts/make-receipt-fixtures.sh"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "d95ecf0efd1f26878b26401eec7cb39992ad0bcba1daecf4becb4faed62fdbac",
+    "paths": [
+      "docs/design/mock/v1.html",
+      "packages/db/test/documents.db.test.ts",
+      "packages/db/test/reading.db.test.ts",
+      "packages/db/test/registry-check.db.test.ts"
+    ]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "e8ab8542affcc34445c919d04ad0a08d29e662ca5e883831bff80943be434518",
+    "paths": ["packages/importers/test/nta.test.ts", "packages/reader/test/validate.test.ts"]
+  },
+  {
+    "rule": "invoice-registration",
+    "sha256": "f9f89764c73f457685f07a8c4b5668fe9d51f393daa4d8c339f347af7238ef06",
+    "paths": [
+      "packages/importers/src/nta/fixture.ts",
+      "packages/reader/fixtures/receipts/expected.json",
+      "packages/reader/fixtures/receipts/recorded.json",
+      "packages/reader/fixtures/receipts/recorded.synthetic.json",
+      "packages/reader/scripts/make-receipt-fixtures.sh"
+    ]
+  },
+  {
+    "rule": "stripe-account",
+    "sha256": "0538bac82693aed4a35313ffa07f8dd9953d03828c428738b52e87c46c7cd77f",
+    "paths": ["packages/importers/test/stripe.test.ts"]
+  },
+  {
+    "rule": "stripe-account",
+    "sha256": "182d1cfdc61992b772fbea71948cbb2c90906e066abe1fb7a76879acde1a45b6",
+    "paths": ["packages/db/test/import-schemas.test.ts"]
+  },
+  {
+    "rule": "stripe-account",
+    "sha256": "26f9261f711bdb5becf48ba9723dae806fee2721c8f4dd9324fa5735b8dc14da",
+    "paths": ["packages/db/test/stripe-links.db.test.ts"]
+  },
+  {
+    "rule": "stripe-account",
+    "sha256": "2bec9bf542733959f625ccee6d8440ca2cecad700d254cb4efca8b5ca8a3dba4",
+    "paths": ["packages/db/test/stripe-links.db.test.ts"]
+  },
+  {
+    "rule": "stripe-account",
+    "sha256": "316b893f1df0eae0752774e23fd245f0e10bbb085f923d0133e30c41f1d23569",
+    "paths": ["packages/db/test/stripe-links.db.test.ts"]
+  },
+  {
+    "rule": "stripe-account",
+    "sha256": "5077b6bf96d2f67ec93a6a076a1c35b3c07cb3fbd6cf5ffb003fa664a0d6bd24",
+    "paths": ["packages/db/test/stripe-links.db.test.ts"]
+  },
+  {
+    "rule": "stripe-account",
+    "sha256": "de2bdc35857708bf611d2bec53551eb685c7f70550290a1e87925f3fe9e7d9c9",
+    "paths": ["packages/db/test/stripe-links.db.test.ts"]
+  },
+  {
+    "rule": "stripe-account",
+    "sha256": "f2e5bbf9416733defd82c957aa414d27d3d0846a9c31d5ce740dc9b36ae71320",
+    "paths": ["packages/db/test/import-schemas.test.ts"]
+  },
+  {
+    "rule": "stripe-account",
+    "sha256": "fa3fdcf11dcc13802c8908fe2be3dd84a1954bd54b4e89176a3907dc7b377da4",
+    "paths": ["packages/importers/test/stripe.test.ts"]
+  }
+]

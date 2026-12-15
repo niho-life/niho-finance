@@ -1,0 +1,277 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
+import { actors, prepareSmokeFixtures } from "./smoke-fixtures";
+
+const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
+const database = new URL(process.env.DATABASE_URL ?? "");
+if (
+  !["127.0.0.1", "localhost"].includes(database.hostname) ||
+  database.pathname !== "/niho_finance_ci_smoke"
+) {
+  throw new Error("煙テスト専用のローカルDB niho_finance_ci_smoke を指定してください。");
+}
+
+type Role = keyof typeof actors;
+type Fixtures = Awaited<ReturnType<typeof prepareSmokeFixtures>>;
+const refusal = "この画面は開けません";
+
+async function routePatterns(directory = "app", prefix = ""): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const routes = entries.some((entry) => entry.isFile() && /^page\.(?:tsx?|jsx?)$/.test(entry.name))
+    ? [prefix || "/"]
+    : [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith("_") || entry.name.startsWith("@")) continue;
+    const segment = entry.name.startsWith("(") && entry.name.endsWith(")") ? "" : `/${entry.name}`;
+    routes.push(...(await routePatterns(join(directory, entry.name), prefix + segment)));
+  }
+  return routes;
+}
+
+function dynamicRoutes(data: Fixtures): Record<string, string> {
+  const {
+    asset,
+    batch,
+    bonus,
+    contract,
+    delivery,
+    document,
+    editInvoice,
+    employee,
+    entry,
+    expense,
+    invoice,
+    issueRequest,
+    officer,
+    order,
+    partner,
+    payable,
+    receipt,
+    receivable,
+    recurring,
+    request,
+    salary,
+    wallet,
+    year,
+  } = data;
+  return {
+    "/closing/assets/[id]": `/closing/assets/${asset}`,
+    "/documents/[id]": `/documents/${document}`,
+    "/documents/[id]/split": `/documents/${document}/split`,
+    "/entries/[id]": `/entries/${entry}`,
+    "/entries/[id]/correct": `/entries/${entry}/correct`,
+    "/expenses/orders/[id]/payable": `/expenses/orders/${order}/payable`,
+    "/imports/[batchId]": `/imports/${batch}`,
+    "/imports/wallets/[walletId]": `/imports/wallets/${wallet}`,
+    "/invoices/[id]": `/invoices/${invoice}`,
+    "/invoices/[id]/edit": `/invoices/${editInvoice}/edit`,
+    "/invoices/recurring/[id]": `/invoices/recurring/${recurring}`,
+    "/invoices/recurring/[id]/edit": `/invoices/recurring/${recurring}/edit`,
+    "/payables/[id]": `/payables/${document}`,
+    "/payables/contracts/[id]": `/payables/contracts/${contract}`,
+    "/payables/manual/[id]": `/payables/manual/${payable}`,
+    "/payroll/bonus/[id]": `/payroll/bonus/${bonus}`,
+    "/payroll/bonus/[id]/payslips/[employeeId]": `/payroll/bonus/${bonus}/payslips/${employee}`,
+    "/payroll/employees/[id]/leave": `/payroll/employees/${employee}/leave`,
+    "/payroll/employees/[id]/officer": `/payroll/employees/${officer}/officer`,
+    "/payroll/employees/[id]/retirement": `/payroll/employees/${officer}/retirement`,
+    "/payroll/employees/[id]/terms": `/payroll/employees/${employee}/terms`,
+    "/payroll/runs/[id]": `/payroll/runs/${salary}`,
+    "/payroll/runs/[id]/payslips/[employeeId]": `/payroll/runs/${salary}/payslips/${employee}`,
+    "/payroll/statements/[year]/[employeeId]": `/payroll/statements/${year}/${employee}`,
+    "/payroll/statements/[year]/csv": `/payroll/statements/${year}/csv`,
+    "/payroll/statements/[year]/fees/csv": `/payroll/statements/${year}/fees/csv`,
+    "/payroll/year-end/[year]/[employeeId]": `/payroll/year-end/${year}/${employee}`,
+    "/payroll/year-end/[year]/[employeeId]/ledger": `/payroll/year-end/${year}/${employee}/ledger`,
+    "/receivables/manual/[id]": `/receivables/manual/${receivable}`,
+    "/sales/receipts/[id]": `/sales/receipts/${receipt}`,
+    "/settings/partners/[id]": `/settings/partners/${partner}`,
+    "/settings/wallets/[walletId]/bank": `/settings/wallets/${wallet}/bank`,
+    "/me/expenses/[id]": `/me/expenses/${expense}`,
+    "/me/issue-requests/[id]": `/me/issue-requests/${issueRequest}`,
+    "/me/payment-requests/[id]": `/me/payment-requests/${request}`,
+    "/me/payslips/[id]": `/me/payslips/${delivery}`,
+  };
+}
+
+function viewerMayRead(pattern: string) {
+  return (
+    pattern.startsWith("/reports") ||
+    pattern.startsWith("/settings/export") ||
+    [
+      "/",
+      "/forbidden",
+      "/actions",
+      "/closing/assets",
+      "/documents",
+      "/statements",
+      "/books?tab=reports",
+      "/closing?tab=year-end",
+      "/entries/[id]",
+      "/documents/[id]",
+    ].includes(pattern)
+  );
+}
+
+function shouldRefuse(role: Role, pattern: string) {
+  if (role === "viewer") return !viewerMayRead(pattern);
+  if (role === "accountant") return pattern === "/settings/audit-log";
+  return (
+    role === "employee" &&
+    pattern !== "/" &&
+    pattern !== "/forbidden" &&
+    pattern !== "/me" &&
+    !pattern.startsWith("/me/")
+  );
+}
+
+async function request(origin: URL, route: string) {
+  let target = new URL(route, origin);
+  for (let redirects = 0; redirects < 6; redirects++) {
+    const response = await fetch(target, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(20_000),
+    });
+    const location = response.headers.get("location");
+    if (location && response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      target = new URL(location, target);
+      if (target.origin !== origin.origin)
+        throw new Error("ローカルの外にリダイレクトされました。");
+    } else {
+      return { status: response.status, html: await response.text(), path: target.pathname };
+    }
+  }
+  throw new Error("リダイレクトが6回続きました。");
+}
+
+async function waitUntilReady(child: ChildProcess, origin: URL) {
+  for (let i = 0; i < 80 && child.exitCode === null; i++) {
+    try {
+      const response = await fetch(new URL("/api/health", origin), {
+        signal: AbortSignal.timeout(2000),
+      });
+      await response.body?.cancel();
+      return;
+    } catch {
+      await setTimeout(250);
+    }
+  }
+  throw new Error("Next.js が応答しませんでした。");
+}
+
+async function verifyRole(
+  role: Role,
+  port: number,
+  routes: readonly [string, string][],
+  storage: string,
+) {
+  const origin = new URL(`http://127.0.0.1:${port}`);
+  const child = spawn(
+    process.execPath,
+    [next, "start", "--hostname", "127.0.0.1", "--port", String(port)],
+    {
+      env: {
+        ...process.env,
+        NIHO_FINANCE_ENV: "local",
+        NIHO_FINANCE_IAP_AUDIENCE: "",
+        NIHO_FINANCE_ACTOR: actors[role],
+        NIHO_FINANCE_STORAGE_DIR: storage,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const stopped = once(child, "close");
+  let log = "";
+  function capture(chunk: Buffer) {
+    log = (log + chunk.toString()).slice(-20_000);
+  }
+  child.stdout.on("data", capture);
+  child.stderr.on("data", capture);
+  const failures: string[] = [];
+
+  async function checkRoute([pattern, url]: [string, string]) {
+    try {
+      const { status, html, path } = await request(origin, url);
+      const denied = status === 403 || html.includes(refusal);
+      // These detail pages use the signed-in employee or request owner, not the accounting role.
+      const ownDetail = ["/me/payslips/[id]", "/me/issue-requests/[id]"].includes(pattern);
+      if ((role === "owner" || role === "accountant") && ownDetail && status === 404) return;
+      if (status >= 500 || /__next_error__|NEXT_HTTP_ERROR_FALLBACK;500/.test(html)) {
+        throw new Error(`描画エラー (HTTP ${status})`);
+      }
+      if (shouldRefuse(role, pattern)) {
+        if (!denied) throw new Error(`権限で拒否されませんでした (HTTP ${status}, ${path})`);
+        return;
+      }
+      if (status !== 200 || (denied && pattern !== "/forbidden"))
+        throw new Error(`画面が開けません (HTTP ${status}, ${path})`);
+      if (role === "employee" && pattern === "/" && !path.startsWith("/me"))
+        throw new Error("ホームから本人画面へ移動しませんでした。");
+    } catch (error) {
+      failures.push(
+        `${role} ${pattern}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  try {
+    await waitUntilReady(child, origin);
+    for (let i = 0; i < routes.length; i += 4) {
+      await Promise.all(routes.slice(i, i + 4).map(checkRoute));
+    }
+  } finally {
+    child.kill();
+    await stopped;
+  }
+  console.log(`${role}: ${routes.length} 画面、${failures.length} 件の失敗`);
+  if (failures.length) console.error(failures.sort().join("\n") + "\n" + log);
+  return failures.length;
+}
+
+async function smoke() {
+  const storage = await mkdtemp(join(tmpdir(), "niho-smoke-"));
+  try {
+    const patterns = [...new Set(await routePatterns())].sort();
+    if (!patterns.includes("/") || !patterns.includes("/me"))
+      throw new Error("画面の起点が見つかりませんでした。");
+    const fixtures = await prepareSmokeFixtures(storage);
+    const example = dynamicRoutes(fixtures);
+    const queries: Record<string, string> = {
+      "/invoices/apply": `?statement=${fixtures.deposit}`,
+      "/payables/apply": `?statement=${fixtures.withdrawal}`,
+      "/sales/receipts/new": `?entry=${fixtures.sale}`,
+      "/me/issue-requests/new": "?type=quote",
+    };
+    const canonical = ["/books?tab=reports", "/closing?tab=year-end"];
+    const routes: [string, string][] = [...patterns, ...canonical].map((route) => {
+      const path = route.includes("[") ? example[route] : route;
+      if (!path) throw new Error(`動的ルートの架空データを追加してください: ${route}`);
+      return [route, path + (queries[route] ?? "")];
+    });
+    console.log(
+      `静的 ${patterns.length - patterns.filter((route) => route.includes("[")).length}、動的 ${patterns.filter((route) => route.includes("[")).length}、表示タブ ${canonical.length}`,
+    );
+    const results = await Promise.allSettled(
+      Object.keys(actors).map((role, index) =>
+        verifyRole(role as Role, 3310 + index, routes, storage),
+      ),
+    );
+    for (const result of results) {
+      if (result.status === "rejected") console.error(result.reason);
+      if (result.status === "rejected" || result.value !== 0) process.exitCode = 1;
+    }
+  } finally {
+    await rm(storage, { recursive: true, force: true });
+  }
+}
+
+smoke().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

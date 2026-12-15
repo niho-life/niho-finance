@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import {
+  accountLabel,
   displayActor,
   formatAmountDisplay,
   formatDate,
@@ -29,7 +30,6 @@ import {
   formatYenDisplay,
   walletLabel,
 } from "@/lib/format";
-import { accountLabel } from "../../../entries/_components/form-kit";
 import { Band, EntryLink, Facts } from "../../_components/parts";
 import { DisposeAssetSheet, EditAssetSheet, VoidAssetButton } from "../_components/asset-actions";
 import { depreciableAccounts, methodLabel } from "../_components/asset-kit";
