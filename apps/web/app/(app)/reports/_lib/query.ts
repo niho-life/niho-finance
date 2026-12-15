@@ -221,7 +221,7 @@ export function ledgerSplitLabels(source: ReportSource, params: ReportParams) {
     const ids = params.exactTagIds;
     const names = source.memoTags.filter(({ id }) => ids.includes(id)).map(({ name }) => name);
     labels.push({
-      name: "タグ",
+      name: "タグの内訳",
       label: names.length ? names.join("・") : "タグなし",
       value: "tagSet",
     });
