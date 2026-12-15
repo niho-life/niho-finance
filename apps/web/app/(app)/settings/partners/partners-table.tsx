@@ -4,7 +4,6 @@ import type { PartnerSettings, SelectOption } from "@niho-finance/db";
 import { PARTNER_KIND_LABELS, PARTNER_KINDS } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import {
   activeToggledMessage,
   InactiveToggle,
@@ -13,16 +12,18 @@ import {
   TextCell,
   useRowSave,
 } from "@/components/settings/inline";
-import { ActiveToggleButton, OpenButton, SheetField } from "@/components/settings/row-parts";
+import { ActiveToggleButton, SheetField } from "@/components/settings/row-parts";
 import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
+import { PartnerDirectoryFields } from "./directory-fields";
+import type { getPartnerDirectory } from "@niho-finance/db";
 import { setPartnerActiveAction, updatePartnerAction } from "../actions";
 
 const COLUMNS = {
-  columns:
-    "minmax(140px,1.3fr) minmax(110px,1fr) 92px 150px 160px 150px 110px 150px 100px 96px minmax(64px,120px)",
+  columns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)",
   mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
 };
+type Directory = NonNullable<Awaited<ReturnType<typeof getPartnerDirectory>>>;
 
 const KIND_OPTIONS = PARTNER_KINDS.map((kind) => ({
   value: kind,
@@ -45,7 +46,7 @@ function RegistrationStatus({
   partner: PartnerSettings;
   registration: RegistrationCell | undefined;
 }) {
-  if (!partner.invoiceRegistrationNumber) return <span className="text-muted">—</span>;
+  if (!partner.invoiceRegistrationNumber) return <span className="text-muted">なし</span>;
   return (
     <span className="flex min-w-0 flex-col leading-snug">
       <span className="text-[13px] break-words">{registration?.label ?? "未照合"}</span>
@@ -141,65 +142,17 @@ function cells(partner: PartnerSettings, options: Options, row: Save) {
   };
 }
 
-function PartnerRow({
-  partner,
-  options,
-  registration,
-  onOpen,
-}: {
-  partner: PartnerSettings;
-  options: Options;
-  registration: RegistrationCell | undefined;
-  onOpen: () => void;
-}) {
-  const row = useRowSave((patch) => updatePartnerAction(partner.id, patch));
-  const cell = cells(partner, options, row);
-  return (
-    <TableRow {...COLUMNS} muted={!partner.isActive}>
-      <Td>{cell.name}</Td>
-      <Td sm="hide">{cell.nameKana}</Td>
-      <Td>{cell.kind}</Td>
-      <Td>{cell.invoiceRegistrationNumber}</Td>
-      <Td sm="hide">
-        <RegistrationStatus partner={partner} registration={registration} />
-      </Td>
-      <Td sm="hide">{cell.defaultAccountId}</Td>
-      <Td sm="hide">{cell.defaultSegmentId}</Td>
-      <Td sm="hide">{cell.defaultTaxCategoryCode}</Td>
-      <Td sm="hide">
-        {partner.isIndividual === null ? "—" : partner.isIndividual ? "個人" : "法人"}
-      </Td>
-      <Td sm="hide">{cell.active}</Td>
-      <Td className="flex items-center justify-end gap-1">
-        <span className="md:hidden">
-          <OpenButton label={`${partner.name} のすべての項目`} onClick={onOpen}>
-            開く
-          </OpenButton>
-        </span>
-        <Link
-          href={`/settings/partners/${partner.id}`}
-          aria-label={`${partner.name} の詳細`}
-          className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-bold whitespace-nowrap text-muted hover:bg-black/5 hover:text-text"
-        >
-          詳細
-          <span aria-hidden="true">›</span>
-        </Link>
-      </Td>
-      <SaveStatus status={row.status} />
-    </TableRow>
-  );
-}
-
-/** Phones show 名前・区分・登録番号; the sheet has every column. */
 function PartnerSheet({
   partner,
   options,
   registration,
+  directory,
   onClose,
 }: {
   partner: PartnerSettings;
   options: Options;
   registration: RegistrationCell | undefined;
+  directory: Directory;
   onClose: () => void;
 }) {
   const row = useRowSave((patch) => updatePartnerAction(partner.id, patch));
@@ -209,30 +162,103 @@ function PartnerSheet({
       open
       onClose={onClose}
       title={partner.name}
-      description={PARTNER_KIND_LABELS[partner.kind]}
+      description={[
+        partner.isIndividual === null ? "未確認" : partner.isIndividual ? "個人" : "法人",
+        PARTNER_KIND_LABELS[partner.kind],
+        registration?.label,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
     >
-      <div className="mb-2 flex justify-end">
-        <span className="max-w-[70%]">
-          <SaveStatus asCell={false} status={row.status} />
-        </span>
-      </div>
-      <SheetField label="名前">{cell.name}</SheetField>
-      <SheetField label="カナ">{cell.nameKana}</SheetField>
-      <SheetField label="区分">{cell.kind}</SheetField>
-      <SheetField label="登録番号">{cell.invoiceRegistrationNumber}</SheetField>
-      <SheetField label="照合">
-        <RegistrationStatus partner={partner} registration={registration} />
-      </SheetField>
-      <SheetField label="既定の科目">{cell.defaultAccountId}</SheetField>
-      <SheetField label="既定のセグメント">{cell.defaultSegmentId}</SheetField>
-      <SheetField label="既定の税区分">{cell.defaultTaxCategoryCode}</SheetField>
-      <SheetField label="状態">
-        <span className="flex items-center gap-2">
-          {partner.isActive ? "有効" : "無効"}
-          {cell.active}
-        </span>
-      </SheetField>
+      <PartnerDirectoryFields id={partner.id} data={directory} />
+      <Link
+        href={`/settings/partners/${partner.id}`}
+        className="mb-4 block text-sm underline underline-offset-4"
+      >
+        取引先の利用状況を見る
+      </Link>
+      <details className="border-t border-border pt-3">
+        <summary className="mb-3 cursor-pointer text-sm font-bold">基本情報と記帳の既定</summary>
+        <div className="mb-2 flex justify-end">
+          <span className="max-w-[70%]">
+            <SaveStatus asCell={false} status={row.status} />
+          </span>
+        </div>
+        <SheetField label="名前">{cell.name}</SheetField>
+        <SheetField label="カナ">{cell.nameKana}</SheetField>
+        <SheetField label="区分">{cell.kind}</SheetField>
+        <SheetField label="登録番号">{cell.invoiceRegistrationNumber}</SheetField>
+        <SheetField label="照合">
+          <RegistrationStatus partner={partner} registration={registration} />
+        </SheetField>
+        <SheetField label="既定の科目">{cell.defaultAccountId}</SheetField>
+        <SheetField label="既定のセグメント">{cell.defaultSegmentId}</SheetField>
+        <SheetField label="既定の税区分">{cell.defaultTaxCategoryCode}</SheetField>
+        <SheetField label="状態">
+          <span className="flex items-center gap-2">
+            {partner.isActive ? "有効" : "無効"}
+            {cell.active}
+          </span>
+        </SheetField>
+      </details>
     </Sheet>
+  );
+}
+
+function PartnerListRow({
+  partner,
+  href,
+  bank,
+  registration,
+}: {
+  partner: PartnerSettings;
+  href: string;
+  bank: string | undefined;
+  registration: RegistrationCell | undefined;
+}) {
+  const row = useRowSave((patch) => updatePartnerAction(partner.id, patch));
+  return (
+    <TableRow
+      {...COLUMNS}
+      muted={!partner.isActive}
+      className="relative hover:bg-surface-2 focus-within:bg-surface-2"
+    >
+      <div role="cell" className="flex min-w-0 flex-wrap items-center gap-x-2 break-words">
+        <Link
+          href={href}
+          scroll={false}
+          className="font-semibold underline-offset-4 after:absolute after:inset-0 hover:underline"
+        >
+          {partner.name}
+        </Link>
+        <details className="relative z-[1] w-fit max-w-full text-xs text-muted open:basis-full">
+          <summary
+            className="list-none cursor-pointer rounded px-1.5 py-1 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary"
+            aria-label={`${partner.name} の名前を直す`}
+            title="名前を直す"
+          >
+            <span aria-hidden="true">✎</span>
+          </summary>
+          <TextCell
+            key={partner.name}
+            label={`${partner.name} の名前`}
+            value={partner.name}
+            maxLength={200}
+            onCommit={(value) => row.commit("name", value)}
+          />
+          <SaveStatus asCell={false} status={row.status} />
+        </details>
+      </div>
+      <Td label="法人・個人">
+        {partner.isIndividual === null ? "未確認" : partner.isIndividual ? "個人" : "法人"}
+      </Td>
+      <Td>
+        <RegistrationStatus partner={partner} registration={registration} />
+      </Td>
+      <Td label="振込先" className="num">
+        {bank ?? <span className="text-muted">未登録</span>}
+      </Td>
+    </TableRow>
   );
 }
 
@@ -242,10 +268,16 @@ export function PartnersTable({
   segments,
   taxOptions,
   registrations,
+  bankPartners,
+  opened,
+  listHref,
   ntaEnabled = false,
   showInactive = false,
 }: {
   partners: PartnerSettings[];
+  bankPartners: ReadonlyMap<string, string>;
+  opened: { partner: PartnerSettings; directory: Directory } | null;
+  listHref: string;
   showInactive?: boolean;
   /** 照合 by partner ID. */
   registrations?: ReadonlyMap<string, RegistrationCell>;
@@ -253,43 +285,35 @@ export function PartnersTable({
   ntaEnabled?: boolean;
 } & Options) {
   const router = useRouter();
-  const [openId, setOpenId] = useState<string | null>(null);
   const options: Options = { accounts, segments, taxOptions };
   const shown = partners.filter((partner) => partner.isActive || showInactive);
   const inactiveCount = partners.filter((partner) => !partner.isActive).length;
-  const opened = partners.find((partner) => partner.id === openId);
+  const openHref = (id: string) =>
+    `${listHref}${listHref.includes("?") ? "&" : "?"}partner=${encodeURIComponent(id)}`;
 
   return (
     <>
-      <Table label="取引先" minWidth={1400}>
+      <Table label="取引先">
         <TableHead {...COLUMNS}>
           <Th>名前</Th>
-          <Th sm="hide">カナ</Th>
-          <Th>区分</Th>
+          <Th>法人・個人</Th>
           <Th>登録番号</Th>
-          <Th sm="hide">照合</Th>
-          <Th sm="hide">既定の科目</Th>
-          <Th sm="hide">既定のセグメント</Th>
-          <Th sm="hide">既定の税区分</Th>
-          <Th sm="hide">法人・個人</Th>
-          <Th sm="hide">状態</Th>
-          <Th />
+          <Th>振込先</Th>
         </TableHead>
         {shown.length === 0 ? (
-          <p className="px-4 py-5 text-[14px] text-muted">
-            取引先はまだありません。「取引先を追加」から名前と区分を登録します。
-          </p>
+          <p className="px-4 py-5 text-sm text-muted">取引先はまだありません</p>
         ) : null}
         {shown.map((partner) => (
-          <PartnerRow
+          <PartnerListRow
             key={partner.id}
             partner={partner}
-            options={options}
+            href={openHref(partner.id)}
+            bank={bankPartners.get(partner.id)}
             registration={registrations?.get(partner.id)}
-            onOpen={() => setOpenId(partner.id)}
           />
         ))}
       </Table>
+      <p className="mt-2 text-xs text-muted">行を押すと詳細を開きます。一覧では名前を直せます。</p>
       <InactiveToggle
         count={inactiveCount}
         open={showInactive}
@@ -307,11 +331,12 @@ export function PartnersTable({
       </p>
       {opened ? (
         <PartnerSheet
-          key={opened.id}
-          partner={opened}
+          key={opened.partner.id}
+          partner={opened.partner}
+          directory={opened.directory}
           options={options}
-          registration={registrations?.get(opened.id)}
-          onClose={() => setOpenId(null)}
+          registration={registrations?.get(opened.partner.id)}
+          onClose={() => router.replace(listHref, { scroll: false })}
         />
       ) : null}
     </>

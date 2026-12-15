@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
+import { Sheet } from "@/components/ui/sheet";
+import { useToast } from "@/components/ui/toast";
 import {
   decidePaymentRequestAction,
   savePaymentRequestAction,
@@ -29,6 +31,20 @@ function ErrorMessage({ message }: { message: string }) {
   ) : null;
 }
 
+export function PaymentRequestSheet({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  return (
+    <Sheet
+      open
+      title="支払依頼を申請"
+      description="取引先への支払を、経理に頼みます"
+      onClose={() => router.replace("/me/expenses", { scroll: false })}
+    >
+      {children}
+    </Sheet>
+  );
+}
+
 export function PaymentInvoiceUpload() {
   const id = useId();
   const router = useRouter();
@@ -45,7 +61,7 @@ export function PaymentInvoiceUpload() {
           if (!result.ok) setMessage(result.error);
           else
             router.push(
-              `/me/payment-requests/${result.data.id}${result.data.manual ? "?read=manual" : ""}`,
+              `/me/expenses?request=${result.data.id}${result.data.manual ? "&read=manual" : ""}`,
             );
         });
       }}
@@ -78,7 +94,6 @@ type Values = {
   invoiceDate: string;
   dueDate: string;
   amount: string;
-  taxCategoryCode: string;
   description: string;
 };
 
@@ -86,17 +101,18 @@ export function PaymentRequestEdit({
   id,
   values,
   partners,
-  taxes,
+  approver,
   today,
 }: {
   id: string;
   values: Values;
   partners: Option[];
-  taxes: Option[];
+  approver: string | null;
   today: string;
 }) {
   const key = useId();
   const router = useRouter();
+  const toast = useToast();
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState("");
   return (
@@ -111,12 +127,15 @@ export function PaymentRequestEdit({
           const result = await savePaymentRequestAction(id, submit, form);
           if (!result.ok) setMessage(result.error);
           else if (submit) router.push("/me/expenses");
-          else setMessage("");
+          else {
+            setMessage("");
+            toast("下書きを保存しました");
+          }
         });
       }}
     >
       <FormField
-        label="取引先"
+        label="支払先"
         htmlFor={`${key}-partner`}
         required
         help={
@@ -126,7 +145,7 @@ export function PaymentRequestEdit({
         }
       >
         <Select id={`${key}-partner`} name="partnerId" defaultValue={values.partnerId} required>
-          <option value="">取引先を選ぶ</option>
+          <option value="">支払先を選ぶ</option>
           {partners.map((item) => (
             <option key={item.id} value={item.id}>
               {item.name}
@@ -134,54 +153,7 @@ export function PaymentRequestEdit({
           ))}
         </Select>
       </FormField>
-      <FormField label="請求書番号" htmlFor={`${key}-invoice`}>
-        <Input
-          id={`${key}-invoice`}
-          name="invoiceNumber"
-          defaultValue={values.invoiceNumber}
-          maxLength={100}
-        />
-      </FormField>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="受領日" htmlFor={`${key}-date`} required>
-          <Input
-            id={`${key}-date`}
-            type="date"
-            name="invoiceDate"
-            defaultValue={values.invoiceDate}
-            max={today}
-            required
-          />
-        </FormField>
-        <FormField label="支払期日" htmlFor={`${key}-due`}>
-          <Input id={`${key}-due`} type="date" name="dueDate" defaultValue={values.dueDate} />
-        </FormField>
-        <FormField label="請求額（円）" htmlFor={`${key}-amount`} required>
-          <Input
-            id={`${key}-amount`}
-            name="amount"
-            inputMode="numeric"
-            defaultValue={values.amount}
-            required
-          />
-        </FormField>
-        <FormField label="消費税の区分" htmlFor={`${key}-tax`}>
-          <Select
-            id={`${key}-tax`}
-            name="taxCategoryCode"
-            defaultValue={values.taxCategoryCode}
-            className="w-full"
-          >
-            <option value="">取引先の既定を使う</option>
-            {taxes.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-      </div>
-      <FormField label="支払の内容" htmlFor={`${key}-description`} required>
+      <FormField label="内容" htmlFor={`${key}-description`} required>
         <Textarea
           id={`${key}-description`}
           name="description"
@@ -190,9 +162,69 @@ export function PaymentRequestEdit({
           maxLength={200}
         />
       </FormField>
+      <div className="grid grid-cols-2 gap-3">
+        <FormField label="金額（円）" htmlFor={`${key}-amount`} required>
+          <Input
+            id={`${key}-amount`}
+            name="amount"
+            inputMode="numeric"
+            defaultValue={values.amount}
+            required
+          />
+        </FormField>
+        <FormField label="支払の期日" htmlFor={`${key}-due`}>
+          <Input
+            id={`${key}-due`}
+            type="date"
+            name="dueDate"
+            className="min-w-0"
+            defaultValue={values.dueDate}
+          />
+        </FormField>
+      </div>
+      <details open={!values.invoiceDate} className="text-sm">
+        <summary className="cursor-pointer text-muted">請求書番号・受領日</summary>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <FormField label="請求書番号" htmlFor={`${key}-invoice`}>
+            <Input
+              id={`${key}-invoice`}
+              name="invoiceNumber"
+              defaultValue={values.invoiceNumber}
+              maxLength={100}
+            />
+          </FormField>
+          <FormField label="受領日" htmlFor={`${key}-date`} required>
+            <Input
+              id={`${key}-date`}
+              type="date"
+              name="invoiceDate"
+              defaultValue={values.invoiceDate}
+              max={today}
+              required
+              onInvalid={(event) => {
+                const details = event.currentTarget.closest("details");
+                if (details) details.open = true;
+              }}
+            />
+          </FormField>
+        </div>
+      </details>
+      <p className="text-sm text-muted">
+        {approver === null
+          ? "承認者が設定されると申請できます。"
+          : approver
+            ? `承認者は ${approver} さんです。`
+            : ""}
+        承認されると、経理の支払予定に入ります。
+      </p>
       <ErrorMessage message={message} />
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" value="submit" disabled={pending}>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          type="submit"
+          value="submit"
+          variant="primary"
+          disabled={pending || approver === null}
+        >
           支払依頼を申請する
         </Button>
         <Button type="submit" value="draft" variant="secondary" disabled={pending}>

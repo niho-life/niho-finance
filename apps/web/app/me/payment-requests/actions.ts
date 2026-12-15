@@ -51,10 +51,12 @@ export async function savePaymentRequestAction(id: string, submit: boolean, form
   const denied = await authorizeAction("employee");
   if (denied) return denied;
   return attempt(async () => {
+    const { partnerId, invoiceNumber, invoiceDate, dueDate, amount, description } =
+      formValues(form);
     await savePaymentRequest(
       getPrismaClient(),
       parseId(id),
-      formValues(form),
+      { partnerId, invoiceNumber, invoiceDate, dueDate, amount, description },
       await selfServiceIdentity(),
       submit === true,
     );

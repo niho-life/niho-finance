@@ -119,7 +119,7 @@ export function FeeWithholdingFields({
             </label>
           ) : null}
           {tax !== null && gross !== null && tax < gross ? (
-            <dl className="grid gap-1 text-sm">
+            <dl className="divide-y divide-border border-y border-border text-sm">
               {(
                 [
                   ["源泉所得税", `${formatYenDisplay(tax)} 円`],
@@ -130,9 +130,11 @@ export function FeeWithholdingFields({
                   ],
                 ] as const
               ).map(([label, result]) => (
-                <div key={label} className="flex flex-wrap justify-between gap-x-4">
+                <div key={label} className="flex flex-wrap justify-between gap-x-4 py-2">
                   <dt>{label}</dt>
-                  <dd className="num">{result}</dd>
+                  <dd className={`num ${label === "差し引いて支払う額" ? "font-bold" : ""}`}>
+                    {result}
+                  </dd>
                 </div>
               ))}
             </dl>

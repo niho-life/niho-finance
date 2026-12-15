@@ -1,7 +1,9 @@
 import {
   countCheckablePartners,
   listAccountOptions,
+  getPartnerDirectory,
   listPartnerRegistrations,
+  listPartnerBankLabels,
   listPartnerDuplicates,
   listPartners,
   listSegmentOptions,
@@ -30,12 +32,25 @@ function checkedDay(at: Date): string {
 /** 設定 › 取引先: search, edit in the list, add at the end (10 §4.6). */
 export default async function PartnersPage({ searchParams }: PageProps<"/settings/partners">) {
   await authorize("accountant", { registerFirstOwner: false });
-  const { q, inactive } = await searchParams;
+  const { q, inactive, partner: selection } = await searchParams;
   const showInactive = inactive === "1";
   const query = typeof q === "string" ? q.trim() : "";
   const prisma = await db();
   const partners = await listPartners(prisma, { query });
   const duplicates = await listPartnerDuplicates(prisma);
+  const selected =
+    typeof selection === "string" ? partners.find((item) => item.id === selection) : undefined;
+  const [directory, banks] = await Promise.all([
+    selected ? getPartnerDirectory(prisma, selected.id) : null,
+    listPartnerBankLabels(
+      prisma,
+      partners.map(({ id }) => id),
+    ),
+  ]);
+  const listQuery = new URLSearchParams();
+  if (query) listQuery.set("q", query);
+  if (showInactive) listQuery.set("inactive", "1");
+  const listHref = listQuery.size ? `/settings/partners?${listQuery}` : "/settings/partners";
   const accounts = await listAccountOptions(prisma);
   const segments = await listSegmentOptions(prisma);
   const taxOptions = await listTaxCategoryOptions(prisma);
@@ -62,20 +77,23 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
         actions={<PartnerDirectoryMenu query={query} showInactive={showInactive} />}
       />
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Form action="/settings/partners" className="flex w-full max-w-md gap-2" role="search">
-          {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
-          <label className="min-w-0 flex-1">
-            <span className="sr-only">取引先を探す</span>
-            <input
-              name="q"
-              type="search"
-              defaultValue={query}
-              placeholder="名前・カナ・登録番号"
-              className="control"
-            />
-          </label>
-          <Button type="submit">検索</Button>
-        </Form>
+        <details open={Boolean(query)} className="w-full max-w-md text-sm">
+          <summary className="cursor-pointer text-muted">取引先を探す</summary>
+          <Form action="/settings/partners" className="mt-2 flex w-full gap-2" role="search">
+            {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
+            <label className="min-w-0 flex-1">
+              <span className="sr-only">取引先を探す</span>
+              <input
+                name="q"
+                type="search"
+                defaultValue={query}
+                placeholder="名前・カナ・登録番号"
+                className="control"
+              />
+            </label>
+            <Button type="submit">検索</Button>
+          </Form>
+        </details>
         {checkable > 0 ? (
           <RegistryCheckButton
             count={checkable}
@@ -93,6 +111,9 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
       <PartnersTable
         key={query}
         partners={partners}
+        bankPartners={new Map(banks)}
+        opened={selected && directory ? { partner: selected, directory } : null}
+        listHref={listHref}
         accounts={accounts}
         segments={segments}
         taxOptions={taxOptions}

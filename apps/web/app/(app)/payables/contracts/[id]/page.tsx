@@ -1,11 +1,13 @@
 import {
   getServiceContract,
+  getPayableDetail,
   SERVICE_EXEMPTIONS,
   SERVICE_NOTICE_METHODS,
   todayInJapan,
 } from "@niho-finance/db";
 import {
   calculateFeeWithholding,
+  describePaymentTerms,
   FEE_WITHHOLDING_KINDS,
   serviceWithholdingKind,
   SERVICE_FEE_KINDS,
@@ -20,13 +22,13 @@ import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { contractEvidence } from "../evidence";
 import {
   Choice,
-  ContractConditions,
+  ContractEditSheet,
+  ContractRenewalPicker,
   ContractForm,
   TextField,
-  compensationLabels,
-  feeLabels,
   type Option,
 } from "../form";
+import { compensationLabels, feeLabels } from "../labels";
 
 export const metadata = { title: "業務委託の契約詳細" };
 const choices = (labels: readonly string[]) => labels.map((label) => ({ id: label, label }));
@@ -57,42 +59,27 @@ function NoticeFields({ today, documents }: { today: string; documents: Option[]
 }
 
 function Renewal({ row, today, documents }: { row: Contract; today: string; documents: Option[] }) {
-  const decision =
-    row.renewal === "renew" ? "更新する" : row.renewal === "end" ? "更新しない" : "未定";
   return (
     <section id="renewal" className="grid gap-3 border-y border-border py-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="font-bold">更新 · {decision}</h2>
-        <p className="text-sm text-muted">
-          {row.noticeDates && row.renewal !== "renew"
-            ? `${formatDate(row.renewal === "end" ? row.noticeDates.noticeBy : row.noticeDates.decideOn)} までに${row.renewal === "end" ? "予告" : "更新を決める"} · `
-            : ""}
-          満了・解除 {formatDate(row.effectiveEnd)}
+      {row.noticeDates && row.renewal !== "renew" ? (
+        <p className="text-sm">
+          {row.renewal === "undecided" ? (
+            <>
+              <b>更新するかを決める · {formatDate(row.noticeDates.decideOn)} まで</b>{" "}
+            </>
+          ) : null}
+          <span className="text-muted">
+            更新しないときは {formatDate(row.noticeDates.noticeBy)} までに予告します。
+          </span>
         </p>
-      </div>
-      {row.cancelledAt ? null : (
+      ) : null}
+      {row.cancelledAt ? null : <ContractRenewalPicker id={row.id} value={row.renewal} />}
+      {row.renewal === "end" && !row.cancelledAt ? (
         <details>
-          <summary className="cursor-pointer text-sm font-semibold">更新を決める</summary>
+          <summary className="cursor-pointer text-sm font-semibold">中途解除日を設定</summary>
           <div className="mt-3">
-            <ContractForm id={row.id} operation="renewal" label="更新の方針を保存">
-              <fieldset className="flex flex-wrap gap-4 text-sm">
-                <legend className="sr-only">更新の方針</legend>
-                {[
-                  ["undecided", "未定"],
-                  ["renew", "更新する"],
-                  ["end", "更新しない"],
-                ].map(([value, label]) => (
-                  <label key={value} className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      name="renewal"
-                      value={value}
-                      defaultChecked={row.renewal === value}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </fieldset>
+            <ContractForm id={row.id} operation="renewal" label="中途解除日を保存">
+              <input type="hidden" name="renewal" value="end" />
               <TextField
                 name="terminationOn"
                 label="中途解除する日（任意）"
@@ -104,7 +91,7 @@ function Renewal({ row, today, documents }: { row: Contract; today: string; docu
             </ContractForm>
           </div>
         </details>
-      )}
+      ) : null}
       {row.renewal === "renew" && !row.cancelledAt ? (
         <div>
           <ButtonLink
@@ -151,43 +138,64 @@ function Renewal({ row, today, documents }: { row: Contract; today: string; docu
 function Details({ row, today, documents }: { row: Contract; today: string; documents: Option[] }) {
   const fee = feeLabels[row.feeKind as keyof typeof feeLabels] ?? feeLabels.unknown;
   const subject = row.partner.isSpecifiedContractor;
+  const disclosure = row.notices.find((notice) => notice.kind === "disclosure");
+  const conditions = [
+    [
+      "相手",
+      <Link
+        key="partner"
+        className="underline-offset-4 hover:underline"
+        href={`/settings/partners/${row.partner.mergedIntoId ?? row.partnerId}`}
+      >
+        {row.partner.name}
+        {row.partner.isIndividual === null
+          ? ""
+          : row.partner.isIndividual
+            ? "（個人）"
+            : "（法人）"}
+        {row.partner.invoiceRegistrationNumber ? " · 登録番号あり" : " · 登録番号なし"}
+        {row.subject ? " · フリーランス法の対象" : ""}
+      </Link>,
+    ],
+    ["業務の内容", row.work],
+    ["期間", `${formatDate(row.startsOn)} – ${formatDate(row.effectiveEnd)}`],
+    [
+      "報酬",
+      `${compensationLabels[row.compensationKind as keyof typeof compensationLabels]} ${yen(row.rate)} · ${fee}`,
+    ],
+    ["支払期日", describePaymentTerms(row)],
+    [
+      "取引条件の明示",
+      disclosure ? (
+        <span key="disclosure">
+          {formatDate(disclosure.recordedOn)} · {disclosure.method}
+          {disclosure.document ? (
+            <>
+              {" "}
+              ·{" "}
+              <Link className="underline" href={`/documents/${disclosure.document.id}`}>
+                {disclosure.document.originalName ?? "証憑"}
+              </Link>
+            </>
+          ) : null}
+        </span>
+      ) : row.subject ? (
+        "未記録"
+      ) : (
+        "—"
+      ),
+    ],
+  ] as const;
   return (
     <section id="conditions" className="grid gap-3 py-5">
-      <h2 className="font-bold">契約の条件</h2>
-      <dl className="grid gap-x-5 gap-y-3 text-sm sm:grid-cols-3">
-        <div>
-          <dt className="text-muted">期間</dt>
-          <dd>
-            {formatDate(row.startsOn)} 〜 {formatDate(row.endsOn)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted">報酬</dt>
-          <dd>
-            {compensationLabels[row.compensationKind as keyof typeof compensationLabels]}{" "}
-            {yen(row.rate)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted">支払条件</dt>
-          <dd>
-            {row.closingDay === 31 ? "月末" : `${row.closingDay}日`}締め・
-            {row.dueMonths ? `${row.dueMonths}か月後` : "当月"}の
-            {row.dueDay === 31 ? "月末" : `${row.dueDay}日`}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted">フリーランス法の対象</dt>
-          <dd>{subject === null ? "未確認" : row.subject ? "対象" : "対象外"}</dd>
-        </div>
-        <div>
-          <dt className="text-muted">契約書</dt>
-          <dd className="break-words">
-            <Link className="underline" href={`/documents/${row.contractDocument.id}`}>
-              {row.contractDocument.originalName ?? "証憑を開く"}
-            </Link>
-          </dd>
-        </div>
+      <h2 className="font-bold">条件</h2>
+      <dl className="divide-y divide-border rounded-card border border-border text-sm">
+        {conditions.map(([label, value]) => (
+          <div key={label} className="grid gap-1 px-3 py-2 sm:grid-cols-[9rem_minmax(0,1fr)]">
+            <dt className="font-semibold text-muted">{label}</dt>
+            <dd className="min-w-0 break-words">{value}</dd>
+          </div>
+        ))}
       </dl>
       {row.subject && row.missingConditions.length > 0 ? (
         <p className="text-sm text-muted">
@@ -223,28 +231,6 @@ function Details({ row, today, documents }: { row: Contract; today: string; docu
               </ContractForm>
             </div>
           </details>
-          <details>
-            <summary className="cursor-pointer text-sm font-semibold">契約を直す</summary>
-            <div className="mt-3">
-              <ContractForm id={row.id} operation="conditions" label="条件を保存">
-                <TextField
-                  name="work"
-                  label="業務の内容"
-                  defaultValue={row.work}
-                  maxLength={2000}
-                  required
-                />
-                <TextField
-                  name="rate"
-                  label="報酬（円）"
-                  defaultValue={String(row.rate)}
-                  inputMode="numeric"
-                  required
-                />
-                <ContractConditions values={{ ...row, rate: String(row.rate) }} />
-              </ContractForm>
-            </div>
-          </details>
           {row.subject ? (
             <details>
               <summary className="cursor-pointer text-sm font-semibold">明示を記録</summary>
@@ -277,26 +263,12 @@ function Details({ row, today, documents }: { row: Contract; today: string; docu
           </ul>
         </details>
       ) : null}
-      <details className="text-sm text-muted">
-        <summary className="cursor-pointer font-semibold">経理の詳細</summary>
-        <p className="mt-2">報酬の種類 · {fee}</p>
-        <p>受領した日を計上日として記録し、その日に応じた仕入税額控除を適用します。</p>
-        {!row.cancelledAt ? (
-          <details className="mt-4">
-            <summary className="cursor-pointer">契約を取り消す</summary>
-            <div className="mt-3">
-              <ContractForm id={row.id} operation="cancel" label="契約を取り消す">
-                <TextField name="reason" label="取消理由" maxLength={500} required />
-              </ContractForm>
-            </div>
-          </details>
-        ) : null}
-      </details>
     </section>
   );
 }
 
 function Payments({
+  paymentStates,
   row,
   today,
   invoices,
@@ -306,6 +278,7 @@ function Payments({
   today: string;
   invoices: Option[];
   taxes: Option[];
+  paymentStates: ReadonlyMap<string, string>;
 }) {
   const payments = row.installments.filter((payment) => payment.active || row.cancelledAt);
   const fee = serviceWithholdingKind(
@@ -330,57 +303,66 @@ function Payments({
     <section id="payments" className="grid gap-3 border-t border-border py-4">
       <h2 className="font-bold">支払予定</h2>
       {payments.length ? (
-        <div role="table" aria-label="契約の支払予定" className="text-sm">
-          <div role="row" className="sr-only">
-            {["受領月", "支払期日", "報酬", "源泉徴収（見込）", "支払額", "状態"].map((title) => (
-              <span key={title} role="columnheader">
-                {title}
-              </span>
-            ))}
-          </div>
-          {entries.map((item) => (
-            <div
-              key={item.id}
-              role="row"
-              className="grid grid-cols-4 gap-x-2 gap-y-1 border-b border-border py-2 sm:grid-cols-6"
-            >
-              <span role="cell" className="col-span-2 sm:col-span-1">
-                {item.plannedOn.slice(0, 7)}
-              </span>
-              <span role="cell" className="col-span-2 sm:col-span-1">
-                {formatDate(item.dueOn)}
-              </span>
-              <span role="cell" className="num">
-                報酬 {yen(item.gross)}
-              </span>
-              <span role="cell" className="num">
-                源泉 {yen(item.withholding)}
-              </span>
-              <span role="cell" className="num">
-                支払 {yen(item.gross - item.withholding)}
-              </span>
-              <span role="cell">
-                {item.payableDocumentId ? (
-                  <Link className="underline" href={`/payables/${item.payableDocumentId}`}>
-                    {item.payableDocument?.payableEntry?.status === "voided"
-                      ? "取消済み"
-                      : "支払予定を開く"}
-                  </Link>
-                ) : (
-                  "これから"
-                )}
-              </span>
-            </div>
-          ))}
-          <div role="row" className="flex flex-wrap gap-x-3 py-2 font-bold">
-            <span role="cell" aria-colspan={2}>
-              合計
-            </span>
-            <span role="cell">報酬 {yen(sum.gross)}</span>
-            <span role="cell">源泉 {yen(sum.tax)}</span>
-            <span role="cell">支払 {yen(sum.gross - sum.tax)}</span>
-            <span role="cell" />
-          </div>
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <table className="w-full min-w-[39rem] text-sm" aria-label="契約の支払予定">
+            <thead className="border-b border-border text-xs text-muted">
+              <tr>
+                <th scope="col" className="p-2 text-left">
+                  対象
+                </th>
+                <th scope="col" className="p-2 text-right">
+                  報酬（円）
+                </th>
+                <th scope="col" className="p-2 text-right">
+                  源泉所得税（円）
+                </th>
+                <th scope="col" className="p-2 text-right">
+                  支払額（円）
+                </th>
+                <th scope="col" className="p-2 text-left">
+                  支払期日
+                </th>
+                <th scope="col" className="p-2 text-left">
+                  状態
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {entries.map((item) => (
+                <tr key={item.id}>
+                  <th scope="row" className="num p-2 text-left font-medium">
+                    {item.plannedOn.slice(0, 7).replace("-", "/")} 分
+                  </th>
+                  <td className="num p-2 text-right">{formatAmountDisplay(item.gross)}</td>
+                  <td className="num p-2 text-right">{formatAmountDisplay(item.withholding)}</td>
+                  <td className="num p-2 text-right">
+                    {formatAmountDisplay(item.gross - item.withholding)}
+                  </td>
+                  <td className="num p-2">{formatDate(item.dueOn)}</td>
+                  <td className="p-2">
+                    {item.payableDocumentId ? (
+                      <Link className="underline" href={`/payables/${item.payableDocumentId}`}>
+                        {paymentStates.get(item.payableDocumentId) ?? "支払予定"}
+                      </Link>
+                    ) : (
+                      <span className="text-muted">これから</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="border-t border-border font-bold">
+              <tr>
+                <th scope="row" className="p-2 text-left">
+                  計 {entries.length} 件
+                </th>
+                <td className="num p-2 text-right">{formatAmountDisplay(sum.gross)}</td>
+                <td className="num p-2 text-right">{formatAmountDisplay(sum.tax)}</td>
+                <td className="num p-2 text-right">{formatAmountDisplay(sum.gross - sum.tax)}</td>
+                <td colSpan={2} />
+              </tr>
+            </tfoot>
+          </table>
         </div>
       ) : (
         <p className="text-sm text-muted">受領を記録すると支払予定が作られます。</p>
@@ -472,22 +454,89 @@ export default async function ContractPage({ params }: PageProps<"/payables/cont
   ]);
   if (!row) notFound();
   const today = todayInJapan();
+  const paymentStates = new Map(
+    await Promise.all(
+      row.installments.flatMap(({ payableDocumentId }) =>
+        payableDocumentId
+          ? [
+              getPayableDetail(prisma, payableDocumentId, { today }).then(
+                (payment) =>
+                  [
+                    payableDocumentId,
+                    payment?.state === "paid"
+                      ? "支払済み"
+                      : payment?.state === "partial"
+                        ? "一部支払"
+                        : payment?.state === "cancelled"
+                          ? "取消済み"
+                          : "支払予定",
+                  ] as const,
+              ),
+            ]
+          : [],
+      ),
+    ),
+  );
+  const fee = feeLabels[row.feeKind as keyof typeof feeLabels] ?? feeLabels.unknown;
   return (
     <>
       <PageHeader
-        title={row.partner.name}
-        meta={row.cancelledAt ? "取消済み" : undefined}
+        title={row.work}
+        meta={`${row.partner.name}${row.partner.isIndividual === null ? "" : row.partner.isIndividual ? "（個人）" : "（法人）"} · ${formatDate(row.startsOn)} – ${formatDate(row.effectiveEnd)} · ${compensationLabels[row.compensationKind as keyof typeof compensationLabels]} ${yen(row.rate)}${row.cancelledAt ? " · 取消済み" : ""}`}
+        actions={
+          <>
+            <ButtonLink
+              size="sm"
+              variant="secondary"
+              href={`/documents/${row.contractDocument.id}`}
+            >
+              契約書
+            </ButtonLink>
+            {row.cancelledAt ? null : (
+              <ContractEditSheet
+                id={row.id}
+                values={{
+                  work: row.work,
+                  rate: String(row.rate),
+                  receiptDay: row.receiptDay,
+                  receiptPlace: row.receiptPlace,
+                  inspectionRequired: row.inspectionRequired,
+                  inspectionCondition: row.inspectionCondition,
+                  closingDay: row.closingDay,
+                  dueMonths: row.dueMonths,
+                  dueDay: row.dueDay,
+                  feeKind: row.feeKind,
+                }}
+              />
+            )}
+          </>
+        }
         back={{ href: "/payables/contracts", label: "業務委託の契約" }}
       />
-      <p className="mb-4 break-words text-sm">{row.work}</p>
       <Renewal row={row} today={today} documents={documents} />
       <Details row={row} today={today} documents={documents} />
       <Payments
         row={row}
         today={today}
         invoices={invoices}
+        paymentStates={paymentStates}
         taxes={categories.map(({ code, name }) => ({ id: code, label: name }))}
       />
+      <details className="text-sm text-muted">
+        <summary className="cursor-pointer font-semibold">経理の詳細</summary>
+        <p className="mt-2">報酬の種類 · {fee}</p>
+        <p>受領した日を計上日として記録し、その日に応じた仕入税額控除を適用します。</p>
+        {!row.cancelledAt ? (
+          <details className="mt-4">
+            <summary className="cursor-pointer">契約を取り消す</summary>
+            <div className="mt-3">
+              <ContractForm id={row.id} operation="cancel" label="契約を取り消す">
+                <TextField name="reason" label="取消理由" maxLength={500} required />
+              </ContractForm>
+            </div>
+          </details>
+        ) : null}
+      </details>
     </>
   );
 }

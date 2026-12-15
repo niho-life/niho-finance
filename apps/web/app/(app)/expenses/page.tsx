@@ -247,6 +247,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     .map((row) => ({
       id: `payable:${row.documentId}`,
       kind: row.overdue ? "overdue" : "due",
+      overdue: row.overdue,
       date: row.dueDate ?? row.invoiceDate,
       payee: row.partnerName || "支払先なし",
       subtext: "受領した請求書",
@@ -273,6 +274,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     .map(({ row, date }) => ({
       id: `manual:${row.id}`,
       kind: date < today ? "overdue" : "due",
+      overdue: date < today,
       date,
       payee: row.partner.name,
       subtext: "手入力の未払",
@@ -282,6 +284,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
       amount: row.balance,
       hasDocument: row.journalEntry._count.documentLinks > 0,
       href: manualTradeHref("payable", row.id, listQuery),
+      evidenceHref: `/entries/${row.journalEntry.id}`,
       actionLabel: "支払を記録",
       actionKind: "primary",
       partnerId: row.partnerId,
@@ -296,6 +299,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     date: row.spentOn,
     payee: row.payee,
     subtext: row.accounts.length > 0 ? row.accounts.join("・") : undefined,
+    description: row.description,
     detail: row.accounts.length > 0 ? row.accounts.join("・") : row.description,
     paymentMethod: methodLabel(row.paymentMethod),
     walletName: row.walletName,
@@ -315,6 +319,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     date: row.spentOn,
     payee: row.payee,
     subtext: row.accounts.length > 0 ? row.accounts.join("・") : undefined,
+    description: row.description,
     detail: row.accounts.length > 0 ? row.accounts.join("・") : row.description,
     paymentMethod: methodLabel(row.paymentMethod),
     walletName: row.walletName,
@@ -334,6 +339,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     date: row.spentOn,
     payee: row.payee,
     subtext: row.accounts.length > 0 ? row.accounts.join("・") : undefined,
+    description: row.description,
     detail: row.accounts.length > 0 ? row.accounts.join("・") : row.description,
     paymentMethod: methodLabel(row.paymentMethod),
     walletName: row.walletName,
@@ -365,10 +371,6 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     missingEvidence: missingCount,
     all: overdueRows.length + dueRows.length + periodGroups.length + recordedRows.length,
   };
-  const plannedTotal =
-    payablesResult.summary.open.amount +
-    manualTrades.reduce((total, row) => total + row.balance, 0n) +
-    overview.unpaid.total;
 
   const queueRows =
     filters.queue === "due"
@@ -470,7 +472,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
         )
       : null;
   const table = rows.length ? (
-    <ExpenseQueueTable rows={rows} transferable={Boolean(transferOptions)} />
+    <ExpenseQueueTable
+      rows={rows}
+      queue={filters.queue}
+      transferOptions={transferOptions ?? undefined}
+    />
   ) : (
     empty
   );
@@ -482,6 +488,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
         meta={fiscalYear ? `第${fiscalYear.no}期` : undefined}
         actions={
           <>
+            {canManageContracts ? (
+              <ButtonLink href="/payables/new" variant="secondary" size="sm">
+                支払予定を登録
+              </ButtonLink>
+            ) : null}
             {filters.queue !== "claims" ? (
               <ButtonLink href="/record?type=expense" variant="primary" size="sm">
                 経費を記録
@@ -505,15 +516,15 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
         </p>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[190px_minmax(0,1fr)]">
-        <ExpenseQueueNav
-          filters={filters}
-          counts={counts}
-          plannedTotal={plannedTotal}
-          contractCount={contractCount}
-        />
+      <div className="min-w-0">
+        <ExpenseQueueNav filters={filters} counts={counts} contractCount={contractCount} />
         <div className="min-w-0">
-          <ExpenseQueueFilter filters={filters} partnerName={partnerName} />
+          <details open={isFiltered} className="mb-3 text-sm">
+            <summary className="cursor-pointer text-muted">検索と絞り込み</summary>
+            <div className="mt-2">
+              <ExpenseQueueFilter filters={filters} partnerName={partnerName} />
+            </div>
+          </details>
 
           {transferOptions ? (
             <TransferSelection kind="general" options={transferOptions} selectAllInTable>

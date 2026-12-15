@@ -62,6 +62,39 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             ).document.id;
           const invoiceDate = "2026-12-01";
           const documentId = await invoice();
+          await tx.document.update({
+            where: { id: documentId },
+            data: {
+              extraction: {
+                version: 1,
+                status: "proposed",
+                readAt: "2026-12-01T03:00:00.000Z",
+                provider: "test",
+                model: "fixture",
+                reading: {
+                  documentType: "invoice",
+                  legible: true,
+                  issuerName: "架空請求元",
+                  registrationNumber: null,
+                  registrationNumberAsPrinted: null,
+                  transactionDate: invoiceDate,
+                  transactionDateAsPrinted: invoiceDate,
+                  currency: "JPY",
+                  totalAmount: "11000",
+                  rates: [
+                    {
+                      ratePercent: 8,
+                      amount: "11000",
+                      taxIncluded: true,
+                      taxAmount: null,
+                      inclusiveAmount: "11000",
+                    },
+                  ],
+                  description: "架空の仕入",
+                },
+              },
+            },
+          });
           const request = await attachPaymentRequestInvoice(tx, documentId, requester);
           expect(await attachPaymentRequestInvoice(tx, documentId, requester)).toBe(request);
           await expect(
@@ -74,7 +107,6 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             dueDate: "2026-12-31",
             invoiceNumber: "No. Ｆ００１",
             amount: "11000",
-            taxCategoryCode: "purchase_10",
             description: "架空の仕入",
           };
           await savePaymentRequest(tx, request, input, requester, true);
@@ -107,6 +139,7 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           const direct = {
             ...input,
             documentId: await invoice(),
+            taxCategoryCode: "purchase_8r",
             accountId: refs.account("5100"),
             segmentId: refs.segment("corporate"),
             walletId: "",
@@ -123,6 +156,7 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             status: "payable",
             amount: 11_000n,
             invoiceNumber: "F001",
+            taxCategoryCode: "purchase_8r",
           });
           const numberAudits = await tx.auditLog.findMany({
             where: { entity: "document", entityId: replacement, action: "document.update" },

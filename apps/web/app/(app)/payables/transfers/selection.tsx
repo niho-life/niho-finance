@@ -21,7 +21,15 @@ const Selection = createContext<{
   change: (refs: string[], selected: boolean) => void;
 } | null>(null);
 
-export function TransferToggle({ refs, label }: { refs: string[]; label: string }) {
+export function TransferToggle({
+  refs,
+  label,
+  part,
+}: {
+  refs: string[];
+  label: string;
+  part?: "pick" | "status";
+}) {
   const context = useContext(Selection);
   const hint = useId();
   if (!context || !refs.length) return null;
@@ -32,16 +40,19 @@ export function TransferToggle({ refs, label }: { refs: string[]; label: string 
   const disabled = items.length !== refs.length || Boolean(unavailable);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-      <input
-        type="checkbox"
-        className="size-4 shrink-0 accent-primary"
-        checked={!disabled && refs.every((ref) => chosen.has(ref))}
-        disabled={disabled}
-        aria-label={`${label} を振込に含める`}
-        aria-describedby={disabled || previous ? hint : undefined}
-        onChange={(event) => change(refs, event.currentTarget.checked)}
-      />
-      {disabled ? (
+      {part !== "status" ? (
+        <input
+          type="checkbox"
+          className="size-4 shrink-0 accent-primary"
+          checked={!disabled && refs.every((ref) => chosen.has(ref))}
+          disabled={disabled}
+          aria-label={`${label} を振込に含める`}
+          aria-describedby={!part && (disabled || previous) ? hint : undefined}
+          aria-description={disabled ? (unavailable?.problem ?? "振込できません") : undefined}
+          onChange={(event) => change(refs, event.currentTarget.checked)}
+        />
+      ) : null}
+      {part === "pick" ? null : disabled ? (
         <span id={hint} className="min-w-0 text-muted">
           {unavailable ? (
             <Link className="break-words underline" href={unavailable.settingsHref}>
@@ -59,19 +70,21 @@ export function TransferToggle({ refs, label }: { refs: string[]; label: string 
         >
           振込ファイル作成済み · {formatDate(previous.date)} 指定
         </a>
+      ) : part === "status" ? (
+        <span className="text-muted">登録済み</span>
       ) : null}
     </div>
   );
 }
 
-export function TransferSelectAll() {
+export function TransferSelectAll({ compact = false }: { compact?: boolean } = {}) {
   const selection = useContext(Selection);
   if (!selection) return null;
   const { options, chosen, change } = selection;
   const eligible = [...options.values()].filter((row) => !row.problem).map(({ ref }) => ref);
   return (
     <Checkbox
-      label="すべて選ぶ"
+      label={compact ? <span className="sr-only">すべて選ぶ</span> : "すべて選ぶ"}
       disabled={!eligible.length}
       checked={eligible.length > 0 && eligible.every((ref) => chosen.has(ref))}
       onChange={(event) => change(eligible, event.currentTarget.checked)}
@@ -110,18 +123,30 @@ export function TransferSelection({
   return (
     <Selection.Provider value={{ options: rows, chosen, change }}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-y border-border py-2">
-        <span className="text-sm font-semibold">
-          {selected.length} 件を選択中 · 合計 {formatYenDisplay(amount)} 円
+        <span className="text-sm">
+          <b>{selected.length} 件を選択中</b>{" "}
+          <span className="text-muted">· 合計 {formatYenDisplay(amount)} 円</span>
         </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={!selected.length || !options.wallets.length}
-          onClick={() => setRequestKey(crypto.randomUUID())}
-        >
-          振込ファイルを作成
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={!selected.length}
+            onClick={() => setChosen(new Set())}
+          >
+            選択を外す
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="primary"
+            disabled={!selected.length || !options.wallets.length}
+            onClick={() => setRequestKey(crypto.randomUUID())}
+          >
+            振込ファイルを作成
+          </Button>
+        </div>
       </div>
       <div className={selectAllInTable ? "mb-2 md:hidden" : "mb-2"}>
         <TransferSelectAll />
@@ -186,7 +211,8 @@ function TransferSheet({
     <Sheet
       open
       onClose={close}
-      title="振込ファイルの作成"
+      title="振込ファイルを作成"
+      description={`${kind === "general" ? "総合振込" : kind === "bonus" ? "賞与振込" : "給与振込"} · ${rows.length} 件 · ${formatYenDisplay(total)} 円`}
       footer={
         <>
           <Button type="button" variant="ghost" onClick={close}>
@@ -264,7 +290,12 @@ function TransferSheet({
             ))}
           </Select>
         </FormField>
-        <FormField label="振込指定日" htmlFor={`${id}-date`} required>
+        <FormField
+          label="振込指定日"
+          htmlFor={`${id}-date`}
+          help="選んだ行で一番早い期日を初期値にしています"
+          required
+        >
           <Input
             type="date"
             id={`${id}-date`}

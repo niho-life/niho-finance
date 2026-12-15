@@ -115,6 +115,30 @@ function bankSummary(bank: PartnerBankAccount): string {
   return `${bank.bankName} ${bank.branchName} ${PARTNER_BANK_ACCOUNT_TYPES[bank.accountType]}`;
 }
 
+function maskedNumber(bank: PartnerBankAccount) {
+  return `••••${bank.accountNumber.slice(-4)}`;
+}
+
+/** Only masked account labels leave the directory list query. */
+export async function listPartnerBankLabels(db: Db, partnerIds: readonly string[]) {
+  const accounts = await db.partnerBankAccount.findMany({
+    where: { isActive: true, partnerId: { in: [...partnerIds] } },
+    select: { partnerId: true, encrypted: true },
+  });
+  return accounts.map(({ partnerId, encrypted }) => {
+    try {
+      const bank = decryptBankAccount(partnerId, encrypted);
+      return [
+        partnerId,
+        `${PARTNER_BANK_ACCOUNT_TYPES[bank.accountType]} ${maskedNumber(bank)}`,
+      ] as const;
+    } catch (error) {
+      if (error instanceof SettingsError) return [partnerId, "登録済み"] as const;
+      throw error;
+    }
+  });
+}
+
 /** Hot path for transfers. Callers must authorize and audit the resulting export. */
 export async function readPartnerBankAccount(
   db: Db,
@@ -174,7 +198,7 @@ export async function getPartnerDirectory(db: Db, id: string) {
       row.recipientHonorific ?? "",
     ),
     withholdingKind: partnerWithholdingSchema.parse(row.withholdingKind ?? ""),
-    maskedBankAccount: bank ? `${bankSummary(bank)} ••••${bank.accountNumber.slice(-4)}` : null,
+    maskedBankAccount: bank ? `${bankSummary(bank)} ${maskedNumber(bank)}` : null,
   };
 }
 

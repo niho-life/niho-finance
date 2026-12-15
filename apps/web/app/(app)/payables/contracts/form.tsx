@@ -11,18 +11,12 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 import { Checkbox, describedBy, FormField, Input, Select } from "@/components/ui/form";
 import type { ActionResult } from "@/lib/action-types";
 import { writeContract, type ContractOperation } from "./actions";
 
-export const feeLabels = {
-  none: "対象外（システム開発など）",
-  creative: "原稿・デザイン・講演など",
-  professional: "弁護士・税理士など",
-  judicial_scrivener: "司法書士など",
-  unknown: "確かめる",
-};
-export const compensationLabels = { monthly: "月額", delivery: "成果ごと", hourly: "時間単価" };
+import { compensationLabels, feeLabels } from "./labels";
 
 export type Option = { id: string; label: string };
 export type ContractPartner = Option & {
@@ -290,5 +284,81 @@ export function NewContractForm({
       />
       <ContractConditions key={partnerId} values={terms} closed />
     </ContractForm>
+  );
+}
+
+export function ContractEditSheet({ id, values }: { id: string; values: Conditions }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        契約を直す
+      </Button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="契約を直す">
+        <ContractForm id={id} operation="conditions" label="保存" primary>
+          <TextField
+            name="work"
+            label="業務の内容"
+            defaultValue={values.work}
+            maxLength={2000}
+            required
+          />
+          <TextField
+            name="rate"
+            label="報酬（円）"
+            defaultValue={values.rate}
+            inputMode="numeric"
+            required
+          />
+          <ContractConditions values={values} />
+        </ContractForm>
+      </Sheet>
+    </>
+  );
+}
+
+const renewalChoices = [
+  { id: "undecided", label: "未定" },
+  { id: "renew", label: "更新する" },
+  { id: "end", label: "更新しない" },
+] as const;
+
+export function ContractRenewalPicker({ id, value }: { id: string; value: string }) {
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  return (
+    <>
+      <div
+        role="group"
+        aria-label="更新"
+        className="flex w-fit max-w-full flex-wrap gap-px overflow-hidden rounded-md border border-border"
+      >
+        {renewalChoices.map((choice) => (
+          <button
+            key={choice.id}
+            type="button"
+            aria-pressed={value === choice.id}
+            disabled={pending}
+            className="min-h-10 px-3 text-sm font-semibold aria-pressed:bg-track aria-pressed:text-primary"
+            onClick={() => {
+              if (value === choice.id) return;
+              const form = new FormData();
+              form.set("renewal", choice.id);
+              startTransition(async () => {
+                const result = await writeContract("renewal", id, form);
+                setError(result.ok ? "" : result.error);
+              });
+            }}
+          >
+            {choice.label}
+          </button>
+        ))}
+      </div>
+      {error ? (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+    </>
   );
 }
