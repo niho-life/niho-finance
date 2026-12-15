@@ -8,12 +8,18 @@ import {
 import Link from "next/link";
 import { Td } from "@/components/ui/table";
 import { currentUser } from "@/lib/authz";
-import { formatAmountDisplay, withDisplayMinus } from "@/lib/format";
+import { formatAmountDisplay, formatPeriod, withDisplayMinus } from "@/lib/format";
+import { BUDGET_LABELS, budgetCellValues, budgetRows } from "../_lib/budget-view";
 import { reportHref } from "../_lib/query";
 import { CashflowViewTabs } from "./cashflow-view-tabs";
-import { Note, SectionHeading } from "./notices";
+import { Note } from "./notices";
+import { ReportSwitch } from "./report-switch";
 import { ReportsFrame } from "./reports-frame";
 import { stickyCell, WideHead, WideRow, WideTable } from "./wide-table";
+
+function formatCellValue(value: bigint | string | null) {
+  return typeof value === "bigint" ? formatAmountDisplay(value) : withDisplayMinus(value ?? "—");
+}
 
 function BudgetBars({
   cells,
@@ -95,8 +101,7 @@ export async function BudgetPage({
   ]);
   const editable = actor.state !== "unregistered" && actor.role !== "viewer";
   const report = buildBudgetComparison(source, period, budget);
-  const compareLabels = ["予算", "実績", "差額", "予算比"];
-  const labels = monthly ? report.columns.map((month) => month.label) : compareLabels;
+  const labels = monthly ? report.columns.map((month) => month.label) : BUDGET_LABELS;
   const columns = `minmax(8rem,1.35fr) repeat(${labels.length}, minmax(6rem,1fr))`;
   return (
     <ReportsFrame
@@ -104,11 +109,27 @@ export async function BudgetPage({
       source={source}
       period={period}
       segmentSwitch
+      meta=""
+      leadingControls={<CashflowViewTabs view="budget" period={period} />}
       hidden={{ view: "budget", mode: monthly ? "monthly" : "total" }}
-      exportable={false}
+      controls={
+        report.hasBudget ? (
+          <ReportSwitch
+            label="予実の表示"
+            choices={[
+              { mode: "total", label: "累計" },
+              { mode: "monthly", label: "月ごと" },
+            ].map(({ mode, label }) => ({
+              label,
+              href: reportHref("cashflow", period, { view: "budget", mode }),
+              current: monthly === (mode === "monthly"),
+            }))}
+          />
+        ) : null
+      }
+      exportable={report.hasBudget}
+      exportParams={{ view: "budget", mode: monthly ? "monthly" : "total" }}
     >
-      <CashflowViewTabs view="budget" period={period} />
-      <SectionHeading id="budget">予実</SectionHeading>
       {!report.hasBudget ? (
         <>
           <p className="mb-2 text-sm">第 {period.fiscalYear.no} 期の予算がありません。</p>
@@ -123,34 +144,20 @@ export async function BudgetPage({
         </>
       ) : (
         <>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <dl className="flex flex-wrap gap-x-6 gap-y-2">
-              {[
-                { label: "売上高", value: report.sales.total },
-                { label: "営業利益", value: report.operating.total },
-              ].map(({ label, value }) => (
-                <div key={label}>
-                  <dt className="text-xs text-muted">{label}の予算比</dt>
-                  <dd className="num text-lg font-bold">{withDisplayMinus(value.ratio ?? "—")}</dd>
-                </div>
-              ))}
-            </dl>
-            <nav aria-label="予実の表示" className="flex gap-2">
-              {[
-                { mode: "total", label: "累計" },
-                { mode: "monthly", label: "月ごと" },
-              ].map(({ mode, label }) => (
-                <Link
-                  key={mode}
-                  href={reportHref("cashflow", period, { view: "budget", mode })}
-                  aria-current={monthly === (mode === "monthly") ? "page" : undefined}
-                  className="rounded-md border border-border px-3 py-1 text-sm aria-[current=page]:border-text aria-[current=page]:font-bold"
-                >
-                  {label}
-                </Link>
-              ))}
-            </nav>
-          </div>
+          <p className="mb-4 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+            <span>
+              {formatPeriod(period.from, period.to)} の{monthly ? "予実" : "累計"}
+            </span>
+            {[
+              { label: "売上高", value: report.sales.total },
+              { label: "営業利益", value: report.operating.total },
+            ].map(({ label, value }) => (
+              <span key={label}>
+                · {label}{" "}
+                <strong className="num">予算比 {withDisplayMinus(value.ratio ?? "—")}</strong>
+              </span>
+            ))}
+          </p>
           {monthly ? (
             <>
               <BudgetBars title="売上高" cells={report.sales.months} labels={labels} />
@@ -169,49 +176,35 @@ export async function BudgetPage({
                 </span>
               ))}
             </WideHead>
-            {report.rows.map(({ account, values, total }) => {
-              const marker =
-                account.kind === "expense" && total.difference > 0n
-                  ? "予算超過"
-                  : account.kind === "revenue" && total.difference < 0n
-                    ? "予算未達"
-                    : null;
-              return (
-                <WideRow key={account.id} columns={columns}>
-                  <span role="rowheader" className={`min-w-0 ${stickyCell()}`}>
-                    {account.name}
-                    {marker ? (
-                      <span className="block text-[11px] font-bold text-warn">{marker}</span>
-                    ) : null}
-                  </span>
-                  {monthly
-                    ? values.map((amount, index) => (
-                        <Td key={index} align="right" className="text-xs">
-                          {[
-                            formatAmountDisplay(amount.budget),
-                            formatAmountDisplay(amount.actual),
-                            formatAmountDisplay(amount.difference),
-                            withDisplayMinus(amount.ratio ?? "—"),
-                          ].map((value, index) => (
-                            <span key={index} className="block">
-                              {value}
-                            </span>
-                          ))}
-                        </Td>
-                      ))
-                    : [
-                        formatAmountDisplay(total.budget),
-                        formatAmountDisplay(total.actual),
-                        formatAmountDisplay(total.difference),
-                        withDisplayMinus(total.ratio ?? "—"),
-                      ].map((value, index) => (
-                        <Td key={index} align="right">
-                          {value}
-                        </Td>
-                      ))}
-                </WideRow>
-              );
-            })}
+            {budgetRows(report).map(({ key, label, cells, total, marker, emphasis }) => (
+              <WideRow
+                key={key}
+                columns={columns}
+                className={emphasis ? "border-t border-border font-bold" : ""}
+              >
+                <span role="rowheader" className={`min-w-0 ${stickyCell()}`}>
+                  {label}
+                  {marker ? (
+                    <span className="block text-[11px] font-bold text-warn">{marker}</span>
+                  ) : null}
+                </span>
+                {monthly
+                  ? cells.map((cell, index) => (
+                      <Td key={labels[index]} align="right" className="text-xs">
+                        {budgetCellValues(cell).map((value, item) => (
+                          <span key={BUDGET_LABELS[item]} className="block">
+                            {formatCellValue(value)}
+                          </span>
+                        ))}
+                      </Td>
+                    ))
+                  : budgetCellValues(total).map((value, index) => (
+                      <Td key={labels[index]} align="right">
+                        {formatCellValue(value)}
+                      </Td>
+                    ))}
+              </WideRow>
+            ))}
           </WideTable>
         </>
       )}

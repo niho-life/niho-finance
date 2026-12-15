@@ -11,6 +11,7 @@ import { CashPlanAdd, CashPlanEdit } from "./cash-plan-controls";
 import { FreezeBudget } from "./freeze-budget";
 import { CashflowViewTabs } from "./cashflow-view-tabs";
 import { Note, SectionHeading } from "./notices";
+import { ReportSwitch } from "./report-switch";
 import { ReportsFrame } from "./reports-frame";
 import { stickyCell, WideHead, WideRow, WideTable } from "./wide-table";
 
@@ -49,26 +50,12 @@ export async function CashPlanPage({
       source={source}
       period={period}
       conditions={false}
-      meta={`${slashPeriod(data.start, data.end)}（12か月） · 起点 今日`}
+      meta=""
       exportable
       exportParams={{ view: "plan", mode }}
-    >
-      <CashflowViewTabs view="plan" period={period} />
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="計画の表示" className="flex gap-2">
-          {(["cash", "profit"] as const).map((value) => (
-            <Link
-              key={value}
-              href={reportHref("cashflow", period, { view: "plan", mode: value })}
-              aria-current={value === mode ? "page" : undefined}
-              className={`rounded-md border px-3 py-1 text-sm ${value === mode ? "border-text font-bold" : "border-border text-muted"}`}
-            >
-              {value === "cash" ? "資金" : "損益"}
-            </Link>
-          ))}
-        </nav>
-        {editable ? (
-          <div className="flex flex-wrap gap-2">
+      headerActions={
+        editable ? (
+          <>
             <CashPlanAdd choices={choices} month={today.slice(0, 7)} />
             {mode === "profit" ? (
               <FreezeBudget
@@ -78,9 +65,26 @@ export async function CashPlanPage({
                   .map((year) => year.no)}
               />
             ) : null}
-          </div>
-        ) : null}
-      </div>
+          </>
+        ) : null
+      }
+      leadingControls={
+        <>
+          <CashflowViewTabs view="plan" period={period} />
+          <span className="text-xs text-muted">
+            {slashPeriod(data.start, data.end)}（12 か月） · 起点 今日
+          </span>
+          <ReportSwitch
+            label="計画の見方"
+            choices={(["cash", "profit"] as const).map((value) => ({
+              label: value === "cash" ? "資金" : "損益",
+              href: reportHref("cashflow", period, { view: "plan", mode: value }),
+              current: value === mode,
+            }))}
+          />
+        </>
+      }
+    >
       {mode === "cash" ? (
         <dl className="mb-4 grid gap-2 sm:grid-cols-3">
           {[
@@ -89,7 +93,7 @@ export async function CashPlanPage({
               label: view.lowest ? `最低の月末残高（${view.lowest.label}）` : "最低の月末残高",
               value: view.lowest?.closing,
             },
-            { label: "計画の最終残高", value: view.final },
+            { label: "1 年後の現預金", value: view.final },
           ].map(({ label, value }) => (
             <div key={label} className="flex justify-between gap-2 sm:block">
               <dt className="text-xs text-muted">{label}</dt>

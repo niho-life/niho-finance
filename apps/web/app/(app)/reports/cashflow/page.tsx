@@ -15,14 +15,9 @@ import { NoFiscalYear } from "../_components/empty";
 import { MonthlyCashflowTable } from "../_components/monthly-cashflow-table";
 import { Note, SectionHeading } from "../_components/notices";
 import { ReportsFrame } from "../_components/reports-frame";
-import {
-  CASHFLOW_BASIS_NOTE,
-  cashflowNoteText,
-  cashflowPeriodLabel,
-  negativeWarning,
-} from "../_lib/cashflow-text";
+import { CASHFLOW_BASIS_NOTE, cashflowNoteText, negativeWarning } from "../_lib/cashflow-text";
 import { loadCashflowReport } from "../_lib/load-cashflow-report";
-import { loadReports, parseReportParams, resolvePeriodOrNull } from "../_lib/query";
+import { loadReports, parseReportParams, reportHref, resolvePeriodOrNull } from "../_lib/query";
 
 export const metadata: Metadata = { title: "資金繰り" };
 
@@ -36,7 +31,7 @@ function Figures({ chart, monthly }: { chart: CashflowForecast; monthly: Monthly
   const items = [
     { key: "opening", label: "今日の現預金", value: chart.opening.total, date: chart.start },
     { key: "lowest", label: "最低の月末残高", value: lowest?.closing, date: lowest?.to },
-    { key: "final", label: "3 か月後の現預金", value: chart.final.balance, date: chart.final.date },
+    { key: "final", label: "3 か月後", value: chart.final.balance, date: chart.final.date },
   ];
   return (
     <dl className="grid gap-2 sm:grid-cols-3 sm:gap-4">
@@ -93,23 +88,40 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
       source={source}
       period={period}
       conditions={false}
-      meta={cashflowPeriodLabel(chart)}
+      meta=""
+      leadingControls={
+        <>
+          <CashflowViewTabs view="actual" period={period} />
+          <span className="text-xs text-muted">
+            過去 3 か月の実績と、分かっている予定 · 起点 今日（{formatDate(chart.start)}）
+          </span>
+        </>
+      }
       exportParams={{ view: "actual" }}
       exportable
     >
-      <CashflowViewTabs view="actual" period={period} />
       <div className="flex flex-col gap-5">
-        <section aria-labelledby="cashflow-figures" className="flex flex-col gap-3">
-          <SectionHeading id="cashflow-figures">実績と予定</SectionHeading>
-          {chart.firstNegative ? (
-            <p role="alert" className="text-sm font-bold text-danger">
-              {negativeWarning(chart.firstNegative, formatYenDisplay)}
+        <Figures chart={chart} monthly={monthly} />
+        {chart.firstNegative ? (
+          <div role="alert" className="rounded-card bg-danger-soft px-3 py-2.5 text-sm text-danger">
+            <p className="font-bold">{negativeWarning(chart.firstNegative, formatYenDisplay)}</p>
+            <p>
+              分かっている予定で集計しています。{" "}
+              <Link
+                href={reportHref("cashflow", period, { view: "plan" })}
+                className="font-semibold underline underline-offset-4"
+              >
+                計画で見る
+              </Link>
             </p>
-          ) : null}
-          <Figures chart={chart} monthly={monthly} />
+          </div>
+        ) : null}
+        <section aria-labelledby="cashflow-curve">
+          <SectionHeading id="cashflow-curve">90 日の線</SectionHeading>
           <ForecastChart forecast={chart} size="report" />
         </section>
-        <section aria-label="月ごとの資金繰り">
+        <section aria-labelledby="cashflow-months">
+          <SectionHeading id="cashflow-months">月ごと</SectionHeading>
           <MonthlyCashflowTable report={monthly} />
           <Note>今月の実績は今日まで、予定は明日以降を集計しています。</Note>
         </section>
