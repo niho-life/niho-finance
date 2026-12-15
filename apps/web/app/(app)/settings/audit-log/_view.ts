@@ -60,6 +60,7 @@ const NOTICES: Readonly<Record<string, string>> = {
   expense_rejected: "却下された申請",
   expense_paid: "支払済みの立替精算",
   payroll_published: "給与資料の公開",
+  labor_notice_issued: "労働条件通知書の交付",
   year_end_requested: "年末調整の入力依頼",
   comment_received: "帳簿へのコメント",
 };

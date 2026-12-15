@@ -54,6 +54,10 @@ function ItemRow({
           <ButtonLink href={ELECTRONIC_BOOKS_NOTICE_HREF} size="sm" variant="secondary">
             届出を記録
           </ButtonLink>
+        ) : item.laborNoticeHref ? (
+          <ButtonLink href={item.laborNoticeHref} size="sm" variant="secondary">
+            通知書を開く
+          </ButtonLink>
         ) : payroll ? (
           // 納付を登録 posts the entry and completes the deadline there (22 §7).
           <ButtonLink
