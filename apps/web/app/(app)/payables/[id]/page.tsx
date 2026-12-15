@@ -21,7 +21,8 @@ import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
 import { PayableHistory } from "../_components/payable-history";
-import { defaultFeeDraft, EditFeeWithholding } from "../_components/fee-withholding-fields";
+import { EditFeeWithholding } from "../_components/fee-withholding-fields";
+import { defaultFeeDraft } from "../_lib/fee-draft";
 import { CancelPayableButton, ChangeScheduleButton } from "../_components/payable-operations";
 import {
   CancelPayablePaymentButton,

@@ -29,7 +29,8 @@ import { entryNo, formatYenDisplay } from "@/lib/format";
 import { accountLabel } from "../../entries/_components/form-kit";
 import { paymentTermsHelp } from "../_lib/view";
 import { registerPayableAction, savePaymentTermsAction } from "../actions";
-import { defaultFeeDraft, feeDraftInput, FeeWithholdingFields } from "./fee-withholding-fields";
+import { FeeWithholdingFields } from "./fee-withholding-fields";
+import { defaultFeeDraft, feeDraftInput } from "../_lib/fee-draft";
 
 /** What the form needs from the options (no bigint: amounts are text). */
 export interface PayableFormModel {

@@ -15,6 +15,7 @@ export * from "./identifiers";
 export * from "./yen-input";
 export * from "./master-data";
 export * from "./documents";
+export * from "./book-checks";
 export * from "./simple-entry";
 export * from "./recurring";
 export * from "./recurring-invoice";
