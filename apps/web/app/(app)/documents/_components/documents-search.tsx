@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  DOCUMENT_KIND_LABELS,
-  DOCUMENT_KINDS,
+  DOCUMENT_GALLERY_KIND_LABELS,
+  type DocumentGalleryKind,
   isCalendarDate,
   type DocumentTab,
 } from "@niho-finance/ledger";
@@ -21,6 +21,8 @@ export interface SearchValues {
   amountMax: string;
   partner: string;
   kind: string;
+  status: string;
+  view: "table" | "gallery";
   q: string;
 }
 
@@ -34,6 +36,7 @@ interface SearchProps {
   clearHref: string;
   /** Why the URL's conditions were not used (shown above the fields). */
   error: string | null;
+  kinds: readonly { value: DocumentGalleryKind; count: number }[];
 }
 
 const LABEL = "text-[12px] font-bold text-muted";
@@ -46,12 +49,14 @@ function SearchForm({
   listId,
   narrowed,
   clearHref,
+  kinds,
   wide,
 }: {
   values: SearchValues;
   listId: string;
   narrowed: boolean;
   clearHref: string;
+  kinds: SearchProps["kinds"];
   /** PC: the fields wrap into 1–2 lines. Phones: one field per line. */
   wide: boolean;
 }) {
@@ -75,12 +80,15 @@ function SearchForm({
   const group = wide ? "min-w-0 grow" : "min-w-0";
   return (
     <Form
-      action="/documents"
+      action="/books"
       role="search"
       aria-label="証憑の検索"
       className={wide ? "flex flex-wrap items-end gap-3" : "flex flex-col gap-3"}
     >
-      {values.tab !== "inbox" ? <input type="hidden" name="tab" value={values.tab} /> : null}
+      <input type="hidden" name="tab" value="evidence" />
+      {values.tab === "voided" ? <input type="hidden" name="state" value="voided" /> : null}
+      {values.status ? <input type="hidden" name="status" value={values.status} /> : null}
+      {values.view === "gallery" ? <input type="hidden" name="view" value="gallery" /> : null}
       <fieldset className={`${group} ${wide ? "basis-[300px]" : ""}`}>
         <legend className={`mb-1 ${LABEL}`}>取引年月日</legend>
         <div className="flex items-center gap-1.5">
@@ -128,17 +136,21 @@ function SearchForm({
         </div>
       </fieldset>
       <label className={`flex flex-col gap-1 ${group} ${wide ? "basis-[160px]" : ""}`}>
-        <span className={LABEL}>種別</span>
+        <span className={LABEL}>種類</span>
         <select
           name="kind"
-          defaultValue={values.kind}
+          defaultValue={
+            values.kind === "statement" || values.kind === "other"
+              ? "statement_or_other"
+              : values.kind
+          }
           onChange={(event) => event.currentTarget.form?.requestSubmit()}
           className="control"
         >
           <option value="">すべて</option>
-          {DOCUMENT_KINDS.map((kind) => (
-            <option key={kind} value={kind}>
-              {DOCUMENT_KIND_LABELS[kind]}
+          {kinds.map(({ value, count }) => (
+            <option key={value} value={value}>
+              {DOCUMENT_GALLERY_KIND_LABELS[value]}（{count.toLocaleString("ja-JP")}）
             </option>
           ))}
         </select>
@@ -189,7 +201,14 @@ function SearchForm({
  * PC shows the fields in 1–2 lines; phones fold them under 「検索の条件」 (open while narrowed).
  * The two forms are separate elements: only the visible one is ever sent.
  */
-export function DocumentsSearch({ values, partnerNames, narrowed, clearHref, error }: SearchProps) {
+export function DocumentsSearch({
+  values,
+  partnerNames,
+  narrowed,
+  clearHref,
+  error,
+  kinds,
+}: SearchProps) {
   const listId = useId();
   return (
     <div className="mb-4">
@@ -212,6 +231,7 @@ export function DocumentsSearch({ values, partnerNames, narrowed, clearHref, err
           listId={listId}
           narrowed={narrowed}
           clearHref={clearHref}
+          kinds={kinds}
           wide
         />
       </div>
@@ -231,6 +251,7 @@ export function DocumentsSearch({ values, partnerNames, narrowed, clearHref, err
             listId={listId}
             narrowed={narrowed}
             clearHref={clearHref}
+            kinds={kinds}
             wide={false}
           />
         </div>

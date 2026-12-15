@@ -15,6 +15,8 @@ import {
   loadEvidenceCorrespondence,
   findLinkCandidates,
   getDocumentDetail,
+  evidenceRetention,
+  listDocumentRetentionYears,
   listPartners,
   loadDocumentPayableStatus,
   type DocumentDetail,
@@ -195,15 +197,19 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
   const detail = await getDocumentDetail(prisma, id);
   if (!detail) notFound();
   const voided = detail.status === "voided";
-  const [proposal, readingStates, emailDetails, correspondence] = await Promise.all([
-    buildReadingProposal(prisma, detail.id),
-    loadReadingStates(prisma, [detail.id]),
-    detail.source === "email" || detail.mime !== "message/rfc822"
-      ? documentEmailDetails(prisma, detail.id)
-      : null,
-    loadEvidenceCorrespondence(prisma, detail.id),
-  ]);
+  const [proposal, readingStates, emailDetails, correspondence, retentionYears] = await Promise.all(
+    [
+      buildReadingProposal(prisma, detail.id),
+      loadReadingStates(prisma, [detail.id]),
+      detail.source === "email" || detail.mime !== "message/rfc822"
+        ? documentEmailDetails(prisma, detail.id)
+        : null,
+      loadEvidenceCorrespondence(prisma, detail.id),
+      listDocumentRetentionYears(prisma),
+    ],
+  );
   const readingState = readingStates.get(detail.id);
+  const retention = evidenceRetention(detail.txnDate, retentionYears);
   const draft = expenseEvidenceDetails(detail, proposal);
   const email = emailDetails?.email;
   const attachments =
@@ -555,6 +561,12 @@ export default async function DocumentDetailPage({ params }: PageProps<"/documen
               ntaEnabled={ntaStatus().enabled}
             />
           ) : null}
+          <p className="text-[13px] font-bold text-muted">
+            保存期限{" "}
+            {retention
+              ? `${formatDate(retention.date)}${retention.estimated ? "（目安）" : ""}`
+              : "未確定"}
+          </p>
           {/* A new link can fill empty items on the server: the cells start over from them. */}
           {!isEmailOriginal ? (
             <DocumentMeta

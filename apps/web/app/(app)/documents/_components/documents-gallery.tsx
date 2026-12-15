@@ -1,0 +1,44 @@
+import type { DocumentListRow } from "@niho-finance/db";
+import { DOCUMENT_GALLERY_STATUS_LABELS, DOCUMENT_KIND_LABELS } from "@niho-finance/ledger";
+import Link from "next/link";
+import { canThumbnail } from "@/lib/documents/thumbnail";
+import { formatDate, formatYenDisplay } from "@/lib/format";
+import { DocumentThumbnail } from "./document-thumbnail";
+import { documentTitle } from "./list-query";
+
+export function DocumentsGallery({ rows }: { rows: readonly DocumentListRow[] }) {
+  return (
+    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+      {rows.map((row) => {
+        const title = documentTitle(row);
+        return (
+          <li key={row.id} className="min-w-0 rounded-card border border-border bg-surface p-2">
+            <Link href={`/books/evidence/${row.id}`} className="block rounded-md">
+              <DocumentThumbnail
+                url={canThumbnail(row.mime) ? `/api/documents/${row.id}/thumbnail` : null}
+                label={DOCUMENT_KIND_LABELS[row.kind]}
+              />
+              <span className="mt-2 block truncate text-[13px] font-bold" title={title}>
+                {title}
+              </span>
+            </Link>
+            <p className="truncate text-[12px] text-muted">{row.partnerName ?? "取引先未整理"}</p>
+            <p className="num text-[12px]">
+              {row.txnDate ? formatDate(row.txnDate) : "日付未整理"}
+              {row.amount === null ? null : ` · ${formatYenDisplay(row.amount)} 円`}
+            </p>
+            <label className="mt-1 flex min-h-8 items-center gap-2 text-[12px] text-muted">
+              <input
+                type="checkbox"
+                name="documentId"
+                value={row.id}
+                aria-label={`${title} を選択`}
+              />
+              {DOCUMENT_GALLERY_STATUS_LABELS[row.galleryStatus]}
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

@@ -13,6 +13,7 @@ import {
   attachImportBatchDocument,
   attachEmailDocument,
   countDocuments,
+  countDocumentFacets,
   countInboxDocuments,
   documentSearchSchema,
   exportDocumentIndex,
@@ -26,6 +27,11 @@ import {
   linkDocument,
   listDocumentLinks,
   loadDocumentIndex,
+  loadDocumentsForArchive,
+  loadSelectedDocumentsForArchive,
+  saveDocumentRetentionYear,
+  listDocumentRetentionYears,
+  evidenceRetention,
   newId,
   postJournalEntry,
   postSimpleEntryWithDocument,
@@ -108,6 +114,77 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
     for (const row of rows) expect(row.actor).toBe(actor);
     return rows.map((row) => row.action);
   }
+
+  it("shares the range, state and kind filters across the page and index", async () => {
+    const now = new Date();
+    const search = {
+      tab: "all",
+      from: "2040-07-01",
+      to: "2040-07-31",
+      amountMin: "1000",
+      amountMax: "2000",
+      partner: "架空サムネイル商店",
+      kind: "statement_or_other",
+    } as const;
+    const document = await register({
+      txnDate: "2040-07-12",
+      amount: "1400",
+      partnerName: search.partner,
+      kind: "statement",
+    });
+    const reading = await register({
+      txnDate: "2040-07-13",
+      amount: "2000",
+      partnerName: search.partner,
+      kind: "other",
+    });
+    await prisma.document.update({ where: { id: reading.id }, data: { autoReadQueuedAt: now } });
+    const filters = documentSearchSchema.parse({ ...search, status: "unrecorded" });
+    const [result, index, facets] = await Promise.all([
+      searchDocuments(prisma, filters, { now }),
+      loadDocumentIndex(prisma, filters),
+      countDocumentFacets(prisma, filters, now),
+    ]);
+    expect(result.rows.map((row) => [row.id, row.galleryStatus])).toEqual([
+      [document.id, "unrecorded"],
+    ]);
+    expect(index.map((row) => row.id)).toEqual([document.id]);
+    expect(facets.statuses).toContainEqual({ value: "reading", count: 1 });
+    expect(facets.kinds).toContainEqual({ value: "statement_or_other", count: 1 });
+
+    const period = await loadDocumentsForArchive(prisma, { from: "2040-07-01", to: "2040-07-31" });
+    const [selected] = await loadSelectedDocumentsForArchive(prisma, [document.id]);
+    expect(selected).toEqual({ ...period.find((row) => row.id === document.id), byteSize: 12_345 });
+  });
+
+  it("keeps the retention date provisional until the deadline and tax loss are set", async () => {
+    const ownYear = await createFiscalYear(prisma, {
+      no: 61,
+      startDate: "2042-04-01",
+      endDate: "2043-03-31",
+    });
+    const date = "2042-04-15";
+    const retention = async () => evidenceRetention(date, await listDocumentRetentionYears(prisma));
+    expect(await retention()).toEqual({ date: "2053-05-31", estimated: true });
+    await saveDocumentRetentionYear(
+      prisma,
+      ownYear.id,
+      { filingDueDate: "2043-06-30", taxLoss: "no" },
+      actor,
+    );
+    expect(await retention()).toEqual({ date: "2050-06-30", estimated: false });
+    await saveDocumentRetentionYear(
+      prisma,
+      ownYear.id,
+      { filingDueDate: "2043-06-30", taxLoss: "yes" },
+      actor,
+    );
+    expect(await retention()).toEqual({ date: "2053-06-30", estimated: false });
+    expect(await actionsOf(ownYear.id)).toEqual([
+      "document.retention.update",
+      "document.retention.update",
+    ]);
+  });
 
   it("uses the posted entry values to complete and link its document", async () => {
     const document = await register({
