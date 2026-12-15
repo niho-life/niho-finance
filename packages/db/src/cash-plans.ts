@@ -49,7 +49,7 @@ const lineSchema = z
     endMonth: month.nullable(),
     growthYen: money,
     growthBps: z.number().int().min(-10_000).max(10_000),
-    timing: z.number().int().min(0).max(2).nullable(),
+    timing: z.number().int().min(0).max(3).nullable(),
     accountId: compact.nullable(),
     segmentId: compact.nullable(),
     partnerId: compact.nullable(),
@@ -133,7 +133,7 @@ async function normalizedLine(
     counterparty: partner ? null : line.counterparty,
     accountId: account?.id ?? null,
     segmentId: segment?.id ?? null,
-    timing: line.timing ?? Math.min(partner?.paymentDueMonths ?? 0, 2),
+    timing: line.timing ?? partner?.paymentDueMonths ?? 0,
     endMonth: line.kind === "once" ? line.startMonth : line.endMonth,
     insured: line.kind === "hire" && line.insured,
   };
@@ -286,7 +286,12 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
     ];
   });
   for (const entry of source.entries) {
-    if (entry.entryDate <= today || entry.entryDate > end || entry.kind === "closing") continue;
+    if (
+      entry.entryDate.slice(0, 7) < start.slice(0, 7) ||
+      entry.entryDate > end ||
+      entry.kind === "closing"
+    )
+      continue;
     for (const line of entry.lines) {
       const account = accounts.get(line.accountId);
       if (!account || (account.kind !== "revenue" && account.kind !== "expense")) continue;

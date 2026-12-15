@@ -223,6 +223,7 @@ export {
   listFixedAssets,
   loadFixedAssetLedger,
   loadFixedAssetSchedules,
+  loadExpenseAssetLimits,
   loadScheduleYears,
   registerFixedAsset,
   updateFixedAsset,
@@ -245,6 +246,8 @@ export {
   type DepreciableAssetsReturnData,
   type DepreciableAssetsReturnDeadline,
 } from "./fixed-assets";
+export { ASSET_EXPENSE_KEEP_ACTION, postExpenseWithAssetDecision } from "./fixed-asset-expenses";
+export { type ExpenseAssetDecision } from "./schemas";
 export { newId } from "./ids";
 export { setNihoAppBankMatch, type NihoAppBankCandidate } from "./niho-app-bank-matches";
 export { loadNihoAppSalesHandover } from "./niho-app-sales-statements";
@@ -952,3 +955,9 @@ export {
 } from "./notifications";
 
 export { loadSegmentAllocation, saveSegmentAllocation } from "./segment-allocations";
+export {
+  listExpenseItems,
+  moveExpenseItem,
+  resolveExpenseItem,
+  saveExpenseItem,
+} from "./expense-items";

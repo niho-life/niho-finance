@@ -10,6 +10,8 @@ import {
   loadFixedAssetSchedules,
   postDepreciation,
   postSimpleEntry,
+  postExpenseWithAssetDecision,
+  ASSET_EXPENSE_KEEP_ACTION,
   registerFixedAsset,
   SettingsError,
   startYearEnd,
@@ -69,6 +71,73 @@ describe.skipIf(!hasTestDatabase)("fixed assets (固定資産台帳)", () => {
       tax: { consumptionTax: "general", accountingMethod: "tax_exclusive" },
     });
     bank = (await prisma.wallet.findFirstOrThrow({ where: { name: "架空銀行 普通" } })).id;
+  });
+
+  it("keeps the entry, asset and special allowance in one expense transaction", async () => {
+    const rollback = new Error("rollback the fixture before the seeded fiscal year");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const testYear = await createFiscalYear(tx, {
+          no: 9202,
+          startDate: "2025-05-01",
+          endDate: "2025-05-31",
+        });
+        const expense = {
+          type: "expense" as const,
+          entryDate: "2025-05-07",
+          description: "架空の購入",
+          accountId: refs.account("5330"),
+          amount: "240000",
+          taxCategoryCode: "purchase_10",
+          counterpart: `wallet:${bank}`,
+          segmentId: refs.segment("corporate"),
+        };
+        const choice = {
+          kind: "special",
+          confirmed: true,
+          accountId: refs.account("1510"),
+          name: "架空の工具",
+          inServiceDate: "2025-05-10",
+        };
+        const posted = await postExpenseWithAssetDecision(tx, expense, choice, { actor });
+        const asset = await tx.fixedAsset.findFirstOrThrow({
+          where: { acquisitionEntryId: posted.id },
+        });
+        expect(asset).toMatchObject({ method: "immediate", cost: 240_000n });
+        expect(asset.inServiceDate?.toISOString().slice(0, 10)).toBe("2025-05-10");
+        expect(posted.lines.find((line) => line.side === "debit")?.accountId).toBe(
+          refs.account("1510"),
+        );
+
+        const entryCount = await tx.journalEntry.count({ where: { fiscalYearId: testYear.id } });
+        const auditCount = await tx.auditLog.count();
+        await tx.$executeRaw`SAVEPOINT expense_cap`;
+        await expect(postExpenseWithAssetDecision(tx, expense, choice, { actor })).rejects.toThrow(
+          /特例の上限/,
+        );
+        await tx.$executeRaw`ROLLBACK TO SAVEPOINT expense_cap`;
+        expect(await tx.journalEntry.count({ where: { fiscalYearId: testYear.id } })).toBe(
+          entryCount,
+        );
+        expect(await tx.auditLog.count()).toBe(auditCount);
+
+        const kept = await postExpenseWithAssetDecision(
+          tx,
+          expense,
+          { kind: "keep", reason: "bulk" },
+          { actor },
+        );
+        expect(await tx.fixedAsset.count({ where: { acquisitionEntryId: kept.id } })).toBe(0);
+        expect(
+          await tx.auditLog.findFirst({
+            where: { entityId: kept.id, action: ASSET_EXPENSE_KEEP_ACTION },
+          }),
+        ).toMatchObject({
+          reason: "1 つ 10 万円未満の物をまとめて買った",
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   const purchase = (overrides: Record<string, unknown>): FixedAssetRegisterInput => ({
