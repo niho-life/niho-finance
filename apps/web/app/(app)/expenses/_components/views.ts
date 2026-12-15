@@ -19,6 +19,7 @@ export interface EntryLinkView {
 
 export interface ClaimView {
   id: string;
+  reportId?: string | null;
   partnerId: string | null;
   partnerName: string | null;
   spentOn: CalendarDate;
@@ -73,6 +74,7 @@ function toEntryLink(entry: ExpenseEntryRef): EntryLinkView {
 export function toClaimView(row: ExpenseClaimRow): ClaimView {
   return {
     id: row.id,
+    reportId: row.reportId,
     partnerId: row.partnerId,
     partnerName: row.partnerName,
     spentOn: row.spentOn,
