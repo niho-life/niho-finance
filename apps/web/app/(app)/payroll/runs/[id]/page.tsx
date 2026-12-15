@@ -1,3 +1,4 @@
+import { ButtonLink } from "@/components/ui/button";
 import { getPayrollRun, todayInJapan, type PayrollRunDetail } from "@niho-finance/db";
 import { displayDate } from "@niho-finance/ledger";
 import { PREMIUM_TIMING_LABELS, yearMonthLabel, yearMonthParts } from "@niho-finance/payroll";
@@ -80,6 +81,11 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
         title={`${yearMonthLabel(run.payMonth)}の支給`}
         meta={`確定済み · ${run.confirmedBy} が ${formatDateTime(run.confirmedAt)} に確定`}
         back={{ href: "/payroll", label: "給与" }}
+        actions={
+          <ButtonLink href={`/payables/transfers?run=${id}`} variant="secondary" size="sm">
+            振込ファイルを作成
+          </ButtonLink>
+        }
       />
       <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
         確定した支給は変えられません。直すときは次の支給の調整で行うか、取引で仕訳を訂正してください。

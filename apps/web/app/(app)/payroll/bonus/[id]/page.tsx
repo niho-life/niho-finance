@@ -1,3 +1,4 @@
+import { ButtonLink } from "@/components/ui/button";
 import { getBonusRun, todayInJapan, type BonusRunDetail } from "@niho-finance/db";
 import { displayDate } from "@niho-finance/ledger";
 import { yearMonthLabel } from "@niho-finance/payroll";
@@ -81,6 +82,11 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
         title={label}
         meta={`確定済み · ${run.confirmedBy} が ${formatDateTime(run.confirmedAt)} に確定`}
         back={{ href: "/payroll/bonus", label: "賞与" }}
+        actions={
+          <ButtonLink href={`/payables/transfers?run=${id}&bonus=1`} variant="secondary" size="sm">
+            振込ファイルを作成
+          </ButtonLink>
+        }
       />
       <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
         確定した賞与は変えられません。直すときは取引で仕訳を訂正してください。

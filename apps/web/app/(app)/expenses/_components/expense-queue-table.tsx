@@ -3,10 +3,12 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
+import { TransferToggle } from "../../payables/transfers/selection";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 
 export interface ExpenseQueueTableRow {
   id: string;
+  transferRefs?: string[];
   date: CalendarDate;
   payee: string;
   partnerId?: string | null;
@@ -77,7 +79,11 @@ export function ExpenseQueueTable({ rows }: { rows: readonly ExpenseQueueTableRo
           <Td sm="hide" className={row.hasDocument ? "text-success" : "text-muted"}>
             {row.hasDocument ? "あり" : "なし"}
           </Td>
-          <Td sm="full" className="flex justify-end">
+          <Td
+            sm="full"
+            className="flex flex-wrap items-center justify-between gap-2 md:justify-end"
+          >
+            <TransferToggle refs={row.transferRefs ?? [row.id]} label={row.payee} />
             {row.actionContent ?? (
               <ButtonLink
                 href={row.href}

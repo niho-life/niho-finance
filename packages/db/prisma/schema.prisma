@@ -741,6 +741,26 @@ model PaymentRequest {
   @@map("payment_request")
 }
 
+model TransferBatch {
+  id           String   @id
+  requestKey   String   @unique @map("request_key")
+  kind         String
+  walletId     String   @map("wallet_id")
+  transferDate DateTime @map("transfer_date") @db.Date
+  sourceRefs   String[] @map("source_refs")
+  count        Int
+  total        BigInt
+  encrypted    String
+  createdBy    String   @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([sourceRefs], type: Gin)
+  @@index([kind, createdAt])
+  @@map("transfer_batch")
+}
+
 model MemoTag {
   id        String   @id
   name      String   @unique
@@ -808,6 +828,8 @@ model Wallet {
   expensePayments        ExpensePayment[]
   expenseWaits           ExpenseWait[]
   payables               Document[]          @relation("PayableWallet")
+
+  transferBatches TransferBatch[]
 
   @@map("wallet")
 }

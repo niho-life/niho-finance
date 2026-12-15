@@ -10,6 +10,7 @@ import {
   roleAtLeast,
   loadCurrentFiscalYear,
   loadExpenseOverview,
+  loadTransferOptions,
   todayInJapan,
 } from "@niho-finance/db";
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
@@ -23,6 +24,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { walletLabel } from "@/lib/format";
+import { TransferSelection } from "../payables/transfers/selection";
 import { manualTradeHref } from "../_manual-trades/view";
 import { ExpenseQueueFilter } from "./_components/expense-queue-filter";
 import { ExpenseQueueNav, type ExpenseQueueCounts } from "./_components/expense-queue-nav";
@@ -162,6 +164,7 @@ function queueRowsForClaims(
     const partnerIds = new Set(group.claims.map((claim) => claim.partnerId));
     return {
       id: `claim:${group.claimantId}`,
+      transferRefs: group.claims.map((claim) => `claim:${claim.id}`),
       kind: "claim",
       date: latestDate,
       payee: group.claimantName,
@@ -455,6 +458,19 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
         ),
     );
 
+  const transferOptions =
+    canManageContracts &&
+    rows.length &&
+    (filters.queue === "due" || filters.queue === "overdue" || filters.queue === "claims")
+      ? await loadTransferOptions(
+          prisma,
+          "general",
+          undefined,
+          rows.flatMap((row) => row.transferRefs ?? [row.id]),
+        )
+      : null;
+  const table = rows.length ? <ExpenseQueueTable rows={rows} /> : empty;
+
   return (
     <>
       <PageHeader
@@ -495,7 +511,13 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
         <div className="min-w-0">
           <ExpenseQueueFilter filters={filters} partnerName={partnerName} />
 
-          {rows.length > 0 ? <ExpenseQueueTable rows={rows} /> : empty}
+          {transferOptions ? (
+            <TransferSelection kind="general" options={transferOptions}>
+              {table}
+            </TransferSelection>
+          ) : (
+            table
+          )}
           {rows.length > 0 ? (
             <Pagination
               page={page}
