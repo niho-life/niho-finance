@@ -124,6 +124,33 @@ describe.skipIf(!hasTestDatabase)("cash plan contract integration", () => {
           );
           expect(initial.some((row) => row.cashMonth === "2034-12")).toBe(false);
 
+          const asset = await db.account.findUniqueOrThrow({ where: { code: "1520" } });
+          await db.partner.update({
+            where: { id: partner.id },
+            data: { defaultAccountId: asset.id },
+          });
+          const assetSource = await loadReportSource(db);
+          const assetForecast = buildCashflowForecast(
+            assetSource,
+            await loadCashflowInputs(db, { start, days: 90 }),
+            { start, days: 90 },
+          );
+          expect(assetForecast.events).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ contractId: id, accountId: asset.id }),
+            ]),
+          );
+          expect(buildMonthlyCashflow(assetSource, assetForecast).rows).toEqual(
+            expect.arrayContaining([expect.objectContaining({ key: "out:investing" })]),
+          );
+          const assetPlan = rows(await loadCashPlan(db, start));
+          expect(assetPlan.length).toBeGreaterThan(0);
+          expect(assetPlan.every((row) => row.profit === 0n)).toBe(true);
+          await db.partner.update({
+            where: { id: partner.id },
+            data: { defaultAccountId: account.id },
+          });
+
           const contract = await getServiceContract(db, id);
           const first = contract?.installments[0];
           if (!first) throw new Error("Expected the first contract installment");

@@ -305,7 +305,12 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
     ];
   });
   for (const installment of inputs.contractPayments ?? []) {
-    if (installment.posted || installment.plannedOn.slice(0, 7) < start.slice(0, 7)) continue;
+    if (
+      installment.posted ||
+      installment.isAsset ||
+      installment.plannedOn.slice(0, 7) < start.slice(0, 7)
+    )
+      continue;
     automatic.push({
       key: `contract:${installment.contractId}`,
       name: installment.label,

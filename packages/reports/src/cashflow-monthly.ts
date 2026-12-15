@@ -154,6 +154,7 @@ export function buildMonthlyCashflow(
           const account = event.accountId ? requireAccount(index, event.accountId) : undefined;
           const line =
             event.kind === "contract" &&
+            account?.kind !== "asset" &&
             (!account?.cashflowCategory || account.cashflowCategory === "operating")
               ? "contracts"
               : account

@@ -80,6 +80,7 @@ export interface CashflowContractPayment {
   label: string;
   partnerId: string;
   accountId: string | null;
+  isAsset?: boolean;
   segmentId: string | null;
   plannedOn: CalendarDate;
   dueOn: CalendarDate;

@@ -43,8 +43,8 @@ export async function loadCashflowContractPayments(
   if (!installments.length) return [];
   const [accounts, corporate] = await Promise.all([
     db.account.findMany({
-      where: { kind: "expense" },
-      select: { id: true, code: true, defaultSegmentId: true },
+      where: { kind: { in: ["expense", "asset"] } },
+      select: { id: true, code: true, kind: true, defaultSegmentId: true },
     }),
     db.segment.findUnique({ where: { code: CORPORATE_SEGMENT_CODE }, select: { id: true } }),
   ]);
@@ -67,6 +67,7 @@ export async function loadCashflowContractPayments(
         label: `業務委託 · ${contract.work}`,
         partnerId: partner.id,
         accountId: account?.id ?? null,
+        isAsset: account?.kind === "asset",
         segmentId: partner.defaultSegmentId ?? account?.defaultSegmentId ?? corporate?.id ?? null,
         plannedOn: fromDbDate(row.plannedOn),
         dueOn: fromDbDate(row.dueOn),
