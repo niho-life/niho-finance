@@ -45,6 +45,7 @@ export {
   reopenCalendarItem,
   selectCalendarNotices,
   syncCalendarItems,
+  ELECTRONIC_BOOKS_NOTICE_HREF,
   type BuiltCalendarItem,
   type CalendarGroup,
   type CalendarItemStatus,
@@ -260,6 +261,7 @@ export {
 } from "./fixed-assets";
 export { ASSET_EXPENSE_KEEP_ACTION, postExpenseWithAssetDecision } from "./fixed-asset-expenses";
 export { type ExpenseAssetDecision } from "./schemas";
+export { saveElectronicBooksNotice } from "./electronic-books-notice";
 export { newId } from "./ids";
 export { setNihoAppBankMatch, type NihoAppBankCandidate } from "./niho-app-bank-matches";
 export { loadNihoAppSalesHandover } from "./niho-app-sales-statements";

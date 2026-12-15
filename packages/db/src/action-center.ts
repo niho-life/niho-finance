@@ -8,7 +8,13 @@ import {
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { listServiceContractActions, serviceContractCalendarHref } from "./service-contracts";
-import { DEADLINE_WINDOW_DAYS, feeCalendarVisible, isPayrollCalendarItem } from "./calendar";
+import {
+  ELECTRONIC_BOOKS_NOTICE_HREF,
+  ELECTRONIC_BOOKS_NOTICE_KEY,
+  DEADLINE_WINDOW_DAYS,
+  feeCalendarVisible,
+  isPayrollCalendarItem,
+} from "./calendar";
 import { loadCommentActions } from "./comments";
 import type { UserRole } from "./prisma";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
@@ -803,6 +809,10 @@ export async function loadActionCenter(
     if (contractHref && actionableContracts.has(contractHref.split("#")[0]!)) continue;
     const dueDate = fromDbDate(item.dueDate);
     const payroll = isPayrollCalendarItem(item);
+    const company = item.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY;
+    const href = company
+      ? ELECTRONIC_BOOKS_NOTICE_HREF
+      : (contractHref ?? (payroll ? "/payroll" : null));
     items.push({
       key: `deadline:${item.id}`,
       kind: "deadline",
@@ -812,10 +822,14 @@ export async function loadActionCenter(
       title: item.title,
       detail: item.note,
       status: "未完了",
-      label: payroll ? "給与を開く" : contractHref ? "契約を開く" : "完了にする",
-      ...(payroll || contractHref
-        ? { href: contractHref ?? "/payroll" }
-        : { calendarId: item.id, href: "/closing?tab=deadlines" }),
+      label: company
+        ? "届出を記録"
+        : payroll
+          ? "給与を開く"
+          : contractHref
+            ? "契約を開く"
+            : "完了にする",
+      ...(href ? { href } : { calendarId: item.id, href: "/closing?tab=deadlines" }),
     });
   }
   for (const wallet of wallets) {
