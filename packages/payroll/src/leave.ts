@@ -1,8 +1,8 @@
 import {
   addDays,
+  addMonthsClamped,
   dateParts,
   displayDate,
-  lastDayOfMonth,
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
@@ -112,16 +112,7 @@ export function leaveFilingRuleKey(employeeId: string, type: LeaveFilingType): s
   return `${PAYROLL_RULE_KEY_PREFIX}leave.${employeeId}.${type}`;
 }
 
-/** The same day `months` months later, or that month's last day when it has no such day. */
-export function addMonthsClamped(date: CalendarDate, months: number): CalendarDate {
-  const { year, month, day } = dateParts(date);
-  const index = year * 12 + (month - 1) + months;
-  const targetMonth = (index % 12) + 1;
-  const targetYear = (index - (targetMonth - 1)) / 12;
-  const last = lastDayOfMonth(targetYear, targetMonth);
-  if (day > dateParts(last).day) return last;
-  return `${String(targetYear).padStart(4, "0")}-${String(targetMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}` as CalendarDate;
-}
+export { addMonthsClamped } from "@niho-finance/ledger";
 
 /** The 10th of the month after `date`'s month. */
 function tenthOfNextMonth(date: CalendarDate): CalendarDate {

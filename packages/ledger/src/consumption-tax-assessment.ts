@@ -1,4 +1,13 @@
-import { addDays, dateParts, lastDayOfMonth, parseCalendarDate, type CalendarDate } from "./date";
+import {
+  addDays,
+  addMonthsClamped,
+  dateParts,
+  isLastDayOfMonth,
+  lastDayOfMonth,
+  monthsAfterInclusive,
+  parseCalendarDate,
+  type CalendarDate,
+} from "./date";
 import type { FiscalYearPeriod } from "./fiscal-year";
 import type { Money } from "./money";
 
@@ -12,25 +21,31 @@ interface AssessmentYear extends FiscalYearPeriod {
 
 export type AssessmentRange = FiscalYearPeriod & { yearId: string };
 
-function shiftMonths(date: CalendarDate, months: number): CalendarDate {
-  const { year, month, day } = dateParts(date);
-  const index = year * 12 + month - 1 + months;
-  const offset = ((index % 12) + 12) % 12;
-  const targetYear = (index - offset) / 12;
-  const targetMonth = offset + 1;
-  const last = lastDayOfMonth(targetYear, targetMonth);
-  if (day >= dateParts(last).day) return last;
-  return parseCalendarDate(`${last.slice(0, 8)}${String(day).padStart(2, "0")}`);
-}
-
-function periodEnd(start: CalendarDate, months: number): CalendarDate {
-  const anniversary = shiftMonths(start, months);
-  return dateParts(anniversary).day < dateParts(start).day ? anniversary : addDays(anniversary, -1);
+/** Adjust the six-month end to the latest monthly closing date (消費税法施行令第 20 条の 6). */
+function specificPeriodEnd({ startDate, endDate }: FiscalYearPeriod): CalendarDate {
+  const halfYear = monthsAfterInclusive(startDate, 6);
+  if (endDate <= halfYear) return endDate;
+  const endIsMonthEnd = isLastDayOfMonth(endDate);
+  const closingDay = dateParts(endDate).day;
+  if (endIsMonthEnd) {
+    if (isLastDayOfMonth(halfYear)) return halfYear;
+    const { year, month } = dateParts(addMonthsClamped(halfYear, -1));
+    return lastDayOfMonth(year, month);
+  }
+  const closingDateIn = (date: CalendarDate) => {
+    const { year, month } = dateParts(date);
+    const last = lastDayOfMonth(year, month);
+    return closingDay >= dateParts(last).day
+      ? last
+      : parseCalendarDate(`${last.slice(0, 8)}${String(closingDay).padStart(2, "0")}`);
+  };
+  const candidate = closingDateIn(halfYear);
+  return candidate <= halfYear ? candidate : closingDateIn(addMonthsClamped(halfYear, -1));
 }
 
 function periodMonths({ startDate, endDate }: FiscalYearPeriod): number {
   let months = 1;
-  while (endDate > periodEnd(startDate, months)) months += 1;
+  while (endDate > monthsAfterInclusive(startDate, months)) months += 1;
   return months;
 }
 
@@ -39,14 +54,16 @@ function selectSpecificPeriod(
   preceding?: AssessmentYear,
 ): AssessmentRange | null {
   if (!previous) return null;
-  const short = previous.endDate < periodEnd(previous.startDate, 8);
+  const afterSpecificPeriod = addDays(specificPeriodEnd(previous), 1);
+  const short =
+    previous.endDate <= monthsAfterInclusive(previous.startDate, 7) ||
+    previous.endDate < monthsAfterInclusive(afterSpecificPeriod, 2);
   if (short && !preceding) return null;
   const source = short ? preceding! : previous;
-  const halfYear = periodEnd(source.startDate, 6);
   return {
     yearId: source.id,
     startDate: source.startDate,
-    endDate: source.endDate < halfYear ? source.endDate : halfYear,
+    endDate: specificPeriodEnd(source),
   };
 }
 
@@ -56,10 +73,10 @@ export function consumptionTaxPeriods(target: AssessmentYear, years: readonly As
   const preceding = years.find((year) => year.no === target.no - 2);
   let basis: AssessmentYear[] = [];
   if (preceding) {
-    if (preceding.endDate >= periodEnd(preceding.startDate, 12)) basis = [preceding];
+    if (preceding.endDate >= monthsAfterInclusive(preceding.startDate, 12)) basis = [preceding];
     else {
-      const from = addDays(shiftMonths(target.startDate, -24), -1);
-      const until = addDays(shiftMonths(target.startDate, -12), -1);
+      const from = addDays(addMonthsClamped(target.startDate, -24), -1);
+      const until = addDays(addMonthsClamped(target.startDate, -12), -1);
       basis = years.filter(
         (year) => year.no < target.no && from <= year.startDate && year.startDate <= until,
       );

@@ -59,6 +59,27 @@ describe("assessment of consumption tax liability", () => {
     expect(assessConsumptionTax(periods, false, sales(10_000_001n)).taxable).toBe(true);
   });
 
+  it.each([
+    ["2027-03-31", "2026-09-30"],
+    ["2027-03-20", "2026-09-20"],
+  ] as const)(
+    "ends a partial-month first year's specific period at its closing day (%s)",
+    (endDate, expected) => {
+      const midMonth = { ...first, startDate: "2026-04-15", endDate } as const;
+      const periods = consumptionTaxPeriods(second, [midMonth]);
+      expect(periods.specific).toEqual({
+        yearId: first.id,
+        startDate: midMonth.startDate,
+        endDate: expected,
+      });
+    },
+  );
+
+  it("uses the adjusted end to tell whether two months remain", () => {
+    const midMonth = { ...first, startDate: "2026-04-15", endDate: "2026-11-30" } as const;
+    expect(consumptionTaxPeriods(second, [midMonth]).specific?.endDate).toBe("2026-09-30");
+  });
+
   it("uses the earlier fiscal year as the source when there is a short preceding period", () => {
     const shortSecond = { ...second, endDate: "2027-10-31" } as const;
     const next = { ...third, startDate: "2027-11-01" } as const;
