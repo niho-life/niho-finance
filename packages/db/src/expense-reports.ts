@@ -412,9 +412,14 @@ export async function transitionExpenseReport(
       const proofIds = lines.flatMap((line) => (line.documentId ? [line.documentId] : []));
       if (proofIds.length)
         await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(proofIds)}) ORDER BY id FOR UPDATE`;
-      await lockExternalDocumentNumbers(tx, lines.map((line) => ({
-        ...line, amount: BigInt(line.amount), payable: false,
-      })));
+      await lockExternalDocumentNumbers(
+        tx,
+        lines.map((line) => ({
+          ...line,
+          amount: BigInt(line.amount),
+          payable: false,
+        })),
+      );
       for (const line of [...lines].sort((a, b) => a.spentOn.localeCompare(b.spentOn))) {
         const mapping = await resolveExpenseItem(tx, line.itemId);
         await submitExpenseClaim(

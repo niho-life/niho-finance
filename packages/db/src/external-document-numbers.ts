@@ -66,9 +66,10 @@ async function resolveNumberIdentity(tx: Tx, input: NumberInput) {
   const knownName = issuerFromName(canonical?.name);
   const knownRegistration = registration ? `registration:${registration}` : null;
   const givenIssuer = issuerFromName(input.externalIssuer) ?? document?.evidenceIssuerKey;
-  const issuerKey = !givenIssuer || givenIssuer === knownName
-    ? (knownRegistration ?? givenIssuer ?? knownName ?? issuerFromName(document?.partnerName))
-    : givenIssuer;
+  const issuerKey =
+    !givenIssuer || givenIssuer === knownName
+      ? (knownRegistration ?? givenIssuer ?? knownName ?? issuerFromName(document?.partnerName))
+      : givenIssuer;
   if (!issuerKey) {
     if (!normalizeEvidenceNumber(input.externalNumber)) return null;
     throw new SettingsError("先方番号を記録するには取引先か採番者を入力してください", {
@@ -84,28 +85,44 @@ async function resolveNumberIdentity(tx: Tx, input: NumberInput) {
     payable: input.payable,
   };
 
-  const issuerKeys = [...new Set([
-    issuerKey,
-    ...(canonical?.name ? [issuerFromName(canonical.name)] : []),
-    ...(registration ? [`registration:${registration}`] : []),
-  ].filter((key): key is string => key !== null))];
+  const issuerKeys = [
+    ...new Set(
+      [
+        issuerKey,
+        ...(canonical?.name ? [issuerFromName(canonical.name)] : []),
+        ...(registration ? [`registration:${registration}`] : []),
+      ].filter((key): key is string => key !== null),
+    ),
+  ];
   return { use, issuerKeys, partnerId };
 }
 
 /** Acquire every number lock before any fiscal-year lock, in a stable order. */
 export async function lockExternalDocumentNumbers(tx: Tx, inputs: readonly NumberInput[]) {
-  const resolved = await Promise.all(inputs.map((input) => resolveNumberIdentity(tx, input)));
-  const keys = [...new Set(resolved.flatMap((identity) => identity ? [
-    ...identity.issuerKeys.map((key) => `issuer:${key}`),
-    ...(identity.partnerId ? [`partner:${identity.partnerId}`] : []),
-  ] : []))].sort();
+  const resolved: Awaited<ReturnType<typeof resolveNumberIdentity>>[] = [];
+  for (const input of inputs) resolved.push(await resolveNumberIdentity(tx, input));
+  const keys = [
+    ...new Set(
+      resolved.flatMap((identity) =>
+        identity
+          ? [
+              ...identity.issuerKeys.map((key) => `issuer:${key}`),
+              ...(identity.partnerId ? [`partner:${identity.partnerId}`] : []),
+            ]
+          : [],
+      ),
+    ),
+  ].sort();
   for (const key of keys) {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`external-document-post:${key}`}))::text`;
   }
 }
 
 /** Must precede the fiscal-year lock, and run in the same transaction as the posting. */
-export async function prepareExternalDocumentNumber(tx: Tx, input: NumberInput): Promise<NumberPlan | null> {
+export async function prepareExternalDocumentNumber(
+  tx: Tx,
+  input: NumberInput,
+): Promise<NumberPlan | null> {
   const resolved = await resolveNumberIdentity(tx, input);
   if (!resolved) return null;
   const { use, issuerKeys, partnerId } = resolved;
@@ -133,7 +150,10 @@ export async function prepareExternalDocumentNumber(tx: Tx, input: NumberInput):
       where: {
         voidedAt: null,
         AND: [{ OR: [{ number: { in: identities } }, { reference: { in: identities } }] }],
-        OR: [{ issuerKey: { in: issuerKeys } }, ...(aliases.length ? [{ partnerId: { in: aliases } }] : [])],
+        OR: [
+          { issuerKey: { in: issuerKeys } },
+          ...(aliases.length ? [{ partnerId: { in: aliases } }] : []),
+        ],
       },
       orderBy: { entry: { entryDate: "asc" } },
       select: { amount: true, entry: { select: entrySelect } },
@@ -148,9 +168,7 @@ export async function prepareExternalDocumentNumber(tx: Tx, input: NumberInput):
             {
               OR: [
                 { evidenceIssuerKey: { in: issuerKeys } },
-                ...(aliases.length
-                  ? [{ partnerId: { in: aliases } }]
-                  : []),
+                ...(aliases.length ? [{ partnerId: { in: aliases } }] : []),
               ],
             },
             {

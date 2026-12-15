@@ -370,21 +370,52 @@ describe.skipIf(!hasTestDatabase)("manual open trades", () => {
 
   it("matches a registered partner when a receipt names the same issuer", async () => {
     const partner = await db.partner.create({
-      data: { id: newId(), name: "架空番号照合株式会社", kind: "vendor", invoiceRegistrationNumber: "T1234567890123" },
+      data: {
+        id: newId(),
+        name: "架空番号照合株式会社",
+        kind: "vendor",
+        invoiceRegistrationNumber: "T1234567890123",
+      },
     });
-    const original = await postSimpleEntry(db, expense({ partnerId: partner.id, externalNumber: "ALIAS-390" }), options);
-    const { document } = await registerDocument(db, {
-      storageKey: `documents/2079/05/${newId()}.pdf`,
-      sha256: randomBytes(32).toString("hex"),
-      mime: "application/pdf", byteSize: 200, originalName: "架空照合.pdf", source: "upload",
-    }, options);
-    await updateDocument(db, {
-      id: document.id, partnerId: partner.id, evidenceNumber: "ALIAS-390",
-      evidenceIssuerName: partner.name,
-    }, options);
-    await expect(postSimpleEntry(db, expense({
-      partnerId: partner.id, documentId: document.id, timing: "settled", counterpart: `wallet:${walletId}`,
-    }), options)).rejects.toMatchObject({ field: "externalNumber", relatedEntryId: original.id });
+    const original = await postSimpleEntry(
+      db,
+      expense({ partnerId: partner.id, externalNumber: "ALIAS-390" }),
+      options,
+    );
+    const { document } = await registerDocument(
+      db,
+      {
+        storageKey: `documents/2079/05/${newId()}.pdf`,
+        sha256: randomBytes(32).toString("hex"),
+        mime: "application/pdf",
+        byteSize: 200,
+        originalName: "架空照合.pdf",
+        source: "upload",
+      },
+      options,
+    );
+    await updateDocument(
+      db,
+      {
+        id: document.id,
+        partnerId: partner.id,
+        evidenceNumber: "ALIAS-390",
+        evidenceIssuerName: partner.name,
+      },
+      options,
+    );
+    await expect(
+      postSimpleEntry(
+        db,
+        expense({
+          partnerId: partner.id,
+          documentId: document.id,
+          timing: "settled",
+          counterpart: `wallet:${walletId}`,
+        }),
+        options,
+      ),
+    ).rejects.toMatchObject({ field: "externalNumber", relatedEntryId: original.id });
   });
 
   it("serializes concurrent settlements and prevents using evidence for a second accrual", async () => {
