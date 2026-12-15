@@ -17,7 +17,6 @@ export const metadata: Metadata = { title: "利用者" };
 export default async function UsersPage() {
   const user = await currentUser();
   const prisma = await db();
-  const users = await listUsers(prisma);
 
   if (user.state === "first_owner") {
     return (
@@ -34,6 +33,17 @@ export default async function UsersPage() {
     );
   }
 
+  const [users, employees, segments] = await Promise.all([
+    listUsers(prisma),
+    prisma.employee.findMany({
+      select: { id: true, name: true, isActive: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.segment.findMany({
+      select: { id: true, name: true, isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
+  ]);
   const isOwner = user.state === "registered" && user.role === "owner";
   return (
     <UsersTable
@@ -43,7 +53,12 @@ export default async function UsersPage() {
         name: row.name,
         role: row.role,
         isActive: row.isActive,
+        employeeId: row.employeeId,
+        defaultSegmentId: row.defaultSegmentId,
+        managerId: row.managerId,
       }))}
+      employees={employees}
+      segments={segments}
       roleOptions={USER_ROLES.map((role) => ({ value: role, label: USER_ROLE_LABELS[role] }))}
       currentEmail={user.email}
       canEdit={isOwner}

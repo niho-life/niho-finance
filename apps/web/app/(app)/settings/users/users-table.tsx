@@ -8,6 +8,7 @@ import {
   TextCell,
   useFormSubmit,
   useRowSave,
+  type Option,
 } from "@/components/settings/inline";
 import { FormError } from "@/components/settings/row-parts";
 import { Button } from "@/components/ui/button";
@@ -25,10 +26,44 @@ export interface UserRowView {
   name: string | null;
   role: UserRole;
   isActive: boolean;
+  employeeId: string | null;
+  defaultSegmentId: string | null;
+  managerId: string | null;
+}
+
+interface OrganizationChoice {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+const ORGANIZATION_FIELDS = [
+  { key: "employeeId", label: "従業員台帳" },
+  { key: "defaultSegmentId", label: "既定のセグメント" },
+  { key: "managerId", label: "承認者（上長）" },
+] as const;
+type OrganizationKey = (typeof ORGANIZATION_FIELDS)[number]["key"];
+
+function organizationOptions(
+  choices: readonly OrganizationChoice[],
+  current: string | null,
+  ineligible: ReadonlySet<string> = new Set(),
+): Option[] {
+  return [
+    { value: "", label: "未設定" },
+    ...choices
+      .filter((choice) => choice.id === current || (choice.isActive && !ineligible.has(choice.id)))
+      .map((choice) => ({
+        value: choice.id,
+        label: choice.isActive ? choice.name : `${choice.name}（無効）`,
+        disabled: !choice.isActive,
+      })),
+  ];
 }
 
 const COLUMNS = {
-  columns: "minmax(140px,1fr) minmax(180px,1.4fr) 120px 120px minmax(64px,140px)",
+  columns:
+    "minmax(130px,1.45fr) minmax(65px,.6fr) repeat(3,minmax(90px,1fr)) 88px minmax(64px,.65fr)",
   mobileColumns: "minmax(0,1fr) auto",
 };
 
@@ -51,12 +86,14 @@ function UserRow({
   isSelf,
   canEdit,
   roleOptions,
+  organization,
   onConfirmRole,
 }: {
   user: UserRowView;
   isSelf: boolean;
   canEdit: boolean;
   roleOptions: readonly RoleOption[];
+  organization: Record<OrganizationKey, Option[]>;
   /** Asks before 管理者 changes their own role (23 §4). */
   onConfirmRole: () => Promise<boolean>;
 }) {
@@ -94,14 +131,10 @@ function UserRow({
         ) : (
           <span className="font-semibold">{displayName(user)}</span>
         )}
-        <span className="block truncate text-[12px] text-muted md:hidden">
+        <span className="block truncate text-[12px] text-muted">
           {user.email}
           {self}
         </span>
-      </Td>
-      <Td sm="hide" className="truncate">
-        {user.email}
-        {self}
       </Td>
       <Td>
         {canEdit ? (
@@ -120,6 +153,23 @@ function UserRow({
           (roleOptions.find((option) => option.value === user.role)?.label ?? "")
         )}
       </Td>
+      {ORGANIZATION_FIELDS.map(({ key, label }) => (
+        <Td key={key} sm="full" label={label}>
+          {canEdit ? (
+            <SelectCell
+              label={`${displayName(user)} の${label}`}
+              value={user[key] ?? ""}
+              options={organization[key]}
+              onCommit={(value) => row.commit(key, value)}
+              className="max-md:w-auto"
+            />
+          ) : (
+            <span className="break-words">
+              {organization[key].find((option) => option.value === user[key])?.label ?? "未設定"}
+            </span>
+          )}
+        </Td>
+      ))}
       <Td sm="full">
         {canEdit && !(isSelf && user.isActive) ? (
           <Button
@@ -229,11 +279,15 @@ function AddUserSheet({
  */
 export function UsersTable({
   users,
+  employees,
+  segments,
   roleOptions,
   currentEmail,
   canEdit,
 }: {
   users: UserRowView[];
+  employees: OrganizationChoice[];
+  segments: OrganizationChoice[];
   roleOptions: readonly RoleOption[];
   currentEmail: string;
   canEdit: boolean;
@@ -246,6 +300,14 @@ export function UsersTable({
   const active = users.filter((user) => user.isActive);
   const inactive = users.filter((user) => !user.isActive);
   const shown = showInactive ? [...active, ...inactive] : active;
+  const linkedEmployees = new Set(
+    users.flatMap((user) => (user.employeeId ? [user.employeeId] : [])),
+  );
+  const managers = users.map((user) => ({
+    id: user.id,
+    name: displayName(user),
+    isActive: user.isActive,
+  }));
 
   function confirmOwnRole(): Promise<boolean> {
     return new Promise((resolve) => setRoleConfirm(() => resolve));
@@ -290,11 +352,13 @@ export function UsersTable({
           </button>
         </div>
       ) : null}
-      <Table label="利用者">
+      <Table label="利用者" minWidth={695}>
         <TableHead {...COLUMNS}>
           <Th>名前</Th>
-          <Th sm="hide">メール</Th>
           <Th>役割</Th>
+          {ORGANIZATION_FIELDS.map(({ key, label }) => (
+            <Th key={key}>{label}</Th>
+          ))}
           <Th sm="hide">操作</Th>
           <Th />
         </TableHead>
@@ -305,6 +369,14 @@ export function UsersTable({
             isSelf={user.email === currentEmail}
             canEdit={canEdit}
             roleOptions={roleOptions}
+            organization={{
+              employeeId: organizationOptions(employees, user.employeeId, linkedEmployees),
+              defaultSegmentId: organizationOptions(segments, user.defaultSegmentId),
+              managerId: organizationOptions(
+                managers.filter((option) => option.id !== user.id),
+                user.managerId,
+              ),
+            }}
             onConfirmRole={confirmOwnRole}
           />
         ))}
