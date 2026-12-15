@@ -1,139 +1,92 @@
-import {
-  expenseReportHistory,
-  expenseReportLines,
-  EXPENSE_REPORT_LABELS,
-  getExpenseReport,
-  recentExpenseTransport,
-  listExpenseItems,
-  todayInJapan,
-} from "@niho-finance/db";
+import { getExpenseReport, listExpenseReports, listPaymentRequests } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
-import { formatYenDisplay } from "@/lib/format";
-import { ReportControls } from "../report-controls";
-import { ReportEditor } from "../report-editor";
+import { formatAmountDisplay, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { approvalRows } from "../application-rows";
+import { ReportDetail } from "../report-detail";
 
-export default async function ExpenseReportPage({ params }: PageProps<"/me/expenses/[id]">) {
+export default async function ExpenseReportPage({
+  params,
+  searchParams,
+}: PageProps<"/me/expenses/[id]">) {
   const { id } = await params;
+  const { from } = await searchParams;
   const user = await selfServiceIdentity();
   const prisma = await db();
   const report = await getExpenseReport(prisma, id, user);
   if (!report) notFound();
-  const roleCanAccount = user.role === "accountant" || user.role === "owner";
-  const requester =
-    report.claimantId === user.id || (roleCanAccount && report.createdBy === user.email);
-  const draft = report.status === "draft" || report.status === "returned";
-  const approval =
-    report.status === "pending" && report.approverId === user.id && report.claimantId !== user.id;
-  const canEdit = (draft && requester) || (roleCanAccount && report.status === "pending");
-  const lines = expenseReportLines(report.lines);
-  const types = canEdit ? await listExpenseItems(prisma) : [];
-  const recent = canEdit ? await recentExpenseTransport(prisma, user.id) : [];
-  const settlementId = report.status === "paid" ? report.claims[0]?.paymentId : null;
-  const total = lines.reduce((sum, line) => sum + BigInt(line.amount), 0n);
+
+  const accounting = user.role === "accountant" || user.role === "owner";
+  const fromActions = accounting && from === "actions";
+  const back = fromActions
+    ? { href: "/actions?category=payment", label: "要対応" }
+    : { href: "/me/expenses", label: "本人の画面" };
+  const approving = (report.approverId === user.id && report.claimantId !== user.id) || fromActions;
+
+  if (!approving) {
+    return (
+      <>
+        <PageHeader title={report.title} back={{ ...back, label: "申請" }} />
+        <ReportDetail report={report} user={user} sheet />
+      </>
+    );
+  }
+
+  const [{ approvals }, payments] = await Promise.all([
+    listExpenseReports(prisma, user),
+    listPaymentRequests(prisma, user, "self_service"),
+  ]);
+  const waiting = approvalRows(approvals, payments, user.id);
+  const queuedTotal = waiting.reduce((sum, row) => sum + (row.total ?? 0n), 0n);
   return (
     <>
-      <PageHeader title={report.title} back={{ href: "/me/expenses", label: "申請" }} />
-      <p className="mb-4 text-sm text-muted">
-        {EXPENSE_REPORT_LABELS[report.status]}
-        {report.approver?.name ? ` · 承認者 ${report.approver.name}` : ""}
-      </p>
-      {report.comment ? <p className="mb-4 break-words text-sm">{report.comment}</p> : null}
-      <ReportControls
-        id={id}
-        canApprove={approval}
-        canSubmit={draft && requester}
-        canVoid={
-          (requester && (draft || report.status === "pending")) ||
-          (roleCanAccount && report.status === "payable")
+      <PageHeader
+        title="承認"
+        back={back}
+        meta={
+          waiting.length ? `${waiting.length} 件 · ${formatYenDisplay(queuedTotal)} 円` : "0 件"
         }
-        summary={`${lines.length} 件 · ${formatYenDisplay(total)} 円`}
       />
-      {settlementId ? (
-        <p className="mb-4">
-          <Link
-            className="font-semibold underline"
-            href={`/me/expenses/settlements/${settlementId}/pdf`}
-          >
-            精算書を保存
-          </Link>
-        </p>
-      ) : null}
-      <section className="mb-5">
-        <h2 className="mb-2 font-semibold">明細</h2>
-        <ul className="divide-y divide-border border-y border-border">
-          {lines.map((line, index) => (
-            <li key={index} className="flex flex-wrap justify-between gap-2 py-3">
-              <div className="min-w-0 break-words">
-                <div className="text-sm text-muted">
-                  {line.spentOn} · {line.itemName}
-                </div>
-                <p>{line.description}</p>
-                {line.transport ? (
-                  <p className="text-sm text-muted">
-                    {line.transport.departure} → {line.transport.arrival} ·{" "}
-                    {line.transport.direction === "round_trip" ? "往復" : "片道"}
-                  </p>
-                ) : null}
-                {line.documentId ? (
+      <div className="grid items-start gap-5 md:grid-cols-[minmax(13rem,16rem)_minmax(0,1fr)]">
+        <div className="min-w-0 md:col-start-2 md:row-start-1">
+          <ReportDetail report={report} user={user} />
+        </div>
+        <nav
+          aria-label="承認待ちの申請"
+          className="overflow-hidden rounded-card border border-border md:col-start-1 md:row-start-1"
+        >
+          <ul className="divide-y divide-border">
+            {waiting.map((row) => {
+              const selected = row.id === report.id && row.kind === "立替精算";
+              const href =
+                fromActions && row.kind === "立替精算" ? `${row.href}?from=actions` : row.href;
+              return (
+                <li key={row.href}>
                   <Link
-                    className="text-sm underline"
-                    href={`/me/expenses/${id}/receipt/${line.documentId}`}
+                    href={href}
+                    aria-current={selected ? "page" : undefined}
+                    className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-2.5 text-sm hover:bg-surface-2 ${selected ? "bg-primary-soft" : ""}`}
                   >
-                    証憑を開く
+                    <span className="break-words">
+                      <span className="block font-semibold">{row.applicant ?? "申請者"}</span>
+                      <span className="block text-xs text-muted">
+                        {row.kind} · {formatDateTime(row.date).slice(0, 10)}
+                      </span>
+                    </span>
+                    <span className="num">{formatAmountDisplay(row.total)}</span>
                   </Link>
-                ) : null}
-              </div>
-              <span className="text-sm">{formatYenDisplay(BigInt(line.amount))} 円</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-      {roleCanAccount && report.claims.length ? (
-        <details className="mb-5">
-          <summary className="cursor-pointer font-semibold">経理の詳細</summary>
-          <ul>
-            {report.claims.map((claim) => (
-              <li key={claim.id} className="py-1 text-sm">
-                仕訳 {claim.journalEntry.no} · {claim.account.name} · {claim.taxCategory.name}
-              </li>
-            ))}
+                </li>
+              );
+            })}
+            {!waiting.length ? (
+              <li className="px-3 py-4 text-sm text-muted">承認待ちはありません。</li>
+            ) : null}
           </ul>
-        </details>
-      ) : null}
-      {canEdit ? (
-        <details className="mb-5" open={draft || undefined}>
-          <summary className="mb-3 cursor-pointer font-semibold">明細を編集</summary>
-          <ReportEditor
-            key={report.updatedAt.toISOString()}
-            today={todayInJapan()}
-            report={{ ...report, lines }}
-            recent={recent}
-            types={types.map(({ id, name, description, isActive, problem, transportDefault }) => ({
-              id,
-              name,
-              description,
-              available: isActive && !problem,
-              transportDefault,
-            }))}
-          />
-        </details>
-      ) : null}
-      <section>
-        <h2 className="mb-2 font-semibold">承認の記録</h2>
-        <ol className="space-y-2">
-          {expenseReportHistory(report.history).map(({ action, at, by, reason }, index) => (
-            <li key={index} className="break-words text-sm">
-              <strong>{action}</strong> · {by} ·{" "}
-              {new Date(at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
-              {reason ? <p>{reason}</p> : null}
-            </li>
-          ))}
-        </ol>
-      </section>
+        </nav>
+      </div>
     </>
   );
 }

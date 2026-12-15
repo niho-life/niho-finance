@@ -1,13 +1,20 @@
 "use client";
 
-import { useId, useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { ExpenseReportLine, ExpenseTransport } from "@niho-finance/db";
 import { Button } from "@/components/ui/button";
-import { FormField, Input, Select } from "@/components/ui/form";
-import { saveExpenseReportAction } from "./actions";
+import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
+import { Sheet } from "@/components/ui/sheet";
+import { useToast } from "@/components/ui/toast";
+import { formatDate } from "@/lib/format";
+import { expenseReportAction, saveExpenseReportAction } from "./actions";
 
-type EditorLine = Omit<ExpenseReportLine, "spentOn"> & { spentOn: string; key: number };
+type EditorLine = Omit<ExpenseReportLine, "spentOn"> & {
+  spentOn: string;
+  key: number;
+  receipt?: File;
+};
 
 interface Kind {
   id: string;
@@ -17,6 +24,23 @@ interface Kind {
   transportDefault?: boolean;
 }
 
+const EMPTY_TRANSPORT: ExpenseTransport = {
+  departure: "",
+  arrival: "",
+  direction: "round_trip",
+  purpose: "",
+  oneWayFare: "",
+};
+
+const yen = (amount: bigint) => amount.toLocaleString("ja-JP");
+
+function fareText(transport: ExpenseTransport): string {
+  if (!/^[1-9][0-9]{0,8}$/.test(transport.oneWayFare)) return "";
+  return (
+    BigInt(transport.oneWayFare) * (transport.direction === "round_trip" ? 2n : 1n)
+  ).toString();
+}
+
 export function ReportEditor({
   today,
   types,
@@ -24,6 +48,9 @@ export function ReportEditor({
   claimants,
   claimantId,
   recent = [],
+  sheet = false,
+  approvalContext,
+  allowSubmit = !report,
 }: {
   today: string;
   types: Kind[];
@@ -31,292 +58,393 @@ export function ReportEditor({
   claimants?: { id: string; name: string }[];
   claimantId?: string;
   recent?: ExpenseTransport[];
+  sheet?: boolean;
+  approvalContext?: string | undefined;
+  allowSubmit?: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const prefix = useId();
   const seq = useRef(report?.lines.length ?? 0);
+  const [savedId, setSavedId] = useState(report?.id);
   const [lines, setLines] = useState<EditorLine[]>(() =>
     (report?.lines ?? []).map((line, key) => ({ ...line, key })),
   );
+  const [line, setLine] = useState<EditorLine | null>(null);
+  const [lineError, setLineError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, startTransition] = useTransition();
-  const [receiptMode, setReceiptMode] = useState<number | null>(null);
+  const kind = line ? types.find((type) => type.id === line.itemId) : undefined;
+  const total = lines.reduce((sum, row) => sum + BigInt(row.amount), 0n);
 
-  function addLine(receipt: boolean, transport?: ExpenseTransport) {
-    const key = seq.current++;
-    const itemId =
-      (transport
-        ? types.find((item) => item.available && item.transportDefault)
-        : types.find((item) => item.available)
-      )?.id ?? "";
-    setLines((rows) => [
-      ...rows,
-      {
-        key,
-        itemId,
-        spentOn: today,
-        description: transport?.purpose ?? "",
-        amount: transport ? fareText(transport) : "",
-        ...(transport ? { transport } : {}),
-      },
-    ]);
-    if (receipt) setReceiptMode(key);
+  function startLine() {
+    const first =
+      types.find((type) => type.available && type.transportDefault) ??
+      types.find((type) => type.available);
+    if (!first) return;
+    setLineError(null);
+    setLine({
+      key: seq.current++,
+      itemId: first.id,
+      spentOn: today,
+      description: "",
+      amount: "",
+      ...(first.transportDefault ? { transport: EMPTY_TRANSPORT } : {}),
+    });
   }
 
-  function change(key: number, patch: Partial<EditorLine>) {
-    setLines((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  function update(patch: Partial<EditorLine>) {
+    setLine((current) => current && { ...current, ...patch });
   }
 
-  function fareText(transport: ExpenseTransport): string {
-    if (!/^[1-9][0-9]{0,8}$/.test(transport.oneWayFare)) return "";
-    return String(BigInt(transport.oneWayFare) * (transport.direction === "round_trip" ? 2n : 1n));
+  function updateTransport(transport: ExpenseTransport) {
+    update({ transport, amount: fareText(transport), description: transport.purpose });
   }
 
-  function updateTransport(
-    key: number,
-    transport: ExpenseTransport,
-    patch: Partial<ExpenseTransport>,
-  ) {
-    const next = { ...transport, ...patch };
-    change(key, { transport: next, amount: fareText(next), description: next.purpose });
+  function addLine(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!line) return;
+    if (
+      !line.amount ||
+      BigInt(line.amount) > 999_999_999n ||
+      !line.description.trim() ||
+      (line.transport && (!line.transport.departure.trim() || !line.transport.arrival.trim()))
+    ) {
+      setLineError("利用区間、内容、金額を確認してください");
+      return;
+    }
+    setLines((rows) =>
+      rows.some((row) => row.key === line.key)
+        ? rows.map((row) => (row.key === line.key ? line : row))
+        : [...rows, line],
+    );
+    setLine(null);
+    setLineError(null);
   }
 
-  function save(form: FormData) {
-    form.set("lines", JSON.stringify(lines));
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const submitting = allowSubmit && submitter?.getAttribute("value") === "submit";
+    if (line) {
+      setError("入力中の明細を入れるか、入力を閉じてください");
+      return;
+    }
+    if (savedId) form.set("id", savedId);
+    const enteredTitle = form.get("title");
+    if (typeof enteredTitle !== "string" || !enteredTitle.trim()) {
+      const first = lines[0];
+      const title =
+        lines.length > 1 ? `立替精算 ${lines.length} 件` : first?.description || "立替精算の下書き";
+      form.set("title", title);
+    }
+    form.set(
+      "lines",
+      JSON.stringify(
+        lines.map(({ receipt, key: _key, ...item }, index) => {
+          if (receipt) form.set(`receipt-${index}`, receipt);
+          return item;
+        }),
+      ),
+    );
+    setError(null);
     startTransition(async () => {
       const result = await saveExpenseReportAction(form);
       if (!result.ok) {
         setError(result.error);
         return;
       }
-      setError(null);
-      router.push(`/me/expenses/${result.data}`);
+      const id = result.data;
+      setSavedId(id);
+      if (submitting) {
+        const approval = await expenseReportAction(id, "submit", "");
+        if (!approval.ok) {
+          setError(`${approval.error}。下書きに保存しました。`);
+          return;
+        }
+        toast("申請しました", {
+          action: {
+            label: "取り消す",
+            run: () => {
+              void expenseReportAction(id, "withdraw", "", approval.data.revision).then(
+                (undone) => {
+                  toast(
+                    undone.ok ? "申請を取り消しました。下書きに戻しました" : undone.error,
+                    undone.ok ? undefined : { tone: "error" },
+                  );
+                  router.refresh();
+                },
+              );
+            },
+          },
+        });
+      } else {
+        toast(report ? "立替精算を保存しました" : "下書きに保存しました");
+      }
+      if (sheet) router.replace("/me/expenses");
+      else if (!report) router.push(`/me/expenses/${id}`);
       router.refresh();
     });
   }
 
-  return (
-    <form action={save} className="flex flex-col gap-5">
-      {report ? <input type="hidden" name="id" value={report.id} /> : null}
-      {claimants?.length ? (
-        <FormField label="立替えた人" htmlFor={`${prefix}-claimant`}>
-          <Select id={`${prefix}-claimant`} name="claimantId" defaultValue={claimantId}>
-            {claimants.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </FormField>
+  const actions = (
+    <>
+      {allowSubmit ? (
+        <Button
+          type="submit"
+          form={prefix}
+          value="draft"
+          className={sheet ? "mr-auto" : ""}
+          disabled={saving}
+        >
+          下書きに保存
+        </Button>
       ) : null}
-      <FormField label="題" htmlFor={`${prefix}-title`} required>
-        <Input
-          id={`${prefix}-title`}
-          name="title"
-          defaultValue={report?.title}
-          maxLength={80}
-          required
-        />
-      </FormField>
-      <FormField label="申請者のコメント" htmlFor={`${prefix}-comment`}>
-        <Input
-          id={`${prefix}-comment`}
-          name="comment"
-          defaultValue={report?.comment ?? ""}
-          maxLength={500}
-        />
-      </FormField>
-      <section className="space-y-4">
-        <h2 className="font-semibold">明細</h2>
-        {lines.map((line, index) => {
-          const field = `${prefix}-${line.key}`;
-          const kind = types.find((type) => type.id === line.itemId);
-          return (
-            <fieldset key={line.key} className="min-w-0 space-y-3 border-b border-border pb-4">
-              <legend className="text-sm font-semibold">明細 {index + 1}</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField label="利用日" htmlFor={`${field}-date`} required>
-                  <Input
-                    id={`${field}-date`}
-                    type="date"
-                    value={line.spentOn}
-                    onChange={(e) => change(line.key, { spentOn: e.target.value })}
-                    required
-                  />
-                </FormField>
-                {line.transport ? (
-                  <TransportFields
-                    line={line.transport}
-                    field={field}
-                    amount={line.amount}
-                    change={(patch) => {
-                      if (line.transport) updateTransport(line.key, line.transport, patch);
-                    }}
-                  />
-                ) : null}
-                <div className={line.transport ? "sm:col-span-2" : ""}>
-                  {line.transport ? (
-                    <details>
-                      <summary className="cursor-pointer text-sm">経費の種類を変更</summary>
-                      <KindField
-                        field={field}
-                        types={types}
-                        kind={kind}
-                        value={line.itemId}
-                        change={(itemId) => change(line.key, { itemId })}
-                      />
-                    </details>
-                  ) : (
-                    <KindField
-                      field={field}
-                      types={types}
-                      kind={kind}
-                      value={line.itemId}
-                      change={(itemId) => change(line.key, { itemId })}
-                    />
-                  )}
-                </div>
-                {!line.transport ? (
-                  <>
-                    <FormField label="金額（円）" htmlFor={`${field}-amount`} required>
-                      <Input
-                        id={`${field}-amount`}
-                        inputMode="numeric"
-                        pattern="[1-9][0-9]*"
-                        maxLength={9}
-                        value={line.amount}
-                        onChange={(e) => change(line.key, { amount: e.target.value })}
-                        required
-                      />
-                    </FormField>
-                    <FormField label="内容" htmlFor={`${field}-description`} required>
-                      <Input
-                        id={`${field}-description`}
-                        maxLength={60}
-                        value={line.description}
-                        onChange={(e) => change(line.key, { description: e.target.value })}
-                        required
-                      />
-                    </FormField>
-                  </>
-                ) : null}
-              </div>
-              <details open={receiptMode === line.key || undefined}>
-                <summary className="cursor-pointer text-sm">
-                  {line.documentId ? "登録済みの証憑を差し替える" : "証憑を追加"}
-                </summary>
-                <label className="mt-2 block min-w-0 text-sm" htmlFor={`${field}-receipt`}>
-                  証憑（写真または PDF）
-                </label>
-                <input
-                  className="max-w-full text-sm"
-                  type="file"
-                  id={`${field}-receipt`}
-                  name={`receipt-${index}`}
-                  accept="image/*,application/pdf"
-                />
-              </details>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setLines((rows) => rows.filter((row) => row.key !== line.key))}
-              >
-                明細を外す
-              </Button>
-            </fieldset>
-          );
-        })}
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => addLine(true)} disabled={lines.length >= 30}>
-            証憑から
-          </Button>
-          <Button
-            size="sm"
-            onClick={() =>
-              addLine(false, {
-                departure: "",
-                arrival: "",
-                direction: "round_trip",
-                purpose: "",
-                oneWayFare: "",
-              })
-            }
-            disabled={
-              lines.length >= 30 || !types.some((type) => type.available && type.transportDefault)
-            }
-          >
-            交通費
-          </Button>
-          <Button size="sm" onClick={() => addLine(false)} disabled={lines.length >= 30}>
-            手で追加
-          </Button>
-        </div>
-        {recent.length ? (
-          <div className="space-y-2">
-            <p className="text-sm text-muted">最近使った区間</p>
-            <div className="flex flex-wrap gap-1">
-              {recent.map((item) => (
+      <Button
+        type="submit"
+        form={prefix}
+        value={allowSubmit ? "submit" : "draft"}
+        variant="primary"
+        disabled={saving || (allowSubmit && lines.length === 0)}
+      >
+        {allowSubmit ? "申請する" : "保存"}
+      </Button>
+    </>
+  );
+
+  const body = (
+    <div className="space-y-4">
+      <form id={prefix} onSubmit={save} className="space-y-3">
+        {claimants?.length ? (
+          <FormField label="立替えた人" htmlFor={`${prefix}-claimant`}>
+            <Select id={`${prefix}-claimant`} name="claimantId" defaultValue={claimantId}>
+              {claimants.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        ) : null}
+      </form>
+      <div className="divide-y divide-border border-y border-border">
+        {lines.length ? (
+          lines.map((item) => (
+            <div
+              key={item.key}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-0.5 py-2.5 text-sm min-[460px]:grid-cols-[5.5rem_minmax(0,1fr)_auto]"
+            >
+              <p className="col-span-2 self-center text-xs text-muted min-[460px]:col-span-1">
+                {formatDate(item.spentOn)}
+              </p>
+              <div className="min-w-0 break-words">
                 <Button
-                  key={JSON.stringify([item.departure, item.arrival])}
                   variant="ghost"
                   size="sm"
-                  className="max-w-full whitespace-normal break-words"
-                  onClick={() => addLine(false, item)}
-                  disabled={
-                    lines.length >= 30 ||
-                    !types.some((type) => type.available && type.transportDefault)
-                  }
+                  className="h-auto min-h-6 max-w-full justify-start whitespace-normal px-0 text-left"
+                  onClick={() => {
+                    setLine(item);
+                    setLineError(null);
+                  }}
+                  disabled={line !== null || saving}
                 >
-                  {item.departure} → {item.arrival}
+                  {item.itemName ??
+                    types.find((type) => type.id === item.itemId)?.name ??
+                    item.description}
                 </Button>
-              ))}
+                <p className="text-xs text-muted">
+                  {item.transport
+                    ? `${item.transport.departure} → ${item.transport.arrival} · ${item.transport.purpose}`
+                    : item.description}
+                </p>
+                {item.receipt || item.documentId ? (
+                  <p className="text-xs text-muted">証憑あり</p>
+                ) : null}
+              </div>
+              <div className="text-right">
+                <span className="num">{yen(BigInt(item.amount))} 円</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-1 min-h-6"
+                  aria-label="明細を外す"
+                  disabled={line !== null || saving}
+                  onClick={() => setLines((rows) => rows.filter((row) => row.key !== item.key))}
+                >
+                  外す
+                </Button>
+              </div>
             </div>
+          ))
+        ) : (
+          <p className="py-3 text-sm text-muted">明細がありません。</p>
+        )}
+      </div>
+      <p className="text-sm font-semibold" aria-live="polite">
+        {lines.length} 件 · 合計 {yen(total)} 円
+      </p>
+      {line ? (
+        <form onSubmit={addLine} className="space-y-3 border-t border-border pt-4">
+          <FormField
+            label="経費の種類"
+            htmlFor={`${prefix}-kind`}
+            required
+            help={kind?.description ?? undefined}
+          >
+            <Select
+              id={`${prefix}-kind`}
+              required
+              value={line.itemId}
+              onChange={(e) => {
+                const next = types.find((type) => type.id === e.target.value);
+                const transport = next?.transportDefault
+                  ? (line.transport ?? EMPTY_TRANSPORT)
+                  : undefined;
+                update({
+                  itemId: e.target.value,
+                  transport,
+                  amount: transport ? fareText(transport) : line.amount,
+                  ...(transport ? { description: transport.purpose } : {}),
+                });
+              }}
+            >
+              {types
+                .filter((type) => type.available || type.id === line.itemId)
+                .map((type) => (
+                  <option key={type.id} value={type.id} disabled={!type.available}>
+                    {type.name}
+                  </option>
+                ))}
+            </Select>
+          </FormField>
+          <FormField label="利用日" htmlFor={`${prefix}-date`} required>
+            <Input
+              id={`${prefix}-date`}
+              type="date"
+              value={line.spentOn}
+              onChange={(e) => update({ spentOn: e.target.value })}
+              required
+            />
+          </FormField>
+          {line.transport ? (
+            <TransportFields
+              field={prefix}
+              line={line.transport}
+              recent={recent}
+              amount={line.amount}
+              change={updateTransport}
+            />
+          ) : (
+            <>
+              <FormField label="内容" htmlFor={`${prefix}-detail`} required>
+                <Input
+                  id={`${prefix}-detail`}
+                  maxLength={60}
+                  value={line.description}
+                  onChange={(e) => update({ description: e.target.value })}
+                  required
+                />
+              </FormField>
+              <FormField label="金額（円）" htmlFor={`${prefix}-amount`} required>
+                <Input
+                  id={`${prefix}-amount`}
+                  inputMode="numeric"
+                  pattern="[1-9][0-9]*"
+                  maxLength={9}
+                  value={line.amount}
+                  onChange={(e) => update({ amount: e.target.value })}
+                  required
+                />
+              </FormField>
+            </>
+          )}
+          <FormField
+            label="証憑（写真または PDF）"
+            htmlFor={`${prefix}-receipt`}
+            help={line.receipt?.name ?? (line.documentId ? "保存済みの証憑があります" : undefined)}
+          >
+            <input
+              id={`${prefix}-receipt`}
+              className="block max-w-full text-sm"
+              type="file"
+              accept="image/*,application/pdf"
+              onChange={(event) => {
+                const receipt = event.target.files?.[0];
+                if (receipt) update({ receipt });
+              }}
+            />
+          </FormField>
+          {lineError ? (
+            <p role="alert" className="text-sm text-danger">
+              {lineError}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setLine(null)}>
+              入力を閉じる
+            </Button>
+            <Button size="sm" type="submit" disabled={!kind?.available}>
+              明細に入れる
+            </Button>
           </div>
-        ) : null}
-      </section>
+        </form>
+      ) : (
+        <Button
+          size="sm"
+          onClick={startLine}
+          disabled={saving || lines.length >= 30 || !types.some((type) => type.available)}
+        >
+          明細を足す
+        </Button>
+      )}
+      <details open={report ? true : undefined}>
+        <summary className="mb-2 cursor-pointer text-sm">題とコメント</summary>
+        <div className="space-y-3">
+          <FormField label="題" htmlFor={`${prefix}-title`}>
+            <Input
+              id={`${prefix}-title`}
+              name="title"
+              form={prefix}
+              defaultValue={report?.title}
+              maxLength={80}
+            />
+          </FormField>
+          <FormField label="申請者のコメント" htmlFor={`${prefix}-comment`}>
+            <Input
+              id={`${prefix}-comment`}
+              name="comment"
+              form={prefix}
+              defaultValue={report?.comment ?? ""}
+              maxLength={500}
+            />
+          </FormField>
+        </div>
+      </details>
       {error ? (
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       ) : null}
-      <Button variant="primary" type="submit" disabled={saving} className="self-start">
-        {report ? "保存" : "下書きを保存"}
-      </Button>
-    </form>
+      {!sheet ? <div className="flex flex-wrap justify-end gap-2">{actions}</div> : null}
+    </div>
   );
-}
 
-function KindField({
-  field,
-  types,
-  kind,
-  value,
-  change,
-}: {
-  field: string;
-  types: Kind[];
-  kind?: Kind | undefined;
-  value: string;
-  change: (id: string) => void;
-}) {
-  return (
-    <FormField
-      label="経費の種類"
-      htmlFor={`${field}-kind`}
-      required
-      help={kind?.description ?? undefined}
+  return sheet ? (
+    <Sheet
+      open
+      wide
+      title="立替精算を申請"
+      {...(approvalContext ? { description: approvalContext } : {})}
+      onClose={() => {
+        if (!saving) router.replace("/me/expenses");
+      }}
+      footer={actions}
     >
-      <Select id={`${field}-kind`} value={value} onChange={(e) => change(e.target.value)} required>
-        <option value="">選ぶ</option>
-        {types
-          .filter((type) => type.available || type.id === value)
-          .map((type) => (
-            <option key={type.id} value={type.id} disabled={!type.available}>
-              {type.name}
-            </option>
-          ))}
-      </Select>
-    </FormField>
+      {body}
+    </Sheet>
+  ) : (
+    body
   );
 }
 
@@ -324,31 +452,68 @@ function TransportFields({
   line,
   field,
   amount,
+  recent,
   change,
 }: {
   line: ExpenseTransport;
   field: string;
   amount: string;
-  change: (patch: Partial<ExpenseTransport>) => void;
+  recent: ExpenseTransport[];
+  change: (transport: ExpenseTransport) => void;
 }) {
+  const patch = (data: Partial<ExpenseTransport>) => change({ ...line, ...data });
   return (
     <>
-      <FormField label="出発" htmlFor={`${field}-departure`} required>
+      {recent.length ? (
+        <div className="space-y-1">
+          <p className="text-xs font-bold text-muted">最近使った区間</p>
+          <div className="flex flex-wrap gap-1">
+            {recent.map((route) => (
+              <Button
+                size="sm"
+                key={JSON.stringify([route.departure, route.arrival])}
+                className="max-w-full whitespace-normal break-words"
+                onClick={() => change(route)}
+              >
+                {route.departure} → {route.arrival}（
+                {route.direction === "round_trip" ? "往復" : "片道"}）
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <div className="grid gap-3 min-[480px]:grid-cols-2">
+        <FormField label="出発" htmlFor={`${field}-from`} required>
+          <Input
+            id={`${field}-from`}
+            value={line.departure}
+            maxLength={40}
+            required
+            onChange={(e) => patch({ departure: e.target.value })}
+          />
+        </FormField>
+        <FormField label="到着" htmlFor={`${field}-to`} required>
+          <Input
+            id={`${field}-to`}
+            value={line.arrival}
+            maxLength={40}
+            required
+            onChange={(e) => patch({ arrival: e.target.value })}
+          />
+        </FormField>
+      </div>
+      <Checkbox
+        label="往復"
+        checked={line.direction === "round_trip"}
+        onChange={(e) => patch({ direction: e.target.checked ? "round_trip" : "one_way" })}
+      />
+      <FormField label="目的" htmlFor={`${field}-purpose`} required>
         <Input
-          id={`${field}-departure`}
-          maxLength={40}
-          value={line.departure}
-          onChange={(e) => change({ departure: e.target.value })}
+          id={`${field}-purpose`}
+          value={line.purpose}
+          maxLength={60}
           required
-        />
-      </FormField>
-      <FormField label="到着" htmlFor={`${field}-arrival`} required>
-        <Input
-          id={`${field}-arrival`}
-          maxLength={40}
-          value={line.arrival}
-          onChange={(e) => change({ arrival: e.target.value })}
-          required
+          onChange={(e) => patch({ purpose: e.target.value })}
         />
       </FormField>
       <FormField label="片道の運賃（円）" htmlFor={`${field}-fare`} required>
@@ -358,41 +523,18 @@ function TransportFields({
           pattern="[1-9][0-9]*"
           maxLength={9}
           value={line.oneWayFare}
-          onChange={(e) => change({ oneWayFare: e.target.value })}
           required
+          onChange={(e) => patch({ oneWayFare: e.target.value })}
         />
       </FormField>
-      <FormField label="片道／往復" htmlFor={`${field}-direction`}>
-        <Select
-          id={`${field}-direction`}
-          value={line.direction}
-          onChange={(e) =>
-            change({ direction: e.target.value === "one_way" ? "one_way" : "round_trip" })
-          }
-        >
-          <option value="one_way">片道</option>
-          <option value="round_trip">往復</option>
-        </Select>
-      </FormField>
-      <FormField label="目的" htmlFor={`${field}-purpose`} required>
-        <Input
-          id={`${field}-purpose`}
-          maxLength={60}
-          value={line.purpose}
-          onChange={(e) => change({ purpose: e.target.value })}
-          required
-        />
-      </FormField>
-      <div className="space-y-1 sm:col-span-2">
-        <p className="font-semibold" aria-live="polite">
-          合計 {amount ? `${BigInt(amount).toLocaleString("ja-JP")} 円` : "—"}
-        </p>
-        <p className="text-sm text-muted">
-          {amount && BigInt(amount) >= 30_000n
-            ? "3 万円以上の交通費は証憑を追加してください。"
-            : "電車・バスは、区間と目的があれば領収書なしで申請できます。"}
-        </p>
-      </div>
+      <p className="text-sm font-semibold" aria-live="polite">
+        金額 {amount ? `${yen(BigInt(amount))} 円` : "—"}
+      </p>
+      <p className="text-xs text-muted">
+        {amount && BigInt(amount) >= 30_000n
+          ? "3 万円以上の交通費には証憑を追加してください。"
+          : "電車・バスは、区間と目的があれば領収書なしで申請できます。"}
+      </p>
     </>
   );
 }

@@ -60,13 +60,25 @@ export async function saveExpenseReportAction(form: FormData) {
   });
 }
 
-export async function expenseReportAction(id: string, command: string, reason: string) {
+export async function expenseReportAction(
+  id: string,
+  command: string,
+  reason: string,
+  revision?: number,
+) {
   const denied = await authorizeAction("employee");
   if (denied) return denied;
   return attempt(async () => {
     const user = await selfServiceIdentity();
-    await transitionExpenseReport(getPrismaClient(), parseId(id), command, reason, user);
+    const result = await transitionExpenseReport(
+      getPrismaClient(),
+      parseId(id),
+      command,
+      reason,
+      user,
+      revision,
+    );
     revalidatePath("/", "layout");
-    return null;
+    return { revision: result.revision };
   });
 }

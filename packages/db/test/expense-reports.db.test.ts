@@ -70,7 +70,34 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
     );
     expect(await getExpenseReport(db, report, { ...actor, id: "other-user" })).toBeNull();
     expect((await getExpenseReport(db, report, actor))?.claimantId).toBe(actor.id);
-    await transitionExpenseReport(db, report, "submit", "", actor);
+    const submitted = await transitionExpenseReport(db, report, "submit", "", actor);
+    await expect(
+      transitionExpenseReport(db, report, "withdraw", "", actor, submitted.revision - 1),
+    ).rejects.toThrow("操作できません");
+    await expect(
+      transitionExpenseReport(db, report, "withdraw", "", approver, submitted.revision),
+    ).rejects.toThrow("操作できません");
+    await transitionExpenseReport(db, report, "withdraw", "", actor, submitted.revision);
+    expect(await getExpenseReport(db, report, actor)).toMatchObject({
+      status: "draft",
+      approverId: null,
+      segmentId: null,
+    });
+    expect(
+      await db.notification.findFirst({
+        where: {
+          kind: "approval_requested",
+          resourceId: report,
+          eventKey: `${report}:${submitted.revision}`,
+        },
+        select: { status: true },
+      }),
+    ).toEqual({ status: "skipped" });
+    const resubmitted = await transitionExpenseReport(db, report, "submit", "", actor);
+    expect(resubmitted.revision).toBe(submitted.revision + 1);
+    await expect(
+      transitionExpenseReport(db, report, "withdraw", "", actor, submitted.revision),
+    ).rejects.toThrow("操作できません");
     expect(await db.expenseClaim.count({ where: { reportId: report } })).toBe(0);
     await expect(transitionExpenseReport(db, report, "approve", "", actor)).rejects.toThrow(
       "操作できません",
@@ -111,8 +138,11 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
       },
       actor,
     );
-    await transitionExpenseReport(db, report, "submit", "", actor);
+    const finalSubmission = await transitionExpenseReport(db, report, "submit", "", actor);
     await transitionExpenseReport(db, report, "approve", "", approver);
+    await expect(
+      transitionExpenseReport(db, report, "withdraw", "", actor, finalSubmission.revision),
+    ).rejects.toThrow("操作できません");
     const claims = await db.expenseClaim.findMany({ where: { reportId: report } });
     expect(claims).toHaveLength(2);
     const wallet = await db.wallet.findFirstOrThrow({ where: { kind: "bank", isActive: true } });

@@ -1,6 +1,7 @@
 import { hasOnboardingRequest } from "@niho-finance/db";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { BrandMark } from "@/components/app-shell/brand-mark";
 import { ActorError } from "@/lib/actor";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -15,17 +16,19 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
   });
   const onboarding = !user.payrollOnly && (await hasOnboardingRequest(await db(), user.id));
   return (
-    <div className="min-h-dvh">
-      <header className="border-b border-border">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
-          <span className="font-semibold">本人の画面</span>
+    <div className="mx-auto min-h-dvh max-w-5xl md:px-7 md:pt-6">
+      <header className="border-b border-border md:rounded-t-card md:border-x md:border-t">
+        <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <span className="flex items-center gap-2 font-semibold">
+            <BrandMark /> NIHO finance
+          </span>
           {user.name ? (
-            <span className="hidden text-sm text-muted md:block">{user.name}</span>
+            <span className="min-w-0 truncate text-sm text-muted">{user.name}</span>
           ) : null}
         </div>
       </header>
       {onboarding ? null : <SelfServiceNav payrollOnly={user.payrollOnly === true} />}
-      <main className="mx-auto w-full max-w-3xl px-4 pt-5 pb-[calc(72px+env(safe-area-inset-bottom))]">
+      <main className="min-w-0 px-4 pt-5 pb-[calc(72px+env(safe-area-inset-bottom))] md:rounded-b-card md:border-x md:border-b md:border-border md:px-5 md:pb-6">
         {children}
       </main>
     </div>

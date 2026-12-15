@@ -1,0 +1,65 @@
+import {
+  listExpenseItems,
+  recentExpenseTransport,
+  resolveExpenseApprover,
+  SettingsError,
+  todayInJapan,
+} from "@niho-finance/db";
+import { selfServiceIdentity } from "@/lib/authz";
+import { db } from "@/lib/data";
+import { ReportEditor } from "./report-editor";
+
+export async function NewExpenseReportForm({ sheet = false }: { sheet?: boolean }) {
+  const user = await selfServiceIdentity();
+  const prisma = await db();
+  const [items, claimants, recent, approverId, organization] = await Promise.all([
+    listExpenseItems(prisma),
+    user.role === "employee"
+      ? Promise.resolve([])
+      : prisma.user.findMany({
+          where: { isActive: true },
+          select: { id: true, name: true, email: true },
+          orderBy: { name: "asc" },
+        }),
+    recentExpenseTransport(prisma, user.id),
+    user.role === "employee"
+      ? resolveExpenseApprover(prisma, user.id).catch((error: unknown) => {
+          if (error instanceof SettingsError) return null;
+          throw error;
+        })
+      : null,
+    user.role === "employee"
+      ? prisma.user.findUnique({
+          where: { id: user.id },
+          select: { defaultSegment: { select: { name: true, isActive: true } } },
+        })
+      : null,
+  ]);
+  const approver = approverId
+    ? await prisma.user.findUnique({ where: { id: approverId }, select: { name: true } })
+    : null;
+  const segment = organization?.defaultSegment;
+  const approvalContext = [
+    approver ? `承認者 ${approver.name ?? "設定済み"}` : null,
+    segment?.isActive ? segment.name : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <ReportEditor
+      today={todayInJapan()}
+      recent={recent}
+      types={items.map(({ id, name, description, isActive, problem, transportDefault }) => ({
+        id,
+        name,
+        description,
+        available: isActive && !problem,
+        transportDefault,
+      }))}
+      claimants={claimants.map(({ id, name, email }) => ({ id, name: name ?? email }))}
+      claimantId={user.id}
+      approvalContext={approvalContext}
+      sheet={sheet}
+    />
+  );
+}

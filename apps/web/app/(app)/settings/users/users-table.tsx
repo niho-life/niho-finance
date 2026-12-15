@@ -59,7 +59,8 @@ function organizationOptions(
 }
 
 const COLUMNS = {
-  columns: "minmax(130px,1.4fr) minmax(70px,.65fr) minmax(120px,1fr) minmax(120px,1fr)",
+  columns:
+    "minmax(10rem,1.5fr) minmax(4.5rem,.65fr) minmax(6rem,1fr) minmax(6rem,1fr) minmax(3.5rem,.6fr)",
   mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
 };
 
@@ -74,6 +75,11 @@ const IAP_NOTICE =
 
 function displayName(user: UserRowView): string {
   return user.name ?? user.email;
+}
+
+function userStatus(user: UserRowView): string {
+  if (!user.isActive) return "無効";
+  return user.invited ? "招待中" : "利用中";
 }
 
 function EditUserSheet({
@@ -137,7 +143,8 @@ function EditUserSheet({
     <>
       <Sheet
         open
-        title="利用者"
+        title={displayName(user)}
+        description={`${user.email} · ${userStatus(user)}`}
         onClose={onClose}
         footer={
           <>
@@ -152,9 +159,8 @@ function EditUserSheet({
           </>
         }
       >
-        <p className="break-all text-sm text-muted">{user.email}</p>
         {canEdit ? (
-          <form id={id} onSubmit={onSubmit} className="mt-4 flex flex-col gap-4">
+          <form id={id} onSubmit={onSubmit} className="flex flex-col gap-4">
             <FormField label="名前" htmlFor={`${id}-name`} error={error?.fieldErrors.name}>
               <Input id={`${id}-name`} name="name" defaultValue={user.name ?? ""} maxLength={40} />
             </FormField>
@@ -207,7 +213,23 @@ function EditUserSheet({
             ) : null}
             {activeError && !confirming ? <p role="alert">{activeError}</p> : null}
           </form>
-        ) : null}
+        ) : (
+          <dl className="space-y-3 text-sm">
+            <div>
+              <dt className="text-muted">役割</dt>
+              <dd>{roleOptions.find((option) => option.value === user.role)?.label}</dd>
+            </div>
+            {ORGANIZATION_FIELDS.map(({ key, label }) => (
+              <div key={key}>
+                <dt className="text-muted">{label}</dt>
+                <dd>
+                  {organization[key].find((option) => option.value === user[key])?.label ??
+                    "未設定"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </Sheet>
       <ConfirmDialog
         open={confirming}
@@ -343,11 +365,12 @@ export function UsersTable({
     <>
       <PageHeader
         title="利用者"
+        meta={`${active.length} 人`}
         back={{ href: "/settings", label: "設定" }}
         actions={
           canEdit ? (
             <Button variant="primary" size="sm" onClick={() => setAdding(true)}>
-              招待する
+              利用者を招待
             </Button>
           ) : null
         }
@@ -375,13 +398,15 @@ export function UsersTable({
       ) : null}
       <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-border pb-3">
         <p className="text-sm">
-          <span className="text-muted">既定の承認者</span> {defaultApprover?.name ?? "未設定"}
+          <span className="text-muted">既定の承認者</span>{" "}
+          {defaultApprover ? <strong>{defaultApprover.name}（管理者）</strong> : "未設定"}
         </p>
         {canEdit ? (
           <Button size="sm" variant="ghost" onClick={() => setEditDefault(true)}>
             変更
           </Button>
         ) : null}
+        <p className="basis-full text-xs text-muted">上長がいない人の新しい申請が届きます。</p>
       </div>
       {editDefault ? (
         <DefaultApproverSheet
@@ -395,38 +420,35 @@ export function UsersTable({
           <Th>名前</Th>
           <Th>役割</Th>
           {ORGANIZATION_FIELDS.map(({ key, label }) => (
-            <Th key={key}>{label}</Th>
+            <Th key={key} sm="hide">
+              {label}
+            </Th>
           ))}
+          <Th sm="hide">状態</Th>
         </TableHead>
         {shown.map((user) => {
           const options = optionsFor(user);
           return (
             <TableRow key={user.id} {...COLUMNS} muted={!user.isActive}>
               <Td>
-                {canEdit ? (
-                  <button
-                    type="button"
-                    className="max-w-full break-words text-left font-semibold hover:underline"
-                    onClick={() => setEditing(user.id)}
-                  >
-                    {displayName(user)}
-                  </button>
-                ) : (
-                  <span className="break-words font-semibold">{displayName(user)}</span>
-                )}
-                {!canEdit && user.name ? (
-                  <span className="block break-all text-xs text-muted">{user.email}</span>
+                <button
+                  type="button"
+                  className="max-w-full break-words text-left font-semibold hover:underline"
+                  onClick={() => setEditing(user.id)}
+                >
+                  {displayName(user)}
+                </button>
+                {user.name ? (
+                  <span className="hidden break-all text-xs text-muted md:block">{user.email}</span>
                 ) : null}
-                {user.invited && user.isActive ? (
-                  <span className="block text-xs text-muted">招待中</span>
-                ) : null}
+                <span className="block text-xs text-muted md:hidden">{userStatus(user)}</span>
                 {user.employeeId === null ? (
                   <span className="block text-xs text-muted">従業員でない</span>
                 ) : null}
               </Td>
               <Td>{roleOptions.find((option) => option.value === user.role)?.label}</Td>
               {ORGANIZATION_FIELDS.map(({ key, label }) => (
-                <Td key={key} label={label}>
+                <Td key={key} label={label} sm="hide">
                   {options[key].find((option) => option.value === user[key])?.label ?? (
                     <span className="text-muted">
                       {key === "managerId" && defaultApprover && defaultApprover.id !== user.id
@@ -436,6 +458,9 @@ export function UsersTable({
                   )}
                 </Td>
               ))}
+              <Td sm="hide">
+                <span className="text-sm text-muted">{userStatus(user)}</span>
+              </Td>
             </TableRow>
           );
         })}
