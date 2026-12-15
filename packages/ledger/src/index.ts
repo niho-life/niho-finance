@@ -11,6 +11,7 @@ export * from "./balance";
 export * from "./reversal";
 export * from "./sequence";
 export * from "./fiscal-year";
+export * from "./consumption-tax-assessment";
 export * from "./identifiers";
 export * from "./yen-input";
 export * from "./master-data";

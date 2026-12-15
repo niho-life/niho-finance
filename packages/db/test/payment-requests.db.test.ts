@@ -62,6 +62,39 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             ).document.id;
           const invoiceDate = "2026-12-01";
           const documentId = await invoice();
+          await tx.document.update({
+            where: { id: documentId },
+            data: {
+              extraction: {
+                version: 1,
+                status: "proposed",
+                readAt: "2026-12-01T03:00:00.000Z",
+                provider: "test",
+                model: "fixture",
+                reading: {
+                  documentType: "invoice",
+                  legible: true,
+                  issuerName: "架空請求元",
+                  registrationNumber: null,
+                  registrationNumberAsPrinted: null,
+                  transactionDate: invoiceDate,
+                  transactionDateAsPrinted: invoiceDate,
+                  currency: "JPY",
+                  totalAmount: "11000",
+                  rates: [
+                    {
+                      ratePercent: 8,
+                      amount: "11000",
+                      taxIncluded: true,
+                      taxAmount: null,
+                      inclusiveAmount: "11000",
+                    },
+                  ],
+                  description: "架空の仕入",
+                },
+              },
+            },
+          });
           const request = await attachPaymentRequestInvoice(tx, documentId, requester);
           expect(await attachPaymentRequestInvoice(tx, documentId, requester)).toBe(request);
           await expect(
@@ -74,9 +107,38 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             dueDate: "2026-12-31",
             invoiceNumber: "No. Ｆ００１",
             amount: "11000",
-            taxCategoryCode: "purchase_10",
             description: "架空の仕入",
           };
+          // Changing the partner must refresh the tax category inherited from its default.
+          await tx.partner.update({
+            where: { id: partner.id },
+            data: { defaultTaxCategoryCode: "purchase_10" },
+          });
+          const otherPartner = await tx.partner.create({
+            data: {
+              id: newId(),
+              kind: "vendor",
+              name: "架空の別請求元",
+              defaultAccountId: refs.account("5100"),
+              defaultTaxCategoryCode: "purchase_8r",
+            },
+          });
+          const draft = await attachPaymentRequestInvoice(tx, await invoice(), requester);
+          const draftInput = { ...input, invoiceNumber: "税区分確認" };
+          await savePaymentRequest(tx, draft, draftInput, requester, false);
+          expect((await getPaymentRequest(tx, draft, requester))?.taxCategoryCode).toBe(
+            "purchase_10",
+          );
+          await savePaymentRequest(
+            tx,
+            draft,
+            { ...draftInput, partnerId: otherPartner.id },
+            requester,
+            false,
+          );
+          expect((await getPaymentRequest(tx, draft, requester))?.taxCategoryCode).toBe(
+            "purchase_8r",
+          );
           await savePaymentRequest(tx, request, input, requester, true);
           const replacement = (
             await replaceDocument(
@@ -107,6 +169,7 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           const direct = {
             ...input,
             documentId: await invoice(),
+            taxCategoryCode: "purchase_8r",
             accountId: refs.account("5100"),
             segmentId: refs.segment("corporate"),
             walletId: "",
@@ -123,6 +186,7 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             status: "payable",
             amount: 11_000n,
             invoiceNumber: "F001",
+            taxCategoryCode: "purchase_8r",
           });
           const numberAudits = await tx.auditLog.findMany({
             where: { entity: "document", entityId: replacement, action: "document.update" },

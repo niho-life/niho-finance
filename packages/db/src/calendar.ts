@@ -7,15 +7,19 @@ import {
   formatYen,
   lastDayOfMonth,
   parseCalendarDate,
+  SIMPLIFIED_TAX_SALES_LIMIT,
+  TAXABLE_SALES_LIMIT,
+  type ConsumptionTaxAssessment,
   type CalendarDate,
 } from "@niho-finance/ledger";
 import { paymentCategoryOfRuleKey } from "@niho-finance/payroll";
 import type { CalendarItem, CalendarItemKind, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
+import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { getCompany, listFiscalYears, type WriteOptions } from "./settings";
+import { getCompany, listFiscalYears, proposeNextFiscalYear, type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
 /*
@@ -235,6 +239,47 @@ export function buildCalendarItems(input: CalendarRuleInput): BuiltCalendarItem[
   return items;
 }
 
+function consumptionTaxFilings(
+  assessment: ConsumptionTaxAssessment | undefined,
+  previous: ConsumptionTaxAssessment | undefined,
+  yearNo: number,
+  previousEnd: CalendarDate,
+  previousMethod?: string,
+): BuiltCalendarItem[] {
+  if (!assessment?.taxable || yearNo === 1) return [];
+  const items: BuiltCalendarItem[] = [];
+  const filing = assessment.basis?.exceedsLimit
+    ? { key: "basis", label: "基準期間用", end: assessment.basis.ranges.at(-1)!.endDate }
+    : assessment.specific && assessment.specific.sales > TAXABLE_SALES_LIMIT
+      ? { key: "specific", label: "特定期間用", end: assessment.specific.range.endDate }
+      : null;
+  const priorSalesThreshold =
+    previous?.basis?.exceedsLimit || (previous?.specific?.sales ?? 0n) > TAXABLE_SALES_LIMIT;
+  if (filing && !priorSalesThreshold) {
+    items.push({
+      ruleKey: `consumption-tax.${filing.key}-notice`,
+      kind: "filing",
+      title: `消費税課税事業者届出書（${filing.label}）（税務署）`,
+      dueDate: addMonths(filing.end, 2),
+      note: `第 ${yearNo} 期から課税の見込み（概算）· 速やかに提出`,
+    });
+  }
+  if (
+    !previous?.taxable &&
+    previousMethod !== "simplified" &&
+    (assessment.basis?.annualized ?? 0n) <= SIMPLIFIED_TAX_SALES_LIMIT
+  ) {
+    items.push({
+      ruleKey: "consumption-tax.simplified-election",
+      kind: "filing",
+      title: "簡易課税制度選択届出書（税務署）",
+      dueDate: previousEnd,
+      note: `第 ${yearNo} 期から簡易課税にする場合`,
+    });
+  }
+  return items;
+}
+
 export interface SyncCalendarItemsResult {
   created: number;
   updated: number;
@@ -271,6 +316,42 @@ export async function syncCalendarItems(
     const company = await getCompany(tx);
     if (!company) return { created: 0, updated: 0, removed: 0 };
     const fiscalYears = await listFiscalYears(tx);
+    const proposal = await proposeNextFiscalYear(tx);
+    const { years: assessments, proposed } = await loadConsumptionTaxAssessments(
+      tx,
+      fiscalYears,
+      company,
+      proposal,
+    );
+    // Keep the same reminder and its completion history when the proposed year is created.
+    for (const year of fiscalYears) {
+      const previous = fiscalYears.find((item) => item.no === year.no - 1);
+      if (!previous) continue;
+      const prefix = `consumption-tax.proposed.${year.no}.`;
+      const pending = await tx.calendarItem.findMany({
+        where: { fiscalYearId: previous.id, ruleKey: { startsWith: prefix } },
+      });
+      for (const row of pending) {
+        const ruleKey = `consumption-tax.${row.ruleKey!.slice(prefix.length)}`;
+        const existing = await tx.calendarItem.findFirst({
+          where: { fiscalYearId: year.id, ruleKey },
+          select: { id: true },
+        });
+        if (existing) continue;
+        const updated = await tx.calendarItem.update({
+          where: { id: row.id },
+          data: { fiscalYearId: year.id, ruleKey },
+        });
+        await appendAuditLog(tx, {
+          actor: options.actor,
+          action: "calendar_item.update",
+          entity: "calendar_item",
+          entityId: row.id,
+          before: row,
+          after: updated,
+        });
+      }
+    }
     const existing = new Map(
       (
         await tx.calendarItem.findMany({
@@ -287,6 +368,31 @@ export async function syncCalendarItems(
     const given = new Set<string>();
     for (const fiscalYear of fiscalYears) {
       const items = buildCalendarItems({ company: { foundedOn: company.foundedOn }, fiscalYear });
+      const previous = fiscalYears.find((year) => year.no === fiscalYear.no - 1);
+      if (previous)
+        items.push(
+          ...consumptionTaxFilings(
+            assessments[fiscalYear.id],
+            assessments[previous.id],
+            fiscalYear.no,
+            previous.endDate,
+            previous.consumptionTax,
+          ),
+        );
+      if (proposal && fiscalYear.id === fiscalYears.at(-1)?.id) {
+        items.push(
+          ...consumptionTaxFilings(
+            proposed ?? undefined,
+            assessments[fiscalYear.id],
+            fiscalYear.no + 1,
+            fiscalYear.endDate,
+            fiscalYear.consumptionTax,
+          ).map((item) => ({
+            ...item,
+            ruleKey: `consumption-tax.proposed.${fiscalYear.no + 1}.${item.ruleKey.slice("consumption-tax.".length)}`,
+          })),
+        );
+      }
       for (const item of items) {
         given.add(itemKey(fiscalYear.id, item.ruleKey));
         const row = existing.get(itemKey(fiscalYear.id, item.ruleKey));

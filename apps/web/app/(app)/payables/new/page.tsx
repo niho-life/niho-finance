@@ -4,7 +4,7 @@ import {
   type PayableFormDocument,
   type PayableFormOptions,
 } from "@niho-finance/db";
-import { DOCUMENT_KIND_LABELS, formatYenInput } from "@niho-finance/ledger";
+import { DOCUMENT_KIND_LABELS, formatYenInput, isPreviewableMime } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,7 +15,7 @@ import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
 import { PayableForm, type PayableFormModel } from "../_components/payable-form";
 
-export const metadata: Metadata = { title: "受領した請求書を登録" };
+export const metadata: Metadata = { title: "支払予定を登録" };
 
 function param(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -27,31 +27,47 @@ function ChosenDocument({ document }: { document: PayableFormDocument }) {
   return (
     <section
       aria-label="選んだ証憑"
-      className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-2 rounded-card border border-border bg-surface px-4 py-3"
+      className="min-w-0 self-start overflow-hidden rounded-card border border-border bg-surface"
     >
-      <div className="min-w-0">
-        <p className="font-bold break-words">{document.originalName ?? "ファイル名なし"}</p>
-        <p className="num text-[13px] text-muted">
-          {[
-            DOCUMENT_KIND_LABELS[document.kind],
-            document.txnDate ? formatDate(document.txnDate) : "取引年月日なし",
-            document.amount === null ? "金額なし" : `${formatYenDisplay(document.amount)} 円`,
-            document.partnerName ?? "取引先なし",
-          ].join(" · ")}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-3 text-[13px]">
-        <a
-          href={`/api/documents/${document.id}/file`}
-          target="_blank"
-          rel="noopener"
-          className="font-bold underline underline-offset-4"
-        >
-          証憑を開く
-        </a>
-        <Link href="/payables/new" className="text-muted underline underline-offset-4">
-          別の証憑を選ぶ
-        </Link>
+      {document.mime === "application/pdf" ? (
+        <iframe
+          className="block h-64 w-full border-b border-border bg-surface-2 md:h-[60vh]"
+          src={`/api/documents/${document.id}/file#toolbar=0&navpanes=0`}
+          title="請求書のプレビュー"
+        />
+      ) : isPreviewableMime(document.mime) ? (
+        // eslint-disable-next-line @next/next/no-img-element -- show the authorized evidence in its original form
+        <img
+          className="mx-auto block max-h-[60vh] max-w-full object-contain"
+          src={`/api/documents/${document.id}/file`}
+          alt="請求書のプレビュー"
+        />
+      ) : null}
+      <div className="grid min-w-0 gap-2 px-4 py-3">
+        <div className="min-w-0">
+          <p className="font-bold break-words">{document.originalName ?? "ファイル名なし"}</p>
+          <p className="num text-[13px] text-muted">
+            {[
+              DOCUMENT_KIND_LABELS[document.kind],
+              document.txnDate ? formatDate(document.txnDate) : "取引年月日なし",
+              document.amount === null ? "金額なし" : `${formatYenDisplay(document.amount)} 円`,
+              document.partnerName ?? "取引先なし",
+            ].join(" · ")}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-[13px]">
+          <a
+            href={`/api/documents/${document.id}/file`}
+            target="_blank"
+            rel="noopener"
+            className="font-bold underline underline-offset-4"
+          >
+            証憑を開く
+          </a>
+          <Link href="/payables/new" className="text-muted underline underline-offset-4">
+            別の証憑を選ぶ
+          </Link>
+        </div>
       </div>
     </section>
   );
@@ -165,17 +181,17 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
       },
     };
     body = (
-      <>
+      <div className="grid items-start gap-5 lg:grid-cols-2">
         <ChosenDocument document={document} />
         <PayableForm key={document.id} model={model} />
-      </>
+      </div>
     );
   }
 
   return (
     <>
       <PageHeader
-        title="受領した請求書を登録"
+        title="支払予定を登録"
         back={{ href: "/expenses?queue=due", label: "経費・支払" }}
       />
       {body}

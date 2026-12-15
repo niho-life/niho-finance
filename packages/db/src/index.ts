@@ -1080,3 +1080,7 @@ export {
 export { type ExpenseTransport, transportAmount } from "./expense-transport";
 
 export { loadExpenseSettlement, type ExpenseSettlement } from "./expense-settlement";
+export {
+  loadConsumptionTaxAssessments,
+  saveFiscalYearInvoiceRegistration,
+} from "./consumption-tax-assessment";

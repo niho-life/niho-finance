@@ -30,6 +30,14 @@ const editable = (status: string) => status === "draft" || status === "returned"
 const accounting = (actor: ExpenseReportActor) =>
   actor.role === "owner" || actor.role === "accountant";
 
+function readTaxCategory(
+  reading: NonNullable<ReturnType<typeof parseDocumentExtraction>>["reading"] | undefined,
+) {
+  if (reading?.rates.length !== 1) return null;
+  const rate = reading.rates[0]?.ratePercent;
+  return rate === 8 ? "purchase_8r" : rate === 10 ? "purchase_10" : null;
+}
+
 function visible(actor: ExpenseReportActor): Prisma.PaymentRequestWhereInput {
   return accounting(actor)
     ? {}
@@ -179,13 +187,6 @@ export async function getPaymentRequest(db: Db, id: string, actor: ExpenseReport
         fromDbDateOrNull(row.invoiceDate ?? row.document.txnDate) ?? reading?.transactionDate ?? "",
       dueDate: fromDbDateOrNull(row.dueDate) ?? reading?.dueDate ?? "",
       amount: String(row.amount ?? row.document.amount ?? reading?.totalAmount ?? ""),
-      taxCategoryCode:
-        row.taxCategoryCode ??
-        (reading?.rates.length === 1 && reading.rates[0]?.ratePercent === 8
-          ? "purchase_8r"
-          : reading?.rates.length === 1 && reading.rates[0]?.ratePercent === 10
-            ? "purchase_10"
-            : ""),
     },
   };
 }
@@ -245,6 +246,21 @@ export async function savePaymentRequest(
     if (submit && !segmentId) throw new SettingsError("有効なセグメントを選んでください");
     const approverId = submit ? await resolveExpenseApprover(tx, actor.id) : row.approverId;
     const status = submit ? ("pending" as const) : row.status;
+    const savedTaxCategory =
+      data.taxCategoryCode ?? (row.partnerId === partner.id ? row.taxCategoryCode : null);
+    const extraction = savedTaxCategory
+      ? null
+      : (
+          await tx.document.findUniqueOrThrow({
+            where: { id: row.documentId },
+            select: { extraction: true },
+          })
+        ).extraction;
+    const taxCategoryCode =
+      savedTaxCategory ??
+      readTaxCategory(parseDocumentExtraction(extraction)?.reading) ??
+      partner.defaultTaxCategoryCode ??
+      "purchase_10";
     const stored = await tx.paymentRequest.update({
       where: { id },
       data: {
@@ -253,7 +269,7 @@ export async function savePaymentRequest(
         invoiceNumber,
         invoiceDate: toDbDate(data.invoiceDate),
         dueDate: toDbDate(dueDate),
-        taxCategoryCode: data.taxCategoryCode ?? partner.defaultTaxCategoryCode ?? "purchase_10",
+        taxCategoryCode,
         accountId: data.accountId ?? partner.defaultAccountId,
         status,
         approverId,

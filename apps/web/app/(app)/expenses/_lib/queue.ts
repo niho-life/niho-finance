@@ -1,8 +1,8 @@
 export const EXPENSE_QUEUES = [
+  { key: "recorded", label: "記録済み" },
   { key: "due", label: "支払予定" },
   { key: "overdue", label: "期日超過" },
-  { key: "claims", label: "立替の支払待ち" },
-  { key: "recorded", label: "記録済み" },
+  { key: "claims", label: "立替の未払" },
   { key: "missing-evidence", label: "証憑なし" },
   { key: "all", label: "すべて" },
 ] as const;

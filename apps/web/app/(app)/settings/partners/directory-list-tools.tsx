@@ -188,6 +188,7 @@ export function PartnerDirectoryMenu({
         <Button
           type="button"
           size="sm"
+          variant="primary"
           onClick={() => {
             setCsvOpen(false);
             setSheet("create");
