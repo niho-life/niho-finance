@@ -5,7 +5,7 @@
 import type { CalendarDate } from "@niho-finance/ledger";
 import { slashDate } from "../format";
 import { indexSource, type ReportLine, type ReportSource, type SourceIndex } from "../source";
-import { exportDescription, pairLines } from "./pairing";
+import { exportBookOnlyNotes, exportDescription, pairLines } from "./pairing";
 import { freeeTaxName } from "./tax-names";
 
 export const FREEE_HEADER = [
@@ -124,7 +124,7 @@ export function buildFreeeJournalExport(
         adjusting,
         ...sideCells(row.debit, index, names),
         ...sideCells(row.credit, index, names),
-        exportDescription(entry),
+        [exportDescription(entry), ...exportBookOnlyNotes(row)].filter(Boolean).join(" "),
       ]);
     }
   }

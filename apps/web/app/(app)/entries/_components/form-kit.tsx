@@ -2,6 +2,8 @@
 
 import type { EntryFormAccount, EntryFormFiscalYear, EntryFormOptions } from "@niho-finance/db";
 import {
+  bookOnlyPurchase,
+  bookOnlyPurchaseProblem,
   CHART_TEMPLATE,
   displayDate,
   isCalendarDate,
@@ -129,22 +131,49 @@ const DIRECTION_ORDER: readonly TaxDirection[] = ["sales", "purchase", "none"];
 export function TaxCategoryOptions({
   categories,
   first,
+  bookOnly,
 }: {
   categories: EntryFormOptions["taxCategories"];
   first?: TaxDirection;
+  bookOnly?: {
+    date: string;
+    year: EntryFormFiscalYear | null;
+    gross: bigint | ((code: string) => bigint);
+    selected: string;
+  };
 }) {
+  const visible = categories.filter((category) => {
+    if (!bookOnlyPurchase(category.code)) return true;
+    if (!bookOnly || first === "sales") return false;
+    if (category.code === bookOnly.selected) return true;
+    return Boolean(bookOnly.year && bookOnly.year.consumptionTax !== "exempt");
+  });
+
+  function disabled(code: string): boolean {
+    if (!bookOnlyPurchase(code) || !bookOnly || code === bookOnly.selected) return false;
+    const { date, year, gross } = bookOnly;
+    if (!year || !isCalendarDate(date)) return true;
+    return (
+      bookOnlyPurchaseProblem(code, {
+        date,
+        gross: typeof gross === "function" ? gross(code) : gross,
+        taxable: year.consumptionTax !== "exempt",
+        smallEligible: year.bookOnlySmallEligible === true,
+      }) !== null
+    );
+  }
   const order = first
     ? [first, ...DIRECTION_ORDER.filter((direction) => direction !== first)]
     : DIRECTION_ORDER;
   return (
     <>
       {order.map((direction) => {
-        const inGroup = categories.filter((category) => category.direction === direction);
+        const inGroup = visible.filter((category) => category.direction === direction);
         if (inGroup.length === 0) return null;
         return (
           <optgroup key={direction} label={TAX_DIRECTION_LABELS[direction]}>
             {inGroup.map((category) => (
-              <option key={category.code} value={category.code}>
+              <option key={category.code} value={category.code} disabled={disabled(category.code)}>
                 {category.isActive ? category.name : `${category.name}（無効）`}
               </option>
             ))}

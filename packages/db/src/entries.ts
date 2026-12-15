@@ -7,6 +7,7 @@
  */
 import {
   allowedSimpleEntryAccount,
+  allowsSmallPurchaseException,
   buildDetailedSimpleEntry,
   buildSimpleEntry,
   buildVoucherEntry,
@@ -48,6 +49,7 @@ import {
 import { Prisma, type FiscalYear } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
+import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
@@ -79,6 +81,7 @@ import {
   type VoidEntryInput,
   type VoucherEntryFormInput,
 } from "./schemas";
+import { listFiscalYears } from "./settings";
 import { runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
@@ -223,6 +226,7 @@ const LINE_FIELDS: Partial<
   TAX_CATEGORY_REQUIRED: "tax",
   UNKNOWN_TAX_CATEGORY: "tax",
   TAX_RULE_MISSING: "tax",
+  BOOK_ONLY_PURCHASE_INELIGIBLE: "tax",
   UNKNOWN_ACCOUNT: "account",
   ACCOUNT_INACTIVE: "account",
   UNKNOWN_SUB_ACCOUNT: "sub",
@@ -1591,6 +1595,7 @@ export async function loadEntryHistory(
 // ---------------------------------------------------------------------------
 
 export interface EntryFormFiscalYear {
+  bookOnlySmallEligible?: boolean;
   id: string;
   no: number;
   startDate: CalendarDate;
@@ -1655,6 +1660,28 @@ export interface EntryFormOptions {
   taxRules: TaxRateRule[];
 }
 
+/** Fiscal-year choices and the book-only small purchase test shared by transaction forms. */
+export async function loadEntryFormFiscalYears(db: Db): Promise<EntryFormFiscalYear[]> {
+  const fiscalYears = await listFiscalYears(db);
+  const assessments = fiscalYears.some((year) => year.consumptionTax !== "exempt")
+    ? (await loadConsumptionTaxAssessments(db, fiscalYears, null)).years
+    : {};
+  return fiscalYears.map((year) => {
+    const assessment = assessments[year.id];
+    return {
+      id: year.id,
+      no: year.no,
+      startDate: year.startDate,
+      endDate: year.endDate,
+      lockedThrough: year.lockedThrough,
+      status: year.status,
+      consumptionTax: year.consumptionTax,
+      accountingMethod: year.accountingMethod,
+      bookOnlySmallEligible: Boolean(assessment && allowsSmallPurchaseException(assessment)),
+    };
+  });
+}
+
 /**
  * The choices of the transaction forms (11 §4): active rows, plus the rows named in `includeIds`
  * even when inactive (the lines of an entry being corrected keep their values; `isActive` tells).
@@ -1665,7 +1692,7 @@ export async function loadEntryFormOptions(
 ): Promise<EntryFormOptions> {
   const include = [...new Set(options.includeIds ?? [])];
   const activeOr = { OR: [{ isActive: true }, { id: { in: include } }] };
-  const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
+  const fiscalYears = await loadEntryFormFiscalYears(db);
   const wallets = await db.wallet.findMany({
     where: activeOr,
     orderBy: { id: "asc" },
@@ -1708,11 +1735,7 @@ export async function loadEntryFormOptions(
     select: { id: true, name: true, isActive: true },
   });
   return {
-    fiscalYears: fiscalYears.map((year) => ({
-      id: year.id,
-      no: year.no,
-      ...toFiscalYearContext(year),
-    })),
+    fiscalYears,
     wallets: wallets.map((wallet) => ({
       id: wallet.id,
       name: wallet.name,

@@ -1,7 +1,12 @@
 import {
+  allowsSmallPurchaseException,
   assertValidEntry,
+  bookOnlyPurchase,
+  bookOnlyPurchaseProblem,
   buildReversal,
   displayDate,
+  getTaxCategory,
+  type LedgerError,
   LedgerValidationError,
   type CalendarDate,
   type JournalEntryInput,
@@ -11,9 +16,11 @@ import {
 } from "@niho-finance/ledger";
 import type { FiscalYear, Prisma, PrismaClient } from "./prisma";
 import { appendAuditLog } from "./audit";
+import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, toDbDate } from "./dates";
 import { newId } from "./ids";
 import { toFiscalYearContext } from "./queries";
+import { listFiscalYears } from "./settings";
 
 type Tx = Prisma.TransactionClient;
 
@@ -305,6 +312,43 @@ async function allocateEntryNo(tx: Tx, fiscalYearId: string): Promise<number> {
   return row.no;
 }
 
+async function assertBookOnlyPurchases(tx: Tx, year: FiscalYear, input: JournalEntryInput) {
+  if (input.kind === "reversal") return;
+  const exceptions = input.lines.flatMap((line, lineIndex) => {
+    const category = bookOnlyPurchase(line.taxCategoryCode);
+    return category ? [{ line, lineIndex, category }] : [];
+  });
+  if (!exceptions.length) return;
+
+  const taxable = year.consumptionTax !== "exempt";
+  const needsAssessment =
+    taxable && exceptions.some(({ category }) => category.reason.key === "small");
+  const assessment = needsAssessment
+    ? (await loadConsumptionTaxAssessments(tx, await listFiscalYears(tx), null)).years[year.id]
+    : undefined;
+  const smallEligible = assessment !== undefined && allowsSmallPurchaseException(assessment);
+  const grossByPurchase = new Map<string, bigint>();
+  const purchaseKey = (line: JournalLineInput) =>
+    JSON.stringify([line.side, line.partnerId ?? null]);
+  for (const line of input.lines) {
+    if (getTaxCategory(line.taxCategoryCode)?.direction !== "purchase") continue;
+    const key = purchaseKey(line);
+    const gross = line.amount + (year.accountingMethod === "tax_exclusive" ? line.taxAmount : 0n);
+    grossByPurchase.set(key, (grossByPurchase.get(key) ?? 0n) + gross);
+  }
+  const errors: LedgerError[] = [];
+  for (const { line, lineIndex } of exceptions) {
+    const message = bookOnlyPurchaseProblem(line.taxCategoryCode, {
+      date: input.entryDate,
+      gross: grossByPurchase.get(purchaseKey(line)) ?? line.amount,
+      taxable,
+      smallEligible,
+    });
+    if (message) errors.push({ code: "BOOK_ONLY_PURCHASE_INELIGIBLE", message, lineIndex });
+  }
+  if (errors.length) throw new LedgerValidationError(errors);
+}
+
 async function insertEntry(
   tx: Tx,
   fiscalYear: FiscalYear,
@@ -312,6 +356,7 @@ async function insertEntry(
   actor: string,
 ): Promise<StoredJournalEntry> {
   assertValidEntry(input, await loadValidationContext(tx, fiscalYear, input));
+  await assertBookOnlyPurchases(tx, fiscalYear, input);
   const no = await allocateEntryNo(tx, fiscalYear.id);
   const id = newId();
   const memoTags: { journalLineId: string; memoTagId: string }[] = [];

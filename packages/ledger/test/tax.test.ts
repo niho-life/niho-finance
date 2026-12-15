@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  allowsSmallPurchaseException,
+  assessConsumptionTax,
+  bookOnlyPurchaseProblem,
   exclusiveTaxAmount,
   exclusiveToInclusive,
   inclusiveTaxAmount,
@@ -142,5 +145,41 @@ describe("tax rate rules", () => {
       },
     ];
     expect(() => resolveTaxRule("x", "2026-06-01", duplicated)).toThrow(/TAX_RULE_AMBIGUOUS/);
+  });
+});
+
+describe("book-only purchase exceptions", () => {
+  const input = { date: "2029-09-30" as const, gross: 8_800n, taxable: true, smallEligible: true };
+  const small = "purchase_10_books_small";
+  const transit = "purchase_10_books_public_transport";
+
+  it("enforces the gross limits and last day of the small purchase rule", () => {
+    expect(bookOnlyPurchaseProblem(small, input)).toBeNull();
+    expect(bookOnlyPurchaseProblem(small, { ...input, gross: 10_000n })).toContain("10,000円未満");
+    expect(bookOnlyPurchaseProblem(small, { ...input, date: "2029-10-01" })).not.toBeNull();
+    expect(bookOnlyPurchaseProblem(small, { ...input, taxable: false })).not.toBeNull();
+    expect(bookOnlyPurchaseProblem(transit, { ...input, gross: 29_999n })).toBeNull();
+    expect(bookOnlyPurchaseProblem(transit, { ...input, gross: 30_000n })).not.toBeNull();
+  });
+
+  it("allows either sales threshold, including a corporation without a base period", () => {
+    const basis = { yearId: "basis", startDate: "2027-04-01", endDate: "2028-03-31" } as const;
+    const specific = {
+      yearId: "specific",
+      startDate: "2028-04-01",
+      endDate: "2028-09-30",
+    } as const;
+    const assessment = (annual: bigint, half: bigint) =>
+      assessConsumptionTax({ basis: [basis], specific }, false, (range) =>
+        range.yearId === basis.yearId ? annual : half,
+      );
+    expect(allowsSmallPurchaseException(assessment(100_000_000n, 50_000_001n))).toBe(true);
+    expect(allowsSmallPurchaseException(assessment(100_000_001n, 50_000_000n))).toBe(true);
+    expect(allowsSmallPurchaseException(assessment(100_000_001n, 50_000_001n))).toBe(false);
+    expect(
+      allowsSmallPurchaseException(
+        assessConsumptionTax({ basis: [], specific }, false, () => 50_000_001n),
+      ),
+    ).toBe(true);
   });
 });

@@ -1,18 +1,22 @@
 "use client";
 
-import { ACCOUNT_KIND_LABELS } from "@niho-finance/ledger";
+import {
+  ACCOUNT_KIND_LABELS,
+  bookOnlyPurchase,
+  bookOnlyPurchaseProblem,
+} from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { describedBy, FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import type { FieldErrors } from "@/lib/action-types";
 import { entryNo } from "@/lib/format";
-import { accountLabel } from "../../entries/_components/form-kit";
-import { TaxCategoryOptions } from "../../entries/_components/form-kit";
+import { accountLabel, fiscalYearOn, TaxCategoryOptions } from "../../entries/_components/form-kit";
 import { noteStatementAction } from "../actions";
 import { DialogLink, Modal } from "./modal";
 import {
   accountChoices,
+  amountOf,
   directionOf,
   shortDate,
   signedAmount,
@@ -70,6 +74,26 @@ export function EditDialog({
   const [problem, setProblem] = useState<string | null>(null);
   const groups = accountChoices(direction, options);
   const wallet = lookups.wallets.get(row.walletId);
+  const year = fiscalYearOn(row.txnDate, options.fiscalYears);
+  const amount = amountOf(row);
+  const gross = amount < 0n ? -amount : amount;
+  const transportCode = "purchase_10_books_public_transport";
+  const description = row.descriptionRaw.normalize("NFKC");
+  const suggestTransport =
+    direction === "out" &&
+    lookups.accounts.get(draft.accountId)?.code === "5360" &&
+    draft.taxCategoryCode !== transportCode &&
+    /鉄道|電鉄|地下鉄|電車|乗車券|バス|(?:^|[^A-Z])JR(?:[^A-Z]|$)/i.test(description) &&
+    !/タクシー|ハイヤー|バスツアー|レンタカー/.test(description) &&
+    options.taxCategories.some(
+      (category) => category.code === transportCode && category.isActive,
+    ) &&
+    !bookOnlyPurchaseProblem(transportCode, {
+      date: row.txnDate,
+      gross,
+      taxable: year !== null && year.consumptionTax !== "exempt",
+      smallEligible: false,
+    });
 
   /** The draft as the row will keep it: a registration, edited when anything changed. */
   function result(): RowDraft {
@@ -104,7 +128,7 @@ export function EditDialog({
           {onSplit || onRule ? (
             <span className="mr-auto flex gap-2">
               {onSplit ? <DialogLink onClick={() => onSplit(result())}>分割</DialogLink> : null}
-              {onRule ? (
+              {onRule && !bookOnlyPurchase(draft.taxCategoryCode) ? (
                 <DialogLink onClick={() => onRule(result())}>ルールにする</DialogLink>
               ) : null}
             </span>
@@ -163,6 +187,23 @@ export function EditDialog({
           htmlFor={`${id}-tax`}
           required
           error={fieldError("lines.0.taxCategoryCode")}
+          help={
+            suggestTransport ? (
+              <button
+                type="button"
+                className="font-semibold text-primary underline underline-offset-2"
+                onClick={() =>
+                  setDraft({
+                    ...draft,
+                    taxCategoryCode: transportCode,
+                    touched: { ...draft.touched, taxCategoryCode: true },
+                  })
+                }
+              >
+                候補「公共交通機関の特例」を選ぶ
+              </button>
+            ) : undefined
+          }
         >
           <Select
             id={`${id}-tax`}
@@ -181,6 +222,7 @@ export function EditDialog({
             <TaxCategoryOptions
               categories={options.taxCategories}
               first={direction === "in" ? "sales" : "purchase"}
+              bookOnly={{ date: row.txnDate, year, gross, selected: draft.taxCategoryCode }}
             />
           </Select>
         </FormField>
