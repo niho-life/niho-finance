@@ -65,6 +65,11 @@ export function formatDateTime(value: Date | string): string {
   return `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
+/** A system audit actor is shown in user-facing history as 「自動」. */
+export function displayActor(actor: string): string {
+  return actor === "system" ? "自動" : actor;
+}
+
 /** `No. 12`: the number owners see for an entry (01 §9). */
 export function entryNo(no: number): string {
   return `No. ${no}`;

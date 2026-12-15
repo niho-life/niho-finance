@@ -19,12 +19,17 @@ export interface MailMessage {
   /** Plain text (no HTML). */
   text: string;
   attachments?: MailAttachment[];
+  /** A retry decision is needed for this message, including partial delivery. */
+  trackDelivery?: boolean;
 }
 
 export type MailTransport = "log" | "smtp";
 
+export type MailDeliveryFailure = "before_smtp" | "smtp_rejected" | "smtp_unknown";
+
 export type MailResult =
-  { ok: true; transport: MailTransport; messageId: string | null } | { ok: false; error: string };
+  | { ok: true; transport: MailTransport; messageId: string | null }
+  | { ok: false; error: string; deliveryFailure?: MailDeliveryFailure };
 
 export type MailCheckResult = { ok: true; transport: MailTransport } | { ok: false; error: string };
 

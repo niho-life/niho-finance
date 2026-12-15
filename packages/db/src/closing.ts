@@ -28,7 +28,7 @@ import {
   type FiscalYearStatus,
   type Money,
 } from "@niho-finance/ledger";
-import type { FiscalYear } from "@prisma/client";
+import type { FiscalYear } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";

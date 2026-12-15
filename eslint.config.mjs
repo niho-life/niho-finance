@@ -18,6 +18,7 @@ export default defineConfig(
     "docs/",
     "apps/web/next-env.d.ts",
     "packages/db/prisma/migrations/",
+    "packages/db/src/generated/",
   ]),
   js.configs.recommended,
   tseslint.configs.recommendedTypeChecked,

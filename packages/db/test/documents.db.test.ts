@@ -6,15 +6,17 @@ import {
   type CalendarDate,
   type JournalLineInput,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Partner, PrismaClient, Wallet } from "@prisma/client";
+import type { FiscalYear, Partner, PrismaClient, Wallet } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
   attachImportBatchDocument,
+  attachEmailDocument,
   countDocuments,
   countInboxDocuments,
   documentSearchSchema,
   exportDocumentIndex,
+  expenseEvidenceDetails,
   findDocumentBySha256,
   findImportBatchDocument,
   findLinkCandidates,
@@ -26,6 +28,7 @@ import {
   loadDocumentIndex,
   newId,
   postJournalEntry,
+  postSimpleEntryWithDocument,
   registerDocument,
   replaceDocument,
   saveRecordsPolicy,
@@ -39,6 +42,7 @@ import {
   voidJournalEntry,
   type DocumentRegisterInput,
   type DocumentSearchInput,
+  type ReadingProposal,
 } from "../src";
 import { SEED_COMPANY } from "../src/seed";
 import { hasTestDatabase } from "./support/database";
@@ -104,6 +108,140 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
     for (const row of rows) expect(row.actor).toBe(actor);
     return rows.map((row) => row.action);
   }
+
+  it("uses the posted entry values to complete and link its document", async () => {
+    const document = await register({
+      txnDate: "2040-05-05",
+      amount: 1_000n,
+      partnerId: cloud.id,
+      note: "読み取り時の摘要",
+    });
+
+    const entry = await postSimpleEntryWithDocument(
+      prisma,
+      {
+        type: "expense",
+        entryDate: "2040-05-06",
+        description: "確定した摘要",
+        counterpart: `wallet:${card.id}`,
+        accountId: refs.account("5320"),
+        amount: "1,200",
+        taxCategoryCode: "purchase_10",
+        segmentId: refs.segment("corporate"),
+        partnerId: design.id,
+      },
+      document.id,
+      { actor },
+    );
+
+    const completed = await getDocumentDetail(prisma, document.id);
+    expect(entry.status).toBe("posted");
+    expect(completed).toMatchObject({
+      status: "linked",
+      txnDate: "2040-05-06",
+      amount: 1_200n,
+      partnerId: design.id,
+      partnerName: null,
+      note: "確定した摘要",
+      unsorted: false,
+      links: [{ kind: "journal_entry", id: entry.id }],
+    });
+    expect(await actionsOf(document.id)).toEqual([
+      "document.create",
+      "document.update",
+      "document.link",
+    ]);
+  });
+
+  it("prefers saved document fields and only uses default checked reading proposals", async () => {
+    const saved = await register({
+      txnDate: "2040-05-05",
+      amount: 1_100n,
+      partnerName: "保存済み取引先候補",
+      note: "保存済みメモ",
+    });
+    const proposal = {
+      status: "proposed",
+      rows: [
+        {
+          field: "txnDate",
+          proposed: "2040-05-10",
+          defaultChecked: true,
+        },
+        { field: "amount", proposed: "1200", defaultChecked: true },
+        {
+          field: "partner",
+          proposed: cloud.id,
+          proposedLabel: cloud.name,
+          partnerMatch: "name",
+          defaultChecked: true,
+        },
+        { field: "note", proposed: "読み取りメモ", defaultChecked: true },
+        {
+          field: "invoiceRegistrationNumber",
+          proposed: "T1234567890123",
+          defaultChecked: true,
+        },
+      ],
+      rates: [{ estimatedTaxCategory: "purchase_10" }],
+    } as unknown as ReadingProposal;
+
+    expect(expenseEvidenceDetails(saved, proposal)).toMatchObject({
+      date: "2040-05-05",
+      amount: 1_100n,
+      partner: { kind: "candidate", name: "保存済み取引先候補" },
+      note: "保存済みメモ",
+      taxCategoryCode: "purchase_10",
+      registrationNumberPresent: true,
+    });
+
+    const registeredPartner = await register({ partnerId: cloud.id });
+    expect(expenseEvidenceDetails(registeredPartner, null)).toMatchObject({
+      partner: { kind: "registered", id: cloud.id, name: cloud.name },
+    });
+    const conflictingProposal = {
+      ...proposal,
+      rows: proposal.rows.map((row) =>
+        row.field === "partner" ? { ...row, proposed: design.id, proposedLabel: design.name } : row,
+      ),
+    };
+    expect(expenseEvidenceDetails(registeredPartner, conflictingProposal)).toMatchObject({
+      partner: { kind: "registered", id: cloud.id, name: cloud.name },
+    });
+
+    const matchedProposal = await register();
+    expect(expenseEvidenceDetails(matchedProposal, proposal)).toMatchObject({
+      partner: { kind: "registered", id: cloud.id, name: cloud.name },
+    });
+
+    const unmatchedProposal = {
+      ...proposal,
+      rows: proposal.rows.map((row) =>
+        row.field === "partner"
+          ? {
+              ...row,
+              proposed: "架空の発行者",
+              proposedLabel: "架空の発行者",
+              partnerMatch: null,
+            }
+          : row,
+      ),
+    };
+    const unmatchedEvidence = await register();
+    expect(expenseEvidenceDetails(unmatchedEvidence, unmatchedProposal)).toMatchObject({
+      partner: { kind: "candidate", name: "架空の発行者" },
+    });
+
+    const unread = await register();
+    expect(expenseEvidenceDetails(unread, { ...proposal, status: "failed" })).toMatchObject({
+      date: undefined,
+      amount: undefined,
+      partner: { kind: "none" },
+      note: undefined,
+      taxCategoryCode: undefined,
+      registrationNumberPresent: null,
+    });
+  });
 
   async function statementLine(
     wallet: Wallet,
@@ -194,6 +332,48 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
         voided: before.voided,
       });
       expect(await countInboxDocuments(prisma)).toBe(inboxBefore + 1);
+    });
+
+    it("keeps mail originals searchable through a confirmed attachment without duplicating inbox candidates", async () => {
+      const mail = await register({ mime: "message/rfc822", source: "email", kind: "other" });
+      await prisma.documentEmail.create({
+        data: {
+          documentId: mail.id,
+          messageKey: mail.sha256,
+          previewText: "購入案内",
+          needsOriginal: true,
+        },
+      });
+      expect(
+        (
+          await searchDocuments(prisma, documentSearchSchema.parse({ tab: "inbox" }), {
+            pageSize: 100,
+          })
+        ).rows.some((row) => row.id === mail.id),
+      ).toBe(true);
+      const file = await register({
+        txnDate: "2026-11-09",
+        amount: "67183",
+        partnerName: "架空証憑テスト店",
+      });
+      await attachEmailDocument(prisma, mail.id, file.id, actor);
+      await attachEmailDocument(prisma, mail.id, file.id, actor);
+      expect(await prisma.documentEmailAttachment.count({ where: { emailId: mail.id } })).toBe(1);
+      const inbox = await searchDocuments(prisma, documentSearchSchema.parse({ tab: "inbox" }), {
+        pageSize: 100,
+      });
+      expect(inbox.rows.some((row) => row.id === mail.id)).toBe(false);
+      const matched = await searchDocuments(
+        prisma,
+        documentSearchSchema.parse({
+          tab: "all",
+          from: "2026-11-09",
+          amountMin: "67183",
+          amountMax: "67183",
+          partner: "架空証憑テスト店",
+        }),
+      );
+      expect(matched.rows.map((row) => row.id)).toEqual(expect.arrayContaining([file.id, mail.id]));
     });
 
     it("returns the existing document for the same file and writes nothing", async () => {
@@ -1077,6 +1257,62 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
   });
 
   describe("replacement", () => {
+    it("keeps the email source attached to a replaced receipt", async () => {
+      const mail = await register({
+        source: "email",
+        kind: "other",
+        mime: "message/rfc822",
+        originalName: "purchase.eml",
+      });
+      await prisma.documentEmail.create({
+        data: {
+          documentId: mail.id,
+          messageKey: mail.sha256,
+          previewText: "購入案内",
+          needsOriginal: false,
+        },
+      });
+      const original = await register({ source: "email", originalName: "receipt-v1.pdf" });
+      await attachEmailDocument(prisma, mail.id, original.id, actor);
+
+      const replacement = (
+        await replaceDocument(
+          prisma,
+          {
+            id: original.id,
+            reason: "正しい領収書に差し替え",
+            replacement: {
+              storageKey: `documents/2040/08/${newId()}.pdf`,
+              sha256: newSha256(),
+              mime: "application/pdf",
+              byteSize: 12_001,
+              originalName: "receipt-v2.pdf",
+              source: "email",
+            },
+          },
+          { actor },
+        )
+      ).document;
+
+      expect(
+        await prisma.documentEmailAttachment.findMany({
+          where: { emailId: mail.id },
+          select: { documentId: true },
+        }),
+      ).toEqual([{ documentId: replacement.id }]);
+      expect(
+        await prisma.auditLog.findMany({
+          where: { entityId: mail.id, action: "document.email_attachment" },
+          select: { before: true, after: true },
+        }),
+      ).toEqual(
+        expect.arrayContaining([
+          { before: null, after: { documentId: original.id } },
+          { before: { documentId: original.id }, after: { documentId: replacement.id } },
+        ]),
+      );
+    });
+
     it("inherits the items and the links, voids the original and chains", async () => {
       const line = await statementLine(card, "2040-08-05", -9_900n);
       const entry = await postExpense("2040-08-05", 9_900n);

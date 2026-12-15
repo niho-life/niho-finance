@@ -7,7 +7,7 @@ import {
   type Db,
 } from "@niho-finance/db";
 import { INVOICE_DOC_TYPE_LABELS, invoiceNumberLabel } from "@niho-finance/ledger";
-import { invoicePdfFileNames, renderInvoicePdf } from "@/lib/pdf/invoice";
+import { invoicePdfFileNames, renderInvoicePdf, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { receiptPdfFileNames, renderReceiptPdf } from "@/lib/pdf/receipt";
 import { saveBytesAsDocument } from "@/lib/storage/save";
 
@@ -27,7 +27,7 @@ export async function keepInvoicePdfAsDocument(
     const detail = await getInvoiceDetail(db, invoiceId, { today: todayInJapan() });
     if (!detail || detail.status === "draft" || detail.status === "void") return null;
     if (detail.pdfDocumentId) return detail.pdfDocumentId;
-    const bytes = await renderInvoicePdf(detail);
+    const bytes = await renderInvoicePdf(toInvoicePdfData(detail));
     const typeLabel = INVOICE_DOC_TYPE_LABELS[detail.docType];
     const saved = await saveBytesAsDocument(
       db,

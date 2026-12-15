@@ -1,6 +1,7 @@
 import type { CalendarDate, Money } from "@niho-finance/ledger";
 import type { CashWalletRow } from "@niho-finance/reports";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
+import { ButtonLink } from "@/components/ui/button";
 import { HomeCard } from "./card";
 import { WalletCards } from "./wallet-cards";
 
@@ -41,9 +42,12 @@ export function CashCard({
           <WalletCards wallets={wallets} />
         </div>
       ) : (
-        <p className="mt-3 border-t border-border pt-3 text-[14px] text-muted">
-          現預金の口座はまだありません
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[14px] text-muted">
+          <p>現預金の口座は未登録です</p>
+          <ButtonLink href="/imports" size="sm">
+            口座と取込を設定
+          </ButtonLink>
+        </div>
       )}
     </HomeCard>
   );

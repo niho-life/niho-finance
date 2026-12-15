@@ -365,6 +365,12 @@ export const fiscalYearUpdateSchema = z
   .transform(withAccountingMethod);
 export type FiscalYearUpdateInput = z.input<typeof fiscalYearUpdateSchema>;
 
+export const fiscalYearPeriodUpdateSchema = z.object({
+  id: idField("会計期間"),
+  endDate: requiredDate("終了日"),
+});
+export type FiscalYearPeriodUpdateInput = z.input<typeof fiscalYearPeriodUpdateSchema>;
+
 // ---------------------------------------------------------------------------
 // Accounts and sub-accounts (勘定科目・補助科目)
 // ---------------------------------------------------------------------------
@@ -593,16 +599,19 @@ export function optionalPositiveYen(label: string) {
 }
 
 /** 入金先 / 支払元: `wallet:<id>` or `account:<id>` (one select with two optgroups, 11 §4.1). */
+function parseCounterpart(text: string, label: string): Conversion<EntryCounterpart> {
+  const match = /^(wallet|account):(\S{1,64})$/.exec(text);
+  const id = match?.[2];
+  if (!match || !id) return problem(`${label}が正しくありません`);
+  return ok(
+    match[1] === "wallet" ? { kind: "wallet", walletId: id } : { kind: "account", accountId: id },
+  );
+}
+
 function counterpartField(label: string) {
-  return fromText(label, (text): Conversion<EntryCounterpart> => {
-    if (text === "") return problem(`${label}を選んでください`);
-    const match = /^(wallet|account):(\S{1,64})$/.exec(text);
-    const id = match?.[2];
-    if (!match || !id) return problem(`${label}が正しくありません`);
-    return ok(
-      match[1] === "wallet" ? { kind: "wallet", walletId: id } : { kind: "account", accountId: id },
-    );
-  });
+  return fromText(label, (text) =>
+    text === "" ? problem(`${label}を選んでください`) : parseCounterpart(text, label),
+  );
 }
 
 /** Tag ids (a row of checkboxes): an array, one id or nothing. Duplicates are dropped. */
@@ -625,13 +634,57 @@ const memoTagIdsField = z
 
 const entryDateField = requiredDate("日付");
 const entryDescriptionField = requiredText("摘要", 200);
+const simpleEntryDetailSchema = z.object({
+  accountId: idField("科目"),
+  amount: signedYen("金額"),
+  taxCategoryCode: taxCategoryCodeField(),
+  segmentId: optionalIdField("セグメント"),
+  memoTagIds: memoTagIdsField,
+});
+
+function checkSimpleEntryTiming(
+  input: {
+    timing: "settled" | "later";
+    dueDate: CalendarDate | null;
+    entryDate: CalendarDate;
+    partnerId: string | null;
+    counterpart: EntryCounterpart | null;
+  },
+  ctx: z.RefinementCtx,
+  label: string,
+): void {
+  if (input.timing === "settled") {
+    if (!input.counterpart)
+      ctx.addIssue({
+        code: "custom",
+        path: ["counterpart"],
+        message: `${label}を選んでください`,
+      });
+    return;
+  }
+  if (!input.partnerId)
+    ctx.addIssue({ code: "custom", path: ["partnerId"], message: "取引先を選んでください" });
+  if (!input.dueDate || input.dueDate < input.entryDate) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["dueDate"],
+      message: input.dueDate ? "期日は発生日以後にしてください" : "期日を入力してください",
+    });
+  }
+}
 
 /** 収入 (11 §4.1). The amount is tax-inclusive. */
-export const incomeEntrySchema = z.object({
+const incomeEntryFields = z.object({
   type: z.literal("income"),
   entryDate: entryDateField,
   description: entryDescriptionField,
-  counterpart: counterpartField("入金先"),
+  timing: z.enum(["settled", "later"]).default("settled"),
+  dueDate: optionalDate("期日"),
+  documentId: optionalIdField("証憑"),
+  detailLines: z
+    .array(simpleEntryDetailSchema)
+    .max(40, { error: "内訳は 40 行まで追加できます" })
+    .default([]),
   accountId: idField("科目"),
   amount: positiveYen("金額"),
   taxCategoryCode: taxCategoryCodeField(),
@@ -640,11 +693,24 @@ export const incomeEntrySchema = z.object({
   memoTagIds: memoTagIdsField,
 });
 
-/** 支出 (11 §4.2). */
-export const expenseEntrySchema = incomeEntrySchema.extend({
-  type: z.literal("expense"),
-  counterpart: counterpartField("支払元"),
-});
+/** The settled counterpart is required only when the transaction has already settled. */
+function flowEntrySchema<T extends "income" | "expense">(type: T, label: string) {
+  const counterpart = orNull(
+    fromText(label, (text): Conversion<EntryCounterpart | null> =>
+      text === "" ? ok(null) : parseCounterpart(text, label),
+    ),
+  );
+  return incomeEntryFields
+    .extend({ type: z.literal(type), counterpart })
+    .superRefine((input, ctx) => checkSimpleEntryTiming(input, ctx, label))
+    .transform((input) => ({
+      ...input,
+      counterpart: input.timing === "later" ? null : input.counterpart,
+    }));
+}
+
+export const incomeEntrySchema = flowEntrySchema("income", "入金先");
+export const expenseEntrySchema = flowEntrySchema("expense", "支払元");
 
 /** 振替 (11 §4.3): between two wallets, with an optional fee. */
 export const transferEntrySchema = z.object({
@@ -832,10 +898,44 @@ export const invoiceLineSchema = z.object({
 export type InvoiceLineFormInput = z.input<typeof invoiceLineSchema>;
 export type ParsedInvoiceLine = z.output<typeof invoiceLineSchema>;
 
+const invoiceTextLineSchema = z.object({
+  kind: z.literal("text"),
+  date: optionalDate("日付"),
+  name: requiredText("品名", INVOICE_TEXT_MAX.lineName),
+});
+
+/** A document line, including print-only text. Existing callers without `kind` remain amount rows. */
+export type InvoiceDocumentLineFormInput =
+  (InvoiceLineFormInput & { kind?: "amount" }) | z.input<typeof invoiceTextLineSchema>;
+export type ParsedInvoiceDocumentLine =
+  (ParsedInvoiceLine & { kind: "amount" }) | z.output<typeof invoiceTextLineSchema>;
+export const invoiceDocumentLineSchema: z.ZodType<
+  ParsedInvoiceDocumentLine,
+  InvoiceDocumentLineFormInput
+> = z.preprocess(
+  (value) =>
+    value && typeof value === "object" && !Array.isArray(value) && !("kind" in value)
+      ? { ...value, kind: "amount" }
+      : value,
+  z.discriminatedUnion("kind", [
+    invoiceLineSchema.extend({ kind: z.literal("amount") }),
+    invoiceTextLineSchema,
+  ]),
+);
+
+export const invoiceRecipientHonorificSchema = z.enum(["company", "individual", "none"]).optional();
+export const invoicePaymentMethodSchema = z
+  .union([z.enum(["bank_transfer", "direct_debit", "card"]), z.literal("")])
+  .transform((value) => (value === "" ? null : value))
+  .nullish();
+const invoiceIssuerContactNameField = optionalText("自社担当", RECIPIENT_CONTACT_NAME_MAX);
+const invoiceInternalMemoField = optionalText("社内メモ", INVOICE_TEXT_MAX.note);
+
 /** The body of a draft, shared by the new and the edit forms (18 §8). */
 const invoiceDraftFields = {
   partnerId: idField("取引先"),
   recipientContactName: recipientContactNameField,
+  recipientHonorific: invoiceRecipientHonorificSchema,
   title: optionalText("件名", INVOICE_TEXT_MAX.title),
   issueDate: requiredDate("発行日"),
   /** 支払期限 (請求書) / 有効期限 (見積書); a delivery note has none. */
@@ -843,12 +943,15 @@ const invoiceDraftFields = {
   /** Unit prices include the tax (税込) instead of excluding it (税抜). */
   pricesIncludeTax: booleanField("単価の税"),
   note: optionalText("備考", INVOICE_TEXT_MAX.note),
+  paymentMethod: invoicePaymentMethodSchema,
+  issuerContactName: invoiceIssuerContactNameField,
+  internalMemo: invoiceInternalMemoField,
   /** 請求書 only; empty → the default (4040 売上高 受託開発). */
   revenueAccountId: optionalIdField("売上の科目"),
   /** 請求書 only; empty → the account's, then the partner's default, then 受託. */
   segmentId: optionalIdField("セグメント"),
   lines: z
-    .array(invoiceLineSchema, { error: "行の形式が正しくありません" })
+    .array(invoiceDocumentLineSchema, { error: "行の形式が正しくありません" })
     .min(1, { error: "行は 1 行以上にしてください" })
     .max(100, { error: "行は 100 行までにしてください" }),
 };
@@ -1430,6 +1533,7 @@ export type StatementStatusFilter = (typeof STATEMENT_STATUS_FILTERS)[number];
 /** `/statements?wallet&status&q&by&page` (15 §3). */
 export const statementsFilterSchema = z.object({
   wallet: filterId,
+  item: filterId,
   status: lenient<StatementStatusFilter>(z.enum(STATEMENT_STATUS_FILTERS), "pending"),
   /** 摘要・振込人, partial match; digits and separators only → the amount (|金額|). */
   q: lenient<string | null>(z.string().trim().min(1).max(100), null),

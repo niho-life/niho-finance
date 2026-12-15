@@ -1,14 +1,13 @@
-import { Prisma } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import { BACKUP_TABLES, backupTableSpecs } from "../src/backup";
+import { backupModels } from "../src/generated/backup/models";
 
 describe("BACKUP_TABLES", () => {
   it("lists every Prisma model once, under its table name", () => {
-    const models = Prisma.dmmf.datamodel.models;
     expect(BACKUP_TABLES.map((entry) => entry.model).sort()).toEqual(
-      models.map((model) => model.name).sort(),
+      backupModels.map((model) => model.name).sort(),
     );
-    for (const model of models) {
+    for (const model of backupModels) {
       const entry = BACKUP_TABLES.find((item) => item.model === model.name);
       expect(entry?.table, model.name).toBe(model.dbName ?? model.name);
     }
@@ -18,7 +17,7 @@ describe("BACKUP_TABLES", () => {
     const position = new Map<string, number>(
       BACKUP_TABLES.map((entry, index) => [entry.model, index]),
     );
-    for (const model of Prisma.dmmf.datamodel.models) {
+    for (const model of backupModels) {
       for (const field of model.fields) {
         if (field.kind !== "object" || (field.relationFromFields ?? []).length === 0) continue;
         expect(

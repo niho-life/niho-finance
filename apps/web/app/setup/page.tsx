@@ -403,7 +403,7 @@ async function DoneStep({ prisma }: { prisma: PrismaClient }) {
         </div>
       ) : (
         <p className="mt-4 text-[13px] text-muted">
-          まだ仕訳がありません。開始仕訳はホームの「やること」から登録できます。
+          まだ仕訳がありません。開始仕訳はホームの「はじめの手順」から登録できます。
         </p>
       )}
       <div className="mt-6 flex justify-end">

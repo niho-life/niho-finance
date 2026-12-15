@@ -1,7 +1,7 @@
 import type { PayableHistoryRow } from "@niho-finance/db";
 import { payableHistoryLabel } from "@niho-finance/ledger";
 import { JsonPair } from "@/components/ui/json-pair";
-import { formatDateTime } from "@/lib/format";
+import { displayActor, formatDateTime } from "@/lib/format";
 
 const GRID =
   "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 md:grid-cols-[136px_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,1.1fr)]";
@@ -40,7 +40,7 @@ export function PayableHistory({ rows }: { rows: readonly PayableHistoryRow[] })
                   <span className="text-right font-bold break-words md:text-left">
                     {payableHistoryLabel(row)}
                   </span>
-                  <span className="truncate text-[13px] text-muted">{row.actor}</span>
+                  <span className="truncate text-[13px] text-muted">{displayActor(row.actor)}</span>
                   <span className="text-[13px] break-words">{row.reason ?? "—"}</span>
                 </summary>
                 <div className="px-3.5 pb-3">

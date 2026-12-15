@@ -1,8 +1,8 @@
-import { getDocumentFile, getInvoiceDetail, todayInJapan } from "@niho-finance/db";
+import { getInvoiceDetail, todayInJapan } from "@niho-finance/db";
 import { db } from "@/lib/data";
 import { contentDisposition, pdfResponse } from "@/lib/pdf/download";
-import { invoicePdfFileNames, renderInvoicePdf } from "@/lib/pdf/invoice";
-import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
+import { invoicePdfFileNames } from "@/lib/pdf/invoice";
+import { invoicePdfBytes } from "../../_lib/issued-pdf";
 import { authorizeRoute } from "@/lib/authz";
 
 export const runtime = "nodejs";
@@ -34,20 +34,7 @@ export async function GET(
   if (!detail) return notFound();
   const { fileName, utf8FileName } = invoicePdfFileNames(detail);
 
-  let bytes: Uint8Array | null = null;
-  if (detail.pdfDocumentId && detail.status !== "void") {
-    const file = await getDocumentFile(prisma, detail.pdfDocumentId);
-    if (file) {
-      try {
-        bytes = await getDocumentStorage().read(file.storageKey);
-      } catch (error) {
-        // The copy's file is missing from the storage: draw it again rather than fail.
-        if (!(error instanceof StoredFileNotFoundError)) throw error;
-        console.error("[niho-finance] the stored PDF of an invoice is missing", error);
-      }
-    }
-  }
-  bytes ??= await renderInvoicePdf(detail);
+  const bytes = await invoicePdfBytes(prisma, detail);
 
   const response = pdfResponse(bytes, fileName, utf8FileName);
   if (new URL(request.url).searchParams.get("download") !== "1") {

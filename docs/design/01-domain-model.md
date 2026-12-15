@@ -217,9 +217,10 @@ Stripe の口座は `StripeAccountLink`（stripeAccountId、Secret Manager 上�
 | docType | `quote` / `delivery` / `invoice` | 見積 → 納品 → 請求を「変換」で作る。変換元 ID を持つ |
 | number | string | 種別・期ごとの連番（例: `INV-2026-0001`）。再発行でも番号は変えない |
 | partnerId, issueDate, dueDate, title | | |
-| lines | json | 品名・数量・単価・税率・税区分 |
+| recipientHonorific | string | 下書きの敬称。発行時に宛名の写しへ固定 |
+| lines | json | 金額行は品名・数量・単価・税区分、テキスト行は印字する品名だけ |
 | subtotalByRate, taxByRate, total | json / bigint | 税率ごとの対価の額と消費税額（適格請求書の記載事項）。端数は税率ごとに 1 回切り捨て |
-| issuerSnapshot | json | 発行時の自社名・住所・登録番号・振込先 |
+| issuerSnapshot | json | 発行時の自社名・住所・担当者・登録番号・振込先 |
 | status | `draft` / `issued` / `sent` / `paid` / `void` | |
 | pdfDocumentId | | 発行した PDF は証憑（`invoice_out`）として保存 |
 | journalEntryId | | 発行時に 売掛金 / 売上 を計上 |
@@ -228,7 +229,10 @@ Stripe の口座は `StripeAccountLink`（stripeAccountId、Secret Manager 上�
 | pricesIncludeTax | boolean | 単価が税込か（既定は税抜）。[18 §3](18-invoicing.md) |
 | revenueAccountId, segmentId | | 請求書の売上の科目（既定 4040）とセグメント（既定 受託） |
 | note | string? | 備考（書類に印字） |
-| recipientSnapshot | json | 発行時の宛名（取引先名・住所） |
+| paymentMethod | string? | 書類に記載する入金方法。決済を実行しない |
+| issuerContactName | string? | 発行者の担当者。発行時に issuerSnapshot へ写す |
+| internalMemo | string? | 内部だけで使い、顧客向けデータへ渡さない |
+| recipientSnapshot | json | 発行時の宛名（取引先名・住所・敬称） |
 | issuedAt, sentAt, sentTo, voidedAt, voidReason | | 発行・送付・無効の記録。発行後は本文を変えない（DB のトリガー） |
 
 ## 6. 固定資産（v2）

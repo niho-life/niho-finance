@@ -1,5 +1,5 @@
 import { getTaxCategory, type CalendarDate } from "@niho-finance/ledger";
-import type { NihoAppSalesGroup, Prisma, WalletTransaction } from "@prisma/client";
+import type { NihoAppSalesGroup, Prisma, WalletTransaction } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";

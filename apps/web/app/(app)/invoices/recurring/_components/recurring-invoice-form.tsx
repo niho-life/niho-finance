@@ -453,7 +453,7 @@ export function RecurringInvoiceForm({
         </div>
         <p className="text-[12px] text-muted">
           {isRecurringInvoiceFrequency(draft.frequency) ? FREQUENCY_HELP[draft.frequency] : null}
-          。下書きは自動では発行しません。予定日にホームの「やること」に出ます
+          。下書きは自動では発行しません。予定日に「要対応」の請求・入金に出ます
         </p>
       </fieldset>
 

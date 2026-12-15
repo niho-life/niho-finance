@@ -1,6 +1,6 @@
 import type { EntryHistoryRow } from "@niho-finance/db";
 import { JsonPair } from "@/components/ui/json-pair";
-import { entryNo, formatDateTime } from "@/lib/format";
+import { displayActor, entryNo, formatDateTime } from "@/lib/format";
 
 const OPERATIONS: Readonly<Record<string, string>> = {
   "journal_entry.post": "登録",
@@ -47,7 +47,7 @@ export function EntryHistory({ rows }: { rows: readonly EntryHistoryRow[] }) {
                       <span className="ml-1.5 font-normal text-muted">{entryNo(row.entryNo)}</span>
                     ) : null}
                   </span>
-                  <span className="truncate text-[13px] text-muted">{row.actor}</span>
+                  <span className="truncate text-[13px] text-muted">{displayActor(row.actor)}</span>
                   <span className="text-[13px] md:col-auto">{row.reason ?? "—"}</span>
                 </summary>
                 <div className="px-3.5 pb-3">

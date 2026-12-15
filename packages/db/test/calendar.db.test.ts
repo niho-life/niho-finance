@@ -1,5 +1,5 @@
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
-import type { CalendarItem, PrismaClient } from "@prisma/client";
+import type { CalendarItem, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildCalendarItems,
@@ -15,7 +15,7 @@ import {
   SettingsError,
   syncCalendarItems,
   toDbDate,
-  upcomingDeadlinesTodo,
+  loadActionCenter,
 } from "../src";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
@@ -337,18 +337,18 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
     expect(await logged()).toBe(auditBefore);
   });
 
-  it("takes a completed deadline off the home's やること, whose rows open the calendar", async () => {
+  it("takes a completed deadline off 要対応 and restores it on reopen", async () => {
     const item = await ruleItem("annual.tax-return");
     const today: CalendarDate = "2027-05-28";
     const key = `deadline:${item.id}`;
     expect(
-      (await upcomingDeadlinesTodo(prisma, today)).find((row) => row.key === key),
-    ).toMatchObject({ href: "/calendar" });
+      (await loadActionCenter(prisma, today)).items.find((row) => row.key === key),
+    ).toMatchObject({ href: "/closing?tab=deadlines", calendarId: item.id });
 
     await completeCalendarItem(prisma, item.id, { actor: owner });
-    expect((await upcomingDeadlinesTodo(prisma, today)).map((row) => row.key)).not.toContain(key);
+    expect((await loadActionCenter(prisma, today)).items.map((row) => row.key)).not.toContain(key);
     await reopenCalendarItem(prisma, item.id, { actor: owner });
-    expect((await upcomingDeadlinesTodo(prisma, today)).map((row) => row.key)).toContain(key);
+    expect((await loadActionCenter(prisma, today)).items.map((row) => row.key)).toContain(key);
   });
 
   it("names the calendar's audit rows and narrows the log to them", async () => {

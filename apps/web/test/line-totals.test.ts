@@ -70,6 +70,20 @@ describe("draftLineTotals (the forms' totals, 18 §3.2)", () => {
     expect(undated.ruleProblems.size).toBe(0);
   });
 
+  it("keeps text-only rows out of totals and incomplete-line warnings", () => {
+    const result = draftLineTotals(
+      [{ kind: "text", quantity: "", unitPrice: "", taxCategoryCode: "" }, ...LINES],
+      {
+        pricesIncludeTax: false,
+        date: "2026-12-01",
+        taxRules: STANDARD_TAX_RATE_RULES,
+      },
+    );
+    expect(result.totals?.total).toBe(138_622n);
+    expect(result.parsed[0]).toBeNull();
+    expect(result.incomplete).toBe(false);
+  });
+
   it("names the line whose category has no rule on the date", () => {
     const result = draftLineTotals(LINES, {
       pricesIncludeTax: false,

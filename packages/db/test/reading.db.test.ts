@@ -14,11 +14,14 @@ import {
   type ProviderUsage,
   type ReaderProvider,
 } from "@niho-finance/reader";
-import type { Partner, PrismaClient } from "@prisma/client";
+import type { Partner, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   applyDocumentReading,
   buildReadingProposal,
+  claimDocumentReading,
+  finishDocumentReading,
+  queueDocumentReading,
   countUnreadInboxDocuments,
   findReadingDuplicates,
   getDocumentReading,
@@ -960,6 +963,51 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
           issuerName: issuer,
         }),
       ).toEqual([]);
+    });
+  });
+
+  it("claims an automatic reading once, keeps the result in proposals and preserves an over-budget original", async () => {
+    const document = await register();
+    const now = new Date();
+    const budget = {
+      from: now,
+      to: new Date(now.getTime() + 60_000),
+      limit: 10_000_000n,
+      reservation: 5_000_000n,
+    };
+    expect(await queueDocumentReading(prisma, document.id, now)).toBe(true);
+    expect(await queueDocumentReading(prisma, document.id, now)).toBe(false);
+    const claims = await Promise.all([
+      claimDocumentReading(prisma, document.id, budget, now),
+      claimDocumentReading(prisma, document.id, budget, now),
+      claimDocumentReading(prisma, document.id, undefined, now),
+    ]);
+    const tokens = claims.filter((token) => token !== null);
+    expect(tokens).toHaveLength(1);
+    const leaseId = tokens[0]!;
+    const provider = answering(answer({ issuerName: "架空商店", totalAmount: uniqueTotal() }));
+    await performDocumentReading(
+      prisma,
+      deps(provider),
+      { documentId: document.id, leaseId },
+      { actor },
+    );
+    await finishDocumentReading(prisma, document.id, leaseId, null);
+    expect(await claimDocumentReading(prisma, document.id, budget, now)).toBeNull();
+    const saved = await prisma.document.findUniqueOrThrow({ where: { id: document.id } });
+    expect(saved.amount).toBeNull();
+    expect(saved.extraction).not.toBeNull();
+    expect(await prisma.documentLink.count({ where: { documentId: document.id } })).toBe(0);
+    expect(provider.calls).toBe(1);
+
+    const overBudget = await register();
+    await queueDocumentReading(prisma, overBudget.id, now);
+    expect(
+      await claimDocumentReading(prisma, overBudget.id, { ...budget, limit: 0n }, now),
+    ).toBeNull();
+    expect(await prisma.document.findUnique({ where: { id: overBudget.id } })).toMatchObject({
+      storageKey: overBudget.storageKey,
+      autoReadError: "自動読み取りの月間予算に達しました",
     });
   });
 

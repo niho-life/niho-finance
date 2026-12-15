@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
-import type { NihoAppSalesGroup, WalletTransaction } from "@prisma/client";
+import type { NihoAppSalesGroup, WalletTransaction } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";

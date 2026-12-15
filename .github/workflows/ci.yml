@@ -24,12 +24,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: production dependency audit
+        run: npm audit --omit=dev --audit-level=moderate
       - run: npm run check
       - name: prisma validate / format --check
         working-directory: packages/db
-        env:
-          # `prisma validate` needs the variable to exist; nothing connects to it.
-          DATABASE_URL: postgresql://niho:unused@localhost:5432/niho_finance
         run: |
           npx prisma validate
           npx prisma format --check

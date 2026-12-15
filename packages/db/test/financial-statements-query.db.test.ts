@@ -3,7 +3,7 @@ import {
   DEFAULT_DEPRECIATION_POLICY,
   STATEMENT_TEXT_MAX_LENGTH,
 } from "@niho-finance/reports";
-import type { FiscalYear, PrismaClient } from "@prisma/client";
+import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {

@@ -9,7 +9,7 @@ import {
   type RecordedJournalEntry,
   type ValidationContext,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Prisma, PrismaClient } from "@prisma/client";
+import type { FiscalYear, Prisma, PrismaClient } from "./prisma";
 import { appendAuditLog } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { newId } from "./ids";

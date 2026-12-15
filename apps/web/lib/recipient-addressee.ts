@@ -3,13 +3,21 @@ export function recipientAddressee(
   name: string,
   contactName: string | null,
   organizationHonorific: "御中" | "様",
+  honorific?: "company" | "individual" | "none",
 ) {
   if (!name) return { name: "", contactLine: null };
   const contact = contactName?.trim();
   return contact
     ? {
         name,
-        contactLine: `ご担当\u3000${contact}${contact.endsWith("様") ? "" : "様"}`,
+        contactLine: `ご担当\u3000${contact}${honorific === "none" || contact.endsWith("様") ? "" : "様"}`,
       }
-    : { name: `${name} ${organizationHonorific}`, contactLine: null };
+    : {
+        name: `${name}${
+          honorific === "none"
+            ? ""
+            : ` ${honorific === "individual" ? "様" : organizationHonorific}`
+        }`,
+        contactLine: null,
+      };
 }

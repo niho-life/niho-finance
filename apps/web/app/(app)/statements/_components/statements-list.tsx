@@ -33,6 +33,7 @@ import {
   amountOf,
   buildLookups,
   initialDraft,
+  transferInput,
   primaryPlan,
   registerInput,
   reversalDateOf,
@@ -92,12 +93,14 @@ function isTyping(target: EventTarget | null): boolean {
  */
 export function StatementsList({
   rows,
+  listQuery = "",
   status,
   options,
   thisYear,
   empty,
 }: {
   rows: ClientStatementRow[];
+  listQuery?: string;
   status: StatementStatusFilter;
   options: StatementOptions;
   thisYear: number;
@@ -258,23 +261,13 @@ export function StatementsList({
     draft: RowDraft,
     input: { counterpart: string; fee: string },
   ) {
-    const fromRule =
-      !draft.edited &&
-      row.suggestion?.source === "rule" &&
-      row.suggestion.mode === "transfer" &&
-      (input.counterpart === draft.counterpart ||
-        input.counterpart === `wallet:${draft.transferToWalletId}`);
     const alsoHide = input.counterpart.startsWith("txn:")
       ? [input.counterpart.slice("txn:".length)]
       : [];
     settle(
       row,
       () =>
-        transferStatementAction(row.id, {
-          counterpart: input.counterpart,
-          fee: input.fee,
-          ruleId: fromRule ? (row.suggestion?.ruleId ?? "") : "",
-        }),
+        transferStatementAction(row.id, transferInput(row, draft, input.counterpart, input.fee)),
       transferred,
       alsoHide,
     );
@@ -607,12 +600,13 @@ export function StatementsList({
   function menuItems(row: ClientStatementRow): MenuItem[] {
     if (row.nihoAppSales)
       return row.entry ? [{ label: "取引を開く", href: `/entries/${row.entry.id}` }] : [];
+    const query = new URLSearchParams({ statement: row.id });
+    if (listQuery) query.set("list", listQuery);
+    const depositHref = `/invoices/apply?${query}`;
     if (row.status === "pending") {
       return [
         // 請求 (#16, 18 §9.4): a deposit can pay an issued invoice (売掛金の消込).
-        ...(BigInt(row.amount) > 0n
-          ? [{ label: "この請求に充てる", href: `/invoices/apply?statement=${row.id}` }]
-          : []),
+        ...(BigInt(row.amount) > 0n ? [{ label: "入金を照合する", href: depositHref }] : []),
         // 支払 (#48, 25 §5): an outflow can pay a received invoice (未払金の消込).
         ...(BigInt(row.amount) < 0n
           ? [{ label: "この支払に充てる", href: `/payables/apply?statement=${row.id}` }]
@@ -635,22 +629,24 @@ export function StatementsList({
     const invoiceId = row.entry?.invoiceId ?? null;
     return [
       ...(row.entry ? [{ label: "取引を開く", href: `/entries/${row.entry.id}` }] : []),
-      ...(invoiceId
-        ? [
-            { label: "請求書を開く", href: `/invoices/${invoiceId}` },
-            { label: "未処理に戻す", disabled: true as const, note: "請求で入金を取消" },
-          ]
-        : row.entry?.expensePayment
+      ...(row.hasDepositAllocation
+        ? [{ label: "入金照合を開く", href: depositHref }]
+        : invoiceId
           ? [
-              { label: "立替精算を開く", href: "/expenses" },
-              { label: "未処理に戻す", disabled: true as const, note: "立替精算で支払を取消" },
+              { label: "請求書を開く", href: `/invoices/${invoiceId}` },
+              { label: "未処理に戻す", disabled: true as const, note: "請求で入金を取消" },
             ]
-          : [
-              {
-                label: "未処理に戻す",
-                onSelect: () => setDialog({ kind: "reopen", rowId: row.id }),
-              },
-            ]),
+          : row.entry?.expensePayment
+            ? [
+                { label: "立替精算を開く", href: "/expenses" },
+                { label: "未処理に戻す", disabled: true as const, note: "立替精算で支払を取消" },
+              ]
+            : [
+                {
+                  label: "未処理に戻す",
+                  onSelect: () => setDialog({ kind: "reopen", rowId: row.id }),
+                },
+              ]),
       { label: "証憑を紐づける", onSelect: () => setDialog({ kind: "documents", rowId: row.id }) },
       { label: "メモ", onSelect: () => setDialog({ kind: "note", rowId: row.id }) },
     ];

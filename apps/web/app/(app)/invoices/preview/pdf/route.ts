@@ -32,12 +32,37 @@ export async function POST(request: Request) {
   const partner = options.partners.find((item) => item.id === input.partnerId && item.isActive);
   if (!partner) return problem("有効な取引先を選んでください");
   try {
-    const totals = computeInvoiceTotals(input.lines, {
+    const amountLines = input.lines.filter((line) => line.kind === "amount");
+    if (input.docType === "invoice" && amountLines.length === 0) {
+      return problem("請求書の発行には金額のある行を 1 行以上入れてください");
+    }
+    const totals = computeInvoiceTotals(amountLines, {
       issueDate: input.issueDate,
       pricesIncludeTax: input.pricesIncludeTax,
       taxRules: options.taxRules,
     });
-    const invoice = draftDocument(input, options, partner, totals);
+    const invoice = draftDocument(
+      {
+        docType: input.docType,
+        recipientContactName: input.recipientContactName,
+        recipientHonorific: input.recipientHonorific ?? "company",
+        title: input.title,
+        note: input.note,
+        issueDate: input.issueDate,
+        dueDate: input.dueDate,
+        pricesIncludeTax: input.pricesIncludeTax,
+        paymentMethod: input.paymentMethod ?? "",
+        issuerContactName: input.issuerContactName ?? "",
+        lines: input.lines.map((line) =>
+          line.kind === "text"
+            ? line
+            : { ...line, kind: "amount" as const, unit: line.unit ?? null },
+        ),
+      },
+      options,
+      partner,
+      totals,
+    );
     const { fileName, utf8FileName } = invoicePdfFileNames(invoice);
     return pdfResponse(await renderInvoicePdf(invoice), fileName, utf8FileName);
   } catch (error) {

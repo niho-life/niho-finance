@@ -1,5 +1,5 @@
 import type { CalendarDate } from "@niho-finance/ledger";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
@@ -16,13 +16,12 @@ import {
   listDueRecurringInvoices,
   listInvoices,
   listRecurringInvoices,
-  loadHomeTodos,
+  loadActionCenter,
   loadInvoiceDraftInput,
   loadRecurringInvoiceFormOptions,
   loadRecurringInvoiceHistory,
   newId,
   pauseRecurringInvoice,
-  recurringInvoicesDueTodo,
   resumeRecurringInvoice,
   SettingsError,
   updateRecurringInvoice,
@@ -205,7 +204,7 @@ describe.skipIf(!hasTestDatabase)("recurring invoices (定期請求)", () => {
           "subtotal_by_rate", "tax_by_rate", "total", "status", "recurring_invoice_id",
           "recurring_month", now()
         FROM "invoice" WHERE "id" = ${made.id}`,
-    ).rejects.toThrow(/Key \(recurring_invoice_id, recurring_month\)=.* already exists/);
+    ).rejects.toThrow(/Raw query failed\. Code: `23505`[\s\S]*invoice_recurring_month_key/);
     // Rows without a recurring invoice are not constrained, and the pair is set together.
     await expect(
       prisma.$executeRaw`UPDATE "invoice" SET "recurring_month" = NULL WHERE "id" = ${made.id}`,
@@ -469,23 +468,19 @@ describe.skipIf(!hasTestDatabase)("recurring invoices (定期請求)", () => {
     expect(await countDueRecurringInvoices(prisma, { today: TODAY })).toBe(before - 2);
   });
 
-  it("counts the due dates in やること before 発行する請求書", async () => {
+  it("lists one sales action per due recurring invoice occurrence", async () => {
     const count = await countDueRecurringInvoices(prisma, { today: TODAY });
     expect(count).toBeGreaterThan(0);
-    expect(await recurringInvoicesDueTodo(prisma, TODAY)).toEqual([
-      {
-        key: "recurring-invoices-due",
-        badge: String(count),
-        tone: "count",
-        label: "定期請求の下書きを作る",
-        href: "/invoices/recurring/due",
-      },
-    ]);
-    const keys = (await loadHomeTodos(prisma, TODAY)).map((row) => row.key);
-    expect(keys.indexOf("recurring-invoices-due")).toBeGreaterThanOrEqual(0);
-    expect(keys.indexOf("recurring-invoices-due")).toBeLessThan(keys.indexOf("draft-invoices"));
-    // Before every start date of this file: nothing to do.
-    expect(await recurringInvoicesDueTodo(prisma, "2066-01-10")).toEqual([]);
+    const { items } = await loadActionCenter(prisma, TODAY);
+    const recurring = items.filter((item) => item.key.startsWith("recurring-invoice:"));
+    expect(recurring).toHaveLength(count);
+    expect(
+      recurring.every(
+        (item) => item.category === "sales" && item.href === "/sales/invoices/recurring/due",
+      ),
+    ).toBe(true);
+    const early = await loadActionCenter(prisma, "2066-01-10");
+    expect(early.items.some((item) => item.key.startsWith("recurring-invoice:"))).toBe(false);
   });
 
   it("lists, details and fills the form from an invoice", async () => {

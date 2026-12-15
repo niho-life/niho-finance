@@ -11,7 +11,9 @@
     "generate": "prisma generate",
     "migrate:deploy": "prisma migrate deploy",
     "migrate:dev": "prisma migrate dev",
+    "postmigrate:dev": "npm run generate",
     "migrate:reset": "prisma migrate reset --force",
+    "postmigrate:reset": "npm run generate && npm run seed",
     "seed": "prisma db seed",
     "restore": "tsx scripts/restore-snapshot.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -24,12 +26,17 @@
     "@niho-finance/payroll": "*",
     "@niho-finance/reader": "*",
     "@niho-finance/reports": "*",
-    "@prisma/client": "6.19.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "^8.23.1",
+    "prisma": "7.10.1",
+    "tsx": "^4.23.15",
     "ulid": "^3.0.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "prisma": "6.19.3",
-    "tsx": "^4.23.15"
+    "@prisma/dmmf": "7.10.1",
+    "@prisma/generator-helper": "7.10.1",
+    "@types/pg": "^8.23.1"
   }
 }

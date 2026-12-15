@@ -16,7 +16,7 @@ import {
   type NtaLookup,
   type NtaLookupResult,
 } from "@niho-finance/importers";
-import type { InvoiceRegistrationStatus, Partner, Prisma } from "@prisma/client";
+import type { InvoiceRegistrationStatus, Partner, Prisma } from "./prisma";
 import { recordApiUsage } from "./api-usage";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";

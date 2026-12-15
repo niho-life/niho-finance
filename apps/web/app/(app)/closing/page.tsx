@@ -18,6 +18,7 @@ import {
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -36,6 +37,7 @@ import {
   type StepMode,
 } from "./_components/depreciation-step";
 import { Band, Facts, Note } from "./_components/parts";
+import { MonthlyReview } from "./_components/monthly-review";
 import {
   AccrualsDetails,
   AdjustingEntries,
@@ -58,6 +60,7 @@ export const metadata: Metadata = { title: "決算" };
 function YearSelect({ years, current }: { years: readonly ClosingYearOption[]; current: number }) {
   return (
     <form method="get" action="/closing" className="flex items-center gap-2">
+      <input type="hidden" name="tab" value="year-end" />
       <AutoSubmitSelect
         name="year"
         aria-label="会計期間"
@@ -137,12 +140,16 @@ function Waiting({ children }: { children: ReactNode }) {
 
 /** 決算 (16 §3): the checklist of 第 n 期, its state and the transitions. */
 export default async function ClosingPage({ searchParams }: PageProps<"/closing">) {
-  const query = closingQuerySchema.parse(await searchParams);
+  const params = await searchParams;
+  const tab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+  if (tab !== "year-end" && tab !== "monthly") return <MonthlyReview params={params} />;
+  const query = closingQuerySchema.parse(params);
   const prisma = await db();
   const found = await findClosingYear(prisma, query.year);
   if (!found) {
     return (
       <>
+        <SectionTabs section="closing" current="year-end" />
         <PageHeader title="決算" />
         <EmptyState
           title="会計期間がありません"
@@ -196,7 +203,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     )
     .map((account) => ({
       id: account.id,
-      label: `${account.code} ${account.name}`,
+      label: account.name,
       kind: account.kind === "revenue" ? "revenue" : "expense",
       defaultSegmentId: account.defaultSegmentId,
     }));
@@ -353,13 +360,17 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
           ),
         };
       case "documents":
-        // 受信箱 of S6: the documents screen is where they are linked or voided.
+        // 要対応 › 記録 shows unresolved evidence.
         return step.state === "done"
           ? {}
           : {
               actions: (
-                <ButtonLink href="/documents" variant="secondary" size="sm">
-                  証憑の受信箱を開く
+                <ButtonLink
+                  href="/actions?category=record&source=document"
+                  variant="secondary"
+                  size="sm"
+                >
+                  証憑の要対応を開く
                 </ButtonLink>
               ),
             };
@@ -369,7 +380,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
           ? {}
           : {
               actions: (
-                <ButtonLink href="/statements" variant="secondary" size="sm">
+                <ButtonLink href="/actions?source=statement" variant="secondary" size="sm">
                   明細を片付ける
                 </ButtonLink>
               ),
@@ -401,6 +412,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
 
   return (
     <>
+      <SectionTabs section="closing" current="year-end" />
       <PageHeader
         title="決算"
         meta={`第 ${year.no} 期 · ${FISCAL_YEAR_STATUS_LABELS[year.status]}`}

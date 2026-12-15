@@ -1,5 +1,5 @@
 import { sha256Hex, type GenericCsvConfig } from "@niho-finance/importers";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   createWallet,

@@ -41,7 +41,10 @@ export function statusText(document: {
 
 /** The reading after the state (20-reader §10.2); a saved proposal says nothing. */
 const READING_STATE_LABELS: Readonly<Record<ReadingState, string | null>> = {
-  proposed: "提案あり",
+  awaiting_original: "原本待ち",
+  queued: "読み取り待ち",
+  reading: "読み取り中",
+  proposed: "確認待ち",
   needs_review: "要確認",
   failed: "読み取れず",
   saved: null,

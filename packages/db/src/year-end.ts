@@ -51,7 +51,7 @@ import {
   type SourceKind,
   type WalletKind,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Prisma } from "@prisma/client";
+import type { FiscalYear, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import {
   checkYearEndStart,
@@ -66,7 +66,8 @@ import {
   type YearEndAccount,
 } from "./closing";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
-import { countInboxDocuments } from "./documents";
+import { countActionEvidence } from "./documents";
+import { countPendingWalletTransactions } from "./statements";
 import { voidJournalEntryWithOpenDate, type EntryRef } from "./entries";
 import { SettingsError } from "./errors";
 import {
@@ -228,7 +229,10 @@ export interface YearEndWalletRow {
   difference: Money | null;
 }
 
-async function loadWalletRows(db: Db, endDate: CalendarDate): Promise<YearEndWalletRow[]> {
+export async function listWalletBalanceRows(
+  db: Db,
+  endDate: CalendarDate,
+): Promise<YearEndWalletRow[]> {
   const wallets = await db.wallet.findMany({
     where: { isActive: true },
     include: { account: { select: { kind: true } } },
@@ -829,7 +833,7 @@ export async function loadYearEndChecklist(
       kind: { in: ["normal", "transfer", "opening"] },
     },
   });
-  const wallets = await loadWalletRows(db, period.endDate);
+  const wallets = await listWalletBalanceRows(db, period.endDate);
   const depreciation = await loadDepreciationRows(db, year);
   const deferred = await loadDeferredRows(db, year);
   const accruals = await loadAccruals(db, year, next);
@@ -843,10 +847,10 @@ export async function loadYearEndChecklist(
   const adjustingEntries = await loadAdjustingEntries(db, year);
   // 決算書・書き出し (#15, 17-financial-statements §10).
   const statementsSteps = await loadStatementsChecklistSteps(db, year.id);
-  const inboxDocuments = await countInboxDocuments(db);
-  const pendingStatements = await db.walletTransaction.count({
-    where: { status: "pending", txnDate: { lte: year.endDate } },
-  });
+  // Use the action center's base statement/evidence eligibility before display pairing or
+  // categorization. Maintenance and scheduled actions cannot block these two checks.
+  const inboxDocuments = await countActionEvidence(db);
+  const pendingStatements = await countPendingWalletTransactions(db, period.endDate);
   const checks = readChecks(year.yearEndChecks);
 
   const depreciationTargets = depreciation.filter((row) => row.amount > 0n);
@@ -869,16 +873,15 @@ export async function loadYearEndChecklist(
           : `期末日までの未処理の明細 ${pendingStatements} 件を片付けます`,
     },
     {
-      // 受信箱 of S6 (13-documents §3.2): not linked yet, or linked without a date, an amount or a
-      // partner. The same count the monthly close and the home use.
+      // 待機中の証憑 is handled by the separate period-lock guard for unresolved expense waits.
       key: "documents",
       no: 2,
       label: "未紐づけの証憑",
       state: inboxDocuments === 0 ? "done" : "todo",
       summary:
         inboxDocuments === 0
-          ? "受信箱の証憑はありません"
-          : `受信箱の証憑 ${inboxDocuments} 件（未紐づけか未整理）を片付けます`,
+          ? "要対応の証憑はありません"
+          : `要対応の証憑 ${inboxDocuments} 件（未紐づけか未整理）を片付けます`,
     },
     {
       key: "balances",

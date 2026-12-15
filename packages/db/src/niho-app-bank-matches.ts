@@ -5,7 +5,7 @@ import type {
   Prisma,
   WalletKind,
   WalletTransaction,
-} from "@prisma/client";
+} from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { linkDocument, unlinkDocument } from "./documents";

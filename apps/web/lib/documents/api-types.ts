@@ -51,6 +51,7 @@ export interface CompleteRequest {
   kind?: DocumentKind | null;
   /** Replace this document (its items and links are inherited; it is voided). */
   supersedesId?: string | null;
+  emailOriginalId?: string | null;
   /** Required with `supersedesId`, at most 200 characters. */
   reason?: string | null;
   /** Link the new document in the same transaction. */

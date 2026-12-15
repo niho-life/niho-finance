@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   createAccount,
@@ -19,7 +19,7 @@ const actor = "tester@example.com";
 
 /**
  * 最近の候補と取引先の前回の値 (11 §4.7). The candidates read the newest lines of the whole book, so
- * this file works in 第 300 期 (2190), later than every other test's entries.
+ * this file works in 第 500 期 (2400), later than entries from other test fixtures.
  */
 describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () => {
   let prisma: PrismaClient;
@@ -36,7 +36,7 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
   beforeAll(async () => {
     prisma = testPrisma();
     refs = await seededRefs(prisma);
-    await createFiscalYear(prisma, { no: 300, startDate: "2190-04-01", endDate: "2191-03-31" });
+    await createFiscalYear(prisma, { no: 500, startDate: "2400-04-01", endDate: "2401-03-31" });
     const wallet = async (name: string) =>
       (await prisma.wallet.findFirstOrThrow({ where: { name } })).id;
     const card = `wallet:${await wallet("架空カード")}`;
@@ -69,7 +69,7 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
         prisma,
         {
           type: "expense",
-          entryDate: "2190-05-01",
+          entryDate: "2400-05-01",
           description: "候補の試験",
           counterpart: card,
           accountId: refs.account("5320"),
@@ -90,30 +90,30 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
         segmentId: refs.segment(segment),
       });
 
-    await expense("2190-05-01", "5320", "one", "platform");
+    await expense("2400-05-01", "5320", "one", "platform");
     // The client's 支出 is older than its 収入; the 収入 goes to 売掛金, whose line has the partner too.
-    await expense("2190-05-02", "5330", "client", "contract");
+    await expense("2400-05-02", "5330", "client", "contract");
     await post({
       type: "income",
-      entryDate: "2190-05-03",
+      entryDate: "2400-05-03",
       counterpart: `account:${refs.account("1200")}`,
       accountId: refs.account("4040"),
       taxCategoryCode: "sales_10",
       segmentId: refs.segment("contract"),
       partnerId: partner("client"),
     });
-    await expense("2190-05-04", "5300", "two");
-    await expense("2190-05-05", "5310", "three");
-    await expense("2190-05-06", "5340", "four");
-    await expense("2190-05-07", "5350", "five");
-    await expense("2190-05-08", "5360", "six");
+    await expense("2400-05-04", "5300", "two");
+    await expense("2400-05-05", "5310", "three");
+    await expense("2400-05-06", "5340", "four");
+    await expense("2400-05-07", "5350", "five");
+    await expense("2400-05-08", "5360", "six");
     // Then made inactive: the account and the partner are not offered any more.
-    await post({ entryDate: "2190-05-09", accountId: retiredAccountId, partnerId: partner("six") });
-    await expense("2190-05-09", "5320", "dormant");
+    await post({ entryDate: "2400-05-09", accountId: retiredAccountId, partnerId: partner("six") });
+    await expense("2400-05-09", "5320", "dormant");
     await setAccountActive(prisma, { id: retiredAccountId, isActive: false }, { actor });
     await setPartnerActive(prisma, { id: partner("dormant"), isActive: false }, { actor });
     // Voided: neither the entry nor its reversal counts.
-    const voided = await expense("2190-05-10", "5370", "voided");
+    const voided = await expense("2400-05-10", "5370", "voided");
     await voidJournalEntryWithOpenDate(prisma, voided.id, { reason: "二重計上" }, { actor });
 
     candidates = await loadEntryCandidates(prisma);
@@ -176,7 +176,7 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
     expect(candidates.partnerPresets[partner("voided")]).toBeUndefined();
   });
 
-  // Newer than every entry above (June 2190), so the cases read their own lines first.
+  // Newer than every entry above (June 2400), so the cases read their own lines first.
   describe("a sale net of its fee, and a window that ends inside an entry", () => {
     let newestLines: number;
     let saleLines: number;
@@ -202,7 +202,7 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
         prisma,
         {
           kind: "normal",
-          entryDate: "2190-06-01",
+          entryDate: "2400-06-01",
           description: "決済手数料を差し引いた売上",
           partnerId: "",
           memoTagIds: [],
@@ -227,7 +227,7 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
         );
       const sale = await simple({
         type: "income",
-        entryDate: "2190-06-02",
+        entryDate: "2400-06-02",
         counterpart: `account:${refs.account("1200")}`,
         accountId: refs.account("4040"),
         taxCategoryCode: "sales_10",
@@ -237,7 +237,7 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
       const card = await prisma.wallet.findFirstOrThrow({ where: { name: "架空カード" } });
       const newest = await simple({
         type: "expense",
-        entryDate: "2190-06-03",
+        entryDate: "2400-06-03",
         counterpart: `wallet:${card.id}`,
         accountId: refs.account("5320"),
         taxCategoryCode: "purchase_10",

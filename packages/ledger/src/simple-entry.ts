@@ -1,7 +1,7 @@
 import { findTemplateAccount } from "./chart-template";
 import { displayDate, type CalendarDate } from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
-import type { Money } from "./money";
+import { abs, sum, type Money } from "./money";
 import { exclusiveTaxAmount, inclusiveTaxAmount, resolveTaxRule, type TaxRateRule } from "./tax";
 import { getTaxCategory } from "./tax-categories";
 import type {
@@ -417,18 +417,36 @@ function plainLine(
 function buildIncomeOrExpense(
   input: IncomeEntryInput | ExpenseEntryInput,
   context: SimpleEntryContext,
+  accruedCounterCode?: string,
 ): JournalEntryInput {
   const problems = new Problems();
   const allowed = ALLOWED_KINDS[input.type];
   const tags = [...(input.memoTagIds ?? [])];
   const account = findAccount(input.accountId, "accountId", allowed.account, context, problems);
-  const counterpart = counterpartTarget(
-    input.counterpart,
-    allowed.counterpart,
-    input.partnerId,
-    context,
-    problems,
-  );
+  // The fixed accrual account can also back card wallets. Its balance is posted without their
+  // subaccounts. The detail account still goes through the normal wallet exclusion above.
+  const accrued = accruedCounterCode
+    ? standardAccount(accruedCounterCode, context, problems, "counterpart")
+    : null;
+  const counterpart = accruedCounterCode
+    ? accrued && {
+        accountId: accrued.id,
+        subAccountId: null,
+        segmentId: null,
+        partnerId: input.partnerId,
+      }
+    : counterpartTarget(input.counterpart, allowed.counterpart, input.partnerId, context, problems);
+  if (
+    accrued &&
+    (!(allowed.counterpart as readonly AccountKind[]).includes(accrued.kind) ||
+      account?.id === accrued.id)
+  ) {
+    problems.add({
+      code: "ACCOUNT_NOT_ALLOWED",
+      message: "売掛金・未払金の計上先と内訳の科目を確認してください",
+      field: "accountId",
+    });
+  }
   const split = problems.catch(() =>
     splitTaxInclusive(input.amount, input.taxCategoryCode, input.entryDate, {
       accountingMethod: context.accountingMethod,
@@ -482,6 +500,100 @@ function buildIncomeOrExpense(
     sourceKind: "manual",
     lines:
       input.type === "income" ? [counterLine, main, ...taxLine] : [main, ...taxLine, counterLine],
+  };
+}
+
+export const MANUAL_TRADE_COUNTER_CODES = { income: "1200", expense: "2100" } as const;
+export const SIMPLE_DETAIL_LIMIT = 40;
+
+export type SimpleEntryDetail = Pick<
+  IncomeEntryInput | ExpenseEntryInput,
+  "accountId" | "amount" | "taxCategoryCode" | "segmentId" | "memoTagIds"
+>;
+
+export type DetailedSimpleEntryInput = Omit<IncomeEntryInput | ExpenseEntryInput, "counterpart"> & {
+  /** A missing counterpart records an accrual in 売掛金 / 未払金. */
+  counterpart: EntryCounterpart | null;
+  detailLines?: readonly SimpleEntryDetail[];
+};
+
+/**
+ * Build one journal from the tax-inclusive detail amounts. A deduction reverses its detail and
+ * tax lines. The counterpart is posted once, at the net amount.
+ */
+export function buildDetailedSimpleEntry(
+  input: DetailedSimpleEntryInput,
+  context: SimpleEntryContext,
+): JournalEntryInput {
+  const details = [input, ...(input.detailLines ?? [])];
+  const total = sum(details.map((detail) => detail.amount));
+  if (input.amount <= 0n || total <= 0n) {
+    throw new LedgerValidationError([
+      {
+        code: "NON_POSITIVE_AMOUNT",
+        message: "取引の金額と控除後の合計は 1 円以上にしてください",
+        field: "amount",
+      },
+    ]);
+  }
+  const counterCode = input.counterpart ? undefined : MANUAL_TRADE_COUNTER_CODES[input.type];
+  const isIncome = input.type === "income";
+  let counterpart: JournalLineInput | undefined;
+  const lines = details.flatMap((detail, index) => {
+    const field = (name: string) => (index > 0 ? `detailLines.${index - 1}.${name}` : name);
+    if (detail.amount === 0n) {
+      throw new LedgerValidationError([
+        {
+          code: "NON_POSITIVE_AMOUNT",
+          message: "内訳には 0 円以外の金額を入力してください",
+          field: field("amount"),
+        },
+      ]);
+    }
+    let entry: JournalEntryInput;
+    try {
+      entry = buildIncomeOrExpense(
+        {
+          ...input,
+          ...detail,
+          counterpart: input.counterpart ?? { kind: "account", accountId: "" },
+          amount: abs(detail.amount),
+          memoTagIds: detail.memoTagIds ?? [],
+        },
+        context,
+        counterCode,
+      );
+    } catch (error) {
+      if (!(error instanceof LedgerValidationError)) throw error;
+      throw new LedgerValidationError(
+        error.errors.map((item) =>
+          item.field && item.field !== "counterpart" ? { ...item, field: field(item.field) } : item,
+        ),
+      );
+    }
+    const rows = [...entry.lines];
+    counterpart ??= isIncome ? rows[0] : rows.at(-1);
+    if (isIncome) rows.shift();
+    else rows.pop();
+    return detail.amount > 0n
+      ? rows
+      : rows.map((row) => ({
+          ...row,
+          side: row.side === "debit" ? ("credit" as const) : ("debit" as const),
+        }));
+  });
+  if (!counterpart) throw new Error("Missing simple entry counterpart");
+  const counter = {
+    ...counterpart,
+    amount: total,
+    memoTagIds: details.length === 1 ? (counterpart.memoTagIds ?? []) : [],
+  };
+  return {
+    entryDate: input.entryDate,
+    description: input.description,
+    kind: "normal",
+    sourceKind: "manual",
+    lines: isIncome ? [counter, ...lines] : [...lines, counter],
   };
 }
 

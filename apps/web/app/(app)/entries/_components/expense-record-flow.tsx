@@ -1,0 +1,377 @@
+"use client";
+
+import type { EntryCandidates, ExpenseFormOptions, ExpenseWaitDraft } from "@niho-finance/db";
+import {
+  DOCUMENT_KIND_LABELS,
+  extensionForMime,
+  formatYenInput,
+  isPreviewableMime,
+  type CalendarDate,
+} from "@niho-finance/ledger";
+import { useState } from "react";
+import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Select } from "@/components/ui/form";
+import { formatDate, formatYenDisplay } from "@/lib/format";
+import type { ExpenseEvidenceSelection } from "../../expenses/actions";
+import {
+  ExpenseClaimForm,
+  type ExpenseClaimInitial,
+} from "../../expenses/_components/expense-claim-form";
+import {
+  SimpleEntryForm,
+  type GuidedExpensePayment,
+  type SimpleEntryInitial,
+} from "./simple-entry-form";
+
+type Method = GuidedExpensePayment["kind"] | "employee";
+
+const METHODS: readonly { key: Method; title: string; description: string }[] = [
+  { key: "company", title: "会社の口座・カード", description: "明細と照合して記録します" },
+  { key: "cash", title: "現金", description: "現金から支払った経費です" },
+  { key: "owner", title: "役員が自分のお金で払った", description: "役員立替として記録します" },
+  { key: "employee", title: "従業員が立て替えた", description: "立替精算として未払で記録します" },
+  { key: "unpaid", title: "まだ払っていない", description: "支払予定として記録します" },
+];
+
+function EvidencePreview({ evidence }: { evidence: ExpenseEvidenceSelection }) {
+  const fileHref = `/api/documents/${evidence.id}/file`;
+  const format = (extensionForMime(evidence.mime) ?? evidence.mime).toUpperCase();
+  const preview =
+    evidence.mime === "application/pdf" ? (
+      <iframe
+        src={fileHref}
+        title={`${evidence.title} のプレビュー`}
+        className="block h-[50vh] w-full bg-surface lg:h-[70vh]"
+      />
+    ) : isPreviewableMime(evidence.mime) ? (
+      // eslint-disable-next-line @next/next/no-img-element -- evidence is served as stored
+      <img
+        src={fileHref}
+        alt={`${evidence.title} のプレビュー`}
+        className="mx-auto block max-h-[50vh] w-auto max-w-full object-contain lg:max-h-[70vh]"
+      />
+    ) : (
+      <p className="px-4 py-10 text-center text-sm text-muted">この形式はプレビューできません</p>
+    );
+
+  return (
+    <section aria-label="証憑の原本" className="min-w-0">
+      <div className="overflow-hidden rounded-card border border-border bg-surface-2">
+        {preview}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+        <span className="min-w-0 break-words font-semibold">{evidence.title}</span>
+        <a href={fileHref} target="_blank" rel="noopener" className="font-bold underline">
+          ファイルを開く
+        </a>
+        <span className="text-muted">{format}</span>
+      </div>
+    </section>
+  );
+}
+
+export function ExpenseRecordFlow({
+  options,
+  candidates,
+  today,
+  initial,
+  sourceEvidence,
+  defaultClaimantId,
+  waitDraft,
+  returnNext,
+  initialPayment = null,
+}: {
+  options: ExpenseFormOptions;
+  candidates: EntryCandidates;
+  today: CalendarDate;
+  initial: SimpleEntryInitial;
+  sourceEvidence?: ExpenseEvidenceSelection | null;
+  defaultClaimantId: string;
+  waitDraft?: ExpenseWaitDraft | null;
+  returnNext?: string;
+  initialPayment?: Method | null;
+}) {
+  const [evidence, setEvidence] = useState<ExpenseEvidenceSelection | null>(sourceEvidence ?? null);
+  const [formInitial, setFormInitial] = useState(initial);
+  const initialWallet = initial.counterpart?.startsWith("wallet:")
+    ? options.entry.wallets.find((wallet) => wallet.id === initial.counterpart?.slice(7))
+    : undefined;
+  const [method, setMethod] = useState<Method | null>(() =>
+    waitDraft
+      ? initialPayment === "company"
+        ? "company"
+        : null
+      : (initialPayment ??
+        (initialWallet?.kind === "bank" || initialWallet?.kind === "card"
+          ? "company"
+          : initialWallet?.kind === "cash"
+            ? "cash"
+            : initialWallet?.kind === "owner"
+              ? "owner"
+              : null)),
+  );
+  const initialCompanyId =
+    waitDraft?.walletId ??
+    (initialWallet?.kind === "bank" || initialWallet?.kind === "card"
+      ? initialWallet.id
+      : (options.entry.wallets.find(
+          (wallet) => wallet.isActive && (wallet.kind === "bank" || wallet.kind === "card"),
+        )?.id ?? ""));
+  const [companyWalletId, setCompanyWalletId] = useState(initialCompanyId);
+  const [createdWallets, setCreatedWallets] = useState<{
+    cashWalletId: string;
+    ownerWalletId: string;
+  } | null>(null);
+  const cashWalletId =
+    createdWallets?.cashWalletId ??
+    options.entry.wallets.find((wallet) => wallet.kind === "cash" && wallet.isActive)?.id ??
+    "";
+  const ownerWalletId =
+    createdWallets?.ownerWalletId ??
+    options.entry.wallets.find((wallet) => wallet.kind === "owner" && wallet.isActive)?.id ??
+    "";
+  const companyWallets = options.entry.wallets.filter(
+    (wallet) => wallet.isActive && (wallet.kind === "bank" || wallet.kind === "card"),
+  );
+  const claimants = options.claimants.map((claimant) => ({
+    id: claimant.id,
+    label:
+      claimant.name && claimant.name !== claimant.email
+        ? `${claimant.name}（${claimant.email}）`
+        : claimant.email,
+  }));
+  const inbox = options.inboxDocuments.map((row) => ({
+    id: row.id,
+    title: row.originalName ?? DOCUMENT_KIND_LABELS[row.kind],
+    kind: DOCUMENT_KIND_LABELS[row.kind],
+    date: row.txnDate ? formatDate(row.txnDate) : null,
+    amount: row.amount === null ? null : formatYenDisplay(row.amount),
+    partner: row.partnerName,
+  }));
+  function handleEvidenceChange(next: ExpenseEvidenceSelection | null) {
+    setEvidence(next);
+    if (!next) {
+      setFormInitial((current) => ({ ...current, documentId: undefined, documentName: undefined }));
+      return;
+    }
+    const amount = next.amount === null ? null : BigInt(next.amount);
+    const partnerId =
+      next.partnerId &&
+      options.entry.partners.some((partner) => partner.id === next.partnerId && partner.isActive)
+        ? next.partnerId
+        : "";
+    setFormInitial((current) => ({
+      ...current,
+      entryDate: next.txnDate ?? current.entryDate,
+      amount: amount !== null && amount > 0n ? formatYenInput(amount) : current.amount,
+      partnerId,
+      partnerNameCandidate: partnerId ? undefined : (next.partnerName ?? undefined),
+      description: next.description?.slice(0, 200) ?? current.description,
+      descriptionTruncated: (next.description?.length ?? 0) > 200,
+      registrationNumberPresent: next.registrationNumberPresent ?? undefined,
+      documentId: next.id,
+      documentName: next.title,
+    }));
+  }
+  const claimAmount = waitDraft
+    ? formatYenInput(
+        waitDraft.form.detailLines.reduce(
+          (total, line) => total + BigInt(line.amount),
+          BigInt(waitDraft.form.amount),
+        ),
+      )
+    : formInitial.amount;
+  const claimInitial: ExpenseClaimInitial = {
+    ...(formInitial.entryDate ? { spentOn: formInitial.entryDate } : {}),
+    ...(claimAmount ? { amount: claimAmount } : {}),
+    ...(formInitial.description ? { description: formInitial.description } : {}),
+    ...(formInitial.accountId ? { accountId: formInitial.accountId } : {}),
+    ...(formInitial.taxCategoryCode ? { taxCategoryCode: formInitial.taxCategoryCode } : {}),
+    ...(formInitial.segmentId ? { segmentId: formInitial.segmentId } : {}),
+    ...(formInitial.partnerId ? { partnerId: formInitial.partnerId } : {}),
+    ...(formInitial.partnerNameCandidate
+      ? { partnerNameCandidate: formInitial.partnerNameCandidate }
+      : {}),
+    ...((formInitial.description?.length ?? 0) > 60
+      ? { descriptionTruncated: true }
+      : formInitial.descriptionTruncated
+        ? { descriptionTruncated: true }
+        : {}),
+    ...(formInitial.registrationNumberPresent === undefined
+      ? {}
+      : { registrationNumberPresent: formInitial.registrationNumberPresent }),
+    ...(evidence ? { documentId: evidence.id, documentName: evidence.title } : {}),
+  };
+  const flowInitial: SimpleEntryInitial = {
+    ...formInitial,
+    documentId: evidence?.id,
+    documentName: evidence?.title,
+  };
+  const evidenceLink = evidence ? { id: evidence.id, name: evidence.title } : undefined;
+
+  function choose(next: Method) {
+    setMethod(next);
+    if (next === "company" && !companyWalletId && companyWallets[0])
+      setCompanyWalletId(companyWallets[0].id);
+  }
+
+  return (
+    <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <aside className="min-w-0">
+        {evidence ? (
+          <EvidencePreview evidence={evidence} />
+        ) : (
+          <div className="rounded-card border border-dashed border-border px-4 py-8 text-center text-sm text-muted">
+            証憑があれば、右側のフォームから預けるか要対応の証憑から選べます
+          </div>
+        )}
+      </aside>
+      <section className="min-w-0" aria-labelledby="expense-method-title">
+        {waitDraft && method !== "company" ? (
+          <p className="mb-4 rounded-lg bg-surface-2 px-3.5 py-2.5 text-sm">
+            支払方法を選び、内容を確認して記録すると、会社明細待ちを終了します。
+            会社の口座・カードで支払った場合は、明細と照合して記録します。
+          </p>
+        ) : null}
+        {!method ? (
+          <>
+            <h2 id="expense-method-title" className="mb-3 text-base font-bold">
+              何で払いましたか？
+            </h2>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {METHODS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className="min-h-20 rounded-card border border-border bg-surface px-4 py-3 text-left hover:border-border-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  onClick={() => choose(item.key)}
+                >
+                  <span className="block text-sm font-bold">{item.title}</span>
+                  <span className="mt-1 block text-[12px] text-muted">{item.description}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="expense-method-title" className="text-base font-bold">
+                {METHODS.find((item) => item.key === method)?.title}
+              </h2>
+              <Button size="sm" variant="ghost" onClick={() => setMethod(null)}>
+                支払方法を選び直す
+              </Button>
+            </div>
+            {method === "company" ? (
+              companyWallets.length ? (
+                <label className="flex max-w-xl flex-col gap-1 text-[12px] font-bold text-muted">
+                  支払元の口座・カード
+                  <Select
+                    value={companyWalletId}
+                    onChange={(event) => setCompanyWalletId(event.currentTarget.value)}
+                  >
+                    {companyWallets.map((wallet) => (
+                      <option key={wallet.id} value={wallet.id}>
+                        {wallet.name}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              ) : (
+                <div className="rounded-lg bg-warn-soft px-3.5 py-3 text-sm">
+                  会社の口座・カードがありません。口座を登録すると明細と照合できます。
+                  <ButtonLink href="/settings/wallets" size="sm" className="mt-2">
+                    口座を登録
+                  </ButtonLink>
+                </div>
+              )
+            ) : null}
+            {method === "employee" ? (
+              claimants.length ? (
+                <ExpenseClaimForm
+                  claimants={claimants}
+                  defaultClaimantId={defaultClaimantId}
+                  options={options.entry}
+                  accounts={options.expenseAccounts}
+                  inbox={inbox}
+                  ownerWalletId={ownerWalletId || null}
+                  today={today}
+                  initial={claimInitial}
+                  waitResolution={waitDraft ?? undefined}
+                  returnNext={returnNext}
+                  candidates={candidates}
+                  onEvidenceChange={handleEvidenceChange}
+                />
+              ) : (
+                <p className="rounded-lg bg-warn-soft px-3.5 py-3 text-sm">
+                  立替えた人に選べる利用者がいません。設定 › 利用者 で追加してください
+                </p>
+              )
+            ) : method === "cash" || method === "owner" ? (
+              (method === "cash" ? cashWalletId : ownerWalletId) ? (
+                <SimpleEntryForm
+                  key={`${method}:${method === "cash" ? cashWalletId : ownerWalletId}`}
+                  type="expense"
+                  options={options.entry}
+                  candidates={candidates}
+                  today={today}
+                  initial={flowInitial}
+                  linkDocument={evidenceLink}
+                  onEvidenceChange={handleEvidenceChange}
+                  waitResolution={waitDraft ?? undefined}
+                  returnNext={returnNext}
+                  guidedPayment={{
+                    kind: method,
+                    walletId: method === "cash" ? cashWalletId : ownerWalletId,
+                  }}
+                  evidenceChoices={options.inboxDocuments}
+                />
+              ) : (
+                <div className="flex flex-col items-start gap-2 rounded-lg bg-warn-soft px-3.5 py-3 text-sm">
+                  {method === "cash" ? "現金" : "役員立替"}
+                  を支払元に使うには、口座を用意してください。
+                  <DefaultWalletsButton variant="secondary" onCreated={setCreatedWallets} />
+                </div>
+              )
+            ) : method === "company" ? (
+              companyWalletId ? (
+                <SimpleEntryForm
+                  key={`company:${companyWalletId}`}
+                  type="expense"
+                  options={options.entry}
+                  candidates={candidates}
+                  today={today}
+                  initial={flowInitial}
+                  linkDocument={evidenceLink}
+                  onEvidenceChange={handleEvidenceChange}
+                  guidedPayment={{
+                    kind: "company",
+                    walletId: companyWalletId,
+                    requestId: waitDraft?.requestId,
+                  }}
+                  evidenceChoices={options.inboxDocuments}
+                />
+              ) : null
+            ) : (
+              <SimpleEntryForm
+                key="unpaid"
+                type="expense"
+                options={options.entry}
+                candidates={candidates}
+                today={today}
+                initial={flowInitial}
+                linkDocument={evidenceLink}
+                onEvidenceChange={handleEvidenceChange}
+                guidedPayment={{ kind: "unpaid" }}
+                waitResolution={waitDraft ?? undefined}
+                returnNext={returnNext}
+                evidenceChoices={options.inboxDocuments}
+              />
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

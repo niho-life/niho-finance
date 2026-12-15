@@ -238,6 +238,21 @@ export function registerInput(row: ClientStatementRow, draft: RowDraft) {
 }
 
 /** Where a server error of a row belongs (15 §5: under the chips). */
+/** A transfer counts towards the suggested rule only when the same destination is chosen. */
+export function transferInput(
+  row: ClientStatementRow,
+  draft: RowDraft,
+  counterpart: string,
+  fee: string,
+) {
+  const fromRule =
+    !draft.edited &&
+    row.suggestion?.source === "rule" &&
+    row.suggestion.mode === "transfer" &&
+    (counterpart === draft.counterpart || counterpart === `wallet:${draft.transferToWalletId}`);
+  return { counterpart, fee, ruleId: fromRule ? (row.suggestion?.ruleId ?? "") : "" };
+}
+
 export const ROW_ERROR_LABELS: Readonly<Record<string, string>> = {
   "lines.0.accountId": "科目",
   "lines.0.taxCategoryCode": "税区分",

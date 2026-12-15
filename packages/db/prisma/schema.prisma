@@ -8,12 +8,19 @@
 //   live in the hand-written migration `*_ledger_guards`.
 
 generator client {
-  provider = "prisma-client-js"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+generator backupModels {
+  provider = "tsx prisma/generate-backup-models.ts"
+  output   = "../src/generated/backup"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 // ---------------------------------------------------------------------------
@@ -514,6 +521,9 @@ model Partner {
   recurringInvoices  RecurringInvoice[]
   expenseClaims      ExpenseClaim[]
 
+  manualOpenTrades ManualOpenTrade[]
+  expenseWaits     ExpenseWait[]
+
   @@map("partner")
 }
 
@@ -582,6 +592,7 @@ model Wallet {
   recurringItems         RecurringItem[]     @relation("RecurringItemWallet")
   recurringTransferItems RecurringItem[]     @relation("RecurringItemTransferWallet")
   expensePayments        ExpensePayment[]
+  expenseWaits           ExpenseWait[]
   payables               Document[]          @relation("PayableWallet")
 
   @@map("wallet")
@@ -732,11 +743,32 @@ model WalletTransaction {
   nihoAppSalesPayout NihoAppSalesPayout?
   rule               Rule?               @relation(fields: [ruleId], references: [id])
   expensePayments    ExpensePayment[]
+  expenseWait ExpenseWait?
+  manualTradeSettlements ManualOpenTradeSettlement[]
+  depositAllocations DepositAllocation[]
 
   @@unique([walletId, externalId])
   @@index([walletId, status, txnDate])
   @@index([status, txnDate])
   @@map("wallet_transaction")
+}
+
+/// Allocated bank amount of one deposit settlement. A cancellation leaves the original row and journal.
+model DepositAllocation {
+  journalEntryId String    @id @map("journal_entry_id")
+  statementId    String    @map("statement_id")
+  groupId        String    @map("group_id")
+  amount         BigInt
+  fee            BigInt    @default(0)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(6)
+
+  journal   JournalEntry      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  statement WalletTransaction @relation(fields: [statementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([statementId, cancelledAt], map: "deposit_allocation_statement_idx")
+  @@index([groupId], map: "deposit_allocation_group_idx")
+  @@map("deposit_allocation")
 }
 
 model ImportBatch {
@@ -839,9 +871,17 @@ model JournalEntry {
   expenseClaims           ExpenseClaim[]      @relation("ExpenseClaimEntry")
   expenseClaimReversals   ExpenseClaim[]      @relation("ExpenseClaimReversal")
   expensePayments         ExpensePayment[]    @relation("ExpensePaymentEntry")
+  expenseWait             ExpenseWait?
   expensePaymentReversals ExpensePayment[]    @relation("ExpensePaymentReversal")
   payables                Document[]          @relation("PayableEntry")
   payrollYearEnds         PayrollYearEnd[]    @relation("PayrollYearEndSettlement")
+
+  manualOpenTrade       ManualOpenTrade?           @relation("ManualOpenTradeEntry")
+  manualOpenTradeCancel ManualOpenTrade?           @relation("ManualOpenTradeCancel")
+  manualTradeSettlement ManualOpenTradeSettlement? @relation("ManualTradeSettlementEntry")
+  manualTradeReversal   ManualOpenTradeSettlement? @relation("ManualTradeSettlementReversal")
+
+  depositAllocation DepositAllocation?
 
   @@unique([fiscalYearId, no])
   @@index([fiscalYearId, entryDate])
@@ -895,6 +935,52 @@ model JournalLineMemoTag {
   @@map("journal_line_memo_tag")
 }
 
+enum ManualOpenTradeDirection {
+  receivable
+  payable
+
+  @@map("manual_open_trade_direction")
+}
+
+/// Trade accrued through 取引入力. Its source and cancel entries are retained permanently.
+model ManualOpenTrade {
+  id             String                   @id
+  direction      ManualOpenTradeDirection
+  journalEntryId String                   @unique @map("journal_entry_id")
+  partnerId      String                   @map("partner_id")
+  dueDate        DateTime                 @map("due_date") @db.Date
+  amount         BigInt
+  balance        BigInt
+  cancelEntryId  String?                  @unique @map("cancel_entry_id")
+
+  journalEntry JournalEntry                @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  partner      Partner                     @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelEntry  JournalEntry?               @relation("ManualOpenTradeCancel", fields: [cancelEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settlements  ManualOpenTradeSettlement[]
+
+  @@index([direction, dueDate])
+  @@map("manual_open_trade")
+}
+
+/// An immutable posting linked to a trade. Reversing it restores the trade's balance.
+model ManualOpenTradeSettlement {
+  id              String  @id
+  tradeId         String  @map("trade_id")
+  journalEntryId  String  @unique @map("journal_entry_id")
+  amount          BigInt
+  statementLineId String? @map("statement_line_id")
+  reversalEntryId String? @unique @map("reversal_entry_id")
+
+  trade         ManualOpenTrade    @relation(fields: [tradeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journalEntry  JournalEntry       @relation("ManualTradeSettlementEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  statementLine WalletTransaction? @relation(fields: [statementLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversalEntry JournalEntry?      @relation("ManualTradeSettlementReversal", fields: [reversalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tradeId])
+  @@index([statementLineId])
+  @@map("manual_open_trade_settlement")
+}
+
 // ---------------------------------------------------------------------------
 // Evidence
 // ---------------------------------------------------------------------------
@@ -918,6 +1004,11 @@ model Document {
   partnerName               String?        @map("partner_name")
   invoiceRegistrationNumber String?        @map("invoice_registration_number")
   extraction                Json?
+  autoReadQueuedAt          DateTime?      @map("auto_read_queued_at") @db.Timestamptz(6)
+  autoReadError             String?        @map("auto_read_error")
+  readLeaseId               String?        @map("read_lease_id")
+  readLeaseUntil            DateTime?      @map("read_lease_until") @db.Timestamptz(6)
+  autoReadReservation       BigInt?        @map("auto_read_reservation")
   status                    DocumentStatus @default(inbox)
   /// A replacement points to the document it supersedes (the old one becomes `voided`)
   supersedesId              String?        @map("supersedes_id")
@@ -935,16 +1026,19 @@ model Document {
   createdAt                 DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partner       Partner?       @relation(fields: [partnerId], references: [id])
-  supersedes    Document?      @relation("Supersession", fields: [supersedesId], references: [id])
-  supersededBy  Document[]     @relation("Supersession")
-  payableEntry  JournalEntry?  @relation("PayableEntry", fields: [payableEntryId], references: [id])
-  payableWallet Wallet?        @relation("PayableWallet", fields: [payableWalletId], references: [id])
-  links         DocumentLink[]
-  importBatches ImportBatch[]
-  invoicePdfs   Invoice[]
-  receiptPdfs   Receipt[]
-  expenseClaims ExpenseClaim[]
+  partner          Partner?                  @relation(fields: [partnerId], references: [id])
+  supersedes       Document?                 @relation("Supersession", fields: [supersedesId], references: [id])
+  supersededBy     Document[]                @relation("Supersession")
+  payableEntry     JournalEntry?             @relation("PayableEntry", fields: [payableEntryId], references: [id])
+  payableWallet    Wallet?                   @relation("PayableWallet", fields: [payableWalletId], references: [id])
+  links            DocumentLink[]
+  importBatches    ImportBatch[]
+  invoicePdfs      Invoice[]
+  receiptPdfs      Receipt[]
+  expenseClaims    ExpenseClaim[]
+  expenseWaits     ExpenseWait[]
+  emailReception   DocumentEmail?
+  emailAttachments DocumentEmailAttachment[]
 
   /// Readings of this document (20-reader §9)
   apiUsages ExternalApiUsage[]
@@ -957,6 +1051,29 @@ model Document {
 }
 
 /// Many-to-many between documents and entries / statement lines / invoices (exactly one target).
+model DocumentEmail {
+  documentId         String                    @id @map("document_id")
+  messageKey         String                    @unique @map("message_key")
+  previewText        String                    @map("preview_text")
+  needsOriginal      Boolean                   @map("needs_original")
+  skippedAttachments Int                       @default(0) @map("skipped_attachments")
+  document           Document                  @relation(fields: [documentId], references: [id])
+  attachments        DocumentEmailAttachment[]
+
+  @@map("document_email")
+}
+
+model DocumentEmailAttachment {
+  emailId    String        @map("email_id")
+  documentId String        @map("document_id")
+  email      DocumentEmail @relation(fields: [emailId], references: [documentId])
+  document   Document      @relation(fields: [documentId], references: [id])
+
+  @@id([emailId, documentId])
+  @@index([documentId])
+  @@map("document_email_attachment")
+}
+
 model DocumentLink {
   id                  String   @id
   documentId          String   @map("document_id")
@@ -983,57 +1100,88 @@ model DocumentLink {
 // Invoices and fixed assets (v2: main columns only)
 // ---------------------------------------------------------------------------
 
+enum InvoiceMailAttemptStatus {
+  processing
+  failed
+  uncertain
+  succeeded
+
+  @@map("invoice_mail_attempt_status")
+}
+
+enum InvoiceMailAttemptError {
+  before_smtp
+  smtp_rejected
+  smtp_unknown
+  record_failed
+  test_transport
+  verified_unsent
+
+  @@map("invoice_mail_attempt_error")
+}
+
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {
-  id                   String         @id
-  docType              InvoiceDocType @map("doc_type")
+  id                   String                    @id
+  docType              InvoiceDocType            @map("doc_type")
   /// Per type and fiscal year (e.g. INV-2026-0001). Never changes on reissue
   number               String
-  partnerId            String         @map("partner_id")
-  recipientContactName String?        @map("recipient_contact_name")
-  issueDate            DateTime       @map("issue_date") @db.Date
-  dueDate              DateTime?      @map("due_date") @db.Date
+  partnerId            String                    @map("partner_id")
+  recipientContactName String?                   @map("recipient_contact_name")
+  recipientHonorific   String                    @default("company") @map("recipient_honorific")
+  issueDate            DateTime                  @map("issue_date") @db.Date
+  dueDate              DateTime?                 @map("due_date") @db.Date
   title                String?
   /// Items: name, quantity, unit price, rate, tax category
   lines                Json
-  subtotalByRate       Json           @map("subtotal_by_rate")
-  taxByRate            Json           @map("tax_by_rate")
+  subtotalByRate       Json                      @map("subtotal_by_rate")
+  taxByRate            Json                      @map("tax_by_rate")
   total                BigInt
   /// Unit prices include the tax (税込) instead of excluding it (税抜)
-  pricesIncludeTax     Boolean        @default(false) @map("prices_include_tax")
+  pricesIncludeTax     Boolean                   @default(false) @map("prices_include_tax")
   /// Revenue account of an invoice (default 4040 売上高 受託開発); null for quotes and delivery notes
-  revenueAccountId     String?        @map("revenue_account_id")
+  revenueAccountId     String?                   @map("revenue_account_id")
   /// Segment of the revenue lines (default 受託); null for quotes and delivery notes
-  segmentId            String?        @map("segment_id")
+  segmentId            String?                   @map("segment_id")
   /// 備考 printed on the document
   note                 String?
-  issuerSnapshot       Json?          @map("issuer_snapshot")
-  /// Recipient (name, address and contact name) copied on issue
-  recipientSnapshot    Json?          @map("recipient_snapshot")
-  status               InvoiceStatus  @default(draft)
+  /// 取引先へ案内する入金方法; does not execute a payment
+  paymentMethod        String?                   @map("payment_method")
+  /// 自社担当 printed on the document
+  issuerContactName    String?                   @map("issuer_contact_name")
+  /// Internal only; never included in customer-facing document data
+  internalMemo         String?                   @map("internal_memo")
+  issuerSnapshot       Json?                     @map("issuer_snapshot")
+  /// Recipient (name, address, contact name and honorific) copied on issue
+  recipientSnapshot    Json?                     @map("recipient_snapshot")
+  status               InvoiceStatus             @default(draft)
   /// Converted from (quote → delivery → invoice), or the preceding quote of a revision.
-  sourceInvoiceId      String?        @map("source_invoice_id")
-  pdfDocumentId        String?        @map("pdf_document_id")
-  journalEntryId       String?        @map("journal_entry_id")
+  sourceInvoiceId      String?                   @map("source_invoice_id")
+  pdfDocumentId        String?                   @map("pdf_document_id")
+  journalEntryId       String?                   @map("journal_entry_id")
   payments             Json?
-  stripePaymentLinkUrl String?        @map("stripe_payment_link_url")
+  stripePaymentLinkUrl String?                   @map("stripe_payment_link_url")
   /// When the number was given (発行)
-  issuedAt             DateTime?      @map("issued_at") @db.Timestamptz(6)
+  issuedAt             DateTime?                 @map("issued_at") @db.Timestamptz(6)
   /// Last time it was marked sent (送付済み)
-  sentAt               DateTime?      @map("sent_at") @db.Timestamptz(6)
+  sentAt               DateTime?                 @map("sent_at") @db.Timestamptz(6)
   /// Where it was last sent (an email address or a note)
-  sentTo               String?        @map("sent_to")
+  sentTo               String?                   @map("sent_to")
+  mailAttemptKey       String?                   @map("mail_attempt_key")
+  mailAttemptStatus    InvoiceMailAttemptStatus? @map("mail_attempt_status")
+  mailAttemptStartedAt DateTime?                 @map("mail_attempt_started_at") @db.Timestamptz(6)
+  mailAttemptError     InvoiceMailAttemptError?  @map("mail_attempt_error")
   /// When it was voided or its draft discarded
-  voidedAt             DateTime?      @map("voided_at") @db.Timestamptz(6)
-  voidReason           String?        @map("void_reason")
+  voidedAt             DateTime?                 @map("voided_at") @db.Timestamptz(6)
+  voidReason           String?                   @map("void_reason")
   /// 定期請求 the draft was made from (18 §14.2); set on creation only, with `recurringMonth`
-  recurringInvoiceId   String?        @map("recurring_invoice_id")
+  recurringInvoiceId   String?                   @map("recurring_invoice_id")
   /// 月のキー (`YYYY-MM`) of the due date the draft was made for. One invoice per recurring invoice
   /// and month: the partial unique index `invoice_recurring_month_key` (written in the migration)
-  recurringMonth       String?        @map("recurring_month")
-  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  recurringMonth       String?                   @map("recurring_month")
+  createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   partner          Partner           @relation(fields: [partnerId], references: [id])
   revenueAccount   Account?          @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)
@@ -1378,6 +1526,14 @@ enum ExpenseClaimStatus {
   @@map("expense_claim_status")
 }
 
+enum ExpenseWaitStatus {
+  waiting
+  matched
+  cancelled
+
+  @@map("expense_wait_status")
+}
+
 /// One receipt a user paid for the company. Submitting posts 科目 / 未払金〔立替精算〕 on the day it
 /// was spent; paying posts 未払金〔立替精算〕 / 口座 (ExpensePayment). Never deleted: a claim is voided
 /// with a reversal (DB trigger); after the submission only the state columns change.
@@ -1459,6 +1615,43 @@ model ExpensePayment {
   @@index([claimantId])
   @@index([journalEntryId])
   @@map("expense_payment")
+}
+
+/// An unposted company-card/bank expense saved until its statement arrives. No journal or payable
+/// exists while `waiting`; selecting a matching line posts one entry and links both records.
+model ExpenseWait {
+  id                  String            @id
+  /// Idempotency key of the first save or match request.
+  requestId           String            @unique @map("request_id")
+  walletId            String            @map("wallet_id")
+  spentOn             DateTime          @map("spent_on") @db.Date
+  /// Whole yen, the total represented by `formData`.
+  amount              BigInt
+  partnerId           String?           @map("partner_id")
+  partnerName         String?           @map("partner_name")
+  description         String
+  /// Validated, string-valued simple expense form fields, including split lines and tags.
+  formData            Json              @map("form_data")
+  documentId          String?           @map("document_id")
+  status              ExpenseWaitStatus @default(waiting)
+  walletTransactionId String?           @unique @map("wallet_transaction_id")
+  journalEntryId      String?           @unique @map("journal_entry_id")
+  matchedAt           DateTime?         @map("matched_at") @db.Timestamptz(6)
+  cancelledAt         DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason        String?           @map("cancel_reason")
+  createdBy           String            @map("created_by")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  wallet            Wallet             @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  partner           Partner?           @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document          Document?          @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  walletTransaction WalletTransaction? @relation(fields: [walletTransactionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journalEntry      JournalEntry?      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([status, walletId, spentOn])
+  @@index([documentId])
+  @@map("expense_wait")
 }
 
 // ---------------------------------------------------------------------------

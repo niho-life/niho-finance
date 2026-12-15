@@ -5,7 +5,6 @@ import {
   formatYen,
   isCalendarDate,
   parseYenInput,
-  SUGGESTED_FEE_LIMIT,
   type CalendarDate,
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
@@ -54,29 +53,17 @@ interface PaymentDraft {
   paidOn: string;
   walletId: string;
   amount: string;
-  /** `null`: follow the default (on when the shortfall is up to the suggested fee). */
-  feeChecked: boolean | null;
+  feeChecked: boolean;
 }
 
 function startingDraft(model: PaymentSheetModel): PaymentDraft {
-  // The closest deposit is chosen when it plausibly is this payment (a fee's difference at most).
-  const [closest] = model.candidates;
-  if (closest && BigInt(closest.difference) <= SUGGESTED_FEE_LIMIT) {
-    return {
-      source: closest.id,
-      paidOn: closest.txnDate,
-      walletId: closest.walletId,
-      amount: formatYen(BigInt(closest.amount)),
-      feeChecked: null,
-    };
-  }
   const wallet = model.wallets.find((item) => item.isBank) ?? model.wallets[0];
   return {
     source: MANUAL,
     paidOn: model.today,
     walletId: wallet?.id ?? "",
     amount: formatYen(BigInt(model.balance)),
-    feeChecked: null,
+    feeChecked: false,
   };
 }
 
@@ -98,7 +85,7 @@ export function RecordPaymentButton({ model }: { model: PaymentSheetModel }) {
   const fromStatement = draft.source !== MANUAL;
   const amount = parseYenInput(draft.amount);
   const difference = amount !== null && amount > 0n && amount < balance ? balance - amount : 0n;
-  const feeOn = difference > 0n && (draft.feeChecked ?? difference <= SUGGESTED_FEE_LIMIT);
+  const feeOn = difference > 0n && draft.feeChecked;
   const fee = feeOn ? difference : 0n;
   const applied = amount !== null && amount > 0n ? amount + fee : null;
 
@@ -118,7 +105,7 @@ export function RecordPaymentButton({ model }: { model: PaymentSheetModel }) {
             paidOn: candidate.txnDate,
             walletId: candidate.walletId,
             amount: formatYen(BigInt(candidate.amount)),
-            feeChecked: null,
+            feeChecked: false,
           }
         : { ...draft, source: MANUAL },
     );

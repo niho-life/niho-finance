@@ -8,6 +8,8 @@ export type NavIconName =
   | "reports"
   | "calendar"
   | "invoices"
+  | "receivables"
+  | "payables"
   | "payroll"
   | "expenses"
   | "closing"
@@ -15,7 +17,7 @@ export type NavIconName =
   | "export";
 
 /** Line icons of the mock (docs/design/mock/v1.html), 24px grid. */
-const PATHS: Record<NavIconName | "camera" | "more", ReactNode> = {
+const PATHS: Record<NavIconName | "camera" | "more" | "link" | "upload" | "warning", ReactNode> = {
   home: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
   statements: <path d="M4 6h16M4 12h16M4 18h10" />,
   entries: (
@@ -43,6 +45,8 @@ const PATHS: Record<NavIconName | "camera" | "more", ReactNode> = {
       <path d="M8 9h8M8 13h5" />
     </>
   ),
+  receivables: <path d="M4 7h16v13H4zM8 10l4 4 4-4m-4-5v9" />,
+  payables: <path d="M4 7h16v13H4zM8 13l4-4 4 4m-4 4V9" />,
   payroll: (
     <>
       <path d="M3 6h18v12H3z" />
@@ -80,6 +84,11 @@ const PATHS: Record<NavIconName | "camera" | "more", ReactNode> = {
       <circle cx="12" cy="13" r="3.5" />
     </>
   ),
+  link: (
+    <path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1.5 1.5M14 11a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1.5-1.5" />
+  ),
+  upload: <path d="M12 16V4M7.5 8.5 12 4l4.5 4.5M5 17v3h14v-3" />,
+  warning: <path d="M12 4 3 20h18L12 4zm0 6v4m0 3h.01" />,
   more: <path d="M4 7h16M4 12h16M4 17h16" />,
 };
 

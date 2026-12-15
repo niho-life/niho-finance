@@ -7,6 +7,7 @@ import {
 import { WALLET_KIND_LABELS } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -242,6 +243,7 @@ export default async function ImportsPage() {
 
   return (
     <>
+      <SectionTabs section="books" current="statements" />
       <PageHeader
         title="明細の取込"
         actions={
@@ -263,9 +265,9 @@ export default async function ImportsPage() {
         ) : (
           <EmptyState
             title="取り込める口座がありません"
-            description="設定 › 口座 で銀行・カード・Stripe を登録します"
+            description="口座を登録すると、この画面で明細を取り込めます"
             action={
-              <ButtonLink href="/settings/wallets" size="sm">
+              <ButtonLink href="/settings/wallets?from=imports" size="sm">
                 口座を登録
               </ButtonLink>
             }

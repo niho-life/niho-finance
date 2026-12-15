@@ -26,7 +26,7 @@ import {
   type EntryStatus,
   type Money,
 } from "@niho-finance/ledger";
-import type { Company, Document, Prisma, WalletTransactionStatus } from "@prisma/client";
+import type { Company, Document, Prisma, WalletTransactionStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
@@ -828,6 +828,10 @@ export async function replaceDocument(
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     const importCount = await tx.importBatch.count({ where: { documentId: original.id } });
+    const emailAttachments = await tx.documentEmailAttachment.findMany({
+      where: { documentId: original.id },
+      select: { emailId: true },
+    });
     const voidReason = `差し替え: ${data.reason}`;
     const row = await tx.document.create({
       data: {
@@ -876,6 +880,22 @@ export async function replaceDocument(
       const target = await loadLinkTargetOf(tx, link);
       await audit(tx, options, { action: "document.link", entityId: row.id, after: target });
     }
+    if (emailAttachments.length > 0) {
+      await tx.documentEmailAttachment.updateMany({
+        where: { documentId: original.id },
+        data: { documentId: row.id },
+      });
+      for (const { emailId } of emailAttachments) {
+        await appendAuditLog(tx, {
+          actor: options.actor,
+          action: "document.email_attachment",
+          entity: "document",
+          entityId: emailId,
+          before: { documentId: original.id },
+          after: { documentId: row.id },
+        });
+      }
+    }
     // An import's file moves to the replacement too (the batch keeps pointing at a valid file).
     for (const batch of await tx.importBatch.findMany({
       where: { documentId: original.id },
@@ -918,7 +938,7 @@ async function loadLinkTargetOf(
 export async function linkDocument(
   db: Db,
   input: DocumentLinkInput,
-  options: WriteOptions,
+  options: WriteOptions & { transactionAmount?: Money },
 ): Promise<DocumentDetail> {
   const data = documentLinkSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -955,7 +975,12 @@ export async function linkDocument(
     if (row.status === "inbox") {
       row = await tx.document.update({ where: { id: row.id }, data: { status: "linked" } });
     }
-    const fill = fillPatch(row, target.fill);
+    const fill = fillPatch(
+      row,
+      options.transactionAmount === undefined
+        ? target.fill
+        : { ...target.fill, amount: options.transactionAmount },
+    );
     if (fill) {
       const filled = await tx.document.update({ where: { id: row.id }, data: fill });
       await audit(tx, options, {
@@ -1142,7 +1167,8 @@ export async function listDocumentLinks(
  * never the file of an import (its statement lines are its transactions). The inbox tab and both
  * counts use this one condition.
  */
-const INBOX_WHERE: Prisma.DocumentWhereInput = {
+export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
+  NOT: { emailReception: { attachments: { some: { document: { status: { not: "voided" } } } } } },
   importBatches: { none: {} },
   OR: [
     { status: "inbox" },
@@ -1152,6 +1178,15 @@ const INBOX_WHERE: Prisma.DocumentWhereInput = {
     },
   ],
 };
+
+/** Unsorted or unlinked evidence that is not already assigned to a waiting expense. */
+export const ACTION_EVIDENCE_WHERE: Prisma.DocumentWhereInput = {
+  AND: [DOCUMENT_INBOX_WHERE, { expenseWaits: { none: { status: "waiting" } } }],
+};
+
+export function countActionEvidence(db: Db): Promise<number> {
+  return db.document.count({ where: ACTION_EVIDENCE_WHERE });
+}
 
 function containsText(text: string) {
   return { contains: text, mode: "insensitive" as const };
@@ -1163,18 +1198,31 @@ function documentWhere(
   tab: DocumentTab,
 ): Prisma.DocumentWhereInput {
   const and: Prisma.DocumentWhereInput[] = [];
-  if (tab === "inbox") and.push(INBOX_WHERE);
+  if (tab === "inbox") and.push(DOCUMENT_INBOX_WHERE);
   if (tab === "voided") and.push({ status: "voided" });
-  if (filters.from !== null) and.push({ txnDate: { gte: toDbDate(filters.from) } });
-  if (filters.to !== null) and.push({ txnDate: { lte: toDbDate(filters.to) } });
-  if (filters.amountMin !== null) and.push({ amount: { gte: filters.amountMin } });
-  if (filters.amountMax !== null) and.push({ amount: { lte: filters.amountMax } });
-  if (filters.kind !== null) and.push({ kind: filters.kind });
+  const facts: Prisma.DocumentWhereInput[] = [];
+  if (filters.from !== null) facts.push({ txnDate: { gte: toDbDate(filters.from) } });
+  if (filters.to !== null) facts.push({ txnDate: { lte: toDbDate(filters.to) } });
+  if (filters.amountMin !== null) facts.push({ amount: { gte: filters.amountMin } });
+  if (filters.amountMax !== null) facts.push({ amount: { lte: filters.amountMax } });
   if (filters.partner !== null) {
-    and.push({
+    facts.push({
       OR: [
         { partner: { name: containsText(filters.partner) } },
         { partnerName: containsText(filters.partner) },
+      ],
+    });
+  }
+  if (filters.kind !== null) and.push({ kind: filters.kind });
+  if (facts.length) {
+    and.push({
+      OR: [
+        { AND: facts },
+        {
+          emailReception: {
+            attachments: { some: { document: { status: { not: "voided" }, AND: facts } } },
+          },
+        },
       ],
     });
   }
@@ -1260,7 +1308,7 @@ export async function searchDocuments(
 
 /** Counts of the tabs, whatever the search conditions (13 §3.2). */
 export async function countDocuments(db: Db): Promise<DocumentCounts> {
-  const inbox = await db.document.count({ where: INBOX_WHERE });
+  const inbox = await db.document.count({ where: DOCUMENT_INBOX_WHERE });
   const voided = await db.document.count({ where: { status: "voided" } });
   const all = await db.document.count();
   return { inbox, all, voided };
@@ -1268,7 +1316,7 @@ export async function countDocuments(db: Db): Promise<DocumentCounts> {
 
 /** Documents in the inbox (the home of S7): the same as `countDocuments().inbox`. */
 export async function countInboxDocuments(db: Db): Promise<number> {
-  return db.document.count({ where: INBOX_WHERE });
+  return db.document.count({ where: DOCUMENT_INBOX_WHERE });
 }
 
 function candidateOrder<T extends { daysApart: number; date: CalendarDate; id: string }>(
@@ -1352,7 +1400,7 @@ function toLineCandidate({
  */
 export async function findLinkCandidates(
   db: Db,
-  input: { documentId: string },
+  input: { documentId: string; suggestedDate?: CalendarDate; suggestedAmount?: Money },
 ): Promise<DocumentLinkCandidates> {
   const document = await db.document.findUnique({
     where: { id: input.documentId },
@@ -1362,12 +1410,12 @@ export async function findLinkCandidates(
   if (document.status === "voided") {
     return { basis: "amount", walletTransactions: [], journalEntries: [] };
   }
-  const txnDate = fromDbDateOrNull(document.txnDate);
+  const txnDate = fromDbDateOrNull(document.txnDate) ?? input.suggestedDate ?? null;
   const center = txnDate ?? todayInJapan(document.uploadedAt);
   const linkedLines = document.links.flatMap((link) =>
     link.walletTransactionId ? [link.walletTransactionId] : [],
   );
-  const amount = document.amount;
+  const amount = document.amount ?? input.suggestedAmount ?? null;
 
   if (amount === null) {
     const from = txnDate

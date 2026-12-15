@@ -1,83 +1,149 @@
 import {
-  getDocumentFile,
+  finishInvoiceMail,
   getInvoiceDetail,
   invoiceMailSchema,
-  markInvoiceSent,
+  reserveInvoiceMail,
   SettingsError,
   todayInJapan,
   type Db,
+  type InvoiceMailFailure,
   type InvoiceMailInput,
 } from "@niho-finance/db";
-import { invoicePdfFileNames, renderInvoicePdf } from "@/lib/pdf/invoice";
+import { invoicePdfFileNames } from "@/lib/pdf/invoice";
 import { sendMail, type MailTransport } from "@/lib/mail";
-import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
+import { invoicePdfBytes } from "./issued-pdf";
 
 export interface SentInvoiceMail {
   transport: MailTransport;
   to: string[];
-  /** `true` when the document was recorded as sent (only a mail that really went out). */
   recorded: boolean;
 }
 
-/** The PDF a mail attaches: the stored copy of the issued PDF, else one drawn now. */
-async function pdfBytes(
-  db: Db,
-  detail: NonNullable<Awaited<ReturnType<typeof getInvoiceDetail>>>,
-): Promise<Uint8Array> {
-  if (detail.pdfDocumentId) {
-    const file = await getDocumentFile(db, detail.pdfDocumentId);
-    if (file) {
-      try {
-        return await getDocumentStorage().read(file.storageKey);
-      } catch (error) {
-        if (!(error instanceof StoredFileNotFoundError)) throw error;
-      }
-    }
-  }
-  return renderInvoicePdf(detail);
+export type InvoiceMailOutcome =
+  | { status: "sent" | "already_sent" | "processing" | "uncertain" | "unavailable" }
+  | { status: "retryable"; message: string }
+  | { status: "logged" };
+
+export interface InvoiceMailReview {
+  key: string;
+  pdfDocumentId: string | null;
+  review: Parameters<typeof reserveInvoiceMail>[2]["review"];
 }
 
-/**
- * メールで送付 (18 §11): the document's PDF goes to the partner as an attachment through S8's mail
- * (`sendMail`, the subject without the internal prefix). Only a mail that went out by SMTP records
- * 送付済み (`markInvoiceSent` with the subject, so a paid document can be sent again); the `log`
- * transport of development logs it and records nothing. A failed send throws with what is wrong.
- */
+export async function deliverReviewedInvoiceMail(
+  db: Db,
+  id: string,
+  reviewed: InvoiceMailReview,
+  data: ReturnType<typeof invoiceMailSchema.parse>,
+  options: { actor: string },
+): Promise<InvoiceMailOutcome> {
+  const detail = await getInvoiceDetail(db, id, { today: todayInJapan() });
+  if (!detail || detail.pdfDocumentId !== reviewed.pdfDocumentId) return { status: "unavailable" };
+  const reserved = await reserveInvoiceMail(db, id, reviewed, options);
+  if (reserved !== "reserved") return { status: reserved };
+
+  async function recordFailure(failure: InvoiceMailFailure, outcome: InvoiceMailOutcome) {
+    try {
+      const recorded = await finishInvoiceMail(db, id, reviewed.key, failure, options);
+      if (recorded === "recorded") return outcome;
+      return { status: recorded } satisfies InvoiceMailOutcome;
+    } catch {
+      return { status: "uncertain" } satisfies InvoiceMailOutcome;
+    }
+  }
+
+  let attachment: { filename: string; content: Buffer; contentType: string };
+  try {
+    attachment = {
+      filename: invoicePdfFileNames(detail).utf8FileName,
+      content: Buffer.from(await invoicePdfBytes(db, detail)),
+      contentType: "application/pdf",
+    };
+  } catch {
+    return recordFailure(
+      { status: "failed", error: "before_smtp" },
+      {
+        status: "retryable",
+        message: "PDF を用意できませんでした。PDF を開けることを確認してください",
+      },
+    );
+  }
+
+  try {
+    const result = await sendMail({
+      to: data.to,
+      subject: data.subject,
+      text: data.text,
+      prefixSubject: false,
+      trackDelivery: true,
+      attachments: [attachment],
+    });
+    if (!result.ok) {
+      const error = result.deliveryFailure;
+      if (error === "before_smtp" || error === "smtp_rejected") {
+        return recordFailure(
+          { status: "failed", error },
+          {
+            status: "retryable",
+            message:
+              error === "before_smtp"
+                ? "SMTP の設定を確認してください"
+                : "メールサーバーが受け付けませんでした。宛先とメール設定を確認してください",
+          },
+        );
+      }
+      return recordFailure({ status: "uncertain", error: "smtp_unknown" }, { status: "uncertain" });
+    }
+    if (result.transport === "log") {
+      return recordFailure({ status: "failed", error: "test_transport" }, { status: "logged" });
+    }
+  } catch {
+    return recordFailure({ status: "uncertain", error: "smtp_unknown" }, { status: "uncertain" });
+  }
+  try {
+    const recorded = await finishInvoiceMail(
+      db,
+      id,
+      reviewed.key,
+      {
+        status: "succeeded",
+        sentTo: data.to.join(", "),
+        subject: data.subject,
+      },
+      options,
+    );
+    return { status: recorded === "recorded" ? "sent" : recorded };
+  } catch {
+    return recordFailure({ status: "uncertain", error: "record_failed" }, { status: "uncertain" });
+  }
+}
+
+/** From the detail, a resend needs a new explicit review of the last recorded sending. */
 export async function sendInvoiceMail(
   db: Db,
   id: string,
   input: InvoiceMailInput,
+  reviewed: InvoiceMailReview,
   options: { actor: string },
 ): Promise<SentInvoiceMail> {
   const data = invoiceMailSchema.parse(input);
-  const detail = await getInvoiceDetail(db, id, { today: todayInJapan() });
-  if (!detail) throw new SettingsError("書類が見つかりません。画面を読み込み直してください");
-  if (detail.status === "draft") {
-    throw new SettingsError("下書きはメールで送れません。発行してから送ります");
+  const result = await deliverReviewedInvoiceMail(db, id, reviewed, data, options);
+  switch (result.status) {
+    case "sent":
+      return { transport: "smtp", to: data.to, recorded: true };
+    case "logged":
+      return { transport: "log", to: data.to, recorded: false };
+    case "retryable":
+      throw new SettingsError(result.message);
+    case "already_sent":
+      throw new SettingsError("送付の記録が変わりました。画面を読み込み直してください");
+    case "processing":
+      throw new SettingsError(
+        "この書類を送付しています。画面を読み込み直して結果を確認してください",
+      );
+    case "uncertain":
+      throw new SettingsError("結果確認中です。画面を読み込み直して送付の状態を確認してください");
+    case "unavailable":
+      throw new SettingsError("書類の状態が変わりました。画面を読み込み直してください");
   }
-  if (detail.status === "void") throw new SettingsError("無効の書類はメールで送れません");
-
-  const bytes = await pdfBytes(db, detail);
-  const result = await sendMail({
-    to: data.to,
-    subject: data.subject,
-    text: data.text,
-    prefixSubject: false,
-    attachments: [
-      {
-        filename: invoicePdfFileNames(detail).utf8FileName,
-        content: Buffer.from(bytes),
-        contentType: "application/pdf",
-      },
-    ],
-  });
-  if (!result.ok) {
-    throw new SettingsError(
-      `メールを送れませんでした（${result.error}）。設定を確かめてから、もう一度送ってください`,
-    );
-  }
-  if (result.transport !== "smtp")
-    return { transport: result.transport, to: data.to, recorded: false };
-  await markInvoiceSent(db, id, { sentTo: data.to.join(", "), mailSubject: data.subject }, options);
-  return { transport: result.transport, to: data.to, recorded: true };
 }

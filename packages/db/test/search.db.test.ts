@@ -5,7 +5,7 @@ import {
   type JournalLineInput,
   type WalletTransactionStatus,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Partner, PrismaClient, Wallet } from "@prisma/client";
+import type { FiscalYear, Partner, PrismaClient, Wallet } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   newId,

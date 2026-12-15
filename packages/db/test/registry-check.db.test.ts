@@ -5,7 +5,7 @@ import {
   type NtaRegistration,
 } from "@niho-finance/importers";
 import { isValidInvoiceRegistrationNumber, type CalendarDate } from "@niho-finance/ledger";
-import type { InvoiceRegistrationStatus, Partner, PrismaClient } from "@prisma/client";
+import type { InvoiceRegistrationStatus, Partner, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   checkPartnerRegistrations,

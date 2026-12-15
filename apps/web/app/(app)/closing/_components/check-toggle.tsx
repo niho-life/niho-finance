@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { displayActor } from "@/lib/format";
 import { setYearEndCheckAction } from "../actions";
 
 /**
@@ -53,7 +54,7 @@ export function CheckToggle({
     <>
       {record ? (
         <span className="text-[13px] break-words text-muted">
-          {record.actor} が <span className="num">{record.at}</span> に{doneText}
+          {displayActor(record.actor)} が <span className="num">{record.at}</span> に{doneText}
         </span>
       ) : null}
       {readOnly ? null : record ? (

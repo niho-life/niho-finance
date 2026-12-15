@@ -30,6 +30,7 @@ describe("recipient contact names", () => {
       name: "架空商会",
       address: null,
       contactName: null,
+      honorific: "company",
     });
   });
 });

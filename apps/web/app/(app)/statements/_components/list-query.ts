@@ -4,6 +4,7 @@ import type { StatementsFilter } from "@niho-finance/db";
 export function statementsQuery(filters: Partial<StatementsFilter>): string {
   const params = new URLSearchParams();
   if (filters.wallet) params.set("wallet", filters.wallet);
+  if (filters.item) params.set("item", filters.item);
   if (filters.status && filters.status !== "pending") params.set("status", filters.status);
   if (filters.q) params.set("q", filters.q);
   // `by` only narrows the settled tabs.
@@ -16,5 +17,7 @@ export function statementsQuery(filters: Partial<StatementsFilter>): string {
 
 export function statementsHref(filters: Partial<StatementsFilter>): string {
   const query = statementsQuery(filters);
-  return query ? `/statements?${query}` : "/statements";
+  const path =
+    !filters.status || filters.status === "pending" ? "/actions/statements" : "/statements";
+  return query ? `${path}?${query}` : path;
 }

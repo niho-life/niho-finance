@@ -12,7 +12,7 @@ import {
   type AuditEntity,
   type CalendarDate,
 } from "@niho-finance/ledger";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "./prisma";
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { ruleDisplayName } from "./rule-json";
@@ -97,6 +97,14 @@ export async function describeAuditTargets(
       select: { id: true, no: true },
     });
     for (const entry of entries) label("journal_entry", entry.id, `No. ${entry.no}`);
+  }
+  if (ids.has("manual_open_trade")) {
+    const trades = await db.manualOpenTrade.findMany({
+      where: { id: of("manual_open_trade") },
+      select: { id: true, journalEntry: { select: { no: true } } },
+    });
+    for (const trade of trades)
+      label("manual_open_trade", trade.id, `No. ${trade.journalEntry.no}`);
   }
   if (ids.has("fiscal_year")) {
     const years = await db.fiscalYear.findMany({

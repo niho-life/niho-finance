@@ -12,6 +12,12 @@ import { formatDate } from "@/lib/format";
 import type { InvoicePdfData } from "@/lib/pdf/invoice";
 import { recipientAddressee } from "@/lib/recipient-addressee";
 
+const PAYMENT_METHOD_LABELS = {
+  bank_transfer: "銀行振込",
+  direct_debit: "口座振替",
+  card: "カード",
+} as const;
+
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
@@ -106,12 +112,18 @@ export function InvoiceDocument({
     ? "md:grid-cols-[76px_minmax(0,1fr)_64px_52px_96px_76px_104px]"
     : "md:grid-cols-[minmax(0,1fr)_64px_52px_96px_76px_104px]";
   const { issuer, recipient } = detail;
-  const addressee = recipientAddressee(recipient.name, recipient.contactName, "御中");
+  const addressee = recipientAddressee(
+    recipient.name,
+    recipient.contactName,
+    "御中",
+    recipient.honorific,
+  );
   const desktopCell = compact ? "hidden" : "hidden md:block";
   const mobileCell = compact ? "" : "md:hidden";
 
   return (
     <article
+      id="invoice-document"
       aria-label={`${typeLabel}の内容`}
       className={`min-w-0 rounded-card border border-border bg-surface px-4 py-6 text-[14px] ${compact ? "" : "md:px-10 md:py-9"}`}
     >
@@ -153,6 +165,7 @@ export function InvoiceDocument({
             {issuer.address ? <p className="break-words">{issuer.address}</p> : null}
             {issuer.buildingName ? <p className="break-words">{issuer.buildingName}</p> : null}
             {issuer.representative ? <p>{issuer.representative}</p> : null}
+            {issuer.contactName ? <p>担当 {issuer.contactName}</p> : null}
             {issuer.qualified && issuer.invoiceRegistrationNumber ? (
               <p className="num">登録番号 {issuer.invoiceRegistrationNumber}</p>
             ) : null}
@@ -202,38 +215,54 @@ export function InvoiceDocument({
                 {line.date ? formatDate(line.date) : ""}
               </span>
             ) : null}
-            <span
-              role="cell"
-              className={`col-span-2 min-w-0 break-words ${compact ? "" : "md:col-span-1"}`}
-            >
-              {line.name}
-              {line.reduced ? <span aria-label="軽減税率対象"> ※</span> : null}
-              {line.date ? (
-                <span className={`num ml-2 text-[12px] text-muted ${mobileCell}`}>
-                  {formatDate(line.date)}
+            {line.kind === "text" ? (
+              <span
+                role="cell"
+                className={`col-span-2 min-w-0 break-words ${compact ? "" : "md:col-span-6"}`}
+              >
+                {line.name}
+                {line.date ? (
+                  <span className={`num ml-2 text-[12px] text-muted ${mobileCell}`}>
+                    {formatDate(line.date)}
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <>
+                <span
+                  role="cell"
+                  className={`col-span-2 min-w-0 break-words ${compact ? "" : "md:col-span-1"}`}
+                >
+                  {line.name}
+                  {line.reduced ? <span aria-label="軽減税率対象"> ※</span> : null}
+                  {line.date ? (
+                    <span className={`num ml-2 text-[12px] text-muted ${mobileCell}`}>
+                      {formatDate(line.date)}
+                    </span>
+                  ) : null}
                 </span>
-              ) : null}
-            </span>
-            <span role="cell" className={`num text-right ${desktopCell}`}>
-              {line.quantity}
-            </span>
-            <span role="cell" className={desktopCell}>
-              {line.unit ?? ""}
-            </span>
-            <span role="cell" className={`num text-right ${desktopCell}`}>
-              {formatYen(line.unitPrice)}
-            </span>
-            <span role="cell" className={`text-[13px] ${desktopCell}`}>
-              {rateLabels.get(line.taxCategoryCode) ?? "—"}
-            </span>
-            <span role="cell" className={`num text-[13px] text-muted ${mobileCell}`}>
-              {line.quantity}
-              {line.unit ?? ""} × {formatYen(line.unitPrice)} 円 ·{" "}
-              {rateLabels.get(line.taxCategoryCode) ?? "—"}
-            </span>
-            <span role="cell" className="num text-right">
-              {formatYen(line.amount)}
-            </span>
+                <span role="cell" className={`num text-right ${desktopCell}`}>
+                  {line.quantity}
+                </span>
+                <span role="cell" className={desktopCell}>
+                  {line.unit ?? ""}
+                </span>
+                <span role="cell" className={`num text-right ${desktopCell}`}>
+                  {formatYen(line.unitPrice)}
+                </span>
+                <span role="cell" className={`text-[13px] ${desktopCell}`}>
+                  {rateLabels.get(line.taxCategoryCode) ?? "—"}
+                </span>
+                <span role="cell" className={`num text-[13px] text-muted ${mobileCell}`}>
+                  {line.quantity}
+                  {line.unit ?? ""} × {formatYen(line.unitPrice)} 円 ·{" "}
+                  {rateLabels.get(line.taxCategoryCode) ?? "—"}
+                </span>
+                <span role="cell" className="num text-right">
+                  {formatYen(line.amount)}
+                </span>
+              </>
+            )}
           </div>
         ))}
       </div>
@@ -258,6 +287,11 @@ export function InvoiceDocument({
         <div className="mt-6">
           <BankAccount account={issuer.bankAccount} />
         </div>
+      ) : null}
+      {detail.paymentMethod ? (
+        <p className="mt-4 text-[13px]">
+          お支払方法: {PAYMENT_METHOD_LABELS[detail.paymentMethod]}
+        </p>
       ) : null}
       {detail.note ? (
         <section aria-label="備考" className="mt-6 text-[13px]">

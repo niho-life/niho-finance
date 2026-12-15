@@ -1,5 +1,6 @@
-import { PrismaClient } from "@prisma/client";
-import { requireDatabaseUrl } from "./env";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { assertNihoFinanceDatabase, requireDatabaseUrl } from "./env";
+import { PrismaClient } from "./prisma";
 
 export interface CreatePrismaClientOptions {
   /** Defaults to `DATABASE_URL` (checked to be a niho-finance database). */
@@ -7,7 +8,19 @@ export interface CreatePrismaClientOptions {
 }
 
 export function createPrismaClient(options: CreatePrismaClientOptions = {}): PrismaClient {
-  return new PrismaClient({ datasourceUrl: options.databaseUrl ?? requireDatabaseUrl() });
+  const connectionString = options.databaseUrl ?? requireDatabaseUrl();
+  assertNihoFinanceDatabase(connectionString);
+  const schema = new URL(connectionString).searchParams.get("schema") || undefined;
+  const adapter = new PrismaPg(
+    {
+      connectionString,
+      max: 3,
+      connectionTimeoutMillis: 10_000,
+      idleTimeoutMillis: 300_000,
+    },
+    { schema },
+  );
+  return new PrismaClient({ adapter });
 }
 
 const globalForPrisma = globalThis as typeof globalThis & { __nihoFinancePrisma?: PrismaClient };
