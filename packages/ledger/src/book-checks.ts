@@ -239,15 +239,22 @@ export function findBookChecks(
       ).filter((row) => row.kind === "officerBalance"),
     );
   }
-  if (previous && previous.status !== "closed" && today > corporateTaxDueDate(previous.endDate)) {
+  const overdueYear = [year, previous].find(
+    (candidate) =>
+      candidate &&
+      candidate.endDate <= to &&
+      candidate.status !== "closed" &&
+      today > corporateTaxDueDate(candidate.endDate),
+  );
+  if (overdueYear) {
     findings.push({
       kind: "previousYearOpen",
-      key: previous.id,
+      key: overdueYear.id,
       entryId: null,
-      date: corporateTaxDueDate(previous.endDate),
-      title: `第 ${previous.no} 期の決算`,
+      date: corporateTaxDueDate(overdueYear.endDate),
+      title: `第 ${overdueYear.no} 期の決算`,
       amount: 0n,
-      destination: { type: "closing", year: previous.no },
+      destination: { type: "closing", year: overdueYear.no },
     });
   }
   const registrationChecks = new Map<string, BookCheckFinding>();

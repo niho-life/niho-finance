@@ -84,16 +84,18 @@ export function ReceiptPdf({ data }: { data: ReceiptPdfData }) {
           <View style={{ width: "56%" }}>
             <PdfAddressee recipient={recipient} organizationHonorific="様" />
             <View style={{ marginTop: 8, gap: 2 }}>
-              {invoice.title ? (
+              {invoice?.title ? (
                 <Text>
                   <Text style={pdfStyles.muted}>件名 </Text>
                   {invoice.title}
                 </Text>
               ) : null}
-              <Text>
-                <Text style={pdfStyles.muted}>請求書番号 </Text>
-                {invoice.number}
-              </Text>
+              {invoice ? (
+                <Text>
+                  <Text style={pdfStyles.muted}>請求書番号 </Text>
+                  {invoice.number}
+                </Text>
+              ) : null}
               <Text>
                 <Text style={pdfStyles.muted}>入金日 </Text>
                 {japaneseDate(receipt.receivedOn)}

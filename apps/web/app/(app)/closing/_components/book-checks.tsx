@@ -26,9 +26,10 @@ function Finding({
       report: "ledger",
       account: destination.accountId,
       period: "custom",
-      from,
+      from: item.fiscalYear && from < item.fiscalYear.startDate ? item.fiscalYear.startDate : from,
       to: item.date,
     });
+    if (item.fiscalYear) query.set("fy", String(item.fiscalYear.no));
     if (destination.subAccountId) query.set("sub", destination.subAccountId);
     href = `/books?${query}`;
     label = "元帳を開く";

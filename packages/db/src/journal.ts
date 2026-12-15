@@ -18,6 +18,7 @@ import type { FiscalYear, Prisma, PrismaClient } from "./prisma";
 import { appendAuditLog } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, toDbDate } from "./dates";
+import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { toFiscalYearContext } from "./queries";
 import { listFiscalYears } from "./settings";
@@ -143,6 +144,26 @@ export async function voidJournalEntryInTransaction(
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "journal_entry" WHERE "id" = ${entryId} FOR UPDATE`;
   if (locked.length === 0) throw new JournalEntryNotFoundError(entryId);
+
+  const receipt = await tx.receipt.findFirst({
+    where: {
+      voidedAt: null,
+      OR: [
+        { journalEntryId: entryId },
+        {
+          journalEntry: {
+            manualOpenTrade: {
+              settlements: { some: { journalEntryId: entryId, reversalEntryId: null } },
+            },
+          },
+        },
+      ],
+    },
+    select: { number: true },
+  });
+  if (receipt) {
+    throw new SettingsError(`先に領収書 ${receipt.number} を無効にしてください`);
+  }
 
   const original = await loadStoredEntry(tx, entryId);
   const reason = options.reason.trim();
