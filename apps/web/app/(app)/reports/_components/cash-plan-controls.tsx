@@ -180,6 +180,7 @@ function PlanSheet({
                 <option value="0">同じ月</option>
                 <option value="1">翌月</option>
                 <option value="2">翌々月</option>
+                {current?.timing === 3 && <option value="3">3か月後（取引先の支払条件）</option>}
               </Select>
             </Field>
             <Choice

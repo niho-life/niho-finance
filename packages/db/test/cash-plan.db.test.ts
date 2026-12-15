@@ -22,6 +22,16 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
       await expect(
         db.$transaction(async (tx) => {
           const booked = await tx.journalEntry.count();
+          const partner = await tx.partner.create({
+            data: {
+              id: "fictional-cash-plan-customer",
+              name: "架空の取引先",
+              kind: "customer",
+              paymentClosingDay: 31,
+              paymentDueMonths: 3,
+              paymentDueDay: 31,
+            },
+          });
           await saveCashPlanLine(
             tx,
             null,
@@ -34,9 +44,9 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
               endMonth: null,
               growthYen: "0",
               growthBps: 0,
-              timing: 0,
+              timing: null,
               accountId: null,
-              partnerId: null,
+              partnerId: partner.id,
               segmentId: null,
               counterparty: null,
               insured: false,
@@ -44,6 +54,7 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             options,
           );
           const first = await loadCashPlan(tx);
+          expect(first.lines[0]).toMatchObject({ timing: 3, partnerId: partner.id });
           const copied = [[...CASH_PLAN_TRANSFER_COLUMNS], ...cashPlanTransferRows(first)]
             .map((line) => line.join("\t"))
             .join("\n");
