@@ -277,7 +277,7 @@ function TaxAssessmentDetails({
   const key = useId();
   const toast = useToast();
   const stored =
-    year.invoiceRegistrationApplies == null
+    year.invoiceRegistrationApplies === null || year.invoiceRegistrationApplies === undefined
       ? "company"
       : year.invoiceRegistrationApplies
         ? "registered"
