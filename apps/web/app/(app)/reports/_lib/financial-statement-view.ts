@@ -9,6 +9,7 @@ import {
   type ReportPeriod,
   type ReportSource,
 } from "@niho-finance/reports";
+import { alignComparisonLines } from "./comparison-lines";
 import { segmentName } from "./format";
 import type { ReportParams } from "./query";
 import { REPORT_TAB_LABELS, type StatementTab } from "./tabs";
@@ -71,8 +72,10 @@ export function buildFinancialStatementView(
   const key = income ? "incomeStatement" : "balanceSheet";
   const byKey = (lines: readonly TrialBalanceLine[]) =>
     new Map(lines.map((line) => [line.key, line]));
-  const currentRows = byKey(current[key]);
-  const previousRows = byKey(previous?.[key] ?? []);
+  const currentLines = previous ? alignComparisonLines(current[key], previous[key]) : current[key];
+  const previousLines = previous ? alignComparisonLines(previous[key], current[key]) : [];
+  const currentRows = byKey(currentLines);
+  const previousRows = byKey(previousLines);
   const denominator = income
     ? (currentRows.get("group:sales")?.period ?? 0n)
     : current.report.balanceSheet.totals.assets.balance;
@@ -87,7 +90,7 @@ export function buildFinancialStatementView(
     );
   }
   const amount = (row: TrialBalanceLine | undefined) => (income ? row?.period : row?.balance) ?? 0n;
-  const rows = mergeStatementRows(current[key], previous?.[key] ?? []).map((line) => {
+  const rows = mergeStatementRows(currentLines, previousLines).map((line) => {
     if (line.kind === "section") return { line, values: [] };
     const value = amount(currentRows.get(line.key));
     const values: StatementCell[] = [value / divisor, percentageText(value, denominator)];

@@ -20,6 +20,7 @@ import { FilterChips } from "../_components/filter-chips";
 import { Note, SectionHeading } from "../_components/notices";
 import { ReportsFrame } from "../_components/reports-frame";
 import { WideHead, WideRow, WideTable } from "../_components/wide-table";
+import { ADJUSTMENT_LABELS } from "../_lib/financial-statement-view";
 import { segmentName } from "../_lib/format";
 import { entryHref } from "../_lib/links";
 import {
@@ -213,6 +214,18 @@ export default async function LedgerPage({ searchParams }: PageProps<"/reports/l
   const filters = { partner: params.partner, tag: params.tag, adjustments: params.adjustments };
   const kept = { account: params.account, sub: params.sub, ...filters };
   const chips = [
+    ...(params.adjustments && params.adjustments !== "include"
+      ? [
+          {
+            filter: {
+              name: "決算整理",
+              label: ADJUSTMENT_LABELS[params.adjustments],
+              value: params.adjustments,
+            },
+            removeHref: reportHref("ledger", period, { ...kept, adjustments: null }),
+          },
+        ]
+      : []),
     ...(report?.partnerFilter
       ? [
           {
