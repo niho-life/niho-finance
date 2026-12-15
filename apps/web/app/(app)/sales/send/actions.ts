@@ -2,11 +2,13 @@
 
 import {
   getPrismaClient,
+  createConsolidatedInvoice,
   invoiceMailSchema,
   markInvoiceSent,
   markReceiptDelivered,
   resolveReceiptMail,
 } from "@niho-finance/db";
+import { formatYen } from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt } from "@/lib/action-result";
@@ -91,5 +93,25 @@ export async function resolveReceiptMailAction(value: unknown): Promise<ActionRe
     revalidatePath("/sales");
     revalidatePath(`/sales/receipts/${id}`);
     return null;
+  });
+}
+
+export async function consolidateSalesAction(
+  value: unknown,
+): Promise<ActionResult<{ id: string; difference: string | null }>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    const ids = reviewedSaleIds(value);
+    const { draft, difference } = await createConsolidatedInvoice(getPrismaClient(), ids, {
+      actor: await actor(),
+    });
+    revalidatePath("/sales");
+    revalidatePath("/invoices/[id]", "page");
+    return {
+      id: draft.id,
+      difference:
+        difference === 0n ? null : `${difference > 0n ? "+" : ""}${formatYen(difference)} 円`,
+    };
   });
 }

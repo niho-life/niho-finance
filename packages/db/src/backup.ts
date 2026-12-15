@@ -103,6 +103,7 @@ export const BACKUP_TABLES = [
   { table: "niho_app_record", model: "NihoAppRecord" },
   { table: "recurring_invoice", model: "RecurringInvoice" },
   { table: "invoice", model: "Invoice" },
+  { table: "invoice_source", model: "InvoiceSource" },
   { table: "manual_open_trade", model: "ManualOpenTrade" },
   { table: "manual_open_trade_settlement", model: "ManualOpenTradeSettlement" },
   // A receipt points at its invoice and at the stored PDF (document), so it comes after both.

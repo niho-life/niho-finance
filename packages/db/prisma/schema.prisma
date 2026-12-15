@@ -1560,10 +1560,28 @@ model Invoice {
   receipts         Receipt[]
   orderPayments    ManualOpenTrade[] @relation("PurchaseOrderPayments")
 
+  consolidationSources InvoiceSource[] @relation("ConsolidatedInvoice")
+  consolidatedInto     InvoiceSource[] @relation("ConsolidatedSource")
+
   @@unique([docType, number])
   @@index([partnerId])
   @@index([status, dueDate])
   @@map("invoice")
+}
+
+/// Ordered references from one consolidated invoice to the quotes or deliveries it bills.
+model InvoiceSource {
+  invoiceId String @map("invoice_id")
+  sourceId  String @map("source_id")
+  position  Int
+
+  invoice Invoice @relation("ConsolidatedInvoice", fields: [invoiceId], references: [id], onDelete: Restrict)
+  source  Invoice @relation("ConsolidatedSource", fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@id([invoiceId, sourceId])
+  @@unique([invoiceId, position])
+  @@index([sourceId])
+  @@map("invoice_source")
 }
 
 /// 定期請求 (18 §14): the template of an invoice and the rule of its due dates. Drafts are made from

@@ -57,6 +57,8 @@ export type SalesRow = SalesRowFields &
     | {
         type: InvoiceDocType;
         converted: boolean;
+        invoiced: boolean;
+        pricesIncludeTax: boolean;
         mailAttemptStatus: InvoiceMailAttemptStatus | null;
       }
     | {
@@ -80,6 +82,12 @@ const saleSelect = {
   issueDate: true,
   dueDate: true,
   total: true,
+  pricesIncludeTax: true,
+  consolidatedInto: {
+    where: { invoice: { status: { not: "void" } } },
+    take: 1,
+    select: { invoiceId: true },
+  },
   payments: true,
   sentAt: true,
   mailAttemptStatus: true,
@@ -92,6 +100,12 @@ const saleSelect = {
 
 type SaleInvoice = Prisma.InvoiceGetPayload<{ select: typeof saleSelect }>;
 
+function hasInvoice(row: SaleInvoice): boolean {
+  return (
+    row.consolidatedInto.length > 0 || row.convertedTo.some(({ docType }) => docType === "invoice")
+  );
+}
+
 function invoiceQueue(
   row: SaleInvoice,
   balance: bigint | null,
@@ -100,9 +114,8 @@ function invoiceQueue(
 ): SalesRow["queue"] {
   if (row.status === "draft") return "draft";
   if (row.status === "void") return null;
-  if (row.docType === "quote" && row.convertedTo.length) return "ordered";
-  if (row.docType === "delivery" && row.convertedTo.some(({ docType }) => docType === "invoice"))
-    return "billed";
+  if (row.docType === "quote" && (row.convertedTo.length || hasInvoice(row))) return "ordered";
+  if (row.docType === "delivery" && hasInvoice(row)) return "billed";
   if (row.status === "issued" && !row.sentAt) return "unsent";
   if (row.docType === "quote") return "awaiting-reply";
   if (row.docType === "delivery") return "awaiting-invoice";
@@ -197,7 +210,9 @@ export async function listSales(db: Db, filters: SalesFilters) {
         queue === "overdue" || queue === "receivable" ? (balance ?? invoice.total) : invoice.total,
       status: invoice.status,
       sentAt: invoice.sentAt,
-      converted: invoice.convertedTo.length > 0,
+      converted: invoice.convertedTo.length > 0 || hasInvoice(invoice),
+      invoiced: hasInvoice(invoice),
+      pricesIncludeTax: invoice.pricesIncludeTax,
       mailAttemptStatus: invoice.mailAttemptStatus,
       queue,
     });

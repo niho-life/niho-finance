@@ -66,6 +66,25 @@ export function SalesRows({
         : "minmax(0,1.4fr) minmax(0,1fr) 100px 108px minmax(0,1fr)",
     mobileColumns: "minmax(0,1fr) auto",
   };
+  const combine =
+    query.type === "quote" || query.type === "delivery"
+      ? Object.fromEntries(
+          rows.flatMap((row) =>
+            "invoiced" in row
+              ? [
+                  [
+                    row.id,
+                    {
+                      partnerId: row.partnerId,
+                      pricesIncludeTax: row.pricesIncludeTax,
+                      eligible: (row.status === "issued" || row.status === "sent") && !row.invoiced,
+                    },
+                  ],
+                ]
+              : [],
+          ),
+        )
+      : undefined;
   const table = (
     <Table label="書類の一覧">
       <TableHead {...columns}>
@@ -182,7 +201,13 @@ export function SalesRows({
     </Table>
   );
   return (
-    <SendSelection key={list} list={list} unsent={query.queue === "unsent"} receipt={receipts}>
+    <SendSelection
+      key={list}
+      list={list}
+      unsent={query.queue === "unsent"}
+      receipt={receipts}
+      combine={combine}
+    >
       {table}
     </SendSelection>
   );

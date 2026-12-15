@@ -6,17 +6,20 @@ import { Button, ButtonLink, buttonClass } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { SALE_SEND_LIMIT } from "@/lib/sales-query";
-import { markSalesSentAction } from "./actions";
+import { editInvoiceHref } from "../../invoices/_components/list-query";
+import { consolidateSalesAction, markSalesSentAction } from "./actions";
 
 export function SendSelection({
   list,
   unsent,
   receipt,
   children,
+  combine,
 }: {
   list: string;
   unsent: boolean;
   receipt: boolean;
+  combine?: Record<string, { partnerId?: string; pricesIncludeTax: boolean; eligible: boolean }>;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -26,7 +29,22 @@ export function SendSelection({
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [combineError, setCombineError] = useState<string | null>(null);
   const count = selected.length;
+  const inputs = combine ? selected.map((id) => combine[id]) : [];
+  const combineReason = !combine
+    ? null
+    : count < 2
+      ? "書類を 2 通以上選んでください"
+      : count > SALE_SEND_LIMIT
+        ? "書類は 50 通まで選べます"
+        : inputs.some((row) => !row?.eligible)
+          ? "請求書のない発行済み書類を選んでください"
+          : new Set(inputs.map((row) => row?.partnerId)).size !== 1
+            ? "同じ取引先の書類を選んでください"
+            : new Set(inputs.map((row) => row?.pricesIncludeTax)).size !== 1
+              ? "税込・税抜の扱いをそろえてください"
+              : null;
   const selection = new URLSearchParams(selected.map((id) => ["id", id]));
   if (receipt) selection.set("type", "receipt");
   const download = `/sales/pdf?${selection}`;
@@ -38,6 +56,7 @@ export function SendSelection({
         ref={formRef}
         onSubmit={(event) => event.preventDefault()}
         onChange={(event) => {
+          setCombineError(null);
           setSelected(new FormData(event.currentTarget).getAll("id").map(String));
         }}
       >
@@ -67,6 +86,36 @@ export function SendSelection({
                 >
                   送付済みにする
                 </Button>
+              </>
+            ) : null}
+            {combine ? (
+              <>
+                <Button
+                  variant={unsent ? "secondary" : "primary"}
+                  size="sm"
+                  disabled={Boolean(combineReason) || pending}
+                  onClick={() =>
+                    start(async () => {
+                      setCombineError(null);
+                      const result = await consolidateSalesAction(selected);
+                      if (!result.ok) return setCombineError(result.error);
+                      const { id, difference } = result.data;
+                      toast(
+                        difference
+                          ? `請求書の下書きを作りました · 消費税の端数差 ${difference}`
+                          : "請求書の下書きを作りました",
+                      );
+                      router.push(editInvoiceHref(id, list, true));
+                    })
+                  }
+                >
+                  請求書にまとめる
+                </Button>
+                {combineReason || combineError ? (
+                  <span role="status" className="text-xs text-muted">
+                    {combineReason ?? combineError}
+                  </span>
+                ) : null}
               </>
             ) : null}
             {count <= SALE_SEND_LIMIT ? (

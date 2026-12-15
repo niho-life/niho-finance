@@ -1130,6 +1130,7 @@ export interface InvoiceDetail {
   payments: InvoicePaymentRow[];
   /** 変換元 */
   source: InvoiceRef | null;
+  consolidationSources: InvoiceRef[];
   /** 変換先 (discarded drafts left out). */
   convertedTo: InvoiceRef[];
   /** 改訂元 and the immediate 修正版, including its draft if saved. */
@@ -1215,6 +1216,11 @@ const detailInclude = {
     where: RELATED_IN_FORCE,
     orderBy: { createdAt: "asc" },
     select: refSelect,
+  },
+  consolidationSources: { orderBy: { position: "asc" }, select: { source: { select: refSelect } } },
+  consolidatedInto: {
+    where: { invoice: { status: { not: "void" } } },
+    select: { invoice: { select: refSelect } },
   },
   journalEntry: {
     select: { id: true, no: true, status: true, reversal: { select: { id: true, no: true } } },
@@ -1483,6 +1489,19 @@ export async function getInvoiceDetail(
     null,
   );
 
+  const actions = invoiceActions({
+    docType: row.docType,
+    status: row.status,
+    sentAt: row.sentAt,
+    balance,
+    activePayments: inForce.length,
+    issueProblem,
+    voidedReceivableNo: row.journalEntry?.status === "voided" ? row.journalEntry.no : null,
+    receiptNumber: row.receipts[0]?.number ?? null,
+  });
+  if (row.consolidatedInto.length) {
+    actions.convertTo = actions.convertTo.filter((type) => type !== "invoice");
+  }
   return {
     id: row.id,
     docType: row.docType,
@@ -1514,7 +1533,11 @@ export async function getInvoiceDetail(
     paidOn: row.status === "paid" ? lastPaid : null,
     payments,
     source: revisionSource ? null : row.sourceInvoice,
-    convertedTo: row.convertedTo.filter((related) => related.docType !== "quote"),
+    consolidationSources: row.consolidationSources.map(({ source }) => source),
+    convertedTo: [
+      ...row.convertedTo.filter((related) => related.docType !== "quote"),
+      ...row.consolidatedInto.map(({ invoice }) => invoice),
+    ],
     revisionSource,
     revision: row.convertedTo.find((related) => related.docType === "quote") ?? null,
     journalEntry: row.journalEntry
@@ -1541,16 +1564,7 @@ export async function getInvoiceDetail(
     receipt: receiptRefOf(row.receipts),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    actions: invoiceActions({
-      docType: row.docType,
-      status: row.status,
-      sentAt: row.sentAt,
-      balance,
-      activePayments: inForce.length,
-      issueProblem,
-      voidedReceivableNo: row.journalEntry?.status === "voided" ? row.journalEntry.no : null,
-      receiptNumber: row.receipts[0]?.number ?? null,
-    }),
+    actions,
   };
 }
 
@@ -2239,18 +2253,73 @@ export async function resolveSegment(
   return contract?.id ?? null;
 }
 
+/** Lock every selected document and the quote behind each selected delivery in one order. */
+export async function lockInvoiceSources(tx: Tx, ids: readonly string[]): Promise<Invoice[]> {
+  const sources = await tx.invoice.findMany({
+    where: { id: { in: [...ids] } },
+    select: { id: true, docType: true, sourceInvoiceId: true },
+  });
+  if (sources.length !== ids.length) throw new SettingsError("変換元の書類が見つかりません");
+  const order = new Set(ids);
+  for (const { docType, sourceInvoiceId } of sources) {
+    if (docType === "delivery" && sourceInvoiceId) order.add(sourceInvoiceId);
+  }
+  const locked = new Map<string, Invoice>();
+  for (const key of [...order].sort()) locked.set(key, await lockInvoice(tx, key));
+  return ids.map((id) => {
+    const source = locked.get(id);
+    if (!source) throw new SettingsError("変換元の書類が見つかりません");
+    return source;
+  });
+}
+
+/** A quote and its deliveries must not both be billed for the same work. */
+export async function assertInvoiceSourcesUnbilled(
+  tx: Tx,
+  sources: readonly Invoice[],
+  onlyConsolidations = false,
+): Promise<void> {
+  const quoteIds = sources.filter(({ docType }) => docType === "quote").map(({ id }) => id);
+  if (
+    sources.some(
+      ({ docType, sourceInvoiceId }) =>
+        docType === "delivery" && sourceInvoiceId !== null && quoteIds.includes(sourceInvoiceId),
+    )
+  ) {
+    throw new SettingsError("同じ見積書と納品書を同時に選べません");
+  }
+  const deliveries = quoteIds.length
+    ? await tx.invoice.findMany({
+        where: { docType: "delivery", status: { not: "void" }, sourceInvoiceId: { in: quoteIds } },
+        select: { id: true },
+      })
+    : [];
+  const ids = [
+    ...sources.map(({ id }) => id),
+    ...sources.flatMap(({ docType, sourceInvoiceId }) =>
+      docType === "delivery" && sourceInvoiceId ? [sourceInvoiceId] : [],
+    ),
+    ...deliveries.map(({ id }) => id),
+  ];
+  const billed = await tx.invoice.findFirst({
+    where: {
+      docType: "invoice",
+      status: { not: "void" },
+      OR: [
+        ...(onlyConsolidations ? [] : [{ sourceInvoiceId: { in: ids } }]),
+        { consolidationSources: { some: { sourceId: { in: ids } } } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (billed) throw new SettingsError("選んだ書類に請求書があるものが含まれています");
+}
+
 /** 変換 (18 §8): 見積書 → 納品書 / 請求書, 納品書 → 請求書, from an issued source only. */
 async function assertConvertible(tx: Tx, sourceId: string, docType: InvoiceDocType): Promise<void> {
   const field = "sourceInvoiceId";
-  const source = await tx.invoice.findUnique({
-    where: { id: sourceId },
-    select: { docType: true, status: true },
-  });
-  if (!source) {
-    throw new SettingsError("変換元の書類が見つかりません。画面を読み込み直してください", {
-      field,
-    });
-  }
+  const [source] = await lockInvoiceSources(tx, [sourceId]);
+  if (!source) throw new SettingsError("変換元の書類が見つかりません", { field });
   const from = INVOICE_DOC_TYPE_LABELS[source.docType];
   const to = INVOICE_DOC_TYPE_LABELS[docType];
   if (!INVOICE_CONVERSIONS[source.docType].includes(docType)) {
@@ -2269,6 +2338,7 @@ async function assertConvertible(tx: Tx, sourceId: string, docType: InvoiceDocTy
       field,
     });
   }
+  if (docType === "invoice") await assertInvoiceSourcesUnbilled(tx, [source], true);
 }
 
 /** The partner of a document (or of a recurring invoice's template): it must exist and be active. */

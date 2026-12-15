@@ -228,8 +228,15 @@ function Bands({ detail, blockedEdit }: { detail: InvoiceDetail; blockedEdit: bo
 }
 
 function RelatedDocuments({ detail, list }: { detail: InvoiceDetail; list: string }) {
-  const { source, revisionSource, revision, convertedTo } = detail;
-  if (!source && !revisionSource && !revision && !convertedTo.length) return null;
+  const { source, revisionSource, revision, convertedTo, consolidationSources } = detail;
+  if (
+    !source &&
+    !revisionSource &&
+    !revision &&
+    !convertedTo.length &&
+    !consolidationSources.length
+  )
+    return null;
   return (
     <section
       aria-labelledby="invoice-related"
@@ -242,6 +249,15 @@ function RelatedDocuments({ detail, list }: { detail: InvoiceDetail; list: strin
         <p className="mb-2 text-[13px]">
           変換元 <DocumentLink document={source} list={list} />
         </p>
+      ) : null}
+      {consolidationSources.length ? (
+        <ul aria-label="合算した書類" className="mb-2 space-y-1 text-[13px]">
+          {consolidationSources.map((document) => (
+            <li key={document.id}>
+              変換元 <DocumentLink document={document} list={list} />
+            </li>
+          ))}
+        </ul>
       ) : null}
       {revisionSource ? (
         <p className="mb-2 text-[13px]">
