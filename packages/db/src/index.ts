@@ -777,6 +777,9 @@ export {
 export {
   countActiveRules,
   countRuleMatches,
+  dismissRuleSuggestion,
+  loadRuleSuggestions,
+  type StatementRuleSuggestion,
   createRule,
   getRule,
   listRules,
@@ -972,6 +975,15 @@ export {
   type EmailAttachmentChangePreview,
   type EmailAttachmentDispositionChange,
 } from "./document-email";
+
+export {
+  listBookComments,
+  loadCommentActions,
+  postBookComment,
+  resolveBookComment,
+  type BookCommentTarget,
+  type BookCommentThread,
+} from "./comments";
 
 export {
   ACTION_CATEGORY_LABELS,

@@ -47,12 +47,17 @@ function Tab({ item, active, count }: { item: TabItem; active: boolean; count?: 
 const BAR =
   "fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-surface px-1.5 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden";
 
-/** 閲覧 on phones: 帳簿の損益・残高タブ / 書き出し only (23 §3.4). */
-function ViewerTabs({ pathname }: { pathname: string }) {
+/** 閲覧 on phones (23 §3.4). */
+function ViewerTabs({ pathname, pendingCount }: { pathname: string; pendingCount: number }) {
   return (
-    <nav aria-label="メイン" className={`${BAR} grid-cols-2`}>
+    <nav aria-label="メイン" className={`${BAR} grid-cols-4`}>
       {VIEWER_NAV_ITEMS.map((item) => (
-        <Tab key={item.key} item={item} active={isActivePath(pathname, item.href)} />
+        <Tab
+          key={item.key}
+          item={item}
+          active={isActivePath(pathname, item.href)}
+          {...(item.showCount ? { count: pendingCount } : {})}
+        />
       ))}
     </nav>
   );
@@ -70,7 +75,7 @@ export function BottomTabs({
   pendingCount?: number;
 }) {
   const pathname = useNavigationPathname();
-  if (viewer) return <ViewerTabs pathname={pathname} />;
+  if (viewer) return <ViewerTabs pathname={pathname} pendingCount={pendingCount} />;
   const [home, actions, books] = BOTTOM_TAB_ITEMS;
   return (
     <nav aria-label="メイン" className={`${BAR} grid-cols-5`}>

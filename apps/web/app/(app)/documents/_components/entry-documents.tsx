@@ -24,11 +24,18 @@ const COLUMNS = {
  * reason), 「証憑を追加」 and 「受信箱から選ぶ」 (the inbox, the entry's amount first). A voided entry or
  * a reversal only lists what is linked.
  */
-export async function EntryDocuments({ entryId }: { entryId: string }) {
+export async function EntryDocuments({
+  entryId,
+  canWrite,
+}: {
+  entryId: string;
+  canWrite: boolean;
+}) {
   const prisma = await db();
   const linked = await listDocumentLinks(prisma, { kind: "journal_entry", id: entryId });
   const entry = await getJournalEntryDetail(prisma, entryId);
-  const canAdd = entry !== null && entry.status === "posted" && entry.kind !== "reversal";
+  const canAdd =
+    canWrite && entry !== null && entry.status === "posted" && entry.kind !== "reversal";
 
   let inbox: InboxDocument[] = [];
   if (entry && canAdd) {

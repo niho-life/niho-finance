@@ -1,4 +1,5 @@
 import {
+  listBookComments,
   closingQuerySchema,
   findClosingYear,
   loadEntryFormOptions,
@@ -24,6 +25,7 @@ import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
+import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
 import { AccrualSheet, type AccrualAccountOption } from "./_components/accrual-sheet";
@@ -49,6 +51,7 @@ import {
   CorporateTaxDetails,
 } from "./_components/step-details";
 import { StepItem } from "./_components/step-item";
+import { CommentPanel } from "../_comments/comment-panel";
 import {
   CancelYearEndButton,
   ReopenYearButton,
@@ -149,27 +152,69 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
   if (tab.key !== "year-end") return <MonthlyReview params={params} />;
   const query = closingQuerySchema.parse(params);
   const prisma = await db();
-  const found = await findClosingYear(prisma, query.year);
+  const [found, user] = await Promise.all([findClosingYear(prisma, query.year), currentUser()]);
+  const viewer = user.state === "registered" && user.role === "viewer";
   if (!found) {
     return (
       <>
-        <SectionTabs section="closing" current="year-end" />
+        {viewer ? null : <SectionTabs section="closing" current="year-end" />}
         <PageHeader title={tab.label} />
         <EmptyState
           title="会計期間がありません"
-          description="設定 › 会計期間 で期を作ると、決算のチェックリストが出ます"
+          description={
+            viewer ? undefined : "設定 › 会計期間 で期を作ると、決算のチェックリストが出ます"
+          }
           action={
-            <ButtonLink href="/settings/fiscal-years" size="sm">
-              会計期間を開く
-            </ButtonLink>
+            viewer ? undefined : (
+              <ButtonLink href="/settings/fiscal-years" size="sm">
+                会計期間を開く
+              </ButtonLink>
+            )
           }
         />
       </>
     );
   }
 
-  const checklist = await loadYearEndChecklist(prisma, found.selected.id);
+  const [checklist, threads] = await Promise.all([
+    loadYearEndChecklist(prisma, found.selected.id),
+    listBookComments(prisma, "closing", found.selected.id),
+  ]);
   const year = checklist.fiscalYear;
+  const replyTo = typeof params.reply === "string" ? params.reply : undefined;
+  function commentsFor(step: YearEndStep) {
+    return (
+      <CommentPanel
+        compact
+        subject={{ target: "closing", targetId: year.id, step: step.key }}
+        threads={threads.filter((thread) => thread.step === step.key)}
+        replyTo={replyTo}
+        canResolve={!viewer}
+      />
+    );
+  }
+  if (viewer) {
+    return (
+      <>
+        <PageHeader
+          title={tab.label}
+          meta={`第 ${year.no} 期`}
+          back={{ href: "/actions?category=deadline", label: "要対応" }}
+          actions={
+            found.years.length > 1 ? (
+              <YearSelect years={found.years} current={year.no} />
+            ) : undefined
+          }
+        />
+        <ol aria-label={`第 ${year.no} 期の決算の項目`}>
+          {checklist.steps.map((step) => (
+            <StepItem key={step.key} step={step} open={false} footer={commentsFor(step)} />
+          ))}
+        </ol>
+      </>
+    );
+  }
+
   const mode: StepMode =
     year.status === "closing" ? "closing" : year.status === "closed" ? "closed" : "open";
   const readOnly = mode === "closed";
@@ -457,6 +502,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
               open={step.key === openKey}
               details={parts.details}
               actions={parts.actions}
+              footer={commentsFor(step)}
             />
           );
         })}
