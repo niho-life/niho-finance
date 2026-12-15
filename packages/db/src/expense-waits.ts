@@ -3,7 +3,9 @@ import { daysBetween, type CalendarDate } from "@niho-finance/ledger";
 import type { ExpenseWait, Prisma } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
-import { lockAvailableEvidence, postSimpleEntry, voidJournalEntryWithOpenDate } from "./entries";
+import { lockAvailableEvidence, voidJournalEntryWithOpenDate } from "./entries";
+import { postExpenseWithAssetDecision } from "./fixed-asset-expenses";
+import { voidFixedAsset } from "./fixed-assets";
 import { submitExpenseClaim } from "./expenses";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -15,6 +17,8 @@ import {
 import {
   expenseClaimSubmitSchema,
   expenseEntrySchema,
+  expenseAssetDecisionSchema,
+  type ExpenseAssetDecision,
   type ExpenseClaimSubmitInput,
   type SimpleEntryFormInput,
 } from "./schemas";
@@ -84,6 +88,7 @@ export interface ExpenseWaitDraft {
     segmentId: string;
     partnerId: string;
     memoTagIds: string[];
+    assetDecision?: ExpenseAssetDecision;
     detailLines: {
       accountId: string;
       amount: string;
@@ -137,6 +142,13 @@ function snapshot(
 
 function normalizeExpenseForm(input: unknown, walletId: string, documentId: string | null) {
   const expense = expenseEntrySchema.parse(input);
+  const decision = expenseAssetDecisionSchema
+    .optional()
+    .parse(
+      input && typeof input === "object" && "assetDecision" in input
+        ? input.assetDecision
+        : undefined,
+    );
   if (expense.timing !== "settled" || expense.counterpart?.kind !== "wallet") {
     throw new SettingsError("支払済みの口座・カードを選んでください", { field: "counterpart" });
   }
@@ -176,6 +188,7 @@ function normalizeExpenseForm(input: unknown, walletId: string, documentId: stri
     segmentId: expense.segmentId ?? "",
     partnerId: expense.partnerId ?? "",
     memoTagIds: expense.memoTagIds,
+    ...(decision ? { assetDecision: decision } : {}),
   } satisfies Prisma.InputJsonObject;
   return { expense, total, documentId: resolvedDocumentId, formData };
 }
@@ -445,6 +458,9 @@ export async function getExpenseWaitDraft(db: Db, id: string): Promise<ExpenseWa
   });
   if (!row) return null;
   const form = expenseEntrySchema.parse(row.formData);
+  const decision = expenseAssetDecisionSchema
+    .optional()
+    .parse((row.formData as Prisma.JsonObject).assetDecision);
   return {
     id: row.id,
     updatedAt: row.updatedAt.toISOString(),
@@ -462,6 +478,7 @@ export async function getExpenseWaitDraft(db: Db, id: string): Promise<ExpenseWa
       segmentId: form.segmentId ?? "",
       partnerId: form.partnerId ?? "",
       memoTagIds: [...form.memoTagIds],
+      ...(decision ? { assetDecision: decision } : {}),
       detailLines: form.detailLines.map((line) => ({
         accountId: line.accountId,
         amount: line.amount.toString(),
@@ -527,7 +544,12 @@ export async function registerExpenseWaitFromStatement(
       dueDate: "",
       documentId: wait.documentId ?? "",
     } as SimpleEntryFormInput;
-    const posted = await postSimpleEntry(tx, entryInput, options);
+    const posted = await postExpenseWithAssetDecision(
+      tx,
+      entryInput,
+      formData.assetDecision,
+      options,
+    );
     await settleWalletTransactionWithEntry(tx, line.id, posted.id, options);
     const updated = await tx.expenseWait.update({
       where: { id: wait.id },
@@ -679,7 +701,7 @@ export async function recordExpenseWait(
   reference: WaitReference,
   method: Exclude<AlternatePayment, "employee">,
   input: SimpleEntryFormInput,
-  options: { actor: string },
+  options: { actor: string; assetDecision?: unknown },
 ) {
   const data = expenseEntrySchema.parse(input);
   return resolveByPosting(
@@ -711,7 +733,7 @@ export async function recordExpenseWait(
           });
         }
       }
-      return postSimpleEntry(tx, input, options);
+      return postExpenseWithAssetDecision(tx, input, options.assetDecision, options);
     },
   );
 }
@@ -763,6 +785,17 @@ export async function undoExpenseWaitMatch(
       throw new SettingsError("登録直後の取消時間を過ぎました。取引の画面から訂正してください");
     }
     const before = snapshot(row);
+    const decision = expenseAssetDecisionSchema
+      .optional()
+      .parse((row.formData as Prisma.JsonObject).assetDecision);
+    if (decision && decision.kind !== "keep") {
+      const assets = await tx.fixedAsset.findMany({
+        where: { acquisitionEntryId: row.journalEntryId, voidedAt: null },
+        select: { id: true },
+      });
+      for (const asset of assets)
+        await voidFixedAsset(tx, asset.id, { reason: "登録直後の取消" }, options);
+    }
     await voidJournalEntryWithOpenDate(
       tx,
       row.journalEntryId,
