@@ -305,11 +305,13 @@ export function buildAllocatedSegmentReport(
     allocation: {
       label: mode === "sales" ? "共通費を売上の比で配った後" : "共通費を決めた比率で配った後",
       error: null,
-      ratios: report.columns.map((column, index) =>
-        column.kind === "segment" && !donors(column)
-          ? percentageText(weights[index] ?? 0n, totalWeight)
-          : null,
-      ),
+      ratios: report.columns.map((column, index) => {
+        if (column.kind !== "segment" || donors(column)) return null;
+        const weight = weights[index] ?? 0n;
+        return mode === "fixed"
+          ? `${weight / 100n}.${String(weight % 100n).padStart(2, "0")}%`
+          : percentageText(weight, totalWeight);
+      }),
     },
   };
 }

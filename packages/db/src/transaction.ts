@@ -34,6 +34,7 @@ const LOCK_KEYS = {
   /** Creates or reactivates the standard cash and owner wallets (10-settings-and-setup §3). */
   walletDefaults: 7_301_009,
   cashPlan: 7_301_239,
+  segmentAllocation: 7_301_197,
   notifications: 7_301_010,
 } as const;
 

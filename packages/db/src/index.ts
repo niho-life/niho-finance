@@ -950,3 +950,5 @@ export {
   finishNotificationDelivery,
   queueNotification,
 } from "./notifications";
+
+export { loadSegmentAllocation, saveSegmentAllocation } from "./segment-allocations";

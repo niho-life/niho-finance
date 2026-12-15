@@ -360,6 +360,8 @@ model FiscalYear {
 
   @@unique([companyId, no])
   @@index([startDate, endDate])
+  segmentAllocation SegmentAllocation?
+
   @@map("fiscal_year")
 }
 
@@ -545,6 +547,16 @@ model Segment {
   defaultForUsers   User[]
 
   @@map("segment")
+}
+
+/// Fixed shares for presenting common costs in one fiscal year's segment report.
+model SegmentAllocation {
+  id           String     @id
+  fiscalYearId String     @unique @map("fiscal_year_id")
+  weights      Json
+  fiscalYear   FiscalYear @relation(fields: [fiscalYearId], references: [id])
+
+  @@map("segment_allocation")
 }
 
 model Partner {
