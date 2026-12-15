@@ -7,6 +7,7 @@ import {
   listAcquisitionCandidates,
   listFixedAssets,
   loadFixedAssetLedger,
+  loadFixedAssetSchedules,
   postDepreciation,
   postSimpleEntry,
   registerFixedAsset,
@@ -262,6 +263,8 @@ describe.skipIf(!hasTestDatabase)("fixed assets (固定資産台帳)", () => {
       ["2074-04-01", 199_999n, "projected", null],
     ]);
     const stored = await prisma.fixedAsset.findUniqueOrThrow({ where: { id: ids.D } });
+    const annual = await loadFixedAssetSchedules(prisma);
+    expect(annual.find((asset) => asset.id === interior?.id)?.periods).toEqual(interior?.schedule);
     expect(stored.schedule).toHaveLength(5);
     expect((stored.schedule as unknown[])[0]).toEqual({
       startDate: "2070-04-01",

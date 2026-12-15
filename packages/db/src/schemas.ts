@@ -2031,12 +2031,23 @@ const employeeFields = {
   residentTax: nonNegativeYen("住民税", { emptyAs: 0n }),
   /** 退職日 (22-payroll §12.3); empty = 在職. */
   leftOn: optionalDate("退職日"),
+  hiredOn: optionalDate("入社日・就任日").optional(),
 };
 
 type EmployeeFieldsOutput = z.output<z.ZodObject<typeof employeeFields>>;
 
 /** 役員は雇用保険なし; 社会保険ありなら資格取得日と標準報酬月額 2 つが要る (22-payroll §5.1). */
 function refineEmployee(value: EmployeeFieldsOutput, ctx: z.RefinementCtx): void {
+  if (
+    value.hiredOn &&
+    (value.hiredOn <= value.birthDate || (value.leftOn && value.hiredOn > value.leftOn))
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["hiredOn"],
+      message: "入社日・就任日は生年月日より後で、退職日以前にしてください",
+    });
+  }
   if (value.leftOn !== null && value.leftOn <= value.birthDate) {
     ctx.addIssue({
       code: "custom",
@@ -2098,6 +2109,15 @@ export type EmployeeUpdateInput = z.input<typeof employeeUpdateSchema>;
 export const payrollRunItemSchema = z
   .object({
     employeeId: idField("従業員"),
+    allowances: z
+      .array(
+        z.object({
+          id: idField("手当・控除"),
+          amount: nonNegativeYen("変動の額", { emptyAs: 0n }),
+        }),
+      )
+      .max(100)
+      .default([]),
     taxablePay: nonNegativeYen("課税支給"),
     commuteAllowance: nonNegativeYen("通勤手当", { emptyAs: 0n }),
     residentTax: nonNegativeYen("住民税", { emptyAs: 0n }),
@@ -2144,6 +2164,12 @@ export const payrollExpectedSchema = z.object({
 /** 支給の計算 → 確定 (22-payroll §6.3). */
 export const payrollRunSchema = z.object({
   payMonth: yearMonthField("支給月"),
+  daysOff: z.array(z.number().int().min(1).max(31)).max(31).default([]),
+  extraWorkdays: z.array(z.number().int().min(1).max(31)).max(31).default([]),
+  expectedDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   paymentDate: requiredDate("支払日"),
   premiumTiming: enumField("社会保険料の控除", PREMIUM_TIMINGS),
   /** Empty → 未払金〔給与〕. */

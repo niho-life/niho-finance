@@ -93,6 +93,7 @@ export const SETTINGS_NAV_ITEM: NavItem = { key: "settings", label: "設定", hr
 /** 閲覧 opens 帳簿 and the exports only (23 §3.4). */
 export const VIEWER_NAV_ITEMS: readonly NavItem[] = [
   { ...BOOKS, href: "/books?tab=reports" },
+  { key: "closing", label: "固定資産台帳", href: "/closing/assets" },
   { key: "export", label: "書き出し", href: "/settings/export" },
 ];
 
