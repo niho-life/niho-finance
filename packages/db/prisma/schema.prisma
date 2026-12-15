@@ -1078,6 +1078,14 @@ model Rule {
   @@map("rule")
 }
 
+/// A dismissed suggestion, keyed by the hash of its matching combination.
+model RuleSuggestionDismissal {
+  key            String   @id
+  dismissedUntil DateTime @map("dismissed_until") @db.Timestamptz(6)
+
+  @@map("rule_suggestion_dismissal")
+}
+
 // ---------------------------------------------------------------------------
 // Ledger
 // ---------------------------------------------------------------------------
@@ -1883,6 +1891,8 @@ model Employee {
   officerTerms     OfficerTerms?
   officerRevisions OfficerPayRevision[]
 
+  payrollDeliveries PayrollDelivery[]
+
   @@map("employee")
 }
 
@@ -2070,10 +2080,41 @@ model EmployeeAllowance {
   @@map("employee_allowance")
 }
 
+enum PayrollDeliveryKind {
+  monthly
+  bonus
+  withholding
+
+  @@map("payroll_delivery_kind")
+}
+
+model PayrollDelivery {
+  id          String              @id
+  kind        PayrollDeliveryKind
+  sourceId    String              @map("source_id")
+  employeeId  String              @map("employee_id")
+  title       String
+  electronic  Boolean
+  availableAt DateTime            @map("available_at") @db.Timestamptz(6)
+  revokedAt   DateTime?           @map("revoked_at") @db.Timestamptz(6)
+  seenAt      DateTime?           @map("seen_at") @db.Timestamptz(6)
+  handedAt    DateTime?           @map("handed_at") @db.Timestamptz(6)
+  queuedAt    DateTime?           @map("queued_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([kind, sourceId, employeeId])
+  @@index([employeeId, availableAt])
+  @@index([availableAt, revokedAt, queuedAt])
+  @@map("payroll_delivery")
+}
+
 model PayrollSettings {
   id        Int                  @id
   proration PayrollProrationMode @default(calendar)
   weekdays  Int[]                @default([1, 2, 3, 4, 5])
+
+  retiredPaperOnly Boolean @default(false) @map("retired_paper_only")
 
   @@map("payroll_settings")
 }

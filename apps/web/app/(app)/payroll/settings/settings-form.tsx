@@ -171,7 +171,7 @@ export function PayrollSettingsForm({
   employees,
   allowances,
 }: {
-  settings: { proration: ProrationMode; weekdays: number[] };
+  settings: { proration: ProrationMode; weekdays: number[]; retiredPaperOnly: boolean };
   employees: EmployeeOption[];
   allowances: AllowanceSettings[];
 }) {
@@ -180,14 +180,15 @@ export function PayrollSettingsForm({
   const [pending, start] = useTransition();
   const [proration, setProration] = useState(settings.proration);
   const [weekdays, setWeekdays] = useState(settings.weekdays);
+  const [retiredPaperOnly, setRetiredPaperOnly] = useState(settings.retiredPaperOnly);
   const [error, setError] = useState<string | null>(null);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     start(async () => {
-      const result = await savePayrollSettingsAction({ proration, weekdays });
+      const result = await savePayrollSettingsAction({ proration, weekdays, retiredPaperOnly });
       setError(result.ok ? null : result.error);
-      if (result.ok) toast("日割りの方式を保存しました");
+      if (result.ok) toast("給与の設定を保存しました");
     });
   }
 
@@ -232,8 +233,14 @@ export function PayrollSettingsForm({
             ))}
           </fieldset>
         ) : null}
+        <Checkbox
+          id={`${id}-retired-paper`}
+          label="退職した人には PDF で渡す"
+          checked={retiredPaperOnly}
+          onChange={(event) => setRetiredPaperOnly(event.currentTarget.checked)}
+        />
         <Button type="submit" disabled={pending || weekdays.length === 0} className="self-start">
-          日割りの方式を保存
+          給与の設定を保存
         </Button>
       </form>
       <section>

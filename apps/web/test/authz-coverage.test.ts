@@ -78,6 +78,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/settings/audit-log/export/route.ts": '"owner", { registerFirstOwner: false }',
   "(app)/settings/export/package/download/route.ts": '"viewer"',
   "(app)/settings/export/download/route.ts": "downloadMinimum(request)",
+  "me/payslips/[id]/pdf/route.ts": '"employee", { allowPayrollOnly: true }',
   "api/bank/gmo-aozora/authorize/route.ts": '"owner"',
   "api/bank/gmo-aozora/callback/route.ts": '"owner"',
   "api/documents/[id]/thumbnail/route.ts": '"accountant", { registerFirstOwner: false }',
@@ -162,6 +163,7 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
     "savePaymentRequestAction",
     "decidePaymentRequestAction",
   ],
+  "me/payslips/actions.ts": ["setConsentAction"],
   "me/expenses/actions.ts": ["saveExpenseReportAction", "expenseReportAction"],
   "me/onboarding/actions.ts": [
     "saveStepAction",

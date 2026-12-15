@@ -522,6 +522,8 @@ export {
   savePayrollSettings,
   savePayrollAllowance,
 } from "./payroll-settings";
+export * from "./payroll-delivery";
+export type { PayrollDeliveryKind } from "./prisma";
 export {
   EMPLOYEE_FILING_LABELS,
   EMPLOYEE_FILING_TYPES,
@@ -749,6 +751,9 @@ export {
 export {
   countActiveRules,
   countRuleMatches,
+  dismissRuleSuggestion,
+  loadRuleSuggestions,
+  type StatementRuleSuggestion,
   createRule,
   getRule,
   listRules,

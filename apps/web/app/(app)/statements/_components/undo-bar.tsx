@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useEffectEvent } from "react";
+import { ruleSuggestionHref } from "../../settings/rules/rule-values";
 
 const DURATION_MS = 5_000;
 
@@ -8,6 +10,7 @@ export interface UndoState {
   /** A new key for every settle: the 5 seconds start again and the previous bar is replaced. */
   key: number;
   message: string;
+  ruleSuggestionId?: string;
   /** One group per settle: the line acted on (reopened with 「登録直後の取消」) and every line settled. */
   groups: { id: string; ids: string[] }[];
 }
@@ -43,9 +46,17 @@ export function UndoBar({
         <div
           key={undo.key}
           role="status"
-          className="pointer-events-auto flex max-w-[min(520px,100%)] items-center gap-3 rounded-xl bg-text px-4 py-2.5 text-[13px] text-white shadow-float"
+          className="pointer-events-auto flex max-w-[min(520px,100%)] flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl bg-text px-4 py-2.5 text-[13px] text-white shadow-float"
         >
           <span>{undo.message}</span>
+          {undo.ruleSuggestionId ? (
+            <Link
+              href={ruleSuggestionHref(undo.ruleSuggestionId)}
+              className="inline-flex min-h-7 shrink-0 items-center rounded-lg px-2 font-bold text-accent hover:bg-white/10"
+            >
+              ルールにする
+            </Link>
+          ) : null}
           <button
             type="button"
             onClick={() => onUndo(undo)}
