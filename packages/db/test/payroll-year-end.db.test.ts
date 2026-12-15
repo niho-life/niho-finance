@@ -37,6 +37,7 @@ import {
   getOwnYearEndSubmission,
   getYearEndDeclaration,
   loadBonusPayslip,
+  loadPayslip,
   requestYearEndSubmissions,
   reviewYearEndSubmission,
   saveOwnYearEndSubmission,
@@ -616,6 +617,49 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       if (oldKeys === undefined) delete process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS;
       else process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS = oldKeys;
     }
+  }, 180_000);
+
+  it("requires the January deferral check and uses the January salary for settlement only", async () => {
+    await inScenario({ december: true }, async (tx, { employeeId, january }) => {
+      if (!january) throw new Error("January run missing");
+      await saveYearEndDeclaration(
+        tx,
+        { year: 2026, employeeId, declaration: employeeDeclaration },
+        { actor },
+      );
+      await saveYearEndSettlementSetting(
+        tx,
+        {
+          year: 2026,
+          target: "january_salary",
+          januaryApproved: false,
+        },
+        { actor },
+      );
+      const shown = await previewYearEnd(tx, 2026, employeeId);
+      expect(shown.result.difference).toBeGreaterThan(0n);
+      expect(shown.blockers).toContain("翌年に不足額を徴収する条件と承認を確かめてください");
+      await expect(confirmYearEnd(tx, 2026, employeeId, { actor })).rejects.toThrow(
+        "不足額を徴収する条件",
+      );
+      await saveYearEndSettlementSetting(
+        tx,
+        {
+          year: 2026,
+          target: "january_salary",
+          januaryApproved: true,
+        },
+        { actor },
+      );
+      const settled = await confirmYearEnd(tx, 2026, employeeId, { actor });
+      expect(settled.year).toBe(2026);
+      expect(settled.result).toEqual(shown.result);
+      expect(settled.settledRun.id).toBe(january.id);
+      expect(settled.settlementEntry?.entryDate).toBe("2027-01-25");
+      expect((await loadPayslip(tx, january.id, employeeId))?.yearEndDelta).toBe(
+        settled.result.difference,
+      );
+    });
   }, 180_000);
 
   it("settles a 不足 and a 過納 with balanced entries and keeps 預り金 equal to the schedule", async () => {
