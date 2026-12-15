@@ -42,8 +42,7 @@ export function RetirementEditor({
           onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
-            const confirm =
-              (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "post";
+            const confirm = event.nativeEvent.submitter?.getAttribute("value") === "post";
             startTransition(async () => {
               if (confirm && estimate) {
                 const result = await postRetirementAction(id, form);
