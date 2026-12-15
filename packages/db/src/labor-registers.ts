@@ -21,6 +21,7 @@ import {
   requiredDate,
 } from "./schemas";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
+import { postedYearEndDelta } from "./year-end-self-service";
 
 const rosterInput = z.object({
   sex: optionalText("性別", 24),
@@ -245,43 +246,52 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
     wageRows(db, employeeId, from, to),
     db.payrollBonusRun.findMany({ where: { payMonth: { gte: from, lte: to } } }),
   ]);
-  const salaryRows = monthly.map(({ run, item, period, detail }) => ({
-    month: run.payMonth,
-    date: run.paymentDate,
-    type: "給与",
-    name: item.name,
-    from: period ? fromDbDate(period.startsOn) : null,
-    through: period ? fromDbDate(period.endsOn) : null,
-    basisDays: period?.basisDays ?? null,
-    basisMinutes: period?.basisMinutes ?? null,
-    workDays: detail?.attendedDays ?? null,
-    workMinutes: period?.workMinutes ?? null,
-    overtime: detail?.overtimeMinutes ?? null,
-    holiday: detail?.holidayMinutes ?? null,
-    night: detail?.nightMinutes ?? null,
-    base: item.input.breakdown?.basePay ?? item.input.taxablePay,
-    allowances:
-      item.input.breakdown?.allowances
-        .filter(({ kind }) => kind === "payment")
-        .map(({ name, amount }) => `${name} ${amount}`)
-        .join(" / ") ?? "",
-    commute: item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
-    social: item.result.socialInsuranceEmployeeTotal,
-    employment: item.result.employmentInsurance?.employee ?? 0n,
-    incomeTax: item.result.incomeTaxTotal,
-    residentTax: item.result.residentTax,
-    gross: item.result.grossPay,
-    deduction: item.result.totalDeductions,
-    net: item.result.netPay,
-  }));
-  const bonusRows = bonuses.flatMap((row) => {
-    const run = toStoredBonusRun(row);
-    const item = run.items.find(
-      (candidate) => candidate.employeeId === employeeId && candidate.kind === "employee",
-    );
-    if (!item) return [];
-    return [
-      {
+  const salaryRows = await Promise.all(
+    monthly.map(async ({ run, item, period, detail }) => {
+      const delta = await postedYearEndDelta(db, "monthly", run.row.id, employeeId);
+      return {
+        kind: "monthly" as const,
+        month: run.payMonth,
+        date: run.paymentDate,
+        type: "給与",
+        name: item.name,
+        from: period ? fromDbDate(period.startsOn) : null,
+        through: period ? fromDbDate(period.endsOn) : null,
+        basisDays: period?.basisDays ?? null,
+        basisMinutes: period?.basisMinutes ?? null,
+        workDays: detail?.attendedDays ?? null,
+        workMinutes: period?.workMinutes ?? null,
+        overtime: detail?.overtimeMinutes ?? null,
+        holiday: detail?.holidayMinutes ?? null,
+        night: detail?.nightMinutes ?? null,
+        base: item.input.breakdown?.basePay ?? item.input.taxablePay,
+        allowances:
+          item.input.breakdown?.allowances
+            .filter(({ kind }) => kind === "payment")
+            .map(({ name, amount }) => `${name} ${amount}`)
+            .join(" / ") ?? "",
+        commute: item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
+        social: item.result.socialInsuranceEmployeeTotal,
+        employment: item.result.employmentInsurance?.employee ?? 0n,
+        incomeTax: item.result.incomeTaxTotal,
+        residentTax: item.result.residentTax,
+        gross: item.result.grossPay,
+        deduction: item.result.totalDeductions + delta,
+        net: item.result.netPay - delta,
+        settlement: delta,
+      };
+    }),
+  );
+  const bonusRows = await Promise.all(
+    bonuses.map(async (row) => {
+      const run = toStoredBonusRun(row);
+      const item = run.items.find(
+        (candidate) => candidate.employeeId === employeeId && candidate.kind === "employee",
+      );
+      if (!item) return null;
+      const delta = await postedYearEndDelta(db, "bonus", run.row.id, employeeId);
+      return {
+        kind: "bonus" as const,
         month: run.payMonth,
         date: run.paymentDate,
         type: row.title,
@@ -303,12 +313,15 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
         incomeTax: item.result.incomeTax,
         residentTax: 0n,
         gross: item.result.bonus,
-        deduction: item.result.totalDeductions,
-        net: item.result.netPay,
-      },
-    ];
-  });
-  const rows = [...salaryRows, ...bonusRows].sort((a, b) => a.date.localeCompare(b.date));
+        deduction: item.result.totalDeductions + delta,
+        net: item.result.netPay - delta,
+        settlement: delta,
+      };
+    }),
+  );
+  const rows = [...salaryRows, ...bonusRows.filter((row) => row !== null)].sort((a, b) =>
+    a.date.localeCompare(b.date),
+  );
   return {
     rows,
     totals: rows.reduce(
