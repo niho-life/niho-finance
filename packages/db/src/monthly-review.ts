@@ -1,8 +1,20 @@
-import { DOCUMENT_KIND_LABELS, type CalendarDate, type Money } from "@niho-finance/ledger";
-import type { Db } from "./audit";
+import {
+  abs,
+  BOOK_CHECK_KINDS,
+  DOCUMENT_KIND_LABELS,
+  findBookChecks,
+  type BookCheckFinding,
+  type BookCheckKind,
+  type CalendarDate,
+  type Money,
+} from "@niho-finance/ledger";
+import { appendAuditLog, type Db } from "./audit";
 import { listCalendarItems } from "./calendar";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { ACTION_EVIDENCE_WHERE } from "./documents";
+import { SettingsError } from "./errors";
+import { ASSET_EXPENSE_KEEP_ACTION } from "./fixed-asset-expenses";
+import { runInTransaction } from "./transaction";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { countOpenReceivableInvoices } from "./invoices";
 import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
@@ -190,4 +202,181 @@ export async function listMonthlyReviewItems(
       href: `/expenses/waiting?id=${encodeURIComponent(row.id)}`,
     })),
   };
+}
+
+export interface MonthlyBookCheck extends BookCheckFinding {
+  reason: string | null;
+}
+
+export interface MonthlyBookChecks {
+  open: MonthlyBookCheck[];
+  confirmed: MonthlyBookCheck[];
+  hidden: BookCheckKind[];
+}
+
+export async function loadMonthlyBookChecks(
+  db: Db,
+  from: CalendarDate,
+  to: CalendarDate,
+): Promise<MonthlyBookChecks> {
+  const entries = await db.journalLine.findMany({
+    where: {
+      journalEntry: { entryDate: { lte: toDbDate(to) } },
+      OR: [
+        { account: { isCashLike: true } },
+        { account: { code: { in: ["1350", "1360"] } } },
+        { account: { name: { in: ["仮受金", "仮払金", "立替金"] } } },
+        { journalEntry: { entryDate: { gte: toDbDate(from) } } },
+      ],
+    },
+    select: {
+      id: true,
+      side: true,
+      amount: true,
+      partnerId: true,
+      subAccountId: true,
+      taxCategoryCode: true,
+      account: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          isCashLike: true,
+          defaultTaxCategoryCode: true,
+        },
+      },
+      subAccount: { select: { name: true } },
+      journalEntry: {
+        select: {
+          id: true,
+          entryDate: true,
+          description: true,
+          kind: true,
+          status: true,
+          reversal: { select: { entryDate: true } },
+        },
+      },
+    },
+    orderBy: [
+      { journalEntry: { entryDate: "asc" } },
+      { journalEntry: { no: "asc" } },
+      { lineNo: "asc" },
+      { id: "asc" },
+    ],
+  });
+  const findings = findBookChecks(
+    entries.map((line) => ({
+      id: line.id,
+      entryId: line.journalEntry.id,
+      kind: line.journalEntry.kind,
+      inForce:
+        line.journalEntry.kind !== "reversal" &&
+        (line.journalEntry.status === "posted" ||
+          Boolean(
+            line.journalEntry.reversal && fromDbDate(line.journalEntry.reversal.entryDate) > to,
+          )),
+      date: fromDbDate(line.journalEntry.entryDate),
+      description: line.journalEntry.description,
+      side: line.side,
+      amount: line.amount,
+      cash:
+        line.account.isCashLike &&
+        (line.account.code === "1000" || line.account.name.includes("預金")),
+      accountId: line.account.id,
+      accountCode: line.account.code,
+      accountName: line.account.name,
+      subAccountId: line.subAccountId,
+      subAccountName: line.subAccount?.name ?? null,
+      partnerId: line.partnerId,
+      defaultTax: line.account.defaultTaxCategoryCode,
+      tax: line.taxCategoryCode,
+    })),
+    from,
+    to,
+  );
+  const confirmations = await db.reviewCheck.findMany({
+    where: { confirmed: true, target: { in: ["*", ...new Set(findings.map((item) => item.key))] } },
+    select: { kind: true, target: true, reason: true },
+  });
+  const supplyIds = [
+    ...new Set(findings.filter((item) => item.kind === "supplies").map((item) => item.entryId)),
+  ];
+  const kept = supplyIds.length
+    ? await db.auditLog.findMany({
+        where: { action: ASSET_EXPENSE_KEEP_ACTION, entityId: { in: supplyIds } },
+        select: { entityId: true, reason: true },
+      })
+    : [];
+  const retainedReasons = new Map(kept.map((row) => [row.entityId, row.reason]));
+  const hidden = BOOK_CHECK_KINDS.filter((kind) =>
+    confirmations.some((row) => row.kind === kind && row.target === "*"),
+  );
+  const confirmedReasons = new Map(
+    confirmations.map((row) => [JSON.stringify([row.kind, row.target]), row.reason]),
+  );
+  const result: MonthlyBookChecks = { open: [], confirmed: [], hidden };
+  for (const finding of findings) {
+    const reason =
+      confirmedReasons.get(JSON.stringify([finding.kind, finding.key])) ??
+      (finding.kind === "supplies" ? retainedReasons.get(finding.entryId) : null) ??
+      null;
+    if (reason !== null) result.confirmed.push({ ...finding, reason });
+    else if (!hidden.includes(finding.kind)) result.open.push({ ...finding, reason });
+  }
+  return result;
+}
+
+export async function summarizeOpenBookChecks(db: Db, from: CalendarDate, to: CalendarDate) {
+  const { open } = await loadMonthlyBookChecks(db, from, to);
+  return { count: open.length, amount: open.reduce((sum, row) => sum + abs(row.amount), 0n) };
+}
+
+export async function saveMonthlyBookCheck(
+  db: Db,
+  input: {
+    kind: BookCheckKind;
+    target: string;
+    reason: string | null;
+    confirmed: boolean;
+    from: CalendarDate;
+    to: CalendarDate;
+  },
+  actor: string,
+) {
+  if (!BOOK_CHECK_KINDS.includes(input.kind))
+    throw new SettingsError("点検の種類を選び直してください");
+  return runInTransaction(db, async (tx) => {
+    const { kind, target, confirmed, reason } = input;
+    if (target !== "*") {
+      const { open } = await loadMonthlyBookChecks(tx, input.from, input.to);
+      if (!open.some((row) => row.kind === kind && row.key === target)) {
+        throw new SettingsError("対象が変わりました。画面を読み込み直してください");
+      }
+      if (!confirmed || !reason?.trim())
+        throw new SettingsError("問題なしとする理由を入力してください");
+    }
+    const identity = { kind, target };
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${JSON.stringify(identity)}))::text`;
+    const where = { kind_target: identity };
+    const before = await tx.reviewCheck.findUnique({ where });
+    if (before?.confirmed === confirmed && before.reason === reason) return;
+    const after = await tx.reviewCheck.upsert({
+      where,
+      create: { ...identity, confirmed, reason, actor },
+      update: { confirmed, reason, actor },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action:
+        target === "*"
+          ? confirmed
+            ? "review_check.hide"
+            : "review_check.show"
+          : "review_check.confirm",
+      entity: "review_check",
+      before,
+      after,
+      reason,
+    });
+  });
 }

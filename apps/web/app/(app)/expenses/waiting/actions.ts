@@ -80,6 +80,7 @@ export async function recordExpenseWaitAction(
   reference: { id: string; updatedAt: string },
   method: unknown,
   values: unknown,
+  assetDecision?: unknown,
 ): Promise<ActionResult<{ id: string; no: number; openTradeId?: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -90,7 +91,7 @@ export async function recordExpenseWaitAction(
         { id: parseId(reference.id), updatedAt: z.iso.datetime().parse(reference.updatedAt) },
         paymentSchema.parse(method),
         entryValuesSchema.parse(values) as SimpleEntryFormInput,
-        await by(),
+        { ...(await by()), assetDecision },
       ),
     ({ id, no, openTradeId }) => ({ id, no, ...(openTradeId ? { openTradeId } : {}) }),
   );

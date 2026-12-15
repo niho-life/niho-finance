@@ -184,6 +184,9 @@ describe("transaction schemas", () => {
     });
     expect(auditLogFilterSchema.parse({ entity: "journal_entry", page: "x" })).toEqual({
       entity: "journal_entry",
+      actor: null,
+      operation: null,
+      q: null,
       from: null,
       to: null,
       page: 1,

@@ -4,6 +4,7 @@ import {
   loadEntryFormOptions,
   loadYearEndBalances,
   loadYearEndChecklist,
+  summarizeOpenBookChecks,
   type ClosingYearOption,
   type YearEndChecklist,
   type YearEndStep,
@@ -173,7 +174,13 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     year.status === "closing" ? "closing" : year.status === "closed" ? "closed" : "open";
   const readOnly = mode === "closed";
   const balances = mode === "closed" ? await loadYearEndBalances(prisma, year.id) : null;
-  const formOptions = mode === "closing" ? await loadEntryFormOptions(prisma) : null;
+  const [formOptions, bookChecks] =
+    mode === "closing"
+      ? await Promise.all([
+          loadEntryFormOptions(prisma),
+          summarizeOpenBookChecks(prisma, year.startDate, year.endDate),
+        ])
+      : ([null, null] as const);
   const endDate = displayDate(year.endDate);
   const openKey = checklist.steps.find((step) => step.state === "todo")?.key ?? null;
 
@@ -358,7 +365,14 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
               no={year.no}
               netIncome={formatYenDisplay(netIncome < 0n ? -netIncome : netIncome)}
               isLoss={netIncome < 0n}
-              warnings={checklist.closing.warnings}
+              warnings={[
+                ...checklist.closing.warnings,
+                ...(bookChecks?.count
+                  ? [
+                      `未確認の点検 ${bookChecks.count} 件（合計 ${formatYenDisplay(bookChecks.amount)} 円）`,
+                    ]
+                  : []),
+              ]}
             />
           ),
         };

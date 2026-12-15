@@ -30,6 +30,7 @@ interface SalesRowFields {
   id: string;
   number: string | null;
   partnerName: string;
+  partnerId?: string;
   title: string | null;
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
@@ -56,6 +57,7 @@ const saleSelect = {
   status: true,
   number: true,
   partner: { select: { name: true } },
+  partnerId: true,
   recipientSnapshot: true,
   title: true,
   issueDate: true,
@@ -117,7 +119,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
             proviso: true,
             recipientSnapshot: true,
             voidedAt: true,
-            invoice: { select: { partner: { select: { name: true } } } },
+            invoice: { select: { partnerId: true, partner: { select: { name: true } } } },
           },
         })
       : [],
@@ -152,6 +154,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       number,
       title: invoice.title,
       partnerName,
+      partnerId: invoice.partnerId,
       issueDate: fromDbDate(invoice.issueDate),
       dueDate,
       amount:
@@ -174,6 +177,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       number: receipt.number,
       title: receipt.proviso,
       partnerName,
+      partnerId: receipt.invoice.partnerId,
       issueDate: fromDbDate(receipt.issueDate),
       dueDate: null,
       amount: receipt.amount,
@@ -196,6 +200,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       number: null,
       title,
       partnerName: trade.partner.name,
+      partnerId: trade.partnerId,
       issueDate,
       dueDate,
       amount: active && trade.balance > 0n ? trade.balance : trade.amount,

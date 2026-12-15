@@ -3,6 +3,9 @@ import {
   listMonthlyReviewItems,
   loadExpenseWaitCandidates,
   loadMonthlyReview,
+  loadMonthlyBookChecks,
+  saveMonthlyBookCheck,
+  voidJournalEntryWithOpenDate,
   postSimpleEntry,
   previewFiscalYearPeriod,
   updateFiscalYearPeriod,
@@ -14,6 +17,63 @@ import { testPrisma } from "./support/prisma";
 import { createFiscalYear, seededRefs } from "./support/refs";
 
 describe.skipIf(!hasTestDatabase)("月次確認と会計期間", () => {
+  it("keeps explanations without changing entries and drops corrected findings", async () => {
+    const prisma = testPrisma();
+    const rollback = new Error("rollback");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const from = "2271-06-01" as const,
+          to = "2271-06-30" as const;
+        const actor = "tester@example.com";
+        const year = await createFiscalYear(tx, {
+          no: 9203,
+          startDate: "2271-04-01",
+          endDate: "2272-03-31",
+        });
+        const refs = await seededRefs(tx);
+        const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "cash" } });
+        const entry = await postSimpleEntry(
+          tx,
+          {
+            type: "expense",
+            entryDate: "2271-06-10",
+            description: "架空のまとめ買い",
+            segmentId: refs.segment("corporate"),
+            accountId: refs.account("5330"),
+            amount: "100000",
+            counterpart: `wallet:${wallet.id}`,
+            taxCategoryCode: "purchase_10",
+          },
+          { actor },
+        );
+        const check = (await loadMonthlyBookChecks(tx, from, to)).open.find(
+          (row) => row.kind === "supplies" && row.entryId === entry.id,
+        );
+        expect(check?.amount).toBe(100_000n);
+        const id = { kind: "supplies" as const, target: check!.key, from, to };
+        await saveMonthlyBookCheck(
+          tx,
+          { ...id, confirmed: true, reason: "架空の消耗品をまとめて購入" },
+          actor,
+        );
+        expect((await loadMonthlyBookChecks(tx, from, to)).confirmed).toContainEqual(
+          expect.objectContaining({ key: check!.key, reason: "架空の消耗品をまとめて購入" }),
+        );
+        expect(await tx.journalEntry.count({ where: { fiscalYearId: year.id } })).toBe(1);
+        expect(
+          await tx.auditLog.findFirst({ where: { action: "review_check.confirm", actor } }),
+        ).toBeTruthy();
+        await voidJournalEntryWithOpenDate(tx, entry.id, { reason: "架空データの取消" }, { actor });
+        expect(
+          (await loadMonthlyBookChecks(tx, from, to)).confirmed.some(
+            (row) => row.key === check!.key,
+          ),
+        ).toBe(false);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("対象月と日付未入力の確認項目を同じ条件で集計する", async () => {
     const rollback = new Error("rollback");
     const prisma = testPrisma();

@@ -10,6 +10,8 @@ import {
   ACCOUNT_KINDS,
   ACCOUNTING_METHODS,
   AUDIT_ENTITIES,
+  AUDIT_OPERATIONS,
+  type AuditOperation,
   BANK_ACCOUNT_TYPES,
   CONSUMPTION_TAX_METHODS,
   corporateNumberProblem,
@@ -69,6 +71,7 @@ import {
   type YearMonth,
 } from "@niho-finance/payroll";
 import {
+  CASHFLOW_CATEGORIES,
   SIMPLIFIED_TAX_CLASSES,
   STATEMENT_OTHER_NOTES_MAX,
   STATEMENT_TEXT_MAX_LENGTH,
@@ -408,6 +411,9 @@ export const accountUpdateSchema = z.object({
   group: enumField("決算書の区分", ACCOUNT_GROUPS).optional(),
   defaultTaxCategoryCode: optionalTaxCategoryCodeField("既定の税区分").optional(),
   isCashLike: booleanField("現預金").optional(),
+  cashflowCategory: z
+    .union([enumField("資金繰りの区分", CASHFLOW_CATEGORIES), z.literal(""), z.null()])
+    .optional(),
   /** 勘定科目コードの上書き (17-financial-statements §6.4). Empty = back to the standard code. */
   eTaxCode: optionalText("勘定科目コード", 30).optional(),
 });
@@ -836,6 +842,9 @@ export type EntriesFilter = z.output<typeof entriesFilterSchema>;
 /** `/settings/audit-log?entity&from&to&page` (11 §8). */
 export const auditLogFilterSchema = z.object({
   entity: lenient<(typeof AUDIT_ENTITIES)[number] | null>(z.enum(AUDIT_ENTITIES), null),
+  actor: lenient<string | null>(z.string().trim().min(1).max(200), null),
+  operation: lenient<AuditOperation | null>(z.enum(AUDIT_OPERATIONS), null),
+  q: lenient<string | null>(z.string().trim().min(1).max(100), null),
   from: filterDate,
   to: filterDate,
   page: filterPage,
@@ -2322,12 +2331,39 @@ export type YearEndVoidInput = z.input<typeof yearEndVoidSchema>;
 
 const fixedAssetFields = {
   name: requiredText("名称", 100),
+  inServiceDate: optionalDate("使い始めた日"),
   method: enumField("償却方法", DEPRECIATION_METHODS),
   /** Checked against the method by `checkDepreciationChoice` (2–50 for 定額・定率). */
   usefulLifeYears: optionalIntegerInRange("耐用年数", 0, 999),
   segmentId: optionalIdField("セグメント"),
   note: optionalText("メモ", 500),
 };
+
+const expenseAssetCommon = z.object({
+  accountId: idField("固定資産の科目"),
+  name: fixedAssetFields.name,
+  inServiceDate: requiredDate("使い始めた日"),
+});
+
+export const expenseAssetDecisionSchema = z.discriminatedUnion("kind", [
+  expenseAssetCommon.extend({ kind: z.literal("special"), confirmed: z.literal(true) }),
+  expenseAssetCommon.extend({ kind: z.literal("lump") }),
+  expenseAssetCommon.extend({
+    kind: z.literal("life"),
+    life: optionalIntegerInRange("耐用年数", 2, 50),
+  }),
+  z
+    .object({
+      kind: z.literal("keep"),
+      reason: z.enum(["bulk", "repair", "other"]),
+      other: optionalText("消耗品の理由", 200),
+    })
+    .refine((value) => value.reason !== "other" || value.other !== null, {
+      message: "消耗品の理由を入力してください",
+    }),
+]);
+
+export type ExpenseAssetDecision = z.input<typeof expenseAssetDecisionSchema>;
 
 /** 取得の仕訳から (§5.1): a debit line of a posted entry on a depreciable account. */
 export const fixedAssetFromEntrySchema = z.object({

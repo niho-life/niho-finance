@@ -6,10 +6,19 @@ import type {
   ExpenseFormOptions,
   ExpenseWaitDraft,
   ExpenseWaitListRow,
+  ExpenseAssetDecision,
+  loadExpenseAssetLimits,
 } from "@niho-finance/db";
 import {
   buildDetailedSimpleEntry,
   CORPORATE_SEGMENT_CODE,
+  EQUIPMENT_ACCOUNT_CODE,
+  isDepreciableAccount,
+  suggestsFixedAsset,
+  usefulLifeHint,
+  specialSmallAssetLimit,
+  SMALL_ASSET_LIMIT,
+  LUMP_SUM_LIMIT,
   formatYenInput,
   getTaxCategory,
   isCalendarDate,
@@ -46,6 +55,11 @@ import {
   undoExpenseWaitMatchAction,
 } from "../../expenses/waiting/actions";
 import { defaultSimpleEntryCounterpart } from "./default-counterpart";
+import {
+  ExpenseAssetFields,
+  type AssetDraft,
+  type AssetDecisionKind,
+} from "./expense-asset-fields";
 import { defaultEntryDate } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
 import {
@@ -236,6 +250,8 @@ export function SimpleEntryForm({
   returnNext,
   evidenceChoices = [],
   onEvidenceChange,
+  assetLimits = [],
+  initialAssetDecision,
 }: {
   type: FlowType;
   options: EntryFormOptions;
@@ -256,6 +272,8 @@ export function SimpleEntryForm({
   returnNext?: string;
   evidenceChoices?: readonly ExpenseFormOptions["inboxDocuments"][number][];
   onEvidenceChange?: (evidence: ExpenseEvidenceSelection | null) => void;
+  assetLimits?: Readonly<Awaited<ReturnType<typeof loadExpenseAssetLimits>>>;
+  initialAssetDecision?: ExpenseAssetDecision;
 }) {
   const id = useId();
   const router = useRouter();
@@ -356,6 +374,28 @@ export function SimpleEntryForm({
   );
   const later = timing === "later";
   const [dueDate, setDueDate] = useState("");
+  const [assetDraft, setAssetDraft] = useState<AssetDraft>(() => {
+    const decision = initialAssetDecision;
+    if (!decision) return {};
+    if (decision.kind === "keep")
+      return {
+        kind: "keep",
+        reason: decision.reason,
+        other: typeof decision.other === "string" ? decision.other : "",
+      };
+    return {
+      kind: decision.kind,
+      companyEligible: decision.kind === "special",
+      accountId: typeof decision.accountId === "string" ? decision.accountId : undefined,
+      name: typeof decision.name === "string" ? decision.name : undefined,
+      inServiceDate:
+        typeof decision.inServiceDate === "string" ? decision.inServiceDate : undefined,
+      life:
+        decision.kind === "life" && typeof decision.life === "number"
+          ? String(decision.life)
+          : undefined,
+    };
+  });
   const [details, setDetails] = useState<Detail[]>(() =>
     (initial?.detailLines ?? []).map((line, key) => {
       const amount = parseYenInput(line.amount, { allowNegative: true });
@@ -426,6 +466,8 @@ export function SimpleEntryForm({
   }, [matched]);
 
   function change(patch: Partial<Draft>, by?: keyof Edited) {
+    if (patch.accountId !== undefined && patch.accountId !== draft.accountId) setAssetDraft({});
+
     const nextEdited = by ? { ...edited.current, [by]: true } : edited.current;
     edited.current = nextEdited;
     setDraft((current) => {
@@ -492,6 +534,7 @@ export function SimpleEntryForm({
       dueDate: "",
       documentId: pendingLink?.id ?? "",
       detailLines: details.map(detailValues),
+      assetDecision,
     };
     const saved = await saveExpenseWaitAction({
       requestId,
@@ -574,6 +617,83 @@ export function SimpleEntryForm({
 
   const fieldError = (field: keyof Draft | "dueDate") => error?.fieldErrors[field];
   const year = fiscalYearOn(draft.entryDate, options.fiscalYears);
+  const assetAccounts = options.accounts.filter(
+    (account) => account.isActive && isDepreciableAccount(account),
+  );
+  const entryAccount = lookups.accounts.get(draft.accountId);
+  const assetAmount = parseYenInput(draft.amount);
+  let assetCost: bigint | null = null;
+  if (type === "expense" && year && assetAmount !== null && isCalendarDate(draft.entryDate)) {
+    try {
+      assetCost = splitTaxInclusive(assetAmount, draft.taxCategoryCode, draft.entryDate, {
+        accountingMethod: year.accountingMethod,
+        taxRules: options.taxRules,
+      }).amount;
+    } catch {
+      // The tax error is shown by the transaction form.
+    }
+  }
+  const assetReview =
+    entryAccount &&
+    assetCost !== null &&
+    assetAccounts.length > 0 &&
+    isCalendarDate(draft.entryDate) &&
+    suggestsFixedAsset(entryAccount, assetCost);
+  const assetSupplies = Boolean(entryAccount && !isDepreciableAccount(entryAccount));
+  const assetAccount = assetSupplies
+    ? (assetAccounts.find((account) => account.id === assetDraft.accountId) ??
+      assetAccounts.find((account) => account.code === EQUIPMENT_ACCOUNT_CODE) ??
+      assetAccounts[0])
+    : entryAccount;
+  const assetName = assetDraft.name ?? (draft.description || pendingLink?.name || "").slice(0, 100);
+  const inServiceDate = assetDraft.inServiceDate ?? draft.entryDate;
+  const life = assetDraft.life ?? usefulLifeHint(assetName, assetAccount?.code ?? "");
+  const serviceYear = fiscalYearOn(inServiceDate, options.fiscalYears);
+  const limit = assetLimits.find(({ yearId }) => yearId === serviceYear?.id);
+  const perAssetLimit = isCalendarDate(draft.entryDate)
+    ? specialSmallAssetLimit(draft.entryDate)
+    : null;
+  const specialProblem =
+    (isCalendarDate(inServiceDate) && specialSmallAssetLimit(inServiceDate) === null) ||
+    perAssetLimit === null ||
+    assetCost === null ||
+    assetCost < SMALL_ASSET_LIMIT ||
+    assetCost >= perAssetLimit
+      ? "この取得日・取得価額は特例の対象外です。"
+      : !limit
+        ? "使い始めた日を含む会計期間を確かめてください。"
+        : assetCost > limit.remaining
+          ? `特例の残り ${formatYenDisplay(limit.remaining)} 円（上限 ${formatYenDisplay(limit.cap)} 円）を超えます。`
+          : null;
+  const canSpecial = !specialProblem && Boolean(assetDraft.companyEligible);
+  const canLump =
+    assetCost !== null && assetCost >= SMALL_ASSET_LIMIT && assetCost < LUMP_SUM_LIMIT;
+  const chosenAssetKind = assetDraft.kind;
+  const assetKind: AssetDecisionKind =
+    chosenAssetKind &&
+    (chosenAssetKind === "life" ||
+      (chosenAssetKind === "special" && canSpecial) ||
+      (chosenAssetKind === "lump" && canLump) ||
+      (chosenAssetKind === "keep" && assetSupplies))
+      ? chosenAssetKind
+      : canSpecial
+        ? "special"
+        : "life";
+  const assetFields = { accountId: assetAccount?.id ?? "", name: assetName, inServiceDate };
+  const assetDecision = !assetReview
+    ? undefined
+    : assetKind === "keep"
+      ? { kind: "keep", reason: assetDraft.reason, other: assetDraft.other ?? "" }
+      : assetKind === "life"
+        ? { ...assetFields, kind: "life", life: life ? Number(life) : null }
+        : assetKind === "lump"
+          ? { ...assetFields, kind: "lump" }
+          : { ...assetFields, kind: "special", confirmed: true };
+  const assetActionLabel = assetReview
+    ? assetKind === "keep"
+      ? "経費として記録"
+      : "固定資産として記録"
+    : null;
   // The same split the ledger makes (`splitTaxInclusive`): in tax-exclusive years the 仮受・仮払
   // line, which for a purchase without a qualified invoice is only the creditable share (経過措置).
   const taxNote = (() => {
@@ -624,6 +744,8 @@ export function SimpleEntryForm({
       const journal = buildDetailedSimpleEntry(
         {
           ...draft,
+          accountId:
+            assetReview && assetKind !== "keep" && assetAccount ? assetAccount.id : draft.accountId,
           type,
           entryDate: draft.entryDate,
           amount,
@@ -651,6 +773,26 @@ export function SimpleEntryForm({
 
   /** 続けて登録 (Enter on the button, Cmd+Enter) stays on the form; 登録して開く opens the entry. */
   function send(keepGoing: boolean) {
+    if (
+      assetReview &&
+      assetKind === "keep" &&
+      (!assetDraft.reason || (assetDraft.reason === "other" && !assetDraft.other?.trim()))
+    ) {
+      setFlowMessage("消耗品のままにする理由を選んでください");
+      return;
+    }
+    if (
+      assetReview &&
+      assetKind !== "keep" &&
+      (!assetName.trim() ||
+        !isCalendarDate(inServiceDate) ||
+        inServiceDate < draft.entryDate ||
+        (assetKind === "life" && (!/^\d+$/.test(life) || Number(life) < 2 || Number(life) > 50)))
+    ) {
+      setFlowMessage("資産の名称、使い始めた日、償却に必要な耐用年数を確認してください");
+      return;
+    }
+    setFlowMessage(null);
     if (guidedPayment?.kind === "company") {
       saveWaitingExpense();
       return;
@@ -666,10 +808,15 @@ export function SimpleEntryForm({
     if (waitResolution && method) {
       startTransition(async () => {
         const { id, updatedAt, documentId } = waitResolution;
-        const result = await recordExpenseWaitAction({ id, updatedAt }, method, {
-          ...values,
-          documentId: pendingLink?.id ?? documentId ?? "",
-        });
+        const result = await recordExpenseWaitAction(
+          { id, updatedAt },
+          method,
+          {
+            ...values,
+            documentId: pendingLink?.id ?? documentId ?? "",
+          },
+          assetDecision,
+        );
         if (!result.ok) {
           setError(result);
           return;
@@ -690,7 +837,7 @@ export function SimpleEntryForm({
       return;
     }
     startTransition(async () => {
-      const result = await postSimpleEntryAction(values, pendingLink?.id);
+      const result = await postSimpleEntryAction(values, pendingLink?.id, assetDecision);
       if (!result.ok) {
         setError(result);
         return;
@@ -715,6 +862,7 @@ export function SimpleEntryForm({
       }
       if (keepGoing) {
         setDetails([]);
+        setAssetDraft({});
         // The type, the date and the 支払元 / 入金先 stay; the rest starts over (11 §4.5).
         const none: Edited = { accountId: false, taxCategoryCode: false, segmentId: false };
         edited.current = none;
@@ -976,6 +1124,25 @@ export function SimpleEntryForm({
     </>
   );
 
+  const assetSection =
+    assetReview && isCalendarDate(draft.entryDate) ? (
+      <ExpenseAssetFields
+        draft={assetDraft}
+        update={(patch) => setAssetDraft((current) => ({ ...current, ...patch }))}
+        kind={assetKind}
+        accounts={assetAccounts}
+        accountId={assetFields.accountId}
+        name={assetName}
+        date={draft.entryDate}
+        inServiceDate={inServiceDate}
+        life={life}
+        specialProblem={specialProblem}
+        limit={limit}
+        lump={canLump}
+        supplies={assetSupplies}
+      />
+    ) : null;
+
   return (
     <form
       onSubmit={submit}
@@ -1014,6 +1181,7 @@ export function SimpleEntryForm({
           <>
             {amountField}
             {accountField}
+            {assetSection}
             {dateFields}
             {partnerFields}
           </>
@@ -1022,6 +1190,7 @@ export function SimpleEntryForm({
             {dateFields}
             {partnerFields}
             {accountField}
+            {assetSection}
             {amountField}
           </>
         )}
@@ -1352,7 +1521,7 @@ export function SimpleEntryForm({
       ) : waitResolution ? (
         <div className="flex justify-end border-t border-border pt-4">
           <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
-            {pending ? "記録中…" : "選んだ支払方法で記録する"}
+            {pending ? "記録中…" : (assetActionLabel ?? "選んだ支払方法で記録する")}
           </Button>
         </div>
       ) : later ? (
@@ -1360,16 +1529,17 @@ export function SimpleEntryForm({
           <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
             {pending
               ? "登録中…"
-              : type === "income"
-                ? "登録して入金確認を開く"
-                : "登録して支払を開く"}
+              : (assetActionLabel ??
+                (type === "income" ? "登録して入金確認を開く" : "登録して支払を開く"))}
           </Button>
         </div>
       ) : (
         <EntryFormActions
           pending={pending}
           onOpen={() => send(false)}
-          {...(guidedPayment ? { openLabel: "経費を記録", continueLabel: "記録して次へ" } : {})}
+          {...(guidedPayment
+            ? { openLabel: assetActionLabel ?? "経費を記録", continueLabel: "記録して次へ" }
+            : {})}
         />
       )}
     </form>
