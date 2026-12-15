@@ -1,4 +1,6 @@
 import { CORPORATE_SEGMENT_CODE, type JournalLineInput } from "@niho-finance/ledger";
+import { z } from "zod";
+import { optionalSignedYen } from "./schemas";
 import { appendAuditLog, type Db } from "./audit";
 import { todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
@@ -48,23 +50,50 @@ export function applyNewEntrySegment<T extends Partial<Pick<JournalLineInput, "s
   return segmentId ? lines.map((line) => ({ ...line, segmentId })) : lines;
 }
 
-export function savePreapprovalEnabled(db: Db, enabled: boolean, actor: string) {
+export async function getPreapprovalSettings(db: Db) {
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { preapprovalEnabled: true, preapprovalThreshold: true },
+  });
+  return {
+    enabled: company?.preapprovalEnabled ?? false,
+    threshold: company?.preapprovalThreshold ?? null,
+  };
+}
+
+export function savePreapprovalEnabled(
+  db: Db,
+  enabled: boolean,
+  actor: string,
+  thresholdInput?: unknown,
+) {
+  const preapprovalEnabled = z.boolean().parse(enabled);
+  const threshold = optionalSignedYen("事前申請を求める金額")
+    .refine((amount) => amount === null || amount > 0n, "金額は 1 円以上にしてください")
+    .parse(thresholdInput);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "company");
     const before = await tx.company.findFirst({
       orderBy: { createdAt: "asc" },
-      select: { id: true, preapprovalEnabled: true },
+      select: { id: true, preapprovalEnabled: true, preapprovalThreshold: true },
     });
     if (!before) throw new SettingsError("会社の情報を登録してください");
-    if (before.preapprovalEnabled === enabled) return;
-    await tx.company.update({ where: { id: before.id }, data: { preapprovalEnabled: enabled } });
+    const preapprovalThreshold =
+      thresholdInput === undefined ? before.preapprovalThreshold : threshold;
+    if (
+      before.preapprovalEnabled === enabled &&
+      before.preapprovalThreshold === preapprovalThreshold
+    )
+      return;
+    const data = { preapprovalEnabled, preapprovalThreshold };
+    await tx.company.update({ where: { id: before.id }, data });
     await appendAuditLog(tx, {
       actor,
       action: "company.preapproval",
       entity: "company",
       entityId: before.id,
-      before: { preapprovalEnabled: before.preapprovalEnabled },
-      after: { preapprovalEnabled: enabled },
+      before,
+      after: data,
     });
   });
 }

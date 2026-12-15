@@ -9,6 +9,7 @@ import { transportAmount, transportSchema, type ExpenseTransport } from "./expen
 import { resolveExpenseItem } from "./expense-items";
 import { submitExpenseClaim, voidExpenseClaim } from "./expenses";
 import { newId } from "./ids";
+import { PREAPPROVAL_SUMMARY, requirePreapprovalHandoff } from "./preapproval-links";
 import { queueNotification } from "./notifications";
 import { Prisma, type ExpenseReportStatus, type UserRole } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
@@ -47,6 +48,7 @@ const lineSchema = z
 const draftSchema = z.object({
   id: id.optional(),
   claimantId: id.optional(),
+  preapprovalId: id.optional(),
   title: z.string().trim().min(1, "題を入力してください").max(80),
   comment: z.string().trim().max(500).optional(),
   lines: z.array(lineSchema).max(30),
@@ -127,6 +129,7 @@ export async function getExpenseReport(db: Db, id: string, actor: ExpenseReportA
     include: {
       claimant: { select: { name: true } },
       approver: { select: { name: true } },
+      preapproval: { select: PREAPPROVAL_SUMMARY },
       claims: {
         select: {
           id: true,
@@ -235,6 +238,9 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
       select: { id: true },
     });
     if (!claimant) throw new SettingsError("立替えた人を選んでください");
+    if (!before && draft.preapprovalId) {
+      await requirePreapprovalHandoff(tx, draft.preapprovalId, actor, claimantId, "reimbursement");
+    }
     await checkReceipts(
       tx,
       draft.lines,
@@ -280,7 +286,13 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
           },
         })
       : await tx.expenseReport.create({
-          data: { ...data, id: newId(), createdBy: actor.email, history: [] },
+          data: {
+            ...data,
+            id: newId(),
+            createdBy: actor.email,
+            history: [],
+            ...(draft.preapprovalId ? { preapprovalId: draft.preapprovalId } : {}),
+          },
         });
     await appendAuditLog(tx, {
       actor: actor.email,
