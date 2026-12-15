@@ -303,12 +303,17 @@ export async function residentTaxActionItems(
   const year = Number(today.slice(0, 4));
   const month = Number(today.slice(5, 7));
   if (month !== 5 && month !== 6) return [];
-  const [employees, notices, june] = await Promise.all([
-    db.employee.count({ where: { isActive: true, residentTax: { gt: 0n } } }),
-    db.residentTaxYear.count({ where: { year } }),
+  const [missing, june] = await Promise.all([
+    db.employee.count({
+      where: {
+        isActive: true,
+        residentTax: { gt: 0n },
+        residentTaxYears: { none: { year } },
+      },
+    }),
     db.payrollRun.findUnique({ where: { payMonth: `${year}-06` }, select: { id: true } }),
   ]);
-  if (june || employees === 0 || notices >= employees) return [];
+  if (june || missing === 0) return [];
   return [
     {
       key: `resident-tax:${year}`,

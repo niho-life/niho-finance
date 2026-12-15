@@ -42,8 +42,8 @@ export async function GET(request: Request) {
                 row.months.find((entry) => entry.month === `${year}-0${month}`)?.total ?? null,
             ),
             row.average,
-            row.grade?.health.smr ?? null,
-            row.grade?.pension.smr ?? null,
+            row.currentHealth === 0n ? null : (row.grade?.health.smr ?? null),
+            row.currentPension === 0n ? null : (row.grade?.pension.smr ?? null),
             [4, 5, 6]
               .map(
                 (month) =>
