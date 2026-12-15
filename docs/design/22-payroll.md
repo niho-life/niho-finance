@@ -705,3 +705,11 @@ A4 縦 1 枚。会社名・支給月・支払日・氏名、支給（課税支�
 有期の最新の通知書には契約終了日の30日前の更新確認を登録する。同一使用者で通算する契約の初日を記録し、その日から5年を超える契約について無期転換の申込機会と転換後の労働条件を明示する。契約の空白期間や特例がある場合は通算開始日・適用の判断を経理が確認する。更新上限を新設・短縮する場合は事前に理由を説明し、新しい版にも記録する。
 
 様式と明示事項は[厚生労働省のモデル労働条件通知書](https://jsite.mhlw.go.jp/shiga-roudoukyoku/hourei_seido_tetsuzuki/roudoukijun_keiyaku/youshiki_newroudoutuuti.html)と[労働条件明示の改正案内](https://www.mhlw.go.jp/stf/newpage_21917.html)による。
+
+## 16. 退職手当（#322）
+
+「給与 › 従業員」から退職者・退任した役員について退職手当の試算を確認し、1回の支給を登録する。確定した所得税、住民税、差引支給を貸借一致の仕訳に記録し、退職所得の源泉徴収票・特別徴収票の記載値を保存する。勤続年数を切り上げ、退職所得控除、一般・短期・特定役員の課税計算を適用する。通算・重複・同年の他の退職手当や iDeCo 等がある場合は、申告書で確認した金額・期間・区分と確認済みの計算値を記録する。
+
+所得税は既存の源泉所得税の納付予定に加える。退職所得の住民税は給与分と区別し、翌月10日の納入期限を表示する。源泉徴収票は退職の1か月後を交付期限・提出期限とする。2026年以後に支払うべきものは全受給者を税務署への提出対象にする。市区町村への特別徴収票は国税庁の案内に従い当分の間省略できる。
+
+根拠は[退職手当の源泉徴収](https://www.nta.go.jp/taxes/shiraberu/taxanswer/gensen/2732.htm)、[退職所得控除](https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1420.htm)、[源泉徴収票の提出範囲](https://www.nta.go.jp/taxes/shiraberu/taxanswer/hotei/7421.htm)、[退職所得の住民税の納入](https://www.city.yokohama.lg.jp/kurashi/koseki-zei-hoken/zeikin/jigyosya/shizei/choshu/kirikaeiraisyo.html)。
