@@ -328,6 +328,9 @@ model Company {
   recordsPolicyVersion          String?   @map("records_policy_version")
   /// 償却資産申告の申告先 (本店所在地の市町村)
   propertyTaxMunicipality       String?   @map("property_tax_municipality")
+  laborInsuranceNumber          String?   @map("labor_insurance_number")
+  employmentOfficeNumber        String?   @map("employment_office_number")
+  workersCompensationIndustry   String?   @map("workers_compensation_industry")
   /// First-month guide (10 §3.1): manually checked steps and when it was shown again
   setupGuide                    Json?     @map("setup_guide")
   createdAt                     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)

@@ -115,7 +115,11 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
 
   it("sorts overdue deadlines first and summarizes the same rows", async () => {
     const far = await loadActionCenter(prisma, "2026-12-15");
-    expect(far.items.filter((row) => row.category === "deadline")).toEqual([]);
+    expect(
+      far.items.filter(
+        (row) => row.category === "deadline" && row.href === "/closing?tab=deadlines",
+      ),
+    ).toEqual([]);
     expect(far.total).toBe(far.items.length);
     expect(Object.values(far.counts).reduce((sum, count) => sum + count, 0)).toBe(far.total);
     expect(far.urgent).toEqual(far.items.slice(0, 3));

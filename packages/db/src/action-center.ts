@@ -8,6 +8,7 @@ import {
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { listServiceContractActions, serviceContractCalendarHref } from "./service-contracts";
+import { LABOR_INSURANCE_FILING_PATH, LABOR_INSURANCE_FILING_PREFIX } from "./labor-insurance";
 import {
   ELECTRONIC_BOOKS_NOTICE_HREF,
   ELECTRONIC_BOOKS_NOTICE_KEY,
@@ -317,8 +318,15 @@ export async function loadActionCenter(
     db.calendarItem.findMany({
       where: {
         completedAt: null,
-        ...feeCalendarVisible,
-        dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) },
+        AND: [
+          feeCalendarVisible,
+          {
+            OR: [
+              { dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) } },
+              { ruleKey: { startsWith: LABOR_INSURANCE_FILING_PREFIX } },
+            ],
+          },
+        ],
       },
       select: {
         id: true,
@@ -859,11 +867,12 @@ export async function loadActionCenter(
     const contractHref = serviceContractCalendarHref(item.ruleKey);
     if (contractHref && actionableContracts.has(contractHref.split("#")[0]!)) continue;
     const dueDate = fromDbDate(item.dueDate);
+    const labor = item.ruleKey?.startsWith(LABOR_INSURANCE_FILING_PREFIX);
     const payroll = isPayrollCalendarItem(item);
     const company = item.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY;
     const href = company
       ? ELECTRONIC_BOOKS_NOTICE_HREF
-      : (contractHref ?? (payroll ? "/payroll" : null));
+      : labor ? LABOR_INSURANCE_FILING_PATH : (contractHref ?? (payroll ? "/payroll" : null));
     items.push({
       key: `deadline:${item.id}`,
       kind: "deadline",
@@ -875,12 +884,14 @@ export async function loadActionCenter(
       status: "未完了",
       label: company
         ? "届出を記録"
+        : labor
+          ? "届出を開く"
         : payroll
           ? "給与を開く"
           : contractHref
             ? "契約を開く"
             : "完了にする",
-      ...(href ? { href } : { calendarId: item.id, href: "/closing?tab=deadlines" }),
+      ...(href || labor ? { href: href ?? LABOR_INSURANCE_FILING_PATH } : { calendarId: item.id, href: "/closing?tab=deadlines" }),
     });
   }
   for (const wallet of wallets) {

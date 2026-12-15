@@ -1,4 +1,6 @@
-import { getCompany, listFiscalYears } from "@niho-finance/db";
+import { WORKERS_COMPENSATION_INDUSTRIES } from "@niho-finance/payroll";
+import { LaborInsuranceForm } from "./labor-insurance-form";
+import { getCompany, getLaborInsuranceSettings, listFiscalYears } from "@niho-finance/db";
 import type { Metadata } from "next";
 import { CompanyForm } from "@/components/settings/company-form";
 import { PageHeader } from "@/components/ui/page-header";
@@ -15,7 +17,10 @@ export const metadata: Metadata = { title: "事業所" };
 export default async function CompanySettingsPage() {
   const prisma = await db();
   const company = await getCompany(prisma);
-  const fiscalYears = await listFiscalYears(prisma);
+  const [fiscalYears, labor] = await Promise.all([
+    listFiscalYears(prisma),
+    getLaborInsuranceSettings(prisma),
+  ]);
   const initial = toCompanyFormValues(company);
   return (
     <>
@@ -44,6 +49,11 @@ export default async function CompanySettingsPage() {
           filedOn={company.electronicBooksNoticeFiledOn}
           optedOut={company.electronicBooksNoticeOptedOut}
         />
+      ) : null}
+      {labor ? (
+        <section className="mt-5 border-t border-border py-5">
+          <LaborInsuranceForm initial={labor} industries={WORKERS_COMPENSATION_INDUSTRIES} />
+        </section>
       ) : null}
       <FirstMonthGuideSetting />
     </>
