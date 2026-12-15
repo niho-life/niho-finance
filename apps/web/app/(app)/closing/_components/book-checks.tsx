@@ -1,5 +1,6 @@
 import type { MonthlyBookCheck, MonthlyBookChecks } from "@niho-finance/db";
 import { BOOK_CHECK_KINDS, BOOK_CHECK_LABELS, type CalendarDate } from "@niho-finance/ledger";
+import { InfoButton } from "@/components/ui/info-button";
 import { ButtonLink } from "@/components/ui/button";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { BookCheckVisibilityButton, ConfirmBookCheck } from "./book-check-controls";
@@ -13,23 +14,45 @@ function Finding({
   from: CalendarDate;
   to: CalendarDate;
 }) {
-  const href =
-    item.kind === "cash"
-      ? `/books?tab=reports&report=cash&from=${from}&to=${to}`
-      : `/books/transactions/${item.entryId}/correct`;
-  const label =
-    item.kind === "cash"
-      ? "出納帳を開く"
-      : item.kind === "supplies"
-        ? "固定資産にする"
-        : "訂正する";
+  const destination = item.destination;
+  let href = `/books/transactions/${item.entryId}/correct`;
+  let label = item.kind === "supplies" ? "固定資産にする" : "訂正する";
+  if (item.kind === "cash") {
+    href = `/books?tab=reports&report=cash&from=${from}&to=${to}`;
+    label = "出納帳を開く";
+  } else if (destination?.type === "ledger") {
+    const query = new URLSearchParams({
+      tab: "reports",
+      report: "ledger",
+      account: destination.accountId,
+      period: "custom",
+      from: item.fiscalYear && from < item.fiscalYear.startDate ? item.fiscalYear.startDate : from,
+      to: item.date,
+    });
+    if (item.fiscalYear) query.set("fy", String(item.fiscalYear.no));
+    if (destination.subAccountId) query.set("sub", destination.subAccountId);
+    href = `/books?${query}`;
+    label = "元帳を開く";
+  } else if (destination?.type === "closing") {
+    href = `/closing?tab=year-end&year=${destination.year}`;
+    label = "決算を開く";
+  } else if (destination?.type === "transaction") {
+    href = `/books/transactions/${item.entryId}`;
+    label = "取引を開く";
+  }
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-2">
       <div className="min-w-0 grow basis-40">
-        <p className="break-words text-sm font-bold">{item.title}</p>
+        <div className="flex items-center gap-1 text-sm font-bold">
+          <span className="break-words">{item.title}</span>
+          {item.help ? <InfoButton label={item.title}>{item.help}</InfoButton> : null}
+        </div>
         <p className="text-[13px] text-muted">
           {formatDate(item.date)}
-          {item.detail ? ` · ${item.detail}` : ""} · {formatYenDisplay(item.amount)} 円
+          {item.detail ? ` · ${item.detail}` : ""}
+          {item.kind === "previousYearOpen"
+            ? " · 法定申告期限"
+            : ` · ${formatYenDisplay(item.amount)} 円`}
         </p>
       </div>
       <div className="flex flex-wrap gap-1">
@@ -75,7 +98,10 @@ export function BookChecks({
               <summary className="cursor-pointer text-sm font-bold">
                 {BOOK_CHECK_LABELS[kind]}{" "}
                 <span className="num inline-block pl-1 text-[13px] text-muted">
-                  {items.length} 件{items.length ? ` · 合計 ${formatYenDisplay(total)} 円` : ""}
+                  {items.length} 件
+                  {items.length && kind !== "previousYearOpen"
+                    ? ` · 合計 ${formatYenDisplay(total)} 円`
+                    : ""}
                 </span>
               </summary>
               <div className="mt-2">
