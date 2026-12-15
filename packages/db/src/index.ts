@@ -948,6 +948,15 @@ export {
 } from "./document-email";
 
 export {
+  listBookComments,
+  loadCommentActions,
+  postBookComment,
+  resolveBookComment,
+  type BookCommentTarget,
+  type BookCommentThread,
+} from "./comments";
+
+export {
   ACTION_CATEGORY_LABELS,
   loadActionCenter,
   matchActionEvidence,
@@ -1013,17 +1022,13 @@ export {
   expenseReportLines,
   getExpenseReport,
   listExpenseReports,
+  recentExpenseTransport,
   saveExpenseReport,
   transitionExpenseReport,
   type ExpenseReportActor,
   type ExpenseReportLine,
 } from "./expense-reports";
 
-export {
-  listBookComments,
-  loadCommentActions,
-  postBookComment,
-  resolveBookComment,
-  type BookCommentTarget,
-  type BookCommentThread,
-} from "./comments";
+export { type ExpenseTransport, transportAmount } from "./expense-transport";
+
+export { loadExpenseSettlement, type ExpenseSettlement } from "./expense-settlement";
