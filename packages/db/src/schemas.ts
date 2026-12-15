@@ -10,6 +10,8 @@ import {
   ACCOUNT_KINDS,
   ACCOUNTING_METHODS,
   AUDIT_ENTITIES,
+  AUDIT_OPERATIONS,
+  type AuditOperation,
   BANK_ACCOUNT_TYPES,
   CONSUMPTION_TAX_METHODS,
   corporateNumberProblem,
@@ -22,6 +24,7 @@ import {
   DOCUMENT_MAX_BYTES,
   DOCUMENT_SOURCES,
   DOCUMENT_TABS,
+  FEE_WITHHOLDING_KINDS,
   getTaxCategory,
   INVOICE_DOC_TYPES,
   invoiceRegistrationNumberProblem,
@@ -752,6 +755,7 @@ export const voucherLineSchema = z.object({
   segmentId: optionalIdField("セグメント"),
   partnerId: optionalIdField("取引先"),
   description: optionalText("摘要", 200),
+  memoTagIds: memoTagIdsField,
 });
 export type VoucherLineFormInput = z.input<typeof voucherLineSchema>;
 
@@ -774,6 +778,7 @@ function voucherSchema<const K extends readonly [string, ...string[]]>(kinds: K)
 export const voucherEntrySchema = voucherSchema(VOUCHER_KINDS);
 export type VoucherEntryFormInput = z.input<typeof voucherEntrySchema>;
 export type ParsedVoucherEntry = z.output<typeof voucherEntrySchema>;
+export const copiedVoucherSchema = voucherSchema(["normal", "adjusting", "transfer"]);
 
 /** 取消 (11 §1, §5): the reason is stored on the entry and in the audit log. */
 export const voidEntrySchema = z.object({ reason: requiredText("理由", 500) });
@@ -840,6 +845,9 @@ export type EntriesFilter = z.output<typeof entriesFilterSchema>;
 /** `/settings/audit-log?entity&from&to&page` (11 §8). */
 export const auditLogFilterSchema = z.object({
   entity: lenient<(typeof AUDIT_ENTITIES)[number] | null>(z.enum(AUDIT_ENTITIES), null),
+  actor: lenient<string | null>(z.string().trim().min(1).max(200), null),
+  operation: lenient<AuditOperation | null>(z.enum(AUDIT_OPERATIONS), null),
+  q: lenient<string | null>(z.string().trim().min(1).max(100), null),
   from: filterDate,
   to: filterDate,
   page: filterPage,
@@ -1228,6 +1236,15 @@ export type ReceiptVoidInput = z.input<typeof receiptVoidSchema>;
  * the default of the partner's payment terms; empty セグメント → the partner's, else the account's
  * default, else 共通; empty 摘要 → 「請求書 <取引先>」.
  */
+export const payableFeeSettingsSchema = z.object({
+  kind: z.enum(["none", "unknown", ...FEE_WITHHOLDING_KINDS]),
+  baseAmount: optionalNonNegativeYen("源泉徴収の対象額"),
+  overrideTax: optionalNonNegativeYen("請求書の源泉所得税"),
+  reason: optionalText("理由", 500),
+  specialDue: z.boolean().default(false),
+});
+export type PayableFeeSettingsInput = z.input<typeof payableFeeSettingsSchema>;
+
 export const payableRegisterSchema = z.object({
   documentId: idField("証憑"),
   partnerId: idField("取引先"),
@@ -1240,6 +1257,7 @@ export const payableRegisterSchema = z.object({
   description: optionalText("摘要", 200),
   /** 支払元の予定 */
   walletId: optionalIdField("支払元の予定"),
+  withholding: payableFeeSettingsSchema.optional(),
 });
 export type PayableRegisterInput = z.input<typeof payableRegisterSchema>;
 
@@ -1259,6 +1277,7 @@ export const payablePaymentSchema = z.object({
   walletId: idField("口座"),
   amount: positiveYen("出金額"),
   walletTransactionId: optionalIdField("明細"),
+  grossPayment: optionalPositiveYen("差し引く前に支払う額").optional(),
 });
 export type PayablePaymentInput = z.input<typeof payablePaymentSchema>;
 

@@ -189,12 +189,15 @@ export function InvoiceForm({
   }
 
   function changePartner(partnerId: string) {
+    const selected = partners.get(partnerId);
     const revenueAccountId = draft.edited.revenueAccountId
       ? draft.revenueAccountId
       : defaultAccount(partnerId);
     change({
       partnerId,
-      recipientContactName: draft.partnerId ? "" : draft.recipientContactName,
+      recipientContactName:
+        selected?.contactName ?? (draft.partnerId ? "" : draft.recipientContactName),
+      recipientHonorific: selected?.recipientHonorific ?? "company",
       revenueAccountId,
       segmentId: draft.edited.segmentId
         ? draft.segmentId
@@ -229,7 +232,7 @@ export function InvoiceForm({
   });
   const partner = partners.get(draft.partnerId);
   const addressee = recipientAddressee(
-    partner?.name ?? "",
+    partner?.legalName ?? partner?.name ?? "",
     draft.recipientContactName,
     "御中",
     draft.recipientHonorific,
@@ -238,7 +241,7 @@ export function InvoiceForm({
     ? invoiceChecklist({
         issuer: options.issuer,
         issueDate,
-        recipientName: partner?.name ?? null,
+        recipientName: partner?.legalName ?? partner?.name ?? null,
         recipientHonorific: draft.recipientHonorific,
         lines: draft.lines.map((line) => ({
           name: line.name,

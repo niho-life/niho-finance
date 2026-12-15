@@ -800,6 +800,7 @@ export async function findReadingDuplicates(
     where: {
       id: { notIn: [input.documentId, ...(input.excludeIds ?? [])] },
       status: { not: "voided" },
+      splitChildren: { none: {} },
       OR: [
         { txnDate: toDbDate(txnDate), amount },
         {

@@ -1,4 +1,10 @@
-import { getPartner, loadReportSource, todayInJapan } from "@niho-finance/db";
+import {
+  getPartner,
+  getPartnerDirectory,
+  listServiceContracts,
+  loadReportSource,
+  todayInJapan,
+} from "@niho-finance/db";
 import { PARTNER_KIND_LABELS, type CalendarDate, type Money } from "@niho-finance/ledger";
 import {
   buildPartnerSummary,
@@ -8,15 +14,17 @@ import {
 } from "@niho-finance/reports";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db, requireSetupReady } from "@/lib/data";
+import { authorize } from "@/lib/authz";
 import { formatAmountDisplay, formatDate, formatPeriod } from "@/lib/format";
 import { segmentName } from "../../../reports/_lib/format";
 import { reportHref } from "../../../reports/_lib/query";
+import { PartnerDirectoryFields } from "../directory-fields";
 
 export const metadata: Metadata = { title: "取引先の詳細" };
 
@@ -67,14 +75,36 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * year containing today: 収益 ・ 費用 ・ 未入金 ・ 未払, each leading to 集計 or the general ledger.
  */
 export default async function PartnerDetailPage({ params }: PageProps<"/settings/partners/[id]">) {
+  await authorize("accountant", { registerFirstOwner: false });
   await requireSetupReady();
   const { id } = await params;
   const prisma = await db();
-  const partner = await getPartner(prisma, id);
-  if (!partner) notFound();
-  const source = await loadReportSource(prisma);
+  const [partner, directory] = await Promise.all([
+    getPartner(prisma, id),
+    getPartnerDirectory(prisma, id),
+  ]);
+  if (!partner || !directory) notFound();
+  if (directory.mergedIntoId) redirect(`/settings/partners/${directory.mergedIntoId}`);
+  const [source, contracts] = await Promise.all([
+    loadReportSource(prisma),
+    listServiceContracts(prisma, id),
+  ]);
   const today = todayInJapan();
-  const summary = buildPartnerSummary(source, partner.id, { today });
+  const aliases = new Set(directory.aliases.map((alias) => alias.id));
+  const partnerSource = aliases.size
+    ? {
+        ...source,
+        entries: source.entries.map((entry) => ({
+          ...entry,
+          lines: entry.lines.map((line) =>
+            line.partnerId && aliases.has(line.partnerId)
+              ? { ...line, partnerId: partner.id }
+              : line,
+          ),
+        })),
+      }
+    : source;
+  const summary = buildPartnerSummary(partnerSource, partner.id, { today });
   const fiscalYear = summary.fiscalYear;
 
   const account = source.accounts.find((candidate) => candidate.id === partner.defaultAccountId);
@@ -84,7 +114,9 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
   const year = fiscalYear ? yearPeriod(fiscalYear) : null;
   const balances = fiscalYear ? balancePeriod(fiscalYear, today) : null;
   const sideHref = (side: "revenue" | "expense") =>
-    year ? reportHref("breakdown", year, { axis: "account", side, partner: partner.id }) : null;
+    year && !aliases.size
+      ? reportHref("breakdown", year, { axis: "account", side, partner: partner.id })
+      : null;
 
   const balanceRows = (label: string, value: PartnerBalances) => [
     <TableRow key={label} {...COLUMNS} className="font-bold">
@@ -100,7 +132,7 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
           <Amount
             value={row.balance}
             href={
-              balances
+              balances && !aliases.size
                 ? reportHref("ledger", balances, { account: row.account.id, partner: partner.id })
                 : null
             }
@@ -123,6 +155,43 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
         }
       />
 
+      <PartnerDirectoryFields id={id} data={directory} />
+      {directory.aliases.length ? (
+        <section className="mb-6" aria-labelledby="partner-aliases">
+          <h2 id="partner-aliases" className="mb-1 font-bold">
+            別名
+          </h2>
+          <ul className="grid gap-1 text-sm">
+            {directory.aliases.map((alias) => (
+              <li key={alias.id}>
+                <Link
+                  className="underline underline-offset-4"
+                  href={`/entries?partner=${alias.id}`}
+                >
+                  {alias.name} の仕訳を見る
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {contracts.length ? (
+        <section className="mb-6">
+          <h2 className="mb-1 font-bold">業務委託の契約</h2>
+          <ul className="grid gap-1 text-sm">
+            {contracts.map((contract) => (
+              <li key={contract.id}>
+                <Link
+                  href={`/payables/contracts/${contract.id}`}
+                  className="break-words underline underline-offset-4"
+                >
+                  {contract.work}（{formatPeriod(contract.startsOn, contract.endsOn)}）
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <section aria-labelledby="partner-settings" className="mb-6">
         <h2 id="partner-settings" className="sr-only">
           取引先の設定

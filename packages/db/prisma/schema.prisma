@@ -549,6 +549,9 @@ model Segment {
   expenseClaims     ExpenseClaim[]
   defaultForUsers   User[]
 
+  expenseReports   ExpenseReport[]
+  employeeProfiles EmployeeProfile[]
+
   @@map("segment")
 }
 
@@ -581,6 +584,12 @@ model Partner {
   email                        String?
   address                      String?
   note                         String?
+  legalName                    String?                   @map("legal_name")
+  contactName                  String?                   @map("contact_name")
+  recipientHonorific           String?                   @map("recipient_honorific")
+  withholdingKind              String?                   @map("withholding_kind")
+  mergedIntoId                 String?                   @map("merged_into_id")
+  dismissedDuplicateIds        String[]                  @default([]) @map("dismissed_duplicate_ids")
   /// 支払条件 (25-payables §3): 締め日 1–31 (31 = 末日), 何か月後 0–3, 支払日 1–31; all three or none
   paymentClosingDay            Int?                      @map("payment_closing_day")
   paymentDueMonths             Int?                      @map("payment_due_months")
@@ -588,6 +597,7 @@ model Partner {
   isActive                     Boolean                   @default(true) @map("is_active")
   /// 個人 (true) / 法人 (false) / 未確認 (null): 報酬の支払調書 (22-payroll §12.2) は個人だけ
   isIndividual                 Boolean?                  @map("is_individual")
+  isSpecifiedContractor        Boolean?                  @map("is_specified_contractor")
   createdAt                    DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                    DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -604,8 +614,100 @@ model Partner {
 
   manualOpenTrades ManualOpenTrade[]
   expenseWaits     ExpenseWait[]
+  mergedInto       Partner?            @relation("PartnerAliases", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  aliases          Partner[]           @relation("PartnerAliases")
+  bankAccount      PartnerBankAccount?
+  serviceContracts ServiceContract[]
 
+  @@index([mergedIntoId])
   @@map("partner")
+}
+
+model PartnerBankAccount {
+  partnerId String   @id @map("partner_id")
+  encrypted String
+  isActive  Boolean  @default(true) @map("is_active")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id])
+
+  @@map("partner_bank_account")
+}
+
+model ServiceContract {
+  id                  String    @id
+  partnerId           String    @map("partner_id")
+  contractDocumentId  String    @map("contract_document_id")
+  renewedFromId       String?   @map("renewed_from_id")
+  work                String
+  agreedOn            DateTime  @map("agreed_on") @db.Date
+  startsOn            DateTime  @map("starts_on") @db.Date
+  endsOn              DateTime  @map("ends_on") @db.Date
+  continuousFrom      DateTime  @map("continuous_from") @db.Date
+  terminationOn       DateTime? @map("termination_on") @db.Date
+  renewal             String    @default("undecided")
+  compensationKind    String    @map("compensation_kind")
+  rate                BigInt
+  receiptDay          Int       @map("receipt_day")
+  receiptPlace        String?   @map("receipt_place")
+  inspectionRequired  Boolean   @map("inspection_required")
+  inspectionCondition String?   @map("inspection_condition")
+  closingDay          Int       @map("closing_day")
+  dueMonths           Int       @map("due_months")
+  dueDay              Int       @map("due_day")
+  feeKind             String    @map("fee_kind")
+  subject             Boolean
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner          Partner               @relation(fields: [partnerId], references: [id])
+  contractDocument Document              @relation("ServiceContractEvidence", fields: [contractDocumentId], references: [id])
+  renewedFrom      ServiceContract?      @relation("ServiceContractRenewal", fields: [renewedFromId], references: [id], onDelete: Restrict)
+  renewedAs        ServiceContract[]     @relation("ServiceContractRenewal")
+  notices          ContractNotice[]
+  installments     ContractInstallment[]
+
+  @@index([partnerId])
+  @@map("service_contract")
+}
+
+model ContractNotice {
+  id         String    @id
+  contractId String    @map("contract_id")
+  documentId String?   @map("document_id")
+  kind       String
+  recordedOn DateTime  @map("recorded_on") @db.Date
+  endOn      DateTime? @map("end_on") @db.Date
+  method     String?
+  reason     String?
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  contract ServiceContract @relation(fields: [contractId], references: [id])
+  document Document?       @relation("ServiceContractNoticeEvidence", fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([contractId, kind])
+  @@map("contract_notice")
+}
+
+model ContractInstallment {
+  id                String    @id
+  contractId        String    @map("contract_id")
+  monthlyKey        String?   @map("monthly_key")
+  plannedOn         DateTime  @map("planned_on") @db.Date
+  dueOn             DateTime  @map("due_on") @db.Date
+  plannedAmount     BigInt    @map("planned_amount")
+  receivedOn        DateTime? @map("received_on") @db.Date
+  actualAmount      BigInt?   @map("actual_amount")
+  minutes           Int?
+  payableDocumentId String?   @unique @map("payable_document_id")
+
+  contract        ServiceContract @relation(fields: [contractId], references: [id])
+  payableDocument Document?       @relation("ServiceContractPayable", fields: [payableDocumentId], references: [id], onDelete: Restrict)
+
+  @@unique([contractId, monthlyKey])
+  @@index([dueOn])
+  @@map("contract_installment")
 }
 
 model MemoTag {
@@ -938,24 +1040,26 @@ model JournalEntry {
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   postedAt     DateTime    @default(now()) @map("posted_at") @db.Timestamptz(6)
 
-  fiscalYear              FiscalYear          @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fiscalYear              FiscalYear             @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines                   JournalLine[]
-  reversalOf              JournalEntry?       @relation("Reversal", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  reversal                JournalEntry?       @relation("Reversal")
-  replacedBy              JournalEntry?       @relation("Replacement", fields: [replacedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  replaces                JournalEntry[]      @relation("Replacement")
+  reversalOf              JournalEntry?          @relation("Reversal", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversal                JournalEntry?          @relation("Reversal")
+  replacedBy              JournalEntry?          @relation("Replacement", fields: [replacedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replaces                JournalEntry[]         @relation("Replacement")
   walletTransactions      WalletTransaction[]
   documentLinks           DocumentLink[]
   invoices                Invoice[]
-  disposedAssets          FixedAsset[]        @relation("FixedAssetDisposal")
-  acquiredAssets          FixedAsset[]        @relation("FixedAssetAcquisition")
-  expenseClaims           ExpenseClaim[]      @relation("ExpenseClaimEntry")
-  expenseClaimReversals   ExpenseClaim[]      @relation("ExpenseClaimReversal")
-  expensePayments         ExpensePayment[]    @relation("ExpensePaymentEntry")
+  disposedAssets          FixedAsset[]           @relation("FixedAssetDisposal")
+  acquiredAssets          FixedAsset[]           @relation("FixedAssetAcquisition")
+  expenseClaims           ExpenseClaim[]         @relation("ExpenseClaimEntry")
+  expenseClaimReversals   ExpenseClaim[]         @relation("ExpenseClaimReversal")
+  expensePayments         ExpensePayment[]       @relation("ExpensePaymentEntry")
   expenseWait             ExpenseWait?
-  expensePaymentReversals ExpensePayment[]    @relation("ExpensePaymentReversal")
-  payables                Document[]          @relation("PayableEntry")
-  payrollYearEnds         PayrollYearEnd[]    @relation("PayrollYearEndSettlement")
+  expensePaymentReversals ExpensePayment[]       @relation("ExpensePaymentReversal")
+  payables                Document[]             @relation("PayableEntry")
+  payableWithholding      PayableWithholding?    @relation("PayableWithholdingRegistration")
+  feeWithholdingPayment   FeeWithholdingPayment?
+  payrollYearEnds         PayrollYearEnd[]       @relation("PayrollYearEndSettlement")
 
   manualOpenTrade       ManualOpenTrade?           @relation("ManualOpenTradeEntry")
   manualOpenTradeCancel ManualOpenTrade?           @relation("ManualOpenTradeCancel")
@@ -1102,6 +1206,9 @@ model Document {
   storageKey                String               @unique @map("storage_key")
   sha256                    String
   thumbnail                 Bytes?
+  splitParentId             String?              @map("split_parent_id")
+  splitSuggestion           Json?                @map("split_suggestion")
+  splitDismissedAt          DateTime?            @map("split_dismissed_at") @db.Timestamptz(6)
   mime                      String
   byteSize                  Int                  @map("byte_size")
   originalName              String?              @map("original_name")
@@ -1146,6 +1253,8 @@ model Document {
   partner           Partner?                  @relation(fields: [partnerId], references: [id])
   supersedes        Document?                 @relation("Supersession", fields: [supersedesId], references: [id])
   supersededBy      Document[]                @relation("Supersession")
+  splitParent       Document?                 @relation("DocumentSplit", fields: [splitParentId], references: [id], onDelete: Restrict)
+  splitChildren     Document[]                @relation("DocumentSplit")
   payableEntry      JournalEntry?             @relation("PayableEntry", fields: [payableEntryId], references: [id])
   payableWallet     Wallet?                   @relation("PayableWallet", fields: [payableWalletId], references: [id])
   links             DocumentLink[]
@@ -1160,10 +1269,14 @@ model Document {
   emailAttachments  DocumentEmailAttachment[]
 
   /// Readings of this document (20-reader §9)
-  apiUsages ExternalApiUsage[]
+  apiUsages           ExternalApiUsage[]
+  serviceContracts    ServiceContract[]    @relation("ServiceContractEvidence")
+  contractNotices     ContractNotice[]     @relation("ServiceContractNoticeEvidence")
+  contractInstallment ContractInstallment? @relation("ServiceContractPayable")
 
   @@index([txnDate, amount, partnerId])
   @@index([sha256])
+  @@index([splitParentId])
   @@index([status])
   @@index([payableDueDate])
   @@index([evidenceIssuerKey, evidenceNumber])
@@ -1173,6 +1286,19 @@ model Document {
 }
 
 /// Confirmed facts for a fiscal year's evidence retention display.
+/// Dismissals and hidden kinds for monthly book checks.
+model ReviewCheck {
+  kind      String
+  target    String
+  confirmed Boolean
+  reason    String?
+  actor     String
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([kind, target])
+  @@map("review_check")
+}
+
 model DocumentRetention {
   fiscalYearId  String     @id @map("fiscal_year_id")
   filingDueDate DateTime?  @map("filing_due_date") @db.Date
@@ -1520,11 +1646,40 @@ model CalendarItem {
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  fiscalYear FiscalYear? @relation(fields: [fiscalYearId], references: [id])
+  fiscalYear             FiscalYear?             @relation(fields: [fiscalYearId], references: [id])
+  feeWithholdingPayments FeeWithholdingPayment[]
 
   @@unique([fiscalYearId, ruleKey])
   @@index([dueDate])
   @@map("calendar_item")
+}
+
+model PayableWithholding {
+  registrationEntryId String  @id @map("registration_entry_id")
+  kind                String
+  baseAmount          BigInt  @map("base_amount")
+  overrideTax         BigInt? @map("override_tax")
+  specialDue          Boolean @default(false) @map("special_due")
+
+  registration JournalEntry            @relation("PayableWithholdingRegistration", fields: [registrationEntryId], references: [id])
+  payments     FeeWithholdingPayment[]
+
+  @@map("payable_withholding")
+}
+
+model FeeWithholdingPayment {
+  entryId             String @id @map("entry_id")
+  registrationEntryId String @map("registration_entry_id")
+  calendarItemId      String @map("calendar_item_id")
+  amount              BigInt
+
+  entry        JournalEntry       @relation(fields: [entryId], references: [id])
+  withholding  PayableWithholding @relation(fields: [registrationEntryId], references: [registrationEntryId])
+  calendarItem CalendarItem       @relation(fields: [calendarItemId], references: [id])
+
+  @@index([registrationEntryId])
+  @@index([calendarItemId])
+  @@map("fee_withholding_payment")
 }
 
 // ---------------------------------------------------------------------------
@@ -1560,17 +1715,22 @@ model User {
 
   acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
 
+  defaultExpenseApprover Boolean @default(false) @map("default_expense_approver")
+
   employeeId       String? @unique @map("employee_id")
   defaultSegmentId String? @map("default_segment_id")
   managerId        String? @map("manager_id")
 
-  employee        Employee?        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  defaultSegment  Segment?         @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
-  manager         User?            @relation("UserManager", fields: [managerId], references: [id], onDelete: Restrict)
-  directReports   User[]           @relation("UserManager")
-  expenseClaims   ExpenseClaim[]
-  expensePayments ExpensePayment[]
-  notifications   Notification[]
+  employee           Employee?           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  defaultSegment     Segment?            @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
+  manager            User?               @relation("UserManager", fields: [managerId], references: [id], onDelete: Restrict)
+  directReports      User[]              @relation("UserManager")
+  expenseClaims      ExpenseClaim[]
+  expensePayments    ExpensePayment[]
+  notifications      Notification[]
+  employeeOnboarding EmployeeOnboarding?
+  expenseReports     ExpenseReport[]     @relation("ExpenseReportClaimant")
+  expenseApprovals   ExpenseReport[]     @relation("ExpenseReportApprover")
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -1645,7 +1805,120 @@ model Employee {
   yearEnds            PayrollYearEnd[]
   user                User?
 
+  profile      EmployeeProfile?
+  addressYears EmployeeAddressYear[]
+  onboarding   EmployeeOnboarding?
+
+  officerTerms     OfficerTerms?
+  officerRevisions OfficerPayRevision[]
+
   @@map("employee")
+}
+
+enum EmployeeOnboardingStatus {
+  requested
+  draft
+  submitted
+  returned
+  imported
+
+  @@map("employee_onboarding_status")
+}
+
+model OfficerTerms {
+  employeeId      String    @id @map("employee_id")
+  resolutionOn    DateTime? @map("resolution_on") @db.Date
+  reappointedOn   DateTime? @map("reappointed_on") @db.Date
+  extraordinaryOn DateTime? @map("extraordinary_on") @db.Date
+  bonusPlanned    Boolean   @default(false) @map("bonus_planned")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@map("officer_terms")
+}
+
+model OfficerPayRevision {
+  employeeId    String   @map("employee_id")
+  firstPayMonth String   @map("first_pay_month")
+  decisionOn    DateTime @map("decision_on") @db.Date
+  amount        BigInt
+  reason        String
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, firstPayMonth])
+  @@map("officer_pay_revision")
+}
+
+model EmployeeProfile {
+  employeeId          String    @id @map("employee_id")
+  employmentType      String    @map("employment_type")
+  defaultSegmentId    String?   @map("default_segment_id")
+  addressEncrypted    String?   @map("address_encrypted")
+  addressMunicipality String?   @map("address_municipality")
+  bankEncrypted       String?   @map("bank_encrypted")
+  bankMasked          String?   @map("bank_masked")
+  detailsEncrypted    String?   @map("details_encrypted")
+  residentTaxStart    String?   @map("resident_tax_start")
+  residentTaxAmount   BigInt?   @map("resident_tax_amount")
+  electronicConsentAt DateTime? @map("electronic_consent_at") @db.Timestamptz(6)
+  checklist           Json
+
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  defaultSegment Segment? @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
+
+  @@index([defaultSegmentId])
+  @@map("employee_profile")
+}
+
+model EmployeeAddressYear {
+  employeeId       String @map("employee_id")
+  year             Int
+  municipality     String
+  addressEncrypted String @map("address_encrypted")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, year])
+  @@map("employee_address_year")
+}
+
+model EmployeeOnboarding {
+  id              String                   @id
+  employeeId      String?                  @unique @map("employee_id")
+  userId          String?                  @unique @map("user_id")
+  name            String
+  email           String
+  hiredOn         DateTime                 @map("hired_on") @db.Date
+  workerKind      EmployeeKind             @map("worker_kind")
+  status          EmployeeOnboardingStatus @default(requested)
+  step            Int                      @default(0)
+  revision        Int                      @default(0)
+  draftEncrypted  String?                  @map("draft_encrypted")
+  returnEncrypted String?                  @map("return_encrypted")
+  returnStep      Int?                     @map("return_step")
+  submittedAt     DateTime?                @map("submitted_at") @db.Timestamptz(6)
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee    Employee?                      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  user        User?                          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  attachments EmployeeOnboardingAttachment[]
+
+  @@index([status, createdAt])
+  @@map("employee_onboarding")
+}
+
+model EmployeeOnboardingAttachment {
+  onboardingId String @map("onboarding_id")
+  kind         String
+  mediaType    String @map("media_type")
+  encrypted    String
+
+  onboarding EmployeeOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Restrict)
+
+  @@id([onboardingId, kind])
+  @@map("employee_onboarding_attachment")
 }
 
 /// A confirmed pay run (1 per pay month). Append-only (DB triggers): corrections are made by the
@@ -1797,6 +2070,12 @@ model ExpenseClaim {
   payment       ExpensePayment? @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reversalEntry JournalEntry?   @relation("ExpenseClaimReversal", fields: [reversalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
+  transport Json?
+
+  reportId String?        @map("report_id")
+  report   ExpenseReport? @relation(fields: [reportId], references: [id], onDelete: Restrict)
+
+  @@index([reportId])
   @@index([status])
   @@index([claimantId])
   @@index([paymentId])
@@ -2057,4 +2336,41 @@ model ExpenseItem {
   taxCategory TaxCategory @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict)
 
   @@map("expense_item")
+}
+
+enum ExpenseReportStatus {
+  draft
+  pending
+  returned
+  payable
+  paid
+  rejected
+  void
+
+  @@map("expense_report_status")
+}
+
+model ExpenseReport {
+  id         String              @id
+  claimantId String              @map("claimant_id")
+  approverId String?             @map("approver_id")
+  segmentId  String?             @map("segment_id")
+  title      String
+  comment    String?
+  lines      Json
+  history    Json
+  status     ExpenseReportStatus @default(draft)
+  revision   Int                 @default(0)
+  createdBy  String              @map("created_by")
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  claimant User           @relation("ExpenseReportClaimant", fields: [claimantId], references: [id], onDelete: Restrict)
+  approver User?          @relation("ExpenseReportApprover", fields: [approverId], references: [id], onDelete: Restrict)
+  segment  Segment?       @relation(fields: [segmentId], references: [id], onDelete: Restrict)
+  claims   ExpenseClaim[]
+
+  @@index([claimantId, updatedAt])
+  @@index([approverId, status])
+  @@map("expense_report")
 }

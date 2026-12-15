@@ -105,3 +105,4 @@ export {
   sameRates,
   type ReadingComparison,
 } from "./match";
+export * from "./document-split";

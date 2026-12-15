@@ -7,6 +7,7 @@ import {
   listRecordedManualTrades,
   listRecordedPayables,
   listWallets,
+  roleAtLeast,
   loadCurrentFiscalYear,
   loadExpenseOverview,
   todayInJapan,
@@ -19,6 +20,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { walletLabel } from "@/lib/format";
 import { manualTradeHref } from "../_manual-trades/view";
@@ -199,6 +201,8 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const filters = expenseQueueFilters(params);
   const prisma = await db();
   const today = todayInJapan();
+  const user = await currentUser();
+  const canManageContracts = user.state !== "unregistered" && roleAtLeast(user.role, "accountant");
   const fiscalYear = await loadCurrentFiscalYear(prisma, today);
   const range = dateRange(filters.period, today, fiscalYear);
   const [
@@ -210,6 +214,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     paidPayables,
     partners,
     rawWallets,
+    contractCount,
   ] = await Promise.all([
     listPayables(prisma, { status: "open", view: "due" }, 1, {
       today,
@@ -222,6 +227,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     listRecordedPayables(prisma, range),
     listPartners(prisma),
     listWallets(prisma),
+    canManageContracts ? prisma.serviceContract.count({ where: { cancelledAt: null } }) : null,
   ]);
   const wallets = walletOptions(rawWallets);
   const baseGroups = overview.unpaid.groups.map(toGroupView);
@@ -412,11 +418,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     />
   ) : filters.queue === "claims" ? (
     <EmptyState
-      title="未払の立替精算はありません"
-      description="立替を出すと、計上の仕訳が登録されてここに並びます"
+      title="支払待ちの立替精算はありません"
+      description="承認された立替精算がここに並びます"
       action={
-        <ButtonLink href="/expenses/new" size="sm">
-          立替を出す
+        <ButtonLink href="/me/expenses/new" size="sm">
+          代理で申請
         </ButtonLink>
       }
     />
@@ -462,8 +468,8 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
               </ButtonLink>
             ) : null}
             {filters.queue === "claims" || filters.queue === "all" ? (
-              <ButtonLink href="/expenses/new" variant="ghost" size="sm">
-                立替を出す
+              <ButtonLink href="/me/expenses/new" variant="ghost" size="sm">
+                代理で申請
               </ButtonLink>
             ) : null}
           </>
@@ -480,7 +486,12 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
       ) : null}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[190px_minmax(0,1fr)]">
-        <ExpenseQueueNav filters={filters} counts={counts} plannedTotal={plannedTotal} />
+        <ExpenseQueueNav
+          filters={filters}
+          counts={counts}
+          plannedTotal={plannedTotal}
+          contractCount={contractCount}
+        />
         <div className="min-w-0">
           <ExpenseQueueFilter filters={filters} partnerName={partnerName} />
 
