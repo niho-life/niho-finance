@@ -227,9 +227,7 @@ export function TaxCategoriesTable({ categories }: { categories: TaxCategorySett
           </TableRow>
         ))}
       </Table>
-      <p className="mt-2 text-[12px] text-muted">
-        税区分は申告書の集計区分なので追加・名前の変更はできません。税率と控除割合は期間つきの規則で持ちます。
-      </p>
+
       {opened ? (
         <RulesSheet key={opened.code} category={opened} onClose={() => setOpenCode(null)} />
       ) : null}

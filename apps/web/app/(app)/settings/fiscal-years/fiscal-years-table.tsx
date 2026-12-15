@@ -691,9 +691,7 @@ export function FiscalYearsTable({
           ))}
         </details>
       ) : null}
-      <p className="mt-2 text-[12px] text-muted">
-        締め日までの仕訳は登録・取消・訂正ができません（締めた月の仕訳の訂正・取消は、開いている最初の日付で登録します）。仕訳のある期の消費税の区分を変えるときは確認します。
-      </p>
+
       {next && last ? (
         <div className="mt-4">
           <Button onClick={() => setCreating(true)}>次の期を作る</Button>
