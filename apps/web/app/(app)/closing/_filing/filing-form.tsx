@@ -33,12 +33,7 @@ function MoneyField({ name, label, value }: { name: string; label: string; value
 }
 
 function Known({ name, children, checked }: { name: string; children: string; checked: boolean }) {
-  return (
-    <label className="flex items-center gap-2 text-sm">
-      <Checkbox name={name} defaultChecked={checked} />
-      {children}
-    </label>
-  );
+  return <Checkbox name={name} defaultChecked={checked} label={children} />;
 }
 
 function TableInput({
