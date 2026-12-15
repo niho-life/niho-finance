@@ -10,8 +10,10 @@ import {
   findPensionTable,
   findWithholdingTable,
   floorToYen,
+  payrollBreakdown,
   PayrollTableMissingError,
   premiumMonthFor,
+  prorationFor,
   REGISTERED_TABLES,
   socialInsurancePremiums,
   socialInsuranceSlot,
@@ -25,6 +27,7 @@ import { cashPlanMonths, type CashPlanMovement, type ReportSource } from "@niho-
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { employeeCoverage, listEmployees, taxColumnOf } from "./payroll";
+import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
 
 function planningTable<Table extends PayrollTable>(
   kind: Table["kind"],
@@ -76,8 +79,10 @@ export async function cashPlanPayroll(
   start: CalendarDate,
   today: CalendarDate,
 ): Promise<{ moves: CashPlanMovement[]; payrollDays: Set<CalendarDate> }> {
-  const [employees, runs] = await Promise.all([
+  const [employees, settings, allowances, runs] = await Promise.all([
     listEmployees(db),
+    getPayrollSettings(db),
+    listPayrollAllowances(db),
     db.payrollRun.findMany({
       select: {
         payMonth: true,
@@ -114,14 +119,32 @@ export async function cashPlanPayroll(
       findWithholdingTable(`${period}-01` as CalendarDate),
     );
     const results = covered.map((employee) => {
-      const pay = employee.basePay + employee.commuteAllowance;
-      const standard = determineStandardRemuneration(tables, pay);
-      return calculatePayroll({
+      const proration = prorationFor(
+        month,
+        employee.hiredOn,
+        employee.leftOn,
+        settings.proration,
+        settings.weekdays,
+      );
+      const components = allowances.flatMap(({ employeeAllowances, ...allowance }) => {
+        const entry = employeeAllowances.find(({ employeeId }) => employeeId === employee.id);
+        return entry ? [{ ...allowance, amount: entry.amount }] : [];
+      });
+      const pay = payrollBreakdown(
+        employee.basePay,
+        employee.commuteAllowance,
+        components,
+        proration,
+      );
+      const standard = determineStandardRemuneration(tables, pay.socialRemuneration);
+      const result = calculatePayroll({
         paymentDate: date,
         premiumMonth,
         worker: employee.kind,
-        taxablePay: employee.basePay,
-        nonTaxablePay: employee.commuteAllowance,
+        taxablePay: pay.taxablePay,
+        nonTaxablePay: pay.nonTaxablePay,
+        employmentWages: pay.employmentWages,
+        postTaxDeductions: pay.postTaxDeductions,
         residentTax: employee.residentTax,
         standardRemuneration: {
           health: employee.healthSmr ?? standard.health.smr,
@@ -131,6 +154,7 @@ export async function cashPlanPayroll(
         taxColumn: taxColumnOf(employee),
         tables: { ...tables, withholding },
       });
+      return { ...result, kind: employee.kind };
     });
     const employer = aggregateSocialInsurance(
       results.map((result) => result.socialInsurance),
@@ -190,17 +214,17 @@ export async function cashPlanPayroll(
         key: "officer",
         label: "役員報酬",
         code: "5200",
-        total: covered
-          .filter((employee) => employee.kind === "officer")
-          .reduce((sum, employee) => sum + employee.basePay + employee.commuteAllowance, 0n),
+        total: results
+          .filter((result) => result.kind === "officer")
+          .reduce((sum, result) => sum + result.grossPay, 0n),
       },
       {
         key: "salary",
         label: "給与",
         code: "5210",
-        total: covered
-          .filter((employee) => employee.kind === "employee")
-          .reduce((sum, employee) => sum + employee.basePay + employee.commuteAllowance, 0n),
+        total: results
+          .filter((result) => result.kind === "employee")
+          .reduce((sum, result) => sum + result.grossPay, 0n),
       },
       {
         key: "employer",
