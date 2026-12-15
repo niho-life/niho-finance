@@ -1563,6 +1563,8 @@ model User {
 
   acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
 
+  defaultExpenseApprover Boolean @default(false) @map("default_expense_approver")
+
   employeeId       String? @unique @map("employee_id")
   defaultSegmentId String? @map("default_segment_id")
   managerId        String? @map("manager_id")

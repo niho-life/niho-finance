@@ -9,6 +9,8 @@ export {
   countAuditLog,
   describeAuditTargets,
   listAuditLog,
+  listAuditActors,
+  exportAuditLog,
   type AuditLogFilters,
   type AuditLogPage,
   type AuditLogRow,
@@ -972,3 +974,9 @@ export {
   resolveExpenseItem,
   saveExpenseItem,
 } from "./expense-items";
+
+export {
+  getDefaultExpenseApprover,
+  resolveExpenseApprover,
+  setDefaultExpenseApprover,
+} from "./expense-approver";

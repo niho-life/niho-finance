@@ -1,30 +1,43 @@
-import { auditLogFilterSchema, listAuditLog, type AuditLogFilter } from "@niho-finance/db";
-import { AUDIT_ENTITIES, AUDIT_ENTITY_LABELS, auditActionLabel } from "@niho-finance/ledger";
+import {
+  auditLogFilterSchema,
+  listAuditActors,
+  listAuditLog,
+  type AuditLogFilter,
+} from "@niho-finance/db";
+import { visibleAuditAction, visibleAuditTarget } from "@niho-finance/ledger";
 import type { Metadata } from "next";
-import Form from "next/form";
+import { redirect } from "next/navigation";
 import Link from "next/link";
-import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { JsonPair } from "@/components/ui/json-pair";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { displayActor, formatDateTime } from "@/lib/format";
+import { AuditFilters } from "./_filters";
 
 export const metadata: Metadata = { title: "監査ログ" };
 
 const GRID =
   "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 md:grid-cols-[136px_150px_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.2fr)]";
 
-function query(filters: Omit<AuditLogFilter, "page">, page: number): string {
+function query(
+  filters: Omit<AuditLogFilter, "page">,
+  page: number,
+  path = "/settings/audit-log",
+): string {
   const params = new URLSearchParams();
   if (filters.entity) params.set("entity", filters.entity);
   if (filters.from) params.set("from", filters.from);
   if (filters.to) params.set("to", filters.to);
+  if (filters.actor) params.set("actor", filters.actor);
+  if (filters.operation) params.set("operation", filters.operation);
+  if (filters.q) params.set("q", filters.q);
   if (page > 1) params.set("page", String(page));
   const search = params.toString();
-  return search ? `/settings/audit-log?${search}` : "/settings/audit-log";
+  return search ? `${path}?${search}` : path;
 }
 
 /**
@@ -32,59 +45,46 @@ function query(filters: Omit<AuditLogFilter, "page">, page: number): string {
  * the log. A row opens to its before / after.
  */
 export default async function AuditLogPage({ searchParams }: PageProps<"/settings/audit-log">) {
+  const user = await currentUser();
+  if (user.state === "unregistered") redirect("/forbidden?reason=unregistered");
+  if (user.role !== "owner") redirect("/forbidden?reason=owner_only");
   const filters = auditLogFilterSchema.parse(await searchParams);
-  const result = await listAuditLog(await db(), filters, filters.page);
-  const narrowed = Boolean(filters.entity || filters.from || filters.to);
+  const prisma = await db();
+  const [result, actors] = await Promise.all([
+    listAuditLog(prisma, filters, filters.page),
+    listAuditActors(prisma),
+  ]);
+  const narrowed = query(filters, 1) !== "/settings/audit-log";
 
   return (
     <>
-      <PageHeader title="監査ログ" back={{ href: "/settings", label: "設定" }} />
-      <Form
-        action="/settings/audit-log"
-        role="search"
-        aria-label="監査ログの絞り込み"
-        className="mb-4 flex flex-wrap items-end gap-3"
-      >
-        <label className="flex w-full min-w-0 flex-col gap-1 sm:w-48">
-          <span className="text-[12px] font-bold text-muted">対象</span>
-          <AutoSubmitSelect name="entity" defaultValue={filters.entity ?? ""}>
-            <option value="">すべて</option>
-            {AUDIT_ENTITIES.map((entity) => (
-              <option key={entity} value={entity}>
-                {AUDIT_ENTITY_LABELS[entity]}
-              </option>
-            ))}
-          </AutoSubmitSelect>
-        </label>
-        <label className="flex min-w-0 flex-1 flex-col gap-1 sm:w-40 sm:flex-none">
-          <span className="text-[12px] font-bold text-muted">開始</span>
-          <input name="from" type="date" defaultValue={filters.from ?? ""} className="control" />
-        </label>
-        <label className="flex min-w-0 flex-1 flex-col gap-1 sm:w-40 sm:flex-none">
-          <span className="text-[12px] font-bold text-muted">終了</span>
-          <input name="to" type="date" defaultValue={filters.to ?? ""} className="control" />
-        </label>
-        <Button type="submit" size="sm">
-          絞り込む
-        </Button>
-        {narrowed ? (
-          <Link
-            href="/settings/audit-log"
-            className="text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
-          >
-            絞り込みを外す
-          </Link>
-        ) : null}
-      </Form>
+      <PageHeader
+        title="監査ログ"
+        back={{ href: "/settings", label: "設定" }}
+        actions={
+          result.total ? (
+            <ButtonLink href={query(filters, 1, "/settings/audit-log/export")} size="sm" download>
+              CSV で書き出す（{result.total.toLocaleString("ja-JP")} 件）
+            </ButtonLink>
+          ) : (
+            <Button size="sm" disabled>
+              CSV で書き出す（0 件）
+            </Button>
+          )
+        }
+      />
+      <AuditFilters key={query(filters, 1)} filters={filters} actors={actors} narrowed={narrowed} />
 
       {result.rows.length === 0 ? (
         <EmptyState
-          title="監査ログがありません"
-          description={narrowed ? "対象か期間を変えてください" : "書き込みがあると、ここに残ります"}
+          title={narrowed ? "条件に合う監査ログがありません" : "監査ログがありません"}
+          description={
+            narrowed ? "条件を変えるか、消してください" : "書き込みがあると、ここに残ります"
+          }
           action={
             narrowed ? (
               <ButtonLink href="/settings/audit-log" size="sm">
-                絞り込みを外す
+                条件を消す
               </ButtonLink>
             ) : undefined
           }
@@ -103,7 +103,7 @@ export default async function AuditLogPage({ searchParams }: PageProps<"/setting
               <span>理由</span>
             </li>
             {result.rows.map((row) => {
-              const label = auditActionLabel(row.action);
+              const label = visibleAuditAction(row.action);
               return (
                 <li key={row.id} className="border-b border-border last:border-b-0">
                   <details>
@@ -111,17 +111,9 @@ export default async function AuditLogPage({ searchParams }: PageProps<"/setting
                       className={`${GRID} cursor-pointer list-none px-3.5 py-2.5 text-[14px] hover:bg-black/[0.02] [&::-webkit-details-marker]:hidden`}
                     >
                       <span className="num text-[13px] text-muted">{formatDateTime(row.at)}</span>
-                      <span
-                        className={
-                          label
-                            ? "text-right font-bold md:text-left"
-                            : "text-right text-[12px] text-muted md:text-left"
-                        }
-                      >
-                        {label ?? row.action}
-                      </span>
+                      <span className="text-right font-bold md:text-left">{label}</span>
                       <span className="col-span-2 truncate md:col-span-1">
-                        {row.target ?? <span className="text-muted">{row.entity}</span>}
+                        {visibleAuditTarget(row.entity, row.target)}
                       </span>
                       <span className="col-span-2 truncate text-[13px] text-muted md:col-span-1">
                         {displayActor(row.actor)}

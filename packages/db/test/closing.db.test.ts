@@ -8,6 +8,8 @@ import {
   countAuditLog,
   getJournalEntryDetail,
   listAuditLog,
+  exportAuditLog,
+  appendAuditLog,
   listJournalEntries,
   loadEntryFormOptions,
   loadEntryHistory,
@@ -107,6 +109,49 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
   let aprilLate: string;
   let may: string;
   let june: string;
+
+  it("uses the same actor, operation, target, keyword and dates for the CSV selection", async () => {
+    const prisma = testPrisma();
+    const rollback = new Error("rollback");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const actor = "audit-selector@example.com";
+        const reason = "架空の差額を確認";
+        for (const row of [
+          { actor, action: "journal_entry.correct", entity: "journal_entry", reason },
+          { actor, action: "journal_entry.post", entity: "journal_entry", reason },
+          {
+            actor: "other-selector@example.com",
+            action: "journal_entry.correct",
+            entity: "journal_entry",
+            reason,
+          },
+          { actor, action: "journal_entry.void", entity: "journal_entry", reason: "架空の返品" },
+          { actor, action: "journal_entry.correct", entity: "invoice", reason },
+        ])
+          await appendAuditLog(tx, row);
+        const today = todayInJapan();
+        const filters = {
+          entity: "journal_entry",
+          actor,
+          operation: "correction",
+          q: "差額",
+          from: today,
+          to: today,
+        } as const;
+        const result = await listAuditLog(tx, filters);
+        expect(result.total).toBe(1);
+        const exported = await exportAuditLog(tx, filters, actor);
+        expect(exported).toEqual(result.rows);
+        expect(
+          await tx.auditLog.findFirst({ where: { action: "audit_log.export", actor } }),
+        ).toMatchObject({
+          after: { filters, count: 1 },
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
 
   it("closes through a month end, counting the entries that become read-only", async () => {
     april = (await postSimpleEntry(prisma, expense("2043-04-15"), { actor })).id;
