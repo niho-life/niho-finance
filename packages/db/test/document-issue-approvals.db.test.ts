@@ -31,10 +31,10 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
   beforeAll(async () => {
     db = testPrisma();
     await createFiscalYear(db, {
-      no: 71,
-      startDate: "2071-04-01",
-      endDate: "2072-03-31",
-      lockedThrough: "2071-04-30",
+      no: 21930,
+      startDate: "2193-04-01",
+      endDate: "2194-03-31",
+      lockedThrough: "2193-04-30",
     });
     await db.user.create({ data: { ...manager, name: "架空承認者", role: "employee" } });
     await db.user.create({
@@ -51,11 +51,11 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
     }
   });
 
-  const values = (issueDate = "2071-06-01") => ({
+  const values = (issueDate = "2193-06-01") => ({
     partnerId,
     title: "架空の発行申請",
     issueDate,
-    dueDate: "2071-06-30",
+    dueDate: "2193-06-30",
     pricesIncludeTax: false,
     note: "",
     lines: [{ name: "架空の制作", quantity: "1", unitPrice: "10000", taxCategoryCode: "sales_10" }],
@@ -87,7 +87,7 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
     await expect(
       decideDocumentIssueRequest(db, request.id, { approve: true }, stranger),
     ).rejects.toThrow("割り当て");
-    const action = await loadActionCenter(db, "2071-06-01", {
+    const action = await loadActionCenter(db, "2193-06-01", {
       commentRole: "accountant",
       expenseApprovalActorId: manager.id,
     });
@@ -108,7 +108,7 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
     expect(result.status).toBe("approved");
     expect(await db.journalEntry.count()).toBe(previous + 1);
     const document = await getDocumentIssueApproval(db, request.id, applicant.id);
-    expect(document?.document?.number).toMatch(/^INV-2071-\d+$/);
+    expect(document?.document?.number).toMatch(/^INV-2193-\d+$/);
     expect(
       await db.notification.count({
         where: {
@@ -124,7 +124,7 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
     await setDocumentApprovalTypes(db, ["quote"], actor);
     const request = await createDocumentIssueRequest(
       db,
-      { type: "quote", values: values("2071-04-25") },
+      { type: "quote", values: values("2193-04-25") },
       applicant,
     );
     await submitDocumentIssueRequest(db, request.id, applicant);
@@ -142,7 +142,7 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
   });
   it("allows an employee to request a receipt only for their own paid sale", async () => {
     await setDocumentApprovalTypes(db, ["receipt"], actor);
-    await createFiscalYear(db, { no: 91, startDate: "2021-04-01", endDate: "2022-03-31" });
+    await createFiscalYear(db, { no: 21931, startDate: "2021-04-01", endDate: "2022-03-31" });
     const refs = await seededRefs(db);
     const wallet = await db.wallet.findFirstOrThrow({ where: { name: "架空銀行 普通" } });
     const entry = await postSimpleEntry(
