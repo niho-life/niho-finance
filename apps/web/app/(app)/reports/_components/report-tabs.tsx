@@ -5,7 +5,7 @@ import { REPORT_TAB_LABELS, type ReportTab } from "../_lib/tabs";
 import { ReportSelect } from "./report-select";
 
 const GROUPS = [
-  { label: "決算書", tabs: ["balance-sheet", "income-statement", "monthly", "segments"] },
+  { label: "決算書", tabs: ["balance-sheet", "income-statement", "segments"] },
   { label: "お金", tabs: ["cash", "cashflow"] },
   { label: "帳簿", tabs: ["journal", "ledger", "breakdown"] },
 ] as const satisfies readonly { label: string; tabs: readonly ReportTab[] }[];

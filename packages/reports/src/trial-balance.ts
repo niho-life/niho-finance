@@ -8,13 +8,11 @@ import {
   LedgerInvariantError,
   normalSide,
   trialBalance,
-  dateParts,
-  lastDayOfMonth,
   type AccountKind,
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
-import type { ReportPeriod } from "./period";
+import { yearEarlier, type ReportPeriod } from "./period";
 import { matchesPartnerFilter, matchesTagFilter } from "./breakdown";
 import {
   compareAccounts,
@@ -375,12 +373,6 @@ export function buildTrialBalance(
 }
 
 export type StatementComparison = "none" | "prior" | "previous-end";
-
-function yearEarlier(date: CalendarDate): CalendarDate {
-  const { year, month, day } = dateParts(date);
-  const lastDay = lastDayOfMonth(year - 1, month);
-  return `${lastDay.slice(0, 8)}${String(Math.min(day, dateParts(lastDay).day)).padStart(2, "0")}` as CalendarDate;
-}
 
 /** Match the date bounds a user can select directly on the comparison fiscal year. */
 export function statementComparisonPeriod(

@@ -98,6 +98,8 @@ Cloud Build のソースアーカイブはファイル権限を保持するた�
 - 手元でジョブを動かす: `.env` に `NIHO_FINANCE_SERVICE=jobs` と `NIHO_FINANCE_JOB_TOKEN=<任意の文字列>` を置いて dev を起動し、`curl -X POST -H "Authorization: Bearer <その文字列>" localhost:3000/api/jobs/backup`。
 - 許可するアカウントを足す・外す（将来の 2 人目など）: `scripts/deploy.env` の `IAP_MEMBERS` に `user:<email>` をカンマ区切りで足して `scripts/gcp-bootstrap.sh access` を流す（既存の許可はそのまま、足した人だけ増える）。外すときは `gcloud beta iap web remove-iam-policy-binding --resource-type=cloud-run --service=niho-finance --region=<リージョン> --member=user:<email> --role=roles/iap.httpsResourceAccessor`。いまの許可一覧は `gcloud beta iap web get-iam-policy --resource-type=cloud-run --service=niho-finance --region=<リージョン>`。
 - 役割（v3、[23](../design/23-users-and-expenses.md)）: IAP は「誰が画面に届くか」、アプリの 設定 › 利用者 は「何ができるか」（管理者 / 経理 / 閲覧）を決める。2 人目を足す順番は、(1) 管理者が 設定 › 利用者 でメールと役割を追加 → (2) 上の手順で `IAP_MEMBERS` に足して `scripts/gcp-bootstrap.sh access`。外すときは (1) 設定 › 利用者 で無効にする（次の要求から使えない）→ (2) IAP の許可を外す。IAP だけ足して利用者に足さないと「このアカウントは利用者に登録されていません」の画面になる。
+- 従業員は会社の Google アカウントを使います。Google Workspace の適用先に 2 段階認証の強制ポリシーを設定し、招待前に登録を確認します。従業員の登録と台帳の紐づけは入社依頼（J1）で行い、IAP の許可は管理者が上の手順で付与します。
+- 退職日を過ぎた従業員には最後の給与資料だけを公開します。書類の受渡しが済んだら「設定 › 利用者」で無効にし、IAP の許可を外します。
 - 最初の管理者: v3 を配備した直後は `app_user` が空で、最初に書き込んだ人（いまの許可リストは代表 1 人）が管理者として登録される（監査ログ `user.create`）。配備したら代表が先に 設定 › 利用者 を開き「管理者として登録」を押す（ほかの保存でも同じく登録される）。監査ログには従来どおり IAP のメールが actor として残る。
 
 ## 6. ジョブ
