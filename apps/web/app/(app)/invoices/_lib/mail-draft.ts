@@ -6,6 +6,7 @@ import {
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_DUE_DATE_LABELS,
   invoiceNumberLabel,
+  isDraftInvoiceNumber,
   type CalendarDate,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
@@ -49,7 +50,9 @@ function lastAddress(sentTo: string | null): string | null {
  */
 export function buildInvoiceMailDraft(invoice: InvoiceMailSource): InvoiceMailDraft {
   const typeLabel = INVOICE_DOC_TYPE_LABELS[invoice.docType];
-  const number = invoiceNumberLabel(invoice.number);
+  const reference = isDraftInvoiceNumber(invoice.number)
+    ? typeLabel
+    : `${typeLabel}（${invoiceNumberLabel(invoice.number)}）`;
   const issuer = invoice.issuer.name ?? "";
   const dueLabel = INVOICE_DUE_DATE_LABELS[invoice.docType];
   const facts = [`${AMOUNT_LABELS[invoice.docType]}：¥ ${formatYen(invoice.total)}（税込）`];
@@ -70,7 +73,7 @@ export function buildInvoiceMailDraft(invoice: InvoiceMailSource): InvoiceMailDr
     `${invoice.recipient.name} ご担当者様`,
     "",
     `いつもお世話になっております。${issuer ? `${issuer}です。` : ""}`,
-    `${typeLabel}（${number}）をお送りします。添付の PDF をご確認ください。`,
+    `${reference}をお送りします。添付の PDF をご確認ください。`,
     "",
     ...facts,
     "",
@@ -80,7 +83,7 @@ export function buildInvoiceMailDraft(invoice: InvoiceMailSource): InvoiceMailDr
   ];
   return {
     to: invoice.recipient.email ?? lastAddress(invoice.sentTo) ?? "",
-    subject: `${typeLabel}（${number}）のご送付${issuer ? `｜${issuer}` : ""}`,
+    subject: `${reference}のご送付${issuer ? `｜${issuer}` : ""}`,
     text: `${lines.join("\n")}\n`,
   };
 }

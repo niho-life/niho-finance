@@ -1,3 +1,5 @@
+import { resolveTaxRule, STANDARD_TAX_RATE_RULES, type CalendarDate } from "@niho-finance/ledger";
+
 /**
  * The tax category names of freee and 弥生 (14-reports §11.4). Names change between versions;
  * this is the one place to correct them after a real import (04-integrations §9).
@@ -10,8 +12,6 @@ export const FREEE_TAX_NAMES: Readonly<Record<string, string>> = {
   sales_export: "輸出売上",
   purchase_10: "課対仕入10%",
   purchase_8r: "課対仕入8%（軽減）",
-  purchase_10_ni: "課対仕入（控除80%）10%",
-  purchase_8r_ni: "課対仕入（控除80%）8%（軽減）",
   purchase_exempt: "非課税仕入",
   purchase_out: "対象外",
   na: "対象外",
@@ -34,8 +34,25 @@ export const YAYOI_TAX_NAMES: Readonly<Record<string, string>> = {
 
 export const TAX_NAME_OUT_OF_SCOPE = "対象外";
 
-export function freeeTaxName(code: string): string {
-  return FREEE_TAX_NAMES[code] ?? TAX_NAME_OUT_OF_SCOPE;
+const FREEE_TRANSITIONAL_NAMES: Readonly<Record<number, Readonly<Record<string, string>>>> = {
+  80: {
+    "purchase_10_ni:10": "課対仕入（控除80%）10%",
+    "purchase_8r_ni:8": "課対仕入（控除80%）8%（軽減）",
+  },
+};
+
+export function freeeTaxName(
+  code: string,
+  date: CalendarDate,
+): { name: string } | { deductiblePercent: number | null } {
+  if (!isTransitionalPurchase(code)) {
+    return { name: FREEE_TAX_NAMES[code] ?? TAX_NAME_OUT_OF_SCOPE };
+  }
+  const rule = resolveTaxRule(code, date, STANDARD_TAX_RATE_RULES);
+  if (!rule || rule.deductiblePercent === null) return { deductiblePercent: null };
+  const { deductiblePercent, ratePercent } = rule;
+  const name = FREEE_TRANSITIONAL_NAMES[deductiblePercent]?.[`${code}:${ratePercent}`];
+  return name ? { name } : { deductiblePercent };
 }
 
 export function yayoiTaxName(code: string): string {

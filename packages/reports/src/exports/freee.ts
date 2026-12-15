@@ -49,7 +49,11 @@ export interface JournalExportRange {
   to: CalendarDate;
 }
 
-function sideCells(line: ReportLine | null, index: SourceIndex): string[] {
+function sideCells(
+  line: ReportLine | null,
+  index: SourceIndex,
+  names: ReadonlyMap<ReportLine, string>,
+): string[] {
   if (!line) return Array.from({ length: 14 }, () => "");
   const account = index.accountsById.get(line.accountId);
   if (!account) throw new Error(`reports: account ${line.accountId} is not in the source`);
@@ -72,17 +76,45 @@ function sideCells(line: ReportLine | null, index: SourceIndex): string[] {
     "",
     "",
     line.amount.toString(),
-    freeeTaxName(line.taxCategoryCode),
+    names.get(line)!,
     line.taxAmount.toString(),
   ];
 }
 
-/** The rows of the CSV, header included. Entries of `from`..`to` in date and number order. */
-export function freeeJournalRows(source: ReportSource, range: JournalExportRange): string[][] {
+/** Both sets of CSV rows include their headers. Omit whole vouchers to preserve their balance. */
+export function buildFreeeJournalExport(
+  source: ReportSource,
+  range: JournalExportRange,
+): { rows: string[][]; warnings: string[][] } {
   const index = indexSource(source);
   const rows: string[][] = [[...FREEE_HEADER]];
+  const warnings = [["仕訳番号", "日付", "行", "貸借", "勘定科目", "控除割合", "理由"]];
   for (const entry of index.entries) {
     if (entry.entryDate < range.from || entry.entryDate > range.to) continue;
+    // A reversal carries the original transaction's tax amounts and treatment.
+    const taxDate =
+      (entry.reversalOfId && index.entriesById.get(entry.reversalOfId)?.entryDate) ||
+      entry.entryDate;
+    const names = new Map<ReportLine, string>();
+    for (const line of entry.lines) {
+      const result = freeeTaxName(line.taxCategoryCode, taxDate);
+      if ("name" in result) {
+        names.set(line, result.name);
+      } else {
+        warnings.push([
+          String(entry.no),
+          slashDate(entry.entryDate),
+          String(line.lineNo),
+          line.side === "debit" ? "借方" : "貸方",
+          index.accountsById.get(line.accountId)?.name ?? "",
+          result.deductiblePercent === null ? "" : `${result.deductiblePercent}%`,
+          result.deductiblePercent === null
+            ? "取引日に適用できる経過措置がありません"
+            : "この控除割合の税区分は freee の取込で未確認です",
+        ]);
+      }
+    }
+    if (names.size !== entry.lines.length) continue;
     const adjusting = entry.kind === "adjusting" || entry.kind === "closing" ? "1" : "";
     for (const row of pairLines(entry)) {
       rows.push([
@@ -90,11 +122,11 @@ export function freeeJournalRows(source: ReportSource, range: JournalExportRange
         slashDate(entry.entryDate),
         String(entry.no),
         adjusting,
-        ...sideCells(row.debit, index),
-        ...sideCells(row.credit, index),
+        ...sideCells(row.debit, index, names),
+        ...sideCells(row.credit, index, names),
         exportDescription(entry),
       ]);
     }
   }
-  return rows;
+  return { rows, warnings };
 }

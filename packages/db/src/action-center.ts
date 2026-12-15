@@ -512,7 +512,7 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
       ...(pendingIds.has(deposit.id) ? { statementId: deposit.id } : {}),
       status: deposit.partial ? "一部照合" : "売掛金の入金候補",
       label: "入金に充てる",
-      href: `/sales/invoices/apply?statement=${deposit.id}&from=receivables${deposit.target ? `&target=${deposit.target}` : ""}`,
+      href: `/sales/invoices/apply?statement=${deposit.id}&from=actions${deposit.target ? `&target=${deposit.target}` : ""}`,
     });
   }
   for (const invoice of invoices) {

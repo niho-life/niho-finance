@@ -2,8 +2,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { generateMetadata as closingMetadata } from "@/app/(app)/closing/page";
+import { generateMetadata as recordMetadata } from "@/app/(app)/entries/new/page";
+import { metadata as booksMetadata } from "@/app/(app)/entries/page";
+import { metadata as deadlinesMetadata } from "@/app/(app)/calendar/page";
+import { RECORD_GROUPS } from "@/components/app-shell/record-items";
 import {
   BOTTOM_TAB_ITEMS,
+  CLOSING_TABS,
   isActiveItem,
   isActivePath,
   isMorePath,
@@ -60,6 +66,27 @@ describe("navigation", () => {
       "帳簿",
       "月次・決算",
     ]);
+  });
+
+  it("uses the navigation and tab names in page metadata", async () => {
+    expect(booksMetadata.title).toBe(NAV_ITEMS.find(({ href }) => href === "/books")?.label);
+    expect(deadlinesMetadata.title).toBe(CLOSING_TABS[1].label);
+    for (const { key, label } of CLOSING_TABS) {
+      const metadata = await closingMetadata({
+        params: Promise.resolve({}),
+        searchParams: Promise.resolve({ tab: key }),
+      });
+      expect(metadata.title).toBe(label);
+    }
+    for (const { label, href } of Object.values(RECORD_GROUPS)) {
+      const { title } = await recordMetadata({
+        params: Promise.resolve({}),
+        searchParams: Promise.resolve({
+          type: new URL(href, "https://finance.example").searchParams.get("type")!,
+        }),
+      });
+      expect(title).toBe(label === "振替・伝票" ? "振替を記録" : `${label}を記録`);
+    }
   });
 
   it("matches the 10 §1 その他 sections and keeps a summary for every row", () => {

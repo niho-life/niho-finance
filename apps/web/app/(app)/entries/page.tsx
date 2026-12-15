@@ -7,6 +7,7 @@ import {
 } from "@niho-finance/db";
 import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
 import type { Metadata } from "next";
+import { BOOKS } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -17,7 +18,7 @@ import { EntriesFilter, type PeriodPresets } from "./_components/entries-filter"
 import { EntriesTable } from "./_components/entries-table";
 import { entriesQuery } from "./_components/list-query";
 
-export const metadata: Metadata = { title: "取引" };
+export const metadata: Metadata = { title: BOOKS.label };
 
 function monthOf(date: CalendarDate): { from: CalendarDate; to: CalendarDate } {
   const { year, month } = dateParts(date);
@@ -62,35 +63,11 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
     filters.status !== "posted",
   );
   const listQuery = entriesQuery({ ...query, page: result.page });
-  const newEntry = (
-    <>
-      <ButtonLink href="/entries/new?type=income" size="sm">
-        収入を登録
-      </ButtonLink>
-      <ButtonLink href="/entries/new?type=expense" size="sm">
-        支出を登録
-      </ButtonLink>
-      <ButtonLink href="/entries/new?type=transfer" size="sm">
-        振替を登録
-      </ButtonLink>
-    </>
-  );
 
   return (
     <>
       <SectionTabs section="books" current="transactions" />
-      <PageHeader
-        title="取引"
-        meta={fiscalYear ? `第 ${fiscalYear.no} 期` : undefined}
-        actions={
-          <>
-            {newEntry}
-            <ButtonLink href="/entries/new?type=voucher" size="sm" variant="ghost">
-              伝票を登録
-            </ButtonLink>
-          </>
-        }
-      />
+      <PageHeader title={BOOKS.label} meta={fiscalYear ? `第 ${fiscalYear.no} 期` : undefined} />
       <EntriesFilter
         key={listQuery}
         values={{
@@ -119,7 +96,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
             title="条件に合う取引がありません"
             description="絞り込みを変えるか、外してください"
             action={
-              <ButtonLink href="/entries" size="sm">
+              <ButtonLink href={BOOKS.href} size="sm">
                 絞り込みを外す
               </ButtonLink>
             }
@@ -127,8 +104,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
         ) : (
           <EmptyState
             title="取引がありません"
-            description="収入・支出・振替から登録します"
-            action={newEntry}
+            description="取引を追加するには「＋ 記録する」を開きます"
           />
         )
       ) : (
@@ -140,7 +116,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
             total={result.total}
             href={(page) => {
               const search = entriesQuery({ ...query, page });
-              return search ? `/entries?${search}` : "/entries";
+              return search ? `${BOOKS.href}?${search}` : BOOKS.href;
             }}
           />
         </>

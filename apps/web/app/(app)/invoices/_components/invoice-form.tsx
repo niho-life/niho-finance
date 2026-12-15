@@ -348,7 +348,8 @@ export function InvoiceForm({
       });
       return;
     }
-    setReviewOpen(true);
+    if (revisionSource) setReviewOpen(true);
+    else save(false);
   }
 
   function save(thenIssue: boolean) {

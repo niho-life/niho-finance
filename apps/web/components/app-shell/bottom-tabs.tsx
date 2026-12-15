@@ -47,7 +47,7 @@ function Tab({ item, active, count }: { item: TabItem; active: boolean; count?: 
 const BAR =
   "fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-surface px-1.5 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden";
 
-/** 閲覧 on phones: 帳簿の報告タブ / 書き出し only (23 §3.4). */
+/** 閲覧 on phones: 帳簿の損益・残高タブ / 書き出し only (23 §3.4). */
 function ViewerTabs({ pathname }: { pathname: string }) {
   return (
     <nav aria-label="メイン" className={`${BAR} grid-cols-2`}>

@@ -9,6 +9,7 @@ import Link from "next/link";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { CLOSING_TABS } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { db } from "@/lib/data";
 import { formatAmountDisplay, formatDate, formatMonth } from "@/lib/format";
@@ -74,7 +75,7 @@ export async function MonthlyReview({ params }: { params: Params }) {
     <>
       <SectionTabs section="closing" current="review" />
       <PageHeader
-        title="月次確認"
+        title={CLOSING_TABS[0].label}
         meta={formatMonth(from)}
         actions={
           <form method="get" action="/closing" className="flex flex-wrap items-center gap-2">

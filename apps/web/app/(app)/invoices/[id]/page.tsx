@@ -25,6 +25,7 @@ import { db } from "@/lib/data";
 import { invoicePdfFileNames, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { InvoiceDocument } from "../_components/invoice-document";
+import { InvoiceIssueReview } from "../_components/invoice-issue-review";
 import { InvoiceHistory } from "../_components/invoice-history";
 import {
   InvoiceOperations,
@@ -284,6 +285,8 @@ export default async function InvoiceDetailPage({
   const { actions } = detail;
   const name = documentName(detail);
   const issued = detail.issuedAt !== null;
+  const reviewToken = !detail.revisionSource ? detail.draftReviewToken : null;
+  const pdfHref = `/invoices/${detail.id}/pdf`;
 
   let paymentModel: PaymentSheetModel | null = null;
   if (actions.canPay) {
@@ -404,17 +407,14 @@ export default async function InvoiceDetailPage({
             <InvoiceOperations model={operations} />
             {/* プレビューは PDF そのもの (18 §11): drawn from the stored document, in a new tab. */}
             <a
-              href={`/invoices/${detail.id}/pdf`}
+              href={pdfHref}
               target="_blank"
               rel="noopener"
               className={buttonClass({ size: "sm", variant: "ghost" })}
             >
               PDF を開く
             </a>
-            <a
-              href={`/invoices/${detail.id}/pdf?download=1`}
-              className={buttonClass({ size: "sm" })}
-            >
+            <a href={`${pdfHref}?download=1`} className={buttonClass({ size: "sm" })}>
               PDFを書き出す
             </a>
           </>
@@ -457,7 +457,32 @@ export default async function InvoiceDetailPage({
         </section>
       ) : null}
       <RelatedDocuments detail={detail} list={listQuery} />
-      <InvoiceDocument detail={toInvoicePdfData(detail)} />
+      {reviewToken ? (
+        <InvoiceIssueReview
+          key={reviewToken}
+          invoiceId={detail.id}
+          token={reviewToken}
+          allowed={actions.canIssue}
+          defaults={buildInvoiceMailDraft(detail)}
+        >
+          <p className="mb-2 text-sm">
+            {detail.plannedNumber ? `予定番号 ${detail.plannedNumber} · ` : ""}
+            {formatYenDisplay(detail.total)} 円（税込）
+          </p>
+          {detail.docType === "invoice" ? (
+            <p className="mb-2 text-sm text-muted">
+              {formatDate(detail.issueDate)} 付で売掛金と売上を計上します。
+            </p>
+          ) : null}
+          <iframe
+            title="発行前のPDF"
+            src={`${pdfHref}?review=${reviewToken}`}
+            className="h-[27rem] w-full rounded-lg border border-border bg-surface-2"
+          />
+        </InvoiceIssueReview>
+      ) : (
+        <InvoiceDocument detail={toInvoicePdfData(detail)} />
+      )}
       {detail.internalMemo ? (
         <section
           aria-label="社内メモ"

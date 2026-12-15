@@ -582,7 +582,7 @@ export function InvoiceOperations({ model }: { model: InvoiceOperationsModel }) 
           編集する
         </ButtonLink>
       ) : null}
-      {model.isDraft ? <IssueButton model={model} /> : null}
+      {model.isDraft && model.revisionSourceNumber ? <IssueButton model={model} /> : null}
       {model.canCopy ? (
         <ButtonLink
           href={newInvoiceHref({ copy: model.id, list: model.listQuery })}

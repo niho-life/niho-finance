@@ -29,6 +29,7 @@ export default async function ApplyDepositPage({ searchParams }: PageProps<"/inv
   const group = queryId(params.result);
   const target = queryId(params.target);
   const fromSales = params.from === "sales";
+  const fromActions = params.from === "actions";
   const viaReceivables = fromSales || params.from === "receivables";
   const backSearch = new URLSearchParams({ tab: "statements" });
   if (target) backSearch.set("target", target);
@@ -42,15 +43,18 @@ export default async function ApplyDepositPage({ searchParams }: PageProps<"/inv
     if (value) kept.set(key, value);
   }
   if (params.view === "partial") backSearch.set("view", "partial");
-  const back = fromSales
-    ? salesListHref(params.list)
-    : viaReceivables
-      ? `/receivables?${backSearch}`
-      : kept.size
-        ? `/statements?${kept}`
-        : "/statements";
+  const back = fromActions
+    ? "/actions"
+    : fromSales
+      ? salesListHref(params.list)
+      : viaReceivables
+        ? `/receivables?${backSearch}`
+        : kept.size
+          ? `/statements?${kept}`
+          : "/statements";
   const query = new URLSearchParams({ statement });
-  if (viaReceivables) query.set("from", fromSales ? "sales" : "receivables");
+  if (fromActions) query.set("from", "actions");
+  else if (viaReceivables) query.set("from", fromSales ? "sales" : "receivables");
   if (target) query.set("target", target);
   if (fromSales && typeof params.list === "string" && params.list.length <= 1000) {
     query.set("list", params.list);
@@ -72,7 +76,7 @@ export default async function ApplyDepositPage({ searchParams }: PageProps<"/inv
     <>
       <PageHeader
         title="入金明細の照合"
-        back={{ href: back, label: viaReceivables ? "入金明細" : "明細" }}
+        back={{ href: back, label: fromActions ? "要対応" : viaReceivables ? "入金明細" : "明細" }}
       />
       <section
         aria-label="入金明細"
@@ -133,6 +137,7 @@ export default async function ApplyDepositPage({ searchParams }: PageProps<"/inv
           statementId={statement}
           remaining={deposit.remaining.toString()}
           targetId={target}
+          fromActions={fromActions}
           resultUrl={`/invoices/apply?${query}`}
           choices={choices.map(({ balance, ...choice }) => ({
             ...choice,

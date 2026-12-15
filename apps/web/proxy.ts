@@ -31,13 +31,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 async function decide(request: NextRequest, timing: RequestTiming | null): Promise<NextResponse> {
-  // A rewrite can pass through the proxy again. Keep the destination's page
-  // from redirecting back to its canonical URL on that pass.
-  const { legacyTarget, internalTarget } = resolveNavigation(
-    request.nextUrl,
-    request.method,
-    request.headers.get("x-niho-internal-destination"),
-  );
+  const { legacyTarget, internalTarget } = resolveNavigation(new URL(request.url), request.method);
   let user: CurrentUser | null;
   try {
     const email = await actorFromHeaders(request.headers);
@@ -75,11 +69,7 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
   switch (decision.kind) {
     case "next": {
       if (legacyTarget) return NextResponse.redirect(legacyTarget);
-      if (internalTarget) {
-        const headers = new Headers(request.headers);
-        headers.set("x-niho-internal-destination", internalTarget.pathname);
-        return NextResponse.rewrite(internalTarget, { request: { headers } });
-      }
+      if (internalTarget) return NextResponse.rewrite(internalTarget);
       return NextResponse.next();
     }
     case "redirect":

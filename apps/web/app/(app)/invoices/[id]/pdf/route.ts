@@ -32,12 +32,20 @@ export async function GET(
   const prisma = await db();
   const detail = await getInvoiceDetail(prisma, id, { today: todayInJapan() });
   if (!detail) return notFound();
+  const query = new URL(request.url).searchParams;
+  const review = query.get("review");
+  if (review !== null && review !== detail.draftReviewToken) {
+    return new Response("確認した書類の内容が変わりました。詳細を読み込み直してください", {
+      status: 409,
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
   const { fileName, utf8FileName } = invoicePdfFileNames(detail);
 
   const bytes = await invoicePdfBytes(prisma, detail);
 
   const response = pdfResponse(bytes, fileName, utf8FileName);
-  if (new URL(request.url).searchParams.get("download") !== "1") {
+  if (query.get("download") !== "1") {
     response.headers.set(
       "content-disposition",
       contentDisposition(fileName, utf8FileName).replace(/^attachment/, "inline"),

@@ -18,6 +18,8 @@ const nextConfig: NextConfig = {
   // keep it out of the server bundle and load it from node_modules.
   serverExternalPackages: ["@google-cloud/storage"],
   poweredByHeader: false,
+  // Preserve the router's origin for internal rewrites, including explicit loopback bind addresses.
+  skipProxyUrlNormalize: true,
   // `next dev` would otherwise write apps/web/AGENTS.md when it detects an AI agent;
   // agent instructions for this repository live in the root AGENTS.md.
   agentRules: false,

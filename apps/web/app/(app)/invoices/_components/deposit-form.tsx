@@ -27,15 +27,18 @@ export function DepositForm({
   remaining,
   choices,
   targetId,
+  fromActions,
   resultUrl,
 }: {
   statementId: string;
   remaining: string;
   choices: readonly Choice[];
   targetId?: string | undefined;
+  fromActions: boolean;
   resultUrl: string;
 }) {
   const [suggested] = useState(() => suggestAllocations(choices, BigInt(remaining), targetId));
+  const inlineReview = fromActions && suggested.length > 0;
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       choices.filter((row) => suggested.includes(row.id)).map((row) => [row.id, row.balance]),
@@ -67,7 +70,7 @@ export function DepositForm({
           : null;
 
   function confirm() {
-    if (problem || fee === null) return;
+    if (pending || problem || fee === null) return;
     startTransition(async () => {
       const result = await reconcileDepositAction(statementId, {
         expectedRemaining: remaining,
@@ -140,7 +143,8 @@ export function DepositForm({
           return;
         }
         setError(undefined);
-        setOpen(true);
+        if (inlineReview) confirm();
+        else setOpen(true);
       }}
       className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
     >
@@ -188,14 +192,24 @@ export function DepositForm({
           <dd className="num text-right">{yen(fee ?? 0n)}</dd>
           <dt>明細の未照合残額</dt>
           <dd className="num text-right font-bold">{yen(left)}</dd>
+          {inlineReview && !amountsInvalid
+            ? previewed.map((item) => (
+                <div key={item.id} className="contents">
+                  <dt>{item.title}の登録後残高</dt>
+                  <dd className="num text-right">
+                    {yen(BigInt(item.balance) - (item.amount ?? 0n))}
+                  </dd>
+                </div>
+              ))
+            : null}
         </dl>
         {error && !open ? (
           <p role="alert" className="mt-2 text-[13px] text-danger">
             {error}
           </p>
         ) : null}
-        <Button type="submit" variant="primary" className="mt-3">
-          照合内容を確認
+        <Button type="submit" variant="primary" className="mt-3" disabled={pending}>
+          {pending ? "登録中…" : inlineReview ? "登録" : "照合内容を確認"}
         </Button>
       </section>
       <ConfirmDialog

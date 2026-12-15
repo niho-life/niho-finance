@@ -1106,6 +1106,7 @@ export interface InvoiceDetail {
   checklist: InvoiceChecklist | null;
   /** The number the issue would give now (drafts only; not reserved). */
   plannedNumber: string | null;
+  draftReviewToken: string | null;
   issuedAt: Date | null;
   mailAttemptKey: Invoice["mailAttemptKey"];
   mailAttemptStatus: Invoice["mailAttemptStatus"];
@@ -1123,6 +1124,32 @@ export interface InvoiceDetail {
   createdAt: Date;
   updatedAt: Date;
   actions: InvoiceActions;
+}
+
+function draftReviewToken(
+  row: Pick<Invoice, "id" | "updatedAt">,
+  issuer: InvoiceIssuerView | InvoiceIssuerSnapshot,
+  recipient: InvoiceRecipientSnapshot & { email: string | null; partnerIsActive: boolean },
+  {
+    total,
+    subtotalByRate,
+    taxByRate,
+  }: { total: bigint; subtotalByRate: unknown; taxByRate: unknown },
+): string {
+  const { name, address, contactName, honorific, email, partnerIsActive } = recipient;
+  return createHash("sha256")
+    .update(
+      stableJson([
+        row.id,
+        row.updatedAt,
+        issuer,
+        { name, address, contactName, honorific, email, partnerIsActive },
+        total,
+        subtotalByRate,
+        taxByRate,
+      ]),
+    )
+    .digest("hex");
 }
 
 const detailInclude = {
@@ -1440,6 +1467,7 @@ export async function getInvoiceDetail(
       : null,
     checklist,
     plannedNumber,
+    draftReviewToken: draft ? draftReviewToken(row, issuer, recipient, row) : null,
     issuedAt: row.issuedAt,
     mailAttemptKey: row.mailAttemptKey,
     mailAttemptStatus: row.mailAttemptStatus,
@@ -2431,7 +2459,7 @@ function issueField(entry: JournalEntryInput | undefined, revenueAccountId: stri
 export async function issueInvoice(
   db: Db,
   id: string,
-  options: ActorOptions,
+  options: ActorOptions & { reviewToken?: string },
 ): Promise<InvoiceRecord> {
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
@@ -2499,7 +2527,6 @@ export async function issueInvoice(
       );
     }
 
-    const number = await nextNumber(tx, docType, fiscalYear);
     const qualified = checklist.qualified;
     const issuerSnapshot: InvoiceIssuerSnapshot = {
       name: company.name,
@@ -2520,6 +2547,23 @@ export async function issueInvoice(
       honorific: current.recipientHonorific as "company" | "individual" | "none",
     };
 
+    const calculated = totalsColumns(lines, totals);
+    if (
+      options.reviewToken &&
+      options.reviewToken !==
+        draftReviewToken(
+          current,
+          issuerSnapshot,
+          { ...recipientSnapshot, email: partner.email, partnerIsActive: partner.isActive },
+          calculated,
+        )
+    ) {
+      throw new SettingsError(
+        "確認した内容が変わりました。下書きを開き直して発行内容を確認してください",
+      );
+    }
+
+    const number = await nextNumber(tx, docType, fiscalYear);
     let journalEntryId: string | null = null;
     let revenueAccountId = current.revenueAccountId;
     if (docType === "invoice") {
@@ -2566,7 +2610,7 @@ export async function issueInvoice(
           recipientSnapshot: json(recipientSnapshot),
           journalEntryId,
           revenueAccountId,
-          ...totalsColumns(lines, totals),
+          ...calculated,
         },
       });
     } catch (error) {

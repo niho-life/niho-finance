@@ -18,6 +18,7 @@ import {
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
+import { closingTab } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -54,7 +55,9 @@ import {
   type TransitionYear,
 } from "./_components/year-end-transitions";
 
-export const metadata: Metadata = { title: "決算" };
+export async function generateMetadata({ searchParams }: PageProps<"/closing">): Promise<Metadata> {
+  return { title: closingTab((await searchParams).tab).label };
+}
 
 /** The year select of the header (GET, sent on change; 表示 without JS). */
 function YearSelect({ years, current }: { years: readonly ClosingYearOption[]; current: number }) {
@@ -141,8 +144,8 @@ function Waiting({ children }: { children: ReactNode }) {
 /** 決算 (16 §3): the checklist of 第 n 期, its state and the transitions. */
 export default async function ClosingPage({ searchParams }: PageProps<"/closing">) {
   const params = await searchParams;
-  const tab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
-  if (tab !== "year-end" && tab !== "monthly") return <MonthlyReview params={params} />;
+  const tab = closingTab(params.tab);
+  if (tab.key !== "year-end") return <MonthlyReview params={params} />;
   const query = closingQuerySchema.parse(params);
   const prisma = await db();
   const found = await findClosingYear(prisma, query.year);
@@ -150,7 +153,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     return (
       <>
         <SectionTabs section="closing" current="year-end" />
-        <PageHeader title="決算" />
+        <PageHeader title={tab.label} />
         <EmptyState
           title="会計期間がありません"
           description="設定 › 会計期間 で期を作ると、決算のチェックリストが出ます"
@@ -414,7 +417,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     <>
       <SectionTabs section="closing" current="year-end" />
       <PageHeader
-        title="決算"
+        title={tab.label}
         meta={`第 ${year.no} 期 · ${FISCAL_YEAR_STATUS_LABELS[year.status]}`}
         actions={
           <>

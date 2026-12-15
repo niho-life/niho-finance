@@ -21,7 +21,7 @@ import {
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import { csvText, encodeCsv, type CsvCell } from "./csv";
 import { archiveFileName, type ArchiveDocument } from "./exports/documents-archive";
-import { freeeJournalRows } from "./exports/freee";
+import { buildFreeeJournalExport } from "./exports/freee";
 import { yayoiJournalRows } from "./exports/yayoi";
 import {
   accountDetailsCsv,
@@ -359,14 +359,23 @@ export async function planHandoverBooks(input: HandoverBooksInput): Promise<Hand
     rows: screens.monthlyCsv.count,
     content: utf8Csv(screens.monthlyCsv.rows),
   });
-  const freee = freeeJournalRows(source, range);
+  const freee = buildFreeeJournalExport(source, range);
   entries.push({
     path: `books/${name("journal-freee", "csv")}`,
     description: "仕訳（freee 会計の仕訳インポート形式）",
     format: HANDOVER_FORMATS.utf8Csv,
-    rows: freee.length - 1,
-    content: utf8Csv(freee),
+    rows: freee.rows.length - 1,
+    content: utf8Csv(freee.rows),
   });
+  if (freee.warnings.length > 1) {
+    entries.push({
+      path: `books/${name("journal-freee-warnings", "csv")}`,
+      description: "freee の取込用 CSV から除いた仕訳の警告",
+      format: HANDOVER_FORMATS.utf8Csv,
+      rows: freee.warnings.length - 1,
+      content: utf8Csv(freee.warnings),
+    });
+  }
   const yayoi = yayoiJournalRows(source, range);
   entries.push({
     path: `books/${name("journal-yayoi", "csv")}`,

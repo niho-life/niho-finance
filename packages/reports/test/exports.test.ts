@@ -3,7 +3,7 @@ import {
   csvText,
   encodeCsv,
   FREEE_HEADER,
-  freeeJournalRows,
+  buildFreeeJournalExport,
   pairLines,
   YAYOI_COLUMN_COUNT,
   yayoiJournalRows,
@@ -26,8 +26,8 @@ describe("pairLines", () => {
   });
 });
 
-describe("freeeJournalRows", () => {
-  const rows = freeeJournalRows(BOOK, range);
+describe("buildFreeeJournalExport", () => {
+  const { rows } = buildFreeeJournalExport(BOOK, range);
 
   it("starts with the header and keeps one 伝票番号 per entry", () => {
     expect(rows[0]).toEqual([...FREEE_HEADER]);
@@ -103,6 +103,34 @@ describe("freeeJournalRows", () => {
     const secondRow = rows.filter((row) => row[2] === "17")[1]!;
     expect(secondRow.slice(4, 18)[0]).toBe("支払手数料");
     expect(secondRow.slice(18, 32)).toEqual(Array.from({ length: 14 }, () => ""));
+  });
+
+  it.each([
+    ["purchase_10_ni", "課対仕入（控除80%）10%"],
+    ["purchase_8r_ni", "課対仕入（控除80%）8%（軽減）"],
+  ])("switches %s from an import name to a warning on 2026-10-01", (taxCategoryCode, name) => {
+    const entry = ENTRIES.find((candidate) => candidate.no === 3)!;
+    const lines = entry.lines.map((line) =>
+      line.side === "debit" ? { ...line, taxCategoryCode } : line,
+    );
+    const entries = [
+      { ...entry, lines, entryDate: "2026-09-30" as const },
+      { ...entry, lines, id: "next", no: 40, entryDate: "2026-10-01" as const },
+    ];
+    const exported = buildFreeeJournalExport(
+      { ...BOOK, entries },
+      { from: "2026-09-30", to: "2026-10-01" },
+    );
+    expect(exported.rows).toHaveLength(2);
+    expect(exported.rows[1]![16]).toBe(name);
+    expect(exported.warnings[1]?.slice(0, 6)).toEqual([
+      "40",
+      "2026/10/01",
+      "1",
+      "借方",
+      "通信費",
+      "70%",
+    ]);
   });
 
   it("matches the golden file", () => {
