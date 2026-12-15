@@ -1046,6 +1046,13 @@ export {
   type ExpenseReportLine,
 } from "./expense-reports";
 
+export {
+  attachPaymentRequestInvoice,
+  getPaymentRequest,
+  listPaymentRequests,
+  savePaymentRequest,
+  transitionPaymentRequest,
+} from "./payment-requests";
 export { type ExpenseTransport, transportAmount } from "./expense-transport";
 
 export { loadExpenseSettlement, type ExpenseSettlement } from "./expense-settlement";

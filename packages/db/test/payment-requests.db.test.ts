@@ -1,0 +1,160 @@
+import { randomBytes } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import {
+  attachPaymentRequestInvoice,
+  getPaymentRequest,
+  loadActionCenter,
+  newId,
+  registerDocument,
+  registerPayable,
+  replaceDocument,
+  savePaymentRequest,
+  transitionPaymentRequest,
+  type ExpenseReportActor,
+} from "../src";
+import { hasTestDatabase } from "./support/database";
+import { testPrisma } from "./support/prisma";
+import { seededRefs } from "./support/refs";
+
+describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
+  it("deduplicates uploads and direct registrations, then posts the same ledger at approval", async () => {
+    const rollback = new Error("roll back payment request fixtures");
+    const db = testPrisma();
+    await expect(
+      db.$transaction(
+        async (tx) => {
+          const refs = await seededRefs(tx);
+          const owner = await tx.user.findFirstOrThrow({ where: { role: "owner" } });
+          const { id, email } = await tx.user.create({
+            data: {
+              id: newId(),
+              email: "fictional-ap-employee@example.com",
+              role: "employee",
+              managerId: owner.id,
+            },
+          });
+          const requester: ExpenseReportActor = { id, email, role: "employee" };
+          const approver: ExpenseReportActor = { id: owner.id, email: owner.email, role: "owner" };
+          const actor = { actor: owner.email };
+          const partner = await tx.partner.create({
+            data: {
+              id: newId(),
+              kind: "vendor",
+              name: "架空請求元",
+              defaultAccountId: refs.account("5100"),
+            },
+          });
+          const invoice = async () =>
+            (
+              await registerDocument(
+                tx,
+                {
+                  storageKey: `documents/2026/12/${newId()}.pdf`,
+                  kind: "invoice_in",
+                  mime: "application/pdf",
+                  source: "upload",
+                  originalName: "架空の請求書.pdf",
+                  sha256: randomBytes(32).toString("hex"),
+                  byteSize: 2400,
+                },
+                actor,
+              )
+            ).document.id;
+          const invoiceDate = "2026-12-01";
+          const documentId = await invoice();
+          const request = await attachPaymentRequestInvoice(tx, documentId, requester);
+          expect(await attachPaymentRequestInvoice(tx, documentId, requester)).toBe(request);
+          await expect(
+            attachPaymentRequestInvoice(tx, documentId, { ...requester, id: newId() }),
+          ).rejects.toThrow("支払依頼");
+          expect(await getPaymentRequest(tx, request, { ...requester, id: newId() })).toBeNull();
+          const input = {
+            partnerId: partner.id,
+            invoiceDate,
+            dueDate: "2026-12-31",
+            invoiceNumber: "No. Ｆ００１",
+            amount: "11000",
+            taxCategoryCode: "purchase_10",
+            description: "架空の仕入",
+          };
+          await savePaymentRequest(tx, request, input, requester, true);
+          const replacement = (
+            await replaceDocument(
+              tx,
+              {
+                id: documentId,
+                reason: "架空の再発行",
+                replacement: {
+                  storageKey: `documents/2026/12/${newId()}.pdf`,
+                  sha256: randomBytes(32).toString("hex"),
+                  mime: "application/pdf",
+                  byteSize: 2500,
+                  originalName: "架空の再発行.pdf",
+                  source: "upload",
+                },
+              },
+              actor,
+            )
+          ).document.id;
+          expect((await getPaymentRequest(tx, request, requester))?.documentId).toBe(replacement);
+          const actions = await loadActionCenter(tx, invoiceDate, {
+            expenseApprovalActorId: owner.id,
+          });
+          expect(
+            actions.items.some((item) => item.key === `payment-request-approval:${request}`),
+          ).toBe(true);
+          expect(actions.items.some((item) => item.key === `document:${documentId}`)).toBe(false);
+          const direct = {
+            ...input,
+            documentId: await invoice(),
+            accountId: refs.account("5100"),
+            segmentId: refs.segment("corporate"),
+            walletId: "",
+          };
+          await expect(
+            registerPayable(tx, direct, { ...actor, invoiceNumber: "F001" }),
+          ).rejects.toThrow("支払依頼");
+          await expect(
+            transitionPaymentRequest(tx, request, "approve", "", requester),
+          ).rejects.toThrow("操作できません");
+          await transitionPaymentRequest(tx, request, "approve", "", approver);
+          const approved = await getPaymentRequest(tx, request, approver);
+          expect(approved).toMatchObject({
+            status: "payable",
+            amount: 11_000n,
+            invoiceNumber: "F001",
+          });
+          const numberAudits = await tx.auditLog.findMany({
+            where: { entity: "document", entityId: replacement, action: "document.update" },
+            select: { before: true, after: true },
+          });
+          expect(numberAudits).toContainEqual({
+            before: { evidenceNumber: null },
+            after: { evidenceNumber: "F001" },
+          });
+          const posted = await registerPayable(tx, direct, { ...actor, invoiceNumber: "F002" });
+          const lines = (entryId: string) =>
+            tx.journalLine.findMany({
+              where: { journalEntryId: entryId },
+              orderBy: { lineNo: "asc" },
+              select: {
+                side: true,
+                amount: true,
+                taxAmount: true,
+                taxCategoryCode: true,
+                accountId: true,
+                segmentId: true,
+              },
+            });
+          expect(await lines(approved!.registrationEntryId!)).toEqual(await lines(posted.entry.id));
+          const second = await attachPaymentRequestInvoice(tx, await invoice(), requester);
+          await expect(
+            savePaymentRequest(tx, second, { ...input, invoiceNumber: "F002" }, requester, true),
+          ).rejects.toThrow("登録済み");
+          throw rollback;
+        },
+        { timeout: 15_000 },
+      ),
+    ).rejects.toBe(rollback);
+  });
+});

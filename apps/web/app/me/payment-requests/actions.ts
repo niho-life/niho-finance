@@ -1,0 +1,80 @@
+"use server";
+
+import {
+  attachPaymentRequestInvoice,
+  getPrismaClient,
+  savePaymentRequest,
+  transitionPaymentRequest,
+  SettingsError,
+} from "@niho-finance/db";
+import { revalidatePath } from "next/cache";
+import { attempt, formValues, parseId } from "@/lib/action-result";
+import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
+import { readDocumentForActor } from "@/lib/reader/read-document";
+import { saveBytesAsDocument } from "@/lib/storage/save";
+
+export async function uploadPaymentRequestInvoiceAction(form: FormData) {
+  const denied = await authorizeAction("employee");
+  if (denied) return denied;
+  return attempt(async () => {
+    const user = await selfServiceIdentity();
+    if (user.role !== "employee") throw new SettingsError("経理は要対応から未払を登録してください");
+    const file = form.get("invoice");
+    if (!(file instanceof File) || !file.size) throw new SettingsError("請求書を添えてください");
+    if (file.size > 10 * 1024 * 1024) throw new SettingsError("請求書のファイルは 10 MB までです");
+    const db = getPrismaClient();
+    const saved = await saveBytesAsDocument(
+      db,
+      {
+        bytes: new Uint8Array(await file.arrayBuffer()),
+        mime: file.type,
+        originalName: file.name,
+        source: "upload",
+        kind: "invoice_in",
+      },
+      { actor: user.email },
+    );
+    const id = await attachPaymentRequestInvoice(db, saved.documentId, user);
+    const current = await db.document.findUniqueOrThrow({
+      where: { id: saved.documentId },
+      select: { extraction: true },
+    });
+    const reading = current.extraction
+      ? null
+      : await attempt(() => readDocumentForActor(saved.documentId, user.email));
+    revalidatePath("/", "layout");
+    return { id, manual: reading !== null && (!reading.ok || reading.data.status === "failed") };
+  });
+}
+
+export async function savePaymentRequestAction(id: string, submit: boolean, form: FormData) {
+  const denied = await authorizeAction("employee");
+  if (denied) return denied;
+  return attempt(async () => {
+    await savePaymentRequest(
+      getPrismaClient(),
+      parseId(id),
+      formValues(form),
+      await selfServiceIdentity(),
+      submit === true,
+    );
+    revalidatePath("/", "layout");
+    return null;
+  });
+}
+
+export async function decidePaymentRequestAction(id: string, command: string, reason: string) {
+  const denied = await authorizeAction("employee");
+  if (denied) return denied;
+  return attempt(async () => {
+    await transitionPaymentRequest(
+      getPrismaClient(),
+      parseId(id),
+      command,
+      reason,
+      await selfServiceIdentity(),
+    );
+    revalidatePath("/", "layout");
+    return null;
+  });
+}
