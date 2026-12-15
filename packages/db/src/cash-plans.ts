@@ -1,0 +1,575 @@
+import { parseCsvTable } from "@niho-finance/importers";
+import { addDays, daysBetween, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
+import type { YearMonth } from "@niho-finance/payroll";
+import {
+  buildCashflowForecast,
+  buildCashPlan,
+  buildMonthlyCashflow,
+  cashPlanAssumptionMovements,
+  CASH_PLAN_KINDS,
+  CASH_PLAN_KIND_LABELS,
+  cashPlanEnd,
+  monthsBetween,
+  type CashPlanAssumption,
+  type CashPlanClosedMonth,
+  type CashPlanMovement,
+  type ReportSource,
+} from "@niho-finance/reports";
+import { z } from "zod";
+import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { cashPlanPayroll, estimateCashPlanHiringCost } from "./cash-plan-payroll";
+import { fromDbDate, todayInJapan, toDbDate } from "./dates";
+import { SettingsError } from "./errors";
+import { newId } from "./ids";
+import { loadCashflowInputs } from "./recurring";
+import { loadReportSource } from "./reports-query";
+import { requireCompanyRow, type WriteOptions } from "./settings";
+import { lockSettings, runInTransaction, type Tx } from "./transaction";
+
+const month = z
+  .string()
+  .refine((value) => isCalendarDate(`${value}-01`), "月を YYYY-MM の形で入力してください");
+const compact = z
+  .string()
+  .trim()
+  .max(100)
+  .refine((value) => !/[\t\r\n]/.test(value));
+const money = z
+  .string()
+  .regex(/^-?\d{1,12}$/, "円の整数を入力してください")
+  .transform(BigInt);
+
+const lineSchema = z
+  .object({
+    kind: z.enum(CASH_PLAN_KINDS),
+    name: compact.refine((value) => value.length > 0, "名前を入力してください"),
+    direction: z.enum(["in", "out"]),
+    amount: money.refine((value) => value > 0n, "金額は1円以上にしてください"),
+    startMonth: month,
+    endMonth: month.nullable(),
+    growthYen: money,
+    growthBps: z.number().int().min(-10_000).max(10_000),
+    timing: z.number().int().min(0).max(2).nullable(),
+    accountId: compact.nullable(),
+    segmentId: compact.nullable(),
+    partnerId: compact.nullable(),
+    counterparty: compact.nullable(),
+    insured: z.boolean(),
+  })
+  .refine((line) => !line.endMonth || line.startMonth <= line.endMonth, {
+    path: ["endMonth"],
+    message: "終了月は開始月以降にしてください",
+  })
+  .refine((line) => line.growthYen === 0n || line.growthBps === 0, {
+    path: ["growthYen"],
+    message: "増え方は定額か率のどちらかを選んでください",
+  });
+export type CashPlanLineInput = z.input<typeof lineSchema>;
+
+function readLines(
+  lines: readonly (Omit<CashPlanAssumption, "kind" | "direction"> & {
+    kind: string;
+    direction: string;
+  })[],
+): CashPlanAssumption[] {
+  return lines.map((line) => ({
+    ...line,
+    kind: z.enum(CASH_PLAN_KINDS).parse(line.kind),
+    direction: z.enum(["in", "out"]).parse(line.direction),
+  }));
+}
+
+async function planRecord(db: Db) {
+  const company = await requireCompanyRow(db);
+  return db.cashPlan.findUnique({
+    where: { companyId: company.id },
+    include: {
+      lines: { where: { deletedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+      versions: { where: { kind: "close" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+    },
+  });
+}
+
+async function normalizedLine(
+  db: Db,
+  input: CashPlanLineInput,
+  start: CalendarDate,
+): Promise<Omit<CashPlanAssumption, "id">> {
+  const line = lineSchema.parse(input);
+  if (line.startMonth < start.slice(0, 7) || line.startMonth > cashPlanEnd(start).slice(0, 7)) {
+    throw new SettingsError("開始月を計画の12か月から選んでください", { field: "startMonth" });
+  }
+  const partner = line.partnerId
+    ? await db.partner.findUnique({ where: { id: line.partnerId } })
+    : null;
+  if (line.partnerId && !partner) throw new SettingsError("取引先を選び直してください");
+  const direction = line.kind === "sale" ? "in" : line.kind === "once" ? line.direction : "out";
+  const code =
+    direction === "in"
+      ? "4090"
+      : line.kind === "hire"
+        ? "5210"
+        : line.kind === "contract"
+          ? "5110"
+          : "5490";
+  const account = line.accountId
+    ? await db.account.findUnique({ where: { id: line.accountId } })
+    : await db.account.findUnique({ where: { code } });
+  if (
+    line.accountId &&
+    (!account || (direction === "in" ? account.kind !== "revenue" : account.kind !== "expense"))
+  ) {
+    throw new SettingsError("入金には収益の科目、支出には費用の科目を選んでください", {
+      field: "accountId",
+    });
+  }
+  const segment = line.segmentId
+    ? await db.segment.findUnique({ where: { id: line.segmentId } })
+    : null;
+  if (line.segmentId && !segment) throw new SettingsError("セグメントを選び直してください");
+  return {
+    ...line,
+    direction,
+    counterparty: partner ? null : line.counterparty,
+    accountId: account?.id ?? null,
+    segmentId: segment?.id ?? null,
+    timing: line.timing ?? Math.min(partner?.paymentDueMonths ?? 0, 2),
+    endMonth: line.kind === "once" ? line.startMonth : line.endMonth,
+    insured: line.kind === "hire" && line.insured,
+  };
+}
+
+async function withCashPlanWrite<T>(
+  db: Db,
+  work: (tx: Tx, plan: { id: string; startedOn: Date; revision: number }) => Promise<T>,
+): Promise<T> {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "cashPlan");
+    const company = await requireCompanyRow(tx);
+    let plan = await tx.cashPlan.upsert({
+      where: { companyId: company.id },
+      update: {},
+      create: { id: newId(), companyId: company.id, startedOn: toDbDate(todayInJapan()) },
+    });
+    const today = todayInJapan();
+    if (today > cashPlanEnd(fromDbDate(plan.startedOn))) {
+      const previous = plan;
+      plan = await tx.cashPlan.update({
+        where: { id: plan.id },
+        data: { startedOn: toDbDate(today) },
+      });
+      await appendAuditLog(tx, {
+        actor: "system",
+        action: "cash_plan.roll",
+        entity: "cash_plan",
+        entityId: plan.id,
+        before: previous,
+        after: plan,
+      });
+    }
+    const result = await work(tx, plan);
+    await tx.cashPlan.update({ where: { id: plan.id }, data: { revision: { increment: 1 } } });
+    return result;
+  });
+}
+
+export async function saveCashPlanLine(
+  db: Db,
+  id: string | null,
+  input: CashPlanLineInput,
+  options: WriteOptions,
+) {
+  return withCashPlanWrite(db, async (tx, plan) => {
+    const values = await normalizedLine(tx, input, fromDbDate(plan.startedOn));
+    const before = id
+      ? await tx.cashPlanLine.findFirst({ where: { id, planId: plan.id, deletedAt: null } })
+      : null;
+    if (id && !before) throw new SettingsError("行が見つかりません。画面を読み込み直してください");
+    const after = before
+      ? await tx.cashPlanLine.update({ where: { id: before.id }, data: values })
+      : await tx.cashPlanLine.create({ data: { ...values, id: newId(), planId: plan.id } });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: before ? "cash_plan_line.update" : "cash_plan_line.create",
+      entity: "cash_plan_line",
+      entityId: after.id,
+      before,
+      after,
+    });
+    return after.id;
+  });
+}
+
+export async function setCashPlanLineDeleted(
+  db: Db,
+  id: string,
+  deleted: boolean,
+  options: WriteOptions,
+) {
+  return withCashPlanWrite(db, async (tx, plan) => {
+    const before = await tx.cashPlanLine.findFirst({ where: { id, planId: plan.id } });
+    if (!before) throw new SettingsError("行が見つかりません。画面を読み込み直してください");
+    if ((before.deletedAt !== null) === deleted) return;
+    const after = await tx.cashPlanLine.update({
+      where: { id },
+      data: { deletedAt: deleted ? new Date() : null },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: deleted ? "cash_plan_line.delete" : "cash_plan_line.restore",
+      entity: "cash_plan_line",
+      entityId: id,
+      before,
+      after,
+    });
+  });
+}
+
+export async function loadCashPlan(db: Db, today = todayInJapan(), existingSource?: ReportSource) {
+  const [source, plan] = await Promise.all([
+    existingSource ?? loadReportSource(db),
+    planRecord(db),
+  ]);
+  const savedStart = plan ? fromDbDate(plan.startedOn) : today;
+  const start = today > cashPlanEnd(savedStart) ? today : savedStart;
+  const end = cashPlanEnd(start);
+  const [inputs, payroll] = await Promise.all([
+    loadCashflowInputs(db, { start: today, days: Math.max(0, daysBetween(today, end)) }),
+    cashPlanPayroll(db, source, start, today),
+  ]);
+  const forecast = buildCashflowForecast(source, inputs, {
+    start: today,
+    days: Math.max(0, daysBetween(today, end)),
+  });
+  const actual = buildMonthlyCashflow(source, forecast, { actualFrom: start });
+  const accounts = new Map(source.accounts.map((account) => [account.id, account]));
+  const payrollEntries = new Set(
+    source.entries.filter((entry) => entry.sourceKind === "payroll").map((entry) => entry.id),
+  );
+  const suppressed = new Set<string>();
+  const automatic = forecast.events.flatMap((event): CashPlanMovement[] => {
+    if (event.amount === null) return [];
+    const account = event.accountId ? accounts.get(event.accountId) : undefined;
+    if (
+      event.kind === "recurring" &&
+      payroll.payrollDays.has(event.date) &&
+      ["5200", "5210", "5220"].includes(account?.code ?? "")
+    ) {
+      suppressed.add(event.label);
+      return [];
+    }
+    const profit =
+      event.kind === "recurring" && (account?.kind === "expense" || account?.kind === "revenue");
+    const payrollEntry = event.entryId && payrollEntries.has(event.entryId);
+    return [
+      {
+        key: payrollEntry ? "payroll:posted" : `${event.kind}:${event.label}`,
+        name: payrollEntry ? "給与・給与関連の支払" : event.label,
+        cashMonth: event.date.slice(0, 7),
+        profitMonth: profit ? event.date.slice(0, 7) : null,
+        amount: event.amount,
+        profit: profit ? event.amount : 0n,
+        accountId: account?.id ?? null,
+        segmentId: null,
+        assumptionId: null,
+        sourceHref:
+          event.kind === "recurring"
+            ? "/settings/recurring"
+            : event.kind === "deadline"
+              ? "/calendar"
+              : event.kind === "receivable"
+                ? "/receivables"
+                : event.kind === "payable"
+                  ? "/payables"
+                  : undefined,
+      },
+    ];
+  });
+  for (const entry of source.entries) {
+    if (entry.entryDate <= today || entry.entryDate > end || entry.kind === "closing") continue;
+    for (const line of entry.lines) {
+      const account = accounts.get(line.accountId);
+      if (!account || (account.kind !== "revenue" && account.kind !== "expense")) continue;
+      automatic.push({
+        key:
+          entry.sourceKind === "payroll" ? `payroll:profit:${account.id}` : `profit:${account.id}`,
+        name: account.name,
+        cashMonth: null,
+        profitMonth: entry.entryDate.slice(0, 7),
+        profit: line.side === "credit" ? line.amount : -line.amount,
+        amount: 0n,
+        accountId: account.id,
+        segmentId: line.segmentId,
+        assumptionId: null,
+      });
+    }
+  }
+  const lines = readLines(plan?.lines ?? []);
+  const closed = new Map<string, CashPlanClosedMonth>();
+  const versionAmount = z.object({ closing: z.string().regex(/^-?\d+$/) });
+  const versions = new Map(plan?.versions.map((version) => [version.key, version.values]));
+  for (const [index, column] of actual.columns.entries()) {
+    if (
+      column.kind !== "actual" ||
+      !source.fiscalYears.some(
+        (year) =>
+          year.startDate <= column.to &&
+          column.to <= (year.lockedThrough ?? (year.status === "closed" ? year.endDate : "")),
+      )
+    )
+      continue;
+    const version = versionAmount.safeParse(versions.get(column.key));
+    closed.set(column.key, {
+      opening: column.opening,
+      actual: column.closing,
+      cashIn: actual.rows.find((row) => row.key === "in")?.values[index] ?? 0n,
+      cashOut: actual.rows.find((row) => row.key === "out")?.values[index] ?? 0n,
+      previousPlan: version.success ? BigInt(version.data.closing) : null,
+    });
+  }
+  const manual = cashPlanAssumptionMovements(
+    lines,
+    { from: start.slice(0, 7), to: end.slice(0, 7) },
+    (line, salary) =>
+      estimateCashPlanHiringCost(line.startMonth as YearMonth, salary, line.insured),
+  );
+  const view = buildCashPlan(
+    start,
+    today,
+    forecast.opening.total,
+    [...automatic, ...payroll.moves, ...manual],
+    closed,
+  );
+  return {
+    source,
+    lines,
+    view,
+    start,
+    end,
+    today,
+    opening: forecast.opening.total,
+    suppressed: [...suppressed],
+    planId: plan?.id ?? null,
+    revision: plan?.revision ?? 0,
+  };
+}
+
+export async function snapshotCashPlanClosing(
+  db: Db,
+  range: { from: CalendarDate; to: CalendarDate },
+  options: WriteOptions,
+) {
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "cashPlan");
+    const plan = await planRecord(tx);
+    if (!plan) return;
+    const planStart = fromDbDate(plan.startedOn);
+    const start = range.from < planStart ? planStart : range.from;
+    const months = new Set(monthsBetween(start, range.to).map((period) => period.key));
+    if (!months.size) return;
+    const forecast = await loadCashPlan(tx, addDays(start, -1));
+    for (const column of forecast.view.columns) {
+      if (!months.has(column.key) || column.closing === null) continue;
+      const saved = await tx.cashPlanVersion.create({
+        data: {
+          id: newId(),
+          planId: plan.id,
+          kind: "close",
+          key: column.key,
+          values: toAuditJson({ closing: column.closing }),
+        },
+      });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        action: "cash_plan_version.close",
+        entity: "cash_plan_version",
+        entityId: saved.id,
+        after: saved,
+      });
+    }
+  });
+}
+
+export const CASH_PLAN_TRANSFER_COLUMNS = [
+  "種類",
+  "名前",
+  "向き",
+  "毎月の額",
+  "開始月",
+  "終了月",
+  "定額の増減",
+  "増減率（万分率）",
+  "決済までの月数",
+  "科目",
+  "セグメント",
+  "取引先",
+  "相手",
+  "社会保険",
+] as const;
+
+export function cashPlanTransferRows(
+  data: Pick<Awaited<ReturnType<typeof loadCashPlan>>, "source" | "lines">,
+) {
+  return data.lines.map((line) => [
+    CASH_PLAN_KIND_LABELS[line.kind],
+    line.name,
+    line.direction === "in" ? "入金" : "出金",
+    line.amount.toString(),
+    line.startMonth,
+    line.endMonth ?? "",
+    line.growthYen.toString(),
+    String(line.growthBps),
+    String(line.timing),
+    data.source.accounts.find((item) => item.id === line.accountId)?.name ?? "",
+    data.source.segments.find((item) => item.id === line.segmentId)?.name ?? "",
+    data.source.partners.find((item) => item.id === line.partnerId)?.name ?? "",
+    line.counterparty ?? "",
+    line.insured ? "あり" : "なし",
+  ]);
+}
+
+function naturalKey(line: { name: string; kind: string; direction: string; startMonth: string }) {
+  return JSON.stringify([line.kind, line.name, line.direction, line.startMonth]);
+}
+
+async function decodePlanTransfer(db: Db, text: string, start: CalendarDate) {
+  if (text.length > 80_000) throw new SettingsError("一度に取り込める表の大きさを超えています");
+  const rows = parseCsvTable(text, text.includes("\t") ? "\t" : ",");
+  const header = rows.findIndex((row) =>
+    CASH_PLAN_TRANSFER_COLUMNS.every((name, i) => row[i] === name),
+  );
+  const data = rows.slice(header + 1).filter((row) => row.some((cell) => cell.trim()));
+  if (data.length === 0 || data.length > 100)
+    throw new SettingsError("1〜100行の計画を貼り付けてください");
+  const source = await loadReportSource(db);
+  const findId = (items: readonly { id: string; name: string }[], name: string | undefined) => {
+    if (!name) return null;
+    const matches = items.filter((item) => item.name === name);
+    const match = matches[0];
+    if (matches.length !== 1 || !match) throw new SettingsError(`「${name}」を1件に特定できません`);
+    return match.id;
+  };
+  const decoded = [];
+  const keys = new Set<string>();
+  for (const row of data) {
+    const [
+      kindLabel,
+      name,
+      direction,
+      amount,
+      startMonth,
+      endMonth,
+      growth,
+      rate,
+      timing,
+      account,
+      segment,
+      partner,
+      counterparty,
+      insured,
+    ] = row.map((cell) => cell.trim());
+    const kind = CASH_PLAN_KINDS.find((key) => CASH_PLAN_KIND_LABELS[key] === kindLabel);
+    if (
+      !kind ||
+      !name ||
+      !amount ||
+      !startMonth ||
+      (direction !== "入金" && direction !== "出金")
+    ) {
+      throw new SettingsError("行の種類・名前・入出金・金額・開始月を確かめてください");
+    }
+    const value = await normalizedLine(
+      db,
+      {
+        kind,
+        name,
+        direction: direction === "入金" ? "in" : "out",
+        amount: amount.replaceAll(",", ""),
+        startMonth,
+        endMonth: endMonth || null,
+        growthYen: growth?.replaceAll(",", "") || "0",
+        growthBps: Number(rate || "0"),
+        timing: timing ? Number(timing) : null,
+        accountId: findId(source.accounts, account),
+        segmentId: findId(source.segments, segment),
+        partnerId: findId(source.partners, partner),
+        counterparty: counterparty || null,
+        insured: insured === "あり",
+      },
+      start,
+    );
+    const key = naturalKey(value);
+    if (keys.has(key))
+      throw new SettingsError("同じ種類・名前・開始月・入出金の行が重複しています");
+    keys.add(key);
+    decoded.push(value);
+  }
+  return decoded;
+}
+
+async function planImportChanges(
+  db: Db,
+  text: string,
+  plan: { id: string; startedOn: Date } | null,
+) {
+  const rows = await decodePlanTransfer(
+    db,
+    text,
+    plan ? fromDbDate(plan.startedOn) : todayInJapan(),
+  );
+  const current = plan
+    ? await db.cashPlanLine.findMany({ where: { planId: plan.id, deletedAt: null } })
+    : [];
+  return rows.map((row) => {
+    const matches = current.filter((line) => naturalKey(line) === naturalKey(row));
+    if (matches.length > 1)
+      throw new SettingsError(`「${row.name}」に同じ名前と開始月の行があります`);
+    const before = matches[0];
+    const same =
+      before &&
+      Object.entries(row).every(([key, value]) => before[key as keyof typeof before] === value);
+    return { row, before, same: Boolean(same) };
+  });
+}
+
+export async function previewCashPlanImport(db: Db, text: string) {
+  const plan = await planRecord(db);
+  const changes = await planImportChanges(db, text, plan);
+  return {
+    add: changes.filter(({ before }) => !before).length,
+    update: changes.filter(({ before, same }) => before && !same).length,
+    total: changes
+      .reduce((sum, { row }) => sum + row.amount * (row.direction === "in" ? 1n : -1n), 0n)
+      .toString(),
+    revision: plan?.revision ?? 0,
+  };
+}
+
+export async function importCashPlanLines(
+  db: Db,
+  text: string,
+  revision: number,
+  options: WriteOptions,
+) {
+  return withCashPlanWrite(db, async (tx, plan) => {
+    if (plan.revision !== revision)
+      throw new SettingsError("計画が更新されました。取り込む内容を確認し直してください");
+    const changes = await planImportChanges(tx, text, plan);
+    const written = [];
+    for (const { row, before, same } of changes) {
+      if (same) continue;
+      const after = before
+        ? await tx.cashPlanLine.update({ where: { id: before.id }, data: row })
+        : await tx.cashPlanLine.create({ data: { ...row, planId: plan.id, id: newId() } });
+      written.push({ before, after });
+    }
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "cash_plan_line.import",
+      entity: "cash_plan",
+      entityId: plan.id,
+      after: written,
+    });
+    return written.length;
+  });
+}

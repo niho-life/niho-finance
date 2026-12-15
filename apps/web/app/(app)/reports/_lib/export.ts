@@ -1,6 +1,9 @@
 import {
   getPrismaClient,
   getSetupProgress,
+  CASH_PLAN_TRANSFER_COLUMNS,
+  cashPlanTransferRows,
+  loadCashPlan,
   loadCashflowInputs,
   loadReportSource,
   loadWalletStatus,
@@ -35,6 +38,7 @@ import {
 } from "@niho-finance/reports";
 import { redirect } from "next/navigation";
 import { createElement, type ReactElement } from "react";
+import { currentUser } from "@/lib/authz";
 import { actor } from "@/lib/actor";
 import { csvResponse, pdfResponse } from "@/lib/pdf/download";
 import { renderPdf } from "@/lib/pdf/render";
@@ -49,6 +53,7 @@ import { MonthlyPdf } from "../_pdf/monthly";
 import { SegmentsPdf } from "../_pdf/segments";
 import { FinancialStatementPdf } from "../_pdf/financial-statement";
 import { TrialBalancePdf } from "../_pdf/trial-balance";
+import { cashPlanViewRows } from "./cash-plan-view";
 import { cashflowPeriodLabel } from "./cashflow-text";
 import { cashCsvRows, monthlyViewCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
 import { pdfPeriodLabel, segmentName } from "./format";
@@ -64,7 +69,7 @@ interface ReportOutput {
   /** The `<report>` part of the file name (ASCII). */
   name: string;
   csv: () => CsvCell[][];
-  pdf: (header: PdfReportHeader) => ReactElement;
+  pdf?: (header: PdfReportHeader) => ReactElement;
   /**
    * Dates of its own instead of the URL's period (資金繰り: the start and 90 days later, 21 §6):
    * the file name, the PDF header and the audit log use them, without a fiscal year or segment.
@@ -127,6 +132,7 @@ async function outputOf(
   loadStatus: () => ReturnType<typeof loadWalletStatus>,
   today: CalendarDate,
   loadCashflow: (start: CalendarDate, days: number) => Promise<CashflowInputs>,
+  loadPlan: () => ReturnType<typeof loadCashPlan>,
 ): Promise<ReportOutput | null> {
   const segment = period.segmentId ? segmentName(source.segments, period.segmentId) : null;
   switch (tab) {
@@ -202,6 +208,25 @@ async function outputOf(
       };
     }
     case "cashflow": {
+      if (params.cashPlan) {
+        const [plan, user] = await Promise.all([loadPlan(), currentUser()]);
+        const readOnly = user.state === "unregistered" || user.role === "viewer";
+        return {
+          name: `cash-plan-${params.cashPlanMode}`,
+          csv: () => [
+            ["資金計画", params.cashPlanMode === "cash" ? "資金" : "損益"],
+            ["項目（円）", ...plan.view.columns.map((month) => month.label)],
+            ...cashPlanViewRows(plan.view, params.cashPlanMode, readOnly).map((row) => [
+              row.label,
+              ...row.values,
+            ]),
+            [],
+            [...CASH_PLAN_TRANSFER_COLUMNS],
+            ...cashPlanTransferRows(plan),
+          ],
+          range: { from: plan.start, to: plan.end, label: slashPeriod(plan.start, plan.end) },
+        };
+      }
       // Always the start (today) and 90 days; written even without rows (the start row).
       const start = forecastStartDate(source.fiscalYears, today);
       if (params.monthlyCashflow) {
@@ -293,8 +318,9 @@ export async function exportReport(request: Request): Promise<Response> {
     () => loadWalletStatus(prisma, { through: period.to }),
     today,
     (start, days) => loadCashflowInputs(prisma, { start, days }),
+    () => loadCashPlan(prisma, today, source),
   );
-  if (!output) {
+  if (!output || (format === "pdf" && !output.pdf)) {
     return notFound("この条件では書き出す行がありません。会計帳簿で条件を確かめてください。");
   }
 
@@ -341,6 +367,7 @@ async function respond(
     subtitle:
       segment && tab !== "segments" && tab !== "cash" ? `セグメント: ${segment}` : undefined,
   };
+  if (!output.pdf) return notFound("この画面からはCSVを書き出せます。");
   const bytes = await renderPdf(output.pdf(header));
   return pdfResponse(bytes, fileName);
 }

@@ -100,6 +100,8 @@ export interface CashPlanClosedMonth {
   opening: Money;
   actual: Money;
   previousPlan: Money | null;
+  cashIn?: Money;
+  cashOut?: Money;
 }
 
 export function buildCashPlan(
@@ -147,6 +149,8 @@ export function buildCashPlan(
     return {
       ...month,
       ...value,
+      cashIn: actual?.cashIn ?? value.cashIn,
+      cashOut: actual?.cashOut ?? value.cashOut,
       opening,
       closing,
       profit: value.income - value.expense,

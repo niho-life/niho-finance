@@ -33,6 +33,7 @@ const LOCK_KEYS = {
   nihoApp: 7_301_008,
   /** Creates or reactivates the standard cash and owner wallets (10-settings-and-setup §3). */
   walletDefaults: 7_301_009,
+  cashPlan: 7_301_239,
 } as const;
 
 export type SettingsLock = keyof typeof LOCK_KEYS;
