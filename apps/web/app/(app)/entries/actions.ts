@@ -6,6 +6,9 @@ import {
   previewBulkCorrection,
   type BulkCorrectionPreview,
   getPrismaClient,
+  getJournalEntryDetail,
+  previewVoucherCopyTax,
+  SettingsError,
   postSimpleEntry,
   postExpenseWithAssetDecision,
   postSimpleEntryWithDocument,
@@ -80,6 +83,44 @@ export async function postSimpleEntryAction(
       ...(entry.openTradeId ? { openTradeId: entry.openTradeId } : {}),
     }),
   );
+}
+
+/** コピー元の税額を指定日で再計算して表示する。 */
+export async function previewVoucherCopyTaxAction(entryId: string, date: string) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    if (!isCalendarDate(date)) throw new SettingsError("日付を確認してください");
+    const source = await getJournalEntryDetail(prisma(), parseId(entryId));
+    if (!source || !["normal", "adjusting", "transfer"].includes(source.kind))
+      throw new SettingsError("この取引はコピーできません");
+    const preview = await previewVoucherCopyTax(
+      prisma(),
+      {
+        ...source,
+        accountingMethod: source.fiscalYear.accountingMethod,
+        lines: source.lines.map((line) => ({
+          ...line,
+          memoTagIds: line.memoTags.map((tag) => tag.id),
+        })),
+      },
+      date,
+    );
+    return {
+      review: preview.review,
+      original: {
+        accountingMethod: source.fiscalYear.accountingMethod,
+        rows: preview.lines.map((line) => ({
+          side: line.side,
+          accountId: line.accountId,
+          subAccountId: line.subAccountId ?? "",
+          amount: line.amount.toString(),
+          taxCategoryCode: line.taxCategoryCode,
+          taxAmount: line.taxAmount.toString(),
+        })),
+      },
+    };
+  });
 }
 
 /** 伝票. */

@@ -10,7 +10,6 @@ import {
 import { PayrollTableMissingError } from "@niho-finance/payroll";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ButtonLink } from "@/components/ui/button";
 import { PayrollHeader } from "../../../_components/payroll-header";
 import { db } from "@/lib/data";
 import { actor } from "@/lib/actor";
@@ -105,11 +104,6 @@ export default async function YearEndEmployeePage({
           preview.confirmed ? " · 確定済み" : ""
         }`}
         back={back}
-        actions={
-          <ButtonLink href={ledgerHref} size="sm">
-            源泉徴収簿
-          </ButtonLink>
-        }
       />
       {submission ? (
         <section className="mb-4 space-y-3 border-y border-border py-3">

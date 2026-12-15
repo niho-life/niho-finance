@@ -46,9 +46,9 @@ export interface CashPlanMovement {
   sourceHref?: string;
 }
 
-export function cashPlanMonths(start: CalendarDate): MonthRange[] {
+export function cashPlanMonths(start: CalendarDate, count = 12): MonthRange[] {
   const first = firstDayOfMonth(start);
-  return monthsBetween(first, monthPeriodEnd(first, 12));
+  return monthsBetween(first, monthPeriodEnd(first, count));
 }
 
 export function shiftPlanMonth(key: string, count: number): string {
@@ -124,8 +124,9 @@ export function buildCashPlan(
   openingCash: Money,
   movements: readonly CashPlanMovement[],
   closed: ReadonlyMap<string, CashPlanClosedMonth>,
+  monthCount = 12,
 ) {
-  const months = cashPlanMonths(start);
+  const months = cashPlanMonths(start, monthCount);
   const values = new Map<
     string,
     { cashIn: Money; cashOut: Money; income: Money; expense: Money }
@@ -191,6 +192,6 @@ export function buildCashPlan(
 export type CashPlanReport = ReturnType<typeof buildCashPlan>;
 
 /** The last date the automatic inputs must cover for a plan. */
-export function cashPlanEnd(start: CalendarDate): CalendarDate {
-  return monthPeriodEnd(firstDayOfMonth(start), 12);
+export function cashPlanEnd(start: CalendarDate, monthCount = 12): CalendarDate {
+  return monthPeriodEnd(firstDayOfMonth(start), monthCount);
 }

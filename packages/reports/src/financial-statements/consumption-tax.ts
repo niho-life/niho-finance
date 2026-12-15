@@ -505,12 +505,7 @@ function estimates(
       label: "簡易課税の概算",
       current: method === "simplified",
       rows: calculation.selected
-        ? rowsFor(
-            calculation.selected.credit,
-            simple.base,
-            simple.output,
-            simple.returnTax,
-          )
+        ? rowsFor(calculation.selected.credit, simple.base, simple.output, simple.returnTax)
         : [],
       ...(taxClass ? { simplifiedTaxClass: taxClass } : {}),
       note: calculation.selected?.name ?? SIMPLIFIED_NOTE,

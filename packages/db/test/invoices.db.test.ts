@@ -2282,82 +2282,91 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
   });
 
   it("copies a payment notice using the unpaid gross and withholding after a partial payment", async () => {
-    const date = "2051-10-10" as const;
-    const partner = await createPartner(
-      prisma,
-      {
-        name: "架空の通知書報酬先",
-        kind: "vendor",
-      },
-      options,
-    );
-    await prisma.partner.update({ where: { id: partner.id }, data: { isIndividual: true } });
-    const { document } = await registerDocument(
-      prisma,
-      {
-        storageKey: `documents/2051/10/${newId()}.pdf`,
-        sha256: randomBytes(32).toString("hex"),
-        mime: "application/pdf",
-        byteSize: 2048,
-        source: "upload",
-        kind: "invoice_in",
-        originalName: "架空の報酬請求書.pdf",
-      },
-      options,
-    );
-    const wallet = await prisma.wallet.findFirstOrThrow({
-      where: { kind: "bank", isActive: true },
-    });
-    await registerPayable(
-      prisma,
-      {
-        documentId: document.id,
-        partnerId: partner.id,
-        invoiceDate: date,
-        dueDate: "2051-10-30",
-        amount: "110000",
-        accountId: refs.account("5100"),
-        taxCategoryCode: "purchase_10",
-        segmentId: refs.segment("corporate"),
-        walletId: wallet.id,
-        description: "架空の報酬",
-      },
-      options,
-    );
-    await updatePayableWithholding(
-      prisma,
-      document.id,
-      {
-        kind: "professional",
-        baseAmount: "100000",
-        overrideTax: "",
-        reason: "",
-        specialDue: false,
-      },
-      options,
-    );
-    const original = await createPaymentNoticeDraft(
-      prisma,
-      { kind: "document", id: document.id },
-      { ...options, today: date },
-    );
-    await payPayable(
-      prisma,
-      document.id,
-      {
-        paidOn: date,
-        walletId: wallet.id,
-        amount: "49895",
-        grossPayment: "55000",
-        walletTransactionId: "",
-      },
-      options,
-    );
-    const copied = await copyPaymentNoticeDraft(prisma, original.id, { ...options, today: date });
-    expect(copied.total).toBe(55_000n);
-    expect(
-      (await getInvoiceDetail(prisma, copied.id, { today: date }))?.supplierDetails,
-    ).toMatchObject({ withheld: "5105" });
+    const rollback = new Error("rollback payment notice fixture");
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          const date = "2051-10-10" as const;
+          const partner = await createPartner(
+            tx,
+            {
+              name: "架空の通知書報酬先",
+              kind: "vendor",
+            },
+            options,
+          );
+          await tx.partner.update({ where: { id: partner.id }, data: { isIndividual: true } });
+          const { document } = await registerDocument(
+            tx,
+            {
+              storageKey: `documents/2051/10/${newId()}.pdf`,
+              sha256: randomBytes(32).toString("hex"),
+              mime: "application/pdf",
+              byteSize: 2048,
+              source: "upload",
+              kind: "invoice_in",
+              originalName: "架空の報酬請求書.pdf",
+            },
+            options,
+          );
+          const wallet = await tx.wallet.findFirstOrThrow({
+            where: { kind: "bank", isActive: true },
+          });
+          await registerPayable(
+            tx,
+            {
+              documentId: document.id,
+              partnerId: partner.id,
+              invoiceDate: date,
+              dueDate: "2051-10-30",
+              amount: "110000",
+              accountId: refs.account("5100"),
+              taxCategoryCode: "purchase_10",
+              segmentId: refs.segment("corporate"),
+              walletId: wallet.id,
+              description: "架空の報酬",
+            },
+            options,
+          );
+          await updatePayableWithholding(
+            tx,
+            document.id,
+            {
+              kind: "professional",
+              baseAmount: "100000",
+              overrideTax: "",
+              reason: "",
+              specialDue: false,
+            },
+            options,
+          );
+          const original = await createPaymentNoticeDraft(
+            tx,
+            { kind: "document", id: document.id },
+            { ...options, today: date },
+          );
+          await payPayable(
+            tx,
+            document.id,
+            {
+              paidOn: date,
+              walletId: wallet.id,
+              amount: "49895",
+              grossPayment: "55000",
+              walletTransactionId: "",
+            },
+            options,
+          );
+          const copied = await copyPaymentNoticeDraft(tx, original.id, { ...options, today: date });
+          expect(copied.total).toBe(55_000n);
+          expect(
+            (await getInvoiceDetail(tx, copied.id, { today: date }))?.supplierDetails,
+          ).toMatchObject({ withheld: "5105" });
+          throw rollback;
+        },
+        { timeout: 30_000 },
+      ),
+    ).rejects.toBe(rollback);
   });
 
   it("allows only the tax rounding difference when consolidating full tax-exclusive sources", async () => {

@@ -235,7 +235,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
         { actor },
       );
       const input = {
-        name: "架空 役員",
+        name: "利用者紐づけ 試験役員",
         kind: "officer" as const,
         birthDate: "1980-01-01",
         basePay: "0",
