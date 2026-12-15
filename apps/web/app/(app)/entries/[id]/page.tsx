@@ -209,7 +209,7 @@ export default async function EntryDetailPage({
       <h2 className="mb-3 text-[17px] font-bold break-words">{detail.description}</h2>
       <Bands detail={detail} blocked={query.blocked === "correct"} />
       <EntryLinesTable detail={detail} />
-      <EntryDocuments entryId={detail.id} />
+      <EntryDocuments entryId={detail.id} canWrite={canWrite} />
       <p className="mt-2 text-[12px] text-muted">
         第 {detail.fiscalYear.no} 期 · 生成元{" "}
         {recurring?.name ? (
