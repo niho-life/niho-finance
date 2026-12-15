@@ -141,15 +141,18 @@ export function AttendanceImport({
                     時間外 {hours(attendance.overtimeMinutes)}
                     {attendance.over60Minutes > 0 ? " · 60 時間超" : ""}
                   </p>
-                  {errors.length ? (
+                  {errors.length > 0 || Object.hasOwn(choices, String(i)) ? (
                     <>
-                      <p className="break-words text-danger">{errors.join("。")}</p>
+                      {errors.length > 0 ? (
+                        <p className="break-words text-danger">{errors.join("。")}</p>
+                      ) : null}
                       <FormField label="台帳の従業員" htmlFor={`${id}-${i}`}>
                         <Select
                           id={`${id}-${i}`}
-                          value={employeeId ?? ""}
-                          disabled={pending}
+                          value={choices[i] ?? employeeId ?? ""}
+                          aria-disabled={pending}
                           onChange={(event) => {
+                            if (pending) return;
                             const next = { ...choices, [i]: event.currentTarget.value };
                             setChoices(next);
                             if (file) calculate(file, next);
