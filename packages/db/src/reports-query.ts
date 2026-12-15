@@ -157,6 +157,7 @@ export async function loadReportSource(
       group: account.group,
       isCashLike: account.isCashLike,
       cashflowCategory: account.cashflowCategory,
+      planningRole: account.planningRole,
       isActive: account.isActive,
       sortOrder: account.sortOrder,
     })),

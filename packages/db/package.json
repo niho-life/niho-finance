@@ -10,6 +10,7 @@
   "scripts": {
     "generate": "prisma generate",
     "migrate:deploy": "prisma migrate deploy",
+    "check:schema": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",
     "migrate:dev": "prisma migrate dev",
     "postmigrate:dev": "npm run generate",
     "migrate:reset": "prisma migrate reset --force",

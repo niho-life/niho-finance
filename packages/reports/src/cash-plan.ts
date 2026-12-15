@@ -46,9 +46,9 @@ export interface CashPlanMovement {
   sourceHref?: string;
 }
 
-export function cashPlanMonths(start: CalendarDate): MonthRange[] {
+export function cashPlanMonths(start: CalendarDate, count = 12): MonthRange[] {
   const first = firstDayOfMonth(start);
-  return monthsBetween(first, monthPeriodEnd(first, 12));
+  return monthsBetween(first, monthPeriodEnd(first, count));
 }
 
 export function shiftPlanMonth(key: string, count: number): string {
@@ -63,6 +63,7 @@ export function cashPlanAssumptionMovements(
   assumptions: readonly CashPlanAssumption[],
   bounds: { from: string; to: string },
   employerCost: (line: CashPlanAssumption, salary: Money) => Money,
+  employerAccountId: string | null = null,
 ): CashPlanMovement[] {
   return assumptions.flatMap((line) => {
     const end = line.kind === "once" ? line.startMonth : (line.endMonth ?? bounds.to);
@@ -76,7 +77,7 @@ export function cashPlanAssumptionMovements(
       const cashMonth = shiftPlanMonth(month, line.timing);
       if (month >= bounds.from || (cashMonth >= bounds.from && cashMonth <= bounds.to)) {
         const cost = line.kind === "hire" && monthly > 0n ? employerCost(line, monthly) : 0n;
-        const amount = (monthly + cost) * (line.direction === "in" ? 1n : -1n);
+        const amount = monthly * (line.direction === "in" ? 1n : -1n);
         movements.push({
           key: `manual:${line.id}`,
           name: line.name,
@@ -88,6 +89,19 @@ export function cashPlanAssumptionMovements(
           segmentId: line.segmentId,
           assumptionId: line.id,
         });
+        if (cost > 0n) {
+          movements.push({
+            key: `manual:${line.id}:employer`,
+            name: `${line.name}（会社負担の保険料）`,
+            cashMonth,
+            profitMonth: month,
+            amount: -cost,
+            profit: -cost,
+            accountId: employerAccountId,
+            segmentId: line.segmentId,
+            assumptionId: line.id,
+          });
+        }
       }
       const increased = (monthly * BigInt(10_000 + line.growthBps)) / 10_000n + line.growthYen;
       monthly = increased < 0n ? 0n : increased;
@@ -110,8 +124,9 @@ export function buildCashPlan(
   openingCash: Money,
   movements: readonly CashPlanMovement[],
   closed: ReadonlyMap<string, CashPlanClosedMonth>,
+  monthCount = 12,
 ) {
-  const months = cashPlanMonths(start);
+  const months = cashPlanMonths(start, monthCount);
   const values = new Map<
     string,
     { cashIn: Money; cashOut: Money; income: Money; expense: Money }
@@ -177,6 +192,6 @@ export function buildCashPlan(
 export type CashPlanReport = ReturnType<typeof buildCashPlan>;
 
 /** The last date the automatic inputs must cover for a plan. */
-export function cashPlanEnd(start: CalendarDate): CalendarDate {
-  return monthPeriodEnd(firstDayOfMonth(start), 12);
+export function cashPlanEnd(start: CalendarDate, monthCount = 12): CalendarDate {
+  return monthPeriodEnd(firstDayOfMonth(start), monthCount);
 }

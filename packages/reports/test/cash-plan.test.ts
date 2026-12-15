@@ -36,6 +36,7 @@ describe("cash plan", () => {
       [{ ...line, kind: "hire", direction: "out", timing: 0 }],
       { from: "2027-02", to: "2028-01" },
       () => 100n,
+      "insurance-account",
     );
     const view = buildCashPlan(
       "2027-01-01",
@@ -48,5 +49,9 @@ describe("cash plan", () => {
     expect(view.columns[0]?.difference).toBe(-500n);
     expect(view.firstNegative?.key).toBe("2027-02");
     expect(view.columns[1]?.cashOut).toBe(1_101n);
+    expect(moves.filter((move) => move.profitMonth === "2027-02")).toMatchObject([
+      { accountId: line.accountId, profit: -1_001n, segmentId: line.segmentId },
+      { accountId: "insurance-account", profit: -100n, segmentId: line.segmentId },
+    ]);
   });
 });

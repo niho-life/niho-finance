@@ -11,6 +11,7 @@ import { firstDayOfMonth, monthsBetween, type MonthRange } from "./period";
 import {
   indexSource,
   requireAccount,
+  isPersonnelRole,
   type ReportAccount,
   type ReportEntry,
   type ReportSource,
@@ -61,9 +62,9 @@ export interface MonthlyCashflow {
 function lineFor(account: ReportAccount): Line {
   if (account.cashflowCategory && account.cashflowCategory !== "operating")
     return account.cashflowCategory;
-  if (["1400", "2120", "2130", "2300", "2310", "5220", "5440", "8000"].includes(account.code))
-    return "tax";
-  if (["5200", "5210"].includes(account.code)) return "payroll";
+  if (["1400", "2120", "2130", "2300", "2310", "5440", "8000"].includes(account.code)) return "tax";
+  if (account.planningRole === "employer_insurance") return "tax";
+  if (isPersonnelRole(account.planningRole)) return "payroll";
   if (account.group === "sales" || ["1200", "1250", "2200"].includes(account.code)) return "sales";
   if (account.kind === "expense" || ["2000", "2100", "2110", "1300"].includes(account.code))
     return "expenses";

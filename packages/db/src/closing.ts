@@ -30,7 +30,6 @@ import {
 } from "@niho-finance/ledger";
 import type { FiscalYear } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
-import { snapshotCashPlanClosing } from "./cash-plans";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import {
@@ -207,7 +206,6 @@ export async function closeFiscalYearThrough(
       throw new SettingsError("締めを戻す理由を入力してください", { field: "reason" });
     }
     const affectedCount = await countEntriesBetween(tx, current.id, range.from, range.to);
-    if (range.direction === "close") await snapshotCashPlanClosing(tx, range, options);
     const row = await tx.fiscalYear.update({
       where: { id: current.id },
       data: { lockedThrough: next ? toDbDate(next) : null },

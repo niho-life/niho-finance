@@ -51,6 +51,7 @@ const RECURRING_FIELDS = [
   "segmentId",
   "taxCategoryCode",
   "note",
+  "paidByPayroll",
 ] as const;
 
 /** The saved item as the cells show it (金額 positive with grouping, 入出金 separately). */
@@ -71,6 +72,7 @@ function recurringValues(item: RecurringItemSettings): RowValues {
     segmentId: item.segmentId ?? "",
     taxCategoryCode: item.taxCategoryCode ?? "",
     note: item.note ?? "",
+    paidByPayroll: item.paidByPayroll,
   };
 }
 

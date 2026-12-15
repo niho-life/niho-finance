@@ -41,7 +41,8 @@ export default async function RecurringPage() {
   let deposits: Money = 0n;
   let withdrawals: Money = 0n;
   for (const item of items) {
-    if (!item.isActive || item.frequency !== "monthly" || !item.cashEffect) continue;
+    if (!item.isActive || item.paidByPayroll || item.frequency !== "monthly" || !item.cashEffect)
+      continue;
     if (item.endDate !== null && item.endDate < today) continue;
     if (item.cashEffect > 0n) deposits += item.cashEffect;
     else withdrawals -= item.cashEffect;
@@ -76,6 +77,7 @@ export default async function RecurringPage() {
     taxCategoryCode: item.taxCategoryCode,
     note: item.note,
     isActive: item.isActive,
+    paidByPayroll: item.paidByPayroll,
     ended: item.endDate !== null && item.endDate < today,
   }));
 

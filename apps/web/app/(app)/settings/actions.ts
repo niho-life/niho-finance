@@ -251,6 +251,7 @@ const ACCOUNT_FIELDS = [
   "defaultTaxCategoryCode",
   "isCashLike",
   "cashflowCategory",
+  "planningRole",
   // 勘定科目コードの上書き (17-financial-statements §6.4)
   "eTaxCode",
 ] as const;
@@ -262,6 +263,7 @@ function accountValues(account: AccountSettings): RowValues {
     defaultTaxCategoryCode: account.defaultTaxCategoryCode ?? "",
     isCashLike: account.isCashLike,
     cashflowCategory: account.cashflowCategory ?? "",
+    planningRole: account.planningRole ?? "",
     eTaxCode: account.eTaxCode ?? "",
   };
 }

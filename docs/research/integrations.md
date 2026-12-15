@@ -100,7 +100,7 @@ Stripe 残高を「未収入金（決済代行会社）」として持つ方式�
 
 ### 1.6 Stripe 手数料の消費税（日本）[公式]
 
-- 発行者はストライプジャパン株式会社、登録番号 T8010601046367。国税庁公表サイトで同番号・同名称・登録日 令和5年10月1日を照合済み [公式]。
+- 発行者はストライプジャパン株式会社。登録番号・名称・登録日は国税庁公表サイトで確認済み。登録日 令和5年10月1日を照合済み [公式]。
 - 適格請求書は月次で、翌月 10 日までにダッシュボード「設定 > レポートと書類 > 書類」に出る。サービス月は BT の `created` を UTC で判定する。
 - 課税対象: Visa/Mastercard は 2026-04-01 以降。JCB・AMEX・Discover・Diners・コンビニ・PayPay・Alipay・WeChat Pay・日本の銀行振込・その他の決済手段は課税。FX は 2025-10-31 以降に課税。紛争（不審請求の申し立て）関連と Connect/Radar/Billing/Stripe Tax も課税。Link と Apple Pay/Google Pay は元の資金源による。手数料には消費税が上乗せされる。
 - 取引時点の消費税（transaction-level）を残高から差し引き、翌月に請求書全体で端数処理した金額（invoice-level）との差を、請求書発行月に `reporting_category=fee`・説明 `JCT adjustment for invoice number {番号}` で調整する。
@@ -396,7 +396,7 @@ Stripe 残高を「未収入金（決済代行会社）」として持つ方式�
 - 利用上の制約（利用規約）: 数値のレート制限は公表なし。利用が著しく集中した場合の制限（8 条 3 項）と短時間の大量アクセス禁止（9 条 1 項 3 号）。サービスとして公開する場合は「このサービスは、適格請求書発行事業者公表システムWeb-API機能を利用して取得した情報をもとに作成しているが、サービスの内容は国税庁によって保証されたものではない」の表示が必要。取得情報は個人情報保護法等に基づき管理し、漏えい等を防ぐ措置を取る（4 条の 2、12 条）。キャッシュ・自社 DB への保存の可否は規約に明記がなく、別の「公表サイト利用規約」の確認が必要 [未確認]。
 - 一括ダウンロード: 全件データ（毎月 1 日〔休日除く〕に前月末時点で作成、翌日 6:00 以降公開）と差分データ（日次、過去 40 日分）。CSV/XML/JSON の zip + OpenPGP 署名ファイル。一部の氏名項目は値を削除して提供。ID の要否は記載なし。ローカルミラーの材料にできる。
 - 登録番号の構成: 法人は「T + 法人番号 13 桁」、個人事業者などは「T + 法人番号と重複しない別の 13 桁」（マイナンバーは不使用）[二次: 国税庁基本通達 1-7-2 の検索結果要約]。
-- 法人番号のチェックデジット [原文: 国税庁「法人番号 チェックデジットの計算」]: 13 桁の先頭 1 桁が検査用数字。下 12 桁について、最下位から数えて偶数桁の和 × 2 + 奇数桁の和 を 9 で割った余りを 9 から引いた値。検算: ストライプジャパン株式会社 `8010601046367` は検査用数字 8 で一致した。
+- 法人番号のチェックデジット [原文: 国税庁「法人番号 チェックデジットの計算」]: 13 桁の先頭 1 桁が検査用数字。下 12 桁について、最下位から数えて偶数桁の和 × 2 + 奇数桁の和 を 9 で割った余りを 9 から引いた値。
 
 ### 6.4 参考: インボイスの判定に効く最近の税制変更 [公式: 国税庁 令和 8 年度税制改正特集]
 
@@ -533,7 +533,7 @@ Stripe 残高を「未収入金（決済代行会社）」として持つ方式�
 - https://support.stripe.com/questions/taxes-on-stripe-fees-for-businesses-in-japan?locale=ja-JP
 - https://support.stripe.com/questions/understanding-our-qualified-tax-invoice-on-stripe-fees
 - https://support.stripe.com/questions/how-to-reconcile-your-qualified-tax-invoice-in-japan
-- https://www.invoice-kohyo.nta.go.jp/regno-search/detail?selRegNo=8010601046367 （ストライプジャパン株式会社の登録確認）
+- https://www.invoice-kohyo.nta.go.jp/ （登録の確認）
 - https://docs.stripe.com/tax/supported-countries/asia-pacific/japan
 - freee の Stripe 取込みヘルプ（本文は 403 で取得不可、検索結果の要約のみ）: https://support.freee.co.jp/hc/ja/articles/360001102243
 - マネーフォワードの Stripe 連携ページ: 該当ページを見つけられず [未確認]

@@ -76,6 +76,15 @@ export function entryNo(no: number): string {
 }
 
 /** Wallet label of the forms: 「名前（科目 / 補助科目）」 (11 §4.1). */
+export function accountLabel(
+  account: { code: string; name: string; isActive: boolean },
+  choices?: readonly { name: string }[],
+): string {
+  const duplicateName = choices?.filter((choice) => choice.name === account.name).length ?? 0;
+  const name = duplicateName > 1 ? `${account.name}（${account.code}）` : account.name;
+  return `${name}${account.isActive ? "" : "（無効）"}`;
+}
+
 export function walletLabel(wallet: {
   name: string;
   accountName: string;

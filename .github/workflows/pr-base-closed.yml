@@ -1,0 +1,40 @@
+name: Recheck stack base
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+  pull-requests: read
+
+jobs:
+  recheck:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # This trusted workflow never checks out or executes any code from a pull request.
+      - name: Re-run pr-base for open direct children
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CLOSED_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          children=$(gh api --paginate --method GET "repos/$REPO/pulls" \
+            -f state=open -f "base=$CLOSED_BRANCH" -f per_page=100 \
+            --jq '.[] | [.number, .head.sha] | @tsv')
+          [ -n "$children" ] || exit 0
+          while IFS=$'\t' read -r pr head; do
+            runs=$(gh api --method GET "repos/$REPO/actions/workflows/ci.yml/runs" \
+              -f event=pull_request -f "head_sha=$head" -f per_page=100)
+            run=$(jq -r --argjson pr "$pr" \
+              '[.workflow_runs[] | select(any(.pull_requests[]?; .number == $pr))][0].id // empty' <<<"$runs")
+            [ -n "$run" ] || continue
+            gh run watch "$run" --repo "$REPO" --interval 30 >/dev/null
+            jobs=$(gh api "repos/$REPO/actions/runs/$run/jobs")
+            job=$(jq -r '.jobs[] | select(.name == "pr-base" and .conclusion == "success") | .id' <<<"$jobs")
+            if [ -n "$job" ]; then
+              gh api --method POST "repos/$REPO/actions/jobs/$job/rerun"
+            fi
+          done <<<"$children"
