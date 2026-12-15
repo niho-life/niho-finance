@@ -1,5 +1,6 @@
 import {
   getDocumentDetail,
+  getJournalEntryDetail,
   buildReadingProposal,
   expenseEvidenceDetails,
   getExpenseWaitDraft,
@@ -24,7 +25,7 @@ import Form from "next/form";
 import { cache } from "react";
 import { BOOKS } from "@/components/app-shell/nav-items";
 import { RECORD_TYPES, recordType } from "@/components/app-shell/record-items";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -34,6 +35,8 @@ import { EntryTypeSwitch } from "../_components/entry-type-switch";
 import { ExpenseRecordFlow } from "../_components/expense-record-flow";
 import { SimpleEntryForm, type SimpleEntryInitial } from "../_components/simple-entry-form";
 import { TransferForm, type TransferInitial } from "../_components/transfer-form";
+import { canCopyEntry } from "../_components/record-copy";
+import { voucherDraft } from "../_components/voucher-draft";
 import { VoucherForm } from "../_components/voucher-form";
 
 const loadTemplates = cache(async () => listRecurringEntryTemplates(await db()));
@@ -46,7 +49,8 @@ async function recordTemplate(value: string | string[] | undefined) {
 export async function generateMetadata({
   searchParams,
 }: PageProps<"/entries/new">): Promise<Metadata> {
-  const { template, type } = await searchParams;
+  const { template, type, copy } = await searchParams;
+  if (copy !== undefined) return { title: "コピーして記録" };
   const selected = await recordTemplate(template);
   return { title: RECORD_TYPES[selected?.type ?? recordType(type)].title };
 }
@@ -131,8 +135,34 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     wait: waitParam,
     returnNext: returnNextParam,
     template: templateParam,
+    copy: copyParam,
   } = await searchParams;
   const prisma = await db();
+  if (copyParam !== undefined) {
+    const id = queryText(copyParam, 64);
+    if (!id) notFound();
+    const source = await getJournalEntryDetail(prisma, id);
+    if (!source || !canCopyEntry(source.kind)) notFound();
+    const today = todayInJapan();
+    const { initial, original, includeIds } = voucherDraft(source, source.kind, today);
+    const options = await loadEntryFormOptions(prisma, { includeIds });
+    return (
+      <>
+        <PageHeader
+          title="コピーして記録"
+          back={{ href: `/entries/${source.id}`, label: "コピー元の取引" }}
+        />
+        <VoucherForm
+          key={source.id}
+          options={options}
+          today={today}
+          initial={initial}
+          kinds={[...new Set([...VOUCHER_KINDS, source.kind])]}
+          mode={{ kind: "new", copy: { original, entryId: source.id } }}
+        />
+      </>
+    );
+  }
   const [templates, template] = await Promise.all([loadTemplates(), recordTemplate(templateParam)]);
   const entryType = template?.type ?? recordType(type);
   const [expenseOptions, assetLimits] =

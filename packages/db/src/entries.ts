@@ -14,6 +14,10 @@ import {
   displayDate,
   ENTRY_KIND_LABELS,
   firstOpenDate,
+  getTaxCategory,
+  INPUT_TAX_ACCOUNT_CODE,
+  OUTPUT_TAX_ACCOUNT_CODE,
+  voucherLineTaxAmount,
   isLocked,
   LedgerValidationError,
   sum,
@@ -38,7 +42,8 @@ import {
   type WalletKind,
   walletAccountIdsOf,
 } from "@niho-finance/ledger";
-import type { FiscalYear, Prisma } from "./prisma";
+import { Prisma, type FiscalYear } from "./prisma";
+import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
@@ -57,7 +62,9 @@ import {
 } from "./journal";
 import { toFiscalYearContext } from "./queries";
 import {
+  copiedVoucherSchema,
   correctEntrySchema,
+  idField,
   simpleEntrySchema,
   voidEntrySchema,
   VOUCHER_KINDS,
@@ -560,12 +567,26 @@ async function postVoucherInTransaction(
 export async function postVoucherEntry(
   db: Db,
   input: VoucherEntryFormInput,
-  options: ActorOptions,
+  options: ActorOptions & { copyFrom?: string },
 ): Promise<StoredJournalEntry> {
-  const data = voucherEntrySchema.parse(input);
+  const data = options.copyFrom
+    ? copiedVoucherSchema.parse(input)
+    : voucherEntrySchema.parse(input);
   return runInTransaction(db, async (tx) => {
     try {
-      return await postVoucherInTransaction(tx, data, options);
+      if (!options.copyFrom) return await postVoucherInTransaction(tx, data, options);
+      const original = await loadStoredEntry(tx, options.copyFrom);
+      if (
+        original.kind === "reversal" ||
+        original.kind === "opening" ||
+        (data.kind === "transfer" && original.kind !== "transfer")
+      )
+        throw new SettingsError("この取引はコピーできません");
+      const year = await tx.fiscalYear.findUniqueOrThrow({ where: { id: original.fiscalYearId } });
+      return await postVoucherInTransaction(tx, data, options, {
+        accountingMethod: year.accountingMethod,
+        lines: original.lines,
+      });
     } catch (error) {
       if (error instanceof LedgerValidationError) throw withFields(error, voucherField);
       throw error;
@@ -603,6 +624,11 @@ function invoiceEntryMessage(number: string | null): string {
   return `${document} から作った仕訳です。取消・訂正は 請求 の画面で、書類を無効にするか入金を取り消して行います`;
 }
 
+const FIXED_ASSET_CORRECTION = "固定資産の取得の仕訳です。台帳の登録を先に取り消してください";
+const OPEN_TRADE_CORRECTION = "後日入出金の仕訳です。取消は入金確認または支払で行ってください";
+const EXPENSE_CLAIM_CORRECTION =
+  "立替精算 から作った仕訳です。取消は 立替精算 の画面で、立替精算を取り消すか支払を取り消して行います";
+
 async function ownedEntryProblem(
   db: Db,
   entry: { id: string; sourceKind: SourceKind; sourceId: string | null },
@@ -612,7 +638,7 @@ async function ownedEntryProblem(
     where: { acquisitionEntryId: entry.id, voidedAt: null },
     select: { id: true },
   });
-  if (acquisition) return "固定資産の取得の仕訳です。台帳の登録を先に取り消してください";
+  if (acquisition) return FIXED_ASSET_CORRECTION;
   if (
     owner !== "manual_open_trade" &&
     (entry.sourceKind === "manual" || entry.sourceKind === "wallet_txn")
@@ -628,12 +654,12 @@ async function ownedEntryProblem(
       }),
     ]);
     if (trade || settlement) {
-      return "後日入出金の仕訳です。取消は入金確認または支払で行ってください";
+      return OPEN_TRADE_CORRECTION;
     }
   }
   if (!OWNED_SOURCE_KINDS.has(entry.sourceKind) || entry.sourceKind === owner) return null;
   if (entry.sourceKind === "expense") {
-    return "立替精算 から作った仕訳です。取消は 立替精算 の画面で、立替精算を取り消すか支払を取り消して行います";
+    return EXPENSE_CLAIM_CORRECTION;
   }
   const invoice = entry.sourceId
     ? await db.invoice.findUnique({ where: { id: entry.sourceId }, select: { number: true } })
@@ -756,40 +782,251 @@ export async function correctJournalEntry(
   return runInTransaction(db, async (tx) => {
     const target = await lockForReversal(tx, entryId, data.replacement.entryDate);
     assertCorrectionKind(data.replacement.kind, target.kind);
-    const { voided, reversal } = await voidJournalEntryInTransaction(tx, entryId, {
-      reason: data.reason,
-      date: target.date,
-      actor: options.actor,
+    return replaceJournalEntry(tx, entryId, target.date, data.reason, options, async (original) => {
+      try {
+        return await postVoucherInTransaction(tx, data.replacement, options, {
+          accountingMethod: target.accountingMethod,
+          lines: original.lines,
+        });
+      } catch (error) {
+        if (error instanceof LedgerValidationError) {
+          throw withFields(error, (item) => {
+            const field = voucherField(item);
+            return field ? `replacement.${field}` : undefined;
+          });
+        }
+        throw error;
+      }
     });
-    let replacement: StoredJournalEntry;
-    try {
-      replacement = await postVoucherInTransaction(tx, data.replacement, options, {
-        accountingMethod: target.accountingMethod,
-        lines: voided.lines,
-      });
-    } catch (error) {
-      if (error instanceof LedgerValidationError) {
-        throw withFields(error, (item) => {
-          const field = voucherField(item);
-          return field ? `replacement.${field}` : undefined;
+  });
+}
+
+async function replaceJournalEntry(
+  tx: Tx,
+  entryId: string,
+  date: CalendarDate,
+  reason: string,
+  options: ActorOptions,
+  postReplacement: (voided: StoredJournalEntry) => Promise<StoredJournalEntry>,
+): Promise<CorrectJournalEntryResult> {
+  const { voided, reversal } = await voidJournalEntryInTransaction(tx, entryId, {
+    reason,
+    date,
+    actor: options.actor,
+  });
+  const replacement = await postReplacement(voided);
+  await tx.journalEntry.update({ where: { id: entryId }, data: { replacedById: replacement.id } });
+  await appendAuditLog(tx, {
+    actor: options.actor,
+    action: "journal_entry.correct",
+    entity: "journal_entry",
+    entityId: entryId,
+    before: { replacedById: null },
+    after: { replacedById: replacement.id },
+    reason,
+  });
+  return { voided: await loadStoredEntry(tx, entryId), reversal, replacement };
+}
+
+const bulkChangeSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("account"),
+    from: idField("変更元の科目"),
+    to: idField("変更先の科目"),
+  }),
+  z.object({ kind: z.literal("segment"), to: idField("セグメント") }),
+  z.object({ kind: z.literal("tag"), to: idField("タグ") }),
+]);
+const bulkCorrectionSchema = z.object({
+  ids: z.array(idField("取引")).min(1).max(50),
+  change: bulkChangeSchema,
+  reason: voidEntrySchema.shape.reason,
+});
+export type BulkCorrectionInput = z.input<typeof bulkCorrectionSchema>;
+
+export interface BulkCorrectionPreview {
+  count: number;
+  amount: bigint;
+  destination: string;
+  taxChanges: { before: string; after: string; count: number }[];
+}
+
+async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionSchema>) {
+  if (new Set(input.ids).size !== input.ids.length) {
+    throw new SettingsError("同じ取引が複数選ばれています。選択をやり直してください");
+  }
+  const rows = await db.journalEntry.findMany({
+    where: { id: { in: input.ids } },
+    orderBy: { id: "asc" },
+    include: {
+      ...bulkEligibilityInclude,
+      fiscalYear: true,
+      lines: {
+        orderBy: { lineNo: "asc" },
+        include: {
+          account: { select: { code: true, kind: true } },
+          taxCategory: { select: { name: true, direction: true } },
+          memoTags: { select: { memoTagId: true } },
+        },
+      },
+    },
+  });
+  if (rows.length !== input.ids.length) throw new SettingsError("選んだ取引が見つかりません");
+  const { change } = input;
+  const [destination, taxRules] = await Promise.all([
+    change.kind === "account"
+      ? db.account.findFirst({
+          where: { id: change.to, isActive: true },
+          include: { defaultTaxCategory: true },
+        })
+      : change.kind === "segment"
+        ? db.segment.findFirst({ where: { id: change.to, isActive: true } })
+        : db.memoTag.findFirst({ where: { id: change.to, isActive: true } }),
+    change.kind === "account" ? loadTaxRules(db) : [],
+  ]);
+  if (!destination) throw new SettingsError("変更先を選び直してください");
+  const account = "defaultTaxCategory" in destination ? destination : null;
+  if (change.kind === "account" && change.from === change.to) {
+    throw new SettingsError("変更先は元と異なる科目を選んでください");
+  }
+  const taxChanges = new Map<string, BulkCorrectionPreview["taxChanges"][number]>();
+  const plans = rows.map((row) => {
+    const date = fromDbDate(row.entryDate);
+    const blocked = bulkBlockedReason(row, date);
+    if (blocked) throw new SettingsError(`No. ${row.no} は選べません。${blocked}`);
+    let affected = false;
+    let amount = 0n;
+    const changedTaxCodes = new Set<string>();
+    const lines = row.lines.map((line) => {
+      if (line.side === "debit") amount += line.amount;
+      const entryLine = { ...line, memoTagIds: line.memoTags.map((tag) => tag.memoTagId) };
+      if (change.kind === "tag" && !entryLine.memoTagIds.includes(change.to)) {
+        affected = true;
+        return { ...entryLine, memoTagIds: [...entryLine.memoTagIds, change.to] };
+      }
+      if (change.kind === "segment" && PROFIT_AND_LOSS.has(line.account.kind)) {
+        affected ||= line.segmentId !== change.to;
+        return { ...entryLine, segmentId: change.to };
+      }
+      if (change.kind !== "account" || line.accountId !== change.from || !account) return entryLine;
+      if (
+        [INPUT_TAX_ACCOUNT_CODE, OUTPUT_TAX_ACCOUNT_CODE].some(
+          (code) => line.account.code === code || account.code === code,
+        )
+      )
+        throw new SettingsError("仮受・仮払消費税の科目は個別に訂正してください");
+      const method = row.fiscalYear.accountingMethod;
+      const taxCategory = account.defaultTaxCategory ?? getTaxCategory("na");
+      if (!taxCategory) throw new SettingsError("対象外の税区分が設定されていません");
+      const taxAmount =
+        line.taxCategoryCode === taxCategory.code
+          ? line.taxAmount
+          : voucherLineTaxAmount(line.amount, taxCategory.code, date, method, taxRules);
+      if (taxAmount === null) {
+        throw new SettingsError(
+          `${taxCategory.name} の税率が ${displayDate(date)} に設定されていません`,
+        );
+      }
+      if (
+        method === "tax_exclusive" &&
+        (taxAmount !== line.taxAmount ||
+          (taxAmount > 0n && line.taxCategory.direction !== taxCategory.direction))
+      ) {
+        throw new SettingsError(`No. ${row.no} は消費税の内訳も変わるため、個別に訂正してください`);
+      }
+      affected = true;
+      if (!changedTaxCodes.has(line.taxCategoryCode)) {
+        changedTaxCodes.add(line.taxCategoryCode);
+        const total = taxChanges.get(line.taxCategoryCode);
+        taxChanges.set(line.taxCategoryCode, {
+          before: line.taxCategory.name,
+          after: taxCategory.name,
+          count: (total?.count ?? 0) + 1,
         });
       }
-      throw error;
+      return {
+        ...entryLine,
+        accountId: account.id,
+        subAccountId: null,
+        segmentId: line.segmentId ?? account.defaultSegmentId,
+        taxCategoryCode: taxCategory.code,
+        taxAmount,
+      };
+    });
+    if (!affected) {
+      throw new SettingsError(
+        `No. ${row.no} に変更する行がありません。その取引の選択を外してください`,
+      );
     }
-    await tx.journalEntry.update({
-      where: { id: entryId },
-      data: { replacedById: replacement.id },
-    });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "journal_entry.correct",
-      entity: "journal_entry",
-      entityId: entryId,
-      before: { replacedById: null },
-      after: { replacedById: replacement.id },
-      reason: data.reason,
-    });
-    return { voided: await loadStoredEntry(tx, entryId), reversal, replacement };
+    const replacement: JournalEntryInput = {
+      entryDate: date,
+      description: row.description,
+      kind: row.kind,
+      sourceKind: "manual",
+      lines,
+    };
+    return { id: row.id, fiscalYearId: row.fiscalYearId, amount, replacement };
+  });
+  const preview: BulkCorrectionPreview = {
+    count: plans.length,
+    amount: sum(plans.map((plan) => plan.amount)),
+    destination: destination.name,
+    taxChanges: [...taxChanges.values()],
+  };
+  return { plans, preview };
+}
+
+export async function previewBulkCorrection(
+  db: Db,
+  values: unknown,
+): Promise<BulkCorrectionPreview> {
+  return (await loadBulkCorrection(db, bulkCorrectionSchema.parse(values))).preview;
+}
+
+export async function correctJournalEntries(
+  db: Db,
+  values: unknown,
+  options: ActorOptions & { expected?: BulkCorrectionPreview },
+): Promise<CorrectJournalEntryResult[]> {
+  const input = bulkCorrectionSchema.parse(values);
+  return runInTransaction(db, async (tx) => {
+    await tx.$queryRaw`
+      SELECT "id" FROM "journal_entry" WHERE "id" IN (${Prisma.join(input.ids)})
+      ORDER BY "id" FOR UPDATE
+    `;
+    await tx.$queryRaw`
+      SELECT "id" FROM "fiscal_year"
+      WHERE "id" IN (SELECT "fiscal_year_id" FROM "journal_entry" WHERE "id" IN (${Prisma.join(input.ids)}))
+      ORDER BY "start_date", "id" FOR UPDATE
+    `;
+    const { plans, preview } = await loadBulkCorrection(tx, input);
+    if (
+      options.expected &&
+      (options.expected.count !== preview.count ||
+        options.expected.amount !== preview.amount ||
+        options.expected.destination !== preview.destination ||
+        JSON.stringify(options.expected.taxChanges) !== JSON.stringify(preview.taxChanges))
+    )
+      throw new SettingsError("取引または設定が変わりました。内容を確認し直してください");
+    const results: CorrectJournalEntryResult[] = [];
+    for (const plan of plans) {
+      results.push(
+        await replaceJournalEntry(
+          tx,
+          plan.id,
+          plan.replacement.entryDate,
+          input.reason,
+          options,
+          () =>
+            postJournalEntryInTransaction(
+              tx,
+              { ...plan.replacement, fiscalYearId: plan.fiscalYearId },
+              options,
+            ),
+        ),
+      );
+    }
+    return results;
   });
 }
 
@@ -831,6 +1068,8 @@ export interface JournalEntryListRow {
   replacedBy: { id: string; no: number } | null;
   /** On or before the fiscal year's close (締め済み). */
   isLocked: boolean;
+  bulkBlockedReason: string | null;
+  accountIds: string[];
 }
 
 export interface JournalEntryPage {
@@ -874,14 +1113,22 @@ function entriesWhere(filters: JournalEntryFilters): Prisma.JournalEntryWhereInp
   return { AND: and };
 }
 
+const bulkEligibilityInclude = {
+  acquiredAssets: { where: { voidedAt: null }, select: { id: true }, take: 1 },
+  manualOpenTrade: { select: { id: true } },
+  manualTradeSettlement: { select: { id: true } },
+} as const;
+
 const listInclude = {
-  fiscalYear: { select: { no: true, lockedThrough: true } },
+  ...bulkEligibilityInclude,
+  fiscalYear: true,
   reversalOf: { select: { id: true, no: true } },
   replacedBy: { select: { id: true, no: true } },
   lines: {
     orderBy: { lineNo: "asc" },
     select: {
       side: true,
+      accountId: true,
       amount: true,
       account: { select: { name: true, kind: true } },
       subAccount: { select: { name: true } },
@@ -918,6 +1165,20 @@ function segmentSummary(lines: ListLine[]): JournalEntryListRow["segment"] {
   return first ? { name: first, others: names.length > 1 } : null;
 }
 
+function bulkBlockedReason(
+  row: Pick<ListRow, "status" | "kind" | "fiscalYear" | "sourceKind"> &
+    Prisma.JournalEntryGetPayload<{ include: typeof bulkEligibilityInclude }>,
+  date: CalendarDate,
+): string | null {
+  if (isLocked(date, toFiscalYearContext(row.fiscalYear))) return "締めた期間";
+  const plan = reversalPlan({ ...row, entryDate: date }, row.fiscalYear);
+  if (plan.blocked) return plan.blocked.message;
+  if (row.acquiredAssets.length > 0) return FIXED_ASSET_CORRECTION;
+  if (row.manualOpenTrade || row.manualTradeSettlement) return OPEN_TRADE_CORRECTION;
+  if (row.sourceKind === "expense") return EXPENSE_CLAIM_CORRECTION;
+  return row.sourceKind === "invoice" ? invoiceEntryMessage(null) : null;
+}
+
 function toListRow(row: ListRow): JournalEntryListRow {
   const entryDate = fromDbDate(row.entryDate);
   const lockedThrough = fromDbDateOrNull(row.fiscalYear.lockedThrough);
@@ -940,6 +1201,8 @@ function toListRow(row: ListRow): JournalEntryListRow {
     reversalOf: row.reversalOf,
     replacedBy: row.replacedBy,
     isLocked: lockedThrough !== null && entryDate <= lockedThrough,
+    bulkBlockedReason: bulkBlockedReason(row, entryDate),
+    accountIds: [...new Set(row.lines.map((line) => line.accountId))],
   };
 }
 

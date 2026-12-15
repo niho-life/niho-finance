@@ -137,6 +137,10 @@ export {
 export {
   chainedEntryIds,
   correctJournalEntry,
+  correctJournalEntries,
+  previewBulkCorrection,
+  type BulkCorrectionInput,
+  type BulkCorrectionPreview,
   ENTRY_PAGE_SIZE,
   getJournalEntryDetail,
   listJournalEntries,
