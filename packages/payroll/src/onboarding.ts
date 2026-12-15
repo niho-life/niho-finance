@@ -40,14 +40,14 @@ export function hireFilingSlots(input: {
     slots.push({
       ruleKey: `${prefix}.social_insurance`,
       dueDate: addDays(hiredOn, 5),
-      title: `${name}　健康保険・厚生年金の資格取得届`,
+      title: `${name} 健康保険・厚生年金の資格取得届`,
     });
   }
   if (input.employmentInsured) {
     slots.push({
       ruleKey: `${prefix}.employment_insurance`,
       dueDate: `${shiftYearMonth(yearMonthOf(hiredOn), 1)}-10`,
-      title: `${name}　雇用保険の資格取得届`,
+      title: `${name} 雇用保険の資格取得届`,
     });
   }
   return slots;
