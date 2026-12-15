@@ -56,7 +56,7 @@ export async function createConsolidatedInvoice(
         lines.push(
           line.kind === "text"
             ? { kind: "text", date: line.date, name: line.name }
-            : { ...line, kind: "amount" },
+            : { ...line, kind: "amount", date: line.date || day },
         );
       }
       sourceTotal += row.total;
