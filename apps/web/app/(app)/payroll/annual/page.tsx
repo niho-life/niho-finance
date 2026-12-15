@@ -2,6 +2,7 @@ import {
   fromDbDate,
   listBonusRuns,
   listYearEndSubmissions,
+  loadResidentTaxYear,
   taxYearForDate,
   todayInJapan,
 } from "@niho-finance/db";
@@ -26,17 +27,17 @@ export default async function PayrollAnnualPage() {
   const statementsYear = month <= 3 ? year - 1 : year;
   const residentYear = taxYearForDate(new Date()) + (month === 5 ? 1 : 0);
   const prisma = await db();
-  const [submissions, juneRun, bonuses, deadlines] = await Promise.all([
+  const [submissions, juneRun, bonuses, residentYearData, deadlines] = await Promise.all([
     listYearEndSubmissions(prisma, year),
     prisma.payrollRun.findUnique({
       where: { payMonth: `${year}-06` },
       select: { payEntryId: true },
     }),
     listBonusRuns(prisma),
+    loadResidentTaxYear(prisma, residentYear),
     prisma.calendarItem.findMany({
       where: {
         OR: [
-          { ruleKey: { startsWith: "payroll.resident_tax." }, completedAt: null },
           { ruleKey: { startsWith: "payroll.bonus_report." }, completedAt: null },
           { ruleKey: "annual.withholding-special-jul" },
           { ruleKey: `payroll.annual_report.${statementsYear}` },
@@ -59,7 +60,7 @@ export default async function PayrollAnnualPage() {
     .filter(({ status }) => status !== "accepted")
     .map(({ dueDate }) => fromDbDate(dueDate))
     .sort()[0];
-  const resident = deadlines.find(({ ruleKey }) => ruleKey?.startsWith("payroll.resident_tax."));
+  const resident = residentYearData.payments.find(({ paid }) => !paid);
   const assessment = deadlines.find(
     ({ ruleKey, dueDate }) =>
       ruleKey === "annual.withholding-special-jul" && fromDbDate(dueDate).startsWith(`${year}-`),
@@ -80,7 +81,7 @@ export default async function PayrollAnnualPage() {
       href: `/payroll/annual/resident-tax?year=${residentYear}`,
       label: "住民税の特別徴収",
       state: `${residentYear} 年度${resident ? " · 未納付" : ""}`,
-      due: resident ? fromDbDate(resident.dueDate) : null,
+      due: resident?.dueDate ?? null,
     },
     {
       href: `${filingsHref}#assessment`,
