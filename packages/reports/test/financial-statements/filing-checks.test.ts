@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildCorporateFiling,
+  buildFilingChecks,
+  buildFinancialStatements,
+  compareFilingValues,
+  type CorporateFilingInputs,
+} from "../../src";
+import { BOOK, FY1, withSource } from "./fixture";
+
+describe("申告前の検算", () => {
+  it("matches all sources in a closed-out fictional period and flags a moved amount", () => {
+    const source = withSource({
+      entries: [],
+      company: { ...BOOK.company, address: "神奈川県鎌倉市 架空町" },
+    });
+    const statements = buildFinancialStatements(source, FY1.id);
+    const inputs: CorporateFilingInputs = {
+      confirmedAdjustments: true,
+      confirmedMeals: true,
+      taxPayments: [],
+    };
+    const corporate = buildCorporateFiling(source, statements, [], inputs, null, [])!;
+    const args = {
+      source,
+      statements,
+      corporate,
+      inputs,
+      previousInput: null,
+      previousCorporate: null,
+      consumption: null,
+    };
+    const checks = buildFilingChecks(args);
+    expect(checks.checks.filter((item) => item.status !== "match")).toEqual([]);
+    expect(checks.ready).toBe(true);
+    const first = corporate.sections.find((section) => section.id === "schedule-1")!;
+    const income = first.rows.find((row) => row.field === "1")!;
+    income.value = 100n;
+    expect(buildFilingChecks(args)).toMatchObject({
+      ready: false,
+      checks: [
+        { key: "income", status: "mismatch" },
+        ...checks.checks.filter((row) => row.key !== "income"),
+      ],
+    });
+  });
+
+  it("does not count a missing value as agreement with zero", () => {
+    expect(
+      compareFilingValues(
+        "n",
+        "未払",
+        [
+          { name: "帳簿", value: 0n },
+          { name: "別表", value: null },
+        ],
+        "#",
+      ),
+    ).toMatchObject({ status: "pending" });
+  });
+});

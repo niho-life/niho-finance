@@ -1,0 +1,107 @@
+import { FILING_DEADLINE_KEY, FILING_PREPARATION, FILING_TASK_GROUPS } from "@niho-finance/reports";
+import { describe, expect, it } from "vitest";
+import { loadFilingWorkflow, saveCorporateFilingInputs, saveFilingWorkflow } from "../src";
+import { hasTestDatabase } from "./support/database";
+import { testPrisma } from "./support/prisma";
+
+const options = { actor: "owner@example.com" };
+
+describe.skipIf(!hasTestDatabase)("申告の済みと受信通知", () => {
+  it("requires checks, audits the task marks, and updates the deadlines when the PDF receipts are saved", async () => {
+    const rollback = new Error("restore the seed");
+    await expect(
+      testPrisma().$transaction(
+        async (tx) => {
+          const year = await tx.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
+          await tx.company.update({
+            where: { id: year.companyId },
+            data: { address: "神奈川県鎌倉市 架空町" },
+          });
+          await expect(
+            saveFilingWorkflow(
+              tx,
+              year.id,
+              { kind: "task", key: "corporate-financials", checked: true },
+              options,
+            ),
+          ).rejects.toThrow("検算");
+          await saveCorporateFilingInputs(
+            tx,
+            year.id,
+            { confirmedAdjustments: true, confirmedMeals: true, interestTax: "0", taxPayments: [] },
+            options,
+          );
+          const workflow = await loadFilingWorkflow(tx, year.id);
+          expect(workflow?.checks.filter((row) => row.status !== "match")).toEqual([]);
+          let index = 0;
+          for (const item of FILING_PREPARATION) {
+            await saveFilingWorkflow(
+              tx,
+              year.id,
+              { kind: "preparation", key: item.key, checked: true },
+              options,
+            );
+          }
+          for (const group of FILING_TASK_GROUPS.filter((item) => item.key !== "consumption")) {
+            for (const task of group.tasks) {
+              await saveFilingWorkflow(
+                tx,
+                year.id,
+                { kind: "task", key: task.key, checked: true },
+                options,
+              );
+            }
+          }
+          for (const scope of ["corporate", "prefecture", "municipality"] as const) {
+            index += 1;
+            const documentId = `fictional-filing-receipt-${index}`;
+            await tx.document.create({
+              data: {
+                id: documentId,
+                storageKey: `fictional/${documentId}.pdf`,
+                sha256: String(index).padStart(64, "0"),
+                mime: "application/pdf",
+                byteSize: 64,
+                originalName: "架空の受信通知.pdf",
+                kind: "other",
+                uploadedBy: options.actor,
+                source: "upload",
+              },
+            });
+            await saveFilingWorkflow(
+              tx,
+              year.id,
+              { kind: "receipt", key: scope, documentId },
+              options,
+            );
+          }
+          expect(
+            await tx.document.count({
+              where: { id: { startsWith: "fictional-filing-receipt-" }, expenseDecision: false },
+            }),
+          ).toBe(3);
+          const annual = (key: string) =>
+            tx.calendarItem.findUniqueOrThrow({
+              where: { fiscalYearId_ruleKey: { fiscalYearId: year.id, ruleKey: key } },
+            });
+          expect((await annual(FILING_DEADLINE_KEY)).completedBy).toBe(options.actor);
+          expect((await annual("annual.tax-return")).completedAt).toBeNull();
+          await saveFilingWorkflow(tx, year.id, { kind: "paid", checked: true }, options);
+          expect((await annual("annual.tax-return")).completedBy).toBe(options.actor);
+          expect(
+            await tx.auditLog.count({
+              where: { entityId: year.id, action: "filing.task.update", actor: options.actor },
+            }),
+          ).toBe(9);
+          expect(
+            await tx.auditLog.count({
+              where: { entityId: year.id, action: "filing.receipt.update", actor: options.actor },
+            }),
+          ).toBe(3);
+          throw rollback;
+        },
+        { timeout: 30_000 },
+      ),
+    ).rejects.toBe(rollback);
+  });
+});
