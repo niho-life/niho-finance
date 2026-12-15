@@ -395,6 +395,8 @@ model Account {
   recurringInvoices  RecurringInvoice[]
   expenseClaims      ExpenseClaim[]
 
+  expenseItems ExpenseItem[]
+
   @@map("account")
 }
 
@@ -436,6 +438,8 @@ model TaxCategory {
   partnerDefaults Partner[]
   recurringItems  RecurringItem[]
   expenseClaims   ExpenseClaim[]
+
+  expenseItems ExpenseItem[]
 
   @@map("tax_category")
 }
@@ -1897,4 +1901,20 @@ model Notification {
   @@index([status, nextAttemptAt])
   @@index([deliveryId])
   @@map("notification")
+}
+
+model ExpenseItem {
+  id               String  @id
+  name             String  @unique
+  description      String?
+  accountId        String  @map("account_id")
+  taxCategoryCode  String  @map("tax_category_code")
+  sortOrder        Int     @default(0) @map("sort_order")
+  isActive         Boolean @default(true) @map("is_active")
+  transportDefault Boolean @default(false) @map("transport_default")
+
+  account     Account     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  taxCategory TaxCategory @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict)
+
+  @@map("expense_item")
 }
