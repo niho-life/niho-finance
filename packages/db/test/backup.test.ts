@@ -39,7 +39,11 @@ describe("BACKUP_TABLES", () => {
     });
     expect(entries?.selfReferences.sort()).toEqual(["replacedById", "reversalOfId"]);
     expect(specs.get("journal_line_memo_tag")?.primaryKey).toEqual(["journalLineId", "memoTagId"]);
-    expect(specs.get("document")?.selfReferences).toEqual(["supersedesId", "relatedEvidenceId"]);
+    expect(specs.get("document")?.selfReferences.slice().sort()).toEqual([
+      "relatedEvidenceId",
+      "splitParentId",
+      "supersedesId",
+    ]);
     expect(specs.get("calendar_item")?.byColumn.get("last_notified_on")?.type).toBe("DateTime");
   });
 });

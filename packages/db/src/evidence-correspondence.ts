@@ -48,6 +48,7 @@ function otherEvidence(document: SearchEvidence, rootOnly = true): Prisma.Docume
     id: { not: document.id },
     evidenceIssuerKey: document.evidenceIssuerKey,
     status: { not: "voided" },
+    splitChildren: { none: {} },
     ...(rootOnly ? { relatedEvidenceId: null } : {}),
   };
 }
@@ -84,7 +85,11 @@ const candidateSelect = {
   payableEntryId: true,
 } satisfies Prisma.DocumentSelect;
 
-const numberCandidateSelect = { ...candidateSelect, extraction: true };
+const numberCandidateSelect = {
+  ...candidateSelect,
+  extraction: true,
+  splitChildren: { select: { id: true }, take: 1 },
+};
 
 const possibleRoots: Prisma.DocumentWhereInput = {
   OR: [{ evidenceDisposition: null }, { evidenceDisposition: "reminder" }],
@@ -115,12 +120,13 @@ export async function findSameEvidence(tx: Db, document: SearchEvidence) {
     if (
       root.id !== document.id &&
       root.status !== "voided" &&
+      root.splitChildren.length === 0 &&
       root.expenseDecision !== false &&
       (root.evidenceDisposition === null || root.evidenceDisposition === "reminder")
     )
       roots.set(root.id, root);
   }
-  return [...roots.values()].map(({ extraction, ...row }) => {
+  return [...roots.values()].map(({ extraction, splitChildren: _splitChildren, ...row }) => {
     const reading = evidenceReading(extraction);
     return {
       ...row,
@@ -171,9 +177,13 @@ export async function relateEvidence(
   await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${rootId} FOR UPDATE`;
   const root = await tx.document.findUnique({
     where: { id: rootId },
-    select: { status: true, relatedEvidenceId: true },
+    select: {
+      status: true,
+      relatedEvidenceId: true,
+      splitChildren: { select: { id: true }, take: 1 },
+    },
   });
-  if (!root || root.status === "voided" || root.relatedEvidenceId) {
+  if (!root || root.status === "voided" || root.relatedEvidenceId || root.splitChildren.length) {
     throw new SettingsError("紐づける証憑が変わりました。画面を読み込み直してください");
   }
   const result = await tx.document.updateMany({
