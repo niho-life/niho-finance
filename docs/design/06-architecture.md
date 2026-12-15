@@ -1,6 +1,6 @@
 # 06. 技術構成
 
-NIHO アプリと同じ技術（TypeScript / Next.js / Prisma / PostgreSQL / GCP Cloud Run）で、1 社・1〜数人向けの小さな Web アプリとして作ります。台帳のコアはフレームワークに依存しないパッケージに分け、単体テストで不変条件を守ります。
+NIHO アプリと同じ技術（TypeScript / Next.js / Prisma / PostgreSQL / GCP Cloud Run）で、1 社・JPY・従業員 10 人までの Web アプリとして作ります。マルチテナントは対象外です。台帳のコアはフレームワークに依存しないパッケージに分け、単体テストで不変条件を守ります。
 
 ## 1. モノレポ
 
@@ -45,7 +45,7 @@ Prisma CLI と seed 用の `tsx` は migrate コンテナで実行するため�
 ### 3.1 GCP の配置
 
 - プロジェクト: 既存の NIHO 本番プロジェクトに置く（請求先が同じ会社になるため）。将来分けたくなったら `pg_dump` と GCS のコピーで移せる。
-- Cloud Run: 同じイメージから `niho-finance`（画面。IAP）と `niho-finance-jobs`（ジョブ。IAP なし、Cloud Run の IAM で Scheduler のサービスアカウントだけ）の 2 サービス（どちらも min 0 / max 1、同時実行 1 ユーザー想定。[決定](../decisions/2026-10-28-jobs-service-without-iap.md)）。配備のたびに Cloud Run ジョブ `niho-finance-migrate` が migration を流す。コールドスタートは許容。
+- Cloud Run: 同じイメージから `niho-finance`（画面。IAP）と `niho-finance-jobs`（ジョブ。IAP なし、Cloud Run の IAM で Scheduler のサービスアカウントだけ）の 2 サービス（どちらも min 0 / max 1。[決定](../decisions/2026-10-28-jobs-service-without-iap.md)）。配備のたびに Cloud Run ジョブ `niho-finance-migrate` が migration を流す。コールドスタートは許容。
 - Cloud SQL: 既存インスタンス（PostgreSQL 15、private IP のみ）に新しいデータベース `niho_finance` と専用ロール 2 つ（migration 用とアプリ用）を作る（追加の固定費なし）。アプリのロールには `audit_log`・`journal_line` への UPDATE / DELETE を与えない（`scripts/db/grants.sql`）。
 - GCS: 証憑（オブジェクトのバージョニング ON、保持ポリシー 7 年）と日次エクスポート（保持ポリシー 10 年）の 2 バケット。名前はプロジェクトを前置するのでリポには書かない。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。
 - Secret Manager: Stripe の制限付きキー、DB 接続（ロールごと）、メールのアプリパスワード、銀行 API のキー。発行と更新は `docs/ops/secrets.md`。
@@ -54,7 +54,7 @@ Prisma CLI と seed 用の `tsx` は migrate コンテナで実行するため�
 
 ### 3.2 認証
 
-Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウント（会社のアカウント）だけを通す。アプリは IAP の署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証し、そのメールを actor として記録する（`apps/web/lib/actor.ts`）。ジョブ用サービスは IAP を通さず（IAP は呼び出し元の ID を置き換えるため）、Cloud Run の IAM で Scheduler のサービスアカウントだけを通す。IAP が使えない構成なら Auth.js の Google ログインで許可メールを固定する。v3 の複数ユーザーも IAP の許可リストと DB の役割で足りる（誰が通れるかは IAP、何ができるかは `User.role`。入口の検査は `apps/web/lib/authz.ts` と `apps/web/proxy.ts`。[23](23-users-and-expenses.md)）。ホーム画面のアプリ（PWA）も同じ IAP を通る。manifest はクッキー付きで取り、iOS は Safari で開く（[10 §1.1](10-settings-and-setup.md)）。
+Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウント（会社のアカウント）だけを通す。アプリは IAP の署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証し、そのメールを actor として記録する（`apps/web/lib/actor.ts`）。ジョブ用サービスは IAP を通さず（IAP は呼び出し元の ID を置き換えるため）、Cloud Run の IAM で Scheduler のサービスアカウントだけを通す。IAP が使えない構成なら Auth.js の Google ログインで許可メールを固定する。複数の利用者（管理者・経理・閲覧・従業員）が使う。IAP は入口でアカウントを確認し、アプリは DB の有効状態・役割・本人との紐づけで操作と閲覧範囲を制限する（`apps/web/lib/authz.ts` と `apps/web/proxy.ts`。[23](23-users-and-expenses.md)）。従業員のログイン方法と招待・無効化の手順は H3 で確定する。ホーム画面のアプリ（PWA）も同じ IAP を通る。manifest はクッキー付きで取り、iOS は Safari で開く（[10 §1.1](10-settings-and-setup.md)）。
 
 ### 3.3 ドメイン
 
