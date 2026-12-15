@@ -104,6 +104,23 @@ export function isWalletKind(value: unknown): value is WalletKind {
 export const PARTNER_KINDS = ["customer", "vendor", "both", "other"] as const;
 export type PartnerKind = (typeof PARTNER_KINDS)[number];
 
+export const PARTNER_HONORIFICS = ["company", "individual", "none"] as const;
+export type PartnerHonorific = (typeof PARTNER_HONORIFICS)[number];
+
+export const FEE_WITHHOLDING_KINDS = ["creative", "professional", "judicial_scrivener"] as const;
+export type FeeWithholdingKind = (typeof FEE_WITHHOLDING_KINDS)[number];
+
+export const FEE_WITHHOLDING_LABELS: Record<FeeWithholdingKind, string> = {
+  creative: "デザイン・原稿・講演など",
+  professional: "士業（弁護士・税理士・社会保険労務士など）",
+  judicial_scrivener: "司法書士・土地家屋調査士など",
+};
+
+export function partnerHonorific(explicit: string | null, personal: boolean): PartnerHonorific {
+  if (explicit === "company" || explicit === "individual" || explicit === "none") return explicit;
+  return personal ? "individual" : "company";
+}
+
 export const PARTNER_KIND_LABELS: Readonly<Record<PartnerKind, string>> = {
   customer: "顧客",
   vendor: "仕入先",

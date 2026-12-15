@@ -503,6 +503,12 @@ model Partner {
   email                        String?
   address                      String?
   note                         String?
+  legalName                    String?                   @map("legal_name")
+  contactName                  String?                   @map("contact_name")
+  recipientHonorific           String?                   @map("recipient_honorific")
+  withholdingKind              String?                   @map("withholding_kind")
+  mergedIntoId                 String?                   @map("merged_into_id")
+  dismissedDuplicateIds        String[]                  @default([]) @map("dismissed_duplicate_ids")
   /// 支払条件 (25-payables §3): 締め日 1–31 (31 = 末日), 何か月後 0–3, 支払日 1–31; all three or none
   paymentClosingDay            Int?                      @map("payment_closing_day")
   paymentDueMonths             Int?                      @map("payment_due_months")
@@ -526,8 +532,23 @@ model Partner {
 
   manualOpenTrades ManualOpenTrade[]
   expenseWaits     ExpenseWait[]
+  mergedInto       Partner?            @relation("PartnerAliases", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  aliases          Partner[]           @relation("PartnerAliases")
+  bankAccount      PartnerBankAccount?
 
+  @@index([mergedIntoId])
   @@map("partner")
+}
+
+model PartnerBankAccount {
+  partnerId String   @id @map("partner_id")
+  encrypted String
+  isActive  Boolean  @default(true) @map("is_active")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id])
+
+  @@map("partner_bank_account")
 }
 
 model MemoTag {
