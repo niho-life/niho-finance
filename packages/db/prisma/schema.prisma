@@ -752,6 +752,26 @@ model PaymentRequest {
   @@map("payment_request")
 }
 
+model TransferBatch {
+  id           String   @id
+  requestKey   String   @unique @map("request_key")
+  kind         String
+  walletId     String   @map("wallet_id")
+  transferDate DateTime @map("transfer_date") @db.Date
+  sourceRefs   String[] @map("source_refs")
+  count        Int
+  total        BigInt
+  encrypted    String
+  createdBy    String   @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([sourceRefs], type: Gin)
+  @@index([kind, createdAt])
+  @@map("transfer_batch")
+}
+
 model MemoTag {
   id        String   @id
   name      String   @unique
@@ -819,6 +839,8 @@ model Wallet {
   expensePayments        ExpensePayment[]
   expenseWaits           ExpenseWait[]
   payables               Document[]          @relation("PayableWallet")
+
+  transferBatches TransferBatch[]
 
   @@map("wallet")
 }
@@ -1871,6 +1893,9 @@ model Employee {
   officerRevisions OfficerPayRevision[]
 
   payrollDeliveries PayrollDelivery[]
+  attendance        AttendanceSummary[]
+  attendanceAliases AttendanceAlias[]
+  residentTaxYears  ResidentTaxYear[]
 
   @@map("employee")
 }
@@ -2031,11 +2056,41 @@ enum PayrollProrationMode {
   @@map("payroll_proration_mode")
 }
 
+model AttendanceSummary {
+  employeeId         String @map("employee_id")
+  payMonth           String @map("pay_month")
+  scheduledDays      Int    @map("scheduled_days")
+  attendedDays       Int    @map("attended_days")
+  absentDays         Int    @map("absent_days")
+  latenessMinutes    Int    @map("lateness_minutes")
+  overtimeMinutes    Int    @map("overtime_minutes")
+  holidayMinutes     Int    @map("holiday_minutes")
+  nightMinutes       Int    @map("night_minutes")
+  over60Minutes      Int    @map("over60_minutes")
+  averageWorkMinutes Int    @map("average_work_minutes")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([payMonth, employeeId])
+  @@index([employeeId])
+  @@map("attendance_summary")
+}
+
+model AttendanceAlias {
+  name       String   @id
+  employeeId String   @map("employee_id")
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@map("attendance_alias")
+}
+
 model Allowance {
   id                  String        @id
   name                String        @unique
   kind                AllowanceKind
   fixed               Boolean
+  attendanceTreatment String        @default("none") @map("attendance_treatment")
   taxable             Boolean
   socialInsurance     Boolean       @map("social_insurance")
   employmentInsurance Boolean       @map("employment_insurance")
@@ -2088,12 +2143,32 @@ model PayrollDelivery {
   @@map("payroll_delivery")
 }
 
+model ResidentTaxYear {
+  employeeId   String   @map("employee_id")
+  year         Int
+  municipality String
+  monthly      Json
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([year, employeeId])
+  @@index([employeeId])
+  @@map("resident_tax_year")
+}
+
+model ResidentTaxMunicipality {
+  name        String @id
+  designation String
+
+  @@map("resident_tax_municipality")
+}
+
 model PayrollSettings {
   id        Int                  @id
   proration PayrollProrationMode @default(calendar)
   weekdays  Int[]                @default([1, 2, 3, 4, 5])
 
-  retiredPaperOnly Boolean @default(false) @map("retired_paper_only")
+  residentTaxSpecialDue Boolean? @map("resident_tax_special_due")
+  retiredPaperOnly      Boolean  @default(false) @map("retired_paper_only")
 
   @@map("payroll_settings")
 }

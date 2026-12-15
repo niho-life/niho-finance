@@ -83,3 +83,4 @@ export {
   type GmoTransaction,
   type GmoTransactionsPage,
 } from "./gmo-aozora/types";
+export * from "./zengin/transfer";
