@@ -54,6 +54,11 @@ export const FY2: ReportFiscalYear = {
   accountingMethod: "tax_inclusive",
 };
 
+const personnelRoles: Record<string, ReportAccount["planningRole"]> = {
+  "5200": "officer_pay",
+  "5210": "salary",
+  "5220": "employer_insurance",
+};
 export const ACCOUNTS: ReportAccount[] = CHART_TEMPLATE.map((account) => ({
   id: `acc:${account.code}`,
   code: account.code,
@@ -61,6 +66,7 @@ export const ACCOUNTS: ReportAccount[] = CHART_TEMPLATE.map((account) => ({
   kind: account.kind,
   group: account.group,
   isCashLike: account.isCashLike,
+  planningRole: personnelRoles[account.code] ?? null,
   isActive: true,
   sortOrder: Number(account.code),
 }));

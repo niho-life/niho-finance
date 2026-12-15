@@ -9,7 +9,7 @@ import {
   CASH_PLAN_KINDS,
   CASH_PLAN_KIND_LABELS,
   cashPlanEnd,
-  monthsBetween,
+  type PlanningRole,
   type CashPlanAssumption,
   type CashPlanClosedMonth,
   type CashPlanMovement,
@@ -85,7 +85,7 @@ async function planRecord(db: Db) {
     where: { companyId: company.id },
     include: {
       lines: { where: { deletedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
-      versions: { where: { kind: "close" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+      versions: { where: { kind: "month_start" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
     },
   });
 }
@@ -94,6 +94,7 @@ async function normalizedLine(
   db: Db,
   input: CashPlanLineInput,
   start: CalendarDate,
+  actor?: string,
 ): Promise<Omit<CashPlanAssumption, "id">> {
   const line = lineSchema.parse(input);
   if (line.startMonth < start.slice(0, 7) || line.startMonth > cashPlanEnd(start).slice(0, 7)) {
@@ -104,17 +105,20 @@ async function normalizedLine(
     : null;
   if (line.partnerId && !partner) throw new SettingsError("取引先を選び直してください");
   const direction = line.kind === "sale" ? "in" : line.kind === "once" ? line.direction : "out";
-  const code =
+  const role: PlanningRole =
     direction === "in"
-      ? "4090"
+      ? "sales"
       : line.kind === "hire"
-        ? "5210"
+        ? "salary"
         : line.kind === "contract"
-          ? "5110"
-          : "5490";
+          ? "contract"
+          : "other_expense";
   const account = line.accountId
     ? await db.account.findUnique({ where: { id: line.accountId } })
-    : await db.account.findUnique({ where: { code } });
+    : await db.account.findFirst({
+        where: { planningRole: role, isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
+      });
   if (
     line.accountId &&
     (!account || (direction === "in" ? account.kind !== "revenue" : account.kind !== "expense"))
@@ -127,12 +131,19 @@ async function normalizedLine(
     ? await db.segment.findUnique({ where: { id: line.segmentId } })
     : null;
   if (line.segmentId && !segment) throw new SettingsError("セグメントを選び直してください");
+  const user =
+    !segment && line.kind === "hire" && actor
+      ? await db.user.findFirst({
+          where: { email: actor, isActive: true, defaultSegment: { isActive: true } },
+          select: { defaultSegmentId: true },
+        })
+      : null;
   return {
     ...line,
     direction,
     counterparty: partner ? null : line.counterparty,
     accountId: account?.id ?? null,
-    segmentId: segment?.id ?? null,
+    segmentId: segment?.id ?? user?.defaultSegmentId ?? null,
     timing: line.timing ?? partner?.paymentDueMonths ?? 0,
     endMonth: line.kind === "once" ? line.startMonth : line.endMonth,
     insured: line.kind === "hire" && line.insured,
@@ -180,7 +191,7 @@ export async function saveCashPlanLine(
   options: WriteOptions,
 ) {
   return withCashPlanWrite(db, async (tx, plan) => {
-    const values = await normalizedLine(tx, input, fromDbDate(plan.startedOn));
+    const values = await normalizedLine(tx, input, fromDbDate(plan.startedOn), options.actor);
     const before = id
       ? await tx.cashPlanLine.findFirst({ where: { id, planId: plan.id, deletedAt: null } })
       : null;
@@ -225,17 +236,22 @@ export async function setCashPlanLineDeleted(
   });
 }
 
-export async function loadCashPlan(db: Db, today = todayInJapan(), existingSource?: ReportSource) {
+export async function loadCashPlan(
+  db: Db,
+  today = todayInJapan(),
+  existingSource?: ReportSource,
+  monthCount = 12,
+) {
   const [source, plan] = await Promise.all([
     existingSource ?? loadReportSource(db),
     planRecord(db),
   ]);
   const savedStart = plan ? fromDbDate(plan.startedOn) : today;
   const start = today > cashPlanEnd(savedStart) ? today : savedStart;
-  const end = cashPlanEnd(start);
+  const end = cashPlanEnd(start, monthCount);
   const [inputs, payroll] = await Promise.all([
     loadCashflowInputs(db, { start: today, days: Math.max(0, daysBetween(today, end)) }),
-    cashPlanPayroll(db, source, start, today),
+    cashPlanPayroll(db, source, start, today, monthCount),
   ]);
   const forecast = buildCashflowForecast(source, inputs, {
     start: today,
@@ -246,7 +262,7 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
   const payrollEntries = new Set(
     source.entries.filter((entry) => entry.sourceKind === "payroll").map((entry) => entry.id),
   );
-  const suppressed = new Set<string>();
+  const suppressed = forecast.notes.find((note) => note.kind === "recurringCoveredByPayroll");
   const overlappingContracts = forecast.notes.find(
     (note) => note.kind === "recurringCoveredByContract",
   );
@@ -269,14 +285,6 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
       ];
     }
     const account = event.accountId ? accounts.get(event.accountId) : undefined;
-    if (
-      event.kind === "recurring" &&
-      payroll.payrollDays.has(event.date) &&
-      ["5200", "5210", "5220"].includes(account?.code ?? "")
-    ) {
-      suppressed.add(event.label);
-      return [];
-    }
     const profit =
       event.kind === "recurring" && (account?.kind === "expense" || account?.kind === "revenue");
     const payrollEntry = event.entryId && payrollEntries.has(event.entryId);
@@ -376,13 +384,17 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
     { from: start.slice(0, 7), to: end.slice(0, 7) },
     (line, salary) =>
       estimateCashPlanHiringCost(line.startMonth as YearMonth, salary, line.insured),
+    source.accounts.find(
+      (account) => account.isActive && account.planningRole === "employer_insurance",
+    )?.id ?? null,
   );
   const view = buildCashPlan(
     start,
     today,
     forecast.opening.total,
-    [...automatic, ...payroll.moves, ...manual],
+    [...automatic, ...payroll, ...manual],
     closed,
+    monthCount,
   );
   return {
     source,
@@ -392,46 +404,46 @@ export async function loadCashPlan(db: Db, today = todayInJapan(), existingSourc
     end,
     today,
     opening: forecast.opening.total,
-    suppressed: [...suppressed],
+    suppressed: suppressed?.names ?? [],
     contractOverlap: overlappingContracts?.names ?? [],
     planId: plan?.id ?? null,
     revision: plan?.revision ?? 0,
   };
 }
 
-export async function snapshotCashPlanClosing(
-  db: Db,
-  range: { from: CalendarDate; to: CalendarDate },
-  options: WriteOptions,
-) {
-  await runInTransaction(db, async (tx) => {
+export async function captureCashPlanMonthStart(db: Db, now: Date = new Date()) {
+  const today = todayInJapan(now);
+  const tomorrow = addDays(today, 1);
+  const minute = now.getUTCHours() * 60 + now.getUTCMinutes();
+  // 14:50–14:59 UTC is 23:50–23:59 in Japan.
+  if (!tomorrow.endsWith("-01") || minute < 14 * 60 + 50 || minute >= 15 * 60) return false;
+  const key = tomorrow.slice(0, 7);
+  return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "cashPlan");
     const plan = await planRecord(tx);
-    if (!plan) return;
-    const planStart = fromDbDate(plan.startedOn);
-    const start = range.from < planStart ? planStart : range.from;
-    const months = new Set(monthsBetween(start, range.to).map((period) => period.key));
-    if (!months.size) return;
-    const forecast = await loadCashPlan(tx, addDays(start, -1));
-    for (const column of forecast.view.columns) {
-      if (!months.has(column.key) || column.closing === null) continue;
-      const saved = await tx.cashPlanVersion.create({
-        data: {
-          id: newId(),
-          planId: plan.id,
-          kind: "close",
-          key: column.key,
-          values: toAuditJson({ closing: column.closing }),
-        },
-      });
-      await appendAuditLog(tx, {
-        actor: options.actor,
-        action: "cash_plan_version.close",
-        entity: "cash_plan_version",
-        entityId: saved.id,
-        after: saved,
-      });
-    }
+    if (!plan || plan.versions.some((version) => version.key === key)) return false;
+    // Include the next month when it is just beyond the saved plan's 12-month window.
+    const forecast = await loadCashPlan(tx, today, undefined, 13);
+    const closing = forecast.view.columns.find((column) => column.key === key)?.closing;
+    if (closing === null || closing === undefined) return false;
+    const saved = await tx.cashPlanVersion.create({
+      data: {
+        id: newId(),
+        planId: plan.id,
+        kind: "month_start",
+        key,
+        createdAt: now,
+        values: toAuditJson({ closing }),
+      },
+    });
+    await appendAuditLog(tx, {
+      actor: "system",
+      action: "cash_plan_version.month_start",
+      entity: "cash_plan_version",
+      entityId: saved.id,
+      after: saved,
+    });
+    return true;
   });
 }
 
@@ -477,7 +489,7 @@ function naturalKey(line: { name: string; kind: string; direction: string; start
   return JSON.stringify([line.kind, line.name, line.direction, line.startMonth]);
 }
 
-async function decodePlanTransfer(db: Db, text: string, start: CalendarDate) {
+async function decodePlanTransfer(db: Db, text: string, start: CalendarDate, actor?: string) {
   if (text.length > 80_000) throw new SettingsError("一度に取り込める表の大きさを超えています");
   const rows = parseCsvTable(text, text.includes("\t") ? "\t" : ",");
   const header = rows.findIndex((row) =>
@@ -542,6 +554,7 @@ async function decodePlanTransfer(db: Db, text: string, start: CalendarDate) {
         insured: insured === "あり",
       },
       start,
+      actor,
     );
     const key = naturalKey(value);
     if (keys.has(key))
@@ -556,11 +569,13 @@ async function planImportChanges(
   db: Db,
   text: string,
   plan: { id: string; startedOn: Date } | null,
+  actor?: string,
 ) {
   const rows = await decodePlanTransfer(
     db,
     text,
     plan ? fromDbDate(plan.startedOn) : todayInJapan(),
+    actor,
   );
   const current = plan
     ? await db.cashPlanLine.findMany({ where: { planId: plan.id, deletedAt: null } })
@@ -577,9 +592,9 @@ async function planImportChanges(
   });
 }
 
-export async function previewCashPlanImport(db: Db, text: string) {
+export async function previewCashPlanImport(db: Db, text: string, actor?: string) {
   const plan = await planRecord(db);
-  const changes = await planImportChanges(db, text, plan);
+  const changes = await planImportChanges(db, text, plan, actor);
   return {
     add: changes.filter(({ before }) => !before).length,
     update: changes.filter(({ before, same }) => before && !same).length,
@@ -599,7 +614,7 @@ export async function importCashPlanLines(
   return withCashPlanWrite(db, async (tx, plan) => {
     if (plan.revision !== revision)
       throw new SettingsError("計画が更新されました。取り込む内容を確認し直してください");
-    const changes = await planImportChanges(tx, text, plan);
+    const changes = await planImportChanges(tx, text, plan, options.actor);
     const written = [];
     for (const { row, before, same } of changes) {
       if (same) continue;
