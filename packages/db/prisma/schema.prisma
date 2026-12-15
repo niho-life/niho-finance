@@ -1093,6 +1093,19 @@ model Document {
 }
 
 /// Confirmed facts for a fiscal year's evidence retention display.
+/// Dismissals and hidden kinds for monthly book checks.
+model ReviewCheck {
+  kind      String
+  target    String
+  confirmed Boolean
+  reason    String?
+  actor     String
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([kind, target])
+  @@map("review_check")
+}
+
 model DocumentRetention {
   fiscalYearId  String     @id @map("fiscal_year_id")
   filingDueDate DateTime?  @map("filing_due_date") @db.Date

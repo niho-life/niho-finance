@@ -33,6 +33,7 @@ import {
   updateWallet,
   type AccountSettings,
   type ClosePreview,
+  summarizeOpenBookChecks,
   type CloseRange,
   type FiscalYearPeriodPreview,
   type MemoTagSettings,
@@ -170,12 +171,22 @@ const closeDateSchema = z.union([
 export async function previewFiscalYearCloseAction(
   fiscalYearId: string,
   lockedThrough: string,
-): Promise<ActionResult<ClosePreview>> {
+): Promise<ActionResult<ClosePreview & { bookChecks?: { count: number; amount: bigint } }>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
-  return attempt(() => {
+  return attempt(async () => {
     const date = closeDateSchema.parse(lockedThrough);
-    return previewFiscalYearClose(prisma(), parseId(fiscalYearId), date === "" ? null : date);
+    const db = prisma();
+    const preview = await previewFiscalYearClose(
+      db,
+      parseId(fiscalYearId),
+      date === "" ? null : date,
+    );
+    if (preview.range?.direction !== "close") return preview;
+    return {
+      ...preview,
+      bookChecks: await summarizeOpenBookChecks(db, preview.range.from, preview.range.to),
+    };
   });
 }
 
