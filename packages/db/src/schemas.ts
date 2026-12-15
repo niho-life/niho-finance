@@ -17,6 +17,7 @@ import {
   DEPRECIATION_METHODS,
   defaultAccountingMethod,
   DOCUMENT_KINDS,
+  DOCUMENT_GALLERY_STATUSES,
   DOCUMENT_LINK_KINDS,
   DOCUMENT_MAX_BYTES,
   DOCUMENT_SOURCES,
@@ -1938,7 +1939,8 @@ export const documentSearchSchema = z
     amountMax: optionalNonNegativeYen("金額の上限"),
     /** Part of the partner's name (the master's or the free-text one). */
     partner: optionalText("取引先", 200),
-    kind: optionalEnumField("種別", DOCUMENT_KINDS),
+    kind: optionalEnumField("種類", DOCUMENT_KINDS),
+    status: optionalEnumField("状態", DOCUMENT_GALLERY_STATUSES),
     /** Part of the file name, the note or the partner's name. */
     q: optionalText("キーワード", 200),
     page: optionalIntegerInRange("ページ", 1, 100_000).transform((value) => value ?? 1),
