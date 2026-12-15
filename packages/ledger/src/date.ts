@@ -83,6 +83,25 @@ export function lastDayOfMonth(year: number, month: number): CalendarDate {
   return `${yyyy}-${mm}-${dd}` as CalendarDate;
 }
 
+/** The corresponding day after a shift, clamped to the last day of a shorter month. */
+export function addMonthsClamped(date: CalendarDate, months: number): CalendarDate {
+  const { year, month, day } = dateParts(date);
+  const index = year * 12 + month - 1 + months;
+  const offset = ((index % 12) + 12) % 12;
+  const targetYear = (index - offset) / 12;
+  const targetMonth = offset + 1;
+  const end = lastDayOfMonth(targetYear, targetMonth);
+  return day >= dateParts(end).day
+    ? end
+    : parseCalendarDate(`${end.slice(0, 8)}${String(day).padStart(2, "0")}`);
+}
+
+/** End of a calendar-month period that includes its starting day (国税通則法第 10 条). */
+export function monthsAfterInclusive(start: CalendarDate, months: number): CalendarDate {
+  const anniversary = addMonthsClamped(start, months);
+  return dateParts(anniversary).day < dateParts(start).day ? anniversary : addDays(anniversary, -1);
+}
+
 export function isLastDayOfMonth(date: CalendarDate): boolean {
   const { year, month } = dateParts(date);
   return lastDayOfMonth(year, month) === date;

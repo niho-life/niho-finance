@@ -77,7 +77,7 @@ describe("役員報酬の改定と届出", () => {
         dutiesFrom: "2026-04-15",
         resolutionOn: null,
       }).dueDate,
-    ).toBe("2026-06-15");
+    ).toBe("2026-06-14");
   });
 
   it("groups equal paid amounts into contiguous periods", () => {
