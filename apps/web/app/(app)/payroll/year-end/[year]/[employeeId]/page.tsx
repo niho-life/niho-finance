@@ -10,7 +10,7 @@ import { PayrollTableMissingError } from "@niho-finance/payroll";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollHeader } from "../../../_components/payroll-header";
 import { db } from "@/lib/data";
 import { actor } from "@/lib/actor";
 import { YearEndReviewControls } from "../../intake-controls";
@@ -54,7 +54,7 @@ export default async function YearEndEmployeePage({
     if (error instanceof PayrollTableMissingError) {
       return (
         <>
-          <PageHeader title="年末調整" meta={`${year} 年分`} back={back} />
+          <PayrollHeader section="annual" title="年末調整" meta={`${year} 年分`} back={back} />
           <p
             role="alert"
             className="rounded-lg bg-danger-soft px-3.5 py-2.5 text-[14px] text-danger"
@@ -96,7 +96,8 @@ export default async function YearEndEmployeePage({
 
   return (
     <>
-      <PageHeader
+      <PayrollHeader
+        section="annual"
         title={`${employee.name}さんの年末調整`}
         meta={`${year} 年分 · ${WORKER_KIND_LABELS[employee.kind]} · ${TAX_COLUMN_LABELS[preview.taxColumn]}${
           preview.confirmed ? " · 確定済み" : ""

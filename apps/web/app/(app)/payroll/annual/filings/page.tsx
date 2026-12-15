@@ -3,7 +3,7 @@ import { formatYen } from "@niho-finance/ledger";
 import { yearMonthLabel } from "@niho-finance/payroll";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollHeader } from "../../_components/payroll-header";
 import { db } from "@/lib/data";
 
 export const metadata = { title: "算定基礎・年度更新" };
@@ -39,9 +39,10 @@ export default async function FilingsPage({
   }
   return (
     <>
-      <PageHeader
+      <PayrollHeader
+        section="annual"
         title="算定基礎・年度更新"
-        back={{ href: "/payroll#annual", label: "給与の年次" }}
+        back={{ href: "/payroll/annual", label: "給与 › 年次" }}
       />
       <div className="space-y-6">
         <p className="text-sm">届出そのものは事業主または社労士が行います。</p>

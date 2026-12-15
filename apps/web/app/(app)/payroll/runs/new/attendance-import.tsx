@@ -80,15 +80,15 @@ export function AttendanceImport({
 
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}>
-        勤怠を取り込む
+      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+        勤怠の集計
       </Button>
       <Sheet
         open={open}
         onClose={() => {
           if (!pending) setOpen(false);
         }}
-        title="勤怠の取込"
+        title="勤怠の集計を取り込む"
         footer={
           <Button variant="primary" disabled={!preview || issueCount > 0 || pending} onClick={save}>
             {preview ? `${preview.rows.length} 人分を取り込む` : "取り込む"}

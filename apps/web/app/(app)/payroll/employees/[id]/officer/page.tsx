@@ -3,7 +3,7 @@ import { displayDate, formatYen } from "@niho-finance/ledger";
 import { OFFICER_REVISION_LABELS, yearMonthLabel } from "@niho-finance/payroll";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollHeader } from "../../../_components/payroll-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { OfficerForms } from "./forms";
@@ -17,7 +17,8 @@ export default async function OfficerPayPage({ params }: { params: Promise<{ id:
   });
   return (
     <>
-      <PageHeader
+      <PayrollHeader
+        section="employees"
         title={`${data.name}の役員報酬`}
         back={{ href: "/payroll/employees", label: "従業員" }}
       />

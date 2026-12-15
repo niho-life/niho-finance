@@ -1,11 +1,15 @@
 "use client";
 
-import { formatYenInput, parseYenInput } from "@niho-finance/ledger";
+import {
+  displayDate,
+  formatYenInput,
+  parseYenInput,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 import Link from "next/link";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { InactiveToggle } from "@/components/settings/inline";
-import { OpenButton } from "@/components/settings/row-parts";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { describedBy, FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Sheet } from "@/components/ui/sheet";
@@ -17,7 +21,8 @@ import {
   setEmployeeActiveAction,
   standardRemunerationAction,
 } from "../actions";
-import { TAX_COLUMN_LABELS, taxColumnText, WORKER_KIND_LABELS } from "../_lib/labels";
+import { TAX_COLUMN_LABELS, WORKER_KIND_LABELS } from "../_lib/labels";
+import { PayrollHeader } from "../_components/payroll-header";
 import { amountKey } from "../_lib/preview-key";
 
 type WorkerKind = keyof typeof WORKER_KIND_LABELS;
@@ -29,7 +34,8 @@ export interface EmployeeRow {
   name: string;
   kind: WorkerKind;
   birthDate: string;
-  hiredOn: string;
+  hiredOn: CalendarDate | "";
+  segment: string;
   basePay: string;
   commuteAllowance: string;
   socialInsured: boolean;
@@ -44,7 +50,7 @@ export interface EmployeeRow {
   residentTax: string;
   isActive: boolean;
   /** 退職日; "" = 在職. */
-  leftOn: string;
+  leftOn: CalendarDate | "";
 }
 
 /** 「報酬月額から求める」: usable when this month's kenpo and pension tables are registered. */
@@ -78,8 +84,8 @@ interface SavedNotice {
 }
 
 const COLUMNS = {
-  columns: "minmax(0,1.2fr) 64px 104px minmax(0,1.5fr) 64px 84px 96px 48px 64px",
-  mobileColumns: "minmax(0,1fr) auto auto",
+  columns: "minmax(0,1.3fr) minmax(0,1fr) minmax(0,0.8fr) minmax(0,0.8fr) 64px",
+  mobileColumns: "minmax(0,1fr) auto",
 };
 
 /** The fields the sheet draws (in the order of 22-payroll §5.1); other errors go above it. */
@@ -577,10 +583,12 @@ function EmployeeSheet({
 /** 従業員 (22-payroll §6.2): the list, a sheet per person, the warnings after saving. */
 export function EmployeesTable({
   employees,
+  pendingRequests,
   gradeTool,
   startAdding,
 }: {
   employees: EmployeeRow[];
+  pendingRequests: { id: string; name: string; workerKind: WorkerKind; hiredOn: CalendarDate }[];
   gradeTool: GradeTool;
   /** Open the add sheet at once (「従業員を追加」 of 給与). */
   startAdding: boolean;
@@ -589,36 +597,66 @@ export function EmployeesTable({
   /** `"new"`, an employee id, or `null` when the sheet is closed. */
   const [editing, setEditing] = useState<string | null>(startAdding ? "new" : null);
   const [notice, setNotice] = useState<SavedNotice | null>(null);
-  const shown = employees.filter((employee) => employee.isActive || showInactive);
+  const [filter, setFilter] = useState<"all" | WorkerKind>("all");
+  const matches = (kind: WorkerKind) => filter === "all" || filter === kind;
+  const shown = employees.filter(
+    ({ kind, isActive }) => matches(kind) && (isActive || showInactive),
+  );
+  const pending = pendingRequests.filter(({ workerKind }) => matches(workerKind));
   const inactiveCount = employees.filter((employee) => !employee.isActive).length;
   const edited = employees.find((employee) => employee.id === editing) ?? null;
 
   return (
     <>
-      <div className="mb-3 flex justify-end">
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => {
-            setNotice(null);
-            setEditing("new");
-          }}
-        >
-          従業員を追加
-        </Button>
+      <PayrollHeader
+        title="給与"
+        section="employees"
+        actions={
+          <ButtonLink href="/payroll/employees/onboarding?request=1" variant="primary" size="sm">
+            入社の依頼
+          </ButtonLink>
+        }
+      />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="従業員の絞り込み">
+          {(
+            [
+              ["all", "すべて"],
+              ["officer", "役員"],
+              ["employee", "従業員"],
+            ] as const
+          ).map(([key, label]) => (
+            <Button
+              key={key}
+              variant={filter === key ? "primary" : "secondary"}
+              size="sm"
+              aria-pressed={filter === key}
+              className="rounded-full"
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <ButtonLink href="/payroll/employees/onboarding" variant="ghost" size="sm">
+            入社・退社の手続き
+          </ButtonLink>
+          <Button
+            size="sm"
+            onClick={() => {
+              setNotice(null);
+              setEditing("new");
+            }}
+          >
+            従業員を追加
+          </Button>
+        </div>
       </div>
-      <p className="mb-3 text-sm">
-        <Link
-          href="/payroll/employees/onboarding"
-          className="font-bold underline underline-offset-4"
-        >
-          入社・退社の手続き
-        </Link>
-      </p>
       {notice ? (
         <div
           role="status"
-          className="mb-3 flex items-start gap-3 rounded-lg bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn"
+          className="mb-3 flex items-start gap-3 rounded-lg border border-border px-3.5 py-2.5 text-[13px]"
         >
           <div className="min-w-0 flex-1">
             {notice.warnings.length > 0 ? (
@@ -667,81 +705,91 @@ export function EmployeesTable({
           </button>
         </div>
       ) : null}
-      {shown.length > 0 ? (
+      {shown.length > 0 || pending.length > 0 ? (
         <Table label="従業員">
           <TableHead {...COLUMNS}>
             <Th>名前</Th>
+            <Th sm="hide">セグメント</Th>
             <Th sm="hide">区分</Th>
-            <Th align="right">課税支給（円）</Th>
-            <Th sm="hide">社会保険（健保 / 厚年）</Th>
-            <Th sm="hide">雇用保険</Th>
-            <Th sm="hide">源泉</Th>
-            <Th align="right" sm="hide">
-              住民税（円）
-            </Th>
-            <Th sm="hide">状態</Th>
+            <Th sm="hide">入社・就任日</Th>
             <Th />
           </TableHead>
           {shown.map((employee) => (
             <TableRow key={employee.id} {...COLUMNS} muted={!employee.isActive}>
-              <Td className="font-bold">
+              <Td className="min-w-0 break-words font-bold">
                 <Link
-                  href={`/payroll/employees/onboarding?employee=${employee.id}`}
-                  className="underline underline-offset-4"
+                  href={
+                    employee.kind === "officer"
+                      ? `/payroll/employees/${employee.id}/officer`
+                      : `/payroll/employees/onboarding?employee=${employee.id}`
+                  }
+                  className="underline-offset-4 hover:underline"
                 >
                   {employee.name}
                 </Link>
-                {employee.kind === "officer" ? (
-                  <Link
-                    href={`/payroll/employees/${employee.id}/officer`}
-                    className="block text-xs text-muted underline underline-offset-4"
-                  >
-                    就任と報酬
-                  </Link>
-                ) : null}
-                <span className="block text-[12px] font-normal text-muted md:hidden">
-                  {WORKER_KIND_LABELS[employee.kind]}
-                  {employee.isActive ? "" : " · 無効"}
-                </span>
-              </Td>
-              <Td sm="hide" className="text-[13px]">
-                {WORKER_KIND_LABELS[employee.kind]}
-              </Td>
-              <Td align="right">{employee.basePay}</Td>
-              <Td sm="hide" className="num text-[13px]">
-                {employee.socialInsured ? `${employee.healthSmr} / ${employee.pensionSmr}` : "なし"}
-              </Td>
-              <Td sm="hide" className="text-[13px]">
-                {employee.employmentInsured ? "あり" : "なし"}
-              </Td>
-              <Td sm="hide" className="text-[13px]">
-                {taxColumnText(employee.taxColumn, employee.dependents)}
-              </Td>
-              <Td align="right" sm="hide">
-                {employee.residentTax}
-              </Td>
-              <Td sm="hide" className="text-[13px] text-muted">
-                {employee.isActive ? "有効" : "無効"}
-                {employee.leftOn !== "" ? (
-                  <span className="block text-[11px]">
-                    退職 {employee.leftOn.replaceAll("-", "/")}
+                {employee.leftOn || !employee.isActive ? (
+                  <span className="block text-xs font-normal text-muted">
+                    {employee.leftOn
+                      ? `${displayDate(employee.leftOn)} ${employee.kind === "officer" ? "退任" : "退職"}`
+                      : "無効"}
                   </span>
                 ) : null}
+                <span className="block text-xs font-normal text-muted md:hidden">
+                  {[
+                    WORKER_KIND_LABELS[employee.kind],
+                    employee.segment,
+                    employee.hiredOn && displayDate(employee.hiredOn),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </Td>
+              <Td sm="hide" className="break-words text-sm">
+                {employee.segment || "—"}
+              </Td>
+              <Td sm="hide" className="text-sm">
+                {WORKER_KIND_LABELS[employee.kind]}
+              </Td>
+              <Td sm="hide" className="num text-sm">
+                {employee.hiredOn ? displayDate(employee.hiredOn) : "—"}
               </Td>
               <Td>
-                <OpenButton
-                  label={`${employee.name} を編集`}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`${employee.name} を編集`}
                   onClick={() => setEditing(employee.id)}
                 >
                   編集
-                </OpenButton>
+                </Button>
               </Td>
+            </TableRow>
+          ))}
+          {pending.map(({ id, name, workerKind, hiredOn }) => (
+            <TableRow key={id} {...COLUMNS}>
+              <Td className="min-w-0 break-words font-bold">
+                <Link
+                  href={`/payroll/employees/onboarding?id=${id}`}
+                  className="underline-offset-4 hover:underline"
+                >
+                  {name}
+                </Link>
+                <span className="block text-xs font-normal text-muted">入社の手続き中</span>
+              </Td>
+              <Td sm="hide">—</Td>
+              <Td sm="hide" className="text-sm">
+                {WORKER_KIND_LABELS[workerKind]}
+              </Td>
+              <Td sm="hide" className="num text-sm">
+                {displayDate(hiredOn)}
+              </Td>
+              <Td />
             </TableRow>
           ))}
         </Table>
       ) : (
-        <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
-          従業員がいません。「従業員を追加」から役員・従業員を登録すると、支給を計算できます。
+        <p className="text-sm text-muted">
+          {filter === "all" ? "表示できる従業員がいません。" : "この区分に該当する人はいません。"}
         </p>
       )}
       <InactiveToggle

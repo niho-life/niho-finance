@@ -12,7 +12,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { MaskedValue } from "@/components/ui/masked-value";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollHeader } from "../../_components/payroll-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { revealEmployeeDataAction } from "./actions";
@@ -33,6 +33,7 @@ export default async function OnboardingManagementPage({
 }) {
   const user = await authorize("accountant");
   const params = await searchParams;
+  const startRequest = params.request === "1";
   const prisma = await db();
   const [employees, requests, profiles, segments] = await Promise.all([
     listEmployees(prisma),
@@ -65,26 +66,31 @@ export default async function OnboardingManagementPage({
 
   return (
     <>
-      <PageHeader
+      <PayrollHeader
+        section="employees"
         title="入社・退社の手続き"
         back={{
           href: id ? "/payroll/employees/onboarding" : "/payroll/employees",
           label: id ? "入社・退社の手続き" : "従業員",
         }}
+        actions={
+          !review ? (
+            <RequestForm
+              key={`${startRequest ? "request" : "staff"}-${selected ?? ""}`}
+              initialId={available.some(({ id }) => id === selected) ? selected : undefined}
+              startRequest={startRequest}
+              employees={available.map(({ id, name, kind, hiredOn }) => ({
+                id,
+                name,
+                kind,
+                hiredOn: hiredOn ?? "",
+                signedIn: false,
+              }))}
+            />
+          ) : null
+        }
       />
       <div className="flex min-w-0 flex-col gap-6">
-        {!review ? (
-          <RequestForm
-            initialId={available.some(({ id }) => id === selected) ? selected : undefined}
-            employees={available.map(({ id, name, kind, hiredOn }) => ({
-              id,
-              name,
-              kind,
-              hiredOn: hiredOn ?? "",
-              signedIn: false,
-            }))}
-          />
-        ) : null}
         {review ? (
           <section className="flex flex-col gap-4">
             <h2 className="text-lg font-bold">{review.name}</h2>

@@ -1,9 +1,9 @@
 import { listOwnPayrollDeliveries } from "@niho-finance/db";
-import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
+import { PayslipList } from "./payslip-list";
 import { PayslipConsent } from "./consent";
 
 export const metadata = { title: "給与明細" };
@@ -23,22 +23,12 @@ export default async function OwnPayslipsPage() {
       ) : (
         <div className="space-y-5">
           {data.rows.length > 0 ? (
-            <ul className="divide-y divide-border rounded-card border border-border bg-surface">
-              {data.rows.map(({ id, title, availableAt, seenAt }) => (
-                <li key={id}>
-                  <Link
-                    href={`/me/payslips/${id}`}
-                    prefetch={false}
-                    className="block space-y-1 px-4 py-3 hover:bg-surface-2"
-                  >
-                    <p className="font-bold">{title}</p>
-                    <p className="text-sm text-muted">
-                      {formatDateTime(availableAt)} 公開{seenAt ? "" : " · 未読"}
-                    </p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+              <PayslipList rows={data.rows} />
+              <p className="hidden border-t border-border pt-4 text-sm text-muted md:block">
+                明細を選ぶとここに表示されます。
+              </p>
+            </div>
           ) : (
             <p className="text-sm text-muted">公開された資料はまだありません。</p>
           )}

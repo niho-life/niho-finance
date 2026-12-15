@@ -1,6 +1,6 @@
 import { getPayrollSettings, listEmployees, listPayrollAllowances } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollHeader } from "../_components/payroll-header";
 import { db } from "@/lib/data";
 import { PayrollSettingsForm } from "./settings-form";
 
@@ -19,7 +19,11 @@ export default async function PayrollSettingsPage() {
   ]);
   return (
     <>
-      <PageHeader title="給与の設定" back={{ href: "/payroll", label: "給与" }} />
+      <PayrollHeader
+        section="monthly"
+        title="給与の設定"
+        back={{ href: "/payroll", label: "給与" }}
+      />
       <PayrollSettingsForm
         settings={{
           ...settings,

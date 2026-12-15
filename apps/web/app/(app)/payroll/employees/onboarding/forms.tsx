@@ -4,6 +4,8 @@ import { ONBOARDING_CHECKS, ONBOARDING_STEPS } from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
+import { useToast } from "@/components/ui/toast";
 import { FormField, Input, Select, Checkbox } from "@/components/ui/form";
 import {
   importOnboardingAction,
@@ -23,12 +25,16 @@ type Staff = {
 export function RequestForm({
   employees,
   initialId = "",
+  startRequest = false,
 }: {
   employees: Staff[];
   initialId?: string;
+  startRequest?: boolean;
 }) {
   const id = useId();
   const router = useRouter();
+  const toast = useToast();
+  const [open, setOpen] = useState(startRequest || Boolean(initialId));
   const [employeeId, setEmployeeId] = useState(initialId);
   const initial = employees.find((row) => row.id === initialId);
   const [name, setName] = useState(initial?.name ?? "");
@@ -49,78 +55,94 @@ export function RequestForm({
         email: data.get("email"),
       });
       if (!result.ok) return setError(result.error);
+      toast("入社の依頼を送りました");
+      setOpen(false);
       router.push(`/payroll/employees/onboarding?id=${result.data.id}`);
     });
   }
 
   return (
-    <details open={initialId !== "" || undefined} className="border-y border-border py-3">
-      <summary className="cursor-pointer font-bold">
-        {initialId ? "本人の画面に招待" : "入社の依頼を出す"}
-      </summary>
-      <form onSubmit={submit} className="mt-3 flex min-w-0 flex-col gap-3">
-        {error ? (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        ) : null}
-        {employees.length ? (
-          <FormField label="従業員台帳" htmlFor={`${id}-staff`}>
+    <>
+      <Button variant="primary" size="sm" onClick={() => setOpen(true)}>
+        入社の依頼
+      </Button>
+      <Sheet
+        title={initialId ? "本人の画面に招待" : "入社の依頼"}
+        open={open}
+        onClose={() => {
+          if (!pending) setOpen(false);
+        }}
+        footer={
+          <Button type="submit" form={id} variant="primary" disabled={pending}>
+            依頼を送る
+          </Button>
+        }
+      >
+        <form id={id} onSubmit={submit} className="flex min-w-0 flex-col gap-3">
+          {error ? (
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
+          ) : null}
+          {employees.length ? (
+            <FormField label="従業員台帳" htmlFor={`${id}-staff`}>
+              <Select
+                id={`${id}-staff`}
+                value={employeeId}
+                onChange={(event) => {
+                  const selected = employees.find(({ id }) => id === event.currentTarget.value);
+                  setEmployeeId(selected?.id ?? "");
+                  setName(selected?.name ?? "");
+                  setHiredOn(selected?.hiredOn ?? "");
+                  setKind(selected?.kind ?? "employee");
+                }}
+              >
+                <option value="">新しく登録</option>
+                {employees.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : null}
+          <FormField label="名前" htmlFor={`${id}-name`} required>
+            <Input
+              id={`${id}-name`}
+              value={name}
+              onChange={(event) => setName(event.currentTarget.value)}
+              required
+            />
+          </FormField>
+          <FormField label="メール" htmlFor={`${id}-email`} required>
+            <Input id={`${id}-email`} name="email" type="email" required />
+          </FormField>
+          <FormField label="区分" htmlFor={`${id}-kind`}>
             <Select
-              id={`${id}-staff`}
-              value={employeeId}
-              onChange={(event) => {
-                const selected = employees.find(({ id }) => id === event.currentTarget.value);
-                setEmployeeId(selected?.id ?? "");
-                setName(selected?.name ?? "");
-                setHiredOn(selected?.hiredOn ?? "");
-                setKind(selected?.kind ?? "employee");
-              }}
+              id={`${id}-kind`}
+              value={kind}
+              onChange={(event) => setKind(event.currentTarget.value as Staff["kind"])}
             >
-              <option value="">新しく登録</option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.name}
-                </option>
-              ))}
+              <option value="employee">従業員</option>
+              <option value="officer">役員</option>
             </Select>
           </FormField>
-        ) : null}
-        <FormField label="名前" htmlFor={`${id}-name`} required>
-          <Input
-            id={`${id}-name`}
-            value={name}
-            onChange={(event) => setName(event.currentTarget.value)}
+          <FormField
+            label={kind === "officer" ? "就任日" : "入社日"}
+            htmlFor={`${id}-date`}
             required
-          />
-        </FormField>
-        <FormField label="メール" htmlFor={`${id}-email`} required>
-          <Input id={`${id}-email`} name="email" type="email" required />
-        </FormField>
-        <FormField label="区分" htmlFor={`${id}-kind`}>
-          <Select
-            id={`${id}-kind`}
-            value={kind}
-            onChange={(event) => setKind(event.currentTarget.value as Staff["kind"])}
           >
-            <option value="employee">従業員</option>
-            <option value="officer">役員</option>
-          </Select>
-        </FormField>
-        <FormField label={kind === "officer" ? "就任日" : "入社日"} htmlFor={`${id}-date`} required>
-          <Input
-            id={`${id}-date`}
-            type="date"
-            value={hiredOn}
-            onChange={(event) => setHiredOn(event.currentTarget.value)}
-            required
-          />
-        </FormField>
-        <Button type="submit" variant="primary" disabled={pending} className="self-start">
-          入社の依頼を出す
-        </Button>
-      </form>
-    </details>
+            <Input
+              id={`${id}-date`}
+              type="date"
+              value={hiredOn}
+              onChange={(event) => setHiredOn(event.currentTarget.value)}
+              required
+            />
+          </FormField>
+        </form>
+      </Sheet>
+    </>
   );
 }
 

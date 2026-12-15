@@ -207,18 +207,6 @@ export function YearEndWizard({
 
   return (
     <div className="space-y-4">
-      {position > 0 ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={pending}
-          onClick={() =>
-            save(draft, inherited && changed !== true && position === 3 ? 1 : position, true)
-          }
-        >
-          前へ
-        </Button>
-      ) : null}
       <div className="space-y-2">
         <h2 className="font-bold">
           {position + 1} / {STEPS.length} · {STEPS[position]}
@@ -575,21 +563,36 @@ export function YearEndWizard({
           添付済み · {files.map(({ category }) => FILES[category]).join("、")}
         </p>
       ) : null}
-      <Button
-        className="w-full"
-        variant="primary"
-        disabled={pending || (position === 0 && inherited && changed === null)}
-        onClick={() =>
-          save(
-            draft,
-            position === 0 && inherited && changed === false ? 2 : position,
-            false,
-            position === 6,
-          )
-        }
-      >
-        {position === 6 ? "申告を提出" : "次へ"}
-      </Button>
+      <div className="flex items-center gap-3">
+        {position > 0 ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={pending}
+            onClick={() =>
+              save(draft, inherited && changed !== true && position === 3 ? 1 : position, true)
+            }
+          >
+            戻る
+          </Button>
+        ) : null}
+        <Button
+          className="ml-auto"
+          variant="primary"
+          disabled={pending || (position === 0 && inherited && changed === null)}
+          onClick={() =>
+            save(
+              draft,
+              position === 0 && inherited && changed === false ? 2 : position,
+              false,
+              position === 6,
+            )
+          }
+        >
+          {position === 6 ? "申告を出す" : "次へ"}
+        </Button>
+      </div>
+      <p className="text-xs text-muted">次へ進むと入力を保存します。</p>
     </div>
   );
 }

@@ -6,7 +6,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollPeriod } from "../../_components/payroll-period";
+import { PayrollHeader } from "../../_components/payroll-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay } from "@/lib/format";
@@ -80,7 +81,8 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
 
   return (
     <>
-      <PageHeader
+      <PayrollHeader
+        section="monthly"
         title={label}
         meta={`確定済み · ${run.confirmedBy} が ${formatDateTime(run.confirmedAt)} に確定`}
         back={{ href: "/payroll/bonus", label: "賞与" }}
@@ -89,6 +91,13 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
             振込ファイルを作成
           </ButtonLink>
         }
+      />
+      <PayrollPeriod
+        selected={{
+          month: run.payMonth,
+          paymentDate: run.paymentDate,
+          href: `/payroll/bonus/${id}`,
+        }}
       />
       <DeliverySection kind="bonus" sourceId={id} />
       <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">

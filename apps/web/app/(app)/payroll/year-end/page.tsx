@@ -12,7 +12,7 @@ import Link from "next/link";
 import { buttonClass, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/form";
-import { PageHeader } from "@/components/ui/page-header";
+import { PayrollHeader } from "../_components/payroll-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay } from "@/lib/format";
@@ -44,7 +44,7 @@ export default async function YearEndListPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { year: yearParam } = await searchParams;
+  const { year: yearParam, status } = await searchParams;
   const year = readYear(yearParam, dateParts(todayInJapan()).year);
   const prisma = await db();
   const [requests, settlement] = await Promise.all([
@@ -60,6 +60,16 @@ export default async function YearEndListPage({
     accepted: "確認済み",
   };
 
+  const filters = [
+    { key: "all", label: "すべて" },
+    { key: "unrequested", label: "依頼前" },
+    { key: "requested", label: labels.requested },
+    { key: "draft", label: labels.draft },
+    { key: "submitted", label: labels.submitted },
+    { key: "returned", label: labels.returned },
+    { key: "accepted", label: labels.accepted },
+  ];
+  const activeFilter = filters.find(({ key }) => key === status)?.key ?? "all";
   let overview: YearEndOverview | null = null;
   let missing: string | null = null;
   try {
@@ -69,18 +79,25 @@ export default async function YearEndListPage({
     missing = `${error.message}。${TABLE_MISSING_HINT}`;
   }
 
+  const rows = overview?.rows ?? [];
+  const stateOf = (employeeId: string) => states.get(employeeId) ?? "unrequested";
+  const filteredRows = rows.filter(
+    ({ employee }) => activeFilter === "all" || stateOf(employee.id) === activeFilter,
+  );
+
   return (
     <>
-      <PageHeader
+      <PayrollHeader
+        section="annual"
         title="年末調整"
         meta={`${year} 年分`}
-        back={{ href: "/payroll", label: "給与" }}
+        back={{ href: "/payroll/annual", label: "給与 › 年次" }}
       />
       <div className="flex flex-col gap-6">
         <form
           action="/payroll/year-end"
           method="get"
-          className="flex flex-wrap items-end gap-x-4 gap-y-3 rounded-card border border-border bg-surface px-5 py-4"
+          className="flex flex-wrap items-end gap-x-4 gap-y-3"
         >
           <label className="flex min-w-0 flex-col gap-1">
             <span className="text-[12px] font-bold text-muted">年分</span>
@@ -117,7 +134,10 @@ export default async function YearEndListPage({
                 .filter(({ employee }) => employee.isActive && employee.taxColumn === "kou")
                 .map(({ employee }) => ({ id: employee.id, name: employee.name }))}
             />
-            <p className="border-y border-border py-3 text-sm">反映する支給 · {settlement.label}</p>
+            <p className="text-sm">
+              確認済み {rows.filter(({ employee }) => stateOf(employee.id) === "accepted").length}{" "}
+              人 · 反映する支給 {settlement.label}
+            </p>
             {!overview.decemberRun ? (
               <p className="text-sm text-muted">
                 {year} 年 12 月の給与を確定すると、1 年分の年税額を確定できます。
@@ -135,7 +155,31 @@ export default async function YearEndListPage({
               で出します。年の中途で退職した人は年末調整の対象外です。
             </p>
 
-            {overview.rows.length === 0 ? (
+            {rows.length ? (
+              <nav aria-label="申告の絞り込み" className="flex flex-wrap gap-1.5">
+                {filters.map(({ key, label }) => {
+                  const count =
+                    key === "all"
+                      ? rows.length
+                      : rows.filter(({ employee }) => stateOf(employee.id) === key).length;
+                  return (
+                    <Link
+                      key={key}
+                      href={`/payroll/year-end?year=${year}${key === "all" ? "" : `&status=${key}`}`}
+                      aria-current={activeFilter === key ? "page" : undefined}
+                      className={buttonClass({
+                        size: "sm",
+                        variant: activeFilter === key ? "primary" : "secondary",
+                        className: "rounded-full",
+                      })}
+                    >
+                      {label} {count}
+                    </Link>
+                  );
+                })}
+              </nav>
+            ) : null}
+            {rows.length === 0 ? (
               <EmptyState
                 title={`${year} 年分の対象者がいません`}
                 description="その年に支給した人と有効な従業員が並びます。まず役員・従業員を登録します。"
@@ -145,6 +189,8 @@ export default async function YearEndListPage({
                   </ButtonLink>
                 }
               />
+            ) : filteredRows.length === 0 ? (
+              <p className="text-sm text-muted">この状態の申告はありません。</p>
             ) : (
               <Table label={`${year} 年分の年末調整`}>
                 <TableHead {...COLUMNS}>
@@ -159,7 +205,7 @@ export default async function YearEndListPage({
                   <Th>過不足</Th>
                   <Th sm="hide">状態</Th>
                 </TableHead>
-                {overview.rows.map((row) => {
+                {filteredRows.map((row) => {
                   const selfStatus = states.get(row.employee.id);
                   const href = `/payroll/year-end/${year}/${row.employee.id}`;
                   const state = row.confirmed
