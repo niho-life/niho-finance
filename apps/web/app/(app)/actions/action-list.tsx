@@ -1,7 +1,7 @@
 "use client";
 
 import type { ActionItem } from "@niho-finance/db";
-import { daysBetween, type CalendarDate } from "@niho-finance/ledger";
+import { daysBetween, INVOICE_DOC_TYPE_LABELS, type CalendarDate } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { NavIcon, type NavIconName } from "@/components/app-shell/icons";
@@ -438,6 +438,12 @@ export function ActionList({
             const row = item.statementId ? statementById.get(item.statementId) : undefined;
             const draft = row ? draftOf(row) : null;
             const [kind, icon] = KIND_LABELS[item.kind];
+            const documentType = item.salesDocumentType;
+            const kindLabel = documentType
+              ? documentType === "receipt"
+                ? "領収書"
+                : INVOICE_DOC_TYPE_LABELS[documentType]
+              : kind;
             const date = item.dueDate ?? item.date;
             const due = item.dueDate ? daysBetween(today, item.dueDate) : null;
             const dueText =
@@ -499,7 +505,7 @@ export function ActionList({
                       >
                         {date ? shortDate(date, thisYear) : "—"}
                       </span>
-                      <span className="ml-1 lg:ml-0">{kind}</span>
+                      <span className="ml-1 lg:ml-0">{kindLabel}</span>
                     </span>
                   </div>
                   <div className="min-w-0 break-words">
@@ -592,6 +598,17 @@ export function ActionList({
                     : null}
                 </div>
                 <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+                  {item.convertToInvoiceHref ? (
+                    <ButtonLink
+                      href={item.convertToInvoiceHref}
+                      onNavigate={() => rememberReturn(item)}
+                      size="sm"
+                      variant="secondary"
+                      className="max-w-full whitespace-normal"
+                    >
+                      請求書にする
+                    </ButtonLink>
+                  ) : null}
                   {item.canRecordReceipt ? (
                     PAYMENTS.map(({ method, label }) => (
                       <ButtonLink

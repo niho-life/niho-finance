@@ -21,6 +21,7 @@ import {
   getReceiptPdfData,
   issueInvoice,
   issueReceipt,
+  loadActionCenter,
   listInvoices,
   loadInvoiceHistory,
   newId,
@@ -195,6 +196,16 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
       voided: false,
       issuedBy: actor,
     });
+    const { items } = await loadActionCenter(prisma, TODAY);
+    expect(items.find((row) => row.key === `receipt:${receipt.id}`)).toMatchObject({
+      category: "sales",
+      salesDocumentType: "receipt",
+      title: receipt.number,
+      status: "送付待ち",
+      label: "送付を確認",
+      href: `/sales/receipts/${receipt.id}`,
+    });
+
     const stored = await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } });
     const row = await prisma.receipt.findUniqueOrThrow({ where: { id: receipt.id } });
     expect(row.issuerSnapshot).toEqual(stored.issuerSnapshot);
