@@ -413,7 +413,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   ) : filters.queue === "claims" ? (
     <EmptyState
       title="支払待ちの立替精算はありません"
-      description="代理で申請と、計上の仕訳が登録されてここに並びます"
+      description="承認された立替精算がここに並びます"
       action={
         <ButtonLink href="/me/expenses/new" size="sm">
           代理で申請

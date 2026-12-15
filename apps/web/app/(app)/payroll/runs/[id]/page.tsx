@@ -227,13 +227,27 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
         </Section>
 
         <Section title="仕訳">
-          <ul className="rounded-card border border-border bg-surface">
-            <EntryRefLink label="本人分（給与）" entry={run.payEntry} />
-            <EntryRefLink
-              label={`会社負担（法定福利費 ${yearMonthLabel(run.premiumMonth)}分 ${formatYenDisplay(run.totals.employerTotal)} 円）`}
-              entry={run.employerEntry}
-            />
-          </ul>
+          <div className="flex flex-wrap items-baseline gap-x-3 text-sm">
+            <p>帳簿に記録しました</p>
+            {run.payEntry ? (
+              <Link
+                href={`/entries/${run.payEntry.id}`}
+                className="font-bold underline underline-offset-4"
+              >
+                {entryNo(run.payEntry.no)}
+              </Link>
+            ) : null}
+          </div>
+          <details>
+            <summary className="cursor-pointer font-bold">仕訳を見る</summary>
+            <ul className="mt-2 rounded-card border border-border bg-surface">
+              <EntryRefLink label="本人分（給与）" entry={run.payEntry} />
+              <EntryRefLink
+                label={`会社負担（法定福利費 ${yearMonthLabel(run.premiumMonth)}分 ${formatYenDisplay(run.totals.employerTotal)} 円）`}
+                entry={run.employerEntry}
+              />
+            </ul>
+          </details>
         </Section>
 
         <Section title="納付の予定">

@@ -1565,11 +1565,13 @@ model Employee {
   /// 住民税の月額 (特別徴収): the default of a pay run
   residentTax       BigInt            @default(0) @map("resident_tax")
   isActive          Boolean           @default(true) @map("is_active")
+  hiredOn           DateTime?         @map("hired_on") @db.Date
   /// 退職日 (22-payroll §12.3): 社会保険の資格喪失日はその翌日。null = 在職
   leftOn            DateTime?         @map("left_on") @db.Date
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  allowances          EmployeeAllowance[]
   yearEndDeclarations PayrollYearEndDeclaration[]
   yearEnds            PayrollYearEnd[]
   user                User?
@@ -1610,6 +1612,57 @@ model PayrollRun {
   yearEnds PayrollYearEnd[]
 
   @@map("payroll_run")
+}
+
+enum AllowanceKind {
+  payment
+  deduction
+
+  @@map("allowance_kind")
+}
+
+enum PayrollProrationMode {
+  calendar
+  workdays
+  none
+
+  @@map("payroll_proration_mode")
+}
+
+model Allowance {
+  id                  String        @id
+  name                String        @unique
+  kind                AllowanceKind
+  fixed               Boolean
+  taxable             Boolean
+  socialInsurance     Boolean       @map("social_insurance")
+  employmentInsurance Boolean       @map("employment_insurance")
+  isActive            Boolean       @default(true) @map("is_active")
+
+  employeeAllowances EmployeeAllowance[]
+
+  @@map("allowance")
+}
+
+model EmployeeAllowance {
+  employeeId  String @map("employee_id")
+  allowanceId String @map("allowance_id")
+  amount      BigInt
+
+  employee  Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  allowance Allowance @relation(fields: [allowanceId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, allowanceId])
+  @@index([allowanceId])
+  @@map("employee_allowance")
+}
+
+model PayrollSettings {
+  id        Int                  @id
+  proration PayrollProrationMode @default(calendar)
+  weekdays  Int[]                @default([1, 2, 3, 4, 5])
+
+  @@map("payroll_settings")
 }
 
 // ---------------------------------------------------------------------------
