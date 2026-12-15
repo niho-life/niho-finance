@@ -558,7 +558,9 @@ export function ActionList({
                           source: row.suggestion?.sources.partner,
                         },
                         {
-                          name: lookups.segments.get(draft.segmentId),
+                          name: options?.showSegments
+                            ? lookups.segments.get(draft.segmentId)
+                            : null,
                           source: row.suggestion?.sources.segment,
                         },
                         {
