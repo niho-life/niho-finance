@@ -2,6 +2,7 @@ import {
   countCheckablePartners,
   listAccountOptions,
   listPartnerRegistrations,
+  listPartnerDuplicates,
   listPartners,
   listSegmentOptions,
   listTaxCategoryOptions,
@@ -16,6 +17,8 @@ import { formatDateTime } from "@/lib/format";
 import { ntaStatus } from "@/lib/reader/config";
 import { PartnersTable, type RegistrationCell } from "./partners-table";
 import { RegistryCheckButton } from "./registry-check-button";
+import { PartnerDirectoryMenu, PartnerDuplicates } from "./directory-list-tools";
+import { authorize } from "@/lib/authz";
 
 export const metadata: Metadata = { title: "取引先" };
 
@@ -26,10 +29,13 @@ function checkedDay(at: Date): string {
 
 /** 設定 › 取引先: search, edit in the list, add at the end (10 §4.6). */
 export default async function PartnersPage({ searchParams }: PageProps<"/settings/partners">) {
-  const { q } = await searchParams;
+  await authorize("accountant", { registerFirstOwner: false });
+  const { q, inactive } = await searchParams;
+  const showInactive = inactive === "1";
   const query = typeof q === "string" ? q.trim() : "";
   const prisma = await db();
   const partners = await listPartners(prisma, { query });
+  const duplicates = await listPartnerDuplicates(prisma);
   const accounts = await listAccountOptions(prisma);
   const segments = await listSegmentOptions(prisma);
   const taxOptions = await listTaxCategoryOptions(prisma);
@@ -50,9 +56,14 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
   const checkable = nta.enabled ? await countCheckablePartners(prisma) : 0;
   return (
     <>
-      <PageHeader title="取引先" back={{ href: "/settings", label: "設定" }} />
+      <PageHeader
+        title="取引先"
+        back={{ href: "/settings", label: "設定" }}
+        actions={<PartnerDirectoryMenu query={query} showInactive={showInactive} />}
+      />
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Form action="/settings/partners" className="flex w-full max-w-md gap-2" role="search">
+          {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
           <label className="min-w-0 flex-1">
             <span className="sr-only">取引先を探す</span>
             <input
@@ -74,9 +85,11 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
       </div>
       {query ? (
         <p className="mb-3 text-[13px] text-muted">
-          「{query}」の結果 {partners.length} 件
+          「{query}」の結果 {partners.filter((partner) => showInactive || partner.isActive).length}{" "}
+          件
         </p>
       ) : null}
+      <PartnerDuplicates pairs={duplicates} />
       <PartnersTable
         key={query}
         partners={partners}
@@ -85,6 +98,7 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
         taxOptions={taxOptions}
         registrations={registrations}
         ntaEnabled={nta.enabled}
+        showInactive={showInactive}
       />
     </>
   );

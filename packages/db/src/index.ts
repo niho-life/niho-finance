@@ -561,6 +561,8 @@ export {
 } from "./payroll-yearend";
 export * from "./schemas";
 export * from "./settings";
+export * from "./partner-directory";
+export * from "./partner-csv";
 export * from "./monthly-review";
 export {
   getSetupProgress,
