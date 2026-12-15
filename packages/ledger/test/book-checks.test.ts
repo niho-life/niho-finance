@@ -111,3 +111,68 @@ it("finds live large supplies at 100,000 yen and ignores corrected or smaller li
   );
   expect(findings).toMatchObject([{ kind: "supplies", entryId: "current" }]);
 });
+
+it("finds an overdue year when the next fiscal year has not been created", () => {
+  const year = { id: "first", no: 1, endDate: "2031-03-31" as const, status: "open" };
+  expect(
+    findBookChecks([], "2031-05-01", "2031-05-31", { year, today: "2031-06-01" }),
+  ).toMatchObject([{ kind: "previousYearOpen", destination: { type: "closing", year: 1 } }]);
+});
+
+it("adds four checks using closing balances, the transaction date and the previous filing deadline", () => {
+  const year = { id: "current", no: 2, endDate: "2031-03-31" as const, status: "open" };
+  const previous = { id: "previous", no: 1, endDate: "2030-03-31" as const, status: "closing" };
+  const deposit = {
+    accountId: "deposit",
+    accountCode: "2300",
+    accountName: "預り金",
+    subAccountId: "tax",
+    subAccountName: "源泉所得税",
+    tax: "na",
+    defaultTax: "na",
+  };
+  const officer = {
+    accountId: "officer",
+    accountCode: "1390",
+    accountName: "役員貸付金",
+    tax: "na",
+    defaultTax: "na",
+  };
+  const inputs = [
+    line("carried", { ...deposit, date: "2031-02-28", side: "credit", amount: 500n }),
+    line("paid", { ...deposit, amount: 600n }),
+    line("other-sub", { ...deposit, subAccountId: "insurance", side: "credit", amount: 200n }),
+    line("loan", { ...officer, amount: 1_000n }),
+    line("unregistered", { registration: "not_registered", amount: 200n }),
+    line("extra-line", { entryId: "unregistered", registration: "not_registered", amount: 100n }),
+    line("unchecked", { registration: "unknown", amount: 100n }),
+    line("no-invoice", { tax: "purchase_10_ni", registration: "not_registered", amount: 100n }),
+  ];
+  const findings = findBookChecks(inputs, from, to, { year, previous, today: to });
+  expect(findings).toHaveLength(4);
+  expect(findings).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        kind: "negativeCustody",
+        amount: -100n,
+        destination: { type: "ledger", accountId: "deposit", subAccountId: "tax" },
+      }),
+      expect.objectContaining({
+        kind: "officerBalance",
+        amount: 1_000n,
+        help: "利息の計上を確かめる",
+      }),
+      expect.objectContaining({ kind: "registrationTax", entryId: "unregistered", amount: 300n }),
+      expect.objectContaining({
+        kind: "previousYearOpen",
+        date: "2030-05-31",
+        destination: { type: "closing", year: 1 },
+      }),
+    ]),
+  );
+  const beforeEnd = findBookChecks(inputs, from, to, { year, previous, today: from });
+  expect(
+    beforeEnd.some((item) => item.kind === "negativeCustody" || item.kind === "officerBalance"),
+  ).toBe(false);
+  expect(findBookChecks([], from, to, { year, previous, today: "2030-05-31" })).toEqual([]);
+});
