@@ -113,6 +113,7 @@ export function InvoiceForm({
   docType,
   options,
   initial,
+  supplierDetails = null,
   sourceNote,
   revisionSource,
   listQuery = "",
@@ -121,6 +122,7 @@ export function InvoiceForm({
   docType: InvoiceDocType;
   options: InvoiceFormOptions;
   initial: InvoiceDraftFormValues;
+  supplierDetails?: DraftDocumentInput["supplierDetails"];
   /** 「見積書 QT-… から作成」 for a conversion. */
   sourceNote?: string | null;
   revisionSource?: InvoiceRef | null;
@@ -302,6 +304,7 @@ export function InvoiceForm({
       ? draftDocument(
           {
             ...values,
+            supplierDetails,
             title: values.title.trim() || null,
             note: values.note.trim() || null,
             issueDate,
@@ -328,7 +331,7 @@ export function InvoiceForm({
   if (!partner?.isActive) reviewErrors.partnerId = "有効な取引先を選んでください";
   if (!issueDate || issueDateHelp)
     reviewErrors.issueDate = issueDateHelp ?? "発行日を入力してください";
-  if (draft.dueDate && issueDate && draft.dueDate < issueDate) {
+  if (docType !== "payment_notice" && draft.dueDate && issueDate && draft.dueDate < issueDate) {
     reviewErrors.dueDate = "期限は発行日以後にしてください";
   }
   draft.lines.forEach((line, index) => {
@@ -746,7 +749,12 @@ export function InvoiceForm({
         </div>
 
         <div className={`min-w-0 ${previewOnly ? "block" : "hidden"}`}>
-          <InvoiceLivePreview document={preview} values={values} pending={pending} />
+          <InvoiceLivePreview
+            document={preview}
+            values={values}
+            pending={pending}
+            previewInvoiceId={mode.kind === "edit" ? mode.id : undefined}
+          />
         </div>
       </div>
 
