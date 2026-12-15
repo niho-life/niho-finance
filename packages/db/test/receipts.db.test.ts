@@ -5,6 +5,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   attachReceiptPdf,
   cancelInvoicePayment,
+  cancelManualTradeSettlement,
+  getSaleReceiptCandidate,
+  getReceiptPdfDataById,
+  issueSaleReceipt,
+  listSaleReceiptCandidates,
+  postManualTradeSettlement,
+  postSimpleEntry,
+  voidJournalEntry,
   createInvoiceDraft,
   describeAuditTargets,
   getDocumentDetail,
@@ -28,7 +36,7 @@ import {
 import { hasTestDatabase } from "./support/database";
 import { rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
-import { createFiscalYear } from "./support/refs";
+import { createFiscalYear, seededRefs } from "./support/refs";
 
 const actor = "receipt-tester@example.com";
 const options = { actor };
@@ -313,7 +321,9 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
       prisma.$executeRaw`DELETE FROM "receipt" WHERE "id" = ${receipt.id}`,
     ).rejects.toThrow(/ledger guard: receipt .* cannot be deleted/);
     await expect(
-      prisma.$executeRawUnsafe(`TRUNCATE "receipt", "receipt_delivery"`),
+      prisma.$executeRawUnsafe(
+        `TRUNCATE "receipt", "receipt_delivery", "document_mail_attachment"`,
+      ),
     ).rejects.toThrow(/ledger guard: TRUNCATE on receipt is not allowed/);
     await expect(
       prisma.$executeRaw`UPDATE "receipt" SET "voided_at" = now() WHERE "id" = ${receipt.id}`,
@@ -545,5 +555,107 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
     expect((await getReceiptPdfData(prisma, invoice.id))?.issuer.sealImage).toBe(
       `data:image/png;base64,${png.toString("base64")}`,
     );
+  });
+  it("issues one receipt from a settled sale without a journal posting", async () => {
+    const refs = await seededRefs(prisma);
+    const entry = await postSimpleEntry(
+      prisma,
+      {
+        type: "income",
+        timing: "settled",
+        counterpart: `wallet:${bankWalletId}`,
+        entryDate: "2067-06-20",
+        description: "架空の現金売上",
+        amount: "55,000",
+        taxCategoryCode: "sales_10",
+        accountId: refs.account("4040"),
+        segmentId: refs.segment("corporate"),
+      },
+      options,
+    );
+    const candidates = await listSaleReceiptCandidates(prisma, TODAY);
+    expect(candidates).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: entry.id, amount: 55_000n })]),
+    );
+    const count = await prisma.journalEntry.count();
+    const issue = () =>
+      issueSaleReceipt(prisma, entry.id, { issueDate: TODAY }, { ...options, today: TODAY });
+    const result = await Promise.allSettled([issue(), issue()]);
+    expect(result.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+    const issued = result.find((item) => item.status === "fulfilled")!.value;
+    const pdf = await getReceiptPdfDataById(prisma, issued.id);
+    expect(pdf).toMatchObject({
+      invoice: null,
+      sale: { id: entry.id },
+      recipient: { name: "上様", honorific: "none" },
+      taxTotal: 5_000n,
+    });
+    expect(issued.number).toMatch(/^RC-2067-\d+$/);
+    expect(await prisma.journalEntry.count()).toBe(count);
+    expect(await listSaleReceiptCandidates(prisma, TODAY)).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: entry.id })]),
+    );
+    await expect(
+      voidJournalEntry(prisma, entry.id, { ...options, reason: "訂正" }),
+    ).rejects.toThrow(issued.number);
+    await voidReceipt(prisma, issued.id, { reason: "訂正" }, options);
+    await expect(
+      issueSaleReceipt(
+        prisma,
+        entry.id,
+        { issueDate: TODAY, recipientName: "架空商店" },
+        { ...options, today: TODAY },
+      ),
+    ).resolves.toMatchObject({ recipientName: "架空商店" });
+  });
+
+  it("only allows fully settled manual receivables and guards their payments", async () => {
+    const refs = await seededRefs(prisma);
+    const entry = await postSimpleEntry(
+      prisma,
+      {
+        type: "income",
+        timing: "later",
+        entryDate: "2067-06-20",
+        dueDate: "2067-06-30",
+        description: "架空の売掛",
+        amount: "1,100",
+        taxCategoryCode: "sales_10",
+        accountId: refs.account("4040"),
+        segmentId: refs.segment("corporate"),
+        partnerId,
+      },
+      options,
+    );
+    const tradeId = entry.openTradeId!;
+    expect(await getSaleReceiptCandidate(prisma, entry.id, TODAY)).toBeNull();
+    await postManualTradeSettlement(
+      prisma,
+      { tradeId, walletId: bankWalletId, paidOn: "2067-06-24", amount: 700n },
+      options,
+    );
+    expect(await getSaleReceiptCandidate(prisma, entry.id, TODAY)).toBeNull();
+    const payment = await postManualTradeSettlement(
+      prisma,
+      { tradeId, walletId: bankWalletId, paidOn: "2067-06-28", amount: 400n },
+      options,
+    );
+    const receipt = await issueSaleReceipt(
+      prisma,
+      entry.id,
+      { issueDate: TODAY, recipientName: "別の宛名" },
+      { ...options, today: TODAY },
+    );
+    expect(receipt).toMatchObject({
+      receivedOn: "2067-06-28",
+      amount: 1100n,
+      recipientName: "架空受領株式会社",
+    });
+    await expect(cancelManualTradeSettlement(prisma, payment.id, "訂正", options)).rejects.toThrow(
+      receipt.number,
+    );
+    await voidReceipt(prisma, receipt.id, { reason: "訂正" }, options);
+    await cancelManualTradeSettlement(prisma, payment.id, "訂正", options);
+    expect(await getSaleReceiptCandidate(prisma, entry.id, TODAY)).toBeNull();
   });
 });

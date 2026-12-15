@@ -9,6 +9,7 @@ const fakes = vi.hoisted(() => ({
   getInvoiceDetail: vi.fn(),
   reserveInvoiceMail: vi.fn(),
   finishInvoiceMail: vi.fn(),
+  matchDocumentMailAttachments: vi.fn(),
   invoicePdfBytes: vi.fn(),
   sendMail: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock("@niho-finance/db", async (load) => ({
   getInvoiceDetail: fakes.getInvoiceDetail,
   reserveInvoiceMail: fakes.reserveInvoiceMail,
   finishInvoiceMail: fakes.finishInvoiceMail,
+  matchDocumentMailAttachments: fakes.matchDocumentMailAttachments,
 }));
 vi.mock("../app/(app)/invoices/_lib/issued-pdf", () => ({
   invoicePdfBytes: fakes.invoicePdfBytes,
@@ -43,6 +45,7 @@ beforeEach(() => {
     pdfDocumentId: "issued-pdf",
   } satisfies Partial<InvoiceDb.InvoiceDetail>);
   fakes.reserveInvoiceMail.mockResolvedValue("reserved");
+  fakes.matchDocumentMailAttachments.mockResolvedValue([]);
   fakes.finishInvoiceMail.mockResolvedValue("recorded");
   fakes.invoicePdfBytes.mockResolvedValue(Uint8Array.of(1, 2, 3));
   fakes.sendMail.mockResolvedValue({ ok: true, transport: "smtp", messageId: "fake" });
@@ -51,7 +54,12 @@ beforeEach(() => {
 describe("売上の書類ごとの送付", () => {
   it("reserves before SMTP and uses the reviewed message and issued PDF", async () => {
     expect(await send()).toEqual({ status: "sent" });
-    expect(fakes.reserveInvoiceMail).toHaveBeenCalledWith(db, "invoice-a", review, actor);
+    expect(fakes.reserveInvoiceMail).toHaveBeenCalledWith(
+      db,
+      "invoice-a",
+      { ...review, attachmentIds: [], scheduleId: undefined },
+      actor,
+    );
     expect(fakes.sendMail).toHaveBeenCalledWith({
       ...mail,
       trackDelivery: true,
@@ -75,6 +83,8 @@ describe("売上の書類ごとの送付", () => {
         status: "succeeded",
         sentTo: mail.to[0],
         subject: mail.subject,
+        cc: undefined,
+        attachments: [],
       },
       actor,
     );
@@ -124,6 +134,8 @@ describe("売上の書類ごとの送付", () => {
         status: "succeeded",
         sentTo: mail.to[0],
         subject: mail.subject,
+        cc: undefined,
+        attachments: [],
       },
       actor,
     );

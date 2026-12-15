@@ -65,6 +65,7 @@ import {
 } from "@niho-finance/ledger";
 import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { listDocumentPresets } from "./document-presets";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { cancelDepositAllocation } from "./statement-deposits";
 import { linkDocument } from "./documents";
@@ -225,6 +226,7 @@ export interface InvoiceIssuerSnapshot {
   buildingName?: string | null;
   /** PNG data URI. Absent on documents issued without a registered seal. */
   sealImage?: string;
+  logoImage?: string;
   representative: string | null;
   contactName?: string | null;
   /** Only on a 適格請求書; `null` on a 区分記載請求書. */
@@ -305,8 +307,12 @@ function sealImageHash(sealImage: string | null): string | null {
   return createHash("sha256").update(base64, "base64").digest("hex");
 }
 
-export function issuerAuditSnapshot({ sealImage, ...issuer }: InvoiceIssuerSnapshot) {
-  return sealImage ? { ...issuer, sealImageSha256: sealImageHash(sealImage) } : issuer;
+export function issuerAuditSnapshot({ sealImage, logoImage, ...issuer }: InvoiceIssuerSnapshot) {
+  return {
+    ...issuer,
+    ...(sealImage ? { sealImageSha256: sealImageHash(sealImage) } : {}),
+    ...(logoImage ? { logoImageSha256: sealImageHash(logoImage) } : {}),
+  };
 }
 
 export function readRecipientSnapshot(
@@ -642,6 +648,7 @@ async function loadIssuer(db: Db): Promise<CompanyIssuer | null> {
     address: company.address,
     buildingName: company.invoiceBuildingName,
     sealImage: company.invoiceSealImage ?? undefined,
+    logoImage: company.invoiceLogoImage ?? undefined,
     representative: company.representative,
     invoiceRegistrationNumber: company.invoiceRegistrationNumber,
     invoiceRegisteredOn: fromDbDateOrNull(company.invoiceRegisteredOn),
@@ -981,6 +988,7 @@ export interface InvoiceRateRow extends InvoiceRateTotal {
 
 /** 発行者: the copy once issued; the current settings for a draft. */
 export interface InvoiceIssuerView {
+  logoImage?: string;
   name: string | null;
   address: string | null;
   buildingName: string | null;
@@ -1004,6 +1012,7 @@ export interface InvoiceRecipientView {
   honorific: "company" | "individual" | "none";
   /** The partner's email: the default destination of 送付済みにする. */
   email: string | null;
+  cc?: string[];
   partnerIsActive: boolean;
 }
 
@@ -1103,6 +1112,9 @@ export interface InvoiceDetail {
   pricesIncludeTax: boolean;
   note: string | null;
   supplierDetails: SupplierDetails | null;
+  deliveryDate: CalendarDate | null;
+  deliveryDeadline: CalendarDate | null;
+  deliveryPlace: string | null;
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | null;
   issuerContactName: string | null;
   /** Internal only; must never be included in InvoicePdfData or mail payloads. */
@@ -1196,6 +1208,7 @@ const detailInclude = {
       legalName: true,
       address: true,
       email: true,
+      invoiceCc: true,
       isActive: true,
       mergedInto: {
         select: {
@@ -1204,6 +1217,7 @@ const detailInclude = {
           legalName: true,
           address: true,
           email: true,
+          invoiceCc: true,
           isActive: true,
         },
       },
@@ -1364,6 +1378,7 @@ export async function getInvoiceDetail(
         address: company?.address ?? null,
         buildingName: company?.buildingName ?? null,
         sealImage: company?.sealImage,
+        logoImage: company?.logoImage,
         representative: company?.representative ?? null,
         contactName: row.issuerContactName,
         invoiceRegistrationNumber: qualified ? (company?.invoiceRegistrationNumber ?? null) : null,
@@ -1387,6 +1402,7 @@ export async function getInvoiceDetail(
         ? row.recipientHonorific
         : "company",
     email: row.partner.mergedInto?.email ?? recipientPartner.email,
+    cc: row.partner.mergedInto?.invoiceCc ?? recipientPartner.invoiceCc,
     partnerIsActive: recipientPartner.isActive,
   };
 
@@ -1514,6 +1530,12 @@ export async function getInvoiceDetail(
     pricesIncludeTax: row.pricesIncludeTax,
     note: row.note,
     supplierDetails: readSupplierDetails(row.supplierDetails),
+    deliveryDate:
+      row.docType === "delivery"
+        ? (fromDbDateOrNull(row.deliveryDate) ?? issueDate)
+        : fromDbDateOrNull(row.deliveryDate),
+    deliveryDeadline: fromDbDateOrNull(row.deliveryDeadline),
+    deliveryPlace: row.deliveryPlace,
     paymentMethod: invoicePaymentMethod(row.paymentMethod),
     issuerContactName: row.issuerContactName,
     internalMemo: row.internalMemo,
@@ -1573,6 +1595,7 @@ export async function getInvoiceDetail(
 // ---------------------------------------------------------------------------
 
 export interface InvoiceIssuerInfo {
+  logoImage?: string;
   name: string;
   address: string | null;
   buildingName: string | null;
@@ -1759,6 +1782,7 @@ export async function loadInvoiceFormOptions(
           address: issuer.address,
           buildingName: issuer.buildingName,
           sealImage: issuer.sealImage,
+          logoImage: issuer.logoImage,
           representative: issuer.representative,
           invoiceRegistrationNumber: issuer.invoiceRegistrationNumber,
           invoiceRegisteredOn: issuer.invoiceRegisteredOn,
@@ -1795,6 +1819,7 @@ export interface InvoiceDraftFormValues {
   dueDate: string;
   pricesIncludeTax: boolean;
   note: string;
+  deliveryDate?: string;
   deliveryDeadline?: string;
   deliveryPlace?: string;
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
@@ -1856,12 +1881,12 @@ export async function loadInvoiceDraftInput(
       dueDate: dueDate ?? "",
       pricesIncludeTax: row.pricesIncludeTax,
       note: row.note ?? "",
-      ...(supplier?.kind === "order"
-        ? {
-            deliveryDeadline: supplier.deliveryDeadline ?? "",
-            deliveryPlace: supplier.deliveryPlace ?? "",
-          }
-        : {}),
+      deliveryDate: fromDbDateOrNull(row.deliveryDate) ?? "",
+      deliveryDeadline:
+        fromDbDateOrNull(row.deliveryDeadline) ??
+        (supplier?.kind === "order" ? (supplier.deliveryDeadline ?? "") : ""),
+      deliveryPlace:
+        row.deliveryPlace ?? (supplier?.kind === "order" ? (supplier.deliveryPlace ?? "") : ""),
       paymentMethod: invoicePaymentMethod(row.paymentMethod) ?? "",
       issuerContactName:
         (row.issuedAt
@@ -2165,6 +2190,7 @@ export async function getInvoiceSettings(db: Db): Promise<InvoiceSettings> {
 // ---------------------------------------------------------------------------
 
 interface DraftFields {
+  deliveryDate?: CalendarDate | null;
   deliveryDeadline?: CalendarDate | null;
   deliveryPlace?: string | null;
   partnerId: string;
@@ -2378,7 +2404,7 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
     throw new SettingsError("期限は発行日以後にしてください", { field: "dueDate" });
   }
   if (
-    docType === "purchase_order" &&
+    (docType === "purchase_order" || docType === "quote") &&
     data.deliveryDeadline &&
     data.deliveryDeadline < data.issueDate
   ) {
@@ -2435,6 +2461,9 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
     dueDate: docType === "delivery" || data.dueDate === null ? null : toDbDate(data.dueDate),
     pricesIncludeTax: data.pricesIncludeTax,
     note: data.note,
+    deliveryDate: data.deliveryDate ? toDbDate(data.deliveryDate) : null,
+    deliveryDeadline: data.deliveryDeadline ? toDbDate(data.deliveryDeadline) : null,
+    deliveryPlace: data.deliveryPlace ?? null,
     paymentMethod: data.paymentMethod ?? null,
     issuerContactName: data.issuerContactName ?? null,
     internalMemo: data.internalMemo ?? null,
@@ -2459,7 +2488,11 @@ export async function createInvoiceDraft(
 
   return runInTransaction(db, async (tx) => {
     if (data.sourceInvoiceId) await assertConvertible(tx, data.sourceInvoiceId, data.docType);
-    return insertInvoiceDraft(tx, data, options);
+    const note =
+      input.note === undefined && !data.sourceInvoiceId
+        ? ((await listDocumentPresets(tx))[data.docType]?.note ?? null)
+        : data.note;
+    return insertInvoiceDraft(tx, { ...data, note }, options);
   });
 }
 
@@ -2538,6 +2571,9 @@ const BODY_KEYS = [
   "title",
   "issueDate",
   "dueDate",
+  "deliveryDate",
+  "deliveryDeadline",
+  "deliveryPlace",
   "pricesIncludeTax",
   "note",
   "paymentMethod",
@@ -2582,6 +2618,15 @@ export async function updateInvoiceDraft(
     }
     const body = await draftBody(tx, current.docType, {
       ...data,
+      deliveryDate:
+        data.deliveryDate === undefined
+          ? fromDbDateOrNull(current.deliveryDate)
+          : data.deliveryDate,
+      deliveryDeadline:
+        data.deliveryDeadline === undefined
+          ? fromDbDateOrNull(current.deliveryDeadline)
+          : data.deliveryDeadline,
+      deliveryPlace: data.deliveryPlace === undefined ? current.deliveryPlace : data.deliveryPlace,
       recipientContactName:
         data.recipientContactName === undefined && data.partnerId === current.partnerId
           ? current.recipientContactName
@@ -2751,6 +2796,7 @@ export async function issueInvoice(
       address: company.address,
       buildingName: company.buildingName,
       sealImage: company.sealImage,
+      logoImage: company.logoImage,
       representative: company.representative,
       contactName: current.issuerContactName,
       invoiceRegistrationNumber: qualified ? company.invoiceRegistrationNumber : null,
@@ -2825,6 +2871,9 @@ export async function issueInvoice(
           partnerId: partner.id,
           number,
           issuedAt: new Date(),
+          ...(docType === "delivery"
+            ? { deliveryDate: current.deliveryDate ?? current.issueDate }
+            : {}),
           issuerSnapshot: json(issuerSnapshot),
           recipientSnapshot: json(recipientSnapshot),
           journalEntryId,
@@ -2902,7 +2951,12 @@ export async function markInvoiceSent(
 export async function recordInvoiceSending(
   tx: Tx,
   current: Invoice,
-  data: { sentTo: string | null; mailSubject: string | null },
+  data: {
+    sentTo: string | null;
+    mailSubject: string | null;
+    cc?: string[];
+    attachments?: string[];
+  },
   options: ActorOptions & { completeMailAttempt?: true },
 ) {
   if (current.status === "draft") {
@@ -2939,6 +2993,8 @@ export async function recordInvoiceSending(
       sentAt: row.sentAt,
       sentTo: row.sentTo,
       ...(data.mailSubject === null ? {} : { mailSubject: data.mailSubject }),
+      ...(data.attachments?.length ? { attachments: data.attachments } : {}),
+      ...(data.cc?.length ? { cc: data.cc } : {}),
       ...(options.completeMailAttempt
         ? { attemptKey: current.mailAttemptKey, attemptStatus: "succeeded" }
         : {}),
@@ -3411,6 +3467,24 @@ export async function updateInvoiceBuildingName(
       entityId: company.id,
       before: { invoiceBuildingName: company.invoiceBuildingName },
       after: { invoiceBuildingName: buildingName },
+    });
+  });
+}
+
+export async function updateInvoiceLogo(db: Db, png: Uint8Array | null, options: ActorOptions) {
+  const logo = png ? `data:image/png;base64,${Buffer.from(png).toString("base64")}` : null;
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    const company = await requireCompanyRow(tx);
+    if (company.invoiceLogoImage === logo) return;
+    await tx.company.update({ where: { id: company.id }, data: { invoiceLogoImage: logo } });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "company.update",
+      entity: "company",
+      entityId: company.id,
+      before: { logoImageSha256: sealImageHash(company.invoiceLogoImage) },
+      after: { logoImageSha256: sealImageHash(logo) },
     });
   });
 }

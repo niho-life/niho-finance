@@ -954,6 +954,7 @@ const invoiceDraftFields = {
   /** 支払期限 (請求書) / 有効期限 (見積書); a delivery note has none. */
   dueDate: optionalDate("期限"),
   /** Unit prices include the tax (税込) instead of excluding it (税抜). */
+  deliveryDate: optionalDate("納品日").optional(),
   deliveryDeadline: optionalDate("納品期限").optional(),
   deliveryPlace: optionalText("納品場所", 200).optional(),
   pricesIncludeTax: booleanField("単価の税"),
@@ -1019,9 +1020,21 @@ const mailRecipientsField = fromText("宛先", (text): Conversion<string[]> => {
   return ok(list);
 });
 
+export const mailCcField = fromText("CC", (text): Conversion<string[]> =>
+  text === ""
+    ? ok([])
+    : (() => {
+        const result = mailRecipientsField.safeParse(text);
+        return result.success
+          ? ok(result.data)
+          : problem("CC のメールアドレスを 5 件以内で入力してください");
+      })(),
+).optional();
+
 /** メールで送付 (18 §11): the recipients, the subject and the plain-text body; the PDF is attached. */
 export const invoiceMailSchema = z.object({
   to: mailRecipientsField,
+  cc: mailCcField,
   subject: requiredText("件名", 200),
   text: requiredText("本文", 5000),
 });
@@ -1223,6 +1236,8 @@ export type RecurringInvoiceDraftsInput = z.input<typeof recurringInvoiceDraftsS
 export const receiptIssueSchema = z.object({
   issueDate: requiredDate("発行日"),
   proviso: optionalText("但し書き", RECEIPT_PROVISO_MAX),
+  recipientName: optionalText("宛名", 160),
+  note: optionalText("備考", INVOICE_TEXT_MAX.note).optional(),
   recipientContactName: recipientContactNameField,
 });
 export type ReceiptIssueInput = z.input<typeof receiptIssueSchema>;

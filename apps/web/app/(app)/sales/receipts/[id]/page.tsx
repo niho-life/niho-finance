@@ -1,4 +1,8 @@
-import { canResolveReceiptMail, getReceiptPdfData } from "@niho-finance/db";
+import {
+  canResolveReceiptMail,
+  getReceiptPdfDataById,
+  listDocumentMailAttachments,
+} from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
@@ -8,8 +12,12 @@ import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { salesHref, salesListHref } from "@/lib/sales-query";
 import { detailHref, listContext } from "../../../invoices/_components/list-query";
-import { VoidReceiptButton } from "../../../invoices/_components/receipt-section";
-import { receiptSourcePdfHref } from "../../receipt-links";
+import { MailAttachments } from "../../../invoices/_components/mail-attachments";
+import {
+  SaveReceiptPdfButton,
+  VoidReceiptButton,
+} from "../../../invoices/_components/receipt-section";
+import { receiptPdfHref } from "../../receipt-links";
 import { ReceiptDeliveryAction } from "./delivery-actions";
 
 export default async function SalesReceiptPage({
@@ -22,12 +30,28 @@ export default async function SalesReceiptPage({
   const prisma = await db();
   const row = await prisma.receipt.findUnique({
     where: { id },
-    select: { invoiceId: true, delivery: true },
+    select: { delivery: true },
   });
   if (!row) notFound();
-  const detail = await getReceiptPdfData(prisma, row.invoiceId, { receiptId: id });
+  const detail = await getReceiptPdfDataById(prisma, id);
   if (!detail) notFound();
   const { receipt } = detail;
+  const [files, sendLog] = await Promise.all([
+    listDocumentMailAttachments(prisma, { receiptId: id }),
+    prisma.auditLog.findFirst({
+      where: { entity: "receipt", entityId: id, action: "receipt.mail.finish" },
+      orderBy: { at: "desc" },
+      select: { after: true },
+    }),
+  ]);
+  const sentDetails = sendLog?.after;
+  const sentFiles =
+    sentDetails &&
+    typeof sentDetails === "object" &&
+    !Array.isArray(sentDetails) &&
+    Array.isArray(sentDetails.attachments)
+      ? sentDetails.attachments.filter((file) => typeof file === "string")
+      : [];
   const delivery = row.delivery;
   const blocked = delivery?.status === "processing" || delivery?.status === "uncertain";
   const resolvable = canResolveReceiptMail(delivery);
@@ -41,7 +65,7 @@ export default async function SalesReceiptPage({
         : blocked
           ? "送付処理中"
           : "送付待ち";
-  const pdf = receiptSourcePdfHref(receipt.invoiceId, id);
+  const pdf = receiptPdfHref(id);
   const send = new URLSearchParams({ type: "receipt", id, list });
   return (
     <>
@@ -64,7 +88,7 @@ export default async function SalesReceiptPage({
                 その他
               </summary>
               <div className="absolute right-0 z-10 grid w-48 gap-2 rounded-card border border-border bg-surface p-2 shadow-sm">
-                <a className={buttonClass({ size: "sm" })} href={`${pdf}&download=1`}>
+                <a className={buttonClass({ size: "sm" })} href={receiptPdfHref(id, true)}>
                   PDF を保存
                 </a>
                 {canSend ? <ReceiptDeliveryAction id={id} /> : null}
@@ -91,19 +115,38 @@ export default async function SalesReceiptPage({
           <ReceiptDeliveryAction id={id} attemptKey={delivery.attemptKey} />
         </div>
       ) : null}
+      {!receipt.voided && !receipt.pdfDocumentId && !blocked ? (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-warn-soft p-3 text-sm text-warn">
+          <span>領収書の PDF がまだ証憑に保存されていません</span>
+          <SaveReceiptPdfButton invoiceId={receipt.invoiceId} receiptId={id} />
+        </div>
+      ) : null}
       <iframe
         title={`領収書 ${receipt.number} の PDF`}
         key={receipt.voided ? "void" : "active"}
         src={pdf}
         className="h-[32rem] w-full rounded-card border border-border"
       />
+      <MailAttachments
+        target={{ receiptId: id }}
+        files={files.map(({ id, filename, document }) => ({
+          id,
+          filename,
+          byteSize: document.byteSize,
+        }))}
+        editable={!receipt.voided && !blocked}
+      />
       <section className="mt-6 space-y-3">
         <h2 className="font-bold">関連する書類</h2>
         <Link
           className="text-sm font-bold underline underline-offset-4"
-          href={detailHref(receipt.invoiceId, list)}
+          href={
+            detail.invoice ? detailHref(detail.invoice.id, list) : `/entries/${detail.sale?.id}`
+          }
         >
-          請求書 {detail.invoice.number}
+          {detail.invoice
+            ? `請求書 ${detail.invoice.number}`
+            : `取引 · ${detail.sale?.description}`}
         </Link>
       </section>
       {delivery?.sentAt ? (
@@ -112,6 +155,9 @@ export default async function SalesReceiptPage({
           <p className="text-sm">
             {formatDateTime(delivery.sentAt)} · {delivery.sentTo ?? "郵送・手渡し"}
           </p>
+          {sentFiles.length ? (
+            <p className="text-sm break-words">添付 {sentFiles.join("、")}</p>
+          ) : null}
         </section>
       ) : null}
     </>

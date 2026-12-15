@@ -189,7 +189,7 @@ export async function saveEmployeeAbsence(
     if (kind !== "caregiving" && employee.socialInsured) {
       slots.push({ key: prefix + "start", title: `${label}取得者申出書`, date: startsOn });
       const changed = endedOn && endedOn < plannedThrough;
-      const birthChanged = kind === "maternity" && birthOn && birthDueOn && birthOn > birthDueOn;
+      const birthChanged = kind === "maternity" && birthOn && birthDueOn && birthOn !== birthDueOn;
       if (changed || birthChanged)
         slots.push({
           key: prefix + "end",

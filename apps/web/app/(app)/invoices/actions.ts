@@ -9,6 +9,7 @@ import {
   getPrismaClient,
   issueInvoice,
   issueReceipt,
+  issueSaleReceipt,
   markInvoiceSent,
   resolveInvoiceMailAttempt,
   invoiceMailSchema,
@@ -17,6 +18,11 @@ import {
   SettingsError,
   updateInvoiceDraft,
   updateInvoiceSeal,
+  updateInvoiceLogo,
+  saveDocumentPreset,
+  addDocumentMailAttachment,
+  removeDocumentMailAttachment,
+  documentPresetTypes,
   updateInvoiceSettings,
   voidInvoice,
   voidReceipt,
@@ -203,12 +209,16 @@ export async function updateInvoiceDraftAction(
   );
 }
 
+const attachmentIdSchema = z.array(z.string().transform(parseId)).max(5).optional();
+
 const issueReviewSchema = z.object({
   token: z.string().regex(/^[a-f0-9]{64}$/),
   mail: z
     .object({
       key: z.uuid(),
+      attachmentIds: attachmentIdSchema,
       to: z.string().max(1280),
+      cc: z.string().max(1280).optional(),
       subject: z.string().max(200),
       text: z.string().max(5000),
     })
@@ -240,8 +250,17 @@ export async function issueInvoiceAction(
           mailOutcome = await deliverReviewedInvoiceMail(
             db,
             record.id,
-            { key: review.mail.key, pdfDocumentId, review: { mode: "unsent" } },
-            mail,
+            {
+              key: review.mail.key,
+              pdfDocumentId,
+              attachmentIds: review.mail.attachmentIds,
+              review: { mode: "unsent" },
+            },
+            {
+              ...mail,
+              subject: mail.subject.replaceAll("{{書類番号}}", record.number),
+              text: mail.text.replaceAll("{{書類番号}}", record.number),
+            },
             options,
           );
         } catch {
@@ -252,6 +271,34 @@ export async function issueInvoiceAction(
       return { ...saved(record), pdfDocumentId, mailOutcome };
     },
     (result) => result,
+  );
+}
+
+export async function issueSaleReceiptAction(
+  entryId: string,
+  values: unknown,
+): Promise<ActionResult<SavedReceipt>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const id = parseId(entryId);
+      const byActor = await by();
+      const receipt = await issueSaleReceipt(
+        prisma(),
+        id,
+        valuesSchema.parse(values) as ReceiptIssueInput,
+        byActor,
+      );
+      const pdfDocumentId = await keepReceiptPdfAsDocument(
+        prisma(),
+        { receiptId: receipt.id },
+        byActor,
+      );
+      revalidatePath(`/entries/${id}`);
+      return { receipt, pdfDocumentId };
+    },
+    ({ receipt, pdfDocumentId }) => savedReceipt(receipt, pdfDocumentId),
   );
 }
 
@@ -310,8 +357,10 @@ export async function sendInvoiceMailAction(
       .object({
         key: z.uuid(),
         pdfDocumentId: z.string().max(64).nullable(),
+        attachmentIds: attachmentIdSchema,
         sentAt: z.iso.datetime().nullable(),
         to: z.string().max(1280),
+        cc: z.string().max(1280).optional(),
         subject: z.string().max(200),
         text: z.string().max(5000),
       })
@@ -324,6 +373,7 @@ export async function sendInvoiceMailAction(
         {
           key: input.key,
           pdfDocumentId: input.pdfDocumentId,
+          attachmentIds: input.attachmentIds,
           review: { mode: "detail", sentAt: input.sentAt },
         },
         await by(),
@@ -450,6 +500,36 @@ export async function saveInvoiceSealAction(formData: FormData): Promise<ActionR
   );
 }
 
+export async function saveInvoiceLogoAction(form: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const image =
+        form.get("intent") === "remove"
+          ? null
+          : await normalizeInvoiceSeal(form.get("sealImage"), "ロゴ");
+      await updateInvoiceLogo(prisma(), image, await by());
+    },
+    () => null,
+  );
+}
+
+export async function saveDocumentPresetAction(form: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      saveDocumentPreset(
+        prisma(),
+        z.enum(documentPresetTypes).parse(form.get("type")),
+        formInput(form),
+        await by(),
+      ),
+    () => null,
+  );
+}
+
 /** 請求の設定: the 振込先 printed on invoices. */
 export async function saveInvoiceSettingsAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
@@ -480,7 +560,7 @@ export async function issueReceiptAction(
       );
       const pdfDocumentId = await keepReceiptPdfAsDocument(
         prisma(),
-        { invoiceId: receipt.invoiceId, receiptId: receipt.id },
+        { invoiceId, receiptId: receipt.id },
         await by(),
       );
       return { receipt, pdfDocumentId };
@@ -491,7 +571,7 @@ export async function issueReceiptAction(
 
 /** PDF を証憑に保存: for a receipt whose PDF was not saved on issue (18 §15.3). */
 export async function saveReceiptPdfAction(
-  invoiceId: string,
+  invoiceId: string | null,
   receiptId: string,
 ): Promise<ActionResult<string>> {
   const denied = await authorizeAction("accountant");
@@ -500,7 +580,7 @@ export async function saveReceiptPdfAction(
     async () => {
       const documentId = await keepReceiptPdfAsDocument(
         prisma(),
-        { invoiceId: parseId(invoiceId), receiptId: parseId(receiptId) },
+        { ...(invoiceId ? { invoiceId: parseId(invoiceId) } : {}), receiptId: parseId(receiptId) },
         await by(),
       );
       if (!documentId) throw new SettingsError(PDF_NOT_SAVED);
@@ -526,5 +606,44 @@ export async function voidReceiptAction(
         await by(),
       ),
     (receipt) => savedReceipt(receipt),
+  );
+}
+
+export async function saveMailAttachmentAction(
+  target: unknown,
+  value: unknown,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const ref = z
+        .union([
+          z.object({ invoiceId: z.string().transform(parseId) }).strict(),
+          z.object({ receiptId: z.string().transform(parseId) }).strict(),
+        ])
+        .parse(target);
+      const file = z
+        .object({
+          id: z.string().transform(parseId),
+          filename: z
+            .string()
+            .trim()
+            .min(1)
+            .max(200)
+            .refine(
+              (name) =>
+                !name.includes("/") &&
+                !name.includes("\\") &&
+                [...name].every((char) => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127),
+              "ファイル名を確認してください",
+            ),
+          remove: z.boolean().optional(),
+        })
+        .parse(value);
+      if (file.remove) await removeDocumentMailAttachment(prisma(), ref, file.id, await by());
+      else await addDocumentMailAttachment(prisma(), ref, file.id, file.filename, await by());
+    },
+    () => null,
   );
 }
