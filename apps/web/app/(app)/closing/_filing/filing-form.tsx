@@ -1,13 +1,27 @@
 "use client";
 
-import type { CorporateFilingInputs, FilingShareholder } from "@niho-finance/reports";
-import { FILING_ADJUSTMENTS, FILING_TAXES, TAX_PAYMENT_ROWS } from "@niho-finance/reports";
+import type {
+  ConsumptionFilingInputs,
+  CorporateFilingInputs,
+  FilingShareholder,
+} from "@niho-finance/reports";
+import {
+  FILING_ADJUSTMENTS,
+  FILING_TAXES,
+  TAX_PAYMENT_ROWS,
+  SIMPLIFIED_TAX_CLASSES,
+  SIMPLIFIED_TAX_CLASS_LABELS,
+} from "@niho-finance/reports";
 import { useId } from "react";
 import { useFormSubmit } from "@/components/settings/inline";
 import { Button } from "@/components/ui/button";
-import { Checkbox, FormField, Input, Textarea } from "@/components/ui/form";
+import { Checkbox, FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
-import { saveCorporateFilingAction, saveFilingShareholdersAction } from "./actions";
+import {
+  saveConsumptionFilingAction,
+  saveCorporateFilingAction,
+  saveFilingShareholdersAction,
+} from "./actions";
 
 function MoneyField({ name, label, value }: { name: string; label: string; value?: string }) {
   const id = useId();
@@ -217,5 +231,105 @@ export function FilingShareholdersForm({
         </Button>
       </form>
     </section>
+  );
+}
+
+export function ConsumptionFilingForm({
+  fiscalYearId,
+  inputs,
+  simple,
+}: {
+  fiscalYearId: string;
+  inputs: ConsumptionFilingInputs;
+  simple: boolean;
+}) {
+  const id = useId();
+  const toast = useToast();
+  const { onSubmit, pending, error } = useFormSubmit(
+    saveConsumptionFilingAction.bind(null, fiscalYearId),
+    {
+      reset: false,
+      onSuccess: () => toast("消費税の入力を保存しました"),
+    },
+  );
+  return (
+    <details className="rounded-card border border-border bg-surface p-4" id="consumption-inputs">
+      <summary className="cursor-pointer text-sm font-bold">消費税の入力</summary>
+      <form onSubmit={onSubmit} className="mt-3 grid gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <MoneyField
+            name="interimNational"
+            label="中間納付税額（国税・円）"
+            value={inputs.interimNational}
+          />
+          <MoneyField
+            name="interimLocal"
+            label="中間納付譲渡割額（地方・円）"
+            value={inputs.interimLocal}
+          />
+          <MoneyField
+            name="finalNational"
+            label="確定消費税額（国税の年税額・円）"
+            value={inputs.finalNational}
+          />
+        </div>
+        <Known name="voluntaryInterim" checked={inputs.voluntaryInterim === true}>
+          任意の中間申告を届け出た
+        </Known>
+        <Known name="ordinaryTransactions" checked={inputs.ordinaryTransactions === true}>
+          棚卸資産・固定資産の調整、特定課税仕入れ、貸倒れの該当なしを確認した
+        </Known>
+        {simple ? (
+          <>
+            <FormField label="事業区分の既定" htmlFor={id}>
+              <Select id={id} name="classDefault" defaultValue={inputs.classDefault ?? ""}>
+                <option value="">決算書の設定を使う</option>
+                {SIMPLIFIED_TAX_CLASSES.map((value) => (
+                  <option key={value} value={value}>
+                    {SIMPLIFIED_TAX_CLASS_LABELS[value]}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <TableInput
+              name="byPartner"
+              label="取引先の事業区分"
+              help="1行に、取引先名 | 事業区分（1〜6）"
+              rows={(inputs.byPartner ?? []).map((item) => [item.match, item.taxClass])}
+            />
+            <TableInput
+              name="byItem"
+              label="品目の事業区分"
+              help="1行に、摘要と同じ品目名 | 事業区分（1〜6）"
+              rows={(inputs.byItem ?? []).map((item) => [item.match, item.taxClass])}
+            />
+            <TableInput
+              name="overrides"
+              label="仕訳行の事業区分"
+              help="1行に、仕訳番号 | 行番号 | 事業区分（1〜6）"
+              rows={(inputs.overrides ?? []).map((item) => [
+                item.entryNo,
+                item.lineNo,
+                item.taxClass,
+              ])}
+            />
+          </>
+        ) : (
+          <Known name="proportional" checked={inputs.proportional === true}>
+            全額控除の対象外の場合は一括比例配分方式を使う
+          </Known>
+        )}
+        {error ? (
+          <p role="alert" className="text-sm text-danger">
+            {error.error}
+          </p>
+        ) : null}
+        <div>
+          <Button type="submit" disabled={pending}>
+            {pending ? "保存中…" : "消費税の入力を保存"}
+          </Button>
+        </div>
+      </form>
+    </details>
   );
 }

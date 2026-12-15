@@ -194,7 +194,9 @@ export function allocateByWeights(total: Money, weights: readonly bigint[]): Mon
   return result;
 }
 
-interface CountedLine {
+export interface CountedLine {
+  entry: ReportEntry;
+  line: ReportLine;
   code: string;
   direction: ConsumptionTaxDirection;
   /** Signed: sales credit-positive, purchases debit-positive. */
@@ -280,6 +282,8 @@ function collectInclusive(
         tax = contained < 0n ? -magnitude : magnitude;
       }
       collected.lines.push({
+        entry,
+        line,
         code: line.taxCategoryCode,
         direction,
         inclusive: amount,
@@ -363,6 +367,8 @@ function collectExclusive(
         const amount = signed(line, direction);
         const tax = shares[i] ?? 0n;
         collected.lines.push({
+          entry,
+          line,
           code: line.taxCategoryCode,
           direction,
           exclusive: amount,
@@ -374,6 +380,8 @@ function collectExclusive(
     for (const { line, direction } of others) {
       const amount = signed(line, direction);
       collected.lines.push({
+        entry,
+        line,
         code: line.taxCategoryCode,
         direction,
         exclusive: amount,
@@ -479,10 +487,7 @@ function estimates(
   };
 }
 
-export function buildConsumptionTaxSummary(
-  source: FinancialStatementsSource,
-  fiscalYearId: string,
-): ConsumptionTaxSummary {
+export function collectTaxYear(source: FinancialStatementsSource, fiscalYearId: string) {
   const fiscalYear = requireFiscalYear(source, fiscalYearId);
   const { year } = yearEntries(source, fiscalYear);
   const registeredOn = source.company.invoiceRegisteredOn;
@@ -500,6 +505,15 @@ export function buildConsumptionTaxSummary(
       ? collectExclusive(year, accountCodes, source.taxRules, from)
       : collectInclusive(year, source.taxRules, from);
 
+  return { fiscalYear, excludedBefore, collected };
+}
+
+export function buildConsumptionTaxSummary(
+  source: FinancialStatementsSource,
+  fiscalYearId: string,
+  data = collectTaxYear(source, fiscalYearId),
+): ConsumptionTaxSummary {
+  const { fiscalYear, excludedBefore, collected } = data;
   const byCode = new Map<string, ConsumptionTaxCategoryRow>();
   for (const line of collected.lines) {
     let row = byCode.get(line.code);
