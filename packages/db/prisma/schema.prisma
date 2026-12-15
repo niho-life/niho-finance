@@ -951,24 +951,26 @@ model JournalEntry {
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   postedAt     DateTime    @default(now()) @map("posted_at") @db.Timestamptz(6)
 
-  fiscalYear              FiscalYear          @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fiscalYear              FiscalYear             @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines                   JournalLine[]
-  reversalOf              JournalEntry?       @relation("Reversal", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  reversal                JournalEntry?       @relation("Reversal")
-  replacedBy              JournalEntry?       @relation("Replacement", fields: [replacedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  replaces                JournalEntry[]      @relation("Replacement")
+  reversalOf              JournalEntry?          @relation("Reversal", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversal                JournalEntry?          @relation("Reversal")
+  replacedBy              JournalEntry?          @relation("Replacement", fields: [replacedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replaces                JournalEntry[]         @relation("Replacement")
   walletTransactions      WalletTransaction[]
   documentLinks           DocumentLink[]
   invoices                Invoice[]
-  disposedAssets          FixedAsset[]        @relation("FixedAssetDisposal")
-  acquiredAssets          FixedAsset[]        @relation("FixedAssetAcquisition")
-  expenseClaims           ExpenseClaim[]      @relation("ExpenseClaimEntry")
-  expenseClaimReversals   ExpenseClaim[]      @relation("ExpenseClaimReversal")
-  expensePayments         ExpensePayment[]    @relation("ExpensePaymentEntry")
+  disposedAssets          FixedAsset[]           @relation("FixedAssetDisposal")
+  acquiredAssets          FixedAsset[]           @relation("FixedAssetAcquisition")
+  expenseClaims           ExpenseClaim[]         @relation("ExpenseClaimEntry")
+  expenseClaimReversals   ExpenseClaim[]         @relation("ExpenseClaimReversal")
+  expensePayments         ExpensePayment[]       @relation("ExpensePaymentEntry")
   expenseWait             ExpenseWait?
-  expensePaymentReversals ExpensePayment[]    @relation("ExpensePaymentReversal")
-  payables                Document[]          @relation("PayableEntry")
-  payrollYearEnds         PayrollYearEnd[]    @relation("PayrollYearEndSettlement")
+  expensePaymentReversals ExpensePayment[]       @relation("ExpensePaymentReversal")
+  payables                Document[]             @relation("PayableEntry")
+  payableWithholding      PayableWithholding?    @relation("PayableWithholdingRegistration")
+  feeWithholdingPayment   FeeWithholdingPayment?
+  payrollYearEnds         PayrollYearEnd[]       @relation("PayrollYearEndSettlement")
 
   manualOpenTrade       ManualOpenTrade?           @relation("ManualOpenTradeEntry")
   manualOpenTradeCancel ManualOpenTrade?           @relation("ManualOpenTradeCancel")
@@ -1552,11 +1554,40 @@ model CalendarItem {
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  fiscalYear FiscalYear? @relation(fields: [fiscalYearId], references: [id])
+  fiscalYear             FiscalYear?             @relation(fields: [fiscalYearId], references: [id])
+  feeWithholdingPayments FeeWithholdingPayment[]
 
   @@unique([fiscalYearId, ruleKey])
   @@index([dueDate])
   @@map("calendar_item")
+}
+
+model PayableWithholding {
+  registrationEntryId String  @id @map("registration_entry_id")
+  kind                String
+  baseAmount          BigInt  @map("base_amount")
+  overrideTax         BigInt? @map("override_tax")
+  specialDue          Boolean @default(false) @map("special_due")
+
+  registration JournalEntry            @relation("PayableWithholdingRegistration", fields: [registrationEntryId], references: [id])
+  payments     FeeWithholdingPayment[]
+
+  @@map("payable_withholding")
+}
+
+model FeeWithholdingPayment {
+  entryId             String @id @map("entry_id")
+  registrationEntryId String @map("registration_entry_id")
+  calendarItemId      String @map("calendar_item_id")
+  amount              BigInt
+
+  entry        JournalEntry       @relation(fields: [entryId], references: [id])
+  withholding  PayableWithholding @relation(fields: [registrationEntryId], references: [registrationEntryId])
+  calendarItem CalendarItem       @relation(fields: [calendarItemId], references: [id])
+
+  @@index([registrationEntryId])
+  @@index([calendarItemId])
+  @@map("fee_withholding_payment")
 }
 
 // ---------------------------------------------------------------------------
