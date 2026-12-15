@@ -13,6 +13,8 @@ import { bonusTableTitles, storedBonusNotes, toBonusItemView } from "../../_lib/
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
 import { scheduleTarget } from "../../_lib/views";
 
+import { DeliverySection } from "../../_components/delivery-section";
+
 export const metadata: Metadata = { title: "確定した賞与" };
 
 const COLUMNS = {
@@ -82,6 +84,7 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
         meta={`確定済み · ${run.confirmedBy} が ${formatDateTime(run.confirmedAt)} に確定`}
         back={{ href: "/payroll/bonus", label: "賞与" }}
       />
+      <DeliverySection kind="bonus" sourceId={id} />
       <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
         確定した賞与は変えられません。直すときは取引で仕訳を訂正してください。
       </p>

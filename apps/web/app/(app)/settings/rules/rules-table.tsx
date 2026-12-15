@@ -1,13 +1,20 @@
 "use client";
 
+import type { StatementRuleSuggestion } from "@niho-finance/db";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { InactiveToggle } from "@/components/settings/inline";
 import { OpenButton } from "@/components/settings/row-parts";
 import { Button } from "@/components/ui/button";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { RuleSheet } from "./rule-sheet";
-import { emptyRuleValues, type ClientRule, type RuleSheetOptions } from "./rule-values";
+import {
+  emptyRuleValues,
+  suggestedRuleValues,
+  type ClientRule,
+  type RuleSheetOptions,
+} from "./rule-values";
 
 const COLUMNS = {
   columns: "minmax(0,1.1fr) minmax(0,0.8fr) minmax(0,1.6fr) minmax(0,1.5fr) 44px 56px 96px 64px",
@@ -25,13 +32,23 @@ function applied(rule: ClientRule): string {
  * 設定 › ルール (15 §10): 名前 · 口座 · 条件 · 動作 · 自動 · 優先度 · 適用, the highest priority first.
  * Inactive rules are folded; rules are never deleted. 「ルールを追加」 and 編集 open the Sheet.
  */
-export function RulesTable({ rules, options }: { rules: ClientRule[]; options: RuleSheetOptions }) {
+export function RulesTable({
+  rules,
+  options,
+  suggestion,
+}: {
+  rules: ClientRule[];
+  options: RuleSheetOptions;
+  suggestion: StatementRuleSuggestion | null;
+}) {
+  const router = useRouter();
   const [showInactive, setShowInactive] = useState(false);
   /** `"new"`, a rule id, or `null` when the Sheet is closed. */
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(suggestion ? "suggestion" : null);
   const shown = rules.filter((rule) => rule.isActive || showInactive);
   const inactiveCount = rules.filter((rule) => !rule.isActive).length;
   const edited = rules.find((rule) => rule.id === editing) ?? null;
+  const proposed = editing === "suggestion" ? suggestion : null;
 
   return (
     <>
@@ -121,9 +138,13 @@ export function RulesTable({ rules, options }: { rules: ClientRule[]; options: R
         <RuleSheet
           key={editing}
           rule={edited}
-          initial={emptyRuleValues()}
+          initial={proposed ? suggestedRuleValues(proposed) : emptyRuleValues()}
+          suggestionDates={proposed?.dates.map(formatDate).join("、") ?? null}
           options={options}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            if (proposed) router.replace("/settings/rules", { scroll: false });
+          }}
         />
       ) : null}
     </>

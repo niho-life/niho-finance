@@ -591,6 +591,24 @@ describe.skipIf(!hasTestDatabase)("法定調書・退職 (§12)", () => {
       // The confirmed snapshot keeps the calculation only (the names stay in the declaration).
       const snapshot = await tx.payrollYearEnd.findUniqueOrThrow({ where: { id: record.id } });
       expect(JSON.stringify(snapshot.snapshot)).not.toContain("recipient");
+
+      // A voided source makes the published slip unavailable even if its snapshot remains.
+      expect(record.settlementEntry).not.toBeNull();
+      await voidJournalEntryInTransaction(tx, record.settlementEntry!.id, {
+        actor,
+        reason: "精算の訂正",
+      });
+      expect(await loadWithholdingSlip(tx, 2026, officer.id)).toBeNull();
+
+      const bonusRun = await tx.payrollBonusRun.findUniqueOrThrow({
+        where: { payMonth: "2026-10" },
+      });
+      await voidJournalEntryInTransaction(tx, bonusRun.payEntryId, { actor, reason: "賞与の訂正" });
+      expect(await loadWithholdingSlip(tx, 2026, smallLeaver.id)).toBeNull();
+
+      const payRun = await tx.payrollRun.findUniqueOrThrow({ where: { payMonth: "2026-12" } });
+      await voidJournalEntryInTransaction(tx, payRun.payEntryId, { actor, reason: "給与の訂正" });
+      expect(await loadWithholdingSlip(tx, 2026, employee.id)).toBeNull();
     });
   }, 180_000);
 

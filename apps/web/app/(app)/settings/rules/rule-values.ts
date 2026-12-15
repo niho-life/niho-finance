@@ -1,4 +1,4 @@
-import type { EntryFormOptions, RuleRow } from "@niho-finance/db";
+import type { EntryFormOptions, RuleRow, StatementRuleSuggestion } from "@niho-finance/db";
 import { formatYenInput, type RuleMode, type RuleSign } from "@niho-finance/ledger";
 
 /*
@@ -73,6 +73,24 @@ export function emptyRuleValues(): RuleFormValues {
     ignoredReason: "",
     autoPost: false,
     priority: "0",
+  };
+}
+
+export function ruleSuggestionHref(statementId: string): string {
+  return `/settings/rules?suggestion=${encodeURIComponent(statementId)}`;
+}
+
+export function suggestedRuleValues(suggestion: StatementRuleSuggestion): RuleFormValues {
+  return {
+    ...emptyRuleValues(),
+    walletId: suggestion.walletId,
+    descriptionContains: suggestion.description,
+    sign: suggestion.sign,
+    mode: "suggest",
+    accountId: suggestion.accountId,
+    taxCategoryCode: suggestion.taxCategoryCode,
+    partnerId: suggestion.partnerId ?? "",
+    segmentId: suggestion.segmentId ?? "",
   };
 }
 

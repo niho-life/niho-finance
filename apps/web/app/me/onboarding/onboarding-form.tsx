@@ -395,6 +395,9 @@ export function OnboardingForm({
                 : "未入力"}
             </dd>
           </dl>
+          <p className="text-sm text-muted">
+            給与・賞与の明細と源泉徴収票を本人の画面に PDF で掲載し、メールで公開をお知らせします。
+          </p>
           {check("electronicPayslipConsent", "給与明細等を電子で受け取ることに同意する")}
           <p className="text-sm text-muted">提出した内容は経理が確認します。</p>
         </>
