@@ -648,6 +648,13 @@ async function ownedEntryProblem(
     select: { id: true },
   });
   if (acquisition) return FIXED_ASSET_CORRECTION;
+  if (entry.sourceKind === "payroll") {
+    const retirement = await db.retirementPayment.findUnique({
+      where: { journalEntryId: entry.id },
+      select: { id: true },
+    });
+    if (retirement) return "退職手当の支給仕訳は取引画面から取消・訂正できません";
+  }
   if (
     owner !== "manual_open_trade" &&
     (entry.sourceKind === "manual" || entry.sourceKind === "wallet_txn")

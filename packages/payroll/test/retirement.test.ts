@@ -24,6 +24,14 @@ describe("退職手当", () => {
     });
   });
   it("computes national and local deductions on special officer and short-term payments", () => {
+    expect(retirementTax({ ...regular, amount: 1_601_999n })).toMatchObject({
+      taxable: 0n,
+      incomeTax: 0n,
+    });
+    expect(retirementTax({ ...regular, years: 6, amount: 2_401_999n })).toMatchObject({
+      taxable: 0n,
+      incomeTax: 0n,
+    });
     const tax = retirementTax({ ...regular, officer: true, amount: 6_000_000n });
     expect(tax).toMatchObject({
       category: "officer",

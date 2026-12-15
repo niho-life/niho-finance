@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { createEmployee, listPayrollSchedule, loadRetirement, postRetirement } from "../src";
+import {
+  createEmployee,
+  listPayrollSchedule,
+  loadRetirement,
+  postRetirement,
+  voidJournalEntryWithOpenDate,
+} from "../src";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
@@ -59,6 +65,9 @@ describe.skipIf(!hasTestDatabase)("退職手当の支給", () => {
               where: { id: record!.row.journalEntryId },
               include: { lines: true },
             });
+            await expect(
+              voidJournalEntryWithOpenDate(tx, entry.id, { reason: "確認" }, { actor }),
+            ).rejects.toThrow(/退職手当/);
             expect(
               entry.lines.reduce(
                 (sum, line) => sum + (line.side === "debit" ? line.amount : -line.amount),

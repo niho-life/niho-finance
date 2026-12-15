@@ -52,7 +52,7 @@ export function retirementTax(input: RetirementInput) {
       : category === "short" && remainder > 3_000_000n
         ? 3_000_000n
         : remainder;
-  const taxable = ((remainder - half / 2n) / 1000n) * 1000n;
+  const taxable = ((remainder - half + half / 2n) / 1000n) * 1000n;
   const [, rate, offset] =
     TAX_BRACKETS.find(([threshold]) => taxable >= threshold) ?? TAX_BRACKETS[6];
   const incomeTax = declared
