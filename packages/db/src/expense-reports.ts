@@ -2,6 +2,7 @@ import { isCalendarDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { newEntrySegmentOverride } from "./company-features";
+import { assertExpenseReceiptSplitAmount, lockAvailableEvidence } from "./entries";
 import { SettingsError } from "./errors";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
@@ -148,15 +149,41 @@ export function expenseReportLines(lines: Prisma.JsonValue): ExpenseReportLine[]
   return z.array(lineSchema).parse(lines);
 }
 
+async function checkReceiptAmounts(tx: Prisma.TransactionClient, lines: ExpenseReportLine[]) {
+  const amountsById = new Map<string, bigint[]>();
+  for (const { documentId, amount } of lines) {
+    if (!documentId) continue;
+    const amounts = amountsById.get(documentId) ?? [];
+    amounts.push(BigInt(amount));
+    amountsById.set(documentId, amounts);
+  }
+  // Lock every receipt before posting any line, in the same order across reports.
+  const receipts = [...amountsById].sort(([left], [right]) => left.localeCompare(right));
+  for (const [documentId, amounts] of receipts) {
+    await lockAvailableEvidence(tx, documentId);
+    if (amounts.length > 1) {
+      const receipt = await tx.document.findUniqueOrThrow({
+        where: { id: documentId },
+        select: { amount: true },
+      });
+      assertExpenseReceiptSplitAmount(
+        receipt.amount,
+        amounts.reduce((sum, amount) => sum + amount, 0n),
+      );
+    }
+  }
+}
+
 async function checkReceipts(
-  db: Db,
+  tx: Prisma.TransactionClient,
   lines: ExpenseReportLine[],
   actor: ExpenseReportActor,
   existing: ExpenseReportLine[],
+  reportId: string | null,
 ) {
   const ids = [...new Set(lines.flatMap(({ documentId }) => (documentId ? [documentId] : [])))];
   if (!ids.length) return;
-  const allowed = await db.document.count({
+  const allowed = await tx.document.count({
     where: {
       id: { in: ids },
       status: { not: "voided" },
@@ -173,6 +200,21 @@ async function checkReceipts(
     },
   });
   if (allowed !== ids.length) throw new SettingsError("申請に使える証憑を選んでください");
+  await checkReceiptAmounts(tx, lines);
+  const uses = await tx.$queryRaw<{ found: number }[]>`
+    SELECT 1 AS found FROM expense_report r
+    WHERE r.id IS DISTINCT FROM ${reportId}::text
+      AND r.status IN ('pending', 'returned', 'payable', 'paid')
+      AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(r.lines) AS line
+        WHERE line->>'documentId' IN (${Prisma.join(ids)})
+      )
+    LIMIT 1`;
+  if (uses.length) {
+    throw new SettingsError("この証憑は別の立替精算の申請で使われています", {
+      field: "documentId",
+    });
+  }
 }
 
 export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportActor) {
@@ -199,7 +241,13 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
     if (!before && draft.preapprovalId) {
       await requirePreapprovalHandoff(tx, draft.preapprovalId, actor, claimantId, "reimbursement");
     }
-    await checkReceipts(tx, draft.lines, actor, before ? expenseReportLines(before.lines) : []);
+    await checkReceipts(
+      tx,
+      draft.lines,
+      actor,
+      before ? expenseReportLines(before.lines) : [],
+      before?.id ?? null,
+    );
     const lines = await Promise.all(
       draft.lines.map(async (line) => {
         const mapped = await resolveExpenseItem(tx, line.itemId);
@@ -351,6 +399,7 @@ export async function transitionExpenseReport(
     let postingSegmentId = report.segmentId;
     if (action === "submit") {
       if (!lines.length) throw new SettingsError("明細を 1 件以上追加してください");
+      await checkReceipts(tx, lines, actor, lines, report.id);
       const claimant = await tx.user.findFirstOrThrow({
         where: { id: report.claimantId, isActive: true },
       });
@@ -404,10 +453,8 @@ export async function transitionExpenseReport(
           await voidExpenseClaim(tx, claim.id, { reason }, { actor: actor.email }, true);
       }
     }
+    if (action === "approve") await checkReceiptAmounts(tx, lines);
     if (action === "approve" || approvalSkipped) {
-      const proofIds = lines.flatMap((line) => (line.documentId ? [line.documentId] : []));
-      if (proofIds.length)
-        await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(proofIds)}) ORDER BY id FOR UPDATE`;
       for (const line of [...lines].sort((a, b) => a.spentOn.localeCompare(b.spentOn))) {
         const mapping = await resolveExpenseItem(tx, line.itemId);
         await submitExpenseClaim(
