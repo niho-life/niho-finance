@@ -845,6 +845,49 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
     );
   });
 
+  it("一括訂正 recalculates the deductible share when the tax rate stays the same", async () => {
+    const existing = await prisma.taxRateRule.findFirst({
+      where: { taxCategoryCode: "purchase_10_ni", effectiveFrom: new Date("2042-04-01T00:00:00Z") },
+    });
+    if (!existing) {
+      await createTaxRateRule(
+        prisma,
+        {
+          taxCategoryCode: "purchase_10_ni",
+          effectiveFrom: "2042-04-01",
+          effectiveTo: "2043-03-31",
+          ratePercent: "10",
+          deductiblePercent: "70",
+          note: "テスト用の経過措置",
+        },
+        { actor },
+      );
+    }
+    const source = await postSimpleEntry(
+      prisma,
+      expense({
+        entryDate: "2042-07-03",
+        amount: "1,100",
+        taxCategoryCode: "purchase_10_ni",
+      }),
+      { actor },
+    );
+    const [result] = await correctJournalEntries(
+      prisma,
+      {
+        ids: [source.id],
+        change: { kind: "account", from: refs.account("5320"), to: refs.account("5330") },
+        reason: "適格請求書の税区分に訂正",
+      },
+      { actor },
+    );
+    expect(await linesOf(result!.replacement.id)).toEqual([
+      ["debit", "5330", 1000n, "purchase_10", 100n],
+      ["debit", "1400", 100n, "na", 0n],
+      ["credit", "2100", 1100n, "na", 0n],
+    ]);
+  });
+
   it("一括訂正 asks for individual review when a tax line cannot be reconciled", async () => {
     const source = await postVoucherEntry(prisma, voucher({ entryDate: "2042-05-19" }), { actor });
     const input = {
