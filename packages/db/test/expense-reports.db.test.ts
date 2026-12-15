@@ -462,8 +462,8 @@ describe.skipIf(!hasTestDatabase)("expense report receipts", () => {
       } else {
         const results = await Promise.allSettled([approve(first), approve(second)]);
         expect(results.map((row) => row.status).sort()).toEqual(["fulfilled", "rejected"]);
-        const failure = results.find((row) => row.status === "rejected");
-        expect(failure?.reason).toMatchObject({ message: expect.stringContaining(alreadyPosted) });
+        const reason: unknown = results.find((row) => row.status === "rejected")?.reason;
+        expect(reason instanceof Error ? reason.message : reason).toContain(alreadyPosted);
       }
       expect(await db.expenseClaim.count({ where: { documentId: document.id } })).toBe(1);
       expect(
