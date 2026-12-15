@@ -6,7 +6,7 @@ if [[ $# != 1 || ! "$1" =~ ^niho-finance-[a-zA-Z0-9][a-zA-Z0-9-]*$ ]]; then
   exit 2
 fi
 
-workspace="codex/$1/workspace"
+workspace="$1/workspace"
 base=origin/main
 cd "$(git rev-parse --show-toplevel)"
 
