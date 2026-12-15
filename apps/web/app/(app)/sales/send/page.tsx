@@ -1,6 +1,8 @@
 import {
   canResolveInvoiceMailAttempt,
   getInvoiceDetail,
+  listDocumentPresets,
+  listDocumentMailAttachments,
   getReceiptPdfDataById,
   todayInJapan,
 } from "@niho-finance/db";
@@ -12,7 +14,7 @@ import { db } from "@/lib/data";
 import { receiptPdfFileNames } from "@/lib/pdf/receipt";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
 import { detailHref, documentName, listContext } from "../../invoices/_components/list-query";
-import { buildInvoiceMailDraft } from "../../invoices/_lib/mail-draft";
+import { applyDocumentMailPreset, buildInvoiceMailDraft } from "../../invoices/_lib/mail-draft";
 import { reviewedSaleIds, salesHref, salesListHref } from "@/lib/sales-query";
 import { receiptDetailHref, receiptPdfHref } from "../receipt-links";
 import { SendReview, type SaleMailReviewRow } from "./review";
@@ -32,14 +34,15 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
         ? salesListHref(list)
         : salesHref({ type: receipt ? "receipt" : "invoice", queue: "unsent" });
   const rows: SaleMailReviewRow[] = [];
+  const prisma = await db();
+  const presets = ids.length ? await listDocumentPresets(prisma) : {};
 
   if (ids.length && receipt) {
-    const prisma = await db();
     for (const id of ids) {
       const row = await prisma.receipt.findUnique({
         where: { id },
         select: {
-          invoice: { select: { partner: { select: { email: true } } } },
+          invoice: { select: { partner: { select: { email: true, invoiceCc: true } } } },
           delivery: { select: { sentAt: true, status: true } },
         },
       });
@@ -63,25 +66,45 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
         mail:
           detail && !outcome
             ? {
-                to:
-                  row?.invoice?.partner.email ??
-                  (detail.sale?.partner?.isActive ? detail.sale.partner.email : null) ??
-                  "",
-                subject: `領収書 ${detail.receipt.number}`,
-                text: `${detail.recipient.name}${detail.recipient.honorific === "none" ? "" : " 様"}
+                ...applyDocumentMailPreset(
+                  {
+                    cc: (
+                      row?.invoice?.partner.invoiceCc ??
+                      detail.sale?.partner?.invoiceCc ??
+                      []
+                    ).join(", "),
+                    to:
+                      row?.invoice?.partner.email ??
+                      (detail.sale?.partner?.isActive ? detail.sale.partner.email : null) ??
+                      "",
+                    subject: `領収書 ${detail.receipt.number}`,
+                    text: `${detail.recipient.name}${detail.recipient.honorific === "none" ? "" : " 様"}
 
 領収書をお送りします。
 
 ${detail.issuer.name}`,
+                  },
+                  presets.receipt,
+                  {
+                    name: detail.recipient.name,
+                    contactName: detail.recipient.contactName,
+                    title: detail.invoice?.title ?? detail.sale?.description ?? null,
+                    number: detail.receipt.number,
+                    amount: detail.receipt.amount,
+                    dueDate: null,
+                  },
+                ),
                 filename: receiptPdfFileNames(detail).utf8FileName,
                 pdfDocumentId: detail.receipt.pdfDocumentId,
+                attachments: (await listDocumentMailAttachments(prisma, { receiptId: id })).map(
+                  ({ id, filename }) => ({ id, filename }),
+                ),
               }
             : null,
         outcome,
       });
     }
   } else if (ids.length) {
-    const prisma = await db();
     const today = todayInJapan();
     // Keep concurrent detail reads within the connection pool on the largest permitted selection.
     for (let index = 0; index < ids.length; index += 5) {
@@ -118,9 +141,12 @@ ${detail.issuer.name}`,
           mail: outcome
             ? null
             : {
-                ...buildInvoiceMailDraft(detail),
+                ...buildInvoiceMailDraft(detail, presets[detail.docType]),
                 filename: invoicePdfFileNames(detail).utf8FileName,
                 pdfDocumentId: detail.pdfDocumentId,
+                attachments: (await listDocumentMailAttachments(prisma, { invoiceId: id })).map(
+                  ({ id, filename }) => ({ id, filename }),
+                ),
               },
           outcome,
         });

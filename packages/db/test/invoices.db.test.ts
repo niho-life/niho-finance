@@ -7,6 +7,13 @@ import {
   attachInvoicePdf,
   cancelInvoicePayment,
   createInvoiceDraft,
+  saveDocumentPreset,
+  listDocumentPresets,
+  updateInvoiceLogo,
+  addDocumentMailAttachment,
+  listDocumentMailAttachments,
+  matchDocumentMailAttachments,
+  removeDocumentMailAttachment,
   createConsolidatedInvoice,
   createPartner,
   createPaymentNoticeDraft,
@@ -2348,6 +2355,68 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(history.find((row) => row.action === "invoice.send")?.after).toMatchObject({
       attemptStatus: "succeeded",
       mailSubject: "発行した書類",
+    });
+  });
+  it("copies the configured note and logo to a new document and freezes its delivery fields", async () => {
+    await saveDocumentPreset(prisma, "quote", { note: "架空の既定備考" }, options);
+    await saveDocumentPreset(prisma, "quote", { subject: "お見積り {{書類番号}}" }, options);
+    expect((await listDocumentPresets(prisma)).quote).toMatchObject({
+      note: "架空の既定備考",
+      subject: "お見積り {{書類番号}}",
+    });
+    const logo = new Uint8Array([1, 2, 3, 4]);
+    await updateInvoiceLogo(prisma, logo, options);
+    const draft = await createInvoiceDraft(
+      prisma,
+      draftInput({
+        docType: "quote",
+        note: undefined,
+        deliveryDeadline: "2051-07-05",
+        deliveryPlace: "架空の納品先",
+      }),
+      options,
+    );
+    const read = () => getInvoiceDetail(prisma, draft.id, { today: "2051-06-01" });
+    expect(await read()).toMatchObject({
+      note: "架空の既定備考",
+      deliveryDeadline: "2051-07-05",
+      deliveryPlace: "架空の納品先",
+      issuer: { logoImage: "data:image/png;base64,AQIDBA==" },
+    });
+    await issueInvoice(prisma, draft.id, options);
+    await updateInvoiceLogo(prisma, null, options);
+    await saveDocumentPreset(prisma, "quote", { note: "更新後の備考" }, options);
+    expect(await read()).toMatchObject({
+      note: "架空の既定備考",
+      issuer: { logoImage: "data:image/png;base64,AQIDBA==" },
+    });
+  });
+
+  it("tracks the reviewed set of attachments separately from an issued document", async () => {
+    const invoice = await issued({ docType: "quote" });
+    const documentId = newId();
+    await prisma.document.create({
+      data: {
+        id: documentId,
+        kind: "other",
+        storageKey: "test-attachment/" + documentId,
+        sha256: "312".padEnd(64, "0"),
+        mime: "application/pdf",
+        byteSize: 100,
+        source: "upload",
+        uploadedBy: actor,
+      },
+    });
+    const target = { invoiceId: invoice.id };
+    await addDocumentMailAttachment(prisma, target, documentId, "案内.pdf", options);
+    const rows = await listDocumentMailAttachments(prisma, target);
+    expect(rows).toMatchObject([{ filename: "案内.pdf" }]);
+    expect(await matchDocumentMailAttachments(prisma, target, [])).toBeNull();
+    expect(await matchDocumentMailAttachments(prisma, target, [rows[0]!.id])).toEqual(rows);
+    await removeDocumentMailAttachment(prisma, target, rows[0]!.id, options);
+    expect(await listDocumentMailAttachments(prisma, target)).toEqual([]);
+    expect(await getInvoiceDetail(prisma, invoice.id, { today: "2051-06-01" })).toMatchObject({
+      status: "issued",
     });
   });
 });

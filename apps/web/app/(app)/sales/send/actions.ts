@@ -25,6 +25,7 @@ const request = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
   key: z.uuid(),
   pdfDocumentId: z.string().max(64).nullable(),
+  attachmentIds: z.array(z.string().max(64)).max(5).optional(),
   mail: invoiceMailSchema,
 });
 
@@ -35,15 +36,21 @@ export async function sendSaleMailAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () => {
-    const { id, key, pdfDocumentId, mail, receipt } = request.parse(value);
+    const { id, key, pdfDocumentId, attachmentIds, mail, receipt } = request.parse(value);
     const by = await actor();
     try {
       if (receipt)
-        return await deliverReceiptMail(getPrismaClient(), id, { key, pdfDocumentId }, mail, by);
+        return await deliverReceiptMail(
+          getPrismaClient(),
+          id,
+          { key, pdfDocumentId, attachmentIds },
+          mail,
+          by,
+        );
       return await deliverReviewedInvoiceMail(
         getPrismaClient(),
         id,
-        { key, pdfDocumentId, review: { mode: "unsent" } },
+        { key, pdfDocumentId, attachmentIds, review: { mode: "unsent" } },
         mail,
         { actor: by },
       );

@@ -1,4 +1,5 @@
 import { appendAuditLog, type Db } from "./audit";
+import { matchDocumentMailAttachments } from "./document-mail-attachments";
 import { SettingsError } from "./errors";
 import { lockInvoice, recordInvoiceSending } from "./invoices";
 import type { ActorOptions } from "./journal";
@@ -69,6 +70,7 @@ export function reserveInvoiceMail(
   input: {
     key: string;
     pdfDocumentId: string | null;
+    attachmentIds?: string[];
     review: { mode: "unsent" } | { mode: "detail"; sentAt: string | null };
   },
   options: ActorOptions,
@@ -95,6 +97,11 @@ export function reserveInvoiceMail(
       row.pdfDocumentId !== input.pdfDocumentId
     )
       return "unavailable";
+    if (
+      input.attachmentIds &&
+      !(await matchDocumentMailAttachments(tx, { invoiceId: id }, input.attachmentIds))
+    )
+      return "unavailable";
     await updateAttempt(
       tx,
       row,
@@ -114,7 +121,15 @@ export function finishInvoiceMail(
   db: Db,
   id: string,
   key: string,
-  result: InvoiceMailFailure | { status: "succeeded"; sentTo: string; subject: string },
+  result:
+    | InvoiceMailFailure
+    | {
+        status: "succeeded";
+        sentTo: string;
+        subject: string;
+        cc?: string[];
+        attachments?: string[];
+      },
   options: ActorOptions,
 ): Promise<"recorded" | "already_sent" | "uncertain"> {
   return runInTransaction(db, async (tx) => {
@@ -129,6 +144,8 @@ export function finishInvoiceMail(
         {
           sentTo: result.sentTo,
           mailSubject: result.subject,
+          cc: result.cc,
+          attachments: result.attachments,
         },
         { ...options, completeMailAttempt: true },
       );

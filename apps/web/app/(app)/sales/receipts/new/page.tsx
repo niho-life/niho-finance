@@ -1,4 +1,4 @@
-import { getSaleReceiptCandidate, todayInJapan } from "@niho-finance/db";
+import { getSaleReceiptCandidate, listDocumentPresets, todayInJapan } from "@niho-finance/db";
 import { defaultReceiptProviso } from "@niho-finance/ledger";
 import { notFound, redirect } from "next/navigation";
 import { InfoButton } from "@/components/ui/info-button";
@@ -18,7 +18,11 @@ export default async function NewSaleReceiptPage({
   const { entry, list: queryList } = await searchParams;
   if (typeof entry !== "string" || entry.length > 64) notFound();
   const today = todayInJapan();
-  const sale = await getSaleReceiptCandidate(await db(), entry, today);
+  const prisma = await db();
+  const [sale, presets] = await Promise.all([
+    getSaleReceiptCandidate(prisma, entry, today),
+    listDocumentPresets(prisma),
+  ]);
   if (!sale) notFound();
   const list = listContext(queryList);
   if (sale.currentReceiptId) redirect(receiptDetailHref(sale.currentReceiptId, list));
@@ -57,6 +61,7 @@ export default async function NewSaleReceiptPage({
           receivedOn={sale.receivedOn}
           recipient={sale.recipientName}
           proviso={defaultReceiptProviso(sale.description)}
+          note={presets.receipt?.note ?? ""}
         />
       </section>
     </>

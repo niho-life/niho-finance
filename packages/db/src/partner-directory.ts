@@ -18,6 +18,8 @@ const optional = (label: string, max: number) =>
     .transform((v) => v || null);
 const partnerId = z.string().min(1).max(100);
 
+import { mailCcField } from "./schemas";
+
 export const partnerContactSchema = z.object({
   legalName: optional("正式な名前", 200),
   contactName: optional("担当者", 120),
@@ -28,6 +30,7 @@ export const partnerContactSchema = z.object({
   recipientHonorific: z
     .union([z.literal(""), z.enum(PARTNER_HONORIFICS)])
     .transform((v): PartnerHonorific | null => v || null),
+  invoiceCc: mailCcField,
   isIndividual: z
     .enum(["", "individual", "company"])
     .transform((value) => (value === "" ? null : value === "individual")),
@@ -175,6 +178,7 @@ export async function getPartnerDirectory(db: Db, id: string) {
       contactName: true,
       address: true,
       email: true,
+      invoiceCc: true,
       recipientHonorific: true,
       isIndividual: true,
       withholdingKind: true,
@@ -215,8 +219,10 @@ export async function savePartnerContact(
     const row = await tx.partner.findUnique({ where: { id } });
     if (!row || row.mergedIntoId)
       throw new SettingsError("変更する取引先を一覧から選び直してください");
-    const changed = Object.keys(data).filter(
-      (key) => data[key as keyof typeof data] !== row[key as keyof typeof data],
+    const changed = (Object.keys(data) as (keyof typeof data)[]).filter((key) =>
+      key === "invoiceCc"
+        ? data.invoiceCc !== undefined && data.invoiceCc.join(",") !== row.invoiceCc.join(",")
+        : data[key] !== row[key],
     );
     if (!changed.length) return;
     await tx.partner.update({
