@@ -146,6 +146,14 @@ function guardArguments(
   return call.arguments.map((argument) => argument.getText(source)).join(", ");
 }
 
+const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
+  "me/onboarding/actions.ts": [
+    "saveStepAction",
+    "attachOnboardingFileAction",
+    "findOnboardingAddressAction",
+  ],
+};
+
 const actionFiles = filesUnder(appDir)
   .map((file) => ({ file, source: parse(file) }))
   .filter(({ source }) => isUseServer(source));
@@ -174,9 +182,11 @@ describe("Server Actions authorize first (23 §3.1)", () => {
           const expected =
             owners === "all" || owners?.includes(label)
               ? '"owner"'
-              : VIEWER_ACTIONS[name]?.includes(label)
-                ? '"viewer"'
-                : '"accountant"';
+              : EMPLOYEE_ACTIONS[name]?.includes(label)
+                ? '"employee"'
+                : VIEWER_ACTIONS[name]?.includes(label)
+                  ? '"viewer"'
+                  : '"accountant"';
           expect(guardArguments(fn, source, "authorizeAction"), label).toBe(expected);
         }
       });

@@ -54,3 +54,13 @@ ALTER TABLE "employee_profile" ADD CONSTRAINT "employee_profile_default_segment_
 ALTER TABLE "employee_address_year" ADD CONSTRAINT "employee_address_year_employee_id_fkey" FOREIGN KEY ("employee_id") REFERENCES "employee"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "employee_onboarding" ADD CONSTRAINT "employee_onboarding_employee_id_fkey" FOREIGN KEY ("employee_id") REFERENCES "employee"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "employee_onboarding" ADD CONSTRAINT "employee_onboarding_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "app_user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+CREATE TABLE "employee_onboarding_attachment" (
+    "onboarding_id" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "media_type" TEXT NOT NULL,
+    "encrypted" TEXT NOT NULL,
+    CONSTRAINT "employee_onboarding_attachment_pkey" PRIMARY KEY ("onboarding_id", "kind")
+);
+
+ALTER TABLE "employee_onboarding_attachment" ADD CONSTRAINT "employee_onboarding_attachment_onboarding_id_fkey" FOREIGN KEY ("onboarding_id") REFERENCES "employee_onboarding"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

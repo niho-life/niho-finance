@@ -1,0 +1,267 @@
+import {
+  EMPLOYEE_FILING_LABELS,
+  getOnboardingReview,
+  listEmployeeProfileSummaries,
+  listEmployees,
+  listOnboardingRequests,
+  listSegments,
+} from "@niho-finance/db";
+import { EMPLOYMENT_LABELS } from "@niho-finance/payroll";
+import { formatYenInput } from "@niho-finance/ledger";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ButtonLink } from "@/components/ui/button";
+import { MaskedValue } from "@/components/ui/masked-value";
+import { PageHeader } from "@/components/ui/page-header";
+import { authorize } from "@/lib/authz";
+import { db } from "@/lib/data";
+import { revealEmployeeDataAction } from "./actions";
+import { Checklist, RequestForm, ReviewActions } from "./forms";
+
+const STATUS = {
+  requested: "依頼中",
+  draft: "入力中",
+  submitted: "提出済み",
+  returned: "差戻し",
+  imported: "取込済み",
+};
+
+export default async function OnboardingManagementPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const user = await authorize("accountant");
+  const params = await searchParams;
+  const prisma = await db();
+  const [employees, requests, profiles, segments] = await Promise.all([
+    listEmployees(prisma),
+    listOnboardingRequests(prisma),
+    listEmployeeProfileSummaries(prisma),
+    listSegments(prisma),
+  ]);
+  const id = typeof params.id === "string" ? params.id : null;
+  const selected = typeof params.employee === "string" ? params.employee : undefined;
+  const review = id ? await getOnboardingReview(prisma, id, { actor: user }) : null;
+  if (id && !review) notFound();
+  const staff = employees.find((person) => person.id === (review?.employeeId ?? selected));
+  const profile = profiles.find((row) => row.employeeId === staff?.id);
+  const form = review?.profile;
+  const filings = staff
+    ? Object.entries(EMPLOYEE_FILING_LABELS).filter(
+        ([key]) =>
+          (staff.socialInsured && key === "social-acquire") ||
+          (staff.employmentInsured && key === "employment-acquire") ||
+          (staff.leftOn &&
+            (key === "resident-change" ||
+              (staff.socialInsured && key === "social-loss") ||
+              (staff.employmentInsured && (key === "employment-loss" || key === "separation")))),
+      )
+    : [];
+  const available = employees.filter(
+    ({ id, isActive }) => isActive && !requests.some((row) => row.employeeId === id),
+  );
+  const active = requests.filter((row) => row.status !== "imported").length;
+
+  return (
+    <>
+      <PageHeader
+        title="入社・退社の手続き"
+        back={{
+          href: id ? "/payroll/employees/onboarding" : "/payroll/employees",
+          label: id ? "入社・退社の手続き" : "従業員",
+        }}
+      />
+      <div className="flex min-w-0 flex-col gap-6">
+        {!review ? (
+          <RequestForm
+            initialId={available.some(({ id }) => id === selected) ? selected : undefined}
+            employees={available.map(({ id, name, kind, hiredOn }) => ({
+              id,
+              name,
+              kind,
+              hiredOn: hiredOn ?? "",
+              signedIn: false,
+            }))}
+          />
+        ) : null}
+        {review ? (
+          <section className="flex flex-col gap-4">
+            <h2 className="text-lg font-bold">{review.name}</h2>
+            <p className="text-sm">
+              {review.kind === "officer" ? "就任日" : "入社日"} {review.hiredOn} ·{" "}
+              {STATUS[review.status]}
+            </p>
+            {form ? (
+              <>
+                <dl className="grid gap-3 border-y border-border py-3 text-sm sm:grid-cols-3">
+                  <div>
+                    <dt>住所</dt>
+                    <dd>{form.municipality}</dd>
+                  </div>
+                  <div>
+                    <dt>扶養家族</dt>
+                    <dd>{form.dependents} 人</dd>
+                  </div>
+                  <div>
+                    <dt>振込先</dt>
+                    <dd className="break-words">{form.bankMasked ?? "未入力"}</dd>
+                  </div>
+                  <div>
+                    <dt>通勤</dt>
+                    <dd>
+                      {form.commuteRoute || "未入力"}{" "}
+                      {form.commuteAllowance ? `· ${form.commuteAllowance} 円` : ""}
+                    </dd>
+                  </div>
+                  {form.residentStart ? (
+                    <div>
+                      <dt>住民税</dt>
+                      <dd>
+                        {form.residentStart} · {form.residentAmount} 円
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+                {review.attachments.length ? (
+                  <ul className="flex flex-wrap gap-3 text-sm">
+                    {review.attachments.map((kind) => (
+                      <li key={kind}>
+                        <Link
+                          href={`/payroll/employees/onboarding/attachments/${review.id}/${kind}`}
+                          className="underline underline-offset-4"
+                        >
+                          {kind === "tax" ? "扶養控除等申告書" : "前職の源泉徴収票"}を開く
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <ReviewActions
+                  id={review.id}
+                  revision={review.revision}
+                  kind={review.kind}
+                  segments={segments
+                    .filter(({ isActive }) => isActive)
+                    .map(({ id, name }) => ({ id, name }))}
+                  defaults={{
+                    basePay: staff ? formatYenInput(staff.basePay) : "",
+                    socialInsured: staff?.socialInsured ?? false,
+                    insuredFrom: staff?.insuredFrom ?? review.hiredOn,
+                    healthSmr: staff?.healthSmr ? formatYenInput(staff.healthSmr) : "",
+                    pensionSmr: staff?.pensionSmr ? formatYenInput(staff.pensionSmr) : "",
+                    employmentInsured: staff?.employmentInsured ?? false,
+                    dependents: staff?.dependents ?? 0,
+                  }}
+                />
+              </>
+            ) : null}
+          </section>
+        ) : (
+          <section>
+            <h2 className="font-bold">手続き中 {active} 件</h2>
+            <ul className="mt-3 divide-y divide-border border-y border-border">
+              {requests.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"
+                >
+                  <Link
+                    href={`/payroll/employees/onboarding?id=${row.id}`}
+                    className="font-bold underline underline-offset-4"
+                  >
+                    {row.name}
+                  </Link>
+                  <span>
+                    {row.hiredOn} · {STATUS[row.status]}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {employees.length > 0 ? (
+              <details className="mt-3 text-sm">
+                <summary className="cursor-pointer font-bold">従業員を選ぶ</summary>
+                <ul className="space-y-3 py-3">
+                  {employees.map((employee) => (
+                    <li key={employee.id}>
+                      <Link
+                        className="underline underline-offset-4"
+                        href={`/payroll/employees/onboarding?employee=${employee.id}`}
+                      >
+                        {employee.name}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </section>
+        )}
+        {staff ? (
+          <section className="flex flex-col gap-4">
+            <h2 className="font-bold">{staff.name}の登録情報</h2>
+            {profile ? (
+              <>
+                <p className="text-sm">
+                  {EMPLOYMENT_LABELS[profile.employmentType as keyof typeof EMPLOYMENT_LABELS] ??
+                    profile.employmentType}
+                </p>
+                {profile.addressMunicipality ? (
+                  <MaskedValue
+                    masked={profile.addressMunicipality}
+                    reveal={revealEmployeeDataAction.bind(null, staff.id, "address")}
+                  />
+                ) : null}
+                {profile.bankMasked ? (
+                  <MaskedValue
+                    masked={profile.bankMasked}
+                    reveal={revealEmployeeDataAction.bind(null, staff.id, "bank")}
+                  />
+                ) : null}
+                {profile.checklist &&
+                typeof profile.checklist === "object" &&
+                !Array.isArray(profile.checklist) ? (
+                  <Checklist
+                    employeeId={staff.id}
+                    checks={profile.checklist as Record<string, boolean>}
+                  />
+                ) : null}
+              </>
+            ) : null}
+            {filings.length ? (
+              <>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="font-bold">届出の元データ</h3>
+                  <ButtonLink href="/calendar" size="sm">
+                    期限を見る
+                  </ButtonLink>
+                </div>
+                <ul className="divide-y divide-border text-sm">
+                  {filings.map(([key, label]) => (
+                    <li key={key} className="flex flex-wrap justify-between gap-3 py-3">
+                      <span>{label}</span>
+                      <span className="flex gap-3">
+                        <Link
+                          href={`/payroll/employees/onboarding/filings/${staff.id}/${key}?format=csv`}
+                          className="underline underline-offset-4"
+                        >
+                          CSV
+                        </Link>
+                        <Link
+                          href={`/payroll/employees/onboarding/filings/${staff.id}/${key}?format=pdf`}
+                          className="underline underline-offset-4"
+                        >
+                          PDF
+                        </Link>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </section>
+        ) : null}
+      </div>
+    </>
+  );
+}

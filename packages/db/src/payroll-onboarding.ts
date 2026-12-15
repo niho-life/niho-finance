@@ -1,9 +1,14 @@
 import { dateParts, isCalendarDate, parseYenInput } from "@niho-finance/ledger";
 import {
-  emptyYearEndDeclaration, EMPLOYMENT_TYPES, findYearEndTable, ONBOARDING_CHECKS,
-  ONBOARDING_STEPS, PayrollTableMissingError,
+  emptyYearEndDeclaration,
+  EMPLOYMENT_TYPES,
+  findYearEndTable,
+  ONBOARDING_CHECKS,
+  ONBOARDING_STEPS,
+  PayrollTableMissingError,
 } from "@niho-finance/payroll";
 import { z } from "zod";
+import type { ActionItem } from "./action-center";
 import { appendAuditLog, type Db } from "./audit";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
 import { fromDbDate, toDbDate } from "./dates";
@@ -188,7 +193,10 @@ function validateStep(profile: OnboardingProfileInput, step: number) {
 }
 
 export async function getOwnOnboarding(db: Db, userId: string) {
-  const row = await db.employeeOnboarding.findUnique({ where: { userId } });
+  const row = await db.employeeOnboarding.findUnique({
+    where: { userId },
+    include: { attachments: { select: { kind: true } } },
+  });
   if (!row || row.status === "imported") return null;
   const feedback = row.returnEncrypted
     ? personalDataCipher().decrypt(row.returnEncrypted, {
@@ -205,6 +213,7 @@ export async function getOwnOnboarding(db: Db, userId: string) {
     revision: row.revision,
     returnStep: row.returnStep,
     feedback,
+    attachments: row.attachments.map(({ kind }) => kind),
     profile: encryptedDraft(row),
   };
 }
@@ -300,7 +309,10 @@ export async function listOnboardingRequests(db: Db) {
 }
 
 export async function getOnboardingReview(db: Db, id: string, { actor }: ActorOptions) {
-  const row = await db.employeeOnboarding.findUnique({ where: { id } });
+  const row = await db.employeeOnboarding.findUnique({
+    where: { id },
+    include: { attachments: { select: { kind: true } } },
+  });
   if (!row) return null;
   const view = {
     id: row.id,
@@ -310,6 +322,7 @@ export async function getOnboardingReview(db: Db, id: string, { actor }: ActorOp
     kind: row.workerKind,
     status: row.status,
     revision: row.revision,
+    attachments: row.attachments.map(({ kind }) => kind),
   };
   if (row.status !== "submitted") return { ...view, profile: null };
   const profile = encryptedDraft(row);
@@ -328,7 +341,6 @@ export async function getOnboardingReview(db: Db, id: string, { actor }: ActorOp
       bankMasked: bankSummary(profile),
       previousCertified: profile.previousCertified,
       residentTransfer: profile.residentTransfer,
-      residentAmount: profile.residentAmount,
       residentStart: profile.residentStart,
       residentAmount: profile.residentAmount,
     },
@@ -391,7 +403,7 @@ export async function updateEmployeeProfile(
       profile: profileInput,
       defaultSegmentId: idField("既定のセグメント").nullable(),
       year: z.number().int().min(1900).max(9999),
-    electronicConsentAt: z.date().optional(),
+      electronicConsentAt: z.date().optional(),
     })
     .parse(values);
   const profile = input.profile;
@@ -674,11 +686,22 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     await lockSettings(tx, "users");
-    const row = await tx.employeeOnboarding.findUnique({ where: { id: input.id } });
+    const row = await tx.employeeOnboarding.findUnique({
+      where: { id: input.id },
+      include: { attachments: { select: { kind: true } } },
+    });
     if (row?.status !== "submitted" || row.revision !== input.revision || !row.userId) {
       throw new SettingsError("提出内容が変わりました。画面を読み込み直してください");
     }
-    const profile = encryptedDraft(row);
+    const submitted = encryptedDraft(row);
+    const profile = {
+      ...submitted,
+      taxDeclaration:
+        submitted.taxDeclaration || row.attachments.some(({ kind }) => kind === "tax"),
+      previousCertified:
+        (submitted.previousCertified || row.attachments.some(({ kind }) => kind === "previous")) &&
+        Boolean(submitted.previousPay && submitted.previousName),
+    };
     const hiredOn = fromDbDate(row.hiredOn);
     const year = dateParts(hiredOn).year;
     const payroll = employeeCreateSchema.parse({
@@ -706,6 +729,9 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
         profile,
         defaultSegmentId: input.defaultSegmentId,
         year,
+        electronicConsentAt: profile.electronicPayslipConsent
+          ? (row.submittedAt ?? undefined)
+          : undefined,
       },
       options,
     );
@@ -890,4 +916,124 @@ export async function employeeFilingSource(
     });
     return { title: EMPLOYEE_FILING_LABELS[filing], fields, wages };
   });
+}
+
+export async function hasOnboardingRequest(db: Db, userId: string) {
+  return Boolean(
+    await db.employeeOnboarding.findFirst({
+      where: { userId, status: { not: "imported" } },
+      select: { id: true },
+    }),
+  );
+}
+
+export async function ownEmployeeProfile(db: Db, employeeId: string) {
+  const row = await db.employeeProfile.findUnique({ where: { employeeId } });
+  if (!row) return null;
+  const address = row.addressEncrypted
+    ? JSON.parse(
+        personalDataCipher().decrypt(row.addressEncrypted, {
+          id: employeeId,
+          field: "employee_address",
+        }),
+      )
+    : null;
+  return {
+    address: address
+      ? [address.postalCode, address.municipality, address.street].filter(Boolean).join(" ")
+      : null,
+    bank: row.bankMasked,
+  };
+}
+
+const attachmentKind = z.enum(["tax", "previous"]);
+
+export async function saveOnboardingAttachment(
+  db: Db,
+  userId: string,
+  kind: unknown,
+  raw: Uint8Array,
+  { actor }: ActorOptions,
+) {
+  const type = attachmentKind.parse(kind);
+  if (raw.length === 0 || raw.length > 3_000_000)
+    throw new SettingsError("3 MB 以下の画像か PDF を添付してください");
+  const bytes = Buffer.from(raw);
+  const mediaType =
+    bytes.subarray(0, 5).toString("ascii") === "%PDF-"
+      ? "application/pdf"
+      : bytes.subarray(0, 3).toString("hex") === "ffd8ff"
+        ? "image/jpeg"
+        : bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+          ? "image/png"
+          : null;
+  if (!mediaType) throw new SettingsError("JPEG、PNG または PDF のファイルを選んでください");
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const row = await tx.employeeOnboarding.findUnique({ where: { userId } });
+    if (!row || !["requested", "draft", "returned"].includes(row.status)) {
+      throw new SettingsError("この依頼には添付できません");
+    }
+    const encrypted = personalDataCipher().encrypt(bytes.toString("base64"), {
+      id: `${row.id}:attachment:${type}`,
+      field: "employee_onboarding",
+    });
+    await tx.employeeOnboardingAttachment.upsert({
+      where: { onboardingId_kind: { onboardingId: row.id, kind: type } },
+      create: { onboardingId: row.id, kind: type, mediaType, encrypted },
+      update: { mediaType, encrypted },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      entity: "employee_onboarding",
+      entityId: row.id,
+      action: "employee_onboarding.attach",
+      after: { kind: type },
+    });
+  });
+}
+
+export async function loadOnboardingAttachment(
+  db: Db,
+  id: string,
+  kind: unknown,
+  { actor }: ActorOptions,
+) {
+  const type = attachmentKind.parse(kind);
+  const row = await db.employeeOnboardingAttachment.findFirst({
+    where: {
+      onboardingId: id,
+      kind: type,
+      onboarding: { status: { in: ["submitted", "imported"] } },
+    },
+  });
+  if (!row) return null;
+  const bytes = Buffer.from(
+    personalDataCipher().decrypt(row.encrypted, {
+      id: `${id}:attachment:${type}`,
+      field: "employee_onboarding",
+    }),
+    "base64",
+  );
+  await auditPersonalDataAccess(db, actor, "export", { id, field: "employee_onboarding" });
+  return { bytes, mediaType: row.mediaType };
+}
+
+export async function onboardingActionItems(db: Db): Promise<ActionItem[]> {
+  const rows = await db.employeeOnboarding.findMany({
+    where: { status: "submitted" },
+    select: { id: true, submittedAt: true, name: true },
+    orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+  });
+  return rows.map(({ id, submittedAt, name }) => ({
+    key: `employee_onboarding:${id}`,
+    category: "payment",
+    kind: "problem",
+    date: submittedAt ? fromDbDate(submittedAt) : null,
+    title: "入社の情報を確かめる",
+    detail: name,
+    status: "提出済み",
+    label: "内容を確かめる",
+    href: `/payroll/employees/onboarding?id=${id}`,
+  }));
 }
