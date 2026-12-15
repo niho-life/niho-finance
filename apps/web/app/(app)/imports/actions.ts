@@ -241,6 +241,7 @@ export async function syncStripeAction(walletId: string): Promise<ActionResult<S
 export async function saveNihoAppLinkAction(
   walletId: string,
   spotId: string,
+  settlement?: string,
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -248,7 +249,11 @@ export async function saveNihoAppLinkAction(
     async () =>
       saveNihoAppWalletLink(
         prisma(),
-        { walletId: parseId(walletId), spotId: z.string().parse(spotId) },
+        {
+          walletId: parseId(walletId),
+          spotId: z.string().parse(spotId),
+          settlement: z.enum(["paypay", "spacemarket", "instabase"]).optional().parse(settlement),
+        },
         await by(),
       ),
     () => null,

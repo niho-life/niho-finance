@@ -237,6 +237,8 @@ export {
 } from "./fixed-assets";
 export { newId } from "./ids";
 export { setNihoAppBankMatch, type NihoAppBankCandidate } from "./niho-app-bank-matches";
+export { loadNihoAppSalesHandover } from "./niho-app-sales-statements";
+export { prepareNihoAppSalesFee, saveNihoAppSalesPayout } from "./niho-app-sales-payout";
 export {
   attachInvoicePdf,
   canReviseQuote,
@@ -703,10 +705,12 @@ export {
   findTransferCandidates,
   formatStatementAmount,
   getWalletTransaction,
+  loadNihoAppSalesStatement,
   ignoreWalletTransaction,
   listWalletTransactions,
   loadStatementDocuments,
   registerWalletTransaction,
+  registerNihoAppSalesStatement,
   applyNihoAppCorrection,
   reopenWalletTransaction,
   settleAfterImport,

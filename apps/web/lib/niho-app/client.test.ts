@@ -207,6 +207,83 @@ describe("NIHO app client", () => {
     expect(records[4]).not.toHaveProperty("amountYen");
   });
 
+  it("reads usage months and confirmation from the booking and PayPay producer contract", async () => {
+    const base = {
+      kind: "BILLING_SALE",
+      number: 1,
+      status: "UPSERT",
+      currency: "JPY",
+      tax: null,
+      stripe: null,
+      occurredAt: "2072-07-10T00:00:00.000Z",
+      categoryKey: null,
+      categoryName: null,
+    };
+    const booking = { providerKind: "SPACEMARKET", usageMonth: "2072-06", status: "PROVISIONAL" };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      Response.json({
+        items: [
+          {
+            ...base,
+            id: "booking-sale",
+            amountYen: 8_000,
+            paymentMethod: "OTHER",
+            externalBooking: booking,
+          },
+          {
+            ...base,
+            id: "booking-reversal",
+            kind: "BILLING_REFUND",
+            correctsEntryId: "booking-sale",
+            amountYen: -8_000,
+            paymentMethod: "OTHER",
+            externalBooking: booking,
+          },
+          {
+            ...base,
+            id: "booking-final",
+            amountYen: 10_000,
+            paymentMethod: "OTHER",
+            externalBooking: { ...booking, status: "CONFIRMED" },
+          },
+          {
+            ...base,
+            id: "booking-custom",
+            amountYen: 2_000,
+            paymentMethod: "OTHER",
+            externalBooking: { ...booking, providerKind: "CUSTOM" },
+          },
+          { ...base, id: "paypay-mail-fixture", amountYen: 500, paymentMethod: "PAYPAY" },
+          { id: "paypay-mail-fixture", number: 2, kind: "BILLING_SALE", status: "CANCELED" },
+        ],
+        nextCursor: null,
+        checkpoint: "fictional-checkpoint",
+      }),
+    );
+    const client = createNihoAppClient(config, {
+      fetch,
+      idToken: () => Promise.resolve("fixture-token"),
+    });
+    const { records } = await client.readPage({ spotId: "fixture-spot", cursor: null });
+    expect(records).toMatchObject([
+      {
+        type: "sale",
+        booking: { provider: "spacemarket", usageMonth: "2072-06-01", status: "provisional" },
+      },
+      {
+        type: "refund",
+        amountYen: 8_000,
+        correctsRecordId: "booking-sale",
+        booking: { status: "provisional" },
+      },
+      { type: "sale", amountYen: 10_000, booking: { status: "final" } },
+      { type: "sale", method: "other" },
+      { type: "sale", method: "paypay", categoryKey: null, amountYen: 500 },
+      { kind: "cancelled", recordId: "paypay-mail-fixture", version: 2 },
+    ]);
+    expect(records[3]).not.toHaveProperty("booking");
+  });
+
   it("addresses the evidence by spot and original ID and enforces the size limit", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()

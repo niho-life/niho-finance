@@ -47,6 +47,7 @@ import { NihoAppMatchDialog } from "./niho-app-match-dialog";
 import { EditDialog, IgnoreDialog, NoteDialog, TransferDialog } from "./row-dialogs";
 import type { MenuItem } from "./row-menu";
 import { SplitDialog } from "./split-dialog";
+import { NihoAppSalesDialog } from "./niho-app-sales-dialog";
 import { StatementDocumentsSheet } from "./statement-documents";
 import { StatementRowView, type RowHandlers } from "./statement-row";
 import { UndoBar, type UndoState } from "./undo-bar";
@@ -61,6 +62,7 @@ type DialogState =
   | { kind: "ignore"; rowId: string }
   | { kind: "reopen"; rowId: string }
   | { kind: "bulkRegister" }
+  | { kind: "nihoAppSales"; rowId: string }
   | { kind: "bulkIgnore" };
 
 const UNDO_REASON = "登録直後の取消";
@@ -365,6 +367,13 @@ export function StatementsList({
       if (target) focusRow(target.id);
       return;
     }
+    if (row.nihoAppSales) {
+      if (key === "Enter") {
+        event.preventDefault();
+        setDialog({ kind: "nihoAppSales", rowId: row.id });
+      }
+      return;
+    }
     if (row.status !== "pending") return;
     const draft = draftOf(row);
     switch (key.toLowerCase()) {
@@ -589,6 +598,8 @@ export function StatementsList({
   // -------------------------------------------------------------------------
 
   function menuItems(row: ClientStatementRow): MenuItem[] {
+    if (row.nihoAppSales)
+      return row.entry ? [{ label: "取引を開く", href: `/entries/${row.entry.id}` }] : [];
     const query = new URLSearchParams({ statement: row.id });
     if (listQuery) query.set("list", listQuery);
     const depositHref = `/invoices/apply?${query}`;
@@ -651,10 +662,12 @@ export function StatementsList({
     onDocuments: (row) => setDialog({ kind: "documents", rowId: row.id }),
     onNihoAppMatch: (row) => setDialog({ kind: "nihoAppMatch", rowId: row.id }),
     onToggle: toggle,
+    onSalesDetail: (row) => setDialog({ kind: "nihoAppSales", rowId: row.id }),
     menuItems,
   };
 
-  const allSelected = visible.length > 0 && visible.every((row) => selected.has(row.id));
+  const selectable = visible.filter((row) => !row.nihoAppSales);
+  const allSelected = selectable.length > 0 && selectable.every((row) => selected.has(row.id));
 
   return (
     <>
@@ -707,8 +720,11 @@ export function StatementsList({
                     type="checkbox"
                     aria-label="このページの明細をすべて選択"
                     checked={allSelected}
+                    disabled={selectable.length === 0}
                     onChange={() =>
-                      setSelected(allSelected ? new Set() : new Set(visible.map((row) => row.id)))
+                      setSelected(
+                        allSelected ? new Set() : new Set(selectable.map((row) => row.id)),
+                      )
                     }
                     className="size-4 cursor-pointer accent-[var(--primary)]"
                   />
@@ -826,6 +842,25 @@ export function StatementsList({
               router.refresh();
             }
             return result;
+          }}
+        />
+      ) : null}
+
+      {dialog?.kind === "nihoAppSales" && dialogRow ? (
+        <NihoAppSalesDialog
+          row={dialogRow}
+          onClose={() => closeDialog(dialogRow.id)}
+          onSaved={(result) => {
+            const next = nextAfter(dialogRow.id, new Set([dialogRow.id]));
+            setDialog(null);
+            hide([dialogRow.id]);
+            focusRow(next);
+            toast(
+              result.entry
+                ? `売上を登録しました（${entryNo(result.entry.no)}）`
+                : "売上の内訳を確認しました",
+            );
+            router.refresh();
           }}
         />
       ) : null}

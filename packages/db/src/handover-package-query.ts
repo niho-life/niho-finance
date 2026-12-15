@@ -89,8 +89,9 @@ function toIndexRecord(row: IndexRow): DocumentIndexRecord {
 export async function loadHandoverDocuments(
   db: Db,
   range: { from: CalendarDate; to: CalendarDate },
+  extraDocumentIds: readonly string[] = [],
 ): Promise<HandoverDocumentRecord[]> {
-  const archive = await loadDocumentsForArchive(db, range);
+  const archive = await loadDocumentsForArchive(db, range, extraDocumentIds);
   if (archive.length === 0) return [];
   const rows = await db.document.findMany({
     where: { id: { in: archive.map((document) => document.id) } },

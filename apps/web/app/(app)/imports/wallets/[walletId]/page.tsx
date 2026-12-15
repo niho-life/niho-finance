@@ -225,7 +225,7 @@ export default async function WalletImportSettingsPage({
           <NihoAppLinkForm
             walletId={wallet.id}
             walletName={wallet.name}
-            method={wallet.kind === "cash" ? "現金" : "PayPay"}
+            method={wallet.kind === "cash" ? "cash" : (importable?.nihoApp?.method ?? "paypay")}
             status={
               importable?.nihoApp
                 ? importable.nihoApp.lastSyncedAt

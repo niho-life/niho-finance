@@ -585,6 +585,7 @@ model Wallet {
   defaultSegment         Segment?            @relation(fields: [defaultSegmentId], references: [id])
   stripeAccount          StripeAccountLink?
   nihoAppLink            NihoAppWalletLink?
+  nihoAppSalesGroups     NihoAppSalesGroup[]
   transactions           WalletTransaction[]
   importBatches          ImportBatch[]
   rules                  Rule[]
@@ -637,6 +638,8 @@ model NihoAppRecord {
   revision            Json
   stripeIds           String[] @default([]) @map("stripe_ids")
   walletTransactionId String?  @unique @map("wallet_transaction_id")
+  salesGroupId        String?  @map("sales_group_id")
+  salesDocumentIds    String[] @default([]) @map("sales_document_ids")
 
   matchAmount            BigInt?   @map("match_amount")
   matchDate              DateTime? @map("match_date") @db.Date
@@ -646,12 +649,51 @@ model NihoAppRecord {
   matchedDocumentLinkIds String[]  @default([]) @map("matched_document_link_ids")
 
   walletTransaction  WalletTransaction? @relation(fields: [walletTransactionId], references: [id])
+  salesGroup         NihoAppSalesGroup? @relation(fields: [salesGroupId], references: [id])
   matchedTransaction WalletTransaction? @relation("NihoAppBankMatch", fields: [matchedTransactionId], references: [id])
 
   @@id([spotId, recordId])
   @@index([stripeIds], type: Gin)
   @@index([matchAmount, matchDate])
+  @@index([salesGroupId])
   @@map("niho_app_record")
+}
+
+/// Per-spot sales register. Each posted version belongs to its original statement and journal.
+model NihoAppSalesGroup {
+  id             String   @id
+  spotId         String   @map("spot_id")
+  method         String
+  from           DateTime @db.Date
+  through        DateTime @db.Date
+  walletId       String   @map("wallet_id")
+  draftId        String?  @unique @map("draft_id")
+  postedId       String?  @unique @map("posted_id")
+  feeId          String?  @unique @map("fee_id")
+  payoutComplete Boolean  @default(false) @map("payout_complete")
+  ready          Boolean  @default(false)
+
+  wallet  Wallet               @relation(fields: [walletId], references: [id])
+  draft   WalletTransaction?   @relation("NihoAppSalesDraft", fields: [draftId], references: [id])
+  posted  WalletTransaction?   @relation("NihoAppSalesPosted", fields: [postedId], references: [id])
+  fee     WalletTransaction?   @relation("NihoAppSalesFee", fields: [feeId], references: [id])
+  records NihoAppRecord[]
+  payouts NihoAppSalesPayout[]
+
+  @@unique([spotId, method, from])
+  @@map("niho_app_sales_group")
+}
+
+model NihoAppSalesPayout {
+  transactionId String    @id @map("transaction_id")
+  groupId       String    @map("group_id")
+  releasedAt    DateTime? @map("released_at") @db.Timestamptz(6)
+
+  transaction WalletTransaction @relation(fields: [transactionId], references: [id])
+  group       NihoAppSalesGroup @relation(fields: [groupId], references: [id])
+
+  @@index([groupId])
+  @@map("niho_app_sales_payout")
 }
 
 /// One imported statement line. Never deleted: handled lines are `ignored` instead.
@@ -689,19 +731,21 @@ model WalletTransaction {
   autoPosted      Boolean                 @default(false) @map("auto_posted")
   note            String?
 
-  wallet           Wallet           @relation(fields: [walletId], references: [id])
-  importBatch      ImportBatch?     @relation(fields: [importBatchId], references: [id])
-  journalEntry     JournalEntry?    @relation(fields: [journalEntryId], references: [id])
-  documentLinks    DocumentLink[]
-  nihoAppRecord    NihoAppRecord?
-  nihoAppBankMatch NihoAppRecord?   @relation("NihoAppBankMatch")
-  rule             Rule?            @relation(fields: [ruleId], references: [id])
-  expensePayments  ExpensePayment[]
-  expenseWait      ExpenseWait?
-
+  wallet                 Wallet                      @relation(fields: [walletId], references: [id])
+  importBatch            ImportBatch?                @relation(fields: [importBatchId], references: [id])
+  journalEntry           JournalEntry?               @relation(fields: [journalEntryId], references: [id])
+  documentLinks          DocumentLink[]
+  nihoAppRecord          NihoAppRecord?
+  nihoAppBankMatch       NihoAppRecord?              @relation("NihoAppBankMatch")
+  nihoAppSalesDraft      NihoAppSalesGroup?          @relation("NihoAppSalesDraft")
+  nihoAppSalesPosted     NihoAppSalesGroup?          @relation("NihoAppSalesPosted")
+  nihoAppSalesFee        NihoAppSalesGroup?          @relation("NihoAppSalesFee")
+  nihoAppSalesPayout     NihoAppSalesPayout?
+  rule                   Rule?                       @relation(fields: [ruleId], references: [id])
+  expensePayments        ExpensePayment[]
+  expenseWait            ExpenseWait?
   manualTradeSettlements ManualOpenTradeSettlement[]
-
-  depositAllocations DepositAllocation[]
+  depositAllocations     DepositAllocation[]
 
   @@unique([walletId, externalId])
   @@index([walletId, status, txnDate])

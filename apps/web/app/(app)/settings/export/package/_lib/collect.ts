@@ -3,12 +3,16 @@ import {
   loadFixedAssetLedger,
   loadFixedAssetRegister,
   loadHandoverDocuments,
+  loadNihoAppSalesHandover,
   type HandoverDocumentRecord,
   type PrismaClient,
 } from "@niho-finance/db";
-import type { CalendarDate } from "@niho-finance/ledger";
+import { getTaxCategory, type CalendarDate } from "@niho-finance/ledger";
 import {
   buildMonthlyTrend,
+  csvText,
+  encodeCsv,
+  HANDOVER_FORMATS,
   handoverDocumentPath,
   handoverEstimateBytes,
   handoverPeriod,
@@ -45,6 +49,7 @@ export interface PackageBasis {
   source: FinancialStatementsSource;
   year: FinancialStatementsFiscalYear;
   documents: HandoverDocumentRecord[];
+  nihoAppSales: Awaited<ReturnType<typeof loadNihoAppSalesHandover>>;
   /** Σ `byteSize` of the year's documents. */
   documentBytes: number;
 }
@@ -64,12 +69,12 @@ export async function loadPackageBasis(
         : undefined;
   const year = named ?? defaultStatementsYear(years, options.today);
   if (!year) return null;
-  const documents = await loadHandoverDocuments(prisma, {
-    from: year.startDate,
-    to: year.endDate,
-  });
+  const range = { from: year.startDate, to: year.endDate };
+  const nihoAppSales = await loadNihoAppSalesHandover(prisma, year.id, range);
+  const evidenceIds = [...new Set(nihoAppSales.flatMap((record) => record.documentIds))];
+  const documents = await loadHandoverDocuments(prisma, range, evidenceIds);
   const documentBytes = documents.reduce((sum, document) => sum + document.byteSize, 0);
-  return { source, year, documents, documentBytes };
+  return { source, year, documents, documentBytes, nihoAppSales };
 }
 
 export function packageEstimate(basis: PackageBasis, includeDocuments: boolean): number {
@@ -114,13 +119,65 @@ export async function packageBooks(
   options: { render: boolean; createdAt: Date },
 ): Promise<{ entries: HandoverPackageEntry[]; notes: string[] }> {
   const ledger = await loadFixedAssetLedger(prisma, basis.year.id);
-  return planHandoverBooks({
+  const books = await planHandoverBooks({
     source: basis.source,
     fiscalYearId: basis.year.id,
     fixedAssets: ledger.rows,
     fixedAssetRegister: await loadFixedAssetRegister(prisma, basis.year.id),
     screens: screenOutputs(basis, options),
   });
+  if (basis.nihoAppSales.length) {
+    const paths = new Map(
+      basis.documents.map(({ archive }) => [archive.id, handoverDocumentPath(archive)]),
+    );
+    const safeText = (value: string | null) =>
+      value && /^[\s]*[=+\-@\t\r]/u.test(value) ? `'${value}` : value;
+    const records = basis.nihoAppSales.map((row) => [
+      row.entryDate,
+      row.journalNo,
+      safeText(row.walletName),
+      row.method,
+      row.periodFrom,
+      row.periodThrough,
+      row.state,
+      row.date,
+      safeText(row.description),
+      safeText(row.categoryName),
+      row.taxCategoryCode ? getTaxCategory(row.taxCategoryCode)?.name : null,
+      BigInt(row.amount),
+      row.version,
+      row.documentIds.map((id) => paths.get(id) ?? "未収録").join(" / "),
+    ]);
+    books.entries.push({
+      path: "books/niho-sales-details.csv",
+      description: "NIHO アプリの売上集計内訳",
+      format: HANDOVER_FORMATS.utf8Csv,
+      rows: records.length,
+      content: encodeCsv(
+        csvText([
+          [
+            "仕訳日",
+            "仕訳番号",
+            "口座",
+            "受取方法",
+            "期間開始",
+            "期間終了",
+            "内訳の状態",
+            "取引日",
+            "摘要",
+            "区分",
+            "税区分",
+            "金額",
+            "版",
+            "証憑",
+          ],
+          ...records,
+        ]),
+        "utf8",
+      ),
+    });
+  }
+  return books;
 }
 
 /** The document's file from S6's storage; `null` when it is not there (it stays in the index). */

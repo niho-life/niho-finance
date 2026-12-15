@@ -35,6 +35,7 @@ export interface RowHandlers {
   onDocuments: (row: ClientStatementRow) => void;
   onNihoAppMatch: (row: ClientStatementRow) => void;
   onToggle: (row: ClientStatementRow) => void;
+  onSalesDetail: (row: ClientStatementRow) => void;
   menuItems: (row: ClientStatementRow) => MenuItem[];
 }
 
@@ -390,13 +391,15 @@ export function StatementRowView({
     >
       {pending ? (
         <span role="cell" data-area="sel" className="flex min-h-7 items-center">
-          <input
-            type="checkbox"
-            checked={selected}
-            aria-label={`選択: ${where}`}
-            onChange={() => handlers.onToggle(row)}
-            className="size-4 cursor-pointer accent-[var(--primary)]"
-          />
+          {!row.nihoAppSales ? (
+            <input
+              type="checkbox"
+              checked={selected}
+              aria-label={`選択: ${where}`}
+              onChange={() => handlers.onToggle(row)}
+              className="size-4 cursor-pointer accent-[var(--primary)]"
+            />
+          ) : null}
         </span>
       ) : null}
       <span role="cell" data-area="date" className="num text-[13px] leading-tight text-muted">
@@ -441,7 +444,7 @@ export function StatementRowView({
       </span>
       <div className="statement-foot">
         <span role="cell" data-area="chips" className="min-w-0 flex-1">
-          {pending && draft ? (
+          {pending && row.nihoAppSales ? null : pending && draft ? (
             <>
               <span className="-my-1 flex gap-1.5 overflow-x-auto py-1 lg:flex-wrap lg:overflow-visible">
                 <PendingChips
@@ -467,7 +470,15 @@ export function StatementRowView({
           data-area="actions"
           className="flex shrink-0 items-center justify-end gap-1"
         >
-          {pending && primary ? (
+          {row.nihoAppSales ? (
+            <Button
+              size="sm"
+              variant={pending ? "primary" : "secondary"}
+              onClick={() => handlers.onSalesDetail(row)}
+            >
+              内訳を確認
+            </Button>
+          ) : pending && primary ? (
             <>
               <Button size="sm" variant="primary" onClick={() => handlers.onPrimary(row)}>
                 {PRIMARY_LABELS[primary]}

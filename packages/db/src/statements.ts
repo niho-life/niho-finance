@@ -84,6 +84,18 @@ import {
   type NihoAppStatementHint,
 } from "./niho-app-statements";
 import { nihoAppRevisionSchema } from "./niho-app-feed";
+import { buildNihoAppSalesEntry } from "./niho-app-sales";
+import {
+  NIHO_APP_SALES_FEE_CATEGORY,
+  assertNihoAppSalesFee,
+  loadNihoAppSalesPayout,
+} from "./niho-app-sales-payout";
+import {
+  NIHO_APP_SALES_CATEGORY,
+  nihoAppSalesFingerprint,
+  nihoAppSalesProjection,
+  nihoAppSalesSnapshot,
+} from "./niho-app-sales-statements";
 import { isWalletMovement, nihoAppExternalId, nihoAppMovementData } from "./niho-app-sync";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
@@ -177,6 +189,9 @@ function requireRow(rows: ReadonlyMap<string, LockedRow>, id: string): LockedRow
 }
 
 function assertPending(row: LockedRow, field?: string): void {
+  if (row.category === NIHO_APP_SALES_CATEGORY) {
+    throw new SettingsError("売上集計の内訳を確認してから登録してください");
+  }
   if (row.status === "pending") return;
   const message = field ? "相手の明細は処理済みです。画面を読み込み直してください" : NOT_PENDING;
   throw new StatementError("STATEMENT_NOT_PENDING", message, field ? { field } : {});
@@ -537,6 +552,9 @@ async function registerInTransaction(
   });
   const ruleId = await existingRuleId(tx, data.ruleId);
   const txnDate = entryDate ?? fromDbDate(row.txnDate);
+  if (row.category === NIHO_APP_SALES_FEE_CATEGORY) {
+    await assertNihoAppSalesFee(tx, row, txnDate, lines.length === 1 ? lines[0] : undefined);
+  }
   let posted: { id: string; no: number };
   try {
     const fiscalYear = await lockFiscalYearOn(tx, txnDate);
@@ -720,6 +738,173 @@ export async function applyNihoAppCorrection(
   });
 }
 
+export async function loadNihoAppSalesStatement(db: Db, id: string) {
+  const row = await db.walletTransaction.findUnique({
+    where: { id },
+    include: {
+      nihoAppSalesDraft: true,
+      nihoAppSalesPosted: true,
+    },
+  });
+  if (!row) throw new SettingsError("売上集計が見つかりません");
+  const raw = nihoAppSalesSnapshot(row);
+  if (!raw) throw new SettingsError("売上集計が見つかりません");
+  const group = row.nihoAppSalesDraft;
+  const projection =
+    group?.ready && row.status === "pending" ? await nihoAppSalesProjection(db, group) : null;
+  const shown = projection?.raw ?? raw;
+  const date = projection?.date ?? fromDbDate(row.txnDate);
+  const settlement = group ?? row.nihoAppSalesPosted;
+  return {
+    date,
+    from: shown.from,
+    through: shown.through,
+    effect: shown.effect,
+    token: projection?.postable && projection.changed ? nihoAppSalesFingerprint(shown, date) : null,
+    pending: row.status === "pending",
+    syncing: group?.ready === false,
+    payout: settlement ? await loadNihoAppSalesPayout(db, settlement) : null,
+    buckets: shown.buckets.map(({ categoryName, taxCategoryCode, amount }) => ({
+      categoryName,
+      taxCategoryCode,
+      amount,
+    })),
+    details: shown.details.map(({ date, description, categoryName, amount, documentIds }) => ({
+      date,
+      description,
+      categoryName,
+      amount,
+      documentIds,
+    })),
+    removed: shown.removed.map(({ date, description, categoryName, amount, documentIds }) => ({
+      date,
+      description,
+      categoryName,
+      amount,
+      documentIds,
+    })),
+  };
+}
+
+export async function registerNihoAppSalesStatement(
+  db: Db,
+  id: string,
+  token: string,
+  options: ActorOptions,
+) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "nihoApp");
+    const group = await tx.nihoAppSalesGroup.findUnique({ where: { draftId: id } });
+    if (!group?.ready) throw new SettingsError("同期が完了してから売上集計を登録してください");
+    const ids = group.postedId ? [id, group.postedId] : [id];
+    const row = requireRow(await lockRows(tx, ids), id);
+    if (row.status !== "pending" || !nihoAppSalesSnapshot(row))
+      throw new SettingsError(NOT_PENDING);
+    assertWalletActive(row);
+    const projection = await nihoAppSalesProjection(tx, group);
+    const { raw, date } = projection;
+    if (
+      !projection.postable ||
+      !projection.changed ||
+      nihoAppSalesFingerprint(raw, date) !== token
+    ) {
+      throw new SettingsError("売上集計が変わりました。内訳を開き直して確認してください");
+    }
+    const fiscalYear = await lockFiscalYearOn(tx, date);
+    const base = await loadSuggestBase(tx);
+    const buckets = raw.buckets.map((bucket) => {
+      const amount = BigInt(bucket.amount);
+      const suggestion = suggest(
+        {
+          ...lineOf(row),
+          amount,
+          txnDate: raw.through,
+          nihoAppCategory: bucket.categoryKey,
+          suggestedTaxCategoryCode: bucket.taxCategoryCode,
+          salesRefund: amount < 0n,
+        },
+        { ...base, candidates: [] },
+      );
+      const tax = suggestion.taxCategoryCode;
+      if (
+        suggestion.source !== "rule" ||
+        suggestion.mode !== "register" ||
+        !suggestion.accountId ||
+        !suggestion.segmentId ||
+        !tax ||
+        !isTaxCategoryCode(tax) ||
+        (bucket.taxCategoryCode !== null && bucket.taxCategoryCode !== tax)
+      ) {
+        throw new SettingsError(
+          `${bucket.categoryName ?? "区分なし"}の科目・税区分・セグメントを設定 › ルールで確認してください`,
+        );
+      }
+      return {
+        ...bucket,
+        amount,
+        accountId: suggestion.accountId,
+        taxCategoryCode: tax,
+        segmentId: suggestion.segmentId,
+      };
+    });
+    if (projection.reversalOf) {
+      await voidJournalEntryInTransaction(tx, projection.reversalOf, {
+        actor: options.actor,
+        date,
+        reason: "NIHO アプリの売上集計の訂正",
+      });
+    }
+    const posted = buckets.length
+      ? await postJournalEntryInTransaction(
+          tx,
+          {
+            ...buildNihoAppSalesEntry(
+              {
+                walletId: row.walletId,
+                sourceId: row.id,
+                txnDate: date,
+                description: row.descriptionRaw,
+                buckets,
+              },
+              await loadSimpleEntryContext(tx, fiscalYear),
+            ),
+            fiscalYearId: fiscalYear.id,
+          },
+          options,
+        )
+      : null;
+    if (posted && projection.reversalOf) {
+      await tx.journalEntry.update({
+        where: { id: projection.reversalOf },
+        data: { replacedById: posted.id },
+      });
+    }
+    const revised = await tx.walletTransaction.update({
+      where: { id },
+      data: { amount: projection.amount, txnDate: toDbDate(date), raw },
+    });
+    await markSettled(
+      tx,
+      { ...row, ...revised },
+      {
+        status: posted ? "registered" : "ignored",
+        journalEntryId: posted?.id ?? null,
+        ruleId: null,
+        ignoredReason: posted ? null : "仕訳する金額の差額がありません",
+      },
+      options,
+    );
+    await tx.nihoAppSalesGroup.update({
+      where: { id: group.id },
+      data: {
+        draftId: null,
+        ...(raw.effect !== "unchanged" ? { postedId: id } : {}),
+      },
+    });
+    return { entry: posted ? { id: posted.id, no: posted.no } : null, transactionIds: [id] };
+  });
+}
+
 /**
  * 登録 (15 §1, §5, §9): pending → registered with one entry (`sourceKind = wallet_txn`, dated on the
  * line's date). One line (its amount may be left empty: the whole amount) or several (分割: they
@@ -734,9 +919,14 @@ export async function registerWalletTransaction(
   approvedEntryDate?: CalendarDate,
 ): Promise<StatementSettleResult> {
   const data = registerStatementSchema.parse(input);
-  return runInTransaction(db, (tx) =>
-    registerInTransaction(tx, id, data, { actor: options.actor }, approvedEntryDate),
-  );
+  return runInTransaction(db, async (tx) => {
+    const source = await tx.walletTransaction.findUnique({
+      where: { id },
+      select: { category: true },
+    });
+    if (source?.category === NIHO_APP_SALES_FEE_CATEGORY) await lockSettings(tx, "nihoApp");
+    return registerInTransaction(tx, id, data, { actor: options.actor }, approvedEntryDate);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1057,6 +1247,9 @@ export async function reopenWalletTransaction(
       : [];
     const rows = await lockRows(tx, [id, ...siblings.map((sibling) => sibling.id)]);
     const row = requireRow(rows, id);
+    if (row.category === NIHO_APP_SALES_CATEGORY) {
+      throw new SettingsError("売上集計の訂正は、NIHO アプリの元の記録を修正して同期してください");
+    }
     if (row.status === "pending") {
       throw new StatementError(
         "STATEMENT_NOT_SETTLED",
@@ -1366,6 +1559,10 @@ async function candidatesFor(
     where: {
       status: "pending",
       amount: { in: opposite },
+      OR: [
+        { category: null },
+        { category: { notIn: [NIHO_APP_SALES_CATEGORY, NIHO_APP_SALES_FEE_CATEGORY] } },
+      ],
       txnDate: { gte: from, lte: to },
       wallet: { isActive: true },
     },
@@ -1544,6 +1741,7 @@ export interface StatementRow {
   nihoAppCorrection?: NihoAppCorrection | null;
   nihoAppBankCandidates?: NihoAppBankCandidate[];
   nihoAppBankMatch?: "matched" | "changed" | "cancelled" | null;
+  nihoAppSales?: boolean;
   /** Why the automatic settlement on import failed (§11), while the line is pending. */
   error: string | null;
 }
@@ -1571,7 +1769,14 @@ export interface StatementPage {
 
 const listInclude = {
   wallet: {
-    select: { name: true, kind: true, isActive: true, accountId: true, subAccountId: true },
+    select: {
+      name: true,
+      kind: true,
+      isActive: true,
+      accountId: true,
+      subAccountId: true,
+      defaultSegmentId: true,
+    },
   },
   rule: { select: { id: true, name: true, match: true } },
   journalEntry: {
@@ -1687,10 +1892,25 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
     const own = candidates.get(row.id) ?? [];
     const match = row.rule ? parseRuleMatch(row.rule.match) : null;
     const nihoAppHint = hints.get(row.id);
-    const suggestion =
+    const proposed =
       isPending && base
         ? suggest(lineOf(row, nihoAppHint), { ...base, candidates: own, recurring })
         : null;
+    const feeAccount =
+      row.category === NIHO_APP_SALES_FEE_CATEGORY && base
+        ? [...base.accounts.values()].find((account) => account.code === "5400" && account.isActive)
+        : null;
+    const suggestion =
+      proposed && feeAccount
+        ? {
+            ...proposed,
+            mode: "register" as const,
+            accountId: feeAccount.id,
+            taxCategoryCode: null,
+            segmentId: row.wallet.defaultSegmentId ?? feeAccount.defaultSegmentId,
+            candidate: null,
+          }
+        : proposed;
     const recurringId = suggestion?.recurringItemId ?? null;
     return {
       id: row.id,
@@ -1725,6 +1945,7 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
       nihoAppCorrection: corrections.get(row.id) ?? null,
       nihoAppBankCandidates: bankCandidates.get(row.id) ?? [],
       nihoAppBankMatch: bankMatches.get(row.id) ?? null,
+      nihoAppSales: row.category === NIHO_APP_SALES_CATEGORY,
       error: isPending ? storedError(row.suggestion) : null,
     };
   });
@@ -1964,7 +2185,12 @@ export async function settlePendingLines(
   const { hints } = await loadNihoAppStatementInfo(db, rows);
   const settled = new Set<string>();
   for (const row of rows) {
-    if (settled.has(row.id)) continue;
+    if (
+      settled.has(row.id) ||
+      row.category === NIHO_APP_SALES_CATEGORY ||
+      row.category === NIHO_APP_SALES_FEE_CATEGORY
+    )
+      continue;
     const own = (candidates.get(row.id) ?? []).filter(
       (candidate) => !(candidate.kind === "txn" && settled.has(candidate.id)),
     );
