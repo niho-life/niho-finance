@@ -17,7 +17,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const viewer = !user || user.state === "unregistered" || user.role === "viewer";
   const selfService = user?.state === "registered" && !viewer;
 
-  const pendingCount = viewer ? 0 : (await loadActions(shell.today)).total;
+  const pendingCount =
+    !viewer || user?.state === "registered" ? (await loadActions(shell.today)).total : 0;
   return (
     <AppShell
       companyName={shell.companyName}

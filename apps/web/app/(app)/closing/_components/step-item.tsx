@@ -26,12 +26,14 @@ export function StepItem({
   open,
   details,
   actions,
+  footer,
 }: {
   step: YearEndStep;
   /** Open on load (the first step that is not done). */
   open: boolean;
   details?: ReactNode;
   actions?: ReactNode;
+  footer?: ReactNode;
 }) {
   const head = (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -70,6 +72,7 @@ export function StepItem({
           head
         )}
         {actions ? <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div> : null}
+        {footer ? <div className="mt-2">{footer}</div> : null}
       </div>
     </li>
   );

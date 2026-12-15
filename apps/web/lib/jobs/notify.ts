@@ -16,6 +16,7 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   expense_paid: "支払済みの立替精算",
   payroll_published: "公開された給与資料",
   year_end_requested: "年末調整の入力依頼",
+  comment_received: "帳簿へのコメント",
 };
 
 export function notificationMessage(
@@ -29,7 +30,9 @@ export function notificationMessage(
       ? "/me/payslips"
       : kind === "year_end_requested"
         ? "/me/year-end"
-        : "/me/expenses";
+        : kind === "comment_received"
+          ? "/actions"
+          : "/me/expenses";
   const single = resources[0];
   const scoped = base === "/me/expenses" && count === 1 && single !== null && single !== undefined;
   const detail = scoped ? `/${encodeURIComponent(single)}` : "";

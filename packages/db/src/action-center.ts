@@ -8,6 +8,8 @@ import {
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { DEADLINE_WINDOW_DAYS, isPayrollCalendarItem } from "./calendar";
+import { loadCommentActions } from "./comments";
+import type { UserRole } from "./prisma";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { expenseEvidenceDetails } from "./document-expenses";
 import { ACTION_EVIDENCE_WHERE } from "./documents";
@@ -48,7 +50,8 @@ type ActionKind =
   | "payment"
   | "deadline"
   | "problem"
-  | "waiting";
+  | "waiting"
+  | "comment";
 
 export interface ActionItem {
   key: string;
@@ -195,11 +198,17 @@ export async function loadActionCenter(
   db: Db,
   today: CalendarDate,
   options: {
+    commentRole?: UserRole;
     notificationFailures?: number;
     expenseApprovalActorId?: string | undefined;
     showExpenseReportsToPay?: boolean;
   } = {},
 ) {
+  const comments = options.commentRole ? await loadCommentActions(db, options.commentRole) : [];
+  if (options.commentRole === "viewer") {
+    const items = comments.sort(compareActionItems);
+    return { items, waiting: [], ...summarizeActionItems(items) };
+  }
   const soon = addDays(today, PAYABLE_DUE_SOON_DAYS);
   const [
     lines,
@@ -872,6 +881,7 @@ export async function loadActionCenter(
         href: "/expenses?queue=claims",
       });
   }
+  items.push(...comments);
   items.sort(compareActionItems);
   const waiting: ActionItem[] = waits.map((wait) => ({
     key: `wait:${wait.id}`,

@@ -20,6 +20,7 @@ import {
   selectedActionIndex,
   type ActionFilter,
 } from "@/lib/action-center-view";
+import { currentUser } from "@/lib/authz";
 import { db, loadActions, loadShell } from "@/lib/data";
 import type { ClientStatementRow } from "../statements/_components/model";
 import { ActionList } from "./action-list";
@@ -43,7 +44,9 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
   const raw = await searchParams;
   const query = actionQuery(raw);
   const { today } = await loadShell();
-  const [center, prisma] = await Promise.all([loadActions(today), db()]);
+  const [center, prisma, user] = await Promise.all([loadActions(today), db(), currentUser()]);
+  const viewer = user.state === "registered" && user.role === "viewer";
+  const categories: readonly ActionFilter[] = viewer ? ["all", "record", "deadline"] : CATEGORIES;
   const { total, counts, waiting, items } = center;
   const filtered = filterActionItems(query.category === "waiting" ? waiting : items, query);
   const selectedIndex = selectedActionIndex(filtered, query);
@@ -56,7 +59,9 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
   );
   const [details, suggestions] = await Promise.all([
     loadPendingStatementDetails(prisma, statementIds),
-    (query.category === "all" || query.category === "record") && query.source !== "document"
+    !viewer &&
+    (query.category === "all" || query.category === "record") &&
+    query.source !== "document"
       ? loadRuleSuggestions(prisma, query.wallet ? { walletId: query.wallet } : {})
       : [],
   ]);
@@ -117,17 +122,19 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
         title="要対応"
         meta={`${total.toLocaleString("ja-JP")} 件`}
         actions={
-          <>
-            <DepositEvidence initialOpen={raw.upload === "1"} />
-            <ButtonLink href="/books?tab=statements&action=import" size="sm">
-              明細を取り込む
-            </ButtonLink>
-          </>
+          viewer ? undefined : (
+            <>
+              <DepositEvidence initialOpen={raw.upload === "1"} />
+              <ButtonLink href="/books?tab=statements&action=import" size="sm">
+                明細を取り込む
+              </ButtonLink>
+            </>
+          )
         }
       />
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <nav aria-label="絞り込み" className="flex flex-wrap items-center gap-1.5">
-          {CATEGORIES.map((category) => {
+          {categories.map((category) => {
             const active = query.category === category;
             return (
               <Link
@@ -197,7 +204,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
           otherCount={suggestions.length - 1}
         />
       ) : null}
-      {query.source === "document" ? (
+      {!viewer && query.source === "document" ? (
         <EvidenceReading
           ids={filtered.flatMap((item) => (item.documentId ? [item.documentId] : []))}
           today={today}

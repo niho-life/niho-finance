@@ -1018,3 +1018,12 @@ export {
   type ExpenseReportActor,
   type ExpenseReportLine,
 } from "./expense-reports";
+
+export {
+  listBookComments,
+  loadCommentActions,
+  postBookComment,
+  resolveBookComment,
+  type BookCommentTarget,
+  type BookCommentThread,
+} from "./comments";

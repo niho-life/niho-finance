@@ -3,6 +3,7 @@ import {
   describeRecurringSource,
   getJournalEntryDetail,
   loadEntryHistory,
+  listBookComments,
   type JournalEntryDetail,
 } from "@niho-finance/db";
 import {
@@ -20,6 +21,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatDateTime } from "@/lib/format";
+import { CommentPanel } from "../../_comments/comment-panel";
 import { manualTradeHref } from "../../_manual-trades/view";
 import { EntryDocuments } from "../../documents/_components/entry-documents";
 import { EntryHistory } from "../_components/entry-history";
@@ -147,13 +149,18 @@ export default async function EntryDetailPage({
   const prisma = await db();
   const detail = await getJournalEntryDetail(prisma, id);
   if (!detail) notFound();
-  const history = await loadEntryHistory(prisma, chainedEntryIds(detail));
+  const user = await currentUser();
+  const viewer = user.state === "registered" && user.role === "viewer";
+  const [history, threads] = await Promise.all([
+    viewer ? [] : loadEntryHistory(prisma, chainedEntryIds(detail)),
+    listBookComments(prisma, "entry", id),
+  ]);
+  const replyTo = typeof query.reply === "string" ? query.reply : undefined;
   // 生成元 of an entry registered from a recurring item (21-cashflow §10.8).
   const recurring =
     detail.sourceKind === "recurring"
       ? await describeRecurringSource(prisma, detail.sourceId)
       : null;
-  const user = await currentUser();
   const canWrite =
     user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
   const canChange = canWrite && detail.blockedReason === null && detail.reversalDate !== null;
@@ -161,7 +168,7 @@ export default async function EntryDetailPage({
     formatDate(detail.entryDate),
     ENTRY_KIND_LABELS[detail.kind],
     SOURCE_KIND_LABELS[detail.sourceKind],
-    `${detail.createdBy} が ${formatDateTime(detail.createdAt)} に登録`,
+    ...(viewer ? [] : [`${detail.createdBy} が ${formatDateTime(detail.createdAt)} に登録`]),
   ].join(" · ");
 
   return (
@@ -169,7 +176,11 @@ export default async function EntryDetailPage({
       <PageHeader
         title={entryNo(detail.no)}
         meta={meta}
-        back={{ href: listHref(query.list), label: "取引" }}
+        back={
+          viewer
+            ? { href: "/actions?category=record", label: "要対応" }
+            : { href: listHref(query.list), label: "取引" }
+        }
         actions={
           canWrite ? (
             <>
@@ -210,7 +221,15 @@ export default async function EntryDetailPage({
           SOURCE_KIND_LABELS[detail.sourceKind]
         )}
       </p>
-      <EntryHistory rows={history} />
+      <div className="my-4 lg:ml-auto lg:max-w-xl">
+        <CommentPanel
+          subject={{ target: "entry", targetId: id }}
+          threads={threads}
+          replyTo={replyTo}
+          canResolve={canWrite}
+        />
+      </div>
+      {viewer ? null : <EntryHistory rows={history} />}
     </>
   );
 }

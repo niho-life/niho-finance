@@ -190,6 +190,10 @@ const VIEWER_PATHS = ["/reports", "/settings/export", "/forbidden"] as const;
 export function viewerMayOpen(pathname: string, searchParams?: URLSearchParams): boolean {
   if (pathname === "/books") return searchParams?.get("tab") === "reports";
   if (pathname === "/closing/assets" || pathname === "/closing/assets/export") return true;
+  if (pathname === "/actions" || pathname === "/api/comments") return true;
+  if (pathname === "/closing" && searchParams?.get("tab") === "year-end") return true;
+  if (/^\/books\/(transactions|evidence)\/[a-zA-Z0-9_-]{1,64}$/u.test(pathname)) return true;
+  if (/^\/api\/documents\/[a-zA-Z0-9_-]{1,64}\/file$/u.test(pathname)) return true;
   return VIEWER_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
