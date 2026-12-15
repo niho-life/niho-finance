@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { listWallets, loadPayrollDraft, todayInJapan } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
 import {
@@ -31,6 +32,7 @@ export default async function NewPayrollRunPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePageRole("accountant");
   const { month } = await searchParams;
   const payMonth =
     typeof month === "string" && isYearMonth(month) ? month : yearMonthOf(todayInJapan());

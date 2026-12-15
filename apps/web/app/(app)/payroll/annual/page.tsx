@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import {
   fromDbDate,
   listBonusRuns,
@@ -22,6 +23,7 @@ const COLUMNS = {
 };
 
 export default async function PayrollAnnualPage() {
+  await requirePageRole("accountant");
   const today = todayInJapan();
   const { year, month } = dateParts(today);
   const statementsYear = month <= 3 ? year - 1 : year;

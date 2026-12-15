@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { loadBonusPayslip } from "@niho-finance/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -16,6 +17,7 @@ export default async function BonusPayslipPage({
 }: {
   params: Promise<{ id: string; employeeId: string }>;
 }) {
+  await requirePageRole("accountant");
   const { id, employeeId } = await params;
   const payslip = await loadBonusPayslip(await db(), id, employeeId);
   if (!payslip) notFound();

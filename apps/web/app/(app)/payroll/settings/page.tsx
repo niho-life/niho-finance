@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { getPayrollSettings, listEmployees, listPayrollAllowances } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
 import { PayrollHeader } from "../_components/payroll-header";
@@ -7,6 +8,7 @@ import { PayrollSettingsForm } from "./settings-form";
 export const metadata = { title: "給与の設定" };
 
 export default async function PayrollSettingsPage() {
+  await requirePageRole("accountant");
   const prisma = await db();
   const [settings, allowances, employees, latestRun] = await Promise.all([
     getPayrollSettings(prisma),

@@ -38,9 +38,7 @@ export function PaymentsSection({ detail }: { detail: InvoiceDetail }) {
         <p className="mb-2 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[13px]">{cancelBlocked}</p>
       ) : null}
       {detail.payments.length === 0 ? (
-        <p className="text-[13px] text-muted">
-          入金はまだありません。「入金を登録」から明細か手入力で登録します
-        </p>
+        <p className="text-[13px] text-muted">入金の記録はありません</p>
       ) : (
         <Table label="入金" minWidth={720}>
           <TableHead {...COLUMNS}>

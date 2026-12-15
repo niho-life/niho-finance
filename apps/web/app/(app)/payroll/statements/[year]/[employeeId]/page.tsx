@@ -1,3 +1,4 @@
+import { requirePageRole } from "@/lib/authz";
 import { loadWithholdingSlip } from "@niho-finance/db";
 import {
   DEPENDENT_CATEGORY_LABELS,
@@ -44,6 +45,7 @@ export default async function WithholdingSlipPage({
 }: {
   params: Promise<{ year: string; employeeId: string }>;
 }) {
+  await requirePageRole("accountant");
   const { year: yearText, employeeId } = await params;
   const year = pathYear(yearText);
   if (year === null) notFound();

@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/form";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { actor } from "@/lib/actor";
-import { authorize } from "@/lib/authz";
+import { requirePageRole, authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatYenDisplay } from "@/lib/format";
 import { PayrollHeader } from "../../_components/payroll-header";
@@ -49,6 +49,7 @@ function Downloads({ id, kind, query }: { id: string; kind: string; query: strin
 export default async function LaborRegistersPage({
   searchParams,
 }: PageProps<"/payroll/annual/labor">) {
+  await requirePageRole("accountant");
   await authorize("accountant", { registerFirstOwner: false });
   const query = await searchParams;
   const now = dateParts(todayInJapan()).year;

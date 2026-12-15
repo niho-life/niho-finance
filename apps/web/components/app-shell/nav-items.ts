@@ -180,5 +180,4 @@ export const SELF_SERVICE_ITEMS: readonly {
   { href: "/me/payslips", label: "給与明細", enabled: true, requiresEmployee: true },
   { href: "/me/year-end", label: "年末調整", enabled: true, requiresEmployee: true },
   { href: "/me/profile", label: "登録情報", enabled: true },
-  { href: "/me/issue-requests", label: "書類", enabled: true },
 ] as const;

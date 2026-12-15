@@ -3,6 +3,8 @@ import { appendAuditLog, type Db } from "./audit";
 import { newId } from "./ids";
 import { lockSettings, runInTransaction } from "./transaction";
 
+export const PAYMENT_REQUEST_NOTIFICATION_PREFIX = "payment_request:";
+
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY = 5 * 60_000;
 const UNCONFIRMED_AFTER = 20 * 60_000;
@@ -69,9 +71,12 @@ export function claimNotificationDelivery(db: Db, now: Date) {
     });
     if (!first) return null;
     const { recipientId, kind } = first;
+    const paymentRequest = first.eventKey.startsWith(PAYMENT_REQUEST_NOTIFICATION_PREFIX);
+    const prefix = { startsWith: PAYMENT_REQUEST_NOTIFICATION_PREFIX };
+    const eventKey = paymentRequest ? prefix : { not: prefix };
     const deliveryId = newId();
     const result = await tx.notification.updateManyAndReturn({
-      where: { ...pending, recipientId, kind },
+      where: { ...pending, recipientId, kind, eventKey },
       data: { status: "sending", deliveryId, claimedAt: now, attempts: { increment: 1 } },
       select: { resourceId: true },
     });
@@ -79,6 +84,7 @@ export function claimNotificationDelivery(db: Db, now: Date) {
       id: deliveryId,
       recipientId,
       kind,
+      paymentRequest,
       resourceIds: result.map(({ resourceId }) => resourceId),
     };
   });
