@@ -1,4 +1,10 @@
-import { getPartner, getPartnerDirectory, loadReportSource, todayInJapan } from "@niho-finance/db";
+import {
+  getPartner,
+  getPartnerDirectory,
+  listServiceContracts,
+  loadReportSource,
+  todayInJapan,
+} from "@niho-finance/db";
 import { PARTNER_KIND_LABELS, type CalendarDate, type Money } from "@niho-finance/ledger";
 import {
   buildPartnerSummary,
@@ -79,7 +85,10 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
   ]);
   if (!partner || !directory) notFound();
   if (directory.mergedIntoId) redirect(`/settings/partners/${directory.mergedIntoId}`);
-  const source = await loadReportSource(prisma);
+  const [source, contracts] = await Promise.all([
+    loadReportSource(prisma),
+    listServiceContracts(prisma, id),
+  ]);
   const today = todayInJapan();
   const aliases = new Set(directory.aliases.map((alias) => alias.id));
   const partnerSource = aliases.size
@@ -160,6 +169,23 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
                   href={`/entries?partner=${alias.id}`}
                 >
                   {alias.name} の仕訳を見る
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {contracts.length ? (
+        <section className="mb-6">
+          <h2 className="mb-1 font-bold">業務委託の契約</h2>
+          <ul className="grid gap-1 text-sm">
+            {contracts.map((contract) => (
+              <li key={contract.id}>
+                <Link
+                  href={`/payables/contracts/${contract.id}`}
+                  className="break-words underline underline-offset-4"
+                >
+                  {contract.work}（{formatPeriod(contract.startsOn, contract.endsOn)}）
                 </Link>
               </li>
             ))}

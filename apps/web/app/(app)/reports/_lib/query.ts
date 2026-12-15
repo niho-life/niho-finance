@@ -20,6 +20,7 @@ import {
   type ReportPeriod,
   type ReportQuery,
   type ReportSource,
+  type SegmentAllocationMode,
 } from "@niho-finance/reports";
 import { cache } from "react";
 import { db } from "@/lib/data";
@@ -63,6 +64,7 @@ export interface ReportParams {
   cashPlan: boolean;
   budget: boolean;
   budgetMonthly: boolean;
+  segmentAllocation: SegmentAllocationMode;
   cashPlanMode: "cash" | "profit";
   statementDisplay: "total" | "monthly";
   monthlyStatement: "income-statement" | "balance-sheet";
@@ -116,6 +118,7 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
   const top = first(raw.top);
   const sort = first(raw.sort);
   const comparison = first(raw.compare);
+  const allocation = first(raw.allocation);
   const adjustments = first(raw.adjustments);
   return {
     query: {
@@ -148,6 +151,7 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
     cashPlan: first(raw.view) === "plan",
     budget: first(raw.view) === "budget",
     budgetMonthly: first(raw.mode) === "monthly",
+    segmentAllocation: allocation === "sales" || allocation === "fixed" ? allocation : "none",
     cashPlanMode: first(raw.mode) === "profit" ? "profit" : "cash",
     statementDisplay: first(raw.display) === "monthly" ? "monthly" : "total",
     monthlyStatement:

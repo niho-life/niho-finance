@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildSegmentReport, segmentLabels } from "../src";
+import {
+  allocateYen,
+  buildAllocatedSegmentReport,
+  buildSegmentReport,
+  segmentLabels,
+} from "../src";
 import { BOOK, FY1_TOTALS, FY1_YEAR } from "./fixtures/book";
 
 describe("buildSegmentReport", () => {
@@ -99,5 +104,40 @@ describe("buildSegmentReport", () => {
     const labels = segmentLabels(BOOK.segments);
     expect(labels.get("seg:corporate")).toBe("共通");
     expect(labels.get("seg:contract")).toBe("③ 受託");
+  });
+});
+
+describe("common segment costs", () => {
+  it("splits positive and negative yen by largest remainder and display order", () => {
+    expect(allocateYen(2n, [1n, 1n, 1n])).toEqual([1n, 1n, 0n]);
+    expect(allocateYen(-10n, [1n, 3n, 2n])).toEqual([-2n, -5n, -3n]);
+  });
+
+  it("preserves total profit with either supported allocation mode", () => {
+    const base = buildSegmentReport(BOOK, FY1_YEAR);
+    for (const mode of ["sales", "fixed"] as const) {
+      const report = buildAllocatedSegmentReport(BOOK, FY1_YEAR, mode, {
+        "seg:platform": 3333,
+        "seg:kamakura": 3333,
+        "seg:contract": 3334,
+      });
+      expect(report.allocation?.error).toBeNull();
+      expect(report.rows.find((row) => row.key === "profit:before")?.values).toEqual(base.profit);
+      expect(report.profit.at(-1)).toBe(base.profit.at(-1));
+      expect(report.profit.slice(0, -1).reduce((result, amount) => result + amount, 0n)).toBe(
+        base.profit.at(-1),
+      );
+      expect(report.bars.map((bar) => bar.value)).toEqual(report.profit.slice(0, -1));
+    }
+  });
+
+  it("returns the base figures when there is no positive sales or saved ratio", () => {
+    const source = { ...BOOK, entries: [] };
+    expect(buildAllocatedSegmentReport(source, FY1_YEAR, "sales", null).allocation?.error).toBe(
+      "no-sales",
+    );
+    const fixed = buildAllocatedSegmentReport(BOOK, FY1_YEAR, "fixed", null);
+    expect(fixed.allocation?.error).toBe("missing-ratios");
+    expect(fixed.profit).toEqual(buildSegmentReport(BOOK, FY1_YEAR).profit);
   });
 });

@@ -1006,6 +1006,7 @@ export {
   queueNotification,
 } from "./notifications";
 
+export { loadSegmentAllocation, saveSegmentAllocation } from "./segment-allocations";
 export {
   listExpenseItems,
   moveExpenseItem,
@@ -1013,6 +1014,7 @@ export {
   saveExpenseItem,
 } from "./expense-items";
 
+export * from "./service-contracts";
 export {
   getDefaultExpenseApprover,
   resolveExpenseApprover,
