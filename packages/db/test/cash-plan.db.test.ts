@@ -120,7 +120,8 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
           const updated = await loadCashPlan(tx);
           const plannedSalary = (plan: typeof first) =>
             plan.view.movements.find(
-              ({ key, profitMonth }) => key === "payroll:salary" && profitMonth === "2027-10",
+              ({ key, profitMonth, segmentId }) =>
+                key === "payroll:salary" && profitMonth === "2027-10" && segmentId === segment.id,
             )?.profit;
           expect(plannedSalary(first)).toBeDefined();
           expect(plannedSalary(updated)).toBe((plannedSalary(first) ?? 0n) - 20_000n);
@@ -163,6 +164,7 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
           );
           const plannedClosing = before.view.columns[1]?.closing;
           expect(typeof plannedClosing).toBe("bigint");
+          vi.setSystemTime(new Date("2026-12-31T14:55:00Z"));
           expect(await captureCashPlanMonthStart(tx, new Date("2026-12-31T14:55:00Z"))).toBe(true);
           await saveCashPlanLine(tx, hireLine, { ...hire, amount: "300000" }, options);
           expect(await captureCashPlanMonthStart(tx, new Date("2026-12-31T14:59:00Z"))).toBe(false);
@@ -181,9 +183,23 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             actual: true,
           });
           expect(january?.difference).toBe((january?.closing ?? 0n) - (plannedClosing ?? 0n));
+          vi.setSystemTime(new Date("2027-11-30T14:55:00Z"));
+          expect(await captureCashPlanMonthStart(tx, new Date("2027-11-30T14:55:00Z"))).toBe(true);
+          expect(
+            await tx.cashPlanVersion.findFirst({ where: { kind: "month_start", key: "2027-12" } }),
+          ).not.toBeNull();
           expect(await tx.journalEntry.count()).toBe(booked);
           expect(
-            await tx.auditLog.count({ where: { action: "cash_plan_version.month_start" } }),
+            await tx.auditLog.count({
+              where: {
+                action: "cash_plan_version.month_start",
+                entityId: (
+                  await tx.cashPlanVersion.findFirstOrThrow({
+                    where: { kind: "month_start", key: "2027-01" },
+                  })
+                ).id,
+              },
+            }),
           ).toBe(1);
           throw rollback;
         }),
