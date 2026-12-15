@@ -1941,9 +1941,36 @@ model Employee {
   payrollDeliveries PayrollDelivery[]
   attendance        AttendanceSummary[]
   attendanceAliases AttendanceAlias[]
+  absences          EmploymentAbsence[]
   residentTaxYears  ResidentTaxYear[]
 
   @@map("employee")
+}
+
+enum EmploymentAbsenceKind {
+  maternity
+  childcare
+  caregiving
+
+  @@map("employment_absence_kind")
+}
+
+model EmploymentAbsence {
+  id             String                @id
+  employeeId     String                @map("employee_id")
+  kind           EmploymentAbsenceKind
+  startsOn       DateTime              @map("starts_on") @db.Date
+  plannedThrough DateTime              @map("planned_through") @db.Date
+  endedOn        DateTime?             @map("ended_on") @db.Date
+  birthDueOn     DateTime?             @map("birth_due_on") @db.Date
+  birthOn        DateTime?             @map("birth_on") @db.Date
+  workedOn       String[]              @default([]) @map("worked_on")
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, startsOn])
+  @@map("employment_absence")
 }
 
 enum EmployeeOnboardingStatus {
