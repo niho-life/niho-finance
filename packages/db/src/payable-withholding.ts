@@ -1,0 +1,203 @@
+import {
+  feeWithholdingForPayment,
+  feeWithholdingDeadline,
+  FEE_WITHHOLDING_KINDS,
+  type CalendarDate,
+  type FeeWithholdingKind,
+  type Money,
+} from "@niho-finance/ledger";
+import { PAYROLL_SUB_ACCOUNTS } from "@niho-finance/payroll";
+import { appendAuditLog, type Db } from "./audit";
+import { toDbDate } from "./dates";
+import { SettingsError } from "./errors";
+import { createSubAccount, setSubAccountActive } from "./settings";
+import { lockSettings, type Tx } from "./transaction";
+
+export function feeKind(value: string | null | undefined): FeeWithholdingKind | null {
+  return FEE_WITHHOLDING_KINDS.find((kind) => kind === value) ?? null;
+}
+
+export interface FeeWithholdingInput {
+  kind: "none" | "unknown" | FeeWithholdingKind;
+  baseAmount: Money | null;
+  overrideTax: Money | null;
+  reason: string | null;
+  specialDue: boolean;
+}
+
+export function payableFeePlan(
+  gross: Money,
+  partner: { isIndividual: boolean | null; withholdingKind: string | null },
+  input: FeeWithholdingInput | undefined,
+) {
+  if (partner.isIndividual !== true) {
+    if (input && input.kind !== "none")
+      throw new SettingsError("源泉徴収を設定するには個人の取引先を選んでください");
+    return null;
+  }
+  const defaultKind = feeKind(partner.withholdingKind);
+  const kind = input?.kind ?? defaultKind ?? "none";
+  const withholdingKind = feeKind(kind);
+  if (kind === "none" && !defaultKind) return null;
+  if (kind === "none" && !input?.reason) {
+    throw new SettingsError("今回は源泉徴収しない理由を入力してください", {
+      field: "withholding.reason",
+    });
+  }
+  const baseAmount = input?.baseAmount ?? gross;
+  if (baseAmount > gross) {
+    throw new SettingsError("源泉徴収の対象額は請求額以下にしてください", {
+      field: "withholding.baseAmount",
+    });
+  }
+  const overrideTax = withholdingKind ? (input?.overrideTax ?? null) : null;
+  if (overrideTax !== null && (!input?.reason || overrideTax >= gross)) {
+    throw new SettingsError(
+      "請求書の源泉所得税は請求額未満とし、この額を使う理由を入力してください",
+      {
+        field: "withholding.overrideTax",
+      },
+    );
+  }
+  return {
+    kind,
+    baseAmount,
+    overrideTax,
+    specialDue: withholdingKind !== null && kind !== "creative" && !!input?.specialDue,
+  };
+}
+
+export type PayableFeePlan = NonNullable<ReturnType<typeof payableFeePlan>>;
+
+export async function feePayeeHeadcount(db: Db, on: CalendarDate): Promise<number> {
+  return db.employee.count({
+    where: {
+      isActive: true,
+      AND: [
+        { OR: [{ hiredOn: null }, { hiredOn: { lte: toDbDate(on) } }] },
+        { OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(on) } }] },
+      ],
+    },
+  });
+}
+
+export function feeWithheldForPayment(
+  plan: PayableFeePlan,
+  total: Money,
+  remaining: Money,
+  gross: Money,
+) {
+  const kind = feeKind(plan.kind);
+  if (!kind) return 0n;
+  return feeWithholdingForPayment({
+    kind,
+    total,
+    base: plan.baseAmount,
+    paidGross: total - remaining,
+    gross,
+    override: plan.overrideTax,
+  });
+}
+
+export async function payableFeePreview(
+  db: Db,
+  registrationEntryId: string,
+  total: Money,
+  remaining: Money,
+  plannedOn: CalendarDate,
+) {
+  const plan = await db.payableWithholding.findUnique({ where: { registrationEntryId } });
+  if (!plan) return null;
+  const kind = feeKind(plan.kind);
+  const headcount = await feePayeeHeadcount(db, plannedOn);
+  const tax =
+    remaining > 0n
+      ? feeWithheldForPayment(plan as PayableFeePlan, total, remaining, remaining)
+      : 0n;
+  return {
+    kind: plan.kind,
+    baseAmount: plan.baseAmount,
+    overrideTax: plan.overrideTax,
+    specialDue: plan.specialDue,
+    withheld: tax,
+    net: remaining - tax,
+    dueDate: kind
+      ? feeWithholdingDeadline(plannedOn, kind, plan.specialDue, headcount).dueDate
+      : null,
+  };
+}
+
+export async function feeWithholdingAccount(tx: Tx, actor: string) {
+  await lockSettings(tx, "payroll");
+  const { accountCode, name } = PAYROLL_SUB_ACCOUNTS.withholdingTax;
+  const account = await tx.account.findUnique({
+    where: { code: accountCode },
+    select: { id: true },
+  });
+  if (!account) throw new SettingsError("源泉所得税の預り金の科目が見つかりません");
+  const sub = await tx.subAccount.findUnique({
+    where: { accountId_name: { accountId: account.id, name } },
+  });
+  if (!sub) {
+    const created = await createSubAccount(tx, { accountId: account.id, name }, { actor });
+    return { accountId: account.id, subAccountId: created.id };
+  }
+  if (!sub.isActive) await setSubAccountActive(tx, { id: sub.id, isActive: true }, { actor });
+  return { accountId: account.id, subAccountId: sub.id };
+}
+
+export async function recordFeeWithholding(
+  tx: Tx,
+  payment: { entryId: string; registrationEntryId: string; amount: Money; paidOn: CalendarDate },
+  plan: PayableFeePlan,
+  actor: string,
+) {
+  const kind = feeKind(plan.kind);
+  if (!kind || payment.amount <= 0n) return;
+  const count = await feePayeeHeadcount(tx, payment.paidOn);
+  const deadline = feeWithholdingDeadline(payment.paidOn, kind, plan.specialDue, count);
+  const id = deadline.ruleKey;
+  const item = await tx.calendarItem.upsert({
+    where: { id },
+    create: {
+      id,
+      kind: "payment",
+      ruleKey: deadline.ruleKey,
+      dueDate: toDbDate(deadline.dueDate),
+      title: deadline.title,
+    },
+    update: { completedAt: null, completedBy: null, lastNotifiedOn: null },
+  });
+  await tx.feeWithholdingPayment.create({
+    data: {
+      entryId: payment.entryId,
+      registrationEntryId: payment.registrationEntryId,
+      calendarItemId: item.id,
+      amount: payment.amount,
+    },
+  });
+  await appendAuditLog(tx, {
+    actor,
+    action: "calendar_item.fee_withholding",
+    entity: "calendar_item",
+    entityId: id,
+    after: { entryId: payment.entryId, dueDate: deadline.dueDate, amount: payment.amount },
+  });
+}
+
+export async function listUnresolvedFeePayables(db: Db) {
+  return db.document.findMany({
+    where: {
+      status: { not: "voided" },
+      payableEntry: { status: "posted", payableWithholding: { kind: "unknown" } },
+    },
+    select: {
+      id: true,
+      originalName: true,
+      partnerName: true,
+      payableDueDate: true,
+      txnDate: true,
+      partner: { select: { name: true } },
+    },
+  });
+}

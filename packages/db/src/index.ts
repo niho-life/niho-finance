@@ -340,6 +340,7 @@ export {
   payPayable,
   registerPayable,
   updatePartnerPaymentTerms,
+  updatePayableWithholding,
   updatePayable,
   type DocumentPayableStatus,
   type PayableActions,
@@ -984,6 +985,8 @@ export {
   setCashPlanLineDeleted,
   type CashPlanLineInput,
 } from "./cash-plans";
+
+export { freezeBudget, loadFrozenBudget, previewBudget } from "./budgets";
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
 
 export {

@@ -29,12 +29,15 @@ import { entryNo, formatYenDisplay } from "@/lib/format";
 import { accountLabel } from "../../entries/_components/form-kit";
 import { paymentTermsHelp } from "../_lib/view";
 import { registerPayableAction, savePaymentTermsAction } from "../actions";
+import { FeeWithholdingFields } from "./fee-withholding-fields";
+import { defaultFeeDraft, feeDraftInput } from "../_lib/fee-draft";
 
 /** What the form needs from the options (no bigint: amounts are text). */
 export interface PayableFormModel {
   documentId: string;
   /** The document's own registration number (a qualified invoice even when the partner has none). */
   documentRegistrationNumber: string | null;
+  feeSpecialDueHeadcount: number;
   partners: PayableFormPartner[];
   accounts: PayableFormAccount[];
   taxCategories: PayableFormOptions["taxCategories"];
@@ -152,6 +155,9 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
   const [savingTerms, startSavingTerms] = useTransition();
 
   const partners = new Map(model.partners.map((partner) => [partner.id, partner]));
+  const [fee, setFee] = useState(() =>
+    defaultFeeDraft(partners.get(model.initial.partnerId)?.withholdingKind),
+  );
   const accounts = new Map(model.accounts.map((account) => [account.id, account]));
 
   function withDefaults(draft: Draft, edited: Edited): Draft {
@@ -217,6 +223,7 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
   function changePartner(partnerId: string) {
     // Another partner: its own terms, and the description follows unless typed by hand.
     change({ partnerId, terms: termsText(partners.get(partnerId)?.paymentTerms ?? null) });
+    setFee(defaultFeeDraft(partners.get(partnerId)?.withholdingKind));
   }
 
   const partner = partners.get(draft.partnerId) ?? null;
@@ -296,6 +303,7 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
       segmentId: draft.segmentId,
       description: draft.description,
       walletId: draft.walletId,
+      ...(partner?.isIndividual ? { withholding: feeDraftInput(fee) } : {}),
     };
     startTransition(async () => {
       const result = await registerPayableAction(values);
@@ -399,6 +407,16 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
             onValueChange={(text) => change({ amount: text })}
           />
         </FormField>
+        {partner?.isIndividual ? (
+          <FeeWithholdingFields
+            value={fee}
+            change={setFee}
+            defaultKind={partner.withholdingKind}
+            gross={parseYenInput(draft.amount)}
+            date={draft.dueDate}
+            headcount={model.feeSpecialDueHeadcount}
+          />
+        ) : null}
         <FormField
           label="科目"
           htmlFor={field("account")}
