@@ -1,3 +1,10 @@
+export {
+  documentPresetTypes,
+  listDocumentPresets,
+  saveDocumentPreset,
+  type DocumentPresetType,
+} from "./document-presets";
+
 export { appendAuditLog, toAuditJson, type AuditEntry, type Db } from "./audit";
 export {
   evidenceRetention,
@@ -291,6 +298,7 @@ export {
   updateInvoiceBuildingName,
   updateInvoiceDraft,
   updateInvoiceSeal,
+  updateInvoiceLogo,
   updateInvoiceSettings,
   voidInvoice,
   type DepositCandidate,
@@ -453,6 +461,10 @@ export {
   attachReceiptPdf,
   getInvoiceReceipts,
   getReceiptPdfData,
+  getReceiptPdfDataById,
+  getSaleReceiptCandidate,
+  listSaleReceiptCandidates,
+  issueSaleReceipt,
   issueReceipt,
   voidReceipt,
   type InvoiceReceipts,
@@ -1103,3 +1115,12 @@ export {
 } from "./consumption-tax-assessment";
 
 export * from "./payroll-absences";
+export {
+  addDocumentMailAttachment,
+  listDocumentMailAttachments,
+  matchDocumentMailAttachments,
+  removeDocumentMailAttachment,
+  DOCUMENT_MAIL_FILE_COUNT,
+  DOCUMENT_MAIL_MAX_BYTES,
+  type DocumentMailTarget,
+} from "./document-mail-attachments";

@@ -63,8 +63,8 @@ export type SalesRow = SalesRowFields &
       }
     | {
         type: "receipt";
-        invoiceId: string;
-        invoiceNumber: string;
+        invoiceId: string | null;
+        invoiceNumber: string | null;
         mailAttemptStatus: InvoiceMailAttemptStatus | null;
       }
     | { type: "manual" }
@@ -154,11 +154,25 @@ export async function listSales(db: Db, filters: SalesFilters) {
             ...(type === "receipt"
               ? { voidedAt: legacyStatus === "void" ? { not: null } : null }
               : {}),
-            ...(partner ? { invoice: { partnerId: partner } } : {}),
+            ...(partner
+              ? {
+                  OR: [
+                    { invoice: { partnerId: partner } },
+                    { journalEntry: { lines: { some: { partnerId: partner } } } },
+                    { journalEntry: { manualOpenTrade: { partnerId: partner } } },
+                  ],
+                }
+              : {}),
           },
           select: {
             id: true,
-            invoiceId: true,
+            journalEntry: {
+              select: {
+                description: true,
+                lines: { where: { partnerId: { not: null } }, select: { partnerId: true } },
+                manualOpenTrade: { select: { partnerId: true } },
+              },
+            },
             number: true,
             issueDate: true,
             amount: true,
@@ -167,7 +181,12 @@ export async function listSales(db: Db, filters: SalesFilters) {
             voidedAt: true,
             delivery: { select: { sentAt: true, status: true } },
             invoice: {
-              select: { number: true, partnerId: true, partner: { select: { name: true } } },
+              select: {
+                id: true,
+                number: true,
+                partnerId: true,
+                partner: { select: { name: true } },
+              },
             },
           },
         })
@@ -219,17 +238,24 @@ export async function listSales(db: Db, filters: SalesFilters) {
   }
   for (const receipt of receipts) {
     const partnerName =
-      readRecipientSnapshot(receipt.recipientSnapshot)?.name ?? receipt.invoice.partner.name;
-    if (!matches(partnerName, receipt.number, receipt.invoice.number, receipt.proviso)) continue;
+      readRecipientSnapshot(receipt.recipientSnapshot)?.name ??
+      receipt.invoice?.partner.name ??
+      "上様";
+    const source = receipt.invoice?.number ?? receipt.journalEntry?.description ?? null;
+    if (!matches(partnerName, receipt.number, source, receipt.proviso)) continue;
+    const entryPartners = new Set(receipt.journalEntry?.lines.map(({ partnerId }) => partnerId));
     rows.push({
       id: receipt.id,
-      invoiceId: receipt.invoiceId,
-      invoiceNumber: receipt.invoice.number,
+      invoiceId: receipt.invoice?.id ?? null,
+      invoiceNumber: receipt.invoice?.number ?? null,
       type: "receipt",
       number: receipt.number,
       title: receipt.proviso,
       partnerName,
-      partnerId: receipt.invoice.partnerId,
+      partnerId:
+        receipt.invoice?.partnerId ??
+        receipt.journalEntry?.manualOpenTrade?.partnerId ??
+        (entryPartners.size === 1 ? ([...entryPartners][0] ?? undefined) : undefined),
       issueDate: fromDbDate(receipt.issueDate),
       dueDate: null,
       amount: receipt.amount,

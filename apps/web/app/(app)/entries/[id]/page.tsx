@@ -2,6 +2,7 @@ import {
   chainedEntryIds,
   describeRecurringSource,
   getJournalEntryDetail,
+  getSaleReceiptCandidate,
   loadEntryHistory,
   listBookComments,
   type JournalEntryDetail,
@@ -24,6 +25,7 @@ import { entryNo, formatDate, formatDateTime } from "@/lib/format";
 import { CommentPanel } from "../../_comments/comment-panel";
 import { manualTradeHref } from "../../_manual-trades/view";
 import { EntryDocuments } from "../../documents/_components/entry-documents";
+import { newSaleReceiptHref, receiptDetailHref } from "../../sales/receipt-links";
 import { EntryHistory } from "../_components/entry-history";
 import { EntryLinesTable } from "../_components/entry-lines-table";
 import { listHref } from "../_components/list-query";
@@ -163,7 +165,12 @@ export default async function EntryDetailPage({
       : null;
   const canWrite =
     user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
-  const canChange = canWrite && detail.blockedReason === null && detail.reversalDate !== null;
+  const sale = canWrite ? await getSaleReceiptCandidate(prisma, id) : null;
+  const canChange =
+    !sale?.currentReceiptId &&
+    canWrite &&
+    detail.blockedReason === null &&
+    detail.reversalDate !== null;
   const meta = [
     formatDate(detail.entryDate),
     ENTRY_KIND_LABELS[detail.kind],
@@ -184,6 +191,18 @@ export default async function EntryDetailPage({
         actions={
           canWrite ? (
             <>
+              {sale ? (
+                <ButtonLink
+                  href={
+                    sale.currentReceiptId
+                      ? receiptDetailHref(sale.currentReceiptId, "")
+                      : newSaleReceiptHref(id)
+                  }
+                  size="sm"
+                >
+                  {sale.currentReceiptId ? "領収書を開く" : "領収書を作る"}
+                </ButtonLink>
+              ) : null}
               {canCopyEntry(detail.kind) ? (
                 <ButtonLink href={recordCopyHref(detail.id)} size="sm" variant="ghost">
                   コピーして記録
