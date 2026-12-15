@@ -2,12 +2,13 @@ import { listCalendarItems, todayInJapan } from "@niho-finance/db";
 import { isCalendarDate } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CLOSING_TABS } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { CalendarSection } from "./_components/calendar-section";
 
-export const metadata: Metadata = { title: "期限" };
+export const metadata: Metadata = { title: CLOSING_TABS[1].label };
 
 /**
  * 期限 (24 §3): the deadlines of every fiscal year from 第 1 期, the open ones by due date and the
@@ -44,7 +45,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     <>
       <SectionTabs section="closing" current="deadlines" />
       <PageHeader
-        title="期限"
+        title={CLOSING_TABS[1].label}
         meta={`未完了 ${open.length} 件${overdue > 0 ? `・期限切れ ${overdue} 件` : ""}`}
       />
       <div className="mb-4 flex flex-wrap gap-3 text-[13px] font-bold">

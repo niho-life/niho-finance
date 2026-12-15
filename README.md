@@ -55,6 +55,10 @@ npm -C apps/web run dev    # http://localhost:3000 （/api/health で DB の疎�
 - DB に触るコマンドとアプリは、DB 名が `niho_finance` か `niho_finance_*` でなければ止まります。別の DB で試すときは `DATABASE_URL=postgresql://.../niho_finance_try npm run db:migrate` のように渡します。
 - シードとテストのデータはすべて架空です。実データ・実在の口座や番号を足さないでください。
 
+### ワークツリーの作業終了
+
+実装を作業ブランチに残したら、ワークツリーで `git fetch origin main` を実行し、`scripts/worktree-finish.sh niho-finance-1` で作業場所を空けます。作業場所ごとに名前を指定できます。次の作業は `origin/main` と同じ `codex/niho-finance-1/workspace` から始められます。
+
 ## ライセンス
 
 NIHO が保有するコード・文書は all rights reserved です。閲覧・fork は GitHub の利用規約に従います。詳細は [`LICENSE`](LICENSE)。

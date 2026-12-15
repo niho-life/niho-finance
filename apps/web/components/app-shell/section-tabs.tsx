@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BOOKS, CLOSING_TABS } from "./nav-items";
 
 type Section = "actions" | "books" | "closing";
 type SectionTab = { key: string; label: string; href: string };
@@ -9,21 +10,17 @@ const TABS: Record<Section, { label: string; items: readonly SectionTab[] }> = {
     items: [{ key: "all", label: "要対応に戻る", href: "/actions" }],
   },
   books: {
-    label: "帳簿の種類",
+    label: `${BOOKS.label}の種類`,
     items: [
       { key: "transactions", label: "取引", href: "/books?tab=transactions" },
       { key: "statements", label: "明細", href: "/books?tab=statements" },
       { key: "evidence", label: "証憑", href: "/books?tab=evidence" },
-      { key: "reports", label: "報告", href: "/books?tab=reports" },
+      { key: "reports", label: "損益・残高", href: "/books?tab=reports" },
     ],
   },
   closing: {
     label: "月次・決算の種類",
-    items: [
-      { key: "review", label: "月次確認", href: "/closing?tab=review" },
-      { key: "deadlines", label: "期限", href: "/closing?tab=deadlines" },
-      { key: "year-end", label: "決算", href: "/closing?tab=year-end" },
-    ],
+    items: CLOSING_TABS,
   },
 };
 

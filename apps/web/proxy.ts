@@ -31,10 +31,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 async function decide(request: NextRequest, timing: RequestTiming | null): Promise<NextResponse> {
+  const url = new URL(request.url);
   const legacyTarget =
-    request.method === "GET" || request.method === "HEAD"
-      ? legacyNavigationTarget(request.nextUrl)
-      : null;
+    request.method === "GET" || request.method === "HEAD" ? legacyNavigationTarget(url) : null;
   let user: CurrentUser | null;
   try {
     const email = await actorFromHeaders(request.headers);
@@ -72,7 +71,7 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
   switch (decision.kind) {
     case "next": {
       if (legacyTarget) return NextResponse.redirect(legacyTarget);
-      const internalTarget = canonicalNavigationRewrite(request.nextUrl);
+      const internalTarget = canonicalNavigationRewrite(url);
       if (internalTarget) return NextResponse.rewrite(internalTarget);
       return NextResponse.next();
     }

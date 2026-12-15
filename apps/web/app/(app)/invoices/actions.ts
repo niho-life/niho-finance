@@ -11,6 +11,7 @@ import {
   issueReceipt,
   markInvoiceSent,
   resolveInvoiceMailAttempt,
+  invoiceMailSchema,
   invoiceSendSchema,
   recordInvoicePayment,
   SettingsError,
@@ -42,7 +43,12 @@ import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { normalizeInvoiceSeal } from "@/lib/invoice-seal";
 import { keepInvoicePdfAsDocument, keepReceiptPdfAsDocument } from "./_lib/evidence";
-import { sendInvoiceMail, type SentInvoiceMail } from "./_lib/mail";
+import {
+  deliverReviewedInvoiceMail,
+  sendInvoiceMail,
+  type InvoiceMailOutcome,
+  type SentInvoiceMail,
+} from "./_lib/mail";
 
 /*
  * Server Actions of /invoices (18 §8–§10). The repository validates every input with its Zod
@@ -77,6 +83,7 @@ export interface SavedInvoice {
 export interface IssuedInvoice extends SavedInvoice {
   /** The 証憑 the issued PDF was saved as; `null` when saving it failed (offered again on the detail). */
   pdfDocumentId: string | null;
+  mailOutcome: InvoiceMailOutcome | null;
 }
 
 export type CreatedInvoicePartner = InvoiceFormOptions["partners"][number];
@@ -196,20 +203,55 @@ export async function updateInvoiceDraftAction(
   );
 }
 
-/**
- * 発行: the number, the copies and (請求書) the 売掛金 / 売上 entry; then the PDF is kept as a 証憑
- * (18 §11). The issue stands even when the PDF cannot be saved.
- */
-export async function issueInvoiceAction(id: string): Promise<ActionResult<IssuedInvoice>> {
+const issueReviewSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/),
+  mail: z
+    .object({
+      key: z.uuid(),
+      to: z.string().max(1280),
+      subject: z.string().max(200),
+      text: z.string().max(5000),
+    })
+    .optional(),
+});
+
+/** Issue first, then use the reserved mail delivery path when the user reviewed a message. */
+export async function issueInvoiceAction(
+  id: string,
+  reviewed?: unknown,
+): Promise<ActionResult<IssuedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(
     async () => {
-      const record = await issueInvoice(prisma(), parseId(id), await by());
-      const pdfDocumentId = await keepInvoicePdfAsDocument(prisma(), record.id, await by());
-      return { record, pdfDocumentId };
+      const invoiceId = parseId(id);
+      const review = issueReviewSchema.optional().parse(reviewed);
+      const mail = review?.mail ? invoiceMailSchema.parse(review.mail) : null;
+      const options = await by();
+      const db = prisma();
+      const record = await issueInvoice(db, invoiceId, {
+        ...options,
+        ...(review ? { reviewToken: review.token } : {}),
+      });
+      const pdfDocumentId = await keepInvoicePdfAsDocument(db, record.id, options);
+      let mailOutcome: InvoiceMailOutcome | null = null;
+      if (review?.mail && mail) {
+        try {
+          mailOutcome = await deliverReviewedInvoiceMail(
+            db,
+            record.id,
+            { key: review.mail.key, pdfDocumentId, review: { mode: "unsent" } },
+            mail,
+            options,
+          );
+        } catch {
+          // Issue was already committed. Let the detail show the recorded delivery state.
+          mailOutcome = { status: "unavailable" };
+        }
+      }
+      return { ...saved(record), pdfDocumentId, mailOutcome };
     },
-    ({ record, pdfDocumentId }) => ({ ...saved(record), pdfDocumentId }),
+    (result) => result,
   );
 }
 

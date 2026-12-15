@@ -17,19 +17,35 @@ import {
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Form from "next/form";
+import { cache } from "react";
+import { BOOKS } from "@/components/app-shell/nav-items";
+import { RECORD_TYPES, recordType } from "@/components/app-shell/record-items";
 import { redirect } from "next/navigation";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { currentUser } from "@/lib/authz";
-import { EntryTypeSwitch, isEntryType } from "../_components/entry-type-switch";
+import { EntryTypeSwitch } from "../_components/entry-type-switch";
 import { ExpenseRecordFlow } from "../_components/expense-record-flow";
 import { SimpleEntryForm, type SimpleEntryInitial } from "../_components/simple-entry-form";
 import { TransferForm, type TransferInitial } from "../_components/transfer-form";
 import { VoucherForm } from "../_components/voucher-form";
 
-export const metadata: Metadata = { title: "取引の登録" };
+const loadTemplates = cache(async () => listRecurringEntryTemplates(await db()));
+
+async function recordTemplate(value: string | string[] | undefined) {
+  const id = queryText(value, 64);
+  return id ? ((await loadTemplates()).find((item) => item.recurringItemId === id) ?? null) : null;
+}
+
+export async function generateMetadata({
+  searchParams,
+}: PageProps<"/entries/new">): Promise<Metadata> {
+  const { template, type } = await searchParams;
+  const selected = await recordTemplate(template);
+  return { title: RECORD_TYPES[selected?.type ?? recordType(type)].title };
+}
 
 /** A query value (the first of a repeated key) of at most `max` characters, else `null`. */
 function queryText(value: string | string[] | undefined, max: number): string | null {
@@ -39,7 +55,7 @@ function queryText(value: string | string[] | undefined, max: number): string | 
 
 /**
  * 「テンプレートから」 (21-cashflow §10.7): the active recurring items whose entry can be built, by
- * name. A GET form: without JS the select and 「開く」 open `/entries/new?template=<id>`.
+ * name. A GET form: without JS the select and 「開く」 open `/record?template=<id>`.
  */
 function TemplatePicker({
   templates,
@@ -49,7 +65,7 @@ function TemplatePicker({
   current: string | null;
 }) {
   return (
-    <Form action="/entries/new" className="flex items-center gap-2">
+    <Form action="/record" className="flex items-center gap-2">
       <label className="min-w-0">
         <span className="sr-only">テンプレートから</span>
         <AutoSubmitSelect name="template" defaultValue={current ?? ""} className="min-w-44">
@@ -113,13 +129,8 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     template: templateParam,
   } = await searchParams;
   const prisma = await db();
-  const templates = await listRecurringEntryTemplates(prisma);
-  const templateId = queryText(templateParam, 64);
-  const template = templateId
-    ? (templates.find((item) => item.recurringItemId === templateId) ?? null)
-    : null;
-  // A template opens the form of its type (収入 / 支出 / 振替); the registration is a manual entry.
-  const entryType = template ? template.type : isEntryType(type) ? type : "expense";
+  const [templates, template] = await Promise.all([loadTemplates(), recordTemplate(templateParam)]);
+  const entryType = template?.type ?? recordType(type);
   const expenseOptions = entryType === "expense" ? await loadExpenseFormOptions(prisma) : null;
   const options = expenseOptions?.entry ?? (await loadEntryFormOptions(prisma));
   const candidates = await loadEntryCandidates(prisma);
@@ -247,11 +258,11 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   return (
     <>
       <PageHeader
-        title={entryType === "expense" ? "経費を記録" : "取引の登録"}
+        title={RECORD_TYPES[entryType].title}
         back={
           waitDraft
             ? { href: "/actions?category=waiting", label: "待機中" }
-            : { href: "/entries", label: "取引" }
+            : { href: BOOKS.href, label: BOOKS.label }
         }
       />
       {waitDraft ? null : (

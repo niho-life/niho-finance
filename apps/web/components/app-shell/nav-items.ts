@@ -49,7 +49,7 @@ const EXPENSES: NavItem = {
   match: ["/payables"],
 };
 const PAYROLL: NavItem = { key: "payroll", label: "給与", href: "/payroll" };
-const BOOKS: NavItem = {
+export const BOOKS: NavItem = {
   key: "reports",
   label: "帳簿",
   href: "/books",
@@ -63,6 +63,18 @@ const CLOSING: NavItem = {
   match: ["/calendar"],
   railSeparator: true,
 };
+
+export const CLOSING_TABS = [
+  { key: "review", label: "月次確認", href: "/closing?tab=review", summary: "締める前の確認" },
+  { key: "deadlines", label: "期限", href: "/closing?tab=deadlines", summary: "申告・届出・納付" },
+  { key: "year-end", label: "決算", href: "/closing?tab=year-end", summary: "決算整理と締め" },
+] as const;
+
+export function closingTab(value: string | string[] | undefined) {
+  const key = Array.isArray(value) ? value[0] : value;
+  if (key === "monthly") return CLOSING_TABS[2];
+  return CLOSING_TABS.find((tab) => tab.key === key) ?? CLOSING_TABS[0];
+}
 
 /** The PC navigation after the fixed 「＋ 記録する」 action, in display order. */
 export const NAV_ITEMS: readonly NavItem[] = [
@@ -112,11 +124,7 @@ export const MORE_GROUPS: readonly MoreGroup[] = [
   {
     key: "closing",
     label: "月次・決算",
-    items: [
-      { label: "月次確認", href: "/closing?tab=review", summary: "締める前の確認" },
-      { label: "期限", href: "/closing?tab=deadlines", summary: "申告・届出・納付" },
-      { label: "決算", href: "/closing?tab=year-end", summary: "決算整理と締め" },
-    ],
+    items: CLOSING_TABS,
   },
 ];
 

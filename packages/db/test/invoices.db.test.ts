@@ -2075,6 +2075,30 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(byPartner.rows.map((row) => row.id)).toEqual([late.id]);
   });
 
+  it("issues a reviewed draft once and rejects a stale review before posting", async () => {
+    const input = draftInput({ title: "確認する下書き" });
+    const draft = await createInvoiceDraft(prisma, input, options);
+    const today = draft.issueDate;
+    const reviewed = await getInvoiceDetail(prisma, draft.id, { today });
+    expect(reviewed?.draftReviewToken).toMatch(/^[a-f0-9]{64}$/);
+    await updateInvoiceDraft(prisma, draft.id, { ...input, title: "更新した件名" }, options);
+    await expect(
+      issueInvoice(prisma, draft.id, { ...options, reviewToken: reviewed!.draftReviewToken! }),
+    ).rejects.toThrow("確認した内容が変わりました");
+    const current = await getInvoiceDetail(prisma, draft.id, { today });
+    expect(current).toMatchObject({ status: "draft", journalEntry: null });
+
+    const issueOptions = { ...options, reviewToken: current!.draftReviewToken! };
+    const results = await Promise.allSettled([
+      issueInvoice(prisma, draft.id, issueOptions),
+      issueInvoice(prisma, draft.id, issueOptions),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const history = await loadInvoiceHistory(prisma, draft.id);
+    expect(history.filter((row) => row.action === "invoice.issue")).toHaveLength(1);
+    expect(history.filter((row) => row.action === "invoice.send")).toHaveLength(0);
+  });
+
   it("serializes simultaneous send requests, blocks uncertain delivery, and audits safe retries", async () => {
     const invoice = await issued({ title: "送付の競合テスト" });
     const key = "8f3af271-d764-4947-98e3-fc72a1ecda15";

@@ -84,7 +84,7 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
       <Section
         id="export-journal"
         title="仕訳の書き出し"
-        description="freee 会計・弥生会計の「仕訳データのインポート」で読める形式で書き出します。取消済みの仕訳と反対仕訳も含みます。"
+        description="freee 会計・弥生会計の「仕訳データのインポート」で読める形式で書き出します。取消済みの仕訳と反対仕訳も含みます。freee の未対応の税区分がある場合は、取込用 CSV と除外した仕訳の警告を ZIP にまとめます。"
       >
         <JournalExportForm years={yearOptions} defaultYear={current?.no ?? null} />
       </Section>

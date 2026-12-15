@@ -17,7 +17,7 @@ import {
   CSV_CONTENT_TYPES,
   encodeCsv,
   fiscalYearOn,
-  freeeJournalRows,
+  buildFreeeJournalExport,
   isCsvEncoding,
   yayoiJournalRows,
   zipFiles,
@@ -145,16 +145,31 @@ export async function GET(request: Request): Promise<Response> {
   const logged = { fiscalYearNo: range.fiscalYearNo, from: range.from, to: range.to };
 
   switch (kind) {
-    case "freee":
-    case "yayoi": {
-      const encoding = encodingOf(params, kind === "freee" ? "utf8" : "sjis");
-      const rows =
-        kind === "freee"
-          ? freeeJournalRows(source, { from: range.from, to: range.to })
-          : yayoiJournalRows(source, { from: range.from, to: range.to });
-      const bytes = encodeCsv(csvText(rows), encoding);
+    case "freee": {
+      const encoding = encodingOf(params, "utf8");
+      const { rows, warnings } = buildFreeeJournalExport(source, range);
+      const content = encodeCsv(csvText(rows), encoding);
+      const fileName = `freee_${name}.csv`;
+      if (warnings.length > 1) {
+        const zip = zipFiles([
+          { path: fileName, content, contentType: CSV_CONTENT_TYPES[encoding] },
+          {
+            path: `freee-warnings_${name}.csv`,
+            content: encodeCsv(csvText(warnings), "utf8"),
+            contentType: CSV_CONTENT_TYPES.utf8,
+          },
+        ]);
+        await recordExport(prisma, { kind, format: "zip", encoding, ...logged }, audit);
+        return zipResponse(zip, `freee_${name}.zip`);
+      }
       await recordExport(prisma, { kind, format: "csv", encoding, ...logged }, audit);
-      return csvResponse(bytes, `${kind}_${name}.csv`, CSV_CONTENT_TYPES[encoding]);
+      return csvResponse(content, fileName, CSV_CONTENT_TYPES[encoding]);
+    }
+    case "yayoi": {
+      const encoding = encodingOf(params, "sjis");
+      const content = encodeCsv(csvText(yayoiJournalRows(source, range)), encoding);
+      await recordExport(prisma, { kind, format: "csv", encoding, ...logged }, audit);
+      return csvResponse(content, `yayoi_${name}.csv`, CSV_CONTENT_TYPES[encoding]);
     }
     case "beancount": {
       const text = buildBeancount(source, { from: range.from, to: range.to });

@@ -224,6 +224,7 @@ describe("planHandoverBooks", () => {
       "books/trial-balance_20261102-20270331.csv",
       "books/monthly_20261102-20270331.csv",
       "books/journal-freee_20261102-20270331.csv",
+      "books/journal-freee-warnings_20261102-20270331.csv",
       "books/journal-yayoi_20261102-20270331.csv",
       "closing/fixed-assets_20261102-20270331.csv",
       "closing/consumption-tax_20261102-20270331.csv",
