@@ -11,7 +11,7 @@ import {
 import type { ActionItem } from "./action-center";
 import type { Db } from "./audit";
 import { fromDbDate, todayInJapan } from "./dates";
-import { loadRuns, type StoredRun } from "./payroll";
+import { employeeCoverage, loadRuns, toEmployeeRecord, type StoredRun } from "./payroll";
 import { toStoredBonusRun } from "./payroll-yearend";
 
 type Basis = { month: YearMonth; employeeId: string; input: MonthlyRemuneration };
@@ -25,7 +25,7 @@ async function activeRuns(db: Db, runs: readonly StoredRun[]) {
   return runs.filter(({ row }) => posted.has(row.payEntryId));
 }
 
-async function remuneration(
+export async function filingRemuneration(
   db: Db,
   monthly: readonly { payMonth: YearMonth; items: PayrollRunItem[] }[],
 ) {
@@ -33,18 +33,20 @@ async function remuneration(
     db.attendanceSummary.findMany({
       where: { payMonth: { in: monthly.map(({ payMonth }) => payMonth) } },
     }),
-    db.employee.findMany({
-      select: { id: true, profile: { select: { employmentType: true } } },
-    }),
+    db.employee.findMany({ include: { profile: { select: { employmentType: true } } } }),
   ]);
   const daysOf = new Map(attendance.map((row) => [`${row.payMonth}:${row.employeeId}`, row]));
   const typeOf = new Map(employees.map(({ id, profile }) => [id, profile?.employmentType ?? null]));
+  const employeeOf = new Map(employees.map((row) => [row.id, toEmployeeRecord(row)]));
   const basis: Basis[] = [];
   for (const { payMonth: month, items } of monthly) {
     const { year, month: number } = yearMonthParts(month);
     const calendarDays = dateParts(lastDayOfMonth(year, number)).day;
     for (const { employeeId, kind, input } of items) {
-      if (!input.coverage.health && !input.coverage.pension) continue;
+      const employee = employeeOf.get(employeeId);
+      if (!employee) continue;
+      const coverage = employeeCoverage(employee, month);
+      if (!coverage.health && !coverage.pension) continue;
       const summary = daysOf.get(`${month}:${employeeId}`);
       const type = typeOf.get(employeeId);
       const prorated = Boolean(
@@ -64,8 +66,8 @@ async function remuneration(
           prorated,
           total: input.breakdown?.socialRemuneration ?? input.taxablePay + input.nonTaxablePay,
           fixed: input.breakdown?.fixedRemuneration ?? null,
-          health: input.coverage.health ? input.standardRemuneration.health : 0n,
-          pension: input.coverage.pension ? input.standardRemuneration.pension : 0n,
+          health: coverage.health ? input.standardRemuneration.health : 0n,
+          pension: coverage.pension ? input.standardRemuneration.pension : 0n,
         },
       });
     }
@@ -83,7 +85,7 @@ export async function payrollRevisionCandidates(
     db,
     runs.filter(({ payMonth }) => payMonth >= shiftYearMonth(month, -3) && payMonth <= month),
   );
-  const basis = await remuneration(
+  const basis = await filingRemuneration(
     db,
     draft ? [...posted, { payMonth: month, items: draft }] : posted,
   );
@@ -107,7 +109,7 @@ export async function loadPayrollFilings(db: Db, year: number) {
   const june = `${year}-06`;
   const september = `${year}-09` as YearMonth;
   const target = all.filter(({ payMonth }) => payMonth >= april && payMonth <= june);
-  const basis = await remuneration(db, target);
+  const basis = await filingRemuneration(db, target);
   const employees = await db.employee.findMany({
     where: { socialInsured: true },
     orderBy: { name: "asc" },
