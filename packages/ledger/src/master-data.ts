@@ -156,7 +156,7 @@ export const TAX_DIRECTION_LABELS: Readonly<Record<TaxDirection, string>> = {
   none: "対象外",
 };
 
-/** The 4 standard segments cannot be deactivated or recoded: the chart and the setup use them. */
+/** The four standard codes are fixed because the chart and setup use them. */
 export function isStandardSegmentCode(code: string): code is SegmentCode {
   return (SEGMENT_CODES as readonly string[]).includes(code);
 }

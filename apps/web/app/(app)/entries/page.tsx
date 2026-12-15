@@ -85,7 +85,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
             label: `${code} ${name}`,
             isActive,
           })),
-          segment: options.segments.map(({ id, name, isActive }) => ({
+          segment: (options.showSegments ? options.segments : []).map(({ id, name, isActive }) => ({
             id,
             label: name,
             isActive,
@@ -132,7 +132,11 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
           label: `${account.code} ${account.name}`,
         }))}
         partners={options.partners.map((partner) => ({ value: partner.id, label: partner.name }))}
-        segments={options.segments.map((segment) => ({ value: segment.id, label: segment.name }))}
+        segments={
+          options.showSegments
+            ? options.segments.map((segment) => ({ value: segment.id, label: segment.name }))
+            : []
+        }
         tags={options.memoTags.map((tag) => ({ value: tag.id, label: tag.name }))}
         filtered={narrowed}
       />
@@ -152,6 +156,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
       ) : (
         <>
           <EntriesTable
+            showSegments={options.showSegments}
             key={listQuery}
             rows={result.rows}
             listQuery={listQuery}

@@ -1,6 +1,8 @@
 import {
   EMPLOYEE_FILING_LABELS,
   getOnboardingReview,
+  LABOR_INSURANCE_FILING_PATH,
+  loadInitialLaborFilings,
   listEmployeeProfileSummaries,
   listEmployees,
   listOnboardingRequests,
@@ -14,7 +16,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { MaskedValue } from "@/components/ui/masked-value";
 import { PayrollHeader } from "../../_components/payroll-header";
 import { authorize } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { revealEmployeeDataAction } from "./actions";
 import { Checklist, RequestForm, ReviewActions } from "./forms";
 
@@ -35,11 +37,12 @@ export default async function OnboardingManagementPage({
   const params = await searchParams;
   const startRequest = params.request === "1";
   const prisma = await db();
-  const [employees, requests, profiles, segments] = await Promise.all([
+  const [employees, requests, profiles, segments, labor] = await Promise.all([
     listEmployees(prisma),
     listOnboardingRequests(prisma),
     listEmployeeProfileSummaries(prisma),
     listSegments(prisma),
+    loadInitialLaborFilings(prisma),
   ]);
   const id = typeof params.id === "string" ? params.id : null;
   const selected = typeof params.employee === "string" ? params.employee : undefined;
@@ -74,7 +77,7 @@ export default async function OnboardingManagementPage({
           label: id ? "入社・退社の手続き" : "従業員",
         }}
         actions={
-          !review ? (
+          !review && (startRequest || (await loadCompanyFeatures()).employeeSelfService) ? (
             <RequestForm
               key={`${startRequest ? "request" : "staff"}-${selected ?? ""}`}
               initialId={available.some(({ id }) => id === selected) ? selected : undefined}
@@ -91,6 +94,11 @@ export default async function OnboardingManagementPage({
         }
       />
       <div className="flex min-w-0 flex-col gap-6">
+        {labor?.filings.some((filing) => filing.dueDate && !filing.completed) ? (
+          <ButtonLink href={LABOR_INSURANCE_FILING_PATH} size="sm" className="w-fit">
+            最初の入社の労働保険の届出を開く
+          </ButtonLink>
+        ) : null}
         {review ? (
           <section className="flex flex-col gap-4">
             <h2 className="text-lg font-bold">{review.name}</h2>

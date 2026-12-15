@@ -32,7 +32,13 @@ export type ClientStatementRow = Omit<StatementRow, "amount" | "candidates" | "s
 /** The choices of the dialogs (from `loadEntryFormOptions`). */
 export type StatementOptions = Pick<
   EntryFormOptions,
-  "accounts" | "taxCategories" | "partners" | "segments" | "wallets" | "fiscalYears"
+  | "accounts"
+  | "taxCategories"
+  | "partners"
+  | "segments"
+  | "showSegments"
+  | "wallets"
+  | "fiscalYears"
 >;
 
 export type Account = StatementOptions["accounts"][number];
