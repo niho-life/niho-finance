@@ -270,6 +270,14 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
             .filter(({ kind }) => kind === "payment")
             .map(({ name, amount }) => `${name} ${amount}`)
             .join(" / ") ?? "",
+        deductionItems:
+          item.input.breakdown?.allowances
+            .filter(({ kind }) => kind === "deduction")
+            .map(
+              ({ name, amount, taxable }) =>
+                `${name} ${amount}（${taxable ? "課税支給額から控除" : "非課税控除"}）`,
+            )
+            .join(" / ") ?? "",
         commute: item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
         social: item.result.socialInsuranceEmployeeTotal,
         employment: item.result.employmentInsurance?.employee ?? 0n,
@@ -307,6 +315,7 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
         night: null,
         base: 0n,
         allowances: `賞与 ${item.result.bonus}`,
+        deductionItems: "",
         commute: 0n,
         social: item.result.socialInsurance.employeeTotal,
         employment: item.result.employmentInsurance?.employee ?? 0n,
