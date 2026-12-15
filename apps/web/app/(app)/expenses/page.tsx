@@ -469,7 +469,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
           rows.flatMap((row) => row.transferRefs ?? [row.id]),
         )
       : null;
-  const table = rows.length ? <ExpenseQueueTable rows={rows} /> : empty;
+  const table = rows.length ? (
+    <ExpenseQueueTable rows={rows} transferable={Boolean(transferOptions)} />
+  ) : (
+    empty
+  );
 
   return (
     <>
@@ -512,7 +516,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
           <ExpenseQueueFilter filters={filters} partnerName={partnerName} />
 
           {transferOptions ? (
-            <TransferSelection kind="general" options={transferOptions}>
+            <TransferSelection kind="general" options={transferOptions} selectAllInTable>
               {table}
             </TransferSelection>
           ) : (

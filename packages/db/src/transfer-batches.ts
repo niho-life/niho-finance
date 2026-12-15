@@ -224,7 +224,7 @@ async function collectTransferCandidates(
           amount: row.amount,
           recipient,
           problem: null,
-          settingsHref: "/settings/users",
+          settingsHref: claimant?.employeeId ? "/payroll/employees" : "/settings/users",
         }));
       }),
     )

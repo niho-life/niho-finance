@@ -64,22 +64,38 @@ export function TransferToggle({ refs, label }: { refs: string[]; label: string 
   );
 }
 
+export function TransferSelectAll() {
+  const selection = useContext(Selection);
+  if (!selection) return null;
+  const { options, chosen, change } = selection;
+  const eligible = [...options.values()].filter((row) => !row.problem).map(({ ref }) => ref);
+  return (
+    <Checkbox
+      label="すべて選ぶ"
+      disabled={!eligible.length}
+      checked={eligible.length > 0 && eligible.every((ref) => chosen.has(ref))}
+      onChange={(event) => change(eligible, event.currentTarget.checked)}
+    />
+  );
+}
+
 export function TransferSelection({
   kind,
   runId,
   options,
   children,
+  selectAllInTable = false,
 }: {
   kind: ZenginTransferKind;
   runId?: string;
   options: TransferOptions;
   children: ReactNode;
+  selectAllInTable?: boolean;
 }) {
   const toast = useToast();
   const [chosen, setChosen] = useState(new Set<string>());
   const [requestKey, setRequestKey] = useState("");
   const rows = new Map(options.rows.map((row) => [row.ref, row]));
-  const eligible = options.rows.filter((row) => !row.problem).map(({ ref }) => ref);
   const selected = options.rows.filter((row) => chosen.has(row.ref) && !row.problem);
   const amount = selected.reduce((sum, row) => sum + row.amount, 0n);
   function change(refs: string[], selected: boolean) {
@@ -107,13 +123,8 @@ export function TransferSelection({
           振込ファイルを作成
         </Button>
       </div>
-      <div className="mb-2">
-        <Checkbox
-          label="振込できる行をすべて選ぶ"
-          disabled={!eligible.length}
-          checked={eligible.length > 0 && eligible.every((ref) => chosen.has(ref))}
-          onChange={(event) => change(eligible, event.currentTarget.checked)}
-        />
+      <div className={selectAllInTable ? "mb-2 md:hidden" : "mb-2"}>
+        <TransferSelectAll />
       </div>
       {children}
       {requestKey ? (
