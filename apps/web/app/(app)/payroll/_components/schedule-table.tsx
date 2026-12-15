@@ -331,7 +331,16 @@ export function ScheduleTable({
           {shown.map((row) => (
             <TableRow key={row.id} {...COLUMNS} muted={row.completed}>
               <Td className="font-bold">
-                {row.categoryLabel}
+                {row.withholdingPeriod ? (
+                  <Link
+                    className="underline underline-offset-4"
+                    href={`/payroll/withholding?period=${row.withholdingPeriod}`}
+                  >
+                    {row.categoryLabel}
+                  </Link>
+                ) : (
+                  row.categoryLabel
+                )}
                 <span className="block text-[12px] font-normal text-muted md:hidden">
                   {row.target} · 期限 <span className="num">{row.dueDate}</span>
                 </span>
