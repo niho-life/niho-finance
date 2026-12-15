@@ -263,7 +263,7 @@ function EmployeeSheet({
       description={
         employee
           ? `${WORKER_KIND_LABELS[employee.kind]}${employee.isActive ? "" : " · 無効"}`
-          : "役員も従業員として登録します。マイナンバー・住所・口座は持ちません"
+          : undefined
       }
       footer={
         <>
@@ -299,16 +299,7 @@ function EmployeeSheet({
             {...describedBy(field("name"), { error: fieldError("name") })}
           />
         </FormField>
-        <FormField
-          label="区分"
-          htmlFor={field("kind")}
-          error={fieldError("kind")}
-          help={
-            officer
-              ? "役員報酬（定期同額給与）を受けます。雇用保険の被保険者になりません"
-              : "給料手当を受け、雇用保険の被保険者になります"
-          }
-        >
+        <FormField label="区分" htmlFor={field("kind")} error={fieldError("kind")}>
           <Select
             id={field("kind")}
             value={draft.kind}
@@ -327,7 +318,6 @@ function EmployeeSheet({
           htmlFor={field("birth")}
           required
           error={fieldError("birthDate")}
-          help="介護保険・厚生年金・健康保険の年齢の判定だけに使います"
         >
           <Input
             id={field("birth")}
@@ -356,7 +346,6 @@ function EmployeeSheet({
             htmlFor={field("base")}
             required
             error={fieldError("basePay")}
-            help={officer ? "毎月の役員報酬" : "毎月の基本給・課税の手当"}
           >
             <MoneyInput
               id={field("base")}
@@ -369,7 +358,6 @@ function EmployeeSheet({
             label="通勤手当（円）"
             htmlFor={field("commute")}
             error={fieldError("commuteAllowance")}
-            help="非課税の範囲の月額"
           >
             <MoneyInput
               id={field("commute")}
@@ -382,9 +370,7 @@ function EmployeeSheet({
             />
           </FormField>
         </div>
-        <p className="-mt-2 text-[12px] text-muted">
-          どちらも支給の計算の初期値です。通勤手当は所得税の対象外で、社会保険の報酬と雇用保険の賃金には含みます。
-        </p>
+
         <FormField
           label="社会保険（健康保険・厚生年金）"
           htmlFor={field("social")}
@@ -406,7 +392,6 @@ function EmployeeSheet({
               htmlFor={field("insured-from")}
               required
               error={fieldError("insuredFrom")}
-              help="この日の属する月から保険料がかかります"
             >
               <Input
                 id={field("insured-from")}
@@ -452,7 +437,7 @@ function EmployeeSheet({
                 {gradeTool.available
                   ? grade && "text" in grade
                     ? grade.text
-                    : `課税支給＋通勤手当が初期値です。等級表（${gradeTool.basis}）の額を入れます`
+                    : `等級表 · ${gradeTool.basis}`
                   : gradeTool.reason}
               </p>
               <div className="grid grid-cols-2 gap-3">
@@ -509,7 +494,6 @@ function EmployeeSheet({
             label="源泉徴収の区分"
             htmlFor={field("column")}
             error={fieldError("taxColumn")}
-            help={draft.taxColumn === "kou" ? "扶養控除等申告書あり" : "扶養控除等申告書なし"}
           >
             <Select
               id={field("column")}
@@ -525,11 +509,6 @@ function EmployeeSheet({
             label="扶養親族等の数"
             htmlFor={field("dependents")}
             error={fieldError("dependents")}
-            help={
-              draft.taxColumn === "kou"
-                ? "申告書から数えます"
-                : "従たる給与の申告書の数（なければ 0）"
-            }
           >
             <Input
               id={field("dependents")}
@@ -547,7 +526,6 @@ function EmployeeSheet({
           label="住民税（円）"
           htmlFor={field("resident")}
           error={fieldError("residentTax")}
-          help="市区町村の通知の月額。6 月分と 7 月以降で違う月は支給の計算で直します"
         >
           <MoneyInput
             id={field("resident")}
@@ -556,12 +534,7 @@ function EmployeeSheet({
             {...describedBy(field("resident"), { help: true, error: fieldError("residentTax") })}
           />
         </FormField>
-        <FormField
-          label="退職日"
-          htmlFor={field("left-on")}
-          error={fieldError("leftOn")}
-          help="退職したら入れます。翌日が社会保険の資格喪失日で、その月の分から保険料はかかりません（月末の退職は退職月の分まで）。次の月から支給の計算に出ません。資格喪失届・異動届・源泉徴収票の交付の期限を「期限」に足します"
-        >
+        <FormField label="退職日" htmlFor={field("left-on")} error={fieldError("leftOn")}>
           <Input
             id={field("left-on")}
             type="date"
@@ -661,9 +634,7 @@ export function EmployeesTable({
           <div className="min-w-0 flex-1">
             {notice.warnings.length > 0 ? (
               <>
-                <p className="font-bold">
-                  「{notice.name}」を保存しました。次の点を確かめてください。
-                </p>
+                <p className="font-bold">「{notice.name}」の確認事項</p>
                 <ul className="mt-1 list-disc pl-5">
                   {notice.warnings.map((warning) => (
                     <li key={warning}>{warning}</li>
@@ -673,9 +644,7 @@ export function EmployeesTable({
             ) : null}
             {notice.filings.length > 0 ? (
               <>
-                <p className="mt-1 font-bold">
-                  「{notice.name}」の退職の届出と交付の期限を「期限」に入れました。
-                </p>
+                <p className="mt-1 font-bold">「{notice.name}」の退職・交付の期限</p>
                 <ul className="mt-1 list-disc pl-5">
                   {notice.filings.map((filing) => (
                     <li key={filing.title}>
@@ -684,16 +653,9 @@ export function EmployeesTable({
                     </li>
                   ))}
                 </ul>
-                <p className="mt-1">
-                  源泉徴収票は 給与 › 法定調書 から出します。年末調整の対象からは外れます。
-                </p>
               </>
             ) : null}
-            {notice.leftOnCleared ? (
-              <p className="mt-1">
-                退職日を消しました。前に入れた退職の届出の期限は残っています。不要なら「期限」で完了にしてください。
-              </p>
-            ) : null}
+            {notice.leftOnCleared ? <p className="mt-1">退職日を解除 · 期限は登録済み</p> : null}
           </div>
           <button
             type="button"
@@ -789,7 +751,7 @@ export function EmployeesTable({
         </Table>
       ) : (
         <p className="text-sm text-muted">
-          {filter === "all" ? "表示できる従業員がいません。" : "この区分に該当する人はいません。"}
+          {filter === "all" ? "従業員がいません" : "この区分の従業員がいません"}
         </p>
       )}
       <InactiveToggle

@@ -99,7 +99,6 @@ export default async function NewBonusRunPage({
       <BonusForm
         payMonth={draft.payMonth}
         payMonthLabel={yearMonthLabel(draft.payMonth)}
-        previousPayMonthLabel={previousLabel}
         employees={employees}
         wallets={walletOptions}
         initialDraft={initialDraft}

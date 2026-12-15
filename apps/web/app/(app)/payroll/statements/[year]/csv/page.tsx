@@ -72,13 +72,11 @@ export default async function SalaryReportCsvPage({
           className="flex flex-col gap-5"
         >
           <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[13px]">
-            マイナンバーはこの画面で入れ、書き出す 1
-            回だけに使います。保存も記録もしません。空欄のまま書き出して、eLTAX
-            で補うこともできます。作成区分は「国税・地方税の双方」（源泉徴収票のみなし提出）です。
+            作成区分 · 国税・地方税の双方 · 個人番号は書き出し時のみ使用
           </p>
           {ready.length === 0 ? (
             <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-4 text-[14px]">
-              書き出せる受給者がいません。
+              書き出せる受給者がいません
             </p>
           ) : (
             ready.map((recipient) => {

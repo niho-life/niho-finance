@@ -8,12 +8,7 @@ import {
   type PayrollRunDetail,
 } from "@niho-finance/db";
 import { displayDate, type Money } from "@niho-finance/ledger";
-import {
-  PREMIUM_TIMING_LABELS,
-  shiftYearMonth,
-  yearMonthLabel,
-  yearMonthParts,
-} from "@niho-finance/payroll";
+import { PREMIUM_TIMING_LABELS, shiftYearMonth, yearMonthLabel } from "@niho-finance/payroll";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -129,9 +124,6 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
         section="monthly"
         actions={
           <>
-            <ButtonLink href="/payroll/settings" size="sm">
-              給与の設定
-            </ButtonLink>
             <details className="relative">
               <summary className="cursor-pointer rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-bold hover:bg-surface-2">
                 書き出す
@@ -175,19 +167,6 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
           <DeliveryControls kind="monthly" sourceId={id} plan={plan} />
         ) : null}
       </div>
-      {yearMonthParts(run.payMonth).month === 12 ? (
-        <p className="mb-4 text-sm text-muted">
-          年末調整は{" "}
-          <Link
-            href={`/payroll/year-end?year=${yearMonthParts(run.payMonth).year}`}
-            className="font-bold underline underline-offset-4"
-          >
-            給与 › 年末調整
-          </Link>{" "}
-          で、この支給の確定後に行います。精算は支払日 {displayDate(run.paymentDate)}{" "}
-          の仕訳にし、この月の源泉所得税の納付に足します（還付は引きます）。
-        </p>
-      ) : null}
       <div className="flex flex-col gap-8">
         <PayrollDifferences differences={differences} />
         {revisions.length ? (
@@ -336,9 +315,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
 
         <details>
           <summary className="cursor-pointer font-bold">仕訳を見る</summary>
-          <p className="mt-2 text-sm text-muted">
-            支給の金額を直すときは次の支給で調整するか、取引で仕訳を訂正してください。
-          </p>
+
           <ul className="mt-2 rounded-card border border-border bg-surface">
             <EntryRefLink label="本人分（給与）" entry={run.payEntry} />
             <EntryRefLink
@@ -350,7 +327,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
 
         <Section title="納付の予定">
           {run.schedule.length === 0 ? (
-            <p className="text-[13px] text-muted">この支給から納付する額はありません。</p>
+            <p className="text-[13px] text-muted">この支給の納付予定なし</p>
           ) : (
             <>
               <Table label="納付の予定">
@@ -405,11 +382,9 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                 ))}
               </Table>
               <p className="text-[12px] text-muted">
-                額は確定した支給から導いた予定額です（同じ期限に入るほかの支給の分を含みます）。納付の登録は{" "}
-                <Link href="/payroll" className="font-bold underline underline-offset-4">
-                  給与
-                </Link>{" "}
-                の納付の予定から行います。
+                <Link href="/payroll#payments" className="font-bold underline underline-offset-4">
+                  納付の予定
+                </Link>
               </p>
             </>
           )}

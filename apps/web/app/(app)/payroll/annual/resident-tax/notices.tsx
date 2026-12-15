@@ -103,11 +103,7 @@ export function Notices({
         </Button>
         <details className="text-sm">
           <summary className="cursor-pointer p-2 font-bold">取り込む</summary>
-          <FormField
-            label="通知書の CSV"
-            htmlFor={`${id}-csv`}
-            help="従業員、市区町村、年税額。月ごとの通知額を使う場合は 6月〜翌 5月の列も追加します"
-          >
+          <FormField label="通知書の CSV" htmlFor={`${id}-csv`} help="年度別または月別の CSV">
             <Input
               id={`${id}-csv`}
               type="file"
@@ -134,7 +130,7 @@ export function Notices({
         </p>
       ) : null}
       {!showNotices ? null : notices.length === 0 ? (
-        <p className="text-sm text-muted">今年度の通知額はまだ登録されていません。</p>
+        <p className="text-sm text-muted">通知額未登録</p>
       ) : (
         <div className="divide-y divide-border rounded-card border border-border bg-surface">
           <div className="hidden grid-cols-[1.15fr_1.15fr_1fr_1fr_1fr] gap-3 px-4 py-2 text-xs font-bold text-muted sm:grid">

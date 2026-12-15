@@ -159,13 +159,11 @@ export default async function WithholdingSlipPage({
                 className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn"
               >
                 給与支払報告書に足りない欄: {recipient.missing.join("・")}
-                。下の「法定調書の欄」で入れます。
               </p>
             ) : null}
             {!recipient.inSalaryReport ? (
               <p data-print="hide" className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[13px]">
-                年の中途で退職し支払金額が 30
-                万円以下なので、給与支払報告書は出しません。源泉徴収票は本人に渡します。
+                給与支払報告書の提出対象外 · 源泉徴収票は本人に交付
               </p>
             ) : null}
             <StatementFormSheet form={form} />
@@ -174,9 +172,6 @@ export default async function WithholdingSlipPage({
         <section data-print="hide" className="flex flex-col gap-3">
           <div className="flex flex-col gap-0.5">
             <h2 className="text-[15px] font-extrabold">法定調書の欄</h2>
-            <p className="text-[13px] text-muted">
-              源泉徴収票と給与支払報告書に載せる住所・フリガナ・親族の氏名です。年末調整の確定後も直せます（税額は変わりません）。
-            </p>
           </div>
           <div className="rounded-card border border-border bg-surface p-4">
             <StatementFieldsForm year={year} employeeId={recipient.employee.id} initial={initial} />

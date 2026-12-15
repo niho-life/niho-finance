@@ -176,7 +176,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function BonusForm({
   payMonth,
   payMonthLabel,
-  previousPayMonthLabel,
   employees,
   wallets,
   initialDraft,
@@ -185,7 +184,6 @@ export function BonusForm({
   /** 「2026 年 12 月」 */
   payMonthLabel: string;
   /** 「2026 年 11 月」 */
-  previousPayMonthLabel: string;
   employees: BonusEmployee[];
   wallets: { value: string; label: string }[];
   initialDraft: BonusDraftView;
@@ -286,7 +284,6 @@ export function BonusForm({
             htmlFor={field("date")}
             required
             error={fieldError("paymentDate")}
-            help={`${payMonthLabel}の日付。仕訳の日付で、税額の表はこの日の年分、社会保険料はこの月の料率です`}
           >
             <Input
               id={field("date")}
@@ -296,13 +293,7 @@ export function BonusForm({
               {...describedBy(field("date"), { help: true, error: fieldError("paymentDate") })}
             />
           </FormField>
-          <FormField
-            label="題名"
-            htmlFor={field("title")}
-            required
-            error={fieldError("title")}
-            help="仕訳の摘要と賞与明細に出します"
-          >
+          <FormField label="題名" htmlFor={field("title")} required error={fieldError("title")}>
             <Input
               id={field("title")}
               value={draft.title}
@@ -316,7 +307,6 @@ export function BonusForm({
             label="賞与の計算期間"
             htmlFor={field("period")}
             error={fieldError("calcPeriodOver6Months")}
-            help="前月の給与がないときなどに月額表で求める税額を、6 か月超なら 12 で割って 12 倍します"
           >
             <Select
               id={field("period")}
@@ -333,16 +323,7 @@ export function BonusForm({
               <option value="over">6 か月超</option>
             </Select>
           </FormField>
-          <FormField
-            label="支払元"
-            htmlFor={field("wallet")}
-            error={fieldError("payFromWalletId")}
-            help={
-              draft.payFromWalletId === ""
-                ? "差引支給額を未払金〔給与〕に計上します。振込は明細か取引で消します"
-                : "差引支給額をこの口座から払った仕訳にします"
-            }
-          >
+          <FormField label="支払元" htmlFor={field("wallet")} error={fieldError("payFromWalletId")}>
             <Select
               id={field("wallet")}
               value={draft.payFromWalletId}
@@ -377,9 +358,6 @@ export function BonusForm({
                 {fieldError("withholdingSpecialDue")}
               </p>
             ) : null}
-            <p className="text-[12px] text-muted">
-              賞与の源泉所得税を給与と同じ半年ごとの納付にまとめます。住民税は賞与から控除しません
-            </p>
           </fieldset>
         </div>
       </Section>
@@ -420,7 +398,6 @@ export function BonusForm({
                   label="賞与の額（円）"
                   htmlFor={itemField("bonus")}
                   error={itemError(index, "bonus")}
-                  help="空か 0 なら、この人には支給しません"
                 >
                   <MoneyInput
                     id={itemField("bonus")}
@@ -437,7 +414,6 @@ export function BonusForm({
                   label="前月の給与（社会保険料等控除後・円）"
                   htmlFor={itemField("previous")}
                   error={itemError(index, "previousMonthPay")}
-                  help={`${employee.previousMonthSource}。空なら前月の給与なし`}
                 >
                   <MoneyInput
                     id={itemField("previous")}
@@ -455,7 +431,6 @@ export function BonusForm({
                   label="前月の税額（円）"
                   htmlFor={itemField("previous-tax")}
                   error={itemError(index, "previousMonthTax")}
-                  help={`${previousPayMonthLabel}の給与の月額表の税額。前月の給与の 10 倍を超える賞与で使います`}
                 >
                   <MoneyInput
                     id={itemField("previous-tax")}
@@ -548,9 +523,7 @@ export function BonusForm({
             {view.entries.employer ? (
               <EntryPreview entry={view.entries.employer} label="仕訳 2" />
             ) : (
-              <p className="text-[13px] text-muted">
-                会社負担の社会保険料がないので、法定福利費の仕訳は作りません。
-              </p>
+              <p className="text-[13px] text-muted">会社負担の社会保険料なし</p>
             )}
             <div className="flex flex-col gap-1.5">
               <h3 className="text-[13px] font-bold text-muted">納付予定と届出</h3>
@@ -581,19 +554,13 @@ export function BonusForm({
                   ) : null}
                 </ul>
               ) : (
-                <p className="text-[13px] text-muted">
-                  納付する額がないので、納付予定は作りません。
-                </p>
+                <p className="text-[13px] text-muted">納付予定なし</p>
               )}
             </div>
           </div>
         ) : (
           <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
-            {previewing
-              ? "計算中…"
-              : empty
-                ? "賞与の額を入れると、結果と作る仕訳・納付予定を出します。"
-                : "入力を直すと、作る仕訳と納付予定を出します。"}
+            {previewing ? "計算中…" : empty ? "賞与未入力" : "計算結果なし"}
           </p>
         )}
       </Section>

@@ -100,9 +100,7 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
         }}
       />
       <DeliverySection kind="bonus" sourceId={id} />
-      <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
-        確定した賞与は変えられません。直すときは取引で仕訳を訂正してください。
-      </p>
+      <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">確定済み</p>
       <div className="flex flex-col gap-8">
         {run.warnings.length > 0 ? (
           <div className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn">
@@ -242,7 +240,7 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
 
         <Section title="納付の予定と届出">
           {run.schedule.length === 0 && !run.filing ? (
-            <p className="text-[13px] text-muted">この賞与から納付する額はありません。</p>
+            <p className="text-[13px] text-muted">この賞与の納付予定なし</p>
           ) : (
             <>
               <Table label="納付の予定と届出">
@@ -323,17 +321,12 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
                   </TableRow>
                 ) : null}
               </Table>
-              <p className="text-[12px] text-muted">
-                額は確定した支給と賞与から導いた予定額です（同じ期限に入る給与の分を含みます）。納付の登録は{" "}
-                <Link href="/payroll" className="font-bold underline underline-offset-4">
-                  給与
-                </Link>{" "}
-                の納付の予定から、届出の完了は{" "}
-                <Link href="/calendar" className="font-bold underline underline-offset-4">
-                  期限
-                </Link>{" "}
-                から記録します。
-              </p>
+              <Link
+                href="/payroll#payments"
+                className="text-sm font-bold underline underline-offset-4"
+              >
+                納付の予定
+              </Link>
             </>
           )}
         </Section>
