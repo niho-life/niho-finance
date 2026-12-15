@@ -935,3 +935,18 @@ export {
 } from "./evidence-correspondence";
 
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
+
+export {
+  claimNotificationDelivery,
+  countNotificationFailures,
+  expireUnconfirmedNotifications,
+  finishNotificationDelivery,
+  queueNotification,
+} from "./notifications";
+
+export {
+  listExpenseItems,
+  moveExpenseItem,
+  resolveExpenseItem,
+  saveExpenseItem,
+} from "./expense-items";

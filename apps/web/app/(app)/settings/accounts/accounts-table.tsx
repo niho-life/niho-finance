@@ -10,6 +10,7 @@ import {
   type AccountGroup,
   type AccountKind,
 } from "@niho-finance/ledger";
+import { CASHFLOW_CATEGORIES, CASHFLOW_CATEGORY_LABELS } from "@niho-finance/reports";
 import { useState } from "react";
 import {
   activeToggledMessage,
@@ -293,6 +294,23 @@ function AccountSheet({
         <SheetField label="勘定科目コード">
           <EtaxCodeCell account={account} code={code} commit={commit} />
         </SheetField>
+        <details className="my-2 border-t border-border py-2">
+          <summary className="cursor-pointer py-1 text-sm font-semibold">資金繰り</summary>
+          <SheetField label="資金繰りの区分">
+            <SelectCell
+              label="資金繰りの区分"
+              value={account.cashflowCategory ?? ""}
+              options={[
+                { value: "", label: "科目の既定" },
+                ...CASHFLOW_CATEGORIES.map((value) => ({
+                  value,
+                  label: CASHFLOW_CATEGORY_LABELS[value],
+                })),
+              ]}
+              onCommit={(value) => commit("cashflowCategory", value)}
+            />
+          </SheetField>
+        </details>
         <SheetField label="既定の税区分">
           <SelectCell
             label="既定の税区分"
