@@ -1626,6 +1626,7 @@ model EmployeeProfile {
   bankMasked          String?   @map("bank_masked")
   detailsEncrypted    String?   @map("details_encrypted")
   residentTaxStart    String?   @map("resident_tax_start")
+  residentTaxAmount   BigInt?   @map("resident_tax_amount")
   electronicConsentAt DateTime? @map("electronic_consent_at") @db.Timestamptz(6)
   checklist           Json
 

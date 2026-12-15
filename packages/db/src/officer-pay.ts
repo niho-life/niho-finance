@@ -98,7 +98,8 @@ export async function syncOfficerDeadlines(tx: Tx, employeeId: string, actor: st
     await storeOfficerDeadline(
       tx,
       {
-        ruleKey: `${prefix}.${event}`,
+        ruleKey:
+          event === "renewal" ? `${prefix}.renewal.${fromDbDate(date)}` : `${prefix}.${event}`,
         title: `${row.name} 役員変更の登記（${label}）`,
         dueDate: addDays(fromDbDate(date), 14),
       },
@@ -120,7 +121,11 @@ export async function syncOfficerDeadlines(tx: Tx, employeeId: string, actor: st
       actor,
     );
   }
-  const bonusKey = `${prefix}.advance_bonus`;
+  const dutiesFrom = terms?.reappointedOn ? fromDbDate(terms.reappointedOn) : hiredOn;
+  const fiscal = await fiscalFor(tx, dutiesFrom);
+  if (!fiscal) return;
+  const start = fromDbDate(fiscal.startDate);
+  const bonusKey = `${prefix}.advance_bonus.${start}.${dutiesFrom}`;
   if (!terms?.bonusPlanned) {
     const open = await tx.calendarItem.findFirst({
       where: {
@@ -143,10 +148,6 @@ export async function syncOfficerDeadlines(tx: Tx, employeeId: string, actor: st
     });
     return;
   }
-  const dutiesFrom = terms.reappointedOn ? fromDbDate(terms.reappointedOn) : hiredOn;
-  const fiscal = await fiscalFor(tx, dutiesFrom);
-  if (!fiscal) return;
-  const start = fromDbDate(fiscal.startDate);
   const company = await tx.company.findFirst({ select: { foundedOn: true } });
   const founding = company?.foundedOn ? fromDbDate(company.foundedOn) : null;
   const dates = officerBonusDeadline({

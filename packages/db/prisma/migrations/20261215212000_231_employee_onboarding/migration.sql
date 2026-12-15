@@ -10,6 +10,7 @@ CREATE TABLE "employee_profile" (
     "bank_masked" TEXT,
     "details_encrypted" TEXT,
     "resident_tax_start" TEXT,
+    "resident_tax_amount" BIGINT,
     "electronic_consent_at" TIMESTAMPTZ(6),
     "checklist" JSONB NOT NULL,
     CONSTRAINT "employee_profile_pkey" PRIMARY KEY ("employee_id")

@@ -472,7 +472,12 @@ export async function updateEmployeeProfile(
         ? cipher.encrypt(JSON.stringify(bank), { id: employeeId, field: "employee_bank_account" })
         : null,
       bankMasked: bankSummary(profile),
-      residentTaxStart: profile.residentStart || null,
+      ...(profile.residentTransfer === "none" || !profile.residentStart
+        ? {}
+        : {
+            residentTaxStart: profile.residentStart,
+            residentTaxAmount: parseYenInput(profile.residentAmount),
+          }),
       ...(input.electronicConsentAt ? { electronicConsentAt: input.electronicConsentAt } : {}),
       detailsEncrypted: cipher.encrypt(JSON.stringify(details), {
         id: employeeId,
@@ -542,6 +547,7 @@ export async function listEmployeeProfileSummaries(db: Db) {
       bankMasked: true,
       checklist: true,
       residentTaxStart: true,
+      residentTaxAmount: true,
     },
   });
 }
@@ -719,6 +725,9 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
     };
     const hiredOn = fromDbDate(row.hiredOn);
     const year = dateParts(hiredOn).year;
+    const existingEmployee = row.employeeId
+      ? await tx.employee.findUniqueOrThrow({ where: { id: row.employeeId } })
+      : null;
     const payroll = employeeCreateSchema.parse({
       ...input.payroll,
       name: profile.legalName,
@@ -727,7 +736,8 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
       hiredOn,
       commuteAllowance: profile.commuteAllowance,
       taxColumn: profile.taxDeclaration ? "kou" : "otsu",
-      residentTax: profile.residentAmount,
+      leftOn: existingEmployee?.leftOn ? fromDbDate(existingEmployee.leftOn) : null,
+      residentTax: existingEmployee?.residentTax ?? 0n,
     });
     const result = row.employeeId
       ? await updateEmployee(tx, { ...payroll, id: row.employeeId }, options)
@@ -906,7 +916,7 @@ export async function employeeFilingSource(
     if (filing === "resident-change") {
       fields.push(
         ["特別徴収を始める月", row.profile?.residentTaxStart ?? ""],
-        ["特別徴収月額", String(employee.residentTax)],
+        ["特別徴収月額", String(row.profile?.residentTaxAmount ?? employee.residentTax)],
       );
     }
     const wages =
