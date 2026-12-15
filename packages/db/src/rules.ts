@@ -4,8 +4,19 @@
  * transaction and appends to the audit log (`rule.*`). Rules are never deleted, only deactivated.
  * The conditions and the action are stored as JSON with amounts as strings (`rule-json.ts`).
  */
+import { createHash } from "node:crypto";
 import {
+  addDays,
   allowedStatementAccount,
+  descriptionKey,
+  repeatedRuleSuggestions,
+  RULE_SUGGESTION_DISMISS_DAYS,
+  RULE_SUGGESTION_LOOKBACK_DAYS,
+  TAX_LINE_ACCOUNT_CODES,
+  statementDirection,
+  type CalendarDate,
+  type RuleSign,
+  type RuleSuggestionHistory,
   describeRuleAction,
   describeRuleMatch,
   matchesRule,
@@ -17,11 +28,12 @@ import {
 } from "@niho-finance/ledger";
 import type { Rule } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
-import { fromDbDate } from "./dates";
+import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
 import {
+  loadActiveRules,
   parseRuleAction,
   parseRuleMatch,
   ruleActionToJson,
@@ -509,4 +521,220 @@ export async function applyRuleToPending(
     },
   });
   return settled;
+}
+
+// A repeated manual registration is a prompt to make a rule, independent of the work queue.
+export interface StatementRuleSuggestion {
+  statementId: string;
+  walletId: string;
+  walletName: string;
+  sampleDescription: string;
+  description: string;
+  sign: RuleSign;
+  accountId: string;
+  accountName: string;
+  partnerId: string | null;
+  partnerName: string | null;
+  segmentId: string | null;
+  taxCategoryCode: string;
+  dates: CalendarDate[];
+}
+
+interface RuleSuggestionOptions {
+  now?: Date;
+  walletId?: string;
+  statementId?: string;
+  onlyNew?: boolean;
+}
+
+export async function loadRuleSuggestions(
+  db: Db,
+  options: RuleSuggestionOptions = {},
+): Promise<StatementRuleSuggestion[]> {
+  return (await findRuleSuggestions(db, options)).map(({ suggestion }) => suggestion);
+}
+
+async function findRuleSuggestions(db: Db, options: RuleSuggestionOptions) {
+  const now = options.now ?? new Date();
+  const today = todayInJapan(now);
+  const reference = options.statementId
+    ? await db.walletTransaction.findUnique({
+        where: { id: options.statementId },
+        select: { walletId: true, descriptionRaw: true, amount: true, settledAt: true },
+      })
+    : null;
+  if (options.statementId && !reference?.settledAt) return [];
+  const toastCutoff = options.onlyNew ? reference?.settledAt : null;
+  const walletId = reference?.walletId ?? options.walletId;
+  const [rows, rules, wallets] = await Promise.all([
+    db.walletTransaction.findMany({
+      where: {
+        wallet: { isActive: true },
+        ...(walletId ? { walletId } : {}),
+        settledAt: { not: null, ...(toastCutoff ? { lte: toastCutoff } : {}) },
+        status: { in: ["registered", "transfer", "ignored"] },
+        txnDate: {
+          gte: toDbDate(addDays(today, 1 - RULE_SUGGESTION_LOOKBACK_DAYS)),
+          lte: toDbDate(today),
+        },
+      },
+      select: {
+        id: true,
+        walletId: true,
+        externalId: true,
+        category: true,
+        raw: true,
+        journalEntryId: true,
+        wallet: { select: { name: true, accountId: true, subAccountId: true } },
+        txnDate: true,
+        amount: true,
+        descriptionRaw: true,
+        counterpartyRaw: true,
+        settledAt: true,
+        status: true,
+        autoPosted: true,
+        journalEntry: {
+          select: {
+            status: true,
+            sourceKind: true,
+            sourceId: true,
+            lines: {
+              select: {
+                account: {
+                  select: {
+                    id: true,
+                    code: true,
+                    name: true,
+                    kind: true,
+                    isCashLike: true,
+                    isActive: true,
+                  },
+                },
+                subAccountId: true,
+                partner: { select: { id: true, name: true, isActive: true } },
+                segment: { select: { id: true, isActive: true } },
+                taxCategoryCode: true,
+              },
+            },
+          },
+        },
+      },
+    }),
+    loadActiveRules(db),
+    db.wallet.findMany({ select: { accountId: true } }),
+  ]);
+  const hints = rules.some((rule) => rule.match.nihoAppCategory)
+    ? (await loadNihoAppStatementInfo(db, rows)).hints
+    : null;
+  const walletAccounts = new Set(wallets.map(({ accountId }) => accountId));
+  const referenceKey = reference ? descriptionKey(reference.descriptionRaw) : null;
+  const referenceSign = reference ? statementDirection(reference.amount) : null;
+  const history = rows.flatMap((row) => {
+    if (!row.settledAt) return [];
+    if (
+      toastCutoff &&
+      options.statementId &&
+      row.settledAt.getTime() === toastCutoff.getTime() &&
+      row.id.localeCompare(options.statementId) > 0
+    )
+      return [];
+    if (
+      reference &&
+      (referenceKey !== descriptionKey(row.descriptionRaw) ||
+        referenceSign !== statementDirection(row.amount))
+    )
+      return [];
+    const entry = row.journalEntry;
+    const lines =
+      entry?.lines.filter(
+        ({ account, subAccountId }) =>
+          !TAX_LINE_ACCOUNT_CODES.includes(account.code) &&
+          (account.id !== row.wallet.accountId || subAccountId !== row.wallet.subAccountId),
+      ) ?? [];
+    const [line] = lines;
+    const recorded =
+      row.status === "registered" &&
+      !row.autoPosted &&
+      entry?.status === "posted" &&
+      entry.sourceKind === "wallet_txn" &&
+      entry.sourceId === row.id &&
+      lines.length === 1 &&
+      line &&
+      allowedStatementAccount(line.account, statementDirection(row.amount), walletAccounts) &&
+      line.partner?.isActive !== false
+        ? line
+        : null;
+    return [
+      {
+        ...row,
+        nihoAppCategory: hints?.get(row.id)?.categoryKey,
+        settledAt: row.settledAt,
+        txnDate: fromDbDate(row.txnDate),
+        accountId: recorded?.account.id ?? null,
+        partnerId: recorded?.partner?.id ?? null,
+        recorded,
+      } satisfies RuleSuggestionHistory & Record<string, unknown>,
+    ];
+  });
+  const proposals = repeatedRuleSuggestions(history, today, rules).flatMap((candidate) => {
+    const { latest, recent, description, sign, newlyEligible } = candidate;
+    const recorded = latest.recorded;
+    if (!recorded) return [];
+    if (options.onlyNew && (!newlyEligible || latest.id !== options.statementId)) return [];
+    if (options.statementId && !recent.some((row) => row.id === options.statementId)) return [];
+    const key = createHash("sha256")
+      .update(
+        JSON.stringify([latest.walletId, description, sign, recorded.account.id, latest.partnerId]),
+      )
+      .digest("hex");
+    const suggestion: StatementRuleSuggestion = {
+      statementId: latest.id,
+      walletId: latest.walletId,
+      walletName: latest.wallet.name,
+      sampleDescription: latest.descriptionRaw,
+      description,
+      sign,
+      accountId: recorded.account.id,
+      accountName: recorded.account.name,
+      partnerId: latest.partnerId,
+      partnerName: recorded.partner?.name ?? null,
+      segmentId: recorded.segment?.isActive ? recorded.segment.id : null,
+      taxCategoryCode: recorded.taxCategoryCode,
+      dates: recent.map((row) => row.txnDate).sort(),
+    };
+    return [{ key, suggestion }];
+  });
+  if (proposals.length === 0) return [];
+  const dismissed = await db.ruleSuggestionDismissal.findMany({
+    where: { key: { in: proposals.map(({ key }) => key) }, dismissedUntil: { gt: now } },
+    select: { key: true },
+  });
+  const hidden = new Set(dismissed.map(({ key }) => key));
+  return proposals.filter(({ key }) => !hidden.has(key));
+}
+
+export async function dismissRuleSuggestion(
+  db: Db,
+  statementId: string,
+  options: ActorOptions & { now?: Date },
+): Promise<void> {
+  const now = options.now ?? new Date();
+  const dismissedUntil = new Date(now.getTime() + RULE_SUGGESTION_DISMISS_DAYS * 86_400_000);
+  await runInTransaction(db, async (tx) => {
+    const [proposal] = await findRuleSuggestions(tx, { now, statementId });
+    if (!proposal)
+      throw new SettingsError("現在表示できる提案がありません。画面を読み込み直してください");
+    await tx.ruleSuggestionDismissal.upsert({
+      where: { key: proposal.key },
+      update: { dismissedUntil },
+      create: { key: proposal.key, dismissedUntil },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "rule.suggestion.dismiss",
+      entity: "rule",
+      entityId: proposal.key,
+      after: { dismissedUntil: dismissedUntil.toISOString() },
+    });
+  });
 }

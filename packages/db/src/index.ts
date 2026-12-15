@@ -752,6 +752,9 @@ export {
 export {
   countActiveRules,
   countRuleMatches,
+  dismissRuleSuggestion,
+  loadRuleSuggestions,
+  type StatementRuleSuggestion,
   createRule,
   getRule,
   listRules,

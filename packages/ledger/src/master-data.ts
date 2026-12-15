@@ -277,6 +277,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "wallet_transaction.reopen": "明細を未処理に戻す",
   "wallet_transaction.update": "明細のメモ",
   "rule.apply": "ルールの適用",
+  "rule.suggestion.dismiss": "ルールの提案を保留",
   "employee.create": "従業員の追加",
   "employee.update": "従業員の変更",
   "payroll_run.confirm": "支給の確定",

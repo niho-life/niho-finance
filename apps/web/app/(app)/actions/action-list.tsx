@@ -219,6 +219,7 @@ export function ActionList({
       setUndo({
         key: ++undoKey.current,
         message,
+        ...(data.ruleSuggestionId ? { ruleSuggestionId: data.ruleSuggestionId } : {}),
         groups: [{ id: row.id, ids: data.transactionIds }],
       });
     });
