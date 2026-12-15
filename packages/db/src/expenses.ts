@@ -1,3 +1,7 @@
+import {
+  prepareExternalDocumentNumber,
+  saveExternalDocumentNumber,
+} from "./external-document-numbers";
 /**
  * 立替精算 (23-users-and-expenses §5–§6): one claim = one receipt a user paid for the company.
  * Submitting posts the accrual (科目 / 未払金〔立替精算〕 on the day it was spent, built as 支出 is);
@@ -1038,15 +1042,20 @@ export async function submitExpenseClaim(
         field: "claimantId",
       });
     }
-    if (data.documentId) {
-      // Match the document → fiscal-year order used by simple postings.
-      await lockAvailableEvidence(
-        tx,
-        data.documentId,
-        true,
-        report ? { id: report.id, amount: data.amount } : undefined,
-      );
-    }
+    // Match the document → issuer → fiscal-year order used by simple postings.
+    const splitEntryIds = data.documentId
+      ? await lockAvailableEvidence(
+          tx,
+          data.documentId,
+          true,
+          report ? { id: report.id, amount: data.amount } : undefined,
+        )
+      : undefined;
+    const numberPlan = await prepareExternalDocumentNumber(
+      tx,
+      { ...data, payable: false },
+      splitEntryIds,
+    );
     const payable = await requirePayableAccount(tx);
     const subAccountId = await ensureExpenseSubAccount(tx, payable.id, options);
 
@@ -1085,6 +1094,7 @@ export async function submitExpenseClaim(
       throw error;
     }
 
+    await saveExternalDocumentNumber(tx, numberPlan, posted.id, options.actor);
     const row = await tx.expenseClaim.create({
       data: {
         id: claimId,

@@ -24,6 +24,9 @@ export interface DocumentItems {
   /** What 取引先 shows: the master's name, else the free-text name. */
   partnerLabel: string;
   invoiceRegistrationNumber: string;
+  evidenceNumber: string;
+  evidenceReference: string;
+  evidenceIssuerName: string;
   note: string;
 }
 
@@ -78,6 +81,9 @@ export function DocumentMeta({
           <span className="num">{text(items.amount)}</span>
         </SheetField>
         <SheetField label="取引先">{text(items.partnerLabel)}</SheetField>
+        <SheetField label="先方番号">{text(items.evidenceNumber)}</SheetField>
+        <SheetField label="参照番号">{text(items.evidenceReference)}</SheetField>
+        <SheetField label="採番者">{text(items.evidenceIssuerName)}</SheetField>
         <SheetField label="登録番号">{text(items.invoiceRegistrationNumber)}</SheetField>
         <SheetField label="メモ">
           <span className="break-words">{text(items.note)}</span>
@@ -139,6 +145,17 @@ export function DocumentMeta({
           />
         </SheetField>
       ) : null}
+      {(
+        [
+          { key: "evidenceNumber", label: "先方番号" },
+          { key: "evidenceReference", label: "参照番号" },
+          { key: "evidenceIssuerName", label: "採番者" },
+        ] as const
+      ).map(({ key, label }) => (
+        <SheetField key={key} label={label}>
+          <TextCell label={label} value={items[key]} onCommit={(value) => row.commit(key, value)} />
+        </SheetField>
+      ))}
       <SheetField label="登録番号">
         <TextCell
           label="登録番号"

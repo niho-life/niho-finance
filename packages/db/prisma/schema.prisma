@@ -1146,28 +1146,29 @@ model JournalEntry {
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   postedAt     DateTime    @default(now()) @map("posted_at") @db.Timestamptz(6)
 
-  fiscalYear              FiscalYear             @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fiscalYear              FiscalYear              @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  externalDocumentNumber  ExternalDocumentNumber?
   retirementPayment       RetirementPayment?
   lines                   JournalLine[]
-  reversalOf              JournalEntry?          @relation("Reversal", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  reversal                JournalEntry?          @relation("Reversal")
-  replacedBy              JournalEntry?          @relation("Replacement", fields: [replacedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  replaces                JournalEntry[]         @relation("Replacement")
+  reversalOf              JournalEntry?           @relation("Reversal", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversal                JournalEntry?           @relation("Reversal")
+  replacedBy              JournalEntry?           @relation("Replacement", fields: [replacedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replaces                JournalEntry[]          @relation("Replacement")
   walletTransactions      WalletTransaction[]
   documentLinks           DocumentLink[]
   invoices                Invoice[]
-  saleReceipts            Receipt[]              @relation("SaleReceiptEntry")
-  disposedAssets          FixedAsset[]           @relation("FixedAssetDisposal")
-  acquiredAssets          FixedAsset[]           @relation("FixedAssetAcquisition")
-  expenseClaims           ExpenseClaim[]         @relation("ExpenseClaimEntry")
-  expenseClaimReversals   ExpenseClaim[]         @relation("ExpenseClaimReversal")
-  expensePayments         ExpensePayment[]       @relation("ExpensePaymentEntry")
+  saleReceipts            Receipt[]               @relation("SaleReceiptEntry")
+  disposedAssets          FixedAsset[]            @relation("FixedAssetDisposal")
+  acquiredAssets          FixedAsset[]            @relation("FixedAssetAcquisition")
+  expenseClaims           ExpenseClaim[]          @relation("ExpenseClaimEntry")
+  expenseClaimReversals   ExpenseClaim[]          @relation("ExpenseClaimReversal")
+  expensePayments         ExpensePayment[]        @relation("ExpensePaymentEntry")
   expenseWait             ExpenseWait?
-  expensePaymentReversals ExpensePayment[]       @relation("ExpensePaymentReversal")
-  payables                Document[]             @relation("PayableEntry")
-  payableWithholding      PayableWithholding?    @relation("PayableWithholdingRegistration")
+  expensePaymentReversals ExpensePayment[]        @relation("ExpensePaymentReversal")
+  payables                Document[]              @relation("PayableEntry")
+  payableWithholding      PayableWithholding?     @relation("PayableWithholdingRegistration")
   feeWithholdingPayment   FeeWithholdingPayment?
-  payrollYearEnds         PayrollYearEnd[]       @relation("PayrollYearEndSettlement")
+  payrollYearEnds         PayrollYearEnd[]        @relation("PayrollYearEndSettlement")
 
   manualOpenTrade       ManualOpenTrade?           @relation("ManualOpenTradeEntry")
   manualOpenTradeCancel ManualOpenTrade?           @relation("ManualOpenTradeCancel")
@@ -1184,6 +1185,24 @@ model JournalEntry {
   @@index([fiscalYearId, entryDate])
   @@index([sourceKind, sourceId])
   @@map("journal_entry")
+}
+
+/// Identity of an incoming document as used at the time of the posting.
+model ExternalDocumentNumber {
+  entryId   String    @id @map("entry_id")
+  partnerId String?   @map("partner_id")
+  issuerKey String    @map("issuer_key")
+  number    String
+  reference String?
+  amount    BigInt
+  payable   Boolean
+  voidedAt  DateTime? @map("voided_at") @db.Timestamptz(6)
+
+  entry JournalEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+
+  @@index([issuerKey, number])
+  @@index([issuerKey, reference])
+  @@map("external_document_number")
 }
 
 /// Append-only (DB triggers). Debit total = credit total per entry, checked at commit.
@@ -1343,6 +1362,8 @@ model Document {
   evidenceIssuerKey         String?              @map("evidence_issuer_key")
   evidenceNumber            String?              @map("evidence_number")
   evidenceReference         String?              @map("evidence_reference")
+  evidenceIssuerName        String?              @map("evidence_issuer_name")
+  evidenceNumbersEdited     Boolean              @default(false) @map("evidence_numbers_edited")
   relatedEvidenceId         String?              @map("related_evidence_id")
   autoReadQueuedAt          DateTime?            @map("auto_read_queued_at") @db.Timestamptz(6)
   autoReadError             String?              @map("auto_read_error")

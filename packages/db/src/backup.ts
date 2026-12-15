@@ -84,6 +84,7 @@ export const BACKUP_TABLES = [
   { table: "journal_entry", model: "JournalEntry" },
   { table: "retirement_payment", model: "RetirementPayment" },
   { table: "payable_withholding", model: "PayableWithholding" },
+  { table: "external_document_number", model: "ExternalDocumentNumber" },
   { table: "journal_line", model: "JournalLine" },
   { table: "journal_line_memo_tag", model: "JournalLineMemoTag" },
   // A document points at its payable's entry (25-payables §8.1), so it comes after the journal.
