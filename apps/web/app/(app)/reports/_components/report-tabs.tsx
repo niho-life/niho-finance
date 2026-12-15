@@ -11,7 +11,7 @@ const GROUPS = [
 ] as const satisfies readonly { label: string; tabs: readonly ReportTab[] }[];
 
 function chipClass(active: boolean) {
-  return `block whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] font-bold ${active ? "border-border-2 bg-surface-2 text-text" : "border-border bg-surface text-muted hover:text-text"}`;
+  return `block whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] font-bold ${active ? "border-text bg-text text-white" : "border-border bg-surface text-muted hover:text-text"}`;
 }
 
 export function ReportTabs({
