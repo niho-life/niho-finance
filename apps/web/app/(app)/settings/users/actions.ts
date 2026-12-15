@@ -50,7 +50,11 @@ export async function createUserAction(values: unknown): Promise<ActionResult<{ 
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   return write(
-    async () => createUser(prisma(), valuesSchema.parse(values) as UserCreateInput, await by()),
+    async () => {
+      const input = valuesSchema.parse(values) as UserCreateInput;
+      const role = z.enum(["accountant", "viewer"]).default("viewer").parse(input.role);
+      return createUser(prisma(), { email: input.email, name: input.name, role }, await by());
+    },
     (user) => ({ email: user.email }),
   );
 }
@@ -63,8 +67,19 @@ export async function updateUserAction(
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   return write(
-    async () => updateUser(prisma(), inlinePatch(id, patch, ["name", "role"]), await by()),
-    (user) => ({ name: user.name ?? "", role: user.role }),
+    async () =>
+      updateUser(
+        prisma(),
+        inlinePatch(id, patch, ["name", "role", "defaultSegmentId", "managerId"]),
+        await by(),
+      ),
+    (user) => ({
+      name: user.name ?? "",
+      role: user.role,
+      employeeId: user.employeeId ?? "",
+      defaultSegmentId: user.defaultSegmentId ?? "",
+      managerId: user.managerId ?? "",
+    }),
   );
 }
 

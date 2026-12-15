@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { BottomTabs } from "./bottom-tabs";
 import { BrandMark } from "./brand-mark";
@@ -38,12 +39,14 @@ export function AppShell({
   fiscalYearNo,
   pendingCount = 0,
   viewer = false,
+  selfService = false,
   children,
 }: {
   companyName: string | null;
   fiscalYearNo: number | null;
   pendingCount?: number;
   viewer?: boolean;
+  selfService?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -55,7 +58,17 @@ export function AppShell({
         <SideNav viewer={viewer} pendingCount={pendingCount} />
       </aside>
       <main className="min-w-0 px-4 pt-5 pb-[calc(96px+env(safe-area-inset-bottom))] md:px-7 md:pt-[22px] md:pb-10">
-        <div className="mx-auto w-full max-w-[1080px]">{children}</div>
+        <div className="mx-auto w-full max-w-[1080px]">
+          {selfService ? (
+            <details className="mb-2 ml-auto w-fit text-sm">
+              <summary className="cursor-pointer text-muted">アカウント</summary>
+              <Link className="block py-2" href="/me">
+                本人の画面
+              </Link>
+            </details>
+          ) : null}
+          {children}
+        </div>
       </main>
       <BottomTabs viewer={viewer} pendingCount={pendingCount} />
     </div>

@@ -22,8 +22,8 @@ describe.skipIf(!hasTestDatabase)("月次確認と会計期間", () => {
     const rollback = new Error("rollback");
     await expect(
       prisma.$transaction(async (tx) => {
-        const from = "2271-06-01",
-          to = "2271-06-30";
+        const from = "2271-06-01" as const,
+          to = "2271-06-30" as const;
         const actor = "tester@example.com";
         const year = await createFiscalYear(tx, {
           no: 9203,

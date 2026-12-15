@@ -33,6 +33,7 @@ export const USER_ROLE_LABELS: Readonly<Record<UserRole, string>> = {
   owner: "管理者",
   accountant: "経理",
   viewer: "閲覧",
+  employee: "従業員",
 };
 
 /** owner > accountant > viewer (23 §3.1). */
@@ -40,10 +41,12 @@ export const USER_ROLE_RANK: Readonly<Record<UserRole, number>> = {
   owner: 3,
   accountant: 2,
   viewer: 1,
+  employee: 0,
 };
 
 /** True when `role` may do what needs `minimum`. */
 export function roleAtLeast(role: UserRole, minimum: UserRole): boolean {
+  if (minimum === "employee") return role !== "viewer";
   return USER_ROLE_RANK[role] >= USER_ROLE_RANK[minimum];
 }
 
@@ -56,6 +59,8 @@ export const UNREGISTERED_USER_MESSAGE =
   "このアカウントは利用者に登録されていません。管理者に追加を頼んでください";
 export const VIEWER_CANNOT_WRITE_MESSAGE =
   "閲覧の役割では保存できません。必要なら管理者に役割の変更を頼んでください";
+export const EMPLOYEE_CANNOT_OPEN_MESSAGE =
+  "この画面を開く権限がありません。本人の画面から操作してください";
 export const OWNER_ONLY_MESSAGE =
   "この操作は管理者だけができます（締め・事業所・会計期間・証憑の規程・銀行 API の接続・利用者）";
 
@@ -74,7 +79,9 @@ const FIRST_OWNER_REASON = "最初の利用者を管理者として登録";
 // Records
 // ---------------------------------------------------------------------------
 
-export interface UserRecord {
+type UserOrganization = Pick<User, "employeeId" | "defaultSegmentId" | "managerId">;
+
+export interface UserRecord extends UserOrganization {
   id: string;
   /** Lower case; matched with the actor. */
   email: string;
@@ -83,6 +90,7 @@ export interface UserRecord {
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
+  acceptedAt: Date | null;
 }
 
 /** The name, or the email when there is none (「利用者 <名前（なければメール）>」). */
@@ -97,14 +105,31 @@ function toRecord(row: User): UserRecord {
     name: row.name,
     role: row.role,
     isActive: row.isActive,
+    ...organizationOf(row),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    acceptedAt: row.acceptedAt,
   };
 }
 
 /** `before` / `after` of the audit log (23 §4). */
-function auditSnapshot(row: Pick<User, "email" | "name" | "role" | "isActive">) {
-  return { email: row.email, name: row.name, role: row.role, isActive: row.isActive };
+function auditSnapshot(row: User) {
+  return {
+    email: row.email,
+    name: row.name,
+    role: row.role,
+    isActive: row.isActive,
+    ...organizationOf(row),
+    acceptedAt: row.acceptedAt,
+  };
+}
+
+function organizationOf({
+  employeeId,
+  defaultSegmentId,
+  managerId,
+}: UserOrganization): UserOrganization {
+  return { employeeId, defaultSegmentId, managerId };
 }
 
 /** 役割 (管理者 → 経理 → 閲覧), then the email. */
@@ -139,14 +164,16 @@ export async function countUsers(db: Db): Promise<UserCounts> {
 /** Who the actor is (23 §2). */
 export type UserAccess =
   /** An active row with the same email: its role. */
-  | { state: "registered"; user: UserRecord }
+  | { state: "registered"; user: UserRecord; payrollOnly?: boolean }
   /** No row at all (a new book): treated as 管理者 until `registerFirstOwner`. */
   | { state: "first_owner" }
   /** Rows exist, none active for this email: refused. */
   | { state: "unregistered" };
 
-interface AccessRow {
+interface AccessRow extends UserOrganization {
   hasUsers: boolean;
+  acceptedAt: Date | null;
+  payrollOnly: boolean | null;
   id: string | null;
   email: string | null;
   name: string | null;
@@ -165,9 +192,13 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
   const [row] = await db.$queryRaw<AccessRow[]>`
     SELECT EXISTS (SELECT 1 FROM "app_user") AS "hasUsers",
            u."id", u."email", u."name", u."role"::text AS "role", u."is_active" AS "isActive",
-           u."created_at" AS "createdAt", u."updated_at" AS "updatedAt"
+           u."created_at" AS "createdAt", u."updated_at" AS "updatedAt",
+           u."employee_id" AS "employeeId", u."default_segment_id" AS "defaultSegmentId",
+           u."manager_id" AS "managerId", u."accepted_at" AS "acceptedAt",
+           COALESCE(e."left_on" < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo')::date, false) AS "payrollOnly"
     FROM (SELECT 1) AS "one"
-    LEFT JOIN "app_user" AS u ON u."email" = ${normalized} AND u."is_active"`;
+    LEFT JOIN "app_user" AS u ON u."email" = ${normalized} AND u."is_active"
+    LEFT JOIN "employee" AS e ON e."id" = u."employee_id"`;
   if (!row?.hasUsers) return { state: "first_owner" };
   if (
     row.id === null ||
@@ -180,14 +211,17 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
   }
   return {
     state: "registered",
+    payrollOnly: row.payrollOnly === true,
     user: {
       id: row.id,
       email: row.email,
       name: row.name,
       role: row.role,
       isActive: true,
+      ...organizationOf(row),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      acceptedAt: row.acceptedAt,
     },
   };
 }
@@ -229,7 +263,7 @@ export async function registerFirstOwner(
     await lockSettings(tx, "users");
     if ((await tx.user.count()) === 0) {
       const row = await tx.user.create({
-        data: { id: newId(), email: normalized, role: "owner" },
+        data: { id: newId(), email: normalized, role: "owner", acceptedAt: new Date() },
       });
       await appendAuditLog(tx, {
         actor: options.actor,
@@ -245,6 +279,45 @@ export async function registerFirstOwner(
     if (!existing?.isActive) throw new SettingsError(UNREGISTERED_USER_MESSAGE);
     return { user: toRecord(existing), created: false };
   });
+}
+
+/** Called under the users lock so simultaneous manager assignments cannot form a cycle. */
+async function validateOrganization(tx: Tx, id: string, changes: Partial<UserOrganization>) {
+  if (changes.employeeId) {
+    const employee = await tx.employee.findFirst({
+      where: { id: changes.employeeId, isActive: true },
+      select: { user: { select: { id: true } } },
+    });
+    if (!employee || (employee.user && employee.user.id !== id)) {
+      throw new SettingsError("有効で未紐づけの従業員を選んでください", { field: "employeeId" });
+    }
+  }
+  if (changes.defaultSegmentId) {
+    const segment = await tx.segment.findFirst({
+      where: { id: changes.defaultSegmentId, isActive: true },
+      select: { id: true },
+    });
+    if (!segment) {
+      throw new SettingsError("有効なセグメントを選んでください", { field: "defaultSegmentId" });
+    }
+  }
+  if (changes.managerId) {
+    const users = await tx.user.findMany({ select: { id: true, managerId: true, isActive: true } });
+    const byId = new Map(users.map((user) => [user.id, user]));
+    if (!byId.get(changes.managerId)?.isActive) {
+      throw new SettingsError("有効な利用者を選んでください", { field: "managerId" });
+    }
+    const seen = new Set([id]);
+    for (let managerId: string | null = changes.managerId; managerId;) {
+      if (seen.has(managerId)) {
+        throw new SettingsError("承認者の指定が循環します。別の利用者を選んでください", {
+          field: "managerId",
+        });
+      }
+      seen.add(managerId);
+      managerId = byId.get(managerId)?.managerId ?? null;
+    }
+  }
 }
 
 /**
@@ -269,17 +342,20 @@ export async function createUser(
     if (data.role !== "owner" && (await activeOwnerCount(tx)) === 0) {
       throw new SettingsError(NO_OWNER_YET_MESSAGE, { field: "role" });
     }
-    const row = await tx.user
-      .create({ data: { id: newId(), email: data.email, name: data.name, role: data.role } })
-      .catch((error: unknown) => {
-        if (isUniqueViolation(error)) {
-          throw new SettingsError(DUPLICATE_MESSAGE, { field: "email" });
-        }
-        throw error;
-      });
+    if (data.role === "employee" && !data.employeeId) {
+      throw new SettingsError("従業員台帳との紐づけが必要です", { field: "employeeId" });
+    }
+    const id = newId();
+    await validateOrganization(tx, id, organizationOf(data));
+    const row = await tx.user.create({ data: { id, ...data } }).catch((error: unknown) => {
+      if (isUniqueViolation(error)) {
+        throw new SettingsError(DUPLICATE_MESSAGE, { field: "email" });
+      }
+      throw error;
+    });
     await appendAuditLog(tx, {
       actor: options.actor,
-      action: "user.create",
+      action: "user.invite",
       entity: "user",
       entityId: row.id,
       after: auditSnapshot(row),
@@ -301,15 +377,28 @@ export async function updateUser(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "users");
     const current = await requireUser(tx, data.id);
-    const name = data.name === undefined ? current.name : data.name;
-    const role = data.role ?? current.role;
-    if (name === current.name && role === current.role) return toRecord(current);
-    if (current.isActive && current.role === "owner" && role !== "owner") {
+    const changes = {
+      name: data.name === current.name ? undefined : data.name,
+      role: data.role === current.role ? undefined : data.role,
+      employeeId: data.employeeId === current.employeeId ? undefined : data.employeeId,
+      defaultSegmentId:
+        data.defaultSegmentId === current.defaultSegmentId ? undefined : data.defaultSegmentId,
+      managerId: data.managerId === current.managerId ? undefined : data.managerId,
+    };
+    if (Object.values(changes).every((value) => value === undefined)) return toRecord(current);
+    if (
+      (changes.role ?? current.role) === "employee" &&
+      (changes.employeeId === undefined ? current.employeeId : changes.employeeId) === null
+    ) {
+      throw new SettingsError("従業員台帳との紐づけが必要です", { field: "employeeId" });
+    }
+    await validateOrganization(tx, current.id, changes);
+    if (current.isActive && current.role === "owner" && changes.role !== undefined) {
       if ((await activeOwnerCount(tx)) <= 1) {
         throw new SettingsError(LAST_OWNER_MESSAGE, { field: "role" });
       }
     }
-    const row = await tx.user.update({ where: { id: current.id }, data: { name, role } });
+    const row = await tx.user.update({ where: { id: current.id }, data: changes });
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "user.update",
@@ -358,5 +447,24 @@ export async function setUserActive(
       after: auditSnapshot(row),
     });
     return toRecord(row);
+  });
+}
+
+/** Called after the first verified sign-in, once, even across concurrent requests. */
+export async function acceptUserInvitation(db: Db, id: string, actor: string): Promise<void> {
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "users");
+    const user = await tx.user.findUnique({ where: { id } });
+    if (!user?.isActive || user.acceptedAt !== null || user.email !== normalizeUserEmail(actor))
+      return;
+    const acceptedAt = new Date();
+    await tx.user.update({ where: { id }, data: { acceptedAt } });
+    await appendAuditLog(tx, {
+      actor,
+      action: "user.accept_invitation",
+      entity: "user",
+      entityId: id,
+      after: { acceptedAt },
+    });
   });
 }

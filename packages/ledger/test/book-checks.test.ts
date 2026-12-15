@@ -40,6 +40,21 @@ it("finds negative closing cash by account without flagging a zero balance", () 
   expect(findings).toMatchObject([{ kind: "cash", entryId: "below", amount: -1n }]);
 });
 
+it("checks the opening cash balance before a first-day deposit", () => {
+  const cash = { cash: true, accountCode: "1000", accountName: "現金", accountId: "cash" };
+  const findings = findBookChecks(
+    [
+      line("negative", { ...cash, date: "2031-02-28", side: "credit", amount: 1_000n }),
+      line("deposit", { ...cash, date: from, amount: 1_000n }),
+    ],
+    from,
+    to,
+  );
+  expect(findings).toMatchObject([
+    { kind: "cash", entryId: "negative", date: from, amount: -1_000n },
+  ]);
+});
+
 it("matches clearing lines oldest first and counts only amounts older than 30 days", () => {
   const advance = { accountCode: "1360", accountName: "仮払金", accountId: "advance" };
   const findings = findBookChecks(

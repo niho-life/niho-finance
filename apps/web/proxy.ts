@@ -1,4 +1,4 @@
-import { getPrismaClient, resolveUserAccess } from "@niho-finance/db";
+import { acceptUserInvitation, getPrismaClient, resolveUserAccess } from "@niho-finance/db";
 import { NextResponse, type NextRequest } from "next/server";
 import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
@@ -37,7 +37,16 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
     const email = await actorFromHeaders(request.headers);
     timing?.mark("iap");
     try {
-      user = toCurrentUser(email, await resolveUserAccess(getPrismaClient(), email));
+      const db = getPrismaClient();
+      const access = await resolveUserAccess(db, email);
+      if (
+        request.method === "GET" &&
+        access.state === "registered" &&
+        access.user.acceptedAt === null
+      ) {
+        await acceptUserInvitation(db, access.user.id, email);
+      }
+      user = toCurrentUser(email, access);
       timing?.mark("access");
     } catch (error) {
       // Without the users nothing can be decided: refuse rather than let it through.
