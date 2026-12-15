@@ -23,7 +23,11 @@ export async function POST(request: Request): Promise<Response> {
   return handleApi(async () => {
     assertSameOrigin(request);
     const body = await readJson(request, prepareRequestSchema);
-    const existing = await findDocumentBySha256(getPrismaClient(), body.sha256);
+    const existing = await findDocumentBySha256(
+      getPrismaClient(),
+      body.sha256,
+      body.mailAttachmentOnly,
+    );
     if (existing) {
       const duplicate: PrepareResponse = { kind: "duplicate", documentId: existing.id };
       return Response.json(duplicate, { headers: NO_STORE });

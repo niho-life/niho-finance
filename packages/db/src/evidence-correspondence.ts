@@ -1,7 +1,7 @@
 import { addDays, type DocumentLinkKind } from "@niho-finance/ledger";
 import { fromStoredReading, normalizeIssuerName, type Reading } from "@niho-finance/reader";
 import { appendAuditLog, type Db } from "./audit";
-import { ACTIVE_SPLIT_CHILD, DOCUMENT_LEAF } from "./document-split-scope";
+import { ACTIVE_SPLIT_CHILD, DOCUMENT_EVIDENCE_SCOPE } from "./document-split-scope";
 import { fromDbDateOrNull, toDbDate } from "./dates";
 import { linkDocument } from "./documents";
 import { SettingsError } from "./errors";
@@ -49,7 +49,7 @@ function otherEvidence(document: SearchEvidence, rootOnly = true): Prisma.Docume
     id: { not: document.id },
     evidenceIssuerKey: document.evidenceIssuerKey,
     status: { not: "voided" },
-    ...DOCUMENT_LEAF,
+    ...DOCUMENT_EVIDENCE_SCOPE,
     ...(rootOnly ? { relatedEvidenceId: null } : {}),
   };
 }

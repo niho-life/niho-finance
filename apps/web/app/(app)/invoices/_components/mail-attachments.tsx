@@ -36,7 +36,11 @@ export function MailAttachments({
       return;
     }
     startTransition(async () => {
-      const uploaded = await uploadDocument(file, { source: "upload", kind: "other" });
+      const uploaded = await uploadDocument(file, {
+        source: "upload",
+        kind: "other",
+        mailAttachmentOnly: true,
+      });
       if (uploaded.outcome === "error") {
         setError(uploaded.message);
         return;

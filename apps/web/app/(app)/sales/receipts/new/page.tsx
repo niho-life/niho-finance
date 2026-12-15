@@ -1,7 +1,7 @@
 import { getSaleReceiptCandidate, listDocumentPresets, todayInJapan } from "@niho-finance/db";
 import { defaultReceiptProviso } from "@niho-finance/ledger";
 import { notFound, redirect } from "next/navigation";
-import { InfoButton } from "@/components/ui/info-button";
+import { ReceiptStampInfo } from "@/components/documents/receipt-stamp-info";
 import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -37,11 +37,7 @@ export default async function NewSaleReceiptPage({
             ? { href: salesListHref(list), label: "領収書" }
             : { href: `/entries/${entry}`, label: "取引" }
         }
-        actions={
-          <InfoButton label="領収書の収入印紙">
-            紙で渡す売上代金の領収書は、記載金額が5万円以上の場合、決済方法に応じて収入印紙を確認してください。PDFやメールで渡す領収書には収入印紙は不要です。
-          </InfoButton>
-        }
+        actions={sale.stampHelp ? <ReceiptStampInfo /> : null}
       />
       <section className="max-w-lg space-y-5 rounded-card border border-border bg-surface p-4 sm:p-5">
         <dl className="grid grid-cols-2 gap-4">

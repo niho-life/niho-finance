@@ -29,6 +29,7 @@ export type UploadResult =
 
 export interface UploadOptions {
   source: DocumentSource;
+  mailAttachmentOnly?: boolean;
   /** Defaults on the server: 明細書 for CSV, 領収書 otherwise. */
   kind?: DocumentKind | null;
   /** Replace this document (its items and links move to the new one; it is voided). */
@@ -127,6 +128,7 @@ export async function uploadDocument(file: File, options: UploadOptions): Promis
       byteSize: file.size,
       originalName: file.name,
       source: options.source,
+      mailAttachmentOnly: options.mailAttachmentOnly,
     };
     const prepared = await postJson<PrepareResponse>("/api/documents/prepare", prepareBody);
     if (prepared.kind === "duplicate") {
@@ -150,6 +152,7 @@ export async function uploadDocument(file: File, options: UploadOptions): Promis
       byteSize: file.size,
       originalName: file.name,
       source: options.source,
+      mailAttachmentOnly: options.mailAttachmentOnly,
       kind: options.kind ?? null,
       supersedesId: options.supersedesId ?? null,
       emailOriginalId: options.emailOriginalId ?? null,

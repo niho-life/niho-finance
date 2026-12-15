@@ -6,8 +6,13 @@ export const DOCUMENT_LEAF = {
   splitChildren: { none: ACTIVE_SPLIT_CHILD },
 } satisfies Prisma.DocumentWhereInput;
 
-export const DOCUMENT_ARCHIVE_SCOPE = {
+export const DOCUMENT_EVIDENCE_SCOPE = {
   ...DOCUMENT_LEAF,
+  mailAttachmentOnly: false,
+} satisfies Prisma.DocumentWhereInput;
+
+export const DOCUMENT_ARCHIVE_SCOPE = {
+  ...DOCUMENT_EVIDENCE_SCOPE,
   NOT: [
     { emailAttachments: { some: {}, every: { disposition: "other" } } },
     { status: "voided", splitParentId: { not: null } },

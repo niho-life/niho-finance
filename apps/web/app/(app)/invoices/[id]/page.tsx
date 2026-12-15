@@ -482,7 +482,12 @@ export default async function InvoiceDetailPage({
     INVOICE_STATUS_LABELS[detail.status],
     issued ? `${formatDate(detail.issueDate)} 発行` : `発行日 ${formatDate(detail.issueDate)}`,
     detail.recipient.name,
-  ].join(" · ");
+    detail.billing && issued
+      ? `請求済み ${formatYenDisplay(detail.billing.billed)} 円 ／ 残り ${formatYenDisplay(detail.billing.remaining)} 円`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <>

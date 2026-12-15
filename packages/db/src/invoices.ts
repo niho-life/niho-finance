@@ -64,6 +64,14 @@ import {
   type TaxRateRule,
   type WalletKind,
 } from "@niho-finance/ledger";
+import {
+  allocateInvoiceAmount,
+  assertInvoiceBillingCapacity,
+  type BillingAmounts,
+  billingQuotes,
+  billingSourceFamily,
+  loadBillingCapacity,
+} from "./invoice-billing";
 import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import {
@@ -1150,6 +1158,7 @@ export interface InvoiceDetail {
   /** 変換元 */
   source: InvoiceRef | null;
   consolidationSources: InvoiceRef[];
+  billing: { billed: Money; remaining: Money } | null;
   /** 変換先 (discarded drafts left out). */
   convertedTo: InvoiceRef[];
   /** 改訂元 and the immediate 修正版, including its draft if saved. */
@@ -1522,7 +1531,12 @@ export async function getInvoiceDetail(
     voidedReceivableNo: row.journalEntry?.status === "voided" ? row.journalEntry.no : null,
     receiptNumber: row.receipts[0]?.number ?? null,
   });
-  if (row.consolidatedInto.length) {
+  const capacity =
+    row.docType === "quote" || row.docType === "delivery"
+      ? (await loadBillingCapacity(db, [row])).get(row.id)
+      : undefined;
+  const billing = capacity ? { billed: capacity.billed, remaining: capacity.remaining } : null;
+  if (billing?.remaining === 0n) {
     actions.convertTo = actions.convertTo.filter((type) => type !== "invoice");
   }
   return {
@@ -1563,6 +1577,7 @@ export async function getInvoiceDetail(
     payments,
     source: revisionSource ? null : row.sourceInvoice,
     consolidationSources: row.consolidationSources.map(({ source }) => source),
+    billing,
     convertedTo: [
       ...row.convertedTo.filter((related) => related.docType !== "quote"),
       ...row.consolidatedInto.map(({ invoice }) => invoice),
@@ -2293,10 +2308,10 @@ export async function lockInvoiceSources(tx: Tx, ids: readonly string[]): Promis
     select: { id: true, docType: true, sourceInvoiceId: true },
   });
   if (sources.length !== ids.length) throw new SettingsError("変換元の書類が見つかりません");
-  const order = new Set(ids);
-  for (const { docType, sourceInvoiceId } of sources) {
-    if (docType === "delivery" && sourceInvoiceId) order.add(sourceInvoiceId);
-  }
+  const parents = new Map(
+    (await billingQuotes(tx)).map((quote) => [quote.id, quote.sourceInvoiceId]),
+  );
+  const order = new Set(sources.flatMap((source) => billingSourceFamily(source, parents)));
   const locked = new Map<string, Invoice>();
   for (const key of [...order].sort()) locked.set(key, await lockInvoice(tx, key));
   return ids.map((id) => {
@@ -2306,46 +2321,56 @@ export async function lockInvoiceSources(tx: Tx, ids: readonly string[]): Promis
   });
 }
 
-/** A quote and its deliveries must not both be billed for the same work. */
-export async function assertInvoiceSourcesUnbilled(
-  tx: Tx,
-  sources: readonly Invoice[],
-  onlyConsolidations = false,
-): Promise<void> {
-  const quoteIds = sources.filter(({ docType }) => docType === "quote").map(({ id }) => id);
-  if (
-    sources.some(
-      ({ docType, sourceInvoiceId }) =>
-        docType === "delivery" && sourceInvoiceId !== null && quoteIds.includes(sourceInvoiceId),
-    )
-  ) {
-    throw new SettingsError("同じ見積書と納品書を同時に選べません");
-  }
-  const deliveries = quoteIds.length
-    ? await tx.invoice.findMany({
-        where: { docType: "delivery", status: { not: "void" }, sourceInvoiceId: { in: quoteIds } },
-        select: { id: true },
-      })
-    : [];
-  const ids = [
-    ...sources.map(({ id }) => id),
-    ...sources.flatMap(({ docType, sourceInvoiceId }) =>
-      docType === "delivery" && sourceInvoiceId ? [sourceInvoiceId] : [],
-    ),
-    ...deliveries.map(({ id }) => id),
-  ];
-  const billed = await tx.invoice.findFirst({
-    where: {
-      docType: "invoice",
-      status: { not: "void" },
-      OR: [
-        ...(onlyConsolidations ? [] : [{ sourceInvoiceId: { in: ids } }]),
-        { consolidationSources: { some: { sourceId: { in: ids } } } },
-      ],
-    },
-    select: { id: true },
+/** Tax-inclusive lines for a source whose amount is already partly reserved by another invoice. */
+export function partialBillingLines(
+  rates: readonly InvoiceRateRow[],
+  remaining: Money,
+  date: CalendarDate,
+) {
+  const amounts = allocateInvoiceAmount(
+    remaining,
+    rates.map((rate) => (rate.amountInclusive > 0n ? rate.amountInclusive : 0n)),
+  );
+  return rates.flatMap((rate, index) => {
+    const gross = amounts[index] ?? 0n;
+    return gross > 0n
+      ? [
+          {
+            kind: "amount" as const,
+            date,
+            name: "請求残額",
+            quantity: "1",
+            unitPrice: String(gross),
+            unit: "",
+            taxCategoryCode: rate.taxCategoryCode,
+          },
+        ]
+      : [];
   });
-  if (billed) throw new SettingsError("選んだ書類に請求書があるものが含まれています");
+}
+
+/** Locks the original documents before checking an existing draft's new amount. */
+async function verifyDraftBilling(tx: Tx, invoice: Invoice, target: BillingAmounts) {
+  if (invoice.docType !== "invoice") return;
+  const links = await tx.invoiceSource.findMany({
+    where: { invoiceId: invoice.id },
+    orderBy: { position: "asc" },
+  });
+  const ids = invoice.sourceInvoiceId
+    ? [invoice.sourceInvoiceId]
+    : links.map((link) => link.sourceId);
+  if (!ids.length) return;
+  const sources = await lockInvoiceSources(tx, ids);
+  await assertInvoiceBillingCapacity(
+    tx,
+    sources.map((source, index) => ({
+      source,
+      amount: links[index]?.basisAmount ?? source.total,
+    })),
+    target.total,
+    invoice.id,
+    target,
+  );
 }
 
 /** 変換 (18 §8): 見積書 → 納品書 / 請求書, 納品書 → 請求書, from an issued source only. */
@@ -2371,7 +2396,6 @@ async function assertConvertible(tx: Tx, sourceId: string, docType: InvoiceDocTy
       field,
     });
   }
-  if (docType === "invoice") await assertInvoiceSourcesUnbilled(tx, [source], true);
 }
 
 /** The partner of a document (or of a recurring invoice's template): it must exist and be active. */
@@ -2543,6 +2567,11 @@ export async function insertInvoiceDraft(
   supplierNotice?: Extract<SupplierDetails, { kind: "notice" }>,
 ): Promise<InvoiceRecord> {
   const body = await draftBody(tx, data.docType, data);
+  if (data.docType === "invoice" && data.sourceInvoiceId) {
+    const [source] = await lockInvoiceSources(tx, [data.sourceInvoiceId]);
+    if (source)
+      await assertInvoiceBillingCapacity(tx, [{ source, amount: source.total }], body.total);
+  }
   const id = newId();
   const row = await tx.invoice.create({
     data: {
@@ -2652,6 +2681,7 @@ export async function updateInvoiceDraft(
         data.issuerContactName === undefined ? current.issuerContactName : data.issuerContactName,
       internalMemo: data.internalMemo === undefined ? current.internalMemo : data.internalMemo,
     });
+    await verifyDraftBilling(tx, current, body);
     const keys = "supplierDetails" in body ? [...BODY_KEYS, "supplierDetails"] : BODY_KEYS;
     const pick = (row: Record<string, unknown>) =>
       Object.fromEntries(keys.map((key) => [key, row[key]]));
@@ -2739,7 +2769,7 @@ export async function issueInvoice(
     const docType = current.docType;
     const revisionSource =
       docType === "quote" && current.sourceInvoiceId
-        ? await lockInvoice(tx, current.sourceInvoiceId)
+        ? (await lockInvoiceSources(tx, [current.sourceInvoiceId]))[0]
         : null;
     if (revisionSource && !canReviseQuote(revisionSource))
       throw new SettingsError(QUOTE_REVISION_BLOCKED);
@@ -2772,6 +2802,16 @@ export async function issueInvoice(
       issueDate,
       taxRules: await loadTaxRules(tx),
     });
+    await verifyDraftBilling(tx, current, {
+      ...totalsColumns(lines, totals),
+      pricesIncludeTax: current.pricesIncludeTax,
+    });
+    if (revisionSource) {
+      const capacity = (await loadBillingCapacity(tx, [revisionSource])).get(revisionSource.id);
+      if (capacity && totals.total < capacity.billed) {
+        throw new SettingsError("改訂した見積額が請求済みの額を下回っています", { field: "lines" });
+      }
+    }
     const company = await loadIssuer(tx);
     const selected = await tx.partner.findUniqueOrThrow({
       where: { id: current.partnerId },

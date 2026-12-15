@@ -15,6 +15,10 @@ import {
   matchDocumentMailAttachments,
   removeDocumentMailAttachment,
   createConsolidatedInvoice,
+  copyPaymentNoticeDraft,
+  registerPayable,
+  payPayable,
+  updatePayableWithholding,
   createPartner,
   createPaymentNoticeDraft,
   postPurchaseOrderPayable,
@@ -1078,7 +1082,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
 
     const quoteDetail = await getInvoiceDetail(prisma, quote.id, { today: "2051-08-10" });
     expect(quoteDetail?.recipient.contactName).toBe("架空担当");
-    expect(quoteDetail?.actions.convertTo).toEqual(["delivery", "invoice"]);
+    expect(quoteDetail?.actions.convertTo).toEqual(["delivery"]);
     expect(quoteDetail?.convertedTo.map((ref) => ref.id)).toEqual([invoice.id, delivery.id]);
     await discardInvoiceDraft(prisma, delivery.id, options);
     const afterDiscard = await getInvoiceDetail(prisma, quote.id, { today: "2051-08-10" });
@@ -2211,6 +2215,197 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     await voidInvoice(prisma, notice.id, { reason: "架空の書類を訂正" }, options);
     await voidInvoice(prisma, order.id, { reason: "架空の書類を訂正" }, options);
     expect(await prisma.journalEntry.count()).toBe(entryCount + 2);
+  });
+
+  it("shares the gross billing cap across a quote and its delivery through competing drafts", async () => {
+    const date = "2051-10-10";
+    const quote = await issued({
+      docType: "quote",
+      issueDate: date,
+      pricesIncludeTax: true,
+      lines: [fixtureLine(0, { quantity: "1", unitPrice: "100000" })],
+    });
+    const delivery = await issued({
+      docType: "delivery",
+      sourceInvoiceId: quote.id,
+      issueDate: date,
+      pricesIncludeTax: true,
+      lines: [fixtureLine(0, { quantity: "1", unitPrice: "100000" })],
+    });
+    const draft = (sourceInvoiceId: string, amount: number) =>
+      draftInput({
+        sourceInvoiceId,
+        issueDate: date,
+        pricesIncludeTax: true,
+        lines: [fixtureLine(0, { quantity: "1", unitPrice: String(amount) })],
+      });
+    const first = await createInvoiceDraft(prisma, draft(delivery.id, 60000), options);
+    expect((await getInvoiceDetail(prisma, quote.id, { today: date }))?.billing).toEqual({
+      billed: 60_000n,
+      remaining: 40_000n,
+    });
+    await expect(createInvoiceDraft(prisma, draft(quote.id, 40001), options)).rejects.toThrow(
+      "残りの額を超え",
+    );
+    const raced = await Promise.allSettled([
+      createInvoiceDraft(prisma, draft(quote.id, 40000), options),
+      createInvoiceDraft(prisma, draft(delivery.id, 40000), options),
+    ]);
+    expect(raced.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const details = await getInvoiceDetail(prisma, quote.id, { today: date });
+    expect(details?.billing).toEqual({ billed: 100_000n, remaining: 0n });
+    expect(details?.actions.convertTo).not.toContain("invoice");
+    const revision = await createQuoteRevisionDraft(
+      prisma,
+      quote.id,
+      {
+        ...draft(quote.id, 100000),
+      },
+      options,
+    );
+    const revised = await issueInvoice(prisma, revision.id, options);
+    expect((await getInvoiceDetail(prisma, revised.id, { today: date }))?.billing).toEqual({
+      billed: 100_000n,
+      remaining: 0n,
+    });
+    await expect(createInvoiceDraft(prisma, draft(revised.id, 1), options)).rejects.toThrow(
+      "残りの額を超え",
+    );
+    await expect(
+      updateInvoiceDraft(prisma, first.id, draft(delivery.id, 60001), options),
+    ).rejects.toThrow("残りの額を超え");
+    const invoice = await issueInvoice(prisma, first.id, options);
+    await voidInvoice(prisma, invoice.id, { reason: "架空の分割請求の差し替え" }, options);
+    expect((await getInvoiceDetail(prisma, delivery.id, { today: date }))?.billing?.remaining).toBe(
+      60_000n,
+    );
+  });
+
+  it("copies a payment notice using the unpaid gross and withholding after a partial payment", async () => {
+    const rollback = new Error("rollback payment notice fixture");
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          const date = "2051-10-10" as const;
+          const partner = await createPartner(
+            tx,
+            {
+              name: "架空の通知書報酬先",
+              kind: "vendor",
+            },
+            options,
+          );
+          await tx.partner.update({ where: { id: partner.id }, data: { isIndividual: true } });
+          const { document } = await registerDocument(
+            tx,
+            {
+              storageKey: `documents/2051/10/${newId()}.pdf`,
+              sha256: randomBytes(32).toString("hex"),
+              mime: "application/pdf",
+              byteSize: 2048,
+              source: "upload",
+              kind: "invoice_in",
+              originalName: "架空の報酬請求書.pdf",
+            },
+            options,
+          );
+          const wallet = await tx.wallet.findFirstOrThrow({
+            where: { kind: "bank", isActive: true },
+          });
+          await registerPayable(
+            tx,
+            {
+              documentId: document.id,
+              partnerId: partner.id,
+              invoiceDate: date,
+              dueDate: "2051-10-30",
+              amount: "110000",
+              accountId: refs.account("5100"),
+              taxCategoryCode: "purchase_10",
+              segmentId: refs.segment("corporate"),
+              walletId: wallet.id,
+              description: "架空の報酬",
+            },
+            options,
+          );
+          await updatePayableWithholding(
+            tx,
+            document.id,
+            {
+              kind: "professional",
+              baseAmount: "100000",
+              overrideTax: "",
+              reason: "",
+              specialDue: false,
+            },
+            options,
+          );
+          const original = await createPaymentNoticeDraft(
+            tx,
+            { kind: "document", id: document.id },
+            { ...options, today: date },
+          );
+          await payPayable(
+            tx,
+            document.id,
+            {
+              paidOn: date,
+              walletId: wallet.id,
+              amount: "49895",
+              grossPayment: "55000",
+              walletTransactionId: "",
+            },
+            options,
+          );
+          const copied = await copyPaymentNoticeDraft(tx, original.id, { ...options, today: date });
+          expect(copied.total).toBe(55_000n);
+          expect(
+            (await getInvoiceDetail(tx, copied.id, { today: date }))?.supplierDetails,
+          ).toMatchObject({ withheld: "5105" });
+          throw rollback;
+        },
+        { timeout: 30_000 },
+      ),
+    ).rejects.toBe(rollback);
+  });
+
+  it("allows only the tax rounding difference when consolidating full tax-exclusive sources", async () => {
+    const line = fixtureLine(0, { quantity: "1", unitPrice: "15", taxCategoryCode: "sales_10" });
+    const sources = await Promise.all(
+      [1, 2].map((index) =>
+        issued({
+          docType: "delivery",
+          issueDate: `2052-10-1${index}`,
+          title: `架空の端数 ${index}`,
+          pricesIncludeTax: false,
+          lines: [line],
+        }),
+      ),
+    );
+    expect(sources.map((source) => source.total)).toEqual([16n, 16n]);
+    const ids = sources.map(({ id }) => id);
+    const combined = await createConsolidatedInvoice(prisma, ids, {
+      ...options,
+      today: "2052-10-13",
+    });
+    expect(combined).toMatchObject({ difference: 1n, draft: { total: 33n } });
+    await expect(
+      updateInvoiceDraft(
+        prisma,
+        combined.draft.id,
+        draftInput({
+          issueDate: "2052-10-13",
+          pricesIncludeTax: false,
+          lines: [line, { ...line, unitPrice: "16" }],
+        }),
+        options,
+      ),
+    ).rejects.toThrow("請求額");
+    const posted = await issueInvoice(prisma, combined.draft.id, options);
+    expect(posted.total).toBe(33n);
+    await expect(
+      createConsolidatedInvoice(prisma, ids, { ...options, today: "2052-10-13" }),
+    ).rejects.toThrow("請求書がある");
   });
 
   it("consolidates unbilled deliveries and releases them after discard or void", async () => {

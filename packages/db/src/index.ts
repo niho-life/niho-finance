@@ -290,6 +290,7 @@ export {
   listInvoices,
   loadDepositCandidates,
   loadInvoiceDraftInput,
+  partialBillingLines,
   loadInvoiceFormOptions,
   loadInvoiceHistory,
   loadInvoiceHome,

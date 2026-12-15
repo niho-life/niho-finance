@@ -1,5 +1,7 @@
 import {
   loadInvoiceDraftInput,
+  getInvoiceDetail,
+  partialBillingLines,
   loadInvoiceFormOptions,
   listDocumentPresets,
   todayInJapan,
@@ -17,7 +19,7 @@ import {
   type InvoiceDocType,
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -108,6 +110,12 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
         </>
       );
     }
+    const detail = to === "invoice" ? await getInvoiceDetail(prisma, source.id, { today }) : null;
+    if (detail?.billing?.remaining === 0n) redirect(back.href);
+    const partial =
+      detail?.billing && detail.billing.remaining < detail.total
+        ? partialBillingLines(detail.rates, detail.billing.remaining, detail.issueDate)
+        : null;
     docType = to;
     initial = {
       ...source.values,
@@ -115,6 +123,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
       issueDate: today,
       dueDate: defaultDueDate(to, today) ?? "",
       sourceInvoiceId: source.id,
+      ...(partial ? { lines: partial, pricesIncludeTax: true } : {}),
     };
     sourceNote = `${documentName(source)} から${INVOICE_DOC_TYPE_LABELS[to]}を作ります`;
   } else if (copyId) {

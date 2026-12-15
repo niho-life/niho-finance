@@ -1946,6 +1946,7 @@ const documentItemPatchFields = {
 };
 
 export const documentRegisterSchema = documentFileSchema.extend({
+  mailAttachmentOnly: z.boolean().default(false),
   storageKey: storageKeyField,
   /** Defaults to 領収書. */
   kind: enumWithDefault("種別", DOCUMENT_KINDS, "receipt"),
