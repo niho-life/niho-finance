@@ -26,3 +26,5 @@ export * from "./absence";
 export * from "./wage-certificate";
 
 export * from "./retirement";
+
+export * from "./withholding-slip";

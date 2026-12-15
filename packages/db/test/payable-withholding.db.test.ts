@@ -8,6 +8,7 @@ import {
   listCalendarItems,
   loadActionCenter,
   loadFeeReports,
+  loadWithholdingSlipValues,
   newId,
   payPayable,
   registerDocument,
@@ -161,6 +162,9 @@ describe.skipIf(!hasTestDatabase)("fees withheld from payables", () => {
     const reported = report.aggregation.payees.find((payee) => payee.partner.id === partner.id);
     expect(reported).toBeDefined();
     expect(report.totals.total.withheld).toBe(10_210n);
+    const paymentSlip = await loadWithholdingSlipValues(db, "2142-05");
+    expect(paymentSlip?.other).toMatchObject({ pay: 110_000n, tax: 10_210n, headcount: 1 });
+    expect(paymentSlip?.totals.taxDue).toBe(0n);
     const deadline = (await listCalendarItems(db))
       .flatMap((group) => group.open)
       .find((item) => item.id === "fees.withholding.2142-05");

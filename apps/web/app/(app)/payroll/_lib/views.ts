@@ -2,6 +2,7 @@ import {
   listEmployees,
   previewPayrollPayment,
   previewPayrollRun,
+  withholdingSlipValueFromRuleKey,
   type EmployeeRecord,
   type PayrollEntryPreview,
   type PayrollPaymentInput,
@@ -431,6 +432,7 @@ export function scheduleTarget(title: string): string {
 export interface ScheduleRowView {
   id: string;
   isSocialInsurance: boolean;
+  withholdingPeriod?: string;
   categoryLabel: string;
   title: string;
   target: string;
@@ -468,7 +470,9 @@ export function toScheduleRowView(
   row: PayrollScheduleRow,
   formatTime: (date: Date) => string,
 ): ScheduleRowView {
+  const withholdingPeriod = withholdingSlipValueFromRuleKey(row.ruleKey);
   return {
+    ...(withholdingPeriod ? { withholdingPeriod } : {}),
     id: row.id,
     isSocialInsurance: row.category === "social_insurance",
     categoryLabel: row.categoryLabel,

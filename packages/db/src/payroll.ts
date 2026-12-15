@@ -52,6 +52,7 @@ import {
   paymentCategoryOfRuleKey,
   PAYROLL_ACCOUNT_CODES,
   summarizeRetirement,
+  withholdingSlot,
   PAYROLL_PAYMENT_CATEGORIES,
   PAYROLL_PAYMENT_CATEGORY_LABELS,
   PAYROLL_RULE_KEY_PREFIX,
@@ -1943,7 +1944,14 @@ export async function confirmPayrollRun(
         throw error;
       });
 
-    for (const { slot } of runPaymentSlots(plan.summary)) {
+    const paymentSlots = runPaymentSlots(plan.summary).map(({ slot }) => slot);
+    if (
+      plan.summary.grossPay > 0n &&
+      !paymentSlots.some(({ category }) => category === "withholding")
+    ) {
+      paymentSlots.push(withholdingSlot(data.payMonth, data.withholdingSpecialDue));
+    }
+    for (const slot of paymentSlots) {
       const existing = await tx.calendarItem.findFirst({
         where: { fiscalYearId: null, ruleKey: slot.ruleKey },
       });
