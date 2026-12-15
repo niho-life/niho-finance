@@ -357,11 +357,10 @@ model FiscalYear {
   journalEntries    JournalEntry[]
   calendarItems     CalendarItem[]
   documentRetention DocumentRetention?
+  segmentAllocation SegmentAllocation?
 
   @@unique([companyId, no])
   @@index([startDate, endDate])
-  segmentAllocation SegmentAllocation?
-
   @@map("fiscal_year")
 }
 
