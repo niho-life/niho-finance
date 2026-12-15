@@ -48,7 +48,7 @@ Prisma CLI と seed 用の `tsx` は migrate コンテナで実行するため�
 - Cloud Run: 同じイメージから `niho-finance`（画面。IAP）と `niho-finance-jobs`（ジョブ。IAP なし、Cloud Run の IAM で Scheduler のサービスアカウントだけ）の 2 サービス（どちらも min 0 / max 1。[決定](../decisions/2026-10-28-jobs-service-without-iap.md)）。配備のたびに Cloud Run ジョブ `niho-finance-migrate` が migration を流す。コールドスタートは許容。
 - Cloud SQL: 既存インスタンス（PostgreSQL 15、private IP のみ）に新しいデータベース `niho_finance` と専用ロール 2 つ（migration 用とアプリ用）を作る（追加の固定費なし）。アプリのロールには `audit_log`・`journal_line` への UPDATE / DELETE を与えない（`scripts/db/grants.sql`）。
 - GCS: 証憑（オブジェクトのバージョニング ON、保持ポリシー 7 年）と日次エクスポート（保持ポリシー 10 年）の 2 バケット。名前はプロジェクトを前置するのでリポには書かない。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。
-- Secret Manager: Stripe の制限付きキー、DB 接続（ロールごと）、メールのアプリパスワード、銀行 API のキー。発行と更新は `docs/ops/secrets.md`。
+- Secret Manager: Stripe の制限付きキー、DB 接続（ロールごと）、メールのアプリパスワード、銀行 API のキー、個人情報の暗号鍵。個人情報の鍵セットはバージョンを固定して画面サービスに渡す。発行と更新は `docs/ops/secrets.md`。
 - Cloud Scheduler: 日次の Stripe 同期、日次バックアップ、月次の登録番号照合、期限の通知。
 - 通知: 期限や取込の失敗はメール（Gmail API または SendGrid）。LINE は使わない。
 
