@@ -14,7 +14,6 @@ import {
   buildCashflowForecast,
   buildCashReport,
   buildGeneralLedger,
-  buildMonthlyTrend,
   buildSegmentReport,
   CASHFLOW_DAYS,
   cashflowCsvRows,
@@ -45,12 +44,15 @@ import { JournalPdf } from "../_pdf/journal";
 import { LedgerPdf } from "../_pdf/ledger";
 import { MonthlyPdf } from "../_pdf/monthly";
 import { SegmentsPdf } from "../_pdf/segments";
+import { FinancialStatementPdf } from "../_pdf/financial-statement";
 import { TrialBalancePdf } from "../_pdf/trial-balance";
 import { cashflowPeriodLabel } from "./cashflow-text";
-import { cashCsvRows, monthlyCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
+import { cashCsvRows, monthlyViewCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
 import { pdfPeriodLabel, segmentName } from "./format";
+import { buildMonthlyView, monthlyExportBounds } from "./monthly-view";
 import { parseReportParams, searchParamsRecord, type ReportParams } from "./query";
 import { isExportFormat, isReportTab, type ExportFormat, type ReportTab } from "./tabs";
+import { ADJUSTMENT_LABELS, buildFinancialStatementView } from "./financial-statement-view";
 import { buildTrialBalanceView } from "./trial-balance-view";
 
 /** What a tab writes: CSV rows and the PDF document of the same report. */
@@ -63,7 +65,7 @@ interface ReportOutput {
    * Dates of its own instead of the URL's period (資金繰り: the start and 90 days later, 21 §6):
    * the file name, the PDF header and the audit log use them, without a fiscal year or segment.
    */
-  range?: { from: CalendarDate; to: CalendarDate; label: string };
+  range?: { from: CalendarDate; to: CalendarDate; label: string; fiscalYearNo?: number };
   /**
    * The segment the output is narrowed to, when it differs from the URL's (集計's segment axis
    * ignores the switch): the PDF header and the audit log use it.
@@ -84,6 +86,35 @@ function notFound(message: string): Response {
   });
 }
 
+function monthlyOutput(
+  source: ReportSource,
+  period: ReportPeriod,
+  params: ReportParams,
+): ReportOutput | null {
+  const view = buildMonthlyView(source, period, params);
+  if (view.report.empty) return null;
+  const bounds = monthlyExportBounds(view.statement, view.report.columns);
+  return {
+    ...(bounds
+      ? {
+          range: {
+            ...bounds,
+            label: pdfPeriodLabel({ ...period, ...bounds, segmentId: null }),
+            fiscalYearNo: period.fiscalYear.no,
+          },
+        }
+      : {}),
+    name: view.statement === "balance-sheet" ? "monthly-balance-sheet" : "monthly",
+    csv: () => monthlyViewCsvRows(view),
+    pdf: (header) =>
+      createElement(MonthlyPdf, {
+        view,
+        header: view.statement === "balance-sheet" ? { ...header, subtitle: undefined } : header,
+      }),
+    segmentId: view.report.period.segmentId,
+  };
+}
+
 async function outputOf(
   tab: ReportTab,
   source: ReportSource,
@@ -95,6 +126,29 @@ async function outputOf(
 ): Promise<ReportOutput | null> {
   const segment = period.segmentId ? segmentName(source.segments, period.segmentId) : null;
   switch (tab) {
+    case "balance-sheet":
+    case "income-statement": {
+      if (params.statementDisplay === "monthly") {
+        return monthlyOutput(source, period, { ...params, monthlyStatement: tab });
+      }
+      const view = buildFinancialStatementView(tab, source, period, params);
+      if (view.empty) return null;
+      return {
+        name: tab,
+        csv: () => [
+          [view.title, view.range],
+          view.filters,
+          ...(view.comparisonRange ? [[view.comparisonRange]] : []),
+          ["科目", ...view.columns],
+          ...view.rows.map(({ line, values }) => [
+            line.parentLabel ? `${line.parentLabel} / ${line.label}` : line.label,
+            ...values.map((value) => value ?? "—"),
+          ]),
+        ],
+        pdf: (header) => createElement(FinancialStatementPdf, { view, header }),
+        ...(tab === "balance-sheet" ? { segmentId: null } : {}),
+      };
+    }
     case "trial-balance": {
       const view = buildTrialBalanceView(source, period);
       if (view.report.empty) return null;
@@ -104,17 +158,8 @@ async function outputOf(
         pdf: (header) => createElement(TrialBalancePdf, { view, header }),
       };
     }
-    case "monthly": {
-      const report = buildMonthlyTrend(source, period, {
-        compareWithPriorYear: params.comparePrior,
-      });
-      if (report.empty) return null;
-      return {
-        name: tab,
-        csv: () => monthlyCsvRows(report),
-        pdf: (header) => createElement(MonthlyPdf, { report, header }),
-      };
-    }
+    case "monthly":
+      return monthlyOutput(source, period, params);
     case "segments": {
       const report = buildSegmentReport(source, period);
       if (report.empty) return null;
@@ -182,10 +227,12 @@ async function outputOf(
         subAccountId: params.sub,
         partnerId: params.partner,
         tagId: params.tag,
+        adjustments: params.adjustments ?? undefined,
       });
       if (report.empty) return null;
       const subject = filterSubtitle([
         `${report.account.code} ${report.account.name}${report.subAccount ? ` / ${report.subAccount.name}` : ""}`,
+        params.adjustments && ADJUSTMENT_LABELS[params.adjustments],
         report.partnerFilter && `${report.partnerFilter.name}: ${report.partnerFilter.label}`,
         report.tagFilter && `${report.tagFilter.name}: ${report.tagFilter.label}`,
       ]);
@@ -243,7 +290,7 @@ export async function exportReport(request: Request): Promise<Response> {
     {
       kind: tab,
       format,
-      fiscalYearNo: range ? null : period.fiscalYear.no,
+      fiscalYearNo: range ? (range.fiscalYearNo ?? null) : period.fiscalYear.no,
       from: range ? range.from : period.from,
       to: range ? range.to : period.to,
       segment: range ? null : output.segmentId !== undefined ? output.segmentId : period.segmentId,

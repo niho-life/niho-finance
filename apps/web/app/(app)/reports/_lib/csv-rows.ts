@@ -7,6 +7,7 @@ import {
   type MonthlyReport,
   type SegmentReport,
 } from "@niho-finance/reports";
+import type { MonthlyView } from "./monthly-view";
 import type { TrialBalanceLine, TrialBalanceView } from "./trial-balance-view";
 
 /**
@@ -47,6 +48,29 @@ export function trialBalanceCsvRows(view: TrialBalanceView, segmentLabel: string
   ]);
   rows.push(TRIAL_BALANCE_HEADER);
   rows.push(...view.incomeStatement.map(trialBalanceLineCells));
+  return rows;
+}
+
+export function monthlyViewCsvRows(view: MonthlyView): CsvRow[] {
+  const rows: CsvRow[] = [[view.statementLabel]];
+  rows.push([
+    "科目コード",
+    "科目",
+    ...view.labels.flatMap((label) =>
+      view.comparisonLabel ? [label, `${label} ${view.comparisonLabel}`] : [label],
+    ),
+  ]);
+  for (const row of view.report.rows) {
+    rows.push([
+      row.code ?? "",
+      row.label,
+      ...(row.kind === "section"
+        ? []
+        : row.value.flatMap((amount, index) =>
+            view.comparisonLabel ? [amount, view.comparisonValue(row, index) ?? "—"] : [amount],
+          )),
+    ]);
+  }
   return rows;
 }
 

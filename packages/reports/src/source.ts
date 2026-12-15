@@ -171,6 +171,34 @@ export function withoutClosingOf<S extends ReportSource>(source: S, fiscalYearId
     : { ...source, entries: source.entries.filter((entry) => !ids.has(entry.id)) };
 }
 
+export type AdjustmentFilter = "include" | "exclude" | "only";
+
+/** Filter the selected year's closing adjustments with their reversals as a unit. */
+export function withAdjustmentFilter<S extends ReportSource>(
+  source: S,
+  fiscalYear: ReportFiscalYear,
+  filter: AdjustmentFilter,
+): S {
+  const beforeTransfer = withoutClosingOf(source, fiscalYear.id);
+  if (filter === "include") return beforeTransfer;
+
+  const adjustments = new Set(
+    beforeTransfer.entries.filter((entry) => entry.kind === "adjusting").map((entry) => entry.id),
+  );
+  return {
+    ...beforeTransfer,
+    entries: beforeTransfer.entries.filter((entry) => {
+      const matches =
+        entry.fiscalYearId === fiscalYear.id &&
+        (adjustments.has(entry.id) ||
+          (entry.kind === "reversal" &&
+            entry.reversalOfId !== null &&
+            adjustments.has(entry.reversalOfId)));
+      return filter === "only" ? matches : !matches;
+    }),
+  };
+}
+
 /** Lookups over a source. Built once per request with `indexSource`. */
 export interface SourceIndex {
   accountsById: ReadonlyMap<string, ReportAccount>;
