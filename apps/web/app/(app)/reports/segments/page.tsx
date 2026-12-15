@@ -2,6 +2,7 @@ import { loadSegmentAllocation } from "@niho-finance/db";
 import { buildAllocatedSegmentReport, SEGMENT_ALLOCATION_LABELS } from "@niho-finance/reports";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { InfoButton } from "@/components/ui/info-button";
 import { Td } from "@/components/ui/table";
 import { formatAmountDisplay } from "@/lib/format";
 import { SegmentBars } from "../../_home/segment-bars";
@@ -94,6 +95,9 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/reports
           <section aria-labelledby="segment-table">
             <SectionHeading id="segment-table" aside="金額（円）">
               セグメント別の損益
+              <InfoButton label="共通費の配り方">
+                配分はこの表の表示に使い、仕訳は作りません。端数を調整して、共通費の合計を保ちます。
+              </InfoButton>
             </SectionHeading>
             <WideTable label="セグメント損益" minWidth={minWidth}>
               <WideHead columns={columns}>
