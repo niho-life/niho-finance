@@ -109,6 +109,36 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             amount: "11000",
             description: "架空の仕入",
           };
+          // Changing the partner must refresh the tax category inherited from its default.
+          await tx.partner.update({
+            where: { id: partner.id },
+            data: { defaultTaxCategoryCode: "purchase_10" },
+          });
+          const otherPartner = await tx.partner.create({
+            data: {
+              id: newId(),
+              kind: "vendor",
+              name: "架空の別請求元",
+              defaultAccountId: refs.account("5100"),
+              defaultTaxCategoryCode: "purchase_8r",
+            },
+          });
+          const draft = await attachPaymentRequestInvoice(tx, await invoice(), requester);
+          const draftInput = { ...input, invoiceNumber: "税区分確認" };
+          await savePaymentRequest(tx, draft, draftInput, requester, false);
+          expect((await getPaymentRequest(tx, draft, requester))?.taxCategoryCode).toBe(
+            "purchase_10",
+          );
+          await savePaymentRequest(
+            tx,
+            draft,
+            { ...draftInput, partnerId: otherPartner.id },
+            requester,
+            false,
+          );
+          expect((await getPaymentRequest(tx, draft, requester))?.taxCategoryCode).toBe(
+            "purchase_8r",
+          );
           await savePaymentRequest(tx, request, input, requester, true);
           const replacement = (
             await replaceDocument(
