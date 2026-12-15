@@ -1,4 +1,5 @@
-import { getCompany, listFiscalYears } from "@niho-finance/db";
+import { FilingShareholdersForm } from "../../closing/_filing/filing-form";
+import { getCompany, listFiscalYears, loadFilingShareholders } from "@niho-finance/db";
 import type { Metadata } from "next";
 import { CompanyForm } from "@/components/settings/company-form";
 import { PageHeader } from "@/components/ui/page-header";
@@ -16,6 +17,7 @@ export default async function CompanySettingsPage() {
   const company = await getCompany(prisma);
   const fiscalYears = await listFiscalYears(prisma);
   const initial = toCompanyFormValues(company);
+  const shareholders = await loadFilingShareholders(prisma);
   return (
     <>
       <PageHeader title="事業所" back={{ href: "/settings", label: "設定" }} />
@@ -37,6 +39,7 @@ export default async function CompanySettingsPage() {
           />
         </div>
       </section>
+      <FilingShareholdersForm shareholders={shareholders} />
       <FirstMonthGuideSetting />
     </>
   );

@@ -299,6 +299,7 @@ model Company {
   invoiceRegisteredOn       DateTime? @map("invoice_registered_on") @db.Date
   address                   String?
   representative            String?
+  filingShareholders        Json?     @map("filing_shareholders")
   /// 設立日: the first fiscal year starts on this date
   foundedOn                 DateTime  @map("founded_on") @db.Date
   /// First month of the fiscal year (決算月 + 1, e.g. 4 for a March close)
@@ -356,6 +357,7 @@ model FiscalYear {
   yearEndChecks              Json?                @map("year_end_checks")
   /// 決算書の設定 (17-financial-statements §3.1): words and dates of the statements, never numbers
   statementSettings          Json?                @map("statement_settings")
+  filingInputs               Json?                @map("filing_inputs")
   createdAt                  DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
