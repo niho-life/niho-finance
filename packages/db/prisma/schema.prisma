@@ -487,6 +487,7 @@ model Segment {
   invoices          Invoice[]
   recurringInvoices RecurringInvoice[]
   expenseClaims     ExpenseClaim[]
+  defaultForUsers   User[]
 
   @@map("segment")
 }
@@ -1475,9 +1476,19 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  employeeId       String? @unique @map("employee_id")
+  defaultSegmentId String? @map("default_segment_id")
+  managerId        String? @map("manager_id")
+
+  employee        Employee?        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  defaultSegment  Segment?         @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
+  manager         User?            @relation("UserManager", fields: [managerId], references: [id], onDelete: Restrict)
+  directReports   User[]           @relation("UserManager")
   expenseClaims   ExpenseClaim[]
   expensePayments ExpensePayment[]
 
+  @@index([defaultSegmentId])
+  @@index([managerId])
   @@map("app_user")
 }
 
@@ -1545,6 +1556,7 @@ model Employee {
 
   yearEndDeclarations PayrollYearEndDeclaration[]
   yearEnds            PayrollYearEnd[]
+  user                User?
 
   @@map("employee")
 }

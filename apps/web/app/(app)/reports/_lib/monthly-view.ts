@@ -2,6 +2,7 @@ import {
   buildMonthlyBalanceSheet,
   buildMonthlyTrend,
   percentageText,
+  type MonthRange,
   type MonthlyRow,
   type ReportPeriod,
   type ReportSource,
@@ -48,3 +49,13 @@ export function buildMonthlyView(
 }
 
 export type MonthlyView = ReturnType<typeof buildMonthlyView>;
+
+/** The balance sheet uses month-end snapshots, even for a partial-month request. */
+export function monthlyExportBounds(
+  statement: ReportParams["monthlyStatement"],
+  columns: readonly Pick<MonthRange, "from" | "to">[],
+): Pick<MonthRange, "from" | "to"> | null {
+  const first = columns[0];
+  const last = columns.at(-1);
+  return statement === "balance-sheet" && first && last ? { from: first.from, to: last.to } : null;
+}
