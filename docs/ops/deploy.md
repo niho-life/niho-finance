@@ -110,6 +110,7 @@ Cloud Build のソースアーカイブはファイル権限を保持するた�
 | `stripe-sync` | 06:00 | 接続済みの Stripe 口座の balance transactions を明細化（12 §4） | 同期の失敗でも 200 を返し（12 §4.4）、`job.finished ok=false` を記録する |
 | `backup-export` | 03:00 | `exports/<日付>/<時刻>Z/` に、全テーブルの JSON スナップショット（復元用）・会計期間ごとの試算表・`book/`（S7 の書き出し: 設定と仕訳の JSON、仕訳 CSV、beancount、明細と証憑の索引。会社の登録後）・manifest（全ファイルの SHA-256）を、DB の同じ時点から書く | 同上 |
 | `calendar-notify` | 09:00 | 会計期間から `CalendarItem` を生成（冪等。規則から外れた未完了の項目は消す）し、7 日前・当日・超過の期限をメール。知らせる期限がない日も SMTP のログインまで確かめる（アプリパスワードの失効を期限の前に失敗として知らせる） | 同上 |
+| `document-mail` | 5 分ごと | 期限に達した送付予約を処理。DB で処理権を確保し、失敗した予約は要対応に表示 | `/api/jobs/document-mail` |
 | `mail-check` | 手動だけ | 「送信の確認」を 1 通送る（アプリパスワードを入れた・更新したとき） | 同上 |
 | `handover-package` | 依頼のたび（画面の「作成を依頼」→ Cloud Tasks） | 20 MB を超える受け渡しパッケージ（14 §16.4）を作り、バックアップバケットの `packages/<作成日時>_fy<n>_<依頼 ID>.zip` にストリームで置いて、監査ログ `export.package` に `ready` を残す。依頼ごとに 1 回（作成済みなら何もしない） | 監査ログに `failed`（利用者向けの理由）を残し、`job.finished ok=false` で 500 |
 

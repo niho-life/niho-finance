@@ -14,7 +14,7 @@ export async function laborNoticeResponse(
     ["労働者氏名", notice.worker + " 様"],
     [
       "使用者・所在地",
-      [notice.company, notice.address, notice.representative].filter(Boolean).join("　"),
+      [notice.company, notice.address, notice.representative].filter(Boolean).join("\u3000"),
     ],
     [
       "契約期間",
@@ -48,7 +48,7 @@ export async function laborNoticeResponse(
     <ReportDocument
       title={title}
       company={notice.company}
-      periodLabel={`第 ${notice.version} 版　${notice.issuedAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}`}
+      periodLabel={`第 ${notice.version} 版\u3000${notice.issuedAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}`}
     >
       <PdfTable>
         {rows
@@ -62,7 +62,9 @@ export async function laborNoticeResponse(
       </PdfTable>
       {terms.signature ? (
         <Text style={{ marginTop: 16 }}>
-          契約締結日　　　　　使用者署名　　　　　　　　　　労働者署名
+          {
+            "契約締結日\u3000\u3000\u3000\u3000\u3000使用者署名\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000労働者署名"
+          }
         </Text>
       ) : null}
     </ReportDocument>,

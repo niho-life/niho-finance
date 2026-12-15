@@ -8,19 +8,29 @@ import {
 } from "@niho-finance/db";
 import { sendMail } from "@/lib/mail";
 import { receiptPdfFileNames } from "@/lib/pdf/receipt";
-import { extraMailFiles } from "./extra-mail-files";
+import { extraMailFiles, type ScheduledDelivery } from "./extra-mail-files";
 import { receiptPdfBytes } from "./issued-receipt-pdf";
 import type { InvoiceMailOutcome } from "./mail";
 
 export async function deliverReceiptMail(
   db: Db,
   id: string,
-  review: { key: string; pdfDocumentId: string | null; attachmentIds?: string[] },
+  review: {
+    key: string;
+    pdfDocumentId: string | null;
+    attachmentIds?: string[];
+    schedule?: ScheduledDelivery;
+  },
   mail: ReturnType<typeof invoiceMailSchema.parse>,
   actor: string,
 ): Promise<InvoiceMailOutcome> {
   const detail = await getReceiptPdfDataById(db, id);
-  if (!detail || detail.receipt.voided || detail.receipt.pdfDocumentId !== review.pdfDocumentId) {
+  if (
+    !detail ||
+    detail.receipt.voided ||
+    (detail.receipt.pdfDocumentId !== review.pdfDocumentId &&
+      !(review.schedule && review.pdfDocumentId === null))
+  ) {
     return { status: "unavailable" };
   }
   const files = await matchDocumentMailAttachments(db, { receiptId: id }, review.attachmentIds);
@@ -29,7 +39,8 @@ export async function deliverReceiptMail(
     actor,
     pdfDocumentId: review.pdfDocumentId,
     to: mail.to.join(", "),
-    attachmentIds: files.map(({ id }) => id),
+    attachmentIds: review.schedule ? undefined : files.map(({ id }) => id),
+    scheduleId: review.schedule?.id,
   });
   if (reserve === "sent") return { status: "already_sent" };
   if (reserve === "pending") return { status: "uncertain" };
@@ -45,7 +56,7 @@ export async function deliverReceiptMail(
   let extra: Awaited<ReturnType<typeof extraMailFiles>>;
   try {
     content = Buffer.from(await receiptPdfBytes(db, detail));
-    extra = await extraMailFiles(files);
+    extra = await extraMailFiles(review.schedule?.files ?? files);
   } catch {
     return finish("failed", { status: "retryable", message: "PDF を用意できませんでした" });
   }
@@ -85,7 +96,7 @@ export async function deliverReceiptMail(
         to: mail.to.join(", "),
         subject: mail.subject,
         cc: mail.cc,
-        attachments: files.map(({ filename }) => filename),
+        attachments: (review.schedule?.files ?? files).map(({ filename }) => filename),
       },
       { actor },
     );
