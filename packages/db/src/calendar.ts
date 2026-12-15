@@ -612,6 +612,7 @@ export interface CalendarListItem {
    * payments a pay run added (22 §7: 納付を登録 posts the entry and completes the item).
    */
   managedBy: "calendar" | "payroll" | "company";
+  filing?: "interim";
 }
 
 /** The deadlines of one fiscal year (`fiscalYear` is `null` for items outside every year). */
@@ -648,6 +649,7 @@ function toListItem(row: CalendarItem): CalendarListItem {
         : isPayrollCalendarItem(row)
           ? "payroll"
           : "calendar",
+    ...(row.ruleKey === "annual.interim-return" ? { filing: "interim" as const } : {}),
   };
 }
 

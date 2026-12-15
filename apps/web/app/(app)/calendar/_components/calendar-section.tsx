@@ -17,7 +17,15 @@ const COLUMNS = {
   mobileColumns: "minmax(0,1fr) auto",
 };
 
-function ItemRow({ item, today }: { item: CalendarListItem; today: CalendarDate }) {
+function ItemRow({
+  item,
+  today,
+  year,
+}: {
+  item: CalendarListItem;
+  today: CalendarDate;
+  year?: number;
+}) {
   const status = calendarItemStatus(item, today);
   const completed = item.completedAt !== null;
   const payroll = item.managedBy === "payroll";
@@ -57,7 +65,18 @@ function ItemRow({ item, today }: { item: CalendarListItem; today: CalendarDate 
             給与を開く
           </ButtonLink>
         ) : (
-          <CompletionButton id={item.id} title={item.title} completed={completed} />
+          <div className="flex flex-wrap justify-end gap-1">
+            {item.filing === "interim" && year !== undefined ? (
+              <ButtonLink
+                href={`/closing?tab=year-end&year=${year}#filing-interim`}
+                size="sm"
+                variant="secondary"
+              >
+                転記値を開く
+              </ButtonLink>
+            ) : null}
+            <CompletionButton id={item.id} title={item.title} completed={completed} />
+          </div>
         )}
       </Td>
     </TableRow>
@@ -68,10 +87,12 @@ function ItemsTable({
   label,
   items,
   today,
+  year,
 }: {
   label: string;
   items: readonly CalendarListItem[];
   today: CalendarDate;
+  year?: number;
 }) {
   return (
     <Table label={label}>
@@ -85,7 +106,7 @@ function ItemsTable({
         </Th>
       </TableHead>
       {items.map((item) => (
-        <ItemRow key={item.id} item={item} today={today} />
+        <ItemRow key={item.id} item={item} today={today} year={year} />
       ))}
     </Table>
   );
@@ -112,7 +133,12 @@ export function CalendarSection({ group, today }: { group: CalendarGroup; today:
         <span className="text-[13px] text-muted">未完了 {open.length} 件</span>
       </div>
       {open.length > 0 ? (
-        <ItemsTable label={`${title}の未完了の期限`} items={open} today={today} />
+        <ItemsTable
+          label={`${title}の未完了の期限`}
+          items={open}
+          today={today}
+          year={fiscalYear?.no}
+        />
       ) : (
         <p className="text-[14px] text-muted">
           {completed.length > 0 ? "未完了の期限はありません" : "この期の期限はありません"}
@@ -131,7 +157,12 @@ export function CalendarSection({ group, today }: { group: CalendarGroup; today:
             <span className="hidden group-open:inline">完了 {completed.length} 件を畳む</span>
           </summary>
           <div className="mt-2">
-            <ItemsTable label={`${title}の完了した期限`} items={completed} today={today} />
+            <ItemsTable
+              label={`${title}の完了した期限`}
+              items={completed}
+              today={today}
+              year={fiscalYear?.no}
+            />
           </div>
         </details>
       ) : null}

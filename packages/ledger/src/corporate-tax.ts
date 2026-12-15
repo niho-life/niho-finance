@@ -147,6 +147,7 @@ export interface CorporateTaxEstimate {
   carryforwardUsed: Money;
   /** 所得の概算 after the carryforward, truncated to 1,000 yen. */
   taxableIncome: Money;
+  brackets: { reducedIncome: Money; reducedTax: Money; standardIncome: Money; standardTax: Money };
   lines: CorporateTaxLine[];
   total: Money;
 }
@@ -200,10 +201,9 @@ export function estimateCorporateTax(input: {
   const reducedLimit = proratedBracket(REDUCED_RATE_INCOME_LIMIT, months);
   const reducedPart = taxableIncome < reducedLimit ? taxableIncome : reducedLimit;
   const standardPart = taxableIncome - reducedPart;
-  const corporateTax = floor100(
-    (reducedPart * BigInt(rates.reducedRateBp) + standardPart * BigInt(rates.standardRateBp)) /
-      10_000n,
-  );
+  const reducedTax = times(reducedPart, rates.reducedRateBp);
+  const standardTax = times(standardPart, rates.standardRateBp);
+  const corporateTax = floor100(reducedTax + standardTax);
   const corporateTaxBase = floor1000(corporateTax);
 
   const lines: CorporateTaxLine[] = [
@@ -285,7 +285,15 @@ export function estimateCorporateTax(input: {
   );
 
   const total = lines.reduce((sum, line) => sum + line.amount, 0n);
-  return { months, localMonths, carryforwardUsed, taxableIncome, lines, total };
+  return {
+    months,
+    localMonths,
+    carryforwardUsed,
+    taxableIncome,
+    brackets: { reducedIncome: reducedPart, reducedTax, standardIncome: standardPart, standardTax },
+    lines,
+    total,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -296,7 +304,7 @@ export function estimateCorporateTax(input: {
 export const LOSS_CARRYFORWARD_YEARS = 10;
 
 /** The same date `years` earlier; 02-29 becomes 02-28 when the year has none. */
-function yearsBefore(date: CalendarDate, years: number): CalendarDate {
+export function yearsBefore(date: CalendarDate, years: number): CalendarDate {
   const { year, month, day } = dateParts(date);
   const target = year - years;
   const candidate = `${String(target).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
