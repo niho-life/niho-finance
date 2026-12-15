@@ -137,6 +137,10 @@ export {
 export {
   chainedEntryIds,
   correctJournalEntry,
+  correctJournalEntries,
+  previewBulkCorrection,
+  type BulkCorrectionInput,
+  type BulkCorrectionPreview,
   ENTRY_PAGE_SIZE,
   getJournalEntryDetail,
   listJournalEntries,
@@ -990,6 +994,7 @@ export {
   queueNotification,
 } from "./notifications";
 
+export { loadSegmentAllocation, saveSegmentAllocation } from "./segment-allocations";
 export {
   listExpenseItems,
   moveExpenseItem,
