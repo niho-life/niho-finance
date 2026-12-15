@@ -259,33 +259,6 @@ export default async function LedgerPage({ searchParams }: PageProps<"/reports/l
           },
         ]
       : []),
-    ...(params.exactTagIds !== null
-      ? [
-          {
-            filter: {
-              name: "タグの内訳",
-              label: params.exactTagIds.length
-                ? params.exactTagIds
-                    .map(
-                      (id) =>
-                        source.memoTags.find((tag) => tag.id === id)?.name ?? "削除されたタグ",
-                    )
-                    .join("、")
-                : "タグなし",
-              value: split.tagSet ?? "none",
-            },
-            removeHref: reportHref("ledger", period, { ...kept, tagSet: null }),
-          },
-        ]
-      : []),
-    ...(params.segmentMissing
-      ? [
-          {
-            filter: { name: "セグメント", label: "セグメントなし", value: "none" },
-            removeHref: reportHref("ledger", period, { ...kept, segmentMissing: null }),
-          },
-        ]
-      : []),
     ...(report?.partnerFilter
       ? [
           {
