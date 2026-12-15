@@ -111,9 +111,12 @@ export function expenseReportHistory(history: Prisma.JsonValue): HistoryRow[] {
 export async function listExpenseReports(db: Db, actor: ExpenseReportActor) {
   const [own, approvals] = await Promise.all([
     db.expenseReport.findMany({
-      where: accounting(actor)
-        ? { OR: [{ claimantId: actor.id }, { createdBy: actor.email }] }
-        : { claimantId: actor.id },
+      where: {
+        ...(accounting(actor)
+          ? { OR: [{ claimantId: actor.id }, { createdBy: actor.email }] }
+          : { claimantId: actor.id }),
+        NOT: { history: { array_contains: [{ action: "下書きを削除" }] } },
+      },
       orderBy: { updatedAt: "desc" },
       take: 100,
     }),
@@ -124,12 +127,7 @@ export async function listExpenseReports(db: Db, actor: ExpenseReportActor) {
       take: 100,
     }),
   ]);
-  return {
-    own: own.filter(
-      (row) => !expenseReportHistory(row.history).some((entry) => entry.action === "下書きを削除"),
-    ),
-    approvals,
-  };
+  return { own, approvals };
 }
 
 export async function getExpenseReport(db: Db, id: string, actor: ExpenseReportActor) {
