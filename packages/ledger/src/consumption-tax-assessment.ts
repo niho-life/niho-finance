@@ -59,7 +59,7 @@ export function consumptionTaxPeriods(target: AssessmentYear, years: readonly As
     if (preceding.endDate >= periodEnd(preceding.startDate, 12)) basis = [preceding];
     else {
       const from = addDays(shiftMonths(target.startDate, -24), -1);
-      const until = periodEnd(from, 12);
+      const until = addDays(shiftMonths(target.startDate, -12), -1);
       basis = years.filter(
         (year) => year.no < target.no && from <= year.startDate && year.startDate <= until,
       );

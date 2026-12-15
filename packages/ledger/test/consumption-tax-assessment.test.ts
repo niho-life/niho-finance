@@ -34,6 +34,21 @@ describe("assessment of consumption tax liability", () => {
     });
   });
 
+  it("includes a short year starting on the last day of the basis range", () => {
+    const short = { id: "short", no: 1, startDate: "2027-03-31", endDate: "2027-03-31" } as const;
+    const second = { id: "second", no: 2, startDate: "2027-04-01", endDate: "2028-03-31" } as const;
+    const target = { id: "target", no: 3, startDate: "2028-04-01", endDate: "2029-03-31" } as const;
+    const periods = consumptionTaxPeriods(target, [short, second]);
+    expect(periods.basis).toEqual([
+      { yearId: short.id, startDate: short.startDate, endDate: short.endDate },
+    ]);
+    expect(assessConsumptionTax(periods, false, () => 1_000_000n).basis).toMatchObject({
+      months: 1,
+      annualized: 12_000_000n,
+      exceedsLimit: true,
+    });
+  });
+
   it("checks the specific period without annualizing it or taxing the threshold itself", () => {
     const periods = consumptionTaxPeriods(third, [first, second]);
     const sales =

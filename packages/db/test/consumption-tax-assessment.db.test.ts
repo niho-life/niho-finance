@@ -112,6 +112,59 @@ describe.skipIf(!hasTestDatabase)("consumption tax assessments and their filings
             { completedBy: options.actor },
           );
           expect(await tx.calendarItem.findUnique({ where: { id: filings[1]!.id } })).toBeNull();
+
+          const nextAmount = 11_000_000n;
+          await postJournalEntryInTransaction(
+            tx,
+            {
+              fiscalYearId: second.id,
+              entryDate: "2239-12-01",
+              description: "架空の翌期判定売上",
+              kind: "normal",
+              sourceKind: "manual",
+              lines: [
+                {
+                  side: "debit",
+                  accountId: refs.account("1100"),
+                  subAccountId: refs.subAccount("架空銀行 普通"),
+                  amount: nextAmount,
+                  taxCategoryCode: "na",
+                  taxAmount: 0n,
+                },
+                {
+                  side: "credit",
+                  accountId: refs.account("4010"),
+                  amount: nextAmount,
+                  taxCategoryCode: "sales_10",
+                  taxAmount: inclusiveTaxAmount(nextAmount, 10),
+                  segmentId: refs.segment("kamakura"),
+                },
+              ],
+            },
+            options,
+          );
+          await syncCalendarItems(tx, options);
+          const planned = await tx.calendarItem.findFirstOrThrow({
+            where: {
+              fiscalYearId: third.id,
+              ruleKey: "consumption-tax.proposed.21504.simplified-election",
+            },
+          });
+          expect(planned.dueDate.toISOString().slice(0, 10)).toBe("2241-03-31");
+          await completeCalendarItem(tx, planned.id, options);
+          const fourth = await createFiscalYear(tx, {
+            no: 21504,
+            startDate: "2241-04-01",
+            endDate: "2242-03-31",
+          });
+          await syncCalendarItems(tx, options);
+          expect(
+            await tx.calendarItem.findUniqueOrThrow({ where: { id: planned.id } }),
+          ).toMatchObject({
+            fiscalYearId: fourth.id,
+            ruleKey: "consumption-tax.simplified-election",
+            completedBy: options.actor,
+          });
           throw rollback;
         },
         { timeout: 15_000 },

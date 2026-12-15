@@ -19,7 +19,7 @@ import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { getCompany, listFiscalYears, type WriteOptions } from "./settings";
+import { getCompany, listFiscalYears, proposeNextFiscalYear, type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
 /*
@@ -316,7 +316,42 @@ export async function syncCalendarItems(
     const company = await getCompany(tx);
     if (!company) return { created: 0, updated: 0, removed: 0 };
     const fiscalYears = await listFiscalYears(tx);
-    const { years: assessments } = await loadConsumptionTaxAssessments(tx, fiscalYears, company);
+    const proposal = await proposeNextFiscalYear(tx);
+    const { years: assessments, proposed } = await loadConsumptionTaxAssessments(
+      tx,
+      fiscalYears,
+      company,
+      proposal,
+    );
+    // Keep the same reminder and its completion history when the proposed year is created.
+    for (const year of fiscalYears) {
+      const previous = fiscalYears.find((item) => item.no === year.no - 1);
+      if (!previous) continue;
+      const prefix = `consumption-tax.proposed.${year.no}.`;
+      const pending = await tx.calendarItem.findMany({
+        where: { fiscalYearId: previous.id, ruleKey: { startsWith: prefix } },
+      });
+      for (const row of pending) {
+        const ruleKey = `consumption-tax.${row.ruleKey!.slice(prefix.length)}`;
+        const existing = await tx.calendarItem.findFirst({
+          where: { fiscalYearId: year.id, ruleKey },
+          select: { id: true },
+        });
+        if (existing) continue;
+        const updated = await tx.calendarItem.update({
+          where: { id: row.id },
+          data: { fiscalYearId: year.id, ruleKey },
+        });
+        await appendAuditLog(tx, {
+          actor: options.actor,
+          action: "calendar_item.update",
+          entity: "calendar_item",
+          entityId: row.id,
+          before: row,
+          after: updated,
+        });
+      }
+    }
     const existing = new Map(
       (
         await tx.calendarItem.findMany({
@@ -344,6 +379,20 @@ export async function syncCalendarItems(
             previous.consumptionTax,
           ),
         );
+      if (proposal && fiscalYear.id === fiscalYears.at(-1)?.id) {
+        items.push(
+          ...consumptionTaxFilings(
+            proposed ?? undefined,
+            assessments[fiscalYear.id],
+            fiscalYear.no + 1,
+            fiscalYear.endDate,
+            fiscalYear.consumptionTax,
+          ).map((item) => ({
+            ...item,
+            ruleKey: `consumption-tax.proposed.${fiscalYear.no + 1}.${item.ruleKey.slice("consumption-tax.".length)}`,
+          })),
+        );
+      }
       for (const item of items) {
         given.add(itemKey(fiscalYear.id, item.ruleKey));
         const row = existing.get(itemKey(fiscalYear.id, item.ruleKey));
