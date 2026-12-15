@@ -18,7 +18,7 @@ function ItemRow({ item, today }: { item: CalendarListItem; today: CalendarDate 
   const payroll = item.managedBy === "payroll";
   const note = payroll ? (item.note ?? "給与の画面で納付を登録すると完了になります") : item.note;
   return (
-    <TableRow {...COLUMNS} muted={completed}>
+    <TableRow {...COLUMNS} muted={completed} id={`deadline-${item.id}`}>
       <Td sm="hide" className="num">
         {formatDate(item.dueDate)}
       </Td>
