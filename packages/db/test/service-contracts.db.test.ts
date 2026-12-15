@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  cancelServiceContract,
   createServiceContract,
   createWallet,
   decideServiceRenewal,
@@ -193,6 +194,85 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
               "service_contract.receipt",
             ]),
           );
+          throw rollback;
+        },
+        { timeout: 15_000 },
+      ),
+    ).rejects.toBe(rollback);
+  });
+  it("preserves cancelled renewals and adjusts the final month after termination and partner merge", async () => {
+    const rollback = new Error("roll back renewal fixtures");
+    await expect(
+      testPrisma().$transaction(
+        async (db) => {
+          const source = await db.partner.create({
+            data: { id: newId(), name: "架空の契約元", kind: "vendor" },
+          });
+          const target = await db.partner.create({
+            data: { id: newId(), name: "架空の契約先", kind: "vendor" },
+          });
+          const doc = (
+            await registerDocument(
+              db,
+              {
+                storageKey: `documents/2031/11/${newId()}.pdf`,
+                originalName: "架空契約書.pdf",
+                kind: "other",
+                source: "upload",
+                mime: "application/pdf",
+                byteSize: 4096,
+                sha256: randomBytes(32).toString("hex"),
+              },
+              { actor },
+            )
+          ).document.id;
+          const input = {
+            partnerId: source.id,
+            contractDocumentId: doc,
+            work: "架空の制作",
+            startsOn: "2031-10-01",
+            endsOn: "2031-12-31",
+            rate: "100000",
+          };
+          const id = await createServiceContract(db, input, actor);
+          await decideServiceRenewal(
+            db,
+            id,
+            { renewal: "end", terminationOn: "2031-11-15" },
+            actor,
+          );
+          const contract = (await getServiceContract(db, id))!;
+          expect(contract.installments[1]).toMatchObject({
+            plannedOn: "2031-11-15",
+            dueOn: "2031-12-31",
+            active: true,
+          });
+          expect(contract.installments[2]?.active).toBe(false);
+          const next = {
+            ...input,
+            renewedFromId: id,
+            startsOn: "2031-11-16",
+            endsOn: "2032-01-31",
+          };
+          const cancelled = await createServiceContract(db, next, actor);
+          await cancelServiceContract(db, cancelled, "架空の訂正", actor);
+          const replacement = await createServiceContract(db, next, actor);
+          expect(replacement).not.toBe(cancelled);
+          expect(
+            await db.serviceContract.findUniqueOrThrow({ where: { id: cancelled } }),
+          ).toMatchObject({ renewedFromId: id, cancelledAt: expect.any(Date) });
+          await setPartnerSpecifiedContractor(db, target.id, true, actor);
+          await db.partner.update({
+            where: { id: source.id },
+            data: { mergedIntoId: target.id, isActive: false },
+          });
+          await setPartnerSpecifiedContractor(db, target.id, true, actor);
+          expect(await db.serviceContract.findUniqueOrThrow({ where: { id } })).toMatchObject({
+            subject: true,
+          });
+          expect(
+            await db.serviceContract.findUniqueOrThrow({ where: { id: replacement } }),
+          ).toMatchObject({ subject: true });
           throw rollback;
         },
         { timeout: 15_000 },

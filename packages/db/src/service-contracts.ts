@@ -247,8 +247,8 @@ export async function createServiceContract(db: Db, input: ServiceContractInput,
           "同じ取引先・同じ業務で、前の契約から 1 か月未満の空白で続く契約を選んでください",
         );
       }
-      const successor = await tx.serviceContract.findUnique({
-        where: { renewedFromId: previous.id },
+      const successor = await tx.serviceContract.findFirst({
+        where: { renewedFromId: previous.id, cancelledAt: null },
       });
       if (successor) throw new SettingsError("この契約には更新先が登録されています");
       const origin = fromDbDate(previous.continuousFrom);
@@ -379,6 +379,56 @@ export async function decideServiceRenewal(
       }))
     ) {
       throw new SettingsError("解除日より後に記録済みの受領があります");
+    }
+    if (
+      row.compensationKind === "monthly" &&
+      row.terminationOn?.getTime() !== actualEnd?.getTime()
+    ) {
+      const schedule = serviceMonthlySchedule(
+        fromDbDate(row.startsOn),
+        fromDbDate(row.endsOn),
+        row,
+        row.subject,
+        row.receiptDay,
+      );
+      const installments = await tx.contractInstallment.findMany({
+        where: { contractId: id, receivedOn: null },
+      });
+      for (const installment of installments) {
+        const original = schedule.find(
+          (item) => item.receivedOn.slice(0, 7) === installment.monthlyKey,
+        );
+        if (!original) continue;
+        const plannedOn =
+          data.terminationOn &&
+          original.receivedOn.slice(0, 7) === data.terminationOn.slice(0, 7) &&
+          original.receivedOn > data.terminationOn
+            ? data.terminationOn
+            : original.receivedOn;
+        const dates = servicePaymentDates(plannedOn, row, row.subject);
+        if (!dates.valid) throw new SettingsError("解除日の支払期日が支払条件を満たしません");
+        if (
+          installment.plannedOn.getTime() === toDbDate(plannedOn).getTime() &&
+          installment.dueOn.getTime() === toDbDate(dates.dueOn).getTime()
+        )
+          continue;
+        await tx.contractInstallment.update({
+          where: { id: installment.id },
+          data: { plannedOn: toDbDate(plannedOn), dueOn: toDbDate(dates.dueOn) },
+        });
+        await appendAuditLog(tx, {
+          actor,
+          action: "service_contract.installment_schedule",
+          entity: "service_contract",
+          entityId: id,
+          before: {
+            installmentId: installment.id,
+            plannedOn: installment.plannedOn,
+            dueOn: installment.dueOn,
+          },
+          after: { installmentId: installment.id, plannedOn, dueOn: dates.dueOn },
+        });
+      }
     }
     const updated = await tx.serviceContract.update({
       where: { id },
@@ -601,6 +651,26 @@ export async function cancelServiceContract(
       where: { id },
       data: { cancelledAt: new Date() },
     });
+    if (row.renewedFromId) {
+      const previous = await tx.serviceContract.findUniqueOrThrow({
+        where: { id: row.renewedFromId },
+      });
+      if (!previous.cancelledAt) {
+        const updated = await tx.serviceContract.update({
+          where: { id: previous.id },
+          data: { renewal: "undecided" },
+        });
+        await updateContractCalendar(tx, updated, actor);
+        await appendAuditLog(tx, {
+          actor,
+          action: "service_contract.renewal",
+          entity: "service_contract",
+          entityId: previous.id,
+          before: { renewal: previous.renewal },
+          after: { renewal: "undecided", cancelledSuccessorId: id },
+        });
+      }
+    }
     await updateContractCalendar(tx, row, actor);
     await appendAuditLog(tx, {
       actor,
@@ -759,17 +829,20 @@ export async function setPartnerSpecifiedContractor(
     const partner = await tx.partner.findUnique({ where: { id: partnerId } });
     if (!partner?.isActive || partner.mergedIntoId)
       throw new SettingsError("有効な取引先を選んでください");
-    if (partner.isSpecifiedContractor === value) return;
-    await tx.partner.update({ where: { id: partnerId }, data: { isSpecifiedContractor: value } });
-    await appendAuditLog(tx, {
-      actor,
-      action: "partner.specified_contractor",
-      entity: "partner",
-      entityId: partnerId,
-      before: { isSpecifiedContractor: partner.isSpecifiedContractor },
-      after: { isSpecifiedContractor: value },
+    if (partner.isSpecifiedContractor !== value) {
+      await tx.partner.update({ where: { id: partnerId }, data: { isSpecifiedContractor: value } });
+      await appendAuditLog(tx, {
+        actor,
+        action: "partner.specified_contractor",
+        entity: "partner",
+        entityId: partnerId,
+        before: { isSpecifiedContractor: partner.isSpecifiedContractor },
+        after: { isSpecifiedContractor: value },
+      });
+    }
+    const rows = await tx.serviceContract.findMany({
+      where: { cancelledAt: null, OR: [{ partnerId }, { partner: { mergedIntoId: partnerId } }] },
     });
-    const rows = await tx.serviceContract.findMany({ where: { partnerId, cancelledAt: null } });
     for (const row of rows) {
       const subject = value === true;
       if (row.subject === subject) continue;
