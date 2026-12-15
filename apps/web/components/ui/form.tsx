@@ -21,6 +21,7 @@ export interface FormFieldProps {
   /** The id of the control inside (label `for`, help and error ids). */
   htmlFor: string;
   help?: ReactNode;
+  info?: ReactNode;
   error?: string | undefined;
   required?: boolean;
   className?: string;
@@ -32,17 +33,28 @@ export function FormField({
   label,
   htmlFor,
   help,
+  info,
   error,
   required,
   className = "",
   children,
 }: FormFieldProps) {
+  const caption = (
+    <label htmlFor={htmlFor} className="text-[12px] font-bold text-muted">
+      {label}
+      {required ? <span className="ml-1 font-normal text-muted">必須</span> : null}
+    </label>
+  );
   return (
     <div className={`flex min-w-0 flex-col gap-1 ${className}`}>
-      <label htmlFor={htmlFor} className="text-[12px] font-bold text-muted">
-        {label}
-        {required ? <span className="ml-1 font-normal text-muted">必須</span> : null}
-      </label>
+      {info ? (
+        <div className="flex items-center gap-1">
+          {caption}
+          {info}
+        </div>
+      ) : (
+        caption
+      )}
       {children}
       {help ? (
         <p id={`${htmlFor}-help`} className="text-[12px] text-muted">

@@ -6,6 +6,7 @@ import {
 } from "@niho-finance/reports";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { InfoButton } from "@/components/ui/info-button";
 import { formatAmountDisplay, formatDate, formatYenDisplay } from "@/lib/format";
 import { BudgetPage } from "../_components/budget-page";
 import { CashPlanPage } from "../_components/cash-plan-page";
@@ -130,7 +131,12 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
           <ForecastChart forecast={chart} size="report" />
         </section>
         <section aria-labelledby="cashflow-months">
-          <SectionHeading id="cashflow-months">月ごと</SectionHeading>
+          <SectionHeading id="cashflow-months">
+            月ごと
+            <InfoButton label="月ごと">
+              実績は現預金の仕訳から、予定は入金待ちの請求・支払予定・定期取引・給与・納付の期限から集計します。見込みの入出金は「計画」で足せます。
+            </InfoButton>
+          </SectionHeading>
           <MonthlyCashflowTable report={monthly} />
         </section>
         {notes.length > 0 ? (
