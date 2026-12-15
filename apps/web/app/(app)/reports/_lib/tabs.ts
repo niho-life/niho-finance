@@ -27,7 +27,7 @@ export const REPORT_TAB_LABELS: Readonly<Record<ReportTab, string>> = {
   cash: "現預金",
   cashflow: "資金繰り",
   journal: "仕訳帳",
-  ledger: "総勘定元帳",
+  ledger: "元帳",
 };
 
 /** 仕訳帳・総勘定元帳・月次推移・集計 are landscape (14-reports §1, §15.4). */
