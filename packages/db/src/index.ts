@@ -1143,3 +1143,23 @@ export {
   loadInitialLaborFilings,
   LABOR_INSURANCE_FILING_PATH,
 } from "./labor-insurance";
+
+export {
+  documentCsvExample,
+  DOCUMENT_CSV_MAX_BYTES,
+  importDocumentCsv,
+  parseDocumentCsv,
+  previewDocumentCsv,
+} from "./document-csv";
+
+export {
+  approvalCreationChoices,
+  createDocumentIssueRequest,
+  decideDocumentIssueRequest,
+  getDocumentApprovalTypes,
+  getDocumentIssueApproval,
+  listDocumentIssueApprovals,
+  saveDocumentIssueRequest,
+  setDocumentApprovalTypes,
+  submitDocumentIssueRequest,
+} from "./document-issue-approvals";

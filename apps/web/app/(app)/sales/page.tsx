@@ -1,5 +1,6 @@
 import {
   getManualOpenTrade,
+  documentCsvExample,
   listRecurringInvoices,
   listSales,
   listSaleReceiptCandidates,
@@ -29,6 +30,7 @@ import {
 } from "@/lib/sales-query";
 import { detailHref, newInvoiceHref } from "../invoices/_components/list-query";
 import { DepositList } from "../receivables/deposit-list";
+import { DocumentCsvImport } from "./csv/import-sheet";
 import { newSaleReceiptHref } from "./receipt-links";
 import { ReceiptPicker } from "./receipt-picker";
 import { RecurringSalesRows } from "./recurring-sales-rows";
@@ -170,6 +172,9 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                 その他
               </summary>
               <div className="absolute right-0 z-10 mt-1 grid w-44 gap-1 rounded-card border border-border bg-surface p-2 shadow-sm">
+                {type !== "recurring" && type !== "receipt" ? (
+                  <DocumentCsvImport type={type} template={documentCsvExample} />
+                ) : null}
                 {type !== "recurring" ? (
                   <ButtonLink
                     href={salesHref({ type, queue: "all", status: "void", period: "all" })}

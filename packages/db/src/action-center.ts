@@ -945,6 +945,22 @@ export async function loadActionCenter(
     });
   }
   if (options.expenseApprovalActorId) {
+    const pendingIssues = await db.documentIssueApproval.findMany({
+      where: { approverId: options.expenseApprovalActorId, status: "pending" },
+      select: { id: true, title: true, issueDate: true, requestedBy: { select: { name: true } } },
+    });
+    for (const row of pendingIssues)
+      items.push({
+        key: `document-issue-approval:${row.id}`,
+        category: "sales",
+        kind: "invoice",
+        date: fromDbDate(row.issueDate),
+        title: row.title,
+        partner: row.requestedBy.name,
+        status: "発行の承認待ち",
+        label: "申請を確認",
+        href: `/me/issue-requests/${row.id}`,
+      });
     const reports = await db.expenseReport.findMany({
       where: { approverId: options.expenseApprovalActorId, status: "pending" },
       select: { id: true, title: true, claimant: { select: { name: true } } },

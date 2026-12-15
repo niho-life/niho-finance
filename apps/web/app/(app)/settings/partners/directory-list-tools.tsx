@@ -164,11 +164,13 @@ function CsvImportSheet({ close }: { close: () => void }) {
 export function PartnerDirectoryMenu({
   query,
   showInactive,
+  initialImport = false,
 }: {
   query: string;
   showInactive: boolean;
+  initialImport?: boolean;
 }) {
-  const [sheet, setSheet] = useState<"create" | "import" | null>(null);
+  const [sheet, setSheet] = useState<"create" | "import" | null>(initialImport ? "import" : null);
   const [csvOpen, setCsvOpen] = useState(false);
   const close = () => setSheet(null);
   const download = new URLSearchParams(query ? { q: query } : undefined);

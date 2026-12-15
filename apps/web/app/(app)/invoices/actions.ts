@@ -20,6 +20,7 @@ import {
   updateInvoiceSeal,
   updateInvoiceLogo,
   saveDocumentPreset,
+  setDocumentApprovalTypes,
   addDocumentMailAttachment,
   removeDocumentMailAttachment,
   documentPresetTypes,
@@ -643,6 +644,21 @@ export async function saveMailAttachmentAction(
         .parse(value);
       if (file.remove) await removeDocumentMailAttachment(prisma(), ref, file.id, await by());
       else await addDocumentMailAttachment(prisma(), ref, file.id, file.filename, await by());
+    },
+    () => null,
+  );
+}
+
+export async function saveDocumentApprovalSettingsAction(form: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const enabled = form.get("enabled") === "on";
+      const types = enabled ? form.getAll("type") : [];
+      if (enabled && !types.length)
+        throw new SettingsError("承認を求める書類を一つ以上選んでください");
+      await setDocumentApprovalTypes(prisma(), types, await actor());
     },
     () => null,
   );

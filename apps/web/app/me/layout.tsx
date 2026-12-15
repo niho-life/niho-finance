@@ -1,4 +1,4 @@
-import { hasOnboardingRequest } from "@niho-finance/db";
+import { getDocumentApprovalTypes, hasOnboardingRequest } from "@niho-finance/db";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { BrandMark } from "@/components/app-shell/brand-mark";
@@ -15,6 +15,16 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
     throw error;
   });
   const onboarding = !user.payrollOnly && (await hasOnboardingRequest(await db(), user.id));
+  const prisma = await db();
+  const issueRequests =
+    !user.payrollOnly &&
+    ((await getDocumentApprovalTypes(prisma)).length > 0 ||
+      Boolean(
+        await prisma.documentIssueApproval.findFirst({
+          where: { OR: [{ requestedById: user.id }, { approverId: user.id }] },
+          select: { id: true },
+        }),
+      ));
   return (
     <div className="mx-auto min-h-dvh max-w-5xl md:px-7 md:pt-6">
       <header className="border-b border-border md:rounded-t-card md:border-x md:border-t">
@@ -27,7 +37,9 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
           ) : null}
         </div>
       </header>
-      {onboarding ? null : <SelfServiceNav payrollOnly={user.payrollOnly === true} />}
+      {onboarding ? null : (
+        <SelfServiceNav payrollOnly={user.payrollOnly === true} issueRequests={issueRequests} />
+      )}
       <main className="min-w-0 px-4 pt-5 pb-[calc(72px+env(safe-area-inset-bottom))] md:rounded-b-card md:border-x md:border-b md:border-border md:px-5 md:pb-6">
         {children}
       </main>
