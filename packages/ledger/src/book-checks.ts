@@ -89,7 +89,7 @@ function cashChecks(lines: readonly BookCheckLine[], from: CalendarDate): BookCh
     for (const line of group) {
       if (previous && previous.date !== line.date) {
         if (previous.date >= from) save(previous, previous.date);
-        else if (line.date > from) save(previous, from);
+        else if (line.date >= from) save(previous, from);
       }
       balance += line.side === "debit" ? line.amount : -line.amount;
       previous = line;
