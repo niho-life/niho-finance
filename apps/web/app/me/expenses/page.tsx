@@ -4,14 +4,18 @@ import {
   getExpenseReport,
   listExpenseReports,
   listPaymentRequests,
+  listPreapprovalRequests,
+  PREAPPROVAL_LABELS,
+  preapprovalForHandoff,
 } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay, formatDateTime } from "@/lib/format";
+import { PreapprovalSummary } from "../preapprovals/reference";
 import { approvalRows, paymentRow, reportRow } from "./application-rows";
 import { ApplicationSheet } from "./application-sheet";
 import { NewExpenseReportForm } from "./new-report";
@@ -24,18 +28,52 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
   const prisma = await db();
   const query = await searchParams;
   const reportId = typeof query.report === "string" && query.new !== "1" ? query.report : null;
-  const [{ own, approvals }, requests, report] = await Promise.all([
+  const origin = typeof query.preapproval === "string" ? query.preapproval : null;
+  const [{ own, approvals }, requests, report, preapprovals, features, source] = await Promise.all([
     listExpenseReports(prisma, user),
     listPaymentRequests(prisma, user, "self_service"),
     reportId ? getExpenseReport(prisma, reportId, user) : null,
+    listPreapprovalRequests(prisma, user.id),
+    loadCompanyFeatures(),
+    origin && (query.new === "1" || query.request === "new")
+      ? preapprovalForHandoff(
+          prisma,
+          origin,
+          user.id,
+          query.request === "new" ? "invoice" : "reimbursement",
+        )
+      : null,
   ]);
-  if (reportId && !report) notFound();
+  if (
+    (reportId && !report) ||
+    (origin && (query.new === "1" || query.request === "new") && !source)
+  )
+    notFound();
 
-  const waiting = approvalRows(approvals, requests, user.id);
+  const preapprovalRows = preapprovals.map((row) => ({
+    id: row.id,
+    title: row.title,
+    kind: "事前申請",
+    date: row.createdAt,
+    updatedAt: row.updatedAt,
+    label: PREAPPROVAL_LABELS[row.status],
+    href: `/me/preapprovals/${row.id}`,
+    total: row.estimatedAmount,
+    detail: null,
+    applicant: row.claimant.name,
+    own: row.claimantId === user.id,
+  }));
+  const waiting = [
+    ...approvalRows(approvals, requests, user.id),
+    ...preapprovalRows.filter((row) => !row.own),
+  ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
   const rows = [
     ...own.map(reportRow),
     ...requests.filter((row) => row.claimantId === user.id).map(paymentRow),
-  ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  ].map((row) => ({ ...row, label: EXPENSE_REPORT_LABELS[row.status] }));
+  const applications = [...rows, ...preapprovalRows.filter((row) => row.own)].sort(
+    (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime(),
+  );
 
   return (
     <>
@@ -69,6 +107,9 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
         title="申請"
         actions={
           <>
+            {features.preapproval ? (
+              <ButtonLink href="/me/preapprovals/new">事前申請を作る</ButtonLink>
+            ) : null}
             <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
             <ButtonLink href="/me/expenses?new=1" scroll={false} variant="primary">
               立替精算を申請
@@ -88,7 +129,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           </tr>
         </thead>
         <tbody className="divide-y divide-border border-b border-border">
-          {rows.map((row) => (
+          {applications.map((row) => (
             <tr key={row.href} className="hover:bg-surface-2">
               <td>
                 <Link href={row.href} scroll={false} className="block break-words px-1 py-3">
@@ -103,12 +144,12 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
               <td className="num px-1 py-3 text-right">
                 <span className="block">{formatAmountDisplay(row.total)}</span>
                 <span className="inline-flex rounded border border-border bg-surface-2 px-1.5 py-0.5 text-xs text-muted">
-                  {EXPENSE_REPORT_LABELS[row.status]}
+                  {row.label}
                 </span>
               </td>
             </tr>
           ))}
-          {!rows.length ? (
+          {!applications.length ? (
             <tr>
               <td colSpan={2} className="px-1 py-4 text-muted">
                 申請はありません
@@ -117,10 +158,11 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           ) : null}
         </tbody>
       </table>
-      {query.new === "1" ? <NewExpenseReportForm sheet /> : null}
+      {query.new === "1" ? <NewExpenseReportForm sheet source={source} /> : null}
       {query.request === "new" ? (
         <PaymentRequestSheet>
-          <PaymentInvoiceUpload />
+          {source ? <PreapprovalSummary source={source} /> : null}
+          <PaymentInvoiceUpload preapprovalId={source?.id} />
         </PaymentRequestSheet>
       ) : null}
       {report ? (

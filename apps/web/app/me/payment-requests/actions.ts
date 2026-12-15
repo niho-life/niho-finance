@@ -3,6 +3,7 @@
 import {
   attachPaymentRequestInvoice,
   getPrismaClient,
+  requirePreapprovalHandoff,
   savePaymentRequest,
   transitionPaymentRequest,
   SettingsError,
@@ -22,6 +23,10 @@ export async function uploadPaymentRequestInvoiceAction(form: FormData) {
     if (!(file instanceof File) || !file.size) throw new SettingsError("請求書を添えてください");
     if (file.size > 10 * 1024 * 1024) throw new SettingsError("請求書のファイルは 10 MB までです");
     const db = getPrismaClient();
+    const preapprovalId = form.get("preapprovalId")
+      ? parseId(form.get("preapprovalId"))
+      : undefined;
+    if (preapprovalId) await requirePreapprovalHandoff(db, preapprovalId, user, user.id, "invoice");
     const saved = await saveBytesAsDocument(
       db,
       {
@@ -33,7 +38,7 @@ export async function uploadPaymentRequestInvoiceAction(form: FormData) {
       },
       { actor: user.email },
     );
-    const id = await attachPaymentRequestInvoice(db, saved.documentId, user);
+    const id = await attachPaymentRequestInvoice(db, saved.documentId, user, preapprovalId);
     const current = await db.document.findUniqueOrThrow({
       where: { id: saved.documentId },
       select: { extraction: true },

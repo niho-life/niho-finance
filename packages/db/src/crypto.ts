@@ -18,6 +18,7 @@ type PersonalDataField =
   | "labor_roster"
   | "labor_notice"
   | "partner_bank_account"
+  | "preapproval_attachment"
   | "transfer_batch"
   | "year_end_submission";
 

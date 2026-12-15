@@ -2,6 +2,7 @@ import { APPROVAL_SKIPPED_LABEL } from "@niho-finance/db";
 import {
   expenseReportHistory,
   expenseReportLines,
+  getPreapprovalSettings,
   EXPENSE_REPORT_LABELS,
   type getExpenseReport,
   listExpenseItems,
@@ -12,6 +13,7 @@ import Link from "next/link";
 import { type selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { PreapprovalSummary } from "../preapprovals/reference";
 import { ReportControls } from "./report-controls";
 import { ReportEditor } from "./report-editor";
 
@@ -36,9 +38,10 @@ export async function ReportDetail({
     (requester && (draft || report.status === "pending")) ||
     (accounting && report.status === "payable");
   const lines = expenseReportLines(report.lines);
-  const [types, recent] = await Promise.all([
+  const [types, recent, settings] = await Promise.all([
     canEdit ? listExpenseItems(prisma) : [],
     canEdit ? recentExpenseTransport(prisma, user.id) : [],
+    canEdit && draft ? getPreapprovalSettings(prisma) : null,
   ]);
   const settlementId = report.status === "paid" ? report.claims[0]?.paymentId : null;
   const history = expenseReportHistory(report.history);
@@ -60,6 +63,9 @@ export async function ReportDetail({
         {report.approver?.name ? <span>承認者 {report.approver.name}</span> : null}
         {report.approvalSkipped ? <span>{APPROVAL_SKIPPED_LABEL}</span> : null}
       </p>
+      {report.preapproval ? (
+        <PreapprovalSummary source={report.preapproval} {...(approval ? { actual: total } : {})} />
+      ) : null}
       {report.comment ? (
         <p className="whitespace-pre-wrap break-words text-sm">{report.comment}</p>
       ) : null}
@@ -168,6 +174,8 @@ export async function ReportDetail({
             today={todayInJapan()}
             report={{ id: report.id, title: report.title, comment: report.comment, lines }}
             recent={recent}
+            source={report.preapproval}
+            threshold={settings?.enabled ? settings.threshold : null}
             types={types.map(({ id, name, description, isActive, problem, transportDefault }) => ({
               id,
               name,

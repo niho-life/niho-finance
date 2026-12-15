@@ -7,6 +7,7 @@ import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
+import { PreapprovalReminder } from "../preapprovals/reference";
 import { useToast } from "@/components/ui/toast";
 import {
   decidePaymentRequestAction,
@@ -53,7 +54,9 @@ export function PaymentRequestSheet({ children }: { children: ReactNode }) {
   );
 }
 
-export function PaymentInvoiceUpload() {
+export function PaymentInvoiceUpload({
+  preapprovalId,
+}: { preapprovalId?: string | undefined } = {}) {
   const id = useId();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -74,6 +77,7 @@ export function PaymentInvoiceUpload() {
         });
       }}
     >
+      {preapprovalId ? <input type="hidden" name="preapprovalId" value={preapprovalId} /> : null}
       <FormField label="請求書（写真・PDF）" htmlFor={id} required>
         <Input
           id={id}
@@ -110,15 +114,18 @@ export function PaymentRequestEdit({
   values,
   partners,
   approvalStatus,
+  threshold,
   today,
 }: {
   id: string;
   values: Values;
   partners: Option[];
   approvalStatus: string;
+  threshold: bigint | null;
   today: string;
 }) {
   const key = useId();
+  const [amount, setAmount] = useState(values.amount);
   const router = useRouter();
   const toast = useToast();
   const [pending, startTransition] = useTransition();
@@ -176,7 +183,8 @@ export function PaymentRequestEdit({
             id={`${key}-amount`}
             name="amount"
             inputMode="numeric"
-            defaultValue={values.amount}
+            value={amount}
+            onChange={(event) => setAmount(event.currentTarget.value)}
             required
           />
         </FormField>
@@ -218,6 +226,7 @@ export function PaymentRequestEdit({
         </div>
       </details>
       <p className="text-sm text-muted">{approvalStatus}</p>
+      <PreapprovalReminder amount={amount} threshold={threshold} />
       <ErrorMessage message={message} />
       <div className="flex flex-wrap justify-end gap-2">
         <Button
