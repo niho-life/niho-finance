@@ -126,6 +126,7 @@ export const BACKUP_TABLES = [
   { table: "expense_payment", model: "ExpensePayment" },
   { table: "expense_report", model: "ExpenseReport" },
   { table: "expense_claim", model: "ExpenseClaim" },
+  { table: "payment_request", model: "PaymentRequest" },
 ] as const satisfies readonly { table: string; model: Prisma.ModelName }[];
 
 export interface BackupColumn {

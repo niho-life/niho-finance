@@ -1,0 +1,365 @@
+import { defaultPayableDueDate } from "@niho-finance/ledger";
+import { z } from "zod";
+import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
+import { SettingsError } from "./errors";
+import { normalizeEvidenceNumber } from "./evidence-correspondence";
+import { resolveExpenseApprover } from "./expense-approver";
+import {
+  expenseReportHistory,
+  nextExpenseReportStatus,
+  type ExpenseReportActor,
+} from "./expense-reports";
+import { newId } from "./ids";
+import { assertInvoiceAvailable } from "./payment-request-identity";
+import { cancelPayable, getPayableDetail, registerPayable } from "./payables";
+import { parseDocumentExtraction } from "./reading";
+import {
+  idField,
+  optionalDate,
+  optionalIdField,
+  optionalText,
+  positiveYen,
+  requiredDate,
+  requiredText,
+} from "./schemas";
+import type { Prisma } from "./prisma";
+import { lockSettings, runInTransaction } from "./transaction";
+
+const editable = (status: string) => status === "draft" || status === "returned";
+const accounting = (actor: ExpenseReportActor) =>
+  actor.role === "owner" || actor.role === "accountant";
+
+function visible(actor: ExpenseReportActor): Prisma.PaymentRequestWhereInput {
+  return accounting(actor)
+    ? {}
+    : {
+        OR: [{ claimantId: actor.id }, { approverId: actor.id, status: { not: "draft" } }],
+      };
+}
+
+const details = z.object({
+  partnerId: idField("取引先"),
+  invoiceNumber: optionalText("請求書番号", 100),
+  invoiceDate: requiredDate("受領日"),
+  dueDate: optionalDate("支払期日"),
+  amount: positiveYen("請求額"),
+  description: requiredText("内容", 200),
+  taxCategoryCode: optionalText("税区分", 40),
+  accountId: optionalIdField("科目"),
+});
+
+export async function attachPaymentRequestInvoice(
+  db: Db,
+  documentId: string,
+  actor: ExpenseReportActor,
+) {
+  if (accounting(actor)) throw new SettingsError("経理は要対応から未払を登録してください");
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "paymentRequests");
+    const doc = await tx.document.findUnique({ where: { id: documentId } });
+    if (!doc || doc.status === "voided" || (doc.kind !== "invoice_in" && doc.kind !== "other")) {
+      throw new SettingsError("受領した請求書を選んでください");
+    }
+    const ownDraft = await tx.paymentRequest.findFirst({
+      where: { documentId, claimantId: actor.id, status: { in: ["draft", "returned"] } },
+      select: { id: true },
+    });
+    if (ownDraft) return ownDraft.id;
+    await assertInvoiceAvailable(tx, { documentId, requesterId: actor.id });
+    const request = await tx.paymentRequest.create({
+      data: { id: newId(), claimantId: actor.id, documentId, history: [] },
+    });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      action: "payment_request.create",
+      entity: "payment_request",
+      entityId: request.id,
+      after: { documentId, claimantId: actor.id, status: request.status },
+    });
+    return request.id;
+  });
+}
+
+export async function listPaymentRequests(db: Db, actor: ExpenseReportActor) {
+  const rows = await db.paymentRequest.findMany({
+    where: accounting(actor)
+      ? {}
+      : { OR: [{ claimantId: actor.id }, { approverId: actor.id, status: "pending" }] },
+    include: {
+      claimant: { select: { name: true } },
+      partner: { select: { name: true } },
+      document: { select: { originalName: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 100,
+  });
+  return Promise.all(
+    rows.map(async (row) => {
+      if (row.status !== "payable") return row;
+      const payable = await getPayableDetail(db, row.documentId, { today: todayInJapan() });
+      const status =
+        !payable ||
+        payable.registration.id !== row.registrationEntryId ||
+        payable.state === "cancelled"
+          ? ("void" as const)
+          : payable.state === "paid"
+            ? ("paid" as const)
+            : row.status;
+      return { ...row, status };
+    }),
+  );
+}
+
+export async function getPaymentRequest(db: Db, id: string, actor: ExpenseReportActor) {
+  const row = await db.paymentRequest.findFirst({
+    where: { id, ...visible(actor) },
+    include: {
+      claimant: { select: { name: true } },
+      approver: { select: { name: true } },
+      document: {
+        select: {
+          id: true,
+          originalName: true,
+          extraction: true,
+          txnDate: true,
+          partnerId: true,
+          amount: true,
+          evidenceNumber: true,
+          storageKey: true,
+          mime: true,
+        },
+      },
+      partner: { select: { name: true } },
+    },
+  });
+  if (!row) return null;
+  const reading = parseDocumentExtraction(row.document.extraction)?.reading;
+  const matches =
+    !row.document.partnerId && reading?.issuerName
+      ? await db.partner.findMany({
+          where: {
+            isActive: true,
+            mergedIntoId: null,
+            OR: [{ name: reading.issuerName }, { legalName: reading.issuerName }],
+          },
+          select: { id: true },
+          take: 2,
+        })
+      : [];
+  const payable = row.registrationEntryId
+    ? await getPayableDetail(db, row.documentId, { today: todayInJapan() })
+    : null;
+  const state =
+    row.status !== "payable"
+      ? row.status
+      : !payable ||
+          payable.registration.id !== row.registrationEntryId ||
+          payable.state === "cancelled"
+        ? "void"
+        : payable.state === "paid"
+          ? "paid"
+          : row.status;
+  return {
+    ...row,
+    status: state,
+    payable: accounting(actor) ? payable : null,
+    preset: {
+      partnerId:
+        row.partnerId ?? row.document.partnerId ?? (matches.length === 1 ? matches[0]!.id : ""),
+      partnerName: row.partner?.name ?? reading?.issuerName ?? "",
+      invoiceNumber:
+        row.invoiceNumber ?? row.document.evidenceNumber ?? reading?.documentNumber ?? "",
+      invoiceDate:
+        fromDbDateOrNull(row.invoiceDate ?? row.document.txnDate) ?? reading?.transactionDate ?? "",
+      dueDate: fromDbDateOrNull(row.dueDate) ?? reading?.dueDate ?? "",
+      amount: String(row.amount ?? row.document.amount ?? reading?.totalAmount ?? ""),
+      taxCategoryCode:
+        row.taxCategoryCode ??
+        (reading?.rates.length === 1 && reading.rates[0]?.ratePercent === 8
+          ? "purchase_8r"
+          : reading?.rates.length === 1 && reading.rates[0]?.ratePercent === 10
+            ? "purchase_10"
+            : ""),
+    },
+  };
+}
+
+export async function savePaymentRequest(
+  db: Db,
+  id: string,
+  input: unknown,
+  actor: ExpenseReportActor,
+  submit: boolean,
+) {
+  const data = details.parse(input);
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "paymentRequests");
+    const row = await tx.paymentRequest.findFirst({ where: { id, claimantId: actor.id } });
+    if (!row || !editable(row.status)) throw new SettingsError("編集できる依頼を選んでください");
+    const partner = await tx.partner.findFirst({
+      where: { id: data.partnerId, isActive: true, mergedIntoId: null },
+    });
+    if (!partner) throw new SettingsError("取引先を選んでください", { field: "partnerId" });
+    if (data.invoiceDate > todayInJapan())
+      throw new SettingsError("請求書を受領した日を入力してください", { field: "invoiceDate" });
+    const dueDate =
+      data.dueDate ??
+      defaultPayableDueDate(
+        data.invoiceDate,
+        partner.paymentClosingDay && partner.paymentDueMonths !== null && partner.paymentDueDay
+          ? {
+              closingDay: partner.paymentClosingDay,
+              dueMonths: partner.paymentDueMonths,
+              dueDay: partner.paymentDueDay,
+            }
+          : null,
+      );
+    if (dueDate < data.invoiceDate)
+      throw new SettingsError("支払期日は受領日以後にしてください", { field: "dueDate" });
+    const invoiceNumber = normalizeEvidenceNumber(data.invoiceNumber);
+    await assertInvoiceAvailable(tx, {
+      documentId: row.documentId,
+      partnerId: partner.id,
+      invoiceNumber,
+      requestId: id,
+      requesterId: actor.id,
+    });
+    const claimant = await tx.user.findUniqueOrThrow({
+      where: { id: actor.id },
+      select: { defaultSegmentId: true },
+    });
+    const segment = await tx.segment.findFirst({
+      where: {
+        isActive: true,
+        ...(claimant.defaultSegmentId ? { id: claimant.defaultSegmentId } : { code: "corporate" }),
+      },
+      select: { id: true },
+    });
+    const segmentId = segment?.id;
+    if (submit && !segmentId) throw new SettingsError("有効なセグメントを選んでください");
+    const approverId = submit ? await resolveExpenseApprover(tx, actor.id) : row.approverId;
+    const status = submit ? ("pending" as const) : row.status;
+    const stored = await tx.paymentRequest.update({
+      where: { id },
+      data: {
+        ...data,
+        partnerId: partner.id,
+        invoiceNumber,
+        invoiceDate: toDbDate(data.invoiceDate),
+        dueDate: toDbDate(dueDate),
+        taxCategoryCode: data.taxCategoryCode ?? partner.defaultTaxCategoryCode ?? "purchase_10",
+        accountId: data.accountId ?? partner.defaultAccountId,
+        status,
+        approverId,
+        segmentId,
+        submittedAt: submit ? new Date() : row.submittedAt,
+        history: toAuditJson([
+          ...expenseReportHistory(row.history),
+          {
+            action: submit ? "申請" : "下書きを編集",
+            by: actor.email,
+            at: new Date().toISOString(),
+          },
+        ]),
+      },
+    });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      action: submit ? "payment_request.submit" : "payment_request.update",
+      entity: "payment_request",
+      entityId: id,
+      before: row,
+      after: stored,
+    });
+  });
+}
+
+const commandSchema = z.enum(["approve", "return", "reject", "void"]);
+export async function transitionPaymentRequest(
+  db: Db,
+  id: string,
+  command: unknown,
+  comment: unknown,
+  actor: ExpenseReportActor,
+) {
+  const action = commandSchema.parse(command);
+  const reason = z.string().trim().max(500).parse(comment);
+  if (action !== "approve" && !reason) throw new SettingsError("理由を書いてください");
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "paymentRequests");
+    const row = await tx.paymentRequest.findFirst({
+      where: { id, ...visible(actor) },
+      include: { partner: true },
+    });
+    if (!row) throw new SettingsError("依頼が見つかりません");
+    const status = nextExpenseReportStatus(row.status, action, {
+      requester: row.claimantId === actor.id,
+      approver: row.approverId === actor.id && row.claimantId !== actor.id,
+      accounting: accounting(actor),
+    });
+    if (!status) throw new SettingsError("この状態の依頼は操作できません");
+    let registrationEntryId = row.registrationEntryId;
+    if (action === "approve") {
+      const invoiceDate = fromDbDateOrNull(row.invoiceDate);
+      if (!row.partner || !row.amount || !invoiceDate || !row.taxCategoryCode)
+        throw new SettingsError("請求書の項目を確認してください");
+      const partner = row.partner.mergedIntoId
+        ? await tx.partner.findUniqueOrThrow({ where: { id: row.partner.mergedIntoId } })
+        : row.partner;
+      const accountId =
+        row.accountId ??
+        partner.defaultAccountId ??
+        (
+          await tx.account.findUniqueOrThrow({
+            where: { code: partner.isIndividual ? "5110" : "5100" },
+            select: { id: true },
+          })
+        ).id;
+      const registered = await registerPayable(
+        tx,
+        {
+          documentId: row.documentId,
+          partnerId: partner.id,
+          invoiceDate,
+          dueDate: fromDbDateOrNull(row.dueDate) ?? "",
+          amount: row.amount,
+          accountId,
+          taxCategoryCode: row.taxCategoryCode,
+          description: row.description,
+          segmentId: row.segmentId ?? "",
+          walletId: "",
+        },
+        { actor: actor.email, paymentRequestId: id, invoiceNumber: row.invoiceNumber },
+      );
+      registrationEntryId = registered.entry.id;
+    }
+    if (action === "void" && row.status === "payable") {
+      await cancelPayable(tx, row.documentId, { reason }, { actor: actor.email });
+    }
+    const updated = await tx.paymentRequest.update({
+      where: { id },
+      data: {
+        status,
+        registrationEntryId,
+        history: toAuditJson([
+          ...expenseReportHistory(row.history),
+          {
+            action: { approve: "承認", return: "差戻し", reject: "却下", void: "取消" }[action],
+            at: new Date().toISOString(),
+            by: actor.email,
+            ...(reason ? { reason } : {}),
+          },
+        ]),
+      },
+    });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      action: `payment_request.${action}`,
+      entity: "payment_request",
+      entityId: id,
+      before: { status: row.status },
+      after: { status: updated.status, registrationEntryId, reason },
+    });
+  });
+}

@@ -31,6 +31,7 @@ import {
   type EntryStatus,
   type Money,
 } from "@niho-finance/ledger";
+import { ACTIVE_PAYMENT_REQUESTS } from "./payment-request-identity";
 import { documentSplitSchema, documentSplitCount, type DocumentSplit } from "@niho-finance/reader";
 import { Prisma, type Company, type Document, type WalletTransactionStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
@@ -794,10 +795,19 @@ export async function voidDocument(
 ): Promise<DocumentDetail> {
   const data = documentVoidSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "paymentRequests");
     const current = await lockDocument(tx, data.id);
     if (current.status === "voided") {
       throw new SettingsError("この証憑はすでに無効にしています。画面を読み込み直してください");
     }
+    if (
+      await tx.paymentRequest.count({
+        where: { documentId: current.id, status: { in: ACTIVE_PAYMENT_REQUESTS } },
+      })
+    )
+      throw new SettingsError(
+        "支払依頼に使用中の証憑は無効にできません。先に依頼を取り消してください",
+      );
     await voidRow(tx, current, data.reason, options);
     return requireDocumentDetail(tx, current.id);
   });
@@ -816,6 +826,7 @@ export async function replaceDocument(
 ): Promise<DocumentRegistration> {
   const data = documentReplaceSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "paymentRequests");
     const original = await lockDocument(
       tx,
       data.id,
@@ -917,6 +928,21 @@ export async function replaceDocument(
         action: "document.link",
         entityId: row.id,
         after: importBatchTarget(batch),
+      });
+    }
+    const requests = await tx.paymentRequest.findMany({
+      where: { documentId: original.id, status: { in: ACTIVE_PAYMENT_REQUESTS } },
+      select: { id: true },
+    });
+    for (const request of requests) {
+      await tx.paymentRequest.update({ where: { id: request.id }, data: { documentId: row.id } });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        action: "payment_request.document",
+        entity: "payment_request",
+        entityId: request.id,
+        before: { documentId: original.id },
+        after: { documentId: row.id },
       });
     }
     await voidRow(tx, original, voidReason, options);
@@ -1241,6 +1267,7 @@ export const ACTION_EVIDENCE_WHERE: Prisma.DocumentWhereInput = {
     DOCUMENT_INBOX_WHERE,
     ACTION_EVIDENCE_CLASSIFICATION_WHERE,
     { expenseWaits: { none: { status: "waiting" } } },
+    { paymentRequests: { none: { status: { in: ACTIVE_PAYMENT_REQUESTS } } } },
   ],
 };
 
