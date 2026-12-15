@@ -30,6 +30,7 @@ import type { FiscalYear, Invoice, Prisma, Receipt } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules } from "./entries";
+import { assertNoDocumentMailSchedule } from "./document-mail-schedules";
 import { listDocumentPresets } from "./document-presets";
 import { linkDocument } from "./documents";
 import { isUniqueViolation, SettingsError } from "./errors";
@@ -709,6 +710,7 @@ export async function voidReceipt(
   const data = receiptVoidSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const { row: current } = await lockReceipt(tx, receiptId);
+    await assertNoDocumentMailSchedule(tx, { receiptId });
     const delivery = await tx.receiptDelivery.findUnique({ where: { receiptId } });
     if (delivery?.status === "processing" || delivery?.status === "uncertain") {
       throw new SettingsError("領収書の送付結果を確かめてください");
