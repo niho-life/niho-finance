@@ -175,6 +175,64 @@ table.t .sub{display:block;font-size:12px;color:var(--muted);font-weight:400}
 .pin{width:20px;height:20px;border-radius:50%;background:var(--note);color:#fff;font-size:11.5px;font-weight:700;display:inline-grid;place-items:center;font-style:normal}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
 
+/* ---------- 10 人の追加（全体の進め方・承認・給与・本人の画面） ---------- */
+.flow{display:flex;align-items:flex-start;margin:0 0 16px;overflow-x:auto;padding:2px 0}
+.flow .st{flex:1;min-width:96px;position:relative;padding-top:32px;text-align:center;font-size:12.5px;color:var(--muted)}
+.flow .st::before{content:"";position:absolute;top:12px;right:50%;width:100%;height:2px;background:var(--border-2)}
+.flow .st:first-child::before{display:none}
+.flow .st i{position:absolute;top:0;left:50%;transform:translateX(-50%);width:26px;height:26px;border-radius:50%;background:var(--track);color:var(--muted);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700;z-index:1}
+.flow .st.done i{background:var(--primary);color:#fff}
+.flow .st.done::before,.flow .st.cur::before{background:var(--primary)}
+.flow .st.cur{color:var(--text);font-weight:600}
+.flow .st.cur i{background:#fff;box-shadow:0 0 0 2px var(--primary);color:var(--primary-ink)}
+.flow .st small{display:block;font-size:11.5px;font-weight:400;color:var(--muted);margin-top:2px}
+.hist{list-style:none;margin:0;padding:0}
+.hist li{position:relative;padding:0 0 14px 22px;font-size:13.5px}
+.hist li::before{content:"";position:absolute;left:4px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--border-2)}
+.hist li::after{content:"";position:absolute;left:8px;top:18px;bottom:2px;width:1px;background:var(--border)}
+.hist li:last-child{padding-bottom:0}
+.hist li:last-child::after{display:none}
+.hist li.ok::before{background:var(--primary)}
+.hist li.back::before{background:var(--warn)}
+.hist .when{font-size:12px;color:var(--muted);margin-left:4px}
+.hist q{display:block;quotes:none;margin-top:4px;padding:6px 10px;background:var(--surface-2);border-radius:8px;font-size:13px}
+.me{border:1px solid var(--border-2);border-radius:14px;overflow:hidden;background:#fff}
+.me-top{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--surface-2);flex-wrap:wrap}
+.me-top .brand .t{font-size:14px}
+.me-top .who{margin-left:auto;font-size:13px;color:var(--muted)}
+.me-body{padding:18px 20px}
+.mask{font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.cols-wide{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px;align-items:start}
+.cols-side{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;align-items:start}
+.groups{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:start}
+.grp-col{border:1px solid var(--border);border-radius:var(--radius);background:#fff;overflow:hidden}
+.grp-col h3{margin:0;padding:10px 12px;font-size:13.5px;border-bottom:1px solid var(--border);background:var(--surface-2)}
+.grp-col h3 small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px}
+.grp-col ol{list-style:none;margin:0;padding:6px}
+.grp-col li{padding:7px 8px;border-radius:8px;font-size:13px;display:grid;grid-template-columns:18px minmax(0,1fr);gap:3px 6px}
+.grp-col li .n{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px;padding-top:1px}
+.grp-col li .k{font-weight:700;font-size:12px;margin-right:5px}
+.grp-col li .w{grid-column:2;font-size:11.5px;color:var(--muted)}
+.grp-col li.later>span:nth-child(2){color:var(--muted)}
+.grp-col li.first{background:var(--note-soft);box-shadow:inset 3px 0 0 var(--note)}
+.notes .later{font-size:12.5px;color:var(--muted);margin:-4px 0 12px;line-height:1.6}
+/* 資金計画（B4） */
+.mp table.t td:first-child,.mp table.t th:first-child{position:sticky;left:0;background:#fff;z-index:1;min-width:250px}
+.mp table.t tr.grp td:first-child{background:var(--surface-2)}
+.mp table.t td,.mp table.t th{white-space:nowrap}
+.mp th.act,.mp td.act{background:var(--surface-2)}
+.mp th.act{color:var(--text)}
+.mp td.dif{font-size:12px;color:var(--muted)}
+.mp th.ye,.mp td.ye{border-left:2px solid var(--border-2)}
+.mp td.ed{color:var(--primary-ink)}
+.mp td.ed::after{content:"";display:block;border-bottom:1px dashed var(--border-2);margin-top:2px}
+.mp .lk{width:12px;height:12px;vertical-align:-1px;margin-right:6px;fill:none;stroke:var(--muted);stroke-width:1.5}
+.mp .mp-ed{margin-right:6px;height:24px;padding:0 8px}
+.mp td.neg,.mp-neg{color:var(--danger)!important;font-weight:700}
+.mp-warn{color:var(--danger);font-weight:600;font-size:13.5px;margin:0 0 10px}
+@media (max-width:1280px){.groups{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:900px){.groups,.cols-wide,.cols-side{grid-template-columns:minmax(0,1fr)}}
+
 /* ---------- notes ---------- */
 .notes{display:none;border-left:1px solid var(--border);background:#fbfcff;padding:22px 18px;position:sticky;top:48px;height:calc(100vh - 48px);overflow:auto}
 body.notes-on .notes{display:block}
@@ -545,7 +603,7 @@ body.notes-on .notes{display:block}
           </tbody>
         </table>
       </div>
-      <p class="small muted" style="margin-top:10px">抜粋。予算は会社全体で科目 × 月に持ちます（部門別予算は範囲外のまま）。「予算を編集」では前期の実績から写す・表計算から貼り付ける、のどちらかで始めます。</p>
+      <p class="small muted" style="margin-top:10px">抜粋。予算は会社全体とセグメント別に、科目 × 月で持ちます（部門は作らない・H2）。資金計画（B4）の損益の見方とまとめるかは要判断です。「予算を編集」では前期の実績から写す・表計算から貼り付ける、のどちらかで始めます。</p>
     </section>
 
     <!-- ============ C1 証憑のファイル一覧 ============ -->
@@ -1039,12 +1097,11 @@ body.notes-on .notes{display:block}
     <!-- ============ G3 給与の届出と更新 ============ -->
     <section class="screen" data-screen="payroll-procedures" data-nav="payroll">
       <div class="ph"><div><h1>給与</h1></div></div>
-      <div class="tabs"><a>支給</a><a>従業員</a><a>賞与</a><a>年末調整</a><a>法定調書</a><a aria-current="page" class="new">届出と更新</a></div>
+      <div class="tabs"><a>支給</a><a>従業員</a><a>賞与</a><a class="new" data-go="resident-tax">住民税</a><a>年末調整</a><a>法定調書</a><a aria-current="page" class="new">届出と更新</a></div>
       <div class="card" style="margin-bottom:16px">
         <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">算定基礎届（2029/07/10 まで）</div><div class="w2">4・5・6 月の報酬から標準報酬月額の候補を出します。1 名が等級の変更</div></div><div class="small muted">6 月の支給の確定後</div><div class="act"><button class="btn sm">元データを書き出す</button></div></div>
         <div class="chk-row"><div class="ic info"><svg class="ico"><use href="#i-info"/></svg></div><div><div class="w">月額変更の候補</div><div class="w2">固定的な賃金が変わり、3 か月の平均で 2 等級以上ずれた人はいません</div></div><div class="small muted">毎月の確定時に確認</div><div class="act"></div></div>
         <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">労働保険の年度更新（2029/06/01 – 07/10）</div><div class="w2">2028/04 – 2029/03 の賃金総額（役員を除く）と、確定・概算の保険料</div></div><div class="small muted">3 月の支給の確定後</div><div class="act"><button class="btn sm">元データを書き出す</button></div></div>
-        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">住民税の切替（6 月の支給から）</div><div class="w2">5 月に届く決定通知書の年税額と月額を入れておくと、6 月の支給から自動で替わります</div></div><div class="small muted">5 月に入力</div><div class="act"><button class="btn sm">新しい月額を入れる</button></div></div>
       </div>
       <p class="sec-t">算定基礎届の候補</p>
       <div class="card scroll-x">
@@ -1059,6 +1116,1457 @@ body.notes-on .notes{display:block}
       <p class="small muted" style="margin-top:10px">届出そのもの（電子申請・紙）は利用者か社労士が行います。ここは対象と数字をそろえるところまで。等級を変えた月から給与の計算に反映します。</p>
     </section>
 
+    <!-- ============ S0 全体の進め方 ============ -->
+    <section class="screen" data-screen="plan" data-nav="none">
+      <div class="ph"><div><h1>全体の進め方</h1><span class="meta">従業員 10 人まで · 1 社 · JPY · マルチテナントなし · 42 件</span></div></div>
+      <div class="callout"><b>期限: 2027-01-15 前後に、欠かせない 21 件を本番へ反映する</b>5 つの組が並行して進めます。組どうしは触る領域が重なりません。組の中は上から順に進め、組をまたぐ待ちは下の表のとおりです。</div>
+      <div class="callout warn"><b>10 人に達すると、納期の特例（年 2 回の納付）が使えなくなります</b>源泉所得税と住民税の納期の特例は、どちらも常時 10 人未満が条件です。人数が前後するので、毎月の納付と年 2 回の納付の両方を扱います。</div>
+      <div class="flow" aria-label="日程">
+        <div class="st done"><i>✓</i>着手<small>2026-12-15</small></div>
+        <div class="st cur"><i>1</i>最初の 2 件<small>S0・H4</small></div>
+        <div class="st"><i>2</i>5 つの組を並行<small>組の中は順に</small></div>
+        <div class="st"><i>3</i>年末年始<small>12/29〜1/3</small></div>
+        <div class="st"><i>4</i>本番へ反映<small>2027-01-15 前後</small></div>
+      </div>
+      <div class="grid3" style="margin-bottom:16px">
+        <div class="card pad kpi"><span class="k">欠かせない</span><span class="v">21<small>件</small></span><span class="d">期限までに本番へ反映する</span></div>
+        <div class="card pad kpi"><span class="k">後回し可</span><span class="v">21<small>件</small></span><span class="d">代わりの手段があるか、期限が 2027-03 以降</span></div>
+        <div class="card pad kpi"><span class="k">並行の組</span><span class="v">5<small>組</small></span><span class="d">いちばん長いのは組 D（欠かせない 8 件が直列）</span></div>
+      </div>
+      <div class="card pad" style="margin-bottom:16px;border-color:var(--note);box-shadow:inset 3px 0 0 var(--note)">
+        <p class="sec-t" style="color:var(--note)">最初に終える 2 件</p>
+        <div class="grid2">
+          <div><b>S0 規模の前提</b><p class="small muted" style="margin:4px 0 0">設計書を「1 社・JPY・従業員 10 人まで」にそろえ、決定を残す。組 D・組 E の多くが待つ。半日で終わる設計書の変更。</p></div>
+          <div><b><a class="dl" data-go="sensitive">H4 個人情報の持ち方</a></b><p class="small muted" style="margin:4px 0 0">住所・口座・マイナンバーの持ち方を決め、暗号化の部品を入れる。組 C の F1、組 E の J1 が待つ。</p></div>
+        </div>
+        <p class="small muted" style="margin:10px 0 0">組 A・組 B は、これを待たずに着手できます。組 C の G1 と組 E の J2 は S0 だけを待ちます。</p>
+      </div>
+      <div class="filters">
+        <span class="small muted">表示</span>
+        <div class="seg" data-seg="planf"><button aria-pressed="true" data-v="all">すべて 42 件</button><button aria-pressed="false" data-v="ess">欠かせないだけ 21 件</button></div>
+        <span class="small muted" style="margin-left:auto">項目を押すと、その画面を開きます</span>
+      </div>
+      <div class="groups" style="margin-bottom:20px">
+        <div class="grp-col"><h3>組 A 報告<small>9 件 · 欠かせない 1 件</small></h3><ol>
+            <li class="ess" data-planf="all ess"><span class="n">1</span><span><a class="dl" data-go="bs-pl"><span class="k">A1</span>貸借対照表・損益計算書</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: いまの月次推移（損益計算書）で代わりがある。freee の画面で形を決める項目なので、できれば期限内に"><span class="n">2</span><span><a class="dl" data-go="monthly"><span class="k">A2</span>月次推移</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 総勘定元帳を口座・補助科目で絞れば同じ数字が出る。できれば期限内に"><span class="n">3</span><span><a class="dl" data-go="cashbook"><span class="k">A3</span>出納帳・補助元帳</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 取引先の詳細に未入金・未払の額がある。取引先が増える前に"><span class="n">4</span><span><a class="dl" data-go="aging"><span class="k">B1</span>年齢表</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 90 日の残高の線がある。賞与・納税の前（2027-05）までに"><span class="n">5</span><span><a class="dl" data-go="cashplan"><span class="k">B2</span>資金繰り表</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: オーナーの言葉どおり表計算で代わりがある。第 2 期の計画と予算を作る 2027-03 までに。組 A は欠かせない Issue が A1 だけなので、期限内に入る見込み"><span class="n">6</span><span><a class="dl" data-go="money-plan"><span class="k">B4</span>資金計画（12 か月）</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 予実は運用が回ってから。第 2 期の予算を作る 2027-03 までに"><span class="n">7</span><span><a class="dl" data-go="budget"><span class="k">B3</span>予実</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 共通費はいまの「共通」の列で見られる"><span class="n">8</span><span><a class="dl" data-go="allocation"><span class="k">A4</span>共通費の配賦</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 10 人ならセグメントで足りる見込み（要判断）"><span class="n">9</span><span><a class="dl" data-go="dept-pl"><span class="k">H2</span>部門を作るか</a></span><span class="w"><span class="tag">後回し可</span> 待つ: S0</span></li>
+          </ol></div>
+        <div class="grp-col"><h3>組 B 証憑・固定資産・取引の記録・点検<small>9 件 · 欠かせない 4 件</small></h3><ol>
+            <li class="ess" data-planf="all ess"><span class="n">1</span><span><a class="dl" data-go="evidence"><span class="k">C1</span>証憑の一覧</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">2</span><span><a class="dl" data-go="assets"><span class="k">D1</span>固定資産台帳</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">3</span><span><a class="dl" data-go="asset-from-expense"><span class="k">D2</span>経費から固定資産へ</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">4</span><span><a class="dl" data-go="checks"><span class="k">E1</span>帳簿の点検</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: いまの絞り込み（対象・期間）で探せる。利用者が増える前に"><span class="n">5</span><span><a class="dl" data-go="audit"><span class="k">E4</span>監査ログ</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 1 枚ずつ撮れば預けられる"><span class="n">6</span><span><a class="dl" data-go="split"><span class="k">C2</span>証憑の分割</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 訂正は 1 件ずつできる"><span class="n">7</span><span><a class="dl" data-go="bulk"><span class="k">E5</span>コピーと一括訂正</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: ルールは手で作れる"><span class="n">8</span><span><a class="dl" data-go="rule-suggest"><span class="k">E3</span>ルールの提案</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: コメントはメールで代わりがある"><span class="n">9</span><span><a class="dl" data-go="comments"><span class="k">E2</span>コメント</a></span><span class="w"><span class="tag">後回し可</span> 待つ: H3・H5・I3</span></li>
+          </ol></div>
+        <div class="grp-col"><h3>組 C 取引先・支払・申告<small>7 件 · 欠かせない 4 件</small></h3><ol>
+            <li class="ess" data-planf="all ess"><span class="n">1</span><span><a class="dl" data-go="tax"><span class="k">G1</span>申告に要る値</a></span><span class="w"><span class="tag ok">欠かせない</span> 待つ: S0</span></li>
+            <li class="ess" data-planf="all ess"><span class="n">2</span><span><a class="dl" data-go="partners"><span class="k">F1</span>取引先の台帳</a></span><span class="w"><span class="tag ok">欠かせない</span> 待つ: H4</span></li>
+            <li class="ess" data-planf="all ess"><span class="n">3</span><span><a class="dl" data-go="withholding"><span class="k">F3</span>報酬の源泉徴収</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">4</span><span><a class="dl" data-go="contract"><span class="k">F5</span>業務委託の契約</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 請求書はメールの転送（#129・#175）と経理の登録で受けられる。部門が請求書を受け取るようになる前に"><span class="n">5</span><span><a class="dl" data-go="pay-request"><span class="k">I4</span>支払依頼</a></span><span class="w"><span class="tag">後回し可</span> 待つ: I3</span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 10 人の振込は銀行の画面で入れられる（手間と誤りは残る）。給与の 2 回目の支払の前までに"><span class="n">6</span><span><a class="dl" data-go="transfer"><span class="k">F2</span>総合振込</a></span><span class="w"><span class="tag">後回し可</span> 待つ: H4・I3・J2</span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 課税事業者の判定は第 3 期の前（2028-03）までに"><span class="n">7</span><span><a class="dl" data-go="taxable"><span class="k">G2</span>消費税の判定</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+          </ol></div>
+        <div class="grp-col"><h3>組 D 人・権限・申請<small>9 件 · 欠かせない 8 件</small></h3><ol>
+            <li class="ess first" data-planf="all ess"><span class="n">1</span><span><a class="dl" data-go="plan"><span class="k">S0</span>規模の前提</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess first" data-planf="all ess"><span class="n">2</span><span><a class="dl" data-go="sensitive"><span class="k">H4</span>個人情報の持ち方</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">3</span><span><a class="dl" data-go="departments"><span class="k">H1</span>承認者と既定のセグメント</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">4</span><span><a class="dl" data-go="self-service"><span class="k">H3</span>従業員の役割と本人の画面</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">5</span><span><a class="dl" data-go="notifications"><span class="k">H5</span>利用者ごとの通知</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">6</span><span><a class="dl" data-go="expense-items"><span class="k">I1</span>経費科目</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">7</span><span><a class="dl" data-go="routes"><span class="k">I2</span>1 段の承認</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">8</span><span><a class="dl" data-go="claim-flow"><span class="k">I3</span>立替精算の申請と承認</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 交通費は明細の手入力で記録できる。I3 の後すぐ"><span class="n">9</span><span><a class="dl" data-go="claims"><span class="k">F4</span>交通費と精算書</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+          </ol></div>
+        <div class="grp-col"><h3>組 E 給与<small>8 件 · 欠かせない 4 件</small></h3><ol>
+            <li class="ess" data-planf="all ess"><span class="n">1</span><span><a class="dl" data-go="payroll-bulk"><span class="k">J2</span>一括計算と手当・控除</a></span><span class="w"><span class="tag ok">欠かせない</span> 待つ: S0</span></li>
+            <li class="ess" data-planf="all ess"><span class="n">2</span><span><a class="dl" data-go="joining"><span class="k">J1</span>従業員台帳と入退社</a></span><span class="w"><span class="tag ok">欠かせない</span> 待つ: S0・H4・H3</span></li>
+            <li class="ess" data-planf="all ess"><span class="n">3</span><span><a class="dl" data-go="officer"><span class="k">J7</span>役員の就任と役員報酬</a></span><span class="w"><span class="tag ok">欠かせない</span></span></li>
+            <li class="ess" data-planf="all ess"><span class="n">4</span><span><a class="dl" data-go="payslip-delivery"><span class="k">J5</span>給与明細の配付</a></span><span class="w"><span class="tag ok">欠かせない</span> 待つ: H3・H5</span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 割増の額を外で計算し、J2 の変動の手当として取り込める。時間外のある人を雇う前に"><span class="n">5</span><span><a class="dl" data-go="attendance-import"><span class="k">J3</span>勤怠の集計の取込</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: いまの単一の月額で 2027-05 の支給までは回る。2027-06 の切替（5 月末の通知書）までに"><span class="n">6</span><span><a class="dl" data-go="resident-tax"><span class="k">J4</span>住民税</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 算定基礎届と年度更新は 2027-07-10 が期限。2027-06 までに"><span class="n">7</span><span><a class="dl" data-go="payroll-procedures"><span class="k">G3</span>社会保険・労働保険の届出</a></span><span class="w"><span class="tag">後回し可</span></span></li>
+            <li class="later" data-planf="all" title="後回しにできる理由: 次の年末調整は 2027-11〜12。2027-10 までに"><span class="n">8</span><span><a class="dl" data-go="yearend-self"><span class="k">J6</span>年末調整の本人入力</a></span><span class="w"><span class="tag">後回し可</span> 待つ: H3・H5</span></li>
+          </ol></div>
+      </div>
+      <p class="sec-t">受け入れの場面</p>
+      <div class="card scroll-x" style="margin-bottom:20px">
+        <table class="t">
+          <thead><tr><th style="width:18%">場面</th><th style="width:30%">要る項目</th><th>いまあるもの・足りないもの</th></tr></thead>
+          <tbody>
+              <tr><td><b>役員の就任（期の途中に 3 人ほど）</b></td><td class="small"><a class="dl" data-go="payroll-bulk">J2 一括計算と手当・控除</a>・<a class="dl" data-go="joining">J1 従業員台帳と入退社</a>・<a class="dl" data-go="officer">J7 役員の就任と役員報酬</a>・<a class="dl" data-go="sensitive">H4 個人情報の持ち方</a></td><td class="small">役員の区分・月次の計算・3 つの警告・賞与の事前確定届出の照合はある。足りないのは就任日、改定の記録と決議の日での判定、期の途中の届出期限、登記と資格取得届の期限、使用人兼務役員の扱いの決定。</td></tr>
+              <tr><td><b>正社員の入社</b></td><td class="small"><a class="dl" data-go="payroll-bulk">J2 一括計算と手当・控除</a>・<a class="dl" data-go="joining">J1 従業員台帳と入退社</a>・<a class="dl" data-go="sensitive">H4 個人情報の持ち方</a>・<a class="dl" data-go="departments">H1 承認者と既定のセグメント</a>・<a class="dl" data-go="self-service">H3 従業員の役割と本人の画面</a>・<a class="dl" data-go="payslip-delivery">J5 給与明細の配付</a></td><td class="small">計算・明細・年末調整（前職分の入力を含む）・退職の届出の期限はある。足りないのは入社日と日割り、入社の情報の収集（本人の入力）、資格取得届の元データと期限、前職の源泉徴収票と住民税の切替の案内、明細の配付。住民税を市区町村ごとに持つのは J4（2027-06 まで）、年末調整の本人入力は J6（2027-10 まで）。</td></tr>
+              <tr><td><b>業務委託を半年単位で</b></td><td class="small"><a class="dl" data-go="partners">F1 取引先の台帳</a>・<a class="dl" data-go="withholding">F3 報酬の源泉徴収</a>・<a class="dl" data-go="contract">F5 業務委託の契約</a>・<a class="dl" data-go="sensitive">H4 個人情報の持ち方</a></td><td class="small">取引先の個人・法人、登録番号、支払条件、期間付きの定期取引、支払調書はある。足りないのは契約の台帳、契約からの支払予定、源泉の自動の計算、フリーランス法の明示・60 日・30 日前の予告の期限。振込のファイル（F2）は後回し可。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="grid2">
+        <div>
+          <p class="sec-t">組をまたぐ待ち</p>
+          <div class="card scroll-x">
+            <table class="t">
+              <thead><tr><th>組</th><th>項目</th><th>待つ（ほかの組）</th><th>区分</th></tr></thead>
+              <tbody>
+              <tr><td>組 A</td><td><a class="dl" data-go="dept-pl">H2 部門を作るか</a></td><td>S0 規模の前提（組 D）</td><td><span class="tag">後回し可</span></td></tr>
+              <tr><td>組 B</td><td><a class="dl" data-go="comments">E2 コメント</a></td><td>H3 従業員の役割と本人の画面（組 D）、H5 利用者ごとの通知（組 D）、I3 立替精算の申請と承認（組 D）</td><td><span class="tag">後回し可</span></td></tr>
+              <tr><td>組 C</td><td><a class="dl" data-go="tax">G1 申告に要る値</a></td><td>S0 規模の前提（組 D）</td><td><span class="tag ok">欠かせない</span></td></tr>
+              <tr><td>組 C</td><td><a class="dl" data-go="partners">F1 取引先の台帳</a></td><td>H4 個人情報の持ち方（組 D）</td><td><span class="tag ok">欠かせない</span></td></tr>
+              <tr><td>組 C</td><td><a class="dl" data-go="pay-request">I4 支払依頼</a></td><td>I3 立替精算の申請と承認（組 D）</td><td><span class="tag">後回し可</span></td></tr>
+              <tr><td>組 C</td><td><a class="dl" data-go="transfer">F2 総合振込</a></td><td>H4 個人情報の持ち方（組 D）、I3 立替精算の申請と承認（組 D）、J2 一括計算と手当・控除（組 E）</td><td><span class="tag">後回し可</span></td></tr>
+              <tr><td>組 E</td><td><a class="dl" data-go="payroll-bulk">J2 一括計算と手当・控除</a></td><td>S0 規模の前提（組 D）</td><td><span class="tag ok">欠かせない</span></td></tr>
+              <tr><td>組 E</td><td><a class="dl" data-go="joining">J1 従業員台帳と入退社</a></td><td>S0 規模の前提（組 D）、H4 個人情報の持ち方（組 D）、H3 従業員の役割と本人の画面（組 D）</td><td><span class="tag ok">欠かせない</span></td></tr>
+              <tr><td>組 E</td><td><a class="dl" data-go="payslip-delivery">J5 給与明細の配付</a></td><td>H3 従業員の役割と本人の画面（組 D）、H5 利用者ごとの通知（組 D）</td><td><span class="tag ok">欠かせない</span></td></tr>
+              <tr><td>組 E</td><td><a class="dl" data-go="yearend-self">J6 年末調整の本人入力</a></td><td>H3 従業員の役割と本人の画面（組 D）、H5 利用者ごとの通知（組 D）</td><td><span class="tag">後回し可</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small muted" style="margin-top:8px">S0・H4 を待つ項目は、組の中の順でも待ちます（組 D の先頭）。待ちが解けるのは、待つ項目が main に入り本番へ反映されたときです。</p>
+        </div>
+        <div>
+          <p class="sec-t">範囲外の見直し</p>
+          <div class="card scroll-x">
+            <table class="t">
+              <thead><tr><th>項目</th><th>扱い</th><th>理由</th></tr></thead>
+              <tbody>
+              <tr><td>マルチテナント</td><td><span class="tag ">範囲外</span></td><td>オーナーの判断。1 社だけで使う</td></tr>
+              <tr><td>承認（1 段）・従業員の役割</td><td><span class="tag ok">範囲に入れる</span></td><td>10 人では申請者と承認者が分かれる（I・H）</td></tr>
+              <tr><td>多段の承認経路・条件分岐・代理承認</td><td><span class="tag ">範囲外</span></td><td>10 人なら上長 1 人の承認で足りる（I2）</td></tr>
+              <tr><td>部門のマスタ・部門別予算</td><td><span class="tag warn">要判断（H2）</span></td><td>推奨は作らず、セグメントで人と費用・予算を見る（B3 はセグメント別）</td></tr>
+              <tr><td>在庫・原価計算</td><td><span class="tag ">範囲外のまま</span></td><td>物販がない。受託開発の原価はセグメント・タグで見る</td></tr>
+              <tr><td>多通貨</td><td><span class="tag ">範囲外のまま</span></td><td>外貨の支払はカードの円建ての明細で記録する（#185 の照合）。外貨建ての債権債務を持たない</td></tr>
+              <tr><td>連結</td><td><span class="tag ">範囲外のまま</span></td><td>子会社がない</td></tr>
+              <tr><td>多事業所（社会保険の適用事業所が複数）</td><td><span class="tag ">範囲外のまま</span></td><td>適用事業所は 1 つ。拠点はセグメントで表す</td></tr>
+              <tr><td>勤怠の記録（打刻・シフト）</td><td><span class="tag ">範囲外のまま</span></td><td>専用のツールで記録し、給与は月の集計を取り込む（J3）</td></tr>
+              <tr><td>電子申請の送信（e-Tax・eLTAX・e-Gov）</td><td><span class="tag ">範囲外のまま</span></td><td>提出用の CSV・PDF を作るまで。資本金 1 億円以下は e-Gov の義務がない</td></tr>
+              <tr><td>2 段階認証</td><td><span class="tag ">範囲外のまま</span></td><td>会社の Google アカウントの 2 段階認証を必須にする（H3）</td></tr>
+              <tr><td>画面のお知らせ（ベル）・Slack 通知</td><td><span class="tag ">範囲外のまま</span></td><td>メールだけで知らせる（H5）</td></tr>
+              <tr><td>マイナンバーの保管</td><td><span class="tag warn">H4 で決める</span></td><td>持つなら安全管理措置が要る</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ H4 個人情報の持ち方 ============ -->
+    <section class="screen" data-screen="sensitive" data-nav="payroll">
+      <div class="ph"><div><span class="back">‹ 給与 › 従業員</span><h1>個人情報の持ち方</h1><span class="meta">住所・振込先・マイナンバー</span></div></div>
+      <div class="callout warn"><b>決めること: 従業員の住所・口座・マイナンバーをどこまで持つか</b>いまは持たず、給与支払報告書を作るときだけ画面で番号を入れています。10 人分の住民税の報告、給与の振込、入社と退社の届出のたびに入れ直すことになります。</div>
+      <div class="filters">
+        <span class="small muted">案</span>
+        <div class="seg" data-seg="pii"><button aria-pressed="true" data-v="a">案 A（推奨）</button><button aria-pressed="false" data-v="b">案 B</button><button aria-pressed="false" data-v="c">案 C</button></div>
+      </div>
+      <div class="grid2" style="margin-bottom:18px">
+        <div class="card scroll-x">
+          <table class="t">
+            <thead><tr><th></th><th>案 A（推奨）</th><th>案 B</th><th>案 C（いまのまま）</th></tr></thead>
+            <tbody>
+              <tr><td>住所</td><td>持つ（1 月 1 日時点の履歴も）</td><td>持つ</td><td class="muted">持たない</td></tr>
+              <tr><td>振込先の口座</td><td>持つ</td><td>持つ</td><td class="muted">持たない</td></tr>
+              <tr><td>マイナンバー</td><td class="muted">持たない（届出を作るときだけ入力）</td><td>持つ（取扱者だけ）</td><td class="muted">持たない</td></tr>
+              <tr><td>見られる人</td><td>管理者・経理・本人</td><td>番号は取扱者だけ</td><td class="muted">—</td></tr>
+              <tr><td>画面の出し方</td><td>伏せて出し、全体を見る操作を記録</td><td>同じ。番号は別の鍵</td><td class="muted">—</td></tr>
+              <tr><td>毎年の入力</td><td>番号だけ年 1〜2 回</td><td>なし</td><td>住所・口座・番号を毎回</td></tr>
+              <tr><td>運用の負担</td><td>小さい</td><td>大きい（取扱者の限定・削除）</td><td>入力の手間と誤り</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">佐藤 健太 の登録情報（経理の画面）</p>
+          <div class="fld"><span class="lb">住所</span>
+            <div data-pii="a b"><span class="mask">〒000-0000 架空県架空市 ••••</span> <button class="btn sm">全体を見る</button><span class="help" style="display:block;margin-top:4px">2028/01/01 時点の住所も同じ（給与支払報告書の提出先）</span></div>
+            <div data-pii="c" hidden class="muted small">持たない。給与支払報告書・届出を作るたびに入力します</div>
+          </div>
+          <div class="fld"><span class="lb">振込先</span>
+            <div data-pii="a b"><span class="mask">青葉銀行 中央支店 普通 ••••4321</span> <button class="btn sm">全体を見る</button></div>
+            <div data-pii="c" hidden class="muted small">持たない。振込は銀行の画面で毎回入力します</div>
+          </div>
+          <div class="fld"><span class="lb">マイナンバー</span>
+            <div data-pii="a c" class="muted small">持たない。給与支払報告書・資格取得届を作るときだけ入れ、保存しません</div>
+            <div data-pii="b" hidden><span class="mask">•••• •••• 5678</span> <span class="tag warn">取扱者だけ</span> <button class="btn sm">全体を見る</button><span class="help" style="display:block;margin-top:4px">取扱者: 高橋 美咲 · 保存期間を過ぎたら削除</span></div>
+          </div>
+          <p class="small muted" style="margin:0">本人は自分の画面で同じ値を見て、変更を申請できます。ほかの従業員（上長を含む）は見られません。</p>
+        </div>
+      </div>
+      <p class="sec-t">閲覧と書き出しの記録</p>
+      <div class="card scroll-x" data-pii="a b">
+        <table class="t">
+          <thead><tr><th>日時</th><th>操作した人</th><th>操作</th><th>対象</th><th>記録</th></tr></thead>
+          <tbody>
+            <tr><td>2028/10/24 16:25</td><td>高橋 美咲（経理）</td><td>書き出した</td><td>給与振込のファイル（10 人）</td><td>口座番号を含む</td></tr>
+            <tr><td>2028/10/24 16:20</td><td>高橋 美咲（経理）</td><td>口座の全体を見た</td><td>佐藤 健太</td><td>理由: 振込先の確かめ</td></tr>
+            <tr data-pii="b" hidden><td>2028/10/20 11:02</td><td>高橋 美咲（取扱者）</td><td>番号の全体を見た</td><td>野口 遥</td><td>理由: 資格取得届の作成</td></tr>
+            <tr><td>2028/10/18 21:03</td><td>野口 遥（本人）</td><td>登録した</td><td>住所・振込先</td><td>入社の入力</td></tr>
+            <tr><td>2028/10/12 10:40</td><td>佐藤 健太（本人）</td><td>変更を申請した</td><td>住所</td><td>10/13 に高橋 美咲 が反映</td></tr>
+            <tr><td>2028/10/05 09:15</td><td>鈴木 健</td><td>開けなかった</td><td>林 美穂 の口座</td><td><span class="tag bad">権限なし</span> 上長でも見られない</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card pad small muted" data-pii="c" hidden>持たないので、閲覧の記録もありません。入力した値は提出物の応答にだけ埋め込み、保存しません。</div>
+      <p class="small muted" style="margin-top:10px">記録には操作と対象だけを残し、値そのものは残しません。値は暗号化して保存し、画面・ログ・エラーの文面に出しません。退職した人の値は、保存期間を過ぎたら削除の候補に出します。</p>
+    </section>
+
+    <!-- ============ H1 承認者と既定のセグメント（設定 › 利用者） ============ -->
+    <section class="screen" data-screen="departments" data-nav="settings">
+      <div class="ph"><div><span class="back">‹ 設定</span><h1>利用者</h1><span class="meta">12 人</span></div><div class="acts"><button class="btn primary sm">利用者を招待する</button></div></div>
+      <div class="callout"><b>部門は作りません</b>10 人なら、人の所属はいまのセグメントで表せます。利用者ごとに既定のセグメントと承認者（上長）を持ち、申請と給与の記録にはその時点の値を写します。</div>
+      <div class="filters">
+        <div class="seg" data-seg="uf"><button aria-pressed="true" data-v="all">すべて 12</button><button aria-pressed="false" data-v="act">利用中 11</button><button aria-pressed="false" data-v="inv">招待中 1</button><button aria-pressed="false" data-v="ext">従業員でない 1</button></div>
+      </div>
+      <div class="cols-wide">
+        <div class="card scroll-x">
+          <table class="t">
+            <thead><tr><th>名前</th><th>役割</th><th>従業員台帳</th><th>既定のセグメント</th><th>承認者（上長）</th><th>状態</th></tr></thead>
+            <tbody>
+              <tr data-uf="all act"><td>山本 一郎<span class="sub">yamamoto@example.com</span></td><td>管理者</td><td>結んである</td><td>共通</td><td class="muted">—<span class="sub">既定の承認者</span></td><td><span class="tag ok">利用中</span></td></tr>
+              <tr data-uf="all act"><td>高橋 美咲<span class="sub">takahashi@example.com</span></td><td>管理者</td><td>結んである</td><td>共通</td><td>山本 一郎</td><td><span class="tag ok">利用中</span></td></tr>
+              <tr data-uf="all act"><td>鈴木 健<span class="sub">suzuki@example.com</span></td><td>従業員</td><td>結んである</td><td>プラットフォーム</td><td>山本 一郎</td><td><span class="tag ok">利用中</span></td></tr>
+              <tr data-uf="all act"><td>林 美穂<span class="sub">hayashi@example.com</span></td><td>従業員</td><td>結んである</td><td>プラットフォーム</td><td>鈴木 健</td><td><span class="tag ok">利用中</span></td></tr>
+              <tr data-uf="all act"><td>松本 大樹<span class="sub">matsumoto@example.com</span></td><td>従業員</td><td>結んである</td><td>プラットフォーム</td><td>鈴木 健</td><td><span class="tag ok">利用中</span></td></tr>
+              <tr data-uf="all act"><td>田中 翔<span class="sub">tanaka@example.com</span></td><td>従業員</td><td>結んである</td><td>受託開発</td><td>山本 一郎</td><td><span class="tag ok">利用中</span></td></tr>
+              <tr data-uf="all act" style="background:#fcfcfb"><td><b>佐藤 健太</b><span class="sub">sato@example.com</span></td><td>従業員</td><td>結んである</td><td>受託開発</td><td>田中 翔</td><td><span class="tag ok">利用中</span></td></tr>
+              <tr data-uf="all act"><td>長谷川 涼<span class="sub">hasegawa@example.com</span></td><td>従業員</td><td>結んである</td><td>受託開発</td><td>田中 翔</td><td><span class="tag ok">利用中</span></td></tr>
+              <tr data-uf="all act"><td>中村 彩<span class="sub">nakamura@example.com</span></td><td>従業員</td><td>結んである</td><td>直営拠点</td><td>山本 一郎</td><td><span class="tag ok">利用中</span></td></tr>
+              <tr data-uf="all act"><td>坂本 匠<span class="sub">sakamoto@example.com</span></td><td>従業員</td><td>結んである</td><td>直営拠点</td><td>中村 彩</td><td><span class="tag ok">利用中</span><span class="sub">10/31 で無効（退職）</span></td></tr>
+              <tr data-uf="all inv"><td>野口 遥<span class="sub">noguchi@example.com</span></td><td>従業員</td><td>結んである<span class="sub">11/01 入社</span></td><td>プラットフォーム</td><td class="muted">未設定<span class="sub">既定の承認者へ</span></td><td><span class="tag warn">招待済み</span></td></tr>
+              <tr data-uf="all act ext"><td>架空会計事務所<span class="sub">tax@example.com</span></td><td>閲覧</td><td class="muted">従業員でない</td><td class="muted">—</td><td class="muted">—</td><td><span class="tag ok">利用中</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">佐藤 健太</p>
+          <div class="fld"><label>役割</label><select class="inp wide"><option>従業員</option><option>経理</option><option>管理者</option><option>閲覧</option></select><span class="help">従業員は本人の画面だけを開けます</span></div>
+          <div class="fld"><label>従業員台帳</label><select class="inp wide"><option>佐藤 健太（2026/04/01 入社）</option><option>結ばない（業務委託など）</option></select></div>
+          <div class="fld"><label>既定のセグメント</label><select class="inp wide"><option>受託開発</option><option>プラットフォーム</option><option>直営拠点</option><option>共通</option></select><span class="help">立替精算と給与の費用に付けます</span></div>
+          <div class="fld"><label>承認者（上長）</label><select class="inp wide"><option>田中 翔</option><option>山本 一郎</option><option>鈴木 健</option><option>中村 彩</option><option>未設定（既定の承認者へ）</option></select><span class="help">自分と無効の利用者は選べません。未設定なら既定の承認者（山本 一郎）に届きます</span></div>
+          <p class="small muted" style="margin:0 0 12px">変えても、申請中の申請と過去の給与の記録は変わりません（その時点の値を写してあります）。変更は監査ログに残ります。</p>
+          <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn">利用を止める</button><button class="btn primary">保存する</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ H2 部門を作るか ============ -->
+    <section class="screen" data-screen="dept-pl" data-nav="books">
+      <div class="ph"><div><span class="back">‹ 帳簿 › 報告</span><h1>部門を作るか</h1><span class="meta">2028/10 の損益で比べる</span></div></div>
+      <div class="callout warn"><b>決めること: 部門を作り、仕訳の行に付けるか</b>10 人なら、人の所属と費用の区分はセグメントで表せる見込みです。部門を作ると仕訳の行の次元が 1 つ増え、台帳・報告・書き出しの全部に手が入ります。</div>
+      <div class="grid2" style="margin-bottom:18px">
+        <div class="card pad" style="border-color:var(--primary)">
+          <p class="sec-t" style="color:var(--primary-ink)">案 A（推奨）: 部門は作らず、セグメントで人と費用を見る</p>
+          <ul class="small" style="margin:0;padding-left:18px;line-height:1.8">
+            <li>利用者に既定のセグメントを持たせ、立替精算と給与の費用にそのセグメントを付ける</li>
+            <li>帳簿の次元は増えない。台帳・報告・書き出しはそのまま</li>
+            <li>人件費はセグメント損益の「人件費」の行で見る</li>
+            <li>人が増えて組織で見たくなったら、そのとき部門を足す</li>
+          </ul>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">案 B: 部門を作り、仕訳の行に付ける</p>
+          <ul class="small" style="margin:0;padding-left:18px;line-height:1.8">
+            <li>仕訳の行に部門（任意）を足し、試算表・月次推移・元帳・集計で部門を絞る</li>
+            <li>部門を直すのは訂正（反対仕訳と新しい仕訳）</li>
+            <li>台帳・報告・書き出しの全部に手が入る</li>
+            <li>10 人では部門とセグメントがほぼ重なる（下の表）</li>
+          </ul>
+        </div>
+      </div>
+      <div class="filters">
+        <select class="inp" aria-label="期間"><option>2028/10</option></select>
+        <div class="seg" data-seg="h2v"><button aria-pressed="true" data-v="a">案 A: セグメント別</button><button aria-pressed="false" data-v="b">案 B: 部門別</button></div>
+      </div>
+      <div class="card scroll-x" data-h2v="a">
+        <table class="t">
+          <thead><tr><th>（円）</th><th class="num">プラットフォーム</th><th class="num">直営拠点</th><th class="num">受託開発</th><th class="num">共通</th><th class="num">合計</th></tr></thead>
+          <tbody>
+                <tr><td class="muted">人数</td><td class="num muted">3</td><td class="num muted">2</td><td class="num muted">3</td><td class="num muted">2</td><td class="num muted">10</td></tr>
+                <tr class="grp"><td colspan="6">売上高</td></tr>
+                <tr><td class="ind1">会費収入</td><td class="num">0</td><td class="num">3,900,000</td><td class="num">0</td><td class="num">0</td><td class="num">3,900,000</td></tr>
+                <tr><td class="ind1">プラットフォーム手数料</td><td class="num">1,980,000</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">1,980,000</td></tr>
+                <tr><td class="ind1">受託開発収入</td><td class="num">0</td><td class="num">0</td><td class="num">2,650,000</td><td class="num">0</td><td class="num">2,650,000</td></tr>
+                <tr class="sum"><td>売上高 計</td><td class="num">1,980,000</td><td class="num">3,900,000</td><td class="num">2,650,000</td><td class="num">0</td><td class="num">8,530,000</td></tr>
+                <tr class="grp"><td colspan="6">人件費</td></tr>
+                <tr><td class="ind1">役員報酬</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">600,000</td><td class="num">600,000</td></tr>
+                <tr><td class="ind1">給料手当</td><td class="num">1,261,875</td><td class="num">667,500</td><td class="num">1,248,375</td><td class="num">430,000</td><td class="num">3,607,750</td></tr>
+                <tr><td class="ind1">法定福利費</td><td class="num">205,923</td><td class="num">111,276</td><td class="num">185,055</td><td class="num">166,284</td><td class="num">668,538</td></tr>
+                <tr class="sum"><td>人件費 計</td><td class="num">1,467,798</td><td class="num">778,776</td><td class="num">1,433,430</td><td class="num">1,196,284</td><td class="num">4,876,288</td></tr>
+                <tr class="grp"><td colspan="6">その他の経費</td></tr>
+                <tr><td class="ind1">地代家賃</td><td class="num">0</td><td class="num">1,100,000</td><td class="num">0</td><td class="num">220,000</td><td class="num">1,320,000</td></tr>
+                <tr><td class="ind1">外注費</td><td class="num">180,000</td><td class="num">132,000</td><td class="num">420,000</td><td class="num">0</td><td class="num">732,000</td></tr>
+                <tr><td class="ind1">旅費交通費</td><td class="num">51,000</td><td class="num">26,300</td><td class="num">58,700</td><td class="num">19,000</td><td class="num">155,000</td></tr>
+                <tr><td class="ind1">通信費</td><td class="num">150,000</td><td class="num">46,000</td><td class="num">28,000</td><td class="num">32,000</td><td class="num">256,000</td></tr>
+                <tr><td class="ind1">支払報酬</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">110,000</td><td class="num">110,000</td></tr>
+                <tr><td class="ind1">その他</td><td class="num">14,000</td><td class="num">96,000</td><td class="num">21,000</td><td class="num">58,000</td><td class="num">189,000</td></tr>
+                <tr class="sum"><td>その他の経費 計</td><td class="num">395,000</td><td class="num">1,400,300</td><td class="num">527,700</td><td class="num">439,000</td><td class="num">2,762,000</td></tr>
+                <tr class="total"><td>営業利益</td><td class="num">117,202</td><td class="num">1,720,924</td><td class="num">688,870</td><td class="num">−1,635,284</td><td class="num">891,712</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card scroll-x" data-h2v="b" hidden>
+        <table class="t">
+          <thead><tr><th>（円）</th><th class="num">管理部</th><th class="num">開発部</th><th class="num">拠点運営部</th><th class="num">部門なし<span class="sub">部門を付けない行</span></th><th class="num">合計</th></tr></thead>
+          <tbody>
+                <tr><td class="muted">人数</td><td class="num muted">1</td><td class="num muted">6</td><td class="num muted">2</td><td class="num muted">1</td><td class="num muted">10</td></tr>
+                <tr class="grp"><td colspan="6">売上高</td></tr>
+                <tr><td class="ind1">会費収入</td><td class="num">0</td><td class="num">0</td><td class="num">3,900,000</td><td class="num">0</td><td class="num">3,900,000</td></tr>
+                <tr><td class="ind1">プラットフォーム手数料</td><td class="num">0</td><td class="num">1,980,000</td><td class="num">0</td><td class="num">0</td><td class="num">1,980,000</td></tr>
+                <tr><td class="ind1">受託開発収入</td><td class="num">0</td><td class="num">2,650,000</td><td class="num">0</td><td class="num">0</td><td class="num">2,650,000</td></tr>
+                <tr class="sum"><td>売上高 計</td><td class="num">0</td><td class="num">4,630,000</td><td class="num">3,900,000</td><td class="num">0</td><td class="num">8,530,000</td></tr>
+                <tr class="grp"><td colspan="6">人件費</td></tr>
+                <tr><td class="ind1">役員報酬</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">600,000</td><td class="num">600,000</td></tr>
+                <tr><td class="ind1">給料手当</td><td class="num">430,000</td><td class="num">2,510,250</td><td class="num">667,500</td><td class="num">0</td><td class="num">3,607,750</td></tr>
+                <tr><td class="ind1">法定福利費</td><td class="num">71,362</td><td class="num">390,978</td><td class="num">111,276</td><td class="num">94,922</td><td class="num">668,538</td></tr>
+                <tr class="sum"><td>人件費 計</td><td class="num">501,362</td><td class="num">2,901,228</td><td class="num">778,776</td><td class="num">694,922</td><td class="num">4,876,288</td></tr>
+                <tr class="grp"><td colspan="6">その他の経費</td></tr>
+                <tr><td class="ind1">地代家賃</td><td class="num">220,000</td><td class="num">0</td><td class="num">1,100,000</td><td class="num">0</td><td class="num">1,320,000</td></tr>
+                <tr><td class="ind1">外注費</td><td class="num">0</td><td class="num">600,000</td><td class="num">132,000</td><td class="num">0</td><td class="num">732,000</td></tr>
+                <tr><td class="ind1">旅費交通費</td><td class="num">19,000</td><td class="num">109,700</td><td class="num">26,300</td><td class="num">0</td><td class="num">155,000</td></tr>
+                <tr><td class="ind1">通信費</td><td class="num">32,000</td><td class="num">178,000</td><td class="num">46,000</td><td class="num">0</td><td class="num">256,000</td></tr>
+                <tr><td class="ind1">支払報酬</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">110,000</td><td class="num">110,000</td></tr>
+                <tr><td class="ind1">その他</td><td class="num">58,000</td><td class="num">35,000</td><td class="num">96,000</td><td class="num">0</td><td class="num">189,000</td></tr>
+                <tr class="sum"><td>その他の経費 計</td><td class="num">329,000</td><td class="num">922,700</td><td class="num">1,400,300</td><td class="num">110,000</td><td class="num">2,762,000</td></tr>
+                <tr class="total"><td>営業利益</td><td class="num">−830,362</td><td class="num">806,072</td><td class="num">1,720,924</td><td class="num">−804,922</td><td class="num">891,712</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">どちらの表も合計は同じです（人件費 4,876,288 円・営業利益 891,712 円）。部門別にすると、開発部はプラットフォームと受託開発を足しただけ、拠点運営部は直営拠点と同じになります。役員報酬と支払報酬は「部門なし」に集まります。</p>
+    </section>
+
+    <!-- ============ H3 従業員の役割と本人の画面 ============ -->
+    <section class="screen" data-screen="self-service" data-nav="none">
+      <div class="ph"><div><h1>本人の画面</h1><span class="meta">従業員の役割 · 佐藤 健太 でログイン</span></div></div>
+      <div class="callout"><b>見えるのは自分の分だけです</b>帳簿と、ほかの人の申請・給与明細・登録情報は表示されません。ほかの人の明細の URL を開くと「この画面を開く権限がありません」と出ます。承認者になった人には「承認」が、入社の前の人には「入社の入力」が加わります。</div>
+      <div class="me">
+        <div class="me-top">
+          <div class="brand" style="padding:0"><div class="logo">N</div><div class="t">NIHO finance</div></div>
+          <div class="seg" data-seg="me"><button aria-pressed="true" data-v="apply">申請</button><button aria-pressed="false" data-v="slip">給与明細</button><button aria-pressed="false" data-v="ye">年末調整</button><button aria-pressed="false" data-v="prof">登録情報</button></div>
+          <span class="who">佐藤 健太 · 受託開発</span>
+        </div>
+        <div class="me-body">
+          <div data-me="apply">
+            <div class="filters"><button class="btn primary sm">立替精算を申請する</button><button class="btn sm">支払依頼を出す</button></div>
+            <table class="t">
+              <thead><tr><th>題</th><th class="num">金額（円）</th><th>状態</th><th>更新</th></tr></thead>
+              <tbody>
+                <tr><td><a class="dl" data-go="claim-flow">10 月の交通費と会議費</a><span class="sub">5 件</span></td><td class="num">10,430</td><td><span class="tag warn">申請中</span><span class="sub">田中 翔 の承認待ち</span></td><td>10/22</td></tr>
+                <tr><td>9 月の交通費ほか<span class="sub">3 件</span></td><td class="num">5,040</td><td><span class="tag">支払待ち</span><span class="sub">10/31 に振込</span></td><td>10/02</td></tr>
+                <tr><td>11 月の出張（宿泊）<span class="sub">1 件</span></td><td class="num">18,700</td><td><span class="tag">下書き</span></td><td>10/24</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div data-me="slip" hidden>
+            <div class="cols-side">
+              <div class="queue" style="position:static">
+                <button aria-pressed="true">2028/10 給与 <span class="c">10/25</span></button>
+                <button aria-pressed="false">2028/09 給与 <span class="c">9/25</span></button>
+                <button aria-pressed="false">2028/07 賞与 <span class="c">7/10</span></button>
+                <hr>
+                <button aria-pressed="false">2027 年分 源泉徴収票</button>
+              </div>
+              <div>
+                <p class="sec-t">2028 年 10 月分 給与明細 · 支払日 2028/10/25</p>
+                <div class="grid2">
+                  <table class="t">
+                    <thead><tr><th>支給</th><th class="num">円</th></tr></thead>
+                    <tbody>
+                      <tr><td>基本給</td><td class="num">300,000</td></tr>
+                      <tr><td>役職手当</td><td class="num">10,000</td></tr>
+                      <tr><td>通勤手当（非課税）</td><td class="num">10,400</td></tr>
+                      <tr class="sum"><td>総支給</td><td class="num">320,400</td></tr>
+                    </tbody>
+                  </table>
+                  <table class="t">
+                    <thead><tr><th>控除</th><th class="num">円</th></tr></thead>
+                    <tbody>
+                      <tr><td>健康保険</td><td class="num">16,000</td></tr>
+                      <tr><td>厚生年金</td><td class="num">29,280</td></tr>
+                      <tr><td>雇用保険</td><td class="num">1,762</td></tr>
+                      <tr><td>所得税</td><td class="num">7,010</td></tr>
+                      <tr><td>住民税</td><td class="num">13,700</td></tr>
+                      <tr class="sum"><td>控除 計</td><td class="num">67,752</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="card pad" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center"><b>差引支給額</b><span class="num" style="font-size:20px;font-weight:600">252,648 円</span></div>
+                <p class="small muted" style="margin:8px 0 0">振込先: 青葉銀行 中央支店 普通 ••••4321 · 9 月分の差引支給額は 243,053 円 · <a class="dl">PDF で保存する</a></p>
+              </div>
+            </div>
+          </div>
+          <div data-me="ye" hidden>
+            <div class="card pad" style="max-width:560px">
+              <p class="sec-t">2028 年分の年末調整</p>
+              <p style="margin:0 0 6px"><span class="tag warn">入力中</span> 4 / 7 問 · 提出の期限 2028/11/30</p>
+              <div class="bar" style="margin:8px 0 12px"><i style="width:57%"></i></div>
+              <p class="small muted" style="margin:0 0 12px">質問に答えると、扶養控除等・基礎控除・配偶者控除等・保険料控除・住宅借入金等特別控除の申告ができます。控除証明書は写真で添えます。</p>
+              <button class="btn primary sm" data-go="yearend-self">続きを入力する</button>
+            </div>
+          </div>
+          <div data-me="prof" hidden>
+            <div class="grid2">
+              <div>
+                <div class="fld"><span class="lb">住所</span><span><span class="mask">〒000-0000 架空県架空市 ••••</span> <button class="btn sm">表示する</button></span></div>
+                <div class="fld"><span class="lb">振込先</span><span class="mask">青葉銀行 中央支店 普通 ••••4321</span></div>
+                <div class="fld"><span class="lb">緊急連絡先</span><span>佐藤 春子（母）· 090-0000-0000</span></div>
+                <div class="fld"><span class="lb">扶養する家族</span><span>なし</span></div>
+              </div>
+              <div>
+                <div class="fld"><span class="lb">既定のセグメント · 承認者</span><span>受託開発 · 田中 翔</span><span class="help">変えるのは経理です</span></div>
+                <div class="fld"><span class="lb">通知のメール</span><span><a class="dl" data-go="notifications">受け取る通知を選ぶ</a></span></div>
+                <button class="btn sm">変更を申請する</button>
+                <p class="small muted" style="margin:8px 0 0">住所・振込先・家族の変更は、経理が確かめてから反映します。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="small muted" style="margin-top:12px">入り方（要判断）: 推奨は全員に会社の Google アカウントを発行して同じ入口から通し、2 段階認証を会社の方針で必須にすること。代わりはメールのリンクでのログイン。招待は 設定 › 利用者 で 1 人ずつ行い（10 人なので一括の取込は作らない）、退職日で利用を止めます。招待・役割の変更・利用の停止は監査ログに残します。</p>
+    </section>
+
+    <!-- ============ H5 利用者ごとの通知のメール ============ -->
+    <section class="screen" data-screen="notifications" data-nav="none">
+      <div class="ph"><div><h1>通知のメール</h1><span class="meta">利用者ごと · メールだけ</span></div></div>
+      <div class="callout"><b>知らせるのはメールだけです</b>画面のお知らせ（ベル）と 1 日 1 通のまとめは作りません。種類は決まっていて、承認待ちの知らせは止められません。本文に金額・口座・個人番号を書かず、リンクだけを送ります。</div>
+      <div class="grid2" style="margin-bottom:18px">
+        <div class="me">
+          <div class="me-top"><b class="small">登録情報 › 通知のメール</b><span class="who">田中 翔 · 受託開発</span></div>
+          <div class="me-body" style="padding:6px 8px">
+            <table class="t">
+              <thead><tr><th>種類</th><th>届くとき</th><th>受け取る</th></tr></thead>
+              <tbody>
+                <tr><td><b>申請が届いた</b><span class="sub">承認待ち</span></td><td class="small">自分が承認者の申請が出されたとき</td><td><input type="checkbox" checked disabled aria-label="受け取る"> <span class="small muted">止められません</span></td></tr>
+                <tr><td>差し戻された</td><td class="small">自分の申請が差し戻されたとき</td><td><input type="checkbox" checked aria-label="受け取る"></td></tr>
+                <tr><td>承認された</td><td class="small">自分の申請が承認されたとき</td><td><input type="checkbox" checked aria-label="受け取る"></td></tr>
+                <tr><td>却下された</td><td class="small">自分の申請が却下されたとき</td><td><input type="checkbox" checked aria-label="受け取る"></td></tr>
+                <tr><td>支払った</td><td class="small">立替えた額を振り込んだとき</td><td><input type="checkbox" aria-label="受け取る"></td></tr>
+                <tr><td>給与明細を公開した</td><td class="small">給与・賞与の明細と源泉徴収票</td><td><input type="checkbox" checked aria-label="受け取る"></td></tr>
+                <tr><td>年末調整の入力のお願い</td><td class="small">依頼と、期限の 7 日前</td><td><input type="checkbox" checked aria-label="受け取る"></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card pad">
+          <div class="filters" style="justify-content:space-between"><span class="sec-t" style="margin:0">メールの見本</span>
+            <div class="seg" data-seg="mailv"><button aria-pressed="true" data-v="req">申請が届いた</button><button aria-pressed="false" data-v="back">差し戻された</button><button aria-pressed="false" data-v="slip">明細の公開</button></div>
+          </div>
+          <div style="border:1px solid var(--border);border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.7">
+            <div data-mailv="req"><div class="small muted">件名</div><b>【NIHO finance】承認待ちの申請が届きました</b><p style="margin:10px 0">田中 翔 さん<br>佐藤 健太 さんから立替精算の申請が届きました。内容を確かめて、承認するか差し戻してください。</p><button class="btn primary sm">申請を開く</button></div>
+            <div data-mailv="back" hidden><div class="small muted">件名</div><b>【NIHO finance】申請が差し戻されました</b><p style="margin:10px 0">佐藤 健太 さん<br>立替精算の申請が差し戻されました。理由を確かめて、直して申請してください。</p><button class="btn primary sm">申請を開く</button></div>
+            <div data-mailv="slip" hidden><div class="small muted">件名</div><b>【NIHO finance】10 月分の給与明細を公開しました</b><p style="margin:10px 0">佐藤 健太 さん<br>2028 年 10 月分の給与明細が見られます。金額はメールに書いていません。会社のアカウントでログインして見てください。</p><button class="btn primary sm">明細を開く</button></div>
+            <p class="small muted" style="margin:12px 0 0;border-top:1px solid var(--border);padding-top:8px">架空株式会社 · 受け取る通知は 登録情報 › 通知のメール で選べます</p>
+          </div>
+        </div>
+      </div>
+      <p class="sec-t">送信の記録（管理者・経理）</p>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th>日時</th><th>宛先</th><th>種類</th><th>結果</th></tr></thead>
+          <tbody>
+            <tr><td>2028/10/25 09:00</td><td>9 人</td><td>給与明細を公開した</td><td><span class="tag ok">送信済み 9 通</span><span class="sub">1 通は 1 回目に失敗し、09:05 の再送で届いた</span></td></tr>
+            <tr><td>2028/10/22 12:41</td><td>田中 翔</td><td>申請が届いた</td><td><span class="tag">送らない</span><span class="sub">同じ知らせを 12:40 に送信済み</span></td></tr>
+            <tr><td>2028/10/22 12:40</td><td>田中 翔</td><td>申請が届いた</td><td><span class="tag ok">送信済み</span></td></tr>
+            <tr><td>2028/10/22 09:12</td><td>佐藤 健太</td><td>差し戻された</td><td><span class="tag ok">送信済み</span></td></tr>
+            <tr><td>2028/10/21 18:10</td><td>田中 翔</td><td>申請が届いた</td><td><span class="tag ok">送信済み</span></td></tr>
+            <tr><td>2028/10/02 10:00</td><td>大野 茜（9/30 退職）</td><td>支払った</td><td><span class="tag">送らない</span><span class="sub">利用を止めた人</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">経理あての知らせ（支払待ちの申請・本人の入力の提出）は、メールに加えて要対応にも出ます。期限の知らせはいまの 1 通のメール（会社のアドレスあて）のままです。</p>
+    </section>
+
+    <!-- ============ I1 経費科目 ============ -->
+    <section class="screen" data-screen="expense-items" data-nav="settings">
+      <div class="ph"><div><span class="back">‹ 設定</span><h1>経費科目</h1><span class="meta">有効 10 · 無効 1</span></div><div class="acts"><button class="btn sm">ひな形から足す</button><button class="btn primary sm">経費科目を追加</button></div></div>
+      <p class="lead">申請する人は、ここで決めた名前だけを選びます。科目と税区分は裏で決まり、承認者と経理は承認・支払の前に直せます（直した記録が残ります）。</p>
+      <div class="filters">
+        <span class="small muted">申請する人のセグメント</span>
+        <div class="seg" data-seg="eis"><button aria-pressed="true" data-v="all">すべて</button><button aria-pressed="false" data-v="common">共通</button><button aria-pressed="false" data-v="plat">プラットフォーム</button><button aria-pressed="false" data-v="base">直営拠点</button><button aria-pressed="false" data-v="dev">受託開発</button></div>
+      </div>
+      <div class="cols-wide">
+        <div class="card scroll-x">
+          <table class="t">
+            <thead><tr><th></th><th>表示名</th><th>科目</th><th>税区分</th><th>使える人</th><th>状態</th></tr></thead>
+            <tbody>
+              <tr data-eis="all common plat base dev"><td class="muted">⋮⋮</td><td>電車・バス <span class="tag ok">交通費の既定</span></td><td>旅費交通費</td><td>課税仕入 10%</td><td>全員</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all common plat base dev"><td class="muted">⋮⋮</td><td>タクシー</td><td>旅費交通費</td><td>課税仕入 10%</td><td>全員</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all common plat base dev"><td class="muted">⋮⋮</td><td>新幹線・飛行機</td><td>旅費交通費</td><td>課税仕入 10%</td><td>全員</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all common plat base dev"><td class="muted">⋮⋮</td><td>宿泊</td><td>旅費交通費</td><td>課税仕入 10%</td><td>全員</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all common plat base dev"><td class="muted">⋮⋮</td><td>会議の飲食</td><td>会議費</td><td>課税仕入 10%<span class="sub">持ち帰りは明細で 8%</span></td><td>全員</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all base dev" style="background:#fcfcfb"><td class="muted">⋮⋮</td><td><b>取引先との飲食</b></td><td>交際費</td><td>課税仕入 10%</td><td>直営拠点・受託開発</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all common plat base dev"><td class="muted">⋮⋮</td><td>書籍・資料</td><td>新聞図書費</td><td>課税仕入 10%</td><td>全員</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all common plat base dev"><td class="muted">⋮⋮</td><td>文具・消耗品</td><td>消耗品費</td><td>課税仕入 10%</td><td>全員</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all plat dev"><td class="muted">⋮⋮</td><td>ソフトウェアの利用料</td><td>支払手数料</td><td>課税仕入 10%</td><td>プラットフォーム・受託開発</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all base"><td class="muted">⋮⋮</td><td>建物の清掃</td><td>外注費</td><td>課税仕入 10%</td><td>直営拠点</td><td><span class="tag ok">有効</span></td></tr>
+              <tr data-eis="all"><td class="muted">⋮⋮</td><td class="muted">携帯電話（個人の契約）</td><td class="muted">通信費</td><td class="muted">課税仕入 10%</td><td class="muted">—</td><td><span class="tag">無効</span><span class="sub">2028/04 から会社の契約</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">取引先との飲食</p>
+          <div class="fld"><label>表示名</label><input class="inp wide" value="取引先との飲食"></div>
+          <div class="fld"><label>申請する人への説明</label><input class="inp wide" value="打合せを兼ねた飲食。相手の会社名と人数を内容に書いてください"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="fld"><label>科目</label><select class="inp wide"><option>交際費</option><option>会議費</option></select></div>
+            <div class="fld"><label>税区分</label><select class="inp wide"><option>課税仕入 10%</option><option>課税仕入 8%（軽減）</option></select></div>
+          </div>
+          <div class="fld"><span class="lb">使える人（既定のセグメント）</span>
+            <div class="chips"><label class="chip"><input type="checkbox"> 共通</label><label class="chip"><input type="checkbox"> プラットフォーム</label><label class="chip"><input type="checkbox" checked> 直営拠点</label><label class="chip"><input type="checkbox" checked> 受託開発</label></div>
+            <span class="help">付けないと全員が使えます</span></div>
+          <div class="fld"><span class="lb">申請の画面で選べる名前（受託開発の人）</span>
+            <div class="chips small"><span class="tag">電車・バス</span><span class="tag">タクシー</span><span class="tag">新幹線・飛行機</span><span class="tag">宿泊</span><span class="tag">会議の飲食</span><span class="tag ok">取引先との飲食</span><span class="tag">書籍・資料</span><span class="tag">文具・消耗品</span><span class="tag">ソフトウェアの利用料</span></div></div>
+          <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn">無効にする</button><button class="btn primary">保存する</button></div>
+        </div>
+      </div>
+      <p class="small muted" style="margin-top:10px">科目や税区分を無効にすると、それを指す経費科目は選べなくなり、理由を出します。経費科目から作る仕訳は、取引の支出と同じ検査を通ります。変更は監査ログに残ります。</p>
+    </section>
+
+    <!-- ============ I2 1 段の承認 ============ -->
+    <section class="screen" data-screen="routes" data-nav="settings">
+      <div class="ph"><div><span class="back">‹ 設定 › 利用者</span><h1>承認</h1></div></div>
+      <div class="callout"><b>承認は 1 段です</b>申請者の承認者（上長）が承認します。上長がいないときと、上長が自分になるときは、既定の承認者へ届きます。多段の経路、金額や種類で分かれる経路、代理の承認は作りません。</div>
+      <div class="grid2" style="margin-bottom:18px">
+        <div class="card pad">
+          <p class="sec-t">既定の承認者</p>
+          <div class="fld"><label>上長がいない人の申請</label><select class="inp wide"><option>山本 一郎（管理者）</option><option>高橋 美咲（管理者）</option></select><span class="help">管理者から選びます</span></div>
+          <div class="fld"><label>既定の承認者自身の申請</label><select class="inp wide"><option>高橋 美咲（管理者）</option></select><span class="help">ほかの管理者が承認します。自分の申請を自分で承認することはできません</span></div>
+          <div class="fld"><label>承認者が直せること</label><select class="inp wide"><option>経費科目と税区分だけ（直した記録を残す）</option><option>直せない（差し戻す）</option></select></div>
+          <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn primary">保存する</button></div>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">どこに届くか試す</p>
+          <div class="seg" data-seg="rtt" style="margin-bottom:14px"><button aria-pressed="true" data-v="sato">佐藤 健太</button><button aria-pressed="false" data-v="tanaka">田中 翔</button><button aria-pressed="false" data-v="yama">山本 一郎</button><button aria-pressed="false" data-v="nogu">野口 遥</button></div>
+          <div data-rtt="sato"><p style="margin:0 0 6px;font-size:16px"><b>田中 翔</b> が承認します</p><p class="small muted" style="margin:0">佐藤 健太 の承認者（上長）。</p></div>
+          <div data-rtt="tanaka" hidden><p style="margin:0 0 6px;font-size:16px"><b>山本 一郎</b> が承認します</p><p class="small muted" style="margin:0">田中 翔 の承認者（上長）。</p></div>
+          <div data-rtt="yama" hidden><p style="margin:0 0 6px;font-size:16px"><b>高橋 美咲</b> が承認します</p><p class="small muted" style="margin:0">山本 一郎 は上長がいない既定の承認者なので、ほかの管理者へ。</p></div>
+          <div data-rtt="nogu" hidden><p style="margin:0 0 6px;font-size:16px"><b>山本 一郎</b> が承認します</p><p class="small muted" style="margin:0">野口 遥 は承認者が未設定なので、既定の承認者へ（11/01 入社。設定したらその人へ）。</p></div>
+          <p class="small muted" style="margin:14px 0 0;border-top:1px solid var(--border);padding-top:10px">申請の時点の承認者を申請に写します。承認者を変えても、申請中のものは元の承認者のまま進みます。</p>
+        </div>
+      </div>
+      <p class="sec-t">いまの届く先</p>
+      <div class="card scroll-x">
+        <table class="t">
+          <thead><tr><th>申請者</th><th>承認者（上長）</th><th>届く先</th><th>理由</th></tr></thead>
+          <tbody>
+            <tr><td>山本 一郎</td><td class="muted">—</td><td>高橋 美咲</td><td class="muted">既定の承認者自身の申請</td></tr>
+            <tr><td>高橋 美咲</td><td>山本 一郎</td><td>山本 一郎</td><td class="muted">上長</td></tr>
+            <tr><td>鈴木 健</td><td>山本 一郎</td><td>山本 一郎</td><td class="muted">上長</td></tr>
+            <tr><td>林 美穂</td><td>鈴木 健</td><td>鈴木 健</td><td class="muted">上長</td></tr>
+            <tr><td>松本 大樹</td><td>鈴木 健</td><td>鈴木 健</td><td class="muted">上長</td></tr>
+            <tr><td>田中 翔</td><td>山本 一郎</td><td>山本 一郎</td><td class="muted">上長</td></tr>
+            <tr><td>佐藤 健太</td><td>田中 翔</td><td>田中 翔</td><td class="muted">上長</td></tr>
+            <tr><td>長谷川 涼</td><td>田中 翔</td><td>田中 翔</td><td class="muted">上長</td></tr>
+            <tr><td>中村 彩</td><td>山本 一郎</td><td>山本 一郎</td><td class="muted">上長</td></tr>
+            <tr><td>坂本 匠</td><td>中村 彩</td><td>中村 彩</td><td class="muted">上長</td></tr>
+            <tr><td>野口 遥</td><td class="muted">未設定</td><td>山本 一郎</td><td class="muted">既定の承認者</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">承認者（上長）は 設定 › 利用者 で人ごとに決めます。立替精算と支払依頼は同じ決め方です。</p>
+    </section>
+
+    <!-- ============ I3 立替精算の申請と承認 ============ -->
+    <section class="screen" data-screen="claim-flow" data-nav="expenses">
+      <div class="ph"><div><span class="back">‹ 経費・支払 › 申請</span><h1>立替精算 · 10 月の交通費と会議費</h1><span class="meta">佐藤 健太 · 受託開発</span></div><div class="acts"><span class="small muted">（モック）状態</span><div class="seg" data-seg="cfst"><button aria-pressed="true" data-v="wait">承認待ち</button><button aria-pressed="false" data-v="pay">支払待ち</button><button aria-pressed="false" data-v="done">支払済み</button></div></div></div>
+      <div class="flow" data-cfst="wait">
+        <div class="st done"><i>✓</i>下書き<small>10/21</small></div>
+        <div class="st done"><i>✓</i>申請中<small>差戻し 1 回 · 10/22 に再申請</small></div>
+        <div class="st cur"><i>3</i>承認<small>田中 翔（上長）</small></div>
+        <div class="st"><i>4</i>支払待ち</div>
+        <div class="st"><i>5</i>支払済み</div>
+      </div>
+      <div class="flow" data-cfst="pay" hidden>
+        <div class="st done"><i>✓</i>下書き<small>10/21</small></div>
+        <div class="st done"><i>✓</i>申請中<small>差戻し 1 回 · 10/22 に再申請</small></div>
+        <div class="st done"><i>✓</i>承認<small>田中 翔 · 10/26</small></div>
+        <div class="st cur"><i>4</i>支払待ち<small>10/31 の振込</small></div>
+        <div class="st"><i>5</i>支払済み</div>
+      </div>
+      <div class="flow" data-cfst="done" hidden>
+        <div class="st done"><i>✓</i>下書き<small>10/21</small></div>
+        <div class="st done"><i>✓</i>申請中<small>差戻し 1 回 · 10/22 に再申請</small></div>
+        <div class="st done"><i>✓</i>承認<small>田中 翔 · 10/26</small></div>
+        <div class="st done"><i>✓</i>支払待ち<small>10/31 の振込</small></div>
+        <div class="st done"><i>✓</i>支払済み<small>10/31</small></div>
+      </div>
+      <div class="grid2">
+        <div>
+          <div class="card scroll-x" style="margin-bottom:14px">
+            <table class="t">
+              <thead><tr><th>利用日</th><th>経費科目</th><th>内容</th><th class="num">金額（円）</th><th>証憑</th></tr></thead>
+              <tbody>
+                <tr><td>10/03</td><td>電車・バス<span class="sub">旅費交通費 · 10%</span></td><td>架空駅 → 中央駅（往復）<span class="sub">打合せ · 株式会社アオバ商事</span></td><td class="num">1,080</td><td><span class="tag">不要</span></td></tr>
+                <tr><td>10/03</td><td>会議の飲食<span class="sub">会議費 · 10%</span></td><td>カフェ ヨツバ<span class="sub">株式会社アオバ商事 1 名と 2 名で</span></td><td class="num">1,320</td><td><span class="tag ok">あり</span></td></tr>
+                <tr><td>10/11</td><td>タクシー<span class="sub">旅費交通費 · 10%</span></td><td>中央駅 → 株式会社アオバ商事<span class="sub">機材の運搬</span></td><td class="num">2,860</td><td><span class="tag ok">あり</span></td></tr>
+                <tr><td>10/17</td><td>書籍・資料<span class="sub">新聞図書費 · 10%</span></td><td>技術書 1 冊</td><td class="num">3,520</td><td><span class="tag ok">あり</span></td></tr>
+                <tr><td>10/18</td><td>文具・消耗品<span class="sub">消耗品費 · 10%</span></td><td>ノート・ペン</td><td class="num">1,650</td><td><span class="tag ok">あり</span></td></tr>
+                <tr class="total"><td colspan="3">合計 5 件</td><td class="num">10,430</td><td></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card pad">
+            <p class="sec-t"><span data-cfst="wait">承認すると登録する仕訳</span><span data-cfst="pay done" hidden>承認で登録した仕訳（日付は利用日）</span></p>
+            <table class="t">
+              <thead><tr><th>日付</th><th>借方</th><th class="num">金額（円）</th><th>貸方</th><th class="num">金額（円）</th></tr></thead>
+              <tbody>
+                <tr><td>10/03</td><td>旅費交通費</td><td class="num">1,080</td><td>未払金〔立替精算〕</td><td class="num">2,400</td></tr>
+                <tr><td></td><td>会議費</td><td class="num">1,320</td><td></td><td></td></tr>
+                <tr><td>10/11</td><td>旅費交通費</td><td class="num">2,860</td><td>未払金〔立替精算〕</td><td class="num">2,860</td></tr>
+                <tr><td>10/17</td><td>新聞図書費</td><td class="num">3,520</td><td>未払金〔立替精算〕</td><td class="num">3,520</td></tr>
+                <tr><td>10/18</td><td>消耗品費</td><td class="num">1,650</td><td>未払金〔立替精算〕</td><td class="num">1,650</td></tr>
+                <tr class="sum"><td colspan="2">計</td><td class="num">10,430</td><td></td><td class="num">10,430</td></tr>
+                <tr data-cfst="done" hidden><td>10/31</td><td>未払金〔立替精算〕</td><td class="num">10,430</td><td>普通預金（青葉銀行）</td><td class="num">10,430</td></tr>
+              </tbody>
+            </table>
+            <p class="small muted" style="margin:8px 0 0">セグメントは申請者の既定（受託開発）。利用日が締めた月なら承認できず、理由を出します。</p>
+          </div>
+        </div>
+        <div>
+          <div class="card pad" style="margin-bottom:14px" data-cfst="wait">
+            <p class="sec-t">田中 翔 さんの承認待ち</p>
+            <textarea class="inp wide" rows="2" style="height:auto;padding:8px 10px" placeholder="コメント（差し戻すときは理由）"></textarea>
+            <div class="filters" style="margin:10px 0 0"><span class="sp" style="flex:1"></span><button class="btn">却下する</button><button class="btn">差し戻す</button><button class="btn primary">承認する</button></div>
+            <p class="small muted" style="margin:8px 0 0">承認すると計上し、経理の支払待ちに入ります。佐藤 健太 さんにメールで知らせます。</p>
+          </div>
+          <div class="card pad" style="margin-bottom:14px" data-cfst="pay" hidden>
+            <p class="sec-t">支払待ち · 経理</p>
+            <p style="margin:0 0 10px">振込先: 佐藤 健太 · 青葉銀行 中央支店 普通 ••••4321</p>
+            <div class="filters" style="margin:0"><button class="btn" data-go="transfer">振込ファイルに入れる</button><span class="sp" style="flex:1"></span><button class="btn primary">支払を記録する</button></div>
+          </div>
+          <div class="card pad" style="margin-bottom:14px" data-cfst="done" hidden>
+            <p class="sec-t">支払済み</p>
+            <p style="margin:0">2028/10/31 に普通預金（青葉銀行）から 10,430 円を支払いました。未払金〔立替精算〕のこの申請の残高は 0 です。</p>
+          </div>
+          <div class="card pad">
+            <p class="sec-t">承認の記録</p>
+            <ol class="hist">
+              <li><b>佐藤 健太</b> が申請した <span class="when">10/21 18:10</span></li>
+              <li class="back"><b>田中 翔</b> が差し戻した <span class="when">10/22 09:12</span><q>会議の飲食は、相手の会社名と人数を内容に書いてください。</q></li>
+              <li><b>佐藤 健太</b> が直して申請した <span class="when">10/22 12:40</span><q>相手と人数を書きました。</q></li>
+              <li class="ok" data-cfst="pay done" hidden><b>田中 翔</b> が承認した <span class="when">10/26 10:05</span><q>確認しました。</q></li>
+              <li class="ok" data-cfst="done" hidden><b>高橋 美咲</b> が支払を記録した <span class="when">10/31 15:20</span></li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ I4 支払依頼 ============ -->
+    <section class="screen" data-screen="pay-request" data-nav="expenses">
+      <div class="ph"><div><span class="back">‹ 経費・支払 › 申請</span><h1>支払依頼 · 共用部の清掃 10 月分</h1><span class="meta">中村 彩 · 直営拠点</span></div><div class="acts"><span class="small muted">（モック）状態</span><div class="seg" data-seg="prst"><button aria-pressed="true" data-v="wait">承認待ち</button><button aria-pressed="false" data-v="ok">承認済み</button></div></div></div>
+      <div class="flow" data-prst="wait">
+        <div class="st done"><i>✓</i>申請中<small>10/31</small></div>
+        <div class="st cur"><i>2</i>承認<small>山本 一郎（上長）</small></div>
+        <div class="st"><i>3</i>支払予定</div>
+        <div class="st"><i>4</i>支払済み</div>
+      </div>
+      <div class="flow" data-prst="ok" hidden>
+        <div class="st done"><i>✓</i>申請中<small>10/31</small></div>
+        <div class="st done"><i>✓</i>承認<small>山本 一郎 · 11/01</small></div>
+        <div class="st cur"><i>3</i>支払予定<small>期日 11/30</small></div>
+        <div class="st"><i>4</i>支払済み</div>
+      </div>
+      <div class="grid2">
+        <div class="preview-file"><div class="paper-l">請 求 書<br><br>架空株式会社 御中<br>—————<br>共用部の清掃 10 月分<br>（直営拠点 2 か所）<br>小計 ¥120,000<br>消費税 ¥12,000<br>合計 ¥132,000<br>お支払期限 2028/11/30<br><br>株式会社ツバキ清掃</div></div>
+        <div>
+          <div class="fld"><label>取引先</label><input class="inp wide" value="株式会社ツバキ清掃"><span class="help"><span class="tag ok">登録番号 照合済み</span> 振込先 登録済み · 源泉徴収 対象外（法人）</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="fld"><label>請求書の番号</label><input class="inp wide" value="2028-1031"><span class="help"><span class="tag ok">二重の依頼なし</span></span></div>
+            <div class="fld"><label>支払期日</label><input class="inp wide" value="2028/11/30"></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="fld"><label>請求額（税込）</label><input class="inp wide num" value="132,000"></div>
+            <div class="fld"><label>うち消費税</label><input class="inp wide num" value="12,000"></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="fld"><label>経費科目</label><select class="inp wide"><option>建物の清掃</option></select></div>
+            <div class="fld"><label>セグメント</label><select class="inp wide"><option>直営拠点</option></select></div>
+          </div>
+          <div class="fld"><label>内容</label><input class="inp wide" value="共用部の清掃 10 月分（2 か所）"></div>
+          <div class="card pad" data-prst="wait">
+            <p class="sec-t">山本 一郎 さんの承認待ち</p>
+            <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn">却下する</button><button class="btn">差し戻す</button><button class="btn primary">承認する</button></div>
+            <p class="small muted" style="margin:8px 0 0">承認すると支払予定に入り、経理が登録したものと同じ仕訳を作ります。</p>
+          </div>
+          <div class="card pad" data-prst="ok" hidden>
+            <p class="sec-t" style="color:var(--primary-ink)">支払予定に入りました</p>
+            <table class="t" style="margin-bottom:8px">
+              <tbody>
+                <tr><td>期日</td><td>2028/11/30</td></tr>
+                <tr><td>支払先</td><td>株式会社ツバキ清掃 · 振込先 登録済み</td></tr>
+                <tr><td>支払額</td><td class="num"><b>132,000</b></td></tr>
+              </tbody>
+            </table>
+            <p class="mono" style="margin:0 0 8px">10/31 外注費 132,000 / 未払金 132,000（直営拠点）</p>
+            <div class="chips small"><span class="tag ok">支払依頼</span>→<span class="tag ok">承認</span>→<span class="tag ok">支払予定</span>→<span class="tag">振込ファイル</span>→<span class="tag">出金の照合</span></div>
+            <div class="filters" style="margin:10px 0 0"><span class="sp" style="flex:1"></span><button class="btn" data-go="transfer">支払予定を開く</button></div>
+          </div>
+        </div>
+      </div>
+      <p class="small muted" style="margin-top:10px">承認の決め方は立替精算と同じ（1 段・上長）。同じ請求書の番号の依頼が取引先にすでにあると、出す前に止めます。個人への報酬なら源泉所得税を計算して差し引きます。</p>
+    </section>
+
+    <!-- ============ F5 業務委託の契約 ============ -->
+    <section class="screen" data-screen="contract" data-nav="expenses">
+      <div class="ph"><div><span class="back">‹ 経費・支払 › 業務委託の契約</span><h1>会員アプリの画面デザイン</h1><span class="meta">青木 紗希（個人）· 2028/07/01 – 2028/12/31 · 6 か月 · 月額</span></div><div class="acts"><button class="btn sm">契約書を開く</button><button class="btn sm">契約を直す</button></div></div>
+      <div class="callout warn"><b>11/16 までに、更新するかを決めてください</b>通算 6 か月以上の契約なので、更新しないときは満了の 30 日前（12/01）までに予告します。要対応と期限の一覧にも出ています。</div>
+      <div class="cols-wide" style="margin-bottom:18px">
+        <div class="card scroll-x">
+          <table class="t">
+            <tbody>
+              <tr><td style="width:130px">相手</td><td>青木 紗希（個人）· 登録番号なし<span class="sub">従業員を使っていない（本人に確かめた日 2028/06/20）</span></td><td><span class="tag ok">特定受託事業者に当たる</span></td></tr>
+              <tr><td>業務の内容</td><td>会員アプリの画面デザイン（月 2 回の改修と素材の納品）</td><td></td></tr>
+              <tr><td>期間</td><td>2028/07/01 – 2028/12/31（6 か月）· 満了で終わる予定</td><td><span class="tag warn">6 か月以上</span><span class="sub">予告が要る</span></td></tr>
+              <tr><td>報酬</td><td>月額 250,000 円（消費税は分けて書かない）</td><td></td></tr>
+              <tr><td>給付を受ける日</td><td>各月末（その月の役務の提供を受けた日）· 検査はしない</td><td></td></tr>
+              <tr><td>支払期日</td><td>月末締め翌月末払い（休日なら前の営業日）<span class="sub">受領から最長 31 日</span></td><td><span class="tag ok">60 日以内</span></td></tr>
+              <tr><td>源泉徴収</td><td>デザインの報酬（所得税法 204 条 1 項 1 号）· 10.21%<span class="sub">250,000 × 10.21% = 25,525 円。1 回 100 万円以下</span></td><td><span class="tag ok">対象</span></td></tr>
+              <tr><td>消費税の控除</td><td>登録番号なし。控除の割合は計上日で決まる<span class="sub">2028/09/30 までの計上は 70%、2028/10/01 からの計上は 50%</span></td><td></td></tr>
+              <tr><td>取引条件の明示</td><td>2028/06/20 · 電子メール · 業務委託契約書（PDF）<span class="sub">明示する事項の欠け: なし</span></td><td><span class="tag ok">記録あり</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div class="card pad" style="margin-bottom:14px">
+            <p class="sec-t">期限</p>
+            <table class="t">
+              <tbody>
+                <tr><td>更新するかを決める<span class="sub">満了の 45 日前</span></td><td class="num">2028/11/16</td></tr>
+                <tr><td>更新しないなら予告の期限<span class="sub">満了の 30 日前</span></td><td class="num">2028/12/01</td></tr>
+                <tr><td>満了</td><td class="num">2028/12/31</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card pad">
+            <p class="sec-t">更新</p>
+            <div class="seg" data-seg="crn" style="margin-bottom:12px"><button aria-pressed="true" data-v="tbd">未定</button><button aria-pressed="false" data-v="renew">更新する</button><button aria-pressed="false" data-v="end">更新しない</button></div>
+            <p class="small muted" data-crn="tbd" style="margin:0">決めるまで、要対応に「更新するか」が出ます。</p>
+            <div data-crn="renew" hidden>
+              <p class="small" style="margin:0 0 10px">次の期間 2029/01/01 – 2029/06/30 の契約を下書きで作り、6 本の支払予定を立てます。新しい契約にも明示の記録が要ります。</p>
+              <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn primary sm">次の期間の契約を作る</button></div>
+            </div>
+            <div data-crn="end" hidden>
+              <div class="fld"><label>予告した日</label><input class="inp wide" value="2028/11/20"><span class="help">12/01 までに予告します</span></div>
+              <div class="fld"><label>方法</label><select class="inp wide"><option>電子メール</option><option>書面</option><option>FAX</option></select></div>
+              <div class="fld"><span class="lb">証憑</span><button class="btn sm">送ったメールを添える</button></div>
+              <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn primary sm">予告を記録する</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="sec-t">支払予定（6 本 · 計上日は各月末）</p>
+      <div class="card scroll-x" style="margin-bottom:18px">
+        <table class="t">
+          <thead><tr><th>対象</th><th>計上日</th><th class="num">報酬</th><th class="num">源泉所得税</th><th class="num">支払額</th><th>支払期日</th><th>消費税の控除</th><th>状態</th></tr></thead>
+          <tbody>
+            <tr><td>2028/07 分</td><td>2028/07/31</td><td class="num">250,000</td><td class="num">25,525</td><td class="num">224,475</td><td>2028/08/31</td><td>70%</td><td><span class="tag ok">支払済み</span></td></tr>
+            <tr><td>2028/08 分</td><td>2028/08/31</td><td class="num">250,000</td><td class="num">25,525</td><td class="num">224,475</td><td>2028/09/29<span class="sub">月末が休日のため前の営業日</span></td><td>70%</td><td><span class="tag ok">支払済み</span></td></tr>
+            <tr><td>2028/09 分</td><td>2028/09/30</td><td class="num">250,000</td><td class="num">25,525</td><td class="num">224,475</td><td>2028/10/31</td><td>70%</td><td><span class="tag ok">支払済み</span></td></tr>
+            <tr><td>2028/10 分</td><td>2028/10/31</td><td class="num">250,000</td><td class="num">25,525</td><td class="num">224,475</td><td>2028/11/30</td><td>50%</td><td><span class="tag warn">支払予定</span></td></tr>
+            <tr><td>2028/11 分</td><td>2028/11/30</td><td class="num">250,000</td><td class="num">25,525</td><td class="num">224,475</td><td>2028/12/29<span class="sub">月末が休日のため前の営業日</span></td><td>50%</td><td><span class="tag">計上の前</span></td></tr>
+            <tr><td>2028/12 分</td><td>2028/12/31</td><td class="num">250,000</td><td class="num">25,525</td><td class="num">224,475</td><td>2029/01/31</td><td>50%</td><td><span class="tag">計上の前</span></td></tr>
+            <tr class="total"><td>計 6 本</td><td></td><td class="num">1,500,000</td><td class="num">153,150</td><td class="num">1,346,850</td><td></td><td></td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="grid2">
+        <div class="card pad">
+          <div class="filters" style="justify-content:space-between;margin-bottom:10px"><span class="sec-t" style="margin:0">支払期日の決め方</span>
+            <div class="seg" data-seg="cpt"><button aria-pressed="true" data-v="m1">月末締め翌月末払い</button><button aria-pressed="false" data-v="m2">月末締め翌々月末払い</button></div>
+          </div>
+          <div data-cpt="m1">
+            <p class="small" style="margin:0 0 12px">受領から最長 31 日（7 月分: 7/31 → 8/31）。<span class="tag ok">60 日以内</span></p>
+            <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn primary sm">保存する</button></div>
+          </div>
+          <div data-cpt="m2" hidden>
+            <div class="callout warn"><b>受領から 60 日を超えるので保存できません</b>7 月分は 7/31 に受領し、支払期日が 9/30 で 61 日目です。特定受託事業者への支払期日は、受領から 60 日以内にしてください。</div>
+            <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn primary sm" disabled style="opacity:.5;cursor:not-allowed">保存する</button></div>
+          </div>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">10 月分の仕訳（10/31 に計上）</p>
+          <p class="mono small" style="margin:0 0 10px">外注費 250,000（課税仕入 10% · 控除 50%）<br>　　/ 未払金 224,475<br>　　/ 預り金〔源泉所得税〕 25,525</p>
+          <p class="small muted" style="margin:0">源泉所得税は支払った月の翌月 10 日に納めます（10 人なので毎月）。契約の額より少なく払うときは理由を求め、監査ログに残します。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ J1 従業員台帳と入社・退社の手続き ============ -->
+    <section class="screen" data-screen="joining" data-nav="payroll">
+      <div class="ph"><div><h1>給与</h1></div></div>
+      <div class="tabs"><a>支給</a><a aria-current="page">従業員</a><a>賞与</a><a class="new">住民税</a><a>年末調整</a><a>法定調書</a><a class="new">届出と更新</a></div>
+      <div class="filters">
+        <div class="seg" data-seg="jv"><button aria-pressed="true" data-v="in">野口 遥 の入社</button><button aria-pressed="false" data-v="docs">届出と期限</button></div>
+        <span class="small muted" style="margin-left:auto">入社 1 · 退社 1 が手続き中</span>
+      </div>
+      <div data-jv="in">
+        <div class="flow">
+          <div class="st done"><i>✓</i>依頼<small>10/15 · 高橋 美咲</small></div>
+          <div class="st done"><i>✓</i>本人の入力<small>10/18 に提出</small></div>
+          <div class="st cur"><i>3</i>経理の確認</div>
+          <div class="st"><i>4</i>台帳に取込<small>届出の元データと期限を作る</small></div>
+        </div>
+        <div class="cols-wide">
+          <div class="card scroll-x">
+            <table class="t">
+              <thead><tr><th>項目</th><th>本人が入れた内容</th><th>確認</th></tr></thead>
+              <tbody>
+                <tr><td>本人</td><td>野口 遥 · 2001/05/14 生 · 入社 2028/11/01 · 正社員</td><td><span class="tag ok">確認済み</span></td></tr>
+                <tr><td>住所</td><td><span class="mask">〒000-0000 架空県北架空市 ••••</span><span class="sub">2028/01/01 時点: 架空県西架空市（住民税の提出先）</span></td><td><span class="tag ok">確認済み</span></td></tr>
+                <tr><td>家族（扶養）</td><td>なし</td><td><span class="tag ok">確認済み</span></td></tr>
+                <tr><td>緊急連絡先</td><td>野口 正（父）· 090-0000-0000</td><td><span class="tag ok">確認済み</span></td></tr>
+                <tr><td>基礎年金番号</td><td><span class="mask">••••-••5678</span></td><td><span class="tag ok">確認済み</span></td></tr>
+                <tr><td>雇用保険の被保険者番号</td><td><span class="mask">••••-••••-0123</span><span class="sub">前の勤務先で加入</span></td><td><span class="tag ok">確認済み</span></td></tr>
+                <tr><td>通勤</td><td>北架空駅 → 中央駅 · 定期 1 か月 12,800 円</td><td><span class="tag warn">要確認</span><span class="sub">運賃を確かめる</span></td></tr>
+                <tr><td>振込先</td><td><span class="mask">青葉銀行 北支店 普通 ••••7788</span></td><td><span class="tag ok">確認済み</span></td></tr>
+                <tr><td>前職の所得（2028 年）</td><td>支払 2,450,000 円 · 源泉徴収税額 64,200 円 · 社会保険料 362,000 円<span class="sub">源泉徴収票の写し あり</span></td><td><span class="tag ok">確認済み</span></td></tr>
+                <tr><td>マイナンバー</td><td class="muted">持たない（届出を作るときだけ入力）</td><td class="muted">—</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card pad">
+            <p class="sec-t">取り込む前に経理が決めること</p>
+            <div class="fld"><label>既定のセグメント</label><select class="inp wide"><option>プラットフォーム</option></select></div>
+            <div class="fld"><label>承認者（上長）</label><select class="inp wide"><option>鈴木 健</option><option>未設定（既定の承認者へ）</option></select></div>
+            <div class="fld"><label>基本給（月額）</label><input class="inp wide num" value="280,000"></div>
+            <p class="small muted" style="margin:0 0 12px">入力の項目は全員同じです（項目ごとの設定はありません）。取り込むと、資格取得届の元データと期限を作ります。</p>
+            <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn">差し戻す</button><button class="btn primary">台帳に取り込む</button></div>
+          </div>
+        </div>
+      </div>
+      <div data-jv="docs" hidden>
+        <div class="card scroll-x">
+          <table class="t">
+            <thead><tr><th>書類</th><th>対象</th><th>提出先</th><th>期限</th><th>元データ</th><th>状態</th></tr></thead>
+            <tbody>
+              <tr class="grp"><td colspan="6">入社 · 野口 遥（2028/11/01）</td></tr>
+              <tr><td>健康保険・厚生年金保険 資格取得届</td><td>野口 遥</td><td>年金事務所</td><td>2028/11/06<span class="sub">入社から 5 日以内</span></td><td>CSV · PDF</td><td><span class="tag">取込の後に作る</span></td></tr>
+              <tr><td>雇用保険 資格取得届</td><td>野口 遥</td><td>ハローワーク</td><td>2028/12/11<span class="sub">翌月 10 日（休日のため翌日）</span></td><td>CSV · PDF</td><td><span class="tag">取込の後に作る</span></td></tr>
+              <tr><td>住民税 特別徴収の引継ぎ</td><td>野口 遥</td><td>北架空市</td><td class="muted">前の勤務先の異動届が届いたら</td><td class="muted">—</td><td><span class="tag">待ち</span></td></tr>
+              <tr class="grp"><td colspan="6">退社 · 坂本 匠（2028/10/31）</td></tr>
+              <tr><td>健康保険・厚生年金保険 資格喪失届</td><td>坂本 匠</td><td>年金事務所</td><td>2028/11/06<span class="sub">喪失日（11/01）から 5 日以内</span></td><td>CSV · PDF</td><td><span class="tag ok">元データあり</span></td></tr>
+              <tr><td>雇用保険 資格喪失届・離職証明書</td><td>坂本 匠</td><td>ハローワーク</td><td>2028/11/13<span class="sub">10 日以内（休日のため翌月曜）</span></td><td>CSV · PDF</td><td><span class="tag ok">元データあり</span></td></tr>
+              <tr><td>住民税 給与所得者異動届出書</td><td>坂本 匠</td><td>南架空市</td><td>2028/11/10<span class="sub">翌月 10 日</span></td><td>PDF</td><td><span class="tag ok">元データあり</span></td></tr>
+              <tr><td>源泉徴収票の交付</td><td>坂本 匠</td><td>本人</td><td>2028/11/30<span class="sub">退職後 1 か月以内</span></td><td>PDF</td><td><span class="tag">11 月に作る</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted" style="margin-top:10px">電子申請の送信はしません。期限は 月次・決算 › 期限 の一覧にも出し、入社日・退職日を直すと期限も直ります。離職証明書の賃金の欄は、直近の給与の記録から埋めます。</p>
+      </div>
+    </section>
+
+    <!-- ============ J2 10 人分の一括計算と手当・控除 ============ -->
+    <section class="screen" data-screen="payroll-bulk" data-nav="payroll">
+      <div class="ph"><div><h1>給与</h1></div><div class="acts"><button class="btn sm">手当・控除の設定</button><button class="btn sm">書き出す ▾</button></div></div>
+      <div class="tabs"><a aria-current="page">支給</a><a>従業員</a><a>賞与</a><a class="new">住民税</a><a>年末調整</a><a>法定調書</a><a class="new">届出と更新</a></div>
+      <div class="filters">
+        <select class="inp" aria-label="支給"><option>2028/10 支給（10 月分）· 支払日 10/25</option><option>2028/09 支給</option></select>
+        <div class="seg" data-seg="pst" aria-label="段階"><button aria-pressed="true" data-v="calc">計算中</button><button aria-pressed="false" data-v="chk">確認済み</button><button aria-pressed="false" data-v="fix">確定</button></div>
+        <span data-pst="calc" style="display:contents"><button class="btn sm" data-go="attendance-import">勤怠の集計を取り込む</button><button class="btn sm">変動の額を CSV で取り込む</button><button class="btn sm">すべて再計算</button></span>
+      </div>
+      <div class="card scroll-x" style="margin-bottom:18px">
+        <table class="t" style="font-size:13.5px">
+          <thead><tr><th>従業員</th><th class="num">基本給</th><th class="num">役職手当</th><th class="num">固定残業代</th><th class="num">時間外等</th><th class="num">通勤手当<span class="sub">非課税</span></th><th class="num">欠勤控除</th><th class="num">総支給</th><th class="num">社会保険</th><th class="num">雇用保険</th><th class="num">所得税</th><th class="num">住民税</th><th class="num">差引支給</th></tr></thead>
+          <tbody>
+                <tr><td>山本 一郎<span class="sub">共通 · 役員</span></td><td class="num">600,000</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num"><b>600,000</b></td><td class="num">92,690</td><td class="num">—</td><td class="num">18,850</td><td class="num">32,200</td><td class="num"><b>456,260</b></td></tr>
+                <tr><td>高橋 美咲<span class="sub">共通</span></td><td class="num">400,000</td><td class="num">30,000</td><td class="num">—</td><td class="num">—</td><td class="num">14,200</td><td class="num">—</td><td class="num"><b>444,200</b></td><td class="num">65,780</td><td class="num">2,443</td><td class="num">13,430</td><td class="num">21,100</td><td class="num"><b>341,447</b></td></tr>
+                <tr><td>鈴木 健<span class="sub">プラットフォーム</span></td><td class="num">450,000</td><td class="num">40,000</td><td class="num">—</td><td class="num">—</td><td class="num">16,000</td><td class="num">—</td><td class="num"><b>506,000</b></td><td class="num">74,750</td><td class="num">2,783</td><td class="num">11,100</td><td class="num">22,300</td><td class="num"><b>395,067</b></td></tr>
+                <tr><td>林 美穂<span class="sub">プラットフォーム</span></td><td class="num">360,000</td><td class="num">—</td><td class="num">—</td><td class="num">16,875</td><td class="num">12,000</td><td class="num">—</td><td class="num"><b>388,875</b></td><td class="num">56,810</td><td class="num">2,139</td><td class="num">9,840</td><td class="num">17,900</td><td class="num"><b>302,186</b></td></tr>
+                <tr><td>松本 大樹<span class="sub">プラットフォーム</span></td><td class="num">320,000</td><td class="num">—</td><td class="num">75,000</td><td class="num">—</td><td class="num">10,600</td><td class="num">—</td><td class="num"><b>405,600</b></td><td class="num">58,015</td><td class="num">2,231</td><td class="num">11,220</td><td class="num">17,100</td><td class="num"><b>317,034</b></td></tr>
+                <tr><td>田中 翔<span class="sub">受託開発</span></td><td class="num">430,000</td><td class="num">40,000</td><td class="num">—</td><td class="num">—</td><td class="num">12,400</td><td class="num">—</td><td class="num"><b>482,400</b></td><td class="num">70,265</td><td class="num">2,653</td><td class="num">13,080</td><td class="num">19,700</td><td class="num"><b>376,702</b></td></tr>
+                <tr><td>佐藤 健太<span class="sub">受託開発</span></td><td class="num">300,000</td><td class="num">10,000</td><td class="num">—</td><td class="num">—</td><td class="num">10,400</td><td class="num">—</td><td class="num"><b>320,400</b></td><td class="num">45,280</td><td class="num">1,762</td><td class="num">7,010</td><td class="num">13,700</td><td class="num"><b>252,648</b></td></tr>
+                <tr><td>長谷川 涼<span class="sub">受託開発</span></td><td class="num">300,000</td><td class="num">—</td><td class="num">70,000</td><td class="num">98,375</td><td class="num">9,600</td><td class="num">—</td><td class="num"><b>477,975</b></td><td class="num">53,770</td><td class="num">2,629</td><td class="num">17,530</td><td class="num">15,800</td><td class="num"><b>388,246</b></td></tr>
+                <tr><td>中村 彩<span class="sub">直営拠点</span></td><td class="num">400,000</td><td class="num">30,000</td><td class="num">—</td><td class="num">—</td><td class="num">13,800</td><td class="num">—</td><td class="num"><b>443,800</b></td><td class="num">65,780</td><td class="num">2,441</td><td class="num">10,190</td><td class="num">18,400</td><td class="num"><b>346,989</b></td></tr>
+                <tr><td>坂本 匠<span class="sub">直営拠点 · 10/31 退職</span></td><td class="num">250,000</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">6,000</td><td class="num">−12,500</td><td class="num"><b>243,500</b></td><td class="num">36,790</td><td class="num">1,339</td><td class="num">4,740</td><td class="num">9,900</td><td class="num"><b>190,731</b></td></tr>
+                <tr class="total"><td>合計 10 人</td><td class="num">3,810,000</td><td class="num">150,000</td><td class="num">145,000</td><td class="num">115,250</td><td class="num">105,000</td><td class="num">−12,500</td><td class="num">4,312,750</td><td class="num">619,930</td><td class="num">20,420</td><td class="num">116,990</td><td class="num">188,100</td><td class="num">3,367,310</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="grid2">
+        <div>
+          <p class="sec-t">前月との差</p>
+          <div class="card scroll-x">
+            <table class="t">
+              <thead><tr><th>従業員</th><th>項目</th><th class="num">9 月</th><th class="num">10 月</th><th class="num">総支給の差</th></tr></thead>
+              <tbody>
+                <tr><td>佐藤 健太<span class="sub">10/01 から主任</span></td><td>役職手当</td><td class="num">0</td><td class="num">10,000</td><td class="num">+10,000</td></tr>
+                <tr><td>長谷川 涼<span class="sub">時間外 62 時間・休日 8 時間・深夜 4 時間</span></td><td>時間外等</td><td class="num">0</td><td class="num">98,375</td><td class="num">+98,375</td></tr>
+                <tr><td>林 美穂<span class="sub">時間外 8 → 6 時間</span></td><td>時間外等</td><td class="num">22,500</td><td class="num">16,875</td><td class="num">−5,625</td></tr>
+                <tr><td>坂本 匠<span class="sub">欠勤 1 日</span></td><td>欠勤控除</td><td class="num">0</td><td class="num">12,500</td><td class="num">−12,500</td></tr>
+                <tr class="total"><td colspan="4">総支給の差（4 人）</td><td class="num">+90,250</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small" style="margin:10px 0 4px">総支給の合計: 9 月 4,222,500 円 → 10 月 4,312,750 円（+90,250 円）</p>
+          <p class="small muted" style="margin:0">社会保険は 9 月分から 2 人の等級が変わりました（算定基礎）: 長谷川 涼 360 → 380 千円（+2,830）、松本 大樹 380 → 410 千円（+4,245）。社会保険の合計 612,855 → 619,930 円（+7,075 円）。</p>
+        </div>
+        <div>
+          <div class="card pad" data-pst="calc">
+            <p class="sec-t">計算中</p>
+            <ul class="small" style="margin:0 0 12px;padding-left:18px;line-height:1.8">
+              <li>勤怠の集計を取り込みました（9 人。役員を除く）</li>
+              <li>坂本 匠 は 10/31 退職。今月が最後の支給です</li>
+              <li>前月と違う人だけを左に出しています。全員を 1 人ずつ確かめる必要はありません</li>
+            </ul>
+            <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn primary">確認済みにする</button></div>
+          </div>
+          <div class="card pad" data-pst="chk" hidden>
+            <p class="sec-t">確認済み · 高橋 美咲 10/20</p>
+            <p class="small" style="margin:0 0 12px">確定すると、仕訳 1 本と明細 10 件を作ります。確定の後に直すときは、確定を取り消して計算し直します。</p>
+            <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn">計算中に戻す</button><button class="btn primary">確定する</button></div>
+          </div>
+          <div class="card pad" data-pst="fix" hidden>
+            <p class="sec-t" style="color:var(--primary-ink)">確定しました · 10/21</p>
+            <table class="t" style="margin-bottom:10px">
+              <thead><tr><th>借方</th><th class="num">金額（円）</th><th>貸方</th><th class="num">金額（円）</th></tr></thead>
+              <tbody>
+                <tr><td>給料手当</td><td class="num">3,607,750</td><td>預り金〔社会保険〕</td><td class="num">619,930</td></tr>
+                <tr><td>役員報酬</td><td class="num">600,000</td><td>預り金〔雇用保険〕</td><td class="num">20,420</td></tr>
+                <tr><td>旅費交通費（通勤）</td><td class="num">105,000</td><td>預り金〔源泉所得税〕</td><td class="num">116,990</td></tr>
+                <tr><td></td><td></td><td>預り金〔住民税〕</td><td class="num">188,100</td></tr>
+                <tr><td></td><td></td><td>未払金（差引支給）</td><td class="num">3,367,310</td></tr>
+                <tr class="sum"><td>計</td><td class="num">4,312,750</td><td>計</td><td class="num">4,312,750</td></tr>
+              </tbody>
+            </table>
+            <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn primary" data-go="payslip-delivery">明細を公開する</button></div>
+          </div>
+        </div>
+      </div>
+      <p class="small muted" style="margin-top:10px">手当・控除は 課税 / 非課税、社会保険の報酬と雇用保険の賃金に入れるか、固定 / 変動 を持ちます。320px の幅では 1 人ずつのカードで出します。</p>
+    </section>
+
+    <!-- ============ J3 勤怠の集計の取込と割増 ============ -->
+    <section class="screen" data-screen="attendance-import" data-nav="payroll">
+      <div class="ph"><div><span class="back">‹ 給与 › 支給 › 2028/10</span><h1>勤怠の集計を取り込む</h1><span class="meta">勤怠集計_2028-10.csv · 9 行</span></div><div class="acts"><button class="btn sm">CSV を選び直す</button><button class="btn primary sm" disabled style="opacity:.5;cursor:not-allowed">9 人分を取り込む</button></div></div>
+      <div class="callout"><b>直す行が 2 つあります</b>直して選び直すと取り込めます。打刻とシフトは勤怠のツールのままにし、月の集計だけを取り込んで、割増と控除をここで計算します。</div>
+      <div class="filters">
+        <div class="seg" data-seg="attv"><button aria-pressed="true" data-v="all">すべて 9</button><button aria-pressed="false" data-v="err">直す行 2</button></div>
+      </div>
+      <div class="card scroll-x" style="margin-bottom:18px">
+        <table class="t">
+          <thead><tr><th>行</th><th>従業員</th><th class="num">所定日数</th><th class="num">出勤日数</th><th class="num">欠勤</th><th class="num">遅刻・早退（時間）</th><th class="num">時間外</th><th class="num">休日</th><th class="num">深夜</th><th>結果</th></tr></thead>
+          <tbody>
+            <tr data-attv="all"><td class="muted">2</td><td>高橋 美咲</td><td class="num">21</td><td class="num">21</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td><span class="tag ok">取り込める</span></td></tr>
+            <tr data-attv="all"><td class="muted">3</td><td>鈴木 健</td><td class="num">21</td><td class="num">21</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td><span class="tag ok">取り込める</span></td></tr>
+            <tr data-attv="all err"><td class="muted">4</td><td>林 美穂</td><td class="num">21</td><td class="num">21</td><td class="num">0</td><td class="num">0</td><td class="num" style="color:var(--danger)">6時間</td><td class="num">0</td><td class="num">0</td><td><span class="tag bad">直す</span><span class="sub">時間外は数字だけで書いてください（例: 6）</span></td></tr>
+            <tr data-attv="all"><td class="muted">5</td><td>松本 大樹</td><td class="num">21</td><td class="num">21</td><td class="num">0</td><td class="num">0</td><td class="num">20</td><td class="num">0</td><td class="num">0</td><td><span class="tag ok">取り込める</span><span class="sub">固定残業代の範囲内</span></td></tr>
+            <tr data-attv="all"><td class="muted">6</td><td>田中 翔</td><td class="num">21</td><td class="num">21</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td><span class="tag ok">取り込める</span></td></tr>
+            <tr data-attv="all err"><td class="muted">7</td><td style="color:var(--danger)">佐藤 健大</td><td class="num">21</td><td class="num">21</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td><span class="tag bad">直す</span><span class="sub">従業員台帳に見つかりません。佐藤 健太 ですか？</span></td></tr>
+            <tr data-attv="all"><td class="muted">8</td><td>長谷川 涼</td><td class="num">21</td><td class="num">22</td><td class="num">0</td><td class="num">0</td><td class="num">62</td><td class="num">8</td><td class="num">4</td><td><span class="tag ok">取り込める</span> <span class="tag warn">月 60 時間超</span></td></tr>
+            <tr data-attv="all"><td class="muted">9</td><td>中村 彩</td><td class="num">21</td><td class="num">21</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td><span class="tag ok">取り込める</span></td></tr>
+            <tr data-attv="all"><td class="muted">10</td><td>坂本 匠</td><td class="num">21</td><td class="num">20</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td><span class="tag ok">取り込める</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="grid2">
+        <div class="card pad">
+          <div class="filters" style="justify-content:space-between"><span class="sec-t" style="margin:0">割増の計算</span>
+            <div class="seg" data-seg="otp"><button aria-pressed="true" data-v="hase">長谷川 涼</button><button aria-pressed="false" data-v="matsu">松本 大樹</button></div>
+          </div>
+          <table class="t" data-otp="hase">
+            <tbody>
+              <tr><td>単価<span class="sub">基本給 300,000 ÷ 月平均の所定労働時間 160 時間</span></td><td class="num">1,875</td></tr>
+              <tr><td>時間外（25%）<span class="sub">60 時間 × 1,875 × 1.25</span></td><td class="num">140,625</td></tr>
+              <tr><td>月 60 時間超（50%）<span class="sub">2 時間 × 1,875 × 1.50</span></td><td class="num">5,625</td></tr>
+              <tr><td>休日（35%）<span class="sub">8 時間 × 1,875 × 1.35</span></td><td class="num">20,250</td></tr>
+              <tr><td>深夜（25%）<span class="sub">4 時間 × 1,875 × 0.25（時間外に上乗せ）</span></td><td class="num">1,875</td></tr>
+              <tr class="sum"><td>割増の計</td><td class="num">168,375</td></tr>
+              <tr><td>固定残業代で払い済みの分<span class="sub">時間外の割増 146,250 のうち、定額の 70,000</span></td><td class="num">−70,000</td></tr>
+              <tr class="total"><td>時間外等として支給<span class="sub">時間外の差額 76,250 + 休日 20,250 + 深夜 1,875</span></td><td class="num">98,375</td></tr>
+            </tbody>
+          </table>
+          <table class="t" data-otp="matsu" hidden>
+            <tbody>
+              <tr><td>単価<span class="sub">基本給 320,000 ÷ 月平均の所定労働時間 160 時間</span></td><td class="num">2,000</td></tr>
+              <tr><td>時間外（25%）<span class="sub">20 時間 × 2,000 × 1.25</span></td><td class="num">50,000</td></tr>
+              <tr><td>月 60 時間超（50%）<span class="sub">0 時間</span></td><td class="num">0</td></tr>
+              <tr><td>休日（35%）<span class="sub">0 時間</span></td><td class="num">0</td></tr>
+              <tr><td>深夜（25%）<span class="sub">0 時間</span></td><td class="num">0</td></tr>
+              <tr class="sum"><td>割増の計</td><td class="num">50,000</td></tr>
+              <tr><td>固定残業代<span class="sub">定額 75,000（時間外 30 時間分）</span></td><td class="num">75,000</td></tr>
+              <tr class="total"><td>時間外等として支給<span class="sub">固定残業代の範囲内。差額なし（余った分は差し引かない）</span></td><td class="num">0</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">欠勤・遅刻早退の控除</p>
+          <table class="t" style="margin-bottom:10px">
+            <tbody>
+              <tr><td>坂本 匠 · 欠勤 1 日<span class="sub">基本給 250,000 ÷ 月平均の所定労働日数 20 日 × 1 日</span></td><td class="num">12,500</td></tr>
+            </tbody>
+          </table>
+          <p class="small muted" style="margin:0">割増率（時間外 25%・休日 35%・深夜 25%・月 60 時間超 50%）と、月平均の所定労働時間・日数は年度のデータと会社の設定に持ちます。取り込んだ集計は支給の記録と一緒に残し、計算の根拠をあとでたどれます。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ J4 住民税 ============ -->
+    <section class="screen" data-screen="resident-tax" data-nav="payroll">
+      <div class="ph"><div><h1>給与</h1></div><div class="acts"><button class="btn sm">通知書の額を CSV で取り込む</button></div></div>
+      <div class="tabs"><a>支給</a><a>従業員</a><a>賞与</a><a aria-current="page" class="new">住民税</a><a>年末調整</a><a>法定調書</a><a class="new">届出と更新</a></div>
+      <div class="filters">
+        <select class="inp" aria-label="年度"><option>2028 年度（2028/06 – 2029/05）</option><option>2029 年度（6 月の支給から）</option></select>
+        <div class="seg" data-seg="rtv"><button aria-pressed="true" data-v="emp">従業員ごと（12 か月）</button><button aria-pressed="false" data-v="muni">市区町村ごと（納付）</button></div>
+      </div>
+      <div class="callout"><b>坂本 匠（10/31 退職）</b>11 月からの 69,300 円は普通徴収に切り替えます。南架空市への異動届の元データを作りました（期限 11/10）。野口 遥（11/01 入社）は、前の勤務先の異動届が届いたら次の支給から引き継ぎます。</div>
+      <div data-rtv="emp">
+        <div class="card scroll-x">
+          <table class="t" style="font-size:13.5px">
+            <thead><tr><th>従業員</th><th class="num">6 月</th><th class="num">7 月</th><th class="num">8 月</th><th class="num">9 月</th><th class="num">10 月</th><th class="num">11 月</th><th class="num">12 月</th><th class="num">1 月</th><th class="num">2 月</th><th class="num">3 月</th><th class="num">4 月</th><th class="num">5 月</th><th class="num">年度の計</th></tr></thead>
+            <tbody>
+                <tr><td>山本 一郎<span class="sub">架空市</span></td><td class="num">32,300</td><td class="num">32,200</td><td class="num">32,200</td><td class="num">32,200</td><td class="num">32,200</td><td class="num">32,200</td><td class="num">32,200</td><td class="num">32,200</td><td class="num">32,200</td><td class="num">32,200</td><td class="num">32,200</td><td class="num">32,200</td><td class="num"><b>386,500</b></td></tr>
+                <tr><td>高橋 美咲<span class="sub">東架空市</span></td><td class="num">22,200</td><td class="num">21,100</td><td class="num">21,100</td><td class="num">21,100</td><td class="num">21,100</td><td class="num">21,100</td><td class="num">21,100</td><td class="num">21,100</td><td class="num">21,100</td><td class="num">21,100</td><td class="num">21,100</td><td class="num">21,100</td><td class="num"><b>254,300</b></td></tr>
+                <tr><td>鈴木 健<span class="sub">北架空市</span></td><td class="num">23,100</td><td class="num">22,300</td><td class="num">22,300</td><td class="num">22,300</td><td class="num">22,300</td><td class="num">22,300</td><td class="num">22,300</td><td class="num">22,300</td><td class="num">22,300</td><td class="num">22,300</td><td class="num">22,300</td><td class="num">22,300</td><td class="num"><b>268,400</b></td></tr>
+                <tr><td>林 美穂<span class="sub">中架空市</span></td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num">17,900</td><td class="num"><b>214,800</b></td></tr>
+                <tr><td>松本 大樹<span class="sub">東架空町</span></td><td class="num">17,200</td><td class="num">17,100</td><td class="num">17,100</td><td class="num">17,100</td><td class="num">17,100</td><td class="num">17,100</td><td class="num">17,100</td><td class="num">17,100</td><td class="num">17,100</td><td class="num">17,100</td><td class="num">17,100</td><td class="num">17,100</td><td class="num"><b>205,300</b></td></tr>
+                <tr><td>田中 翔<span class="sub">西架空市</span></td><td class="num">19,800</td><td class="num">19,700</td><td class="num">19,700</td><td class="num">19,700</td><td class="num">19,700</td><td class="num">19,700</td><td class="num">19,700</td><td class="num">19,700</td><td class="num">19,700</td><td class="num">19,700</td><td class="num">19,700</td><td class="num">19,700</td><td class="num"><b>236,500</b></td></tr>
+                <tr><td>佐藤 健太<span class="sub">架空市</span></td><td class="num">14,300</td><td class="num">13,700</td><td class="num">13,700</td><td class="num">13,700</td><td class="num">13,700</td><td class="num">13,700</td><td class="num">13,700</td><td class="num">13,700</td><td class="num">13,700</td><td class="num">13,700</td><td class="num">13,700</td><td class="num">13,700</td><td class="num"><b>165,000</b></td></tr>
+                <tr><td>長谷川 涼<span class="sub">東架空市</span></td><td class="num">16,100</td><td class="num">15,800</td><td class="num">15,800</td><td class="num">15,800</td><td class="num">15,800</td><td class="num">15,800</td><td class="num">15,800</td><td class="num">15,800</td><td class="num">15,800</td><td class="num">15,800</td><td class="num">15,800</td><td class="num">15,800</td><td class="num"><b>189,900</b></td></tr>
+                <tr><td>中村 彩<span class="sub">北架空市</span></td><td class="num">18,600</td><td class="num">18,400</td><td class="num">18,400</td><td class="num">18,400</td><td class="num">18,400</td><td class="num">18,400</td><td class="num">18,400</td><td class="num">18,400</td><td class="num">18,400</td><td class="num">18,400</td><td class="num">18,400</td><td class="num">18,400</td><td class="num"><b>221,000</b></td></tr>
+                <tr><td>坂本 匠<span class="sub">南架空市</span></td><td class="num">10,800</td><td class="num">9,900</td><td class="num">9,900</td><td class="num">9,900</td><td class="num">9,900</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num"><b>50,400</b><span class="sub">11 月から普通徴収 69,300</span></td></tr>
+                <tr class="total"><td>合計 10 人</td><td class="num">192,300</td><td class="num">188,100</td><td class="num">188,100</td><td class="num">188,100</td><td class="num">188,100</td><td class="num">178,200</td><td class="num">178,200</td><td class="num">178,200</td><td class="num">178,200</td><td class="num">178,200</td><td class="num">178,200</td><td class="num">178,200</td><td class="num">2,192,100</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted" style="margin-top:10px">決定通知書の年税額を 12 で割り、100 円未満の端数は 6 月分に足します。6 月の支給から新しい年度の額に自動で替わります（5 月の支給までは前の年度の額）。</p>
+      </div>
+      <div data-rtv="muni" hidden>
+        <div class="filters">
+          <span class="small muted">納付</span>
+          <div class="seg" data-seg="rtpay"><button aria-pressed="true" data-v="m">毎月</button><button aria-pressed="false" data-v="t">年 2 回（納期の特例）</button></div>
+        </div>
+        <div data-rtpay="m">
+          <div class="card scroll-x">
+            <table class="t">
+              <thead><tr><th>市区町村</th><th class="num">人数</th><th class="num">10 月分（11/10 まで）</th><th class="num">年度の計</th><th>特別徴収の指定番号</th></tr></thead>
+              <tbody>
+                <tr><td>架空市<span class="sub">山本・佐藤</span></td><td class="num">2</td><td class="num">45,900</td><td class="num">551,500</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr><td>東架空市<span class="sub">高橋・長谷川</span></td><td class="num">2</td><td class="num">36,900</td><td class="num">444,200</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr><td>北架空市<span class="sub">鈴木・中村</span></td><td class="num">2</td><td class="num">40,700</td><td class="num">489,400</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr><td>中架空市<span class="sub">林</span></td><td class="num">1</td><td class="num">17,900</td><td class="num">214,800</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr><td>東架空町<span class="sub">松本</span></td><td class="num">1</td><td class="num">17,100</td><td class="num">205,300</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr><td>西架空市<span class="sub">田中</span></td><td class="num">1</td><td class="num">19,700</td><td class="num">236,500</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr><td>南架空市<span class="sub">坂本</span></td><td class="num">1</td><td class="num">9,900</td><td class="num">50,400</td><td><span class="tag ok">登録済み</span></td></tr>
+                <tr class="total"><td>合計 7 市区町村</td><td class="num">10</td><td class="num">188,100</td><td class="num">2,192,100</td><td></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small" style="margin:10px 0 0">10 月分の合計 188,100 円 = 10 月の支給で預かった 預り金〔住民税〕 188,100 円 <span class="tag ok">一致</span></p>
+          <p class="small muted" style="margin:4px 0 0">納付書は市区町村ごとに 1 枚。期限は期限の一覧に 1 本（翌月 10 日）で出し、この内訳を付けます。</p>
+        </div>
+        <div data-rtpay="t" hidden>
+          <div class="callout warn"><b>常時 10 人未満のときだけ使えます</b>いまは 10 人なので毎月の納付です。人数が 10 人未満に戻り、市区町村の承認を受けたら、この形で 6 か月分ずつ納めます。</div>
+          <div class="card scroll-x">
+            <table class="t">
+              <thead><tr><th>市区町村</th><th class="num">人数</th><th class="num">6〜11 月分（12/10 まで）</th><th class="num">12〜5 月分（6/10 まで）</th><th class="num">年度の計</th></tr></thead>
+              <tbody>
+                <tr><td>架空市<span class="sub">山本・佐藤</span></td><td class="num">2</td><td class="num">276,100</td><td class="num">275,400</td><td class="num">551,500</td></tr>
+                <tr><td>東架空市<span class="sub">高橋・長谷川</span></td><td class="num">2</td><td class="num">222,800</td><td class="num">221,400</td><td class="num">444,200</td></tr>
+                <tr><td>北架空市<span class="sub">鈴木・中村</span></td><td class="num">2</td><td class="num">245,200</td><td class="num">244,200</td><td class="num">489,400</td></tr>
+                <tr><td>中架空市<span class="sub">林</span></td><td class="num">1</td><td class="num">107,400</td><td class="num">107,400</td><td class="num">214,800</td></tr>
+                <tr><td>東架空町<span class="sub">松本</span></td><td class="num">1</td><td class="num">102,700</td><td class="num">102,600</td><td class="num">205,300</td></tr>
+                <tr><td>西架空市<span class="sub">田中</span></td><td class="num">1</td><td class="num">118,300</td><td class="num">118,200</td><td class="num">236,500</td></tr>
+                <tr><td>南架空市<span class="sub">坂本</span></td><td class="num">1</td><td class="num">50,400</td><td class="num">0</td><td class="num">50,400</td></tr>
+                <tr class="total"><td>合計 7 市区町村</td><td class="num">10</td><td class="num">1,122,900</td><td class="num">1,069,200</td><td class="num">2,192,100</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ J5 給与明細の公開と配付 ============ -->
+    <section class="screen" data-screen="payslip-delivery" data-nav="payroll">
+      <div class="ph"><div><h1>給与</h1></div></div>
+      <div class="tabs"><a aria-current="page">支給</a><a>従業員</a><a>賞与</a><a class="new">住民税</a><a>年末調整</a><a>法定調書</a><a class="new">届出と更新</a></div>
+      <div class="filters">
+        <select class="inp" aria-label="支給"><option>2028/10 支給（10 月分）· 確定済み</option></select>
+        <span class="small muted">（モック）状態</span>
+        <div class="seg" data-seg="pub"><button aria-pressed="true" data-v="pre">公開の前</button><button aria-pressed="false" data-v="post">公開の後</button></div>
+      </div>
+      <div class="grid2">
+        <div>
+          <div class="card pad" data-pub="pre">
+            <p class="sec-t">明細の公開 · 本人の画面 9 人 · PDF 1 人</p>
+            <div class="fld"><label>公開の日時</label><input class="inp wide" value="2028/10/25 09:00"><span class="help">支払日の朝をおすすめします。公開の前は本人も見られません</span></div>
+            <div class="fld"><label>知らせ方</label><select class="inp wide"><option>メールで知らせる（リンクだけ・金額は書かない）</option><option>知らせない</option></select></div>
+            <div class="fld"><span class="lb">電子で渡す同意</span><span>同意あり 9 人 · なし 1 人（坂本 匠 には PDF を渡す）</span><span class="help">電子で渡すには本人の同意が要ります。同意の有無と日付は従業員台帳に持ちます</span></div>
+            <div class="fld"><label>退職した人</label><select class="inp wide"><option>退職後 3 か月は本人の画面で見られる</option><option>PDF を渡す</option></select></div>
+            <div class="filters" style="margin:0"><span class="sp" style="flex:1"></span><button class="btn">今すぐ公開する</button><button class="btn primary">公開を予約する</button></div>
+          </div>
+          <div data-pub="post" hidden>
+            <div class="grid2" style="margin-bottom:14px">
+              <div class="card pad kpi"><span class="k">見た人</span><span class="v">8<small>人</small></span><span class="d">公開 2028/10/25 09:00 · 9 人</span></div>
+              <div class="card pad kpi"><span class="k">まだ見ていない人</span><span class="v">1<small>人</small></span><span class="d"><a class="dl">もう一度知らせる</a></span></div>
+            </div>
+            <div class="card scroll-x">
+              <table class="t">
+                <thead><tr><th>従業員</th><th>最初に見た日時</th></tr></thead>
+                <tbody>
+                  <tr><td>長谷川 涼</td><td><span class="tag warn">未読</span></td></tr>
+                  <tr><td>佐藤 健太</td><td>10/25 09:12</td></tr>
+                  <tr><td>高橋 美咲</td><td>10/25 09:03</td></tr>
+                  <tr><td class="muted" colspan="2">ほか 6 人は 10/25 中に見た · 坂本 匠 は PDF で渡した（10/25）</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="card pad">
+          <p class="sec-t">知らせのメール（全員に同じ文面）</p>
+          <div style="border:1px solid var(--border);border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.7">
+            <div class="small muted">件名</div><b>【NIHO finance】10 月分の給与明細を公開しました</b>
+            <p style="margin:10px 0">2028 年 10 月分の給与明細が見られます。金額はメールに書いていません。会社のアカウントでログインして見てください。</p>
+            <button class="btn primary sm">明細を開く</button>
+          </div>
+          <p class="small muted" style="margin:10px 0 0">メールには明細を添付せず、リンクだけを送ります。本人が明細を開いた日時を記録します。源泉徴収票（2028 年分）は 2029/01 に同じ入口で公開します。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ J6 年末調整の本人入力 ============ -->
+    <section class="screen" data-screen="yearend-self" data-nav="payroll">
+      <div class="ph"><div><h1>年末調整 · 2028 年分</h1><span class="meta">提出の期限 2028/11/30</span></div><div class="acts"><div class="seg" data-seg="yev"><button aria-pressed="true" data-v="self">本人の画面</button><button aria-pressed="false" data-v="acct">経理の一覧</button></div></div></div>
+      <div data-yev="self">
+        <div class="me">
+          <div class="me-top">
+            <div class="brand" style="padding:0"><div class="logo">N</div><div class="t">NIHO finance</div></div>
+            <div class="seg"><button aria-pressed="false">申請</button><button aria-pressed="false">給与明細</button><button aria-pressed="true">年末調整</button><button aria-pressed="false">登録情報</button></div>
+            <span class="who">佐藤 健太 · 受託開発</span>
+          </div>
+          <div class="me-body">
+            <div class="cols-side">
+              <ol class="steps-n" style="margin:0">
+                <li class="done">本人のこと<small>障害・ひとり親・勤労学生 に当たらない</small></li>
+                <li class="done">配偶者<small>いない</small></li>
+                <li class="done">扶養する家族<small>いない</small></li>
+                <li class="done">前の勤務先<small>今年はこの会社だけ</small></li>
+                <li><b>生命保険料・地震保険料</b><small>いまの質問</small></li>
+                <li>本人が払った社会保険料・住宅ローン</li>
+                <li>確かめて提出</li>
+              </ol>
+              <div>
+                <p style="font-size:17px;font-weight:600;margin:0 0 4px">2028 年に払った生命保険料を入れてください</p>
+                <p class="small muted" style="margin:0 0 14px">保険会社から届いた控除証明書の「申告額」を写します。証明書は写真で添えてください。</p>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+                  <div class="fld"><label>一般の生命保険料</label><input class="inp wide num" value="60,000"></div>
+                  <div class="fld"><label>介護医療保険料</label><input class="inp wide num" value="24,000"></div>
+                  <div class="fld"><label>個人年金保険料</label><input class="inp wide num" value="0"></div>
+                </div>
+                <div class="fld"><span class="lb">控除証明書</span><div class="chips"><span class="tag ok">一般 · 写真あり</span><span class="tag ok">介護医療 · 写真あり</span><button class="btn sm">写真を足す</button></div></div>
+                <table class="t" style="margin-bottom:12px;max-width:420px">
+                  <tbody>
+                    <tr><td>一般<span class="sub">60,000 × 1/4 + 20,000</span></td><td class="num">35,000</td></tr>
+                    <tr><td>介護医療<span class="sub">24,000 × 1/2 + 10,000</span></td><td class="num">22,000</td></tr>
+                    <tr class="sum"><td>控除の見込み</td><td class="num">57,000</td></tr>
+                  </tbody>
+                </table>
+                <p class="small muted" style="margin:0 0 12px">最後に経理が確かめて、年税額を計算します。</p>
+                <div class="filters" style="margin:0"><button class="btn">前の質問へ</button><span class="sp" style="flex:1"></span><button class="btn">保存して閉じる</button><button class="btn primary">次の質問へ</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div data-yev="acct" hidden>
+        <div class="tabs"><a>支給</a><a>従業員</a><a>賞与</a><a class="new">住民税</a><a aria-current="page">年末調整</a><a>法定調書</a><a class="new">届出と更新</a></div>
+        <div class="filters small" style="justify-content:space-between;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:8px 12px">
+          <span>還付・徴収は <b>12 月の給与</b> で精算 · 確認済み 4 人: 還付 3 人 52,430 円 · 徴収 1 人 4,100 円</span>
+          <button class="btn sm">入力をお願いする（3 人）</button>
+        </div>
+        <div class="filters">
+          <div class="seg" data-seg="yes"><button aria-pressed="true" data-v="all">すべて 10</button><button aria-pressed="false" data-v="pre">依頼前 1</button><button aria-pressed="false" data-v="wip">入力中 2</button><button aria-pressed="false" data-v="sub">提出済み 2</button><button aria-pressed="false" data-v="back">差戻し 1</button><button aria-pressed="false" data-v="ok">確認済み 4</button></div>
+        </div>
+        <div class="card scroll-x">
+          <table class="t">
+            <thead><tr><th>従業員</th><th>状態</th><th>提出</th><th>申告の内容</th><th class="num">還付・徴収（円）</th><th></th></tr></thead>
+            <tbody>
+              <tr data-yes="all sub"><td>林 美穂</td><td><span class="tag">提出済み</span></td><td>11/15</td><td>生命保険料</td><td class="num muted">—</td><td><button class="btn sm">差し戻す</button> <button class="btn primary sm">確認済みにする</button></td></tr>
+              <tr data-yes="all sub"><td>松本 大樹</td><td><span class="tag">提出済み</span></td><td>11/17</td><td class="muted">足す控除なし</td><td class="num muted">—</td><td><button class="btn sm">差し戻す</button> <button class="btn primary sm">確認済みにする</button></td></tr>
+              <tr data-yes="all back"><td>田中 翔</td><td><span class="tag warn">差戻し</span></td><td>11/12</td><td>扶養 1 人・生命保険料<span class="sub">控除証明書の写真が読めません（11/13 高橋 美咲）</span></td><td class="num muted">—</td><td></td></tr>
+              <tr data-yes="all wip"><td>佐藤 健太</td><td><span class="tag">入力中</span></td><td class="muted">—</td><td class="muted">4 / 7 問</td><td class="num muted">—</td><td></td></tr>
+              <tr data-yes="all wip"><td>長谷川 涼</td><td><span class="tag">入力中</span></td><td class="muted">—</td><td class="muted">2 / 7 問</td><td class="num muted">—</td><td></td></tr>
+              <tr data-yes="all pre"><td>野口 遥<span class="sub">11/01 入社</span></td><td><span class="tag">依頼前</span></td><td class="muted">—</td><td class="muted">前職の源泉徴収票を待っている</td><td class="num muted">—</td><td><button class="btn sm">入力を頼む</button></td></tr>
+              <tr data-yes="all ok"><td>山本 一郎</td><td><span class="tag ok">確認済み</span></td><td>11/08</td><td>配偶者・扶養 1 人・生命保険料</td><td class="num">徴収 4,100</td><td></td></tr>
+              <tr data-yes="all ok"><td>高橋 美咲</td><td><span class="tag ok">確認済み</span></td><td>11/06</td><td>生命保険料・地震保険料</td><td class="num">還付 12,480</td><td></td></tr>
+              <tr data-yes="all ok"><td>鈴木 健</td><td><span class="tag ok">確認済み</span></td><td>11/07</td><td>配偶者・扶養 1 人・住宅ローン</td><td class="num">還付 24,650</td><td></td></tr>
+              <tr data-yes="all ok"><td>中村 彩</td><td><span class="tag ok">確認済み</span></td><td>11/09</td><td>扶養 1 人・生命保険料</td><td class="num">還付 15,300</td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted" style="margin-top:10px">確認済みにすると、いまの年税額の計算で還付・徴収を出します。差戻しと再提出の履歴は申告ごとに残ります。坂本 匠（10/31 退職）は年末調整の対象外で、源泉徴収票を渡します。</p>
+      </div>
+    </section>
+
+    <!-- ============ J7 役員の就任と役員報酬 ============ -->
+    <section class="screen" data-screen="officer" data-nav="payroll">
+      <div class="ph"><div><h1>給与</h1></div><div class="acts"><button class="btn primary sm">役員を登録する</button></div></div>
+      <div class="tabs"><a>支給</a><a aria-current="page">従業員</a><a>賞与</a><a class="new">住民税</a><a>年末調整</a><a>法定調書</a><a class="new">届出と更新</a></div>
+      <div class="filters">
+        <span class="small muted">役員 3 人</span>
+        <div class="seg" data-seg="ofv"><button aria-pressed="true" data-v="mori">森田 雅人 · 取締役（新任）</button><button aria-pressed="false" data-v="ono">大野 由紀 · 監査役（新任）</button><button aria-pressed="false" data-v="yama">山本 一郎 · 代表取締役</button></div>
+        <span class="small muted" style="margin-left:auto">第3期 2028/04/01 – 2029/03/31 · 期首から 3 か月を経過する日 2028/06/30</span>
+      </div>
+
+      <div data-ofv="mori">
+        <div class="cols-wide">
+          <div>
+            <div class="card scroll-x" style="margin-bottom:16px">
+              <table class="t">
+                <tbody>
+                  <tr><td style="width:150px">区分</td><td>役員（取締役）</td></tr>
+                  <tr><td>就任日</td><td>2028/11/15<span class="sub">期の途中の就任。届出の期限はこの日から数える</span></td></tr>
+                  <tr><td>決議</td><td>2028/11/15 臨時株主総会（同じ日に就任）</td></tr>
+                  <tr><td>社会保険</td><td>加入 · 資格取得日 2028/11/15 · 標準報酬月額 410 千円</td></tr>
+                  <tr><td>雇用保険</td><td class="muted">掛けない（役員）</td></tr>
+                  <tr><td>源泉・住民税</td><td>甲欄 · 住民税は前の勤務先から引き継ぐ（入社の流れで案内）</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="sec-t">役員報酬の改定の履歴</p>
+            <div class="card scroll-x" style="margin-bottom:12px">
+              <table class="t">
+                <thead><tr><th>新しい額で最初に払う月</th><th class="num">月額（円）</th><th>理由</th><th>決議の日（判定の基準）</th><th>判定</th></tr></thead>
+                <tbody>
+                  <tr><td>2028/12 支給から</td><td class="num">400,000</td><td>新任</td><td>2028/11/15 臨時株主総会</td><td><span class="tag ok">定期同額</span><span class="sub">就任のときの額。改定ではない</span></td></tr>
+                  <tr><td>2029/02 支給から<span class="sub">いま記録している改定</span></td><td class="num">450,000</td><td><span data-ofr="none">なし</span><span data-ofr="extra" hidden>臨時改定事由</span><span data-ofr="bad" hidden>業績悪化改定事由</span></td><td>2029/01/19 臨時株主総会</td><td><span data-ofr="none bad"><span class="tag warn">定期同額に当たらない</span></span><span data-ofr="extra" hidden><span class="tag ok">定期同額</span></span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card pad" style="margin-bottom:16px">
+              <div class="filters" style="justify-content:space-between;margin-bottom:10px"><span class="sec-t" style="margin:0">改定の理由（2029/02 支給から 450,000 円）</span>
+                <div class="seg" data-seg="ofr"><button aria-pressed="true" data-v="none">なし</button><button aria-pressed="false" data-v="extra">臨時改定事由</button><button aria-pressed="false" data-v="bad">業績悪化改定事由</button></div>
+              </div>
+              <div class="callout warn" data-ofr="none" style="margin:0"><b>期首から 3 か月を過ぎて決めた改定で、理由がありません</b>決議の日（2029/01/19）が、期首から 3 か月を経過する日（2028/06/30）より後です。臨時改定事由・業績悪化改定事由に当たらなければ定期同額給与にならず、増えた分（50,000 円 × 2 か月 = 100,000 円）は損金に入らない見込みです。記録はできます。</div>
+              <div data-ofr="extra" hidden>
+                <div class="fld"><label>事情（議事録に沿って）</label><input class="inp wide" value="受託開発の事業の統括を代表取締役から引き継いだ（職務の内容の重大な変更）"></div>
+                <p class="small muted" style="margin:0">議事録を証憑として添えます。当たるかは税理士に確かめ、確かめた日を残します。</p>
+              </div>
+              <div class="callout warn" data-ofr="bad" hidden style="margin:0"><b>業績悪化改定事由は減額のときだけです</b>この改定は増額なので当たりません。理由を選び直すか「なし」で記録してください（なしの場合は上の警告のとおり）。</div>
+            </div>
+            <p class="sec-t">第3期の各月の額</p>
+            <div class="card scroll-x">
+              <table class="t" style="font-size:13px">
+                <thead><tr><th>（円）</th><th class="num">4 月</th><th class="num">5 月</th><th class="num">6 月</th><th class="num">7 月</th><th class="num">8 月</th><th class="num">9 月</th><th class="num">10 月</th><th class="num">11 月</th><th class="num">12 月</th><th class="num">1 月</th><th class="num">2 月</th><th class="num">3 月</th><th class="num">計</th></tr></thead>
+                <tbody>
+                  <tr><td>役員報酬</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num">400,000</td><td class="num">400,000</td><td class="num">450,000</td><td class="num">450,000</td><td class="num"><b>1,700,000</b></td></tr>
+                  <tr data-ofr="none bad"><td>損金に入らない見込み</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num">50,000</td><td class="num">50,000</td><td class="num"><b>100,000</b></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <div class="card pad" style="margin-bottom:16px">
+              <p class="sec-t">この役員の期限</p>
+              <table class="t">
+                <tbody>
+                  <tr><td>役員変更の登記<span class="sub">法務局 · 就任から 2 週間（会社法 915 条 1 項）· 大野 由紀 と 1 件 · 手続きはシステムの外</span></td><td class="num">2028/11/29</td><td><button class="btn sm">済みにする</button></td></tr>
+                  <tr><td>健康保険・厚生年金 資格取得届<span class="sub">年金事務所 · 就任から 5 日以内</span></td><td class="num">2028/11/20</td><td><span class="tag ok">元データあり</span></td></tr>
+                  <tr><td>事前確定届出給与に関する届出書<span class="sub">税務署 · 賞与を出すときだけ（施行令 69 条 4 項）</span></td><td class="num">2028/12/15</td><td><span class="tag warn">要確認</span></td></tr>
+                  <tr><td class="muted">雇用保険 資格取得届</td><td class="num muted">—</td><td class="muted small">出さない（役員）</td></tr>
+                </tbody>
+              </table>
+              <p class="small muted" style="margin:10px 0 0">届出書の期限: 決議の日（就任と同じ日）から 1 か月を経過する日（2028/12/15）が、期首から 4 か月を経過する日（2028/07/31）より後なので、期限は 7/31 で、過ぎています（施行令 69 条 4 項 1 号）。期の途中の新任が臨時改定事由に当たれば、その日から 1 か月との遅い日の 12/15 になります（同項 2 号）。当たるかは税理士に確かめて、決定に残します。</p>
+            </div>
+            <div class="callout"><b>使用人兼務役員は扱いません（要判断・推奨は範囲外）</b>役員か従業員のどちらかで登録します。兼務の人が出たら、税理士と相談して役員報酬と使用人分の給与を手で分けます。</div>
+            <p class="small muted">警告は記録を止めません。判定は今日ではなく改定の決議の日で行います（施行令 69 条 1 項 1 号イ。3 か月以内に決めれば、払い始めが 4 か月目以降でもよい）。改定の前と後で、各月の額がそろうかも確かめます。</p>
+          </div>
+        </div>
+      </div>
+
+      <div data-ofv="ono" hidden>
+        <div class="grid2">
+          <div class="card scroll-x">
+            <table class="t">
+              <tbody>
+                <tr><td style="width:150px">区分</td><td>役員（監査役・非常勤）</td></tr>
+                <tr><td>就任日</td><td>2028/11/15<span class="sub">期の途中の就任</span></td></tr>
+                <tr><td>決議</td><td>2028/11/15 臨時株主総会</td></tr>
+                <tr><td>役員報酬</td><td>なし</td></tr>
+                <tr><td>社会保険</td><td class="muted">加入しない（報酬がないため）</td></tr>
+                <tr><td>雇用保険</td><td class="muted">掛けない（役員）</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card pad">
+            <p class="sec-t">この役員の期限</p>
+            <table class="t">
+              <tbody>
+                <tr><td>役員変更の登記<span class="sub">森田 雅人 と 1 件</span></td><td class="num">2028/11/29</td></tr>
+                <tr><td class="muted">資格取得届・事前確定届出給与の届出書</td><td class="muted small">出さない（報酬なし）</td></tr>
+              </tbody>
+            </table>
+            <p class="small muted" style="margin:10px 0 0">報酬を払うと決めたら、改定（新任）を記録します。そのとき社会保険の加入がないままだと警告が出て、資格取得届の期限が加わります。</p>
+          </div>
+        </div>
+      </div>
+
+      <div data-ofv="yama" hidden>
+        <div class="cols-wide">
+          <div>
+            <p class="sec-t">役員報酬の改定の履歴</p>
+            <div class="card scroll-x" style="margin-bottom:16px">
+              <table class="t">
+                <thead><tr><th>新しい額で最初に払う月</th><th class="num">月額（円）</th><th>理由</th><th>決議の日（判定の基準）</th><th>判定</th></tr></thead>
+                <tbody>
+                  <tr><td>2026/04 支給から</td><td class="num">450,000</td><td>新任（設立）</td><td>2026/04/01 設立</td><td><span class="tag ok">定期同額</span></td></tr>
+                  <tr><td>2027/06 支給から</td><td class="num">550,000</td><td>期首から 3 か月以内の改定</td><td>2027/06/18 定時株主総会</td><td><span class="tag ok">定期同額</span></td></tr>
+                  <tr><td>2028/07 支給から<span class="sub">6 月の総会で決め、7 月から上げる</span></td><td class="num">600,000</td><td>期首から 3 か月以内の改定</td><td>2028/06/20 定時株主総会<span class="sub">6/30 までに決めたので定期同額</span></td><td><span class="tag ok">定期同額</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card scroll-x">
+              <table class="t" style="font-size:13px">
+                <thead><tr><th>（円）</th><th class="num">4 月</th><th class="num">5 月</th><th class="num">6 月</th><th class="num">7 月</th><th class="num">8 月</th><th class="num">9 月</th><th class="num">10 月</th><th class="num">11 月</th><th class="num">12 月</th><th class="num">1 月</th><th class="num">2 月</th><th class="num">3 月</th><th class="num">計</th></tr></thead>
+                <tbody>
+                  <tr><td>役員報酬</td><td class="num">550,000</td><td class="num">550,000</td><td class="num">550,000</td><td class="num">600,000</td><td class="num">600,000</td><td class="num">600,000</td><td class="num">600,000</td><td class="num">600,000</td><td class="num">600,000</td><td class="num">600,000</td><td class="num">600,000</td><td class="num">600,000</td><td class="num"><b>7,050,000</b></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card pad">
+            <p class="sec-t">この役員の期限</p>
+            <p class="small muted" style="margin:0">いまはありません。任期の満了と重任のときに、登記の期限が出ます。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ B4 資金計画（12 か月） ============ -->
+    <section class="screen" data-screen="money-plan" data-nav="books">
+      <div class="ph"><div><h1>帳簿</h1></div><div class="acts"><button class="btn sm">表計算から貼り付ける</button><button class="btn sm">CSV で書き出す</button></div></div>
+      <div class="tabs" data-bookstabs="reports"></div>
+      <div data-reportnav></div>
+      <div class="filters">
+        <b style="font-size:16px">資金計画</b><span class="tag">計画</span>
+        <span class="small muted">2028/10 – 2029/09 の 12 か月 · 第3期末（2029/03）をまたぐ · 起点 2028/11/01（今日）</span>
+        <div class="seg" data-seg="mpv" style="margin-left:auto" aria-label="見方"><button aria-pressed="true" data-v="cash">資金</button><button aria-pressed="false" data-v="pl">損益</button></div>
+      </div>
+      <div class="grid3" style="margin-bottom:14px">
+        <div class="card pad kpi"><span class="k">起点の現預金</span><span class="v">3,308,312<small>円</small></span><span class="d">今日（2028/11/01）· 10 月末の実績</span></div>
+        <div class="card pad kpi"><span class="k">最低の月</span><span class="v mp-neg">−223,901<small>円</small></span><span class="d">2029/05 末</span></div>
+        <div class="card pad kpi"><span class="k">1 年後の残高</span><span class="v">5,035,663<small>円</small></span><span class="d">計画の 12 か月目（2029/09 末）</span></div>
+      </div>
+      <p class="mp-warn">2029/05 末に残高が 0 円を割ります（−223,901 円）</p>
+      <div data-mpv="cash">
+        <div class="card scroll-x mp" style="margin-bottom:10px">
+          <table class="t">
+            <thead><tr><th>（円）</th><th class="num act">2028/10<span class="sub">実績 · 締めた月</span></th><th class="num act">差<span class="sub">実績 − 計画</span></th><th class="num">11<span class="sub">計画</span></th><th class="num">12<span class="sub">計画</span></th><th class="num">2029/01<span class="sub">計画</span></th><th class="num">02<span class="sub">計画</span></th><th class="num">03<span class="sub">計画 · 第3期末</span></th><th class="num ye">04<span class="sub">計画 · 第4期</span></th><th class="num">05<span class="sub">計画</span></th><th class="num">06<span class="sub">計画</span></th><th class="num">07<span class="sub">計画</span></th><th class="num">08<span class="sub">計画</span></th><th class="num">09<span class="sub">計画</span></th></tr></thead>
+            <tbody>
+              <tr class="sum"><td>月初の現預金</td><td class="num act">3,180,000</td><td class="num act dif"></td><td class="num">3,308,312</td><td class="num">1,993,765</td><td class="num">2,960,447</td><td class="num">4,008,129</td><td class="num">5,139,241</td><td class="num ye">6,356,285</td><td class="num">7,315,609</td><td class="num">−223,901</td><td class="num">920,490</td><td class="num">1,751,599</td><td class="num">3,342,327</td></tr>
+              <tr class="grp"><td colspan="14">入金</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>入金待ちの請求<span class="sub">自動 · <a class="dl" data-go="aging">請求 を開く</a></span></td><td class="num act">2,400,000</td><td class="num act dif">0</td><td class="num">2,650,000</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ye">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>定期取引の入金（会費・手数料）<span class="sub">自動 · <a class="dl">定期取引 を開く</a></span></td><td class="num act">5,812,000</td><td class="num act dif">−68,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num ye">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td></tr>
+              <tr class="mp-man"><td><button class="btn ghost sm mp-ed" data-open="mpSales">直す</button>予定の売上 · 受託開発<span class="sub">手で足した行 · 毎月 +3% · 入金は 1 か月後</span></td><td class="num act">—</td><td class="num act dif">—</td><td class="num">—</td><td class="num ed">2,700,000</td><td class="num ed">2,781,000</td><td class="num ed">2,864,430</td><td class="num ed">2,950,362</td><td class="num ed ye">3,038,872</td><td class="num ed">3,130,038</td><td class="num ed">3,223,939</td><td class="num ed">3,320,657</td><td class="num ed">3,420,276</td><td class="num ed">3,522,884</td></tr>
+              <tr class="sum"><td>入金 計</td><td class="num act">8,212,000</td><td class="num act dif">−68,000</td><td class="num">8,530,000</td><td class="num">8,580,000</td><td class="num">8,661,000</td><td class="num">8,744,430</td><td class="num">8,830,362</td><td class="num ye">8,918,872</td><td class="num">9,010,038</td><td class="num">9,103,939</td><td class="num">9,200,657</td><td class="num">9,300,276</td><td class="num">9,402,884</td></tr>
+              <tr class="grp"><td colspan="14">出金</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>従業員の給与と役員報酬<span class="sub">自動 · <a class="dl" data-go="payroll-bulk">従業員台帳 を開く</a></span></td><td class="num act">−4,312,750</td><td class="num act dif">−102,750</td><td class="num">−4,246,800</td><td class="num">−4,646,800</td><td class="num">−4,646,800</td><td class="num">−4,646,800</td><td class="num">−4,646,800</td><td class="num ye">−4,646,800</td><td class="num">−4,646,800</td><td class="num">−4,646,800</td><td class="num">−4,646,800</td><td class="num">−4,646,800</td><td class="num">−4,646,800</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>会社負担の社会保険料・雇用保険料<span class="sub">自動 · <a class="dl" data-go="payroll-bulk">従業員台帳 を開く</a></span></td><td class="num act">−668,538</td><td class="num act dif">−926</td><td class="num">−673,747</td><td class="num">−736,518</td><td class="num">−736,518</td><td class="num">−736,518</td><td class="num">−736,518</td><td class="num ye">−736,518</td><td class="num">−736,518</td><td class="num">−736,518</td><td class="num">−736,518</td><td class="num">−736,518</td><td class="num">−736,518</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>業務委託の契約<span class="sub">自動 · <a class="dl" data-go="contract">契約 · 青木 紗希 を開く</a></span></td><td class="num act">−250,000</td><td class="num act dif">0</td><td class="num">−250,000</td><td class="num">−250,000</td><td class="num">−250,000</td><td class="num">—</td><td class="num">—</td><td class="num ye">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>支払予定<span class="sub">自動 · <a class="dl" data-go="transfer">支払予定 を開く</a></span></td><td class="num act">−872,400</td><td class="num act dif">−12,400</td><td class="num">−864,000</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ye">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>定期取引の出金（家賃・通信・顧問料など）<span class="sub">自動 · <a class="dl">定期取引 を開く</a></span></td><td class="num act">−1,980,000</td><td class="num act dif">0</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num ye">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>納付の期限<span class="sub">自動 · <a class="dl">期限の一覧 を開く</a></span></td><td class="num act">—</td><td class="num act dif">0</td><td class="num">−1,830,000</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ye">—</td><td class="num">−3,590,000</td><td class="num">—</td><td class="num">−410,000</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="mp-man"><td><button class="btn ghost sm mp-ed" data-open="mpHire">直す</button>予定の採用 · エンジニア 1 人<span class="sub">手で足した行 · 2029/04 入社 · 月給 300,000</span></td><td class="num act">—</td><td class="num act dif">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ed ye">−300,000</td><td class="num ed">−300,000</td><td class="num ed">−300,000</td><td class="num ed">−300,000</td><td class="num ed">−300,000</td><td class="num ed">−300,000</td></tr>
+              <tr class="mp-sub"><td class="ind2"><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>会社負担の見込み（自動）<span class="sub">給与の計算から</span></td><td class="num act">—</td><td class="num act dif">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ye">−46,230</td><td class="num">−46,230</td><td class="num">−46,230</td><td class="num">−46,230</td><td class="num">−46,230</td><td class="num">−46,230</td></tr>
+              <tr class="mp-man"><td><button class="btn ghost sm mp-ed" data-open="mpSales">直す</button>予定の契約 · UI デザイン（更新の見込み）<span class="sub">手で足した行 · 2029/01 – 06 · 支払は 1 か月後</span></td><td class="num act">—</td><td class="num act dif">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ed">−250,000</td><td class="num ed">−250,000</td><td class="num ed ye">−250,000</td><td class="num ed">−250,000</td><td class="num ed">−250,000</td><td class="num ed">−250,000</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="mp-man"><td><button class="btn ghost sm mp-ed" data-open="mpSales">直す</button>単発の支出 · 直営拠点の改装（設備）<span class="sub">手で足した行 · 2029/05</span></td><td class="num act">—</td><td class="num act dif">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ye">—</td><td class="num ed">−5,000,000</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="sum"><td>出金 計</td><td class="num act">−8,083,688</td><td class="num act dif">−116,076</td><td class="num">−9,844,547</td><td class="num">−7,613,318</td><td class="num">−7,613,318</td><td class="num">−7,613,318</td><td class="num">−7,613,318</td><td class="num ye">−7,959,548</td><td class="num">−16,549,548</td><td class="num">−7,959,548</td><td class="num">−8,369,548</td><td class="num">−7,709,548</td><td class="num">−7,709,548</td></tr>
+              <tr class="sum"><td>収支</td><td class="num act">128,312</td><td class="num act dif">−184,076</td><td class="num">−1,314,547</td><td class="num">966,682</td><td class="num">1,047,682</td><td class="num">1,131,112</td><td class="num">1,217,044</td><td class="num ye">959,324</td><td class="num">−7,539,510</td><td class="num">1,144,391</td><td class="num">831,109</td><td class="num">1,590,728</td><td class="num">1,693,336</td></tr>
+              <tr class="total"><td>月末の現預金</td><td class="num act">3,308,312</td><td class="num act dif">−184,076</td><td class="num">1,993,765</td><td class="num">2,960,447</td><td class="num">4,008,129</td><td class="num">5,139,241</td><td class="num">6,356,285</td><td class="num ye">7,315,609</td><td class="num neg">−223,901</td><td class="num">920,490</td><td class="num">1,751,599</td><td class="num">3,342,327</td><td class="num">5,035,663</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted" style="margin:0 0 16px">鍵の付いた行は自動で、元のデータから作ります（ここでは直せません）。給与・契約と重なる定期取引は数えません。預かった源泉所得税・住民税・社会保険料は、支給・支払の月の出金に含めます。計画は仕訳を作りません。</p>
+      </div>
+      <div data-mpv="pl" hidden>
+        <div class="card scroll-x mp" style="margin-bottom:10px">
+          <table class="t">
+            <thead><tr><th>（円）</th><th class="num act">2028/10<span class="sub">実績 · 締めた月</span></th><th class="num act">差<span class="sub">実績 − 計画</span></th><th class="num">11<span class="sub">計画</span></th><th class="num">12<span class="sub">計画</span></th><th class="num">2029/01<span class="sub">計画</span></th><th class="num">02<span class="sub">計画</span></th><th class="num">03<span class="sub">計画 · 第3期末</span></th><th class="num ye">04<span class="sub">計画 · 第4期</span></th><th class="num">05<span class="sub">計画</span></th><th class="num">06<span class="sub">計画</span></th><th class="num">07<span class="sub">計画</span></th><th class="num">08<span class="sub">計画</span></th><th class="num">09<span class="sub">計画</span></th></tr></thead>
+            <tbody>
+              <tr class="grp"><td colspan="14">売上</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>会費・手数料<span class="sub">自動 · <a class="dl">定期取引 を開く</a></span></td><td class="num act">5,880,000</td><td class="num act dif">0</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num ye">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td><td class="num">5,880,000</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>受託開発（請求済み）<span class="sub">自動 · <a class="dl" data-go="aging">請求 を開く</a></span></td><td class="num act">2,650,000</td><td class="num act dif">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ye">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="mp-man"><td><button class="btn ghost sm mp-ed" data-open="mpSales">直す</button>予定の売上 · 受託開発<span class="sub">手で足した行 · 毎月 +3%</span></td><td class="num act">—</td><td class="num act dif">—</td><td class="num ed">2,700,000</td><td class="num ed">2,781,000</td><td class="num ed">2,864,430</td><td class="num ed">2,950,362</td><td class="num ed">3,038,872</td><td class="num ed ye">3,130,038</td><td class="num ed">3,223,939</td><td class="num ed">3,320,657</td><td class="num ed">3,420,276</td><td class="num ed">3,522,884</td><td class="num ed">3,628,570</td></tr>
+              <tr class="sum"><td>売上 計</td><td class="num act">8,530,000</td><td class="num act dif">0</td><td class="num">8,580,000</td><td class="num">8,661,000</td><td class="num">8,744,430</td><td class="num">8,830,362</td><td class="num">8,918,872</td><td class="num ye">9,010,038</td><td class="num">9,103,939</td><td class="num">9,200,657</td><td class="num">9,300,276</td><td class="num">9,402,884</td><td class="num">9,508,570</td></tr>
+              <tr class="grp"><td colspan="14">費用</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>給与と会社負担の社会保険料<span class="sub">自動 · <a class="dl" data-go="payroll-bulk">従業員台帳 を開く</a></span></td><td class="num act">−4,981,288</td><td class="num act dif">−103,676</td><td class="num">−4,920,547</td><td class="num">−5,383,318</td><td class="num">−5,383,318</td><td class="num">−5,383,318</td><td class="num">−5,383,318</td><td class="num ye">−5,383,318</td><td class="num">−5,383,318</td><td class="num">−5,383,318</td><td class="num">−5,383,318</td><td class="num">−5,383,318</td><td class="num">−5,383,318</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>業務委託の契約<span class="sub">自動 · <a class="dl" data-go="contract">契約 · 青木 紗希 を開く</a></span></td><td class="num act">−250,000</td><td class="num act dif">0</td><td class="num">−250,000</td><td class="num">−250,000</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ye">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>外注費など（支払予定）<span class="sub">自動 · <a class="dl" data-go="transfer">支払予定 を開く</a></span></td><td class="num act">−864,000</td><td class="num act dif">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ye">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="mp-auto"><td><svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>家賃・通信・顧問料など<span class="sub">自動 · <a class="dl">定期取引 を開く</a></span></td><td class="num act">−1,980,000</td><td class="num act dif">0</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num ye">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td><td class="num">−1,980,000</td></tr>
+              <tr class="mp-man"><td><button class="btn ghost sm mp-ed" data-open="mpHire">直す</button>予定の採用 · エンジニア 1 人<span class="sub">手で足した行 · 給与と会社負担</span></td><td class="num act">—</td><td class="num act dif">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num ed ye">−346,230</td><td class="num ed">−346,230</td><td class="num ed">−346,230</td><td class="num ed">−346,230</td><td class="num ed">−346,230</td><td class="num ed">−346,230</td></tr>
+              <tr class="mp-man"><td><button class="btn ghost sm mp-ed" data-open="mpSales">直す</button>予定の契約 · UI デザイン（更新の見込み）<span class="sub">手で足した行 · 2029/01 – 06</span></td><td class="num act">—</td><td class="num act dif">—</td><td class="num">—</td><td class="num">—</td><td class="num ed">−250,000</td><td class="num ed">−250,000</td><td class="num ed">−250,000</td><td class="num ed ye">−250,000</td><td class="num ed">−250,000</td><td class="num ed">−250,000</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr class="sum"><td>費用 計</td><td class="num act">−8,075,288</td><td class="num act dif">−103,676</td><td class="num">−7,150,547</td><td class="num">−7,613,318</td><td class="num">−7,613,318</td><td class="num">−7,613,318</td><td class="num">−7,613,318</td><td class="num ye">−7,959,548</td><td class="num">−7,959,548</td><td class="num">−7,959,548</td><td class="num">−7,709,548</td><td class="num">−7,709,548</td><td class="num">−7,709,548</td></tr>
+              <tr class="total"><td>利益（営業利益の概算）</td><td class="num act">454,712</td><td class="num act dif">−103,676</td><td class="num">1,429,453</td><td class="num">1,047,682</td><td class="num">1,131,112</td><td class="num">1,217,044</td><td class="num">1,305,554</td><td class="num ye">1,050,490</td><td class="num">1,144,391</td><td class="num">1,241,109</td><td class="num">1,590,728</td><td class="num">1,693,336</td><td class="num">1,799,022</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted" style="margin:0 0 16px">計上の月で、科目の区分ごとに集めます。12 か月の利益の計 15,104,633 円。直営拠点の改装（5,000,000 円）は設備なので損益には入らず、減価償却は固定資産台帳から出ます。納付は損益に入れません。</p>
+      </div>
+      <div class="filters">
+        <span class="small muted">行を足す</span>
+        <button class="btn sm" data-open="mpSales">予定の売上</button><button class="btn sm" data-open="mpHire">予定の採用</button><button class="btn sm">予定の契約</button><button class="btn sm">単発の支出・入金</button>
+        <span class="small muted" style="margin-left:auto">2028/10 は締めたので実績に入れ替わり、10/01 に立てた計画との差を出しています</span>
+      </div>
+
+      <aside class="sheet-r" id="mpSales" aria-label="行を直す">
+        <button class="btn ghost sm" data-close style="float:right">閉じる</button>
+        <h2>行を直す</h2>
+        <p class="small muted" style="margin:0 0 14px">手で足した行 · 計画だけに効き、仕訳は作りません</p>
+        <div class="fld"><label>名前</label><input class="inp wide" value="予定の売上 · 受託開発"></div>
+        <div class="fld"><label>相手</label><input class="inp wide" value="受託開発の取引先（まだ決まっていない）"><span class="help">取引先から選ぶか、自由に書きます</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="fld"><label>科目</label><select class="inp wide"><option>受託開発収入</option></select></div>
+          <div class="fld"><label>セグメント</label><select class="inp wide"><option>受託開発</option></select></div>
+        </div>
+        <div class="fld"><label>毎月の額（初月）</label><input class="inp wide num" value="2,700,000"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="fld"><label>開始月</label><input class="inp wide" value="2028/11"></div>
+          <div class="fld"><label>終了月</label><input class="inp wide" value="2029/09"></div>
+        </div>
+        <div class="fld"><span class="lb">増え方</span>
+          <div class="seg" data-seg="mpg" style="margin-bottom:8px"><button aria-pressed="false" data-v="flat">定額</button><button aria-pressed="true" data-v="rate">率</button></div>
+          <div data-mpg="rate"><input class="inp wide" value="毎月 +3.00%"><span class="help">円未満は切り捨てます</span></div>
+          <div data-mpg="flat" hidden><input class="inp wide" value="毎月 +0 円"></div>
+        </div>
+        <div class="fld"><label>入出金のずれ</label><select class="inp wide"><option>計上の 1 か月後（取引先の支払条件）</option><option>計上と同じ月</option><option>計上の 2 か月後</option></select></div>
+        <p class="small muted" style="margin:0 0 14px">計上: 11 月 2,700,000 → 12 月 2,781,000 → 1 月 2,864,430 …</p>
+        <div class="filters"><button class="btn">行を消す</button><span class="sp" style="flex:1"></span><button class="btn primary">保存する</button></div>
+      </aside>
+
+      <aside class="sheet-r" id="mpHire" aria-label="予定の採用">
+        <button class="btn ghost sm" data-close style="float:right">閉じる</button>
+        <h2>予定の採用</h2>
+        <p class="small muted" style="margin:0 0 14px">手で足した行 · 会社負担は給与の計算と同じ部品で見込みます</p>
+        <div class="fld"><label>名前</label><input class="inp wide" value="予定の採用 · エンジニア 1 人"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="fld"><label>月給</label><input class="inp wide num" value="300,000"></div>
+          <div class="fld"><label>入社の月</label><input class="inp wide" value="2029/04"></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="fld"><label>社会保険</label><select class="inp wide"><option>加入する（40 歳未満）</option><option>加入しない</option></select></div>
+          <div class="fld"><label>セグメント</label><select class="inp wide"><option>受託開発</option></select></div>
+        </div>
+        <table class="t" style="margin-bottom:10px">
+          <tbody>
+            <tr><td>健康保険（会社負担）</td><td class="num">15,000</td></tr>
+            <tr><td>厚生年金（会社負担）</td><td class="num">27,450</td></tr>
+            <tr><td>子ども・子育て拠出金</td><td class="num">1,080</td></tr>
+            <tr><td>雇用保険（会社負担）</td><td class="num">2,700</td></tr>
+            <tr class="sum"><td>会社負担の見込み（毎月）</td><td class="num">46,230</td></tr>
+          </tbody>
+        </table>
+        <p class="small muted" style="margin:0 0 14px">標準報酬月額 300 千円。料率は入社の月の年度データ（まだないときは直近の版）を使います。</p>
+        <div class="filters"><button class="btn">行を消す</button><span class="sp" style="flex:1"></span><button class="btn primary">保存する</button></div>
+      </aside>
+    </section>
+
   </main>
 
   <aside class="notes" aria-label="注記" id="notes"></aside>
@@ -1066,180 +2574,351 @@ body.notes-on .notes{display:block}
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-/* 画面の順と領域（Epic）。issue は起票した子 Issue の番号 */
+/* 画面の順と領域（Epic）。key は計画のキー、issue は起票した子 Issue の番号 */
 const AREAS = [
+  { key: "U", t: "全体の進め方", epic: "#217", screens: ["plan"] },
   { key: "A", t: "報告と帳簿", epic: "#187", screens: ["bs-pl", "monthly", "cashbook", "allocation"] },
-  { key: "B", t: "債権・債務と資金", epic: "#188", screens: ["aging", "cashplan", "budget"] },
+  { key: "B", t: "債権・債務と資金", epic: "#188", screens: ["aging", "cashplan", "money-plan", "budget"] },
   { key: "C", t: "証憑の保管", epic: "#189", screens: ["evidence", "split"] },
   { key: "D", t: "固定資産", epic: "#190", screens: ["assets", "asset-from-expense"] },
   { key: "E", t: "点検と確認", epic: "#191", screens: ["checks", "comments", "rule-suggest", "audit", "bulk"] },
-  { key: "F", t: "支払・精算・取引先", epic: "#192", screens: ["partners", "transfer", "withholding", "claims"] },
-  { key: "G", t: "申告と届出", epic: "#193", screens: ["tax", "taxable", "payroll-procedures"] }
+  { key: "F", t: "支払・精算・取引先", epic: "#192", screens: ["partners", "transfer", "withholding", "claims", "contract"] },
+  { key: "G", t: "申告と届出", epic: "#193", screens: ["tax", "taxable", "payroll-procedures"] },
+  { key: "H", t: "組織と権限", epic: "#218", screens: ["sensitive", "departments", "dept-pl", "self-service", "notifications"] },
+  { key: "I", t: "申請と承認", epic: "#219", screens: ["expense-items", "routes", "claim-flow", "pay-request"] },
+  { key: "J", t: "給与（10 人）", epic: "#220", screens: ["joining", "payroll-bulk", "attendance-import", "resident-tax", "payslip-delivery", "yearend-self", "officer"] }
 ];
 
 const NOTES = {
+  plan: {
+    t: "全体の進め方（組と期限）", key: "S0", issue: "#221",
+    freee: ["freee 会計は権限（管理者・経理・取引登録のみ・閲覧・経理以外・申請と承認）と部門を最初から持ち、人が増えても同じ画面で使う。人事労務は人数分の繰り返し（一括の編集・すべて再計算）を前提にしている", "判断の材料: 10 人で差が出るのは、人の数だけ繰り返す作業（申請・承認・明細の配付・年末調整・住民税）と、誰が何を見てよいかの線引き。帳簿の機能そのものは人数に依らない"],
+    now: ["設計の前提が 1〜2 人の会社（00 の人員と方針、05 の冒頭、23 の「承認の段階は作らない」、22 の「社員 1 名」）", "v3 の「人が増えたら」の項目は、08 で 2027 年度の後半に置いている"],
+    plan: ["前提を「1 社・JPY・従業員 10 人まで、マルチテナントなし」に改め、00・05・06・08・22・23 をそろえる。決定を 1 件残す", "42 件を、触る領域の重ならない 5 つの組に分けて並行で進める。組の中は上から順に", "欠かせない 21 件を 2027-01-15 前後に本番へ。後回し可の 21 件は、代わりの手段と時期を各 Issue に書く", "10 人に達すると、源泉所得税と住民税の納期の特例（年 2 回の納付）が使えない（どちらも常時 10 人未満が条件）。毎月の納付と年 2 回の両方を扱う", "範囲外の表を直す: 多段の承認・代理承認は範囲外、部門は H2 で判断、マイナンバーは H4 で判断", "受け入れの場面を 3 つ置く: 期の途中の役員の就任、正社員の入社、半年単位の業務委託"],
+    deps: "なし。組 D・組 E の多く、組 C の G1 がこれを待つ"
+  },
   "bs-pl": {
-    t: "貸借対照表・損益計算書", prio: 1, issue: "#194",
+    t: "貸借対照表・損益計算書", key: "A1", issue: "#194",
     freee: ["会計帳簿 › 貸借対照表 / 損益計算書（試算表）。年度・月の範囲、比較（前年・3 期間）、構成比、取引先・品目・部門・メモタグの絞り込み、決算整理仕訳だけ／以外、円・千円、保存したビュー。金額から元帳へ"],
     now: ["帳簿 › 報告 › 試算表に、貸借対照表と損益計算書が縦に並ぶ（期間・セグメント・元帳へのドリルダウン・CSV/PDF はある）", "前期比較・前年同期比較・構成比・取引先とタグの絞り込みがない。期間は会計期間の中だけ", "決算書（月次・決算 › 決算）は期を丸ごとの計算書類だけ"],
     plan: ["報告の最初に「貸借対照表」「損益計算書」を置く（#171 のタブ名の整理と合わせる）", "比較: なし / 前年同期 / 前期末。増減と増減率の列", "構成比（損益は売上高、貸借は資産合計に対する比）", "取引先・タグ・決算整理の絞り込み、円・千円の切替", "前期比較は第2期から。第1期は列を出さない"],
     deps: "#171（帳簿のタブ名）のあと。月次推移（A2）と比較の計算を共有"
   },
   monthly: {
-    t: "月次推移（貸借対照表・前年同月の差）", prio: 2, issue: "#195",
+    t: "月次推移（貸借対照表・前年同月の差）", key: "A2", issue: "#195",
     freee: ["会計帳簿 › 貸借対照表（月次）・損益計算書（月次）。各月の残高・発生額と前年比較"],
     now: ["月次推移は損益計算書の科目だけ", "前年同月は各セルの下に額を小さく出すだけ（差額・増減率がない）。PDF には前年を出さない"],
     plan: ["月次推移に「貸借対照表」（月末残高）を加える", "前年同月を 出さない / 差額 / 増減率 で切り替え、CSV・PDF も同じ列"],
     deps: "A1 と比較の計算を共有"
   },
   cashbook: {
-    t: "出納帳・補助元帳", prio: 2, issue: "#196",
+    t: "出納帳・補助元帳", key: "A3", issue: "#196",
     freee: ["小口現金出納帳、口座ごとの明細、総勘定元帳の取引先・品目・部門での内訳（補助科目優先タグ）"],
     now: ["「現金出納帳」「預金出納帳」という帳票はない（総勘定元帳を科目と補助科目で絞れば同じ数字）", "元帳で取引先・タグを選ぶ欄がない（集計から来たときだけ効く）", "03 §3.3 は補助簿を対象帳簿に挙げているが専用の画面はない"],
     plan: ["帳簿 › 報告 に「出納帳」: 口座を選び、日付・摘要・相手科目・取引先・入金・出金・残高・証憑の有無", "「補助元帳」: 科目を取引先・タグ・セグメントごとの残高に分け、行から元帳へ", "CSV・PDF は総勘定元帳と同じ形式"],
     deps: "#120（仕訳帳の絞り込み）と重ねない。元帳の絞り込みの部品は共有"
   },
   allocation: {
-    t: "共通費の配賦（セグメント損益）", prio: 3, issue: "#197",
+    t: "共通費の配賦（セグメント損益）", key: "A4", issue: "#197",
     freee: ["決算申告 › 配賦仕訳の登録（共通費を部門へ配る仕訳）"],
     now: ["セグメント損益は「共通」の列に共通費が残る。配る機能はない"],
     plan: ["セグメント損益に「配らない / 売上の比 / 決めた比率」の切替", "仕訳は作らない（表示だけ）。端数は最大剰余法で、合計は配る前と一致", "比率は 設定 › セグメント で期ごとに持つ"],
-    deps: "なし。仕訳で配るかはオーナーの判断（表示だけを推奨）"
+    deps: "なし。表示だけにすると決めた（仕訳は作らない）"
   },
   aging: {
-    t: "売掛金・買掛金の残高と年齢表", prio: 2, issue: "#198",
+    t: "売掛金・買掛金の残高と年齢表", key: "B1", issue: "#198",
     freee: ["請求・入金 › 入金管理レポート、支払 › 支払管理レポート。債権・債務の一覧と年齢表、取引先ごとの集計、エクスポート"],
     now: ["売上・請求の「入金待ち」と経費・支払の「支払予定」は 1 件ずつの一覧", "取引先の詳細に未入金・未払の額はあるが、全取引先の残高一覧・年齢表・残高確認書はない"],
     plan: ["帳簿 › 報告 に「債権・債務」: 取引先ごとの残高を 期日前 / 1–30 / 31–60 / 61–90 / 91 日〜 に分ける", "帳簿の残高と合わないときは差を「期日の分からない残高」として出す", "残高確認書（PDF）を取引先ごとに作る"],
     deps: "なし（請求・支払予定・後払いの取引から導出）"
   },
   cashplan: {
-    t: "資金繰り表（月次）", prio: 2, issue: "#199",
+    t: "資金繰り表（月次）", key: "B2", issue: "#199",
     freee: ["分析・レポート › 資金繰りレポート。月次の表（前月繰越・営業／投資／財務の収支・翌月繰越）、未決済と想定入出金、納税額の試算"],
     now: ["報告 › 資金繰り は今日から 90 日の残高の線と予定の一覧", "月ごとの表（実績と予定を並べる）がない"],
     plan: ["資金繰りに「90 日の線 / 月次の表」の切替", "実績は現預金の仕訳、予定は入金待ち・支払予定・定期取引・納付の期限（90 日の線と同じ元）", "営業・投資・財務の区分は科目の既定で、設定で変えられる"],
-    deps: "21（定期取引と資金繰り）の予定の元を使う"
+    deps: "21（定期取引と資金繰り）の予定の元を使う。B4（資金計画）がこの表を土台にする"
   },
   budget: {
-    t: "予算と予実", prio: 3, issue: "#200",
-    freee: ["分析・レポート › 予実管理（経営ナビゲーション）。科目 × 月の予算と実績、達成率"],
+    t: "予算と予実", key: "B3", issue: "#200",
+    freee: ["分析・レポート › 予実管理（経営ナビゲーション）。科目 × 月の予算と実績、達成率", "判断の材料: 会社全体とセグメント別で予算と比べる。資金計画（B4）の損益の見方とまとめるかは、B4 の要判断で決める"],
     now: ["予算の機能はない。00 §4 は「部門別予算」を範囲外にしている（会社全体の予算は書かれていない）"],
-    plan: ["会社全体の予算を科目 × 月で持つ（部門別は範囲外のまま）", "前期の実績から写す、表計算から貼り付ける、で作る", "帳簿 › 報告 に「予実」: 予算・実績・差額・予算比"],
-    deps: "要オーナー判断（範囲に入れるか）。A2 の月次の集計を使う"
+    plan: ["予算を会社全体とセグメント別に、科目 × 月で持つ（部門は作らない。H2）", "前期の実績から写す、表計算から貼り付ける、で作る", "帳簿 › 報告 に「予実」: 予算・実績・差額・予算比"],
+    deps: "A2 の月次の集計を使う。範囲は会社全体とセグメント別に決めた。B4（資金計画）の後"
   },
   evidence: {
-    t: "証憑のファイル一覧", prio: 1, issue: "#201",
+    t: "証憑のファイル一覧", key: "C1", issue: "#201",
     freee: ["ファイルボックス: 領収書 / 請求書 / その他 の切替、未登録 / 登録済み / 自分がアップロード、サムネイルの一覧、選んでダウンロード、書類別の電子保存項目"],
     now: ["帳簿 › 証憑 は表だけ。タブは 未整理 / すべて / 無効", "読み取り中・明細待ち・記録済みでは絞れない（表示だけ）", "まとめてのダウンロードは 設定 › 書き出し の期間指定 zip だけ。保存期限の表示はない", "電子帳簿保存法の検索（日付・金額の範囲・取引先）はある"],
     plan: ["表 / サムネイルの切替", "状態（未記録・読み取り中・明細待ち・記録済み・無効）と種類で絞る。件数つき", "選んだ証憑を zip でダウンロード", "詳細と表に保存期限（申告期限の翌日から 7 年、欠損金の期は 10 年）"],
     deps: "#175・#176・#181（状態の語と判定）と語をそろえる。#128 の要対応とは役割が別（ここは保管と検索）"
   },
   split: {
-    t: "複数のレシートと PDF のページを分ける", prio: 3, issue: "#202",
+    t: "複数のレシートと PDF のページを分ける", key: "C2", issue: "#202",
     freee: ["ファイルボックス › 画像内の複数レシートを分割、PDF のページを分割"],
     now: ["1 ファイル = 1 証憑。1 枚の写真に何枚も写すと 1 件になる"],
     plan: ["預けるときに、写っているレシートの枠を示して「n 件に分けて預ける」", "PDF は 1 ページずつ・選んだページで分ける", "元のファイルは残し、分けた証憑は元への参照を持つ（改ざん防止の記録を保つ）"],
     deps: "#175（メールの添付を 1 通 1 件で受ける）のあと。読み取り（20）の枠の検出"
   },
   assets: {
-    t: "固定資産台帳", prio: 1, issue: "#203",
+    t: "固定資産台帳", key: "D1", issue: "#203",
     freee: ["決算申告 › 固定資産台帳（独立した入口）。一覧、償却予定、CSV・PDF の書き出し、償却資産申告書"],
     now: ["台帳・償却方法（一括・少額・中小企業者の特例を含む）・資産ごとの予定表・除却と売却・償却資産申告はある", "入口が 月次・決算 › 決算 の中だけで、見つけにくい", "全資産の年度別の償却予定表と、台帳だけの CSV/PDF がない（受け渡しパッケージの中だけ）"],
     plan: ["帳簿 › 報告 に「固定資産台帳」を置く（決算からも同じ画面）", "「年度別の償却予定」: 資産 × 期の償却額と合計", "台帳と予定を CSV・PDF で書き出す"],
     deps: "なし（16 の台帳をそのまま使う）"
   },
   "asset-from-expense": {
-    t: "経費の記録から固定資産へ", prio: 1, issue: "#204",
+    t: "経費の記録から固定資産へ", key: "D2", issue: "#204",
     freee: ["取引の登録で固定資産の科目を選ぶと台帳への登録を案内。修正待ちリストで 10 万円以上の消耗品を検知"],
     now: ["台帳の登録で「取得の仕訳から」を選べるが、経費を記録する側からの案内はない", "10 万円以上の備品を消耗品費で記録しても気づけない"],
     plan: ["経費を記録で、金額 10 万円以上・備品らしい科目なら案内を出す", "3 択: 特例で今期に全額 / 耐用年数で償却 / 消耗品のまま（理由を残す）", "選んだ方法で仕訳と台帳を 1 回で登録（16 §5.1 の「仕訳も一緒に登録」と同じ処理）"],
     deps: "E1（帳簿の点検）の「10 万円以上の消耗品費」と対"
   },
   checks: {
-    t: "帳簿の点検", prio: 1, issue: "#205",
+    t: "帳簿の点検", key: "E1", issue: "#205",
     freee: ["会計帳簿 › 修正待ちリスト。よくある間違いを検知し、項目ごとに表示・非表示を設定"],
     now: ["月次確認は 未処理の明細・証憑・明細待ち・口座残高の差・期限の超過 を見る", "記録の中身の誤り（マイナスの現金、残った仮払金、税区分の取り違え、取引先のない売掛金、10 万円以上の消耗品）は見ない"],
     plan: ["月次確認に「帳簿の点検」: 項目ごとに件数と対象、直し方（訂正・出納帳・固定資産にする）", "自動では直さない。問題なければ理由を残して確認済み（監査ログに残す）", "点検の項目は設定で選べる。締めは止めない"],
     deps: "#120（重複・証憑のない取引）と項目を分ける。D2 と対"
   },
   comments: {
-    t: "取引へのコメント", prio: 3, issue: "#206",
+    t: "取引へのコメント", key: "E2", issue: "#206",
     freee: ["取引・仕訳へのコメント、ホームの「未解決のコメント」。税理士とのやりとりに使う"],
     now: ["コメントの機能はない。閲覧（税理士）は見るだけ"],
     plan: ["取引・証憑・決算の手順にコメント。未解決 / 解決済み", "要対応に「コメント」を出す", "閲覧の役割にコメントだけを許す（23 の役割表を直す）。コメントは帳簿を変えない"],
-    deps: "23（役割）の変更。通知はメール 1 通に足す程度"
+    deps: "H3（役割）・H5（通知のメール）・I3 の後。23（役割表）を直す"
   },
   "rule-suggest": {
-    t: "繰り返しからルールを提案", prio: 3, issue: "#207",
+    t: "繰り返しからルールを提案", key: "E3", issue: "#207",
     freee: ["自動で経理の推測と、登録時の「自動登録ルールを作成」"],
     now: ["推定（ルール → 振替 → 過去の同じ摘要 → 取引先の既定 → 科目の既定）と「ルールにする」（R）はある", "同じ記録の繰り返しを検知して勧める機能はない"],
     plan: ["同じ口座・摘要で同じ科目・取引先の記録が 3 回続いたら、要対応の上に提案", "「ルールを作る」は既存のルール画面を条件入りで開く。「今はしない」は 90 日出さない"],
     deps: "15（明細のルール）"
   },
   audit: {
-    t: "監査ログの絞り込みと書き出し", prio: 2, issue: "#208",
+    t: "監査ログの絞り込みと書き出し", key: "E4", issue: "#208",
     freee: ["その他設定 › 優良電子帳簿に伴う操作履歴（訂正・削除の履歴を確認・出力）"],
     now: ["監査ログは 対象 と 期間 だけで絞れる。実行者・操作・キーワードでは絞れず、書き出しもない"],
     plan: ["実行者・操作（登録・訂正・取消・締め・設定・書き出し）・キーワードで絞る", "絞った結果を CSV で書き出し、書き出したことも記録する"],
     deps: "11 §監査ログ。電子帳簿保存法の説明資料（docs/ops）と合わせる"
   },
   bulk: {
-    t: "取引のコピーと一括訂正", prio: 3, issue: "#209",
+    t: "取引のコピーと一括訂正", key: "E5", issue: "#209",
     freee: ["取引一覧から一括で編集（タグ・部門・科目）、取引のコピー"],
     now: ["訂正は 1 件ずつ。取引のコピーはない（定期取引のテンプレートで代わりになる）"],
     plan: ["取引の一覧で複数を選び、セグメント・科目・タグを変えて訂正（反対仕訳＋新しい仕訳を件数分）", "確認ダイアログに件数と合計。締めた期間の取引は選べない", "行の「コピーして記録」"],
     deps: "02 の台帳の規則（書き換えない）を守る。#121（テンプレート）とコピーの役割を分ける"
   },
   partners: {
-    t: "取引先の台帳", prio: 2, issue: "#210",
+    t: "取引先の台帳", key: "F1", issue: "#210",
     freee: ["マスタ › 取引先: 正式名称・敬称・住所・担当者・振込先口座・支払条件・源泉徴収、CSV の取込・書き出し、取引先の統合"],
     now: ["登録番号（照合つき）と支払条件はある", "住所・メールは DB に列があるのに画面から編集できない。担当者・敬称は請求書ごと", "振込先口座・統合・CSV の取込と書き出しがない"],
     plan: ["取引先の編集に 住所・メール・担当者・敬称・振込先・源泉徴収の既定", "同じ読み・同じ登録番号の候補をまとめる（元の名前は別名に残す）", "CSV の取込と書き出し"],
-    deps: "F2（振込先）・F3（源泉の既定）の前提"
+    deps: "H4（住所・振込先の持ち方）の後。F2（振込先）・F3（源泉の既定）・F5（契約）の前提"
   },
   transfer: {
-    t: "総合振込のファイル", prio: 2, issue: "#211",
+    t: "総合振込のファイル", key: "F2", issue: "#211",
     freee: ["支払管理から振込ファイル（全銀形式）の作成、振込申請"],
     now: ["振込のファイルを作る処理はない。銀行 API の振込は範囲外（19）", "取引先・従業員に振込先がない"],
     plan: ["支払予定・立替の未払・給与から選んで、全銀協の固定長（総合振込・給与振込）のファイルを作る", "作っても支払済みにしない。出金の明細と照合して支払を記録する"],
-    deps: "F1（振込先）。振込先口座を保存してよいか（従業員の口座）はオーナーの判断"
+    deps: "F1（振込先）。従業員の振込先を持つかは H4 で決める。給与の振込は J2 の後"
   },
   withholding: {
-    t: "報酬の源泉徴収", prio: 1, issue: "#212",
+    t: "報酬の源泉徴収", key: "F3", issue: "#212",
     freee: ["取引の登録で源泉徴収を計算して預り金に。支払調書へつながる"],
     now: ["報酬の支払調書（PDF・e-Tax の CSV）は、外注費・支払報酬と預り金の行から集計する", "支払うときの源泉所得税を計算する機能がない。手で 3 行の仕訳を作る必要がある"],
-    plan: ["支払予定・経費の記録で、個人への報酬（デザイン料・原稿料・士業）なら源泉の対象と表示", "10.21%（100 万円を超える部分は 20.42%）。消費税が分かれていれば税抜に掛ける", "仕訳に 預り金〔源泉所得税〕を足し、納付の期限を期限の一覧に足す"],
-    deps: "F1（取引先の源泉徴収の既定）。22 の法定調書（支払調書）と科目をそろえる"
+    plan: ["支払予定・経費の記録で、個人への報酬（デザイン料・原稿料・士業）なら源泉の対象と表示", "10.21%（100 万円を超える部分は 20.42%）。消費税が分かれていれば税抜に掛ける", "仕訳に 預り金〔源泉所得税〕を足し、納付の期限を期限の一覧に足す", "納付は毎月（翌月 10 日）と納期の特例（年 2 回）の両方。特例は常時 10 人未満のときだけなので、10 人に達したら毎月"],
+    deps: "F1（取引先の源泉徴収の既定）。F5（業務委託の契約）がこの部品を使う。22 の法定調書（支払調書）と科目をそろえる"
   },
   claims: {
-    t: "立替精算書と交通費", prio: 3, issue: "#213",
+    t: "立替精算書と交通費", key: "F4", issue: "#213",
     freee: ["経費精算: 申請・承認、交通費（経路検索・IC カード）、精算書、振込"],
     now: ["立替精算は 提出 → 支払 → 仕訳。承認は作らない設計（23）", "精算書の PDF・交通費の入力がない"],
-    plan: ["交通費の入力（出発・到着・片道の運賃・往復・目的）。経路検索はしない", "人ごと・期間ごとの精算書 PDF（明細と証憑の画像）", "承認フローは作らない（05・23 のまま）"],
-    deps: "F2（振込ファイル）と「まとめて支払う」をつなぐ"
+    plan: ["交通費の入力（出発・到着・片道の運賃・往復・目的）。経路検索はしない", "人ごと・期間ごとの精算書 PDF（明細と証憑の画像）", "申請・承認・支払は I3 の流れに乗せる（1 段の承認）。交通費は明細の種類の 1 つ"],
+    deps: "I3（申請と承認）の後。F2（振込ファイル）と「まとめて支払う」をつなぐ"
   },
   tax: {
-    t: "申告に要る値（範囲を決める）", prio: 1, issue: "#214",
+    t: "申告に要る値（範囲を決める）", key: "G1", issue: "#214",
     freee: ["決算申告 › 法人税申告書・消費税申告書・内訳書・概況書・電子申告（freee 申告）"],
     now: ["法人税等は概算して計上する。申告調整の下書き・eLTAX の課税標準・概況書の元データはない", "03 §4.2 は申告調整の下書きと eLTAX の課税標準を出すとし、08 は v2 の決算書の Epic に入れたが、#15（17）は範囲外にして閉じた。どの Issue にも載っていない", "D6: 第 1 期は税理士に頼み、2 期目以降は e-Tax ソフトで自力を目指す（期末までに決める）"],
     plan: ["案 A（推奨）: 03 §4.2 のとおり、申告に入力する値を出す（申告調整の下書き・eLTAX の課税標準と均等割の月割・概況書の元データ）", "案 B: 別表の様式まで作る（様式の毎年の改正に追随する費用）", "決めたら 03・08・17 をそろえ、決定を docs/decisions に残す"],
     deps: "要オーナー判断（D6 と一緒に）。第 1 期の申告（2027-05）より前"
   },
   taxable: {
-    t: "消費税の判定", prio: 2, issue: "#215",
+    t: "消費税の判定", key: "G2", issue: "#215",
     freee: ["消費税の設定と申告書の作成（課税方式の選択）"],
     now: ["期ごとに消費税の方式（免税・本則・簡易）を持ち、集計と概算はある", "課税事業者になるかの判定（基準期間・特定期間）と届出の期限の案内がない"],
     plan: ["期ごとに 基準期間・特定期間の課税売上高から判定を出す（概算・税理士に確認）", "課税になる期の前に、課税事業者届出・簡易課税の選択届出の期限を期限の一覧に足す", "判定を会計期間の「消費税の方式」の初期値に使う"],
     deps: "G1 の範囲の決定。24（期限）"
   },
   "payroll-procedures": {
-    t: "給与の届出と更新", prio: 3, issue: "#216",
+    t: "給与の届出と更新", key: "G3", issue: "#216",
     freee: ["人事労務: 算定基礎届・月額変更届・労働保険の年度更新・住民税の更新"],
     now: ["算定基礎は期限と等級を引く補助だけ。年度更新は後続（22）。住民税は単一の月額で 6 月の切替がない"],
-    plan: ["給与に「届出と更新」: 算定基礎（4–6 月の平均と候補の等級）、月額変更の候補、年度更新の賃金総額、住民税の新しい月額の予約", "届出は利用者か社労士。ここは元データまで"],
-    deps: "22（給与）。人が増えたら"
+    plan: ["給与に「届出と更新」: 算定基礎（4–6 月の平均と候補の等級）、月額変更の候補、年度更新の賃金総額", "届出は利用者か社労士。ここは元データまで", "住民税の年度の切替は J4（住民税）へ移した"],
+    deps: "J2 の後。22（給与）"
+  },
+  sensitive: {
+    t: "住所・口座・マイナンバーの持ち方", key: "H4", issue: "#222",
+    freee: ["freee 人事労務の入社の入力は、本人・家族・緊急連絡先・保険・税・通勤・口座・前職・マイナンバーまで預かる作り。区分ごとに出す・出さないを選べる", "判断の材料: 住所と口座は年に何度も使うので持つ価値が高い。マイナンバーは年 1〜2 回（給与支払報告書・資格取得届）しか使わず、持つと取扱者の限定・記録・削除の運用が要る"],
+    now: ["22 は個人情報の列を最小にし、住所・口座・マイナンバーを持たない", "給与支払報告書を出すときだけ、画面で入れた番号をその応答に埋め込む"],
+    plan: ["案 A（推奨）: 住所（1 月 1 日時点の履歴を含む）と振込先は暗号化して持つ。見られるのは管理者・経理・本人。画面は伏せて出し、全体を見る操作と書き出しを監査ログに残す（値は残さない）", "案 B: マイナンバーも持つ（取扱者の限定・閲覧の記録・退職後の削除・別の鍵）", "案 C: どれも持たない（いまのまま）", "暗号化の部品は 1 つにする。平文が DB・ログ・監査ログ・エラーに出ないことをテストで確かめ、退職後の削除の手順を docs/ops に書く"],
+    deps: "S0。要オーナー判断（早いほどよい）。F1（組 C）と J1（組 E）がこの決定を待つ"
+  },
+  departments: {
+    t: "利用者の承認者と既定のセグメント", key: "H1", issue: "#223",
+    freee: ["freee 会計の部門はマスタで、取引に付けて推移を見る。人事労務には部門・役職・等級と組織図があり、異動を日付で予約できる。権限は当てる部門を選んで効かせる", "判断の材料: 10 人なら所属はセグメントで表せ、承認者は上長 1 人で足りる。部門と組織図は人数が増えてから（H2）"],
+    now: ["利用者（ログインする人）と従業員（給与の台帳）は別の表で、つながりがない", "上長の考え方がなく、申請の承認者を決められない"],
+    plan: ["設定 › 利用者 に、従業員台帳との紐づけ・既定のセグメント・承認者（上長）の列を足す。業務委託や税理士は紐づけなし", "申請と給与の記録には、その時点のセグメントと承認者を写す。履歴の表は作らない", "部門のマスタと異動の予約は作らない（作るかは H2）", "自分を承認者にできない。利用を止めた人は選べない。変更は監査ログに残す"],
+    deps: "S0。I2（1 段の承認）が使う"
+  },
+  "dept-pl": {
+    t: "部門を作るか（推奨: セグメントで見る）", key: "H2", issue: "#226",
+    freee: ["freee は取引に部門を付け、試算表・推移・元帳を部門で絞る。部門ごとに使える経費科目も絞れる", "判断の材料: 10 人では部門とセグメントがほぼ重なる。部門を足すと仕訳の行の次元が 1 つ増え、台帳・報告・書き出しの全部に手が入る"],
+    now: ["仕訳の行の次元は 科目・補助科目・セグメント・取引先・タグ。部門はない", "セグメント損益（プラットフォーム・直営拠点・受託開発・共通）はある"],
+    plan: ["案 A（推奨）: 部門は作らず、人と費用をセグメントで見る。00 §4 に「部門は人数が増えたら」と書く", "案 B: 仕訳の行に部門（任意）を足し、報告に部門の絞り込みと部門別の表を足す。直すのは反対仕訳と新しい仕訳", "オーナーが決め、決定を docs/decisions に残す"],
+    deps: "S0。要オーナー判断。作る場合は台帳の変更を組 B と調整し、別の Issue にする"
+  },
+  "self-service": {
+    t: "従業員の役割と本人の画面", key: "H3", issue: "#224",
+    freee: ["freee 会計の権限には、自分の分だけを扱う役割と、申請と承認だけの役割がある。人事労務は従業員ごとに権限を選び、招待の状態を一覧で見る", "判断の材料: 10 人の大半は自分の分だけを使う。帳簿の画面とは入口を分けたほうが迷わない（freee でも従業員側の画面は、従業員を招待しないと見られない）"],
+    now: ["役割は 管理者・経理・閲覧 の 3 つ。立替精算の提出も経理以上", "従業員が自分で申請し、自分の給与明細を見る入口がない", "入れる人は許可リスト（運用の手順で足す）で決まり、人を足す・外す手順がない"],
+    plan: ["役割「従業員」を足す。本人の画面は帳簿とは別の殻と nav（申請・給与明細・年末調整・登録情報。入社の前は入社の入力）", "帳簿と他人のデータは見えない（行の単位で本人に絞る）。他人の明細の URL は権限の画面", "承認者は役割ではなく上長の設定で決まる。従業員でも承認の画面を開ける", "設定 › 利用者 で 1 人ずつ招待し、退職日で利用を止める（一括の取込は作らない）", "入り方は要判断: 推奨は会社の Google アカウントと 2 段階認証の必須"],
+    deps: "S0・H4。給与明細・年末調整・入社の入力の中身は組 E が作る"
+  },
+  notifications: {
+    t: "利用者ごとの通知のメール", key: "H5", issue: "#225",
+    freee: ["freee は申請と承認の状態が変わるとメールと画面で知らせ、ホームに自分の対応待ちを出す。人事労務は入社の依頼に案内文と通知の設定がある", "判断の材料: 通知は止まりやすい所（承認待ち・本人の入力待ち）に絞る。多すぎると読まれない"],
+    now: ["通知は、期限の 1 通のメール（会社のアドレスあて）と取込の失敗だけ", "利用者ごとの通知は 23 §9 で範囲外にしている"],
+    plan: ["種類は固定: 申請が届いた / 差し戻された / 承認された / 却下された / 支払った / 給与明細を公開した / 年末調整の入力のお願い", "メールだけ（画面のベルとまとめの通知は作らない）。本人が止められるのは承認待ち以外", "通知の表とジョブで送り、同じ事象を二度送らない。失敗は再送し、記録を残す", "本文に金額・口座・個人番号を入れず、リンクだけ。利用を止めた人には送らない"],
+    deps: "H3。I3・J5・J6 と E2（組 B）がこれを使う"
+  },
+  "expense-items": {
+    t: "経費科目", key: "I1", issue: "#227",
+    freee: ["freee の経費科目は、従業員にわかる名前と、仕訳に要る勘定科目・税区分の組。ひな形から作り始め、使える人を絞れる。交通費の既定も決める", "判断の材料: 申請する人に勘定科目を選ばせないことが、人が増えても帳簿の正しさを保ついちばん安い手段"],
+    now: ["立替精算は科目と税区分を直接選ぶ（取引の支出と同じ部品）", "経理以外の人は勘定科目を知らないので、本人が申請すると誤りが増える"],
+    plan: ["設定 › 経費科目: 表示名 → 科目・税区分・既定のセグメント。並び順・有効 / 無効・交通費の既定", "使える人を既定のセグメントで絞れる（部門は作らない前提）", "申請の画面は経費科目の名前だけ。承認者と経理は承認・支払の前に科目を直せ、直した記録が残る", "無効の科目を指す経費科目は選べず、理由を出す"],
+    deps: "S0。I3 の申請の前提"
+  },
+  routes: {
+    t: "1 段の承認（上長と既定の承認者）", key: "I2", issue: "#228",
+    freee: ["freee の申請経路は複数の承認者と順番を持ち、フォームごとに経路を当てる。承認者が内容を直せるかも選べる。代理申請は申請者・代理する人・期間で登録する（経路の作成はスタータープランでは閉じていた）", "判断の材料: 10 人なら上長 1 人の承認で足りる。経路の分岐と代理は、人数と承認者が増えてから"],
+    now: ["承認の段階はない（23「承認の段階は作らない」）"],
+    plan: ["承認は 1 段。承認者は申請者の上長（H1）、いなければ既定の承認者（管理者から選ぶ）", "自分の申請は自分で承認しない。既定の承認者自身の申請は、ほかの管理者が承認する", "申請の時点の承認者を申請に写す（後で変えても申請中のものは変わらない）", "多段の経路・金額や種類で分かれる経路・代理承認は作らない（範囲外）"],
+    deps: "H1・H3。I3 と I4（組 C）がこれを使う"
+  },
+  "claim-flow": {
+    t: "立替精算の申請と承認", key: "I3", issue: "#229",
+    freee: ["freee の経費精算は 下書き・申請中・承認済・却下・差戻し・精算待ち・精算済み の 7 つの状態。申請者・承認者・金額で絞れる", "申請は題と明細で作り、明細は 領収書から / 交通経路から / 手で 足す。下書きで保存できる", "判断の材料: 計上を 申請 / 承認 / 支払 のどこでするか。発生主義と取消のしやすさから、承認で計上し、日付は利用日にする"],
+    now: ["立替精算は経理以上が提出し、提出の時点で計上する", "1 件 = 1 枚の領収書。状態は 未払 / 支払済み / 取消済み", "本人の申請・承認・差戻し・複数の明細をまとめた申請がない"],
+    plan: ["申請: 題と明細（複数。経費科目・利用日・金額・内容・証憑）。証憑から / 交通費 / 手で 足す。下書きで保存", "状態: 下書き → 申請中 → 承認（1 段）→ 支払待ち → 支払済み。差戻し（直して出し直す）・却下・取消", "承認で計上し、仕訳の日付は利用日。利用日が締めた月なら承認を止めて理由を出す", "承認の記録（誰が・いつ・コメント）を残す。支払はいまの支払と振込ファイル（F2）。経理の代理の申請はいまのまま"],
+    deps: "I1・I2・H5。F4（交通費）と I4（支払依頼）、E2（コメント）がこの後"
+  },
+  "pay-request": {
+    t: "支払依頼", key: "I4", issue: "#230",
+    freee: ["freee のメニューには支払依頼と購買申請がある（スタータープランでは閉じていて画面は見ていない）。支払管理のレポートと振込の申請につながる", "判断の材料: 立替精算（従業員が立替える）と支払依頼（会社が直接払う）は承認の部品を共有し、記帳の先（未払金〔立替精算〕/ 未払金・買掛金）だけが違う"],
+    now: ["支払予定は、経理が受け取った請求書を登録する", "現場が受け取った請求書を経理に回し、承認を経て払う入口がない"],
+    plan: ["支払依頼: 請求書の証憑・取引先・金額・支払期日・セグメント・内容・経費科目。個人への報酬なら源泉の計算（F3）", "承認（1 段・I2）で支払予定にし、経理が直接登録したものと同じ仕訳を作る", "同じ請求書の番号の二重の依頼を止める。依頼から支払までを 1 つの記録でたどる"],
+    deps: "I3（組 D）・F1・F3"
+  },
+  joining: {
+    t: "従業員台帳と入社・退社の手続き", key: "J1", issue: "#231",
+    freee: ["freee 人事労務は入社する人に入力の画面を送り、本人が入れた内容を取り込む。区分は本人・家族・保険・税・通勤・口座・前職などで、区分ごとに出し方を選べる", "書類の画面は区分（入社・変更・退職・住民税など）と形式（電子申請・PDF・CSV）で絞り、書類ごとに提出先と期限を出す", "判断の材料: 入力は本人がいちばん正確。経理は確かめるだけにすると、人が増えても手間が増えない。10 人なら項目の設定画面までは要らない"],
+    now: ["従業員の記録は給与の計算に要る最小の列。入社日は持たず、資格取得日で代用する", "住所・家族・緊急連絡先・年金と雇用保険の番号・前職の所得がない", "退職日はあるが、入社・退社の届出の元データがない"],
+    plan: ["従業員の列を広げる（H4 の決定に従う）: 入社日・雇用形態・既定のセグメント・住所（1 月 1 日時点）・家族・緊急連絡先・年金と雇用保険の番号・通勤・振込先・前職の所得", "依頼 → 本人の入力（固定の項目）→ 経理の確認 → 取込。項目ごとの設定画面は作らない", "届出の元データ（資格取得届・喪失届・離職証明書の賃金の欄・住民税の異動届）を CSV・PDF で。電子申請はしない", "期限を期限の一覧へ: 資格取得届・喪失届は 5 日以内、雇用保険の取得届は翌月 10 日、離職証明書は 10 日以内、源泉徴収票は退職後 1 か月以内"],
+    deps: "S0・H4・H3（組 D）、J2。本人の入力の画面は組 D の殻の中"
+  },
+  "payroll-bulk": {
+    t: "10 人分の一括計算と手当・控除", key: "J2", issue: "#232",
+    freee: ["freee 人事労務の給与は支払月ごとの一覧で、計算開始 → 計算完了 → 明細の確定 の段階を出す。前月から変わった内容のレポート・すべて再計算・一括の操作がある", "設定の案内は「まず 1 人分を計算して確かめ、残りの人へ」の順で、手当・控除・固定残業代を作って従業員に付ける", "判断の材料: 1 人ずつ確かめない。前月との差だけを見て確定すると、確認の時間が人数に比例しない"],
+    now: ["支給の画面は従業員ごとに 1 区画で、10 人だと縦に長い", "手当・控除の種類がなく、すべて課税支給に合算して入れる", "前月から何が変わったかを一覧で確かめられない"],
+    plan: ["手当・控除のマスタ: 課税 / 非課税、社会保険の報酬と雇用保険の賃金に入れるか、固定 / 変動。従業員ごとに既定の額", "支給の画面を表にする（1 行 = 1 人、列 = 手当・控除）。変動の額は CSV で取り込み、すべて再計算", "前月との差の表と、段階 計算中 → 確認済み → 確定（確定で仕訳と明細）", "入社・退社の月の日割り。表の合計と仕訳の合計が一致することをテストで確かめる"],
+    deps: "S0。組 E の先頭。J1・J3・J5・G3・F2 がこれを使う"
+  },
+  "attendance-import": {
+    t: "勤怠の集計の取込と割増", key: "J3", issue: "#233",
+    freee: ["freee 人事労務は勤怠（打刻・勤怠のタグ・アラート）と給与が一体で、固定残業代を作って従業員に付ける段が設定にある", "判断の材料: 打刻まで作ると範囲が大きい。月の集計を受けて計算する境目にすれば、勤怠のツールを選ばない"],
+    now: ["勤怠も割増賃金の計算もない（勤怠は範囲外）", "時間外の割増を手で計算して、課税支給に足すしかない"],
+    plan: ["月の集計（所定日数・出勤・欠勤・遅刻早退・時間外・休日・深夜）を CSV で取り込む。打刻とシフトは外のツールのまま", "単価（月給 ÷ 月平均の所定労働時間）、割増（時間外 25%・休日 35%・深夜 25%・月 60 時間超 50%）、固定残業代との差額、欠勤の控除を計算する。率は年度のデータに持つ", "形式の誤り（列・数値・名前）を、取り込む前に行ごとに出す。取り込んだ集計は支給の記録と一緒に残す"],
+    deps: "J2"
+  },
+  "resident-tax": {
+    t: "住民税の年度と市区町村ごとの納付", key: "J4", issue: "#234",
+    freee: ["freee 人事労務は給与の準備に「住民税を更新する」「特別徴収の指定番号を足す」を置く。書類の画面では住民税の納付を市区町村あて・翌月 10 日として出す", "判断の材料: 年に 1 回、5〜6 月に全員分を入れ替える作業がいちばん重い。12 か月分を一度に入れ、切替を自動にすると毎年の手間が小さい"],
+    now: ["住民税は従業員ごとの単一の月額。6 月だけ額が違う月は支給の計算で直す", "市区町村（特別徴収の指定番号）を持たず、納付は合計 1 本の期限"],
+    plan: ["従業員ごとに年度（6 月〜翌 5 月）の 12 か月の額と市区町村・指定番号を持つ。通知書の額を表で入れるか CSV で取り込む", "6 月の支給から新しい年度の額に自動で切り替える", "納付は市区町村ごとの内訳を出し、期限は 1 本のまま内訳を付ける。毎月（翌月 10 日）と納期の特例（年 2 回）の両方を扱う。特例は常時 10 人未満のときだけ", "退職・転居の異動の元データは J1 と共有する"],
+    deps: "J1。G3 から住民税の切替を移した"
+  },
+  "payslip-delivery": {
+    t: "給与明細の公開と配付", key: "J5", issue: "#235",
+    freee: ["freee 人事労務は明細の表示の設定を持ち、従業員は自分のアカウントで明細を見る（従業員側の画面は、従業員を招待しないと見られない）", "判断の材料: 添付のメールは誤送信と保存の問題がある。本人の画面に置き、メールはリンクだけにする"],
+    now: ["給与明細は PDF と印刷用の HTML。本人に渡すのは手作業（メールに添付など）"],
+    plan: ["確定した明細を本人の画面に公開する。公開の日時を決められる（支払日の朝など）。公開の前は本人も見られない", "電子で渡すには本人の同意が要る。同意の有無と日付を持ち、同意のない人には PDF を渡す", "公開をメールで知らせる（額は書かない）。閲覧を記録し、未読の人を一覧で見る", "源泉徴収票も同じ入口。退職者は一定期間見られるか、PDF を渡す"],
+    deps: "H3・H5（組 D）、J2"
+  },
+  "yearend-self": {
+    t: "年末調整の本人入力", key: "J6", issue: "#236",
+    freee: ["freee 人事労務の年末調整は、還付・追徴をどの明細（給与か賞与、何月）に反映するかを決める初期設定から始まり、従業員が画面に沿って入力する", "判断の材料: 年末調整は人数に比例していちばん重くなる作業。本人の入力と経理の確認の分担が肝心"],
+    now: ["年末調整（22 §11）は、申告書の内容を経理が入れる前提", "紙で集めて入れ直すと重く、写し間違いが起きる"],
+    plan: ["本人の画面で、扶養控除等・基礎控除・配偶者控除等・保険料控除・住宅借入金等特別控除の申告を、質問に答える形で入れる。控除証明書は証憑として添える", "経理は 依頼前 / 入力中 / 提出済み / 差戻し / 確認済み で見る。確認したら年税額を計算する（いまの計算）", "還付・追徴を 12 月か 1 月の給与（または賞与）に反映する設定。差戻しと再提出の履歴を残す"],
+    deps: "H3・H5（組 D）、J1"
+  },
+  officer: {
+    t: "役員の就任と役員報酬", key: "J7", issue: "#237",
+    freee: ["freee 人事労務は、入社の入力と従業員の登録で雇用の区分（役員・正社員など）を選び、社会保険・労働保険の加入を人ごとに決める。書類の一覧には届出ごとに提出先と期限が並ぶ", "役員報酬の改定が定期同額に当たるかの判定と、登記の期限は、見た範囲では見つけていない", "判断の材料: 役員は人数が少ないが、誤ると損金に入らない額が大きい。計算より、いつ・いくら・なぜの記録と期限を確実に出すほうが効く"],
+    now: ["役員の区分、役員報酬の月次の計算、賞与の事前確定届出の照合、3 つの警告（報酬 0 円で社会保険あり・報酬ありで社会保険なし・期首から 3 か月後の改定）はある", "就任日を持たず資格取得日で代用する。改定の判定が「今日」で、改定の決議の日・最初に払う月・理由を持たない", "期の途中で就任した役員の届出の期限と、役員変更の登記の期限が期限の一覧に出ない。使用人兼務役員は扱っていない"],
+    plan: ["就任日（入社日の列を役員は就任日として出す）・決議の日・退任日を持つ", "改定を履歴で持つ: 決議の日・最初に払う月・額・理由（期首から 3 か月以内 / 臨時改定事由 / 業績悪化改定事由（減額だけ）/ 新任）。就任のときの額は改定ではない", "決議の日が期首から 3 か月を経過する日より後で理由のない改定、改定の前と後で額がそろわない月に警告（記録は止めない）。判定は決議の日で行い、6 月に決めて 7 月から上げる改定は定期同額（施行令 69 条 1 項 1 号イ）", "事前確定届出給与の届出期限は、決議の日（就任より後なら就任の日）から 1 か月。期首から 4 か月を経過する日で頭打ち（同条 4 項 1 号）。臨時改定事由ならその日から 1 か月との遅い日（同項 2 号）", "期限: 役員変更の登記（就任・退任から 2 週間）、資格取得届（報酬を払う役員。5 日）、事前確定届出給与の届出書（賞与を出す場合）。新任が臨時改定事由に当たるかは税理士に確かめて決定に残す", "使用人兼務役員は要判断。推奨は範囲外（役員か従業員のどちらかで持ち、出たら手で分ける）"],
+    deps: "組 E の 3 番目 · J2・J1 の後（入社日の列を使う）。H4"
+  },
+  contract: {
+    t: "業務委託の契約", key: "F5", issue: "#238",
+    freee: ["業務委託の契約を期間・報酬・更新で持つ画面は、見た範囲（取引先・経費精算・支払依頼の入口）では見つけていない。freee 会計では、取引先と定期の取引・支払依頼で近い形を作ることになる", "判断の材料: 半年単位の業務委託は、法の上では 6 か月以上の継続的な委託になり、更新しないときは 30 日前の予告が要る。期限を落とさないことが計算より大事"],
+    now: ["取引先に 個人 / 法人、登録番号の状態、支払条件（締め日・何か月後・支払日）がある。期間付きの定期取引で半年分の支払予定に近い形は作れる", "契約（期間・報酬・支払期日・源泉の要否・更新）を持つ台帳がない", "フリーランスとの取引の決まり（取引条件の明示、受領から 60 日以内の支払期日、6 か月以上の契約の 30 日前の予告）を確かめる仕組みがない"],
+    plan: ["支払 › 業務委託の契約: 取引先・業務の内容・期間・報酬（月額 / 成果ごと / 時間単価）・給付を受ける日・支払期日の決め方・源泉（報酬の種類）・更新・契約書", "取引先に「特定受託事業者か」を持ち、当たる相手との契約だけ下の確認をする", "月額なら各月末を計上日として期間の分の支払予定を立てる。登録のない相手の控除の割合は計上日で選ぶ", "源泉は報酬の種類で決め、F3 の部品で額を出す（法人と列挙にない種類には足さない）", "明示の日・方法・証憑を記録し、ない契約は要対応へ。受領から 60 日を超える支払期日は保存の前に止める", "満了の 45 日前に「更新するかを決める」、30 日前に「予告の期限」を期限の一覧と要対応に出し、予告の日と方法を記録する"],
+    deps: "組 C の 4 番目 · F1・F3 の後。振込のファイルは F2"
+  },
+  "money-plan": {
+    t: "資金計画（12 か月）", key: "B4", issue: "#239",
+    freee: ["freee 会計の資金繰りレポートは、現預金の入出金・未決済の取引・想定の入出金を決済日の基準で集め、営業・投資・財務の区分で月ごとに繰り越す。口座・期間（最長 24 か月）・タグで絞れる", "想定の入出金は区分・額・決済の予定日で 1 件ずつ足し、n か月ごとの一括作成もできる。納税額のざっくりした試算もある", "判断の材料: freee は予定を 1 件ずつ足す形。オーナーが見たいのは、だれにいくら・売上いくら・1 年後いくらを行で直す形。採用や契約の見込みは、従業員台帳と契約の台帳を持つこちらのほうが出しやすい"],
+    now: ["90 日の残高の線（21）と、B2 で作る月次の資金繰り表（実績と既知の予定）だけ", "予定の売上・採用・契約・単発の支出といった仮定を足せない。表計算に写すと帳簿とずれていく"],
+    plan: ["帳簿 › 報告 › 資金計画（資金繰りの隣）。今日の現預金から 12 か月（期末をまたぐ）。題と表に「計画」と出し、実績の列は見出しと地の色で分ける", "自動の行（直せない・元を開ける）: 入金待ちの請求・支払予定・定期取引・納付の期限・従業員の給与と会社負担の保険料・業務委託の契約。重なる定期取引は数えない", "手で足す行: 予定の売上 / 採用 / 契約 / 単発の支出・入金。名前・相手・科目・セグメント・毎月の額・開始と終了の月・増え方（定額か率）・入出金のずれ", "採用は月給と入社の月から会社負担を給与の計算と同じ部品で見込む。率は整数で持ち円未満を切り捨てる", "見方は 資金 と 損益。上に起点・最低の月・1 年後。0 円を割る月は 21 §4 と同じ警告", "締めた月は実績に入れ替わり計画との差を出す。CSV の書き出しと表計算からの貼り付け。仕訳は作らず、変更は監査ログへ", "要判断: 予算（B3）とまとめるか。推奨はまとめる（計画の損益の見方を期首に固めて予算にし、B3 は予実の比較に絞る）"],
+    deps: "組 A の 6 番目 · B2 の後。B3（予算）がこの後。契約の行は F5（組 C）の後"
   }
 };
+
+/* 計画の組（plan3）。組の中は上から順。欠かせない / 後回し可（理由） */
+const GROUPS = {
+  A: { t: "報告", keys: ["A1", "A2", "A3", "B1", "B2", "B4", "B3", "A4", "H2"] },
+  B: { t: "証憑・固定資産・取引の記録・点検", keys: ["C1", "D1", "D2", "E1", "E4", "C2", "E5", "E3", "E2"] },
+  C: { t: "取引先・支払・申告", keys: ["G1", "F1", "F3", "F5", "I4", "F2", "G2"] },
+  D: { t: "人・権限・申請", keys: ["S0", "H4", "H1", "H3", "H5", "I1", "I2", "I3", "F4"] },
+  E: { t: "給与", keys: ["J2", "J1", "J7", "J5", "J3", "J4", "G3", "J6"] },
+};
+const ESSENTIAL = ["A1", "C1", "D1", "D2", "E1", "G1", "F1", "F3", "F5", "S0", "H4", "H1", "H3", "H5", "I1", "I2", "I3", "J2", "J1", "J7", "J5"];
+const LATER = {
+  A2: "いまの月次推移（損益計算書）で代わりがある。freee の画面で形を決める項目なので、できれば期限内に",
+  A3: "総勘定元帳を口座・補助科目で絞れば同じ数字が出る。できれば期限内に",
+  B1: "取引先の詳細に未入金・未払の額がある。取引先が増える前に",
+  B2: "90 日の残高の線がある。賞与・納税の前（2027-05）までに",
+  B4: "オーナーの言葉どおり表計算で代わりがある。第 2 期の計画と予算を作る 2027-03 までに。組 A は欠かせない Issue が A1 だけなので、期限内に入る見込み",
+  B3: "予実は運用が回ってから。第 2 期の予算を作る 2027-03 までに",
+  A4: "共通費はいまの「共通」の列で見られる",
+  H2: "10 人ならセグメントで足りる見込み（要判断）",
+  E4: "いまの絞り込み（対象・期間）で探せる。利用者が増える前に",
+  C2: "1 枚ずつ撮れば預けられる",
+  E5: "訂正は 1 件ずつできる",
+  E3: "ルールは手で作れる",
+  E2: "コメントはメールで代わりがある",
+  I4: "請求書はメールの転送（#129・#175）と経理の登録で受けられる。部門が請求書を受け取るようになる前に",
+  F2: "10 人の振込は銀行の画面で入れられる（手間と誤りは残る）。給与の 2 回目の支払の前までに",
+  G2: "課税事業者の判定は第 3 期の前（2028-03）までに",
+  F4: "交通費は明細の手入力で記録できる。I3 の後すぐ",
+  J3: "割増の額を外で計算し、J2 の変動の手当として取り込める。時間外のある人を雇う前に",
+  J4: "いまの単一の月額で 2027-05 の支給までは回る。2027-06 の切替（5 月末の通知書）までに",
+  G3: "算定基礎届と年度更新は 2027-07-10 が期限。2027-06 までに",
+  J6: "次の年末調整は 2027-11〜12。2027-10 までに",
+};
+const KEY_POS = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, v]) => v.keys.map((k, i) => [k, [g, i + 1]])));
 
 const ORDER = AREAS.flatMap(a => a.screens);
 const AREA_OF = Object.fromEntries(AREAS.flatMap(a => a.screens.map(s => [s, a])));
@@ -1249,7 +2928,7 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 /* 帳簿 › 報告 の下の段（新は提案で増える項目） */
 const REPORT_NAV = [
   ["決算書", [["貸借対照表", "bs-pl", "bs", 1], ["損益計算書", "bs-pl", "pl", 1], ["月次推移", "monthly"], ["セグメント損益", "allocation"]]],
-  ["お金", [["現預金"], ["資金繰り", "cashplan"], ["債権・債務", "aging", null, 1], ["予実", "budget", null, 1]]],
+  ["お金", [["現預金"], ["資金繰り", "cashplan"], ["資金計画", "money-plan", null, 1], ["債権・債務", "aging", null, 1], ["予実", "budget", null, 1]]],
   ["帳簿", [["仕訳帳"], ["総勘定元帳"], ["出納帳・補助元帳", "cashbook", null, 1], ["固定資産台帳", "assets", null, 1]]],
   ["", [["集計"]]]
 ];
@@ -1270,7 +2949,7 @@ function renderBooksTabs(el, current) {
 
 /* 画面の選択 */
 const sel = $("#screenSel");
-sel.innerHTML = AREAS.map(a => `<optgroup label="${a.key} ${a.t}">` + a.screens.map(s => `<option value="${s}">${a.key}${a.screens.indexOf(s) + 1} ${NOTES[s].t}</option>`).join("") + "</optgroup>").join("");
+sel.innerHTML = AREAS.map(a => `<optgroup label="${a.key} ${a.t}">` + a.screens.map(s => `<option value="${s}">${NOTES[s].key} ${NOTES[s].t}</option>`).join("") + "</optgroup>").join("");
 let current = ORDER[0];
 let stmt = "pl";
 
@@ -1328,21 +3007,25 @@ function setSeg(key, v) {
   if (key === "alloc") $$("[data-alloc-row]").forEach(r => r.hidden = v === "off");
   if (key === "evview") $$("[data-evview]").forEach(x => x.hidden = x.dataset.evview !== v);
   if (key === "asv") $$("[data-asv]").forEach(x => x.hidden = x.dataset.asv !== v);
+  if (VIEW.includes(key)) $$(`[data-${key}]`).forEach(x => x.hidden = !x.dataset[key].split(" ").includes(v));
 }
+/* 追加の画面の切替: data-<key> に並べた値のどれかに当たる要素だけを出す */
+const VIEW = ["planf", "pii", "uf", "h2v", "me", "mailv", "eis", "rtt", "cfst", "prst", "jv", "pst", "attv", "otp", "rtv", "rtpay", "pub", "yev", "yes", "ofv", "ofr", "crn", "cpt", "mpv", "mpg"];
 function applyCmp() {
   const on = $(`.seg[data-seg="cmp"] [aria-pressed="true"]`);
   $$("[data-cmpcol]").forEach(c => c.style.display = on && on.dataset.v === "none" ? "none" : "");
 }
 
 /* 注記 */
-const PRIO = { 1: ["p1", "高 · 第1期の決算まで"], 2: ["p2", "中 · 第2期のうちに"], 3: ["p3", "低 · 人が増えたら・要判断"] };
 function renderNotes() {
   const n = NOTES[current], a = AREA_OF[current];
-  const [pc, pl] = PRIO[n.prio];
+  const [g, seq] = KEY_POS[n.key];
+  const ess = ESSENTIAL.includes(n.key);
   const li = xs => "<ul>" + xs.map(x => `<li>${x}</li>`).join("") + "</ul>";
   $("#notes").innerHTML =
-    `<p class="area">${a.key} ${a.t}${a.epic ? ` · Epic ${a.epic}` : ""}</p><h2>${n.t}</h2>` +
-    `<div class="meta"><span class="prio ${pc}">${pl}</span>${n.issue ? `<span class="tag">${n.issue}</span>` : ""}</div>` +
+    `<p class="area">${n.key} · ${a.t}${a.epic ? ` · Epic ${a.epic}` : ""}</p><h2>${n.t}</h2>` +
+    `<div class="meta"><span class="prio ${ess ? "p1" : "p3"}">組 ${g} ${GROUPS[g].t} · ${seq} 番目 · ${ess ? "欠かせない" : "後回し可"}</span>${n.issue ? `<span class="tag">${n.issue}</span>` : ""}</div>` +
+    (ess ? "" : `<p class="later">後回しにできる理由: ${LATER[n.key]}</p>`) +
     `<h3>freee では</h3>${li(n.freee)}<h3>NIHO finance のいま</h3>${li(n.now)}<h3>この案</h3>${li(n.plan)}` +
     `<p class="issue">依存・関連: ${n.deps}</p>`;
 }
