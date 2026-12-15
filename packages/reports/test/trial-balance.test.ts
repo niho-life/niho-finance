@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   balanceOn,
+  buildGeneralLedger,
   buildTrialBalance,
+  buildTrialBalanceComparison,
+  percentageText,
   indexSource,
   type ReportPeriod,
   type StatementRow,
@@ -166,5 +169,80 @@ describe("balanceOn", () => {
     expect(balanceOn(index, "acc:4010", undefined, "2027-03-31", { since: "2026-12-01" })).toBe(
       2_200n + 22_000n,
     );
+  });
+});
+
+describe("financial statement comparisons", () => {
+  it("uses the same partial prior-year amounts as a directly selected period", () => {
+    const period: ReportPeriod = {
+      fiscalYear: FY2,
+      preset: "custom",
+      from: "2027-11-01",
+      to: "2027-12-31",
+      segmentId: null,
+    };
+    const options = { partnerId: "p:design" };
+    const { previous } = buildTrialBalanceComparison(BOOK, period, "prior", options);
+    const direct = buildTrialBalance(
+      BOOK,
+      {
+        ...period,
+        fiscalYear: FY1,
+        from: "2026-11-02",
+        to: "2026-12-31",
+      },
+      options,
+    );
+    expect(previous).toEqual(direct);
+    expect(previous?.incomeStatement.netIncome).toBe(330_000n);
+    expect(previous?.balanceSheet.totals.assets.balance).toBe(
+      previous?.balanceSheet.totals.liabilitiesAndEquity.balance,
+    );
+    expect(buildTrialBalanceComparison(BOOK, period, "previous-end").previous).toEqual(
+      buildTrialBalance(BOOK, { ...FY1_YEAR, preset: "custom" }),
+    );
+    expect(buildTrialBalanceComparison(BOOK, FY1_YEAR, "prior").previous).toBeNull();
+  });
+
+  it("uses the same partner and tag matching as the general ledger", () => {
+    const filters = { partnerId: "p:cloud", tagId: "tag:recurring" };
+    const report = buildTrialBalance(BOOK, FY1_YEAR, filters);
+    const ledger = buildGeneralLedger(BOOK, FY1_YEAR, { accountId: "acc:5320", ...filters });
+    expect(ledger.closing).toBeGreaterThan(0n);
+    expect(row(report.incomeStatement.rows, "pl:acc:5320").value.balance).toBe(ledger.closing);
+    expect(report.balanceSheet).toEqual(buildTrialBalance(BOOK, FY1_YEAR).balanceSheet);
+  });
+
+  it("counts a closing adjustment and its reversal together and preserves the balance check", () => {
+    const adjusting = BOOK.entries.find((entry) => entry.kind === "adjusting")!;
+    const reversal = {
+      ...adjusting,
+      id: "adjusting-reversal",
+      kind: "reversal" as const,
+      reversalOfId: adjusting.id,
+      lines: adjusting.lines.map((line) => ({
+        ...line,
+        side: line.side === "debit" ? ("credit" as const) : ("debit" as const),
+      })),
+    };
+    const only = buildTrialBalance(BOOK, FY1_YEAR, { adjustments: "only" });
+    expect(only.check.ok).toBe(true);
+    expect(only.incomeStatement.netIncome).not.toBe(0n);
+    const reversed = buildTrialBalance(
+      { ...BOOK, entries: [...BOOK.entries, reversal] },
+      FY1_YEAR,
+      { adjustments: "only" },
+    );
+    expect(reversed.check.ok).toBe(true);
+    expect(reversed.incomeStatement.netIncome).toBe(0n);
+    expect(
+      buildTrialBalance(BOOK, FY1_YEAR, { adjustments: "exclude" }).incomeStatement.netIncome,
+    ).toBe(FY1_TOTALS.netIncome - only.incomeStatement.netIncome);
+  });
+
+  it("calculates rates from integer yen and represents a zero denominator as missing", () => {
+    expect(percentageText(10n ** 20n, 30n * 10n ** 19n)).toBe("33.3%");
+    expect(percentageText(-1n, 2n)).toBe("-50.0%");
+    expect(percentageText(1n, 0n)).toBeNull();
   });
 });
