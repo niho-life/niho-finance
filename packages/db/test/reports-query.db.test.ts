@@ -10,6 +10,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   CALENDAR_RULES,
   createInvoiceDraft,
+  issueInvoice,
   listRecentExports,
   loadActionCenter,
   loadBackupSource,
@@ -180,7 +181,7 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     });
   });
 
-  it("lists invoice drafts in the sales category", async () => {
+  it("labels customer document drafts and treats quote validity separately from payment deadlines", async () => {
     const today = "2026-12-15";
     const actor = "home-todo-tester@example.com";
 
@@ -208,7 +209,7 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
       const draft = (docType: InvoiceDraftInput["docType"]): InvoiceDraftInput => ({
         docType,
         partnerId: partner.id,
-        title: "架空サイトの保守",
+        title: "",
         issueDate: "2110-06-01",
         dueDate: "",
         pricesIncludeTax: false,
@@ -227,14 +228,38 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
           },
         ],
       });
-      await createInvoiceDraft(tx, draft("invoice"), { actor });
-      // A draft quote is not an invoice to issue.
-      await createInvoiceDraft(tx, draft("quote"), { actor });
+      for (const [docType, title] of [
+        ["invoice", "請求書の下書き"],
+        ["quote", "見積書の下書き"],
+        ["delivery", "納品書の下書き"],
+      ] as const) {
+        const invoice = await createInvoiceDraft(tx, draft(docType), { actor });
+        const { items } = await loadActionCenter(tx, today);
+        expect(items.find((row) => row.key === `invoice:${invoice.id}`)).toMatchObject({
+          category: "sales",
+          salesDocumentType: docType,
+          title,
+          status: "下書き",
+          label: "発行内容を確認",
+        });
+      }
 
-      const { items } = await loadActionCenter(tx, today);
-      expect(items.filter((row) => row.status === "下書き")).toMatchObject([
-        { category: "sales", kind: "invoice", title: "架空サイトの保守", label: "発行内容を確認" },
-      ]);
+      const quoteDraft = await createInvoiceDraft(
+        tx,
+        { ...draft("quote"), dueDate: "2110-06-20" },
+        { actor },
+      );
+      const quote = await issueInvoice(tx, quoteDraft.id, { actor });
+      const { items, urgent, counts } = await loadActionCenter(tx, "2110-06-21");
+      expect(items.find((row) => row.key === `invoice:${quote.id}`)).toMatchObject({
+        salesDocumentType: "quote",
+        dueDate: null,
+        status: "送付待ち",
+        label: "送付を確認",
+        convertToInvoiceHref: `/invoices/new?type=invoice&from=${quote.id}`,
+      });
+      expect(urgent).toEqual(items.slice(0, 3));
+      expect(counts.sales).toBe(items.filter((row) => row.category === "sales").length);
     });
   });
 

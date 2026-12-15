@@ -24,6 +24,7 @@ import {
   formatYen,
   INVOICE_CONVERSIONS,
   isSupplierDocument,
+  CUSTOMER_DOCUMENT_TYPES,
   INVOICE_DOC_TYPE_LABELS,
   invoiceBalance,
   invoiceChecklist,
@@ -878,14 +879,14 @@ function receivableInvoiceWhere(
   };
 }
 
-/** Outstanding receivables (including matching targets), unsent documents and invoice drafts. */
+/** Outstanding receivables (including matching targets), unsent documents and customer document drafts. */
 export async function listActionInvoices(db: Db, today: CalendarDate): Promise<InvoiceListRow[]> {
   const rows = await db.invoice.findMany({
     where: {
       OR: [
         receivableInvoiceWhere(today, "open"),
         invoicesWhere({ type: "all", status: "unsent" }),
-        invoicesWhere({ type: "invoice", status: "draft" }),
+        { status: "draft", docType: { in: [...CUSTOMER_DOCUMENT_TYPES] } },
       ],
     },
     include: listInclude,

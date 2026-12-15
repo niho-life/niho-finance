@@ -3,8 +3,10 @@ import {
   addDays,
   daysBetween,
   DOCUMENT_KIND_LABELS,
+  INVOICE_DOC_TYPE_LABELS,
   PAYABLE_DUE_SOON_DAYS,
   type CalendarDate,
+  type InvoiceDocType,
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { listServiceContractActions, serviceContractCalendarHref } from "./service-contracts";
@@ -39,6 +41,7 @@ import {
   parseDocumentExtraction,
   type ReadingState,
 } from "./reading";
+import { canResolveReceiptMail } from "./receipt-delivery";
 import { listDueRecurringInvoices } from "./recurring-invoices";
 import { listDueRecurringOccurrences } from "./recurring-post";
 import { listStatementDeposits, matchesDepositPartner } from "./statement-deposits";
@@ -70,6 +73,8 @@ export interface ActionItem {
   key: string;
   category: ActionCategory;
   kind: ActionKind;
+  salesDocumentType?: InvoiceDocType | "receipt";
+  convertToInvoiceHref?: string;
   date: CalendarDate | null;
   dueDate?: CalendarDate | null;
   title: string;
@@ -510,7 +515,7 @@ export async function loadActionCenter(
     select: {
       id: true,
       scheduledAt: true,
-      invoice: { select: { id: true, number: true, title: true } },
+      invoice: { select: { id: true, docType: true, number: true, title: true } },
       receipt: { select: { id: true, number: true } },
     },
     orderBy: { scheduledAt: "desc" },
@@ -530,12 +535,44 @@ export async function loadActionCenter(
       key: `document-send:${failure.id}`,
       category: "sales",
       kind: "problem",
+      salesDocumentType: failure.invoice?.docType ?? "receipt",
       date: todayInJapan(failure.scheduledAt),
-      title: failure.invoice?.title ?? document.number,
+      title: failure.invoice?.title || document.number,
       status: "予約した送付に失敗",
       tone: "warn",
       label: "送付結果を確認",
       href: failure.invoice ? `/invoices/${document.id}` : `/sales/receipts/${document.id}`,
+    });
+  }
+  const unsentReceipts = await db.receipt.findMany({
+    where: {
+      voidedAt: null,
+      OR: [{ delivery: null }, { delivery: { sentAt: null } }],
+      mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
+    },
+    select: {
+      id: true,
+      issueDate: true,
+      amount: true,
+      number: true,
+      delivery: { select: { status: true, attemptedAt: true } },
+    },
+  });
+  for (const receipt of unsentReceipts) {
+    const needsResultCheck = canResolveReceiptMail(receipt.delivery);
+    if (seen.has(receipt.id) || (receipt.delivery?.status === "processing" && !needsResultCheck))
+      continue;
+    items.push({
+      key: `receipt:${receipt.id}`,
+      kind: "invoice",
+      salesDocumentType: "receipt",
+      category: "sales",
+      date: fromDbDate(receipt.issueDate),
+      title: receipt.number,
+      amount: receipt.amount,
+      status: needsResultCheck ? "結果確認中" : "送付待ち",
+      label: needsResultCheck ? "送付結果を確認" : "送付を確認",
+      href: `/sales/receipts/${receipt.id}`,
     });
   }
   for (const line of lines) {
@@ -748,14 +785,22 @@ export async function loadActionCenter(
     });
   }
   for (const invoice of invoices) {
-    const draft = invoice.docType === "invoice" && invoice.status === "draft";
+    const draft = invoice.status === "draft";
     const unsent = (invoice.status === "issued" || invoice.status === "paid") && !invoice.sentAt;
-    const overdue = invoice.overdue && (invoice.balance ?? 0n) > 0n;
+    const overdue =
+      invoice.docType === "invoice" && invoice.overdue && (invoice.balance ?? 0n) > 0n;
     if (!draft && !unsent && !overdue) continue;
     const href = `/sales/invoices/${invoice.id}`;
+    const convertToInvoice = invoice.docType === "quote" && unsent;
     items.push({
       key: `invoice:${invoice.id}`,
       kind: "invoice",
+      salesDocumentType: invoice.docType,
+      ...(convertToInvoice
+        ? {
+            convertToInvoiceHref: `/invoices/new?type=invoice&from=${encodeURIComponent(invoice.id)}`,
+          }
+        : {}),
       category: "sales",
       date: invoice.issueDate,
       dueDate: draft
@@ -763,7 +808,9 @@ export async function loadActionCenter(
         : invoice.docType === "invoice" && invoice.status !== "paid"
           ? invoice.dueDate
           : null,
-      title: invoice.title || (draft ? "請求書の下書き" : invoice.number),
+      title:
+        invoice.title ||
+        (draft ? `${INVOICE_DOC_TYPE_LABELS[invoice.docType]}の下書き` : invoice.number),
       partner: invoice.partnerName,
       detail: draft ? null : invoice.number,
       amount: overdue ? invoice.balance : invoice.total,
