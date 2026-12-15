@@ -1663,6 +1663,8 @@ model ExpenseClaim {
   payment       ExpensePayment? @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reversalEntry JournalEntry?   @relation("ExpenseClaimReversal", fields: [reversalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
+  transport Json?
+
   reportId String?        @map("report_id")
   report   ExpenseReport? @relation(fields: [reportId], references: [id], onDelete: Restrict)
 

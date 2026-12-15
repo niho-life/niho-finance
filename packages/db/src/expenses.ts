@@ -38,6 +38,7 @@ import {
   type EntryFormOptions,
   type EntryFormWallet,
 } from "./entries";
+import { type ExpenseTransport, transportAmount } from "./expense-transport";
 import { expenseEvidenceProblem } from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
@@ -1024,9 +1025,12 @@ export async function submitExpenseClaim(
   input: ExpenseClaimSubmitInput,
   options: ActorOptions,
   retained?: RetainedExpenseDetails,
-  reportId?: string,
+  report?: { id: string; transport?: ExpenseTransport },
 ): Promise<SubmitExpenseClaimResult> {
   const data = expenseClaimSubmitSchema.parse(input);
+  if (report?.transport && transportAmount(report.transport) !== data.amount) {
+    throw new SettingsError("交通費の金額が区間の運賃と一致しません");
+  }
   return runInTransaction(db, async (tx) => {
     const claimant = await tx.user.findUnique({ where: { id: data.claimantId } });
     if (!claimant?.isActive) {
@@ -1100,7 +1104,9 @@ export async function submitExpenseClaim(
         description: data.description,
         documentId: data.documentId,
         status: "submitted",
-        ...(reportId ? { reportId } : {}),
+        ...(report
+          ? { reportId: report.id, ...(report.transport ? { transport: report.transport } : {}) }
+          : {}),
         journalEntryId: posted.id,
         createdBy: options.actor,
       },

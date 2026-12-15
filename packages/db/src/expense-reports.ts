@@ -3,6 +3,7 @@ import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { SettingsError } from "./errors";
 import { resolveExpenseApprover } from "./expense-approver";
+import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
 import { resolveExpenseItem } from "./expense-items";
 import { submitExpenseClaim, voidExpenseClaim } from "./expenses";
 import { newId } from "./ids";
@@ -21,14 +22,26 @@ export const EXPENSE_REPORT_LABELS: Record<ExpenseReportStatus, string> = {
 };
 
 const id = z.string().min(1).max(64);
-const lineSchema = z.object({
-  itemId: id,
-  spentOn: z.string().refine(isCalendarDate, "利用日を選んでください"),
-  amount: z.string().regex(/^[1-9][0-9]{0,8}$/, "金額は正の整数で入力してください"),
-  description: z.string().trim().min(1, "内容を書いてください").max(60),
-  documentId: id.nullish(),
-  itemName: z.string().max(40).optional(),
-});
+const lineSchema = z
+  .object({
+    itemId: id,
+    spentOn: z.string().refine(isCalendarDate, "利用日を選んでください"),
+    amount: z.string().regex(/^[1-9][0-9]{0,8}$/, "金額は正の整数で入力してください"),
+    description: z.string().trim().min(1, "内容を書いてください").max(60),
+    documentId: id.nullish(),
+    itemName: z.string().max(40).optional(),
+    transport: transportSchema.optional(),
+  })
+  .transform((line) =>
+    line.transport
+      ? {
+          ...line,
+          amount: transportAmount(line.transport).toString(),
+          description: line.transport.purpose,
+        }
+      : line,
+  )
+  .refine((line) => BigInt(line.amount) <= 999_999_999n, "明細の金額が上限を超えています");
 const draftSchema = z.object({
   id: id.optional(),
   claimantId: id.optional(),
@@ -293,6 +306,14 @@ export async function transitionExpenseReport(
     let recipientId = report.claimantId;
     if (action === "submit") {
       if (!lines.length) throw new SettingsError("明細を 1 件以上追加してください");
+      if (
+        lines.some(
+          (line) =>
+            line.transport && transportAmount(line.transport) >= 30_000n && !line.documentId,
+        )
+      ) {
+        throw new SettingsError("3 万円以上の交通費には証憑を追加してください");
+      }
       const claimant = await tx.user.findFirstOrThrow({
         where: { id: report.claimantId, isActive: true },
       });
@@ -329,7 +350,7 @@ export async function transitionExpenseReport(
           },
           { actor: actor.email },
           undefined,
-          report.id,
+          { id: report.id, ...(line.transport ? { transport: line.transport } : {}) },
         );
       }
     } else if (action === "return" || action === "reject") {
@@ -362,4 +383,30 @@ export async function transitionExpenseReport(
         eventKey: `${reportId}:${updated.revision}`,
       });
   });
+}
+
+/** The caller supplies only the current session's user ID. */
+export async function recentExpenseTransport(
+  db: Db,
+  claimantId: string,
+): Promise<ExpenseTransport[]> {
+  const rows = await db.expenseReport.findMany({
+    where: { claimantId, status: { notIn: ["void", "rejected"] } },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: 40,
+    select: { lines: true },
+  });
+  const seen = new Set<string>();
+  const routes: ExpenseTransport[] = [];
+  for (const row of rows) {
+    for (const line of expenseReportLines(row.lines)) {
+      if (!line.transport) continue;
+      const key = JSON.stringify([line.transport.departure, line.transport.arrival]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      routes.push(line.transport);
+      if (routes.length === 5) return routes;
+    }
+  }
+  return routes;
 }
