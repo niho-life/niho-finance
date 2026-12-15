@@ -24,6 +24,7 @@ import {
   DOCUMENT_MAX_BYTES,
   DOCUMENT_SOURCES,
   DOCUMENT_TABS,
+  FEE_WITHHOLDING_KINDS,
   getTaxCategory,
   INVOICE_DOC_TYPES,
   invoiceRegistrationNumberProblem,
@@ -1233,6 +1234,15 @@ export type ReceiptVoidInput = z.input<typeof receiptVoidSchema>;
  * the default of the partner's payment terms; empty セグメント → the partner's, else the account's
  * default, else 共通; empty 摘要 → 「請求書 <取引先>」.
  */
+export const payableFeeSettingsSchema = z.object({
+  kind: z.enum(["none", "unknown", ...FEE_WITHHOLDING_KINDS]),
+  baseAmount: optionalNonNegativeYen("源泉徴収の対象額"),
+  overrideTax: optionalNonNegativeYen("請求書の源泉所得税"),
+  reason: optionalText("理由", 500),
+  specialDue: z.boolean().default(false),
+});
+export type PayableFeeSettingsInput = z.input<typeof payableFeeSettingsSchema>;
+
 export const payableRegisterSchema = z.object({
   documentId: idField("証憑"),
   partnerId: idField("取引先"),
@@ -1245,6 +1255,7 @@ export const payableRegisterSchema = z.object({
   description: optionalText("摘要", 200),
   /** 支払元の予定 */
   walletId: optionalIdField("支払元の予定"),
+  withholding: payableFeeSettingsSchema.optional(),
 });
 export type PayableRegisterInput = z.input<typeof payableRegisterSchema>;
 
@@ -1264,6 +1275,7 @@ export const payablePaymentSchema = z.object({
   walletId: idField("口座"),
   amount: positiveYen("出金額"),
   walletTransactionId: optionalIdField("明細"),
+  grossPayment: optionalPositiveYen("差し引く前に支払う額").optional(),
 });
 export type PayablePaymentInput = z.input<typeof payablePaymentSchema>;
 

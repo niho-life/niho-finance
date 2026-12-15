@@ -2585,13 +2585,26 @@ export async function loadFeeReports(
         status: "posted",
         reversalOfId: null,
         entryDate: { gte: from, lte: to },
-        lines: { some: { accountId: { in: feeAccounts.map((account) => account.id) } } },
+        OR: [
+          { lines: { some: { accountId: { in: feeAccounts.map((account) => account.id) } } } },
+          {
+            payableWithholding: {
+              kind: { in: ["creative", "professional", "judicial_scrivener"] },
+            },
+          },
+        ],
       },
       orderBy: [{ entryDate: "asc" }, { no: "asc" }],
       select: {
         id: true,
         no: true,
         entryDate: true,
+        payableWithholding: {
+          select: {
+            kind: true,
+            payments: { where: { entry: { status: "posted" } }, select: { amount: true } },
+          },
+        },
         lines: {
           orderBy: { lineNo: "asc" },
           select: {
@@ -2607,19 +2620,40 @@ export async function loadFeeReports(
     loadPayer(db),
   ]);
   const { lines, withholding } = feeLinesOfEntries(
-    entries.map((entry): FeeEntry => ({
-      id: entry.id,
-      no: entry.no,
-      date: fromDbDate(entry.entryDate),
-      lines: entry.lines.map((line) => ({
-        accountCode: line.account.code,
-        side: line.side,
-        amount: line.amount,
-        taxAmount: line.taxAmount,
-        partnerId: line.partnerId,
-      })),
-    })),
+    entries.map((entry): FeeEntry => {
+      const fee = entry.payableWithholding;
+      const declared = fee && fee.kind !== "none" && fee.kind !== "unknown";
+      const listed = entry.lines.some((line) =>
+        FEE_ACCOUNT_CODES.some((code) => code === line.account.code),
+      );
+      return {
+        id: entry.id,
+        no: entry.no,
+        date: fromDbDate(entry.entryDate),
+        lines: entry.lines.map((line) => ({
+          accountCode:
+            declared && !listed && line.side === "debit" && line.partnerId
+              ? fee.kind === "creative"
+                ? "5110"
+                : "5410"
+              : line.account.code,
+          side: line.side,
+          amount: line.amount,
+          taxAmount: line.taxAmount,
+          partnerId: line.partnerId,
+        })),
+      };
+    }),
   );
+  for (const entry of entries) {
+    const amounts = entry.payableWithholding?.payments ?? [];
+    if (amounts.length)
+      withholding.push({
+        entryId: entry.id,
+        partnerId: null,
+        amount: amounts.reduce((total, payment) => total + payment.amount, 0n),
+      });
+  }
   const partnerIds = [
     ...new Set(lines.flatMap((line) => (line.partnerId === null ? [] : [line.partnerId]))),
   ];
