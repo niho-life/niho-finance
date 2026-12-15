@@ -101,7 +101,8 @@ export async function createConsolidatedInvoice(
       }),
       options,
     );
-    await assertInvoiceBillingCapacity(tx, bases, draft.total);
+    const stored = await tx.invoice.findUniqueOrThrow({ where: { id: draft.id } });
+    await assertInvoiceBillingCapacity(tx, bases, draft.total, undefined, stored);
     await tx.invoiceSource.createMany({
       data: bases.map(({ source, amount }, position) => ({
         invoiceId: draft.id,

@@ -88,6 +88,7 @@ const saleSelect = {
   dueDate: true,
   total: true,
   pricesIncludeTax: true,
+  subtotalByRate: true,
   consolidatedInto: {
     where: { invoice: { status: { not: "void" } } },
     take: 1,

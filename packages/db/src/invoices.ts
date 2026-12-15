@@ -67,6 +67,7 @@ import {
 import {
   allocateInvoiceAmount,
   assertInvoiceBillingCapacity,
+  type BillingAmounts,
   billingQuotes,
   billingSourceFamily,
   loadBillingCapacity,
@@ -2349,7 +2350,7 @@ export function partialBillingLines(
 }
 
 /** Locks the original documents before checking an existing draft's new amount. */
-async function verifyDraftBilling(tx: Tx, invoice: Invoice, total: Money) {
+async function verifyDraftBilling(tx: Tx, invoice: Invoice, target: BillingAmounts) {
   if (invoice.docType !== "invoice") return;
   const links = await tx.invoiceSource.findMany({
     where: { invoiceId: invoice.id },
@@ -2366,8 +2367,9 @@ async function verifyDraftBilling(tx: Tx, invoice: Invoice, total: Money) {
       source,
       amount: links[index]?.basisAmount ?? source.total,
     })),
-    total,
+    target.total,
     invoice.id,
+    target,
   );
 }
 
@@ -2679,7 +2681,7 @@ export async function updateInvoiceDraft(
         data.issuerContactName === undefined ? current.issuerContactName : data.issuerContactName,
       internalMemo: data.internalMemo === undefined ? current.internalMemo : data.internalMemo,
     });
-    await verifyDraftBilling(tx, current, body.total);
+    await verifyDraftBilling(tx, current, body);
     const keys = "supplierDetails" in body ? [...BODY_KEYS, "supplierDetails"] : BODY_KEYS;
     const pick = (row: Record<string, unknown>) =>
       Object.fromEntries(keys.map((key) => [key, row[key]]));
@@ -2800,7 +2802,10 @@ export async function issueInvoice(
       issueDate,
       taxRules: await loadTaxRules(tx),
     });
-    await verifyDraftBilling(tx, current, totals.total);
+    await verifyDraftBilling(tx, current, {
+      ...totalsColumns(lines, totals),
+      pricesIncludeTax: current.pricesIncludeTax,
+    });
     if (revisionSource) {
       const capacity = (await loadBillingCapacity(tx, [revisionSource])).get(revisionSource.id);
       if (capacity && totals.total < capacity.billed) {

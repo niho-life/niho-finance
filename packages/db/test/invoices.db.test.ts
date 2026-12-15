@@ -2360,6 +2360,45 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     ).toMatchObject({ withheld: "5105" });
   });
 
+  it("allows only the tax rounding difference when consolidating full tax-exclusive sources", async () => {
+    const line = fixtureLine(0, { quantity: "1", unitPrice: "15", taxCategoryCode: "sales_10" });
+    const sources = await Promise.all(
+      [1, 2].map((index) =>
+        issued({
+          docType: "delivery",
+          issueDate: `2052-10-1${index}`,
+          title: `架空の端数 ${index}`,
+          pricesIncludeTax: false,
+          lines: [line],
+        }),
+      ),
+    );
+    expect(sources.map((source) => source.total)).toEqual([16n, 16n]);
+    const ids = sources.map(({ id }) => id);
+    const combined = await createConsolidatedInvoice(prisma, ids, {
+      ...options,
+      today: "2052-10-13",
+    });
+    expect(combined).toMatchObject({ difference: 1n, draft: { total: 33n } });
+    await expect(
+      updateInvoiceDraft(
+        prisma,
+        combined.draft.id,
+        draftInput({
+          issueDate: "2052-10-13",
+          pricesIncludeTax: false,
+          lines: [line, { ...line, unitPrice: "16" }],
+        }),
+        options,
+      ),
+    ).rejects.toThrow("請求額");
+    const posted = await issueInvoice(prisma, combined.draft.id, options);
+    expect(posted.total).toBe(33n);
+    await expect(
+      createConsolidatedInvoice(prisma, ids, { ...options, today: "2052-10-13" }),
+    ).rejects.toThrow("請求書がある");
+  });
+
   it("consolidates unbilled deliveries and releases them after discard or void", async () => {
     const choices = await Promise.all(
       [1, 2, 3].map((index) =>

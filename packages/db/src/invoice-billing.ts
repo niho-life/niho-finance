@@ -3,7 +3,13 @@ import type { Db } from "./audit";
 import { SettingsError } from "./errors";
 import type { Invoice } from "./prisma";
 
-export type BillingSource = Pick<Invoice, "id" | "docType" | "sourceInvoiceId" | "total">;
+export type BillingSource = Pick<
+  Invoice,
+  "id" | "docType" | "sourceInvoiceId" | "total" | "pricesIncludeTax" | "subtotalByRate"
+>;
+export type BillingAmounts = Pick<Invoice, "total" | "pricesIncludeTax"> & {
+  subtotalByRate: unknown;
+};
 export type BillingBasis = { source: BillingSource; amount: Money };
 type SourceLink = Pick<Invoice, "id" | "docType" | "sourceInvoiceId">;
 
@@ -44,6 +50,53 @@ export function allocateInvoiceAmount(total: Money, weights: readonly Money[]): 
     remainder -= 1n;
   }
   return result;
+}
+
+/** Only the tax rounding difference is excluded when the full net bases are unchanged. */
+export function invoiceRoundingDifference(
+  sources: readonly BillingBasis[],
+  target: BillingAmounts,
+): Money {
+  if (
+    sources.length < 2 ||
+    target.pricesIncludeTax ||
+    sources.some(({ source, amount }) => source.pricesIncludeTax || amount !== source.total)
+  )
+    return 0n;
+  function bases(value: unknown): Map<string, { rate: unknown; amount: bigint }> | null {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const result = new Map<string, { rate: unknown; amount: bigint }>();
+    for (const [code, row] of Object.entries(value as Record<string, unknown>)) {
+      if (
+        !row ||
+        typeof row !== "object" ||
+        !("subtotal" in row) ||
+        typeof row.subtotal !== "string" ||
+        !/^-?\d+$/.test(row.subtotal) ||
+        !("ratePercent" in row)
+      )
+        return null;
+      result.set(code, { rate: row.ratePercent, amount: BigInt(row.subtotal) });
+    }
+    return result;
+  }
+  const expected = new Map<string, { rate: unknown; amount: bigint }>();
+  for (const { source } of sources) {
+    const rows = bases(source.subtotalByRate);
+    if (!rows) return 0n;
+    for (const [code, row] of rows) {
+      const previous = expected.get(code);
+      if (previous && previous.rate !== row.rate) return 0n;
+      expected.set(code, { rate: row.rate, amount: (previous?.amount ?? 0n) + row.amount });
+    }
+  }
+  const actual = bases(target.subtotalByRate);
+  if (!actual || actual.size !== expected.size) return 0n;
+  for (const [code, row] of expected) {
+    const match = actual.get(code);
+    if (!match || match.rate !== row.rate || match.amount !== row.amount) return 0n;
+  }
+  return target.total - sources.reduce((sum, { source }) => sum + source.total, 0n);
 }
 
 interface BillingCapacity {
@@ -99,9 +152,24 @@ export async function loadBillingCapacity(
     select: {
       sourceInvoiceId: true,
       total: true,
+      pricesIncludeTax: true,
+      subtotalByRate: true,
       consolidationSources: {
         orderBy: { position: "asc" },
-        select: { sourceId: true, basisAmount: true, source: { select: { total: true } } },
+        select: {
+          sourceId: true,
+          basisAmount: true,
+          source: {
+            select: {
+              id: true,
+              docType: true,
+              sourceInvoiceId: true,
+              total: true,
+              pricesIncludeTax: true,
+              subtotalByRate: true,
+            },
+          },
+        },
       },
     },
   });
@@ -116,9 +184,14 @@ export async function loadBillingCapacity(
   for (const invoice of consumers) {
     if (invoice.sourceInvoiceId) include(invoice.sourceInvoiceId, invoice.total);
     const links = invoice.consolidationSources;
+    const bases = links.map((link) => ({
+      source: link.source,
+      amount: link.basisAmount ?? link.source.total,
+    }));
+    const charge = invoice.total - invoiceRoundingDifference(bases, invoice);
     const shares = allocateInvoiceAmount(
-      invoice.total,
-      links.map((link) => link.basisAmount ?? link.source.total),
+      charge,
+      bases.map(({ amount }) => amount),
     );
     links.forEach((link, index) => include(link.sourceId, shares[index] ?? 0n));
   }
@@ -142,8 +215,10 @@ export async function assertInvoiceBillingCapacity(
   sources: readonly BillingBasis[],
   total: Money,
   excludeId?: string,
+  target?: BillingAmounts,
 ) {
   if (!sources.length) return;
+  if (target) total -= invoiceRoundingDifference(sources, target);
   const budgets = await loadBillingCapacity(
     db,
     sources.map(({ source }) => source),
