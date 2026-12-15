@@ -6,6 +6,7 @@ import Link from "next/link";
 import { createContext, useContext, useId, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
+import { InfoButton } from "@/components/ui/info-button";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { formatDate, formatYenDisplay } from "@/lib/format";
@@ -211,7 +212,14 @@ function TransferSheet({
     <Sheet
       open
       onClose={close}
-      title="振込ファイルを作成"
+      title={
+        <>
+          振込ファイルを作成
+          <InfoButton label="振込ファイルの作成">
+            ファイルを銀行に取り込み、振込後に出金明細と照合して支払を記録します。
+          </InfoButton>
+        </>
+      }
       description={`${kind === "general" ? "総合振込" : kind === "bonus" ? "賞与振込" : "給与振込"} · ${rows.length} 件 · ${formatYenDisplay(total)} 円`}
       footer={
         <>

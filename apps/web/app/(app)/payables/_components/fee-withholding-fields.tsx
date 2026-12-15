@@ -11,6 +11,7 @@ import {
 } from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { InfoButton } from "@/components/ui/info-button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
@@ -52,7 +53,17 @@ export function FeeWithholdingFields({
   return (
     <fieldset className="col-span-full grid min-w-0 gap-3 border-t border-border pt-3">
       <legend className="mb-2 font-bold">源泉徴収</legend>
-      <FormField label="報酬の種類" htmlFor={`${id}-kind`}>
+      <FormField
+        label="報酬の種類"
+        htmlFor={`${id}-kind`}
+        info={
+          <InfoButton label="報酬の種類">
+            {kind === "judicial_scrivener"
+              ? "1 回 1 万円を控除した対象額に 10.21% を掛けます。"
+              : "1 回 100 万円までは 10.21%、超える部分は 20.42% です。"}
+          </InfoButton>
+        }
+      >
         <Select
           id={`${id}-kind`}
           value={value.kind}
