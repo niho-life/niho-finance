@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type ReactNode } from "react";
+import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
@@ -36,7 +37,14 @@ export function PaymentRequestSheet({ children }: { children: ReactNode }) {
   return (
     <Sheet
       open
-      title="支払依頼を申請"
+      title={
+        <>
+          支払依頼を申請
+          <InfoButton label="支払依頼">
+            承認されると、取引先への支払が経理の支払予定に入ります。
+          </InfoButton>
+        </>
+      }
       description="取引先への支払を、経理に頼みます"
       onClose={() => router.replace("/me/expenses", { scroll: false })}
     >
@@ -210,12 +218,7 @@ export function PaymentRequestEdit({
         </div>
       </details>
       <p className="text-sm text-muted">
-        {approver === null
-          ? "承認者が設定されると申請できます。"
-          : approver
-            ? `承認者は ${approver} さんです。`
-            : ""}
-        承認されると、経理の支払予定に入ります。
+        {approver === null ? "承認者 未設定" : approver ? `承認者 ${approver}` : null}
       </p>
       <ErrorMessage message={message} />
       <div className="flex flex-wrap justify-end gap-2">

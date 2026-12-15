@@ -23,7 +23,7 @@ export default async function OwnYearEndPage() {
         <p className="text-sm">年末調整の依頼はありません</p>
       ) : data.status === "submitted" || data.status === "accepted" ? (
         <p className="text-sm">
-          {data.status === "accepted" ? "確認済み" : "提出済み · 経理の確認待ち"}
+          {data.status === "accepted" ? "経理 確認済み" : "提出済み · 経理の確認待ち"}
         </p>
       ) : (
         <YearEndWizard

@@ -304,7 +304,7 @@ function PaymentFields({ id, data }: { id: string; data: Directory }) {
               </Field>
             ))}
           </div>
-          <p className="text-xs text-muted">末日は 31 を入力します。</p>
+          <p className="text-xs text-muted">31：末日</p>
         </fieldset>
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-bold">振込先</legend>

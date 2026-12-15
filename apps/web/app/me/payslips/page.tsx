@@ -15,9 +15,7 @@ export default async function OwnPayslipsPage() {
     <>
       <PageHeader title="給与明細" />
       {!data || !data.withinWindow || (user.payrollOnly && !data.consentAt) ? (
-        <p className="text-sm">
-          明細や源泉徴収票の受け取りについては、経理にお問い合わせください。
-        </p>
+        <p className="text-sm">電子交付で受け取れる資料はありません</p>
       ) : !data.consentAt ? (
         <PayslipConsent consent={false} />
       ) : (
@@ -26,11 +24,11 @@ export default async function OwnPayslipsPage() {
             <div className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
               <PayslipList rows={data.rows} />
               <p className="hidden border-t border-border pt-4 text-sm text-muted md:block">
-                明細を選ぶとここに表示されます。
+                明細 未選択
               </p>
             </div>
           ) : (
-            <p className="text-sm text-muted">公開された資料はまだありません。</p>
+            <p className="text-sm text-muted">公開された資料はまだありません</p>
           )}
           {!user.payrollOnly ? (
             <details className="text-sm text-muted">

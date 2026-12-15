@@ -175,7 +175,7 @@ function StatusTable({
         {envLabel(link.env)}
         {otherEnvironment ? (
           <span className="mt-0.5 block text-[13px] font-bold text-warn">
-            今の環境は {envLabel(setup.env)} です。同期するには再接続します
+            環境 {envLabel(setup.env)} · 再接続が必要
           </span>
         ) : null}
       </Item>
@@ -267,11 +267,7 @@ function BatchStatus({ batch }: { batch: ImportBatchSummary }) {
  */
 function RecentSyncs({ batches }: { batches: readonly ImportBatchSummary[] }) {
   if (batches.length === 0) {
-    return (
-      <p className="text-[13px] text-muted">
-        まだ履歴がありません。新規 0 件の同期は履歴を作らないので、最終同期の日時で確かめます。
-      </p>
-    );
+    return <p className="text-[13px] text-muted">同期の履歴はありません</p>;
   }
   return (
     <>
@@ -393,8 +389,7 @@ export default async function BankLinkPage({
       {usable && link.status === null ? (
         <Section id="bank-connect" title="接続">
           <p className="mb-4 max-w-2xl text-[14px]">
-            GMO あおぞらネット銀行の API で入出金明細を毎日取り込みます。接続すると CSV
-            の取込は要りません。
+            GMO あおぞらネット銀行 · 明細の自動取込（毎日）
           </p>
           <ConnectBankControl
             walletId={wallet.id}
@@ -443,8 +438,7 @@ export default async function BankLinkPage({
           ) : null}
           {link.status === "connected" ? (
             <p className="mt-3 max-w-2xl text-[12px] text-muted">
-              接続中は CSV の取込は要りません。銀行 API で取り込んだ期間の CSV
-              を取り込むと、明細が二重になります。
+              自動取込済み期間の CSV · 重複に注意
             </p>
           ) : null}
         </Section>

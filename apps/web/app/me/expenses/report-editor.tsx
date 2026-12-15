@@ -3,6 +3,7 @@
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { ExpenseReportLine, ExpenseTransport } from "@niho-finance/db";
+import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
@@ -278,7 +279,7 @@ export function ReportEditor({
             </div>
           ))
         ) : (
-          <p className="py-3 text-sm text-muted">明細がありません。</p>
+          <p className="py-3 text-sm text-muted">明細がありません</p>
         )}
       </div>
       <p className="text-sm font-semibold" aria-live="polite">
@@ -288,6 +289,11 @@ export function ReportEditor({
         <form onSubmit={addLine} className="space-y-3 border-t border-border pt-4">
           <FormField
             label="経費の種類"
+            info={
+              <InfoButton label="経費の種類">
+                3 万円未満の電車・バスは、区間と目的を入力すると領収書なしで申請できます。
+              </InfoButton>
+            }
             htmlFor={`${prefix}-kind`}
             required
             help={kind?.description ?? undefined}
@@ -532,8 +538,8 @@ function TransportFields({
       </p>
       <p className="text-xs text-muted">
         {amount && BigInt(amount) >= 30_000n
-          ? "3 万円以上の交通費には証憑を追加してください。"
-          : "電車・バスは、区間と目的があれば領収書なしで申請できます。"}
+          ? "証憑必須 · 3 万円以上"
+          : "証憑任意 · 3 万円未満の電車・バス"}
       </p>
     </>
   );

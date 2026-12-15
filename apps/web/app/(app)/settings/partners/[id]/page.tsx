@@ -211,11 +211,9 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
           <Field label="既定の税区分">{tax?.name ?? "—"}</Field>
         </dl>
         <p className="mt-2 text-[12px] text-muted">
-          項目は
           <Link href="/settings/partners" className="mx-0.5 underline underline-offset-4">
-            取引先の一覧
+            一覧で編集する
           </Link>
-          で編集します。
         </p>
       </section>
 
@@ -247,14 +245,9 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
               <Amount value={summary.expense} href={sideHref("expense")} />
             </Td>
           </TableRow>
-          {balanceRows("未入金", summary.receivables)}
-          {balanceRows("未払", summary.payables)}
+          {balanceRows(`未入金（${formatDate(today)} 時点）`, summary.receivables)}
+          {balanceRows(`未払（${formatDate(today)} 時点）`, summary.payables)}
         </Table>
-        <p className="mt-2 text-[12px] text-muted">
-          収益・費用は期首から期末まで（決算振替を除く）。未入金（売掛金・未収入金）と未払（買掛金・未払金・未払費用）は今日（
-          {formatDate(today)}
-          ）時点の残高で、行か補助科目にこの取引先がある行だけを足します。カードで払った分はカード会社への未払金なので、買った先の未払には入りません。
-        </p>
       </section>
     </>
   );

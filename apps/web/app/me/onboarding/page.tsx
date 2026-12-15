@@ -13,7 +13,7 @@ export default async function OnboardingPage() {
     return (
       <>
         <PageHeader title="入社の入力" />
-        <p className="text-sm">提出しました。経理が内容を確認します。</p>
+        <p className="text-sm">提出済み · 経理の確認待ち</p>
       </>
     );
   }

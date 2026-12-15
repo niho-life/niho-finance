@@ -158,9 +158,6 @@ function CloseSheet({
       }
     >
       <div className="flex flex-col gap-4">
-        <p className="text-[13px] text-muted">
-          締め日までの仕訳は読み取り専用になり、登録・取消・訂正ができなくなります。締めた月の仕訳の訂正と取消は、開いている最初の日付で登録します。
-        </p>
         <FormField
           label="締め日"
           htmlFor={`${id}-date`}
@@ -221,6 +218,11 @@ function CloseSheet({
         onConfirm={save}
       >
         {impact ? <p className="font-bold">{impact}</p> : null}
+        {direction === "close" ? (
+          <p>
+            締め日までの仕訳は登録・取消・訂正できなくなります。訂正と取消の仕訳は、開いている最初の日に登録します。
+          </p>
+        ) : null}
         {direction === "close" && preview.bookChecks?.count ? (
           <p className="mt-2 text-[13px] text-muted">
             未確認の点検 {preview.bookChecks.count} 件（合計{" "}
@@ -650,8 +652,8 @@ export function FiscalYearsTable({
     <>
       {mismatches.map(({ year, assessment }) => (
         <p key={year.id} className="mb-3 text-sm">
-          判定は{assessment.taxable ? "課税" : "免税"}ですが、第 {year.no} 期の消費税の区分は 「
-          {CONSUMPTION_TAX_METHOD_LABELS[year.consumptionTax]}」です。{" "}
+          第 {year.no} 期 · 概算判定 {assessment.taxable ? "課税" : "免税"} · 設定
+          {CONSUMPTION_TAX_METHOD_LABELS[year.consumptionTax]}{" "}
           <button
             type="button"
             className="underline underline-offset-2"
@@ -683,17 +685,13 @@ export function FiscalYearsTable({
       {assessedYears.length ? (
         <details className="mt-4 rounded-card border border-border bg-surface p-3">
           <summary className="cursor-pointer text-sm font-semibold">判定の根拠</summary>
-          <p className="my-3 text-xs text-muted">
-            帳簿の税区分から集計した概算です。届出の前に税理士に確かめてください。
-          </p>
+          <p className="my-3 text-xs text-muted">帳簿の税区分による概算</p>
           {assessedYears.map(({ year, assessment }) => (
             <TaxAssessmentDetails key={year.id} year={year} assessment={assessment} />
           ))}
         </details>
       ) : null}
-      <p className="mt-2 text-[12px] text-muted">
-        締め日までの仕訳は登録・取消・訂正ができません（締めた月の仕訳の訂正・取消は、開いている最初の日付で登録します）。仕訳のある期の消費税の区分を変えるときは確認します。
-      </p>
+
       {next && last ? (
         <div className="mt-4">
           <Button onClick={() => setCreating(true)}>次の期を作る</Button>

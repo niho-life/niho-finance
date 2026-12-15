@@ -92,9 +92,7 @@ export function MemoTagsTable({ tags }: { tags: MemoTagSettings[] }) {
           <Th />
         </TableHead>
         {shown.length === 0 ? (
-          <p className="px-4 py-5 text-[14px] text-muted">
-            タグはまだありません。仕訳の行に付けて、出張や改装などで横断して探せるようにします。
-          </p>
+          <p className="px-4 py-5 text-[14px] text-muted">タグはまだありません</p>
         ) : null}
         {shown.map((tag) => (
           <MemoTagRow key={tag.id} tag={tag} />

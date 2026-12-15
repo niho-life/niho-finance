@@ -658,7 +658,7 @@ export function RuleSheet({
           <FormField
             label="優先度"
             htmlFor={`${id}-priority`}
-            help="-100〜100。大きいものから試し、最初に一致したルールを使います"
+            help="-100〜100"
             error={fieldError("priority")}
           >
             <Input
@@ -698,8 +698,7 @@ export function RuleSheet({
       >
         <p>
           いま一致する未処理の明細 <span className="num font-bold">{count ?? 0}</span>{" "}
-          件を、このルールで
-          {RULE_MODE_LABELS[values.mode]}します。
+          件を、このルールで 動作 · {RULE_MODE_LABELS[values.mode]}
         </p>
         {totals && totals.count > 0 ? (
           <p className="num mt-2 text-muted">
@@ -707,9 +706,7 @@ export function RuleSheet({
             {formatYenDisplay(BigInt(totals.outflow))} 円
           </p>
         ) : null}
-        <p className="mt-2 text-[13px] text-muted">
-          締めた期間の明細などは片付けずに残し、理由を明細の行に出します。
-        </p>
+        <p className="mt-2 text-[13px] text-muted">締め済みの明細は対象外</p>
       </ConfirmDialog>
     </Sheet>
   );

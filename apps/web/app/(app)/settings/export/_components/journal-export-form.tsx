@@ -88,11 +88,7 @@ export function JournalExportForm({
           </FormField>
         </>
       ) : null}
-      <FormField
-        label="文字コード"
-        htmlFor="journal-encoding"
-        help="freee は UTF-8、弥生は Shift_JIS が既定です。Shift_JIS で表せない文字（絵文字や一部の漢字）は「?」になるので、そのときは UTF-8 で書き出します。"
-      >
+      <FormField label="文字コード" htmlFor="journal-encoding">
         <Select
           id="journal-encoding"
           name="encoding"
@@ -100,7 +96,7 @@ export function JournalExportForm({
           onChange={(event) => setEncoding(event.target.value === "sjis" ? "sjis" : "utf8")}
         >
           <option value="utf8">UTF-8</option>
-          <option value="sjis">Shift_JIS</option>
+          <option value="sjis">Shift_JIS（変換不可文字は ?）</option>
         </Select>
       </FormField>
       <div className="flex items-start sm:col-span-2 lg:col-span-4">

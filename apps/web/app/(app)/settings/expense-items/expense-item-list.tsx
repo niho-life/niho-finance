@@ -54,9 +54,7 @@ export function ExpenseItemList({
           </Button>
         }
       />
-      <p className="mb-3 text-sm text-muted">
-        申請する人は経費の種類を選びます。承認すると、設定した勘定科目と税区分で記帳します。
-      </p>
+      <p className="mb-3 text-sm text-muted">承認時の勘定科目・税区分</p>
       <div className="divide-y divide-border border-y border-border">
         <div className="hidden gap-3 px-2 py-2 text-sm text-muted md:grid md:grid-cols-3">
           <span>経費の種類</span>

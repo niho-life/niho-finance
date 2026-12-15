@@ -7,6 +7,7 @@ import {
   type DeclarationDraft,
   type YearEndOptions,
 } from "@/app/(app)/payroll/_lib/year-end-draft";
+import { InfoButton } from "@/components/ui/info-button";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Checkbox, FormField, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -150,10 +151,10 @@ export function YearEndWizard({
       if (result.data.yen !== null && picked) {
         const amount = result.data.yen.toString();
         setDraft((draft) => ({ ...draft, insurance: { ...draft.insurance, [picked]: amount } }));
-        setNotice("証明書の読み取り済み · 原本の額を確認");
+        setNotice("証明書の金額を読み取り済み · 原本と照合");
       } else if (allowOCR && position === 4) {
-        setNotice("証明書添付済み · 申告額は手入力");
-      } else setNotice("証明書添付済み");
+        setNotice("証明書を添付済み · 申告額は未入力");
+      } else setNotice("証明書を添付済み");
     });
   }
   function fileControl(category: string, camera: boolean) {
@@ -210,6 +211,12 @@ export function YearEndWizard({
       <div className="space-y-2">
         <h2 className="font-bold">
           {position + 1} / {STEPS.length} · {STEPS[position]}
+          <InfoButton label="年末調整">
+            {inherited
+              ? "昨年の入力や登録情報を引き継いでいます。変わった項目を直してください。"
+              : null}
+            次へ進むと、そのページまでの入力が保存されます。
+          </InfoButton>
         </h2>
         <progress
           className="block h-2 w-full accent-primary"
@@ -234,8 +241,8 @@ export function YearEndWizard({
             {inherited ? (
               <>
                 <p className="text-sm">
-                  記録から配偶者 {draft.hasSpouse ? "あり" : "なし"}・扶養する家族{" "}
-                  {draft.dependents.length} 人分を引継ぎ済み
+                  記録から配偶者 {draft.hasSpouse ? "あり" : "なし"}・扶養する家族 引継ぎ済み{" "}
+                  {draft.dependents.length} 人
                 </p>
                 <p className="text-sm font-bold">去年や登録時から変わりはありますか</p>
                 <div className="flex gap-2">
@@ -464,7 +471,7 @@ export function YearEndWizard({
                 ) : null}
               </>
             ) : draft.hasPreviousEmployer ? (
-              <p className="text-sm">入社時の前職分を引継ぎ済み</p>
+              <p className="text-sm">前職の金額 · 入社時の登録から引継ぎ済み</p>
             ) : null}
           </>
         ) : null}

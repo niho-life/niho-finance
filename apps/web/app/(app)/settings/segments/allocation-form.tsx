@@ -38,7 +38,7 @@ export function AllocationForm({
           />
         </label>
       ))}
-      <p className="text-xs text-muted">比率の合計を100%にします。</p>
+      <p className="text-xs text-muted">比率の合計 100%</p>
       {error ? (
         <p role="alert" className="text-sm text-danger">
           {error.error}

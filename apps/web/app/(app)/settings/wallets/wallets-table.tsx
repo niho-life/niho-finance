@@ -233,25 +233,21 @@ function WalletSheet({
           />
         </FormField>
         <p className="text-[12px] text-muted">
-          取込形式（CSV・Stripe の接続）は{" "}
           <Link
             href={wallet ? `/imports/wallets/${wallet.id}` : "/imports"}
             className="font-bold text-text underline underline-offset-4"
           >
             明細の取込 › 取込の設定
-          </Link>{" "}
-          で設定します。
+          </Link>
         </p>
         {wallet?.kind === "bank" ? (
           <p className="text-[12px] text-muted">
-            銀行 API の接続（GMO あおぞらネット銀行）は{" "}
             <Link
               href={`/settings/wallets/${wallet.id}/bank`}
               className="font-bold text-text underline underline-offset-4"
             >
               銀行 API の接続
-            </Link>{" "}
-            で行います。
+            </Link>
           </p>
         ) : null}
         {error && Object.keys(error.fieldErrors).length === 0 ? <FormError error={error} /> : null}
@@ -379,7 +375,7 @@ export function WalletsTable({
         </Table>
       ) : (
         <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
-          口座がありません。「口座を追加」から銀行・カード・現金・Stripe・役員立替を登録します。
+          口座がありません
         </p>
       )}
       <InactiveToggle
