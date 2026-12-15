@@ -8,7 +8,7 @@ import type { Metadata } from "next";
 import { ActionButton } from "@/components/settings/action-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { registerFirstOwnerAction } from "./actions";
 import { UsersTable } from "./users-table";
 
@@ -39,7 +39,7 @@ export default async function UsersPage() {
   }
 
   const isOwner = user.state === "registered" && user.role === "owner";
-  const [users, segments, defaultApprover, employees] = await Promise.all([
+  const [users, segments, defaultApprover, employees, features] = await Promise.all([
     listUsers(prisma),
     prisma.segment.findMany({
       select: { id: true, name: true, isActive: true },
@@ -53,6 +53,7 @@ export default async function UsersPage() {
       select: { id: true, name: true, kind: true, isActive: true, user: { select: { id: true } } },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
+    loadCompanyFeatures(),
   ]);
   return (
     <UsersTable
@@ -68,6 +69,7 @@ export default async function UsersPage() {
         managerId: row.managerId,
       }))}
       segments={segments}
+      showSegments={features.segments}
       employees={employees}
       defaultApprover={defaultApprover}
       roleOptions={USER_ROLES.map((role) => ({ value: role, label: USER_ROLE_LABELS[role] }))}

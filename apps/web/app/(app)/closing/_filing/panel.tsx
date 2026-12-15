@@ -10,6 +10,7 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
   const workflow = await loadFilingWorkflow(await db(), fiscalYearId);
   if (!workflow) return null;
   const { corporate: filing, inputs, consumption: tax, consumptionInputs, overview } = workflow;
+  const hasPreviousPeriod = Boolean(workflow.statements.previousFiscalYear);
   return (
     <section id="filing" className="mt-5 grid gap-3">
       <FilingWorkflow workflow={workflow} />
@@ -45,6 +46,7 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
         fiscalYearId={fiscalYearId}
         inputs={inputs}
         mealEntries={filing.mealEntries}
+        hasPreviousPeriod={hasPreviousPeriod}
       />
       <FilingValues sections={[...filing.sections, overview]} />
       <a
@@ -93,12 +95,14 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
           <FilingValues sections={tax.sections} />
         </section>
       ) : null}
-      <section id="filing-interim" className="grid gap-2">
-        <h3 className="font-bold">予定申告</h3>
-        <FilingValues
-          sections={tax ? [...filing.intermediate, tax.interimSection] : filing.intermediate}
-        />
-      </section>
+      {hasPreviousPeriod ? (
+        <section id="filing-interim" className="grid gap-2">
+          <h3 className="font-bold">予定申告</h3>
+          <FilingValues
+            sections={tax ? [...filing.intermediate, tax.interimSection] : filing.intermediate}
+          />
+        </section>
+      ) : null}
     </section>
   );
 }

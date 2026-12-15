@@ -144,7 +144,7 @@ export async function saveCorporateFilingInputs(
   db: Db,
   fiscalYearId: string,
   input: unknown,
-  options: WriteOptions,
+  options: WriteOptions & { preserveInterimAssessed?: boolean },
 ) {
   const data = inputsSchema.parse(input);
   await runInTransaction(db, async (tx) => {
@@ -152,6 +152,7 @@ export async function saveCorporateFilingInputs(
     const fiscalYear = await tx.fiscalYear.findUnique({ where: { id: fiscalYearId } });
     if (!fiscalYear) throw new SettingsError("会計期間が見つかりません");
     const before = readCorporateFilingInputs(fiscalYear.filingInputs);
+    if (options.preserveInterimAssessed) data.interimAssessed = before.interimAssessed;
     if (JSON.stringify(before) === JSON.stringify(data)) return;
     await tx.fiscalYear.update({ where: { id: fiscalYearId }, data: { filingInputs: data } });
     await appendAuditLog(tx, {

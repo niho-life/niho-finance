@@ -17,6 +17,7 @@ import {
   MORE_SETTINGS_ITEM,
   NAV_ITEMS,
   SETTINGS_NAV_ITEM,
+  selfServiceItems,
   VIEWER_NAV_ITEMS,
 } from "@/components/app-shell/nav-items";
 import { canonicalNavigationRewrite, legacyNavigationTarget } from "@/lib/navigation-routes";
@@ -241,4 +242,15 @@ describe("navigation URL compatibility", () => {
     expect(canonicalNavigationRewrite(url("/expenses/claims/new"))?.pathname).toBe("/expenses/new");
     expect(canonicalNavigationRewrite(url("/closing?tab=deadlines"))?.pathname).toBe("/calendar");
   });
+});
+
+it("shows the year-end tab only to a person with a request", () => {
+  const hasTab = (hasEmployee: boolean, hasYearEndRequest: boolean, payrollOnly = false) =>
+    selfServiceItems({ payrollOnly, hasEmployee, hasYearEndRequest }).some(
+      ({ href }) => href === "/me/year-end",
+    );
+  expect(hasTab(true, false)).toBe(false);
+  expect(hasTab(true, true)).toBe(true);
+  expect(hasTab(false, true)).toBe(false);
+  expect(hasTab(true, true, true)).toBe(false);
 });

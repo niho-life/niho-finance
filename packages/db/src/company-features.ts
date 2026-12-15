@@ -20,19 +20,35 @@ function activeSegments(db: Db) {
 
 export async function getCompanyFeatures(db: Db) {
   const today = toDbDate(todayInJapan());
-  const company = await db.company.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { preapprovalEnabled: true, laborInsuranceNumber: true },
-  });
-  const segments = await activeSegments(db);
-  const employee = await db.employee.findFirst({
-    where: { kind: "employee", isActive: true, OR: [{ leftOn: null }, { leftOn: { gte: today } }] },
-    select: { id: true },
-  });
+  const activeEmployment = {
+    isActive: true,
+    OR: [{ leftOn: null }, { leftOn: { gte: today } }],
+  };
+  const [company, segments, employee, linkedAccounting] = await Promise.all([
+    db.company.findFirst({
+      orderBy: { createdAt: "asc" },
+      select: { preapprovalEnabled: true, laborInsuranceNumber: true },
+    }),
+    activeSegments(db),
+    db.employee.findFirst({
+      where: { ...activeEmployment, kind: "employee" },
+      select: { id: true },
+    }),
+    db.user.findFirst({
+      where: {
+        isActive: true,
+        role: { in: ["owner", "accountant"] },
+        employee: activeEmployment,
+      },
+      select: { id: true },
+    }),
+  ]);
   return {
     segments: usesSegments(segments),
     preapproval: company?.preapprovalEnabled ?? false,
     employeeSelfService: employee !== null,
+    yearEndSelfService: employee !== null || linkedAccounting !== null,
+    laborRegisters: employee !== null,
     annualLaborRenewal: Boolean(company?.laborInsuranceNumber),
   };
 }

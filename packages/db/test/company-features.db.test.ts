@@ -34,6 +34,8 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           segments: false,
           preapproval: false,
           employeeSelfService: false,
+          yearEndSelfService: false,
+          laborRegisters: false,
           annualLaborRenewal: false,
         });
 
@@ -48,7 +50,16 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
             socialInsured: false,
             taxColumn: "kou" as const,
           }));
-        await tx.employee.createMany({ data: people(3) });
+        await tx.employee.createMany({ data: people(1) });
+        await tx.user.update({
+          where: { email: actor },
+          data: { employeeId: "company-features-person-0" },
+        });
+        expect(await getCompanyFeatures(tx)).toMatchObject({
+          yearEndSelfService: true,
+          laborRegisters: false,
+        });
+        await tx.employee.createMany({ data: people(2, 1) });
         expect(
           (await loadEntryFormOptions(tx, { includeIds: [refs.segment("platform")] })).showSegments,
         ).toBe(false);
@@ -56,6 +67,8 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           segments: false,
           preapproval: false,
           employeeSelfService: true,
+          yearEndSelfService: true,
+          laborRegisters: true,
           annualLaborRenewal: false,
         });
 
@@ -197,6 +210,8 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           segments: true,
           preapproval: true,
           employeeSelfService: true,
+          yearEndSelfService: true,
+          laborRegisters: true,
           annualLaborRenewal: true,
         });
         throw rollback;

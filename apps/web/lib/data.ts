@@ -25,6 +25,19 @@ export async function db(): Promise<PrismaClient> {
 
 export const loadCompanyFeatures = cache(async () => getCompanyFeatures(await db()));
 
+export const hasSelfServiceYearEndRequest = cache(async (employeeId: string | null | undefined) =>
+  employeeId
+    ? Boolean(
+        await (
+          await db()
+        ).yearEndSubmission.findFirst({
+          where: { employeeId },
+          select: { id: true },
+        }),
+      )
+    : false,
+);
+
 export const loadSetupProgress = cache(async () => getSetupProgress(await db()));
 
 /** A request shares one action collection across the shell, home and action center. */

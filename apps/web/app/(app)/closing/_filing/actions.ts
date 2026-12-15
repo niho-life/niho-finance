@@ -36,7 +36,8 @@ export async function saveCorporateFilingAction(fiscalYearId: string, formData: 
             }),
           )
         : undefined;
-    const interim = FILING_TAXES.map((tax) => tax.key);
+    const taxes = FILING_TAXES.map((tax) => tax.key);
+    const editInterim = values.editInterim === "1";
     await saveCorporateFilingInputs(
       getPrismaClient(),
       parseId(fiscalYearId),
@@ -81,10 +82,10 @@ export async function saveCorporateFilingAction(fiscalYearId: string, formData: 
                 expensed,
               }))
             : undefined,
-        interimAssessed: amounts("interim.", interim),
-        finalTaxes: amounts("final.", interim),
+        ...(editInterim ? { interimAssessed: amounts("interim.", taxes) } : {}),
+        finalTaxes: amounts("final.", taxes),
       },
-      { actor: await actor() },
+      { actor: await actor(), preserveInterimAssessed: !editInterim },
     );
     return null;
   });

@@ -60,11 +60,18 @@ function organizationOptions(
   ];
 }
 
-const COLUMNS = {
-  columns:
-    "minmax(10rem,1.5fr) minmax(4.5rem,.65fr) minmax(6rem,1fr) minmax(6rem,1fr) minmax(3.5rem,.6fr)",
-  mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
-};
+function userColumns(showSegments: boolean) {
+  return {
+    columns: [
+      "minmax(10rem,1.5fr)",
+      "minmax(4.5rem,.65fr)",
+      ...(showSegments ? ["minmax(6rem,1fr)"] : []),
+      "minmax(6rem,1fr)",
+      "minmax(3.5rem,.6fr)",
+    ].join(" "),
+    mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
+  };
+}
 
 /** 管理者 / 経理 / 閲覧, strongest first (`USER_ROLES` and `USER_ROLE_LABELS`, given by the page). */
 export interface RoleOption {
@@ -88,6 +95,7 @@ function EditUserSheet({
   user,
   roleOptions,
   organization,
+  organizationFields,
   isSelf,
   canEdit,
   onClose,
@@ -95,6 +103,7 @@ function EditUserSheet({
   user: UserRowView;
   roleOptions: readonly RoleOption[];
   organization: Record<OrganizationKey, Option[]>;
+  organizationFields: (typeof ORGANIZATION_FIELDS)[number][];
   isSelf: boolean;
   canEdit: boolean;
   onClose: () => void;
@@ -117,7 +126,7 @@ function EditUserSheet({
       return updateUserAction(user.id, {
         name: text("name"),
         role,
-        defaultSegmentId: text("defaultSegmentId", user.defaultSegmentId ?? ""),
+        ...(data.has("defaultSegmentId") ? { defaultSegmentId: text("defaultSegmentId") } : {}),
         managerId: text("managerId", user.managerId ?? ""),
       });
     },
@@ -181,7 +190,7 @@ function EditUserSheet({
                 自分の管理者の役割を外す場合は、利用者と締めの操作ができなくなることを確認しました
               </label>
             ) : null}
-            {ORGANIZATION_FIELDS.map(({ key, label }) => (
+            {organizationFields.map(({ key, label }) => (
               <FormField
                 key={key}
                 label={label}
@@ -226,7 +235,7 @@ function EditUserSheet({
               <dt className="text-muted">役割</dt>
               <dd>{roleOptions.find((option) => option.value === user.role)?.label}</dd>
             </div>
-            {ORGANIZATION_FIELDS.map(({ key, label }) => (
+            {organizationFields.map(({ key, label }) => (
               <div key={key}>
                 <dt className="text-muted">{label}</dt>
                 <dd>
@@ -340,6 +349,7 @@ function AddUserSheet({
 export function UsersTable({
   users,
   segments,
+  showSegments,
   employees,
   defaultApprover,
   roleOptions,
@@ -348,6 +358,7 @@ export function UsersTable({
 }: {
   users: UserRowView[];
   segments: OrganizationChoice[];
+  showSegments: boolean;
   employees: EmployeeLinkChoice[];
   defaultApprover: { id: string; name: string } | null;
   roleOptions: readonly RoleOption[];
@@ -368,6 +379,10 @@ export function UsersTable({
   const linkingUser = users.find((user) => user.id === linking);
   const employeeById = new Map(employees.map((employee) => [employee.id, employee]));
   const availableEmployees = employees.filter((employee) => employee.isActive && !employee.user);
+  const columns = userColumns(showSegments);
+  const organizationFields = ORGANIZATION_FIELDS.filter(
+    ({ key }) => showSegments || key !== "defaultSegmentId",
+  );
   const managers = users.map((user) => ({
     id: user.id,
     name: displayName(user),
@@ -441,10 +456,10 @@ export function UsersTable({
         />
       ) : null}
       <Table label="利用者">
-        <TableHead {...COLUMNS}>
+        <TableHead {...columns}>
           <Th>名前</Th>
           <Th>役割</Th>
-          {ORGANIZATION_FIELDS.map(({ key, label }) => (
+          {organizationFields.map(({ key, label }) => (
             <Th key={key} sm="hide">
               {label}
             </Th>
@@ -460,7 +475,7 @@ export function UsersTable({
             (user.role === "owner" || user.role === "accountant") &&
             (user.isActive || Boolean(employee));
           return (
-            <TableRow key={user.id} {...COLUMNS} muted={!user.isActive}>
+            <TableRow key={user.id} {...columns} muted={!user.isActive}>
               <Td>
                 <button
                   type="button"
@@ -487,7 +502,7 @@ export function UsersTable({
                 )}
               </Td>
               <Td>{roleOptions.find((option) => option.value === user.role)?.label}</Td>
-              {ORGANIZATION_FIELDS.map(({ key, label }) => (
+              {organizationFields.map(({ key, label }) => (
                 <Td key={key} label={label} sm="hide">
                   {options[key].find((option) => option.value === user[key])?.label ?? (
                     <span className="text-muted">
@@ -520,6 +535,7 @@ export function UsersTable({
           key={selected.id}
           user={selected}
           organization={optionsFor(selected)}
+          organizationFields={organizationFields}
           roleOptions={roleOptions}
           isSelf={selected.email === currentEmail}
           canEdit={canEdit}
