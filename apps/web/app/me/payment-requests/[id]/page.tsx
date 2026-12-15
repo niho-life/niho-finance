@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
+import { PreapprovalSummary } from "../../preapprovals/reference";
 import { PaymentRequestDecision } from "../forms";
 import { PaymentRequestEditor, PaymentRequestEvidence } from "../request-editor";
 
@@ -45,6 +46,14 @@ export default async function PaymentRequestDetailPage({
         }
         back={{ href: "/me/expenses", label: "申請" }}
       />
+      {request.preapproval ? (
+        <div className="mb-3">
+          <PreapprovalSummary
+            source={request.preapproval}
+            {...(approver && request.amount !== null ? { actual: request.amount } : {})}
+          />
+        </div>
+      ) : null}
       {editable ? (
         <PaymentRequestEditor prisma={prisma} request={request} manual={query.read === "manual"} />
       ) : (

@@ -16,6 +16,10 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   document_approval_requested: "承認待ちの書類",
   document_approval_returned: "差し戻された書類",
   document_approval_completed: "発行された書類",
+  preapproval_requested: "承認待ちの事前申請",
+  preapproval_approved: "承認された事前申請",
+  preapproval_returned: "差し戻された事前申請",
+  preapproval_rejected: "却下された事前申請",
   approval_requested: "承認待ちの申請",
   expense_returned: "差し戻された申請",
   expense_rejected: "却下された申請",
@@ -31,18 +35,22 @@ export function notificationMessage(
   appUrl: string,
 ) {
   const count = resources.length;
-  const base = kind.startsWith("document_approval_")
-    ? "/me/issue-requests"
-    : kind === "payroll_published"
-      ? "/me/payslips"
-      : kind === "year_end_requested"
-        ? "/me/year-end"
-        : kind === "comment_received"
-          ? "/actions"
-          : "/me/expenses";
+  const preapproval = kind.startsWith("preapproval_");
+  const base =
+    preapproval && count === 1
+      ? "/me/preapprovals"
+      : kind.startsWith("document_approval_")
+        ? "/me/issue-requests"
+        : kind === "payroll_published"
+          ? "/me/payslips"
+          : kind === "year_end_requested"
+            ? "/me/year-end"
+            : kind === "comment_received"
+              ? "/actions"
+              : "/me/expenses";
   const single = resources[0];
   const scoped =
-    (base === "/me/expenses" || base === "/me/issue-requests") &&
+    (base === "/me/expenses" || base === "/me/issue-requests" || base === "/me/preapprovals") &&
     count === 1 &&
     single !== null &&
     single !== undefined;
