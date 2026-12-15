@@ -60,6 +60,43 @@ function fromLedger(sales: bigint, expense: bigint, { next = false } = {}) {
 }
 
 describe("法人税・地方税の転記", () => {
+  it("uses the accounting method for the per-person meal threshold", () => {
+    for (const [year, amount, excluded] of [
+      [FY1, 21_780n, 0n],
+      [FY2, 19_800n, 19_800n],
+    ] as const) {
+      const date = year === FY1 ? "2026-12-02" : "2027-06-02";
+      const source = withSource({
+        entries: [
+          entry({
+            id: "meal",
+            fy: year,
+            no: 2,
+            date,
+            description: "架空の飲食費",
+            lines: [
+              { side: "debit", account: "5380", amount, tax: "purchase_10", taxAmount: 1_980n },
+              { side: "credit", account: "1100", amount, sub: "bank" },
+            ],
+          }),
+        ],
+      });
+      const statements = buildFinancialStatements(source, year.id);
+      const filing = buildCorporateFiling(
+        source,
+        statements,
+        [],
+        { ...changes, meals: [{ entryNo: 2, people: 2, internal: false }] },
+        null,
+        [],
+      )!;
+      expect(
+        filing.sections
+          .find((section) => section.id === "schedule-15")
+          ?.rows.find((row) => row.field === "7")?.value,
+      ).toBe(excluded);
+    }
+  });
   it("outputs the short first-year bracket and corresponding schedule fields", () => {
     const { source, statements } = fromLedger(1_050_000n, 50_000n);
     const filing = buildCorporateFiling(
@@ -120,6 +157,11 @@ describe("法人税・地方税の転記", () => {
       [],
     )!;
     expect(filing.figures.incomeAfterLoss).toBe(1_000_000n);
+    expect(
+      filing.sections
+        .find((section) => section.id === "schedule-4")
+        ?.rows.find((row) => row.field === "44")?.value,
+    ).toBe(100_000n);
     expect(filing.figures.lossesNext).toBe(0n);
     expect(filing.sections[0]?.rows.find((row) => row.field === "15")?.value).toBe(
       filing.figures.corporateTax! - 110_000n,
