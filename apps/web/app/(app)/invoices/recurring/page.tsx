@@ -38,7 +38,7 @@ export default async function RecurringInvoicesPage() {
       />
       {list.dueCount > 0 ? (
         <p className="mb-4 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
-          予定日が来た定期請求があります。
+          下書きの作成待ち
           <Link
             href="/invoices/recurring/due"
             className="ml-1 font-bold underline underline-offset-4"

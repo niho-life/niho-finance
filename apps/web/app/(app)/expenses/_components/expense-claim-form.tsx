@@ -440,7 +440,7 @@ export function ExpenseClaimForm({
           help={
             evidenceHints.descriptionTruncated
               ? waitResolution
-                ? "待機中の摘要の先頭 60 字を引き継ぎました。提出する内容を確認してください"
+                ? "先頭 60 字"
                 : "証憑のメモが 60 字を超えるため、先頭 60 字を候補にしています"
               : "例: 客先までのタクシー代"
           }

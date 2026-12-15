@@ -11,6 +11,7 @@ import {
 } from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { InfoButton } from "@/components/ui/info-button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
@@ -52,7 +53,19 @@ export function FeeWithholdingFields({
   return (
     <fieldset className="col-span-full grid min-w-0 gap-3 border-t border-border pt-3">
       <legend className="mb-2 font-bold">源泉徴収</legend>
-      <FormField label="報酬の種類" htmlFor={`${id}-kind`}>
+      <FormField
+        label="報酬の種類"
+        htmlFor={`${id}-kind`}
+        info={
+          <InfoButton label="報酬の種類">
+            {kind
+              ? kind === "judicial_scrivener"
+                ? "1 回 1 万円を控除した対象額に 10.21% を掛けます。"
+                : "1 回 100 万円までは 10.21%、超える部分は 20.42% です。"
+              : "源泉徴収する報酬は、種類に応じて納付額と期限を計算します。"}
+          </InfoButton>
+        }
+      >
         <Select
           id={`${id}-kind`}
           value={value.kind}
@@ -72,11 +85,7 @@ export function FeeWithholdingFields({
       {kind ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField
-              label="対象額（円）"
-              htmlFor={`${id}-base`}
-              help="消費税が分けて書かれている場合は税抜の報酬額を入力します"
-            >
+            <FormField label="対象額（円）" htmlFor={`${id}-base`} help="消費税別記 · 税抜">
               <Input
                 id={`${id}-base`}
                 inputMode="numeric"
@@ -139,11 +148,6 @@ export function FeeWithholdingFields({
               ))}
             </dl>
           ) : null}
-          <p className="text-xs text-muted">
-            {kind === "judicial_scrivener"
-              ? "1 回 1 万円を控除した対象額に 10.21% を掛けます。"
-              : "1 回 100 万円までは 10.21%、超える部分は 20.42% です。"}
-          </p>
           <Button
             type="button"
             size="sm"
@@ -155,9 +159,7 @@ export function FeeWithholdingFields({
           </Button>
         </>
       ) : null}
-      {value.kind === "unknown" ? (
-        <p className="text-sm text-muted">登録後、要対応から報酬の種類を確かめられます。</p>
-      ) : null}
+      {value.kind === "unknown" ? <p className="text-sm text-muted">報酬の種類 未確認</p> : null}
       {(kind && value.useInvoice) || (value.kind === "none" && defaultKind) ? (
         <FormField label="理由" htmlFor={`${id}-reason`} required>
           <Input

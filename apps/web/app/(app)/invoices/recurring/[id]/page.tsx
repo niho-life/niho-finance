@@ -91,15 +91,11 @@ export default async function RecurringInvoiceDetailPage({
       />
 
       <div className="mb-4 flex flex-col gap-2">
-        {!detail.isActive ? (
-          <Band>
-            停止しています。予定日が来ても下書きを作りません。再開すると、また予定日に出ます
-          </Band>
-        ) : null}
+        {!detail.isActive ? <Band>停止中</Band> : null}
         {detail.due.length > 0 ? (
           <Band tone="warn">
             予定日が来た月の下書きがまだありません（
-            {detail.due.map((item) => displayDate(item.date)).join("・")}）。
+            {detail.due.map((item) => displayDate(item.date)).join("・")}）
             <Link
               href="/invoices/recurring/due"
               className="ml-1 font-bold underline underline-offset-4"

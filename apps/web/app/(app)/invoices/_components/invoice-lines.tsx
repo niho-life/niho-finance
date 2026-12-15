@@ -158,10 +158,7 @@ export function InvoiceLinesEditor({
         <h2 id={`${idPrefix}-lines`} className="text-[15px] font-extrabold">
           明細
         </h2>
-        <p className="text-[12px] text-muted">
-          {pricesIncludeTax ? "単価は税込で入れます" : "単価は税抜で入れます"}
-          。値引きは単価をマイナスにします
-        </p>
+        <p className="text-[12px] text-muted">マイナスで値引き</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {controls}
@@ -198,7 +195,7 @@ export function InvoiceLinesEditor({
         <span>品名</span>
         <span className="text-right">数量</span>
         <span>単位</span>
-        <span className="text-right">単価（円）</span>
+        <span className="text-right">単価（{pricesIncludeTax ? "税込" : "税抜"}・円）</span>
         <span>税区分</span>
         <span className="text-right">金額（円）</span>
         <span />
@@ -225,7 +222,7 @@ export function InvoiceLinesEditor({
           return (
             <li
               key={line.key}
-              className={`relative grid gap-y-2 border-b border-border lg:items-start ${compact ? `grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)] gap-x-1 px-1 py-2 lg:px-3 lg:py-3 ${grid} lg:gap-x-2.5` : `grid-cols-2 gap-x-2.5 px-3 py-3 md:grid-cols-6 ${grid}`}`}
+              className={`relative grid gap-y-2 border-b border-border lg:items-start ${!input && line.kind !== "text" ? "opacity-60 focus-within:opacity-100" : ""} ${compact ? `grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)] gap-x-1 px-1 py-2 lg:px-3 lg:py-3 ${grid} lg:gap-x-2.5` : `grid-cols-2 gap-x-2.5 px-3 py-3 md:grid-cols-6 ${grid}`}`}
             >
               <div
                 className={`flex min-w-0 flex-col gap-1 ${line.kind === "text" ? `col-span-4 pr-9 lg:col-span-6 ${showDate ? "lg:col-start-2" : compact ? compactColumns.name : "lg:col-start-1"}` : compact ? `col-span-4 pr-9 lg:col-span-1 lg:pr-0 ${compactColumns.name}` : withDate ? "col-span-2 md:col-span-4 lg:col-span-1" : "col-span-2 md:col-span-6 lg:col-span-1"}`}
@@ -333,7 +330,7 @@ export function InvoiceLinesEditor({
                   <div
                     className={`flex min-w-0 flex-col gap-1 ${compact ? `col-span-1 ${compactColumns.price}` : ""}`}
                   >
-                    {label("単価（円）", `${at}-price`)}
+                    {label(`単価（${pricesIncludeTax ? "税込" : "税抜"}・円）`, `${at}-price`)}
                     <MoneyInput
                       id={`${at}-price`}
                       allowNegative
@@ -431,7 +428,6 @@ export function InvoiceTotalsSummary({
   totals,
   pricesIncludeTax,
   hasDate,
-  incomplete,
   noDateText,
   compact = false,
 }: {
@@ -439,7 +435,6 @@ export function InvoiceTotalsSummary({
   pricesIncludeTax: boolean;
   /** The date the rates are taken on is set. */
   hasDate: boolean;
-  incomplete: boolean;
   /** Said while there is no date. */
   noDateText: string;
   /** Rate details for the invoice form's sticky bottom bar; its total is shown beside it. */
@@ -498,11 +493,6 @@ export function InvoiceTotalsSummary({
           ) : null}
         </>
       )}
-      {incomplete ? (
-        <p className={`text-muted ${compact ? "text-[11px]" : "text-[12px]"}`}>
-          数量か単価のない行は集計に入っていません
-        </p>
-      ) : null}
     </section>
   );
 }

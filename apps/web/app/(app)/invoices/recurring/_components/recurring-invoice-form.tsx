@@ -170,7 +170,7 @@ export function RecurringInvoiceForm({
       })
     : [];
   const totalsDate = nextDates[0] ?? pastDates.at(-1) ?? null;
-  const { parsed, totals, ruleProblems, incomplete } = draftLineTotals(draft.lines, {
+  const { parsed, totals, ruleProblems } = draftLineTotals(draft.lines, {
     pricesIncludeTax: draft.pricesIncludeTax,
     date: totalsDate,
     taxRules: options.taxRules,
@@ -246,7 +246,7 @@ export function RecurringInvoiceForm({
           htmlFor={field("name")}
           required
           error={fieldError("name")}
-          help="一覧で使います（例: 顧問料 架空デザイン）"
+          help="例：顧問料"
         >
           <Input
             id={field("name")}
@@ -285,7 +285,7 @@ export function RecurringInvoiceForm({
           label="件名"
           htmlFor={field("title")}
           error={fieldError("title")}
-          help={`${TARGET_MONTH_PLACEHOLDER} は下書きを作るときに「2026年11月」の形に置き換えます`}
+          help={TARGET_MONTH_PLACEHOLDER}
         >
           <Input
             id={field("title")}
@@ -317,7 +317,7 @@ export function RecurringInvoiceForm({
             label="備考"
             htmlFor={field("note")}
             error={fieldError("note")}
-            help="書類に印字します（1,000 字まで）"
+            help="1,000 字まで"
           >
             <Textarea
               id={field("note")}
@@ -392,7 +392,6 @@ export function RecurringInvoiceForm({
             label="支払期限"
             htmlFor={field("due-months")}
             error={dueRuleProblem ?? fieldError("dueDay") ?? fieldError("dueMonths")}
-            help="発行日から数えます"
           >
             <div className="flex gap-2">
               <Select
@@ -436,12 +435,7 @@ export function RecurringInvoiceForm({
               onChange={(event) => change({ startDate: event.currentTarget.value })}
             />
           </FormField>
-          <FormField
-            label="終了日（任意）"
-            htmlFor={field("end")}
-            error={fieldError("endDate")}
-            help="空なら終わりません"
-          >
+          <FormField label="終了日（任意）" htmlFor={field("end")} error={fieldError("endDate")}>
             <Input
               id={field("end")}
               type="date"
@@ -452,8 +446,8 @@ export function RecurringInvoiceForm({
           </FormField>
         </div>
         <p className="text-[12px] text-muted">
-          {isRecurringInvoiceFrequency(draft.frequency) ? FREQUENCY_HELP[draft.frequency] : null}
-          。下書きは自動では発行しません。予定日に「要対応」の請求・入金に出ます
+          {isRecurringInvoiceFrequency(draft.frequency) ? FREQUENCY_HELP[draft.frequency] : null}·
+          下書き作成予定
         </p>
       </fieldset>
 
@@ -496,7 +490,6 @@ export function RecurringInvoiceForm({
         totals={totals}
         pricesIncludeTax={draft.pricesIncludeTax}
         hasDate={totalsDate !== null}
-        incomplete={incomplete}
         noDateText="開始日を入れると、最初の予定日の税率で集計します"
       />
 
