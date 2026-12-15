@@ -13,6 +13,8 @@ import { entryNo, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
 import { coverageNotes, scheduleTarget, tableTitles, toItemResultView } from "../../_lib/views";
 
+import { DeliverySection } from "../../_components/delivery-section";
+
 export const metadata: Metadata = { title: "確定した支給" };
 
 const COLUMNS = {
@@ -87,6 +89,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
           </ButtonLink>
         }
       />
+      <DeliverySection kind="monthly" sourceId={id} />
       <p className="mb-6 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
         確定した支給は変えられません。直すときは次の支給の調整で行うか、取引で仕訳を訂正してください。
       </p>

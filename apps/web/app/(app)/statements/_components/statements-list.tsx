@@ -201,9 +201,14 @@ export function StatementsList({
     return null;
   }
 
-  function showUndo(message: string, groups: UndoState["groups"]) {
+  function showUndo(message: string, groups: UndoState["groups"], ruleSuggestionId?: string) {
     undoKey.current += 1;
-    setUndo({ key: undoKey.current, message, groups });
+    setUndo({
+      key: undoKey.current,
+      message,
+      groups,
+      ...(ruleSuggestionId ? { ruleSuggestionId } : {}),
+    });
   }
 
   function closeDialog(rowId?: string) {
@@ -243,7 +248,11 @@ export function StatementsList({
       hide(result.data.transactionIds);
       const [first] = result.data.transactionIds;
       if (first) {
-        showUndo(message(result.data), [{ id: first, ids: result.data.transactionIds }]);
+        showUndo(
+          message(result.data),
+          [{ id: first, ids: result.data.transactionIds }],
+          result.data.ruleSuggestionId,
+        );
       }
       router.refresh();
     });
@@ -504,6 +513,7 @@ export function StatementsList({
       const done = new Set<string>();
       const failures = new Map<string, ActionError>();
       const groups: UndoState["groups"] = [];
+      let ruleSuggestionId: string | undefined;
       try {
         for (const { row, plan } of items) {
           if (done.has(row.id)) continue;
@@ -525,6 +535,7 @@ export function StatementsList({
             result = UNCERTAIN_RESULT;
           }
           if (result.ok) {
+            ruleSuggestionId = result.data.ruleSuggestionId ?? ruleSuggestionId;
             for (const id of result.data.transactionIds) done.add(id);
             const [first] = result.data.transactionIds;
             if (first) groups.push({ id: first, ids: result.data.transactionIds });
@@ -545,7 +556,8 @@ export function StatementsList({
         setBulkPending(false);
         const verb = kind === "register" ? "登録" : "無視";
         const note = skippedCount > 0 ? `。科目のない ${skippedCount} 件は登録しませんでした` : "";
-        if (groups.length > 0) showUndo(`${done.size} 件を${verb}しました${note}`, groups);
+        if (groups.length > 0)
+          showUndo(`${done.size} 件を${verb}しました${note}`, groups, ruleSuggestionId);
         else if (note) toast(`科目のない ${skippedCount} 件は登録しませんでした`);
         const firstFailed = failed[0]?.[0];
         const remaining = rows.find((row) => !hiddenRef.current.has(row.id));
@@ -844,7 +856,12 @@ export function StatementsList({
               hide(ids);
               focusRow(next);
               const [first] = ids;
-              if (first) showUndo(registered(result.data), [{ id: first, ids }]);
+              if (first)
+                showUndo(
+                  registered(result.data),
+                  [{ id: first, ids }],
+                  result.data.ruleSuggestionId,
+                );
               router.refresh();
             }
             return result;
