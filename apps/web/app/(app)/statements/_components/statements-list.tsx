@@ -95,6 +95,7 @@ export function StatementsList({
   rows,
   listQuery = "",
   status,
+  recordItem,
   options,
   thisYear,
   empty,
@@ -102,6 +103,7 @@ export function StatementsList({
   rows: ClientStatementRow[];
   listQuery?: string;
   status: StatementStatusFilter;
+  recordItem?: string | null;
   options: StatementOptions;
   thisYear: number;
   /** Shown when no row is left. */
@@ -118,7 +120,11 @@ export function StatementsList({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, ActionError>>({});
-  const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [dialog, setDialog] = useState<DialogState | null>(() =>
+    recordItem && rows.some((row) => row.id === recordItem && row.status === "pending")
+      ? { kind: "edit", rowId: recordItem, focus: "account" }
+      : null,
+  );
   const [ruleFor, setRuleFor] = useState<{ rowId: string; initial: RuleFormValues } | null>(null);
   const [undo, setUndo] = useState<UndoState | null>(null);
   const [reason, setReason] = useState("");

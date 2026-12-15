@@ -24,7 +24,8 @@ export const metadata: Metadata = { title: "明細" };
  * (登録・振替・無視) with the mouse or the keyboard. The URL's parameters are the state.
  */
 export default async function StatementsPage({ searchParams }: PageProps<"/statements">) {
-  const filters = statementsFilterSchema.parse(await searchParams);
+  const params = await searchParams;
+  const filters = statementsFilterSchema.parse(params);
   const prisma = await db();
   const page = await listWalletTransactions(prisma, filters);
   // The names of what the chips and results refer to, inactive ones included.
@@ -81,6 +82,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
       ) : null}
       <StatementsList
         key={listQuery}
+        recordItem={params.record === "1" ? filters.item : null}
         listQuery={listQuery}
         rows={rows}
         status={filters.status}

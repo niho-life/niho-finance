@@ -89,7 +89,16 @@ export function filterActionItems(items: readonly ActionItem[], query: ActionQue
               item.title,
               item.partner,
               item.detail,
-              ...(item.evidence ?? []).flatMap((candidate) => [candidate.title, candidate.partner]),
+              item.foreignAmount
+                ? `${item.foreignAmount.currency} ${item.foreignAmount.amount}`
+                : null,
+              ...(item.evidence ?? []).flatMap((candidate) => [
+                candidate.title,
+                candidate.partner,
+                candidate.foreignAmount
+                  ? `${candidate.foreignAmount.currency} ${candidate.foreignAmount.amount}`
+                  : null,
+              ]),
             ].some((value) => value && searchText(value).includes(search)))),
   );
 }

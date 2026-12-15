@@ -2,6 +2,7 @@
 
 import type { EntryFormAccount, EntryFormFiscalYear, EntryFormOptions } from "@niho-finance/db";
 import {
+  CHART_TEMPLATE,
   displayDate,
   isCalendarDate,
   TAX_DIRECTION_LABELS,
@@ -11,6 +12,7 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input } from "@/components/ui/form";
+import { expenseAccountGroup } from "@/lib/expense-account-choices";
 
 /*
  * Pieces shared by the transaction forms (11 §4): the date with the state of its fiscal year, the
@@ -166,6 +168,20 @@ export function partnerLabel(partner: { name: string; isActive: boolean }): stri
   return partner.isActive ? partner.name : `${partner.name}（無効）`;
 }
 
+const INTERNAL_TAX_CODE = /(?:purchase|sales)_[a-z0-9_]+/i;
+
+/** Hides a custom note from normal forms when it contains an internal tax or account code. */
+export function accountGuidanceNote(
+  note: string | null | undefined,
+  accountCodes: ReadonlySet<string>,
+): string | null {
+  if (!note) return null;
+  const normalized = note.normalize("NFKC");
+  if (INTERNAL_TAX_CODE.test(normalized)) return null;
+  const mentionedAccountCodes = normalized.match(/\d{4}/g) ?? [];
+  return mentionedAccountCodes.some((code) => accountCodes.has(code)) ? null : note;
+}
+
 export interface Choice {
   value: string;
   label: string;
@@ -220,14 +236,23 @@ export function AccountAutocomplete({
 }) {
   const selected = accounts.find((account) => account.id === value);
   const [queryState, setQueryState] = useState({ accountId: value, text: selected?.name ?? "" });
+  const [open, setOpen] = useState(false);
   const query = queryState.accountId === value ? queryState.text : (selected?.name ?? "");
-  const expenses = accounts.filter((account) => account.kind === "expense");
-  const otherAccounts = accounts.filter((account) => account.kind !== "expense");
+  const expenses = accounts.filter((account) => expenseAccountGroup(account) === "expense");
+  const otherAccounts = accounts.filter((account) => expenseAccountGroup(account) !== "expense");
+  const accountCodes = useMemo(
+    () =>
+      new Set([
+        ...CHART_TEMPLATE.map((account) => account.code),
+        ...accounts.map((account) => account.code),
+      ]),
+    [accounts],
+  );
   const filter = (rows: readonly EntryFormAccount[]) => {
-    const needle = query.normalize("NFKC").trim().toLocaleLowerCase("ja");
+    const needle = (value ? "" : query).normalize("NFKC").trim().toLocaleLowerCase("ja");
     return needle
       ? rows.filter((account) =>
-          `${account.name} ${account.note ?? ""}`
+          `${account.name} ${accountGuidanceNote(account.note, accountCodes) ?? ""}`
             .normalize("NFKC")
             .toLocaleLowerCase("ja")
             .includes(needle),
@@ -238,37 +263,51 @@ export function AccountAutocomplete({
     const byId = new Map(accounts.map((account) => [account.id, account]));
     return recent.flatMap((accountId) => {
       const account = byId.get(accountId);
-      return account ? [account] : [];
+      return account && expenseAccountGroup(account) === "expense" ? [account] : [];
     });
   }, [accounts, recent]);
 
   function choose(account: EntryFormAccount) {
     onChange(account.id);
     setQueryState({ accountId: account.id, text: account.name });
+    setOpen(false);
   }
 
   const options = (rows: readonly EntryFormAccount[]) =>
-    filter(rows).map((account) => (
-      <li key={account.id}>
-        <button
-          type="button"
-          role="option"
-          aria-selected={account.id === value}
-          className="flex min-h-10 w-full flex-col items-start rounded-md px-3 py-2 text-left text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary"
-          onClick={() => choose(account)}
-        >
-          <span>{account.name}</span>
-          {account.note ? <span className="text-[11px] text-muted">{account.note}</span> : null}
-        </button>
-      </li>
-    ));
+    filter(rows).map((account) => {
+      const guidance = accountGuidanceNote(account.note, accountCodes);
+      return (
+        <li key={account.id}>
+          <button
+            type="button"
+            role="option"
+            aria-selected={account.id === value}
+            className="flex min-h-10 w-full flex-col items-start rounded-md px-3 py-2 text-left text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary"
+            onClick={() => choose(account)}
+          >
+            <span>{account.name}</span>
+            {guidance ? <span className="text-[11px] text-muted">{guidance}</span> : null}
+          </button>
+        </li>
+      );
+    });
 
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      className="flex flex-col gap-2"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
       <Input
         id={id}
         value={query}
         aria-autocomplete="list"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={`${id}-options`}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
         onChange={(event) => {
@@ -291,30 +330,35 @@ export function AccountAutocomplete({
           ))}
         </div>
       ) : null}
-      <ul
-        role="listbox"
-        aria-label="費用科目"
-        className="max-h-48 overflow-auto rounded-lg border border-border p-1"
-      >
-        {options(expenses).length ? (
-          options(expenses)
-        ) : (
-          <li className="px-3 py-2 text-xs text-muted">一致する費用科目はありません</li>
-        )}
-      </ul>
-      {otherAccounts.length ? (
-        <details className="text-[12px]">
-          <summary className="cursor-pointer font-semibold text-muted">
-            資産・負債の科目を表示
-          </summary>
+      {open ? (
+        <>
           <ul
+            id={`${id}-options`}
             role="listbox"
-            aria-label="資産・負債科目"
-            className="mt-1 max-h-48 overflow-auto rounded-lg border border-border p-1"
+            aria-label="費用科目"
+            className="max-h-48 overflow-auto rounded-lg border border-border p-1"
           >
-            {options(otherAccounts)}
+            {options(expenses).length ? (
+              options(expenses)
+            ) : (
+              <li className="px-3 py-2 text-xs text-muted">一致する費用科目はありません</li>
+            )}
           </ul>
-        </details>
+          {otherAccounts.length ? (
+            <details className="text-[12px]">
+              <summary className="cursor-pointer font-semibold text-muted">
+                給与・決算、資産・負債の科目を表示
+              </summary>
+              <ul
+                role="listbox"
+                aria-label="資産・負債科目"
+                className="mt-1 max-h-48 overflow-auto rounded-lg border border-border p-1"
+              >
+                {options(otherAccounts)}
+              </ul>
+            </details>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

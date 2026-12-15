@@ -1,5 +1,7 @@
 import {
   getDocumentDetail,
+  buildReadingProposal,
+  expenseEvidenceDetails,
   getExpenseWaitDraft,
   loadExpenseFormOptions,
   listRecurringEntryTemplates,
@@ -205,16 +207,19 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   const simple = entryType === "income" || entryType === "expense";
   const sourceId = waitDraft?.documentId ?? documentId;
   const source = sourceId && simple ? await getDocumentDetail(prisma, sourceId) : null;
+  const sourceProposal = source ? await buildReadingProposal(prisma, source.id) : null;
+  const sourceDraft = source ? expenseEvidenceDetails(source, sourceProposal) : null;
   const linkDocument =
     source && source.status !== "voided"
       ? { id: source.id, name: source.originalName ?? DOCUMENT_KIND_LABELS[source.kind] }
       : undefined;
   if (source && linkDocument) {
+    const draft = sourceDraft!;
     initial.documentId = source.id;
     initial.documentName = linkDocument.name;
-    if (!initial.entryDate && source.txnDate) initial.entryDate = source.txnDate;
-    if (!initial.amount && source.amount !== null && source.amount > 0n) {
-      initial.amount = formatYenInput(source.amount);
+    if (!initial.entryDate && draft.date) initial.entryDate = draft.date;
+    if (!initial.amount && draft.amount) {
+      initial.amount = formatYenInput(draft.amount);
     }
     if (
       !initial.partnerId &&
@@ -223,30 +228,40 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     ) {
       initial.partnerId = source.partnerId;
     }
-    if (!initial.partnerNameCandidate && source.displayPartnerName) {
-      initial.partnerNameCandidate = source.displayPartnerName;
+    if (!initial.partnerId && draft.partner.kind === "registered") {
+      initial.partnerId = draft.partner.id;
     }
-    if (!initial.description && source.note) {
-      initial.description = source.note.slice(0, 200);
-      initial.descriptionTruncated = source.note.length > 200;
+    if (!initial.partnerNameCandidate && draft.partner.kind === "candidate") {
+      initial.partnerNameCandidate = draft.partner.name;
     }
-    if (initial.registrationNumberPresent === undefined && source.invoiceRegistrationNumber) {
-      initial.registrationNumberPresent = true;
+    if (!initial.description && draft.note) {
+      initial.description = draft.note.slice(0, 200);
+      initial.descriptionTruncated = draft.note.length > 200;
     }
+    if (
+      initial.registrationNumberPresent === undefined &&
+      draft.registrationNumberPresent !== null
+    ) {
+      initial.registrationNumberPresent = draft.registrationNumberPresent;
+    }
+    if (!initial.taxCategoryCode && draft.taxCategoryCode)
+      initial.taxCategoryCode = draft.taxCategoryCode;
   }
   const sourceEvidence =
-    source && linkDocument
+    source && linkDocument && sourceDraft
       ? {
           id: source.id,
           title: linkDocument.name,
           mime: source.mime,
           byteSize: source.byteSize,
-          txnDate: source.txnDate,
-          amount: source.amount?.toString() ?? null,
-          partnerId: source.partnerId,
-          partnerName: source.displayPartnerName,
-          description: source.note,
-          registrationNumberPresent: source.invoiceRegistrationNumber ? true : null,
+          txnDate: sourceDraft.date ?? null,
+          amount: sourceDraft.amount?.toString() ?? null,
+          partnerId: sourceDraft.partner.kind === "registered" ? sourceDraft.partner.id : null,
+          partnerName: sourceDraft.partner.kind === "none" ? null : sourceDraft.partner.name,
+          description: sourceDraft.note ?? null,
+          registrationNumberPresent: sourceDraft.registrationNumberPresent,
+          readingIssues: sourceProposal?.issues.map((issue) => issue.message) ?? [],
+          foreignAmount: sourceProposal?.foreignAmount ?? null,
         }
       : undefined;
   const user = expenseOptions ? await currentUser() : null;

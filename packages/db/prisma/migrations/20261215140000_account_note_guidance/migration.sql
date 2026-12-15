@@ -1,4 +1,5 @@
 -- Rewrite only the old shipped wording and audit every affected row atomically.
+-- The fixed ULID timestamp is this migration's timestamp; the hash suffix is stable per account.
 WITH replacements (code, old_note, new_note) AS (
     VALUES
         ('5100', '法人への外注。個人の業務委託は 5110', '法人への外注。個人への委託は業務委託費'),
@@ -10,10 +11,11 @@ WITH replacements (code, old_note, new_note) AS (
     SET "note" = r.new_note, "updated_at" = CURRENT_TIMESTAMP
     FROM replacements AS r
     WHERE a."code" = r.code AND a."note" = r.old_note
-    RETURNING a."id", r.old_note, r.new_note
+    RETURNING a."id", r.code, r.old_note, r.new_note
 )
 INSERT INTO "audit_log" ("id", "actor", "action", "entity", "entity_id", "before", "after", "reason")
-SELECT gen_random_uuid()::text, 'system', 'account.update', 'account', "id",
+SELECT '01M9W14R40' || upper(substr(md5("id" || code || new_note), 1, 16)),
+       'system', 'account.update', 'account', "id",
        jsonb_build_object('note', old_note), jsonb_build_object('note', new_note),
        '既定の科目の説明を更新'
 FROM changed;

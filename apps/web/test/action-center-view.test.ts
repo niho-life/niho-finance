@@ -35,6 +35,16 @@ const ROWS: ActionItem[] = [
     status: "領収書と明細がそろっています",
     label: "組み合わせを確認",
   },
+  {
+    key: "document:foreign",
+    category: "record",
+    kind: "document",
+    date: "2026-12-13",
+    title: "海外SaaS領収書",
+    foreignAmount: { currency: "USD", amount: "12.340" },
+    status: "読み取りを要確認",
+    label: "証憑を確認",
+  },
 ];
 
 describe("要対応", () => {
@@ -51,6 +61,7 @@ describe("要対応", () => {
       expect(filterActionItems(ROWS, actionQuery({ q }))).toEqual([ROWS[1]]);
     }
     expect(filterActionItems(ROWS, actionQuery({ category: "sales", q: "3300" }))).toEqual([]);
+    expect(filterActionItems(ROWS, actionQuery({ q: "usd 12.340" }))).toEqual([ROWS[2]]);
     expect(
       filterActionItems(ROWS, actionQuery({ category: "record", source: "document", wallet: "a" })),
     ).toEqual([ROWS[1]]);

@@ -2,6 +2,8 @@
 
 import {
   cancelExpensePayment,
+  buildReadingProposal,
+  expenseEvidenceDetails,
   getDocumentDetail,
   getPrismaClient,
   loadExpensePaymentCandidates,
@@ -68,6 +70,8 @@ export interface ExpenseEvidenceSelection {
   partnerName: string | null;
   description: string | null;
   registrationNumberPresent: boolean | null;
+  readingIssues: string[];
+  foreignAmount: { currency: string; amount: string } | null;
 }
 
 /** Safe preview and OCR fields for an evidence file selected on the expense form. */
@@ -81,17 +85,21 @@ export async function loadExpenseEvidenceAction(
     if (!document || document.status === "voided") {
       throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
     }
+    const proposal = await buildReadingProposal(prisma(), document.id);
+    const draft = expenseEvidenceDetails(document, proposal);
     return {
       id: document.id,
       title: document.originalName ?? DOCUMENT_KIND_LABELS[document.kind],
       mime: document.mime,
       byteSize: document.byteSize,
-      txnDate: document.txnDate,
-      amount: document.amount?.toString() ?? null,
-      partnerId: document.partnerId,
-      partnerName: document.displayPartnerName,
-      description: document.note,
-      registrationNumberPresent: document.invoiceRegistrationNumber ? true : null,
+      txnDate: draft.date ?? null,
+      amount: draft.amount?.toString() ?? null,
+      partnerId: draft.partner.kind === "registered" ? draft.partner.id : null,
+      partnerName: draft.partner.kind === "none" ? null : draft.partner.name,
+      description: draft.note ?? null,
+      registrationNumberPresent: draft.registrationNumberPresent,
+      readingIssues: proposal?.issues.map((issue) => issue.message) ?? [],
+      foreignAmount: proposal?.foreignAmount ?? null,
     };
   });
 }

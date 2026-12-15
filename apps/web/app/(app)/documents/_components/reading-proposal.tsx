@@ -48,6 +48,8 @@ export interface ReadingView {
   /** Every proposed item equals the saved one (提案はすべて保存済みです). */
   allSaved: boolean;
   rates: ReadingRateView[];
+  /** Exact non-JPY total; display only and never treated as yen. */
+  foreignAmount: { currency: string; amount: string } | null;
   /** The registry lookup of the number; `muted` when it was not looked up or failed. */
   registry: { text: string; muted: boolean } | null;
   /** 要確認: one warning per line. */
@@ -276,6 +278,15 @@ export function ReadingProposalPanel({ view }: { view: ReadingView }) {
             />
           )}
           {view.rates.length > 0 ? <RateLines rates={view.rates} /> : null}
+          {view.foreignAmount ? (
+            <p className="mt-3 text-[13px]">
+              外貨の合計:{" "}
+              <span className="num">
+                {view.foreignAmount.currency} {view.foreignAmount.amount}
+              </span>
+              <span className="ml-1 text-muted">（円額はカード明細を確認して決めます）</span>
+            </p>
+          ) : null}
           {view.registry ? (
             <p
               className={`mt-3 text-[13px] break-words ${view.registry.muted ? "text-muted" : ""}`}
