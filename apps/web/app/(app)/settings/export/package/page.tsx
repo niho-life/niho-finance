@@ -245,6 +245,13 @@ export default async function HandoverPackagePage({
         {year.status !== "closed" ? (
           <p className="mt-2 text-[13px] text-muted">決算書 · 未締めの期は対象外</p>
         ) : null}
+        {books.notes.length ? (
+          <ul className="mt-2 space-y-1 text-[13px] text-warn" role="status">
+            {books.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        ) : null}
       </Section>
 
       <Section
