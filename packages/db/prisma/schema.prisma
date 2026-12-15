@@ -724,6 +724,7 @@ model PaymentRequest {
   id                  String              @id
   claimantId          String              @map("claimant_id")
   approverId          String?             @map("approver_id")
+  approvalSkipped Boolean @default(false) @map("approval_skipped")
   partnerId           String?             @map("partner_id")
   segmentId           String?             @map("segment_id")
   accountId           String?             @map("account_id")
@@ -2657,6 +2658,7 @@ model ExpenseReport {
   id         String              @id
   claimantId String              @map("claimant_id")
   approverId String?             @map("approver_id")
+  approvalSkipped Boolean @default(false) @map("approval_skipped")
   segmentId  String?             @map("segment_id")
   title      String
   comment    String?

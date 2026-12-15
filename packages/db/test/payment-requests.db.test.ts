@@ -109,6 +109,24 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             amount: "11000",
             description: "架空の仕入",
           };
+          const skipped = await attachPaymentRequestInvoice(tx, await invoice(), approver);
+          await savePaymentRequest(
+            tx,
+            skipped,
+            { ...input, invoiceNumber: "架空の承認なし" },
+            approver,
+            true,
+          );
+          expect(await getPaymentRequest(tx, skipped, approver)).toMatchObject({
+            status: "payable",
+            approverId: null,
+            registrationEntryId: expect.any(String),
+          });
+          expect(
+            await tx.auditLog.findFirst({
+              where: { entityId: skipped, action: "payment_request.submit" },
+            }),
+          ).toMatchObject({ reason: "承認なし（承認できる人がいない）" });
           // Changing the partner must refresh the tax category inherited from its default.
           await tx.partner.update({
             where: { id: partner.id },

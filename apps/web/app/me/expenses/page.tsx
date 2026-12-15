@@ -1,3 +1,4 @@
+import { PaymentRequestSheet, PaymentInvoiceUpload } from "../payment-requests/forms";
 import {
   EXPENSE_REPORT_LABELS,
   getExpenseReport,
@@ -68,9 +69,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
         title="申請"
         actions={
           <>
-            {user.role === "employee" ? (
-              <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
-            ) : null}
+            <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
             <ButtonLink href="/me/expenses?new=1" scroll={false} variant="primary">
               立替精算を申請
             </ButtonLink>
@@ -119,6 +118,11 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
         </tbody>
       </table>
       {query.new === "1" ? <NewExpenseReportForm sheet /> : null}
+      {query.request === "new" ? (
+        <PaymentRequestSheet>
+          <PaymentInvoiceUpload />
+        </PaymentRequestSheet>
+      ) : null}
       {report ? (
         <ApplicationSheet title={report.title}>
           <ReportDetail report={report} user={user} sheet />
