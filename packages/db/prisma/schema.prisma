@@ -689,15 +689,15 @@ model WalletTransaction {
   autoPosted      Boolean                 @default(false) @map("auto_posted")
   note            String?
 
-  wallet          Wallet           @relation(fields: [walletId], references: [id])
-  importBatch     ImportBatch?     @relation(fields: [importBatchId], references: [id])
-  journalEntry    JournalEntry?    @relation(fields: [journalEntryId], references: [id])
-  documentLinks   DocumentLink[]
-  nihoAppRecord   NihoAppRecord?
-  nihoAppBankMatch NihoAppRecord? @relation("NihoAppBankMatch")
-  rule            Rule?            @relation(fields: [ruleId], references: [id])
-  expensePayments ExpensePayment[]
-  expenseWait     ExpenseWait?
+  wallet           Wallet           @relation(fields: [walletId], references: [id])
+  importBatch      ImportBatch?     @relation(fields: [importBatchId], references: [id])
+  journalEntry     JournalEntry?    @relation(fields: [journalEntryId], references: [id])
+  documentLinks    DocumentLink[]
+  nihoAppRecord    NihoAppRecord?
+  nihoAppBankMatch NihoAppRecord?   @relation("NihoAppBankMatch")
+  rule             Rule?            @relation(fields: [ruleId], references: [id])
+  expensePayments  ExpensePayment[]
+  expenseWait      ExpenseWait?
 
   manualTradeSettlements ManualOpenTradeSettlement[]
 
