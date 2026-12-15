@@ -53,6 +53,8 @@ export const BACKUP_TABLES = [
   { table: "account", model: "Account" },
   { table: "partner", model: "Partner" },
   { table: "employee", model: "Employee" },
+  { table: "employee_profile", model: "EmployeeProfile" },
+  { table: "employee_address_year", model: "EmployeeAddressYear" },
   { table: "allowance", model: "Allowance" },
   { table: "employee_allowance", model: "EmployeeAllowance" },
   { table: "payroll_settings", model: "PayrollSettings" },
@@ -94,6 +96,7 @@ export const BACKUP_TABLES = [
   { table: "audit_log", model: "AuditLog" },
   { table: "external_api_usage", model: "ExternalApiUsage" },
   { table: "app_user", model: "User" },
+  { table: "employee_onboarding", model: "EmployeeOnboarding" },
   { table: "expense_payment", model: "ExpensePayment" },
   { table: "expense_claim", model: "ExpenseClaim" },
 ] as const satisfies readonly { table: string; model: Prisma.ModelName }[];

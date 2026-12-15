@@ -10,7 +10,12 @@ const KEY_ID = /^[a-zA-Z0-9_-]{1,32}$/;
 const ENCODED = /^[a-zA-Z0-9_-]*$/;
 const MESSAGE = "個人情報の暗号化設定または保存内容を確認してください";
 
-type PersonalDataField = "employee_address" | "employee_bank_account" | "partner_bank_account";
+type PersonalDataField =
+  | "employee_address"
+  | "employee_bank_account"
+  | "employee_profile"
+  | "employee_onboarding"
+  | "partner_bank_account";
 
 interface PersonalDataTarget {
   field: PersonalDataField;
