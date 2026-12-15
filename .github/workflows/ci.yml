@@ -4,10 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  # A push uses its own group, so even a pending main run survives the next merge.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -32,9 +34,20 @@ jobs:
         run: |
           npx prisma validate
           npx prisma format --check
-      # Pages read the database per request only, so the build needs no database.
-      - name: next build (apps/web)
-        run: npm -C apps/web run build
+      - name: Side border policy
+        run: node scripts/ci/check-ui-borders.mjs
+      - name: Public repository data and secrets
+        env:
+          NIHO_FINANCE_PRODUCTION_HOST_SHA256: ${{ vars.NIHO_FINANCE_PRODUCTION_HOST_SHA256 }}
+        run: |
+          snapshot="$(mktemp -d "${RUNNER_TEMP}/tracked.XXXXXX")"
+          git archive HEAD | tar -x -C "$snapshot"
+          docker run --rm --workdir /repo \
+            --volume "$snapshot:/repo:ro" --volume "$RUNNER_TEMP:/reports" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb \
+            dir . --no-banner --redact=100 --log-level error --exit-code 0 \
+            --report-format json --report-path /reports/gitleaks.json
+          node scripts/ci/check-public-data.mjs "$RUNNER_TEMP/gitleaks.json"
 
   db:
     name: db (migrate, test:db, seed)
@@ -59,21 +72,81 @@ jobs:
       DATABASE_URL: postgresql://niho:niho_ci_password@localhost:5432/niho_finance?schema=public
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check migration history
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/ci/check-migrations.mjs "$BASE_SHA" "$GITHUB_SHA"
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run db:migrate
+      - run: npm run db:check-schema
       - run: npm run test:db
       - run: npm run db:seed
       - name: test:db against the seeded database
         run: npm run test:db
 
+  pr-base:
+    name: pr-base
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check stack base
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/check-pr-base.mjs
+
+  smoke:
+    name: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: niho_finance_ci_smoke
+          POSTGRES_USER: niho
+          POSTGRES_PASSWORD: niho_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U niho -d niho_finance_ci_smoke"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://niho:niho_ci_password@127.0.0.1:5432/niho_finance_ci_smoke
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run db:seed
+      - run: npm -C apps/web run build
+      - run: npm -C apps/web run test:smoke
+
   image:
     name: image (docker build, shellcheck)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       # The deploy scripts run on the owner's Mac (no GCP credentials here): lint them only.
