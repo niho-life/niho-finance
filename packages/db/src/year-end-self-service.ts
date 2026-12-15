@@ -1,4 +1,4 @@
-import { addDays } from "@niho-finance/ledger";
+import { addDays, isCalendarDate } from "@niho-finance/ledger";
 import { emptyYearEndDeclaration, findYearEndTable } from "@niho-finance/payroll";
 import { z } from "zod";
 import type { ActionItem } from "./action-center";
@@ -105,6 +105,23 @@ export async function requestYearEndSubmissions(db: Db, input: unknown, { actor 
   });
 }
 
+export function dependentFromBirthDate(year: number, birthDate: string) {
+  const { birthDates } = findYearEndTable(year);
+  const category =
+    birthDate > birthDates.age16To
+      ? "minor"
+      : birthDate <= birthDates.elderlyTo
+        ? "elderly"
+        : birthDate >= birthDates.specificFrom && birthDate <= birthDates.specificTo
+          ? "specific"
+          : "general";
+  return {
+    category,
+    disability: "none" as const,
+    under23: category === "general" && birthDate >= birthDates.under23From,
+  };
+}
+
 async function prepareDeclaration(db: Db, year: number, employeeId: string) {
   const [current, previous, employee] = await Promise.all([
     getYearEndDeclaration(db, year, employeeId),
@@ -125,6 +142,7 @@ async function prepareDeclaration(db: Db, year: number, employeeId: string) {
       self: prior.self,
       spouse: prior.spouse,
       dependents: prior.dependents,
+      specificRelatives: prior.specificRelatives,
     });
   }
   if (!current?.declared && !prior && employee.profile?.detailsEncrypted) {
@@ -142,20 +160,8 @@ async function prepareDeclaration(db: Db, year: number, employeeId: string) {
         if (/配偶者|妻|夫/.test(relation)) {
           declaration.spouse = { totalIncome: 0n, disability: "none", elderly: false };
           inherited = true;
-        } else if (birthDate) {
-          const age = year - Number(birthDate.slice(0, 4));
-          declaration.dependents.push({
-            category:
-              age < 16
-                ? "minor"
-                : age >= 70
-                  ? "elderly"
-                  : age >= 19 && age <= 22
-                    ? "specific"
-                    : "general",
-            disability: "none",
-            under23: age >= 16 && age < 19,
-          });
+        } else if (isCalendarDate(birthDate)) {
+          declaration.dependents.push(dependentFromBirthDate(year, birthDate));
           inherited = true;
         }
       }
