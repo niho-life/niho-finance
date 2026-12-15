@@ -8,6 +8,7 @@ CREATE TABLE "payroll_delivery" (
     "source_id" TEXT NOT NULL,
     "employee_id" TEXT NOT NULL,
     "title" TEXT NOT NULL,
+    "electronic" BOOLEAN NOT NULL,
     "available_at" TIMESTAMPTZ(6) NOT NULL,
     "revoked_at" TIMESTAMPTZ(6),
     "seen_at" TIMESTAMPTZ(6),

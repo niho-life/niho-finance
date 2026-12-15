@@ -965,3 +965,6 @@ export {
   finishNotificationDelivery,
   queueNotification,
 } from "./notifications";
+
+export * from "./payroll-delivery";
+export type { PayrollDeliveryKind } from "./prisma";

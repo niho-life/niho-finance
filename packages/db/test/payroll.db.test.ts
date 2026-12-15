@@ -24,7 +24,15 @@ import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
+  activePayrollNoticeIds,
   confirmPayrollRun,
+  loadOwnPayrollDelivery,
+  listOwnPayrollDeliveries,
+  markPayrollDeliverySeen,
+  publishPayrollDelivery,
+  queueDuePayrollDeliveries,
+  revokePayrollDelivery,
+  setPayrollDeliveryConsent,
   createEmployee,
   getPayrollRun,
   listEmployees,
@@ -648,6 +656,57 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
       reference: { healthSmr: 260_000n, pensionSmr: 260_000n, premiumMonth: "2026-09" },
     });
     expect(await loadPayslip(prisma, run2.id, "missing")).toBeNull();
+  });
+
+  it("publishes a payslip only to its consenting owner at the requested time", async () => {
+    const now = new Date("2026-08-25T00:00:00Z");
+    const future = new Date("2026-08-26T00:00:00Z");
+    const recipient = {
+      id: "payroll-test-recipient",
+      email: "payroll-test-recipient@example.com",
+      role: "employee" as const,
+      employeeId,
+    };
+    await prisma.user.create({ data: recipient });
+    await setPayrollDeliveryConsent(prisma, employeeId, true, { actor });
+    const source = { kind: "monthly", sourceId: run1.id };
+    try {
+      await publishPayrollDelivery(prisma, { ...source, at: "2026-08-26T09:00" }, { actor }, now);
+      const rows = await prisma.payrollDelivery.findMany({ where: { sourceId: run1.id } });
+      const own = rows.find((row) => row.employeeId === employeeId)!;
+      const paper = rows.find((row) => row.employeeId === officerId)!;
+      expect(own.electronic).toBe(true);
+      expect(paper.electronic).toBe(false);
+      expect(await listOwnPayrollDeliveries(prisma, employeeId, now)).toMatchObject({ rows: [] });
+      expect(await loadOwnPayrollDelivery(prisma, employeeId, own.id, now)).toEqual({
+        state: "scheduled",
+      });
+      expect(await loadOwnPayrollDelivery(prisma, officerId, own.id, future)).toBeNull();
+      expect(await loadOwnPayrollDelivery(prisma, employeeId, own.id, future)).toMatchObject({
+        state: "ready",
+      });
+      await queueDuePayrollDeliveries(prisma, now);
+      expect(await prisma.notification.count({ where: { resourceId: own.id } })).toBe(0);
+      await queueDuePayrollDeliveries(prisma, future);
+      await queueDuePayrollDeliveries(prisma, future);
+      expect(await prisma.notification.count({ where: { resourceId: own.id } })).toBe(1);
+      expect(
+        await activePayrollNoticeIds(prisma, recipient.id, [own.id, paper.id], future),
+      ).toEqual([own.id]);
+      await markPayrollDeliverySeen(prisma, employeeId, own.id, { actor });
+      await markPayrollDeliverySeen(prisma, employeeId, own.id, { actor });
+      expect(
+        await prisma.auditLog.count({
+          where: { entityId: own.id, action: "payroll_delivery.seen" },
+        }),
+      ).toBe(1);
+      await setPayrollDeliveryConsent(prisma, employeeId, false, { actor });
+      expect(await loadOwnPayrollDelivery(prisma, employeeId, own.id, future)).toBeNull();
+      expect(await activePayrollNoticeIds(prisma, recipient.id, [own.id], future)).toEqual([]);
+    } finally {
+      await revokePayrollDelivery(prisma, source, { actor });
+      await prisma.user.update({ where: { id: recipient.id }, data: { isActive: false } });
+    }
   });
 
   it("posts payments, completes the deadlines and keeps the balances in line", async () => {

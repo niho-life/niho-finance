@@ -28,6 +28,8 @@ import { TABLE_MISSING_HINT, WORKER_KIND_LABELS } from "../_lib/labels";
 import { PartnerKindSelect } from "./_components/partner-kind-select";
 import { categoryQuery, readCategories, readYear, searchEntries } from "./_lib/params";
 
+import { DeliverySection } from "../_components/delivery-section";
+
 export const metadata: Metadata = { title: "法定調書" };
 
 const RECIPIENT_COLUMNS = {
@@ -405,6 +407,7 @@ export default async function StatementsPage({
                 で確定してから、その人の源泉徴収票を出します。
               </p>
             ) : null}
+            <DeliverySection kind="withholding" sourceId={String(year)} />
             <Recipients overview={overview} />
           </section>
         ) : null}

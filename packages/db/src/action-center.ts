@@ -16,6 +16,7 @@ import { listExpenseWaits } from "./expense-waits";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listDuePayables } from "./payables";
+import { payrollDeliveryActionItems } from "./payroll-delivery";
 import { onboardingActionItems } from "./payroll-onboarding";
 import {
   loadReadingProposals,
@@ -439,7 +440,8 @@ export async function loadActionCenter(
   const candidateDocuments = new Set(
     [...candidates.values()].flatMap((options) => options.map((item) => item.id)),
   );
-  const items: ActionItem[] = await onboardingActionItems(db);
+  const work = await Promise.all([onboardingActionItems(db), payrollDeliveryActionItems(db)]);
+  const items: ActionItem[] = work.flat();
   for (const line of lines) {
     if (matchedDeposits.has(line.id)) continue;
     const pair = pairs.get(line.id);

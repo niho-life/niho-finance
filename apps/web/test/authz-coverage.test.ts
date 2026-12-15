@@ -72,6 +72,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/reports/export/route.ts": '"viewer"',
   "(app)/settings/export/package/download/route.ts": '"viewer"',
   "(app)/settings/export/download/route.ts": "downloadMinimum(request)",
+  "me/payslips/[id]/pdf/route.ts": '"employee", { allowPayrollOnly: true }',
   "api/bank/gmo-aozora/authorize/route.ts": '"owner"',
   "api/bank/gmo-aozora/callback/route.ts": '"owner"',
   "api/documents/[id]/thumbnail/route.ts": '"accountant", { registerFirstOwner: false }',
@@ -150,6 +151,7 @@ function guardArguments(
 }
 
 const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
+  "me/payslips/actions.ts": ["setConsentAction"],
   "me/onboarding/actions.ts": [
     "saveStepAction",
     "attachOnboardingFileAction",

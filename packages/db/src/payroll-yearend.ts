@@ -164,7 +164,7 @@ interface StoredBonusRun {
   summary: PayrollRunSummary;
 }
 
-function toStoredBonusRun(row: PayrollBonusRun): StoredBonusRun {
+export function toStoredBonusRun(row: PayrollBonusRun): StoredBonusRun {
   const payMonth = row.payMonth as YearMonth;
   const items = parseBonusRunItems(row.items);
   return {

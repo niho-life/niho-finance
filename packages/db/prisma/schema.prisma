@@ -1779,6 +1779,7 @@ model PayrollDelivery {
   sourceId     String              @map("source_id")
   employeeId   String              @map("employee_id")
   title        String
+  electronic   Boolean
   availableAt  DateTime            @map("available_at") @db.Timestamptz(6)
   revokedAt    DateTime?           @map("revoked_at") @db.Timestamptz(6)
   seenAt       DateTime?           @map("seen_at") @db.Timestamptz(6)
