@@ -794,6 +794,70 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
     }
   });
 
+  it("一括訂正 recalculates separate tax lines while preserving the tax-inclusive amount", async () => {
+    const source = await postSimpleEntry(
+      prisma,
+      expense({ entryDate: "2042-05-18", amount: "1,100" }),
+      { actor },
+    );
+    const [removed] = await correctJournalEntries(
+      prisma,
+      {
+        ids: [source.id],
+        change: { kind: "account", from: refs.account("5320"), to: refs.account("5440") },
+        reason: "税区分を対象外に訂正",
+      },
+      { actor },
+    );
+    expect(removed?.replacement.lines).toHaveLength(2);
+    expect(removed?.replacement.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          accountId: refs.account("5440"),
+          amount: 1100n,
+          taxAmount: 0n,
+          side: "debit",
+        }),
+        expect.objectContaining({ amount: 1100n, side: "credit" }),
+      ]),
+    );
+
+    const [added] = await correctJournalEntries(
+      prisma,
+      {
+        ids: [removed!.replacement.id],
+        change: { kind: "account", from: refs.account("5440"), to: refs.account("5320") },
+        reason: "課税仕入に訂正",
+      },
+      { actor },
+    );
+    expect(added?.replacement.lines).toHaveLength(3);
+    expect(added?.replacement.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          accountId: refs.account("5320"),
+          amount: 1000n,
+          taxAmount: 100n,
+        }),
+        expect.objectContaining({ accountId: refs.account("1400"), amount: 100n, taxAmount: 0n }),
+        expect.objectContaining({ amount: 1100n, side: "credit" }),
+      ]),
+    );
+  });
+
+  it("一括訂正 asks for individual review when a tax line cannot be reconciled", async () => {
+    const source = await postVoucherEntry(prisma, voucher({ entryDate: "2042-05-19" }), { actor });
+    const input = {
+      ids: [source.id],
+      change: { kind: "account", from: refs.account("5330"), to: refs.account("5440") },
+      reason: "税区分を対象外に訂正",
+    };
+    await expect(correctJournalEntries(prisma, input, { actor })).rejects.toThrow(
+      "個別に確認して訂正",
+    );
+    expect((await getJournalEntryDetail(prisma, source.id))?.status).toBe("posted");
+  });
+
   it("コピー can keep different tags on each line without changing its source", async () => {
     const first = await postVoucherEntry(
       prisma,
