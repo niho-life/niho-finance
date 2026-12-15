@@ -110,6 +110,9 @@ export async function CashPlanPage({
       {data.suppressed.length > 0 ? (
         <Note>給与と重なる定期取引は給与の行に含めています。{data.suppressed.join("、")}</Note>
       ) : null}
+      {data.contractOverlap.length > 0 ? (
+        <Note>業務委託の契約の予定を使用: {data.contractOverlap.join("、")}</Note>
+      ) : null}
       <SectionHeading id="cash-plan-grid">
         {mode === "cash" ? "月ごとの資金計画" : "月ごとの損益計画"}
       </SectionHeading>
@@ -134,6 +137,11 @@ export async function CashPlanPage({
         </WideHead>
         {rows.map((row) => {
           const line = row.assumptionId ? lines.get(row.assumptionId) : undefined;
+          const href = row.sourceHref;
+          const canOpenSource =
+            href &&
+            !line &&
+            (editable || (href !== "/payroll" && !href.startsWith("/payables/contracts/")));
           return (
             <WideRow
               key={row.key}
@@ -142,11 +150,8 @@ export async function CashPlanPage({
             >
               <span role="rowheader" className={`min-w-0 ${stickyCell()}`}>
                 {line && editable ? <CashPlanEdit line={line} choices={choices} /> : row.label}
-                {row.sourceHref && !line && (editable || row.sourceHref !== "/payroll") ? (
-                  <Link
-                    href={row.sourceHref}
-                    className="ml-1 hidden text-xs text-muted underline md:inline"
-                  >
+                {canOpenSource ? (
+                  <Link href={href} className="ml-1 hidden text-xs text-muted underline md:inline">
                     元を開く
                   </Link>
                 ) : null}

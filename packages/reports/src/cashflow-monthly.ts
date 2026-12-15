@@ -31,6 +31,7 @@ const LINES = [
   { key: "sales", label: "売上の入金", category: "operating" },
   { key: "expenses", label: "経費", category: "operating" },
   { key: "payroll", label: "給与・賞与", category: "operating" },
+  { key: "contracts", label: "業務委託の契約", category: "operating" },
   { key: "tax", label: "税金・社会保険", category: "operating" },
   { key: "operating", label: "その他の営業取引", category: "operating" },
   { key: "investing", label: "設備・資産", category: "investing" },
@@ -150,17 +151,23 @@ export function buildMonthlyCashflow(
             const entry = index.entriesById.get(event.entryId);
             if (entry) return entryMovements(entry, index);
           }
-          const line = event.accountId
-            ? lineFor(requireAccount(index, event.accountId))
-            : (
-                {
-                  entry: "other",
-                  recurring: "other",
-                  deadline: "tax",
-                  payable: "expenses",
-                  receivable: "sales",
-                } as const
-              )[event.kind];
+          const account = event.accountId ? requireAccount(index, event.accountId) : undefined;
+          const line =
+            event.kind === "contract" &&
+            (!account?.cashflowCategory || account.cashflowCategory === "operating")
+              ? "contracts"
+              : account
+                ? lineFor(account)
+                : (
+                    {
+                      entry: "other",
+                      recurring: "other",
+                      deadline: "tax",
+                      payable: "expenses",
+                      contract: "contracts",
+                      receivable: "sales",
+                    } as const
+                  )[event.kind];
           return [{ line, amount: event.amount }];
         })
       : index.entries
