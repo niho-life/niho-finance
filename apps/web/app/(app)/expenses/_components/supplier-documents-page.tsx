@@ -1,5 +1,6 @@
 import {
   listOrderPayments,
+  documentCsvExample,
   listPaymentNoticeSources,
   listSales,
   todayInJapan,
@@ -16,6 +17,7 @@ import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { newInvoiceHref } from "../../invoices/_components/list-query";
+import { DocumentCsvImport } from "../../sales/csv/import-sheet";
 import { SalesRows } from "../../sales/sales-rows";
 import { ExpenseDocumentTabs } from "./expense-document-tabs";
 import { SupplierNoticePicker } from "./supplier-notice-picker";
@@ -89,9 +91,21 @@ export async function SupplierDocumentsPage({
                 仕入税額控除の根拠には相手の請求書を使います。
               </InfoButton>
             ) : null}
-            <ButtonLink href={`/expenses?${query("all", 1, !voided)}`} size="sm" variant="ghost">
-              {voided ? "有効な書類" : "無効の書類"}
-            </ButtonLink>
+            <details className="relative">
+              <summary className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm font-bold">
+                その他
+              </summary>
+              <div className="absolute right-0 z-10 mt-1 grid w-44 gap-1 rounded-card border border-border bg-surface p-2 shadow-sm">
+                <DocumentCsvImport type={docType} template={documentCsvExample} />
+                <ButtonLink
+                  href={`/expenses?${query("all", 1, !voided)}`}
+                  size="sm"
+                  variant="ghost"
+                >
+                  {voided ? "有効な書類" : "無効の書類"}
+                </ButtonLink>
+              </div>
+            </details>
             {isOrder ? (
               <ButtonLink
                 href={newInvoiceHref({ type: docType, list })}
