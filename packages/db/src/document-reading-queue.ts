@@ -1,11 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { READABLE_MIMES } from "@niho-finance/reader";
+import { EVIDENCE_MAIL_MIME, READABLE_MIMES } from "@niho-finance/reader";
 import { Prisma } from "./prisma";
 import type { Db } from "./audit";
 import { runInTransaction } from "./transaction";
 
 const LEASE_MS = 5 * 60_000;
 export const AUTO_READING_BUDGET_ERROR = "自動読み取りの月間予算に達しました";
+const readableDocument: Prisma.DocumentWhereInput = {
+  OR: [
+    { mime: { in: [...READABLE_MIMES] } },
+    {
+      mime: EVIDENCE_MAIL_MIME,
+      emailReception: {
+        is: {
+          OR: [{ readAsMessage: true }, { attachments: { none: {} } }],
+        },
+      },
+    },
+  ],
+};
 const active = (now: Date): Prisma.DateTimeNullableFilter => ({ gt: now });
 
 export async function queueDocumentReading(db: Db, id: string, now = new Date()): Promise<boolean> {
@@ -13,7 +26,7 @@ export async function queueDocumentReading(db: Db, id: string, now = new Date())
     where: {
       id,
       status: { not: "voided" },
-      mime: { in: [...READABLE_MIMES] },
+      AND: [readableDocument],
       extraction: { equals: Prisma.AnyNull },
       autoReadQueuedAt: null,
       autoReadError: null,
@@ -46,7 +59,7 @@ export function claimDocumentReading(
       where: {
         id,
         status: { not: "voided" },
-        mime: { in: [...READABLE_MIMES] },
+        AND: [readableDocument],
         OR: [{ readLeaseUntil: null }, { readLeaseUntil: { lte: now } }],
         ...(budget
           ? { autoReadQueuedAt: { not: null }, extraction: { equals: Prisma.AnyNull } }

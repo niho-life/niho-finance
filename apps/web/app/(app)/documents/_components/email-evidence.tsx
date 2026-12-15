@@ -31,19 +31,39 @@ export function EmailEvidenceAttachments({
   id,
   awaiting,
   skipped,
+  senderDomain,
+  linkDomains,
+  due,
   attachments,
 }: {
   id: string;
   awaiting: boolean;
   skipped: number;
+  senderDomain?: string | null;
+  linkDomains?: string[];
+  due?: string | null;
   attachments: { id: string; originalName: string | null }[];
 }) {
   return (
     <section className="grid gap-2" aria-label="メールの証憑">
       {awaiting ? (
         <p className="text-[13px] text-muted">
-          原本待ち。注文履歴などで取得した領収書や支払い明細書を追加してください。
+          原本待ち。取得した請求書・領収書などを追加してください。
+          {due ? <span className="ml-2 font-bold">取得期限 {due}</span> : null}
         </p>
+      ) : null}
+      {senderDomain ? <p className="text-[13px]">送信元 {senderDomain}</p> : null}
+      {linkDomains?.length ? (
+        <ul aria-label="本文のリンク先" className="grid gap-1 text-[13px]">
+          {linkDomains.map((domain) => (
+            <li key={domain} className="break-all">
+              {domain}
+              {senderDomain && senderDomain !== domain ? (
+                <span className="ml-2 font-bold text-warn">送信元と別のサイトです</span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       ) : null}
       {skipped ? (
         <p className="text-[13px] text-muted">

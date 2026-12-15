@@ -2,7 +2,9 @@ import { daysBetween, isCalendarDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
-import { getDocumentDetail, linkDocument, type DocumentDetail, updateDocument } from "./documents";
+import { getDocumentDetail, type DocumentDetail, updateDocument } from "./documents";
+import { linkEvidenceGroup } from "./evidence-correspondence";
+import { expenseEvidenceProblem } from "./evidence-review";
 import { postSimpleEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { applyDocumentReading, buildReadingProposal, type ReadingProposal } from "./reading";
@@ -65,10 +67,28 @@ async function unpostedEvidence(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${id} FOR UPDATE`;
   const detail = await getDocumentDetail(tx, id);
   if (!detail || detail.status === "voided") throw new SettingsError("有効な証憑を選んでください");
+  const evidence = await tx.document.findUniqueOrThrow({
+    where: { id },
+    select: {
+      evidenceDisposition: true,
+      expenseDecision: true,
+      relatedEvidenceId: true,
+      emailAttachments: {
+        where: { email: { readAsMessage: true, document: { status: { not: "voided" } } } },
+        select: { emailId: true },
+        take: 1,
+      },
+    },
+  });
+  const problem = expenseEvidenceProblem(evidence);
+  if (problem || evidence.emailAttachments.length) {
+    throw new SettingsError(problem ?? "メールの代表の証憑から記録してください");
+  }
   const email = await tx.documentEmail.findUnique({
     where: { documentId: id },
     select: {
       needsOriginal: true,
+      readAsMessage: true,
       attachments: {
         where: { document: { status: { not: "voided" } } },
         take: 1,
@@ -76,7 +96,12 @@ async function unpostedEvidence(tx: Tx, id: string) {
       },
     },
   });
-  if (email && (email.needsOriginal || email.attachments.length)) {
+  if (
+    email &&
+    (email.readAsMessage
+      ? detail.kind !== "receipt" && detail.kind !== "invoice_in"
+      : email.needsOriginal || email.attachments.length > 0)
+  ) {
     throw new SettingsError("メールに対応する領収書または支払い明細書から登録してください");
   }
   const postedLink = await tx.documentLink.findFirst({
@@ -124,7 +149,7 @@ export async function postSimpleEntryWithDocument(
       },
       options,
     );
-    await linkDocument(
+    await linkEvidenceGroup(
       tx,
       { documentId, kind: "journal_entry", id: entry.id },
       { ...options, transactionAmount },
@@ -219,7 +244,7 @@ export async function postStatementWithDocument(
       options,
       draft.date,
     );
-    await linkDocument(
+    await linkEvidenceGroup(
       tx,
       { documentId: form.documentId, kind: "journal_entry", id: posted.entry.id },
       options,
@@ -228,7 +253,7 @@ export async function postStatementWithDocument(
       (link) => link.kind === "wallet_transaction" && link.id === form.statementId,
     );
     if (!alreadyLinked) {
-      await linkDocument(
+      await linkEvidenceGroup(
         tx,
         { documentId: form.documentId, kind: "wallet_transaction", id: form.statementId },
         options,

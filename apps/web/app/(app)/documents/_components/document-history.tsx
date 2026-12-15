@@ -39,13 +39,22 @@ export function DocumentHistory({ rows }: { rows: readonly DocumentHistoryEntry[
                 >
                   <span className="num text-[13px] text-muted">{formatDateTime(row.at)}</span>
                   <span className="text-right font-bold md:text-left">
-                    {ACTION_LABELS[row.action] ?? row.action}
+                    {ACTION_LABELS[row.action] ?? "変更"}
                   </span>
                   <span className="truncate text-[13px] text-muted">{displayActor(row.actor)}</span>
                   <span className="text-[13px] break-words md:col-auto">{row.reason ?? "—"}</span>
                 </summary>
                 <div className="px-3.5 pb-3">
-                  <JsonPair before={row.before} after={row.after} />
+                  {row.action === "document.email_received" ||
+                  row.action === "document.email_attachment" ||
+                  row.action === "document.related_evidence" ||
+                  row.action === "document.expense_review" ? (
+                    <p className="text-[13px] text-muted">
+                      {row.reason ?? "証憑の履歴を保存しました"}
+                    </p>
+                  ) : (
+                    <JsonPair before={row.before} after={row.after} />
+                  )}
                 </div>
               </details>
             </li>

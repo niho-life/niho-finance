@@ -20,7 +20,8 @@
             "taxAmount": 227
           }
         ],
-        "description": "日替わり定食・ドリンク"
+        "description": "日替わり定食・ドリンク",
+        "recipientName": null
       },
       "usage": {
         "inputTokens": 1612,
@@ -207,7 +208,8 @@
             "taxAmount": 1200
           }
         ],
-        "description": "クラウド利用料（2026年10月分）"
+        "description": "クラウド利用料（2026年10月分）",
+        "recipientName": "架空商事株式会社"
       },
       "usage": {
         "inputTokens": 2271,
@@ -268,6 +270,32 @@
       "usage": {
         "inputTokens": 2338,
         "outputTokens": 846
+      }
+    },
+    "4ac8e888496f2bfc5b29131de623e6924659fe2987b687b788926a3df865623b": {
+      "fixture": "r11",
+      "raw": {
+        "documentType": "receipt",
+        "legible": true,
+        "issuerName": "架空文具店",
+        "recipientName": "上様",
+        "registrationNumber": null,
+        "transactionDate": "2026-10-24",
+        "currency": "JPY",
+        "totalAmount": 1100,
+        "rates": [
+          {
+            "ratePercent": 10,
+            "amount": 1100,
+            "taxIncluded": true,
+            "taxAmount": 100
+          }
+        ],
+        "description": "事務用紙"
+      },
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0
       }
     }
   }

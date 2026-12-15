@@ -70,10 +70,10 @@ export function createRecordedReader(options: {
   return {
     provider: "recorded",
     model: options.model ?? recordings.model,
-    read({ bytes, mime, sha256 }) {
+    read({ bytes, mime, sha256, email }) {
       // Errors thrown in the executor reject the promise, as the API provider's would.
       return new Promise((resolve) => {
-        assertReadable({ bytes, mime });
+        if (!email) assertReadable({ bytes, mime });
         const recorded = recordings.responses[sha256.toLowerCase()];
         if (!recorded) throw new ReaderError("not_recorded");
         resolve({ raw: structuredClone(recorded.raw), usage: { ...recorded.usage } });

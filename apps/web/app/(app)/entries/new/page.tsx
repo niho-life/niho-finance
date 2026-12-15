@@ -2,6 +2,7 @@ import {
   getDocumentDetail,
   getExpenseWaitDraft,
   loadExpenseFormOptions,
+  expenseEvidenceProblem,
   listRecurringEntryTemplates,
   loadEntryCandidates,
   loadEntryFormOptions,
@@ -193,6 +194,24 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   }
   const simple = entryType === "income" || entryType === "expense";
   const sourceId = waitDraft?.documentId ?? documentId;
+  if (sourceId && entryType === "expense") {
+    const evidence = await prisma.document.findUnique({
+      where: { id: sourceId },
+      select: {
+        evidenceDisposition: true,
+        expenseDecision: true,
+        relatedEvidenceId: true,
+        emailAttachments: {
+          where: { email: { readAsMessage: true, document: { status: { not: "voided" } } } },
+          select: { emailId: true },
+          take: 1,
+        },
+      },
+    });
+    if (evidence?.emailAttachments[0])
+      redirect(`/books/evidence/${evidence.emailAttachments[0].emailId}`);
+    if (evidence && expenseEvidenceProblem(evidence)) redirect(`/books/evidence/${sourceId}`);
+  }
   const source = sourceId && simple ? await getDocumentDetail(prisma, sourceId) : null;
   const linkDocument =
     source && source.status !== "voided"

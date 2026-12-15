@@ -9,11 +9,13 @@ import type { Db } from "./audit";
 import { DEADLINE_WINDOW_DAYS, isPayrollCalendarItem } from "./calendar";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { ACTION_EVIDENCE_WHERE } from "./documents";
+import { waitForOriginalWhere } from "./evidence-correspondence";
+import { expenseEvidenceProblem } from "./evidence-review";
 import { listExpenseWaits } from "./expense-waits";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listDuePayables } from "./payables";
-import { loadReadingStates, type ReadingState } from "./reading";
+import { loadReadingStates, parseDocumentExtraction, type ReadingState } from "./reading";
 import { listDueRecurringInvoices } from "./recurring-invoices";
 import { listDueRecurringOccurrences } from "./recurring-post";
 import { listStatementDeposits, matchesDepositPartner } from "./statement-deposits";
@@ -180,6 +182,7 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
     wallets,
     recurringInvoices,
     recurringEntries,
+    dueOriginals,
   ] = await Promise.all([
     db.walletTransaction.findMany({
       where: PENDING_STATEMENT_WORK_WHERE,
@@ -211,7 +214,11 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
         note: true,
         payableDueDate: true,
         payableEntry: { select: { status: true } },
-        emailReception: { select: { needsOriginal: true } },
+        evidenceDisposition: true,
+        expenseDecision: true,
+        relatedEvidenceId: true,
+        extraction: true,
+        emailReception: { select: { needsOriginal: true, readAsMessage: true, subject: true } },
       },
     }),
     listExpenseWaits(db, { limit: null }),
@@ -263,6 +270,18 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
     }),
     listDueRecurringInvoices(db, { today }),
     listDueRecurringOccurrences(db, today),
+    db.documentEmail.findMany({
+      where: {
+        ...waitForOriginalWhere,
+        originalDueDate: { lte: toDbDate(soon) },
+      },
+      select: {
+        documentId: true,
+        originalDueDate: true,
+        subject: true,
+        document: { select: { txnDate: true, originalName: true } },
+      },
+    }),
   ]);
   const waitingLines = new Map<string, typeof waits>();
   for (const row of waits) {
@@ -317,7 +336,10 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
           doc.status === "inbox" &&
           doc.kind !== "invoice_in" &&
           doc.payableEntry?.status !== "posted" &&
-          states.get(doc.id) !== "awaiting_original",
+          !expenseEvidenceProblem(doc) &&
+          !["needs_review", "awaiting_original", "queued", "reading", "failed"].includes(
+            states.get(doc.id) ?? "",
+          ),
       )
       .map((doc) => ({
         id: doc.id,
@@ -378,10 +400,16 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
     const state = states.get(document.id);
     const date = fromDbDateOrNull(document.txnDate);
     const receive = document.kind === "invoice_in";
+    const expenseProblem = expenseEvidenceProblem(document);
+    const reading = parseDocumentExtraction(document.extraction)?.reading;
+    const ready = state === "proposed" || state === "saved";
     const canSetPayable =
       receive &&
       document.status === "inbox" &&
-      !document.emailReception?.needsOriginal &&
+      !expenseProblem &&
+      (!document.emailReception?.needsOriginal ||
+        (document.emailReception.readAsMessage && ready)) &&
+      (!document.emailReception?.readAsMessage || ready) &&
       document.payableEntry?.status !== "posted" &&
       state !== "failed" &&
       state !== "needs_review";
@@ -393,35 +421,47 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
       kind: receive ? "receivedInvoice" : "document",
       category: "record",
       date: date ?? todayInJapan(document.uploadedAt),
-      title: document.note || document.originalName || DOCUMENT_KIND_LABELS[document.kind],
+      title:
+        document.note ||
+        document.emailReception?.subject ||
+        document.originalName ||
+        DOCUMENT_KIND_LABELS[document.kind],
       partner: document.partner?.name ?? document.partnerName,
       detail: document.emailReception ? "メールで受信" : null,
-      status: candidateDocuments.has(document.id)
-        ? "明細の候補を確認"
-        : state
-          ? READING_LABELS[state]
-          : needsInput
-            ? "未整理"
-            : "未紐づけ",
-      ...(state === "failed" || state === "needs_review" ? { tone: "warn" } : {}),
-      ...(receive ? { dueDate: fromDbDateOrNull(document.payableDueDate) } : {}),
+      status:
+        expenseProblem ??
+        (candidateDocuments.has(document.id)
+          ? "明細の候補を確認"
+          : state
+            ? READING_LABELS[state]
+            : needsInput
+              ? "未整理"
+              : "未紐づけ"),
+      ...(expenseProblem || state === "failed" || state === "needs_review" ? { tone: "warn" } : {}),
+      ...(receive
+        ? { dueDate: fromDbDateOrNull(document.payableDueDate) ?? reading?.dueDate ?? null }
+        : {}),
       amount:
         document.amount !== null && (receive || document.kind === "receipt")
           ? -document.amount
           : document.amount,
-      label: canSetPayable
-        ? "未払として登録"
-        : state === "awaiting_original"
-          ? "原本を確認"
-          : !isReading && (needsInput || state === "failed" || state === "needs_review")
-            ? "開いて入力"
-            : "証憑を確認",
+      label: expenseProblem
+        ? "証憑を確認"
+        : canSetPayable
+          ? "未払として登録"
+          : state === "awaiting_original"
+            ? "原本を確認"
+            : !isReading && (needsInput || state === "failed" || state === "needs_review")
+              ? "開いて入力"
+              : "証憑を確認",
       href: canSetPayable
         ? `/expenses/payables/new?document=${document.id}`
         : `/books/evidence/${document.id}`,
       documentId: document.id,
       canRecordReceipt:
         document.kind === "receipt" &&
+        !expenseProblem &&
+        (!document.emailReception?.readAsMessage || ready) &&
         document.status === "inbox" &&
         (!needsInput || state === "proposed") &&
         !candidateDocuments.has(document.id) &&
@@ -429,6 +469,22 @@ export async function loadActionCenter(db: Db, today: CalendarDate) {
         state !== "awaiting_original" &&
         state !== "failed" &&
         state !== "needs_review",
+    });
+  }
+  for (const original of dueOriginals) {
+    const dueDate = fromDbDateOrNull(original.originalDueDate);
+    if (!dueDate) continue;
+    items.push({
+      key: `evidence-original:${original.documentId}`,
+      kind: "problem",
+      category: "deadline",
+      date: fromDbDateOrNull(original.document.txnDate),
+      dueDate,
+      title: original.subject ?? original.document.originalName ?? "原本待ちの証憑",
+      status: dueDate < today ? "原本の取得期限を過ぎています" : "原本の取得期限が近づいています",
+      tone: "warn",
+      label: "原本を確認",
+      href: `/books/evidence/${original.documentId}`,
     });
   }
   const pendingIds = new Set(lines.map((line) => line.id));

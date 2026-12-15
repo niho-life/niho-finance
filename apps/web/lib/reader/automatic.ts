@@ -6,7 +6,7 @@ import {
   queueDocumentReading,
   todayInJapan,
 } from "@niho-finance/db";
-import { isReadableMime } from "@niho-finance/reader";
+import { EVIDENCE_MAIL_MIME, isReadableMime } from "@niho-finance/reader";
 import { after } from "next/server";
 import { appEnv } from "@/lib/env";
 import { enqueueJob, taskQueueConfig } from "@/lib/jobs/enqueue";
@@ -41,6 +41,18 @@ export async function automaticRead(documentId: string): Promise<void> {
   let reason: string | null = null;
   try {
     await readWithLease(documentId, JOB_ACTOR, reader, lease);
+    const fallback = await db.documentEmail.findUnique({
+      where: { documentId, readAsMessage: false },
+      select: {
+        attachments: {
+          where: { document: { status: { not: "voided" } } },
+          select: { document: { select: { id: true, mime: true } } },
+        },
+      },
+    });
+    for (const { document } of fallback?.attachments ?? []) {
+      await scheduleAutomaticReading(document.id, document.mime);
+    }
   } catch {
     reason = RUN_ERROR;
     logEvent("ERROR", "document.auto_read_failed", { documentId });
@@ -51,7 +63,7 @@ export async function automaticRead(documentId: string): Promise<void> {
 
 /** Record the intent before returning the saved file. Only provider work runs after the response. */
 export async function scheduleAutomaticReading(documentId: string, mime: string) {
-  if (!isReadableMime(mime)) return;
+  if (!isReadableMime(mime) && mime !== EVIDENCE_MAIL_MIME) return;
   const env = appEnv();
   if (!env.NIHO_FINANCE_AUTO_READ_BUDGET_CENTS || !readerStatus().enabled) return;
   const db = getPrismaClient();

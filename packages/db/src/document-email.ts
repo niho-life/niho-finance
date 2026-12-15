@@ -1,4 +1,5 @@
 import { appendAuditLog, type Db } from "./audit";
+import { copyRecordedEvidenceLinks } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
 import { runInTransaction } from "./transaction";
 
@@ -9,11 +10,20 @@ export async function attachEmailDocument(
   actor: string,
 ) {
   return runInTransaction(db, async (tx) => {
+    const candidate = await tx.document.findUnique({
+      where: { id: emailId },
+      select: { relatedEvidenceId: true },
+    });
+    const root = candidate?.relatedEvidenceId;
+    if (root) await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${root} FOR UPDATE`;
     await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${emailId} FOR UPDATE`;
     const mail = await tx.documentEmail.findUnique({
       where: { documentId: emailId },
-      select: { document: { select: { status: true } } },
+      select: { document: { select: { status: true, relatedEvidenceId: true } } },
     });
+    if (mail && mail.document.relatedEvidenceId !== (root ?? null)) {
+      throw new SettingsError("関連する証憑が変わりました。画面を読み込み直して追加してください");
+    }
     const file = await tx.document.findUnique({
       where: { id: documentId },
       select: { status: true, mime: true },
@@ -39,6 +49,12 @@ export async function attachEmailDocument(
         entityId: emailId,
         after: { documentId },
       });
+      await copyRecordedEvidenceLinks(
+        tx,
+        mail.document.relatedEvidenceId ?? emailId,
+        documentId,
+        actor,
+      );
     }
   });
 }

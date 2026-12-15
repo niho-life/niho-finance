@@ -76,6 +76,9 @@ import {
   lockFiscalYearOn,
   voidJournalEntryWithOpenDate,
 } from "./entries";
+import { linkEvidenceGroup } from "./evidence-correspondence";
+import { expenseEvidenceProblem, EXPENSE_EVIDENCE_CLASSIFICATION_WHERE } from "./evidence-review";
+import { parseDocumentExtraction } from "./reading";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import {
@@ -316,6 +319,7 @@ export interface PayableFormDocument {
   partnerName: string | null;
   invoiceRegistrationNumber: string | null;
   note: string | null;
+  evidenceDueDate: CalendarDate | null;
   /** Why it cannot be registered (owner-facing); `null` when it can. */
   problem: string | null;
   /** It is registered (in force): the screen offers 「支払を開く」 instead. */
@@ -1307,13 +1311,21 @@ export async function loadDocumentPayableStatus(
 ): Promise<DocumentPayableStatus | null> {
   const document = await db.document.findUnique({
     where: { id: documentId },
-    select: { status: true, payableEntryId: true },
+    select: {
+      status: true,
+      payableEntryId: true,
+      evidenceDisposition: true,
+      expenseDecision: true,
+      relatedEvidenceId: true,
+    },
   });
   if (!document) return null;
   const payable = document.payableEntryId ? await loadPayable(db, documentId, null) : null;
   return {
     canRegister:
-      document.status !== "voided" && (payable === null || payable.state === "cancelled"),
+      document.status !== "voided" &&
+      !expenseEvidenceProblem(document) &&
+      (payable === null || payable.state === "cancelled"),
     state: payable?.state ?? null,
   };
 }
@@ -1329,7 +1341,15 @@ const NOT_REGISTERED: Prisma.DocumentWhereInput = {
 
 async function registrationProblem(
   db: Db,
-  document: Pick<Document, "id" | "status" | "payableEntryId">,
+  document: Pick<
+    Document,
+    | "id"
+    | "status"
+    | "payableEntryId"
+    | "evidenceDisposition"
+    | "expenseDecision"
+    | "relatedEvidenceId"
+  >,
 ): Promise<{ problem: string | null; registered: boolean }> {
   if (document.status === "voided") {
     return {
@@ -1349,6 +1369,15 @@ async function registrationProblem(
       };
     }
   }
+  const evidenceProblem = expenseEvidenceProblem(document);
+  if (evidenceProblem) return { problem: evidenceProblem, registered: false };
+  const grouped = await db.documentEmailAttachment.count({
+    where: {
+      documentId: document.id,
+      email: { readAsMessage: true, document: { status: { not: "voided" } } },
+    },
+  });
+  if (grouped) return { problem: "メールの代表の証憑から登録してください", registered: false };
   const manualTradeLink = await db.documentLink.findFirst({
     where: {
       documentId: document.id,
@@ -1386,6 +1415,16 @@ export async function loadPayableFormOptions(
       AND: [
         { status: { not: "voided" } },
         { OR: [{ kind: "invoice_in" }, { status: "inbox" }] },
+        EXPENSE_EVIDENCE_CLASSIFICATION_WHERE,
+        {
+          NOT: {
+            emailAttachments: {
+              some: {
+                email: { readAsMessage: true, document: { status: { not: "voided" } } },
+              },
+            },
+          },
+        },
         NOT_REGISTERED,
         {
           links: { none: { journalEntry: { status: "posted", manualOpenTrade: { isNot: null } } } },
@@ -1461,6 +1500,7 @@ export async function loadPayableFormOptions(
   let document: PayableFormDocument | null = null;
   let values: PayableFormValues | null = null;
   if (chosen) {
+    const evidenceDueDate = parseDocumentExtraction(chosen.extraction)?.reading?.dueDate ?? null;
     const { problem, registered } = await registrationProblem(db, chosen);
     document = {
       id: chosen.id,
@@ -1474,6 +1514,7 @@ export async function loadPayableFormOptions(
       partnerName: chosen.partner?.name ?? chosen.partnerName,
       invoiceRegistrationNumber: chosen.invoiceRegistrationNumber,
       note: chosen.note,
+      evidenceDueDate,
       problem,
       registered,
     };
@@ -1482,6 +1523,7 @@ export async function loadPayableFormOptions(
       const account =
         accounts.find((item) => item.id === partner?.defaultAccountId) ?? outsource ?? null;
       const invoiceDate = fromDbDateOrNull(chosen.txnDate);
+      const dueDate = fromDbDateOrNull(chosen.payableDueDate) ?? evidenceDueDate;
       values = {
         documentId: chosen.id,
         partnerId: partner?.id ?? null,
@@ -1495,6 +1537,7 @@ export async function loadPayableFormOptions(
           documentRegistrationNumber: chosen.invoiceRegistrationNumber,
           invoiceDate,
         }),
+        ...(dueDate ? { dueDate } : {}),
       };
     }
   }
@@ -1822,11 +1865,17 @@ export async function registerPayable(
       const mail = await tx.documentEmail.findUnique({
         where: { documentId: document.id },
         select: {
+          readAsMessage: true,
           needsOriginal: true,
           attachments: { where: { document: { status: { not: "voided" } } }, take: 1 },
         },
       });
-      if (mail && (mail.needsOriginal || mail.attachments.length)) {
+      if (
+        mail &&
+        (mail.readAsMessage
+          ? document.kind !== "invoice_in"
+          : mail.needsOriginal || mail.attachments.length > 0)
+      ) {
         throw new SettingsError("メールに対応する請求書の証憑から登録してください", {
           field: "documentId",
         });
@@ -1893,7 +1942,7 @@ export async function registerPayable(
     if (document.amount === null) fill.amount = data.amount;
     if (document.partnerId === null && document.partnerName === null) fill.partnerId = partner.id;
     if (Object.keys(fill).length > 1) await updateDocument(tx, fill, options);
-    await linkDocument(
+    await linkEvidenceGroup(
       tx,
       { kind: "journal_entry", id: posted.id, documentId: document.id },
       options,

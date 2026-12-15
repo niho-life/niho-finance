@@ -87,6 +87,10 @@ export const DOCUMENT_AUDIT_ACTIONS = [
   "document.export",
   "records_policy.save",
   "document.read",
+  "document.email_received",
+  "document.email_attachment",
+  "document.related_evidence",
+  "document.expense_review",
 ] as const;
 export type DocumentAuditAction = (typeof DOCUMENT_AUDIT_ACTIONS)[number];
 
@@ -99,6 +103,10 @@ export const DOCUMENT_AUDIT_ACTION_LABELS: Readonly<Record<DocumentAuditAction, 
   "document.export": "索引簿の書き出し",
   "records_policy.save": "規程の保存",
   "document.read": "読み取り",
+  "document.email_received": "メール受信",
+  "document.email_attachment": "メールの添付",
+  "document.related_evidence": "同じ取引に紐づけ",
+  "document.expense_review": "経費の対象を確認",
 };
 
 /**

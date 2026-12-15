@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Generates the gold set (20-reader §12): ten fictional receipts and invoices under
-# fixtures/receipts — seven images (r01–r07) and three raster PDFs (r08–r10).
+# Generates the fictional receipts and invoices (20-reader §12) under fixtures/receipts.
 #
 # Every issuer, address and registration number is fictional (names start with 架空; numbers are
 # a base of 9s with its check digit). The text is drawn with Noto Sans JP (OFL) from apps/web.
@@ -87,6 +86,12 @@ pdf() {
 }
 
 mkdir -p "$OUT"
+
+png r11 \
+  "=架空文具店" "=領収書" "上様" "2026年10月24日|No.0109" "-" \
+  "事務用紙|¥1,100" "合計|¥1,100" "10%対象|¥1,100" "内消費税|¥100"
+
+if [[ ${RECEIPT_ADDRESSEE_ONLY:-0} == 1 ]]; then exit 0; fi
 
 png r01 \
   "=架空食堂" "=架空県架空市本町1-2-3" "=登録番号 T8999999999901" "" "=領収書" \

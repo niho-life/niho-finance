@@ -2,6 +2,8 @@
 
 import {
   attachEmailDocument,
+  confirmEvidenceCorrespondence,
+  setExpenseEvidenceDecision,
   getPrismaClient,
   linkDocument,
   postStatementWithDocument,
@@ -11,6 +13,7 @@ import {
   type DocumentDetail,
 } from "@niho-finance/db";
 import { formatYenInput, type DocumentLinkKind } from "@niho-finance/ledger";
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { attempt, inlinePatch, parseId } from "@/lib/action-result";
 import type { ActionResult, RowValues } from "@/lib/action-types";
@@ -117,6 +120,33 @@ export async function attachEmailDocumentAction(
   if (denied) return denied;
   return write(
     async () => attachEmailDocument(prisma(), parseId(emailId), parseId(documentId), await actor()),
+    nothing,
+  );
+}
+
+export async function setExpenseEvidenceDecisionAction(
+  id: string,
+  values: unknown,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(async () => {
+    const input = z
+      .object({ decision: z.boolean().nullable(), reason: z.string().max(200) })
+      .parse(values);
+    await setExpenseEvidenceDecision(prisma(), parseId(id), input, await actor());
+  }, nothing);
+}
+
+export async function confirmEvidenceCorrespondenceAction(
+  id: string,
+  parentId: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      confirmEvidenceCorrespondence(prisma(), parseId(id), parseId(parentId), await actor()),
     nothing,
   );
 }

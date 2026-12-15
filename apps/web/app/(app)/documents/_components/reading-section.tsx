@@ -178,13 +178,14 @@ function emptyView(documentId: string): Omit<ReadingView, "state" | "message"> {
 export function readingView(input: {
   documentId: string;
   mime: string;
+  readAsMessage?: boolean;
   voided: boolean;
   proposal: ReadingProposal | null;
   reader: ReaderStatus;
   ntaEnabled: boolean;
 }): ReadingView | null {
   const { documentId, mime, voided, proposal, reader, ntaEnabled } = input;
-  const readable = isReadableMime(mime);
+  const readable = isReadableMime(mime) || input.readAsMessage === true;
   const canRead = reader.enabled && !voided && readable;
 
   if (!proposal) {

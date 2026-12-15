@@ -41,7 +41,8 @@ import {
 import type { FiscalYear, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
-import { linkDocument } from "./documents";
+import { expenseEvidenceProblem } from "./evidence-review";
+import { linkEvidenceGroup } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
@@ -349,7 +350,11 @@ export async function loadSimpleEntryContext(
 
 export type PostedSimpleEntry = StoredJournalEntry & { openTradeId?: string };
 
-export async function lockAvailableEvidence(tx: Tx, documentId: string): Promise<void> {
+export async function lockAvailableEvidence(
+  tx: Tx,
+  documentId: string,
+  expense = true,
+): Promise<void> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "document" WHERE "id" = ${documentId} FOR UPDATE`;
   const evidence = locked.length
@@ -357,6 +362,14 @@ export async function lockAvailableEvidence(tx: Tx, documentId: string): Promise
         where: { id: documentId },
         select: {
           status: true,
+          evidenceDisposition: true,
+          expenseDecision: true,
+          relatedEvidenceId: true,
+          emailAttachments: {
+            where: { email: { readAsMessage: true, document: { status: { not: "voided" } } } },
+            select: { emailId: true },
+            take: 1,
+          },
           payableEntry: { select: { status: true } },
           links: {
             where: {
@@ -374,6 +387,12 @@ export async function lockAvailableEvidence(tx: Tx, documentId: string): Promise
     : null;
   if (!evidence || evidence.status === "voided") {
     throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
+  }
+  const problem = expense ? expenseEvidenceProblem(evidence) : null;
+  if (problem || evidence.emailAttachments.length) {
+    throw new SettingsError(problem ?? "メールの代表の証憑から記録してください", {
+      field: "documentId",
+    });
   }
   if (evidence.payableEntry?.status === "posted" || evidence.links.length > 0) {
     throw new SettingsError(
@@ -395,7 +414,7 @@ export async function postSimpleEntry(
   return runInTransaction(db, async (tx) => {
     const flow = data.type === "transfer" ? null : data;
     const tradeId = flow?.timing === "later" ? newId() : undefined;
-    if (flow?.documentId) await lockAvailableEvidence(tx, flow.documentId);
+    if (flow?.documentId) await lockAvailableEvidence(tx, flow.documentId, flow.type === "expense");
     if (tradeId && flow?.partnerId) {
       const activePartner = await tx.partner.findFirst({
         where: { id: flow.partnerId, isActive: true },
@@ -421,7 +440,7 @@ export async function postSimpleEntry(
       if (!flow) return entry;
       const amount = flow.amount + sum(flow.detailLines.map((line) => line.amount));
       if (flow.documentId) {
-        await linkDocument(
+        await linkEvidenceGroup(
           tx,
           { kind: "journal_entry", id: entry.id, documentId: flow.documentId },
           {

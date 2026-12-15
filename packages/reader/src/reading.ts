@@ -16,6 +16,30 @@ import { ReaderError } from "./provider";
 export const DOCUMENT_TYPE_GUESSES = ["receipt", "invoice", "other"] as const;
 export type DocumentTypeGuess = (typeof DOCUMENT_TYPE_GUESSES)[number];
 
+export const READING_ROLES = [
+  "transaction",
+  "original_link",
+  "reminder",
+  "incoming_statement",
+  "non_transaction",
+  "multiple_transactions",
+] as const;
+export type ReadingRole = (typeof READING_ROLES)[number];
+
+/** Absent on historical stored readings and recordings. */
+interface EvidenceReadingFields<Amount> {
+  recipientName?: string | null;
+  recipientRegistrationNumber?: string | null;
+  role?: ReadingRole | null;
+  documentNumber?: string | null;
+  referencedNumber?: string | null;
+  numberIssuerName?: string | null;
+  numberIssuerRegistrationNumber?: string | null;
+  dueDate?: CalendarDate | null;
+  originalDueDate?: CalendarDate | null;
+  unpaidAmount?: Amount | null;
+}
+
 /** 10% standard, 8% reduced, 0% (out of scope or exempt as printed). */
 export const READING_RATE_PERCENTS = [10, 8, 0] as const;
 export type ReadingRatePercent = (typeof READING_RATE_PERCENTS)[number];
@@ -35,7 +59,7 @@ export interface ReadingRate {
   inclusiveAmount: Money;
 }
 
-export interface Reading {
+export interface Reading extends EvidenceReadingFields<Money> {
   documentType: DocumentTypeGuess;
   legible: boolean;
   issuerName: string | null;
@@ -58,6 +82,43 @@ const nullable = <T extends Record<string, unknown>>(schema: T) => ({
   anyOf: [schema, { type: "null" }],
 });
 
+const extraOutput = {
+  recipientName: {
+    ...nullable({ type: "string" }),
+    description: "書類に印字された宛名。メールヘッダーの宛先は使わない",
+  },
+  recipientRegistrationNumber: {
+    ...nullable({ type: "string" }),
+    description: "宛名の登録番号。発行者の登録番号を流用しない",
+  },
+  role: {
+    ...nullable({ type: "string", enum: [...READING_ROLES] }),
+    description: "取引の請求・領収、別途原本が必要、督促、売上・受取の振込明細、取引対象外",
+  },
+  documentNumber: {
+    ...nullable({ type: "string" }),
+    description: "この書類の請求書番号または領収書番号",
+  },
+  referencedNumber: {
+    ...nullable({ type: "string" }),
+    description: "領収・督促が参照する請求書番号。注文番号や追跡番号ではない",
+  },
+  numberIssuerName: {
+    ...nullable({ type: "string" }),
+    description: "売り手と別に請求書番号を振る請求代行会社がある場合、その名称",
+  },
+  numberIssuerRegistrationNumber: {
+    ...nullable({ type: "string" }),
+    description: "売り手とは別の採番者の登録番号",
+  },
+  dueDate: { ...nullable({ type: "string", format: "date" }), description: "請求の支払期日" },
+  originalDueDate: {
+    ...nullable({ type: "string", format: "date" }),
+    description: "原本を取得できる期限。起算日と期間が明記された場合は暦日にする",
+  },
+  unpaidAmount: { ...nullable({ type: "integer" }), description: "明記された未払額" },
+} as const;
+
 /**
  * Structured output schema (20-reader §3). Every object is closed and every key required; `null`
  * is an `anyOf` branch. Constraints structured outputs do not accept (minimum, maxLength) are left
@@ -76,8 +137,10 @@ export const READING_JSON_SCHEMA = {
     "totalAmount",
     "rates",
     "description",
+    ...Object.keys(extraOutput),
   ],
   properties: {
+    ...extraOutput,
     documentType: {
       type: "string",
       enum: [...DOCUMENT_TYPE_GUESSES],
@@ -148,7 +211,21 @@ const rawRateSchema = z.object({
   taxAmount: yenSchema.nullable(),
 });
 
+const optionalText = z.string().nullable().optional();
+const extraRawFields = {
+  recipientName: optionalText,
+  recipientRegistrationNumber: optionalText,
+  role: z.enum(READING_ROLES).nullable().optional(),
+  documentNumber: optionalText,
+  referencedNumber: optionalText,
+  numberIssuerName: optionalText,
+  numberIssuerRegistrationNumber: optionalText,
+  dueDate: optionalText,
+  originalDueDate: optionalText,
+};
 const rawReadingSchema = z.object({
+  ...extraRawFields,
+  unpaidAmount: yenSchema.nullish(),
   documentType: z.enum(DOCUMENT_TYPE_GUESSES),
   legible: z.boolean(),
   issuerName: z.string().nullable(),
@@ -208,7 +285,38 @@ export function parseReading(raw: unknown): Reading {
   const transactionDate =
     dateAsPrinted !== null && isCalendarDate(dateAsPrinted) ? dateAsPrinted : null;
 
+  const date = (candidate: string | null | undefined) =>
+    candidate && isCalendarDate(candidate) ? candidate : null;
+  const registration = (candidate: string | null | undefined) =>
+    normalizeInvoiceRegistrationNumber(
+      (cleanText(candidate ?? null, 200) ?? "").normalize("NFKC"),
+    ) || null;
+
   return {
+    ...(value.recipientName !== undefined
+      ? { recipientName: cleanText(value.recipientName, 200) }
+      : {}),
+    ...(value.recipientRegistrationNumber !== undefined
+      ? { recipientRegistrationNumber: registration(value.recipientRegistrationNumber) }
+      : {}),
+    ...(value.role !== undefined ? { role: value.role } : {}),
+    ...(value.documentNumber !== undefined
+      ? { documentNumber: cleanText(value.documentNumber, 100) }
+      : {}),
+    ...(value.referencedNumber !== undefined
+      ? { referencedNumber: cleanText(value.referencedNumber, 100) }
+      : {}),
+    ...(value.numberIssuerName !== undefined
+      ? { numberIssuerName: cleanText(value.numberIssuerName, 200) }
+      : {}),
+    ...(value.numberIssuerRegistrationNumber !== undefined
+      ? { numberIssuerRegistrationNumber: registration(value.numberIssuerRegistrationNumber) }
+      : {}),
+    ...(value.dueDate !== undefined ? { dueDate: date(value.dueDate) } : {}),
+    ...(value.originalDueDate !== undefined
+      ? { originalDueDate: date(value.originalDueDate) }
+      : {}),
+    ...(value.unpaidAmount !== undefined ? { unpaidAmount: value.unpaidAmount } : {}),
     documentType: value.documentType,
     legible: value.legible,
     issuerName: cleanText(value.issuerName, ISSUER_NAME_MAX_LENGTH),
@@ -233,7 +341,7 @@ export interface StoredReadingRate {
 }
 
 /** `Reading` as JSON for `document.extraction.reading` (20-reader §7.1): `bigint` → decimal string. */
-export interface StoredReading {
+export interface StoredReading extends EvidenceReadingFields<string> {
   documentType: DocumentTypeGuess;
   legible: boolean;
   issuerName: string | null;
@@ -248,24 +356,18 @@ export interface StoredReading {
 }
 
 export function toStoredReading(reading: Reading): StoredReading {
+  const { unpaidAmount, totalAmount, rates, ...fields } = reading;
   return {
-    documentType: reading.documentType,
-    legible: reading.legible,
-    issuerName: reading.issuerName,
-    registrationNumber: reading.registrationNumber,
-    registrationNumberAsPrinted: reading.registrationNumberAsPrinted,
-    transactionDate: reading.transactionDate,
-    transactionDateAsPrinted: reading.transactionDateAsPrinted,
-    currency: reading.currency,
-    totalAmount: reading.totalAmount === null ? null : reading.totalAmount.toString(),
-    rates: reading.rates.map((rate) => ({
+    ...fields,
+    ...(unpaidAmount !== undefined ? { unpaidAmount: unpaidAmount?.toString() ?? null } : {}),
+    totalAmount: totalAmount?.toString() ?? null,
+    rates: rates.map((rate) => ({
       ratePercent: rate.ratePercent,
       amount: rate.amount.toString(),
       taxIncluded: rate.taxIncluded,
       taxAmount: rate.taxAmount === null ? null : rate.taxAmount.toString(),
       inclusiveAmount: rate.inclusiveAmount.toString(),
     })),
-    description: reading.description,
   };
 }
 
@@ -275,6 +377,10 @@ const storedYenSchema = z
   .transform((value) => BigInt(value));
 
 const storedReadingSchema = z.object({
+  ...extraRawFields,
+  dueDate: z.string().refine(isCalendarDate).nullable().optional(),
+  originalDueDate: z.string().refine(isCalendarDate).nullable().optional(),
+  unpaidAmount: storedYenSchema.nullable().optional(),
   documentType: z.enum(DOCUMENT_TYPE_GUESSES),
   legible: z.boolean(),
   issuerName: z.string().nullable(),
