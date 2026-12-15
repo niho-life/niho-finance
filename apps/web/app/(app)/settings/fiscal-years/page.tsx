@@ -2,6 +2,7 @@ import {
   getCompany,
   listCloseOptions,
   listFiscalYears,
+  loadConsumptionTaxAssessments,
   proposeNextFiscalYear,
   todayInJapan,
 } from "@niho-finance/db";
@@ -15,9 +16,12 @@ export const metadata: Metadata = { title: "会計期間" };
 /** 設定 › 会計期間 (10 §4.2) with 締め (11 §7). Years are never deleted. */
 export default async function FiscalYearsPage() {
   const prisma = await db();
-  const fiscalYears = await listFiscalYears(prisma);
-  const next = await proposeNextFiscalYear(prisma);
-  const company = await getCompany(prisma);
+  const [fiscalYears, next, company] = await Promise.all([
+    listFiscalYears(prisma),
+    proposeNextFiscalYear(prisma),
+    getCompany(prisma),
+  ]);
+  const assessments = await loadConsumptionTaxAssessments(prisma, fiscalYears, company, next);
   const today = todayInJapan();
   return (
     <>
@@ -25,6 +29,8 @@ export default async function FiscalYearsPage() {
       <FiscalYearsTable
         fiscalYears={fiscalYears}
         next={next}
+        assessments={assessments.years}
+        nextTaxable={assessments.proposed?.taxable ?? null}
         fiscalYearEndMonth={company?.fiscalYearEndMonth ?? 3}
         closeOptions={Object.fromEntries(
           fiscalYears.map((year) => [year.id, listCloseOptions(year, today)]),

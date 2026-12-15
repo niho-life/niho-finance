@@ -15,6 +15,7 @@ import {
   previewFiscalYearClose,
   previewFiscalYearPeriod,
   setAccountActive,
+  saveFiscalYearInvoiceRegistration,
   setMemoTagActive,
   setPartnerActive,
   setSegmentActive,
@@ -94,6 +95,18 @@ export async function saveInvoiceBuildingNameAction(formData: FormData): Promise
 }
 
 // 会計期間 -------------------------------------------------------------------
+
+export async function saveFiscalYearInvoiceRegistrationAction(
+  id: string,
+  value: "registered" | "unregistered" | "company",
+): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return write(
+    async () => saveFiscalYearInvoiceRegistration(prisma(), { id: parseId(id), value }, await by()),
+    nothing,
+  );
+}
 
 export async function updateFiscalYearAction(
   id: string,

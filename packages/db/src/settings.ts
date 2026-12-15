@@ -267,6 +267,7 @@ export interface FiscalYearSettings {
   consumptionTax: ConsumptionTaxMethod;
   accountingMethod: AccountingMethod;
   lockedThrough: CalendarDate | null;
+  invoiceRegistrationApplies?: boolean | null;
   /** Journal entries in the year (changing the tax method of a year with entries is confirmed). */
   entryCount: number;
 }
@@ -285,6 +286,7 @@ function toFiscalYearSettings(row: FiscalYearRow): FiscalYearSettings {
     consumptionTax: row.consumptionTax,
     accountingMethod: row.accountingMethod,
     lockedThrough: fromDbDateOrNull(row.lockedThrough),
+    invoiceRegistrationApplies: row.invoiceRegistrationApplies,
     entryCount: row._count.journalEntries,
   };
 }
