@@ -65,9 +65,7 @@ export function BookChecks({
           {data.open.length.toLocaleString("ja-JP")} 件
         </span>
       </h2>
-      <p className="mb-3 text-[13px] text-muted">
-        記録の誤りでよくある形を探します。訂正しても、元の記録は残ります。
-      </p>
+
       <div className="divide-y divide-border border-y border-border">
         {BOOK_CHECK_KINDS.filter((kind) => !data.hidden.includes(kind)).map((kind) => {
           const items = data.open.filter((item) => item.kind === kind);
@@ -102,7 +100,7 @@ export function BookChecks({
                     ) : null}
                   </>
                 ) : (
-                  <p className="text-[13px] text-muted">点検の対象はありません。</p>
+                  <p className="text-[13px] text-muted">点検の対象はありません</p>
                 )}
                 <BookCheckVisibilityButton kind={kind} from={from} to={to} hidden={false} />
               </div>

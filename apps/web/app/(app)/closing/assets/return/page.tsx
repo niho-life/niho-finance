@@ -23,7 +23,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { formatDate, formatPeriod, formatYenDisplay } from "@/lib/format";
-import { Facts, Note } from "../../_components/parts";
+import { Facts } from "../../_components/parts";
 import { methodLabel } from "../_components/asset-kit";
 import { MunicipalityForm } from "./_components/municipality-form";
 import { returnExportHref, returnYearOf } from "./_lib/year";
@@ -196,13 +196,11 @@ function Section({
   id,
   title,
   total,
-  description,
   children,
 }: {
   id: string;
   title: string;
   total: string;
-  description?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -213,7 +211,6 @@ function Section({
         </h2>
         <span className="num text-[13px] text-muted">{total}</span>
       </div>
-      {description ? <div className="mb-2">{description}</div> : null}
       {children}
     </section>
   );
@@ -255,7 +252,6 @@ function Warnings({ data }: { data: DepreciableAssetsReturnData }) {
           </li>
         ))}
       </ul>
-      <p className="mt-1 text-[12px]">固定資産の詳細の「編集」で入れます。</p>
     </div>
   );
 }
@@ -278,11 +274,7 @@ export default async function DepreciableAssetsReturnPage({
         back={{ href: "/closing/assets", label: "固定資産台帳" }}
         actions={<YearSelect years={data.years} current={year} />}
       />
-      <p className="mb-4 text-[13px] break-words text-muted">
-        1 月 1 日に持っている償却資産を、1 月 31
-        日までに市町村へ申告します。ここで種類別明細書の元データを書き出し、申告書は eLTAX
-        か紙で作って出します。
-      </p>
+
       <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <MunicipalityForm municipality={data.municipality ?? ""} />
         <div className="flex flex-col gap-2">
@@ -298,15 +290,9 @@ export default async function DepreciableAssetsReturnPage({
               { label: "全資産", value: totalText(data.totals.all), strong: true },
             ]}
           />
-          <Note>
-            {data.deadline
-              ? "完了は"
-              : "期限の画面にこの年の行がまだありません（1 月 31 日を含む会計期間を作ると出ます）。完了は"}
-            <Link href="/calendar" className="mx-1 font-bold underline underline-offset-4">
-              期限
-            </Link>
-            の画面で記録します。
-          </Note>
+          <Link href="/calendar" className="text-sm font-bold underline underline-offset-4">
+            期限の一覧
+          </Link>
         </div>
       </div>
       <Warnings data={data} />
@@ -317,14 +303,11 @@ export default async function DepreciableAssetsReturnPage({
         <a href={returnExportHref(year, "pdf")} className={buttonClass({ size: "sm" })}>
           PDF を書き出す
         </a>
-        <span className="text-[12px] text-muted">
-          CSV は全資産・増加資産・減少資産を区分の列つきで 1 つに、PDF は種類別明細書の 2 表です。
-        </span>
       </div>
 
       <Section id="return-all" title="全資産" total={totalText(data.totals.all)}>
         {data.all.length === 0 ? (
-          <Empty>1 月 1 日に持っている対象の資産はありません。</Empty>
+          <Empty>申告対象の資産はありません</Empty>
         ) : (
           <ReturnRows
             label="全資産"
@@ -334,21 +317,9 @@ export default async function DepreciableAssetsReturnPage({
           />
         )}
       </Section>
-      <Section
-        id="return-increased"
-        title="増加資産"
-        total={totalText(data.totals.increased)}
-        description={
-          <Note>
-            {period} に取得した資産です。
-            {data.firstReturn && data.all.length > 0
-              ? "前年の 1 月 1 日に対象の資産がないため、全資産が増加資産です。"
-              : ""}
-          </Note>
-        }
-      >
+      <Section id="return-increased" title="増加資産" total={totalText(data.totals.increased)}>
         {data.increased.length === 0 ? (
-          <Empty>増加資産はありません。</Empty>
+          <Empty>増加資産はありません</Empty>
         ) : (
           <ReturnRows
             label="増加資産"
@@ -358,18 +329,9 @@ export default async function DepreciableAssetsReturnPage({
           />
         )}
       </Section>
-      <Section
-        id="return-decreased"
-        title="減少資産"
-        total={totalText(data.totals.decreased)}
-        description={
-          <Note>
-            {period} に除却・売却した、前年の申告の対象の資産です。除却は「滅失」としています。
-          </Note>
-        }
-      >
+      <Section id="return-decreased" title="減少資産" total={totalText(data.totals.decreased)}>
         {data.decreased.length === 0 ? (
-          <Empty>減少資産はありません。</Empty>
+          <Empty>減少資産はありません</Empty>
         ) : (
           <ReturnRows
             label="減少資産"
@@ -381,27 +343,13 @@ export default async function DepreciableAssetsReturnPage({
           />
         )}
       </Section>
-      <Section
-        id="return-excluded"
-        title="対象外"
-        total={totalText(data.totals.excluded)}
-        description={
-          <Note>
-            1 月 1 日に持っている資産のうち申告しないもの。少額（10
-            万円未満）・一括償却・ソフトウェアは規則で外れます。車両などは資産の詳細で「申告の対象外」に理由を入れて外します。
-          </Note>
-        }
-      >
+      <Section id="return-excluded" title="対象外" total={totalText(data.totals.excluded)}>
         {data.excluded.length === 0 ? (
-          <Empty>対象外の資産はありません。</Empty>
+          <Empty>対象外の資産はありません</Empty>
         ) : (
           <ExcludedRows rows={data.excluded} />
         )}
       </Section>
-      <p className="mt-4 text-[12px] break-words text-muted">
-        減価残存率・価額・課税標準額は市町村が計算します（一般方式）。免税点（課税標準額の合計 150
-        万円未満）も市町村が判定するため、未満でも申告するものとして出しています。
-      </p>
     </>
   );
 }

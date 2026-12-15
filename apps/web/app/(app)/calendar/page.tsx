@@ -73,12 +73,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
         ))}
       </div>
       {groups.length === 0 ? (
-        <p className="text-sm text-muted">条件に合う期限はありません。</p>
+        <p className="text-sm text-muted">条件に合う期限はありません</p>
       ) : null}
-      <p className="mt-6 text-[13px] text-muted">
-        期限は名目の日付です（土日祝でも動かしていません）。7
-        日前・当日・期限切れの日にメールでも知らせます。
-      </p>
     </>
   );
 }

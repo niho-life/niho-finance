@@ -24,6 +24,7 @@ import { closingTab } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -102,7 +103,7 @@ function StateBand({ checklist }: { checklist: YearEndChecklist }) {
   if (year.status === "closing") {
     return (
       <Band actions={<CancelYearEndButton year={transitionYear} />}>
-        決算整理中です。通常の仕訳は登録できません。
+        決算整理中 · 決算整理仕訳のみ登録可
       </Band>
     );
   }
@@ -110,10 +111,8 @@ function StateBand({ checklist }: { checklist: YearEndChecklist }) {
     const nextClosed = checklist.next?.status === "closed";
     return (
       <Band actions={nextClosed ? undefined : <ReopenYearButton year={transitionYear} />}>
-        締め済みです。第 {year.no} 期の仕訳は登録・取消・訂正できません。
-        {nextClosed
-          ? `第 ${checklist.next?.no ?? year.no + 1} 期が締め済みのため、締めは戻せません。`
-          : "直すには締めを戻します。"}
+        締め済み · 第 {year.no} 期の仕訳は閲覧のみ
+        {nextClosed ? ` · 第 ${checklist.next?.no ?? year.no + 1} 期も締め済み` : null}
       </Band>
     );
   }
@@ -128,11 +127,11 @@ function StateBand({ checklist }: { checklist: YearEndChecklist }) {
           />
         }
       >
-        期末を過ぎました。上から確かめて、決算整理を始めます。
+        期末経過 · 決算整理未着手
       </Band>
     );
   }
-  return <Band>{checklist.startBlockedReason ?? "まだ決算整理を始められません。"}</Band>;
+  return <Band>{checklist.startBlockedReason ?? "決算整理を開始できません"}</Band>;
 }
 
 function checkRecord(record: { at: string; actor: string } | null) {
@@ -164,7 +163,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
           action={
             viewer ? undefined : (
               <ButtonLink href="/settings/fiscal-years" size="sm">
-                会計期間を開く
+                会計期間を設定
               </ButtonLink>
             )
           }
@@ -340,6 +339,9 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
                 subject="前払・未払"
                 readOnly={readOnly}
               />
+              <InfoButton label="前払・未払の確認">
+                該当がない場合も「確認した」を押します。確認者と日時を記録します。仕訳は作成されません。
+              </InfoButton>
             </>
           ),
         };
@@ -380,7 +382,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
       case "closing":
         if (balances) return { details: <ClosingBalances balances={balances} /> };
         if (mode === "open") {
-          return { details: <Note>決算整理を始めてから締めます。</Note> };
+          return { details: <Note>決算整理未着手</Note> };
         }
         return {
           details: (
@@ -395,10 +397,6 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
                   },
                 ]}
               />
-              <Note>
-                締めると、当期純利益を決算振替で繰越利益剰余金に振り替え、第 {year.no}{" "}
-                期の仕訳はすべて読み取り専用になります。翌期の開始残高は仕訳から導きます。
-              </Note>
             </>
           ),
           actions: (
@@ -476,12 +474,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
         title={tab.label}
         meta={`第 ${year.no} 期 · ${FISCAL_YEAR_STATUS_LABELS[year.status]}`}
         actions={
-          <>
-            {found.years.length > 1 ? <YearSelect years={found.years} current={year.no} /> : null}
-            <ButtonLink href="/closing/assets" variant="secondary" size="sm">
-              固定資産台帳を開く
-            </ButtonLink>
-          </>
+          found.years.length > 1 ? <YearSelect years={found.years} current={year.no} /> : null
         }
       />
       {/* The period on a line of its own: next to the actions it wraps word by word at 320px. */}

@@ -9,6 +9,7 @@ import type {
 } from "@niho-finance/db";
 import { ACCOUNTING_METHOD_LABELS, ACCRUAL_TYPE_LABELS } from "@niho-finance/ledger";
 import Link from "next/link";
+import { InfoButton } from "@/components/ui/info-button";
 import { Table, TableGroup, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formatAmountDisplay, formatDate, formatYenDisplay } from "@/lib/format";
 import { EntryLink, Facts, Note } from "./parts";
@@ -36,7 +37,7 @@ export function BalancesDetails({
   endDate: string;
 }) {
   if (wallets.length === 0) {
-    return <Note>口座がありません。設定 › 口座 で登録すると、期末の残高を比べられます。</Note>;
+    return <Note>口座がありません</Note>;
   }
   const missing = wallets.some((wallet) => wallet.statementBalance === null);
   const differs = wallets.some((wallet) => wallet.difference !== null && wallet.difference !== 0n);
@@ -73,10 +74,9 @@ export function BalancesDetails({
           </TableRow>
         ))}
       </Table>
-      {missing ? <Note>明細の残高は、明細の取込の後に比べられます。</Note> : null}
+      {missing ? <Note>明細残高未取得</Note> : null}
       {differs ? (
         <Note>
-          差額は伝票（決算整理）で仮払金か雑収入・雑損失に整理します。{" "}
           <Link href="/entries/new?type=voucher" className="font-bold underline underline-offset-4">
             伝票を登録
           </Link>
@@ -103,7 +103,7 @@ export function AccrualsDetails({
   readOnly: boolean;
 }) {
   if (rows.length === 0) {
-    return <Note>登録した決算整理仕訳はありません。該当がなければ「確認した」を押します。</Note>;
+    return <Note>登録した決算整理仕訳はありません</Note>;
   }
   return (
     <Table label="前払・未払の決算整理仕訳">
@@ -160,7 +160,7 @@ export function ConsumptionTaxDetails({
   tax: YearEndConsumptionTax;
   readOnly: boolean;
 }) {
-  if (!tax.applicable) return <Note>免税の期のため不要です。</Note>;
+  if (!tax.applicable) return <Note>対象外（免税）</Note>;
   const exclusive = tax.accountingMethod === "tax_exclusive";
   return (
     <>
@@ -187,7 +187,6 @@ export function ConsumptionTaxDetails({
           {readOnly ? null : <VoidYearEndEntryButton entryId={tax.posted.id} no={tax.posted.no} />}
         </div>
       ) : null}
-      <Note>税区分ごとの集計（申告書の数字）は決算書・書き出しで扱います。</Note>
     </>
   );
 }
@@ -239,6 +238,12 @@ export function CorporateTaxDetails({
           <Td align="right">{formatYenDisplay(estimate.total)}</Td>
         </TableRow>
       </Table>
+      <div className="flex items-center gap-1 text-[13px] font-semibold">
+        法人税等の計算のもと
+        <InfoButton label="所得の概算">
+          所得の概算は収益から法人税等を除く費用を引いた額です。申告調整は含みません。申告書の額があれば、その額で計上します。
+        </InfoButton>
+      </div>
       <Facts
         label="法人税等の計算のもと"
         items={[
@@ -257,10 +262,6 @@ export function CorporateTaxDetails({
           )}
         </div>
       ) : null}
-      <Note>
-        所得の概算は 収益 −
-        費用（法人税等を除く）です。交際費などの申告調整を含まない目安のため、税理士の計算や申告書の額があればその額で計上します。
-      </Note>
     </>
   );
 }
@@ -310,11 +311,10 @@ export function ClosingBalances({ balances }: { balances: YearEndBalances }) {
     <>
       {balances.closingEntry ? (
         <p className="text-[13px]">
-          決算振替 <EntryLink entry={balances.closingEntry} />{" "}
-          で当期純利益を繰越利益剰余金に振り替えました。
+          決算振替 <EntryLink entry={balances.closingEntry} />
         </p>
       ) : (
-        <Note>損益の行がないため、決算振替はありません。</Note>
+        <Note>決算振替なし</Note>
       )}
       <Table label="期末と翌期首の残高">
         <TableHead {...BALANCE_COLUMNS}>
@@ -340,7 +340,7 @@ export function ClosingBalances({ balances }: { balances: YearEndBalances }) {
         {balances.priorPeriodsProfit !== 0n
           ? ` + 前期以前の損益 ${formatYenDisplay(balances.priorPeriodsProfit)} 円`
           : ""}
-        {balances.balanced ? "（一致）" : "（一致しません。仕訳を確かめてください）"}
+        {balances.balanced ? "（一致）" : "（不一致・仕訳を確認）"}
       </p>
     </>
   );
@@ -371,11 +371,9 @@ export function AdjustingEntries({
       <h2 id="adjusting-entries" className="mb-1 text-[15px] font-extrabold">
         決算整理仕訳
       </h2>
-      <p className="mb-2 text-[12px] text-muted">
-        決算整理中は、伝票で登録した決算整理仕訳もここで取り消します。
-      </p>
+
       {entries.length === 0 ? (
-        <Note>まだありません。</Note>
+        <Note>決算整理仕訳はありません</Note>
       ) : (
         <Table label="決算整理仕訳">
           <TableHead {...ADJUSTING_COLUMNS}>

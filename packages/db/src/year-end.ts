@@ -912,7 +912,7 @@ export async function loadYearEndChecklist(
       state: checks.accruals ? "done" : "todo",
       summary: checks.accruals
         ? `確認しました（登録 ${accruals.entries.length} 件）`
-        : `登録 ${accruals.entries.length} 件。該当がなくても確かめて「確認した」を押します`,
+        : `登録 ${accruals.entries.length} 件 · 未確認`,
     },
     {
       key: "consumption_tax",

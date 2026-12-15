@@ -16,7 +16,7 @@ function ItemRow({ item, today }: { item: CalendarListItem; today: CalendarDate 
   const status = calendarItemStatus(item, today);
   const completed = item.completedAt !== null;
   const payroll = item.managedBy === "payroll";
-  const note = payroll ? (item.note ?? "給与の画面で納付を登録すると完了になります") : item.note;
+  const note = payroll ? (item.note ?? "給与で納付を記録") : item.note;
   return (
     <TableRow {...COLUMNS} muted={completed} id={`deadline-${item.id}`}>
       <Td sm="hide" className="num">
@@ -106,9 +106,7 @@ export function CalendarSection({ group, today }: { group: CalendarGroup; today:
         <ItemsTable label={`${title}の未完了の期限`} items={open} today={today} />
       ) : (
         <p className="text-[14px] text-muted">
-          {completed.length > 0
-            ? "未完了の期限はありません"
-            : "この期の期限はまだありません。会計期間から毎日の同期で作られます"}
+          {completed.length > 0 ? "未完了の期限はありません" : "この期の期限はありません"}
         </p>
       )}
       {completed.length > 0 ? (

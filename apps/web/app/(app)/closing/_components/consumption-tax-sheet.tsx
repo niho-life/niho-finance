@@ -106,11 +106,7 @@ export function ConsumptionTaxSheet({
             htmlFor={`${id}-payable`}
             required
             error={error?.fieldErrors.payable}
-            help={
-              exclusive
-                ? "申告書の額を入れます（既定は 仮受 − 仮払 を 100 円未満切り捨て）。還付はマイナスで入れます"
-                : "申告書の額を入れます。還付はマイナスで入れます"
-            }
+            help="還付はマイナス"
           >
             <MoneyInput
               id={`${id}-payable`}
@@ -119,11 +115,6 @@ export function ConsumptionTaxSheet({
               onValueChange={setPayable}
             />
           </FormField>
-          <p className="text-[12px] text-muted">
-            {exclusive
-              ? "借方 仮受消費税 / 貸方 仮払消費税 / 貸方 未払消費税等（還付は借方 未収入金）。差額は雑収入か雑損失にします。"
-              : "借方 租税公課 / 貸方 未払消費税等。"}
-          </p>
         </form>
       </Sheet>
     </>
