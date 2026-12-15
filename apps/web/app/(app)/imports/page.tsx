@@ -265,7 +265,6 @@ export default async function ImportsPage() {
         ) : (
           <EmptyState
             title="取り込める口座がありません"
-            description="口座を登録すると、この画面で明細を取り込めます"
             action={
               <ButtonLink href="/settings/wallets?from=imports" size="sm">
                 口座を登録
@@ -281,10 +280,7 @@ export default async function ImportsPage() {
         {batches.length > 0 ? (
           <HistoryTable batches={batches} />
         ) : (
-          <EmptyState
-            title="まだ取込がありません"
-            description="上の口座の「CSV を取り込む」から始めます"
-          />
+          <EmptyState title="まだ取込がありません" />
         )}
       </section>
     </>

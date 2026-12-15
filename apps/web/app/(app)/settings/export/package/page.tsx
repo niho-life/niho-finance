@@ -139,7 +139,6 @@ export default async function HandoverPackagePage({
         {header}
         <EmptyState
           title="会計期間がありません"
-          description="設定 › 会計期間 で期を作ってから書き出します。"
           action={
             <ButtonLink href="/settings/fiscal-years" size="sm">
               会計期間を開く
@@ -309,7 +308,6 @@ export default async function HandoverPackagePage({
         {requests.length === 0 ? (
           <EmptyState
             title="作成を依頼したパッケージはまだありません"
-            description="20 MB を超えるパッケージは「作成を依頼」で作り、ここからダウンロードします。"
             action={
               <ButtonLink href="#make" size="sm">
                 パッケージを書き出す

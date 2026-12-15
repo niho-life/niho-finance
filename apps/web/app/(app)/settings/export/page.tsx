@@ -202,7 +202,6 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
             {recent.length === 0 ? (
               <EmptyState
                 title="書き出しの記録はまだありません"
-                description="会計帳簿の「CSV」「PDF」やこのページの「書き出す」で書き出すと、ここに残ります。"
                 action={
                   <ButtonLink href="/books?tab=reports" size="sm">
                     帳簿を開く

@@ -37,13 +37,12 @@ export default async function DocumentSplitPage({ params }: PageProps<"/document
         <SplitEditor id={id} pages={pages} initial={source.suggestion} />
       ) : (
         <EmptyState
-          title="この証憑は分割できません"
-          description={
+          title={
             pages !== null && pages > MAX_PREVIEW_PAGES
-              ? `${MAX_PREVIEW_PAGES} ページ以内の PDF を開いてください`
+              ? `分割できるのは ${MAX_PREVIEW_PAGES} ページまでです`
               : pages === 1
-                ? "ページが 1 枚の PDF です"
-                : "未記録の写真または複数ページの PDF を確かめてください"
+                ? "PDF が 1 ページだけです"
+                : "この証憑は分割できません"
           }
         />
       )}

@@ -34,11 +34,6 @@ export default async function WaitingExpensesPage({
       ) : (
         <EmptyState
           title={rawId ? "対象の経費は待機中ではありません" : "明細待ちの経費はありません"}
-          description={
-            rawId
-              ? "待機中の一覧で現在の状態を確認してください"
-              : "口座・カードの明細が届く前に登録した経費は、ここで照合できます"
-          }
           action={
             <ButtonLink href="/record?type=expense" size="sm">
               経費を記録

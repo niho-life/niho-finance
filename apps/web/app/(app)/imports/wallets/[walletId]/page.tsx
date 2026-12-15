@@ -132,7 +132,6 @@ export default async function WalletImportSettingsPage({
         <PageHeader title="取込の設定" meta={meta} back={back} />
         <EmptyState
           title="この口座は手入力です"
-          description="取引の登録で、口座を選んで入力します"
           action={
             <ButtonLink href="/entries/new?type=expense" size="sm">
               取引を登録
@@ -148,7 +147,6 @@ export default async function WalletImportSettingsPage({
         <PageHeader title="取込の設定" meta={meta} back={back} />
         <EmptyState
           title="この口座は無効です"
-          description="設定 › 口座 で有効にすると、取り込めます"
           action={
             <ButtonLink href="/settings/wallets" size="sm">
               口座の設定を開く
