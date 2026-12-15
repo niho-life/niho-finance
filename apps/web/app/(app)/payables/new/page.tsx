@@ -172,7 +172,10 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
 
   return (
     <>
-      <PageHeader title="受領した請求書を登録" back={{ href: "/payables", label: "支払" }} />
+      <PageHeader
+        title="受領した請求書を登録"
+        back={{ href: "/expenses?queue=due", label: "経費・支払" }}
+      />
       {body}
     </>
   );

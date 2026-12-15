@@ -18,6 +18,8 @@ import {
   ignoreWalletTransaction,
   listPayables,
   listPayablesForCashflow,
+  listRecordedPayables,
+  listRecordedExpenses,
   loadCashflowInputs,
   loadDocumentPayableStatus,
   loadActionCenter,
@@ -498,7 +500,7 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
 
   it("pays from statement lines: partially, then in full with the fee; 「未処理に戻す」 brings the rest back", async () => {
     const document = await received({ originalName: "11 月分.pdf" });
-    await registerPayable(
+    const registered = await registerPayable(
       prisma,
       registration(document.id, { invoiceDate: "2056-11-05", amount: "220,000" }),
       options,
@@ -657,6 +659,19 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
       options,
     );
     expect(full).toMatchObject({ applied: 120_000n, fee: 660n, remaining: 0n, state: "paid" });
+    expect(await listRecordedPayables(prisma, { from: "2056-10-01", to: "2057-03-31" })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: document.id,
+          entryId: registered.entry.id,
+          spentOn: "2056-11-05",
+          paymentMethod: "company",
+          walletName: "支払テスト銀行",
+          amount: 220_000n,
+          hasDocument: true,
+        }),
+      ]),
+    );
     expect(
       (await linesOf(full.entry.id)).map((line) => [line.side, line.code, line.amount, line.tax]),
     ).toEqual([
@@ -664,6 +679,11 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
       ["debit", "5400", 660n, "purchase_10"],
       ["credit", "1100", 120_660n, "na"],
     ]);
+    expect(
+      (await listRecordedExpenses(prisma, { from: "2056-10-01", to: "2057-03-31" })).rows.find(
+        (row) => row.entryId === full.entry.id,
+      ),
+    ).toMatchObject({ amount: 660n, accounts: ["支払手数料"] });
     expect(await loadPaymentCandidates(prisma, document.id)).toEqual([]);
     const open = await listPayables(prisma, { partner: outsource.id }, 1, { today: "2056-12-01" });
     expect(open.rows.some((row) => row.documentId === document.id)).toBe(false);
@@ -744,6 +764,33 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
       "支払の取消",
       "支払の登録",
     ]);
+  });
+
+  it("shows a paid invoice with multiple wallets as 複数の支払元", async () => {
+    const cash = await createWallet(prisma, { name: "支払テスト現金", kind: "cash" }, options);
+    const document = await received({ originalName: "複数の支払元.pdf" });
+    await registerPayable(prisma, registration(document.id, { amount: "110000" }), options);
+    await payPayable(
+      prisma,
+      document.id,
+      { paidOn: "2056-10-20", walletId: bank.id, amount: "55000", walletTransactionId: "" },
+      options,
+    );
+    await payPayable(
+      prisma,
+      document.id,
+      { paidOn: "2056-10-21", walletId: cash.id, amount: "55000", walletTransactionId: "" },
+      options,
+    );
+
+    const row = (await listRecordedPayables(prisma, { from: "2056-10-01", to: "2057-03-31" })).find(
+      (item) => item.id === document.id,
+    );
+    expect(row).toMatchObject({
+      id: document.id,
+      paymentMethod: "mixed",
+      walletName: "複数の支払元",
+    });
   });
 
   it("cancels a payment and the registration; a void on the transaction screen is 取消 too", async () => {

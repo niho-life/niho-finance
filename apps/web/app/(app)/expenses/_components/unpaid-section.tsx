@@ -21,7 +21,7 @@ import { ReasonButton } from "./reason-dialog";
 import type { ClaimantGroupView, ClaimView, WalletOption } from "./views";
 
 const COLUMNS = {
-  columns: "104px minmax(0,1.6fr) minmax(0,1fr) 112px 64px 88px",
+  columns: "96px minmax(0,1.5fr) minmax(0,1fr) 120px 112px 64px 88px",
   mobileColumns: "minmax(0,1fr) auto",
 };
 
@@ -301,7 +301,7 @@ function ClaimRow({ claim }: { claim: ClaimView }) {
       <Td>
         <span className="block truncate font-semibold">{claim.description}</span>
         <span className="block truncate text-[12px] text-muted md:hidden">
-          {displayDate(claim.spentOn)} · {claim.account}
+          {displayDate(claim.spentOn)} · {claim.account} · 社員の立替
         </span>
         {claim.entry.voided ? (
           <span className="block text-[12px] text-danger">
@@ -312,6 +312,9 @@ function ClaimRow({ claim }: { claim: ClaimView }) {
       </Td>
       <Td sm="hide" className="truncate text-[13px]">
         {claim.account}
+      </Td>
+      <Td sm="hide" className="text-[13px]">
+        社員の立替
       </Td>
       <Td align="right" className="font-bold">
         {formatYenDisplay(BigInt(claim.amount))}
@@ -354,18 +357,47 @@ function ClaimRow({ claim }: { claim: ClaimView }) {
   );
 }
 
-/** 未払 (23 §6): per claimant, with 支払う and each claim's 取消. */
+/** Existing group payment action (23 §5.2, §6), also used in the unified queue. */
+export function ClaimPayButton({
+  group,
+  wallets,
+  today,
+}: {
+  group: ClaimantGroupView;
+  wallets: readonly WalletOption[];
+  today: CalendarDate;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="primary" size="sm" onClick={() => setOpen(true)}>
+        精算を記録
+      </Button>
+      {open ? (
+        <PaySheet
+          key={group.claimantId}
+          group={group}
+          wallets={wallets}
+          today={today}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** 未払 (23 §6): per claimant, with 精算を記録 and each claim's 取消. */
 export function UnpaidSection({
   groups,
   wallets,
   today,
+  showPayAction = true,
 }: {
   groups: readonly ClaimantGroupView[];
   wallets: readonly WalletOption[];
   today: CalendarDate;
+  showPayAction?: boolean;
 }) {
-  const [paying, setPaying] = useState<string | null>(null);
-  const group = groups.find((item) => item.claimantId === paying);
   return (
     <div className="flex flex-col gap-5">
       {groups.map((item) => (
@@ -379,17 +411,18 @@ export function UnpaidSection({
             <span className="num text-[13px] text-muted">
               {item.count} 件・{formatYenDisplay(BigInt(item.total))} 円
             </span>
-            <span className="ml-auto">
-              <Button variant="primary" size="sm" onClick={() => setPaying(item.claimantId)}>
-                支払う
-              </Button>
-            </span>
+            {showPayAction ? (
+              <span className="ml-auto">
+                <ClaimPayButton group={item} wallets={wallets} today={today} />
+              </span>
+            ) : null}
           </div>
           <Table label={`${item.claimantName} の未払の立替精算`}>
             <TableHead {...COLUMNS}>
               <Th sm="hide">利用日</Th>
               <Th>内容</Th>
               <Th sm="hide">科目</Th>
+              <Th sm="hide">支払方法</Th>
               <Th align="right">金額（円）</Th>
               <Th sm="hide">証憑</Th>
               <Th sm="hide">操作</Th>
@@ -400,15 +433,6 @@ export function UnpaidSection({
           </Table>
         </div>
       ))}
-      {group ? (
-        <PaySheet
-          key={group.claimantId}
-          group={group}
-          wallets={wallets}
-          today={today}
-          onClose={() => setPaying(null)}
-        />
-      ) : null}
     </div>
   );
 }

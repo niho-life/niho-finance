@@ -1,112 +1,546 @@
 import {
-  EXPENSE_PAYMENTS_LIMIT,
+  fromDbDate,
+  listManualOpenTrades,
+  listPayables,
+  listPartners,
+  listRecordedExpenses,
+  listRecordedManualTrades,
+  listRecordedPayables,
   listWallets,
+  loadCurrentFiscalYear,
   loadExpenseOverview,
   todayInJapan,
 } from "@niho-finance/db";
+import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { SectionTabs } from "@/components/app-shell/section-tabs";
+import { redirect } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
+import { Pagination } from "@/components/ui/pagination";
 import { db } from "@/lib/data";
-import { formatYenDisplay, walletLabel } from "@/lib/format";
+import { walletLabel } from "@/lib/format";
+import { manualTradeHref } from "../_manual-trades/view";
+import { ExpenseQueueFilter } from "./_components/expense-queue-filter";
+import { ExpenseQueueNav, type ExpenseQueueCounts } from "./_components/expense-queue-nav";
+import { ExpenseQueueTable, type ExpenseQueueTableRow } from "./_components/expense-queue-table";
+import { ClaimPayButton, UnpaidSection } from "./_components/unpaid-section";
 import { PaymentsTable, VoidedClaims } from "./_components/history-sections";
-import { UnpaidSection } from "./_components/unpaid-section";
 import { toGroupView, toPaymentView, toVoidedView } from "./_components/views";
+import {
+  EXPENSE_PAYMENT_METHODS,
+  expenseQueueContextQuery,
+  expenseQueueFilters,
+  expenseQueueQuery,
+  legacyExpenseQueueHref,
+  type ExpensePaymentMethod,
+  type ExpenseQueueFilters,
+} from "./_lib/queue";
 
-export const metadata: Metadata = { title: "立替精算" };
+export const metadata: Metadata = { title: "経費・支払" };
 
-/** 「さらに表示」 adds this many payments. */
-const MORE_PAYMENTS = 20;
+const PAGE_SIZE = 50;
 const MAX_PAYMENTS = 1_000;
 
-function paymentsLimit(value: unknown): number {
-  const parsed = typeof value === "string" ? Number.parseInt(value, 10) : Number.NaN;
-  if (!Number.isFinite(parsed)) return EXPENSE_PAYMENTS_LIMIT;
-  return Math.min(Math.max(parsed, EXPENSE_PAYMENTS_LIMIT), MAX_PAYMENTS);
+type DateRange = { from?: CalendarDate; to?: CalendarDate };
+type RowKind = "due" | "overdue" | "claim" | "recorded";
+
+interface QueueRow extends ExpenseQueueTableRow {
+  kind: RowKind;
+  partnerId: string | null;
+  searchText: string;
+  sortDate: CalendarDate | null;
+  sortName: string;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-[15px] font-extrabold">{title}</h2>
-      {children}
-    </section>
-  );
+function dateRange(
+  period: ExpenseQueueFilters["period"],
+  today: CalendarDate,
+  fiscalYear: Awaited<ReturnType<typeof loadCurrentFiscalYear>>,
+): DateRange {
+  if (period === "all") return {};
+  if (period === "month") {
+    const monthStart = addDays(today, 1 - Number(today.slice(8, 10)));
+    const lastDay = new Date(
+      Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0),
+    ).getUTCDate();
+    return {
+      from: monthStart,
+      to: `${today.slice(0, 7)}-${String(lastDay).padStart(2, "0")}` as CalendarDate,
+    };
+  }
+  if (fiscalYear) return { from: fiscalYear.startDate, to: fiscalYear.endDate };
+  const year = today.slice(0, 4);
+  return { from: `${year}-01-01` as CalendarDate, to: `${year}-12-31` as CalendarDate };
 }
 
-/**
- * 立替精算 (23-users-and-expenses §6): 未払 per claimant (支払う・取消), 支払済み (支払の取消, the latest
- * 20 and 「さらに表示」) and 取消済み folded.
- */
-export default async function ExpensesPage({ searchParams }: PageProps<"/expenses">) {
-  const { payments: paymentsParam } = await searchParams;
-  const limit = paymentsLimit(paymentsParam);
-  const prisma = await db();
-  const overview = await loadExpenseOverview(prisma, { paymentsLimit: limit });
-  const wallets = (await listWallets(prisma))
+function inRange(date: CalendarDate, range: DateRange): boolean {
+  return (!range.from || date >= range.from) && (!range.to || date <= range.to);
+}
+
+function normalized(value: string): string {
+  return value.normalize("NFKC").toLocaleLowerCase("ja");
+}
+
+function methodLabel(method: ExpensePaymentMethod): string {
+  return EXPENSE_PAYMENT_METHODS.find((option) => option.value === method)?.label ?? method;
+}
+
+function claimGroupsInRange(
+  groups: ReturnType<typeof toGroupView>[],
+  range: DateRange,
+  options: { query?: string; partner?: string } = {},
+) {
+  const query = options.query ? normalized(options.query) : "";
+  return groups.flatMap((group) => {
+    const claimantMatches = !query || normalized(group.claimantName).includes(query);
+    const claims = group.claims.filter((claim) => {
+      if (!inRange(claim.spentOn, range)) return false;
+      if (options.partner && claim.partnerId !== options.partner) return false;
+      if (!query || claimantMatches) return true;
+      return [claim.description, claim.account, claim.partnerName ?? ""].some((item) =>
+        normalized(item).includes(query),
+      );
+    });
+    if (claims.length === 0) return [];
+    return [
+      {
+        ...group,
+        claims,
+        count: claims.length,
+        total: claims.reduce((total, claim) => total + BigInt(claim.amount), 0n).toString(),
+      },
+    ];
+  });
+}
+
+function sortedRows(rows: QueueRow[]): QueueRow[] {
+  const rank = (kind: RowKind) =>
+    kind === "overdue" ? 0 : kind === "due" ? 1 : kind === "claim" ? 2 : 3;
+  return rows.sort((a, b) => {
+    const rankDiff = rank(a.kind) - rank(b.kind);
+    if (rankDiff !== 0) return rankDiff;
+    if (a.kind === "claim" || b.kind === "claim") {
+      return a.sortName.localeCompare(b.sortName, "ja");
+    }
+    if (a.kind === "recorded" && b.kind === "recorded") {
+      const aDate = a.sortDate ?? "0000-00-00";
+      const bDate = b.sortDate ?? "0000-00-00";
+      return aDate === bDate ? a.payee.localeCompare(b.payee, "ja") : aDate > bDate ? -1 : 1;
+    }
+    const aDate = a.sortDate ?? "9999-12-31";
+    const bDate = b.sortDate ?? "9999-12-31";
+    return aDate === bDate ? a.payee.localeCompare(b.payee, "ja") : aDate < bDate ? -1 : 1;
+  });
+}
+
+function queueRowsForClaims(
+  groups: ReturnType<typeof toGroupView>[],
+  wallets: ReturnType<typeof walletOptions>,
+  today: CalendarDate,
+  listQuery: string,
+): QueueRow[] {
+  return groups.map((group) => {
+    const accounts = [...new Set(group.claims.map((claim) => claim.account))];
+    const latestDate = group.claims.reduce<CalendarDate>(
+      (latest, claim) => (claim.spentOn > latest ? claim.spentOn : latest),
+      group.claims[0]!.spentOn,
+    );
+    const detail = accounts.length > 1 ? `${accounts[0]} ほか` : (accounts[0] ?? "立替精算");
+    const searchText = [
+      group.claimantName,
+      ...group.claims.flatMap((claim) => [
+        claim.description,
+        claim.account,
+        claim.partnerName ?? "",
+      ]),
+    ].join(" ");
+    const firstClaim = group.claims[0]!;
+    const partnerIds = new Set(group.claims.map((claim) => claim.partnerId));
+    return {
+      id: `claim:${group.claimantId}`,
+      kind: "claim",
+      date: latestDate,
+      payee: group.claimantName,
+      subtext: `立替 ${group.count} 件`,
+      detail,
+      paymentMethod: methodLabel("employee"),
+      walletName: null,
+      amount: BigInt(group.total),
+      hasDocument: group.claims.every((claim) => claim.hasDocument),
+      href: `/entries/${firstClaim.entry.id}?list=${encodeURIComponent(listQuery || "queue=recorded")}`,
+      actionLabel: "精算を記録",
+      actionKind: "primary",
+      actionContent: <ClaimPayButton group={group} wallets={wallets} today={today} />,
+      partnerId: partnerIds.size === 1 ? (group.claims[0]!.partnerId ?? null) : null,
+      searchText,
+      sortDate: null,
+      sortName: group.claimantName,
+      ...(listQuery
+        ? { href: `/entries/${firstClaim.entry.id}?list=${encodeURIComponent(listQuery)}` }
+        : {}),
+    };
+  });
+}
+
+function walletOptions(wallets: Awaited<ReturnType<typeof listWallets>>) {
+  return wallets
     .filter((wallet) => wallet.isActive && (wallet.kind === "bank" || wallet.kind === "cash"))
     .map((wallet) => ({ id: wallet.id, name: wallet.name, label: walletLabel(wallet) }));
-  const { unpaid, payments, voided } = overview;
+}
+
+/** 経費・支払 (05 §2.4): status queues over recorded expenses, payables and employee claims. */
+export default async function ExpensesPage({ searchParams }: PageProps<"/expenses">) {
+  const params = await searchParams;
+  const legacyHref = legacyExpenseQueueHref(params);
+  if (legacyHref) redirect(legacyHref);
+
+  const filters = expenseQueueFilters(params);
+  const prisma = await db();
+  const today = todayInJapan();
+  const fiscalYear = await loadCurrentFiscalYear(prisma, today);
+  const range = dateRange(filters.period, today, fiscalYear);
+  const [
+    payablesResult,
+    manualTrades,
+    overview,
+    recorded,
+    paidManualTrades,
+    paidPayables,
+    partners,
+    rawWallets,
+  ] = await Promise.all([
+    listPayables(prisma, { status: "open", view: "due" }, 1, {
+      today,
+      pageSize: 100_000,
+    }),
+    listManualOpenTrades(prisma, "payable", { limit: 100_000 }),
+    loadExpenseOverview(prisma, { paymentsLimit: Math.min(filters.payments, MAX_PAYMENTS) }),
+    listRecordedExpenses(prisma, { ...range, page: 1, pageSize: 100_000 }),
+    listRecordedManualTrades(prisma, range),
+    listRecordedPayables(prisma, range),
+    listPartners(prisma),
+    listWallets(prisma),
+  ]);
+  const wallets = walletOptions(rawWallets);
+  const baseGroups = overview.unpaid.groups.map(toGroupView);
+  const periodGroups = claimGroupsInRange(baseGroups, range);
+  const visibleGroups = claimGroupsInRange(baseGroups, range, {
+    query: filters.query,
+    partner: filters.partner,
+  });
+  const partnerName = partners.find((partner) => partner.id === filters.partner)?.name ?? null;
+  const listQuery = expenseQueueContextQuery(filters);
+
+  const payableRows: QueueRow[] = payablesResult.rows
+    .filter((row) => inRange(row.dueDate ?? row.invoiceDate, range))
+    .map((row) => ({
+      id: `payable:${row.documentId}`,
+      kind: row.overdue ? "overdue" : "due",
+      date: row.dueDate ?? row.invoiceDate,
+      payee: row.partnerName || "支払先なし",
+      subtext: "受領した請求書",
+      detail: row.title,
+      paymentMethod: methodLabel("unpaid"),
+      walletName: null,
+      amount: row.remaining > 0n ? row.remaining : 0n,
+      hasDocument: true,
+      href: `/payables/${row.documentId}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`,
+      actionLabel: "支払を記録",
+      actionKind: "primary",
+      partnerId: row.partnerId,
+      searchText: [row.partnerName, row.title, row.originalName ?? ""].join(" "),
+      sortDate: row.dueDate,
+      sortName: row.partnerName,
+    }));
+  const manualRows: QueueRow[] = manualTrades
+    .map((row) => ({
+      date: fromDbDate(row.dueDate),
+      sortDate: fromDbDate(row.dueDate),
+      row,
+    }))
+    .filter(({ date }) => inRange(date, range))
+    .map(({ row, date }) => ({
+      id: `manual:${row.id}`,
+      kind: date < today ? "overdue" : "due",
+      date,
+      payee: row.partner.name,
+      subtext: "手入力の未払",
+      detail: row.journalEntry.description,
+      paymentMethod: methodLabel("unpaid"),
+      walletName: null,
+      amount: row.balance,
+      hasDocument: row.journalEntry._count.documentLinks > 0,
+      href: manualTradeHref("payable", row.id, listQuery),
+      actionLabel: "支払を記録",
+      actionKind: "primary",
+      partnerId: row.partnerId,
+      searchText: [row.partner.name, row.journalEntry.description].join(" "),
+      sortDate: date,
+      sortName: row.partner.name,
+    }));
+  const claimRows = queueRowsForClaims(visibleGroups, wallets, today, listQuery);
+  const recordedExpenseRows: QueueRow[] = recorded.rows.map((row) => ({
+    id: `recorded:${row.id}`,
+    kind: "recorded",
+    date: row.spentOn,
+    payee: row.payee,
+    subtext: row.accounts.length > 0 ? row.accounts.join("・") : undefined,
+    detail: row.accounts.length > 0 ? row.accounts.join("・") : row.description,
+    paymentMethod: methodLabel(row.paymentMethod),
+    walletName: row.walletName,
+    amount: row.amount,
+    hasDocument: row.hasDocument,
+    href: `/entries/${row.entryId}?list=${encodeURIComponent(listQuery || "queue=recorded")}`,
+    actionLabel: "取引を確認",
+    actionKind: "secondary",
+    partnerId: row.partnerId,
+    searchText: [row.payee, row.description, ...row.accounts].join(" "),
+    sortDate: row.spentOn,
+    sortName: row.payee,
+  }));
+  const recordedPayableRows: QueueRow[] = paidPayables.map((row) => ({
+    id: `recorded-payable:${row.id}`,
+    kind: "recorded",
+    date: row.spentOn,
+    payee: row.payee,
+    subtext: row.accounts.length > 0 ? row.accounts.join("・") : undefined,
+    detail: row.accounts.length > 0 ? row.accounts.join("・") : row.description,
+    paymentMethod: methodLabel(row.paymentMethod),
+    walletName: row.walletName,
+    amount: row.amount,
+    hasDocument: row.hasDocument,
+    href: `/payables/${row.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`,
+    actionLabel: "取引を確認",
+    actionKind: "secondary",
+    partnerId: row.partnerId,
+    searchText: [row.payee, row.description, ...row.accounts].join(" "),
+    sortDate: row.spentOn,
+    sortName: row.payee,
+  }));
+  const recordedManualTradeRows: QueueRow[] = paidManualTrades.map((row) => ({
+    id: `recorded-manual:${row.id}`,
+    kind: "recorded",
+    date: row.spentOn,
+    payee: row.payee,
+    subtext: row.accounts.length > 0 ? row.accounts.join("・") : undefined,
+    detail: row.accounts.length > 0 ? row.accounts.join("・") : row.description,
+    paymentMethod: methodLabel(row.paymentMethod),
+    walletName: row.walletName,
+    amount: row.amount,
+    hasDocument: row.hasDocument,
+    href: `/entries/${row.entryId}?list=${encodeURIComponent(listQuery)}`,
+    actionLabel: "取引を確認",
+    actionKind: "secondary",
+    partnerId: row.partnerId,
+    searchText: [row.payee, row.description, ...row.accounts].join(" "),
+    sortDate: row.spentOn,
+    sortName: row.payee,
+  }));
+  const recordedRows = [...recordedExpenseRows, ...recordedManualTradeRows, ...recordedPayableRows];
+
+  const dueRows = [...payableRows, ...manualRows].filter((row) => row.kind === "due");
+  const overdueRows = [...payableRows, ...manualRows].filter((row) => row.kind === "overdue");
+  const allRows = [...overdueRows, ...dueRows, ...claimRows, ...recordedRows];
+  const missingRows = allRows.filter((row) => !row.hasDocument);
+  const missingCount =
+    [...overdueRows, ...dueRows].filter((row) => !row.hasDocument).length +
+    periodGroups.filter((group) => group.claims.some((claim) => !claim.hasDocument)).length +
+    recordedRows.filter((row) => !row.hasDocument).length;
+  const counts: ExpenseQueueCounts = {
+    due: dueRows.length + periodGroups.length,
+    overdue: overdueRows.length,
+    claims: periodGroups.length,
+    recorded: recordedRows.length,
+    missingEvidence: missingCount,
+    all: overdueRows.length + dueRows.length + periodGroups.length + recordedRows.length,
+  };
+  const plannedTotal =
+    payablesResult.summary.open.amount +
+    manualTrades.reduce((total, row) => total + row.balance, 0n) +
+    overview.unpaid.total;
+
+  const queueRows =
+    filters.queue === "due"
+      ? [...dueRows, ...claimRows]
+      : filters.queue === "overdue"
+        ? overdueRows
+        : filters.queue === "claims"
+          ? claimRows
+          : filters.queue === "recorded"
+            ? recordedRows
+            : filters.queue === "missing-evidence"
+              ? missingRows
+              : allRows;
+  const visibleRows = sortedRows(
+    queueRows.filter((row) => {
+      if (filters.partner && row.partnerId !== filters.partner) return false;
+      if (filters.method && row.kind === "claim" && filters.method !== "employee") return false;
+      if (filters.method && row.kind !== "claim") {
+        const option = EXPENSE_PAYMENT_METHODS.find((item) => item.label === row.paymentMethod);
+        if (option?.value !== filters.method) return false;
+      }
+      return !filters.query || normalized(row.searchText).includes(normalized(filters.query));
+    }),
+  );
+  const pageCount = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
+  const page = Math.min(filters.page, pageCount);
+  const rows = visibleRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const isFiltered = Boolean(
+    filters.query || filters.method || filters.period !== "year" || filters.partner,
+  );
+  const paymentLink = (payments: number) => {
+    const query = expenseQueueQuery({ ...filters, payments });
+    return query ? `/expenses?${query}` : "/expenses";
+  };
+
+  const empty = isFiltered ? (
+    <EmptyState
+      title="条件に合う経費・支払はありません"
+      description="絞り込みを変えるか、外してください"
+    />
+  ) : filters.queue === "due" ? (
+    <EmptyState
+      title="支払予定はありません"
+      description="受け取った請求書を証憑に保存してから、支払予定に登録できます"
+      action={
+        <ButtonLink href="/payables/new" size="sm">
+          受領した請求書を登録
+        </ButtonLink>
+      }
+    />
+  ) : filters.queue === "claims" ? (
+    <EmptyState
+      title="未払の立替精算はありません"
+      description="立替を出すと、計上の仕訳が登録されてここに並びます"
+      action={
+        <ButtonLink href="/expenses/new" size="sm">
+          立替を出す
+        </ButtonLink>
+      }
+    />
+  ) : filters.queue === "recorded" ? (
+    <EmptyState
+      title="記録済みの経費はありません"
+      description="経費を記録すると、ここで内容と証憑を確認できます"
+      action={
+        <ButtonLink href="/record?type=expense" size="sm">
+          経費を記録
+        </ButtonLink>
+      }
+    />
+  ) : filters.queue === "overdue" ? (
+    <EmptyState title="期日超過の支払はありません" />
+  ) : filters.queue === "missing-evidence" ? (
+    <EmptyState title="証憑のない経費・支払はありません" />
+  ) : (
+    <EmptyState title="経費・支払はありません" />
+  );
+
+  const voidedClaims = overview.voided
+    .map(toVoidedView)
+    .filter((claim) => inRange(claim.spentOn, range))
+    .filter(
+      (claim) =>
+        !filters.query ||
+        normalized(`${claim.claimantName} ${claim.description} ${claim.account}`).includes(
+          normalized(filters.query),
+        ),
+    );
 
   return (
     <>
-      <SectionTabs section="expenses" current="claims" />
       <PageHeader
-        title="立替精算"
-        meta={
-          <span className="num">
-            未払 {unpaid.count} 件・{formatYenDisplay(unpaid.total)} 円
-          </span>
-        }
+        title="経費・支払"
+        meta={fiscalYear ? `第${fiscalYear.no}期` : undefined}
         actions={
-          <ButtonLink href="/expenses/new" variant="primary" size="sm">
-            立替を出す
-          </ButtonLink>
+          <>
+            {filters.queue !== "claims" ? (
+              <ButtonLink href="/record?type=expense" variant="primary" size="sm">
+                経費を記録
+              </ButtonLink>
+            ) : null}
+            {filters.queue === "claims" || filters.queue === "all" ? (
+              <ButtonLink href="/expenses/new" variant="ghost" size="sm">
+                立替を出す
+              </ButtonLink>
+            ) : null}
+          </>
         }
       />
-      <div className="flex flex-col gap-8">
-        <Section title="未払">
-          {unpaid.groups.length === 0 ? (
-            <EmptyState
-              title="未払の立替精算はありません"
-              description="立替を出すと、計上の仕訳が登録されてここに並びます"
-              action={
-                <ButtonLink href="/expenses/new" size="sm">
-                  立替を出す
-                </ButtonLink>
-              }
-            />
-          ) : (
-            <UnpaidSection
-              groups={unpaid.groups.map(toGroupView)}
-              wallets={wallets}
-              today={todayInJapan()}
-            />
-          )}
-        </Section>
 
-        <Section title="支払済み">
-          {payments.rows.length === 0 ? (
-            <p className="text-[13px] text-muted">支払はまだありません</p>
-          ) : (
-            <PaymentsTable payments={payments.rows.map(toPaymentView)} />
-          )}
-          {payments.hasMore ? (
-            <Link
-              href={`/expenses?payments=${limit + MORE_PAYMENTS}`}
-              scroll={false}
-              className="w-fit text-[13px] font-bold text-muted underline-offset-4 hover:underline"
-            >
-              さらに表示
-            </Link>
+      {typeof params.registered === "string" ? (
+        <p
+          role="status"
+          className="mb-4 rounded-lg bg-success-soft px-3.5 py-2.5 text-[13px] text-success"
+        >
+          支払予定に登録しました
+        </p>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-[190px_minmax(0,1fr)]">
+        <ExpenseQueueNav filters={filters} counts={counts} plannedTotal={plannedTotal} />
+        <div className="min-w-0">
+          <ExpenseQueueFilter filters={filters} partnerName={partnerName} />
+
+          {rows.length > 0 ? <ExpenseQueueTable rows={rows} /> : empty}
+          {rows.length > 0 ? (
+            <Pagination
+              page={page}
+              pageCount={pageCount}
+              total={visibleRows.length}
+              href={(nextPage) => {
+                const query = expenseQueueQuery(filters, { page: nextPage });
+                return query ? `/expenses?${query}` : "/expenses";
+              }}
+            />
           ) : null}
-        </Section>
 
-        <VoidedClaims claims={voided.map(toVoidedView)} />
+          {visibleGroups.length > 0 &&
+          (filters.queue === "due" ||
+            filters.queue === "claims" ||
+            filters.queue === "all" ||
+            filters.queue === "missing-evidence") ? (
+            <details className="mt-5 rounded-card border border-border bg-surface px-4 py-3">
+              <summary className="cursor-pointer text-[13px] font-bold">
+                立替の内容・取消（{visibleGroups.reduce((total, group) => total + group.count, 0)}{" "}
+                件）
+              </summary>
+              <div className="mt-4">
+                <UnpaidSection
+                  groups={visibleGroups}
+                  wallets={wallets}
+                  today={today}
+                  showPayAction={false}
+                />
+              </div>
+            </details>
+          ) : null}
+
+          {filters.queue === "claims" ? (
+            <section className="mt-7 flex flex-col gap-3" aria-labelledby="claim-payment-history">
+              <h2 id="claim-payment-history" className="text-[15px] font-extrabold">
+                立替精算の支払履歴
+              </h2>
+              {overview.payments.rows.length > 0 ? (
+                <PaymentsTable payments={overview.payments.rows.map(toPaymentView)} />
+              ) : (
+                <p className="text-[13px] text-muted">支払はまだありません</p>
+              )}
+              {overview.payments.hasMore ? (
+                <Link
+                  href={paymentLink(Math.min(filters.payments + 20, MAX_PAYMENTS))}
+                  scroll={false}
+                  className="w-fit text-[13px] font-bold text-muted underline-offset-4 hover:underline"
+                >
+                  さらに表示
+                </Link>
+              ) : null}
+              <VoidedClaims claims={voidedClaims} />
+            </section>
+          ) : null}
+        </div>
       </div>
     </>
   );

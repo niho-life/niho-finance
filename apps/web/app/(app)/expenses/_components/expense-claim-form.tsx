@@ -362,7 +362,7 @@ export function ExpenseClaimForm({
         );
       } else {
         toast(`立替精算を提出しました（仕訳 ${number}）`);
-        router.push("/expenses");
+        router.push("/expenses?queue=claims");
       }
     });
   }

@@ -14,8 +14,11 @@ import { entryNo, formatDate, formatYenDisplay, walletLabel } from "@/lib/format
 import { defaultEntryDate } from "../entries/_components/entry-date";
 import { CancelManualTradeButton, ManualTradeSettlementForm } from "./controls";
 
-export function manualTradeHref(direction: ManualOpenTradeDirection, id: string) {
-  return `/${direction === "receivable" ? "receivables" : "payables"}/manual/${id}`;
+export function manualTradeHref(direction: ManualOpenTradeDirection, id: string, listQuery = "") {
+  const href = `/${direction === "receivable" ? "receivables" : "payables"}/manual/${id}`;
+  return direction === "payable" && listQuery
+    ? `${href}?list=${encodeURIComponent(listQuery)}`
+    : href;
 }
 
 function JournalLink({ journal }: { journal: { id: string; no: number } }) {
@@ -105,7 +108,7 @@ export async function ManualTradePage({
         back={
           incoming
             ? { href: back ?? "/sales?queue=receivable", label: "売上・請求" }
-            : { href: "/payables", label: "支払" }
+            : { href: back ?? "/expenses?queue=due", label: "経費・支払" }
         }
       />
       <div className="flex max-w-3xl flex-col gap-4">

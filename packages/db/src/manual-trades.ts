@@ -9,6 +9,11 @@ import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { loadSimpleEntryContext, lockFiscalYearOn, voidJournalEntryWithOpenDate } from "./entries";
 import { SettingsError } from "./errors";
+import type {
+  RecordedExpenseFilter,
+  RecordedExpensePaymentMethod,
+  RecordedExpenseRow,
+} from "./expenses";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import { runInTransaction, type Tx } from "./transaction";
@@ -23,7 +28,16 @@ const journalSummary = {
   status: true,
 } as const;
 const tradeSummary = {
-  journalEntry: { select: journalSummary },
+  journalEntry: {
+    select: {
+      ...journalSummary,
+      _count: {
+        select: {
+          documentLinks: { where: { document: { status: { not: "voided" } } } },
+        },
+      },
+    },
+  },
   partner: { select: { name: true } },
   cancelEntry: { select: journalSummary },
 } satisfies Prisma.ManualOpenTradeInclude;
@@ -31,6 +45,127 @@ const tradeSummary = {
 export type ManualOpenTradeSummary = Prisma.ManualOpenTradeGetPayload<{
   include: typeof tradeSummary;
 }>;
+
+/** Paid manual payables in the unified recorded-expense queue. */
+export async function listRecordedManualTrades(
+  db: Db,
+  filter: RecordedExpenseFilter = {},
+): Promise<RecordedExpenseRow[]> {
+  const dateFilter = {
+    ...(filter.from ? { gte: toDbDate(filter.from) } : {}),
+    ...(filter.to ? { lte: toDbDate(filter.to) } : {}),
+  };
+  const entryDate = Object.keys(dateFilter).length > 0 ? { entryDate: dateFilter } : {};
+  const [trades, wallets] = await Promise.all([
+    db.manualOpenTrade.findMany({
+      where: {
+        direction: "payable",
+        balance: 0n,
+        cancelEntryId: null,
+        journalEntry: { status: "posted", ...entryDate },
+      },
+      include: {
+        partner: { select: { id: true, name: true } },
+        journalEntry: {
+          select: {
+            id: true,
+            no: true,
+            entryDate: true,
+            description: true,
+            lines: {
+              where: { side: "debit", account: { kind: "expense" } },
+              select: { account: { select: { name: true } } },
+            },
+            documentLinks: {
+              where: { document: { status: { not: "voided" } } },
+              select: { id: true },
+              take: 1,
+            },
+          },
+        },
+        settlements: {
+          where: { reversalEntryId: null, journalEntry: { status: "posted" } },
+          select: {
+            journalEntry: {
+              select: {
+                lines: {
+                  where: { side: "credit" },
+                  select: {
+                    accountId: true,
+                    subAccountId: true,
+                    account: { select: { isCashLike: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+    db.wallet.findMany({
+      select: { name: true, kind: true, accountId: true, subAccountId: true },
+    }),
+  ]);
+  const walletByCounterpart = new Map<string, (typeof wallets)[number]>(
+    wallets.map((wallet) => [`${wallet.accountId}|${wallet.subAccountId ?? ""}`, wallet] as const),
+  );
+  const query = filter.query?.normalize("NFKC").trim().toLocaleLowerCase("ja") ?? "";
+  return trades
+    .map((trade): RecordedExpenseRow => {
+      const usedWallets = new Map<string, (typeof wallets)[number]>();
+      const methods = new Set<"cash" | "owner" | "company">();
+      for (const settlement of trade.settlements) {
+        for (const line of settlement.journalEntry.lines) {
+          const key = `${line.accountId}|${line.subAccountId ?? ""}`;
+          const wallet = walletByCounterpart.get(key);
+          if (wallet) {
+            usedWallets.set(key, wallet);
+            methods.add(
+              wallet.kind === "cash" ? "cash" : wallet.kind === "owner" ? "owner" : "company",
+            );
+          } else if (line.account.isCashLike) {
+            methods.add("company");
+          }
+        }
+      }
+      const paymentMethod: RecordedExpensePaymentMethod =
+        usedWallets.size > 1 || methods.size > 1 ? "mixed" : ([...methods][0] ?? "company");
+      const counterpart = [...usedWallets.values()][0];
+      const accounts = [...new Set(trade.journalEntry.lines.map((line) => line.account.name))];
+      return {
+        id: trade.id,
+        entryId: trade.journalEntry.id,
+        entryNo: trade.journalEntry.no,
+        spentOn: fromDbDate(trade.journalEntry.entryDate),
+        partnerId: trade.partner.id,
+        payee: trade.partner.name || "支払先なし",
+        description: trade.journalEntry.description,
+        accounts,
+        amount: trade.amount,
+        paymentMethod,
+        walletName:
+          paymentMethod === "mixed"
+            ? "複数の支払元"
+            : counterpart?.kind === "cash" || counterpart?.kind === "owner"
+              ? null
+              : (counterpart?.name ?? null),
+        hasDocument: trade.journalEntry.documentLinks.length > 0,
+      };
+    })
+    .filter((row) => !filter.partnerId || row.partnerId === filter.partnerId)
+    .filter((row) => !filter.paymentMethod || row.paymentMethod === filter.paymentMethod)
+    .filter((row) => !filter.withoutDocument || !row.hasDocument)
+    .filter(
+      (row) =>
+        !query ||
+        [row.payee, row.description, ...row.accounts].some((value) =>
+          value.normalize("NFKC").toLocaleLowerCase("ja").includes(query),
+        ),
+    )
+    .sort((a, b) =>
+      a.spentOn === b.spentOn ? b.entryNo - a.entryNo : a.spentOn > b.spentOn ? -1 : 1,
+    );
+}
 
 export async function listManualOpenTrades(
   db: Db,
