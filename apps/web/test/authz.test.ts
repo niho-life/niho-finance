@@ -21,6 +21,8 @@ describe("viewerMayOpen", () => {
       "/settings/export",
       "/settings/export/download",
       "/forbidden",
+      "/closing/assets",
+      "/closing/assets/export",
     ]) {
       expect(viewerMayOpen(path), path).toBe(true);
     }
@@ -32,6 +34,10 @@ describe("viewerMayOpen", () => {
       "/",
       "/books",
       "/entries",
+      "/closing",
+      "/closing/assets/new",
+      "/closing/assets/example-id",
+      "/closing/assets/return",
       "/settings",
       "/settings/users",
       "/settings/exports",

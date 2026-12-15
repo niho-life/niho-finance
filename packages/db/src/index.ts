@@ -222,6 +222,8 @@ export {
   listAcquisitionCandidates,
   listFixedAssets,
   loadFixedAssetLedger,
+  loadFixedAssetSchedules,
+  loadScheduleYears,
   registerFixedAsset,
   updateFixedAsset,
   voidFixedAsset,
