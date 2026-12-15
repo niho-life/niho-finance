@@ -7,6 +7,7 @@ import {
   type DeclarationDraft,
   type YearEndOptions,
 } from "@/app/(app)/payroll/_lib/year-end-draft";
+import { InfoButton } from "@/components/ui/info-button";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Checkbox, FormField, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -210,6 +211,12 @@ export function YearEndWizard({
       <div className="space-y-2">
         <h2 className="font-bold">
           {position + 1} / {STEPS.length} · {STEPS[position]}
+          <InfoButton label="年末調整">
+            {inherited
+              ? "昨年の入力や登録情報を引き継いでいます。変わった項目を直してください。"
+              : null}
+            次へ進むと、そのページまでの入力が保存されます。
+          </InfoButton>
         </h2>
         <progress
           className="block h-2 w-full accent-primary"

@@ -3,6 +3,7 @@
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { ExpenseReportLine, ExpenseTransport } from "@niho-finance/db";
+import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
@@ -288,6 +289,11 @@ export function ReportEditor({
         <form onSubmit={addLine} className="space-y-3 border-t border-border pt-4">
           <FormField
             label="経費の種類"
+            info={
+              <InfoButton label="経費の種類">
+                3 万円未満の電車・バスは、区間と目的を入力すると領収書なしで申請できます。
+              </InfoButton>
+            }
             htmlFor={`${prefix}-kind`}
             required
             help={kind?.description ?? undefined}

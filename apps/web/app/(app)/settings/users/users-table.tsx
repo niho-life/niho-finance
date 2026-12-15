@@ -4,6 +4,7 @@ import type { UserRole } from "@niho-finance/db";
 import { useId, useState, useTransition } from "react";
 import { useFormSubmit, type Option } from "@/components/settings/inline";
 import { FormError } from "@/components/settings/row-parts";
+import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField, Input, Select } from "@/components/ui/form";
@@ -185,6 +186,13 @@ function EditUserSheet({
                 label={label}
                 htmlFor={`${id}-${key}`}
                 error={error?.fieldErrors[key]}
+                info={
+                  key === "defaultSegmentId" ? (
+                    <InfoButton label={label}>
+                      立替精算と給与に使うセグメントの既定値です。変更後に作られる記録に適用します。
+                    </InfoButton>
+                  ) : null
+                }
               >
                 <Select id={`${id}-${key}`} name={key} defaultValue={user[key] ?? ""}>
                   {organization[key].map((option) => (
@@ -299,7 +307,17 @@ function AddUserSheet({
         <FormField label="名前" htmlFor={`${id}-name`} error={error?.fieldErrors.name}>
           <Input id={`${id}-name`} name="name" maxLength={40} autoComplete="off" />
         </FormField>
-        <FormField label="役割" htmlFor={`${id}-role`} required error={error?.fieldErrors.role}>
+        <FormField
+          label="役割"
+          htmlFor={`${id}-role`}
+          required
+          error={error?.fieldErrors.role}
+          info={
+            <InfoButton label="役割">
+              従業員を本人の画面に招待するには、給与の従業員一覧から「入社の依頼」を出します。
+            </InfoButton>
+          }
+        >
           <Select id={`${id}-role`} name="role" defaultValue="viewer">
             {roleOptions.map((option) => (
               <option key={option.value} value={option.value}>
@@ -396,7 +414,10 @@ export function UsersTable({
       ) : null}
       <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-border pb-3">
         <p className="text-sm">
-          <span className="text-muted">既定の承認者</span>{" "}
+          <span className="text-muted">既定の承認者</span>
+          <InfoButton label="既定の承認者">
+            承認者がいない人や、承認者が申請者本人になる場合の申請を受け取ります。
+          </InfoButton>{" "}
           {defaultApprover ? <strong>{defaultApprover.name}（管理者）</strong> : "未設定"}
         </p>
         {canEdit ? (
@@ -404,7 +425,6 @@ export function UsersTable({
             変更
           </Button>
         ) : null}
-        <p className="basis-full text-xs text-muted">承認者の指定がない新規申請</p>
       </div>
       {editDefault ? (
         <DefaultApproverSheet
