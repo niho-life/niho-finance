@@ -137,7 +137,6 @@ export function PaymentRequestEdit({
   today: string;
 }) {
   const key = useId();
-  const [amount, setAmount] = useState(values.amount);
   const router = useRouter();
   const toast = useToast();
   const [partnerId, setPartnerId] = useState(values.partnerId);
