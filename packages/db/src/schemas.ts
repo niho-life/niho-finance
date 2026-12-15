@@ -2326,12 +2326,39 @@ export type YearEndVoidInput = z.input<typeof yearEndVoidSchema>;
 
 const fixedAssetFields = {
   name: requiredText("名称", 100),
+  inServiceDate: optionalDate("使い始めた日"),
   method: enumField("償却方法", DEPRECIATION_METHODS),
   /** Checked against the method by `checkDepreciationChoice` (2–50 for 定額・定率). */
   usefulLifeYears: optionalIntegerInRange("耐用年数", 0, 999),
   segmentId: optionalIdField("セグメント"),
   note: optionalText("メモ", 500),
 };
+
+const expenseAssetCommon = z.object({
+  accountId: idField("固定資産の科目"),
+  name: fixedAssetFields.name,
+  inServiceDate: requiredDate("使い始めた日"),
+});
+
+export const expenseAssetDecisionSchema = z.discriminatedUnion("kind", [
+  expenseAssetCommon.extend({ kind: z.literal("special"), confirmed: z.literal(true) }),
+  expenseAssetCommon.extend({ kind: z.literal("lump") }),
+  expenseAssetCommon.extend({
+    kind: z.literal("life"),
+    life: optionalIntegerInRange("耐用年数", 2, 50),
+  }),
+  z
+    .object({
+      kind: z.literal("keep"),
+      reason: z.enum(["bulk", "repair", "other"]),
+      other: optionalText("消耗品の理由", 200),
+    })
+    .refine((value) => value.reason !== "other" || value.other !== null, {
+      message: "消耗品の理由を入力してください",
+    }),
+]);
+
+export type ExpenseAssetDecision = z.input<typeof expenseAssetDecisionSchema>;
 
 /** 取得の仕訳から (§5.1): a debit line of a posted entry on a depreciable account. */
 export const fixedAssetFromEntrySchema = z.object({

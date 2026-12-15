@@ -49,7 +49,7 @@ const lineSchema = z
     endMonth: month.nullable(),
     growthYen: money,
     growthBps: z.number().int().min(-10_000).max(10_000),
-    timing: z.number().int().min(0).max(2).nullable(),
+    timing: z.number().int().min(0).max(3).nullable(),
     accountId: compact.nullable(),
     segmentId: compact.nullable(),
     partnerId: compact.nullable(),
@@ -133,7 +133,7 @@ async function normalizedLine(
     counterparty: partner ? null : line.counterparty,
     accountId: account?.id ?? null,
     segmentId: segment?.id ?? null,
-    timing: line.timing ?? Math.min(partner?.paymentDueMonths ?? 0, 2),
+    timing: line.timing ?? partner?.paymentDueMonths ?? 0,
     endMonth: line.kind === "once" ? line.startMonth : line.endMonth,
     insured: line.kind === "hire" && line.insured,
   };
