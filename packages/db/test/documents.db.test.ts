@@ -36,6 +36,10 @@ import {
   postJournalEntry,
   postSimpleEntryWithDocument,
   registerDocument,
+  registerDocumentSplit,
+  getDocumentSplitContext,
+  saveDocumentSplitSuggestion,
+  loadActionCenter,
   replaceDocument,
   saveRecordsPolicy,
   searchDocuments,
@@ -114,6 +118,48 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
     for (const row of rows) expect(row.actor).toBe(actor);
     return rows.map((row) => row.action);
   }
+
+  it("preserves a split original while replacing its one work item with the two children", async () => {
+    const parent = await register({
+      kind: "receipt",
+      mime: "image/png",
+      originalName: "架空分割の原本",
+    });
+    const split = {
+      kind: "photo" as const,
+      boxes: [
+        { x: 0.05, y: 0.2, width: 0.35, height: 0.6 },
+        { x: 0.55, y: 0.2, width: 0.35, height: 0.6 },
+      ],
+    };
+    await saveDocumentSplitSuggestion(prisma, parent.id, split, { actor });
+    const before = await loadActionCenter(prisma, todayInJapan());
+    expect(before.items.find((item) => item.documentId === parent.id)?.label).toBe("2 件に分ける");
+    const files = [1, 2].map((i) =>
+      fileInput({ kind: "receipt", mime: "image/jpeg", originalName: `架空分割 ${i}` }),
+    );
+    const children = await registerDocumentSplit(prisma, parent.id, files, split, { actor });
+    expect(await registerDocumentSplit(prisma, parent.id, files, split, { actor })).toEqual(
+      children,
+    );
+    const rows = await searchDocuments(
+      prisma,
+      documentSearchSchema.parse({ q: "架空分割", tab: "all" }),
+    );
+    expect(rows.rows.map((item) => item.id)).toEqual(
+      expect.arrayContaining(children.map((item) => item.id)),
+    );
+    expect(rows.total).toBe(2);
+    expect(await getDocumentSplitContext(prisma, children[0]!.id)).toMatchObject({
+      splitParent: { id: parent.id },
+    });
+    expect(await getDocumentDetail(prisma, parent.id)).toMatchObject({ sha256: parent.sha256 });
+    const after = await loadActionCenter(prisma, todayInJapan());
+    expect(after.items.some((item) => item.documentId === parent.id)).toBe(false);
+    expect(
+      after.items.filter((item) => children.some((child) => item.documentId === child.id)),
+    ).toHaveLength(2);
+  });
 
   it("shares the range, state and kind filters across the page and index", async () => {
     const now = new Date();

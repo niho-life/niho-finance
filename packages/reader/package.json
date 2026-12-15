@@ -5,7 +5,8 @@
   "description": "Reads receipts and invoices into proposals (v2 E): provider, schema, validation.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./document-split": "./src/document-split.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

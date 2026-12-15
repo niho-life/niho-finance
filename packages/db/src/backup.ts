@@ -52,7 +52,12 @@ export const BACKUP_TABLES = [
   { table: "segment", model: "Segment" },
   { table: "account", model: "Account" },
   { table: "partner", model: "Partner" },
+  { table: "partner_bank_account", model: "PartnerBankAccount" },
   { table: "employee", model: "Employee" },
+  { table: "officer_terms", model: "OfficerTerms" },
+  { table: "officer_pay_revision", model: "OfficerPayRevision" },
+  { table: "employee_profile", model: "EmployeeProfile" },
+  { table: "employee_address_year", model: "EmployeeAddressYear" },
   { table: "allowance", model: "Allowance" },
   { table: "employee_allowance", model: "EmployeeAllowance" },
   { table: "payroll_settings", model: "PayrollSettings" },
@@ -68,6 +73,7 @@ export const BACKUP_TABLES = [
   // A document points at its payable's entry (25-payables §8.1), so it comes after the journal.
   { table: "document", model: "Document" },
   { table: "document_retention", model: "DocumentRetention" },
+  { table: "review_check", model: "ReviewCheck" },
   { table: "document_email", model: "DocumentEmail" },
   { table: "document_email_attachment", model: "DocumentEmailAttachment" },
   { table: "import_batch", model: "ImportBatch" },
@@ -98,9 +104,12 @@ export const BACKUP_TABLES = [
   { table: "audit_log", model: "AuditLog" },
   { table: "external_api_usage", model: "ExternalApiUsage" },
   { table: "app_user", model: "User" },
+  { table: "employee_onboarding", model: "EmployeeOnboarding" },
+  { table: "employee_onboarding_attachment", model: "EmployeeOnboardingAttachment" },
   { table: "notification", model: "Notification" },
   { table: "expense_item", model: "ExpenseItem" },
   { table: "expense_payment", model: "ExpensePayment" },
+  { table: "expense_report", model: "ExpenseReport" },
   { table: "expense_claim", model: "ExpenseClaim" },
 ] as const satisfies readonly { table: string; model: Prisma.ModelName }[];
 

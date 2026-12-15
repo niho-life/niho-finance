@@ -104,6 +104,23 @@ export function isWalletKind(value: unknown): value is WalletKind {
 export const PARTNER_KINDS = ["customer", "vendor", "both", "other"] as const;
 export type PartnerKind = (typeof PARTNER_KINDS)[number];
 
+export const PARTNER_HONORIFICS = ["company", "individual", "none"] as const;
+export type PartnerHonorific = (typeof PARTNER_HONORIFICS)[number];
+
+export const FEE_WITHHOLDING_KINDS = ["creative", "professional", "judicial_scrivener"] as const;
+export type FeeWithholdingKind = (typeof FEE_WITHHOLDING_KINDS)[number];
+
+export const FEE_WITHHOLDING_LABELS: Record<FeeWithholdingKind, string> = {
+  creative: "デザイン・原稿・講演など",
+  professional: "士業（弁護士・税理士・社会保険労務士など）",
+  judicial_scrivener: "司法書士・土地家屋調査士など",
+};
+
+export function partnerHonorific(explicit: string | null, personal: boolean): PartnerHonorific {
+  if (explicit === "company" || explicit === "individual" || explicit === "none") return explicit;
+  return personal ? "individual" : "company";
+}
+
 export const PARTNER_KIND_LABELS: Readonly<Record<PartnerKind, string>> = {
   customer: "顧客",
   vendor: "仕入先",
@@ -207,6 +224,17 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "document.unlink": "証憑の紐づけを外す",
   "document.void": "証憑の無効化",
   "document.export": "索引簿の書き出し",
+  "document.archive.download": "選んだ証憑の書き出し",
+  "document.retention.update": "保存期限の設定",
+  "document.split": "証憑の分割",
+  "document.split.suggest": "証憑の分割候補",
+  "document.split.dismiss": "証憑を分割しない",
+  "export.download": "書き出し",
+  "audit_log.export": "監査ログの書き出し",
+  "journal_entry.asset_expense.keep": "消耗品として記録",
+  "review_check.confirm": "点検の確認",
+  "review_check.hide": "点検を非表示にする",
+  "review_check.show": "点検の表示を戻す",
   "records_policy.save": "証憑の規程の保存",
   // 請求 (18-invoicing §1)
   "invoice.create": "書類の作成",
@@ -266,9 +294,19 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "calendar_item.delete": "期限の削除",
   // 利用者 (23 §4): 追加 / 変更 come from the shared verbs.
   "user.deactivate": "無効にする",
+  "user.expense_approver": "既定の承認者を変更",
   "user.invite": "招待",
   "user.accept_invitation": "初回利用",
   "user.reactivate": "有効にする",
+  "expense_report.create": "下書き",
+  "expense_report.update": "変更",
+  "expense_report.submit": "申請",
+  "expense_report.approve": "承認",
+  "expense_report.return": "差戻し",
+  "expense_report.reject": "却下",
+  "expense_report.void": "取消",
+  "expense_report.pay": "支払",
+  "expense_report.unpay": "支払の取消",
   "expense_item.create": "追加",
   "expense_item.update": "変更",
   "expense_item.bootstrap": "既定の種類を登録",
@@ -308,6 +346,46 @@ export function auditActionLabel(action: string): string | null {
   return action.includes(".") ? (AUDIT_VERB_LABELS[verb] ?? null) : null;
 }
 
+export const AUDIT_OPERATIONS = ["record", "correction", "closing", "settings", "export"] as const;
+export type AuditOperation = (typeof AUDIT_OPERATIONS)[number];
+
+export const AUDIT_OPERATION_LABELS: Readonly<Record<AuditOperation, string>> = {
+  record: "登録",
+  correction: "訂正と取消",
+  closing: "締めと締めの取消",
+  settings: "設定の変更",
+  export: "書き出し",
+};
+
+export function auditOperationOf(action: string): AuditOperation {
+  if (
+    action.startsWith("export.") ||
+    action.endsWith(".export") ||
+    action === "document.archive.download"
+  )
+    return "export";
+  if (/^fiscal_year\.(?:close|reopen|start_adjusting|cancel_adjusting)/.test(action))
+    return "closing";
+  if (/\.(?:correct|void|cancel|undo|unpay|discard|replace|unlink)(?:[._]|$)/.test(action))
+    return "correction";
+  if (
+    /^(?:company|account|sub_account|tax_rate_rule|wallet|partner|segment|memo_tag|rule|user|setup|standard_data|records_policy|fiscal_year)\./.test(
+      action,
+    ) ||
+    /^(?:document\.retention\.update|review_check\.(?:hide|show))$/.test(action)
+  )
+    return "settings";
+  return "record";
+}
+
+export function visibleAuditAction(action: string): string {
+  return auditActionLabel(action) ?? AUDIT_OPERATION_LABELS[auditOperationOf(action)];
+}
+
+export function visibleAuditTarget(entity: string, target: string | null): string {
+  return target ?? (isAuditEntity(entity) ? AUDIT_ENTITY_LABELS[entity] : "その他");
+}
+
 /**
  * The targets the audit log can be narrowed to (11 §8), in the order of the filter. `setup` has no
  * rows of its own: the setup's choices are recorded on the company with `setup.*` actions.
@@ -327,6 +405,8 @@ export const AUDIT_ENTITIES = [
   "memo_tag",
   "recurring_item",
   "standard_data",
+  "review_check",
+  "export",
   "setup",
   "invoice",
   "recurring_invoice",
@@ -345,6 +425,7 @@ export const AUDIT_ENTITIES = [
   "notification",
   "expense_claim",
   "expense_item",
+  "expense_report",
   "payroll_bonus_run",
   "payroll_year_end_declaration",
   "payroll_year_end",
@@ -366,6 +447,8 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   memo_tag: "タグ",
   recurring_item: "定期取引",
   standard_data: "標準データ",
+  review_check: "帳簿の点検",
+  export: "書き出し",
   setup: "初期設定",
   invoice: "請求",
   recurring_invoice: "定期請求",
@@ -384,6 +467,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   notification: "通知",
   expense_claim: "立替精算",
   expense_item: "経費の種類",
+  expense_report: "立替精算の申請",
   payroll_bonus_run: "賞与",
   payroll_year_end_declaration: "年末調整の申告",
   payroll_year_end: "年末調整",
