@@ -65,6 +65,11 @@ import {
 } from "@niho-finance/ledger";
 import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import {
+  assertApprovalIssuePeriod,
+  assertInvoiceApprovalEditable,
+  assertInvoiceApprovalForIssue,
+} from "./document-approval-guards";
 import { assertNoDocumentMailSchedule } from "./document-mail-schedules";
 import { listDocumentPresets } from "./document-presets";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
@@ -2602,6 +2607,7 @@ export async function updateInvoiceDraft(
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
     assertDraft(current, { issued: ISSUED_NOT_EDITABLE, void: VOID_NOT_EDITABLE });
+    await assertInvoiceApprovalEditable(tx, id);
     if (current.docType === "payment_notice") {
       if (data.partnerId !== current.partnerId)
         throw new SettingsError("支払通知書の取引先は支払予定の取引先を使います", {
@@ -2674,6 +2680,7 @@ export async function discardInvoiceDraft(
       issued: "破棄できるのは下書きだけです。発行済みの書類は無効にします",
       void: "この下書きはすでに破棄しています。画面を読み込み直してください",
     });
+    await assertInvoiceApprovalEditable(tx, id);
     const row = await tx.invoice.update({
       where: { id },
       data: { status: "void", voidedAt: new Date(), voidReason: DISCARD_REASON },
@@ -2719,7 +2726,7 @@ function issueField(entry: JournalEntryInput | undefined, revenueAccountId: stri
 export async function issueInvoice(
   db: Db,
   id: string,
-  options: ActorOptions & { reviewToken?: string },
+  options: ActorOptions & { reviewToken?: string; approvalId?: string },
 ): Promise<InvoiceRecord> {
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
@@ -2727,6 +2734,7 @@ export async function issueInvoice(
       issued: "この書類は発行済みです。画面を読み込み直してください",
       void: "無効の書類は発行できません。複製して新しい下書きから発行します",
     });
+    await assertInvoiceApprovalForIssue(tx, id, options.approvalId);
     const docType = current.docType;
     const revisionSource =
       docType === "quote" && current.sourceInvoiceId
@@ -2743,6 +2751,8 @@ export async function issueInvoice(
     const issueDate = fromDbDate(current.issueDate);
     await lockNumbering(tx, docType);
     const fiscalYear = await lockFiscalYearFor(tx, issueDate, "issueDate");
+
+    assertApprovalIssuePeriod(fiscalYear, current.issueDate, options.approvalId);
 
     const storedLines = readLines(current.lines);
     const lines: DraftDocumentLine[] = storedLines.map((line) =>

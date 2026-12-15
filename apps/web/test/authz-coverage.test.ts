@@ -54,6 +54,7 @@ const VIEWER_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/payables/transfers/[id]/file/route.ts": '"accountant"',
   "me/expenses/settlements/[paymentId]/pdf/route.ts": '"employee"',
+  "me/issue-requests/[id]/pdf/route.ts": '"employee"',
   "me/payment-requests/[id]/evidence/route.ts": '"employee"',
   "me/expenses/[id]/receipt/[documentId]/route.ts": '"employee"',
   "(app)/settings/partners/csv/route.ts": '"accountant"',
@@ -167,6 +168,12 @@ function guardArguments(
 }
 
 const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
+  "me/issue-requests/actions.ts": [
+    "createIssueRequestAction",
+    "saveIssueRequestAction",
+    "submitIssueRequestAction",
+    "decideIssueRequestAction",
+  ],
   "me/year-end/actions.ts": [
     "saveOwnYearEndAction",
     "uploadYearEndFileAction",
