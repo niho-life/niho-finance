@@ -1022,6 +1022,9 @@ model Document {
   storageKey                String               @unique @map("storage_key")
   sha256                    String
   thumbnail                 Bytes?
+  splitParentId             String?              @map("split_parent_id")
+  splitSuggestion           Json?                @map("split_suggestion")
+  splitDismissedAt          DateTime?            @map("split_dismissed_at") @db.Timestamptz(6)
   mime                      String
   byteSize                  Int                  @map("byte_size")
   originalName              String?              @map("original_name")
@@ -1066,6 +1069,8 @@ model Document {
   partner           Partner?                  @relation(fields: [partnerId], references: [id])
   supersedes        Document?                 @relation("Supersession", fields: [supersedesId], references: [id])
   supersededBy      Document[]                @relation("Supersession")
+  splitParent       Document?                 @relation("DocumentSplit", fields: [splitParentId], references: [id], onDelete: Restrict)
+  splitChildren     Document[]                @relation("DocumentSplit")
   payableEntry      JournalEntry?             @relation("PayableEntry", fields: [payableEntryId], references: [id])
   payableWallet     Wallet?                   @relation("PayableWallet", fields: [payableWalletId], references: [id])
   links             DocumentLink[]
@@ -1084,6 +1089,7 @@ model Document {
 
   @@index([txnDate, amount, partnerId])
   @@index([sha256])
+  @@index([splitParentId])
   @@index([status])
   @@index([payableDueDate])
   @@index([evidenceIssuerKey, evidenceNumber])

@@ -2,12 +2,16 @@ import {
   claimDocumentReading,
   finishDocumentReading,
   getPrismaClient,
+  getDocumentSplitContext,
+  saveDocumentSplitSuggestion,
   performDocumentReading,
   SettingsError,
   todayInJapan,
   type DocumentReadingResult,
 } from "@niho-finance/db";
 import { ReaderError, type ReaderProvider } from "@niho-finance/reader";
+import { guessDocumentSplit } from "@/lib/documents/split";
+import { logEvent } from "@/lib/log";
 import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
 import { getNtaLookup, getReader } from "./config";
 
@@ -68,17 +72,34 @@ export async function readWithLease(
 ): Promise<DocumentReadingResult> {
   const storage = getDocumentStorage();
   try {
-    return await performDocumentReading(
-      getPrismaClient(),
+    const prisma = getPrismaClient();
+    const sources = new Map<string, Uint8Array>();
+    const result = await performDocumentReading(
+      prisma,
       {
         reader,
-        readFile: (key) => storage.read(key),
+        readFile: async (key) => {
+          const bytes = await storage.read(key);
+          sources.set(key, bytes);
+          return bytes;
+        },
         registry: getNtaLookup(),
         today: todayInJapan(),
       },
       { documentId, leaseId },
       { actor },
     );
+    try {
+      const file = await getDocumentSplitContext(prisma, documentId);
+      const original = file && sources.get(file.storageKey);
+      if (file?.canSplit && original && !file.suggestion && !file.splitDismissedAt) {
+        const guess = await guessDocumentSplit(original, file.mime);
+        if (guess) await saveDocumentSplitSuggestion(prisma, documentId, guess, { actor });
+      }
+    } catch {
+      logEvent("WARNING", "document.split_suggestion_failed", { documentId });
+    }
+    return result;
   } catch (error) {
     if (error instanceof StoredFileNotFoundError) throw new SettingsError(FILE_MISSING);
     throw error;
