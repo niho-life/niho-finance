@@ -71,7 +71,6 @@ export default async function ApplyPaymentPage({ searchParams }: PageProps<"/pay
       ) : payables.length === 0 ? (
         <EmptyState
           title="充てられる支払がありません"
-          description="請求書の日付が出金日以前で、残りが出金額に近い（出金額 − 1,100 円以上の）未払を出します。受け取った請求書を未払として登録してから選びます"
           action={
             <ButtonLink href="/payables" size="sm">
               支払を開く

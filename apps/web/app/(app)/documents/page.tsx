@@ -195,7 +195,6 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
         narrowed ? (
           <EmptyState
             title="条件に合う証憑がありません"
-            description="条件を変えるか、消してください"
             action={
               <ButtonLink href={clearHref} size="sm">
                 条件を消す
@@ -203,10 +202,7 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
             }
           />
         ) : (
-          <EmptyState
-            title="証憑がありません"
-            description="領収書や請求書を選ぶか、スマホで撮影します"
-          />
+          <EmptyState title="証憑がありません" />
         )
       ) : (
         <>

@@ -36,8 +36,10 @@ import {
   EXPENSE_PAYMENT_METHODS,
   expenseQueueContextQuery,
   expenseQueueFilters,
+  expenseQueueHref,
   expenseQueueQuery,
   legacyExpenseQueueHref,
+  unfilteredExpenseQueueHref,
   type ExpensePaymentMethod,
   type ExpenseQueueFilters,
 } from "./_lib/queue";
@@ -409,12 +411,15 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const empty = isFiltered ? (
     <EmptyState
       title="条件に合う経費・支払はありません"
-      description="絞り込みを変えるか、外してください"
+      action={
+        <ButtonLink href={unfilteredExpenseQueueHref(filters)} size="sm">
+          絞り込みを外す
+        </ButtonLink>
+      }
     />
   ) : filters.queue === "due" ? (
     <EmptyState
       title="支払予定はありません"
-      description="受け取った請求書を証憑に保存してから、支払予定に登録できます"
       action={
         <ButtonLink href="/payables/new" size="sm">
           受領した請求書を登録
@@ -424,7 +429,6 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   ) : filters.queue === "claims" ? (
     <EmptyState
       title="支払待ちの立替精算はありません"
-      description="承認された立替精算がここに並びます"
       action={
         <ButtonLink href="/me/expenses/new" size="sm">
           代理で申請
@@ -434,7 +438,6 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   ) : filters.queue === "recorded" ? (
     <EmptyState
       title="記録済みの経費はありません"
-      description="経費を記録すると、ここで内容と証憑を確認できます"
       action={
         <ButtonLink href="/record?type=expense" size="sm">
           経費を記録
@@ -444,7 +447,14 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   ) : filters.queue === "overdue" ? (
     <EmptyState title="期日超過の支払はありません" />
   ) : filters.queue === "missing-evidence" ? (
-    <EmptyState title="証憑のない経費・支払はありません" />
+    <EmptyState
+      title="証憑のない経費・支払はありません"
+      action={
+        <ButtonLink href={expenseQueueHref(filters, "recorded")} size="sm">
+          記録済みの経費を見る
+        </ButtonLink>
+      }
+    />
   ) : (
     <EmptyState title="経費・支払はありません" />
   );
@@ -522,7 +532,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
           <details open={isFiltered} className="mb-3 text-sm">
             <summary className="cursor-pointer text-muted">検索と絞り込み</summary>
             <div className="mt-2">
-              <ExpenseQueueFilter filters={filters} partnerName={partnerName} />
+              <ExpenseQueueFilter
+                filters={filters}
+                partnerName={partnerName}
+                showClear={isFiltered && rows.length > 0}
+              />
             </div>
           </details>
 

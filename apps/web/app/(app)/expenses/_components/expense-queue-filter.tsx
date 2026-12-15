@@ -4,20 +4,19 @@ import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { Button } from "@/components/ui/button";
 import {
   EXPENSE_PAYMENT_METHODS,
-  expenseQueueQuery,
+  unfilteredExpenseQueueHref,
   type ExpenseQueueFilters,
 } from "../_lib/queue";
 
 export function ExpenseQueueFilter({
   filters,
   partnerName,
+  showClear,
 }: {
   filters: ExpenseQueueFilters;
   partnerName: string | null;
+  showClear: boolean;
 }) {
-  const filtered = Boolean(
-    filters.query || filters.method || filters.period !== "year" || filters.partner,
-  );
   return (
     <Form action="/expenses" role="search" aria-label="経費・支払の絞り込み" className="mb-4">
       <input type="hidden" name="queue" value={filters.queue} />
@@ -63,19 +62,9 @@ export function ExpenseQueueFilter({
           絞り込む
         </Button>
         {partnerName ? <span className="text-[13px] text-muted">支払先: {partnerName}</span> : null}
-        {filtered ? (
+        {showClear ? (
           <Link
-            href={(() => {
-              const query = expenseQueueQuery({
-                ...filters,
-                query: "",
-                method: "",
-                period: "year",
-                partner: "",
-                page: 1,
-              });
-              return query ? `/expenses?${query}` : "/expenses";
-            })()}
+            href={unfilteredExpenseQueueHref(filters)}
             className="text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
           >
             絞り込みを外す
