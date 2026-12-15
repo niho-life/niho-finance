@@ -1115,6 +1115,7 @@ export {
 } from "./consumption-tax-assessment";
 
 export * from "./payroll-absences";
+export * from "./labor-registers";
 export {
   addDocumentMailAttachment,
   listDocumentMailAttachments,

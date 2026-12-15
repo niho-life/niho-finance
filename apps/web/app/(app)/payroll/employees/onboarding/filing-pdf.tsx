@@ -27,18 +27,23 @@ export function renderEmployeeFiling(data: {
           <Text>賃金の内訳</Text>
           <PdfTable>
             <PdfRow>
-              {["支給月", "支払日", "賃金額（円）", "賃金支払対象期間", "賃金支払基礎日数"].map(
-                (title) => (
-                  <PdfCell key={title} width="20%">
-                    {title}
-                  </PdfCell>
-                ),
-              )}
+              {[
+                "支給月",
+                "支払日",
+                "賃金額（円）",
+                "賃金支払対象期間",
+                "賃金支払基礎日数",
+                "基礎時間（分）",
+              ].map((title) => (
+                <PdfCell key={title} width="16.666%">
+                  {title}
+                </PdfCell>
+              ))}
             </PdfRow>
             {data.wages.map((row) => (
               <PdfRow key={row[0]}>
                 {row.map((cell, index) => (
-                  <PdfCell key={index} width="20%">
+                  <PdfCell key={index} width="16.666%">
                     {cell}
                   </PdfCell>
                 ))}

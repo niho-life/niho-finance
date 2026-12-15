@@ -72,6 +72,12 @@ export default async function PayrollAnnualPage() {
   const filingsHref = `/payroll/annual/filings?year=${year}`;
   const items = [
     {
+      href: "/payroll/annual/labor",
+      label: "労働関係帳簿",
+      state: "賃金台帳・労働者名簿",
+      due: null,
+    },
+    {
       href: `/payroll/year-end?year=${year}`,
       label: "年末調整",
       state: submissions.length ? `確認済み ${confirmed} / ${submissions.length} 人` : "依頼なし",
