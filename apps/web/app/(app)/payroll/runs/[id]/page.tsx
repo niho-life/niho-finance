@@ -153,6 +153,16 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                   <span className="block text-[11px] font-normal text-muted">
                     {WORKER_KIND_LABELS[item.kind]} · {item.coverageNotes.join(" · ")}
                   </span>
+                  {item.attendanceNotes.length ? (
+                    <details className="mt-1 text-[12px] font-normal">
+                      <summary className="cursor-pointer font-bold">時間外等の内訳</summary>
+                      <ul className="mt-1 space-y-1 break-words text-muted">
+                        {item.attendanceNotes.map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
                 </Td>
                 <Td align="right" sm="hide">
                   {item.grossPay}

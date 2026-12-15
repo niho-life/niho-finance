@@ -9,6 +9,8 @@ export {
   countAuditLog,
   describeAuditTargets,
   listAuditLog,
+  listAuditActors,
+  exportAuditLog,
   type AuditLogFilters,
   type AuditLogPage,
   type AuditLogRow,
@@ -989,3 +991,8 @@ export {
   saveResidentTaxNotice,
   taxYearForDate,
 } from "./resident-tax";
+export {
+  getDefaultExpenseApprover,
+  resolveExpenseApprover,
+  setDefaultExpenseApprover,
+} from "./expense-approver";
