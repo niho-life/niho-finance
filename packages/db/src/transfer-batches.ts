@@ -79,6 +79,22 @@ const employeeBank = z.object({
 const transferTarget = (id: string) => ({ id, field: "transfer_batch" as const });
 const normalizeBankText = (name: string) => name.normalize("NFKC").replace(/\s/g, "").toUpperCase();
 
+/** Match the master name and its formal bank suffix without guessing between institutions. */
+export function matchesTransferBankName(
+  input: string,
+  bank: { name: string; kana: string; hira: string },
+) {
+  const text = normalizeBankText(input);
+  const names = [bank.name, bank.kana, bank.hira];
+  if (names.some((name) => normalizeBankText(name) === text)) return true;
+  if (!text.endsWith("銀行")) return false;
+  const name = normalizeBankText(bank.name);
+  return (
+    !/(銀行|信金|信用金庫|信組|信用組合|金庫|組合|農協|連合会)$/.test(name) &&
+    text === `${name}銀行`
+  );
+}
+
 async function employeeTransferAccount(db: Db, employeeId: string | null) {
   if (!employeeId) return null;
   const profile = await db.employeeProfile.findUnique({
@@ -99,9 +115,12 @@ async function employeeTransferAccount(db: Db, employeeId: string | null) {
     const branchText = normalizeBankText(data.bankBranch);
     const bank =
       banks[bankText] ??
-      Object.values(banks).find((item) =>
-        [item.name, item.kana].some((name) => normalizeBankText(name) === bankText),
-      );
+      (() => {
+        const matches = Object.values(banks).filter((item) =>
+          matchesTransferBankName(bankText, item),
+        );
+        return matches.length === 1 ? matches[0] : undefined;
+      })();
     const branch =
       bank &&
       (bank.branches[branchText] ??
