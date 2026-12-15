@@ -369,7 +369,7 @@ export async function lockAvailableEvidence(
   documentId: string,
   expense = true,
   report?: { id: string; amount: bigint },
-): Promise<bigint | null> {
+): Promise<void> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "document" WHERE "id" = ${documentId} FOR UPDATE`;
   const sameReportClaims =
@@ -457,7 +457,6 @@ export async function lockAvailableEvidence(
     const total = sameReportClaims.reduce((sum, claim) => sum + claim.amount, report.amount);
     assertExpenseReceiptSplitAmount(evidence.amount, total);
   }
-  return evidence.amount;
 }
 
 /** Posts settled or accrued 収入 / 支出 and 振替. Evidence and an accrual are saved atomically. */

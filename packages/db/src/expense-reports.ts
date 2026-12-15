@@ -157,10 +157,14 @@ async function checkReceiptAmounts(tx: Prisma.TransactionClient, lines: ExpenseR
   // Lock every receipt before posting any line, in the same order across reports.
   const receipts = [...amountsById].sort(([left], [right]) => left.localeCompare(right));
   for (const [documentId, amounts] of receipts) {
-    const receiptAmount = await lockAvailableEvidence(tx, documentId);
+    await lockAvailableEvidence(tx, documentId);
     if (amounts.length > 1) {
+      const receipt = await tx.document.findUniqueOrThrow({
+        where: { id: documentId },
+        select: { amount: true },
+      });
       assertExpenseReceiptSplitAmount(
-        receiptAmount,
+        receipt.amount,
         amounts.reduce((sum, amount) => sum + amount, 0n),
       );
     }
