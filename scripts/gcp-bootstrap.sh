@@ -4,17 +4,20 @@
 #   scripts/gcp-bootstrap.sh resources   # APIs, service accounts, Cloud SQL database and roles,
 #                                        # secrets, Artifact Registry, buckets  (before the first deploy)
 #   scripts/deploy.sh                    # first build and deploy
-#   scripts/gcp-bootstrap.sh access      # IAP, Scheduler, monitoring            (after the first deploy)
+#   scripts/gcp-bootstrap.sh access      # IAP, Scheduler, monitoring            (after Cloud Run exists)
+#   scripts/gcp-bootstrap.sh scheduler   # reconcile the Scheduler jobs only
 #
 # Secret values are generated here or typed on the terminal; they are never written to a file or
 # printed. Needs scripts/deploy.env (see deploy.env.example) and a gcloud login with project access.
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
+# shellcheck source=scripts/scheduler-jobs.sh
+source "$SCRIPT_DIR/scheduler-jobs.sh"
 load_deploy_env
 cd "$REPO_ROOT" || exit 1
 
 phase="${1:-all}"
-case "$phase" in resources|access|all) ;; *) die "usage: $0 [resources|access|all]" ;; esac
+case "$phase" in resources|access|scheduler|all) ;; *) die "usage: $0 [resources|access|scheduler|all]" ;; esac
 
 PROJECT_NUMBER="$(project_number)"
 CONNECTION="$(cloudsql_connection_name)"
@@ -136,16 +139,11 @@ resources() {
   log "resources: done. Next: scripts/deploy.sh, then scripts/gcp-bootstrap.sh access"
 }
 
-ensure_scheduler_job() {
-  local name="$1" schedule="$2" path="$3" jobs_url verb
-  jobs_url="$(service_url "$JOBS_SERVICE")"
-  if gcp scheduler jobs describe "$name" --location "$GCP_REGION" > /dev/null 2>&1; then verb=update; else verb=create; fi
-  gcp scheduler jobs "$verb" http "$name" --location "$GCP_REGION" \
-    --schedule "$schedule" --time-zone Asia/Tokyo \
-    --uri "$jobs_url$path" --http-method POST \
-    --oidc-service-account-email "$SCHEDULER_SA_EMAIL" --oidc-token-audience "$jobs_url" \
-    --max-retry-attempts 0 --attempt-deadline 900s > /dev/null
-  echo "$verb"
+scheduler() {
+  log "Scheduler → $JOBS_SERVICE"
+  gcp run services add-iam-policy-binding "$JOBS_SERVICE" --region "$GCP_REGION" \
+    --member "serviceAccount:$SCHEDULER_SA_EMAIL" --role roles/run.invoker > /dev/null
+  ensure_scheduler_jobs
 }
 
 ensure_alert_policy() {
@@ -198,13 +196,7 @@ access() {
   gcp storage buckets update "gs://$DOCUMENTS_BUCKET" --cors-file "$cors" > /dev/null
   rm -f "$cors"
 
-  log "Scheduler → $JOBS_SERVICE"
-  gcp run services add-iam-policy-binding "$JOBS_SERVICE" --region "$GCP_REGION" \
-    --member "serviceAccount:$SCHEDULER_SA_EMAIL" --role roles/run.invoker > /dev/null
-  ensure_scheduler_job niho-finance-backup-export "0 3 * * *" /api/jobs/backup > /dev/null
-  ensure_scheduler_job niho-finance-notifications "*/5 * * * *" /api/jobs/notifications > /dev/null
-  ensure_scheduler_job niho-finance-calendar-notify "0 9 * * *" /api/jobs/calendar > /dev/null
-  ensure_scheduler_job niho-finance-document-mail "*/5 * * * *" /api/jobs/document-mail > /dev/null
+  scheduler
   # Manual runs (scripts/run-job.sh): Cloud Tasks reaches the internal jobs service like Scheduler.
   gcp tasks queues describe "$TASKS_QUEUE" --location "$GCP_REGION" > /dev/null 2>&1 \
     || gcp tasks queues create "$TASKS_QUEUE" --location "$GCP_REGION" \
@@ -215,18 +207,6 @@ access() {
     --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/cloudtasks.enqueuer > /dev/null
   gcp iam service-accounts add-iam-policy-binding "$SCHEDULER_SA_EMAIL" \
     --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/iam.serviceAccountUser > /dev/null
-  ensure_scheduler_job niho-finance-stripe-sync "0 6 * * *" /api/jobs/stripe-sync > /dev/null
-  ensure_scheduler_job niho-finance-niho-app-sync "0 6 * * *" /api/jobs/niho-app-sync > /dev/null
-  if [[ -n "${EVIDENCE_MAIL_URL:-}" ]]; then
-    ensure_scheduler_job niho-finance-evidence-mail "*/5 * * * *" /api/jobs/evidence-mail > /dev/null
-  fi
-  local job
-  for job in niho-finance-niho-app-sync niho-finance-backup-export niho-finance-calendar-notify niho-finance-stripe-sync; do
-    if [[ "$(gcp scheduler jobs describe "$job" --location "$GCP_REGION" --format='value(state)')" == PAUSED ]]; then
-      gcp scheduler jobs resume "$job" --location "$GCP_REGION" > /dev/null
-      log "scheduler: resumed $job"
-    fi
-  done
 
   log "monitoring"
   local channel
@@ -245,5 +225,6 @@ access() {
 case "$phase" in
   resources) resources ;;
   access) access ;;
+  scheduler) scheduler ;;
   all) resources; access ;;
 esac

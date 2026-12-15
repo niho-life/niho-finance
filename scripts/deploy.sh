@@ -3,12 +3,14 @@
 #   1. Cloud Build builds the runtime and migrate images (cloudbuild.yaml), tagged with the git SHA
 #   2. the migrate job runs `prisma migrate deploy` + grants with the new image (stops on failure)
 #   3. the web service (IAP) and the jobs service (IAM) are deployed with the new image
-#   4. health check
+#   4. health and Scheduler checks
 # Usage: scripts/deploy.sh [--no-build] [--allow-dirty]
 #   --no-build  redeploys the image that is serving now (picks up new secret versions; no build)
 # Needs scripts/deploy.env (see deploy.env.example) and a gcloud login with access to the project.
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
+# shellcheck source=scripts/scheduler-jobs.sh
+source "$SCRIPT_DIR/scheduler-jobs.sh"
 load_deploy_env
 cd "$REPO_ROOT" || exit 1
 
@@ -109,4 +111,5 @@ ready = [c for c in conditions if c.get("type") == "Ready"]
 sys.exit(0 if ready and ready[0].get("status") == "True" else 1)' \
     || die "$service is not ready"
 done
+check_scheduler_jobs
 log "done: $TAG"
