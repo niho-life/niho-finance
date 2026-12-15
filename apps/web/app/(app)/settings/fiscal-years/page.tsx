@@ -28,6 +28,7 @@ export default async function FiscalYearsPage() {
       <PageHeader title="会計期間" back={{ href: "/settings", label: "設定" }} />
       <FiscalYearsTable
         fiscalYears={fiscalYears}
+        today={today}
         next={next}
         assessments={assessments.years}
         nextTaxable={assessments.proposed?.taxable ?? null}

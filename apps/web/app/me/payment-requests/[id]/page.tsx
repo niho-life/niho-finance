@@ -1,16 +1,12 @@
-import {
-  expenseReportHistory,
-  EXPENSE_REPORT_LABELS,
-  getPaymentRequest,
-  todayInJapan,
-} from "@niho-finance/db";
+import { expenseReportHistory, EXPENSE_REPORT_LABELS, getPaymentRequest } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
-import { PaymentRequestDecision, PaymentRequestEdit } from "../forms";
+import { PaymentRequestDecision } from "../forms";
+import { PaymentRequestEditor, PaymentRequestEvidence } from "../request-editor";
 
 export const metadata = { title: "支払依頼の詳細" };
 
@@ -31,20 +27,6 @@ export default async function PaymentRequestDetailPage({
     editable ||
     (own && request.status === "pending") ||
     (accounting && request.status === "payable");
-  const [partners, taxes] = editable
-    ? await Promise.all([
-        prisma.partner.findMany({
-          where: { isActive: true, mergedIntoId: null },
-          select: { id: true, name: true },
-          orderBy: { name: "asc" },
-        }),
-        prisma.taxCategory.findMany({
-          where: { isActive: true, direction: { in: ["purchase", "none"] } },
-          select: { code: true, name: true },
-          orderBy: { name: "asc" },
-        }),
-      ])
-    : [[], []];
   const query = await searchParams;
   const history = expenseReportHistory(request.history);
   return (
@@ -54,46 +36,32 @@ export default async function PaymentRequestDetailPage({
         meta={EXPENSE_REPORT_LABELS[request.status]}
         back={{ href: "/me/expenses", label: "申請" }}
       />
-      <p className="mb-4 break-words text-sm">
-        請求書{" "}
-        <Link className="underline" href={`/me/payment-requests/${id}/evidence`}>
-          {request.document.originalName ?? "証憑を開く"}
-        </Link>
-      </p>
       {editable ? (
-        <>
-          {query.read === "manual" ? (
-            <p className="mb-3 text-sm text-muted">
-              読み取れなかった項目は、請求書を見て入力してください。
-            </p>
-          ) : null}
-          <PaymentRequestEdit
-            id={id}
-            values={{ ...request.preset, description: request.description }}
-            partners={partners}
-            taxes={taxes.map(({ code, name }) => ({ id: code, name }))}
-            today={todayInJapan()}
-          />
-        </>
+        <PaymentRequestEditor prisma={prisma} request={request} manual={query.read === "manual"} />
       ) : (
-        <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="text-muted">取引先</dt>
-            <dd className="break-words">{request.preset.partnerName}</dd>
+        <>
+          <div className="mb-4">
+            <PaymentRequestEvidence request={request} />
           </div>
-          <div>
-            <dt className="text-muted">請求額</dt>
-            <dd>{formatYenDisplay(request.amount ?? 0n)} 円</dd>
-          </div>
-          <div>
-            <dt className="text-muted">支払期日</dt>
-            <dd>{formatDate(request.preset.dueDate)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">申請者</dt>
-            <dd>{request.claimant.name ?? "—"}</dd>
-          </div>
-        </dl>
+          <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-muted">取引先</dt>
+              <dd className="break-words">{request.preset.partnerName}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">請求額</dt>
+              <dd>{formatYenDisplay(request.amount ?? 0n)} 円</dd>
+            </div>
+            <div>
+              <dt className="text-muted">支払期日</dt>
+              <dd>{formatDate(request.preset.dueDate)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">申請者</dt>
+              <dd>{request.claimant.name ?? "—"}</dd>
+            </div>
+          </dl>
+        </>
       )}
       {approver || canCancel ? (
         <PaymentRequestDecision id={id} approver={approver} canCancel={canCancel} />

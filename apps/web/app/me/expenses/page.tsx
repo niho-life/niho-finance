@@ -1,6 +1,7 @@
 import {
   expenseReportLines,
   EXPENSE_REPORT_LABELS,
+  getPaymentRequest,
   listExpenseReports,
   listPaymentRequests,
 } from "@niho-finance/db";
@@ -10,20 +11,32 @@ import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatYenDisplay } from "@/lib/format";
+import { PaymentInvoiceUpload, PaymentRequestSheet } from "../payment-requests/forms";
+import { PaymentRequestEditor } from "../payment-requests/request-editor";
 
 export const metadata = { title: "申請" };
 
-export default async function SelfExpenseList() {
+export default async function SelfExpenseList({ searchParams }: PageProps<"/me/expenses">) {
   const user = await selfServiceIdentity();
   const prisma = await db();
   const isAccounting = user.role === "owner" || user.role === "accountant";
-  const [{ own, approvals }, requests, allExpenses] = await Promise.all([
+  const query = await searchParams;
+  const requestId = typeof query.request === "string" ? query.request : null;
+  const [{ own, approvals }, requests, allExpenses, requested] = await Promise.all([
     listExpenseReports(prisma, user),
     listPaymentRequests(prisma, user),
     isAccounting
       ? prisma.expenseReport.findMany({ orderBy: { updatedAt: "desc" }, take: 100 })
       : null,
+    user.role === "employee" && requestId && requestId !== "new"
+      ? getPaymentRequest(prisma, requestId, user)
+      : null,
   ]);
+  const editableRequest =
+    requested?.claimantId === user.id &&
+    (requested.status === "draft" || requested.status === "returned")
+      ? requested
+      : null;
   const requestView = requests.map((request) => ({
     ...request,
     href: `/me/payment-requests/${request.id}`,
@@ -64,13 +77,27 @@ export default async function SelfExpenseList() {
               立替精算を申請する
             </ButtonLink>
             {!isAccounting ? (
-              <ButtonLink href="/me/payment-requests/new" variant="primary">
+              <ButtonLink href="/me/expenses?request=new" scroll={false} variant="primary">
                 支払依頼を申請する
               </ButtonLink>
             ) : null}
           </div>
         }
       />
+      {user.role === "employee" && requestId === "new" ? (
+        <PaymentRequestSheet>
+          <PaymentInvoiceUpload />
+        </PaymentRequestSheet>
+      ) : null}
+      {editableRequest ? (
+        <PaymentRequestSheet>
+          <PaymentRequestEditor
+            prisma={prisma}
+            request={editableRequest}
+            manual={query.read === "manual"}
+          />
+        </PaymentRequestSheet>
+      ) : null}
       {approvalRows.length ? (
         <section className="mb-6">
           <h2 className="mb-1 font-semibold">承認待ち {approvalRows.length} 件</h2>

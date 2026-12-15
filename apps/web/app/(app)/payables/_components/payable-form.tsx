@@ -255,11 +255,11 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
         split.taxLineAmount > 0n
           ? `（税抜経理: 仮払消費税 ${INPUT_TAX_ACCOUNT_CODE} ${formatYenDisplay(split.taxLineAmount)} 円の行を足します）`
           : "";
-      return { warn: false, text: `うち消費税 ${formatYenDisplay(split.taxAmount)} 円${separate}` };
+      return { warn: false, split, separate, gross: amount } as const;
     } catch (problem) {
       const message =
         problem instanceof LedgerValidationError ? problem.errors[0]?.message : undefined;
-      return { warn: true, text: message ?? "税率の規則を確かめてください" };
+      return { warn: true, message: message ?? "税率の規則を確かめてください" } as const;
     }
   })();
   const taxHelp =
@@ -334,9 +334,10 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
         </div>
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-2 gap-4">
         <FormField
-          label="取引先"
+          className="col-span-full"
+          label="支払先"
           htmlFor={field("partner")}
           required
           error={fieldError("partnerId")}
@@ -361,44 +362,10 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
           </Select>
         </FormField>
         <FormField
-          label="請求書の日付"
-          htmlFor={field("invoice-date")}
-          required
-          error={fieldError("invoiceDate")}
-          help={invoiceDateHelp ?? "この日付で計上します（費用 / 未払金）"}
-        >
-          <Input
-            id={field("invoice-date")}
-            type="date"
-            value={draft.invoiceDate}
-            aria-invalid={invalid("invoiceDate")}
-            onChange={(event) => change({ invoiceDate: event.currentTarget.value })}
-          />
-        </FormField>
-        <FormField
-          label="支払期日"
-          htmlFor={field("due-date")}
-          error={fieldError("dueDate")}
-          help={paymentTermsHelp(termsForHelp)}
-        >
-          <Input
-            id={field("due-date")}
-            type="date"
-            value={draft.dueDate}
-            aria-invalid={invalid("dueDate")}
-            onChange={(event) => change({ dueDate: event.currentTarget.value }, "dueDate")}
-          />
-        </FormField>
-        <FormField
-          label="金額（税込・円）"
+          label="請求額（税込）"
           htmlFor={field("amount")}
           required
           error={fieldError("amount")}
-          help={
-            taxNote ? (
-              <span className={taxNote.warn ? "font-bold text-warn" : ""}>{taxNote.text}</span>
-            ) : null
-          }
         >
           <MoneyInput
             id={field("amount")}
@@ -407,17 +374,17 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
             onValueChange={(text) => change({ amount: text })}
           />
         </FormField>
-        {partner?.isIndividual ? (
-          <FeeWithholdingFields
-            value={fee}
-            change={setFee}
-            defaultKind={partner.withholdingKind}
-            gross={parseYenInput(draft.amount)}
-            date={draft.dueDate}
-            headcount={model.feeSpecialDueHeadcount}
-          />
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-xs font-bold text-muted">うち消費税</span>
+          <output className="num flex min-h-10 items-center rounded-lg border border-border bg-surface-2 px-3 text-sm">
+            {taxNote && !taxNote.warn ? `${formatYenDisplay(taxNote.split.taxAmount)} 円` : "—"}
+          </output>
+        </div>
+        {taxNote?.warn ? (
+          <p className="col-span-full text-xs text-warn">{taxNote.message}</p>
         ) : null}
         <FormField
+          className="col-span-full"
           label="科目"
           htmlFor={field("account")}
           required
@@ -438,155 +405,226 @@ export function PayableForm({ model }: { model: PayableFormModel }) {
             ))}
           </Select>
         </FormField>
-        <FormField
-          label="税区分"
-          htmlFor={field("tax")}
-          required
-          error={fieldError("taxCategoryCode")}
-          help={taxHelp}
-        >
-          <Select
-            id={field("tax")}
-            value={draft.taxCategoryCode}
-            aria-invalid={invalid("taxCategoryCode")}
-            onChange={(event) =>
-              change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
-            }
+        {partner?.isIndividual ? (
+          <FeeWithholdingFields
+            value={fee}
+            change={setFee}
+            defaultKind={partner.withholdingKind}
+            gross={parseYenInput(draft.amount)}
+            date={draft.dueDate}
+            headcount={model.feeSpecialDueHeadcount}
+          />
+        ) : null}
+        {taxNote && !taxNote.warn && draft.accountId ? (
+          <details className="col-span-full rounded-lg border border-border p-3 text-sm">
+            <summary className="cursor-pointer font-semibold">仕訳を見る</summary>
+            <p className="mt-2 text-xs text-muted">支払予定を登録したときの仕訳</p>
+            <div className="num mt-1">
+              <p>
+                借方 {accounts.get(draft.accountId)?.name} {formatYenDisplay(taxNote.split.amount)}{" "}
+                円
+              </p>
+              {taxNote.split.taxLineAmount > 0n ? (
+                <p>借方 仮払消費税 {formatYenDisplay(taxNote.split.taxLineAmount)} 円</p>
+              ) : null}
+              <p>貸方 未払金 {formatYenDisplay(taxNote.gross)} 円</p>
+            </div>
+          </details>
+        ) : null}
+      </div>
+      <details
+        className="rounded-card border border-border px-4 py-3"
+        open={error?.fieldErrors ? true : undefined}
+      >
+        <summary className="cursor-pointer text-sm font-semibold">日付・税区分・支払条件</summary>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          <FormField
+            label="請求書の日付"
+            htmlFor={field("invoice-date")}
+            required
+            error={fieldError("invoiceDate")}
+            help={invoiceDateHelp ?? "この日付で計上します（費用 / 未払金）"}
           >
-            {model.taxCategories.map((category) => (
-              <option key={category.code} value={category.code}>
-                {category.name}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <FormField label="セグメント" htmlFor={field("segment")} error={fieldError("segmentId")}>
-          <Select
-            id={field("segment")}
-            value={draft.segmentId}
-            aria-invalid={invalid("segmentId")}
-            onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
-          >
-            <option value="">選んでください</option>
-            {model.segments.map((segment) => (
-              <option key={segment.id} value={segment.id}>
-                {segment.name}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <FormField
-          label="支払元の予定"
-          htmlFor={field("wallet")}
-          error={fieldError("walletId")}
-          help="資金繰りの見通しのための予定です。あとで変えられます"
-        >
-          <Select
-            id={field("wallet")}
-            value={draft.walletId}
-            aria-invalid={invalid("walletId")}
-            onChange={(event) => change({ walletId: event.currentTarget.value })}
-          >
-            <option value="">決めていない</option>
-            {model.wallets.map((wallet) => (
-              <option key={wallet.id} value={wallet.id}>
-                {wallet.label}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <div className="md:col-span-2">
-          <FormField label="摘要" htmlFor={field("description")} error={fieldError("description")}>
             <Input
-              id={field("description")}
-              value={draft.description}
-              maxLength={200}
-              aria-invalid={invalid("description")}
-              onChange={(event) =>
-                change({ description: event.currentTarget.value }, "description")
-              }
+              id={field("invoice-date")}
+              type="date"
+              value={draft.invoiceDate}
+              aria-invalid={invalid("invoiceDate")}
+              onChange={(event) => change({ invoiceDate: event.currentTarget.value })}
             />
           </FormField>
+          <FormField
+            label="支払期日"
+            htmlFor={field("due-date")}
+            error={fieldError("dueDate")}
+            help={paymentTermsHelp(termsForHelp)}
+          >
+            <Input
+              id={field("due-date")}
+              type="date"
+              value={draft.dueDate}
+              aria-invalid={invalid("dueDate")}
+              onChange={(event) => change({ dueDate: event.currentTarget.value }, "dueDate")}
+            />
+          </FormField>
+          <FormField
+            label="税区分"
+            htmlFor={field("tax")}
+            required
+            error={fieldError("taxCategoryCode")}
+            help={taxHelp ?? (taxNote && !taxNote.warn ? taxNote.separate || null : null)}
+          >
+            <Select
+              id={field("tax")}
+              value={draft.taxCategoryCode}
+              aria-invalid={invalid("taxCategoryCode")}
+              onChange={(event) =>
+                change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
+              }
+            >
+              {model.taxCategories.map((category) => (
+                <option key={category.code} value={category.code}>
+                  {category.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label="セグメント" htmlFor={field("segment")} error={fieldError("segmentId")}>
+            <Select
+              id={field("segment")}
+              value={draft.segmentId}
+              aria-invalid={invalid("segmentId")}
+              onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
+            >
+              <option value="">選んでください</option>
+              {model.segments.map((segment) => (
+                <option key={segment.id} value={segment.id}>
+                  {segment.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField
+            label="支払元の予定"
+            htmlFor={field("wallet")}
+            error={fieldError("walletId")}
+            help="資金繰りの見通しのための予定です。あとで変えられます"
+          >
+            <Select
+              id={field("wallet")}
+              value={draft.walletId}
+              aria-invalid={invalid("walletId")}
+              onChange={(event) => change({ walletId: event.currentTarget.value })}
+            >
+              <option value="">決めていない</option>
+              {model.wallets.map((wallet) => (
+                <option key={wallet.id} value={wallet.id}>
+                  {wallet.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <div className="sm:col-span-2">
+            <FormField
+              label="摘要"
+              htmlFor={field("description")}
+              error={fieldError("description")}
+            >
+              <Input
+                id={field("description")}
+                value={draft.description}
+                maxLength={200}
+                aria-invalid={invalid("description")}
+                onChange={(event) =>
+                  change({ description: event.currentTarget.value }, "description")
+                }
+              />
+            </FormField>
+          </div>
         </div>
-      </div>
 
-      <fieldset className="flex flex-col gap-3 rounded-card border border-border px-4 py-4">
-        <legend className="px-1 text-[12px] font-bold text-muted">支払条件</legend>
-        <p className="text-[13px] text-muted">
-          {partner
-            ? `${partner.name} の締め日・何か月後・支払日です。入れると支払期日の既定になります`
-            : "取引先を選ぶと、その取引先の支払条件を出します"}
-        </p>
-        <div className="grid grid-cols-3 gap-3">
-          <FormField label="締め日" htmlFor={field("closing")} error={fieldError("closingDay")}>
-            <Select
-              id={field("closing")}
-              value={draft.terms.closingDay}
-              disabled={!partner}
-              onChange={(event) =>
-                change({ terms: { ...draft.terms, closingDay: event.currentTarget.value } })
-              }
-            >
-              <option value="">なし</option>
-              {DAYS.map((day) => (
-                <option key={day} value={String(day)}>
-                  {day} 日
-                </option>
-              ))}
-              <option value="31">末日</option>
-            </Select>
-          </FormField>
-          <FormField label="何か月後" htmlFor={field("months")} error={fieldError("dueMonths")}>
-            <Select
-              id={field("months")}
-              value={draft.terms.dueMonths}
-              disabled={!partner}
-              onChange={(event) =>
-                change({ terms: { ...draft.terms, dueMonths: event.currentTarget.value } })
-              }
-            >
-              <option value="">なし</option>
-              {MONTHS.map((month) => (
-                <option key={month.value} value={month.value}>
-                  {month.label}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-          <FormField label="支払日" htmlFor={field("due-day")} error={fieldError("dueDay")}>
-            <Select
-              id={field("due-day")}
-              value={draft.terms.dueDay}
-              disabled={!partner}
-              onChange={(event) =>
-                change({ terms: { ...draft.terms, dueDay: event.currentTarget.value } })
-              }
-            >
-              <option value="">なし</option>
-              {DAYS.map((day) => (
-                <option key={day} value={String(day)}>
-                  {day} 日
-                </option>
-              ))}
-              <option value="31">末日</option>
-            </Select>
-          </FormField>
-        </div>
-        {formTerms === undefined && partner ? (
-          <p className="text-[12px] font-bold text-warn">
-            締め日・何か月後・支払日の 3 つをそろえてください（当月払いは支払日を締め日以後に）
+        <fieldset className="flex flex-col gap-3 rounded-card border border-border px-4 py-4">
+          <legend className="px-1 text-[12px] font-bold text-muted">支払条件</legend>
+          <p className="text-[13px] text-muted">
+            {partner
+              ? `${partner.name} の締め日・何か月後・支払日です。入れると支払期日の既定になります`
+              : "取引先を選ぶと、その取引先の支払条件を出します"}
           </p>
-        ) : null}
-        <div>
-          <Button size="sm" onClick={saveTerms} disabled={!partner || !termsChanged || savingTerms}>
-            {savingTerms ? "保存中…" : "この取引先の支払条件として保存"}
-          </Button>
-        </div>
-      </fieldset>
+          <div className="grid grid-cols-3 gap-3">
+            <FormField label="締め日" htmlFor={field("closing")} error={fieldError("closingDay")}>
+              <Select
+                id={field("closing")}
+                value={draft.terms.closingDay}
+                disabled={!partner}
+                onChange={(event) =>
+                  change({ terms: { ...draft.terms, closingDay: event.currentTarget.value } })
+                }
+              >
+                <option value="">なし</option>
+                {DAYS.map((day) => (
+                  <option key={day} value={String(day)}>
+                    {day} 日
+                  </option>
+                ))}
+                <option value="31">末日</option>
+              </Select>
+            </FormField>
+            <FormField label="何か月後" htmlFor={field("months")} error={fieldError("dueMonths")}>
+              <Select
+                id={field("months")}
+                value={draft.terms.dueMonths}
+                disabled={!partner}
+                onChange={(event) =>
+                  change({ terms: { ...draft.terms, dueMonths: event.currentTarget.value } })
+                }
+              >
+                <option value="">なし</option>
+                {MONTHS.map((month) => (
+                  <option key={month.value} value={month.value}>
+                    {month.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="支払日" htmlFor={field("due-day")} error={fieldError("dueDay")}>
+              <Select
+                id={field("due-day")}
+                value={draft.terms.dueDay}
+                disabled={!partner}
+                onChange={(event) =>
+                  change({ terms: { ...draft.terms, dueDay: event.currentTarget.value } })
+                }
+              >
+                <option value="">なし</option>
+                {DAYS.map((day) => (
+                  <option key={day} value={String(day)}>
+                    {day} 日
+                  </option>
+                ))}
+                <option value="31">末日</option>
+              </Select>
+            </FormField>
+          </div>
+          {formTerms === undefined && partner ? (
+            <p className="text-[12px] font-bold text-warn">
+              締め日・何か月後・支払日の 3 つをそろえてください（当月払いは支払日を締め日以後に）
+            </p>
+          ) : null}
+          <div>
+            <Button
+              size="sm"
+              onClick={saveTerms}
+              disabled={!partner || !termsChanged || savingTerms}
+            >
+              {savingTerms ? "保存中…" : "この取引先の支払条件として保存"}
+            </Button>
+          </div>
+        </fieldset>
+      </details>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <Button type="submit" variant="primary" disabled={pending}>
-          {pending ? "登録中…" : "登録"}
+          {pending ? "登録中…" : "支払予定を登録"}
         </Button>
         <Link
           href="/payables"

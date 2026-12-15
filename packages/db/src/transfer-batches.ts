@@ -62,6 +62,7 @@ interface TransferCandidate {
   label: string;
   dueOn: CalendarDate;
   amount: bigint;
+  withholding?: bigint;
   recipient: ZenginAccount | null;
   claimantId?: string;
   problem: string | null;
@@ -203,6 +204,7 @@ async function collectTransferCandidates(
           label: row.partnerName,
           dueOn,
           amount: fee?.net ?? row.remaining,
+          withholding: fee?.withheld ?? 0n,
           recipient: await partnerAccount(db, row.partnerId),
           problem: fee?.kind === "unknown" ? "源泉徴収を確かめる" : null,
           settingsHref:
@@ -295,6 +297,7 @@ export async function loadTransferOptions(
       label: row.label,
       dueOn: row.dueOn,
       amount: row.amount,
+      withholding: row.withholding ?? 0n,
       problem: issue(row),
       settingsHref: row.settingsHref,
       previous: previous.get(row.ref) ?? null,

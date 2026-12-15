@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { formatYenDisplay } from "@/lib/format";
 import { expenseQueueHref, EXPENSE_QUEUES, type ExpenseQueueFilters } from "../_lib/queue";
 
 export interface ExpenseQueueCounts {
@@ -14,29 +13,17 @@ export interface ExpenseQueueCounts {
 export function ExpenseQueueNav({
   filters,
   counts,
-  plannedTotal,
   contractCount,
 }: {
   filters: ExpenseQueueFilters;
   counts: ExpenseQueueCounts;
-  plannedTotal: bigint;
   contractCount: number | null;
 }) {
   const countFor = (key: (typeof EXPENSE_QUEUES)[number]["key"]): number =>
     key === "missing-evidence" ? counts.missingEvidence : counts[key];
 
   return (
-    <nav
-      aria-label="経費・支払の状態"
-      className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:flex xl:flex-col"
-    >
-      <div className="col-span-full mb-2 border-b border-border px-3 pb-3">
-        <p className="text-[12px] font-bold text-muted">支払予定の合計</p>
-        <p className="num mt-1 text-[20px] font-extrabold">
-          {formatYenDisplay(plannedTotal)}
-          <span className="ml-1 text-[12px] font-semibold text-muted">円</span>
-        </p>
-      </div>
+    <nav aria-label="経費・支払の状態" className="mb-4 flex flex-wrap items-center gap-2">
       {EXPENSE_QUEUES.map(({ key, label }) => {
         const active = filters.queue === key;
         return (
@@ -44,8 +31,12 @@ export function ExpenseQueueNav({
             key={key}
             href={expenseQueueHref(filters, key)}
             aria-current={active ? "page" : undefined}
-            className={`flex min-h-10 items-center justify-between gap-3 rounded-md px-3 text-[14px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
-              active ? "bg-track text-text" : "text-muted hover:bg-surface-2 hover:text-text"
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+              key === "all" && !active ? "border-transparent" : "border-border"
+            } ${
+              active
+                ? "border-primary bg-surface text-primary"
+                : "text-muted hover:bg-surface-2 hover:text-text"
             }`}
           >
             <span>{label}</span>
@@ -56,7 +47,7 @@ export function ExpenseQueueNav({
       {contractCount === null ? null : (
         <Link
           href="/payables/contracts"
-          className="col-span-full mt-2 flex min-h-10 items-center justify-between gap-2 border-t border-border px-3 pt-2 text-sm font-semibold text-muted hover:text-text"
+          className="inline-flex min-h-9 items-center gap-1.5 px-2 text-sm font-semibold underline-offset-4 hover:underline"
         >
           <span>業務委託の契約</span>
           <span className="num text-xs">{contractCount}</span>
