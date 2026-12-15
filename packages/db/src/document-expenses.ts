@@ -2,7 +2,7 @@ import { daysBetween, isCalendarDate, type CalendarDate } from "@niho-finance/le
 import { z } from "zod";
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
-import { getDocumentDetail, type DocumentDetail, updateDocument } from "./documents";
+import { getDocumentDetail, updateDocument } from "./documents";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import { expenseEvidenceProblem } from "./evidence-review";
 import { postSimpleEntry } from "./entries";
