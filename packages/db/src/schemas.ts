@@ -10,6 +10,8 @@ import {
   ACCOUNT_KINDS,
   ACCOUNTING_METHODS,
   AUDIT_ENTITIES,
+  AUDIT_OPERATIONS,
+  type AuditOperation,
   BANK_ACCOUNT_TYPES,
   CONSUMPTION_TAX_METHODS,
   corporateNumberProblem,
@@ -841,6 +843,9 @@ export type EntriesFilter = z.output<typeof entriesFilterSchema>;
 /** `/settings/audit-log?entity&from&to&page` (11 §8). */
 export const auditLogFilterSchema = z.object({
   entity: lenient<(typeof AUDIT_ENTITIES)[number] | null>(z.enum(AUDIT_ENTITIES), null),
+  actor: lenient<string | null>(z.string().trim().min(1).max(200), null),
+  operation: lenient<AuditOperation | null>(z.enum(AUDIT_OPERATIONS), null),
+  q: lenient<string | null>(z.string().trim().min(1).max(100), null),
   from: filterDate,
   to: filterDate,
   page: filterPage,
