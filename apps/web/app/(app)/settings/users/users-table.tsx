@@ -19,6 +19,7 @@ export interface UserRowView {
   name: string | null;
   role: UserRole;
   isActive: boolean;
+  invited: boolean;
   employeeId: string | null;
   defaultSegmentId: string | null;
   managerId: string | null;
@@ -92,15 +93,19 @@ function EditUserSheet({
   const [activePending, startTransition] = useTransition();
   const { onSubmit, pending, error } = useFormSubmit(
     async (data: FormData) => {
-      const role = String(data.get("role"));
+      function text(key: string, fallback = ""): string {
+        const value = data.get(key);
+        return typeof value === "string" ? value : fallback;
+      }
+      const role = text("role");
       if (isSelf && user.role === "owner" && role !== "owner" && data.get("confirmRole") !== "on") {
         return { ok: false, error: "管理者の役割を外す確認をしてください", fieldErrors: {} };
       }
       return updateUserAction(user.id, {
-        name: String(data.get("name") ?? ""),
+        name: text("name"),
         role,
-        defaultSegmentId: String(data.get("defaultSegmentId") ?? ""),
-        managerId: String(data.get("managerId") ?? ""),
+        defaultSegmentId: text("defaultSegmentId", user.defaultSegmentId ?? ""),
+        managerId: text("managerId", user.managerId ?? ""),
       });
     },
     {
@@ -237,14 +242,14 @@ function AddUserSheet({
     <Sheet
       open
       onClose={onClose}
-      title="利用者の追加"
+      title="利用者の招待"
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={pending}>
             キャンセル
           </Button>
           <Button type="submit" form={`${id}-form`} variant="primary" disabled={pending}>
-            {pending ? "追加中…" : "追加"}
+            {pending ? "招待中…" : "招待する"}
           </Button>
         </>
       }
@@ -334,7 +339,7 @@ export function UsersTable({
         actions={
           canEdit ? (
             <Button variant="primary" size="sm" onClick={() => setAdding(true)}>
-              追加
+              招待する
             </Button>
           ) : null
         }
@@ -384,6 +389,9 @@ export function UsersTable({
                 ) : (
                   <span className="break-words font-semibold">{user.name ?? "名前未設定"}</span>
                 )}
+                {user.invited && user.isActive ? (
+                  <span className="block text-xs text-muted">招待中</span>
+                ) : null}
                 {user.employeeId === null ? (
                   <span className="block text-xs text-muted">従業員でない</span>
                 ) : null}
@@ -424,7 +432,9 @@ export function UsersTable({
       ) : null}
       {adding ? (
         <AddUserSheet
-          roleOptions={roleOptions}
+          roleOptions={roleOptions.filter(
+            (option) => option.value === "accountant" || option.value === "viewer",
+          )}
           onClose={() => setAdding(false)}
           onAdded={(email) => {
             setAdding(false);

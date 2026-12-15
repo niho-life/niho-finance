@@ -49,6 +49,7 @@ export default async function UsersPage() {
         name: row.name,
         role: row.role,
         isActive: row.isActive,
+        invited: row.acceptedAt === null,
         employeeId: row.employeeId,
         defaultSegmentId: row.defaultSegmentId,
         managerId: row.managerId,

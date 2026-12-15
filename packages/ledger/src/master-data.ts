@@ -266,6 +266,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "calendar_item.delete": "期限の削除",
   // 利用者 (23 §4): 追加 / 変更 come from the shared verbs.
   "user.deactivate": "無効にする",
+  "user.invite": "招待",
+  "user.accept_invitation": "初回利用",
   "user.reactivate": "有効にする",
   "personal_data.view": "表示",
   "personal_data.export": "書き出し",
