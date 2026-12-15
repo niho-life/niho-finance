@@ -3,6 +3,7 @@ import {
   CASH_PLAN_TRANSFER_COLUMNS,
   cashPlanTransferRows,
   closeFiscalYearThrough,
+  createEmployee,
   importCashPlanLines,
   loadCashPlan,
   previewCashPlanImport,
@@ -22,6 +23,25 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
       await expect(
         db.$transaction(async (tx) => {
           const booked = await tx.journalEntry.count();
+          await createEmployee(
+            tx,
+            {
+              name: "架空の従業員",
+              birthDate: "1995-06-20",
+              kind: "employee",
+              basePay: 300_000n,
+              commuteAllowance: 10_000n,
+              socialInsured: true,
+              insuredFrom: "2026-04-01",
+              healthSmr: 320_000n,
+              pensionSmr: 320_000n,
+              employmentInsured: true,
+              taxColumn: "kou",
+              dependents: 0,
+              residentTax: 10_000n,
+            },
+            { ...options, today: "2026-12-15" },
+          );
           const partner = await tx.partner.create({
             data: {
               id: "fictional-cash-plan-customer",
@@ -55,6 +75,18 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
           );
           const first = await loadCashPlan(tx);
           expect(first.lines[0]).toMatchObject({ timing: 3, partnerId: partner.id });
+          expect(first.view.movements).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                key: "payroll:net",
+                cashMonth: "2027-10",
+              }),
+              expect.objectContaining({
+                key: "payroll:employer",
+                profitMonth: "2027-10",
+              }),
+            ]),
+          );
           const copied = [[...CASH_PLAN_TRANSFER_COLUMNS], ...cashPlanTransferRows(first)]
             .map((line) => line.join("\t"))
             .join("\n");
