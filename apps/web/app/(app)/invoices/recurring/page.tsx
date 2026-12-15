@@ -48,11 +48,7 @@ export default async function RecurringInvoicesPage() {
         </p>
       ) : null}
       {list.rows.length === 0 ? (
-        <EmptyState
-          title="定期請求はありません"
-          description="毎月同じ請求書を出すときに登録します。予定日に請求書の下書きを作ります。発行は下書きを確かめてから手で行います"
-          action={add}
-        />
+        <EmptyState title="定期請求はありません" action={add} />
       ) : (
         <Table label="定期請求の一覧" minWidth={720}>
           <TableHead {...COLUMNS}>

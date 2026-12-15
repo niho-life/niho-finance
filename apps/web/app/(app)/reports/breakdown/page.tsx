@@ -200,14 +200,7 @@ export default async function BreakdownPage({ searchParams }: PageProps<"/report
     >
       <FilterChips chips={chips} />
       {report.empty ? (
-        <EmptyState
-          title={`この期間に${BREAKDOWN_SIDE_LABELS[side]}の仕訳がありません`}
-          description={
-            chips.length > 0
-              ? "絞り込みを外すか、期間を変えて表示します。"
-              : "期間を変えて表示します。"
-          }
-        />
+        <EmptyState title={`この期間に${BREAKDOWN_SIDE_LABELS[side]}の仕訳がありません`} />
       ) : (
         <>
           <Note>

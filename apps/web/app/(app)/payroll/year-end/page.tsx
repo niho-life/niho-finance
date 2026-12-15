@@ -169,7 +169,6 @@ export default async function YearEndListPage({
             {rows.length === 0 ? (
               <EmptyState
                 title={`${year} 年分の対象者がいません`}
-
                 action={
                   <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
                     従業員を追加

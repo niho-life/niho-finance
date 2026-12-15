@@ -11,7 +11,6 @@ export function NoFiscalYear() {
       <PageHeader title="帳簿" />
       <EmptyState
         title="会計期間がありません"
-        description="会計期間を作ると、帳簿を表示します。"
         action={
           <ButtonLink href="/settings/fiscal-years" size="sm">
             会計期間を作る
@@ -27,7 +26,6 @@ export function NoEntries() {
   return (
     <EmptyState
       title="この期間に仕訳がありません"
-      description="取引から登録します。"
       action={
         <ButtonLink href="/entries/new" size="sm">
           取引を登録
