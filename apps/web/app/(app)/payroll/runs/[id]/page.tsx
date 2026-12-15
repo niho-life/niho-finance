@@ -1,3 +1,4 @@
+import { ButtonLink } from "@/components/ui/button";
 import {
   getPayrollRun,
   loadRuns,
@@ -90,6 +91,11 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
         title={`${yearMonthLabel(run.payMonth)}の支給`}
         meta={`確定済み · ${run.confirmedBy} が ${formatDateTime(run.confirmedAt)} に確定`}
         back={{ href: "/payroll", label: "給与" }}
+        actions={
+          <ButtonLink href={`/payables/transfers?run=${id}`} variant="secondary" size="sm">
+            振込ファイルを作成
+          </ButtonLink>
+        }
       />
       <DeliverySection kind="monthly" sourceId={id} />
       {revisions.length ? (

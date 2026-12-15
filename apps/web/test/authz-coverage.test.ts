@@ -51,6 +51,7 @@ const VIEWER_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 
 /** The argument of `authorizeRoute` per route (23 §3.2); `/api/health` and `/api/jobs/*` are not users'. */
 const ROUTE_GUARDS: Readonly<Record<string, string>> = {
+  "(app)/payables/transfers/[id]/file/route.ts": '"accountant"',
   "me/expenses/settlements/[paymentId]/pdf/route.ts": '"employee"',
   "me/payment-requests/[id]/evidence/route.ts": '"employee"',
   "me/expenses/[id]/receipt/[documentId]/route.ts": '"employee"',
