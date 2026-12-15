@@ -6,15 +6,11 @@ export function FilingValues({ sections }: { sections: readonly FilingSection[] 
   return (
     <div className="grid gap-2">
       {sections.map((section) => (
-        <details
-          key={section.id}
-          id={section.id}
-          className="rounded-card border border-border bg-surface"
-        >
+        <details key={section.id} className="rounded-card border border-border bg-surface">
           <summary className="cursor-pointer px-3 py-2.5 text-sm font-bold">
             {section.title}
           </summary>
-          <div className="flex flex-wrap gap-x-3 px-3 pb-2 text-[12px] text-muted">
+          <div id={section.id} className="flex flex-wrap gap-x-3 px-3 pb-2 text-[12px] text-muted">
             <span>{section.edition}</span>
             {section.url ? (
               <a href={section.url} className="text-primary underline">

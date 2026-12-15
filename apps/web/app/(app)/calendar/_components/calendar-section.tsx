@@ -79,7 +79,17 @@ function ItemRow({
                 転記値を開く
               </ButtonLink>
             ) : null}
-            <CompletionButton id={item.id} title={item.title} completed={completed} />
+            {item.filing === "annual" && year !== undefined ? (
+              <ButtonLink
+                href={`/closing?tab=year-end&year=${year}#filing-procedure`}
+                size="sm"
+                variant="secondary"
+              >
+                申告を開く
+              </ButtonLink>
+            ) : (
+              <CompletionButton id={item.id} title={item.title} completed={completed} />
+            )}
           </div>
         )}
       </Td>

@@ -263,7 +263,7 @@ function previousTaxSections(
       [
         filingRow("④", "道府県民税 法人税割", localDue("prefecture"), CALC),
         filingRow(
-          "均等割額",
+          "⑥",
           "道府県民税 均等割",
           localScope && required ? 10_000n : localDue("prefectureFlat"),
           CALC,
@@ -279,7 +279,7 @@ function previousTaxSections(
       [
         filingRow("④", "市町村民税 法人税割", localDue("municipality"), CALC),
         filingRow(
-          "均等割額",
+          "⑥",
           "市町村民税 均等割",
           localScope && required ? 25_000n : localDue("municipalityFlat"),
           CALC,
@@ -604,24 +604,14 @@ export function buildCorporateFiling(
         ),
         filingRow("⑬", "道府県民税 法人税割", prefecture, CALC),
         filingRow(
-          "均等割額",
-          "道府県民税 均等割",
-          localTax("prefecture_per_capita", localScope),
-          CALC,
-        ),
-        filingRow("㉜", "事業税 所得割", localTax("enterprise_tax", localScope), CALC),
-        filingRow(
-          "特別法人事業税額",
-          "特別法人事業税",
-          localTax("special_enterprise_tax", localScope),
-          CALC,
-        ),
-        filingRow(
-          "月数",
+          "⑰",
           "均等割の対象月数",
-          estimate ? String(estimate.localMonths) : null,
+          localScope && estimate ? String(estimate.localMonths) : null,
           "会計期間",
         ),
+        filingRow("⑱", "道府県民税 均等割", localTax("prefecture_per_capita", localScope), CALC),
+        filingRow("㉜", "事業税 所得割", localTax("enterprise_tax", localScope), CALC),
+        filingRow("55", "特別法人事業税", localTax("special_enterprise_tax", localScope), CALC),
       ],
       PREFECTURE_FORMS_URL,
     ),
@@ -637,17 +627,12 @@ export function buildCorporateFiling(
         ),
         filingRow("⑫", "市町村民税 法人税割", municipality, CALC),
         filingRow(
-          "均等割額",
-          "市町村民税 均等割",
-          localTax("municipal_per_capita", localScope),
-          CALC,
-        ),
-        filingRow(
-          "月数",
+          "⑯",
           "均等割の対象月数",
-          estimate ? String(estimate.localMonths) : null,
+          localScope && estimate ? String(estimate.localMonths) : null,
           "会計期間",
         ),
+        filingRow("⑰", "市町村民税 均等割", localTax("municipal_per_capita", localScope), CALC),
       ],
       MUNICIPAL_FORMS_URL,
     ),

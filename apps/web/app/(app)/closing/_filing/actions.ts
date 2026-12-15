@@ -5,6 +5,7 @@ import {
   saveCorporateFilingInputs,
   saveConsumptionFilingInputs,
   saveFilingShareholders,
+  saveFilingWorkflow,
   SettingsError,
 } from "@niho-finance/db";
 import { FILING_ADJUSTMENTS, FILING_TAXES } from "@niho-finance/reports";
@@ -157,5 +158,18 @@ export async function saveConsumptionFilingAction(fiscalYearId: string, formData
     return null;
   });
   if (result.ok) revalidatePath("/closing");
+  return result;
+}
+
+export async function saveFilingWorkflowAction(fiscalYearId: string, input: unknown) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  const result = await attempt(async () => {
+    await saveFilingWorkflow(getPrismaClient(), parseId(fiscalYearId), input, {
+      actor: await actor(),
+    });
+    return null;
+  });
+  if (result.ok) revalidatePath("/closing", "layout");
   return result;
 }

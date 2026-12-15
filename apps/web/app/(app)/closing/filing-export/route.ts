@@ -1,4 +1,9 @@
-import { loadConsumptionFiling, loadCorporateFiling, recordExport } from "@niho-finance/db";
+import {
+  loadBusinessOverviewFiling,
+  loadConsumptionFiling,
+  loadCorporateFiling,
+  recordExport,
+} from "@niho-finance/db";
 import { filingCsv } from "@niho-finance/reports";
 import { actor } from "@/lib/actor";
 import { authorizeRoute } from "@/lib/authz";
@@ -18,6 +23,7 @@ export async function GET(request: Request): Promise<Response> {
       "corporate-tax-adjustments",
       "eltax-inputs",
       "consumption-tax-return",
+      "corporate-business-overview",
     ].includes(kind)
   ) {
     return new Response("書き出しを選んでください", { status: 400 });
@@ -26,6 +32,8 @@ export async function GET(request: Request): Promise<Response> {
   const year = await prisma.fiscalYear.findFirst({ where: { no }, select: { id: true } });
   if (!year) return new Response("会計期間が見つかりません", { status: 404 });
   const sections = await (async () => {
+    if (kind === "corporate-business-overview")
+      return [await loadBusinessOverviewFiling(prisma, year.id)];
     if (kind === "consumption-tax-return") {
       const data = await loadConsumptionFiling(prisma, year.id);
       return data?.filing ? [...data.filing.sections, data.filing.interimSection] : null;

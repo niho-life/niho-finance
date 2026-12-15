@@ -1258,7 +1258,19 @@ body.notes-on .notes{display:block}
         <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">決算整理の仕訳</div><div class="w2">未払費用・前払費用・棚卸 · 期末の後</div></div><div></div><div class="act"><button class="btn sm" data-toast="決算整理の仕訳はモックでは開きません">開く</button></div></div>
         <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">法人税等の概算</div><div class="w2">2,308,000 円（期末の後に確かめる）</div></div><div></div><div class="act"></div></div>
       </div>
-      <p class="sec-t">申告に入力する値<button type="button" class="info-btn" aria-label="申告に入力する値について" aria-expanded="false" data-info="申告書の行の順に並べています。金額を押すとコピーします。提出の前に、税理士か e-Tax ソフトで確かめてください。"><svg aria-hidden="true"><use href="#i-info"/></svg></button> <span class="tag">下書き</span></p>
+      <p class="sec-t">申告<button type="button" class="info-btn" aria-label="申告について" aria-expanded="false" data-info="第1期から代表が e-Tax ソフトと PCdesk で申告します。検算のあと、上から順に進めます。"><svg aria-hidden="true"><use href="#i-info"/></svg></button></p>
+      <p class="sec-t">転記前の検算</p>
+      <div class="card">
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-warn"/></svg></div><div><div class="w">未払法人税等</div><div class="w2">貸借対照表 2,308,000 円 · 別表五（二） 2,300,000 円</div></div><div><span class="tag warn">合わない</span></div><div class="act"><button class="btn sm" data-go="reports">帳簿を開く</button></div></div>
+        <div class="chk-row"><div class="ic">✓</div><div><div class="w">当期純利益</div><div class="w2">決算書・別表四・財務諸表 CSV 5,467,243 円</div></div><div><span class="tag ok">一致</span></div><div></div></div>
+      </div>
+      <p class="sec-t">入力順</p>
+      <div class="card">
+        <div class="chk-row"><div class="ic">✓</div><div><div class="w">電子申告の開始手続と電子証明書</div><div class="w2">e-Tax・eLTAX</div></div><div><span class="tag ok">済み</span></div><div class="act"><button class="btn sm" data-go="deadlines">期限を開く</button></div></div>
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">財務諸表 CSV を取り込む</div><div class="w2">法人税 · e-Tax ソフト</div></div><div><span class="tag">未着手</span></div><div class="act"><button class="btn sm" data-toast="財務諸表 CSV を書き出しました">CSV を開く</button></div></div>
+        <div class="chk-row"><div class="ic"><svg class="ico"><use href="#i-cal"/></svg></div><div><div class="w">受信通知 PDF</div><div class="w2">送信結果を確かめて保存</div></div><div><span class="tag">未保存</span></div><div class="act"><button class="btn sm" disabled>受信通知を預ける</button></div></div>
+      </div>
+      <p class="sec-t">申告に入力する値<button type="button" class="info-btn" aria-label="申告に入力する値について" aria-expanded="false" data-info="申告書の行の順に並べています。金額を押すとコピーします。転記前に検算し、e-Tax ソフトと PCdesk で確かめます。"><svg aria-hidden="true"><use href="#i-info"/></svg></button> <span class="tag">下書き</span></p>
       <div class="card scroll-x" style="max-width:640px">
         <table class="t">
           <thead><tr><th>別表四（所得の金額の計算）</th><th class="num">金額（円）</th></tr></thead>
