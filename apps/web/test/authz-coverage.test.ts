@@ -199,6 +199,7 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
     "uploadYearEndFileAction",
     "yearEndInsuranceEstimateAction",
     "withdrawOwnYearEndAction",
+    "requestOwnYearEndReturnAction",
   ],
   "me/payment-requests/actions.ts": [
     "uploadPaymentRequestInvoiceAction",
@@ -213,7 +214,7 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
     "uploadExpenseReceiptAction",
     "expenseReportAction",
   ],
-  "me/profile/actions.ts": ["requestProfileChangeAction"],
+  "me/profile/actions.ts": ["requestProfileChangeAction", "searchProfileBankAction"],
   "me/onboarding/actions.ts": [
     "saveStepAction",
     "attachOnboardingFileAction",
