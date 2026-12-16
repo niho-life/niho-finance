@@ -434,12 +434,17 @@ describe.skipIf(!hasTestDatabase)("rules (ルール)", () => {
     expect(await applyRuleToPending(prisma, ignore.id, { actor })).toEqual({
       registered: 0,
       transferred: 0,
-      ignored: 1,
-      failed: [],
+      ignored: 0,
+      failed: [
+        {
+          id: other,
+          message: expect.stringContaining("役員の私用にする") as string,
+        },
+      ],
     });
     expect(
       await prisma.walletTransaction.findUniqueOrThrow({ where: { id: other } }),
-    ).toMatchObject({ status: "ignored", ignoredReason: "私用", autoPosted: true });
+    ).toMatchObject({ status: "pending" });
 
     expect(await applyRuleToPending(prisma, suggestOnly.id, { actor })).toEqual({
       registered: 0,
