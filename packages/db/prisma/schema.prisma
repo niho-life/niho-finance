@@ -1931,6 +1931,15 @@ model AuditLog {
   @@map("audit_log")
 }
 
+/// Last successfully claimed slot for each scheduled job (399-single-scheduler-tick).
+model ScheduledJobSlot {
+  jobName    String   @id @map("job_name") @db.VarChar(64)
+  lastSlotAt DateTime @map("last_slot_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("scheduled_job_slot")
+}
+
 model User {
   id        String   @id
   email     String   @unique

@@ -49,7 +49,7 @@ Prisma CLI と seed 用の `tsx` は migrate コンテナで実行するため�
 - Cloud SQL: 既存インスタンス（PostgreSQL 15、private IP のみ）に新しいデータベース `niho_finance` と専用ロール 2 つ（migration 用とアプリ用）を作る（追加の固定費なし）。アプリのロールには `audit_log`・`journal_line` への UPDATE / DELETE を与えない（`scripts/db/grants.sql`）。
 - GCS: 証憑（オブジェクトのバージョニング ON、保持ポリシー 7 年）と日次エクスポート（保持ポリシー 10 年）の 2 バケット。名前はプロジェクトを前置するのでリポには書かない。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。
 - Secret Manager: Stripe の制限付きキー、DB 接続（ロールごと）、メールのアプリパスワード、銀行 API のキー、個人情報の暗号鍵。個人情報の鍵セットはバージョンを固定して画面サービスに渡す。発行と更新は `docs/ops/secrets.md`。
-- Cloud Scheduler: 日次の Stripe 同期、日次バックアップ、月次の登録番号照合、期限の通知。
+- Cloud Scheduler: 5 分ごとの tick を 1 件だけ登録。JST の定期ジョブは `ops/job-schedules.tsv` の実行枠を tick が順に処理する。
 - 通知: 期限や取込の失敗はメール（Gmail API または SendGrid）。LINE は使わない。
 
 ### 3.2 認証
@@ -64,13 +64,17 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 
 | ジョブ | 周期 | 内容 |
 | --- | --- | --- |
-| `stripe-sync` | 毎日 06:00 JST | 2 アカウントの balance transactions をカーソルから取得して明細化。失敗はメール |
-| `bank-sync`（v2） | 毎日 06:15 JST | 銀行 API の入出金明細を前回から 3 日重ねて取得（[19](19-bank-api.md)）。失敗は記録し、失効なら再接続を案内 |
+| `tick` | 5 分ごと | `ops/job-schedules.tsv` の実行枠を確認して、該当ジョブを順番に処理。Cloud Scheduler に登録するのはこの 1 件だけ |
 | `backup-export` | 毎日 03:00 JST | 全テーブルの JSON スナップショット・会計期間ごとの試算表・manifest（SHA-256）を GCS に書き、S7 の CSV / beancount を同じフォルダに足す。Cloud SQL の自動バックアップとは別 |
+| `bank-sync`（v2） | 毎日 06:15 JST | 銀行 API の入出金明細を前回から 3 日重ねて取得（[19](19-bank-api.md)）。失敗は記録し、失効なら再接続を案内 |
 | `calendar-notify` | 毎日 09:00 JST | 会計期間から `CalendarItem` を生成（冪等）し、7 日前・当日・超過の期限を 1 通のメールで知らせる |
-| `invoice-registry-verify`（v2） | 毎月 | 取引先の登録番号を国税庁 API で照合 |
+| `document-mail` / `evidence-mail` | 5 分ごと | 書類送付、設定時の証憑メール取込 |
+| `niho-app-sync` | 毎日 06:00 JST | 直営拠点の会計記録と証憑を同期 |
+| `notifications` | 5 分ごと | 利用者への通知 |
+| `invoice-registry-verify`（v2） | 毎月 1 日 06:35 JST | 取引先の登録番号を国税庁 API で照合（照合設定時） |
+| `stripe-sync` | 毎日 06:30 JST | 接続済み口座の balance transactions をカーソルから取得して明細化。失敗はメール |
 
-ジョブは route handler（`/api/jobs/<name>`）で、ジョブ用サービス（`NIHO_FINANCE_SERVICE=jobs`）でだけ動く。Cloud Run の IAM が Scheduler のサービスアカウント以外を弾き、アプリ側でも OIDC トークンを検証する（`apps/web/lib/jobs/`）。失敗しても throw せず、`event=job.finished ok=false` のログを 1 行残して HTTP 500 で終える。Scheduler は再試行しない（再試行の嵐を避ける）。
+定期ジョブは `/api/jobs/tick` から、個別ジョブ（`/api/jobs/<name>`）は Cloud Tasks・手動実行から動く。tick は Cloud Run のジョブ用サービスだけに置き、Cloud Run IAM と OIDC 検証を行う。JST の実行枠はジョブごとに DB へ記録し、同じ枠の重複呼び出しは実行しない。日次・月次ジョブは予定時刻を過ぎていれば次の tick で遅れを取り戻す。tick はジョブごとの失敗を記録して後続ジョブを続け、各ジョブの `job.finished` を残す（[決定](../decisions/2026-12-16-single-scheduler-tick.md)）。
 
 ## 5. 公開境界と秘密
 
@@ -108,12 +112,16 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 
 | 項目 | 月額（目安） |
 | --- | --- |
-| Cloud Run（min 0、1 ユーザー） | 0〜300 円 |
+| Cloud Run（min 0、少人数の利用） | 0〜100 円 |
 | Cloud SQL（既存インスタンスに同居） | 追加 0 円（分離する場合は最小構成で 1,500 円前後） |
 | GCS（証憑・バックアップ、数 GB） | 50 円未満 |
-| Secret Manager / Scheduler / Logging | 0〜100 円 |
-| 読み取り（LLM、月 100 枚） | 100〜300 円 |
-| 合計 | 500 円未満 |
+| Cloud Scheduler（tick 1 件） | 約 16 円 |
+| 自動読み取り（`NIHO_FINANCE_AUTO_READ_BUDGET_CENTS=50`） | 最大約 81 円 |
+| Cloud Tasks / Secret Manager / Cloud Build / Logging | 0 円 |
+| Artifact Registry（直近 10 イメージ） | 10 円未満 |
+| 合計 | 約 257 円以内（上限 300 円に対し約 43 円の余裕） |
+
+自動読み取りの既定値 `0` は無効。50 セントの月間予算は読み取りの実費と処理中の予約額を DB で合算して超過を止める。円換算は 2026-12-16 の 1 USD ≒ 162 円で概算し、Cloud Scheduler の 3 件の無料枠は同一請求先の NIHO アプリが使用中として計算する（[Cloud Scheduler 料金](https://cloud.google.com/scheduler/pricing)、[USD/JPY 参考値](https://anystat.ai/live/currencies/jpy)）。Cloud Run は利用量で変わるため、100 円は少人数利用の見込みであり、超過時に処理を止める上限ではない。
 
 ## 9. 観測
 

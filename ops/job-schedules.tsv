@@ -1,13 +1,14 @@
 route	trigger	scheduler_name	cron_jst
-backup	scheduler	niho-finance-backup-export	0 3 * * *
+tick	scheduler	niho-finance-tick	*/5 * * * *
+backup	tick	niho-finance-backup-export	0 3 * * *
 bank-sync	activation-pending	niho-finance-bank-sync	15 6 * * *
-calendar	scheduler	niho-finance-calendar-notify	0 9 * * *
-document-mail	scheduler	niho-finance-document-mail	*/5 * * * *
+calendar	tick	niho-finance-calendar-notify	0 9 * * *
+document-mail	tick	niho-finance-document-mail	*/5 * * * *
 evidence-mail	evidence-mail	niho-finance-evidence-mail	*/5 * * * *
 handover-package	task	-	-
 mail-check	manual	-	-
-niho-app-sync	scheduler	niho-finance-niho-app-sync	0 6 * * *
-notifications	scheduler	niho-finance-notifications	*/5 * * * *
+niho-app-sync	tick	niho-finance-niho-app-sync	0 6 * * *
+notifications	tick	niho-finance-notifications	*/5 * * * *
 read-document	task	-	-
-registry-check	activation-pending	niho-finance-registry-check	30 6 1 * *
-stripe-sync	scheduler	niho-finance-stripe-sync	0 6 * * *
+registry-check	activation-pending	niho-finance-registry-check	35 6 1 * *
+stripe-sync	tick	niho-finance-stripe-sync	30 6 * * *
