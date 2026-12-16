@@ -2836,6 +2836,7 @@ enum NotificationKind {
   expense_rejected
   expense_paid
   expense_payment_cancelled
+  expense_cancelled
   payroll_published
   labor_notice_issued
   year_end_requested

@@ -37,6 +37,12 @@ type EditorLine = Omit<ExpenseReportLine, "spentOn"> & {
   receipt?: File;
 };
 
+export function missingExpenseEvidenceCount(
+  lines: readonly { documentId?: string | null; receipt?: File }[],
+) {
+  return lines.filter((item) => !item.documentId && !item.receipt).length;
+}
+
 interface Kind {
   id: string;
   name: string;
@@ -137,6 +143,7 @@ export function ReportEditor({
     (sum, item) => sum + (/^\d+$/.test(item.amount) ? BigInt(item.amount) : 0n),
     0n,
   );
+  const missingEvidence = missingExpenseEvidenceCount(visibleLines);
   const summary = `明細 ${visibleLines.length} 件 · ${yen(visibleAmount)} 円`;
   useEffect(() => {
     closeGuard?.({ summary: dirty ? summary : null, saving });
@@ -409,6 +416,11 @@ export function ReportEditor({
       <p className="text-sm font-semibold" aria-live="polite">
         {lines.length} 件 · 合計 {yen(total)} 円
       </p>
+      {allowSubmit && missingEvidence > 0 ? (
+        <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
+          証憑がない明細 {missingEvidence} 件を含みます
+        </p>
+      ) : null}
       {line ? (
         <form onSubmit={addLine} className="space-y-3 border-t border-border pt-4">
           <FormField

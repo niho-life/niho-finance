@@ -8,12 +8,15 @@ import { lockExternalDocumentNumbers } from "./external-document-numbers";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
 import { resolveExpenseItem } from "./expense-items";
+import { expenseReportHistory } from "./expense-report-history";
 import { assertExpenseClaimantMaySubmit, submitExpenseClaim, voidExpenseClaim } from "./expenses";
 import { newId } from "./ids";
 import { PREAPPROVAL_SUMMARY, requirePreapprovalHandoff } from "./preapproval-links";
 import { queueNotification } from "./notifications";
 import { Prisma, type ExpenseReportStatus, type UserRole } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
+
+export { expenseReportHistory };
 
 export const EXPENSE_REPORT_LABELS: Record<ExpenseReportStatus, string> = {
   draft: "下書き",
@@ -66,13 +69,6 @@ export interface ExpenseReportActor {
   role: UserRole;
 }
 
-interface HistoryRow {
-  action: string;
-  at: string;
-  by: string;
-  reason?: string;
-}
-
 function editable(state: ExpenseReportStatus): boolean {
   return state === "draft" || state === "returned";
 }
@@ -93,19 +89,6 @@ function allowedView(actor: ExpenseReportActor): Prisma.ExpenseReportWhereInput 
           },
         ],
       };
-}
-
-export function expenseReportHistory(history: Prisma.JsonValue): HistoryRow[] {
-  return z
-    .array(
-      z.object({
-        action: z.string(),
-        at: z.string(),
-        by: z.string(),
-        reason: z.string().optional(),
-      }),
-    )
-    .parse(history);
 }
 
 export async function listExpenseReports(db: Db, actor: ExpenseReportActor) {
@@ -416,7 +399,9 @@ export async function transitionExpenseReport(
     ) {
       throw new SettingsError("3 万円以上の交通費には証憑を追加してください");
     }
-    let notice: "approval_requested" | "expense_returned" | "expense_rejected" | null = null;
+    let notice:
+      "approval_requested" | "expense_returned" | "expense_rejected" | "expense_cancelled" | null =
+      null;
     let recipientId = report.claimantId;
     let approvalSkipped = false;
     let postingSegmentId = report.segmentId;
@@ -480,6 +465,7 @@ export async function transitionExpenseReport(
         });
         for (const claim of claims)
           await voidExpenseClaim(tx, claim.id, { reason }, { actor: actor.email }, true);
+        if (accounting(actor) && report.claimantId !== actor.id) notice = "expense_cancelled";
       }
     }
     if (action === "approve" || approvalSkipped) {

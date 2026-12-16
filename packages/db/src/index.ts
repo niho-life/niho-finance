@@ -124,6 +124,7 @@ export {
   loadSelectedDocumentsForArchive,
   loadDocumentIdsForArchive,
   countDocumentFacets,
+  countActionEvidence,
   registerDocument,
   replaceDocument,
   saveRecordsPolicy,
