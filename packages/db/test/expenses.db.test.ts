@@ -1048,6 +1048,38 @@ describe.skipIf(!hasTestDatabase)("expense claims (立替精算)", () => {
     expect(choices.payFromWallets.every((w) => w.kind === "bank" || w.kind === "cash")).toBe(true);
   });
 
+  it("rejects direct claim submission for a user linked to an officer", async () => {
+    const officer = await createUser(
+      prisma,
+      { email: `officer-claim-${newId().toLowerCase()}@example.com`, role: "accountant" },
+      options,
+    );
+    const employee = await prisma.employee.create({
+      data: {
+        id: newId(),
+        name: "架空 役員",
+        kind: "officer",
+        birthDate: new Date("1980-04-01"),
+        basePay: 0n,
+        employmentInsured: false,
+        socialInsured: false,
+        taxColumn: "kou",
+      },
+    });
+    await prisma.user.update({ where: { id: officer.id }, data: { employeeId: employee.id } });
+
+    expect(
+      settingsError(
+        await rejectionOf(
+          submitExpenseClaim(prisma, claimInput({ claimantId: officer.id }), options),
+        ),
+      ),
+    ).toEqual({
+      message: "役員の立替は立替精算に申請できません。経費を記録で口座「役員立替」を選んでください",
+      field: "claimantId",
+    });
+  });
+
   it("keeps the body of a claim and never deletes claims or payments (DB guards)", async () => {
     const submitted = await submitExpenseClaim(
       prisma,
