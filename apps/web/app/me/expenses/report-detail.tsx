@@ -48,6 +48,11 @@ export async function ReportDetail({
   ]);
   const settlementId = report.status === "paid" ? report.claims[0]?.paymentId : null;
   const history = expenseReportHistory(report.history);
+  const latestPaymentEvent = [...history]
+    .reverse()
+    .find(({ action }) => action.startsWith("支払 ") || action === "支払の取消");
+  const paymentCancellation =
+    latestPaymentEvent?.action === "支払の取消" ? latestPaymentEvent : null;
   const payment = settlementId
     ? await prisma.expensePayment.findUnique({
         where: { id: settlementId },
@@ -74,6 +79,12 @@ export async function ReportDetail({
         {report.approvalSkipped ? <span>{APPROVAL_SKIPPED_LABEL}</span> : null}
       </p>
       <ApplicationDecisionNote status={report.status} history={history} />
+      {paymentCancellation ? (
+        <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
+          支払の取消 · {formatDateTime(paymentCancellation.at)}
+          {paymentCancellation.reason ? ` · ${paymentCancellation.reason}` : ""}
+        </p>
+      ) : null}
       {payment ? (
         <p className="text-sm font-semibold">
           支払 {formatDate(payment.paidOn.toISOString().slice(0, 10))} · {formatYenDisplay(total)}{" "}

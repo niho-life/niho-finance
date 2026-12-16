@@ -297,6 +297,16 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           await expect(
             savePaymentRequest(tx, second, { ...input, invoiceNumber: "F002" }, requester, true),
           ).rejects.toThrow("登録済み");
+          await transitionPaymentRequest(tx, request, "void", "支払依頼を取り消します", approver);
+          const cancellationNotice = await tx.notification.findFirst({
+            where: { resourceId: request, kind: "expense_cancelled" },
+            select: { recipientId: true, detail: true, eventKey: true },
+          });
+          expect(cancellationNotice).toMatchObject({
+            recipientId: requester.id,
+            detail: "支払依頼を取り消します",
+          });
+          expect(cancellationNotice?.eventKey).toContain(`payment_request:${request}:`);
           throw rollback;
         },
         { timeout: 15_000 },

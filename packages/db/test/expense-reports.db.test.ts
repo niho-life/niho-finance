@@ -3,7 +3,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   APPROVAL_SKIPPED_LABEL,
   cancelExpensePayment,
+  countActionEvidence,
   createUser,
+  expenseReportHistory,
   getExpenseReport,
   listExpenseItems,
   loadExpenseSettlement,
@@ -138,6 +140,30 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
           status: "payable",
           approverId: null,
         });
+
+        const evidenceBefore = await countActionEvidence(tx);
+        const unlinked = await tx.document.create({
+          data: {
+            id: newId(),
+            storageKey: `documents/${newId()}.pdf`,
+            sha256: randomBytes(32).toString("hex"),
+            mime: "application/pdf",
+            byteSize: 100,
+            kind: "receipt",
+            source: "upload",
+            uploadedBy: actor.email,
+          },
+        });
+        expect(await countActionEvidence(tx)).toBe(evidenceBefore + 1);
+        const disposable = await saveExpenseReport(
+          tx,
+          { ...input, lines: [{ ...input.lines[0], documentId: unlinked.id }] },
+          actor,
+        );
+        expect(await countActionEvidence(tx)).toBe(evidenceBefore);
+        await transitionExpenseReport(tx, disposable, "void", "", actor);
+        expect(await countActionEvidence(tx)).toBe(evidenceBefore + 1);
+        expect(await tx.document.findUnique({ where: { id: unlinked.id } })).not.toBeNull();
         throw rollback;
       }),
     ).rejects.toBe(rollback);
@@ -302,6 +328,18 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
       transport: { departure: "架空駅", direction: "round_trip" },
     });
     expect((await getExpenseReport(db, report, actor))?.status).toBe("paid");
+    const paidHistory = expenseReportHistory(
+      (
+        await db.expenseReport.findUniqueOrThrow({
+          where: { id: report },
+          select: { history: true },
+        })
+      ).history,
+    );
+    expect(paidHistory.at(-1)).toMatchObject({
+      action: "支払 2140/05/02 · 2,200 円",
+      by: owner.email,
+    });
     expect(
       await db.notification.count({ where: { kind: "expense_paid", resourceId: report } }),
     ).toBe(1);
@@ -312,7 +350,26 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
       { actor: owner.email },
     );
     expect((await getExpenseReport(db, report, actor))?.status).toBe("payable");
+    const cancelledHistory = expenseReportHistory(
+      (
+        await db.expenseReport.findUniqueOrThrow({
+          where: { id: report },
+          select: { history: true },
+        })
+      ).history,
+    );
+    expect(cancelledHistory.at(-1)).toMatchObject({
+      action: "支払の取消",
+      by: owner.email,
+      reason: "支払の確認",
+    });
     await transitionExpenseReport(db, report, "void", "申請の取消を確認", approver);
+    expect(
+      await db.notification.findFirst({
+        where: { resourceId: report, kind: "expense_cancelled" },
+        select: { recipientId: true, detail: true },
+      }),
+    ).toMatchObject({ recipientId: actor.id, detail: "申請の取消を確認" });
     expect((await getExpenseReport(db, report, actor))?.status).toBe("void");
     expect(
       await db.expenseClaim.count({

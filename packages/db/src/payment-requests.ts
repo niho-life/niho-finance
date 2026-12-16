@@ -481,6 +481,19 @@ export async function transitionPaymentRequest(
         detail: reason.split("\n")[0],
         eventKey: `${PAYMENT_REQUEST_NOTIFICATION_PREFIX}${id}:${expenseReportHistory(updated.history).length}`,
       });
+    } else if (
+      action === "void" &&
+      row.status === "payable" &&
+      accounting(actor) &&
+      row.claimantId !== actor.id
+    ) {
+      await queueNotification(tx, {
+        recipientId: row.claimantId,
+        resourceId: id,
+        kind: "expense_cancelled",
+        detail: reason.split("\n")[0],
+        eventKey: `${PAYMENT_REQUEST_NOTIFICATION_PREFIX}${id}:${expenseReportHistory(updated.history).length}`,
+      });
     }
     await appendAuditLog(tx, {
       actor: actor.email,
