@@ -142,6 +142,8 @@ describe("明細の振替候補", () => {
 
   it("経費・手数料・相手口座のない明細を振替候補にしない", () => {
     expect(isLikelyWalletTransfer("架空文具店", "bank", -1_100n, destinations)).toBe(false);
+    expect(isLikelyWalletTransfer("ATM振込 架空文具店", "bank", -1_100n, destinations)).toBe(false);
+    expect(isLikelyWalletTransfer("ATM", "bank", -10_000n, destinations)).toBe(false);
     expect(isLikelyWalletTransfer("ATM手数料", "bank", -110n, destinations)).toBe(false);
     expect(isLikelyWalletTransfer("ATM引出", "bank", -10_000n, [])).toBe(false);
     expect(isLikelyWalletTransfer("カード引落", "bank", -10_000n, [destinations[0]!])).toBe(false);
