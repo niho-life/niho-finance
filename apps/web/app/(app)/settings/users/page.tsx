@@ -1,5 +1,6 @@
 import {
   getDefaultExpenseApprover,
+  getEffectiveExpenseApprover,
   listUsers,
   USER_ROLE_LABELS,
   USER_ROLES,
@@ -39,13 +40,14 @@ export default async function UsersPage() {
   }
 
   const isOwner = user.state === "registered" && user.role === "owner";
-  const [users, segments, defaultApprover, employees] = await Promise.all([
+  const [users, segments, defaultApprover, effectiveApprover, employees] = await Promise.all([
     listUsers(prisma),
     prisma.segment.findMany({
       select: { id: true, name: true, isActive: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
     getDefaultExpenseApprover(prisma),
+    getEffectiveExpenseApprover(prisma),
     prisma.employee.findMany({
       where: isOwner
         ? { OR: [{ user: { isNot: null } }, { isActive: true }] }
@@ -70,6 +72,7 @@ export default async function UsersPage() {
       segments={segments}
       employees={employees}
       defaultApprover={defaultApprover}
+      effectiveApprover={effectiveApprover}
       roleOptions={USER_ROLES.map((role) => ({ value: role, label: USER_ROLE_LABELS[role] }))}
       currentEmail={user.email}
       canEdit={isOwner}

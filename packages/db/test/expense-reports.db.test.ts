@@ -152,7 +152,11 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
     );
     expect(await getExpenseReport(db, report, { ...actor, id: "other-user" })).toBeNull();
     expect((await getExpenseReport(db, report, actor))?.claimantId).toBe(actor.id);
+    const discarded = await saveExpenseReport(db, { title: "架空の下書き", lines: [line] }, actor);
+    await transitionExpenseReport(db, discarded, "void", "", actor);
+    expect((await listExpenseReports(db, actor)).own.map((row) => row.id)).not.toContain(discarded);
     const submitted = await transitionExpenseReport(db, report, "submit", "", actor);
+    await expect(transitionExpenseReport(db, report, "void", "", actor)).rejects.toThrow("理由");
     await expect(
       transitionExpenseReport(db, report, "withdraw", "", actor, submitted.revision - 1),
     ).rejects.toThrow("操作できません");

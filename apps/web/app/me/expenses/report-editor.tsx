@@ -283,7 +283,7 @@ export function ReportEditor({
                   variant="ghost"
                   size="sm"
                   className="ml-1 min-h-6"
-                  aria-label="明細を外す"
+                  aria-label={`${types.find((type) => type.id === item.itemId)?.name ?? item.itemName ?? item.description} ${yen(BigInt(item.amount))} 円を外す`}
                   disabled={line !== null || saving}
                   onClick={() => setLines((rows) => rows.filter((row) => row.key !== item.key))}
                 >
