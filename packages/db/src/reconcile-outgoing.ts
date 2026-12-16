@@ -165,12 +165,34 @@ export async function loadOutgoingMatches(db: Db, today: CalendarDate) {
 export async function applyOutgoingMatch(
   db: Db,
   statementId: string,
-  kind: string,
-  id: string,
+  selection: {
+    kind: string;
+    id: string;
+    sourceKind?: "monthly" | "bonus" | "year_end";
+    employeeIds?: string[];
+  },
   options: ActorOptions,
 ) {
   const matches = await loadOutgoingMatches(db, todayInJapan());
-  const choice = matches.get(statementId)?.find((row) => row.kind === kind && row.id === id);
+  const candidates = (matches.get(statementId) ?? []).filter(
+    (row) => row.kind === selection.kind && row.id === selection.id,
+  );
+  const choice =
+    selection.kind === "payroll"
+      ? candidates.find((row) => {
+          const selectedEmployees = [...(selection.employeeIds ?? [])].sort();
+          const candidateEmployees = [...(row.employeeIds ?? [])].sort();
+          return (
+            !!selection.sourceKind &&
+            row.sourceKind === selection.sourceKind &&
+            selectedEmployees.length > 0 &&
+            selectedEmployees.length === candidateEmployees.length &&
+            selectedEmployees.every((employeeId, index) => employeeId === candidateEmployees[index])
+          );
+        })
+      : candidates.length === 1
+        ? candidates[0]
+        : undefined;
   if (!choice) throw new SettingsError("照合の候補が変わりました。明細を確認してください");
   const line = await db.walletTransaction.findUnique({ where: { id: statementId } });
   if (!line || line.status !== "pending" || line.amount !== -choice.amount) {

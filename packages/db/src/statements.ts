@@ -1343,6 +1343,46 @@ export async function reopenWalletTransaction(
         "この明細は立替精算の支払に充てています。未処理に戻すには、立替精算の画面で支払を取り消してください",
       );
     }
+    const payrollPayout = await tx.payrollPayout.findUnique({
+      where: { statementLineId: row.id },
+    });
+    if (payrollPayout && payrollPayout.voidedAt === null) {
+      let reversal: ReopenResult["reversal"] = null;
+      if (
+        entry.sourceKind === "payroll" &&
+        entry.sourceId === `payout:${row.id}` &&
+        entry.status === "posted"
+      ) {
+        if (!data.reason) throw new SettingsError("理由を入力してください", { field: "reason" });
+        const voided = await voidJournalEntryWithOpenDate(
+          tx,
+          entryId,
+          { reason: data.reason },
+          { actor: options.actor, owner: "payroll" },
+        );
+        reversal = {
+          id: voided.reversal.id,
+          no: voided.reversal.no,
+          entryDate: voided.reversal.entryDate,
+        };
+      }
+      const cancelledAt = new Date();
+      const cancelled = await tx.payrollPayout.update({
+        where: { id: payrollPayout.id },
+        data: { voidedAt: cancelledAt },
+      });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        action: "payroll.payout.cancel",
+        entity: "payroll_payout",
+        entityId: payrollPayout.id,
+        before: payrollPayout,
+        after: cancelled,
+        reason: data.reason,
+      });
+      await reopen(row);
+      return { reopenedIds: [row.id], reversal };
+    }
     // 照合 (the line was matched to an entry posted otherwise: by hand, or for the other line of a
     // transfer): only this line is unlinked; the entry stays as it is.
     if (!ownsEntry(entry, row.id)) {

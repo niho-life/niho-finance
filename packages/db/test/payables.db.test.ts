@@ -1183,7 +1183,7 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
       });
       expect(action.items.some((item) => item.key === `payable:${document.id}`)).toBe(false);
 
-      await applyOutgoingMatch(tx, statement.id, "payable", document.id, options);
+      await applyOutgoingMatch(tx, statement.id, { kind: "payable", id: document.id }, options);
       const settled = await tx.walletTransaction.findUniqueOrThrow({
         where: { id: statement.id },
         include: { journalEntry: true },

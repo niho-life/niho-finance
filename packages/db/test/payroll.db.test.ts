@@ -516,7 +516,26 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
         label: "給与の振込に充てる",
         href: `/payables/match?statement=${salaryLine.id}`,
       });
-      await applyOutgoingMatch(tx, salaryLine.id, "payroll", run1.id, { actor });
+      const withoutEmployee = await rejectionOf(
+        applyOutgoingMatch(
+          tx,
+          salaryLine.id,
+          { kind: "payroll", id: run1.id, sourceKind: "monthly" },
+          { actor },
+        ),
+      );
+      expect(withoutEmployee).toBeInstanceOf(SettingsError);
+      await applyOutgoingMatch(
+        tx,
+        salaryLine.id,
+        {
+          kind: "payroll",
+          id: run1.id,
+          sourceKind: "monthly",
+          employeeIds: [employee.employeeId],
+        },
+        { actor },
+      );
       const paidSalaryLine = await tx.walletTransaction.findUniqueOrThrow({
         where: { id: salaryLine.id },
         include: { journalEntry: true },
@@ -570,7 +589,12 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
       expect(taxMatches.get(taxLine.id)).toContainEqual(
         expect.objectContaining({ kind: "payroll_tax", id: withholding.id }),
       );
-      await applyOutgoingMatch(tx, taxLine.id, "payroll_tax", withholding.id, { actor });
+      await applyOutgoingMatch(
+        tx,
+        taxLine.id,
+        { kind: "payroll_tax", id: withholding.id },
+        { actor },
+      );
       const paidWithholding = (await listPayrollSchedule(tx)).find(
         (row) => row.id === withholding.id,
       );

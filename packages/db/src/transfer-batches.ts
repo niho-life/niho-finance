@@ -191,13 +191,20 @@ async function collectTransferCandidates(
     );
     const baseKind = kind === "bonus" ? "bonus" : "monthly";
     const payouts = await db.payrollPayout.findMany({
-      where: { sourceKind: baseKind, sourceId: run.id },
-      select: { employeeIds: true },
+      where: { sourceKind: baseKind, sourceId: run.id, voidedAt: null },
+      select: { employeeIds: true, yearEndRefundEmployeeIds: true },
     });
     const paidEmployees = new Set(
       payouts.flatMap(({ employeeIds }) =>
         Array.isArray(employeeIds)
           ? employeeIds.filter((id): id is string => typeof id === "string")
+          : [],
+      ),
+    );
+    const includedRefundEmployees = new Set(
+      payouts.flatMap(({ yearEndRefundEmployeeIds }) =>
+        Array.isArray(yearEndRefundEmployeeIds)
+          ? yearEndRefundEmployeeIds.filter((id): id is string => typeof id === "string")
           : [],
       ),
     );
@@ -232,7 +239,7 @@ async function collectTransferCandidates(
     for (const yearEnd of yearEnds) {
       const paid = paidEmployees.has(yearEnd.employeeId);
       const ref = `${kind}:${run.id}:${yearEnd.employeeId}:year-end:${yearEnd.id}`;
-      if (paid && has(ref))
+      if (paid && !includedRefundEmployees.has(yearEnd.employeeId) && has(ref))
         candidates.push({
           ref,
           label: `${yearEnd.employee.name} · 年末調整還付`,

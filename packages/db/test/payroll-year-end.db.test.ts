@@ -65,6 +65,7 @@ import {
   postPayrollPayment,
   previewYearEnd,
   payPayrollFromStatement,
+  reopenWalletTransaction,
   newId,
   saveStatementFields,
   saveYearEndDeclaration,
@@ -1011,6 +1012,64 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
         ["debit", "2100〔給与〕", refundPayout!.amount],
         ["credit", "1100〔架空銀行 普通〕", refundPayout!.amount],
       ]);
+
+      // Reopening both links cancels the payout records and their settlement entries. Re-matching
+      // the salary after the refund was confirmed includes the refund exactly once in that transfer.
+      const refundReopened = await reopenWalletTransaction(
+        tx,
+        refundLineId,
+        { reason: "振込先を確認し直す" },
+        { actor },
+      );
+      expect(refundReopened.reversal).not.toBeNull();
+      const salaryReopened = await reopenWalletTransaction(
+        tx,
+        originalLineId,
+        { reason: "給与振込を照合し直す" },
+        { actor },
+      );
+      expect(salaryReopened.reversal).not.toBeNull();
+      const adjustedPayout = (await loadPayrollPayoutCandidates(tx)).find(
+        (row) =>
+          row.sourceKind === "monthly" &&
+          row.sourceId === december.id &&
+          row.employeeIds.includes(officerId),
+      );
+      expect(adjustedPayout).toMatchObject({
+        employeeIds: [officerId],
+        yearEndRefundEmployeeIds: [officerId],
+        amount: originalPayout.amount + refundPayout!.amount,
+      });
+      const adjustedLineId = newId();
+      await tx.walletTransaction.create({
+        data: {
+          id: adjustedLineId,
+          walletId: bank.id,
+          txnDate: toDbDate("2026-12-29"),
+          amount: -adjustedPayout!.amount,
+          descriptionRaw: "給与振込 年末調整還付 年調 二子",
+          counterpartyRaw: "年調 二子",
+          externalId: `year-end-adjusted-${newId()}`,
+        },
+      });
+      await payPayrollFromStatement(
+        tx,
+        {
+          statementId: adjustedLineId,
+          sourceKind: adjustedPayout!.sourceKind,
+          sourceId: adjustedPayout!.sourceId,
+          employeeIds: adjustedPayout!.employeeIds,
+        },
+        { actor },
+      );
+      expect(
+        (await loadPayrollPayoutCandidates(tx)).some(
+          (row) => row.sourceKind === "year_end" && row.sourceId === refund.id,
+        ),
+      ).toBe(false);
+      expect(
+        (await loadTransferOptions(tx, "payroll", december.id, [refundRef])).rows,
+      ).toHaveLength(0);
       await expectWithholdingMatchesSchedule(tx);
 
       // Both settlements are in the December 源泉所得税 deadline, which stays positive.

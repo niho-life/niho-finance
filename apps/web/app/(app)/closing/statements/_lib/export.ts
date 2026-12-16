@@ -208,7 +208,7 @@ export async function exportStatements(request: Request): Promise<Response> {
 
   const written = await write(target, source, year, report, back);
   if (year.status !== "closed") {
-    written.response.headers.set("X-NIHO-Financial-Status", "締める前の数字");
+    written.response.headers.set("X-NIHO-Financial-Status", "open-period");
     const disposition = written.response.headers.get("Content-Disposition");
     const utf8Name = disposition?.match(/filename\*=UTF-8''([^;]+)/)?.[1];
     if (utf8Name) {

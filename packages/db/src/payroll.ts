@@ -2836,6 +2836,8 @@ export interface PayrollPayoutCandidate {
   sourceKind: "monthly" | "bonus" | "year_end";
   sourceId: string;
   employeeIds: string[];
+  /** Employees whose year-end refund is already part of this transfer amount. */
+  yearEndRefundEmployeeIds: string[];
   amount: Money;
   paymentDate: CalendarDate;
   name: string;
@@ -2848,19 +2850,33 @@ export async function loadPayrollPayoutCandidates(db: Db): Promise<PayrollPayout
   const [runs, bonuses, payouts, yearEnds] = await Promise.all([
     db.payrollRun.findMany(),
     db.payrollBonusRun.findMany(),
-    db.payrollPayout.findMany({ select: { sourceKind: true, sourceId: true, employeeIds: true } }),
+    db.payrollPayout.findMany({
+      where: { voidedAt: null },
+      select: {
+        sourceKind: true,
+        sourceId: true,
+        employeeIds: true,
+        yearEndRefundEmployeeIds: true,
+      },
+    }),
     db.payrollYearEnd.findMany({
       where: { difference: { lt: 0n }, settlementEntry: { status: "posted" } },
       include: { employee: { select: { name: true } } },
     }),
   ]);
   const already = new Map<string, Set<string>>();
+  const includedRefunds = new Map<string, Set<string>>();
   for (const payout of payouts) {
     const key = `${payout.sourceKind}:${payout.sourceId}`;
     const people = already.get(key) ?? new Set<string>();
     if (Array.isArray(payout.employeeIds))
       for (const id of payout.employeeIds) if (typeof id === "string") people.add(id);
     already.set(key, people);
+    const refundPeople = includedRefunds.get(key) ?? new Set<string>();
+    if (Array.isArray(payout.yearEndRefundEmployeeIds))
+      for (const id of payout.yearEndRefundEmployeeIds)
+        if (typeof id === "string") refundPeople.add(id);
+    includedRefunds.set(key, refundPeople);
   }
   const result: PayrollPayoutCandidate[] = [];
   for (const row of runs) {
@@ -2875,13 +2891,19 @@ export async function loadPayrollPayoutCandidates(db: Db): Promise<PayrollPayout
       const delta = await postedYearEndDelta(db, "monthly", run.row.id, item.employeeId);
       const amount = run.row.payFromWalletId ? item.result.netPay : item.result.netPay - delta;
       if (amount > 0n && !already.get(`monthly:${run.row.id}`)?.has(item.employeeId))
-        unpaid.push({ id: item.employeeId, name: item.name, amount });
+        unpaid.push({
+          id: item.employeeId,
+          name: item.name,
+          amount,
+          includesYearEndRefund: !run.row.payFromWalletId && delta < 0n,
+        });
     }
     result.push(
       ...unpaid.map((item) => ({
         sourceKind: "monthly" as const,
         sourceId: run.row.id,
         employeeIds: [item.id],
+        yearEndRefundEmployeeIds: item.includesYearEndRefund ? [item.id] : [],
         amount: item.amount,
         paymentDate: run.paymentDate,
         name: `${run.payMonth} 給与 · ${item.name}`,
@@ -2895,6 +2917,9 @@ export async function loadPayrollPayoutCandidates(db: Db): Promise<PayrollPayout
         sourceKind: "monthly",
         sourceId: run.row.id,
         employeeIds: unpaid.map((item) => item.id),
+        yearEndRefundEmployeeIds: unpaid
+          .filter((item) => item.includesYearEndRefund)
+          .map((item) => item.id),
         amount: total,
         paymentDate: run.paymentDate,
         name: `${run.payMonth} 給与 · 合計`,
@@ -2914,13 +2939,19 @@ export async function loadPayrollPayoutCandidates(db: Db): Promise<PayrollPayout
       const delta = await postedYearEndDelta(db, "bonus", row.id, item.employeeId);
       const amount = run.row.payFromWalletId ? item.result.netPay : item.result.netPay - delta;
       if (amount > 0n && !already.get(`bonus:${row.id}`)?.has(item.employeeId))
-        unpaid.push({ id: item.employeeId, name: item.name, amount });
+        unpaid.push({
+          id: item.employeeId,
+          name: item.name,
+          amount,
+          includesYearEndRefund: !run.row.payFromWalletId && delta < 0n,
+        });
     }
     result.push(
       ...unpaid.map((item) => ({
         sourceKind: "bonus" as const,
         sourceId: row.id,
         employeeIds: [item.id],
+        yearEndRefundEmployeeIds: item.includesYearEndRefund ? [item.id] : [],
         amount: item.amount,
         paymentDate: run.paymentDate,
         name: `${run.payMonth} 賞与 · ${item.name}`,
@@ -2934,6 +2965,9 @@ export async function loadPayrollPayoutCandidates(db: Db): Promise<PayrollPayout
         sourceKind: "bonus",
         sourceId: row.id,
         employeeIds: unpaid.map((item) => item.id),
+        yearEndRefundEmployeeIds: unpaid
+          .filter((item) => item.includesYearEndRefund)
+          .map((item) => item.id),
         amount: total,
         paymentDate: run.paymentDate,
         name: `${run.payMonth} 賞与 · 合計`,
@@ -2944,18 +2978,17 @@ export async function loadPayrollPayoutCandidates(db: Db): Promise<PayrollPayout
   for (const yearEnd of yearEnds) {
     const sourceKind = yearEnd.settledBonusRunId ? "bonus" : "monthly";
     const sourceId = yearEnd.settledBonusRunId ?? yearEnd.settledRunId;
-    const alreadyPaid = payouts.some(
-      (payout) =>
-        payout.sourceKind === sourceKind &&
-        payout.sourceId === sourceId &&
-        Array.isArray(payout.employeeIds) &&
-        payout.employeeIds.includes(yearEnd.employeeId),
-    );
-    if (!alreadyPaid || already.get(`year_end:${yearEnd.id}`)?.has(yearEnd.employeeId)) continue;
+    if (
+      !already.get(`${sourceKind}:${sourceId}`)?.has(yearEnd.employeeId) ||
+      includedRefunds.get(`${sourceKind}:${sourceId}`)?.has(yearEnd.employeeId) ||
+      already.get(`year_end:${yearEnd.id}`)?.has(yearEnd.employeeId)
+    )
+      continue;
     result.push({
       sourceKind: "year_end",
       sourceId: yearEnd.id,
       employeeIds: [yearEnd.employeeId],
+      yearEndRefundEmployeeIds: [],
       amount: -yearEnd.difference,
       paymentDate: fromDbDate(yearEnd.confirmedAt),
       name: `${yearEnd.year} 年末調整還付 · ${yearEnd.employee.name}`,
@@ -3058,17 +3091,28 @@ export async function payPayrollFromStatement(
       entryId = entry.id;
       entryNo = entry.no;
     }
-    await tx.payrollPayout.create({
-      data: {
-        id: newId(),
-        sourceKind: choice.sourceKind,
-        sourceId: choice.sourceId,
-        employeeIds: choice.employeeIds,
-        amount: choice.amount,
-        statementLineId: line.id,
-        journalEntryId: entryId,
-      },
+    const priorPayout = await tx.payrollPayout.findUnique({
+      where: { statementLineId: line.id },
+      select: { id: true, voidedAt: true },
     });
+    if (priorPayout && priorPayout.voidedAt === null)
+      throw new SettingsError("この明細はすでに給与の支払に使われています");
+    const payoutData = {
+      sourceKind: choice.sourceKind,
+      sourceId: choice.sourceId,
+      employeeIds: choice.employeeIds,
+      yearEndRefundEmployeeIds: choice.yearEndRefundEmployeeIds,
+      amount: choice.amount,
+      journalEntryId: entryId,
+      voidedAt: null,
+    };
+    if (priorPayout) {
+      await tx.payrollPayout.update({ where: { id: priorPayout.id }, data: payoutData });
+    } else {
+      await tx.payrollPayout.create({
+        data: { id: newId(), statementLineId: line.id, ...payoutData },
+      });
+    }
     await settleWalletTransactionWithEntry(tx, line.id, entryId, options);
     await appendAuditLog(tx, {
       actor: options.actor,

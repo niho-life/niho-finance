@@ -1,5 +1,5 @@
 import { applyOutgoingMatch, loadOutgoingMatches, todayInJapan } from "@niho-finance/db";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { requirePageRole, authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { Button } from "@/components/ui/button";
@@ -12,15 +12,34 @@ export default async function MatchOutgoingPage({ searchParams }: PageProps<"/pa
   const actor = await authorize("accountant");
   const params = await searchParams;
   const statement = typeof params.statement === "string" ? params.statement : "";
+  if (!statement) redirect("/actions");
   const choices = (await loadOutgoingMatches(await db(), todayInJapan())).get(statement);
-  if (!choices) notFound();
+  if (!choices) redirect("/actions");
   async function apply(formData: FormData) {
     "use server";
     const rawKind = formData.get("kind");
     const rawId = formData.get("id");
     const kind = typeof rawKind === "string" ? rawKind : "";
     const id = typeof rawId === "string" ? rawId : "";
-    await applyOutgoingMatch(await db(), statement, kind, id, { actor });
+    const rawSourceKind = formData.get("sourceKind");
+    const sourceKind =
+      rawSourceKind === "monthly" || rawSourceKind === "bonus" || rawSourceKind === "year_end"
+        ? rawSourceKind
+        : undefined;
+    const employeeIds = formData
+      .getAll("employeeId")
+      .filter((value): value is string => typeof value === "string");
+    await applyOutgoingMatch(
+      await db(),
+      statement,
+      {
+        kind,
+        id,
+        ...(sourceKind ? { sourceKind } : {}),
+        ...(employeeIds.length ? { employeeIds } : {}),
+      },
+      { actor },
+    );
     revalidatePath("/actions");
     revalidatePath("/statements");
     revalidatePath("/expenses");
@@ -38,7 +57,7 @@ export default async function MatchOutgoingPage({ searchParams }: PageProps<"/pa
         <ul className="divide-y divide-border">
           {choices.map((item) => (
             <li
-              key={`${item.kind}:${item.id}`}
+              key={`${item.kind}:${item.id}:${item.sourceKind ?? ""}:${(item.employeeIds ?? []).join(":")}`}
               className="flex flex-wrap items-center justify-between gap-3 py-3"
             >
               <div>
@@ -59,6 +78,12 @@ export default async function MatchOutgoingPage({ searchParams }: PageProps<"/pa
               <form action={apply}>
                 <input type="hidden" name="kind" value={item.kind} />
                 <input type="hidden" name="id" value={item.id} />
+                {item.sourceKind ? (
+                  <input type="hidden" name="sourceKind" value={item.sourceKind} />
+                ) : null}
+                {item.employeeIds?.map((employeeId) => (
+                  <input key={employeeId} type="hidden" name="employeeId" value={employeeId} />
+                ))}
                 <Button type="submit" size="sm">
                   {item.kind === "payroll_tax"
                     ? "納付に充てる"

@@ -2182,16 +2182,18 @@ model OfficerPayRevision {
 }
 
 model PayrollPayout {
-  id              String            @id
-  sourceKind      String            @map("source_kind")
-  sourceId        String            @map("source_id")
-  employeeIds     Json              @map("employee_ids")
-  amount          BigInt
-  statementLineId String            @unique @map("statement_line_id")
-  journalEntryId  String            @map("journal_entry_id")
-  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  statementLine   WalletTransaction @relation(fields: [statementLineId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  journalEntry    JournalEntry      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  id                       String            @id
+  sourceKind               String            @map("source_kind")
+  sourceId                 String            @map("source_id")
+  employeeIds              Json              @map("employee_ids")
+  yearEndRefundEmployeeIds Json              @default("[]") @map("year_end_refund_employee_ids")
+  amount                   BigInt
+  statementLineId          String            @unique @map("statement_line_id")
+  journalEntryId           String            @map("journal_entry_id")
+  voidedAt                 DateTime?         @map("voided_at") @db.Timestamptz(6)
+  createdAt                DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  statementLine            WalletTransaction @relation(fields: [statementLineId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  journalEntry             JournalEntry      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([sourceKind, sourceId])
   @@map("payroll_payout")
