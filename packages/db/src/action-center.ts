@@ -163,7 +163,7 @@ export function isLikelyWalletTransfer(
     hasCashDestination &&
     /ATM|現金/u.test(text) &&
     !/手数料|FEE/u.test(text) &&
-    /ATM|引出|引き出し|お引出|出金|シュッキン/u.test(text);
+    /引出|引き出し|お引出|出金|シュッキン/u.test(text);
   const cardDebit =
     cardWallets.length > 0 &&
     (/カード|クレジット|VISA|JCB|MASTER|AMEX|DINERS/u.test(text) || matchesCardName) &&
