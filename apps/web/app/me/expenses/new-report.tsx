@@ -1,4 +1,5 @@
 import {
+  expenseClosedPeriods,
   getPreapprovalSettings,
   expenseReportLines,
   listExpenseItems,
@@ -51,6 +52,7 @@ export async function NewExpenseReportForm({
   return (
     <ReportEditor
       today={todayInJapan()}
+      closedPeriods={await expenseClosedPeriods(prisma)}
       source={source}
       threshold={settings.enabled ? settings.threshold : null}
       recent={recent}

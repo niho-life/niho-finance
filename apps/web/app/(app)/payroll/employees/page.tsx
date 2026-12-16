@@ -91,7 +91,6 @@ export default async function EmployeesPage({
   return (
     <>
       <EmployeesTable
-        employeeSelfService={features.employeeSelfService}
         showSegments={features.segments}
         employees={rows}
         pendingRequests={requests.filter(

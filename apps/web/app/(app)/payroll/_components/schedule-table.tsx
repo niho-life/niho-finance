@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError, type ActionResult } from "@/lib/action-types";
 import { entryNo } from "@/lib/format";
 import {
+  cancelPayrollPaymentAction,
   markPayrollPaymentDoneAction,
   postPayrollPaymentAction,
   previewPayrollPaymentAction,
@@ -267,6 +268,7 @@ export function ScheduleTable({
   } | null>(null);
   const [marking, setMarking] = useState<ScheduleRowView | null>(null);
   const [markError, setMarkError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<ScheduleRowView | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [, startInitial] = useTransition();
   const [markPending, startMark] = useTransition();
@@ -365,7 +367,18 @@ export function ScheduleTable({
               <Td sm="full">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <StateCell row={row} today={today} />
-                  {row.completed ? null : (
+                  {row.completed ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setMarkError(null);
+                        setCancelling(row);
+                      }}
+                    >
+                      納付を取り消す
+                    </Button>
+                  ) : (
                     <span className="ml-auto flex flex-wrap gap-1">
                       <Button
                         size="sm"
@@ -418,6 +431,32 @@ export function ScheduleTable({
           onClose={() => setPaying(null)}
         />
       ) : null}
+      <ConfirmDialog
+        open={cancelling !== null}
+        title="納付を取り消します"
+        confirmLabel="納付を取り消す"
+        pending={markPending}
+        error={markError}
+        onCancel={() => {
+          setCancelling(null);
+          setMarkError(null);
+        }}
+        onConfirm={() => {
+          if (!cancelling) return;
+          startMark(async () => {
+            const result = await cancelPayrollPaymentAction(cancelling.id);
+            if (!result.ok) {
+              setMarkError(result.error);
+              return;
+            }
+            setCancelling(null);
+            setMarkError(null);
+            toast("納付を取り消しました");
+          });
+        }}
+      >
+        <p>納付の仕訳がある場合は反対仕訳を登録し、予定を未納付に戻します。</p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={marking !== null}
         title={marking ? `「${marking.title}」を納付済みにします` : ""}

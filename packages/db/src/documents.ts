@@ -1328,8 +1328,17 @@ export const ACTION_EVIDENCE_WHERE: Prisma.DocumentWhereInput = {
   ],
 };
 
-export function countActionEvidence(db: Db): Promise<number> {
-  return db.document.count({ where: ACTION_EVIDENCE_WHERE });
+export function countActionEvidence(db: Db, through?: CalendarDate): Promise<number> {
+  return db.document.count({
+    where: through
+      ? {
+          AND: [
+            ACTION_EVIDENCE_WHERE,
+            { OR: [{ txnDate: null }, { txnDate: { lte: toDbDate(through) } }] },
+          ],
+        }
+      : ACTION_EVIDENCE_WHERE,
+  });
 }
 
 function containsText(text: string) {

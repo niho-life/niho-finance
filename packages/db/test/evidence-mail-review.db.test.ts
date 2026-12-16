@@ -513,7 +513,7 @@ describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () =>
       ).toMatchObject({
         kind: "receivedInvoice",
         amount: -1100n,
-        label: "未払として登録",
+        label: "支払予定を登録",
         dueDate: "2026-12-23",
       });
       const originals = await listMonthlyReviewItems(

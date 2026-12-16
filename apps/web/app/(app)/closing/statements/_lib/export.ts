@@ -29,7 +29,13 @@ import {
 import { redirect } from "next/navigation";
 import { createElement, type ReactElement } from "react";
 import { actor } from "@/lib/actor";
-import { csvResponse, pdfResponse, textResponse, zipResponse } from "@/lib/pdf/download";
+import {
+  contentDisposition,
+  csvResponse,
+  pdfResponse,
+  textResponse,
+  zipResponse,
+} from "@/lib/pdf/download";
 import { renderPdf } from "@/lib/pdf/render";
 import {
   BusinessReportDocumentPdf,
@@ -201,6 +207,18 @@ export async function exportStatements(request: Request): Promise<Response> {
   if (report.empty) back("empty");
 
   const written = await write(target, source, year, report, back);
+  if (year.status !== "closed") {
+    written.response.headers.set("X-NIHO-Financial-Status", "open-period");
+    const disposition = written.response.headers.get("Content-Disposition");
+    const utf8Name = disposition?.match(/filename\*=UTF-8''([^;]+)/)?.[1];
+    if (utf8Name) {
+      const fileName = decodeURIComponent(utf8Name);
+      written.response.headers.set(
+        "Content-Disposition",
+        contentDisposition(`締める前の数字_${fileName}`, `締める前の数字_${fileName}`),
+      );
+    }
+  }
   await recordExport(
     prisma,
     {

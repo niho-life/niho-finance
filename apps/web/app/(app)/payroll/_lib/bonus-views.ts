@@ -5,7 +5,7 @@ import {
   type PayrollBonusRunInput,
   type PrismaClient,
 } from "@niho-finance/db";
-import { displayDate } from "@niho-finance/ledger";
+import { displayDate, type Money } from "@niho-finance/ledger";
 import {
   BONUS_WITHHOLDING_METHOD_LABELS,
   type PayrollBonusItem,
@@ -52,10 +52,15 @@ export interface BonusItemResultView {
   incomeTax: string;
   totalDeductions: string;
   netPay: string;
+  yearEndDelta?: Money;
   coverageNotes: string[];
 }
 
-export function toBonusItemView(item: PayrollBonusItem, notes: string[]): BonusItemResultView {
+export function toBonusItemView(
+  item: PayrollBonusItem,
+  notes: string[],
+  yearEndDelta: Money = 0n,
+): BonusItemResultView {
   const { result } = item;
   const { standardBonus, withholding } = result;
   const capped =
@@ -100,8 +105,9 @@ export function toBonusItemView(item: PayrollBonusItem, notes: string[]): BonusI
         : BONUS_WITHHOLDING_METHOD_LABELS[withholding.method],
     methodDetail,
     incomeTax: formatYenDisplay(result.incomeTax),
-    totalDeductions: formatYenDisplay(result.totalDeductions),
-    netPay: formatYenDisplay(result.netPay),
+    totalDeductions: formatYenDisplay(result.totalDeductions + yearEndDelta),
+    netPay: formatYenDisplay(result.netPay - yearEndDelta),
+    ...(yearEndDelta !== 0n ? { yearEndDelta } : {}),
     coverageNotes: notes,
   };
 }

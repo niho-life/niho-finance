@@ -10,6 +10,7 @@ import { ZodError } from "zod";
 import {
   cancelPayable,
   cancelPayablePayment,
+  applyOutgoingMatch,
   countPayablesDue,
   createPartner,
   createWallet,
@@ -23,6 +24,7 @@ import {
   loadCashflowInputs,
   loadDocumentPayableStatus,
   loadActionCenter,
+  loadOutgoingMatches,
   loadAgingReport,
   loadReportSource,
   loadPayableCandidates,
@@ -1143,6 +1145,71 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
     });
     expect((await detailOf(document.id)).state).toBe("cancelled");
     await ignoreWalletTransaction(prisma, line, { reason: "テストの後始末" }, options);
+  });
+
+  it("shows a matching outgoing statement once and settles a payable without another expense", async () => {
+    const rollback = new Error("roll back outgoing payment matching");
+    const result = prisma.$transaction(async (tx) => {
+      const { document } = await registerDocument(tx, fileInput(), options);
+      const registered = await registerPayable(
+        tx,
+        registration(document.id, {
+          invoiceDate: "2056-12-10",
+          dueDate: "2056-12-20",
+          amount: "33,000",
+        }),
+        options,
+      );
+      const statement = await tx.walletTransaction.create({
+        data: {
+          id: newId(),
+          walletId: bank.id,
+          txnDate: toDbDate("2056-12-18"),
+          amount: -33_000n,
+          descriptionRaw: "振込 テスト外注株式会社",
+          counterpartyRaw: "テスト外注株式会社",
+          externalId: `outgoing-payable-${newId()}`,
+        },
+      });
+      const matches = await loadOutgoingMatches(tx, "2056-12-18");
+      expect(matches.get(statement.id)).toContainEqual(
+        expect.objectContaining({ kind: "payable", id: document.id, amount: 33_000n }),
+      );
+      const action = await loadActionCenter(tx, "2056-12-18");
+      expect(action.items.filter((item) => item.statementId === statement.id)).toHaveLength(1);
+      expect(action.items.find((item) => item.statementId === statement.id)).toMatchObject({
+        label: "支払に充てる",
+        href: `/payables/match?statement=${statement.id}`,
+      });
+      expect(action.items.some((item) => item.key === `payable:${document.id}`)).toBe(false);
+
+      await applyOutgoingMatch(tx, statement.id, { kind: "payable", id: document.id }, options);
+      const settled = await tx.walletTransaction.findUniqueOrThrow({
+        where: { id: statement.id },
+        include: { journalEntry: true },
+      });
+      expect(settled.status).toBe("registered");
+      expect(settled.journalEntry).toMatchObject({
+        sourceKind: "wallet_txn",
+        sourceId: statement.id,
+      });
+      expect(await getPayableDetail(tx, document.id, { today: "2056-12-18" })).toMatchObject({
+        state: "paid",
+        remaining: 0n,
+      });
+      expect(
+        await tx.journalLine.count({
+          where: {
+            journalEntryId: { in: [registered.entry.id, settled.journalEntryId ?? ""] },
+            side: "debit",
+            account: { code: "5100" },
+          },
+        }),
+      ).toBe(1);
+
+      throw rollback;
+    });
+    await expect(result).rejects.toBe(rollback);
   });
 
   it("leaves nothing open or undated for the other test files", async () => {

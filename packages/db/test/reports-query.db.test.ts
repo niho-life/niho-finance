@@ -185,6 +185,45 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     });
   });
 
+  it("labels first ATM and card repayments as transfer candidates without inflating action work", async () => {
+    await rolledBack(prisma, async (tx) => {
+      const today = "2026-12-15";
+      const [bank, cash, card] = await Promise.all([
+        tx.wallet.findFirstOrThrow({ where: { kind: "bank", isActive: true } }),
+        tx.wallet.findFirstOrThrow({ where: { kind: "cash", isActive: true } }),
+        tx.wallet.findFirstOrThrow({ where: { kind: "card", isActive: true } }),
+      ]);
+      const before = await loadActionCenter(tx, today);
+      const line = async (walletId: string, descriptionRaw: string, amount: bigint) =>
+        tx.walletTransaction.create({
+          data: {
+            id: newId(),
+            walletId,
+            txnDate: toDbDate(today),
+            descriptionRaw,
+            amount,
+            externalId: newId(),
+          },
+        });
+      const atm = await line(bank.id, "初回 ATM 引出", -88_881n);
+      const debit = await line(bank.id, "初回 クレジットカード引落", -77_771n);
+
+      const after = await loadActionCenter(tx, today);
+      expect(after.total).toBe(before.total + 2);
+      expect(after.counts.record).toBe(before.counts.record + 2);
+      expect(after.items.find((item) => item.statementId === atm.id)).toMatchObject({
+        status: "振替候補",
+        evidence: [],
+      });
+      expect(after.items.find((item) => item.statementId === debit.id)).toMatchObject({
+        status: "振替候補",
+        evidence: [],
+      });
+      expect(cash.kind).toBe("cash");
+      expect(card.kind).toBe("card");
+    });
+  });
+
   it("labels customer document drafts and treats quote validity separately from payment deadlines", async () => {
     const today = "2026-12-15";
     const actor = "home-todo-tester@example.com";
