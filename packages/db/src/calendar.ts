@@ -34,7 +34,7 @@ import {
 } from "./labor-insurance";
 import { newId } from "./ids";
 import { getCompany, listFiscalYears, proposeNextFiscalYear, type WriteOptions } from "./settings";
-import { lockSettings, runInTransaction } from "./transaction";
+import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 /*
  * Tax and legal deadlines generated from the fiscal years (07-operations §4), and the reminder
@@ -128,6 +128,9 @@ export const FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY = "annual.financial-statement-
 const ELECTRONIC_BOOKS_NOTICE_TITLE =
   "国税関係帳簿の電磁的記録等による保存等に係る過少申告加算税の特例の適用を受ける旨の届出書（税務署）";
 export const ELECTRONIC_BOOKS_NOTICE_HREF = "/settings/company#electronic-books-notice";
+const SOCIAL_INSURANCE_APPLICATION_KEY = "founding.social-insurance-application";
+const SOCIAL_INSURANCE_APPLICATION_TITLE = "健康保険・厚生年金 新規適用届（年金事務所）";
+const SOCIAL_INSURANCE_APPLICATION_NOTE = "役員報酬を払う場合";
 
 function electronicBooksNoticeDue({ company, fiscalYear }: CalendarRuleInput): CalendarDate | null {
   if (company.electronicBooksNoticeFiledOn || company.electronicBooksNoticeOptedOut) return null;
@@ -166,10 +169,10 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     due: firstYearOnly((foundedOn) => addMonths(foundedOn, 1)),
   },
   {
-    key: "founding.social-insurance-application",
+    key: SOCIAL_INSURANCE_APPLICATION_KEY,
     kind: "filing",
-    title: "健康保険・厚生年金 新規適用届（年金事務所）",
-    note: "役員報酬を払う場合",
+    title: SOCIAL_INSURANCE_APPLICATION_TITLE,
+    note: SOCIAL_INSURANCE_APPLICATION_NOTE,
     due: ({ company, fiscalYear }) => {
       const firstInsuredOn = company.firstSocialInsuredOn;
       if (firstInsuredOn) {
@@ -400,11 +403,114 @@ function completionDiffers(row: CalendarItem, item: BuiltCalendarItem): boolean 
 }
 
 /**
+ * The initial social-insurance application is one company-wide deadline. Keep it independent of
+ * fiscal-year creation so a future qualification date remains visible, and never create a second
+ * open application when the earliest qualification date moves to another period.
+ */
+async function syncSocialInsuranceApplication(
+  tx: Tx,
+  company: CalendarRuleInput["company"],
+  actor: string,
+): Promise<SyncCalendarItemsResult> {
+  const dueDate = addDays(company.firstSocialInsuredOn ?? company.foundedOn, 5);
+  const rows = await tx.calendarItem.findMany({
+    where: { ruleKey: SOCIAL_INSURANCE_APPLICATION_KEY },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const completed = rows.filter((row) => row.completedAt !== null);
+  const open = rows.filter((row) => row.completedAt === null);
+  let removed = 0;
+
+  // Once filed (or marked not applicable), keep the completed record and remove open duplicates.
+  if (completed.length > 0) {
+    for (const row of open) {
+      await tx.calendarItem.delete({ where: { id: row.id } });
+      await appendAuditLog(tx, {
+        actor,
+        action: "calendar_item.delete",
+        entity: "calendar_item",
+        entityId: row.id,
+        before: row,
+      });
+      removed += 1;
+    }
+    return { created: 0, updated: 0, removed };
+  }
+
+  const [canonical, ...duplicates] = open;
+  for (const row of duplicates) {
+    await tx.calendarItem.delete({ where: { id: row.id } });
+    await appendAuditLog(tx, {
+      actor,
+      action: "calendar_item.delete",
+      entity: "calendar_item",
+      entityId: row.id,
+      before: row,
+    });
+    removed += 1;
+  }
+
+  if (!canonical) {
+    const created = await tx.calendarItem.create({
+      data: {
+        id: newId(),
+        fiscalYearId: null,
+        ruleKey: SOCIAL_INSURANCE_APPLICATION_KEY,
+        kind: "filing",
+        title: SOCIAL_INSURANCE_APPLICATION_TITLE,
+        dueDate: toDbDate(dueDate),
+        note: SOCIAL_INSURANCE_APPLICATION_NOTE,
+      },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action: "calendar_item.create",
+      entity: "calendar_item",
+      entityId: created.id,
+      after: created,
+    });
+    return { created: 1, updated: 0, removed };
+  }
+
+  const dueDateChanged = fromDbDate(canonical.dueDate) !== dueDate;
+  const changed =
+    canonical.fiscalYearId !== null ||
+    dueDateChanged ||
+    canonical.kind !== "filing" ||
+    canonical.title !== SOCIAL_INSURANCE_APPLICATION_TITLE ||
+    canonical.note !== SOCIAL_INSURANCE_APPLICATION_NOTE;
+  if (!changed) return { created: 0, updated: 0, removed };
+
+  const updated = await tx.calendarItem.update({
+    where: { id: canonical.id },
+    data: {
+      fiscalYearId: null,
+      kind: "filing",
+      title: SOCIAL_INSURANCE_APPLICATION_TITLE,
+      dueDate: toDbDate(dueDate),
+      note: SOCIAL_INSURANCE_APPLICATION_NOTE,
+      ...(dueDateChanged ? { lastNotifiedOn: null } : {}),
+    },
+  });
+  await appendAuditLog(tx, {
+    actor,
+    action: "calendar_item.update",
+    entity: "calendar_item",
+    entityId: canonical.id,
+    before: canonical,
+    after: updated,
+  });
+  return { created: 0, updated: 1, removed };
+}
+
+/**
  * Brings the calendar in line with the rules for every fiscal year (idempotent, one transaction):
  * missing items are created; open items follow the rule's date, title, note and kind, and are
  * deleted once their rule gives none (a generated reminder, not a book: the audit log keeps the
  * row). Completed items are left as they are, except approval and announcement items whose saved
- * dates in 決算書の設定 are authoritative. Items of no fiscal year (payroll) are left alone.
+ * dates in 決算書の設定 are authoritative. Payroll rows remain as they are; the social-insurance
+ * application is synchronized once for the company because its date can precede a not-yet-created
+ * fiscal year.
  */
 export async function syncCalendarItems(
   db: Db,
@@ -433,7 +539,7 @@ export async function syncCalendarItems(
       statementSettings.map((year) => [
         year.id,
         year.statementSettings === null
-          ? undefined
+          ? normalizeStatementSettings(null)
           : normalizeStatementSettings(year.statementSettings),
       ]),
     );
@@ -527,6 +633,7 @@ export async function syncCalendarItems(
         );
       }
       for (const item of items) {
+        if (item.ruleKey === SOCIAL_INSURANCE_APPLICATION_KEY) continue;
         given.add(itemKey(fiscalYear.id, item.ruleKey));
         const row = existing.get(itemKey(fiscalYear.id, item.ruleKey));
         if (!row) {
@@ -601,6 +708,7 @@ export async function syncCalendarItems(
     let removed = 0;
     for (const [key, row] of existing) {
       const announcementWithoutApproval = row.ruleKey === FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY;
+      if (row.ruleKey === SOCIAL_INSURANCE_APPLICATION_KEY) continue;
       if (given.has(key) || (row.completedAt !== null && !announcementWithoutApproval)) continue;
       await tx.calendarItem.delete({ where: { id: row.id } });
       await appendAuditLog(tx, {
@@ -612,8 +720,17 @@ export async function syncCalendarItems(
       });
       removed += 1;
     }
+    const socialInsurance = await syncSocialInsuranceApplication(
+      tx,
+      calendarCompany,
+      options.actor,
+    );
     await syncInitialLaborFilings(tx, options.actor);
-    return { created, updated, removed };
+    return {
+      created: created + socialInsurance.created,
+      updated: updated + socialInsurance.updated,
+      removed: removed + socialInsurance.removed,
+    };
   });
 }
 
