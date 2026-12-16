@@ -201,7 +201,7 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
             閉じる
           </button>
         </div>
-        <DepositedEvidence files={files} />
+        <DepositedEvidence files={files} onNavigate={closeSheet} />
         <CreateLinks
           items={
             files.length

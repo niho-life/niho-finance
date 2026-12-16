@@ -340,13 +340,16 @@ export function RunForm({
           variant={inputId ? "control" : "cell"}
           value={amount}
           data-pay-column={inputId ? undefined : column.id}
-          onValueChange={(value) =>
+          onValueChange={(value) => {
+            const exists = item.allowances.some((entry) => entry.id === column.id);
             changeItem(index, {
-              allowances: item.allowances.map((entry) =>
-                entry.id === column.id ? { ...entry, amount: value } : entry,
-              ),
-            })
-          }
+              allowances: exists
+                ? item.allowances.map((entry) =>
+                    entry.id === column.id ? { ...entry, amount: value } : entry,
+                  )
+                : [...item.allowances, { id: column.id, amount: value }],
+            });
+          }}
         />
       </div>
     );

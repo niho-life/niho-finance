@@ -5,7 +5,13 @@ import { ButtonLink } from "@/components/ui/button";
 
 export type DepositedFile = { id: string; name: string; items?: CompleteResponse["items"] };
 
-export function DepositedEvidence({ files }: { files: readonly DepositedFile[] }) {
+export function DepositedEvidence({
+  files,
+  onNavigate,
+}: {
+  files: readonly DepositedFile[];
+  onNavigate: () => void;
+}) {
   if (files.length === 0) return null;
   const [only] = files;
   return (
@@ -16,7 +22,11 @@ export function DepositedEvidence({ files }: { files: readonly DepositedFile[] }
       <ul className="divide-y divide-border text-sm">
         {files.map(({ id, name, items }) => (
           <li key={id} className="break-all py-1.5">
-            <Link href={`/documents/${id}?origin=actions`} className="underline underline-offset-4">
+            <Link
+              href={`/documents/${id}?origin=actions`}
+              onClick={onNavigate}
+              className="underline underline-offset-4"
+            >
               {name}
             </Link>
             <span className="ml-2 text-xs text-muted">
@@ -33,7 +43,11 @@ export function DepositedEvidence({ files }: { files: readonly DepositedFile[] }
         ))}
       </ul>
       {files.length === 1 && only ? (
-        <ButtonLink href={`/record?type=expense&document=${encodeURIComponent(only.id)}`} size="sm">
+        <ButtonLink
+          href={`/record?type=expense&document=${encodeURIComponent(only.id)}`}
+          onClick={onNavigate}
+          size="sm"
+        >
           今すぐ記録する
         </ButtonLink>
       ) : null}

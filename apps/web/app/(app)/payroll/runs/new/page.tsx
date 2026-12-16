@@ -121,9 +121,22 @@ export default async function NewPayrollRunPage({
         premiumTiming: draft.premiumTimingLocked
           ? initialDraft.premiumTiming
           : saved.draft.premiumTiming,
-        items: initialDraft.items.map(
-          (item) => saved.draft.items.find((row) => row.employeeId === item.employeeId) ?? item,
-        ),
+        items: initialDraft.items.map((item) => {
+          const savedItem = saved.draft.items.find((row) => row.employeeId === item.employeeId);
+          if (!savedItem) return item;
+          const savedAmounts = new Map(savedItem.allowances.map(({ id, amount }) => [id, amount]));
+          const defaultAmounts = new Map(item.allowances.map(({ id, amount }) => [id, amount]));
+          return {
+            ...item,
+            ...savedItem,
+            allowances: draft.allowances
+              .filter(({ fixed }) => !fixed)
+              .map(({ id }) => ({
+                id,
+                amount: savedAmounts.get(id) ?? defaultAmounts.get(id) ?? "",
+              })),
+          };
+        }),
       }
     : initialDraft;
   const initialPreview = await attemptPayroll(() =>
