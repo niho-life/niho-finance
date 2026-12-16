@@ -148,7 +148,7 @@ function draftOf(employee: EmployeeRow | null, firstPerson: boolean): Draft {
     pensionSmr: "",
     employmentInsured: kind === "employee",
     taxColumn: "kou",
-    dependents: "0",
+    dependents: "",
     residentTax: "",
     leftOn: "",
   };
@@ -376,7 +376,7 @@ function EmployeeSheet({
               const kind = event.currentTarget.value as WorkerKind;
               change({ kind, employmentInsured: kind === "officer" ? false : true });
             }}
-            {...describedBy(field("kind"), { help: true, error: fieldError("kind") })}
+            {...describedBy(field("kind"), { error: fieldError("kind") })}
           >
             <option value="officer">{WORKER_KIND_LABELS.officer}</option>
             <option value="employee">{WORKER_KIND_LABELS.employee}</option>
@@ -393,7 +393,7 @@ function EmployeeSheet({
             type="date"
             value={draft.birthDate}
             onChange={(event) => change({ birthDate: event.currentTarget.value })}
-            {...describedBy(field("birth"), { help: true, error: fieldError("birthDate") })}
+            {...describedBy(field("birth"), { error: fieldError("birthDate") })}
           />
         </FormField>
         <div className="grid grid-cols-2 gap-3">
@@ -432,10 +432,7 @@ function EmployeeSheet({
               id={field("commute")}
               value={draft.commuteAllowance}
               onValueChange={(commuteAllowance) => change({ commuteAllowance })}
-              {...describedBy(field("commute"), {
-                help: true,
-                error: fieldError("commuteAllowance"),
-              })}
+              {...describedBy(field("commute"), { error: fieldError("commuteAllowance") })}
             />
           </FormField>
         </div>
@@ -467,10 +464,7 @@ function EmployeeSheet({
                 type="date"
                 value={draft.insuredFrom}
                 onChange={(event) => change({ insuredFrom: event.currentTarget.value })}
-                {...describedBy(field("insured-from"), {
-                  help: true,
-                  error: fieldError("insuredFrom"),
-                })}
+                {...describedBy(field("insured-from"), { error: fieldError("insuredFrom") })}
               />
             </FormField>
             <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3">
@@ -587,6 +581,7 @@ function EmployeeSheet({
               </InfoButton>
             }
             htmlFor={field("dependents")}
+            required
             error={fieldError("dependents")}
           >
             <Input
@@ -594,10 +589,11 @@ function EmployeeSheet({
               inputMode="numeric"
               autoComplete="off"
               className="num text-right"
+              required
               value={draft.dependents}
               maxLength={2}
               onChange={(event) => change({ dependents: event.currentTarget.value })}
-              {...describedBy(field("dependents"), { help: true, error: fieldError("dependents") })}
+              {...describedBy(field("dependents"), { error: fieldError("dependents") })}
             />
           </FormField>
         </div>
@@ -610,7 +606,7 @@ function EmployeeSheet({
             id={field("resident")}
             value={draft.residentTax}
             onValueChange={(residentTax) => change({ residentTax })}
-            {...describedBy(field("resident"), { help: true, error: fieldError("residentTax") })}
+            {...describedBy(field("resident"), { error: fieldError("residentTax") })}
           />
         </FormField>
         {employee && !draft.leftOn && !recordRetirement ? (

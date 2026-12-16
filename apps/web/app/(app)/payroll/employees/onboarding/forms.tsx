@@ -75,7 +75,7 @@ export function RequestForm({
         }}
         footer={
           <Button type="submit" form={id} variant="primary" disabled={pending}>
-            依頼を送る
+            {pending ? "送信中…" : "依頼を送る"}
           </Button>
         }
       >
