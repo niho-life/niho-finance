@@ -107,6 +107,10 @@ export function expenseQueueHref(filters: ExpenseQueueFilters, queue: ExpenseQue
   return query ? `/expenses?${query}` : "/expenses";
 }
 
+export function expenseQueueUsesPeriod(queue: ExpenseQueueFilters["queue"]): boolean {
+  return queue === "all" || queue === "recorded";
+}
+
 export function unfilteredExpenseQueueHref(filters: ExpenseQueueFilters): string {
   return expenseQueueHref(
     {

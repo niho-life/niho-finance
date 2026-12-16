@@ -13,6 +13,7 @@ import {
   importCsv,
   linkDocument,
   listWalletTransactions,
+  loadActionCenter,
   loadStatementDocuments,
   registerDocument,
   postStatementWithDocument,
@@ -937,9 +938,16 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
       }
 
       const pending = await listWalletTransactions(prisma, { wallet: wallet.id });
-      expect(pending.rows.map((row) => row.id)).toEqual([lineB, lineE, lineA, lineC, lineD]);
+      const pendingIds = [lineD, lineC, lineA, lineE, lineB];
+      expect(pending.rows.map((row) => row.id)).toEqual(pendingIds);
+      const actionCenter = await loadActionCenter(prisma, "2063-06-10");
+      expect(
+        actionCenter.items
+          .filter((row) => row.walletId === wallet.id)
+          .map((row) => row.statementId),
+      ).toEqual(pendingIds);
       expect(pending).toMatchObject({ total: 5, page: 1, pageCount: 1, pageSize: 50 });
-      expect(pending.rows[0]).toMatchObject({
+      expect(pending.rows.at(-1)).toMatchObject({
         walletName: "明細テスト一覧",
         walletKind: "bank",
         walletActive: true,
@@ -957,14 +965,14 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
         { pageSize: 2 },
       );
       expect(paged).toMatchObject({ total: 5, page: 2, pageCount: 3 });
-      expect(paged.rows.map((row) => row.id)).toEqual([lineA, lineC]);
+      expect(paged.rows.map((row) => row.id)).toEqual([lineA, lineE]);
       const past = await listWalletTransactions(
         prisma,
         { wallet: wallet.id, page: 99 },
         { pageSize: 2 },
       );
       expect(past.page).toBe(3);
-      expect(past.rows.map((row) => row.id)).toEqual([lineD]);
+      expect(past.rows.map((row) => row.id)).toEqual([lineB]);
 
       const registered = await listWalletTransactions(prisma, {
         wallet: wallet.id,
@@ -979,8 +987,8 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
       expect(await search("カクウショウジ")).toEqual([lineB]);
       expect(await search("ｶｸｳ")).toEqual([lineB]);
       expect(await search("一覧 a")).toEqual([lineA]);
-      expect(await search("1,234")).toEqual([lineA, lineC]);
-      expect(await search("−1234")).toEqual([lineA, lineC]);
+      expect(await search("1,234")).toEqual([lineC, lineA]);
+      expect(await search("−1234")).toEqual([lineC, lineA]);
       expect(await search("100%")).toEqual([]);
       expect(await search("テスト_")).toEqual([]);
     });
@@ -1110,7 +1118,7 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
       });
       // `by=rule` does not narrow the pending tab.
       const pendingTab = await listWalletTransactions(prisma, { wallet: wallet.id, by: "rule" });
-      expect(pendingTab.rows.map((row) => row.id)).toEqual([missing, later]);
+      expect(pendingTab.rows.map((row) => row.id)).toEqual([later, missing]);
     });
     it("runs in the imports' afterImport: a CSV import settles the lines an autoPost rule wins", async () => {
       const wallet = await createWallet(

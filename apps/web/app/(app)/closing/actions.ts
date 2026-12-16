@@ -5,6 +5,9 @@ import {
   closeYear,
   disposeFixedAsset,
   getPrismaClient,
+  recordMonthlyWalletBalance,
+  markFilingDeadline,
+  SettingsError,
   postAccrual,
   postConsumptionTaxSettlement,
   postCorporateTax,
@@ -349,4 +352,31 @@ export async function disposeFixedAssetAction(
       disposeFixedAsset(prisma(), parseId(id), values<FixedAssetDisposeInput>(input), await by()),
     (result) => ({ entryNo: result.entry?.no ?? null, bookValue: formatYen(result.bookValue) }),
   );
+}
+
+export async function recordMonthlyWalletBalanceAction(
+  id: string,
+  monthEnd: string,
+  amount: string,
+) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    await recordMonthlyWalletBalance(prisma(), parseId(id), monthEnd, amount, await actor());
+    revalidatePath("/closing");
+  });
+}
+
+export async function recordInterimFilingAction(id: string, completed: boolean) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    const item = await prisma().calendarItem.findFirst({
+      where: { id: parseId(id), ruleKey: "annual.interim-return", fiscalYearId: { not: null } },
+      select: { id: true },
+    });
+    if (!item) throw new SettingsError("中間申告の期限が見つかりません");
+    await markFilingDeadline(prisma(), item.id, completed === true, await by());
+    revalidatePath("/", "layout");
+  });
 }

@@ -10,6 +10,7 @@ import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
+import { ApplicationDecisionNote } from "../../expenses/application-decision-note";
 import { PreapprovalSummary } from "../../preapprovals/reference";
 import { PaymentRequestDecision } from "../forms";
 import { PaymentRequestEditor, PaymentRequestEvidence } from "../request-editor";
@@ -46,6 +47,13 @@ export default async function PaymentRequestDetailPage({
         }
         back={{ href: "/me/expenses", label: "申請" }}
       />
+      <ApplicationDecisionNote status={request.status} history={history} />
+      {request.latestPayment ? (
+        <p className="mb-3 text-sm font-semibold">
+          支払 {formatDate(request.latestPayment.paidOn)} ·{" "}
+          {formatYenDisplay(request.latestPayment.amount)} 円
+        </p>
+      ) : null}
       {request.preapproval ? (
         <div className="mb-3">
           <PreapprovalSummary

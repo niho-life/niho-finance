@@ -3,6 +3,7 @@ import {
   getYearEndSettlementSetting,
   listYearEndSubmissions,
   loadYearEnd,
+  pendingPriorYearEnd,
   todayInJapan,
   type YearEndOverview,
 } from "@niho-finance/db";
@@ -48,8 +49,10 @@ export default async function YearEndListPage({
 }) {
   await requirePageRole("accountant");
   const { year: yearParam, status } = await searchParams;
-  const year = readYear(yearParam, dateParts(todayInJapan()).year);
+  const current = dateParts(todayInJapan()).year;
   const prisma = await db();
+  const priorPending = await pendingPriorYearEnd(prisma, current);
+  const year = readYear(yearParam, priorPending ? current - 1 : current);
   const [requests, settlement, { yearEndSelfService }] = await Promise.all([
     actor().then((email) => listYearEndSubmissions(prisma, year, email)),
     getYearEndSettlementSetting(prisma, year),
@@ -120,6 +123,9 @@ export default async function YearEndListPage({
           </button>
         </form>
 
+        {priorPending ? (
+          <p className="mb-3 text-sm font-bold">前年分 未確定 {priorPending} 人</p>
+        ) : null}
         {missing ? (
           <p
             role="alert"

@@ -22,7 +22,7 @@ export default async function PayrollSettingsPage() {
   return (
     <>
       <PayrollHeader
-        section="monthly"
+        section="settings"
         title="給与の設定"
         back={{ href: "/payroll", label: "給与" }}
       />

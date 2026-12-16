@@ -221,6 +221,7 @@ export async function getPaymentRequest(db: Db, id: string, actor: ExpenseReport
     ...row,
     status: state,
     payable: accounting(actor) ? payable : null,
+    latestPayment: payable?.payments.at(-1) ?? null,
     preset: {
       partnerId:
         row.partnerId ?? row.document.partnerId ?? (matches.length === 1 ? matches[0]!.id : ""),
@@ -477,6 +478,7 @@ export async function transitionPaymentRequest(
         recipientId: row.claimantId,
         resourceId: id,
         kind: action === "return" ? "expense_returned" : "expense_rejected",
+        detail: reason.split("\n")[0],
         eventKey: `${PAYMENT_REQUEST_NOTIFICATION_PREFIX}${id}:${expenseReportHistory(updated.history).length}`,
       });
     }

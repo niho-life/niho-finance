@@ -242,10 +242,16 @@ export function readingView(input: {
  * 読み取り of the detail, above 項目 (20-reader §10.1). Nothing without a provider and a stored
  * reading. A new reading starts the checks over (the key is the time it was read).
  */
-export function ReadingSection(props: Parameters<typeof readingView>[0]) {
+export function ReadingSection(
+  props: Parameters<typeof readingView>[0] & { hideReadButton?: boolean },
+) {
   const view = readingView(props);
   if (!view) return null;
   return (
-    <ReadingProposalPanel key={props.proposal?.readAt.toISOString() ?? "unread"} view={view} />
+    <ReadingProposalPanel
+      key={props.proposal?.readAt.toISOString() ?? "unread"}
+      view={view}
+      hideReadButton={props.hideReadButton}
+    />
   );
 }

@@ -55,7 +55,13 @@ function OpenLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-export function FilingWorkflow({ workflow }: { workflow: Workflow }) {
+export function FilingWorkflow({
+  workflow,
+  anchor = true,
+}: {
+  workflow: Workflow;
+  anchor?: boolean;
+}) {
   const year = workflow.statements.fiscalYear;
   const { preparation, progress, checks, ready, comparisons, receipts, hasConsumption, revision } =
     workflow;
@@ -73,7 +79,7 @@ export function FilingWorkflow({ workflow }: { workflow: Workflow }) {
   );
   const done = (key: FilingTaskKey) => progress.steps[key]?.revision === revision;
   return (
-    <section className="grid gap-3" id="filing-procedure">
+    <section className="grid gap-3" id={anchor ? "filing-procedure" : undefined}>
       <h2 className="flex items-center gap-1 text-lg font-bold">
         申告の手順
         <InfoButton label="申告の手順">

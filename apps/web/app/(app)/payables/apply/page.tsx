@@ -98,7 +98,7 @@ export default async function ApplyPaymentPage({ searchParams }: PageProps<"/pay
               <Th>支払期日</Th>
               <Th>取引先</Th>
               <Th>内容</Th>
-              <Th align="right">残り（円）</Th>
+              <Th align="right">差引支給額（円）</Th>
               <Th align="right">差額（円）</Th>
               <Th />
             </TableHead>
@@ -128,10 +128,15 @@ export default async function ApplyPaymentPage({ searchParams }: PageProps<"/pay
                   {payable.title}
                 </Td>
                 <Td align="right" label="残り">
-                  {formatYenDisplay(payable.remaining)}
+                  {formatYenDisplay(payable.net)}
+                  {payable.withheld > 0n ? (
+                    <span className="block text-xs text-muted">
+                      源泉所得税 {formatYenDisplay(payable.withheld)} 円
+                    </span>
+                  ) : null}
                 </Td>
                 <Td sm="hide" align="right" className="text-[13px] text-muted">
-                  {differenceText(amount, payable.remaining)}
+                  {differenceText(amount, payable.net)}
                 </Td>
                 <span role="cell" className="flex justify-end" data-sm="full">
                   <ApplyPaymentButton
@@ -141,6 +146,7 @@ export default async function ApplyPaymentPage({ searchParams }: PageProps<"/pay
                       documentId: payable.documentId,
                       partnerName: payable.partnerName,
                       remaining: payable.remaining.toString(),
+                      withheld: payable.withheld.toString(),
                     }}
                   />
                 </span>

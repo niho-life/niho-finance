@@ -240,6 +240,7 @@ export function transitionPreapproval(
         recipientId,
         resourceId: id,
         eventKey: `${id}:${revision}`,
+        ...(reason ? { detail: reason.split("\n")[0] } : {}),
       });
     }
     await appendAuditLog(tx, {

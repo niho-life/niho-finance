@@ -166,7 +166,7 @@ export default async function OnboardingManagementPage({
                     healthSmr: staff?.healthSmr ? formatYenInput(staff.healthSmr) : "",
                     pensionSmr: staff?.pensionSmr ? formatYenInput(staff.pensionSmr) : "",
                     employmentInsured: staff?.employmentInsured ?? false,
-                    dependents: staff?.dependents ?? 0,
+                    dependents: form.dependents,
                   }}
                 />
               </>

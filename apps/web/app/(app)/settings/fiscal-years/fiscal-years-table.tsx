@@ -245,7 +245,7 @@ function PeriodLock({
   options: readonly CalendarDate[];
 }) {
   const [open, setOpen] = useState(false);
-  if (year.status === "closed") return <p className="text-muted">決算済み</p>;
+  if (year.status === "closed") return <p className="text-muted">締め済み</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="num text-muted">締め日 {formatDate(year.lockedThrough)}</span>
@@ -331,6 +331,7 @@ function FiscalYearRow({
   year,
   closeOptions,
   canEditPeriod,
+  canManage,
   assessment,
   today,
 }: {
@@ -339,6 +340,7 @@ function FiscalYearRow({
   assessment?: ConsumptionTaxAssessment;
   closeOptions: readonly CalendarDate[];
   canEditPeriod: boolean;
+  canManage: boolean;
 }) {
   const [values, setValues] = useState<TaxValues>({
     consumptionTax: year.consumptionTax,
@@ -379,42 +381,44 @@ function FiscalYearRow({
         <span className="num block text-xs text-muted">
           {formatPeriod(year.startDate, year.endDate)}
         </span>
-        <details className="mt-2 text-sm">
-          <summary className="cursor-pointer text-xs text-muted">会計期間の設定</summary>
-          <div className="mt-2 grid gap-2">
-            <FormField label="経理方式" htmlFor={`${taxSelectId}-accounting`}>
-              <Select
-                id={`${taxSelectId}-accounting`}
-                aria-label={`第 ${year.no} 期の経理方式`}
-                value={values.accountingMethod}
-                disabled={closed || pending || values.consumptionTax === "exempt"}
-                onChange={(event) =>
-                  request({
-                    ...values,
-                    accountingMethod: event.currentTarget.value as AccountingMethod,
-                  })
-                }
-              >
-                {ACCOUNTING_METHODS.map((method) => (
-                  <option key={method} value={method}>
-                    {ACCOUNTING_METHOD_LABELS[method]}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
-            <PeriodLock year={year} options={closeOptions} />
-            {canEditPeriod ? (
-              <div>
-                <Button size="sm" variant="ghost" onClick={() => setEditingPeriod(true)}>
-                  期間を編集
-                </Button>
-                {editingPeriod ? (
-                  <FiscalYearPeriodSheet year={year} onClose={() => setEditingPeriod(false)} />
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </details>
+        {canManage ? (
+          <details className="mt-2 text-sm">
+            <summary className="cursor-pointer text-xs text-muted">会計期間の設定</summary>
+            <div className="mt-2 grid gap-2">
+              <FormField label="経理方式" htmlFor={`${taxSelectId}-accounting`}>
+                <Select
+                  id={`${taxSelectId}-accounting`}
+                  aria-label={`第 ${year.no} 期の経理方式`}
+                  value={values.accountingMethod}
+                  disabled={closed || pending || values.consumptionTax === "exempt"}
+                  onChange={(event) =>
+                    request({
+                      ...values,
+                      accountingMethod: event.currentTarget.value as AccountingMethod,
+                    })
+                  }
+                >
+                  {ACCOUNTING_METHODS.map((method) => (
+                    <option key={method} value={method}>
+                      {ACCOUNTING_METHOD_LABELS[method]}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+              <PeriodLock year={year} options={closeOptions} />
+              {canEditPeriod ? (
+                <div>
+                  <Button size="sm" variant="ghost" onClick={() => setEditingPeriod(true)}>
+                    期間を編集
+                  </Button>
+                  {editingPeriod ? (
+                    <FiscalYearPeriodSheet year={year} onClose={() => setEditingPeriod(false)} />
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </details>
+        ) : null}
       </div>
       <Td className="text-muted">
         {year.status === "open" && year.startDate > today
@@ -422,22 +426,26 @@ function FiscalYearRow({
           : FISCAL_YEAR_STATUS_LABELS[year.status]}
       </Td>
       <Td>
-        <select
-          id={taxSelectId}
-          aria-label={`第 ${year.no} 期の消費税の区分`}
-          className="cell-input"
-          value={values.consumptionTax}
-          disabled={closed || pending}
-          onChange={(event) =>
-            request(nextValues(values, event.currentTarget.value as ConsumptionTaxMethod))
-          }
-        >
-          {CONSUMPTION_TAX_METHODS.map((method) => (
-            <option key={method} value={method}>
-              {CONSUMPTION_TAX_METHOD_LABELS[method]}
-            </option>
-          ))}
-        </select>
+        {canManage ? (
+          <select
+            id={taxSelectId}
+            aria-label={`第 ${year.no} 期の消費税の区分`}
+            className="cell-input"
+            value={values.consumptionTax}
+            disabled={closed || pending}
+            onChange={(event) =>
+              request(nextValues(values, event.currentTarget.value as ConsumptionTaxMethod))
+            }
+          >
+            {CONSUMPTION_TAX_METHODS.map((method) => (
+              <option key={method} value={method}>
+                {CONSUMPTION_TAX_METHOD_LABELS[method]}
+              </option>
+            ))}
+          </select>
+        ) : (
+          CONSUMPTION_TAX_METHOD_LABELS[year.consumptionTax]
+        )}
         {assessment ? (
           <span className="mt-1 block text-xs text-muted">
             判定 · {assessment.taxable ? "課税" : "免税"}（概算）
@@ -612,7 +620,7 @@ function NextFiscalYearSheet({
           {ACCOUNTING_METHOD_LABELS[values.accountingMethod]}
         </p>
         <p className="mt-3 text-[13px] text-muted">
-          期間はあとから変えられません。期は削除できません。
+          最後の期が進行中で月次の締めがない間は、期間を編集できます。
         </p>
       </ConfirmDialog>
     </Sheet>
@@ -627,8 +635,12 @@ export function FiscalYearsTable({
   assessments,
   nextTaxable,
   today,
+  canManage,
+  openNext,
 }: {
   today: CalendarDate;
+  canManage: boolean;
+  openNext: boolean;
   fiscalYears: FiscalYearSettings[];
   next: FiscalYearPeriod | null;
   assessments: Readonly<Record<string, ConsumptionTaxAssessment>>;
@@ -637,7 +649,7 @@ export function FiscalYearsTable({
   /** The month ends each year can be closed through, by fiscal year id (`listCloseOptions`). */
   closeOptions: Readonly<Record<string, readonly CalendarDate[]>>;
 }) {
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(openNext);
   const last = fiscalYears[fiscalYears.length - 1];
   const years = [...fiscalYears].reverse();
   const assessedYears = years.flatMap((year) => {
@@ -650,19 +662,21 @@ export function FiscalYearsTable({
   );
   return (
     <>
-      {mismatches.map(({ year, assessment }) => (
-        <p key={year.id} className="mb-3 text-sm">
-          第 {year.no} 期 · 概算判定 {assessment.taxable ? "課税" : "免税"} · 設定
-          {CONSUMPTION_TAX_METHOD_LABELS[year.consumptionTax]}{" "}
-          <button
-            type="button"
-            className="underline underline-offset-2"
-            onClick={() => document.getElementById(`tax-year-${year.id}`)?.focus()}
-          >
-            消費税の区分を変える
-          </button>
-        </p>
-      ))}
+      {canManage
+        ? mismatches.map(({ year, assessment }) => (
+            <p key={year.id} className="mb-3 text-sm">
+              第 {year.no} 期 · 概算判定 {assessment.taxable ? "課税" : "免税"} · 設定
+              {CONSUMPTION_TAX_METHOD_LABELS[year.consumptionTax]}{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2"
+                onClick={() => document.getElementById(`tax-year-${year.id}`)?.focus()}
+              >
+                消費税の区分を変える
+              </button>
+            </p>
+          ))
+        : null}
       <Table label="会計期間">
         <TableHead {...COLUMNS}>
           <Th>期</Th>
@@ -676,6 +690,7 @@ export function FiscalYearsTable({
             today={today}
             assessment={assessments[year.id]}
             closeOptions={closeOptions[year.id] ?? []}
+            canManage={canManage}
             canEditPeriod={
               year.id === last?.id && year.status === "open" && year.lockedThrough === null
             }
@@ -692,8 +707,8 @@ export function FiscalYearsTable({
         </details>
       ) : null}
 
-      {next && last ? (
-        <div className="mt-4">
+      {canManage && next && last ? (
+        <div id="create-next-year" className="mt-4">
           <Button onClick={() => setCreating(true)}>次の期を作る</Button>
           <NextFiscalYearSheet
             key={last.id}

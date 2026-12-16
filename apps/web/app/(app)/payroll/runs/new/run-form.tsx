@@ -18,34 +18,13 @@ import { readAllowanceCsv } from "../../_lib/allowance-csv";
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
 import { amountKey } from "../../_lib/preview-key";
 import type { RunItemResultView, RunPreviewView } from "../../_lib/views";
+import { toInput, type RunDraft, type RunItemDraft } from "./run-draft";
 import { AttendanceImport } from "./attendance-import";
-import { confirmPayrollRunAction, previewPayrollRunAction } from "../../actions";
-
-/** One person's amounts as typed (the master data stays on the server). */
-export interface RunItemDraft {
-  employeeId: string;
-  allowances: { id: string; amount: string }[];
-  taxablePay: string;
-  commuteAllowance: string;
-  residentTax: string;
-  incomeTaxAdjustment: string;
-  socialInsuranceAdjustment: string;
-  adjustmentNote: string;
-}
-
-export interface RunDraft {
-  paymentDate: string;
-  wageCutoffDate: string;
-  daysOff: string;
-  extraWorkdays: string;
-  premiumTiming: PremiumTiming;
-  /** "" = 未払金〔給与〕. */
-  payFromWalletId: string;
-  withholdingSpecialDue: boolean;
-  residentTaxSpecialDue: boolean;
-  /** One per active employee, in the order of `employees`. */
-  items: RunItemDraft[];
-}
+import {
+  confirmPayrollRunAction,
+  previewPayrollRunAction,
+  savePayrollEditDraftAction,
+} from "../../actions";
 
 export interface RunEmployee {
   id: string;
@@ -77,29 +56,6 @@ const ITEM_FIELD =
   /^items\.(\d+)(\.(taxablePay|commuteAllowance|residentTax|incomeTaxAdjustment|socialInsuranceAdjustment|adjustmentNote))?$/;
 
 const PREVIEW_DELAY_MS = 300;
-
-function dayList(input: string) {
-  return input
-    .normalize("NFKC")
-    .split(/[,、\s]+/)
-    .filter(Boolean)
-    .map(Number);
-}
-
-function toInput(payMonth: string, draft: RunDraft) {
-  return {
-    payMonth,
-    paymentDate: draft.paymentDate,
-    wageCutoffDate: draft.wageCutoffDate,
-    daysOff: dayList(draft.daysOff),
-    extraWorkdays: dayList(draft.extraWorkdays),
-    premiumTiming: draft.premiumTiming,
-    payFromWalletId: draft.payFromWalletId,
-    withholdingSpecialDue: draft.withholdingSpecialDue,
-    residentTaxSpecialDue: draft.residentTaxSpecialDue,
-    items: draft.items.map((item) => ({ ...item })),
-  };
-}
 
 /** What the preview was computed for: amounts by value (the fields reformat themselves on blur). */
 function previewKey(payMonth: string, draft: RunDraft): string {
@@ -205,6 +161,7 @@ export function RunForm({
   premiumTimings,
   premiumTimingLocked,
   initialDraft,
+  savedRevision,
   initialPreview,
 }: {
   payMonth: string;
@@ -217,6 +174,7 @@ export function RunForm({
   premiumTimings: { value: PremiumTiming; label: string }[];
   premiumTimingLocked: boolean;
   initialDraft: RunDraft;
+  savedRevision: number;
   initialPreview: ActionResult<RunPreviewView>;
 }) {
   const id = useId();
@@ -236,6 +194,33 @@ export function RunForm({
   const [confirming, startConfirm] = useTransition();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sequence = useRef(0);
+  const revision = useRef(savedRevision);
+  const queuedDraft = useRef<RunDraft | null>(null);
+  const writingDraft = useRef(false);
+  const [draftState, setDraftState] = useState(savedRevision ? "保存した下書き" : "");
+  async function saveDraft(next: RunDraft) {
+    queuedDraft.current = next;
+    if (writingDraft.current) return;
+    writingDraft.current = true;
+    setDraftState("下書きを保存中…");
+    try {
+      while (queuedDraft.current) {
+        const draft = queuedDraft.current;
+        queuedDraft.current = null;
+        const result = await savePayrollEditDraftAction(payMonth, draft, revision.current);
+        if (!result.ok) {
+          setDraftState(result.error);
+          return;
+        }
+        revision.current = result.data;
+      }
+      setDraftState("下書きを保存しました");
+    } catch {
+      setDraftState("下書きを保存できませんでした。通信を確認してください");
+    } finally {
+      writingDraft.current = false;
+    }
+  }
 
   const key = previewKey(payMonth, draft);
   const upToDate = preview.key === key && !previewing;
@@ -272,6 +257,7 @@ export function RunForm({
 
   function change(next: RunDraft) {
     setDraft(next);
+    void saveDraft(next);
     setSubmitted(null);
     const nextKey = previewKey(payMonth, next);
     // Only reformatted (e.g. 300000 → 300,000 on blur): the preview asked for already applies.
@@ -354,13 +340,16 @@ export function RunForm({
           variant={inputId ? "control" : "cell"}
           value={amount}
           data-pay-column={inputId ? undefined : column.id}
-          onValueChange={(value) =>
+          onValueChange={(value) => {
+            const exists = item.allowances.some((entry) => entry.id === column.id);
             changeItem(index, {
-              allowances: item.allowances.map((entry) =>
-                entry.id === column.id ? { ...entry, amount: value } : entry,
-              ),
-            })
-          }
+              allowances: exists
+                ? item.allowances.map((entry) =>
+                    entry.id === column.id ? { ...entry, amount: value } : entry,
+                  )
+                : [...item.allowances, { id: column.id, amount: value }],
+            });
+          }}
         />
       </div>
     );
@@ -706,6 +695,119 @@ export function RunForm({
           ))}
         </ul>
       ) : null}
+      <details open={premiumTimingLocked ? undefined : true}>
+        <summary className="mb-3 cursor-pointer text-sm font-bold">支給の設定</summary>
+        <div className="grid gap-4 rounded-card border border-border bg-surface p-4 md:grid-cols-2">
+          <FormField
+            label="支払日"
+            htmlFor={field("date")}
+            required
+            error={fieldError("paymentDate")}
+          >
+            <Input
+              id={field("date")}
+              type="date"
+              value={draft.paymentDate}
+              onChange={(event) => changeSettings({ paymentDate: event.currentTarget.value })}
+              {...describedBy(field("date"), { error: fieldError("paymentDate") })}
+            />
+          </FormField>
+          <FormField
+            label="賃金締切日"
+            htmlFor={field("wage-cutoff")}
+            error={fieldError("wageCutoffDate")}
+          >
+            <Input
+              id={field("wage-cutoff")}
+              type="date"
+              max={draft.paymentDate}
+              value={draft.wageCutoffDate}
+              onChange={(event) => changeSettings({ wageCutoffDate: event.currentTarget.value })}
+              {...describedBy(field("wage-cutoff"), { error: fieldError("wageCutoffDate") })}
+            />
+          </FormField>
+          <FormField
+            label="社会保険料の控除"
+            htmlFor={field("timing")}
+            error={fieldError("premiumTiming")}
+          >
+            <Select
+              id={field("timing")}
+              value={draft.premiumTiming}
+              disabled={premiumTimingLocked}
+              onChange={(event) =>
+                changeSettings({ premiumTiming: event.currentTarget.value as PremiumTiming })
+              }
+              {...describedBy(field("timing"), { error: fieldError("premiumTiming") })}
+            >
+              {premiumTimings.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label="支払元" htmlFor={field("wallet")} error={fieldError("payFromWalletId")}>
+            <Select
+              id={field("wallet")}
+              value={draft.payFromWalletId}
+              onChange={(event) => changeSettings({ payFromWalletId: event.currentTarget.value })}
+              {...describedBy(field("wallet"), {
+                error: fieldError("payFromWalletId"),
+              })}
+            >
+              <option value="">未払金〔給与〕に計上</option>
+              {wallets.map((wallet) => (
+                <option key={wallet.value} value={wallet.value}>
+                  {wallet.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          {proration === "workdays" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="今月の休日" htmlFor={field("days-off")}>
+                <Input
+                  id={field("days-off")}
+                  value={draft.daysOff}
+                  onChange={(event) => changeSettings({ daysOff: event.currentTarget.value })}
+                />
+              </FormField>
+              <FormField label="臨時勤務日" htmlFor={field("workdays")}>
+                <Input
+                  id={field("workdays")}
+                  value={draft.extraWorkdays}
+                  onChange={(event) => changeSettings({ extraWorkdays: event.currentTarget.value })}
+                />
+              </FormField>
+            </div>
+          ) : null}
+          <fieldset className="flex min-w-0 flex-col gap-1">
+            <legend className="mb-1 text-[12px] font-bold text-muted">
+              納期の特例（承認あり）
+            </legend>
+            <Checkbox
+              id={field("withholding-special")}
+              label="源泉所得税の納期の特例"
+              checked={draft.withholdingSpecialDue}
+              onChange={(event) =>
+                changeSettings({ withholdingSpecialDue: event.currentTarget.checked })
+              }
+            />
+            <p className="text-sm text-muted">
+              源泉所得税 {draft.withholdingSpecialDue ? "納期の特例" : "毎月納付"} · 住民税{" "}
+              {draft.residentTaxSpecialDue ? "納期の特例" : "毎月納付"}
+            </p>
+            {fieldError("withholdingSpecialDue") || fieldError("residentTaxSpecialDue") ? (
+              <p role="alert" className="text-[12px] font-bold text-danger">
+                {fieldError("withholdingSpecialDue") ?? fieldError("residentTaxSpecialDue")}
+              </p>
+            ) : null}
+            <p className="text-[12px] text-muted">納付の期限が半年ごとにまとまります</p>
+          </fieldset>
+        </div>
+      </details>
+
       <Section title="全員">
         <div className="hidden overflow-x-auto rounded-card border border-border bg-surface xl:block">
           <table
@@ -837,119 +939,11 @@ export function RunForm({
         </div>
       </Section>
 
-      <details>
-        <summary className="mb-3 cursor-pointer text-sm font-bold">支給の設定</summary>
-        <div className="grid gap-4 rounded-card border border-border bg-surface p-4 md:grid-cols-2">
-          <FormField
-            label="支払日"
-            htmlFor={field("date")}
-            required
-            error={fieldError("paymentDate")}
-          >
-            <Input
-              id={field("date")}
-              type="date"
-              value={draft.paymentDate}
-              onChange={(event) => changeSettings({ paymentDate: event.currentTarget.value })}
-              {...describedBy(field("date"), { help: true, error: fieldError("paymentDate") })}
-            />
-          </FormField>
-          <FormField
-            label="賃金締切日"
-            htmlFor={field("wage-cutoff")}
-            error={fieldError("wageCutoffDate")}
-          >
-            <Input
-              id={field("wage-cutoff")}
-              type="date"
-              max={draft.paymentDate}
-              value={draft.wageCutoffDate}
-              onChange={(event) => changeSettings({ wageCutoffDate: event.currentTarget.value })}
-              {...describedBy(field("wage-cutoff"), { error: fieldError("wageCutoffDate") })}
-            />
-          </FormField>
-          <FormField
-            label="社会保険料の控除"
-            htmlFor={field("timing")}
-            error={fieldError("premiumTiming")}
-          >
-            <Select
-              id={field("timing")}
-              value={draft.premiumTiming}
-              disabled={premiumTimingLocked}
-              onChange={(event) =>
-                changeSettings({ premiumTiming: event.currentTarget.value as PremiumTiming })
-              }
-              {...describedBy(field("timing"), { help: true, error: fieldError("premiumTiming") })}
-            >
-              {premiumTimings.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-          <FormField label="支払元" htmlFor={field("wallet")} error={fieldError("payFromWalletId")}>
-            <Select
-              id={field("wallet")}
-              value={draft.payFromWalletId}
-              onChange={(event) => changeSettings({ payFromWalletId: event.currentTarget.value })}
-              {...describedBy(field("wallet"), {
-                help: true,
-                error: fieldError("payFromWalletId"),
-              })}
-            >
-              <option value="">未払金〔給与〕に計上</option>
-              {wallets.map((wallet) => (
-                <option key={wallet.value} value={wallet.value}>
-                  {wallet.label}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-          {proration === "workdays" ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <FormField label="今月の休日" htmlFor={field("days-off")}>
-                <Input
-                  id={field("days-off")}
-                  value={draft.daysOff}
-                  onChange={(event) => changeSettings({ daysOff: event.currentTarget.value })}
-                />
-              </FormField>
-              <FormField label="臨時勤務日" htmlFor={field("workdays")}>
-                <Input
-                  id={field("workdays")}
-                  value={draft.extraWorkdays}
-                  onChange={(event) => changeSettings({ extraWorkdays: event.currentTarget.value })}
-                />
-              </FormField>
-            </div>
-          ) : null}
-          <fieldset className="flex min-w-0 flex-col gap-1">
-            <legend className="mb-1 text-[12px] font-bold text-muted">
-              納期の特例（承認あり）
-            </legend>
-            <Checkbox
-              id={field("withholding-special")}
-              label="源泉所得税の納期の特例"
-              checked={draft.withholdingSpecialDue}
-              onChange={(event) =>
-                changeSettings({ withholdingSpecialDue: event.currentTarget.checked })
-              }
-            />
-            <p className="text-sm text-muted">
-              源泉所得税 {draft.withholdingSpecialDue ? "納期の特例" : "毎月納付"} · 住民税{" "}
-              {draft.residentTaxSpecialDue ? "納期の特例" : "毎月納付"}
-            </p>
-            {fieldError("withholdingSpecialDue") || fieldError("residentTaxSpecialDue") ? (
-              <p role="alert" className="text-[12px] font-bold text-danger">
-                {fieldError("withholdingSpecialDue") ?? fieldError("residentTaxSpecialDue")}
-              </p>
-            ) : null}
-            <p className="text-[12px] text-muted">納付の期限が半年ごとにまとまります</p>
-          </fieldset>
-        </div>
-      </details>
+      {draftState ? (
+        <p className="text-sm text-muted" role="status">
+          {draftState}
+        </p>
+      ) : null}
 
       <Section title="作る仕訳と納付予定">
         {view ? (
@@ -1029,6 +1023,7 @@ export function RunForm({
               {paidFrom ? `${paidFrom.label}から支払` : "未払金〔給与〕に計上"}
               {timing ? ` · ${timing.label}` : null}
             </p>
+            {!premiumTimingLocked ? <p>以後の支給もこの社会保険料の控除時期になります。</p> : null}
             <div>
               <p className="text-[13px] font-bold text-muted">
                 仕訳 {view.entries.employer ? 2 : 1} 件

@@ -58,6 +58,10 @@ export const LEGACY_INVOICE_STATES = {
   all: "すべての書類",
 } satisfies Record<InvoiceStatusFilter, string>;
 
+export function salesQueueUsesPeriod(queue: Queue) {
+  return queue === "all" || ["paid", "ordered", "billed", "sent"].includes(queue);
+}
+
 type SalesPeriod = (typeof SALES_PERIODS)[number][0];
 type SearchParams = Record<string, string | string[] | undefined>;
 

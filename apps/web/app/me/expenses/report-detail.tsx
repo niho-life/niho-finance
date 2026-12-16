@@ -15,6 +15,7 @@ import { type selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { PreapprovalSummary } from "../preapprovals/reference";
+import { ApplicationDecisionNote } from "./application-decision-note";
 import { ReportControls } from "./report-controls";
 import { ReportEditor } from "./report-editor";
 
@@ -46,6 +47,12 @@ export async function ReportDetail({
   ]);
   const settlementId = report.status === "paid" ? report.claims[0]?.paymentId : null;
   const history = expenseReportHistory(report.history);
+  const payment = settlementId
+    ? await prisma.expensePayment.findUnique({
+        where: { id: settlementId },
+        select: { paidOn: true },
+      })
+    : null;
   const names = await actorNames(history.map((entry) => entry.by));
   const total = lines.reduce((sum, line) => sum + BigInt(line.amount), 0n);
   const summary = `${lines.length} 件 · ${formatYenDisplay(total)} 円`;
@@ -65,6 +72,13 @@ export async function ReportDetail({
         {report.approver?.name ? <span>承認者 {report.approver.name}</span> : null}
         {report.approvalSkipped ? <span>{APPROVAL_SKIPPED_LABEL}</span> : null}
       </p>
+      <ApplicationDecisionNote status={report.status} history={history} />
+      {payment ? (
+        <p className="text-sm font-semibold">
+          支払 {formatDate(payment.paidOn.toISOString().slice(0, 10))} · {formatYenDisplay(total)}{" "}
+          円
+        </p>
+      ) : null}
       {report.preapproval ? (
         <PreapprovalSummary source={report.preapproval} {...(approval ? { actual: total } : {})} />
       ) : null}
@@ -105,6 +119,8 @@ export async function ReportDetail({
                           証憑を開く
                         </Link>
                       </>
+                    ) : approval ? (
+                      " · 証憑なし"
                     ) : null}
                   </p>
                 </td>
@@ -121,7 +137,8 @@ export async function ReportDetail({
         key={report.updatedAt.toISOString()}
         id={report.id}
         canApprove={approval}
-        canSubmit={draft && requester}
+        canSubmit={false}
+        withdrawRevision={requester && report.status === "pending" ? report.revision : undefined}
         canVoid={canVoid}
         draft={report.status === "draft"}
       />
@@ -177,6 +194,8 @@ export async function ReportDetail({
             today={todayInJapan()}
             report={{ id: report.id, title: report.title, comment: report.comment, lines }}
             recent={recent}
+            allowSubmit={draft && requester}
+            showAccountingFields={accounting}
             source={report.preapproval}
             threshold={settings?.enabled ? settings.threshold : null}
             types={types.map(({ id, name, description, isActive, problem, transportDefault }) => ({

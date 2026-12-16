@@ -7,6 +7,7 @@ import {
   createQuoteRevisionDraft,
   discardInvoiceDraft,
   getPrismaClient,
+  undoManualInvoiceSending,
   issueInvoice,
   issueReceipt,
   issueSaleReceipt,
@@ -662,4 +663,13 @@ export async function saveDocumentApprovalSettingsAction(form: FormData): Promis
     },
     () => null,
   );
+}
+
+export async function undoManualInvoiceSendingAction(id: string) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    await undoManualInvoiceSending(getPrismaClient(), parseId(id), { actor: await actor() });
+    revalidatePath("/", "layout");
+  });
 }

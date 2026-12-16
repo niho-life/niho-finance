@@ -1030,7 +1030,7 @@ export {
   type ActionItem,
 } from "./action-center";
 export { loadPendingStatementDetails } from "./statements";
-export { DEADLINE_WINDOW_DAYS } from "./calendar";
+export { DEADLINE_WINDOW_DAYS, markFilingDeadline } from "./calendar";
 
 export { listSales, type SalesQueue, type SalesRow, type SalesType } from "./sales";
 export {
@@ -1197,3 +1197,23 @@ export {
 export { preapprovalForHandoff, requirePreapprovalHandoff } from "./preapproval-links";
 
 export { loadAgingReport } from "./aging-query";
+
+export { undoManualInvoiceSending } from "./invoices";
+
+export {
+  acceptProfileChange,
+  changeEmployeeProfileFields,
+  listProfileChanges,
+  readProfileChange,
+  requestOwnProfileChange,
+} from "./payroll-onboarding";
+
+export { withdrawOwnYearEndSubmission } from "./year-end-self-service";
+
+export {
+  getPayrollEditDraft,
+  pendingPayrollMonths,
+  savePayrollEditDraft,
+} from "./payroll-edit-draft";
+
+export { pendingPriorYearEnd } from "./payroll-yearend";

@@ -138,7 +138,9 @@ function notFound(): SettingsError {
 /** The monthly close of a year in its year-end adjustments or closed cannot change (16 §1.1). */
 function assertCloseChangeable(row: Pick<FiscalYear, "no" | "status">): void {
   if (row.status === "closed") {
-    throw new SettingsError(`第 ${row.no} 期は決算済みのため、締めは変えられません`);
+    throw new SettingsError(
+      `第 ${row.no} 期は締め済みです。締め日を変えるには、決算で締めを戻し、決算整理をやめてください`,
+    );
   }
   if (row.status === "closing") {
     throw new SettingsError(

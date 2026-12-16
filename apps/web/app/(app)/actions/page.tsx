@@ -244,7 +244,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
           className="mt-3 ml-auto block w-fit text-[13px] font-semibold text-muted underline underline-offset-4"
           href="/actions/statements"
         >
-          明細の一括操作を開く
+          口座ごとにまとめて処理
         </Link>
       ) : null}
     </>

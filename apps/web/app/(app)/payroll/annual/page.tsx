@@ -3,6 +3,7 @@ import {
   fromDbDate,
   listBonusRuns,
   listYearEndSubmissions,
+  pendingPriorYearEnd,
   loadResidentTaxYear,
   taxYearForDate,
   todayInJapan,
@@ -29,8 +30,10 @@ export default async function PayrollAnnualPage() {
   const statementsYear = month <= 3 ? year - 1 : year;
   const residentYear = taxYearForDate(new Date()) + (month === 5 ? 1 : 0);
   const prisma = await db();
+  const priorPending = await pendingPriorYearEnd(prisma, year);
+  const adjustmentYear = priorPending ? year - 1 : year;
   const [submissions, features, juneRun, bonuses, residentYearData, deadlines] = await Promise.all([
-    listYearEndSubmissions(prisma, year),
+    listYearEndSubmissions(prisma, adjustmentYear),
     loadCompanyFeatures(),
     prisma.payrollRun.findUnique({
       where: { payMonth: `${year}-06` },
@@ -85,13 +88,15 @@ export default async function PayrollAnnualPage() {
         ]
       : []),
     {
-      href: `/payroll/year-end?year=${year}`,
+      href: `/payroll/year-end?year=${adjustmentYear}`,
       label: "年末調整",
-      state: features.yearEndSelfService
-        ? submissions.length
-          ? `確認済み ${confirmed} / ${submissions.length} 人`
-          : "依頼なし"
-        : "経理で入力",
+      state: priorPending
+        ? `前年分 未確定 ${priorPending} 人`
+        : features.yearEndSelfService
+          ? submissions.length
+            ? `確認済み ${confirmed} / ${submissions.length} 人`
+            : "依頼なし"
+          : "経理で入力",
       due: intakeDue,
     },
     {

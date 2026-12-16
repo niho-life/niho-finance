@@ -12,6 +12,7 @@ import {
   type YearEndStep,
 } from "@niho-finance/db";
 import {
+  addDays,
   CORPORATE_SEGMENT_CODE,
   DEPRECIATION_METHOD_LABELS,
   displayDate,
@@ -101,7 +102,15 @@ function YearSelect({
 }
 
 /** The state band and its transition (16 §3). */
-function StateBand({ checklist }: { checklist: YearEndChecklist }) {
+function StateBand({
+  checklist,
+  canManageYear,
+  unfinished,
+}: {
+  checklist: YearEndChecklist;
+  canManageYear: boolean;
+  unfinished: readonly string[];
+}) {
   const year = checklist.fiscalYear;
   const transitionYear: TransitionYear = {
     id: year.id,
@@ -112,16 +121,20 @@ function StateBand({ checklist }: { checklist: YearEndChecklist }) {
   };
   if (year.status === "closing") {
     return (
-      <Band actions={<CancelYearEndButton year={transitionYear} />}>
-        決算整理中 · 決算整理仕訳のみ登録可
+      <Band actions={canManageYear ? <CancelYearEndButton year={transitionYear} /> : undefined}>
+        決算整理中 · 通常の仕訳を直すには管理者が決算整理をやめます
       </Band>
     );
   }
   if (year.status === "closed") {
     const nextClosed = checklist.next?.status === "closed";
     return (
-      <Band actions={nextClosed ? undefined : <ReopenYearButton year={transitionYear} />}>
-        締め済み · 第 {year.no} 期の仕訳は閲覧のみ
+      <Band
+        actions={
+          nextClosed || !canManageYear ? undefined : <ReopenYearButton year={transitionYear} />
+        }
+      >
+        締め済み · 仕訳を直すには管理者が締めを戻します
         {nextClosed ? ` · 第 ${checklist.next?.no ?? year.no + 1} 期も締め済み` : null}
       </Band>
     );
@@ -130,14 +143,17 @@ function StateBand({ checklist }: { checklist: YearEndChecklist }) {
     return (
       <Band
         actions={
-          <StartYearEndButton
-            year={transitionYear}
-            normalEntryCount={checklist.normalEntryCount}
-            lockedThroughAfterStart={checklist.lockedThroughAfterStart}
-          />
+          canManageYear ? (
+            <StartYearEndButton
+              year={transitionYear}
+              normalEntryCount={checklist.normalEntryCount}
+              unfinished={unfinished}
+              lockedThroughAfterStart={checklist.lockedThroughAfterStart}
+            />
+          ) : undefined
         }
       >
-        期末経過 · 決算整理未着手
+        期末経過 · {canManageYear ? "決算整理未着手" : "管理者が決算整理を始めます"}
       </Band>
     );
   }
@@ -158,11 +174,17 @@ function Waiting({ children }: { children: ReactNode }) {
 export default async function ClosingPage({ searchParams }: PageProps<"/closing">) {
   const params = await searchParams;
   const tab = closingTab(params.tab);
-  if (tab.key !== "year-end" && tab.key !== "filing") return <MonthlyReview params={params} />;
+  if (tab.key !== "year-end" && tab.key !== "filing") {
+    const user = await currentUser();
+    const canRecord =
+      user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
+    return <MonthlyReview params={params} canRecord={canRecord} />;
+  }
   const query = closingQuerySchema.parse(params);
   const prisma = await db();
   const [found, user] = await Promise.all([findClosingYear(prisma, query.year), currentUser()]);
   const viewer = user.state === "registered" && user.role === "viewer";
+  const canManageYear = user.state !== "unregistered" && user.role === "owner";
   if (viewer && tab.key === "filing") redirect("/closing?tab=year-end");
   if (!found) {
     return (
@@ -207,6 +229,9 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     listBookComments(prisma, "closing", found.selected.id),
   ]);
   const year = checklist.fiscalYear;
+  const unfinished = checklist.steps
+    .filter((step) => step.no <= 3 && step.state === "todo")
+    .map((step) => `${step.label} · ${step.summary}`);
   const replyTo = typeof params.reply === "string" ? params.reply : undefined;
   function commentsFor(step: YearEndStep) {
     return (
@@ -429,13 +454,14 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
               />
             </>
           ),
-          actions: (
+          actions: canManageYear ? (
             <CloseYearButton
               fiscalYearId={year.id}
               no={year.no}
               netIncome={formatYenDisplay(netIncome < 0n ? -netIncome : netIncome)}
               isLoss={netIncome < 0n}
               warnings={[
+                ...unfinished,
                 ...checklist.closing.warnings,
                 ...(bookChecks?.count
                   ? [
@@ -444,6 +470,8 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
                   : []),
               ]}
             />
+          ) : (
+            <Waiting>管理者が締めます</Waiting>
           ),
         };
       case "documents":
@@ -485,13 +513,23 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
         // 書き出し (#15): 計算書類 (PDF), 財務諸表 CSV and the other files of the year.
         return {
           actions: (
-            <ButtonLink
-              href={`/closing/statements?fy=${year.no}#exports`}
-              variant="secondary"
-              size="sm"
-            >
-              書き出す
-            </ButtonLink>
+            <div className="flex flex-wrap gap-2">
+              <ButtonLink
+                href={`/closing/statements?fy=${year.no}#exports`}
+                variant="secondary"
+                size="sm"
+              >
+                書き出す
+              </ButtonLink>
+              <ButtonLink href={`/settings/export/package?fy=${year.no}`} size="sm">
+                受け渡しパッケージを作る
+              </ButtonLink>
+              {canManageYear ? (
+                <ButtonLink href="/settings/users" size="sm">
+                  閲覧の利用者を招く
+                </ButtonLink>
+              ) : null}
+            </div>
           ),
         };
     }
@@ -511,7 +549,20 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
       <p className="num -mt-3 mb-4 text-[13px] text-muted">
         {formatPeriod(year.startDate, year.endDate)}
       </p>
-      <StateBand checklist={checklist} />
+      <div id="year-state">
+        <StateBand checklist={checklist} canManageYear={canManageYear} unfinished={unfinished} />
+      </div>
+      {!checklist.next && addDays(year.endDate, -30) <= checklist.today ? (
+        <div className="mt-3">
+          {canManageYear ? (
+            <ButtonLink href="/settings/fiscal-years?next=1#create-next-year" size="sm">
+              第 {year.no + 1} 期を作る
+            </ButtonLink>
+          ) : (
+            <p className="text-sm">第 {year.no + 1} 期の作成を管理者に頼む</p>
+          )}
+        </div>
+      ) : null}
       <ol aria-label={`第 ${year.no} 期の決算の項目`} className="mt-4">
         {checklist.steps.map((step) => {
           const parts = stepParts(step);

@@ -166,36 +166,19 @@ function RateLines({ rates }: { rates: readonly ReadingRateView[] }) {
   );
 }
 
-/**
- * 読み取り of the detail (20-reader §10.1): 読み取る, the stored proposal with a check per item,
- * the rate lines with the estimated tax category, the registry lookup and 要確認. 提案を保存 saves
- * the checked items (the server takes their values from the stored reading); the page then draws
- * 項目 again with them. A voided document shows its proposal read-only.
- */
-export function ReadingProposalPanel({ view }: { view: ReadingView }) {
+function useReadDocument(
+  documentId: string,
+  setBusy: (state: "read" | null) => void,
+  setError: (error: string | null) => void,
+) {
   const router = useRouter();
   const toast = useToast();
-  const [checked, setChecked] = useState<ReadonlySet<ReadingProposalField>>(
-    () => new Set(view.rows.filter((row) => row.defaultChecked).map((row) => row.field)),
-  );
-  const [busy, setBusy] = useState<"read" | "save" | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
-
-  function toggle(field: ReadingProposalField) {
-    setChecked((current) => {
-      const next = new Set(current);
-      if (next.has(field)) next.delete(field);
-      else next.add(field);
-      return next;
-    });
-  }
-
-  function read() {
+  return function read() {
     setBusy("read");
     setError(null);
     startTransition(async () => {
-      const result = await readDocumentAction(view.documentId);
+      const result = await readDocumentAction(documentId);
       setBusy(null);
       if (!result.ok) {
         setError(result.error);
@@ -207,6 +190,58 @@ export function ReadingProposalPanel({ view }: { view: ReadingView }) {
         toast(issueCount > 0 ? `読み取りました（要確認 ${issueCount} 件）` : "読み取りました");
       }
       router.refresh();
+    });
+  };
+}
+
+export function StartDocumentReading({ documentId }: { documentId: string }) {
+  const [busy, setBusy] = useState<"read" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const read = useReadDocument(documentId, setBusy, setError);
+  return (
+    <div>
+      <Button size="sm" variant="primary" disabled={busy !== null} onClick={read}>
+        {busy ? "読み取り中…" : "読み取る"}
+      </Button>
+      {error ? (
+        <p role="alert" className="mt-1 text-xs text-danger">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * 読み取り of the detail (20-reader §10.1): 読み取る, the stored proposal with a check per item,
+ * the rate lines with the estimated tax category, the registry lookup and 要確認. 提案を保存 saves
+ * the checked items (the server takes their values from the stored reading); the page then draws
+ * 項目 again with them. A voided document shows its proposal read-only.
+ */
+export function ReadingProposalPanel({
+  view,
+  hideReadButton = false,
+}: {
+  view: ReadingView;
+  hideReadButton?: boolean;
+}) {
+  const router = useRouter();
+  const toast = useToast();
+  const [checked, setChecked] = useState<ReadonlySet<ReadingProposalField>>(
+    () => new Set(view.rows.filter((row) => row.defaultChecked).map((row) => row.field)),
+  );
+  const [busy, setBusy] = useState<"read" | "save" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+
+  const read = useReadDocument(view.documentId, setBusy, setError);
+
+  function toggle(field: ReadingProposalField) {
+    setChecked((current) => {
+      const next = new Set(current);
+      if (next.has(field)) next.delete(field);
+      else next.add(field);
+      return next;
     });
   }
 
@@ -232,16 +267,17 @@ export function ReadingProposalPanel({ view }: { view: ReadingView }) {
   const selectedCount = view.rows.filter((row) => row.selectable && checked.has(row.field)).length;
   const readLabel =
     busy === "read" ? "読み取り中…" : view.state === "empty" ? "読み取る" : "読み取り直す";
-  const readButton = view.canRead ? (
-    <Button
-      size="sm"
-      variant={view.state === "proposed" ? "ghost" : "secondary"}
-      disabled={busy !== null}
-      onClick={read}
-    >
-      {readLabel}
-    </Button>
-  ) : null;
+  const readButton =
+    view.canRead && !hideReadButton ? (
+      <Button
+        size="sm"
+        variant={view.state === "proposed" ? "ghost" : "secondary"}
+        disabled={busy !== null}
+        onClick={read}
+      >
+        {readLabel}
+      </Button>
+    ) : null;
   const saveButton =
     view.canSave && view.state === "proposed" && !view.allSaved ? (
       <Button

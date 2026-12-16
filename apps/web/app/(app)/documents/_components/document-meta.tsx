@@ -68,6 +68,14 @@ export function DocumentMeta({
 }) {
   const row = useRowSave((patch) => updateDocumentAction(id, patch));
 
+  const numberFields = (
+    [
+      { key: "evidenceNumber", label: "先方番号" },
+      { key: "evidenceReference", label: "参照番号" },
+      { key: "evidenceIssuerName", label: "採番者" },
+    ] as const
+  ).filter(({ key }) => ["invoice_in", "contract", "statement"].includes(items.kind) || items[key]);
+
   if (voided) {
     const text = (value: string) => value || <span className="text-muted">—</span>;
     return (
@@ -81,9 +89,11 @@ export function DocumentMeta({
           <span className="num">{text(items.amount)}</span>
         </SheetField>
         <SheetField label="取引先">{text(items.partnerLabel)}</SheetField>
-        <SheetField label="先方番号">{text(items.evidenceNumber)}</SheetField>
-        <SheetField label="参照番号">{text(items.evidenceReference)}</SheetField>
-        <SheetField label="採番者">{text(items.evidenceIssuerName)}</SheetField>
+        {numberFields.map(({ key, label }) => (
+          <SheetField key={key} label={label}>
+            {text(items[key])}
+          </SheetField>
+        ))}
         <SheetField label="登録番号">{text(items.invoiceRegistrationNumber)}</SheetField>
         <SheetField label="メモ">
           <span className="break-words">{text(items.note)}</span>
@@ -145,13 +155,7 @@ export function DocumentMeta({
           />
         </SheetField>
       ) : null}
-      {(
-        [
-          { key: "evidenceNumber", label: "先方番号" },
-          { key: "evidenceReference", label: "参照番号" },
-          { key: "evidenceIssuerName", label: "採番者" },
-        ] as const
-      ).map(({ key, label }) => (
+      {numberFields.map(({ key, label }) => (
         <SheetField key={key} label={label}>
           <TextCell label={label} value={items[key]} onCommit={(value) => row.commit(key, value)} />
         </SheetField>

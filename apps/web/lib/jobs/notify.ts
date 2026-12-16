@@ -26,6 +26,7 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   expense_returned: "差し戻された申請",
   expense_rejected: "却下された申請",
   expense_paid: "支払済みの立替精算",
+  expense_payment_cancelled: "支払を取り消した立替精算",
   payroll_published: "公開された給与資料",
   labor_notice_issued: "交付された労働条件通知書",
   year_end_requested: "年末調整の入力依頼",
@@ -37,6 +38,7 @@ export function notificationMessage(
   resources: readonly (string | null)[],
   appUrl: string,
   paymentRequest = false,
+  details: readonly string[] = [],
 ) {
   const count = resources.length;
   const base = paymentRequest
@@ -67,7 +69,7 @@ export function notificationMessage(
   const url = new URL(paymentRequest && !scoped ? "/me/expenses" : base + detail, appUrl);
   return {
     subject: `${SUBJECTS[kind]}が ${count} 件あります`,
-    text: `${count} 件\n\n${url.href}\n`,
+    text: [`${count} 件`, ...details, "", url.href, ""].join("\n"),
   };
 }
 
@@ -104,6 +106,7 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
         resources,
         appUrl,
         delivery.paymentRequest,
+        delivery.details,
       );
       const result = await sendMail({ ...message, to: [recipient.email], trackDelivery: true });
       outcome = result.ok

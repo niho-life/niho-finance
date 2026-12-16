@@ -1,3 +1,4 @@
+import { CompletionButton } from "../../calendar/_components/completion-button";
 import { loadFilingWorkflow } from "@niho-finance/db";
 import { ButtonLink } from "@/components/ui/button";
 import { InfoButton } from "@/components/ui/info-button";
@@ -5,15 +6,23 @@ import { db } from "@/lib/data";
 import { ConsumptionFilingForm, CorporateFilingForm } from "./filing-form";
 import { FilingValues } from "./values";
 import { FilingWorkflow } from "./workflow";
+import { FilingMethodForm } from "./workflow-controls";
 
 export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; no: number }) {
-  const workflow = await loadFilingWorkflow(await db(), fiscalYearId);
+  const prisma = await db();
+  const [workflow, interim] = await Promise.all([
+    loadFilingWorkflow(prisma, fiscalYearId),
+    prisma.calendarItem.findFirst({
+      where: { fiscalYearId, ruleKey: "annual.interim-return" },
+      select: { id: true, title: true, completedAt: true },
+    }),
+  ]);
   if (!workflow) return null;
   const { corporate: filing, inputs, consumption: tax, consumptionInputs, overview } = workflow;
   const hasPreviousPeriod = Boolean(workflow.statements.previousFiscalYear);
-  return (
-    <section id="filing" className="mt-5 grid gap-3">
-      <FilingWorkflow workflow={workflow} />
+  const controls = (
+    <div className="grid gap-3">
+      <FilingWorkflow workflow={workflow} anchor={workflow.progress.method === "self"} />
       <h2 className="flex items-center gap-1 text-lg font-bold">
         申告に入力する値
         <InfoButton label="申告に入力する値">
@@ -95,9 +104,51 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
           <FilingValues sections={tax.sections} />
         </section>
       ) : null}
+    </div>
+  );
+
+  return (
+    <section id="filing" className="mt-5 grid gap-3">
+      <FilingMethodForm
+        key={workflow.progress.method}
+        yearId={fiscalYearId}
+        method={workflow.progress.method}
+      />
+      {workflow.progress.method === "tax_accountant" ? (
+        <>
+          <div id="filing-procedure" className="grid gap-2 rounded-card border border-border p-3">
+            <h2 className="text-lg font-bold">税理士への受け渡し</h2>
+            <p className="text-sm">
+              受信通知 {workflow.receipts.filter((receipt) => receipt.document).length} /{" "}
+              {workflow.receipts.length} 件 · 納付 {workflow.progress.paid ? "記録済み" : "未確認"}
+            </p>
+            <div>
+              <ButtonLink href={`/settings/export/package?fy=${no}`} size="sm" variant="primary">
+                受け渡しパッケージを作る
+              </ButtonLink>
+            </div>
+          </div>
+          <details>
+            <summary className="mb-3 cursor-pointer text-sm font-bold">
+              検算・申告の手順と受信通知を開く
+            </summary>
+            {controls}
+          </details>
+        </>
+      ) : (
+        controls
+      )}
       {hasPreviousPeriod ? (
         <section id="filing-interim" className="grid gap-2">
           <h3 className="font-bold">予定申告</h3>
+          {interim ? (
+            <CompletionButton
+              id={interim.id}
+              title={interim.title}
+              completed={interim.completedAt !== null}
+              filing
+            />
+          ) : null}
           <FilingValues
             sections={tax ? [...filing.intermediate, tax.interimSection] : filing.intermediate}
           />

@@ -2015,10 +2015,9 @@ export async function listWalletTransactions(
   const total = await db.walletTransaction.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, Math.trunc(filters.page ?? 1)), pageCount);
-  const direction = status === "pending" ? "asc" : "desc";
   const rows = await db.walletTransaction.findMany({
     where,
-    orderBy: [{ txnDate: direction }, { id: direction }],
+    orderBy: [{ txnDate: "desc" }, { id: "desc" }],
     skip: (current - 1) * pageSize,
     take: pageSize,
     include: listInclude,

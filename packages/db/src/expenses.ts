@@ -1375,6 +1375,7 @@ export async function payExpenseClaims(
         kind: "expense_paid",
         resourceId: reportId,
         eventKey: paymentId + ":" + reportId,
+        detail: `支払 ${displayDate(paidOn)} · ${formatYen(claims.filter((claim) => claim.reportId === reportId).reduce((sum, claim) => sum + claim.amount, 0n))} 円`,
       });
     }
     return { payment: toPaymentRecord(payment), entry: { id: posted.id, no: posted.no } };
@@ -1468,6 +1469,13 @@ export async function cancelExpensePayment(
         action: "expense_report.unpay",
         after: { paymentId, status: "payable" },
         reason,
+      });
+      await queueNotification(tx, {
+        recipientId: payment.claimantId,
+        kind: "expense_payment_cancelled",
+        resourceId: reportId,
+        eventKey: paymentId + ":" + reportId,
+        detail: reason.split("\n")[0],
       });
     }
     return {

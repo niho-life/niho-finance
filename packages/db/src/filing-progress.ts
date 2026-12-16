@@ -14,12 +14,7 @@ import {
 import { z } from "zod";
 import { loadBusinessOverviewFiling } from "./business-overview-filing";
 import { appendAuditLog, type Db } from "./audit";
-import {
-  completeCalendarItem,
-  markFilingDeadline,
-  reopenCalendarItem,
-  syncCalendarItems,
-} from "./calendar";
+import { markFilingDeadline, syncCalendarItems } from "./calendar";
 import { lockFiscalYears } from "./closing";
 import { loadConsumptionFiling } from "./consumption-filing";
 import { loadCorporateFiling } from "./corporate-filing";
@@ -34,13 +29,16 @@ const preparationNames = FILING_PREPARATION.map((item) => item.key);
 const receiptNames = FILING_RECEIPTS.map((item) => item.key);
 const recordSchema = z.object({ at: z.iso.datetime(), by: z.string(), revision: z.string() });
 const receiptSchema = recordSchema.extend({ documentId: z.string().min(1).max(64) });
+const filingMethod = z.enum(["self", "tax_accountant"]);
 const stateSchema = z.object({
+  method: filingMethod.default("self"),
   steps: z.partialRecord(z.enum(stepNames), recordSchema).default({}),
   receipts: z.partialRecord(z.enum(receiptNames), receiptSchema).default({}),
   paid: recordSchema.optional(),
 });
 type FilingProgress = z.infer<typeof stateSchema>;
 const changeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("method"), method: filingMethod }),
   z.object({ kind: z.literal("preparation"), key: z.enum(preparationNames), checked: z.boolean() }),
   z.object({ kind: z.literal("task"), key: z.enum(stepNames), checked: z.boolean() }),
   z.object({
@@ -179,8 +177,7 @@ export async function saveFilingWorkflow(
       const first = await tx.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { id: true } });
       if (!first) throw new SettingsError("会計期間が見つかりません");
       const item = await requiredDeadline(tx, first.id, change.key, options);
-      const write = change.checked ? completeCalendarItem : reopenCalendarItem;
-      await write(tx, item.id, options);
+      await markFilingDeadline(tx, item.id, change.checked, options);
       return;
     }
     await lockFiscalYears(tx, [yearId]);
@@ -204,6 +201,10 @@ export async function saveFilingWorkflow(
         throw new SettingsError("電子申告の準備を済ませてください");
     }
     switch (change.kind) {
+      case "method":
+        if (progress.method === change.method) return;
+        next.method = change.method;
+        break;
       case "task": {
         const group = FILING_TASK_GROUPS.find((section) =>
           section.tasks.some((task) => task.key === change.key),
@@ -257,10 +258,10 @@ export async function saveFilingWorkflow(
         const deadline = await requiredDeadline(tx, yearId, "annual.tax-return", options);
         if (change.checked) {
           next.paid = record;
-          await completeCalendarItem(tx, deadline.id, options);
+          await markFilingDeadline(tx, deadline.id, true, options);
         } else {
           delete next.paid;
-          await reopenCalendarItem(tx, deadline.id, options);
+          await markFilingDeadline(tx, deadline.id, false, options);
         }
         break;
       }

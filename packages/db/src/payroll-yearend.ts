@@ -2789,3 +2789,19 @@ export async function setPartnerIndividual(
     return { id: row.id, name: row.name, isIndividual: row.isIndividual };
   });
 }
+
+export async function pendingPriorYearEnd(db: Db, year: number) {
+  const prior = year - 1;
+  const hasRun = await db.payrollRun.findFirst({
+    where: { payMonth: { startsWith: `${prior}-` } },
+    select: { id: true },
+  });
+  if (!hasRun) return 0;
+  try {
+    const overview = await loadYearEnd(db, prior);
+    return overview.rows.filter(({ result, confirmed }) => result.eligible && !confirmed).length;
+  } catch (error) {
+    if (error instanceof PayrollTableMissingError) return 0;
+    throw error;
+  }
+}

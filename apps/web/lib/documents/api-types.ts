@@ -64,4 +64,5 @@ export interface CompleteResponse {
   documentId: string;
   /** `true`: the same file was already stored; that document is returned and nothing changed. */
   duplicate: boolean;
+  items?: { date: string | null; amount: string | null; reading: boolean };
 }

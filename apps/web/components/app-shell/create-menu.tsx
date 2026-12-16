@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent } from "react";
 import { useToast } from "@/components/ui/toast";
 import { uploadDocument } from "@/lib/documents/upload-client";
+import { DepositedEvidence, type DepositedFile } from "./deposited-evidence";
 import { NavIcon } from "./icons";
 import { RECORD_GROUPS } from "./record-items";
 
@@ -36,7 +37,11 @@ function CreateLinks({
 }: {
   items: readonly CreateItem[];
   close: () => void;
-  camera?: { capturing: boolean; onCapture: (event: ChangeEvent<HTMLInputElement>) => void };
+  camera?: {
+    capturing: boolean;
+    continuing: boolean;
+    onCapture: (event: ChangeEvent<HTMLInputElement>) => void;
+  };
 }) {
   return (
     <ul className="p-2">
@@ -55,7 +60,7 @@ function CreateLinks({
             >
               <span className="flex items-center gap-2 text-sm font-bold">
                 <NavIcon name="camera" className="size-5" />
-                {camera.capturing ? "保存中…" : item.label}
+                {camera.capturing ? "保存中…" : camera.continuing ? "続けて撮る" : item.label}
               </span>
               <input
                 type="file"
@@ -78,6 +83,8 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  const [files, setFiles] = useState<DepositedFile[]>([]);
+  const cameraBusy = useRef(false);
   const router = useRouter();
   const toast = useToast();
 
@@ -121,23 +128,30 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
   }
 
   function closeSheet() {
-    dialogRef.current?.close();
+    if (!cameraBusy.current) dialogRef.current?.close();
   }
 
   async function capture(event: ChangeEvent<HTMLInputElement>) {
     const [file] = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    if (!file || capturing) return;
-    closeSheet();
+    if (!file || cameraBusy.current) return;
+    cameraBusy.current = true;
     setCapturing(true);
     const result = await uploadDocument(file, { source: "camera" });
+    cameraBusy.current = false;
     setCapturing(false);
     if (result.outcome === "error") {
       toast(result.message, { tone: "error" });
       return;
     }
-    toast(result.outcome === "saved" ? "証憑を保存しました" : "保存済みの証憑を使います");
-    router.push(`/record?type=expense&document=${encodeURIComponent(result.documentId)}`);
+    if (result.outcome === "duplicate") {
+      toast("保存済みのファイルと同じです");
+      return;
+    }
+    setFiles((previous) => [
+      ...previous,
+      { id: result.documentId, name: file.name, items: result.items },
+    ]);
   }
 
   return (
@@ -163,7 +177,12 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
         aria-labelledby="create-menu-title"
         onClose={() => {
           setOpen(false);
+          if (files.length) router.refresh();
+          setFiles([]);
           buttonRef.current?.focus();
+        }}
+        onCancel={(event) => {
+          if (cameraBusy.current) event.preventDefault();
         }}
         onClick={(event) => {
           if (event.target === event.currentTarget) closeSheet();
@@ -182,10 +201,19 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
             閉じる
           </button>
         </div>
+        <DepositedEvidence files={files} onNavigate={closeSheet} />
         <CreateLinks
-          items={PHONE_CREATE_ITEMS}
+          items={
+            files.length
+              ? PHONE_CREATE_ITEMS.filter((item) => item.kind === "camera")
+              : PHONE_CREATE_ITEMS
+          }
           close={closeSheet}
-          camera={{ capturing, onCapture: (event) => void capture(event) }}
+          camera={{
+            capturing,
+            continuing: files.length > 0,
+            onCapture: (event) => void capture(event),
+          }}
         />
       </dialog>
     </>

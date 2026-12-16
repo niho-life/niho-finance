@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { recordInterimFilingAction } from "../../closing/actions";
 import { completeCalendarItemAction, reopenCalendarItemAction } from "../actions";
 
 /**
@@ -14,10 +15,12 @@ export function CompletionButton({
   id,
   title,
   completed,
+  filing = false,
 }: {
   id: string;
   title: string;
   completed: boolean;
+  filing?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -26,9 +29,11 @@ export function CompletionButton({
 
   function run() {
     startTransition(async () => {
-      const result = completed
-        ? await reopenCalendarItemAction(id)
-        : await completeCalendarItemAction(id);
+      const result = filing
+        ? await recordInterimFilingAction(id, !completed)
+        : completed
+          ? await reopenCalendarItemAction(id)
+          : await completeCalendarItemAction(id);
       if (!result.ok) {
         toast(result.error, { tone: "error" });
         return;

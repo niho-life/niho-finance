@@ -25,10 +25,12 @@ function closeChange(year: TransitionYear, after: CalendarDate | null): string |
 export function StartYearEndButton({
   year,
   normalEntryCount,
+  unfinished,
   lockedThroughAfterStart,
 }: {
   year: TransitionYear;
   normalEntryCount: number;
+  unfinished: readonly string[];
   lockedThroughAfterStart: CalendarDate | null;
 }) {
   const change = closeChange(year, lockedThroughAfterStart);
@@ -46,6 +48,13 @@ export function StartYearEndButton({
         第 {year.no} 期の通常の仕訳 <span className="num font-bold">{normalEntryCount} 件</span>
         が登録・取消できなくなり、決算整理仕訳だけを登録できます。
       </p>
+      {unfinished.length ? (
+        <ul className="mt-2 list-disc pl-5 text-sm text-warn">
+          {unfinished.map((label) => (
+            <li key={label}>{label}</li>
+          ))}
+        </ul>
+      ) : null}
       {change ? <p className="mt-2">{change}</p> : null}
       <p className="mt-2 text-[13px] text-muted">
         決算整理をやめると、通常の仕訳をまた登録できます。
@@ -90,7 +99,7 @@ export function ReopenYearButton({ year }: { year: TransitionYear }) {
     >
       <p>
         決算振替を反対仕訳で取り消し、第 {year.no}{" "}
-        期を決算中に戻します。決算整理仕訳を取り消し・登録できるようになります。
+        期を決算整理中に戻します。通常の仕訳を直すには、続けて決算整理をやめます。
       </p>
     </ReasonAction>
   );

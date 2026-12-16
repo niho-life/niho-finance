@@ -10,6 +10,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { undoManualInvoiceSendingAction } from "../actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Checkbox, FormField, Input, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
@@ -425,6 +426,7 @@ function VoidButton({ model }: { model: InvoiceOperationsModel }) {
         onCancel={dialog.close}
         onConfirm={confirm}
       >
+        <p>書類 1 件 · {model.totalText} 円</p>
         {model.receivableNo !== null ? (
           <p>
             売掛金の仕訳 {entryNo(model.receivableNo)} を反対仕訳で取り消します（
@@ -627,6 +629,46 @@ export function InvoiceOperations({ model }: { model: InvoiceOperationsModel }) 
       ) : null}
       {model.canVoid ? <VoidButton model={model} /> : null}
       {model.canDiscard ? <DiscardButton model={model} /> : null}
+    </>
+  );
+}
+
+export function UndoManualSendingButton({ id }: { id: string }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+        未送付に戻す
+      </Button>
+      <ConfirmDialog
+        open={open}
+        title="未送付に戻しますか"
+        confirmLabel="未送付に戻す"
+        pending={pending}
+        error={error}
+        onCancel={() => {
+          setOpen(false);
+          setError(null);
+        }}
+        onConfirm={() =>
+          start(async () => {
+            const result = await undoManualInvoiceSendingAction(id);
+            if (!result.ok) {
+              setError(result.error);
+              return;
+            }
+            setOpen(false);
+            toast("未送付に戻しました");
+            router.refresh();
+          })
+        }
+      >
+        郵送・手渡しの記録を取り消します。
+      </ConfirmDialog>
     </>
   );
 }

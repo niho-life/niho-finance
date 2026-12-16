@@ -1,5 +1,6 @@
 import {
   getPreapprovalSettings,
+  expenseReportLines,
   listExpenseItems,
   recentExpenseTransport,
   resolveExpenseApprover,
@@ -20,7 +21,7 @@ export async function NewExpenseReportForm({
 }) {
   const user = await selfServiceIdentity();
   const prisma = await db();
-  const [items, settings, claimants, recent, approverId] = await Promise.all([
+  const [items, settings, claimants, recent, approverId, lastReport] = await Promise.all([
     listExpenseItems(prisma),
     getPreapprovalSettings(prisma),
     user.role === "employee"
@@ -37,6 +38,11 @@ export async function NewExpenseReportForm({
           throw error;
         })
       : null,
+    prisma.expenseReport.findFirst({
+      where: { claimantId: user.id, status: { notIn: ["void", "rejected"] } },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      select: { lines: true },
+    }),
   ]);
   const approver = approverId
     ? await prisma.user.findUnique({ where: { id: approverId }, select: { name: true } })
@@ -48,6 +54,8 @@ export async function NewExpenseReportForm({
       source={source}
       threshold={settings.enabled ? settings.threshold : null}
       recent={recent}
+      preferredItemId={lastReport ? expenseReportLines(lastReport.lines).at(-1)?.itemId : undefined}
+      showAccountingFields={user.role === "owner" || user.role === "accountant"}
       types={items.map(({ id, name, description, isActive, problem, transportDefault }) => ({
         id,
         name,

@@ -2011,6 +2011,7 @@ export async function confirmPayrollRun(
       },
     });
 
+    await tx.payrollEditDraft.deleteMany({ where: { payMonth: data.payMonth } });
     const detail = await getPayrollRun(tx, runId);
     if (!detail) throw new Error(`payroll run ${runId} disappeared`);
     return detail;

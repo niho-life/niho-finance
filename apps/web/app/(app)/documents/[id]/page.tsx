@@ -38,6 +38,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
+import { InfoButton } from "@/components/ui/info-button";
+import { MoreMenu } from "@/components/ui/more-menu";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { CommentPanel } from "../../_comments/comment-panel";
@@ -51,7 +53,8 @@ import { DocumentMeta, type DocumentItems } from "../_components/document-meta";
 import { DocumentPreview } from "../_components/document-preview";
 import { LinkCandidates, type CandidateView } from "../_components/link-candidates";
 import { documentTitle } from "../_components/list-query";
-import { ReadingSection } from "../_components/reading-section";
+import { ReadingSection, readingView } from "../_components/reading-section";
+import { StartDocumentReading } from "../_components/reading-proposal";
 import { ExpenseReview, type ExpenseReviewProps } from "../_components/expense-review";
 import { ReadingProgress } from "../_components/reading-progress";
 import { EvidenceAssessment } from "../_components/evidence-assessment";
@@ -202,15 +205,27 @@ export default async function DocumentDetailPage({
   searchParams,
 }: PageProps<"/documents/[id]">) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  const origin = actionReturn(query.actionReturn);
+  const origin = actionReturn(
+    query.actionReturn ?? (query.origin === "actions" ? "/actions?category=record" : undefined),
+  );
   const prisma = await db();
-  const [detail, split, user, threads] = await Promise.all([
+  const [detail, split, user, threads, expenseDraft] = await Promise.all([
     getDocumentDetail(prisma, id),
     getDocumentSplitContext(prisma, id),
     currentUser(),
     listBookComments(prisma, "document", id),
+    prisma.expenseDraftEvidence.findFirst({
+      where: { documentId: id },
+      orderBy: { reportId: "desc" },
+      select: { reportId: true },
+    }),
   ]);
   if (!detail) notFound();
+  const linkedEntry = detail.links.find(
+    (link) => link.kind === "journal_entry" && link.id === query.entry,
+  );
+  const back =
+    origin?.back ?? (linkedEntry ? { href: `/entries/${linkedEntry.id}`, label: "取引" } : null);
   const viewer = user.state === "registered" && user.role === "viewer";
   const comments = (
     <CommentPanel
@@ -226,7 +241,7 @@ export default async function DocumentDetailPage({
       <>
         <PageHeader
           title={title}
-          back={origin?.back ?? { href: "/actions?category=record", label: "要対応" }}
+          back={back ?? { href: "/actions?category=record", label: "要対応" }}
         />
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
           <DocumentPreview
@@ -345,11 +360,16 @@ export default async function DocumentDetailPage({
     }));
 
   const names = await actorNames([detail.uploadedBy, ...detail.history.map((row) => row.actor)]);
-  const title = email?.subject ?? documentTitle(detail);
+  const title =
+    email?.subject ??
+    (detail.displayPartnerName && detail.txnDate && detail.amount !== null
+      ? `${detail.displayPartnerName} ${formatDate(detail.txnDate)} ${formatYenDisplay(detail.amount)} 円`
+      : documentTitle(detail));
   const meta = [
     isEmailOriginal ? "メール原本" : DOCUMENT_KIND_LABELS[detail.kind],
     `${formatDateTime(detail.uploadedAt)} に ${names[detail.uploadedBy] ?? "名前未登録"} が保存`,
     DOCUMENT_SOURCE_LABELS[detail.source],
+    ...(detail.originalName && detail.originalName !== title ? [detail.originalName] : []),
   ].join(" · ");
   const items: DocumentItems = {
     kind: detail.kind,
@@ -423,6 +443,23 @@ export default async function DocumentDetailPage({
   }
   const outbound = [...outboundById.values()];
   const hasEntry = detail.links.some((link) => link.kind === "journal_entry");
+  const reading = {
+    documentId: detail.id,
+    mime: detail.mime,
+    readAsMessage: Boolean(email && (email.readAsMessage || attachments.length === 0)),
+    voided,
+    proposal,
+    reader: readerStatus(),
+    ntaEnabled: ntaStatus().enabled,
+  };
+  const canRegisterEntry =
+    canRecordEmail && !hasEntry && !hasPayable && !canRegisterPayable && !expenseDraft;
+  const readFirst =
+    !isEmailOriginal &&
+    canRegisterEntry &&
+    readingView(reading)?.state === "empty" &&
+    readingState !== "queued" &&
+    readingState !== "reading";
   const complex =
     proposal?.issues.some(
       ({ code }) => code === "duplicate" || code === "rates_sum" || code === "currency",
@@ -490,7 +527,7 @@ export default async function DocumentDetailPage({
       <PageHeader
         title={<span className="wrap-anywhere">{title}</span>}
         meta={meta}
-        back={origin?.back ?? { href: "/documents", label: "証憑" }}
+        back={back ?? { href: "/documents", label: "証憑" }}
         actions={
           voided ? (
             hasPayable ? (
@@ -515,29 +552,50 @@ export default async function DocumentDetailPage({
                 <ButtonLink
                   href={withActionReturn(`/payables/new?document=${detail.id}`, origin?.back.href)}
                   size="sm"
+                  variant="primary"
                 >
-                  未払として登録
+                  支払予定を登録
                 </ButtonLink>
               ) : null}
-              {canRecordEmail ? (
+              {readFirst ? <StartDocumentReading documentId={detail.id} /> : null}
+              {canRegisterEntry && !readFirst ? (
                 <ButtonLink
                   href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
                   size="sm"
+                  variant="primary"
                 >
-                  この証憑から取引を登録
+                  取引を登録
                 </ButtonLink>
               ) : null}
-              {split?.canSplit ? (
-                <ButtonLink href={`/books/evidence/${id}/split`} size="sm">
-                  分ける
-                </ButtonLink>
-              ) : null}
-              <ReplaceDocumentButton documentId={detail.id} title={title} />
-              <VoidDocumentButton documentId={detail.id} title={title} />
+              <MoreMenu>
+                {readFirst ? (
+                  <ButtonLink
+                    href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
+                    size="sm"
+                  >
+                    取引を登録
+                  </ButtonLink>
+                ) : null}
+                {split?.canSplit ? (
+                  <ButtonLink href={`/books/evidence/${id}/split`} size="sm">
+                    分ける
+                  </ButtonLink>
+                ) : null}
+                <ReplaceDocumentButton documentId={detail.id} title={title} />
+                <VoidDocumentButton documentId={detail.id} title={title} />
+              </MoreMenu>
             </>
           )
         }
       />
+      {expenseDraft?.reportId ? (
+        <p className="mb-4 text-sm">
+          申請中 ·{" "}
+          <Link className="underline" href={`/me/expenses/${expenseDraft.reportId}`}>
+            立替精算を開く
+          </Link>
+        </p>
+      ) : null}
       {paymentRequest ? (
         <p className="mb-4 text-sm">
           <Link
@@ -674,25 +732,15 @@ export default async function DocumentDetailPage({
             />
           ) : null}
           {expenseReview ? <ExpenseReview key={detail.id} {...expenseReview} /> : null}
-          {!isEmailOriginal ? (
-            <ReadingSection
-              documentId={detail.id}
-              mime={detail.mime}
-              readAsMessage={Boolean(email && (email.readAsMessage || attachments.length === 0))}
-              voided={voided}
-              proposal={proposal}
-              reader={readerStatus()}
-              ntaEnabled={ntaStatus().enabled}
-            />
-          ) : null}
-          <p className="text-[13px] font-bold text-muted">
+          {!isEmailOriginal ? <ReadingSection {...reading} hideReadButton={readFirst} /> : null}
+          <p className="flex flex-wrap items-center gap-1 text-[13px] font-bold text-muted">
             保存期限{" "}
             {retention
               ? `${formatDate(retention.date)}${retention.estimated ? "（目安）" : ""}`
               : "未確定"}
-          </p>
-          <p className="text-[12px] text-muted">
-            申告期限の翌日から 7 年。欠損金がある期は 10 年です。
+            <InfoButton label="保存期限">
+              申告期限の翌日から 7 年。欠損金がある期は 10 年です。
+            </InfoButton>
           </p>
           {/* A new link can fill empty items on the server: the cells start over from them. */}
           {!isEmailOriginal ? (

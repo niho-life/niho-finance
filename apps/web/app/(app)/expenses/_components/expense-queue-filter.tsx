@@ -4,6 +4,7 @@ import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { Button } from "@/components/ui/button";
 import {
   EXPENSE_PAYMENT_METHODS,
+  expenseQueueUsesPeriod,
   unfilteredExpenseQueueHref,
   type ExpenseQueueFilters,
 } from "../_lib/queue";
@@ -48,14 +49,16 @@ export function ExpenseQueueFilter({
             ))}
           </AutoSubmitSelect>
         </label>
-        <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-[12px] font-bold text-muted">期間</span>
-          <AutoSubmitSelect name="period" defaultValue={filters.period}>
-            <option value="year">今期</option>
-            <option value="month">今月</option>
-            <option value="all">すべて</option>
-          </AutoSubmitSelect>
-        </label>
+        {expenseQueueUsesPeriod(filters.queue) ? (
+          <label className="flex min-w-0 flex-col gap-1">
+            <span className="text-[12px] font-bold text-muted">期間</span>
+            <AutoSubmitSelect name="period" defaultValue={filters.period}>
+              <option value="year">今期</option>
+              <option value="month">今月</option>
+              <option value="all">すべて</option>
+            </AutoSubmitSelect>
+          </label>
+        ) : null}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button type="submit" size="sm">

@@ -51,6 +51,8 @@ export function EditDialog({
   onRegister,
   onSplit,
   onRule,
+  onTransfer,
+  onIgnore,
 }: {
   row: ClientStatementRow;
   draft: RowDraft;
@@ -67,6 +69,8 @@ export function EditDialog({
   onRegister: (draft: RowDraft) => void;
   onSplit?: (draft: RowDraft) => void;
   onRule?: (draft: RowDraft) => void;
+  onTransfer?: () => void;
+  onIgnore?: () => void;
 }) {
   const id = useId();
   const direction = directionOf(row);
@@ -145,6 +149,19 @@ export function EditDialog({
         </>
       }
     >
+      {onTransfer && onIgnore ? (
+        <div className="mb-3 flex flex-wrap gap-2" aria-label="処理の種類">
+          <Button size="sm" type="button" aria-pressed="true">
+            記録
+          </Button>
+          <Button size="sm" type="button" onClick={onTransfer}>
+            振替
+          </Button>
+          <Button size="sm" type="button" onClick={onIgnore}>
+            無視
+          </Button>
+        </div>
+      ) : null}
       <div className="grid gap-3">
         <FormField
           label="科目"

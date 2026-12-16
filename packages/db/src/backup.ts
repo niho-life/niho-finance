@@ -72,10 +72,12 @@ export const BACKUP_TABLES = [
   { table: "allowance", model: "Allowance" },
   { table: "employee_allowance", model: "EmployeeAllowance" },
   { table: "payroll_settings", model: "PayrollSettings" },
+  { table: "payroll_edit_draft", model: "PayrollEditDraft" },
   { table: "payroll_delivery", model: "PayrollDelivery" },
   { table: "sub_account", model: "SubAccount" },
   { table: "memo_tag", model: "MemoTag" },
   { table: "wallet", model: "Wallet" },
+  { table: "monthly_wallet_balance", model: "MonthlyWalletBalance" },
   { table: "transfer_batch", model: "TransferBatch" },
   { table: "niho_app_wallet_link", model: "NihoAppWalletLink" },
   { table: "stripe_account_link", model: "StripeAccountLink" },
@@ -139,6 +141,7 @@ export const BACKUP_TABLES = [
   { table: "expense_item", model: "ExpenseItem" },
   { table: "expense_payment", model: "ExpensePayment" },
   { table: "expense_report", model: "ExpenseReport" },
+  { table: "expense_draft_evidence", model: "ExpenseDraftEvidence" },
   { table: "expense_claim", model: "ExpenseClaim" },
   { table: "payment_request", model: "PaymentRequest" },
 ] as const satisfies readonly { table: string; model: Prisma.ModelName }[];
@@ -552,6 +555,16 @@ export async function restoreBackupSnapshot(
         continue;
       }
       await insertRows(tx, spec.model, orderBySelfReferences(spec, tableRows));
+    }
+    if (snapshot.tables.expense_draft_evidence === undefined) {
+      tables.expense_draft_evidence = await tx.$executeRaw`
+        INSERT INTO expense_draft_evidence (report_id, document_id)
+        SELECT DISTINCT r.id, d.id
+        FROM expense_report r
+        CROSS JOIN LATERAL jsonb_array_elements(r.lines) AS line
+        JOIN document d ON d.id = line->>'documentId'
+        WHERE r.status IN ('draft', 'returned', 'pending') AND d.status <> 'voided'
+      `;
     }
     return { tables };
   }, BACKUP_TRANSACTION);

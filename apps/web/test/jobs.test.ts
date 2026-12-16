@@ -137,12 +137,12 @@ describe("calendarNoticeText", () => {
     expect(text).toBe(
       [
         "7 日以内",
-        "- 2026-12-10 給与支払事務所等の開設届出書（税務署）",
+        "- 2026/12/10 給与支払事務所等の開設届出書（税務署）",
         "",
         "期限超過",
-        "- 2026-11-15 健康保険・厚生年金 新規適用届（年金事務所）（役員報酬を払う場合）",
+        "- 2026/11/15 健康保険・厚生年金 新規適用届（年金事務所）（役員報酬を払う場合）",
         "",
-        "https://finance.example.com",
+        "https://finance.example.com/closing?tab=deadlines",
         "",
       ].join("\n"),
     );
@@ -150,7 +150,7 @@ describe("calendarNoticeText", () => {
 
   it("leaves out the URL when there is none", () => {
     expect(calendarNoticeText([notice("today", "2026-12-10", "届出")])).toBe(
-      "本日\n- 2026-12-10 届出\n",
+      "本日\n- 2026/12/10 届出\n",
     );
   });
 });

@@ -1,5 +1,9 @@
 import {
   abs,
+  dateParts,
+  isCalendarDate,
+  lastDayOfMonth,
+  parseYenInput,
   BOOK_CHECK_KINDS,
   DOCUMENT_KIND_LABELS,
   findBookChecks,
@@ -49,7 +53,7 @@ export async function loadMonthlyReview(
   today: CalendarDate,
 ) {
   const scope = reviewScopes(from, to);
-  const [statements, evidence, waiting, originals, wallets, calendar, receivables] =
+  const [statements, evidence, waiting, originals, wallets, calendar, receivables, observed] =
     await Promise.all([
       db.walletTransaction.count({ where: scope.statements }),
       db.document.count({ where: scope.evidence }),
@@ -58,8 +62,26 @@ export async function loadMonthlyReview(
       listWalletBalanceRows(db, to),
       listCalendarItems(db),
       countOpenReceivableInvoices(db, today),
+      db.monthlyWalletBalance.findMany({ where: { monthEnd: toDbDate(to) } }),
     ]);
-  const balances = wallets.filter((wallet) =>
+  const manual = new Map(observed.map((row) => [row.walletId, row.amount]));
+  const balanceRows = wallets
+    .map((wallet) => {
+      const amount = manual.get(wallet.walletId);
+      return amount === undefined
+        ? { ...wallet, manual: false }
+        : {
+            ...wallet,
+            manual: true,
+            statementBalance: amount,
+            statementDate: to,
+            difference: amount - wallet.ledgerBalance,
+          };
+    })
+    .filter(
+      (wallet) => wallet.difference !== null || ["bank", "card", "stripe"].includes(wallet.kind),
+    );
+  const balances = balanceRows.filter((wallet) =>
     wallet.difference === null
       ? ["bank", "card", "stripe"].includes(wallet.kind)
       : wallet.difference !== 0n,
@@ -67,7 +89,58 @@ export async function loadMonthlyReview(
   const deadlines = calendar
     .flatMap((group) => group.open)
     .filter((item) => item.dueDate <= to && item.dueDate < today).length;
-  return { statements, evidence, waiting, originals, balances, deadlines, receivables };
+  return {
+    statements,
+    evidence,
+    waiting,
+    originals,
+    balances,
+    balanceRows,
+    deadlines,
+    receivables,
+  };
+}
+
+export async function recordMonthlyWalletBalance(
+  db: Db,
+  walletId: string,
+  monthEnd: string,
+  value: string,
+  actor: string,
+) {
+  if (!isCalendarDate(monthEnd)) throw new SettingsError("月末日を確認してください");
+  const date = dateParts(monthEnd);
+  if (monthEnd > todayInJapan() || monthEnd !== lastDayOfMonth(date.year, date.month)) {
+    throw new SettingsError("経過した月末日を選んでください");
+  }
+  const amount = parseYenInput(value, { allowNegative: true });
+  if (amount === null || abs(amount) > 999_999_999_999n) {
+    throw new SettingsError("残高を円で入力してください");
+  }
+  await runInTransaction(db, async (tx) => {
+    const found = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM wallet WHERE id = ${walletId} AND is_active
+        AND kind IN ('bank', 'card', 'stripe') FOR UPDATE
+    `;
+    if (!found.length) throw new SettingsError("照合する口座を確認してください");
+    const identity = { walletId, monthEnd: toDbDate(monthEnd) };
+    const where = { walletId_monthEnd: identity };
+    const before = await tx.monthlyWalletBalance.findUnique({ where });
+    if (before?.amount === amount) return;
+    const after = await tx.monthlyWalletBalance.upsert({
+      where,
+      create: { ...identity, amount, actor },
+      update: { amount, actor },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action: "monthly_wallet_balance.record",
+      entity: "monthly_wallet_balance",
+      entityId: walletId,
+      before,
+      after,
+    });
+  });
 }
 
 export interface MonthlyReviewItem {

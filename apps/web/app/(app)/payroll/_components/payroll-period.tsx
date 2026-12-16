@@ -1,4 +1,9 @@
-import { listBonusRuns, listPayrollRuns, todayInJapan } from "@niho-finance/db";
+import {
+  listBonusRuns,
+  listPayrollRuns,
+  pendingPayrollMonths,
+  todayInJapan,
+} from "@niho-finance/db";
 import { displayDate, type CalendarDate } from "@niho-finance/ledger";
 import { yearMonthOf, type YearMonth } from "@niho-finance/payroll";
 import { ButtonLink } from "@/components/ui/button";
@@ -9,7 +14,11 @@ type Period = { month: YearMonth; paymentDate: CalendarDate; href: string };
 
 export async function PayrollPeriod({ selected }: { selected: Period }) {
   const prisma = await db();
-  const [runs, bonuses] = await Promise.all([listPayrollRuns(prisma), listBonusRuns(prisma)]);
+  const [runs, bonuses, pending] = await Promise.all([
+    listPayrollRuns(prisma),
+    listBonusRuns(prisma),
+    pendingPayrollMonths(prisma, todayInJapan()),
+  ]);
   const current = yearMonthOf(todayInJapan());
   const periods = new Map<YearMonth, Period>(
     runs.map(({ id, payMonth, paymentDate }) => [
@@ -23,6 +32,14 @@ export async function PayrollPeriod({ selected }: { selected: Period }) {
     month,
     label: `${month.replace("-", "/")} 支給 · 支払日 ${displayDate(paymentDate)}`,
   }));
+  for (const { month } of pending) {
+    if (!periods.has(month) && month !== current)
+      monthly.push({
+        href: `/payroll/runs/new?month=${month}`,
+        month,
+        label: `${month.replace("-", "/")} 支給 · 未確定`,
+      });
+  }
   if (!periods.has(current)) {
     monthly.push({
       href: `/payroll/runs/new?month=${current}`,

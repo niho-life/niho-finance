@@ -22,6 +22,7 @@ import {
   LEGACY_INVOICE_STATES,
   parseSalesQuery,
   salesHref,
+  salesQueueUsesPeriod,
   salesPeriod,
   salesQuery,
   SALES_PERIODS,
@@ -62,13 +63,15 @@ function SalesFilters({ query }: { query: SalesQuery }) {
         defaultValue={query.q ?? ""}
         maxLength={100}
       />
-      <select className={INPUT} aria-label="期間" name="period" defaultValue={query.period}>
-        {SALES_PERIODS.map(([key, label]) => (
-          <option key={key} value={key}>
-            {label}
-          </option>
-        ))}
-      </select>
+      {salesQueueUsesPeriod(query.queue) ? (
+        <select className={INPUT} aria-label="期間" name="period" defaultValue={query.period}>
+          {SALES_PERIODS.map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+      ) : null}
       <Button type="submit" size="sm">
         絞り込む
       </Button>
@@ -97,7 +100,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   const prisma = await db();
   const today = todayInJapan();
   const fiscal = await loadCurrentFiscalYear(prisma, today);
-  const dates = salesPeriod(period, today, fiscal);
+  const dates = salesQueueUsesPeriod(queue) ? salesPeriod(period, today, fiscal) : {};
   const [documents, recurring, registered, receiptCandidates, saleReceiptCandidates] =
     await Promise.all([
       type !== "recurring" && queue !== "active" && queue !== "paused"
@@ -159,7 +162,12 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   const hasRows = Boolean(documents?.rows.length || scheduledRows.length);
   const counts: Partial<Record<SalesQuery["queue"], number>> = documents?.counts ?? recurringCounts;
   const narrow =
-    q || partner || query.status || period !== "all" || queue !== DEFAULT_SALES_QUEUE[type];
+    q ||
+    partner ||
+    query.status ||
+    (salesQueueUsesPeriod(queue) && period === "month") ||
+    (salesQueueUsesPeriod(queue) && period === "previous") ||
+    queue !== DEFAULT_SALES_QUEUE[type];
 
   return (
     <>
@@ -263,11 +271,11 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             ))}
           </nav>
           <SalesFilters query={query} />
-          {type === "invoice" && queue === "receivable" ? (
+          {type === "invoice" && (queue === "receivable" || queue === "overdue") ? (
             <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
               <span>
-                入金待ちの合計{" "}
-                <strong className="num">{formatYenDisplay(documents?.outstanding ?? 0n)} 円</strong>
+                {queue === "overdue" ? "期日超過の未入金" : "入金待ちの合計"}{" "}
+                <strong className="num">{formatYenDisplay(documents?.queueAmount ?? 0n)} 円</strong>
               </span>
               <ButtonLink href={salesHref({ ...query, tab: "statements", page: 1 })} size="sm">
                 入金明細を探す
@@ -279,7 +287,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                 取引先ごとの残高を見る
               </Link>
               <ButtonLink href="/record?type=income&from=sales" size="sm" variant="ghost">
-                売掛を記録
+                入金予定を記録
               </ButtonLink>
             </div>
           ) : null}
@@ -311,7 +319,23 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
               />
             </>
           ) : (
-            <EmptyState title={narrow ? "条件に合う書類がありません" : `${label}がありません`} />
+            <EmptyState
+              title={narrow ? "条件に合う書類がありません" : `${label}がありません`}
+              action={
+                !narrow && type !== "receipt" ? (
+                  <ButtonLink
+                    href={
+                      type === "recurring"
+                        ? "/invoices/recurring/new"
+                        : newInvoiceHref({ type, list })
+                    }
+                    size="sm"
+                  >
+                    {label}を作る
+                  </ButtonLink>
+                ) : null
+              }
+            />
           )}
         </>
       )}

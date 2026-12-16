@@ -23,7 +23,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
-import { walletLabel } from "@/lib/format";
+import { formatAmountDisplay, walletLabel } from "@/lib/format";
 import { TransferSelection } from "../payables/transfers/selection";
 import { manualTradeHref } from "../_manual-trades/view";
 import { SupplierDocumentsPage } from "./_components/supplier-documents-page";
@@ -38,6 +38,7 @@ import {
   EXPENSE_PAYMENT_METHODS,
   expenseQueueContextQuery,
   expenseQueueFilters,
+  expenseQueueUsesPeriod,
   expenseQueueHref,
   expenseQueueQuery,
   legacyExpenseQueueHref,
@@ -215,6 +216,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const canManageContracts = user.state !== "unregistered" && roleAtLeast(user.role, "accountant");
   const fiscalYear = await loadCurrentFiscalYear(prisma, today);
   const range = dateRange(filters.period, today, fiscalYear);
+  const openRange = filters.queue === "all" ? range : {};
   const [
     payablesResult,
     manualTrades,
@@ -241,43 +243,40 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   ]);
   const wallets = walletOptions(rawWallets);
   const baseGroups = overview.unpaid.groups.map(toGroupView);
-  const periodGroups = claimGroupsInRange(baseGroups, range);
-  const visibleGroups = claimGroupsInRange(baseGroups, range, {
+  const periodGroups = claimGroupsInRange(baseGroups, openRange);
+  const visibleGroups = claimGroupsInRange(baseGroups, openRange, {
     query: filters.query,
     partner: filters.partner,
   });
   const partnerName = partners.find((partner) => partner.id === filters.partner)?.name ?? null;
   const listQuery = expenseQueueContextQuery(filters);
 
-  const payableRows: QueueRow[] = payablesResult.rows
-    .filter((row) => inRange(row.dueDate ?? row.invoiceDate, range))
-    .map((row) => ({
-      id: `payable:${row.documentId}`,
-      kind: row.overdue ? "overdue" : "due",
-      overdue: row.overdue,
-      date: row.dueDate ?? row.invoiceDate,
-      payee: row.partnerName || "支払先なし",
-      subtext: "受領した請求書",
-      detail: row.title,
-      paymentMethod: methodLabel("unpaid"),
-      walletName: null,
-      amount: row.remaining > 0n ? row.remaining : 0n,
-      hasDocument: true,
-      href: `/payables/${row.documentId}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`,
-      actionLabel: "支払を記録",
-      actionKind: "primary",
-      partnerId: row.partnerId,
-      searchText: [row.partnerName, row.title, row.originalName ?? ""].join(" "),
-      sortDate: row.dueDate,
-      sortName: row.partnerName,
-    }));
+  const payableRows: QueueRow[] = payablesResult.rows.map((row) => ({
+    id: `payable:${row.documentId}`,
+    kind: row.overdue ? "overdue" : "due",
+    overdue: row.overdue,
+    date: row.dueDate ?? row.invoiceDate,
+    payee: row.partnerName || "支払先なし",
+    subtext: "受領した請求書",
+    detail: row.title,
+    paymentMethod: methodLabel("unpaid"),
+    walletName: null,
+    amount: row.remaining > 0n ? row.remaining : 0n,
+    hasDocument: true,
+    href: `/payables/${row.documentId}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`,
+    actionLabel: "支払を記録",
+    actionKind: "primary",
+    partnerId: row.partnerId,
+    searchText: [row.partnerName, row.title, row.originalName ?? ""].join(" "),
+    sortDate: row.dueDate,
+    sortName: row.partnerName,
+  }));
   const manualRows: QueueRow[] = manualTrades
     .map((row) => ({
       date: fromDbDate(row.dueDate),
       sortDate: fromDbDate(row.dueDate),
       row,
     }))
-    .filter(({ date }) => inRange(date, range))
     .map(({ row, date }) => ({
       id: `manual:${row.id}`,
       kind: date < today ? "overdue" : "due",
@@ -362,8 +361,14 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   }));
   const recordedRows = [...recordedExpenseRows, ...recordedManualTradeRows, ...recordedPayableRows];
 
-  const dueRows = [...payableRows, ...manualRows].filter((row) => row.kind === "due");
-  const overdueRows = [...payableRows, ...manualRows].filter((row) => row.kind === "overdue");
+  const openRows = [...payableRows, ...manualRows];
+  const overdueAmount = openRows.reduce((sum, row) => sum + (row.overdue ? row.amount : 0n), 0n);
+  const unpaidAmount =
+    openRows.reduce((sum, row) => sum + row.amount, 0n) +
+    baseGroups.reduce((sum, group) => sum + BigInt(group.total), 0n);
+  const periodOpenRows = openRows.filter((row) => inRange(row.date, openRange));
+  const dueRows = periodOpenRows.filter((row) => row.kind === "due");
+  const overdueRows = periodOpenRows.filter((row) => row.kind === "overdue");
   const allRows = [...overdueRows, ...dueRows, ...claimRows, ...recordedRows];
   const missingRows = allRows.filter((row) => !row.hasDocument);
   const missingCount =
@@ -406,7 +411,10 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const page = Math.min(filters.page, pageCount);
   const rows = visibleRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const isFiltered = Boolean(
-    filters.query || filters.method || filters.period !== "year" || filters.partner,
+    filters.query ||
+    filters.method ||
+    (expenseQueueUsesPeriod(filters.queue) && filters.period !== "year") ||
+    filters.partner,
   );
   const paymentLink = (payments: number) => {
     const query = expenseQueueQuery({ ...filters, payments });
@@ -535,6 +543,12 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
 
       <div className="min-w-0">
         <ExpenseQueueNav filters={filters} counts={counts} contractCount={contractCount} />
+        <p className="mb-3 text-sm">
+          未払の合計 <strong className="num">{formatAmountDisplay(unpaidAmount)} 円</strong>
+          <span className="text-muted">
+            （立替を含む · 期日超過 {formatAmountDisplay(overdueAmount)} 円）
+          </span>
+        </p>
         {filters.queue === "due" || filters.queue === "overdue" ? (
           <Link
             href="/reports/aging?side=payable"

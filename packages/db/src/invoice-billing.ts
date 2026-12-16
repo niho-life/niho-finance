@@ -1,4 +1,4 @@
-import type { Money } from "@niho-finance/ledger";
+import { formatYen, type Money } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { SettingsError } from "./errors";
 import type { Invoice } from "./prisma";
@@ -243,8 +243,20 @@ export async function assertInvoiceBillingCapacity(
       return reserved > budget.rootRemaining;
     })
   ) {
-    throw new SettingsError("請求額が元の書類の残りの額を超えています。請求額を確認してください", {
-      field: "lines",
-    });
+    const available = new Map<string, Money>();
+    for (const budget of budgets.values()) {
+      const sum = (available.get(budget.root) ?? 0n) + budget.remaining;
+      available.set(budget.root, sum < budget.rootRemaining ? sum : budget.rootRemaining);
+    }
+    const remaining = [...available.values()].reduce(
+      (sum, amount) => sum + (amount > 0n ? amount : 0n),
+      0n,
+    );
+    throw new SettingsError(
+      `請求額が元の書類の残りの額を超えています。残りは ${formatYen(remaining)} 円です`,
+      {
+        field: "lines",
+      },
+    );
   }
 }

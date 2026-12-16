@@ -1265,6 +1265,7 @@ export async function listDocumentLinks(
  */
 export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
   ...DOCUMENT_EVIDENCE_SCOPE,
+  expenseDrafts: { none: {} },
   NOT: [
     {
       emailReception: {

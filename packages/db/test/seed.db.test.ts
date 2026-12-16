@@ -132,7 +132,11 @@ describe.skipIf(!hasTestDatabase)("seeded database", () => {
     );
     const rows: StatementRow[] = [];
     for (const walletId of wallets.values()) {
-      rows.push(...(await listWalletTransactions(prisma, { wallet: walletId })).rows);
+      const first = await listWalletTransactions(prisma, { wallet: walletId });
+      rows.push(...first.rows);
+      for (let page = 2; page <= first.pageCount; page += 1) {
+        rows.push(...(await listWalletTransactions(prisma, { wallet: walletId, page })).rows);
+      }
     }
     // Only the seeded lines: other test files import into the seeded wallets too.
     const seededPending = new Set(pending.map((line) => line.id));

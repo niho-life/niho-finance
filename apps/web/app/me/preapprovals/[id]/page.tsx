@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { ApplicationDecisionNote } from "../../expenses/application-decision-note";
 import { PreapprovalDecision, PreapprovalForm } from "../controls";
 
 export const metadata = { title: "事前申請の詳細" };
@@ -48,6 +49,7 @@ export default async function PreapprovalDetailPage({
           ) : null
         }
       />
+      <ApplicationDecisionNote status={request.status} history={history} />
       <dl className="mb-5 grid max-w-xl grid-cols-2 gap-4 text-sm sm:grid-cols-3">
         <div>
           <dt className="text-muted">申請者</dt>

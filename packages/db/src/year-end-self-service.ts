@@ -1,3 +1,4 @@
+import { SELF_SERVICE_FILE_MAX_BYTES } from "@niho-finance/ledger";
 import { addDays, isCalendarDate } from "@niho-finance/ledger";
 import {
   emptyYearEndDeclaration,
@@ -258,6 +259,38 @@ export async function saveOwnYearEndSubmission(
   });
 }
 
+export function withdrawOwnYearEndSubmission(
+  db: Db,
+  employeeId: string,
+  id: string,
+  revision: number,
+  actor: string,
+) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const before = await tx.yearEndSubmission.findFirst({
+      where: { id, employeeId, status: "submitted", revision },
+    });
+    if (!before) throw new SettingsError("提出の状態が変わりました。画面を読み込み直してください");
+    await tx.yearEndSubmission.update({
+      where: { id },
+      data: {
+        status: "draft",
+        submittedAt: null,
+        revision: { increment: 1 },
+      },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action: "year_end_submission.withdraw",
+      entity: "year_end_submission",
+      entityId: id,
+      before: { status: before.status, revision },
+      after: { status: "draft", revision: revision + 1 },
+    });
+  });
+}
+
 const SELF_REVIEW_REASON = "本人の申告";
 
 async function yearEndSelfReviews(
@@ -412,8 +445,8 @@ export async function saveYearEndFile(
   { actor }: ActorOptions,
 ) {
   const category = z.enum(YEAR_END_CERTIFICATES).parse(categoryInput);
-  if (!raw.length || raw.length > 3_000_000)
-    throw new SettingsError("3 MB 以下の画像か PDF を選んでください");
+  if (!raw.length || raw.length > SELF_SERVICE_FILE_MAX_BYTES)
+    throw new SettingsError("10 MB 以下の画像か PDF を選んでください");
   const bytes = Buffer.from(raw);
   const mime =
     bytes.subarray(0, 5).toString("ascii") === "%PDF-"

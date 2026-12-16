@@ -72,7 +72,7 @@ export function TransferToggle({
           振込ファイル作成済み · {formatDate(previous.date)} 指定
         </a>
       ) : part === "status" ? (
-        <span className="text-muted">登録済み</span>
+        <span className="text-muted">振込先あり</span>
       ) : null}
     </div>
   );

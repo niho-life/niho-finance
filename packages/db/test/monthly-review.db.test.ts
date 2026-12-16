@@ -3,6 +3,7 @@ import {
   listMonthlyReviewItems,
   loadExpenseWaitCandidates,
   loadMonthlyReview,
+  recordMonthlyWalletBalance,
   loadMonthlyBookChecks,
   saveMonthlyBookCheck,
   voidJournalEntryWithOpenDate,
@@ -17,6 +18,48 @@ import { testPrisma } from "./support/prisma";
 import { createFiscalYear, seededRefs } from "./support/refs";
 
 describe.skipIf(!hasTestDatabase)("月次確認と会計期間", () => {
+  it("reconciles an entered month-end balance and keeps later months independent", async () => {
+    const prisma = testPrisma();
+    const rollback = new Error("rollback monthly balance");
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "card" } });
+          const actor = "fictional-balance@example.com";
+          const initial = await loadMonthlyReview(tx, "2025-01-01", "2025-01-31", "2025-02-01");
+          const ledger =
+            initial.balanceRows.find(({ walletId }) => walletId === wallet.id)?.ledgerBalance ?? 0n;
+          await recordMonthlyWalletBalance(tx, wallet.id, "2025-01-31", ledger.toString(), actor);
+          const matched = await loadMonthlyReview(tx, "2025-01-01", "2025-01-31", "2025-02-01");
+          expect(matched.balanceRows.find(({ walletId }) => walletId === wallet.id)).toMatchObject({
+            manual: true,
+            difference: 0n,
+          });
+          expect(matched.balances.some(({ walletId }) => walletId === wallet.id)).toBe(false);
+          await recordMonthlyWalletBalance(
+            tx,
+            wallet.id,
+            "2025-01-31",
+            (ledger + 1n).toString(),
+            actor,
+          );
+          const different = await loadMonthlyReview(tx, "2025-01-01", "2025-01-31", "2025-02-01");
+          expect(
+            different.balances.find(({ walletId }) => walletId === wallet.id)?.difference,
+          ).toBe(1n);
+          const next = await loadMonthlyReview(tx, "2025-02-01", "2025-02-28", "2025-03-01");
+          expect(next.balanceRows.find(({ walletId }) => walletId === wallet.id)?.manual).toBe(
+            false,
+          );
+          expect(
+            await tx.auditLog.count({ where: { actor, action: "monthly_wallet_balance.record" } }),
+          ).toBe(2);
+          throw rollback;
+        },
+        { timeout: 30_000 },
+      ),
+    ).rejects.toBe(rollback);
+  });
   it("keeps explanations without changing entries and drops corrected findings", async () => {
     const prisma = testPrisma();
     const rollback = new Error("rollback");

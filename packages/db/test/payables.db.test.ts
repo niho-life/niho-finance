@@ -972,14 +972,15 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
     });
 
     const expectAction = async (today: CalendarDate) => {
-      const summary = (await listPayables(prisma, {}, 1, { today })).summary;
+      const open = await listPayables(prisma, {}, 1, { today });
       const due = await countPayablesDue(prisma, { today });
-      expect(due.count).toBe(summary.dueSoon.count + summary.overdue.count);
+      expect(due.count).toBe(open.summary.dueSoon.count + open.summary.overdue.count);
       const { items } = await loadActionCenter(prisma, today);
-      expect(items.filter((row) => row.key.startsWith("payable:"))).toHaveLength(due.count);
+      expect(items.filter((row) => row.key.startsWith("payable:"))).toHaveLength(open.total);
       const action = items.find((row) => row.key === `payable:${document.id}`);
       return { due, action };
     };
+    expect((await expectAction("2056-11-30")).action?.dueDate).toBe("2056-12-20");
     expect((await expectAction("2056-12-14")).action).toMatchObject({
       category: "payment",
       dueDate: "2056-12-20",
@@ -998,7 +999,9 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
       options,
     );
     expect((await listPayablesForCashflow(prisma)).some((row) => row.label === label)).toBe(false);
-    expect((await expectAction("2056-12-21")).due.count).toBe(late.due.count - 1);
+    const paid = await expectAction("2056-12-21");
+    expect(paid.due.count).toBe(late.due.count - 1);
+    expect(paid.action).toBeUndefined();
   });
 
   it("moves the payable with a replaced document and keeps its history", async () => {
