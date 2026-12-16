@@ -101,6 +101,7 @@ describe("売上・請求の URL", () => {
     const html = renderToStaticMarkup(
       createElement(InvoiceDepositEmptyActions, {
         target: "fictional-invoice",
+        canRemind: true,
         query: parseSalesQuery({
           queue: "overdue",
           tab: "statements",
@@ -111,5 +112,22 @@ describe("売上・請求の URL", () => {
     expect(html).toContain("請求書を開く");
     expect(html).toContain("催促のメールを送る");
     expect(html).toContain("#invoice-sending");
+  });
+
+  it("does not offer a reminder before an invoice is overdue", () => {
+    const html = renderToStaticMarkup(
+      createElement(InvoiceDepositEmptyActions, {
+        target: "fictional-invoice",
+        canRemind: false,
+        query: parseSalesQuery({
+          queue: "receivable",
+          tab: "statements",
+          target: "fictional-invoice",
+        }),
+      }),
+    );
+    expect(html).toContain("請求書を開く");
+    expect(html).not.toContain("催促のメールを送る");
+    expect(html).not.toContain("#invoice-sending");
   });
 });
