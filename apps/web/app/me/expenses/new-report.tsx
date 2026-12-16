@@ -12,6 +12,7 @@ import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import type { PreapprovalReference } from "../preapprovals/reference";
 import { ReportEditor } from "./report-editor";
+import { notFound } from "next/navigation";
 
 export async function NewExpenseReportForm({
   sheet = false,
@@ -22,6 +23,13 @@ export async function NewExpenseReportForm({
 }) {
   const user = await selfServiceIdentity();
   const prisma = await db();
+  if (user.employeeId) {
+    const linkedEmployee = await prisma.employee.findUnique({
+      where: { id: user.employeeId },
+      select: { kind: true },
+    });
+    if (linkedEmployee?.kind === "officer") notFound();
+  }
   const [items, settings, claimants, recent, approverId, lastReport] = await Promise.all([
     listExpenseItems(prisma),
     getPreapprovalSettings(prisma),
@@ -29,7 +37,12 @@ export async function NewExpenseReportForm({
       ? Promise.resolve([])
       : prisma.user.findMany({
           where: { isActive: true },
-          select: { id: true, name: true, email: true },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            employee: { select: { kind: true } },
+          },
           orderBy: { name: "asc" },
         }),
     recentExpenseTransport(prisma, user.id),
@@ -65,10 +78,9 @@ export async function NewExpenseReportForm({
         available: isActive && !problem,
         transportDefault,
       }))}
-      claimants={(source ? [] : claimants).map(({ id, name, email }) => ({
-        id,
-        name: name ?? email,
-      }))}
+      claimants={(source ? [] : claimants)
+        .filter(({ employee }) => employee?.kind !== "officer")
+        .map(({ id, name, email }) => ({ id, name: name ?? email }))}
       claimantId={user.id}
       approvalContext={approvalContext}
       sheet={sheet}

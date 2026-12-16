@@ -23,6 +23,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { currentUser } from "@/lib/authz";
+import { showProxyExpenseClaim } from "@/lib/expense-claim-action";
 import { db } from "@/lib/data";
 import { formatAmountDisplay, walletLabel } from "@/lib/format";
 import { TransferSelection } from "../payables/transfers/selection";
@@ -215,6 +216,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const today = todayInJapan();
   const user = await currentUser();
   const canManageContracts = user.state !== "unregistered" && roleAtLeast(user.role, "accountant");
+  const linkedEmployeeId = user.state === "unregistered" ? null : user.employeeId;
   const fiscalYear = await loadCurrentFiscalYear(prisma, today);
   const todayEpoch = Date.parse(`${today}T00:00:00.000Z`);
   const range = dateRange(filters.period, today, fiscalYear);
@@ -229,6 +231,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     partners,
     rawWallets,
     contractCount,
+    linkedEmployee,
   ] = await Promise.all([
     listPayables(prisma, { status: "open", view: "due" }, 1, {
       today,
@@ -242,7 +245,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     listPartners(prisma),
     listWallets(prisma),
     canManageContracts ? prisma.serviceContract.count({ where: { cancelledAt: null } }) : null,
+    linkedEmployeeId
+      ? prisma.employee.findUnique({ where: { id: linkedEmployeeId }, select: { kind: true } })
+      : Promise.resolve(null),
   ]);
+  const showProxyClaimAction = showProxyExpenseClaim(linkedEmployee?.kind);
   const wallets = walletOptions(rawWallets);
   const baseGroups = overview.unpaid.groups.map(toGroupView);
   const periodGroups = claimGroupsInRange(baseGroups, openRange);
@@ -445,9 +452,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     <EmptyState
       title="支払待ちの立替精算はありません"
       action={
-        <ButtonLink href="/me/expenses/new" size="sm">
-          代理で申請
-        </ButtonLink>
+        showProxyClaimAction ? (
+          <ButtonLink href="/me/expenses/new" size="sm">
+            代理で申請
+          </ButtonLink>
+        ) : undefined
       }
     />
   ) : filters.queue === "recorded" ? (
@@ -527,7 +536,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
                 経費を記録
               </ButtonLink>
             ) : null}
-            {filters.queue === "claims" || filters.queue === "all" ? (
+            {showProxyClaimAction && (filters.queue === "claims" || filters.queue === "all") ? (
               <ButtonLink href="/me/expenses/new" variant="ghost" size="sm">
                 代理で申請
               </ButtonLink>
