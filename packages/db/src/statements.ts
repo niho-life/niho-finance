@@ -45,7 +45,7 @@ import {
 } from "@niho-finance/ledger";
 import { Prisma, type FiscalYear, type WalletTransaction } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
-import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import {
   listDocumentLinks,
   searchDocuments,
@@ -122,6 +122,7 @@ export type StatementErrorCode =
   | "WALLET_INACTIVE"
   | "ZERO_AMOUNT"
   | "CANDIDATE_MISMATCH"
+  | "PERSONAL_USE_REQUIRES_TRANSFER"
   | "EXPENSE_WAIT"
   /** The line paid an invoice (請求, #16): it is reopened by cancelling that payment there. */
   | "INVOICE_PAYMENT"
@@ -161,6 +162,7 @@ const rowInclude = {
     select: {
       id: true,
       name: true,
+      kind: true,
       accountId: true,
       subAccountId: true,
       defaultSegmentId: true,
@@ -930,6 +932,12 @@ export async function registerWalletTransaction(
 ): Promise<StatementSettleResult> {
   const data = registerStatementSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    const { loadOutgoingMatches } = await import("./reconcile-outgoing");
+    if ((await loadOutgoingMatches(tx, todayInJapan())).has(id)) {
+      throw new SettingsError(
+        "支払予定と給与の候補が明細にあります。要対応の『支払に充てる』から照合してください",
+      );
+    }
     const source = await tx.walletTransaction.findUnique({
       where: { id },
       select: { category: true },
@@ -1198,6 +1206,13 @@ async function ignoreInTransaction(
 ): Promise<{ transactionIds: string[] }> {
   const row = requireRow(await lockRows(tx, [id]), id);
   assertPending(row);
+  const normalizedReason = (data.reason ?? "").normalize("NFKC").replace(/\s+/gu, "");
+  if (row.wallet.kind !== "owner" && normalizedReason.includes("私用")) {
+    throw new StatementError(
+      "PERSONAL_USE_REQUIRES_TRANSFER",
+      "会社の明細にある私用は無視できません。「役員の私用にする」から役員立替へ振り替えてください",
+    );
+  }
   const ruleId = await existingRuleId(tx, data.ruleId);
   await markSettled(
     tx,
@@ -1209,7 +1224,7 @@ async function ignoreInTransaction(
   return { transactionIds: [row.id] };
 }
 
-/** 無視 (15 §1): pending → ignored. The reason is optional. Lines of inactive wallets can be ignored. */
+/** 無視 (15 §1): pending → ignored. The reason is optional. Company private use must be transferred. */
 export async function ignoreWalletTransaction(
   db: Db,
   id: string,

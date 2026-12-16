@@ -816,7 +816,7 @@ export function YearEndForm({
               </p>
             ) : null}
             <p className="mt-1 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
-              確定後は申告も結果も変えられません。直すときは取引で仕訳を訂正します。
+              確定前に申告と結果を確認してください。
             </p>
           </div>
         ) : null}

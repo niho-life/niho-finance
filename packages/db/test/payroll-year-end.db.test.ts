@@ -33,6 +33,7 @@ import {
   confirmBonusRun,
   confirmPayrollRun,
   confirmYearEnd,
+  cancelPayrollPayment,
   createEmployee,
   exportAuditLog,
   finishYearEndReview,
@@ -42,23 +43,29 @@ import {
   getYearEndDeclaration,
   loadBonusPayslip,
   loadPayslip,
+  loadPayrollPayoutCandidates,
   loadWithholdingSlipValues,
   requestYearEndSubmissions,
   reviewYearEndSubmission,
   saveOwnYearEndSubmission,
   saveYearEndFile,
   saveYearEndSettlementSetting,
+  toDbDate,
   todayInJapan,
   listAuditLog,
   listEmployees,
   listPayrollSchedule,
+  loadTransferOptions,
   loadBonusDraft,
   loadPayrollDraft,
   loadWithholdingLedger,
   loadYearEnd,
   previewBonusRun,
   previewPayrollRun,
+  postPayrollPayment,
   previewYearEnd,
+  payPayrollFromStatement,
+  newId,
   saveStatementFields,
   saveYearEndDeclaration,
   setEmployeeActive,
@@ -853,6 +860,34 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       );
       await expectWithholdingMatchesSchedule(tx);
 
+      const decemberWithholding = (await listPayrollSchedule(tx)).find(
+        (row) => row.ruleKey === "payroll.withholding.2026-12",
+      );
+      if (!decemberWithholding) throw new Error("the December withholding deadline exists");
+      const paymentWallet = await tx.wallet.findFirstOrThrow({ where: { name: "役員立替" } });
+      const paidDeadline = await postPayrollPayment(
+        tx,
+        {
+          calendarItemId: decemberWithholding.id,
+          walletId: paymentWallet.id,
+          paymentDate: "2026-12-30",
+        },
+        { actor },
+      );
+      const blocked = await rejectionOf(confirmYearEnd(tx, 2026, officerId, { actor }));
+      expect((blocked as SettingsError).message).toMatch(
+        /納付を取り消すか、精算先を翌年 1 月の給与/,
+      );
+      await cancelPayrollPayment(tx, decemberWithholding.id, { actor });
+      const reopenedDeadline = (await listPayrollSchedule(tx)).find(
+        (row) => row.id === decemberWithholding.id,
+      );
+      expect(reopenedDeadline).toMatchObject({ completedAt: null, paymentEntry: null });
+      expect(
+        await tx.journalEntry.findUniqueOrThrow({ where: { id: paidDeadline.entry.id } }),
+      ).toMatchObject({ status: "voided" });
+      await expectWithholdingMatchesSchedule(tx);
+
       // The employee: 不足 (collected from the December pay: 未払金〔給与〕 / 預り金〔源泉所得税〕).
       const shown = await previewYearEnd(tx, 2026, employeeId);
       const stale = await rejectionOf(
@@ -888,7 +923,7 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       expect(entry.description).toBe("年末調整 2026 年分 年調 二子（不足額の徴収）");
       await expectWithholdingMatchesSchedule(tx);
 
-      // The officer: 過納 (refunded with the December pay: 預り金〔源泉所得税〕 / 未払金〔給与〕).
+      // The officer: 過納 (paid separately after the December payroll transfer is matched).
       const officer = await previewYearEnd(tx, 2026, officerId);
       expect(officer.result.annualTax).toBe(0n);
       expect(officer.result.settlement).toEqual({
@@ -896,10 +931,85 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
         label: "過納",
         amount: officer.totals.withheld,
       });
+      const originalPayout = (await loadPayrollPayoutCandidates(tx)).find(
+        (row) =>
+          row.sourceKind === "monthly" &&
+          row.sourceId === december.id &&
+          row.employeeIds.includes(officerId),
+      );
+      expect(originalPayout).toBeDefined();
+      const bank = await tx.wallet.findFirst({
+        where: { isActive: true, kind: "bank" },
+        select: { id: true },
+      });
+      if (!bank || !originalPayout) throw new Error("scenario needs a bank and the officer payout");
+      const originalLineId = newId();
+      await tx.walletTransaction.create({
+        data: {
+          id: originalLineId,
+          walletId: bank.id,
+          txnDate: toDbDate("2026-12-25"),
+          amount: -originalPayout.amount,
+          descriptionRaw: "給与 年調 二子",
+          counterpartyRaw: "年調 二子",
+          externalId: `year-end-base-${newId()}`,
+        },
+      });
+      await payPayrollFromStatement(
+        tx,
+        {
+          statementId: originalLineId,
+          sourceKind: originalPayout.sourceKind,
+          sourceId: originalPayout.sourceId,
+          employeeIds: originalPayout.employeeIds,
+        },
+        { actor },
+      );
       const refund = await confirmYearEnd(tx, 2026, officerId, { actor });
       expect(await postedLines(tx, refund.settlementEntry?.id ?? "")).toEqual([
         ["debit", "2300〔源泉所得税〕", officer.totals.withheld],
         ["credit", "2100〔給与〕", officer.totals.withheld],
+      ]);
+      const refundPayout = (await loadPayrollPayoutCandidates(tx)).find(
+        (row) => row.sourceKind === "year_end" && row.sourceId === refund.id,
+      );
+      expect(refundPayout).toMatchObject({
+        employeeIds: [officerId],
+        amount: -refund.result.difference,
+      });
+      const refundRef = `payroll:${december.id}:${officerId}:year-end:${refund.id}`;
+      const refundOptions = await loadTransferOptions(tx, "payroll", december.id, [refundRef]);
+      expect(refundOptions.rows).toHaveLength(1);
+      expect(refundOptions.rows[0]).toMatchObject({
+        ref: refundRef,
+        amount: -refund.result.difference,
+      });
+      expect(refundOptions.rows[0]?.label).toContain("年末調整還付");
+      const refundLineId = newId();
+      await tx.walletTransaction.create({
+        data: {
+          id: refundLineId,
+          walletId: bank.id,
+          txnDate: toDbDate("2026-12-28"),
+          amount: -refundPayout!.amount,
+          descriptionRaw: "年末調整還付 年調 二子",
+          counterpartyRaw: "年調 二子",
+          externalId: `year-end-refund-${newId()}`,
+        },
+      });
+      const paidRefund = await payPayrollFromStatement(
+        tx,
+        {
+          statementId: refundLineId,
+          sourceKind: refundPayout!.sourceKind,
+          sourceId: refundPayout!.sourceId,
+          employeeIds: refundPayout!.employeeIds,
+        },
+        { actor },
+      );
+      expect(await postedLines(tx, paidRefund.id)).toEqual([
+        ["debit", "2100〔給与〕", refundPayout!.amount],
+        ["credit", "1100〔架空銀行 普通〕", refundPayout!.amount],
       ]);
       await expectWithholdingMatchesSchedule(tx);
 

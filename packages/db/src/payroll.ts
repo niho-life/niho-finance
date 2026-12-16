@@ -111,12 +111,19 @@ import { attendanceAdjustments } from "./attendance";
 import { appendAuditLog, type Db } from "./audit";
 import { syncInitialLaborFilings } from "./labor-insurance";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
-import { loadTaxRules, lockFiscalYearOn, type EntryRef } from "./entries";
+import {
+  loadTaxRules,
+  lockFiscalYearOn,
+  voidJournalEntryWithOpenDate,
+  type EntryRef,
+} from "./entries";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
+import { reopenWalletTransaction, settleWalletTransactionWithEntry } from "./statements";
 import { officerAmountsAt, syncOfficerDeadlines } from "./officer-pay";
 import { postedYearEndDelta } from "./year-end-self-service";
+import { toStoredBonusRun } from "./payroll-yearend";
 import { payrollRevisionCandidates } from "./payroll-filings";
 import { absencesByEmployee } from "./payroll-absences";
 import { syncSeparationReminder } from "./labor-registers";
@@ -143,6 +150,7 @@ import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import { setUserEmployeeLink } from "./users";
 
 export interface PayrollWriteOptions extends ActorOptions {
+  standardRemunerationMonth?: string;
   /** 今日 (JST) for the 標準報酬月額 check; defaults to the clock. */
   today?: CalendarDate;
 }
@@ -478,6 +486,17 @@ export async function createEmployee(
     await lockSettings(tx, "payroll");
     const row = await tx.employee.create({ data: { id: newId(), ...employeeData(data) } });
     const employee = toEmployeeRecord(row);
+    if (row.healthSmr !== null || row.pensionSmr !== null) {
+      await tx.employeeStandardRemuneration.create({
+        data: {
+          id: newId(),
+          employeeId: row.id,
+          effectiveMonth: yearMonthOf(data.insuredFrom ?? today),
+          health: row.healthSmr,
+          pension: row.pensionSmr,
+        },
+      });
+    }
     if (options.linkedUserId) {
       try {
         await setUserEmployeeLink(
@@ -564,6 +583,22 @@ export async function updateEmployee(
     const leftOnChanged = before.leftOn !== data.leftOn;
     const runs = leftOnChanged ? await assertLeaveAfterRuns(tx, id, data.leftOn) : [];
     const row = await tx.employee.update({ where: { id }, data: employeeData(data) });
+    if (current.healthSmr !== row.healthSmr || current.pensionSmr !== row.pensionSmr) {
+      const month = options.standardRemunerationMonth ?? yearMonthOf(today);
+      if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month))
+        throw new SettingsError("適用月を選んでください");
+      await tx.employeeStandardRemuneration.upsert({
+        where: { employeeId_effectiveMonth: { employeeId: id, effectiveMonth: month } },
+        create: {
+          id: newId(),
+          employeeId: id,
+          effectiveMonth: month,
+          health: row.healthSmr,
+          pension: row.pensionSmr,
+        },
+        update: { health: row.healthSmr, pension: row.pensionSmr },
+      });
+    }
     const employee = toEmployeeRecord(row);
     const leaveFilings = leftOnChanged ? await ensureLeaveFilings(tx, employee, options.actor) : [];
     if (
@@ -1356,7 +1391,7 @@ function checkRunRules(data: ParsedPayrollRun, runs: readonly StoredRun[]): Year
   const confirmed = runs.find((run) => run.payMonth === data.payMonth);
   if (confirmed) {
     throw new SettingsError(
-      `${yearMonthLabel(data.payMonth)}の支給は確定済みです。確定した支給は変えられません。直すときは次の支給の調整で行うか、取引で仕訳を訂正してください`,
+      `${yearMonthLabel(data.payMonth)}の支給は確定済みです。確定した支給は変えられません。差額は次の支給の訂正欄に記録してください`,
       { field: "payMonth" },
     );
   }
@@ -1450,6 +1485,11 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
   }
   const bonuses = [...bonusRuns, ...(await loadYearEndSummaries(db, runs))];
   const premiumMonth = checkRunRules(data, runs);
+  const remunerationRows = await db.employeeStandardRemuneration.findMany({
+    where: { effectiveMonth: { lte: premiumMonth } },
+    orderBy: { effectiveMonth: "asc" },
+  });
+  const remuneration = new Map(remunerationRows.map((row) => [row.employeeId, row]));
 
   const activeRows = (await db.employee.findMany({ where: { isActive: true } })).sort(
     employeeOrder,
@@ -1551,16 +1591,28 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
     );
     const summary = employee.kind === "employee" ? attendanceById.get(employee.id) : undefined;
     let computed;
+    const correctedTaxablePay = row.taxablePay + row.salaryCorrection;
+    if (correctedTaxablePay < 0n) {
+      throw new SettingsError(`${employee.name}: 訂正後の課税支給額が 0 円未満です`, {
+        field: `items.${index}.salaryCorrection`,
+      });
+    }
     try {
       computed = summary
-        ? attendanceAdjustments(data.payMonth, row.taxablePay, summary, paidAllowances, proration)
+        ? attendanceAdjustments(
+            data.payMonth,
+            correctedTaxablePay,
+            summary,
+            paidAllowances,
+            proration,
+          )
         : null;
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       throw new SettingsError(`${employee.name}: ${error.message}`, { field: `items.${index}` });
     }
     const breakdown = payrollBreakdown(
-      row.taxablePay,
+      correctedTaxablePay,
       row.commuteAllowance,
       [
         ...paidAllowances.map(({ attendanceTreatment, ...item }) => {
@@ -1604,8 +1656,12 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       nonTaxablePay: breakdown.nonTaxablePay,
       residentTax: row.residentTax,
       standardRemuneration: {
-        health: employee.healthSmr ?? 0n,
-        pension: employee.pensionSmr ?? 0n,
+        health: remuneration.has(employee.id)
+          ? (remuneration.get(employee.id)?.health ?? 0n)
+          : (employee.healthSmr ?? 0n),
+        pension: remuneration.has(employee.id)
+          ? (remuneration.get(employee.id)?.pension ?? 0n)
+          : (employee.pensionSmr ?? 0n),
       },
       coverage: coverageAfterLeave(normalCoverage, exempt),
       ...(exempt ? { socialInsuranceExempt: true } : {}),
@@ -1628,7 +1684,10 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
         name: employee.name,
         kind: employee.kind,
         input,
-        adjustmentNote: row.adjustmentNote,
+        adjustmentNote:
+          row.salaryCorrection === 0n
+            ? row.adjustmentNote
+            : `${row.adjustmentNote ?? ""}（課税支給の訂正 ${formatYen(row.salaryCorrection)} 円）`,
         result,
       };
     } catch (error) {
@@ -2025,6 +2084,8 @@ export async function confirmPayrollRun(
 export interface PayrollRunItemValues {
   employeeId: string;
   taxablePay: Money;
+  /** 誤りを翌月以降の給与に加算・減算する額。 */
+  salaryCorrection?: Money;
   allowances?: { id: string; amount: Money }[];
   commuteAllowance: Money;
   residentTax: Money;
@@ -2167,6 +2228,7 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
         commuteAllowance: employee.commuteAllowance,
         residentTax: residentTax.amounts.get(employee.id) ?? employee.residentTax,
         incomeTaxAdjustment: 0n,
+        salaryCorrection: 0n,
         socialInsuranceAdjustment: 0n,
         adjustmentNote: null,
       })),
@@ -2661,5 +2723,404 @@ export async function markPayrollPaymentDone(
     const row = scheduleRowOf(updated, (await loadPayrollPayments(tx)).amounts, null);
     if (!row) throw new Error("unreachable: a payroll deadline");
     return row;
+  });
+}
+
+/** Apply a confirmed assessment to its premium month, including future months. */
+export async function saveStandardRemuneration(
+  db: Db,
+  input: {
+    employeeId: string;
+    effectiveMonth: string;
+    health: string | null;
+    pension: string | null;
+  },
+  options: ActorOptions,
+) {
+  if (
+    !/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(input.effectiveMonth) ||
+    (input.health !== null && !/^[1-9][0-9]*$/.test(input.health)) ||
+    (input.pension !== null && !/^[1-9][0-9]*$/.test(input.pension))
+  ) {
+    throw new SettingsError("対象月と標準報酬月額を確かめてください");
+  }
+  const month = input.effectiveMonth as YearMonth;
+  const health = input.health === null ? null : BigInt(input.health);
+  const pension = input.pension === null ? null : BigInt(input.pension);
+  if (health !== null && !findKenpoTable(month).grades.some((grade) => grade.smr === health))
+    throw new SettingsError("健康保険の標準報酬月額を確かめてください");
+  if (pension !== null && !findPensionTable(month).grades.some((grade) => grade.smr === pension))
+    throw new SettingsError("厚生年金の標準報酬月額を確かめてください");
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const employee = await tx.employee.findUnique({ where: { id: input.employeeId } });
+    if (!employee || !employee.socialInsured)
+      throw new SettingsError("社会保険の対象者を確認してください");
+    const existing = await tx.employeeStandardRemuneration.findUnique({
+      where: { employeeId_effectiveMonth: { employeeId: employee.id, effectiveMonth: month } },
+    });
+    if (existing && existing.health === health && existing.pension === pension) return;
+    await tx.employeeStandardRemuneration.upsert({
+      where: { employeeId_effectiveMonth: { employeeId: employee.id, effectiveMonth: month } },
+      create: { id: newId(), employeeId: employee.id, effectiveMonth: month, health, pension },
+      update: { health, pension },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      entity: "employee",
+      entityId: employee.id,
+      action: "employee.standard_remuneration",
+      before: existing ? { health: existing.health, pension: existing.pension } : null,
+      after: { effectiveMonth: month, health, pension },
+    });
+  });
+}
+
+/** Cancel a payroll deadline and its own payment entry together. */
+export async function cancelPayrollPayment(db: Db, id: string, options: ActorOptions) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    await lockCalendarItem(tx, id);
+    const item = await tx.calendarItem.findUnique({ where: { id } });
+    if (
+      !item ||
+      !item.completedAt ||
+      item.fiscalYearId !== null ||
+      !item.ruleKey ||
+      !paymentCategoryOfRuleKey(item.ruleKey)
+    ) {
+      throw new SettingsError("納付済みの予定を確認してください");
+    }
+    const entry = await tx.journalEntry.findFirst({
+      where: { sourceKind: "payroll", sourceId: id, status: "posted", reversalOfId: null },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (entry) {
+      await voidJournalEntryWithOpenDate(
+        tx,
+        entry.id,
+        {
+          reason: "納付の登録を取り消す",
+        },
+        { ...options, owner: "payroll" },
+      );
+      const statements = await tx.walletTransaction.findMany({
+        where: { journalEntryId: entry.id },
+        select: { id: true },
+        orderBy: { id: "asc" },
+      });
+      for (const statement of statements) {
+        await reopenWalletTransaction(
+          tx,
+          statement.id,
+          { reason: "給与の納付登録を取り消す" },
+          options,
+        );
+      }
+    }
+    await tx.calendarItem.update({ where: { id }, data: { completedAt: null, completedBy: null } });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "payroll_payment.cancel",
+      entity: "calendar_item",
+      entityId: id,
+      before: { completedAt: item.completedAt, journalEntryId: entry?.id ?? null },
+      after: { completedAt: null },
+    });
+    return { title: item.title };
+  });
+}
+
+export interface PayrollPayoutCandidate {
+  sourceKind: "monthly" | "bonus" | "year_end";
+  sourceId: string;
+  employeeIds: string[];
+  amount: Money;
+  paymentDate: CalendarDate;
+  name: string;
+  /** Existing payroll entry when the run was posted directly to a wallet. */
+  journalEntryId: string | null;
+  directWalletId: string | null;
+}
+
+export async function loadPayrollPayoutCandidates(db: Db): Promise<PayrollPayoutCandidate[]> {
+  const [runs, bonuses, payouts, yearEnds] = await Promise.all([
+    db.payrollRun.findMany(),
+    db.payrollBonusRun.findMany(),
+    db.payrollPayout.findMany({ select: { sourceKind: true, sourceId: true, employeeIds: true } }),
+    db.payrollYearEnd.findMany({
+      where: { difference: { lt: 0n }, settlementEntry: { status: "posted" } },
+      include: { employee: { select: { name: true } } },
+    }),
+  ]);
+  const already = new Map<string, Set<string>>();
+  for (const payout of payouts) {
+    const key = `${payout.sourceKind}:${payout.sourceId}`;
+    const people = already.get(key) ?? new Set<string>();
+    if (Array.isArray(payout.employeeIds))
+      for (const id of payout.employeeIds) if (typeof id === "string") people.add(id);
+    already.set(key, people);
+  }
+  const result: PayrollPayoutCandidate[] = [];
+  for (const row of runs) {
+    const live = await db.journalEntry.findUnique({
+      where: { id: row.payEntryId },
+      select: { status: true },
+    });
+    if (live?.status !== "posted") continue;
+    const run = toStoredRun(row);
+    const unpaid = [];
+    for (const item of run.items) {
+      const delta = await postedYearEndDelta(db, "monthly", run.row.id, item.employeeId);
+      const amount = run.row.payFromWalletId ? item.result.netPay : item.result.netPay - delta;
+      if (amount > 0n && !already.get(`monthly:${run.row.id}`)?.has(item.employeeId))
+        unpaid.push({ id: item.employeeId, name: item.name, amount });
+    }
+    result.push(
+      ...unpaid.map((item) => ({
+        sourceKind: "monthly" as const,
+        sourceId: run.row.id,
+        employeeIds: [item.id],
+        amount: item.amount,
+        paymentDate: run.paymentDate,
+        name: `${run.payMonth} 給与 · ${item.name}`,
+        journalEntryId: run.row.payFromWalletId ? run.row.payEntryId : null,
+        directWalletId: run.row.payFromWalletId,
+      })),
+    );
+    const total = unpaid.reduce((sum, item) => sum + item.amount, 0n);
+    if (unpaid.length > 1)
+      result.push({
+        sourceKind: "monthly",
+        sourceId: run.row.id,
+        employeeIds: unpaid.map((item) => item.id),
+        amount: total,
+        paymentDate: run.paymentDate,
+        name: `${run.payMonth} 給与 · 合計`,
+        journalEntryId: run.row.payFromWalletId ? run.row.payEntryId : null,
+        directWalletId: run.row.payFromWalletId,
+      });
+  }
+  for (const row of bonuses) {
+    const live = await db.journalEntry.findUnique({
+      where: { id: row.payEntryId },
+      select: { status: true },
+    });
+    if (live?.status !== "posted") continue;
+    const run = toStoredBonusRun(row);
+    const unpaid = [];
+    for (const item of run.items) {
+      const delta = await postedYearEndDelta(db, "bonus", row.id, item.employeeId);
+      const amount = run.row.payFromWalletId ? item.result.netPay : item.result.netPay - delta;
+      if (amount > 0n && !already.get(`bonus:${row.id}`)?.has(item.employeeId))
+        unpaid.push({ id: item.employeeId, name: item.name, amount });
+    }
+    result.push(
+      ...unpaid.map((item) => ({
+        sourceKind: "bonus" as const,
+        sourceId: row.id,
+        employeeIds: [item.id],
+        amount: item.amount,
+        paymentDate: run.paymentDate,
+        name: `${run.payMonth} 賞与 · ${item.name}`,
+        journalEntryId: run.row.payFromWalletId ? run.row.payEntryId : null,
+        directWalletId: run.row.payFromWalletId,
+      })),
+    );
+    const total = unpaid.reduce((sum, item) => sum + item.amount, 0n);
+    if (unpaid.length > 1)
+      result.push({
+        sourceKind: "bonus",
+        sourceId: row.id,
+        employeeIds: unpaid.map((item) => item.id),
+        amount: total,
+        paymentDate: run.paymentDate,
+        name: `${run.payMonth} 賞与 · 合計`,
+        journalEntryId: run.row.payFromWalletId ? run.row.payEntryId : null,
+        directWalletId: run.row.payFromWalletId,
+      });
+  }
+  for (const yearEnd of yearEnds) {
+    const sourceKind = yearEnd.settledBonusRunId ? "bonus" : "monthly";
+    const sourceId = yearEnd.settledBonusRunId ?? yearEnd.settledRunId;
+    const alreadyPaid = payouts.some(
+      (payout) =>
+        payout.sourceKind === sourceKind &&
+        payout.sourceId === sourceId &&
+        Array.isArray(payout.employeeIds) &&
+        payout.employeeIds.includes(yearEnd.employeeId),
+    );
+    if (!alreadyPaid || already.get(`year_end:${yearEnd.id}`)?.has(yearEnd.employeeId)) continue;
+    result.push({
+      sourceKind: "year_end",
+      sourceId: yearEnd.id,
+      employeeIds: [yearEnd.employeeId],
+      amount: -yearEnd.difference,
+      paymentDate: fromDbDate(yearEnd.confirmedAt),
+      name: `${yearEnd.year} 年末調整還付 · ${yearEnd.employee.name}`,
+      journalEntryId: null,
+      directWalletId: null,
+    });
+  }
+  return result;
+}
+
+export async function payPayrollFromStatement(
+  db: Db,
+  input: {
+    statementId: string;
+    sourceKind: "monthly" | "bonus" | "year_end";
+    sourceId: string;
+    employeeIds: string[];
+  },
+  options: ActorOptions,
+) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${input.statementId} FOR UPDATE`;
+    const line = await tx.walletTransaction.findUnique({
+      where: { id: input.statementId },
+      include: { wallet: true },
+    });
+    if (!line || line.status !== "pending" || line.amount >= 0n || !line.wallet.isActive)
+      throw new SettingsError("未処理の出金明細を選んでください");
+    const candidates = await loadPayrollPayoutCandidates(tx);
+    const choice = candidates.find(
+      (row) =>
+        row.sourceKind === input.sourceKind &&
+        row.sourceId === input.sourceId &&
+        row.employeeIds.length === input.employeeIds.length &&
+        row.employeeIds.every((id) => input.employeeIds.includes(id)),
+    );
+    if (!choice || choice.amount !== -line.amount)
+      throw new SettingsError("給与の支払額が明細と一致しません");
+    let entryId = choice.journalEntryId;
+    let entryNo: number;
+    if (choice.directWalletId) {
+      if (choice.directWalletId !== line.walletId || !entryId)
+        throw new SettingsError("給与を計上した口座の明細を選んでください");
+      const existing = await tx.journalEntry.findUnique({
+        where: { id: entryId },
+        select: { id: true, no: true, status: true },
+      });
+      if (!existing || existing.status !== "posted")
+        throw new SettingsError("給与の仕訳を確認してください");
+      entryNo = existing.no;
+    } else {
+      const date = fromDbDate(line.txnDate);
+      const refs = await loadLedgerRefs(tx, {
+        date,
+        walletId: line.walletId,
+        lock: true,
+        dateField: "paymentDate",
+        walletField: "walletId",
+      });
+      await ensurePayrollSubAccounts(tx, refs, options);
+      const pay = refs.accounts.get(PAYROLL_ACCOUNT_CODES.accruedPay);
+      const subAccountId = refs.subAccounts.get(
+        subKey(PAYROLL_ACCOUNT_CODES.accruedPay, PAYROLL_SUB_ACCOUNTS.pay.name),
+      );
+      const wallet = refs.wallet;
+      const walletAccount = refs.walletAccount;
+      if (!pay || !subAccountId || !wallet || !walletAccount)
+        throw missingAccount(PAYROLL_ACCOUNT_CODES.accruedPay);
+      const entry = await postJournalEntryInTransaction(
+        tx,
+        {
+          fiscalYearId: refs.fiscalYear.id,
+          entryDate: date,
+          description: `給与振込 ${choice.name}`,
+          kind: "normal",
+          sourceKind: "payroll",
+          sourceId: `payout:${line.id}`,
+          lines: [
+            {
+              side: "debit",
+              accountId: pay.id,
+              subAccountId,
+              amount: choice.amount,
+              taxCategoryCode: "na",
+              taxAmount: 0n,
+            },
+            {
+              side: "credit",
+              accountId: walletAccount.id,
+              subAccountId: wallet.subAccountId,
+              amount: choice.amount,
+              taxCategoryCode: "na",
+              taxAmount: 0n,
+            },
+          ],
+        },
+        options,
+      );
+      entryId = entry.id;
+      entryNo = entry.no;
+    }
+    await tx.payrollPayout.create({
+      data: {
+        id: newId(),
+        sourceKind: choice.sourceKind,
+        sourceId: choice.sourceId,
+        employeeIds: choice.employeeIds,
+        amount: choice.amount,
+        statementLineId: line.id,
+        journalEntryId: entryId,
+      },
+    });
+    await settleWalletTransactionWithEntry(tx, line.id, entryId, options);
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "payroll.payout.match",
+      entity: "wallet_transaction",
+      entityId: line.id,
+      after: {
+        sourceKind: choice.sourceKind,
+        sourceId: choice.sourceId,
+        employeeIds: choice.employeeIds,
+        journalEntryId: entryId,
+      },
+    });
+    return { id: entryId, no: entryNo };
+  });
+}
+
+/** Register an exact payroll tax-remittance statement through the same posting path as the schedule. */
+export async function payPayrollTaxFromStatement(
+  db: Db,
+  input: { statementId: string; calendarItemId: string },
+  options: ActorOptions,
+) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${input.statementId} FOR UPDATE`;
+    const line = await tx.walletTransaction.findUnique({ where: { id: input.statementId } });
+    if (!line || line.status !== "pending" || line.amount >= 0n)
+      throw new SettingsError("未処理の出金明細を選んでください");
+    const item = (await listPayrollSchedule(tx)).find(
+      (row) => row.id === input.calendarItemId && !row.completedAt && row.amount > 0n,
+    );
+    if (!item || item.amount !== -line.amount)
+      throw new SettingsError("納付予定の額が明細と一致しません");
+    const result = await postPayrollPayment(
+      tx,
+      {
+        calendarItemId: item.id,
+        walletId: line.walletId,
+        paymentDate: fromDbDate(line.txnDate),
+        amount: null,
+      },
+      options,
+    );
+    await settleWalletTransactionWithEntry(tx, line.id, result.entry.id, options);
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "payroll_payment.match",
+      entity: "wallet_transaction",
+      entityId: line.id,
+      after: { calendarItemId: item.id, journalEntryId: result.entry.id },
+    });
+    return result.entry;
   });
 }

@@ -2687,3 +2687,20 @@ export function payableAuditName(row: {
 }): string {
   return [row.partnerName ?? "", documentTitle(row)].filter((part) => part !== "").join(" ");
 }
+
+/** Open received invoices for matching outgoing bank lines. */
+export async function listOpenPaymentMatches(db: Db, today: CalendarDate) {
+  const rows = (await loadPayables(db, IN_FORCE, today)).filter((row) =>
+    isOpenPayableState(row.state),
+  );
+  return rows.map((row) => ({
+    id: row.documentId,
+    name: row.title,
+    partnerName: row.partnerName,
+    partnerKana: row.partnerKana,
+    invoiceDate: row.invoiceDate,
+    registrationEntryId: row.registration.id,
+    gross: row.amount,
+    remaining: row.remaining,
+  }));
+}

@@ -18,4 +18,9 @@ it("opens individual payment requests and links grouped messages to the applicat
   expect(notificationMessage("preapproval_returned", ["request", "another"], base).text).toContain(
     "/me/expenses",
   );
+  expect(
+    notificationMessage("onboarding_requested", ["request"], base, false, [], {
+      onboardingDueDates: ["2026年12月30日"],
+    }).text,
+  ).toContain("入社予定日（提出期限） 2026年12月30日");
 });

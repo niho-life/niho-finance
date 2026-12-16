@@ -1,0 +1,76 @@
+import { applyOutgoingMatch, loadOutgoingMatches, todayInJapan } from "@niho-finance/db";
+import { notFound, redirect } from "next/navigation";
+import { requirePageRole, authorize } from "@/lib/authz";
+import { db } from "@/lib/data";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { formatYenDisplay } from "@/lib/format";
+import { revalidatePath } from "next/cache";
+
+export default async function MatchOutgoingPage({ searchParams }: PageProps<"/payables/match">) {
+  await requirePageRole("accountant");
+  const actor = await authorize("accountant");
+  const params = await searchParams;
+  const statement = typeof params.statement === "string" ? params.statement : "";
+  const choices = (await loadOutgoingMatches(await db(), todayInJapan())).get(statement);
+  if (!choices) notFound();
+  async function apply(formData: FormData) {
+    "use server";
+    const rawKind = formData.get("kind");
+    const rawId = formData.get("id");
+    const kind = typeof rawKind === "string" ? rawKind : "";
+    const id = typeof rawId === "string" ? rawId : "";
+    await applyOutgoingMatch(await db(), statement, kind, id, { actor });
+    revalidatePath("/actions");
+    revalidatePath("/statements");
+    revalidatePath("/expenses");
+    revalidatePath("/payables");
+    revalidatePath("/payroll");
+    revalidatePath("/closing");
+    redirect("/actions");
+  }
+  return (
+    <>
+      <PageHeader title="出金明細を支払に充てる" back={{ href: "/actions", label: "要対応" }} />
+      {choices.length === 0 ? (
+        <p>一致する支払予定はありません</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {choices.map((item) => (
+            <li
+              key={`${item.kind}:${item.id}`}
+              className="flex flex-wrap items-center justify-between gap-3 py-3"
+            >
+              <div>
+                <p className="font-bold">{item.name}</p>
+                <p className="text-sm text-muted">
+                  {formatYenDisplay(item.amount)} 円 ·{" "}
+                  {item.kind === "payable"
+                    ? "受領請求書"
+                    : item.kind === "trade"
+                      ? "手入力の未払"
+                      : item.kind === "expense"
+                        ? "立替精算"
+                        : item.kind === "payroll_tax"
+                          ? "給与の納付予定"
+                          : "給与・賞与"}
+                </p>
+              </div>
+              <form action={apply}>
+                <input type="hidden" name="kind" value={item.kind} />
+                <input type="hidden" name="id" value={item.id} />
+                <Button type="submit" size="sm">
+                  {item.kind === "payroll_tax"
+                    ? "納付に充てる"
+                    : item.kind === "payroll"
+                      ? "給与の振込に充てる"
+                      : "この支払に充てる"}
+                </Button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}

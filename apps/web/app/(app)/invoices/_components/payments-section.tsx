@@ -55,6 +55,9 @@ export function PaymentsSection({ detail }: { detail: InvoiceDetail }) {
               <Td sm="full">
                 <span className="num">{formatDate(payment.paidOn)}</span>
                 <span className="ml-2 md:hidden">{payment.walletName}</span>
+                <span className="ml-2 text-[12px] text-muted">
+                  {payment.walletTransactionId ? "明細から" : "手入力"}
+                </span>
               </Td>
               <Td sm="hide" className="truncate">
                 {payment.walletName}

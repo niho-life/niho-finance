@@ -476,6 +476,16 @@ export async function transitionExpenseReport(
       }
     }
     if (action === "approve" || approvalSkipped) {
+      const periods = await expenseClosedPeriods(tx);
+      const closed = lines.find((line) => isExpenseDateClosed(line.spentOn, periods));
+      if (closed) {
+        const month = closed.spentOn.slice(0, 7);
+        throw new SettingsError(
+          accounting(actor)
+            ? `${month} は締めています。設定 › 会計期間 で締めを戻してから承認してください`
+            : `${month} は締めています。差し戻すか、経理に締めを戻すよう頼んでください`,
+        );
+      }
       await checkReceiptAmounts(tx, lines);
       await lockExternalDocumentNumbers(
         tx,
@@ -565,4 +575,77 @@ export async function recentExpenseTransport(
     }
   }
   return routes;
+}
+
+/** Periods that cannot accept expense postings. Dates on a report remain the actual dates. */
+export async function expenseClosedPeriods(db: Db) {
+  const years = await db.fiscalYear.findMany({
+    where: { OR: [{ status: "closed" }, { lockedThrough: { not: null } }] },
+    select: { startDate: true, endDate: true, lockedThrough: true, status: true },
+  });
+  return years.map((year) => ({
+    from: year.startDate.toISOString().slice(0, 10),
+    through: (year.status === "closed" ? year.endDate : year.lockedThrough!)
+      .toISOString()
+      .slice(0, 10),
+  }));
+}
+
+export function isExpenseDateClosed(
+  date: string,
+  periods: readonly { from: string; through: string }[],
+) {
+  return periods.some((period) => date >= period.from && date <= period.through);
+}
+
+export async function listOpenExpenseReports(db: Db, range?: { from: string; to: string }) {
+  const rows = await db.expenseReport.findMany({
+    where: { status: { in: ["pending", "returned"] } },
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      lines: true,
+      updatedAt: true,
+      approverId: true,
+      claimant: { select: { name: true } },
+      approver: { select: { name: true } },
+    },
+    orderBy: { updatedAt: "asc" },
+  });
+  return rows.flatMap((row) => {
+    const lines = expenseReportLines(row.lines).filter(
+      (line) => !range || (line.spentOn >= range.from && line.spentOn <= range.to),
+    );
+    if (!lines.length) return [];
+    return [
+      {
+        id: row.id,
+        title: row.title,
+        status: row.status,
+        updatedAt: row.updatedAt,
+        approverId: row.approverId,
+        claimant: row.claimant.name,
+        approver: row.approver?.name ?? null,
+        amount: lines.reduce((sum, line) => sum + BigInt(line.amount), 0n),
+      },
+    ];
+  });
+}
+
+export async function queueOverdueExpenseApprovals(db: Db, now: Date) {
+  const cutoff = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+  const rows = await db.expenseReport.findMany({
+    where: { status: "pending", approverId: { not: null }, updatedAt: { lte: cutoff } },
+    select: { id: true, approverId: true, revision: true },
+  });
+  for (const row of rows) {
+    if (!row.approverId) continue;
+    await queueNotification(db, {
+      recipientId: row.approverId,
+      kind: "approval_requested",
+      resourceId: row.id,
+      eventKey: `expense_reminder:${row.id}:${row.revision}:${Math.floor(now.getTime() / (3 * 86400000))}`,
+    });
+  }
 }

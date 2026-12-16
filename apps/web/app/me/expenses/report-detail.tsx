@@ -1,6 +1,7 @@
 import { actorNames } from "@/lib/actor-names";
 import { APPROVAL_SKIPPED_LABEL } from "@niho-finance/db";
 import {
+  expenseClosedPeriods,
   expenseReportHistory,
   expenseReportLines,
   getPreapprovalSettings,
@@ -192,6 +193,7 @@ export async function ReportDetail({
           <ReportEditor
             key={report.updatedAt.toISOString()}
             today={todayInJapan()}
+            closedPeriods={await expenseClosedPeriods(prisma)}
             report={{ id: report.id, title: report.title, comment: report.comment, lines }}
             recent={recent}
             allowSubmit={draft && requester}

@@ -15,6 +15,8 @@ vi.mock("@niho-finance/db", async (actual) => ({
     balanceRows: [],
     deadlines: 0,
     receivables: 0,
+    expenseReports: { count: 0, amount: 0n },
+    payroll: [],
   }),
   loadMonthlyBookChecks: vi.fn().mockResolvedValue({ open: [], confirmed: [], hidden: [] }),
   loadReportSource: vi.fn().mockResolvedValue({}),
