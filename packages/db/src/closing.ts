@@ -15,6 +15,7 @@ import {
   displayDate,
   findTemplateAccount,
   firstOpenDate,
+  isCalendarDate,
   isLastDayOfMonth,
   isLocked,
   lastDayOfMonth,
@@ -83,6 +84,108 @@ export function listCloseOptions(period: ClosePeriod, today: CalendarDate): Cale
     options.sort();
   }
   return options;
+}
+
+export type MonthlyCloseAvailability =
+  | { state: "available"; fiscalYearId: string; no: number; target: CalendarDate }
+  | { state: "closed"; no: number; target: CalendarDate }
+  | { state: "unavailable"; reason: string };
+
+/** The close control on monthly review only targets the selected month's last day. */
+export async function getMonthlyCloseAvailability(
+  db: Db,
+  month: string,
+  today: CalendarDate = todayInJapan(),
+): Promise<MonthlyCloseAvailability> {
+  const first = `${month}-01`;
+  if (!/^\d{4}-\d{2}$/u.test(month) || !isCalendarDate(first)) {
+    return { state: "unavailable", reason: "対象月を確認してください" };
+  }
+  const target = lastDayOfMonth(dateParts(first).year, dateParts(first).month);
+  const todayParts = dateParts(today);
+  if (target > lastDayOfMonth(todayParts.year, todayParts.month)) {
+    return { state: "unavailable", reason: "未来の月は締められません" };
+  }
+  const row = await db.fiscalYear.findFirst({
+    where: { startDate: { lte: toDbDate(target) }, endDate: { gte: toDbDate(first) } },
+    orderBy: { startDate: "desc" },
+    select: {
+      id: true,
+      no: true,
+      startDate: true,
+      endDate: true,
+      lockedThrough: true,
+      status: true,
+    },
+  });
+  if (!row) return { state: "unavailable", reason: "対象月を含む会計期間がありません" };
+  if (target > fromDbDate(row.endDate)) {
+    return { state: "unavailable", reason: "対象月の月末日が会計期間に含まれていません" };
+  }
+  const lockedThrough = fromDbDateOrNull(row.lockedThrough);
+  if (row.status === "closed" || (lockedThrough !== null && target <= lockedThrough)) {
+    return { state: "closed", no: row.no, target };
+  }
+  if (row.status === "closing") {
+    return { state: "unavailable", reason: `第 ${row.no} 期は決算整理中のため締められません` };
+  }
+  return { state: "available", fiscalYearId: row.id, no: row.no, target };
+}
+
+export interface MonthlyClosePreview {
+  fiscalYearId: string;
+  no: number;
+  target: CalendarDate;
+  range: CloseRange;
+  count: number;
+  waitingExpenses: number;
+}
+
+/** Read-only preview for the month-close button; the write path repeats the blocking check. */
+export async function previewMonthlyClose(
+  db: Db,
+  month: string,
+  today: CalendarDate = todayInJapan(),
+): Promise<MonthlyClosePreview> {
+  const availability = await getMonthlyCloseAvailability(db, month, today);
+  if (availability.state === "closed") throw new SettingsError("対象月はすでに締め済みです");
+  if (availability.state === "unavailable") throw new SettingsError(availability.reason);
+  const preview = await previewFiscalYearClose(db, availability.fiscalYearId, availability.target);
+  if (!preview.range || preview.range.direction !== "close") {
+    throw new SettingsError("対象月の締め状態が変わりました。画面を読み込み直してください");
+  }
+  const range = preview.range;
+  const waitingExpenses = await db.expenseWait.count({
+    where: {
+      status: "waiting",
+      spentOn: { gte: toDbDate(range.from), lte: toDbDate(range.to) },
+    },
+  });
+  return {
+    fiscalYearId: availability.fiscalYearId,
+    no: availability.no,
+    target: availability.target,
+    range,
+    count: preview.count,
+    waitingExpenses,
+  };
+}
+
+/** Close through the selected month after repeating role-independent period and wait checks. */
+export async function closeMonthlyPeriod(
+  db: Db,
+  month: string,
+  options: ActorOptions,
+): Promise<CloseFiscalYearResult> {
+  const availability = await getMonthlyCloseAvailability(db, month);
+  if (availability.state === "closed") throw new SettingsError("対象月はすでに締め済みです");
+  if (availability.state === "unavailable") throw new SettingsError(availability.reason);
+  return closeFiscalYearThrough(
+    db,
+    availability.fiscalYearId,
+    { lockedThrough: availability.target, reason: "" },
+    options,
+  );
 }
 
 export type CloseDirection = "close" | "reopen";
@@ -206,6 +309,20 @@ export async function closeFiscalYearThrough(
     if (!range) return { ...result, lockedThrough: period.lockedThrough, affectedCount: 0 };
     if (range.direction === "reopen" && !data.reason) {
       throw new SettingsError("締めを戻す理由を入力してください", { field: "reason" });
+    }
+    if (range.direction === "close") {
+      const waitingExpenses = await tx.expenseWait.count({
+        where: {
+          status: "waiting",
+          spentOn: { gte: toDbDate(range.from), lte: toDbDate(range.to) },
+        },
+      });
+      if (waitingExpenses > 0) {
+        throw new SettingsError(
+          `明細待ちの経費が ${waitingExpenses.toLocaleString("ja-JP")} 件あるため締められません。先に明細待ちの経費を解決してください`,
+          { field: "lockedThrough" },
+        );
+      }
     }
     const affectedCount = await countEntriesBetween(tx, current.id, range.from, range.to);
     const row = await tx.fiscalYear.update({
