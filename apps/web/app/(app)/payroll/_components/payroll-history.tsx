@@ -35,7 +35,40 @@ export async function PayrollHistory({
 }) {
   const prisma = await db();
   const today = todayInJapan();
-  const [schedule, wallets] = await Promise.all([listPayrollSchedule(prisma), listWallets(prisma)]);
+  const [schedule, wallets, monthlySources, bonusSources] = await Promise.all([
+    listPayrollSchedule(prisma),
+    listWallets(prisma),
+    prisma.payrollRun.findMany({
+      select: { payMonth: true, payFromWalletId: true },
+    }),
+    prisma.payrollBonusRun.findMany({
+      select: { payMonth: true, payFromWalletId: true },
+    }),
+  ]);
+  const sourcesByMonth = [
+    ...monthlySources.map((row) => ({ kind: "monthly" as const, ...row })),
+    ...bonusSources.map((row) => ({ kind: "bonus" as const, ...row })),
+  ];
+  const scheduleViews = schedule.map((row) => {
+    const defaultWalletId =
+      [
+        ...row.payMonths.map((payMonth) => ({
+          payMonth,
+          walletId: sourcesByMonth.find(
+            (source) => source.kind === "monthly" && source.payMonth === payMonth,
+          )?.payFromWalletId,
+        })),
+        ...row.bonusMonths.map((payMonth) => ({
+          payMonth,
+          walletId: sourcesByMonth.find(
+            (source) => source.kind === "bonus" && source.payMonth === payMonth,
+          )?.payFromWalletId,
+        })),
+      ]
+        .flatMap((source) => (source.walletId ? [source] : []))
+        .sort((a, b) => b.payMonth.localeCompare(a.payMonth))[0]?.walletId ?? null;
+    return toScheduleRowView(row, formatDateTime, defaultWalletId);
+  });
 
   return (
     <div className="flex flex-col gap-8">
@@ -117,7 +150,7 @@ export async function PayrollHistory({
           源泉所得税の納付書
         </Link>
         <ScheduleTable
-          rows={schedule.map((row) => toScheduleRowView(row, formatDateTime))}
+          rows={scheduleViews}
           wallets={wallets
             .filter((wallet) => wallet.isActive)
             .map((wallet) => ({ value: wallet.id, label: walletLabel(wallet) }))}
