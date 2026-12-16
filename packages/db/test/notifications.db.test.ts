@@ -69,7 +69,11 @@ describe.skipIf(!hasTestDatabase)("notification outbox", () => {
     ).toBe(1);
     expect(
       await db.auditLog.findFirst({
-        where: { entity: "notification", action: "notification.skipped" },
+        where: {
+          entity: "notification",
+          action: "notification.skipped",
+          after: { path: ["recipientId"], equals: disabled.id },
+        },
       }),
     ).toMatchObject({
       actor: "system",

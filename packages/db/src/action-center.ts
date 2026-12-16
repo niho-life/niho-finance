@@ -149,14 +149,14 @@ export function isLikelyWalletTransfer(
   const text = description
     .normalize("NFKC")
     .toUpperCase()
-    .replace(/[\s　]/gu, "");
+    .replace(/[\s\u3000]/gu, "");
   const hasCashDestination = wallets.some((wallet) => wallet.kind === "cash");
   const cardWallets = wallets.filter((wallet) => wallet.kind === "card");
   const matchesCardName = cardWallets.some((wallet) => {
     const name = wallet.name
       .normalize("NFKC")
       .toUpperCase()
-      .replace(/[\s　]/gu, "");
+      .replace(/[\s\u3000]/gu, "");
     return name.length >= 2 && text.includes(name);
   });
   const cashWithdrawal =
