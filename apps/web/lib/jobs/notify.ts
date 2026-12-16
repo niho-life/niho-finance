@@ -31,6 +31,7 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   expense_rejected: "却下された申請",
   expense_paid: "支払済みの立替精算",
   expense_payment_cancelled: "支払を取り消した立替精算",
+  expense_cancelled: "取消された申請",
   payroll_published: "公開された給与資料",
   payroll_adjusted: "更新された給与明細",
   labor_notice_issued: "交付された労働条件通知書",
