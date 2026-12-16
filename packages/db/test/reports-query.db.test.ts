@@ -115,15 +115,31 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
   });
 
   it("sorts overdue deadlines first and summarizes the same rows", async () => {
-    const far = await loadActionCenter(prisma, "2026-12-15");
-    expect(
-      far.items.filter(
-        (row) => row.category === "deadline" && row.href === "/closing?tab=deadlines",
-      ),
-    ).toEqual([]);
-    expect(far.total).toBe(far.items.length);
-    expect(Object.values(far.counts).reduce((sum, count) => sum + count, 0)).toBe(far.total);
-    expect(far.urgent).toEqual(far.items.slice(0, 3));
+    await rolledBack(prisma, async (tx) => {
+      const calendarId = newId();
+      await tx.calendarItem.create({
+        data: {
+          id: calendarId,
+          fiscalYearId: null,
+          ruleKey: "test.reports-query.overdue-deadline",
+          kind: "filing",
+          title: "架空の申告期限",
+          dueDate: toDbDate("2026-12-14"),
+        },
+      });
+      const far = await loadActionCenter(tx, "2026-12-15");
+      expect(far.items).toContainEqual(
+        expect.objectContaining({
+          category: "deadline",
+          calendarId,
+          title: "架空の申告期限",
+          href: "/closing?tab=deadlines",
+        }),
+      );
+      expect(far.total).toBe(far.items.length);
+      expect(Object.values(far.counts).reduce((sum, count) => sum + count, 0)).toBe(far.total);
+      expect(far.urgent).toEqual(far.items.slice(0, 3));
+    });
     const taxReturn = CALENDAR_RULES.find((rule) => rule.key === "annual.tax-return")?.title;
     const near = await loadActionCenter(prisma, "2027-05-28");
     expect(near.items.find((row) => row.dueDate === "2027-05-31")).toMatchObject({

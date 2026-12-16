@@ -7,6 +7,7 @@ import {
   loadFilingWorkflow,
   saveCorporateFilingInputs,
   saveFilingWorkflow,
+  saveStatementSettings,
   startYearEnd,
 } from "../src";
 import { hasTestDatabase } from "./support/database";
@@ -88,6 +89,12 @@ describe.skipIf(!hasTestDatabase)("申告の済みと受信通知", () => {
               options,
             );
           }
+          await saveStatementSettings(
+            tx,
+            year.id,
+            { shareholdersMeetingOn: "2027-05-28" },
+            options,
+          );
           for (const group of FILING_TASK_GROUPS.filter((item) => item.key !== "consumption")) {
             for (const task of group.tasks) {
               await saveFilingWorkflow(
