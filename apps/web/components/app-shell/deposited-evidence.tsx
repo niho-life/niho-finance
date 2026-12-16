@@ -10,7 +10,7 @@ export function DepositedEvidence({
   onNavigate,
 }: {
   files: readonly DepositedFile[];
-  onNavigate: () => void;
+  onNavigate?: () => void;
 }) {
   if (files.length === 0) return null;
   const [only] = files;
