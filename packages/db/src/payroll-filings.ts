@@ -152,6 +152,11 @@ export async function loadPayrollFilings(db: Db, year: number) {
         baseDaysMissing: months.some(({ baseDays }) => baseDays === null),
       };
     });
+  const applied = await db.employeeStandardRemuneration.findMany({
+    where: { effectiveMonth: september },
+    select: { employeeId: true, health: true, pension: true },
+  });
+  const appliedById = new Map(applied.map((row) => [row.employeeId, row]));
   const revisionRows = (
     await Promise.all(
       all
@@ -162,6 +167,42 @@ export async function loadPayrollFilings(db: Db, year: number) {
         })),
     )
   ).filter(({ candidates }) => candidates.length > 0);
+  const revisionEmployeeIds = [
+    ...new Set(
+      revisionRows.flatMap(({ candidates }) => candidates.map(({ employeeId }) => employeeId)),
+    ),
+  ];
+  const revisionMonths = [
+    ...new Set(
+      revisionRows.flatMap(({ candidates }) => candidates.map(({ effective }) => effective)),
+    ),
+  ];
+  const appliedRevisions =
+    revisionEmployeeIds.length && revisionMonths.length
+      ? await db.employeeStandardRemuneration.findMany({
+          where: {
+            employeeId: { in: revisionEmployeeIds },
+            effectiveMonth: { in: revisionMonths },
+          },
+          select: { employeeId: true, effectiveMonth: true, health: true, pension: true },
+        })
+      : [];
+  const appliedRevisionByKey = new Map(
+    appliedRevisions.map((row) => [`${row.employeeId}:${row.effectiveMonth}`, row]),
+  );
+  const revisionRowsWithApplied = revisionRows.map(({ payMonth, candidates }) => ({
+    payMonth,
+    candidates: candidates.map((candidate) => {
+      const grade = filingGrade(candidate.effective, candidate.average);
+      const applied = appliedRevisionByKey.get(`${candidate.employeeId}:${candidate.effective}`);
+      return {
+        ...candidate,
+        applied: Boolean(
+          grade && applied?.health === grade.health.smr && applied.pension === grade.pension.smr,
+        ),
+      };
+    }),
+  }));
   const start = `${year - 1}-04`;
   const end = `${year}-03`;
   const bonuses = await db.payrollBonusRun.findMany({
@@ -198,7 +239,8 @@ export async function loadPayrollFilings(db: Db, year: number) {
   return {
     juneReady: target.some(({ payMonth }) => payMonth === june),
     review,
-    revisionRows,
+    appliedById,
+    revisionRows: revisionRowsWithApplied,
     labor: [...labor.values()].sort((a, b) => a.name.localeCompare(b.name, "ja")),
   };
 }

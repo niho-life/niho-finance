@@ -45,7 +45,7 @@ import {
 } from "@niho-finance/ledger";
 import { Prisma, type FiscalYear, type WalletTransaction } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
-import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import {
   listDocumentLinks,
   searchDocuments,
@@ -122,6 +122,7 @@ export type StatementErrorCode =
   | "WALLET_INACTIVE"
   | "ZERO_AMOUNT"
   | "CANDIDATE_MISMATCH"
+  | "PERSONAL_USE_REQUIRES_TRANSFER"
   | "EXPENSE_WAIT"
   /** The line paid an invoice (請求, #16): it is reopened by cancelling that payment there. */
   | "INVOICE_PAYMENT"
@@ -161,6 +162,7 @@ const rowInclude = {
     select: {
       id: true,
       name: true,
+      kind: true,
       accountId: true,
       subAccountId: true,
       defaultSegmentId: true,
@@ -930,6 +932,12 @@ export async function registerWalletTransaction(
 ): Promise<StatementSettleResult> {
   const data = registerStatementSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    const { loadOutgoingMatches } = await import("./reconcile-outgoing");
+    if ((await loadOutgoingMatches(tx, todayInJapan())).has(id)) {
+      throw new SettingsError(
+        "支払予定と給与の候補が明細にあります。要対応の『支払に充てる』から照合してください",
+      );
+    }
     const source = await tx.walletTransaction.findUnique({
       where: { id },
       select: { category: true },
@@ -1198,6 +1206,13 @@ async function ignoreInTransaction(
 ): Promise<{ transactionIds: string[] }> {
   const row = requireRow(await lockRows(tx, [id]), id);
   assertPending(row);
+  const normalizedReason = (data.reason ?? "").normalize("NFKC").replace(/\s+/gu, "");
+  if (row.wallet.kind !== "owner" && normalizedReason.includes("私用")) {
+    throw new StatementError(
+      "PERSONAL_USE_REQUIRES_TRANSFER",
+      "会社の明細にある私用は無視できません。「役員の私用にする」から役員立替へ振り替えてください",
+    );
+  }
   const ruleId = await existingRuleId(tx, data.ruleId);
   await markSettled(
     tx,
@@ -1209,7 +1224,7 @@ async function ignoreInTransaction(
   return { transactionIds: [row.id] };
 }
 
-/** 無視 (15 §1): pending → ignored. The reason is optional. Lines of inactive wallets can be ignored. */
+/** 無視 (15 §1): pending → ignored. The reason is optional. Company private use must be transferred. */
 export async function ignoreWalletTransaction(
   db: Db,
   id: string,
@@ -1327,6 +1342,46 @@ export async function reopenWalletTransaction(
         "EXPENSE_PAYMENT",
         "この明細は立替精算の支払に充てています。未処理に戻すには、立替精算の画面で支払を取り消してください",
       );
+    }
+    const payrollPayout = await tx.payrollPayout.findUnique({
+      where: { statementLineId: row.id },
+    });
+    if (payrollPayout && payrollPayout.voidedAt === null) {
+      let reversal: ReopenResult["reversal"] = null;
+      if (
+        entry.sourceKind === "payroll" &&
+        entry.sourceId === `payout:${row.id}` &&
+        entry.status === "posted"
+      ) {
+        if (!data.reason) throw new SettingsError("理由を入力してください", { field: "reason" });
+        const voided = await voidJournalEntryWithOpenDate(
+          tx,
+          entryId,
+          { reason: data.reason },
+          { actor: options.actor, owner: "payroll" },
+        );
+        reversal = {
+          id: voided.reversal.id,
+          no: voided.reversal.no,
+          entryDate: voided.reversal.entryDate,
+        };
+      }
+      const cancelledAt = new Date();
+      const cancelled = await tx.payrollPayout.update({
+        where: { id: payrollPayout.id },
+        data: { voidedAt: cancelledAt },
+      });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        action: "payroll.payout.cancel",
+        entity: "payroll_payout",
+        entityId: payrollPayout.id,
+        before: payrollPayout,
+        after: cancelled,
+        reason: data.reason,
+      });
+      await reopen(row);
+      return { reopenedIds: [row.id], reversal };
     }
     // 照合 (the line was matched to an entry posted otherwise: by hand, or for the other line of a
     // transfer): only this line is unlinked; the entry stays as it is.

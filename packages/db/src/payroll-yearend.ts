@@ -110,6 +110,7 @@ import type {
 import { z } from "zod";
 import { absencesByEmployee } from "./payroll-absences";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { queueNotification } from "./notifications";
 import { fromDbDate, toDbDate } from "./dates";
 import type { EntryRef } from "./entries";
 import { isUniqueViolation, SettingsError } from "./errors";
@@ -350,7 +351,7 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
   const [bonusRuns, monthlyRuns] = await Promise.all([loadBonusRuns(db), loadRuns(db)]);
   if (bonusRuns.some((run) => run.payMonth === data.payMonth)) {
     throw new SettingsError(
-      `${yearMonthLabel(data.payMonth)}の賞与は確定済みです。賞与は 1 か月に 1 回です。確定した賞与は変えられないので、直すときは取引で仕訳を訂正してください`,
+      `${yearMonthLabel(data.payMonth)}の賞与は確定済みです。賞与は 1 か月に 1 回です。確定した賞与は変えられないので、確定した内容を確認してください`,
       { field: "payMonth" },
     );
   }
@@ -935,12 +936,20 @@ export async function listBonusRuns(db: Db): Promise<BonusRunListRow[]> {
     db,
     runs.flatMap((run) => [run.row.payEntryId, run.row.employerEntryId]),
   );
-  return runs.map((run) => ({
+  const adjustments = await Promise.all(
+    runs.map(async (run) => {
+      const deltas = await Promise.all(
+        run.items.map((item) => postedYearEndDelta(db, "bonus", run.row.id, item.employeeId)),
+      );
+      return deltas.reduce((sum, delta) => sum + delta, 0n);
+    }),
+  );
+  return runs.map((run, index) => ({
     id: run.row.id,
     payMonth: run.payMonth,
     paymentDate: run.paymentDate,
     title: run.row.title,
-    totals: totalsOf(run.summary),
+    totals: { ...totalsOf(run.summary), netPay: run.summary.netPay - (adjustments[index] ?? 0n) },
     payEntry: refs.get(run.row.payEntryId) ?? null,
     employerEntry: run.row.employerEntryId ? (refs.get(run.row.employerEntryId) ?? null) : null,
     confirmedAt: run.row.confirmedAt,
@@ -1834,13 +1843,13 @@ export async function previewYearEnd(
       year,
       name: employee.name,
       difference,
-      payFrom: run.row.payFromWalletId ? "wallet" : "accrued",
+      payFrom: "accrued",
     });
     if (entryPlan) {
       try {
         const refs = await loadLedgerRefs(db, {
           date: run.paymentDate,
-          walletId: run.row.payFromWalletId,
+          walletId: null,
           lock: false,
           dateField: "paymentDate",
           walletField: "payFromWalletId",
@@ -1864,7 +1873,7 @@ export async function previewYearEnd(
       });
       if (item?.completedAt) {
         blockers.push(
-          `「${item.title}」は納付済みにしています。精算はこの納付に足すので、納付済みを戻してから確定します`,
+          `「${item.title}」は納付済みにしています。給与 › 毎月 › 納付の予定 で納付を取り消すか、精算先を翌年 1 月の給与にしてください`,
         );
       }
     }
@@ -1972,7 +1981,7 @@ export async function confirmYearEnd(
         : await tx.calendarItem.findFirst({ where: { fiscalYearId: null, ruleKey: slot.ruleKey } });
     if (existingSlot?.completedAt) {
       throw new SettingsError(
-        `「${existingSlot.title}」は納付済みにしています。年末調整の精算はこの納付に足すので、納付済みを戻してから確定してください`,
+        `「${existingSlot.title}」は納付済みにしています。給与 › 毎月 › 納付の予定 で納付を取り消すか、精算先を翌年 1 月の給与にしてください`,
       );
     }
     const summary = summarizeYearEndSettlement({
@@ -1988,13 +1997,13 @@ export async function confirmYearEnd(
       year: data.year,
       name: employee.name,
       difference: result.difference,
-      payFrom: run.row.payFromWalletId ? "wallet" : "accrued",
+      payFrom: "accrued",
     });
     if (entryPlan) {
       try {
         const refs = await loadLedgerRefs(tx, {
           date: run.paymentDate,
-          walletId: run.row.payFromWalletId,
+          walletId: null,
           lock: true,
           dateField: "paymentDate",
           walletField: "payFromWalletId",
@@ -2049,6 +2058,30 @@ export async function confirmYearEnd(
         }
         throw error;
       });
+    const deliveryKind = settledBonusRunId ? "bonus" : "monthly";
+    const deliverySourceId = settledBonusRunId ?? settledRunId;
+    const publishedDelivery = await tx.payrollDelivery.findFirst({
+      where: {
+        kind: deliveryKind,
+        sourceId: deliverySourceId,
+        employeeId: employee.id,
+        revokedAt: null,
+      },
+      select: { id: true },
+    });
+    if (publishedDelivery) {
+      const recipient = await tx.user.findUnique({
+        where: { employeeId: employee.id },
+        select: { id: true },
+      });
+      if (recipient)
+        await queueNotification(tx, {
+          recipientId: recipient.id,
+          kind: "payroll_adjusted",
+          eventKey: `payroll_adjusted:${id}`,
+          resourceId: publishedDelivery.id,
+        });
+    }
     if (result.difference !== 0n && !existingSlot) {
       await tx.calendarItem.create({
         data: {

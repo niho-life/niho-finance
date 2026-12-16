@@ -776,12 +776,12 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
 
   describe("無視・未処理に戻す・メモ", () => {
     it("ignores with a reason and reopens without one", async () => {
-      const id = await addLine(card, "2061-09-01", -1_200n, "テスト コンビニ 私用");
-      await ignoreWalletTransaction(prisma, id, { reason: "私用" }, { actor });
+      const id = await addLine(card, "2061-09-01", -1_200n, "テスト コンビニ 重複");
+      await ignoreWalletTransaction(prisma, id, { reason: "重複して取り込まれた明細" }, { actor });
       const ignored = await lineState(id);
       expect(ignored).toMatchObject({
         status: "ignored",
-        ignoredReason: "私用",
+        ignoredReason: "重複して取り込まれた明細",
         journalEntryId: null,
       });
       expect(ignored.settledAt).toBeInstanceOf(Date);
@@ -805,11 +805,11 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
       ).toMatchObject({ code: "STATEMENT_NOT_SETTLED" });
       const audit = await auditOf(id);
       expect(audit.map((row) => [row.action, row.reason])).toEqual([
-        ["wallet_transaction.ignore", "私用"],
+        ["wallet_transaction.ignore", "重複して取り込まれた明細"],
         ["wallet_transaction.reopen", null],
       ]);
       expect(audit[1]).toMatchObject({
-        before: { status: "ignored", ignoredReason: "私用" },
+        before: { status: "ignored", ignoredReason: "重複して取り込まれた明細" },
         after: { status: "pending", ignoredReason: null },
       });
 
@@ -824,6 +824,17 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
         { entity: "wallet_transaction", entityId: id },
       ]);
       expect(targets.get(`wallet_transaction:${id}`)).toBe("明細 2061/09/01 −1,200");
+    });
+
+    it("refuses to ignore a company card purchase as private use", async () => {
+      const id = await addLine(card, "2061-09-02", -1_200n, "テスト コンビニ");
+      const error = await rejectionOf(
+        ignoreWalletTransaction(prisma, id, { reason: "カードの私用" }, { actor }),
+      );
+      expect(statementCode(error)).toMatchObject({ code: "PERSONAL_USE_REQUIRES_TRANSFER" });
+      expect((error as Error).message).toContain("役員の私用にする");
+      expect(await lineState(id)).toMatchObject({ status: "pending", journalEntryId: null });
+      expect(await auditOf(id)).toEqual([]);
     });
 
     it("reopens a registered line with a reversal (the 5-second undo), the reason required", async () => {
@@ -1068,8 +1079,9 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
         [fee, own, withdrawal, deposit, missing, later],
         { actor: "importer@example.com" },
       );
-      expect(result).toMatchObject({ registered: 1, transferred: 1, ignored: 1 });
+      expect(result).toMatchObject({ registered: 1, transferred: 1, ignored: 0 });
       expect(result.failed).toEqual([
+        { id: own, message: expect.stringContaining("役員の私用にする") as string },
         { id: missing, message: expect.stringContaining("セグメントを選んでください") as string },
       ]);
 
@@ -1083,7 +1095,7 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
         actor: "importer@example.com",
         after: { autoPosted: true, ruleId: feeRule.id },
       });
-      expect(await lineState(own)).toMatchObject({ status: "ignored", ignoredReason: "私用" });
+      expect(await lineState(own)).toMatchObject({ status: "pending", journalEntryId: null });
       const pair = await lineState(withdrawal);
       expect(pair).toMatchObject({ status: "transfer", autoPosted: true });
       expect(await lineState(deposit)).toMatchObject({
@@ -1118,7 +1130,7 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
       });
       // `by=rule` does not narrow the pending tab.
       const pendingTab = await listWalletTransactions(prisma, { wallet: wallet.id, by: "rule" });
-      expect(pendingTab.rows.map((row) => row.id)).toEqual([later, missing]);
+      expect(pendingTab.rows.map((row) => row.id)).toEqual([later, missing, own]);
     });
     it("runs in the imports' afterImport: a CSV import settles the lines an autoPost rule wins", async () => {
       const wallet = await createWallet(

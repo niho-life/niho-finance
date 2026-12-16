@@ -109,6 +109,7 @@ export default async function NewPayrollRunPage({
       taxablePay: formatYenInput(item.taxablePay),
       commuteAllowance: formatYenInput(item.commuteAllowance),
       residentTax: formatYenInput(item.residentTax),
+      salaryCorrection: "",
       incomeTaxAdjustment: "",
       socialInsuranceAdjustment: "",
       adjustmentNote: "",

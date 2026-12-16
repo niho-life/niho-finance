@@ -30,6 +30,7 @@ export function FinancialStatementsPdf({ report, exportedAt }: PdfProps) {
   return (
     <ReportDocument
       title="計算書類"
+      subtitle={report.fiscalYear.status === "closed" ? undefined : "締める前の数字"}
       company={report.company.name}
       periodLabel={report.periodLabel}
       exportedAt={exportedAt}
@@ -64,6 +65,7 @@ export function OpeningBalanceSheetPdf({
   return (
     <ReportDocument
       title="貸借対照表（成立の日）"
+      subtitle={report.fiscalYear.status === "closed" ? undefined : "締める前の数字"}
       company={report.company.name}
       periodLabel={asOfLabel(sheet.asOf)}
       exportedAt={exportedAt}
@@ -78,6 +80,7 @@ export function BusinessReportDocumentPdf({ report, exportedAt }: PdfProps) {
   return (
     <ReportDocument
       title="事業報告"
+      subtitle={report.fiscalYear.status === "closed" ? undefined : "締める前の数字"}
       company={report.company.name}
       periodLabel={report.periodLabel}
       exportedAt={exportedAt}
@@ -91,6 +94,7 @@ export function SchedulesDocumentPdf({ report, exportedAt }: PdfProps) {
   return (
     <ReportDocument
       title="附属明細書"
+      subtitle={report.fiscalYear.status === "closed" ? undefined : "締める前の数字"}
       company={report.company.name}
       periodLabel={report.periodLabel}
       exportedAt={exportedAt}

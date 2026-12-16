@@ -76,6 +76,7 @@ export function ReportEditor({
   threshold = null,
   allowSubmit = !report,
   showAccountingFields = false,
+  closedPeriods = [],
 }: {
   today: string;
   types: Kind[];
@@ -90,6 +91,7 @@ export function ReportEditor({
   threshold?: bigint | null;
   allowSubmit?: boolean;
   showAccountingFields?: boolean;
+  closedPeriods?: { from: string; through: string }[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -116,6 +118,17 @@ export function ReportEditor({
   const [error, setError] = useState<string | null>(null);
   const [saving, startTransition] = useTransition();
   const kind = line ? types.find((type) => type.id === line.itemId) : undefined;
+  const closedMonths = [
+    ...new Set(
+      lines
+        .filter((row) =>
+          closedPeriods.some(
+            (period) => row.spentOn >= period.from && row.spentOn <= period.through,
+          ),
+        )
+        .map((row) => row.spentOn.slice(0, 7)),
+    ),
+  ];
   const total = lines.reduce((sum, row) => sum + BigInt(row.amount), 0n);
   const closeGuard = useContext(ApplicationCloseGuard);
   const hasLineInput = line && (line.description || line.amount || line.receipt || line.documentId);
@@ -319,6 +332,11 @@ export function ReportEditor({
 
   const body = (
     <div className="space-y-4" onChange={() => setDirty(true)}>
+      {closedMonths.length ? (
+        <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
+          {closedMonths.join("、")} は締めています。経理に締めを戻すか、別の扱いを相談してください。
+        </p>
+      ) : null}
       <form id={prefix} onSubmit={save} className="space-y-3">
         {claimants?.length ? (
           <FormField label="立替えた人" htmlFor={`${prefix}-claimant`}>

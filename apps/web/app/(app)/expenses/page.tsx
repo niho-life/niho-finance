@@ -1,6 +1,7 @@
 import {
   fromDbDate,
   listManualOpenTrades,
+  listOpenExpenseReports,
   listPayables,
   listPartners,
   listRecordedExpenses,
@@ -215,6 +216,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const user = await currentUser();
   const canManageContracts = user.state !== "unregistered" && roleAtLeast(user.role, "accountant");
   const fiscalYear = await loadCurrentFiscalYear(prisma, today);
+  const todayEpoch = Date.parse(`${today}T00:00:00.000Z`);
   const range = dateRange(filters.period, today, fiscalYear);
   const openRange = filters.queue === "all" ? range : {};
   const [
@@ -504,6 +506,10 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     empty
   );
 
+  const pendingReports = canManageContracts
+    ? (await listOpenExpenseReports(prisma)).filter((row) => row.status === "pending")
+    : [];
+
   return (
     <>
       <PageHeader
@@ -531,6 +537,37 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
       />
 
       <ExpenseDocumentTabs active="payments" />
+      {pendingReports.length > 0 ? (
+        <section className="mb-4 rounded-lg border border-border p-3">
+          <h2 className="font-bold">承認待ち（ほかの承認者）</h2>
+          <p className="text-[13px] text-muted">
+            {pendingReports.length} 件 ·{" "}
+            {pendingReports.reduce((sum, row) => sum + row.amount, 0n).toLocaleString("ja-JP")} 円
+          </p>
+          <ul className="mt-2 space-y-1 text-[13px]">
+            {pendingReports.map((row) => (
+              <li key={row.id}>
+                <Link href={`/me/expenses/${row.id}`} className="font-bold underline">
+                  {row.title}
+                </Link>
+                {" · "}
+                {row.approver ?? "承認者"} ·{" "}
+                {Math.max(
+                  0,
+                  Math.floor(
+                    (todayEpoch -
+                      Date.parse(
+                        `${new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(row.updatedAt)}T00:00:00.000Z`,
+                      )) /
+                      86400000,
+                  ),
+                )}{" "}
+                日
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {typeof params.registered === "string" ? (
         <p

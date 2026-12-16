@@ -21,7 +21,7 @@ export function CheckToggle({
   readOnly,
 }: {
   fiscalYearId: string;
-  checkKey: "balances" | "accruals";
+  checkKey: "balances" | "accruals" | "corporate_tax";
   /** Who checked and when (formatted in JST), or `null`. */
   record: { actor: string; at: string } | null;
   /** 「照合した」 / 「確認した」 */
