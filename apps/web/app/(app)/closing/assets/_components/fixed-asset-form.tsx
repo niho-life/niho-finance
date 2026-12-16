@@ -112,11 +112,13 @@ export function FixedAssetForm({
   source,
   candidates,
   options,
+  showSegments,
   today,
 }: {
   source: AssetSource;
   candidates: readonly CandidateView[];
   options: EntryFormOptions;
+  showSegments: boolean;
   today: string;
 }) {
   const id = useId();
@@ -545,24 +547,26 @@ export function FixedAssetForm({
         <div className="md:col-span-2">
           <UsefulLifeHints />
         </div>
-        <FormField
-          label="セグメント"
-          htmlFor={`${id}-segment`}
-          error={fieldError("segmentId")}
-          help="既定は共通"
-        >
-          <Select
-            id={`${id}-segment`}
-            value={draft.segmentId}
-            onChange={(event) => change({ segmentId: event.currentTarget.value })}
+        {showSegments ? (
+          <FormField
+            label="セグメント"
+            htmlFor={`${id}-segment`}
+            error={fieldError("segmentId")}
+            help="既定は共通"
           >
-            {segments.map((segment) => (
-              <option key={segment.id} value={segment.id}>
-                {segment.name}
-              </option>
-            ))}
-          </Select>
-        </FormField>
+            <Select
+              id={`${id}-segment`}
+              value={draft.segmentId}
+              onChange={(event) => change({ segmentId: event.currentTarget.value })}
+            >
+              {segments.map((segment) => (
+                <option key={segment.id} value={segment.id}>
+                  {segment.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        ) : null}
         <FormField
           label="メモ"
           htmlFor={`${id}-note`}

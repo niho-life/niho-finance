@@ -16,7 +16,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { MaskedValue } from "@/components/ui/masked-value";
 import { PayrollHeader } from "../../_components/payroll-header";
 import { requirePageRole, authorize } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { revealEmployeeDataAction } from "./actions";
 import { Checklist, RequestForm, ReviewActions } from "./forms";
 import { appEnv } from "@/lib/env";
@@ -39,12 +39,13 @@ export default async function OnboardingManagementPage({
   const params = await searchParams;
   const startRequest = params.request === "1";
   const prisma = await db();
-  const [employees, requests, profiles, segments, labor] = await Promise.all([
+  const [employees, requests, profiles, segments, labor, features] = await Promise.all([
     listEmployees(prisma),
     listOnboardingRequests(prisma),
     listEmployeeProfileSummaries(prisma),
     listSegments(prisma),
     loadInitialLaborFilings(prisma),
+    loadCompanyFeatures(),
   ]);
   const id = typeof params.id === "string" ? params.id : null;
   const selected = typeof params.employee === "string" ? params.employee : undefined;
@@ -162,8 +163,10 @@ export default async function OnboardingManagementPage({
                   segments={segments
                     .filter(({ isActive }) => isActive)
                     .map(({ id, name }) => ({ id, name }))}
+                  showSegments={features.segments}
                   defaults={{
                     basePay: staff ? formatYenInput(staff.basePay) : "",
+                    defaultSegmentId: profile?.defaultSegmentId ?? "",
                     socialInsured: staff?.socialInsured ?? false,
                     insuredFrom: staff?.insuredFrom ?? review.hiredOn,
                     healthSmr: staff?.healthSmr ? formatYenInput(staff.healthSmr) : "",

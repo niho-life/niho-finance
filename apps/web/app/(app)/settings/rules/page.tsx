@@ -1,7 +1,7 @@
 import { listRules, loadEntryFormOptions, loadRuleSuggestions } from "@niho-finance/db";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { RulesTable } from "./rules-table";
 import { toClientRule } from "./rule-values";
 
@@ -30,6 +30,7 @@ export default async function RulesPage({ searchParams }: PageProps<"/settings/r
     ].flatMap((id) => (id ? [id] : [])),
   );
   const options = await loadEntryFormOptions(prisma, { includeIds: referenced });
+  const { segments: showSegments } = await loadCompanyFeatures();
   return (
     <>
       <PageHeader title="ルール" back={{ href: "/settings", label: "設定" }} />
@@ -49,6 +50,7 @@ export default async function RulesPage({ searchParams }: PageProps<"/settings/r
           segments: options.segments,
           wallets: options.wallets,
         }}
+        showSegments={showSegments}
       />
     </>
   );

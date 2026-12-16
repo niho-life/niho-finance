@@ -16,7 +16,7 @@ import {
 } from "@niho-finance/payroll";
 import type { Metadata } from "next";
 import { requirePageRole, currentUser } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { TABLE_MISSING_HINT } from "../_lib/labels";
 import { EmployeesTable, type EmployeeRow, type GradeTool } from "./employees-table";
 
@@ -47,6 +47,7 @@ export default async function EmployeesPage({
   const { add } = await searchParams;
   const prisma = await db();
   const user = await currentUser();
+  const features = await loadCompanyFeatures();
   const [employees, profiles, requests, segments, unlinkedUsers] = await Promise.all([
     listEmployees(prisma),
     listEmployeeProfileSummaries(prisma),
@@ -90,6 +91,7 @@ export default async function EmployeesPage({
   return (
     <>
       <EmployeesTable
+        showSegments={features.segments}
         employees={rows}
         pendingRequests={requests.filter(
           ({ employeeId, status }) => !employeeId && status !== "imported",
