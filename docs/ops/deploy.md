@@ -107,25 +107,29 @@ Cloud Build のソースアーカイブはファイル権限を保持するた�
 
 ## 6. ジョブ
 
+Cloud Scheduler は `/api/jobs/tick` に 5 分ごとに POST する 1 件だけです。tick は `ops/job-schedules.tsv` の JST cron を読み、該当するジョブを順番に実行します。
+
 | ジョブ | エンドポイント | 周期（JST）・起動条件 | 内容 | 失敗のとき |
 | --- | --- | --- | --- | --- |
-| `niho-finance-backup-export` | `/api/jobs/backup` | 毎日 03:00 | DB の同じ時点から、復元用 JSON・会計期間ごとの試算表・帳簿の書き出し・manifest をバックアップバケットに保存 | HTTP 500 |
-| `niho-finance-bank-sync` | `/api/jobs/bank-sync` | 銀行 API の接続後に有効化。毎日 06:15 | 接続した銀行口座の明細を同期 | HTTP 200 と失敗した口座の記録 |
-| `niho-finance-calendar-notify` | `/api/jobs/calendar` | 毎日 09:00 | 会計期間から期限を生成し、7 日前・当日・超過の期限をメール。通知対象がない日も SMTP のログインを確認 | HTTP 500 |
-| `niho-finance-document-mail` | `/api/jobs/document-mail` | 5 分ごと | 期限に達した書類の送付予約を処理 | 送付に失敗した予約は要対応に表示。処理全体の例外は HTTP 500 |
-| `niho-finance-evidence-mail` | `/api/jobs/evidence-mail` | 5 分ごと（`EVIDENCE_MAIL_URL` を設定した環境） | メールで受信した証憑を取り込む | 処理全体の例外は HTTP 500。個別の失敗は実行結果に記録 |
-| `handover-package` | `/api/jobs/handover-package` | 作成依頼ごと（Cloud Tasks） | 20 MB を超える受け渡しパッケージを作り、バックアップバケットの `packages/` に保存。作成済みの依頼は処理済みとして扱う | 監査ログに `failed` を記録して HTTP 500 |
+| `niho-finance-tick` | `/api/jobs/tick` | 5 分ごと | TSV の実行枠を確認し、該当ジョブを順に実行 | 子ジョブごとに `job.finished ok=false` を記録して次へ進む |
+| `backup-export` | `/api/jobs/backup` | 毎日 03:00 | DB の同じ時点から、復元用 JSON・会計期間ごとの試算表・帳簿の書き出し・manifest をバックアップバケットに保存 | `job.finished ok=false` |
+| `bank-sync` | `/api/jobs/bank-sync` | 毎日 06:15 | 接続した銀行口座の明細を同期 | `job.finished ok=false` と口座ごとの結果 |
+| `calendar-notify` | `/api/jobs/calendar` | 毎日 09:00 | 会計期間から期限を生成し、7 日前・当日・超過の期限をメール | `job.finished ok=false` |
+| `document-mail` | `/api/jobs/document-mail` | 5 分ごと | 期限に達した書類の送付予約を処理 | 失敗した予約は要対応に表示。処理全体は `job.finished ok=false` |
+| `evidence-mail` | `/api/jobs/evidence-mail` | 5 分ごと（`EVIDENCE_MAIL_URL` を設定した環境） | メールで受信した証憑を取り込む | 個別の失敗は実行結果に記録。処理全体は `job.finished ok=false` |
+| `niho-app-sync` | `/api/jobs/niho-app-sync` | 毎日 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | `job.finished ok=false` と取込履歴 |
+| `notifications` | `/api/jobs/notifications` | 5 分ごと | 未送信の利用者通知を宛先・種類ごとにまとめてメールする（23 §9） | 送付結果を通知に保存。処理全体は `job.finished ok=false` |
+| `registry-check` | `/api/jobs/registry-check` | 毎月 1 日 06:35（照合設定時） | 取引先のインボイス登録番号を再照合 | `job.finished ok=false` |
+| `stripe-sync` | `/api/jobs/stripe-sync` | 毎日 06:30 | 接続済み Stripe 口座の balance transactions を明細化（12 §4） | `job.finished ok=false` と取込履歴 |
+| `handover-package` | `/api/jobs/handover-package` | 作成依頼ごと（Cloud Tasks） | 20 MB を超える受け渡しパッケージを作り、バックアップバケットの `packages/` に保存 | 監査ログに `failed` を記録して HTTP 500 |
+| `read-document` | `/api/jobs/read-document` | 自動読み取りの依頼ごと（Cloud Tasks） | 証憑から日付・金額などの候補を読み取る | HTTP 500 |
 | `mail-check` | `/api/jobs/mail-check` | 手動 | SMTP の「送信の確認」を 1 通送る | HTTP 500 |
-| `niho-finance-niho-app-sync` | `/api/jobs/niho-app-sync` | 毎日 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | HTTP 200 と取込履歴への失敗記録 |
-| `niho-finance-notifications` | `/api/jobs/notifications` | 5 分ごと | 未送信の利用者通知を宛先・種類ごとにまとめてメールする（23 §9） | 送付の結果を通知に保存。処理全体の例外は HTTP 500 |
-| `read-document` | `/api/jobs/read-document` | 自動読み取りの依頼ごと（Cloud Tasks） | 証憑から日付・金額などの候補を読み取る | 処理全体の例外は HTTP 500 |
-| `niho-finance-registry-check` | `/api/jobs/registry-check` | 照会 API の設定後に有効化。毎月 1 日 06:30 | 取引先のインボイス登録番号を再照合 | HTTP 500 |
-| `niho-finance-stripe-sync` | `/api/jobs/stripe-sync` | 毎日 06:00 | 接続済み Stripe 口座の balance transactions を明細化（12 §4） | HTTP 200 と取込履歴への失敗記録 |
 
-- 定義は `ops/job-schedules.tsv` に置きます。bootstrap は定義から有効な定期ジョブを作成・更新し、配備の最後に有効なジョブの一覧を照合します。新しいルートを追加するときは定義とこの表も更新してください。
-- ジョブの実行結果は `job.finished` に記録されます。同期処理は HTTP 200 でも失敗を `ok=false` に記録することがあります。Scheduler は失敗時の再試行を行いません（`--max-retry-attempts=0`）。
+- `ops/job-schedules.tsv` が各ジョブの cron と旧 Scheduler 名を持ちます。`gcp-bootstrap.sh scheduler` は tick を作成・更新し、個別の定期ジョブを停止してから削除します。`deploy.sh` は tick 1 件が有効で旧ジョブが残っていないことを確認します。
+- tick は各ジョブの実行枠を DB に記録し、同じ 5 分枠・日次枠を重複して実行しません。日次ジョブは予定時刻を過ぎていればその日の次の tick で 1 回実行します。1 件が失敗しても後続は実行されます。`job.finished` は実行したジョブごとに残ります。
+- tick と各ジョブは Cloud Run IAM と `verifyJobRequest` で認証します。Scheduler の再試行はありません（`--max-retry-attempts=0`）。個別の `/api/jobs/<name>` は手動・Cloud Tasks 用に残します。
 - 受け渡しパッケージのタスクは画面のサービス（実行用のサービスアカウント `niho-finance-runner`）がキューに積む。そのために `scripts/gcp-bootstrap.sh access` がキューへの `roles/cloudtasks.enqueuer` と、Scheduler のサービスアカウントへの `roles/iam.serviceAccountUser`（タスクに OIDC を付ける actAs）を付ける。ダウンロードは画面が `packages/` の V4 署名付き URL（10 分）を作って 302 で渡す（署名は既存の `roles/iam.serviceAccountTokenCreator`、読み取りは既存の `roles/storage.objectViewer`）。費用はタスク数件で 0 円。
-- 手で動かす: `scripts/run-job.sh mail-check|backup|calendar|stripe-sync|niho-app-sync`。ジョブ用サービスは内部からしか受けないので、Cloud Tasks のキュー（`niho-finance-manual`、再試行なし）から Scheduler と同じサービスアカウントの OIDC で呼び、`job.finished` のログを待って結果を出す。Scheduler のジョブは `gcloud scheduler jobs run <name> --location <リージョン>` でも動く。
+- 手で動かす: `scripts/run-job.sh mail-check|backup|calendar|stripe-sync|niho-app-sync`。Cloud Tasks のキュー（`niho-finance-manual`、再試行なし）から個別 route を Scheduler と同じサービスアカウントの OIDC で呼び、`job.finished` のログを待って結果を出します。tick の疎通確認は `gcloud scheduler jobs run niho-finance-tick --location <リージョン>` を使います。
 
 NIHO アプリ連携は、非公開の配備設定に `NIHO_FINANCE_NIHO_APP_API_ORIGIN` と `NIHO_FINANCE_NIHO_APP_AUDIENCE` を入れ、連携元で実行サービスアカウントを許可してから口座を接続する。画面からの手動同期とジョブには同じ実行サービスアカウントを使う。
 
@@ -148,15 +152,18 @@ NIHO アプリ連携は、非公開の配備設定に `NIHO_FINANCE_NIHO_APP_API
 
 | 項目 | 見込み |
 | --- | --- |
-| Cloud Run ×2（min 0）と migrate ジョブ | 0〜300 円 |
+| Cloud Run ×2（min 0、少人数の利用）と migrate ジョブ | 0〜100 円 |
 | Cloud SQL（既存インスタンスに同居） | 0 円 |
 | GCS（証憑・バックアップ） | 50 円未満 |
-| Cloud Scheduler 7 件（証憑メールの取込を含む。無料枠 3 件は既存のジョブで使用） | 約 105 円 |
+| Cloud Scheduler 1 件（同一請求先の無料枠 3 件は NIHO アプリで使用） | 約 16 円 |
+| 自動読み取り（`NIHO_FINANCE_AUTO_READ_BUDGET_CENTS=50`） | 最大約 81 円（既定の `0` は無効） |
 | Cloud Tasks（手動実行。月 100 万回まで無料） | 0 円 |
 | Secret Manager（有効なバージョン 6 つまで無料） | 0 円 |
 | Artifact Registry（直近 10 イメージ） | 10 円未満 |
 | Cloud Build（1 日 120 分まで無料） | 0 円 |
-| 合計 | 06 §8 の「500 円未満」の範囲（オーナーの上限は月 300 円） |
+| 合計 | 約 257 円以内（オーナーの上限 300 円まで約 43 円の余裕） |
+
+換算は 2026-12-16 の 1 USD ≒ 162 円です。Scheduler は [Cloud Scheduler 料金](https://cloud.google.com/scheduler/pricing)の 1 件あたり月 $0.10 から計算しています。自動読み取りは費用の累計と予約額が設定予算を超えないよう DB で制限します。Cloud Run の 100 円は少人数の利用見込みで、利用量に対する強制上限ではありません（[USD/JPY 参考値](https://anystat.ai/live/currencies/jpy)）。
 
 請求の確かめ方: ラベルを付けられる資源（Cloud Run のサービスとジョブ・GCS・Artifact Registry・Secret Manager）はすべて `app=niho-finance` を持つので、Cloud Billing のレポートでラベルに絞ると NIHO アプリと分けて見られる。Cloud Scheduler はラベルを持てないので SKU（ジョブ数）で見る。Cloud SQL は共有インスタンスなので分けられない（追加の固定費はない）。
 
@@ -179,7 +186,7 @@ IAP はサービスに掛かっているので、独自ドメイン経由でも 
 
 `ops/evidence-mail/wrangler.example.toml` をひな形に、受信用サブドメインの Email Routing と R2 の非公開バケットを使います。通常ドメインの MX は変更しません。Worker に `MANUAL_ADDRESS`（証憑で表示する宛先）、`MANUAL_SENDERS`（確認済み転送元をカンマ区切り）、`FORWARD_ADDRESS`（Gmail フィルタ専用の推測困難な別宛先）、`FORWARDER`（Gmail 自動転送元のアドレス）、`INGEST_TOKEN`（32文字以上のランダムなトークン）を設定し、二つの宛先を同じ Worker に結びます。受入確認で Gmail の転送エンベロープの形式と Cloudflare の DMARC 結果を確かめます。
 
-Cloud Run 側は `EVIDENCE_MAIL_ADDRESS`、`EVIDENCE_MAIL_URL`、`EVIDENCE_MAIL_TOKEN_SECRET` を deploy.env に設定します。Cloud Run ジョブだけに Worker と同じトークンを Secret Manager から渡し、アプリ側の OIDC と内部 ingress を維持します。`gcp-bootstrap.sh scheduler` は設定がある場合、5 分ごとの受信ジョブを作成します。手動確認には `scripts/run-job.sh evidence-mail` を使います。
+Cloud Run 側は `EVIDENCE_MAIL_ADDRESS`、`EVIDENCE_MAIL_URL`、`EVIDENCE_MAIL_TOKEN_SECRET` を deploy.env に設定します。Cloud Run ジョブだけに Worker と同じトークンを Secret Manager から渡し、アプリ側の OIDC と内部 ingress を維持します。tick は `EVIDENCE_MAIL_URL` がある場合だけ 5 分ごとの受信処理を実行します。手動確認には `scripts/run-job.sh evidence-mail` を使います。
 
 Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケットの `verification/` の最新の確認メールを取得して確認コードを Gmail 設定に入力します。コードはログや Issue に残しません。対象の送信元と件名をフィルタに設定し、全体転送は無効にした状態で、転送した証憑が受信箱に現れることを確かめます。一時バケットは `verification/` に短いライフサイクルを設定できます。`pending/` は取込後にアプリが削除します。未取込の受信原本を保持するため、`pending/` に期限での削除は設定しません。
 
