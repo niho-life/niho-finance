@@ -133,7 +133,7 @@ export function SalesRows({
               !row.mailScheduled &&
               row.mailAttemptStatus !== "processing" &&
               row.mailAttemptStatus !== "uncertain"));
-        const number = row.number ?? (row.type === "manual" ? "手入力の売掛" : "—");
+        const number = row.number ?? (row.type === "manual" ? "入金予定" : "—");
         return (
           <TableRow
             {...columns}
