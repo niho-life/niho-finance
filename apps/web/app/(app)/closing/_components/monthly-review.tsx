@@ -14,7 +14,6 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { CLOSING_TABS } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
-import { currentUser } from "@/lib/authz";
 import { MonthEndBalance } from "./month-end-balance";
 import { db } from "@/lib/data";
 import { agingHref } from "../../reports/_lib/aging-query";
@@ -44,7 +43,7 @@ const LABELS: Record<Check, string> = {
   balances: "口座残高の確認",
 };
 
-export async function MonthlyReview({ params }: { params: Params }) {
+export async function MonthlyReview({ params, canRecord }: { params: Params; canRecord: boolean }) {
   const today = todayInJapan();
   const rawMonth = value(params, "month");
   const month =
@@ -60,13 +59,10 @@ export async function MonthlyReview({ params }: { params: Params }) {
     (key) => key === rawCheck,
   );
   const prisma = await db();
-  const [review, bookChecks, user] = await Promise.all([
+  const [review, bookChecks] = await Promise.all([
     loadMonthlyReview(prisma, from, to, today),
     loadMonthlyBookChecks(prisma, from, to),
-    currentUser(),
   ]);
-  const canRecord =
-    user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
   const asOf = to <= today ? to : today;
   const agingSource = await loadReportSource(prisma);
   const aging = await Promise.all([

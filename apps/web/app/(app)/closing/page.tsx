@@ -165,7 +165,12 @@ function Waiting({ children }: { children: ReactNode }) {
 export default async function ClosingPage({ searchParams }: PageProps<"/closing">) {
   const params = await searchParams;
   const tab = closingTab(params.tab);
-  if (tab.key !== "year-end") return <MonthlyReview params={params} />;
+  if (tab.key !== "year-end") {
+    const user = await currentUser();
+    const canRecord =
+      user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
+    return <MonthlyReview params={params} canRecord={canRecord} />;
+  }
   const query = closingQuerySchema.parse(params);
   const prisma = await db();
   const [found, user] = await Promise.all([findClosingYear(prisma, query.year), currentUser()]);
