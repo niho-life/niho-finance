@@ -171,6 +171,7 @@ export const SELF_SERVICE_ITEMS: readonly {
   enabled: boolean;
   match?: readonly string[];
   requiresEmployee?: boolean;
+  requiresYearEndRequest?: boolean;
 }[] = [
   {
     href: "/me/expenses",
@@ -179,6 +180,29 @@ export const SELF_SERVICE_ITEMS: readonly {
     match: ["/me/payment-requests", "/me/issue-requests"],
   },
   { href: "/me/payslips", label: "給与明細", enabled: true, requiresEmployee: true },
-  { href: "/me/year-end", label: "年末調整", enabled: true, requiresEmployee: true },
+  {
+    href: "/me/year-end",
+    label: "年末調整",
+    enabled: true,
+    requiresEmployee: true,
+    requiresYearEndRequest: true,
+  },
   { href: "/me/profile", label: "登録情報", enabled: true },
 ] as const;
+
+export function selfServiceItems({
+  payrollOnly,
+  hasEmployee,
+  hasYearEndRequest,
+}: {
+  payrollOnly: boolean;
+  hasEmployee: boolean;
+  hasYearEndRequest: boolean;
+}) {
+  return SELF_SERVICE_ITEMS.filter(
+    ({ href, enabled, requiresEmployee, requiresYearEndRequest }) =>
+      enabled &&
+      (payrollOnly ? href === "/me/payslips" : hasEmployee || !requiresEmployee) &&
+      (!requiresYearEndRequest || hasYearEndRequest),
+  );
+}

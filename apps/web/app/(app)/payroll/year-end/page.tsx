@@ -50,7 +50,7 @@ export default async function YearEndListPage({
   const { year: yearParam, status } = await searchParams;
   const year = readYear(yearParam, dateParts(todayInJapan()).year);
   const prisma = await db();
-  const [requests, settlement, { employeeSelfService }] = await Promise.all([
+  const [requests, settlement, { yearEndSelfService }] = await Promise.all([
     actor().then((email) => listYearEndSubmissions(prisma, year, email)),
     getYearEndSettlementSetting(prisma, year),
     loadCompanyFeatures(),
@@ -130,7 +130,7 @@ export default async function YearEndListPage({
         ) : overview ? (
           <>
             <YearEndIntakeControls
-              canRequest={employeeSelfService}
+              canRequest={yearEndSelfService}
               year={year}
               dueDefault={addDays(todayInJapan(), 14)}
               target={settlement.target}
@@ -140,7 +140,7 @@ export default async function YearEndListPage({
                 .map(({ employee }) => ({ id: employee.id, name: employee.name }))}
             />
             <p className="text-sm">
-              {employeeSelfService
+              {yearEndSelfService
                 ? `確認済み ${rows.filter(({ employee }) => stateOf(employee.id) === "accepted").length} 人 · `
                 : null}
               反映する支給 {settlement.label}
@@ -149,7 +149,7 @@ export default async function YearEndListPage({
               <p className="text-sm text-muted">{year} 年 12 月の支給待ち</p>
             ) : null}
 
-            {rows.length && employeeSelfService ? (
+            {rows.length && yearEndSelfService ? (
               <nav aria-label="申告の絞り込み" className="flex flex-wrap gap-1.5">
                 {filters.map(({ key, label }) => {
                   const count =
@@ -232,7 +232,7 @@ export default async function YearEndListPage({
                           ? labels[selfStatus]
                           : row.declaration
                             ? `保存済み · ${formatDateTime(row.declaration.updatedAt)}`
-                            : employeeSelfService
+                            : yearEndSelfService
                               ? "依頼前"
                               : "—"}
                       </Td>
