@@ -1,3 +1,4 @@
+import { actorNames } from "@/lib/actor-names";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   listBookComments,
@@ -343,10 +344,11 @@ export default async function DocumentDetailPage({
       label: partner.isActive ? partner.name : `${partner.name}（無効）`,
     }));
 
+  const names = await actorNames([detail.uploadedBy, ...detail.history.map((row) => row.actor)]);
   const title = email?.subject ?? documentTitle(detail);
   const meta = [
     isEmailOriginal ? "メール原本" : DOCUMENT_KIND_LABELS[detail.kind],
-    `${formatDateTime(detail.uploadedAt)} に ${detail.uploadedBy} が保存`,
+    `${formatDateTime(detail.uploadedAt)} に ${names[detail.uploadedBy] ?? "名前未登録"} が保存`,
     DOCUMENT_SOURCE_LABELS[detail.source],
   ].join(" · ");
   const items: DocumentItems = {
@@ -738,7 +740,7 @@ export default async function DocumentDetailPage({
           ) : null}
         </div>
       </div>
-      <DocumentHistory rows={detail.history} />
+      <DocumentHistory rows={detail.history} names={names} />
     </>
   );
 }

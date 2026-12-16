@@ -80,6 +80,7 @@ describe.skipIf(!hasTestDatabase)("search", () => {
     /** One debit line per amount (their sum is the debit total). */
     debits: bigint[];
     lineDescription?: string;
+    partnerId?: string;
   }) {
     const total = options.debits.reduce((sum, amount) => sum + amount, 0n);
     const debits: JournalLineInput[] = options.debits.map((amount) => ({
@@ -90,6 +91,7 @@ describe.skipIf(!hasTestDatabase)("search", () => {
       taxAmount: inclusiveTaxAmount(amount, 10),
       segmentId: refs.segment("corporate"),
       description: options.lineDescription ?? null,
+      ...(options.partnerId ? { partnerId: options.partnerId } : {}),
     }));
     return postJournalEntry(
       prisma,
@@ -313,6 +315,24 @@ describe.skipIf(!hasTestDatabase)("search", () => {
     expect((await hitsOf(`No.${reversal.no}`, "entry")).map((hit) => hit.id)).not.toContain(
       reversal.id,
     );
+  });
+
+  it("finds entries by the line partner name and kana and returns the partner period", async () => {
+    const entry = await postEntry({
+      entryDate: "2085-07-01",
+      description: "利用料",
+      debits: [7_700n],
+      partnerId: partner.id,
+    });
+    for (const query of [partner.name, "ｶｸｳﾐﾅﾄﾀﾝｻｸ"]) {
+      expect(await hitsOf(query, "entry")).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: entry.id, partnerName: partner.name }),
+        ]),
+      );
+    }
+    const result = (await hitsOf(partner.name, "partner")).find((hit) => hit.id === partner.id);
+    expect(result).toMatchObject({ period: { from: "2085-07-01", to: "2085-07-01" } });
   });
 
   it("finds partners by name, kana and registration number (inactive ones too)", async () => {

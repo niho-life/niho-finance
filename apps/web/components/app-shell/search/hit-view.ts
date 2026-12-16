@@ -92,6 +92,7 @@ export function hitView(hit: SearchHit): HitView {
         compact([
           entryNo(hit.no),
           formatDate(hit.entryDate),
+          hit.partnerName,
           formatYenDisplay(hit.amount),
           voided ? "取消済み" : null,
         ]),
@@ -138,7 +139,12 @@ export function hitView(hit: SearchHit): HitView {
     case "partner":
       return view(
         key,
-        withQuery("/settings/partners", { q: hit.name }),
+        withQuery("/entries", {
+          partner: hit.id,
+          status: "all",
+          from: hit.period?.from ?? "1900-01-01",
+          to: hit.period?.to ?? "2100-12-31",
+        }),
         hit.name,
         compact([
           PARTNER_KIND_LABELS[hit.partnerKind],

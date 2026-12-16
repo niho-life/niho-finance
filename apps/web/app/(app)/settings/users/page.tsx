@@ -1,5 +1,6 @@
 import {
   getDefaultExpenseApprover,
+  getEffectiveExpenseApprover,
   listUsers,
   USER_ROLE_LABELS,
   USER_ROLES,
@@ -39,22 +40,30 @@ export default async function UsersPage() {
   }
 
   const isOwner = user.state === "registered" && user.role === "owner";
-  const [users, segments, defaultApprover, employees, features] = await Promise.all([
-    listUsers(prisma),
-    prisma.segment.findMany({
-      select: { id: true, name: true, isActive: true },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    }),
-    getDefaultExpenseApprover(prisma),
-    prisma.employee.findMany({
-      where: isOwner
-        ? { OR: [{ user: { isNot: null } }, { isActive: true }] }
-        : { user: { isNot: null } },
-      select: { id: true, name: true, kind: true, isActive: true, user: { select: { id: true } } },
-      orderBy: [{ name: "asc" }, { id: "asc" }],
-    }),
-    loadCompanyFeatures(),
-  ]);
+  const [users, segments, defaultApprover, effectiveApprover, employees, features] =
+    await Promise.all([
+      listUsers(prisma),
+      prisma.segment.findMany({
+        select: { id: true, name: true, isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      }),
+      getDefaultExpenseApprover(prisma),
+      getEffectiveExpenseApprover(prisma),
+      prisma.employee.findMany({
+        where: isOwner
+          ? { OR: [{ user: { isNot: null } }, { isActive: true }] }
+          : { user: { isNot: null } },
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+          isActive: true,
+          user: { select: { id: true } },
+        },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      }),
+      loadCompanyFeatures(),
+    ]);
   return (
     <UsersTable
       users={users.map((row) => ({
@@ -72,6 +81,7 @@ export default async function UsersPage() {
       showSegments={features.segments}
       employees={employees}
       defaultApprover={defaultApprover}
+      effectiveApprover={effectiveApprover}
       roleOptions={USER_ROLES.map((role) => ({ value: role, label: USER_ROLE_LABELS[role] }))}
       currentEmail={user.email}
       canEdit={isOwner}

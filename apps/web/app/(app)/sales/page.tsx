@@ -1,3 +1,4 @@
+import { MoreMenu } from "@/components/ui/more-menu";
 import {
   getManualOpenTrade,
   documentCsvExample,
@@ -167,28 +168,23 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
         meta={fiscal ? `第 ${fiscal.no} 期` : undefined}
         actions={
           <>
-            <details className="relative">
-              <summary className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm font-bold">
-                その他
-              </summary>
-              <div className="absolute right-0 z-10 mt-1 grid w-44 gap-1 rounded-card border border-border bg-surface p-2 shadow-sm">
-                {type !== "recurring" && type !== "receipt" ? (
-                  <DocumentCsvImport type={type} template={documentCsvExample} />
-                ) : null}
-                {type !== "recurring" ? (
-                  <ButtonLink
-                    href={salesHref({ type, queue: "all", status: "void", period: "all" })}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    無効の書類
-                  </ButtonLink>
-                ) : null}
-                <ButtonLink href="/invoices/settings" size="sm" variant="ghost">
-                  書類の設定
+            <MoreMenu>
+              {type !== "recurring" && type !== "receipt" ? (
+                <DocumentCsvImport type={type} template={documentCsvExample} />
+              ) : null}
+              {type !== "recurring" ? (
+                <ButtonLink
+                  href={salesHref({ type, queue: "all", status: "void", period: "all" })}
+                  size="sm"
+                  variant="ghost"
+                >
+                  無効の書類
                 </ButtonLink>
-              </div>
-            </details>
+              ) : null}
+              <ButtonLink href="/invoices/settings" size="sm" variant="ghost">
+                書類の設定
+              </ButtonLink>
+            </MoreMenu>
             {type === "receipt" ? (
               <ReceiptPicker
                 invoices={receiptCandidates.map(({ id, number, title, partner }) => ({

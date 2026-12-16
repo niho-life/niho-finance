@@ -352,6 +352,7 @@ export function UsersTable({
   showSegments,
   employees,
   defaultApprover,
+  effectiveApprover,
   roleOptions,
   currentEmail,
   canEdit,
@@ -361,6 +362,7 @@ export function UsersTable({
   showSegments: boolean;
   employees: EmployeeLinkChoice[];
   defaultApprover: { id: string; name: string } | null;
+  effectiveApprover: { id: string; name: string } | null;
   roleOptions: readonly RoleOption[];
   currentEmail: string;
   canEdit: boolean;
@@ -506,8 +508,8 @@ export function UsersTable({
                 <Td key={key} label={label} sm="hide">
                   {options[key].find((option) => option.value === user[key])?.label ?? (
                     <span className="text-muted">
-                      {key === "managerId" && defaultApprover && defaultApprover.id !== user.id
-                        ? `既定（${defaultApprover.name}）`
+                      {key === "managerId" && effectiveApprover && effectiveApprover.id !== user.id
+                        ? `既定（${effectiveApprover.name}）`
                         : "未設定"}
                     </span>
                   )}
