@@ -65,6 +65,7 @@ export {
   type SyncCalendarItemsResult,
 } from "./calendar";
 export { createPrismaClient, getPrismaClient, type CreatePrismaClientOptions } from "./client";
+export { claimScheduledJobSlot } from "./scheduled-job-slots";
 export {
   closeMonthlyPeriod,
   cancelYearEnd,

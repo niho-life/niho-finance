@@ -39,6 +39,7 @@ const nextConfig: NextConfig = {
     "/**": ["./lib/pdf/fonts/*.ttf"],
     "/api/documents/**": pdfPreviewFiles,
     "/api/jobs/read-document": pdfPreviewFiles,
+    "/api/jobs/tick": ["../../ops/job-schedules.tsv"],
     "/documents/**": pdfPreviewFiles,
   },
   experimental: {
