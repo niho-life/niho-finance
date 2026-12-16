@@ -239,7 +239,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
       </nav>
       {registered?.direction === "receivable" ? (
         <p role="status" className="mb-3 text-sm">
-          売掛を登録しました{" "}
+          入金予定を記録しました{" "}
           <Link
             className="font-bold underline"
             href={`/receivables/manual/${registered.id}?list=${encodeURIComponent(list)}`}
