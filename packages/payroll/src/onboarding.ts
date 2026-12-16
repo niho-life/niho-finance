@@ -30,6 +30,7 @@ export function hireFilingSlots(input: {
   employeeId: string;
   name: string;
   hiredOn: CalendarDate;
+  insuredFrom: CalendarDate | null;
   socialInsured: boolean;
   employmentInsured: boolean;
 }) {
@@ -39,7 +40,7 @@ export function hireFilingSlots(input: {
   if (input.socialInsured) {
     slots.push({
       ruleKey: `${prefix}.social_insurance`,
-      dueDate: addDays(hiredOn, 5),
+      dueDate: addDays(input.insuredFrom ?? hiredOn, 5),
       title: `${name} 健康保険・厚生年金の資格取得届`,
     });
   }

@@ -4,6 +4,7 @@ import { type ReportPeriod, type ReportSource } from "@niho-finance/reports";
 import Link from "next/link";
 import { Td } from "@/components/ui/table";
 import { currentUser } from "@/lib/authz";
+import { loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { cashPlanViewRows, type CashPlanMode } from "../_lib/cash-plan-view";
 import { reportHref } from "../_lib/query";
@@ -28,7 +29,11 @@ export async function CashPlanPage({
   today: CalendarDate;
   mode: CashPlanMode;
 }) {
-  const [data, user] = await Promise.all([loadCashPlan(prisma, today, source), currentUser()]);
+  const [data, user, features] = await Promise.all([
+    loadCashPlan(prisma, today, source),
+    currentUser(),
+    loadCompanyFeatures(),
+  ]);
   const editable = user.state !== "unregistered" && user.role !== "viewer";
   const choices = {
     accounts: data.source.accounts
@@ -38,6 +43,7 @@ export async function CashPlanPage({
     segments: data.source.segments
       .filter((item) => item.isActive)
       .map(({ id, name }) => ({ id, name })),
+    showSegments: features.segments,
   };
   const { view } = data;
   const rows = cashPlanViewRows(view, mode, !editable);

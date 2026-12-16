@@ -83,23 +83,45 @@ async function storeOfficerDeadline(tx: Tx, slot: OfficerDeadline, actor: string
   });
 }
 
+async function removeOpenOfficerDeadline(tx: Tx, ruleKey: string, actor: string) {
+  const current = await tx.calendarItem.findFirst({
+    where: { fiscalYearId: null, ruleKey, completedAt: null },
+  });
+  if (!current) return;
+  await tx.calendarItem.delete({ where: { id: current.id } });
+  await appendAuditLog(tx, {
+    actor,
+    action: "calendar_item.delete",
+    entity: "calendar_item",
+    entityId: current.id,
+    before: current,
+  });
+}
+
 export async function syncOfficerDeadlines(tx: Tx, employeeId: string, actor: string) {
   const row = await requireOfficer(tx, employeeId);
   if (!row.hiredOn) return;
   const hiredOn = fromDbDate(row.hiredOn);
   const terms = row.officerTerms;
   const prefix = `payroll.officer.${employeeId}`;
+  const company = await tx.company.findFirst({ select: { foundedOn: true } });
+  const foundedOn = company?.foundedOn ? fromDbDate(company.foundedOn) : null;
   for (const [event, date, label] of [
     ["appointment", row.hiredOn, "就任"],
     ["retirement", row.leftOn, "退任"],
     ["renewal", terms?.reappointedOn, "重任"],
   ] as const) {
     if (!date) continue;
+    const ruleKey =
+      event === "renewal" ? `${prefix}.renewal.${fromDbDate(date)}` : `${prefix}.${event}`;
+    if (event === "appointment" && foundedOn && fromDbDate(date) <= foundedOn) {
+      await removeOpenOfficerDeadline(tx, ruleKey, actor);
+      continue;
+    }
     await storeOfficerDeadline(
       tx,
       {
-        ruleKey:
-          event === "renewal" ? `${prefix}.renewal.${fromDbDate(date)}` : `${prefix}.${event}`,
+        ruleKey,
         title: `${row.name} 役員変更の登記（${label}）`,
         dueDate: addDays(fromDbDate(date), 14),
       },
@@ -148,13 +170,11 @@ export async function syncOfficerDeadlines(tx: Tx, employeeId: string, actor: st
     });
     return;
   }
-  const company = await tx.company.findFirst({ select: { foundedOn: true } });
-  const founding = company?.foundedOn ? fromDbDate(company.foundedOn) : null;
   const dates = officerBonusDeadline({
     fiscalStart: start,
     dutiesFrom,
     resolutionOn: fromDbDateOrNull(terms.resolutionOn),
-    foundedOn: founding === dutiesFrom ? founding : null,
+    foundedOn: foundedOn === dutiesFrom ? foundedOn : null,
     extraordinaryOn: fromDbDateOrNull(terms.extraordinaryOn),
   });
   const midTerm = dutiesFrom > start;

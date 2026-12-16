@@ -2423,7 +2423,12 @@ export async function requireInvoicePartner(tx: Tx, partnerId: string): Promise<
  * The body of a draft: the partner (active), the revenue account and the segment (請求書 only,
  * defaulted), and the lines with their totals on the issue date's rules (18 §3).
  */
-async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
+async function draftBody(
+  tx: Tx,
+  docType: InvoiceDocType,
+  data: DraftFields,
+  preservedSegmentId?: string | null,
+) {
   const partner = await requireInvoicePartner(tx, data.partnerId);
   if (isSupplierDocument(docType) && partner.kind !== "vendor" && partner.kind !== "both") {
     throw new SettingsError("仕入先または両方の取引先を選んでください", { field: "partnerId" });
@@ -2451,10 +2456,13 @@ async function draftBody(tx: Tx, docType: InvoiceDocType, data: DraftFields) {
       partner.defaultAccountId,
     );
     revenueAccountId = account.id;
-    segmentId = await resolveSegment(tx, data.segmentId, [
-      account.defaultSegmentId,
-      partner.defaultSegmentId,
-    ]);
+    segmentId =
+      preservedSegmentId && data.segmentId === preservedSegmentId
+        ? preservedSegmentId
+        : await resolveSegment(tx, data.segmentId, [
+            account.defaultSegmentId,
+            partner.defaultSegmentId,
+          ]);
   }
   // Throws naming the line (`lines.<n>.taxCategoryCode`) for a category without a rule.
   const lines: DraftDocumentLine[] = data.lines.map((line) =>
@@ -2653,34 +2661,40 @@ export async function updateInvoiceDraft(
         throw new SettingsError("支払額は元の支払予定を使います", { field: "lines" });
       }
     }
-    const body = await draftBody(tx, current.docType, {
-      ...data,
-      deliveryDate:
-        data.deliveryDate === undefined
-          ? fromDbDateOrNull(current.deliveryDate)
-          : data.deliveryDate,
-      deliveryDeadline:
-        data.deliveryDeadline === undefined
-          ? fromDbDateOrNull(current.deliveryDeadline)
-          : data.deliveryDeadline,
-      deliveryPlace: data.deliveryPlace === undefined ? current.deliveryPlace : data.deliveryPlace,
-      recipientContactName:
-        data.recipientContactName === undefined && data.partnerId === current.partnerId
-          ? current.recipientContactName
-          : data.recipientContactName,
-      recipientHonorific:
-        data.recipientHonorific ??
-        (current.recipientHonorific === "individual" || current.recipientHonorific === "none"
-          ? current.recipientHonorific
-          : "company"),
-      paymentMethod:
-        data.paymentMethod === undefined
-          ? invoicePaymentMethod(current.paymentMethod)
-          : data.paymentMethod,
-      issuerContactName:
-        data.issuerContactName === undefined ? current.issuerContactName : data.issuerContactName,
-      internalMemo: data.internalMemo === undefined ? current.internalMemo : data.internalMemo,
-    });
+    const body = await draftBody(
+      tx,
+      current.docType,
+      {
+        ...data,
+        deliveryDate:
+          data.deliveryDate === undefined
+            ? fromDbDateOrNull(current.deliveryDate)
+            : data.deliveryDate,
+        deliveryDeadline:
+          data.deliveryDeadline === undefined
+            ? fromDbDateOrNull(current.deliveryDeadline)
+            : data.deliveryDeadline,
+        deliveryPlace:
+          data.deliveryPlace === undefined ? current.deliveryPlace : data.deliveryPlace,
+        recipientContactName:
+          data.recipientContactName === undefined && data.partnerId === current.partnerId
+            ? current.recipientContactName
+            : data.recipientContactName,
+        recipientHonorific:
+          data.recipientHonorific ??
+          (current.recipientHonorific === "individual" || current.recipientHonorific === "none"
+            ? current.recipientHonorific
+            : "company"),
+        paymentMethod:
+          data.paymentMethod === undefined
+            ? invoicePaymentMethod(current.paymentMethod)
+            : data.paymentMethod,
+        issuerContactName:
+          data.issuerContactName === undefined ? current.issuerContactName : data.issuerContactName,
+        internalMemo: data.internalMemo === undefined ? current.internalMemo : data.internalMemo,
+      },
+      current.segmentId,
+    );
     await verifyDraftBilling(tx, current, body);
     const keys = "supplierDetails" in body ? [...BODY_KEYS, "supplierDetails"] : BODY_KEYS;
     const pick = (row: Record<string, unknown>) =>

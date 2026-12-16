@@ -17,7 +17,7 @@ import {
   stripeImporterLabel,
 } from "@/app/(app)/imports/_lib/labels";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { WalletsTable } from "./wallets-table";
 
 export const metadata: Metadata = { title: "口座" };
@@ -67,6 +67,7 @@ export default async function WalletsPage({ searchParams }: PageProps<"/settings
   const wallets = await listWallets(prisma);
   const accounts = await listAccountOptions(prisma, { kinds: ["asset", "liability"] });
   const segments = await listSegmentOptions(prisma);
+  const { segments: showSegments } = await loadCompanyFeatures();
   const company = await getCompany(prisma);
   const importers = await importerLabels(prisma, wallets);
   // 銀行 API の接続 of bank wallets (19-bank-api §1.2): shown instead of the CSV format.
@@ -96,6 +97,7 @@ export default async function WalletsPage({ searchParams }: PageProps<"/settings
         }))}
         accounts={accounts}
         segments={segments}
+        showSegments={showSegments}
         foundedOn={company?.foundedOn ?? null}
         fromImports={fromImports}
       />
