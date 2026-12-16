@@ -12,6 +12,12 @@ it("opens individual payment requests and links grouped messages to the applicat
   expect(notificationMessage("expense_rejected", ["report"], base).text).toContain(
     "/me/expenses/report",
   );
+  const cancelled = notificationMessage("expense_cancelled", ["report"], base);
+  expect(cancelled.subject).toContain("取消");
+  expect(cancelled.text).toContain("/me/expenses/report");
+  expect(notificationMessage("expense_cancelled", ["request"], base, true).text).toContain(
+    "/me/payment-requests/request",
+  );
   expect(notificationMessage("preapproval_requested", ["request"], base).text).toContain(
     "/me/preapprovals/request",
   );

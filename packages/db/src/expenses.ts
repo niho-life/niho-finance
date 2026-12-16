@@ -29,8 +29,8 @@ import {
   type SimpleEntryDetail,
 } from "@niho-finance/ledger";
 import { Prisma, type ExpenseClaim, type ExpensePayment, type FiscalYear } from "./prisma";
-import { appendAuditLog, type Db } from "./audit";
-import { fromDbDate, toDbDate } from "./dates";
+import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { searchDocuments, type DocumentListRow } from "./documents";
 import {
   loadEntryFormOptions,
@@ -43,6 +43,7 @@ import {
   type EntryFormWallet,
 } from "./entries";
 import { type ExpenseTransport, transportAmount } from "./expense-transport";
+import { expenseReportHistory } from "./expense-report-history";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import { applyNewEntrySegment, newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
@@ -1362,7 +1363,23 @@ export async function payExpenseClaims(
       });
     }
     for (const reportId of reportIds) {
-      await tx.expenseReport.update({ where: { id: reportId }, data: { status: "paid" } });
+      const report = await tx.expenseReport.findUniqueOrThrow({
+        where: { id: reportId },
+        select: { history: true },
+      });
+      const reportHistory = expenseReportHistory(report.history);
+      const reportAmount = sum(
+        claims.filter((claim) => claim.reportId === reportId).map((claim) => claim.amount),
+      );
+      reportHistory.push({
+        action: `支払 ${displayDate(paidOn)} · ${formatYen(reportAmount)} 円`,
+        at: new Date().toISOString(),
+        by: options.actor,
+      });
+      await tx.expenseReport.update({
+        where: { id: reportId },
+        data: { status: "paid", history: toAuditJson(reportHistory) },
+      });
       await appendAuditLog(tx, {
         actor: options.actor,
         entity: "expense_report",
@@ -1375,7 +1392,7 @@ export async function payExpenseClaims(
         kind: "expense_paid",
         resourceId: reportId,
         eventKey: paymentId + ":" + reportId,
-        detail: `支払 ${displayDate(paidOn)} · ${formatYen(claims.filter((claim) => claim.reportId === reportId).reduce((sum, claim) => sum + claim.amount, 0n))} 円`,
+        detail: `支払 ${displayDate(paidOn)} · ${formatYen(reportAmount)} 円`,
       });
     }
     return { payment: toPaymentRecord(payment), entry: { id: posted.id, no: posted.no } };
@@ -1440,9 +1457,10 @@ export async function cancelExpensePayment(
       });
     }
 
+    const cancelledAt = new Date();
     const cancelled = await tx.expensePayment.update({
       where: { id: payment.id },
-      data: { cancelledAt: new Date(), cancelReason: reason, reversalEntryId },
+      data: { cancelledAt, cancelReason: reason, reversalEntryId },
     });
     await tx.expenseClaim.updateMany({
       where: { id: { in: claims.map((claim) => claim.id) } },
@@ -1461,7 +1479,21 @@ export async function cancelExpensePayment(
     }
     const reports = new Set(claims.flatMap((claim) => (claim.reportId ? [claim.reportId] : [])));
     for (const reportId of reports) {
-      await tx.expenseReport.update({ where: { id: reportId }, data: { status: "payable" } });
+      const report = await tx.expenseReport.findUniqueOrThrow({
+        where: { id: reportId },
+        select: { history: true },
+      });
+      const reportHistory = expenseReportHistory(report.history);
+      reportHistory.push({
+        action: "支払の取消",
+        at: cancelledAt.toISOString(),
+        by: options.actor,
+        reason,
+      });
+      await tx.expenseReport.update({
+        where: { id: reportId },
+        data: { status: "payable", history: toAuditJson(reportHistory) },
+      });
       await appendAuditLog(tx, {
         actor: options.actor,
         entity: "expense_report",
@@ -1475,7 +1507,7 @@ export async function cancelExpensePayment(
         kind: "expense_payment_cancelled",
         resourceId: reportId,
         eventKey: paymentId + ":" + reportId,
-        detail: reason.split("\n")[0],
+        detail: `支払の取消 ${displayDate(todayInJapan(cancelledAt))} · ${reason.split("\n")[0]}`,
       });
     }
     return {
