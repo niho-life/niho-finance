@@ -13,7 +13,7 @@ import { formatYenInput, type Money } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay } from "@/lib/format";
 import { RecurringTable, type RecurringRow } from "./recurring-table";
 
@@ -31,6 +31,7 @@ export default async function RecurringPage() {
   const accounts = await listAccountOptions(prisma);
   const partners = await listPartners(prisma);
   const segments = await listSegments(prisma);
+  const { segments: showSegments } = await loadCompanyFeatures();
   const taxOptions = await listTaxCategoryOptions(prisma);
   // 予定日の登録 n 件 (21 §10.4) and each item's 登録した取引 for its sheet (§10.8).
   const dueCount = await countDueRecurringOccurrences(prisma, today);
@@ -113,6 +114,7 @@ export default async function RecurringPage() {
           label: segment.name,
           isActive: segment.isActive,
         }))}
+        showSegments={showSegments}
         taxOptions={taxOptions}
       />
     </>

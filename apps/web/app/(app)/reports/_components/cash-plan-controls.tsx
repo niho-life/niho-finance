@@ -23,6 +23,7 @@ export interface CashPlanChoices {
   accounts: readonly { id: string; name: string }[];
   partners: readonly { id: string; name: string }[];
   segments: readonly { id: string; name: string }[];
+  showSegments: boolean;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -191,12 +192,16 @@ function PlanSheet({
               value={current?.accountId}
               options={choices.accounts}
             />
-            <Choice
-              label="セグメント"
-              name="segmentId"
-              value={current?.segmentId}
-              options={choices.segments}
-            />
+            {choices.showSegments ? (
+              <Choice
+                label="セグメント"
+                name="segmentId"
+                value={current?.segmentId}
+                options={choices.segments}
+              />
+            ) : (
+              <input type="hidden" name="segmentId" value={current?.segmentId ?? ""} />
+            )}
             <Choice
               label="取引先"
               name="partnerId"

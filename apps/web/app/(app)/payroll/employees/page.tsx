@@ -47,6 +47,7 @@ export default async function EmployeesPage({
   const { add } = await searchParams;
   const prisma = await db();
   const user = await currentUser();
+  const features = await loadCompanyFeatures();
   const [employees, profiles, requests, segments, unlinkedUsers] = await Promise.all([
     listEmployees(prisma),
     listEmployeeProfileSummaries(prisma),
@@ -90,7 +91,8 @@ export default async function EmployeesPage({
   return (
     <>
       <EmployeesTable
-        employeeSelfService={(await loadCompanyFeatures()).employeeSelfService}
+        employeeSelfService={features.employeeSelfService}
+        showSegments={features.segments}
         employees={rows}
         pendingRequests={requests.filter(
           ({ employeeId, status }) => !employeeId && status !== "imported",

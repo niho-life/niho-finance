@@ -146,12 +146,14 @@ function PartnerSheet({
   partner,
   options,
   registration,
+  showSegments,
   directory,
   onClose,
 }: {
   partner: PartnerSettings;
   options: Options;
   registration: RegistrationCell | undefined;
+  showSegments: boolean;
   directory: Directory;
   onClose: () => void;
 }) {
@@ -192,7 +194,9 @@ function PartnerSheet({
           <RegistrationStatus partner={partner} registration={registration} />
         </SheetField>
         <SheetField label="既定の科目">{cell.defaultAccountId}</SheetField>
-        <SheetField label="既定のセグメント">{cell.defaultSegmentId}</SheetField>
+        {showSegments ? (
+          <SheetField label="既定のセグメント">{cell.defaultSegmentId}</SheetField>
+        ) : null}
         <SheetField label="既定の税区分">{cell.defaultTaxCategoryCode}</SheetField>
         <SheetField label="状態">
           <span className="flex items-center gap-2">
@@ -268,6 +272,7 @@ export function PartnersTable({
   segments,
   taxOptions,
   registrations,
+  showSegments,
   bankPartners,
   opened,
   listHref,
@@ -281,6 +286,7 @@ export function PartnersTable({
   showInactive?: boolean;
   /** 照合 by partner ID. */
   registrations?: ReadonlyMap<string, RegistrationCell>;
+  showSegments: boolean;
   /** The application ID is set: the numbers are looked up at the publication. */
   ntaEnabled?: boolean;
 } & Options) {
@@ -335,6 +341,7 @@ export function PartnersTable({
           directory={opened.directory}
           options={options}
           registration={registrations?.get(opened.partner.id)}
+          showSegments={showSegments}
           onClose={() => router.replace(listHref, { scroll: false })}
         />
       ) : null}

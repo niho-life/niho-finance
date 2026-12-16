@@ -149,6 +149,7 @@ export function RequestForm({
 
 export interface PayrollDefaults {
   basePay: string;
+  defaultSegmentId: string;
   insuredFrom: string;
   socialInsured: boolean;
   healthSmr: string;
@@ -163,12 +164,14 @@ export function ReviewActions({
   kind,
   defaults,
   segments,
+  showSegments,
 }: {
   id: string;
   revision: number;
   kind: Staff["kind"];
   defaults: PayrollDefaults;
   segments: { id: string; name: string }[];
+  showSegments: boolean;
 }) {
   const id = useId();
   const router = useRouter();
@@ -233,16 +236,20 @@ export function ReviewActions({
         >
           <MoneyInput id={`${id}-base`} name="basePay" defaultValue={defaults.basePay} required />
         </FormField>
-        <FormField label="既定のセグメント" htmlFor={`${id}-segment`}>
-          <Select id={`${id}-segment`} name="segment">
-            <option value="">指定なし</option>
-            {segments.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </FormField>
+        {showSegments ? (
+          <FormField label="既定のセグメント" htmlFor={`${id}-segment`}>
+            <Select id={`${id}-segment`} name="segment" defaultValue={defaults.defaultSegmentId}>
+              <option value="">指定なし</option>
+              {segments.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        ) : (
+          <input type="hidden" name="segment" value={defaults.defaultSegmentId} />
+        )}
         <FormField
           label="源泉徴収の扶養親族等の数"
           htmlFor={`${id}-dependents`}

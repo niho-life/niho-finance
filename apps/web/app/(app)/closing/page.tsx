@@ -30,7 +30,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
 import { AccrualSheet, type AccrualAccountOption } from "./_components/accrual-sheet";
 import { CheckToggle } from "./_components/check-toggle";
@@ -277,6 +277,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
           summarizeOpenBookChecks(prisma, year.startDate, year.endDate),
         ])
       : ([null, null] as const);
+  const { segments: showSegments } = await loadCompanyFeatures();
   const endDate = displayDate(year.endDate);
   const openKey = checklist.steps.find((step) => step.state === "todo")?.key ?? null;
 
@@ -376,6 +377,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
                   endDate={endDate}
                   accounts={accrualAccounts}
                   segments={segments.map((segment) => ({ id: segment.id, name: segment.name }))}
+                  showSegments={showSegments}
                   corporateSegmentId={corporateSegmentId}
                   reversalAvailable={checklist.accruals.reversalAvailable}
                   reversalBlockedReason={checklist.accruals.reversalBlockedReason}

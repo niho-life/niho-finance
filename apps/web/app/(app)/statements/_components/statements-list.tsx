@@ -1047,6 +1047,7 @@ export function StatementsList({
           rule={null}
           initial={ruleFor.initial}
           options={options}
+          showSegments={options.showSegments}
           onClose={() => {
             const rowId = ruleFor.rowId;
             setRuleFor(null);

@@ -320,10 +320,14 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
                   propertyTaxDefault: propertyTaxDefault(account.code),
                 }))}
                 assetTypes={ASSET_TYPE_OPTIONS}
-                segments={options.segments.map((segment) => ({
-                  id: segment.id,
-                  name: segment.isActive ? segment.name : `${segment.name}（無効）`,
-                }))}
+                segments={
+                  options.showSegments
+                    ? options.segments.map((segment) => ({
+                        id: segment.id,
+                        name: segment.isActive ? segment.name : `${segment.name}（無効）`,
+                      }))
+                    : []
+                }
                 fiscalYears={options.fiscalYears}
               />
               {detail.disposeBlockedReason === null ? (

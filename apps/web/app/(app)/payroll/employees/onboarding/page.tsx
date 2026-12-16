@@ -38,12 +38,13 @@ export default async function OnboardingManagementPage({
   const params = await searchParams;
   const startRequest = params.request === "1";
   const prisma = await db();
-  const [employees, requests, profiles, segments, labor] = await Promise.all([
+  const [employees, requests, profiles, segments, labor, features] = await Promise.all([
     listEmployees(prisma),
     listOnboardingRequests(prisma),
     listEmployeeProfileSummaries(prisma),
     listSegments(prisma),
     loadInitialLaborFilings(prisma),
+    loadCompanyFeatures(),
   ]);
   const id = typeof params.id === "string" ? params.id : null;
   const selected = typeof params.employee === "string" ? params.employee : undefined;
@@ -159,8 +160,10 @@ export default async function OnboardingManagementPage({
                   segments={segments
                     .filter(({ isActive }) => isActive)
                     .map(({ id, name }) => ({ id, name }))}
+                  showSegments={features.segments}
                   defaults={{
                     basePay: staff ? formatYenInput(staff.basePay) : "",
+                    defaultSegmentId: profile?.defaultSegmentId ?? "",
                     socialInsured: staff?.socialInsured ?? false,
                     insuredFrom: staff?.insuredFrom ?? review.hiredOn,
                     healthSmr: staff?.healthSmr ? formatYenInput(staff.healthSmr) : "",

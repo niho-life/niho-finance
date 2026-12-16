@@ -135,6 +135,7 @@ export function RuleSheet({
   rule,
   initial,
   options,
+  showSegments,
   onClose,
   onSaved,
   suggestionDates,
@@ -144,6 +145,7 @@ export function RuleSheet({
   /** The values a new rule starts from (「ルールにする」). */
   initial: RuleFormValues;
   options: RuleSheetOptions;
+  showSegments: boolean;
   onClose: () => void;
   onSaved?: (rule: SavedRule) => void;
   suggestionDates?: string | null;
@@ -563,25 +565,27 @@ export function RuleSheet({
                     ))}
                   </Select>
                 </FormField>
-                <FormField
-                  label="セグメント"
-                  htmlFor={`${id}-segmentId`}
-                  error={fieldError("segmentId")}
-                >
-                  <Select
-                    id={`${id}-segmentId`}
-                    value={values.segmentId}
-                    onChange={(event) => set("segmentId", event.currentTarget.value)}
-                    {...control("segmentId")}
+                {showSegments ? (
+                  <FormField
+                    label="セグメント"
+                    htmlFor={`${id}-segmentId`}
+                    error={fieldError("segmentId")}
                   >
-                    <option value="">なし</option>
-                    {options.segments.map((segment) => (
-                      <option key={segment.id} value={segment.id}>
-                        {segment.name}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
+                    <Select
+                      id={`${id}-segmentId`}
+                      value={values.segmentId}
+                      onChange={(event) => set("segmentId", event.currentTarget.value)}
+                      {...control("segmentId")}
+                    >
+                      <option value="">なし</option>
+                      {options.segments.map((segment) => (
+                        <option key={segment.id} value={segment.id}>
+                          {segment.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
+                ) : null}
               </div>
               <FormField
                 label="摘要の雛形"
