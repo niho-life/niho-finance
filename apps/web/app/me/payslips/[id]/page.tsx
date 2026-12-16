@@ -11,7 +11,9 @@ import { SelfServiceHeader } from "@/app/me/header";
 import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
+import { formatDateTime } from "@/lib/format";
 import type { PayslipData } from "@/lib/pdf/payslip";
+import { PayslipConsent } from "../consent";
 import { PayslipList } from "../payslip-list";
 
 const back = { href: "/me/payslips", label: "給与明細" };
@@ -62,7 +64,8 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
   if (request.get("next-router-prefetch") !== "1" && request.get("sec-purpose") !== "prefetch") {
     await markPayrollDeliverySeen(prisma, user.employeeId, id, { actor: user.email });
   }
-  const { rows } = await listOwnPayrollDeliveries(prisma, user.employeeId);
+  const deliveries = await listOwnPayrollDeliveries(prisma, user.employeeId);
+  const { rows } = deliveries;
   const data =
     item.kind === "monthly"
       ? payslipData(item.slip)
@@ -84,8 +87,20 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
         </>
       )}
       <div className="grid items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="hidden md:block">
-          <PayslipList rows={rows} selected={id} />
+        <div className="space-y-4">
+          <div className="md:hidden">
+            <PayslipList rows={rows} selected={id} />
+          </div>
+          <div className="hidden md:block">
+            <PayslipList rows={rows} selected={id} />
+          </div>
+          {!user.payrollOnly && deliveries.withinWindow && deliveries.consentAt ? (
+            <details className="text-sm text-muted">
+              <summary className="mb-3 cursor-pointer">交付方法</summary>
+              <p className="mb-3">電子交付への同意日 {formatDateTime(deliveries.consentAt)}</p>
+              <PayslipConsent consent />
+            </details>
+          ) : null}
         </div>
         <article className="min-w-0 space-y-4">
           <header className="text-sm">

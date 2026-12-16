@@ -97,7 +97,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
 
   return (
     <>
-      {user.role === "employee" ? null : header}
+      {header}
       {issueRequests ? (
         <p className="mb-4">
           <Link
@@ -111,7 +111,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
       {waiting.length ? (
         <section aria-labelledby="waiting-title" className="mb-6">
           <h2 id="waiting-title" className="mb-2 font-bold">
-            承認待ち {waiting.length} 件
+            承認する申請 {waiting.length} 件
           </h2>
           <ul className="divide-y divide-border border-y border-border">
             {waiting.map((row) => (
@@ -122,7 +122,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
                 <div className="min-w-0 break-words">
                   <p className="text-sm font-semibold">{row.applicant ?? "申請者"}</p>
                   <p className="text-xs text-muted">
-                    {row.title} · {row.kind}
+                    {formatDateTime(row.date).slice(0, 10)} · {row.title} · {row.kind}
                   </p>
                 </div>
                 <span className="num text-right text-sm">{formatAmountDisplay(row.total)} 円</span>
@@ -134,7 +134,6 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           </ul>
         </section>
       ) : null}
-      {user.role === "employee" ? header : null}
       <table className="w-full table-fixed text-sm">
         <thead className="border-b border-border text-xs text-muted">
           <tr>
