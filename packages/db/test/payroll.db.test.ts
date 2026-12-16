@@ -26,13 +26,15 @@ import { ZodError } from "zod";
 import {
   activePayrollNoticeIds,
   applyOutgoingMatch,
-  confirmPayrollRun,
   cancelPayrollPayment,
+  confirmPayrollRun,
+  getPayrollDeliveryPlan,
   loadOwnPayrollDelivery,
   listOwnPayrollDeliveries,
   markPayrollDeliverySeen,
   publishPayrollDelivery,
   queueDuePayrollDeliveries,
+  recordPayrollHandoff,
   revokePayrollDelivery,
   setPayrollDeliveryConsent,
   createEmployee,
@@ -58,6 +60,7 @@ import {
   previewAttendance,
   saveAttendance,
   setEmployeeActive,
+  undoPayrollHandoff,
   SettingsError,
   updateEmployee,
   voidJournalEntry,
@@ -828,6 +831,49 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
       const paper = rows.find((row) => row.employeeId === officerId)!;
       expect(own.electronic).toBe(true);
       expect(paper.electronic).toBe(false);
+      await expect(
+        recordPayrollHandoff(tx, { id: paper.id, handedOn: "2098-08-25" }, { actor }),
+      ).rejects.toThrow("渡した日は今日以前にしてください");
+      const handedOn = "2026-08-26";
+      await recordPayrollHandoff(tx, { id: paper.id, handedOn }, { actor });
+      expect(
+        (await tx.payrollDelivery.findUniqueOrThrow({ where: { id: paper.id } })).handedAt,
+      ).toEqual(new Date(handedOn + "T00:00:00.000+09:00"));
+      expect(
+        await tx.auditLog.count({
+          where: { entityId: paper.id, action: "payroll_delivery.handoff" },
+        }),
+      ).toBe(1);
+      await undoPayrollHandoff(tx, paper.id, { actor });
+      await undoPayrollHandoff(tx, paper.id, { actor });
+      expect(
+        (await tx.payrollDelivery.findUniqueOrThrow({ where: { id: paper.id } })).handedAt,
+      ).toBeNull();
+      expect(
+        await tx.auditLog.count({
+          where: { entityId: paper.id, action: "payroll_delivery.handoff_undo" },
+        }),
+      ).toBe(1);
+      await tx.user.update({ where: { id: recipient.id }, data: { isActive: false } });
+      expect(
+        (await getPayrollDeliveryPlan(tx, "monthly", source.sourceId, now))?.recipients.find(
+          (row) => row.employeeId === employeeId,
+        ),
+      ).toMatchObject({ electronic: false });
+      await recordPayrollHandoff(tx, { id: own.id, handedOn }, { actor });
+      expect(
+        (await tx.payrollDelivery.findUniqueOrThrow({ where: { id: own.id } })).handedAt,
+      ).toEqual(new Date(handedOn + "T00:00:00.000+09:00"));
+      await tx.user.update({ where: { id: recipient.id }, data: { isActive: true } });
+      await undoPayrollHandoff(tx, own.id, { actor });
+      expect(
+        (await tx.payrollDelivery.findUniqueOrThrow({ where: { id: own.id } })).handedAt,
+      ).toBeNull();
+      expect(
+        await tx.auditLog.count({
+          where: { entityId: own.id, action: "payroll_delivery.handoff_undo" },
+        }),
+      ).toBe(1);
       expect(await listOwnPayrollDeliveries(tx, employeeId, now)).toMatchObject({ rows: [] });
       expect(await loadOwnPayrollDelivery(tx, employeeId, own.id, now)).toEqual({
         state: "scheduled",

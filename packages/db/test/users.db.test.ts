@@ -244,6 +244,7 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
         socialInsured: false,
         employmentInsured: false,
         taxColumn: "kou" as const,
+        dependents: "0",
       };
       const { employee } = await createEmployee(tx, input, { actor, linkedUserId: owner.id });
       const attach = { id: accountant.id, employeeId: employee.id, expectedEmployeeId: null };

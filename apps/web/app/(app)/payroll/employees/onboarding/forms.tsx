@@ -94,7 +94,7 @@ export function RequestForm({
             variant="primary"
             disabled={pending || (mailMode === "log" && (!urlInformed || !iapAllowed))}
           >
-            {mailMode === "log" ? "依頼を登録する" : "依頼を送る"}
+            {pending ? "送信中…" : mailMode === "log" ? "依頼を登録する" : "依頼を送る"}
           </Button>
         }
       >
