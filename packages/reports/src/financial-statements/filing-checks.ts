@@ -121,6 +121,19 @@ export function buildFilingChecks(args: {
     source.accounts
       .filter((row) => row.code === code)
       .reduce((total, row) => total + (balanceById.get(row.id) ?? 0n), 0n);
+  if (consumption) {
+    const payable = accountBalance("2130");
+    const receivable = accountBalance("1250");
+    const filed = consumption.figures.total;
+    const booked = filed === null ? null : filed >= 0n ? payable : -receivable;
+    add(
+      "consumption-payable",
+      "未払消費税等（帳簿）",
+      "/closing",
+      val("未払消費税等（帳簿）", booked),
+      val("申告の納付税額", filed),
+    );
+  }
   add(
     "unpaid",
     "納税充当金・未払法人税等",

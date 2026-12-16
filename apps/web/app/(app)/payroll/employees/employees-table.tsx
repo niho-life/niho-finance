@@ -193,6 +193,9 @@ function EmployeeSheet({
   const id = useId();
   const toast = useToast();
   const [linkedUserId, setLinkedUserId] = useState("");
+  const [standardMonth, setStandardMonth] = useState(() =>
+    new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }).slice(0, 7),
+  );
   const [draft, setDraft] = useState<Draft>(() => draftOf(employee, firstPerson));
   /** `null`: follows 課税支給 + 通勤手当. */
   const [remuneration, setRemuneration] = useState<string | null>(null);
@@ -216,6 +219,7 @@ function EmployeeSheet({
     startTransition(async () => {
       const result = await saveEmployeeAction(employee?.id ?? null, {
         ...valuesOf(draft),
+        standardRemunerationMonth: standardMonth,
         ...(!employee && linkedUserId ? { linkedUserId } : {}),
       });
       if (!result.ok) {
@@ -505,6 +509,14 @@ function EmployeeSheet({
                     : `等級表 · ${gradeTool.basis}`
                   : gradeTool.reason}
               </p>
+              <FormField label="何月分から" htmlFor={field("standard-month")}>
+                <Input
+                  id={field("standard-month")}
+                  type="month"
+                  value={standardMonth}
+                  onChange={(event) => setStandardMonth(event.currentTarget.value)}
+                />
+              </FormField>
               <div className="grid grid-cols-2 gap-3">
                 <FormField
                   label="健康保険（円）"
@@ -672,7 +684,6 @@ function EmployeeSheet({
 
 /** 従業員 (22-payroll §6.2): the list, a sheet per person, the warnings after saving. */
 export function EmployeesTable({
-  employeeSelfService,
   showSegments,
   employees,
   pendingRequests,
@@ -680,7 +691,6 @@ export function EmployeesTable({
   linkableUsers,
   startAdding,
 }: {
-  employeeSelfService: boolean;
   showSegments: boolean;
   employees: EmployeeRow[];
   pendingRequests: { id: string; name: string; workerKind: WorkerKind; hiredOn: CalendarDate }[];
@@ -709,11 +719,9 @@ export function EmployeesTable({
         title="給与"
         section="employees"
         actions={
-          employeeSelfService ? (
-            <ButtonLink href="/payroll/employees/onboarding?request=1" variant="primary" size="sm">
-              入社の依頼
-            </ButtonLink>
-          ) : null
+          <ButtonLink href="/payroll/employees/onboarding?request=1" variant="primary" size="sm">
+            入社の依頼
+          </ButtonLink>
         }
       />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -866,7 +874,7 @@ export function EmployeesTable({
                 </Link>
                 <span className="block text-xs font-normal text-muted">入社の手続き中</span>
               </Td>
-              <Td sm="hide">—</Td>
+              {showSegments ? <Td sm="hide">—</Td> : null}
               <Td sm="hide" className="text-sm">
                 {WORKER_KIND_LABELS[workerKind]}
               </Td>

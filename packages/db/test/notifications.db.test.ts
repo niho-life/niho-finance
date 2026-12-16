@@ -14,11 +14,19 @@ describe.skipIf(!hasTestDatabase)("notification outbox", () => {
     const db = testPrisma();
     const actor = "notification-test@example.com";
     const user = await createUser(db, { email: "notifications@example.com" }, { actor });
+    await db.notification.updateMany({
+      where: { recipientId: user.id, kind: "user_invited" },
+      data: { status: "sent" },
+    });
     const disabled = await createUser(
       db,
       { email: "notification-inactive@example.com" },
       { actor },
     );
+    await db.notification.updateMany({
+      where: { recipientId: disabled.id, kind: "user_invited" },
+      data: { status: "sent" },
+    });
     const event = {
       recipientId: user.id,
       kind: "approval_requested" as const,
@@ -61,7 +69,11 @@ describe.skipIf(!hasTestDatabase)("notification outbox", () => {
     ).toBe(1);
     expect(
       await db.auditLog.findFirst({
-        where: { entity: "notification", action: "notification.skipped" },
+        where: {
+          entity: "notification",
+          action: "notification.skipped",
+          after: { path: ["recipientId"], equals: disabled.id },
+        },
       }),
     ).toMatchObject({
       actor: "system",

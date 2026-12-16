@@ -647,7 +647,7 @@ export function BonusForm({
               </div>
             ) : null}
             <p className="mt-1 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
-              確定後は変えられません。直すときは取引で仕訳を訂正します。
+              確定前に支給額と控除を確認してください。
             </p>
           </div>
         ) : null}

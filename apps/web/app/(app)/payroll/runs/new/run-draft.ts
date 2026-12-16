@@ -8,6 +8,7 @@ export interface RunItemDraft {
   taxablePay: string;
   commuteAllowance: string;
   residentTax: string;
+  salaryCorrection: string;
   incomeTaxAdjustment: string;
   socialInsuranceAdjustment: string;
   adjustmentNote: string;
@@ -27,9 +28,40 @@ export interface RunDraft {
   items: RunItemDraft[];
 }
 
+type SavedRunDraft = Omit<RunDraft, "items"> & {
+  items: (Omit<RunItemDraft, "salaryCorrection"> & { salaryCorrection?: string })[];
+};
+
 export interface PayrollDraftDefaultDifference {
   employeeId: string;
   fields: { label: string; draft: string; defaultValue: string }[];
+}
+
+/** Restores saved inputs while leaving fixed allowances to the current server-side defaults. */
+export function restorePayrollRunDraft(
+  defaults: RunDraft,
+  saved: SavedRunDraft,
+  allowances: readonly { id: string; fixed: boolean }[],
+  premiumTimingLocked: boolean,
+): RunDraft {
+  return {
+    ...saved,
+    premiumTiming: premiumTimingLocked ? defaults.premiumTiming : saved.premiumTiming,
+    items: defaults.items.map((item) => {
+      const savedItem = saved.items.find((row) => row.employeeId === item.employeeId);
+      if (!savedItem) return item;
+      const savedAmounts = new Map(savedItem.allowances.map(({ id, amount }) => [id, amount]));
+      const defaultAmounts = new Map(item.allowances.map(({ id, amount }) => [id, amount]));
+      return {
+        ...item,
+        ...savedItem,
+        salaryCorrection: savedItem.salaryCorrection ?? item.salaryCorrection,
+        allowances: allowances
+          .filter(({ fixed }) => !fixed)
+          .map(({ id }) => ({ id, amount: savedAmounts.get(id) ?? defaultAmounts.get(id) ?? "" })),
+      };
+    }),
+  };
 }
 
 /** Saved employee inputs that differ from the current ledger defaults, excluding fixed allowances. */

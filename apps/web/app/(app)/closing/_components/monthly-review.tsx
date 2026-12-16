@@ -4,6 +4,7 @@ import {
   loadAgingReport,
   loadReportSource,
   loadMonthlyBookChecks,
+  getMonthlyCloseAvailability,
   todayInJapan,
   type MonthlyReviewList,
 } from "@niho-finance/db";
@@ -18,6 +19,7 @@ import { MonthEndBalance } from "./month-end-balance";
 import { db } from "@/lib/data";
 import { agingHref } from "../../reports/_lib/aging-query";
 import { BookChecks } from "./book-checks";
+import { MonthlyCloseButton } from "./monthly-close-button";
 import { formatAmountDisplay, formatDate, formatMonth } from "@/lib/format";
 
 type Check = MonthlyReviewList | "balances";
@@ -63,6 +65,9 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
     loadMonthlyReview(prisma, from, to, today),
     loadMonthlyBookChecks(prisma, from, to),
   ]);
+  const closeAvailability = canRecord
+    ? await getMonthlyCloseAvailability(prisma, month, today)
+    : null;
   const asOf = to <= today ? to : today;
   const agingSource = await loadReportSource(prisma);
   const aging = await Promise.all([
@@ -123,6 +128,32 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
         <h2 id="review-checks" className="py-4 text-[16px] font-extrabold">
           締める前の確認
         </h2>
+        {review.expenseReports.count > 0 ? (
+          <p className="mb-3 rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
+            対象月の承認待ち・差戻しの立替精算 {review.expenseReports.count} 件 ·{" "}
+            {review.expenseReports.amount.toLocaleString("ja-JP")} 円
+            <Link href="/expenses" className="ml-2 font-bold underline">
+              立替精算を開く
+            </Link>
+          </p>
+        ) : null}
+        {review.payroll.length > 0 ? (
+          <div role="status" className="mb-3 rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
+            <p className="font-bold">給与の預り金・未払金と納付予定に差があります</p>
+            <ul className="mt-1 space-y-1">
+              {review.payroll.map((row) => (
+                <li key={row.name}>
+                  {row.name} · 帳簿 {formatAmountDisplay(row.balance)} 円 · 予定{" "}
+                  {formatAmountDisplay(row.expected)} 円 · 差 {formatAmountDisplay(row.difference)}{" "}
+                  円
+                </li>
+              ))}
+            </ul>
+            <Link href="/payroll" className="mt-1 inline-block font-bold underline">
+              給与の納付予定を開く
+            </Link>
+          </div>
+        ) : null}
         <ul className="divide-y divide-border border-y border-border">
           {groups.map((group) => {
             const count = group.checks.reduce((sum, item) => sum + item.count, 0);
@@ -287,6 +318,21 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
           >
             入金待ちを開く
           </Link>
+        </section>
+      ) : null}
+      {closeAvailability ? (
+        <section className="mt-6 border-t border-border py-4" aria-labelledby="monthly-close">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="monthly-close" className="text-[16px] font-extrabold">
+                月次の締め
+              </h2>
+              <p className="mt-1 text-[13px] text-muted">
+                締め日は {formatDate(to)} です。締めを戻すときは設定 › 会計期間を開いてください。
+              </p>
+            </div>
+            <MonthlyCloseButton month={month} availability={closeAvailability} />
+          </div>
         </section>
       ) : null}
       <ul

@@ -27,10 +27,14 @@ export function RequestForm({
   employees,
   initialId = "",
   startRequest = false,
+  mailMode,
+  appUrl,
 }: {
   employees: Staff[];
   initialId?: string;
   startRequest?: boolean;
+  mailMode: "log" | "smtp";
+  appUrl: string;
 }) {
   const id = useId();
   const router = useRouter();
@@ -43,6 +47,12 @@ export function RequestForm({
   const [kind, setKind] = useState(initial?.kind ?? "employee");
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
+  const [url, setUrl] = useState(appUrl);
+  const [urlInformed, setUrlInformed] = useState(false);
+  const [iapAllowed, setIapAllowed] = useState(false);
+  function showCurrentUrl() {
+    if (!url) setUrl(window.location.origin);
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -56,7 +66,11 @@ export function RequestForm({
         email: data.get("email"),
       });
       if (!result.ok) return setError(result.error);
-      toast("入社の依頼を送りました");
+      toast(
+        mailMode === "log"
+          ? "入社の依頼を登録しました。本人への URL 案内と IAP 許可を確認してください"
+          : "入社の依頼を送りました",
+      );
       setOpen(false);
       router.push(`/payroll/employees/onboarding?id=${result.data.id}`);
     });
@@ -74,12 +88,45 @@ export function RequestForm({
           if (!pending) setOpen(false);
         }}
         footer={
-          <Button type="submit" form={id} variant="primary" disabled={pending}>
-            {pending ? "送信中…" : "依頼を送る"}
+          <Button
+            type="submit"
+            form={id}
+            variant="primary"
+            disabled={pending || (mailMode === "log" && (!urlInformed || !iapAllowed))}
+          >
+            {pending ? "送信中…" : mailMode === "log" ? "依頼を登録する" : "依頼を送る"}
           </Button>
         }
       >
         <form id={id} onSubmit={submit} className="flex min-w-0 flex-col gap-3">
+          {mailMode === "log" ? (
+            <div className="rounded-lg bg-surface-2 p-3 text-[13px]">
+              <p>
+                メールは送らず送信内容をログに記録します。依頼登録後、本人へ画面の URL
+                を案内し、Google Cloud の IAP でアクセスを許可してください。
+              </p>
+              <p className="mt-1 break-all font-mono">
+                {url || "画面の URL は現在のブラウザーと同じです"}
+              </p>
+              {!url ? (
+                <Button variant="ghost" size="sm" onClick={showCurrentUrl}>
+                  接続先 URL を表示
+                </Button>
+              ) : null}
+              <Checkbox
+                id={`${id}-url-informed`}
+                label="本人への URL 案内を確認"
+                checked={urlInformed}
+                onChange={(event) => setUrlInformed(event.currentTarget.checked)}
+              />
+              <Checkbox
+                id={`${id}-iap-allowed`}
+                label="IAP のアクセス許可を確認"
+                checked={iapAllowed}
+                onChange={(event) => setIapAllowed(event.currentTarget.checked)}
+              />
+            </div>
+          ) : null}
           {error ? (
             <p role="alert" className="text-sm text-danger">
               {error}

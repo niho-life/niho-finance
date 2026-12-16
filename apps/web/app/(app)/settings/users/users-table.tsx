@@ -8,7 +8,7 @@ import { FormError } from "@/components/settings/row-parts";
 import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { FormField, Input, Select } from "@/components/ui/form";
+import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
@@ -80,7 +80,7 @@ export interface RoleOption {
 }
 
 const IAP_NOTICE =
-  "このメールで画面を開くには、Google Cloud の IAP の許可リストにも足してください（運用の手順 deploy.md §5）";
+  "本人が画面を開けるように、管理者が Google Cloud の IAP にこのメールアドレスのアクセスを許可してください";
 
 function displayName(user: UserRowView): string {
   return user.name ?? user.email;
@@ -269,14 +269,24 @@ function EditUserSheet({
 /** 追加 (23 §4): メール・名前・役割 (default 閲覧). */
 function AddUserSheet({
   roleOptions,
+  mailMode,
+  appUrl,
   onClose,
   onAdded,
 }: {
   roleOptions: readonly RoleOption[];
+  mailMode: "log" | "smtp";
+  appUrl: string;
   onClose: () => void;
   onAdded: (email: string) => void;
 }) {
   const id = useId();
+  const [url, setUrl] = useState(appUrl);
+  const [urlInformed, setUrlInformed] = useState(false);
+  const [iapAllowed, setIapAllowed] = useState(false);
+  function showCurrentUrl() {
+    if (!url) setUrl(window.location.origin);
+  }
   const { onSubmit, pending, error } = useFormSubmit(
     (formData: FormData) => createUserAction(Object.fromEntries(formData)),
     { onSuccess: (data) => onAdded(data.email) },
@@ -291,13 +301,46 @@ function AddUserSheet({
           <Button variant="ghost" onClick={onClose} disabled={pending}>
             キャンセル
           </Button>
-          <Button type="submit" form={`${id}-form`} variant="primary" disabled={pending}>
-            {pending ? "招待中…" : "招待する"}
+          <Button
+            type="submit"
+            form={`${id}-form`}
+            variant="primary"
+            disabled={pending || (mailMode === "log" && (!urlInformed || !iapAllowed))}
+          >
+            {pending ? "登録中…" : mailMode === "log" ? "登録する" : "招待する"}
           </Button>
         </>
       }
     >
       <form id={`${id}-form`} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+        {mailMode === "log" ? (
+          <div className="rounded-lg bg-surface-2 p-3 text-[13px]">
+            <p>
+              メールは送らず送信内容をログに記録します。登録後に本人へ画面の URL を案内し、Google
+              Cloud の IAP でアクセスを許可してください。
+            </p>
+            <p className="mt-1 break-all font-mono">
+              {url || "画面の URL は現在のブラウザーと同じです"}
+            </p>
+            {!url ? (
+              <Button variant="ghost" size="sm" onClick={showCurrentUrl}>
+                接続先 URL を表示
+              </Button>
+            ) : null}
+            <Checkbox
+              id={`${id}-url-informed`}
+              label="本人への URL 案内を確認"
+              checked={urlInformed}
+              onChange={(event) => setUrlInformed(event.currentTarget.checked)}
+            />
+            <Checkbox
+              id={`${id}-iap-allowed`}
+              label="IAP のアクセス許可を確認"
+              checked={iapAllowed}
+              onChange={(event) => setIapAllowed(event.currentTarget.checked)}
+            />
+          </div>
+        ) : null}
         <FormField
           label="メール"
           htmlFor={`${id}-email`}
@@ -356,6 +399,8 @@ export function UsersTable({
   roleOptions,
   currentEmail,
   canEdit,
+  mailMode,
+  appUrl,
 }: {
   users: UserRowView[];
   segments: OrganizationChoice[];
@@ -366,6 +411,8 @@ export function UsersTable({
   roleOptions: readonly RoleOption[];
   currentEmail: string;
   canEdit: boolean;
+  mailMode: "log" | "smtp";
+  appUrl: string;
 }) {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -560,11 +607,17 @@ export function UsersTable({
           roleOptions={roleOptions.filter(
             (option) => option.value === "accountant" || option.value === "viewer",
           )}
+          mailMode={mailMode}
+          appUrl={appUrl}
           onClose={() => setAdding(false)}
           onAdded={(email) => {
             setAdding(false);
             setNotice(true);
-            toast(`${email} を追加しました`);
+            toast(
+              mailMode === "log"
+                ? `${email} を登録しました。本人への URL 案内と IAP 許可を確認してください`
+                : `${email} に招待を登録しました`,
+            );
           }}
         />
       ) : null}

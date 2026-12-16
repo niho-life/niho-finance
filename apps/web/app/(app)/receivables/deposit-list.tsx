@@ -1,4 +1,10 @@
-import { fromDbDate, listStatementDeposits, type Db } from "@niho-finance/db";
+import {
+  fromDbDate,
+  getInvoiceDetail,
+  listStatementDeposits,
+  todayInJapan,
+  type Db,
+} from "@niho-finance/db";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
@@ -48,6 +54,18 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
     from: item?.date,
     partialOnly: partial,
   });
+  const reminderInvoice =
+    invoice && target && deposits.length === 0
+      ? await getInvoiceDetail(prisma, target, { today: todayInJapan() })
+      : null;
+  const canRemind = Boolean(
+    reminderInvoice &&
+    reminderInvoice.docType === "invoice" &&
+    (reminderInvoice.status === "sent" || reminderInvoice.status === "issued") &&
+    reminderInvoice.overdue &&
+    reminderInvoice.balance !== null &&
+    reminderInvoice.balance > 0n,
+  );
   const pageSize = 50;
   const pageCount = Math.max(1, Math.ceil(deposits.length / pageSize));
   const currentPage = Math.max(1, Math.min(pageCount, page));
@@ -111,9 +129,7 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
           title={item ? "条件に合う入金明細がありません" : "未照合の入金明細はありません"}
           action={
             invoice && target ? (
-              <ButtonLink href={`/invoices/${target}#invoice-sending`} size="sm">
-                請求書を開く
-              </ButtonLink>
+              <InvoiceDepositEmptyActions target={target} query={query} canRemind={canRemind} />
             ) : null
           }
         />
@@ -124,6 +140,34 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
         pageCount={pageCount}
         href={(next) => salesHref({ ...query, page: next })}
       />
+    </>
+  );
+}
+
+export function InvoiceDepositEmptyActions({
+  target,
+  query,
+  canRemind,
+}: {
+  target: string;
+  query: SalesQuery;
+  canRemind: boolean;
+}) {
+  const list = encodeURIComponent(salesQuery(query));
+  return (
+    <>
+      <ButtonLink href={`/invoices/${target}?list=${list}`} size="sm">
+        請求書を開く
+      </ButtonLink>
+      {canRemind ? (
+        <ButtonLink
+          href={`/invoices/${target}?list=${list}#invoice-sending`}
+          variant="primary"
+          size="sm"
+        >
+          催促のメールを送る
+        </ButtonLink>
+      ) : null}
     </>
   );
 }

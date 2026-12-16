@@ -5,6 +5,7 @@ import {
   getPayrollRun,
   loadRuns,
   payrollRevisionCandidates,
+  postedYearEndDelta,
   todayInJapan,
   type PayrollRunDetail,
 } from "@niho-finance/db";
@@ -97,15 +98,21 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
   const revisions = await payrollRevisionCandidates(prisma, run.payMonth, runs);
   const previous = runs.find(({ payMonth }) => payMonth === shiftYearMonth(run.payMonth, -1));
   const differences = runDifferences(run.items, previous?.items ?? null);
+  const yearEndDeltas = await Promise.all(
+    run.items.map((item) => postedYearEndDelta(prisma, "monthly", id, item.employeeId)),
+  );
+  const yearEndDelta = yearEndDeltas.reduce((sum, amount) => sum + amount, 0n);
+  const adjustedNetPay = run.totals.netPay - yearEndDelta;
   const now = new Date();
   const published = plan?.recipients.some(({ availableAt }) => availableAt && availableAt <= now);
   const today = todayInJapan();
-  const items = run.items.map((item) => {
+  const items = run.items.map((item, index) => {
     const allowances = item.input.breakdown?.allowances ?? [];
     return {
       ...toItemResultView(
         item,
         coverageNotes(item.input.coverage, item.kind, run.premiumMonth, null),
+        yearEndDeltas[index] ?? 0n,
       ),
       commute: item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
       extras: allowances.reduce(
@@ -158,8 +165,8 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
         <p className="text-sm">
           {run.totals.headcount} 人 · 総支給{" "}
           <b className="num">{formatYenDisplay(run.totals.grossPay)}</b> 円 · 控除{" "}
-          <b className="num">{formatYenDisplay(run.totals.totalDeductions)}</b> 円 · 差引支給{" "}
-          <b className="num">{formatYenDisplay(run.totals.netPay)}</b> 円
+          <b className="num">{formatYenDisplay(run.totals.totalDeductions + yearEndDelta)}</b> 円 ·
+          差引支給 <b className="num">{formatYenDisplay(adjustedNetPay)}</b> 円
           {differences ? ` · 前月との差 ${differences.grossDifference} 円` : ""}
         </p>
         <p className="text-xs text-muted">
@@ -243,6 +250,11 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                 </Td>
                 <Td align="right" className="font-bold">
                   {item.netPay}
+                  {item.yearEndDelta !== undefined ? (
+                    <span className="block text-[11px] font-normal text-muted">
+                      年末調整 {formatYenDisplay(item.yearEndDelta)} 円
+                    </span>
+                  ) : null}
                 </Td>
                 <Td sm="full" className="col-span-full">
                   <details className="text-xs">
@@ -283,9 +295,9 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                 {formatYenDisplay(run.totals.grossPay)}
               </Td>
               <Td align="right" sm="hide">
-                {formatYenDisplay(run.totals.totalDeductions)}
+                {formatYenDisplay(run.totals.totalDeductions + yearEndDelta)}
               </Td>
-              <Td align="right">{formatYenDisplay(run.totals.netPay)}</Td>
+              <Td align="right">{formatYenDisplay(adjustedNetPay)}</Td>
             </TableRow>
           </Table>
           {run.items

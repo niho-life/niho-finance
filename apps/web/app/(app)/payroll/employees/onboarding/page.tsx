@@ -19,6 +19,7 @@ import { requirePageRole, authorize } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { revealEmployeeDataAction } from "./actions";
 import { Checklist, RequestForm, ReviewActions } from "./forms";
+import { appEnv } from "@/lib/env";
 
 const STATUS = {
   requested: "依頼中",
@@ -79,11 +80,13 @@ export default async function OnboardingManagementPage({
           label: id ? "入社・退社の手続き" : "従業員",
         }}
         actions={
-          !review && (startRequest || (await loadCompanyFeatures()).employeeSelfService) ? (
+          !review ? (
             <RequestForm
               key={`${startRequest ? "request" : "staff"}-${selected ?? ""}`}
               initialId={available.some(({ id }) => id === selected) ? selected : undefined}
               startRequest={startRequest}
+              mailMode={appEnv().NIHO_FINANCE_MAIL}
+              appUrl={appEnv().NIHO_FINANCE_APP_URL ?? ""}
               employees={available.map(({ id, name, kind, hiredOn }) => ({
                 id,
                 name,
