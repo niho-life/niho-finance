@@ -2,6 +2,7 @@ import { LedgerValidationError } from "@niho-finance/ledger";
 import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
+  cancelExpenseWait,
   chainedEntryIds,
   closeFiscalYearThrough,
   correctJournalEntry,
@@ -9,11 +10,14 @@ import {
   getJournalEntryDetail,
   listAuditLog,
   exportAuditLog,
+  getMonthlyCloseAvailability,
   appendAuditLog,
   listJournalEntries,
   loadEntryFormOptions,
   loadEntryHistory,
+  newId,
   postSimpleEntry,
+  previewMonthlyClose,
   previewFiscalYearClose,
   SettingsError,
   todayInJapan,
@@ -214,7 +218,12 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
       range: { direction: "close", from: "2043-04-01", to: "2043-05-31" },
       affectedCount: 3,
     });
-    expect(await lockedThrough()).toBe("2043-05-31");
+    expect(
+      await prisma.fiscalYear.findUniqueOrThrow({
+        where: { id: year.id },
+        select: { lockedThrough: true },
+      }),
+    ).toEqual({ lockedThrough: new Date("2043-05-31T00:00:00.000Z") });
     expect(await closeAudit()).toEqual([
       {
         action: "fiscal_year.close",
@@ -224,6 +233,65 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
         reason: null,
       },
     ]);
+  });
+
+  it("previews the catch-up months and blocks a close while an expense is waiting", async () => {
+    const targetYear = await createFiscalYear(prisma, {
+      no: 23802,
+      startDate: "2399-04-01",
+      endDate: "2400-03-31",
+    });
+    const wait = await prisma.expenseWait.create({
+      data: {
+        id: newId(),
+        requestId: newId(),
+        walletId: cardWallet,
+        spentOn: new Date("2399-04-20T00:00:00.000Z"),
+        amount: 2_200n,
+        description: "架空の月次締め待ち",
+        formData: {},
+        createdBy: actor,
+      },
+    });
+
+    const preview = await previewMonthlyClose(prisma, "2399-05", "2399-06-05");
+    expect(preview).toMatchObject({
+      no: 23802,
+      target: "2399-05-31",
+      range: { direction: "close", from: "2399-04-01", to: "2399-05-31" },
+      count: 0,
+      waitingExpenses: 1,
+    });
+    await expect(
+      closeFiscalYearThrough(
+        prisma,
+        targetYear.id,
+        { lockedThrough: "2399-05-31", reason: "" },
+        { actor },
+      ),
+    ).rejects.toMatchObject({
+      field: "lockedThrough",
+      message: "明細待ちの経費が 1 件あるため締められません。先に明細待ちの経費を解決してください",
+    });
+    expect(
+      await prisma.fiscalYear.findUniqueOrThrow({
+        where: { id: targetYear.id },
+        select: { lockedThrough: true },
+      }),
+    ).toEqual({ lockedThrough: null });
+
+    await cancelExpenseWait(prisma, wait.id, "テストで待機を解消", { actor });
+    await closeFiscalYearThrough(
+      prisma,
+      targetYear.id,
+      { lockedThrough: "2399-05-31", reason: "" },
+      { actor },
+    );
+    expect(await getMonthlyCloseAvailability(prisma, "2399-05", "2399-06-05")).toMatchObject({
+      state: "closed",
+      no: 23802,
+      target: "2399-05-31",
+    });
   });
 
   it("refuses to post on or before the close, with the state and the way back", async () => {
