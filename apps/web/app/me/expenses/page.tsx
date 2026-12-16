@@ -18,6 +18,7 @@ import { formatAmountDisplay, formatDateTime } from "@/lib/format";
 import { PreapprovalSummary } from "../preapprovals/reference";
 import { approvalRows, paymentRow, reportRow } from "./application-rows";
 import { ApplicationSheet } from "./application-sheet";
+import { selfExpenseClaimAction } from "@/lib/expense-claim-action";
 import { NewExpenseReportForm } from "./new-report";
 import { ReportDetail } from "./report-detail";
 import { hasIssueRequestEntry } from "../issue-requests/entry";
@@ -30,7 +31,16 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
   const query = await searchParams;
   const reportId = typeof query.report === "string" && query.new !== "1" ? query.report : null;
   const origin = typeof query.preapproval === "string" ? query.preapproval : null;
-  const [{ own, approvals }, requests, report, preapprovals, features, source, issueRequests] =
+  const [
+    { own, approvals },
+    requests,
+    report,
+    preapprovals,
+    features,
+    source,
+    issueRequests,
+    linkedEmployee,
+  ] =
     await Promise.all([
       listExpenseReports(prisma, user),
       listPaymentRequests(prisma, user, "self_service"),
@@ -46,7 +56,26 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           )
         : null,
       hasIssueRequestEntry(user.id),
+      user.employeeId
+        ? prisma.employee.findUnique({
+            where: { id: user.employeeId },
+            select: { kind: true },
+          })
+        : Promise.resolve(null),
     ]);
+  const ownerWallet =
+    linkedEmployee?.kind === "officer" &&
+    (user.role === "owner" || user.role === "accountant")
+      ? await prisma.wallet.findFirst({
+          where: { kind: "owner", isActive: true },
+          select: { id: true },
+        })
+      : null;
+  const claimAction = selfExpenseClaimAction({
+    employeeKind: linkedEmployee?.kind,
+    role: user.role,
+    ownerWalletId: ownerWallet?.id ?? null,
+  });
   if (
     (reportId && !report) ||
     (origin && (query.new === "1" || query.request === "new") && !source)
@@ -87,9 +116,11 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
             <ButtonLink href="/me/preapprovals/new">事前申請を作る</ButtonLink>
           ) : null}
           <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
-          <ButtonLink href="/me/expenses?new=1" scroll={false} variant="primary">
-            立替精算を申請
-          </ButtonLink>
+          {claimAction ? (
+            <ButtonLink href={claimAction.href} scroll={false} variant="primary">
+              {claimAction.label}
+            </ButtonLink>
+          ) : null}
         </>
       }
     />
