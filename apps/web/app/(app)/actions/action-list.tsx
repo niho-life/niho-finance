@@ -816,6 +816,7 @@ export function ActionList({
             transferToWalletId: draftOf(dialog.row).transferToWalletId,
           }}
           options={options}
+          showSegments={options?.showSegments ?? false}
           onClose={closeDialog}
           onSaved={() => router.refresh()}
         />

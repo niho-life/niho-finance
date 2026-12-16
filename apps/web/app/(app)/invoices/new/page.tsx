@@ -25,7 +25,7 @@ import { notFound, redirect } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { DocTypeSwitch } from "../_components/doc-type-switch";
 import { InvoiceForm } from "../_components/invoice-form";
 import { detailHref, documentName, listContext, listHref } from "../_components/list-query";
@@ -172,6 +172,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     supplier: isSupplierDocument(docType),
     includeIds: [initial.partnerId, initial.revenueAccountId, initial.segmentId].filter(Boolean),
   });
+  const { segments: showSegments } = await loadCompanyFeatures();
   const supplier = isSupplierDocument(docType);
   const plain = !fromId && !copyId && !supplier;
   if (supplier) {
@@ -231,6 +232,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
           mode={{ kind: "new" }}
           docType={docType}
           options={options}
+          showSegments={showSegments}
           initial={initial}
           sourceNote={sourceNote}
           listQuery={listQuery}

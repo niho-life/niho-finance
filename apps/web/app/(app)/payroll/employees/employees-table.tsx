@@ -88,10 +88,12 @@ interface SavedNotice {
   leftOnCleared: boolean;
 }
 
-const COLUMNS = {
-  columns: "minmax(0,1.3fr) minmax(0,1fr) minmax(0,0.8fr) minmax(0,0.8fr) 64px",
+const columns = (showSegments: boolean) => ({
+  columns: showSegments
+    ? "minmax(0,1.3fr) minmax(0,1fr) minmax(0,0.8fr) minmax(0,0.8fr) 64px"
+    : "minmax(0,1.3fr) minmax(0,0.8fr) minmax(0,0.8fr) 64px",
   mobileColumns: "minmax(0,1fr) auto",
-};
+});
 
 /** The fields the sheet draws (in the order of 22-payroll §5.1); other errors go above it. */
 const FIELDS = new Set([
@@ -682,12 +684,14 @@ function EmployeeSheet({
 
 /** 従業員 (22-payroll §6.2): the list, a sheet per person, the warnings after saving. */
 export function EmployeesTable({
+  showSegments,
   employees,
   pendingRequests,
   gradeTool,
   linkableUsers,
   startAdding,
 }: {
+  showSegments: boolean;
   employees: EmployeeRow[];
   pendingRequests: { id: string; name: string; workerKind: WorkerKind; hiredOn: CalendarDate }[];
   gradeTool: GradeTool;
@@ -707,6 +711,7 @@ export function EmployeesTable({
   const pending = pendingRequests.filter(({ workerKind }) => matches(workerKind));
   const inactiveCount = employees.filter((employee) => !employee.isActive).length;
   const edited = employees.find((employee) => employee.id === editing) ?? null;
+  const tableColumns = columns(showSegments);
 
   return (
     <>
@@ -798,15 +803,15 @@ export function EmployeesTable({
       ) : null}
       {shown.length > 0 || pending.length > 0 ? (
         <Table label="従業員">
-          <TableHead {...COLUMNS}>
+          <TableHead {...tableColumns}>
             <Th>名前</Th>
-            <Th sm="hide">セグメント</Th>
+            {showSegments ? <Th sm="hide">セグメント</Th> : null}
             <Th sm="hide">区分</Th>
             <Th sm="hide">入社・就任日</Th>
             <Th />
           </TableHead>
           {shown.map((employee) => (
-            <TableRow key={employee.id} {...COLUMNS} muted={!employee.isActive}>
+            <TableRow key={employee.id} {...tableColumns} muted={!employee.isActive}>
               <Td className="min-w-0 break-words font-bold">
                 <Link
                   href={
@@ -828,16 +833,18 @@ export function EmployeesTable({
                 <span className="block text-xs font-normal text-muted md:hidden">
                   {[
                     WORKER_KIND_LABELS[employee.kind],
-                    employee.segment,
+                    showSegments ? employee.segment : "",
                     employee.hiredOn && displayDate(employee.hiredOn),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
               </Td>
-              <Td sm="hide" className="break-words text-sm">
-                {employee.segment || "—"}
-              </Td>
+              {showSegments ? (
+                <Td sm="hide" className="break-words text-sm">
+                  {employee.segment || "—"}
+                </Td>
+              ) : null}
               <Td sm="hide" className="text-sm">
                 {WORKER_KIND_LABELS[employee.kind]}
               </Td>
@@ -857,7 +864,7 @@ export function EmployeesTable({
             </TableRow>
           ))}
           {pending.map(({ id, name, workerKind, hiredOn }) => (
-            <TableRow key={id} {...COLUMNS}>
+            <TableRow key={id} {...tableColumns}>
               <Td className="min-w-0 break-words font-bold">
                 <Link
                   href={`/payroll/employees/onboarding?id=${id}`}
@@ -867,7 +874,7 @@ export function EmployeesTable({
                 </Link>
                 <span className="block text-xs font-normal text-muted">入社の手続き中</span>
               </Td>
-              <Td sm="hide">—</Td>
+              {showSegments ? <Td sm="hide">—</Td> : null}
               <Td sm="hide" className="text-sm">
                 {WORKER_KIND_LABELS[workerKind]}
               </Td>

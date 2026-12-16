@@ -116,6 +116,7 @@ export function InvoiceForm({
   mode,
   docType,
   options,
+  showSegments,
   initial,
   supplierDetails = null,
   sourceNote,
@@ -126,6 +127,7 @@ export function InvoiceForm({
   mode: InvoiceFormMode;
   docType: InvoiceDocType;
   options: InvoiceFormOptions;
+  showSegments: boolean;
   initial: InvoiceDraftFormValues;
   supplierDetails?: DraftDocumentInput["supplierDetails"];
   /** 「見積書 QT-… から作成」 for a conversion. */
@@ -695,6 +697,7 @@ export function InvoiceForm({
                 <RevenueFieldset
                   idPrefix={id}
                   options={options}
+                  showSegments={showSegments}
                   revenueAccountId={draft.revenueAccountId}
                   segmentId={draft.segmentId}
                   onAccountChange={(revenueAccountId) =>
