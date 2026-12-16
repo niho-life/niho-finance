@@ -30,12 +30,13 @@ const handoffDateLabel = new Intl.DateTimeFormat("ja-JP", {
   month: "long",
   day: "numeric",
 });
-const todayInTokyo = new Intl.DateTimeFormat("sv-SE", {
+const todayDateLabel = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Tokyo",
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
-}).format;
+});
+const todayInTokyo = (date: Date) => todayDateLabel.format(date);
 
 export function DeliveryControls({
   kind,
