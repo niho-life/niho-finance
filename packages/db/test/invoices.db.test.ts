@@ -65,6 +65,7 @@ import {
   getManualOpenTrade,
   postSimpleEntry,
   reopenWalletTransaction,
+  setSegmentActive,
   voidInvoice,
   voidJournalEntry,
   voidJournalEntryWithOpenDate,
@@ -657,6 +658,33 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(
       settingsError(await rejectionOf(issueInvoice(prisma, draft.id, options))).message,
     ).toMatch(/無効の書類は発行できません/);
+  });
+
+  it("keeps an existing draft editable when its segment is disabled", async () => {
+    const rollback = new Error("ROLLBACK_DISABLED_INVOICE_SEGMENT_CASE");
+    const result = prisma.$transaction(async (tx) => {
+      const segmentId = refs.segment("platform");
+      const otherSegmentId = refs.segment("contract");
+      const draft = await createInvoiceDraft(tx, draftInput({ segmentId }), options);
+      await setSegmentActive(tx, { id: segmentId, isActive: false }, options);
+      await setSegmentActive(tx, { id: otherSegmentId, isActive: false }, options);
+
+      await updateInvoiceDraft(
+        tx,
+        draft.id,
+        draftInput({ segmentId, title: "無効化後に更新した件名" }),
+        options,
+      );
+      expect((await loadInvoiceDraftInput(tx, draft.id))?.values.title).toBe(
+        "無効化後に更新した件名",
+      );
+      await expect(
+        updateInvoiceDraft(tx, draft.id, draftInput({ segmentId: otherSegmentId }), options),
+      ).rejects.toMatchObject({ field: "segmentId" });
+
+      throw rollback;
+    });
+    await expect(result).rejects.toBe(rollback);
   });
 
   it("records edits and removal of the addressee contact without other changes", async () => {

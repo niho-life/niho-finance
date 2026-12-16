@@ -470,10 +470,12 @@ function RecurringEntries({ entries }: { entries: readonly RecurringEntryLink[] 
 function RecurringSheet({
   item,
   options,
+  showSegments,
   onClose,
 }: {
   item: RecurringRow;
   options: Options;
+  showSegments: boolean;
   onClose: () => void;
 }) {
   const row = useRowSave((patch) => updateRecurringItemAction(item.id, patch));
@@ -493,7 +495,7 @@ function RecurringSheet({
       <SheetField label="開始日">{cell.startDate}</SheetField>
       <SheetField label="終了日">{cell.endDate}</SheetField>
       <SheetField label="取引先">{cell.partner}</SheetField>
-      <SheetField label="セグメント">{cell.segment}</SheetField>
+      {showSegments ? <SheetField label="セグメント">{cell.segment}</SheetField> : null}
       <SheetField label="税区分">{cell.taxCategory}</SheetField>
       <SheetField label="給与で払う">
         <CheckboxCell
@@ -697,9 +699,11 @@ export function RecurringTable({
   accounts,
   partners,
   segments,
+  showSegments,
   taxOptions,
 }: {
   items: RecurringRow[];
+  showSegments: boolean;
 } & Options) {
   const [showInactive, setShowInactive] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -744,6 +748,7 @@ export function RecurringTable({
           key={opened.id}
           item={opened}
           options={options}
+          showSegments={showSegments}
           onClose={() => setOpenId(null)}
         />
       ) : null}

@@ -10,7 +10,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { InvoiceForm } from "../../_components/invoice-form";
 import {
   detailHref,
@@ -62,6 +62,7 @@ export default async function EditInvoicePage({
     supplier: isSupplierDocument(source.docType),
     includeIds: [values.partnerId, values.revenueAccountId, values.segmentId].filter(Boolean),
   });
+  const { segments: showSegments } = await loadCompanyFeatures();
   const typeLabel = INVOICE_DOC_TYPE_LABELS[source.docType];
   const revisionSource = revise ? source : source.revisionSource;
   const supplierDetails =
@@ -87,6 +88,7 @@ export default async function EditInvoicePage({
         revisionSource={revisionSource}
         docType={source.docType}
         options={options}
+        showSegments={showSegments}
         initial={values}
         supplierDetails={supplierDetails ?? null}
         listQuery={listQuery}

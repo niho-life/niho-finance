@@ -36,10 +36,12 @@ export function RulesTable({
   rules,
   options,
   suggestion,
+  showSegments,
 }: {
   rules: ClientRule[];
   options: RuleSheetOptions;
   suggestion: StatementRuleSuggestion | null;
+  showSegments: boolean;
 }) {
   const router = useRouter();
   const [showInactive, setShowInactive] = useState(false);
@@ -139,6 +141,7 @@ export function RulesTable({
           initial={proposed ? suggestedRuleValues(proposed) : emptyRuleValues()}
           suggestionDates={proposed?.dates.map(formatDate).join("、") ?? null}
           options={options}
+          showSegments={showSegments}
           onClose={() => {
             setEditing(null);
             if (proposed) router.replace("/settings/rules", { scroll: false });

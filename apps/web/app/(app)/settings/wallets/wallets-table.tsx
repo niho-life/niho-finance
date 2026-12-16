@@ -42,10 +42,12 @@ const BANK_API_LABELS: Readonly<Record<BankApiStatus, string>> = {
 
 type AccountOption = SelectOption & { code: string };
 
-const COLUMNS = {
-  columns: "minmax(0,1.3fr) 84px minmax(0,1.4fr) 110px 104px 110px 56px 76px",
+const columns = (showSegments: boolean) => ({
+  columns: showSegments
+    ? "minmax(0,1.3fr) 84px minmax(0,1.4fr) 110px 104px 110px 56px 76px"
+    : "minmax(0,1.3fr) 84px minmax(0,1.4fr) 104px 110px 56px 76px",
   mobileColumns: "minmax(0,1fr) auto",
-};
+});
 
 function accountForKind(kind: WalletKind, accounts: readonly AccountOption[]): string {
   const code = WALLET_DEFAULT_ACCOUNT_CODES[kind];
@@ -56,6 +58,7 @@ function WalletSheet({
   wallet,
   accounts,
   segments,
+  showSegments,
   foundedOn,
   onClose,
   onCreated,
@@ -64,6 +67,7 @@ function WalletSheet({
   wallet: WalletRow | null;
   accounts: readonly AccountOption[];
   segments: readonly SelectOption[];
+  showSegments: boolean;
   foundedOn: string | null;
   onClose: () => void;
   onCreated?: (() => void) | undefined;
@@ -176,24 +180,28 @@ function WalletSheet({
             ))}
           </Select>
         </FormField>
-        <FormField
-          label="既定セグメント"
-          htmlFor={`${id}-segment`}
-          error={fieldError("defaultSegmentId")}
-        >
-          <Select
-            id={`${id}-segment`}
-            name="defaultSegmentId"
-            defaultValue={wallet?.defaultSegmentId ?? ""}
+        {showSegments ? (
+          <FormField
+            label="既定セグメント"
+            htmlFor={`${id}-segment`}
+            error={fieldError("defaultSegmentId")}
           >
-            <option value="">なし</option>
-            {segments.map((segment) => (
-              <option key={segment.value} value={segment.value}>
-                {segment.label}
-              </option>
-            ))}
-          </Select>
-        </FormField>
+            <Select
+              id={`${id}-segment`}
+              name="defaultSegmentId"
+              defaultValue={wallet?.defaultSegmentId ?? ""}
+            >
+              <option value="">なし</option>
+              {segments.map((segment) => (
+                <option key={segment.value} value={segment.value}>
+                  {segment.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        ) : (
+          <input type="hidden" name="defaultSegmentId" value={wallet?.defaultSegmentId ?? ""} />
+        )}
         <div className="grid grid-cols-2 gap-3">
           <FormField
             label="明細の残高の日付"
@@ -265,12 +273,14 @@ export function WalletsTable({
   wallets,
   accounts,
   segments,
+  showSegments,
   foundedOn,
   fromImports = false,
 }: {
   wallets: WalletRow[];
   accounts: AccountOption[];
   segments: SelectOption[];
+  showSegments: boolean;
   foundedOn: string | null;
   fromImports?: boolean;
 }) {
@@ -281,6 +291,7 @@ export function WalletsTable({
   const shown = wallets.filter((wallet) => wallet.isActive || showInactive);
   const inactiveCount = wallets.filter((wallet) => !wallet.isActive).length;
   const edited = wallets.find((wallet) => wallet.id === editing) ?? null;
+  const tableColumns = columns(showSegments);
 
   return (
     <>
@@ -298,18 +309,18 @@ export function WalletsTable({
       </div>
       {shown.length > 0 ? (
         <Table label="口座">
-          <TableHead {...COLUMNS}>
+          <TableHead {...tableColumns}>
             <Th>名前</Th>
             <Th sm="hide">種類</Th>
             <Th>紐づく科目・補助科目</Th>
-            <Th sm="hide">既定セグメント</Th>
+            {showSegments ? <Th sm="hide">既定セグメント</Th> : null}
             <Th sm="hide">取込形式</Th>
             <Th align="right">明細の残高（円）</Th>
             <Th sm="hide">状態</Th>
             <Th />
           </TableHead>
           {shown.map((wallet) => (
-            <TableRow key={wallet.id} {...COLUMNS} muted={!wallet.isActive}>
+            <TableRow key={wallet.id} {...tableColumns} muted={!wallet.isActive}>
               <Td className="font-bold">
                 {wallet.name}
                 <span className="ml-2 text-[11px] font-normal text-muted md:hidden">
@@ -326,9 +337,11 @@ export function WalletsTable({
                   </span>
                 ) : null}
               </Td>
-              <Td sm="hide" className="text-muted">
-                {wallet.defaultSegmentName ?? "—"}
-              </Td>
+              {showSegments ? (
+                <Td sm="hide" className="text-muted">
+                  {wallet.defaultSegmentName ?? "—"}
+                </Td>
+              ) : null}
               <Td sm="hide" className="truncate text-[13px]">
                 {wallet.bankApiStatus ? (
                   <Link
@@ -389,6 +402,7 @@ export function WalletsTable({
           wallet={edited}
           accounts={accounts}
           segments={segments}
+          showSegments={showSegments}
           foundedOn={foundedOn}
           onClose={() => setEditing(null)}
           onCreated={fromImports ? () => router.push("/imports") : undefined}

@@ -14,7 +14,7 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { ntaStatus } from "@/lib/reader/config";
 import { PartnersTable, type RegistrationCell } from "./partners-table";
@@ -53,6 +53,7 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
   const listHref = listQuery.size ? `/settings/partners?${listQuery}` : "/settings/partners";
   const accounts = await listAccountOptions(prisma);
   const segments = await listSegmentOptions(prisma);
+  const { segments: showSegments } = await loadCompanyFeatures();
   const taxOptions = await listTaxCategoryOptions(prisma);
   // 照合 (20-reader §10.3): the stored lookups, and 照合する while the application ID is set.
   const nta = ntaStatus();
@@ -122,6 +123,7 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
         listHref={listHref}
         accounts={accounts}
         segments={segments}
+        showSegments={showSegments}
         taxOptions={taxOptions}
         registrations={registrations}
         ntaEnabled={nta.enabled}

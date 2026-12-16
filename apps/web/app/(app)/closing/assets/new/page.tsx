@@ -3,7 +3,7 @@ import { displayDate, formatYenInput } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { entryNo, formatYenDisplay } from "@/lib/format";
 import {
   FixedAssetForm,
@@ -52,6 +52,7 @@ export default async function NewFixedAssetPage({
   const prisma = await db();
   const rows = await listAcquisitionCandidates(prisma);
   const options = await loadEntryFormOptions(prisma);
+  const { segments: showSegments } = await loadCompanyFeatures();
   const source: AssetSource =
     query.source === "entry" || query.source === "purchase"
       ? query.source
@@ -89,6 +90,7 @@ export default async function NewFixedAssetPage({
         source={source}
         candidates={candidates}
         options={options}
+        showSegments={showSegments}
         today={todayInJapan()}
       />
     </>

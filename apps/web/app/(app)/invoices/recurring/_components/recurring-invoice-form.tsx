@@ -97,6 +97,7 @@ function scheduleOf(draft: FormDraft): RecurringInvoiceSchedule | null {
 export function RecurringInvoiceForm({
   mode,
   options,
+  showSegments,
   initial,
   today,
   dueWindowDays,
@@ -104,6 +105,7 @@ export function RecurringInvoiceForm({
 }: {
   mode: RecurringInvoiceFormMode;
   options: InvoiceFormOptions;
+  showSegments: boolean;
   initial: RecurringInvoiceFormValues;
   today: CalendarDate;
   /** Due dates within this many days before today are due (`RECURRING_DUE_DAYS`, 18 §14.2). */
@@ -454,6 +456,7 @@ export function RecurringInvoiceForm({
       <RevenueFieldset
         idPrefix={id}
         options={options}
+        showSegments={showSegments}
         revenueAccountId={draft.revenueAccountId}
         segmentId={draft.segmentId}
         onAccountChange={(revenueAccountId) =>
