@@ -1,3 +1,4 @@
+import { actorNames } from "@/lib/actor-names";
 import { APPROVAL_SKIPPED_LABEL } from "@niho-finance/db";
 import {
   expenseReportHistory,
@@ -52,6 +53,7 @@ export async function ReportDetail({
         select: { paidOn: true },
       })
     : null;
+  const names = await actorNames(history.map((entry) => entry.by));
   const total = lines.reduce((sum, line) => sum + BigInt(line.amount), 0n);
   const summary = `${lines.length} 件 · ${formatYenDisplay(total)} 円`;
 
@@ -138,6 +140,7 @@ export async function ReportDetail({
         canSubmit={false}
         withdrawRevision={requester && report.status === "pending" ? report.revision : undefined}
         canVoid={canVoid}
+        draft={report.status === "draft"}
       />
       {settlementId ? (
         <Link
@@ -176,7 +179,7 @@ export async function ReportDetail({
           <ol className="mt-2 space-y-2">
             {history.map(({ action, at, by, reason }, index) => (
               <li key={index} className="break-words text-sm">
-                <strong>{action}</strong> · {by} · {formatDateTime(at)}
+                <strong>{action}</strong> · {names[by] ?? "名前未登録"} · {formatDateTime(at)}
                 {reason ? <p className="whitespace-pre-wrap">{reason}</p> : null}
               </li>
             ))}

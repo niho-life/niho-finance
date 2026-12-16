@@ -120,6 +120,7 @@ export type SearchHit =
       fiscalYearNo: number;
       entryDate: CalendarDate;
       description: string;
+      partnerName: string | null;
       /** The debit total. */
       amount: Money;
       status: EntryStatus;
@@ -151,6 +152,7 @@ export type SearchHit =
       id: string;
       name: string;
       partnerKind: PartnerKind;
+      period: { from: CalendarDate; to: CalendarDate } | null;
       invoiceRegistrationNumber: string | null;
       isActive: boolean;
     }
@@ -212,6 +214,9 @@ function entrySql(query: ParsedSearchQuery, pattern: string | null): KindSql {
     arms.push(
       Prisma.sql`SELECT "journal_entry_id" AS "id" FROM "journal_line" WHERE ${like(`"description"`, pattern)}`,
     );
+    arms.push(Prisma.sql`SELECT l."journal_entry_id" AS "id" FROM "journal_line" l
+      JOIN "partner" p ON p."id" = l."partner_id"
+      WHERE ${like('p."name"', pattern)} OR ${like('p."name_kana"', pattern)}`);
   }
   if (query.amount !== null) {
     arms.push(Prisma.sql`SELECT "journal_entry_id" AS "id" FROM "journal_line"
@@ -235,6 +240,8 @@ function entrySql(query: ParsedSearchQuery, pattern: string | null): KindSql {
         arms,
         Prisma.sql`SELECT e."id", e."no", fy."no" AS "fiscalYearNo", e."entry_date" AS "entryDate",
           e."description", e."status"::text AS "status",
+          (SELECT string_agg(DISTINCT p."name", ', ' ORDER BY p."name") FROM "journal_line" l
+            JOIN "partner" p ON p."id" = l."partner_id" WHERE l."journal_entry_id" = e."id") AS "partnerName",
           (SELECT coalesce(sum(l."amount"), 0) FROM "journal_line" l
             WHERE l."journal_entry_id" = e."id" AND l."side" = 'debit')::bigint AS "amount"
           FROM "journal_entry" e JOIN "m" ON "m"."id" = e."id"
@@ -254,6 +261,10 @@ function statementSql(query: ParsedSearchQuery, pattern: string | null): KindSql
     arms.push(
       Prisma.sql`SELECT "id" FROM "wallet_transaction" WHERE ${like(`"counterparty_raw"`, pattern)}`,
     );
+    arms.push(Prisma.sql`SELECT t."id" FROM "wallet_transaction" t
+      JOIN "journal_line" l ON l."journal_entry_id" = t."journal_entry_id"
+      JOIN "partner" p ON p."id" = l."partner_id"
+      WHERE ${like('p."name"', pattern)} OR ${like('p."name_kana"', pattern)}`);
   }
   if (query.amount !== null) {
     arms.push(Prisma.sql`SELECT "id" FROM "wallet_transaction"
@@ -323,8 +334,14 @@ function partnerSql(query: ParsedSearchQuery, pattern: string | null): KindSql {
       withMatches(
         arms,
         Prisma.sql`SELECT p."id", p."name", p."kind"::text AS "partnerKind",
-          p."invoice_registration_number" AS "invoiceRegistrationNumber", p."is_active" AS "isActive"
+          p."invoice_registration_number" AS "invoiceRegistrationNumber", p."is_active" AS "isActive",
+          dates."from", dates."to"
           FROM "partner" p JOIN "m" ON "m"."id" = p."id"
+          LEFT JOIN LATERAL (
+            SELECT min(e."entry_date") AS "from", max(e."entry_date") AS "to"
+            FROM "journal_line" l JOIN "journal_entry" e ON e."id" = l."journal_entry_id"
+            WHERE l."partner_id" = p."id" AND e."kind" <> 'reversal'
+          ) dates ON true
           ORDER BY p."name", p."id" LIMIT ${limit} OFFSET ${offset}`,
       ),
   };
@@ -375,6 +392,7 @@ interface CountRow {
 }
 
 interface EntryRow {
+  partnerName: string | null;
   id: string;
   no: number;
   fiscalYearNo: number;
@@ -405,6 +423,8 @@ interface DocumentRow {
 }
 
 interface PartnerRow {
+  from: Date | null;
+  to: Date | null;
   id: string;
   name: string;
   partnerKind: PartnerKind;
@@ -433,6 +453,7 @@ function toHits(kind: SearchKind, rows: unknown[]): SearchHit[] {
         fiscalYearNo: row.fiscalYearNo,
         entryDate: fromDbDate(row.entryDate),
         description: row.description,
+        partnerName: row.partnerName,
         amount: row.amount,
         status: row.status,
       }));
@@ -464,6 +485,7 @@ function toHits(kind: SearchKind, rows: unknown[]): SearchHit[] {
         id: row.id,
         name: row.name,
         partnerKind: row.partnerKind,
+        period: row.from && row.to ? { from: fromDbDate(row.from), to: fromDbDate(row.to) } : null,
         invoiceRegistrationNumber: row.invoiceRegistrationNumber,
         isActive: row.isActive,
       }));

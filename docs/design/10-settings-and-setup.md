@@ -234,10 +234,10 @@ Issue #3 の条件に加えて:
 
 | 種類 | 対象の項目 | 開く先 | すべて見る |
 | --- | --- | --- | --- |
-| 取引 | 摘要・行の摘要・No.・金額（借方合計） | `/books/transactions/[id]` | 文字: `/books?tab=transactions&from=…&to=…&q=…&status=all`（該当の最も古い日付〜最も新しい日付。日付の指定がないと一覧は今期だけになり件数が合わないため） / 金額・No.: `/search?q=…&kind=entry` |
-| 明細 | 摘要・振込人・金額 | `/books?tab=statements&status=<その明細の状態>&wallet=<口座>&q=<金額>`（その明細が出る一覧） | `/actions?category=record&source=statement&q=…`（未処理のタブ） |
+| 取引 | 摘要・行の摘要・取引先名・カナ・No.・金額（借方合計） | `/books/transactions/[id]` | 文字: `/books?tab=transactions&from=…&to=…&q=…&status=all`（該当の最も古い日付〜最も新しい日付。日付の指定がないと一覧は今期だけになり件数が合わないため） / 金額・No.: `/search?q=…&kind=entry` |
+| 明細 | 摘要・振込人・登録した取引の取引先名・カナ・金額 | `/books?tab=statements&status=<その明細の状態>&wallet=<口座>&q=<金額>`（その明細が出る一覧） | `/actions?category=record&source=statement&q=…`（未処理のタブ） |
 | 証憑 | 取引先名・元のファイル名・メモ・金額 | `/books/evidence/[id]` | 文字: `/books?tab=evidence&q=…` / 金額: `/books?tab=evidence&amountMin=…&amountMax=…` |
-| 取引先 | 名前・カナ・登録番号 | `/settings/partners?q=<名前>` | `/settings/partners?q=…` |
+| 取引先 | 名前・カナ・登録番号 | `/entries?partner=<id>&status=all&from=…&to=…` | `/settings/partners?q=…` |
 | 請求 | 番号・件名・取引先の名前・金額（合計） | `/invoices/[id]` | 文字: `/sales?tab=invoices&type=all&status=all&q=…`（無効を含む全種別を出す） / 金額: `/search?q=…&kind=invoice` |
 
 - 問い合わせの読み方（`parseSearchQuery`）: NFKC で正規化し小文字にして前後の空白を除く。
@@ -265,3 +265,7 @@ Issue #3 の条件に加えて:
 ## 監査ログの書き出し
 
 監査ログの既定の CSV は日本語の項目名を使用する。給与・従業員・個人情報を含む変更の値は、管理者が値を含める設定を選んだ書き出しに限る。値を含めた書き出しは「個人情報」の閲覧にも記録する。
+
+## 取引先名からの検索
+
+全体検索の取引は行の取引先名とカナにも一致する。取引先の結果は、その取引先の全期間の取引一覧を開く。取引のない取引先は全期間の一覧を開く。

@@ -1,5 +1,6 @@
 import { getOwnOnboarding } from "@niho-finance/db";
 import { redirect } from "next/navigation";
+import { ButtonLink } from "@/components/ui/button";
 import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -13,7 +14,8 @@ export default async function OnboardingPage() {
     return (
       <>
         <SelfServiceHeader title="入社の入力" />
-        <p className="text-sm">提出済み · 経理の確認待ち</p>
+        <p className="mb-4 text-sm">提出済み · 確認待ち</p>
+        <ButtonLink href="/me/expenses">申請へ</ButtonLink>
       </>
     );
   }

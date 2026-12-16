@@ -1,3 +1,4 @@
+import { MoreMenu } from "@/components/ui/more-menu";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   canResolveInvoiceMailAttempt,
@@ -527,42 +528,37 @@ export default async function InvoiceDetailPage({
               </InfoButton>
             ) : null}
             {primary}
-            <details className="relative">
-              <summary className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm font-bold">
-                その他
-              </summary>
-              <div className="absolute right-0 z-10 grid w-64 gap-2 rounded-card border border-border bg-surface p-2 shadow-sm">
-                {paymentModel && !payPrimary ? (
-                  <RecordPaymentButton model={paymentModel} primary={false} />
-                ) : null}
-                {!emailPrimary ? <InvoiceMailOperation model={operations} /> : null}
-                <InvoiceMarkSentOperation model={operations} />
-                {detail.sentAt && !detail.sentTo && !detail.mailAttemptStatus && !scheduled ? (
-                  <UndoManualSendingButton id={id} />
-                ) : null}
-                {detail.actions.convertTo
-                  .filter(
-                    (type) =>
-                      type !== "invoice" || Boolean(emailPrimary || payPrimary || receiptPrimary),
-                  )
-                  .map((type) => conversion(type))}
-                <InvoiceOperations model={operations} />
-                <a
-                  href={pdfHref}
-                  target="_blank"
-                  rel="noopener"
-                  className={buttonClass({ size: "sm", variant: "ghost" })}
-                >
-                  PDF を開く
-                </a>
-                <a
-                  href={`${pdfHref}?download=1`}
-                  className={buttonClass({ size: "sm", variant: "ghost" })}
-                >
-                  PDF を保存
-                </a>
-              </div>
-            </details>
+            <MoreMenu>
+              {paymentModel && !payPrimary ? (
+                <RecordPaymentButton model={paymentModel} primary={false} />
+              ) : null}
+              {!emailPrimary ? <InvoiceMailOperation model={operations} /> : null}
+              <InvoiceMarkSentOperation model={operations} />
+              {detail.sentAt && !detail.sentTo && !detail.mailAttemptStatus && !scheduled ? (
+                <UndoManualSendingButton id={id} />
+              ) : null}
+              {detail.actions.convertTo
+                .filter(
+                  (type) =>
+                    type !== "invoice" || Boolean(emailPrimary || payPrimary || receiptPrimary),
+                )
+                .map((type) => conversion(type))}
+              <InvoiceOperations model={operations} />
+              <a
+                href={pdfHref}
+                target="_blank"
+                rel="noopener"
+                className={buttonClass({ size: "sm", variant: "ghost" })}
+              >
+                PDF を開く
+              </a>
+              <a
+                href={`${pdfHref}?download=1`}
+                className={buttonClass({ size: "sm", variant: "ghost" })}
+              >
+                PDF を保存
+              </a>
+            </MoreMenu>
           </>
         }
       />

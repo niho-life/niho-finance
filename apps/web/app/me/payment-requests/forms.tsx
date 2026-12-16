@@ -48,12 +48,10 @@ export function PaymentRequestSheet({ children }: { children: ReactNode }) {
       title={
         <>
           支払依頼を申請
-          <InfoButton label="支払依頼">
-            承認されると、取引先への支払が経理の支払予定に入ります。
-          </InfoButton>
+          <InfoButton label="支払依頼">承認されたら、取引先への支払を依頼できます。</InfoButton>
         </>
       }
-      description="取引先への支払を、経理に頼みます"
+      description="取引先への支払を頼みます"
       onClose={() => router.replace("/me/expenses", { scroll: false })}
     >
       {children}

@@ -1,3 +1,4 @@
+import { actorNames } from "@/lib/actor-names";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   listBookComments,
@@ -38,6 +39,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { InfoButton } from "@/components/ui/info-button";
+import { MoreMenu } from "@/components/ui/more-menu";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { CommentPanel } from "../../_comments/comment-panel";
@@ -357,6 +359,7 @@ export default async function DocumentDetailPage({
       label: partner.isActive ? partner.name : `${partner.name}（無効）`,
     }));
 
+  const names = await actorNames([detail.uploadedBy, ...detail.history.map((row) => row.actor)]);
   const title =
     email?.subject ??
     (detail.displayPartnerName && detail.txnDate && detail.amount !== null
@@ -364,7 +367,7 @@ export default async function DocumentDetailPage({
       : documentTitle(detail));
   const meta = [
     isEmailOriginal ? "メール原本" : DOCUMENT_KIND_LABELS[detail.kind],
-    `${formatDateTime(detail.uploadedAt)} に ${detail.uploadedBy} が保存`,
+    `${formatDateTime(detail.uploadedAt)} に ${names[detail.uploadedBy] ?? "名前未登録"} が保存`,
     DOCUMENT_SOURCE_LABELS[detail.source],
     ...(detail.originalName && detail.originalName !== title ? [detail.originalName] : []),
   ].join(" · ");
@@ -564,28 +567,23 @@ export default async function DocumentDetailPage({
                   取引を登録
                 </ButtonLink>
               ) : null}
-              <details className="relative">
-                <summary className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm font-bold">
-                  その他
-                </summary>
-                <div className="absolute right-0 z-10 grid w-40 gap-1 rounded-lg border border-border bg-surface p-2">
-                  {readFirst ? (
-                    <ButtonLink
-                      href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
-                      size="sm"
-                    >
-                      取引を登録
-                    </ButtonLink>
-                  ) : null}
-                  {split?.canSplit ? (
-                    <ButtonLink href={`/books/evidence/${id}/split`} size="sm">
-                      分ける
-                    </ButtonLink>
-                  ) : null}
-                  <ReplaceDocumentButton documentId={detail.id} title={title} />
-                  <VoidDocumentButton documentId={detail.id} title={title} />
-                </div>
-              </details>
+              <MoreMenu>
+                {readFirst ? (
+                  <ButtonLink
+                    href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
+                    size="sm"
+                  >
+                    取引を登録
+                  </ButtonLink>
+                ) : null}
+                {split?.canSplit ? (
+                  <ButtonLink href={`/books/evidence/${id}/split`} size="sm">
+                    分ける
+                  </ButtonLink>
+                ) : null}
+                <ReplaceDocumentButton documentId={detail.id} title={title} />
+                <VoidDocumentButton documentId={detail.id} title={title} />
+              </MoreMenu>
             </>
           )
         }
@@ -790,7 +788,7 @@ export default async function DocumentDetailPage({
           ) : null}
         </div>
       </div>
-      <DocumentHistory rows={detail.history} />
+      <DocumentHistory rows={detail.history} names={names} />
     </>
   );
 }

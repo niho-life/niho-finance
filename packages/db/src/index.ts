@@ -1082,6 +1082,7 @@ export {
 export * from "./service-contracts";
 export {
   getDefaultExpenseApprover,
+  getEffectiveExpenseApprover,
   resolveExpenseApprover,
   resolveRequestApproval,
   APPROVAL_SKIPPED_LABEL,

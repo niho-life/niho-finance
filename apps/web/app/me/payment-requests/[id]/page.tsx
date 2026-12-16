@@ -105,7 +105,7 @@ export default async function PaymentRequestDetailPage({
           </ul>
         </details>
       ) : null}
-      {request.payable ? (
+      {accounting && request.payable ? (
         <details className="mt-5 text-sm">
           <summary className="cursor-pointer font-semibold">経理の詳細</summary>
           <p className="mt-2">

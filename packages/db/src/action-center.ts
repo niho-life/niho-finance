@@ -1,3 +1,4 @@
+import { expenseReportHistory, expenseReportLines } from "./expense-reports";
 import { documentSplitSchema, documentSplitCount } from "@niho-finance/reader";
 import {
   addDays,
@@ -1121,16 +1122,33 @@ export async function loadActionCenter(
       });
     const reports = await db.expenseReport.findMany({
       where: { approverId: options.expenseApprovalActorId, status: "pending" },
-      select: { id: true, title: true, claimant: { select: { name: true } } },
+      select: {
+        id: true,
+        title: true,
+        lines: true,
+        history: true,
+        createdAt: true,
+        claimant: { select: { name: true } },
+      },
     });
     for (const report of reports)
       items.push({
         key: `expense-approval:${report.id}`,
         kind: "payment",
         category: "payment",
-        date: today,
+        date: todayInJapan(
+          new Date(
+            expenseReportHistory(report.history)
+              .filter((entry) => entry.action === "申請")
+              .at(-1)?.at ?? report.createdAt,
+          ),
+        ),
         title: report.title,
         partner: report.claimant.name,
+        amount: expenseReportLines(report.lines).reduce(
+          (sum, line) => sum + BigInt(line.amount),
+          0n,
+        ),
         status: "承認待ち",
         label: "申請を開く",
         href: `/me/expenses/${report.id}?from=actions`,
@@ -1139,16 +1157,24 @@ export async function loadActionCenter(
   if (options.expenseApprovalActorId) {
     const requests = await db.paymentRequest.findMany({
       where: { approverId: options.expenseApprovalActorId, status: "pending" },
-      select: { id: true, description: true, partner: { select: { name: true } } },
+      select: {
+        id: true,
+        description: true,
+        amount: true,
+        submittedAt: true,
+        createdAt: true,
+        claimant: { select: { name: true } },
+      },
     });
     for (const request of requests)
       items.push({
         key: `payment-request-approval:${request.id}`,
         kind: "payment",
         category: "payment",
-        date: today,
+        date: todayInJapan(request.submittedAt ?? request.createdAt),
         title: request.description,
-        partner: request.partner?.name,
+        partner: request.claimant.name,
+        amount: request.amount,
         status: "承認待ち",
         label: "支払依頼を開く",
         href: `/me/payment-requests/${request.id}`,
