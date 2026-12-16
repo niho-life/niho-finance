@@ -4,6 +4,7 @@ import {
   loadAgingReport,
   loadReportSource,
   loadMonthlyBookChecks,
+  getMonthlyCloseAvailability,
   todayInJapan,
   type MonthlyReviewList,
 } from "@niho-finance/db";
@@ -18,6 +19,7 @@ import { MonthEndBalance } from "./month-end-balance";
 import { db } from "@/lib/data";
 import { agingHref } from "../../reports/_lib/aging-query";
 import { BookChecks } from "./book-checks";
+import { MonthlyCloseButton } from "./monthly-close-button";
 import { formatAmountDisplay, formatDate, formatMonth } from "@/lib/format";
 
 type Check = MonthlyReviewList | "balances";
@@ -63,6 +65,9 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
     loadMonthlyReview(prisma, from, to, today),
     loadMonthlyBookChecks(prisma, from, to),
   ]);
+  const closeAvailability = canRecord
+    ? await getMonthlyCloseAvailability(prisma, month, today)
+    : null;
   const asOf = to <= today ? to : today;
   const agingSource = await loadReportSource(prisma);
   const aging = await Promise.all([
@@ -313,6 +318,21 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
           >
             入金待ちを開く
           </Link>
+        </section>
+      ) : null}
+      {closeAvailability ? (
+        <section className="mt-6 border-t border-border py-4" aria-labelledby="monthly-close">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="monthly-close" className="text-[16px] font-extrabold">
+                月次の締め
+              </h2>
+              <p className="mt-1 text-[13px] text-muted">
+                締め日は {formatDate(to)} です。締めを戻すときは設定 › 会計期間を開いてください。
+              </p>
+            </div>
+            <MonthlyCloseButton month={month} availability={closeAvailability} />
+          </div>
         </section>
       ) : null}
       <ul
