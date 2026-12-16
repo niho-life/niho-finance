@@ -57,6 +57,24 @@ describe("calendar rules", () => {
     expect(due["annual.interim-return"]).toBeUndefined();
   });
 
+  it("sets the new social insurance application deadline from the first insured date", () => {
+    const firstYear = dueDates(
+      buildCalendarItems({
+        company: { foundedOn: "2026-11-02", firstSocialInsuredOn: "2026-12-01" },
+        fiscalYear: { id: "fy-1", no: 1, startDate: "2026-11-02", endDate: "2027-10-31" },
+      }),
+    );
+    expect(firstYear["founding.social-insurance-application"]).toBe("2026-12-06");
+
+    const secondYear = dueDates(
+      buildCalendarItems({
+        company: { foundedOn: "2026-11-02", firstSocialInsuredOn: "2027-12-01" },
+        fiscalYear: { id: "fy-2", no: 2, startDate: "2027-11-01", endDate: "2028-10-31" },
+      }),
+    );
+    expect(secondYear["founding.social-insurance-application"]).toBe("2027-12-06");
+  });
+
   it("give only the annual deadlines from 第 2 期", () => {
     const due = build("2026-11-10", { no: 2, startDate: "2027-04-01", endDate: "2028-03-31" });
     expect(Object.keys(due).filter((key) => key.startsWith("founding."))).toEqual([]);

@@ -31,7 +31,7 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
     const payroll = {
       basePay: "310000",
       socialInsured: true,
-      insuredFrom: "2026-12-16",
+      insuredFrom: "2026-12-17",
       healthSmr: "300000",
       pensionSmr: "300000",
       employmentInsured: true,
@@ -203,7 +203,7 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
       expect(source.fields).toEqual(
         expect.arrayContaining([
           ["氏名", "架空 入社"],
-          ["資格取得日", "2026-12-16"],
+          ["資格取得日", "2026-12-17"],
           ["入社日", "2026-12-15"],
           ["標準報酬月額（厚生年金）", "300000"],
         ]),
@@ -216,10 +216,11 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
       const first = await calendar();
       expect(first.map((row) => row.dueDate.toISOString().slice(0, 10))).toEqual([
         "2027-01-10",
-        "2026-12-20",
+        "2026-12-22",
       ]);
       const changed = {
         ...payroll,
+        insuredFrom: "2027-01-01",
         id: employeeId,
         name: "架空 入社",
         birthDate: "1991-05-05",
@@ -235,7 +236,7 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
       expect(next.map((row) => row.id)).toEqual(first.map((row) => row.id));
       expect(next.map((row) => row.dueDate.toISOString().slice(0, 10))).toEqual([
         "2027-01-10",
-        "2026-12-19",
+        "2027-01-06",
       ]);
       const audit = await db.auditLog.findMany({
         where: { entity: "personal_data", entityId: employeeId },
