@@ -8,7 +8,7 @@ import { lockExternalDocumentNumbers } from "./external-document-numbers";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
 import { resolveExpenseItem } from "./expense-items";
-import { submitExpenseClaim, voidExpenseClaim } from "./expenses";
+import { assertExpenseClaimantMaySubmit, submitExpenseClaim, voidExpenseClaim } from "./expenses";
 import { newId } from "./ids";
 import { PREAPPROVAL_SUMMARY, requirePreapprovalHandoff } from "./preapproval-links";
 import { queueNotification } from "./notifications";
@@ -242,9 +242,10 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
       before?.claimantId ?? (accounting(actor) ? draft.claimantId : undefined) ?? actor.id;
     const claimant = await tx.user.findFirst({
       where: { id: claimantId, isActive: true },
-      select: { id: true },
+      select: { id: true, employee: { select: { kind: true } } },
     });
     if (!claimant) throw new SettingsError("立替えた人を選んでください");
+    assertExpenseClaimantMaySubmit(claimant.employee?.kind);
     if (!before && draft.preapprovalId) {
       await requirePreapprovalHandoff(tx, draft.preapprovalId, actor, claimantId, "reimbursement");
     }
@@ -420,6 +421,12 @@ export async function transitionExpenseReport(
     let approvalSkipped = false;
     let postingSegmentId = report.segmentId;
     if (action === "submit") {
+      const claimantEligibility = await tx.user.findFirst({
+        where: { id: report.claimantId, isActive: true },
+        select: { employee: { select: { kind: true } } },
+      });
+      if (!claimantEligibility) throw new SettingsError("立替えた人を選んでください");
+      assertExpenseClaimantMaySubmit(claimantEligibility.employee?.kind);
       if (!lines.length) throw new SettingsError("明細を 1 件以上追加してください");
       await checkReceipts(tx, lines, actor, lines, report.id);
       const claimant = await tx.user.findFirstOrThrow({
