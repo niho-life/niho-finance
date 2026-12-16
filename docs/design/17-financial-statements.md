@@ -26,7 +26,7 @@
 | `/settings/export` | 既存の「書き出しとバックアップ」に「決算書と申告用データ」の節を 1 つ足し、`/closing/statements` への入口にする（#14 が左ナビの「決算」と `/closing` を入れるまでの導線。入った後も残す） |
 
 - route handler は会社・第 1 期・勘定科目がなければ `/setup` へ redirect（[14 §1](14-reports.md) と同じ）。
-- #14 の `/closing` のチェックリストの「決算書」は `/closing/statements`、「書き出し」は `/closing/statements#exports` に向ける。完了の判定は §10。
+- #14 の `/closing` のチェックリストの「決算書」は `/closing/statements`、「計算書類の承認」は `/closing/statements#settings`、「書き出し」は `/closing/statements#exports` に向ける。完了の判定は §10。
 
 ## 3. 決算書 `/closing/statements`
 
@@ -57,7 +57,7 @@ PageHeader は題名「決算書」、meta に「第 n 期 2026/11/02 – 2027/0
 | 項目 | 入力 | 既定 | 使う所 |
 | --- | --- | --- | --- |
 | 発行済株式の総数 | 整数（株） | 前の期の値。第 1 期は空 | 個別注記表（株主資本等変動計算書に関する注記）、事業報告 |
-| 株主総会の日（計算書類の承認） | 日付 | 空 | 決算公告の掲載期限、事業報告の日付 |
+| 株主総会の日（計算書類の承認） | 日付 | 空 | 決算公告の掲載期限、事業報告の日付、申告前の承認記録。期末の翌日から 2 か月後（申告期限）まで |
 | 決算公告の掲載日 | 日付 | 空 | 決算公告の HTML、掲載期限の表示 |
 | 決算公告の URL | 文字 | 空（例: `https://example.com/koukoku/`） | 画面の表示だけ（HTML には書かない） |
 | 固定資産の減価償却の方法 | 文字（複数行） | §4.4 の雛形 | 個別注記表 |
@@ -319,7 +319,8 @@ PageHeader は題名「決算書」、meta に「第 n 期 2026/11/02 – 2027/0
 ## 10. 決算のチェックリストとの接続（#14）
 
 - #14 の `/closing` のチェックリストの 9「決算書」は、期が締め済み（`closed`）で、§3 の確認に警告がなく、発行済株式数が入っていれば完了（緑）。判定は `packages/reports` の `financialStatementsReadiness(report)`（`{ done; issues }`）。未完了の要約は残りの最初の 1 件（と件数）。入口は「決算書を開く」（`/closing/statements?fy=n`）。
-- 10「書き出し」は、その期の `export.download` の監査ログに `financial-statements`（PDF）と `etax-csv`（zip または種類ごとの CSV）があれば完了。判定は `packages/db` の `loadStatementsExportStatus(db, fiscalYearId)`。入口は「書き出す」（`/closing/statements?fy=n#exports`）。
+- 10「計算書類の承認」は、決算書の設定に「株主総会の日（計算書類の承認）」を記録すると完了。承認日は法人税等の申告期限までにする。入口は「承認日を記録」（`/closing/statements?fy=n#settings`）。申告タブの署名・送信の「済みにする」も承認日を前提にし、未入力なら理由と設定への入口を出す。サーバーでも同じ条件を検査する。
+- 11「書き出し」は、その期の `export.download` の監査ログに `financial-statements`（PDF）と `etax-csv`（zip または種類ごとの CSV）があれば完了。判定は `packages/db` の `loadStatementsExportStatus(db, fiscalYearId)`。入口は「書き出す」（`/closing/statements?fy=n#exports`）。
 - 2 つの要約と状態は `loadStatementsChecklistSteps(db, fiscalYearId)` が返し、#14 の `loadYearEndChecklist` が使う。
 - 附属明細書の固定資産の明細と無形固定資産の表示は `loadFixedAssetRegister(db, fiscalYearId)`（#14 の `loadFixedAssetLedger` の行）を `buildFinancialStatements` の `fixedAssets` に渡す（§4.1・§4.7）。
 
@@ -394,7 +395,7 @@ Issue #15 の条件に加えて:
 
 決算の「申告」に、初回の準備、転記前の検算、法人税・地方税・消費税の入力順を並べる。検算は「合わない」「入力待ち」「一致」の順に表示し、比較元を開ける。未一致と未入力がある間は転記手順を完了できない。済みには記録者・日時と照合時の値の識別子を残す。値が変わったときは、送信前の済みの印を見直せる。前期比較では所得・法人税額・交際費の絶対差が前期の20%以上の行を出し、前期ゼロからの変化も出す。
 
-代表の署名と送信は申告ソフトで行う。国税、県、市、消費税（課税の期）の受信通知 PDF を期にひも付ける。対象の受信通知がそろったら「確定申告」の期限を済みにする。納付を確認して記録すると「申告と納付」の期限も済みになる。記録は監査ログに残す。
+計算書類の承認日を決算書の設定に記録してから、代表が申告ソフトで署名・送信する。承認日は期末の翌日から 2 か月後の申告期限までとし、申告の期限一覧では同日の申告行より前に表示する（[決定](../decisions/2026-12-16-year-end-approval-before-filing.md)）。国税、県、市、消費税（課税の期）の受信通知 PDF を期にひも付ける。対象の受信通知がそろったら「確定申告」の期限を済みにする。納付を確認して記録すると「申告と納付」の期限も済みになる。記録は監査ログに残す。申告後、決算書の設定に公告日と掲載先を記録し、決算公告を掲載する。
 
 e-Tax ソフトの「切り出し」で XTX を取得できる。国税庁は帳票別の XML 構造設計書・帳票フィールド仕様書（法人税、消費税。2026-11-30 掲載時点を参照）を公開している。照合に使うには、対象版の様式 ID・欄 ID、署名前後の出力、複数様式と添付書類の扱いを、同じ版の架空 XTX で確かめる。今回は決算書・転記値・帳簿を照合する。XTX の取込みは版とサンプルがそろってから扱う。
 

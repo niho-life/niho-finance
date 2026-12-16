@@ -1,5 +1,5 @@
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
-import type { CalendarItem, PrismaClient } from "../src/prisma";
+import { Prisma, type CalendarItem, type PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildCalendarItems,
@@ -350,7 +350,7 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
 
   it("puts an open item back on the rule's date, and leaves a completed one alone", async () => {
     const open = await ruleItem("annual.tax-return");
-    const completed = await ruleItem("annual.shareholders-meeting");
+    const completed = await ruleItem("founding.blue-return-application");
     await prisma.calendarItem.update({
       where: { id: open.id },
       data: { dueDate: toDbDate("2027-05-01") },
@@ -372,7 +372,9 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
     expect(fromDbDate((await ruleItem("annual.tax-return")).dueDate)).toBe(
       fromDbDate(open.dueDate),
     );
-    expect(fromDbDate((await ruleItem("annual.shareholders-meeting")).dueDate)).toBe("2027-06-01");
+    expect(fromDbDate((await ruleItem("founding.blue-return-application")).dueDate)).toBe(
+      "2027-06-01",
+    );
 
     const audit = await prisma.auditLog.findFirstOrThrow({
       where: { action: "calendar_item.update", entityId: open.id },
@@ -383,9 +385,40 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
     expect(audit.after).toMatchObject({ dueDate: open.dueDate.toISOString() });
   });
 
+  it("clears a manually completed approval when statement settings are missing", async () => {
+    const year = await prisma.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
+    const item = await ruleItem("annual.shareholders-meeting");
+    const completedAt = new Date("2026-11-20T00:00:00Z");
+    const rollback = new Error("restore approval and statement settings");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.fiscalYear.update({
+          where: { id: year.id },
+          data: { statementSettings: Prisma.DbNull },
+        });
+        await tx.calendarItem.update({
+          where: { id: item.id },
+          data: { completedAt, completedBy: owner },
+        });
+
+        expect(await syncCalendarItems(tx, { actor })).toMatchObject({ updated: 1 });
+        expect(await tx.calendarItem.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({
+          completedAt: null,
+          completedBy: null,
+        });
+        expect(
+          await tx.auditLog.count({
+            where: { action: "calendar_item.reopen", entityId: item.id, actor },
+          }),
+        ).toBe(1);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("lists open items by due date and records the reminder mail", async () => {
     const items = await loadOpenCalendarItems(prisma);
-    const completed = await ruleItem("annual.shareholders-meeting");
+    const completed = await ruleItem("founding.blue-return-application");
     expect(items.length).toBeGreaterThan(0);
     expect(items.map((item) => item.id)).not.toContain(completed.id);
     const dates = items.map((item) => item.dueDate);
@@ -412,7 +445,7 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
   });
 
   // 完了にする / 未完了に戻す (24 §2). The items stay as the earlier tests left them: the sync has
-  // run, and annual.shareholders-meeting is completed.
+  // run, and founding.blue-return-application is completed.
 
   it("completes an item once: when, by whom and an audit entry; a second time writes nothing", async () => {
     const item = await ruleItem("founding.social-insurance-application");
@@ -530,9 +563,9 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
           expect(year.startDate <= item.dueDate && item.dueDate <= year.endDate).toBe(true);
       }
     }
-    const meeting = await ruleItem("annual.shareholders-meeting");
+    const completed = await ruleItem("founding.blue-return-application");
     expect(groups[0]?.fiscalYear?.no).toBe(1);
-    expect(groups[0]?.completed.map((item) => item.id)).toContain(meeting.id);
+    expect(groups[0]?.completed.map((item) => item.id)).toContain(completed.id);
   });
 
   it("lists a payroll payment by its due date and leaves its completion to the payroll screen", async () => {

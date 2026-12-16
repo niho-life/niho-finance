@@ -49,7 +49,7 @@ describe("calendar rules", () => {
       "founding.filing-certificate": "2027-05-31",
       "annual.tax-filing": "2027-05-31",
       "annual.tax-return": "2027-05-31",
-      "annual.shareholders-meeting": "2027-06-30",
+      "annual.shareholders-meeting": "2027-05-31",
       "annual.legal-records": "2027-01-31",
     });
     // No 7/10 inside 2026-11-10..2027-03-31, and no interim return in the first year.
@@ -82,7 +82,7 @@ describe("calendar rules", () => {
       "annual.electronic-books-notice": "2028-05-31",
       "annual.tax-filing": "2028-05-31",
       "annual.tax-return": "2028-05-31",
-      "annual.shareholders-meeting": "2028-06-30",
+      "annual.shareholders-meeting": "2028-05-31",
       "annual.legal-records": "2028-01-31",
       "annual.withholding-special-jul": "2027-07-10",
       "annual.interim-return": "2027-11-30",
@@ -150,9 +150,9 @@ describe("calendar rules", () => {
     expect(items.find((item) => item.ruleKey === "annual.shareholders-meeting")).toEqual({
       ruleKey: "annual.shareholders-meeting",
       kind: "meeting",
-      title: "定時株主総会・決算公告（自社）",
-      dueDate: "2028-06-30",
-      note: null,
+      title: "計算書類の承認（株主総会・書面決議）",
+      dueDate: "2028-05-31",
+      note: "申告の前に承認日を記録",
     });
     expect(items.find((item) => item.ruleKey === "annual.withholding-special-jul")).toMatchObject({
       kind: "filing",

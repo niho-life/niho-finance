@@ -1,4 +1,8 @@
-import { FILING_DEADLINE_KEY, FILING_PREPARATION } from "@niho-finance/reports";
+import {
+  FILING_DEADLINE_KEY,
+  FILING_PREPARATION,
+  normalizeStatementSettings,
+} from "@niho-finance/reports";
 import { withholdingSlipValueFromRuleKey } from "./withholding-slip";
 import {
   addDays,
@@ -47,7 +51,14 @@ export interface CalendarRuleInput {
     electronicBooksNoticeFiledOn?: CalendarDate | null;
     electronicBooksNoticeOptedOut?: boolean;
   };
-  fiscalYear: { id: string; no: number; startDate: CalendarDate; endDate: CalendarDate };
+  fiscalYear: {
+    id: string;
+    no: number;
+    startDate: CalendarDate;
+    endDate: CalendarDate;
+    shareholdersMeetingOn?: CalendarDate | null;
+    announcementPublishedOn?: CalendarDate | null;
+  };
 }
 
 export interface CalendarRule {
@@ -66,6 +77,8 @@ export interface BuiltCalendarItem {
   title: string;
   dueDate: CalendarDate;
   note: string | null;
+  /** When present, completion follows the saved date in 決算書の設定. */
+  completedOn?: CalendarDate | null;
 }
 
 function calendarDate(year: number, month: number, day: number): CalendarDate {
@@ -110,6 +123,8 @@ function firstYearOnly(
 
 /** The rules, in the order of 07-operations §4. Keys never change once released (stored rows). */
 export const ELECTRONIC_BOOKS_NOTICE_KEY = "annual.electronic-books-notice";
+export const STATEMENTS_APPROVAL_KEY = "annual.shareholders-meeting";
+export const FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY = "annual.financial-statement-announcement";
 const ELECTRONIC_BOOKS_NOTICE_TITLE =
   "国税関係帳簿の電磁的記録等による保存等に係る過少申告加算税の特例の適用を受ける旨の届出書（税務署）";
 export const ELECTRONIC_BOOKS_NOTICE_HREF = "/settings/company#electronic-books-notice";
@@ -229,6 +244,13 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     due: (input) => addMonths(input.fiscalYear.endDate, 2),
   },
   {
+    key: STATEMENTS_APPROVAL_KEY,
+    kind: "meeting",
+    title: "計算書類の承認（株主総会・書面決議）",
+    note: "申告の前に承認日を記録",
+    due: (input) => corporateTaxDueDate(input.fiscalYear.endDate),
+  },
+  {
     key: "annual.tax-return",
     kind: "filing",
     title: "法人税等の申告と納付",
@@ -236,10 +258,12 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     due: (input) => corporateTaxDueDate(input.fiscalYear.endDate),
   },
   {
-    key: "annual.shareholders-meeting",
-    kind: "meeting",
-    title: "定時株主総会・決算公告（自社）",
-    due: (input) => addMonths(input.fiscalYear.endDate, 3),
+    key: FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY,
+    kind: "filing",
+    title: "決算公告（自社）",
+    note: "計算書類の承認後、遅滞なく掲載",
+    due: ({ fiscalYear }) =>
+      fiscalYear.shareholdersMeetingOn ? addDays(fiscalYear.shareholdersMeetingOn, 1) : null,
   },
   // The withholding tax under the special rule (1/20, and 7/10 before) is the payroll's
   // (22-payroll §7.1): `annual.withholding-special-jan` is gone, and the sync deletes its open items.
@@ -279,9 +303,36 @@ export function buildCalendarItems(input: CalendarRuleInput): BuiltCalendarItem[
       title: rule.title,
       dueDate,
       note: rule.note ?? null,
+      ...(rule.key === STATEMENTS_APPROVAL_KEY &&
+      input.fiscalYear.shareholdersMeetingOn !== undefined
+        ? { completedOn: input.fiscalYear.shareholdersMeetingOn }
+        : rule.key === FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY &&
+            input.fiscalYear.announcementPublishedOn !== undefined
+          ? { completedOn: input.fiscalYear.announcementPublishedOn }
+          : {}),
     });
   }
   return items;
+}
+
+/** Stable ordering for equal-day checklist entries: approval before filing, announcement after. */
+export function compareCalendarItems(
+  a: Pick<CalendarListItem, "dueDate" | "title" | "statementTask">,
+  b: Pick<CalendarListItem, "dueDate" | "title" | "statementTask">,
+): number {
+  const order = (item: Pick<CalendarListItem, "title" | "statementTask">) =>
+    item.statementTask === "approval"
+      ? 0
+      : item.title === "法人税等の申告と納付"
+        ? 1
+        : item.statementTask === "announcement"
+          ? 2
+          : 3;
+  return (
+    compareDates(a.dueDate, b.dueDate) ||
+    order(a) - order(b) ||
+    a.title.localeCompare(b.title, "ja")
+  );
 }
 
 function consumptionTaxFilings(
@@ -343,6 +394,12 @@ function differs(row: CalendarItem, item: BuiltCalendarItem): boolean {
     row.note !== item.note ||
     fromDbDate(row.dueDate) !== item.dueDate
   );
+}
+
+function completionDiffers(row: CalendarItem, item: BuiltCalendarItem): boolean {
+  if (item.completedOn === undefined) return false;
+  const current = row.completedAt ? fromDbDate(row.completedAt) : null;
+  return current !== item.completedOn;
 }
 
 /**
@@ -450,8 +507,10 @@ async function syncSocialInsuranceApplication(
  * Brings the calendar in line with the rules for every fiscal year (idempotent, one transaction):
  * missing items are created; open items follow the rule's date, title, note and kind, and are
  * deleted once their rule gives none (a generated reminder, not a book: the audit log keeps the
- * row). Completed items and payroll rows remain as they are; the social-insurance application is
- * synchronized once for the company because its date can precede a not-yet-created fiscal year.
+ * row). Completed items are left as they are, except approval and announcement items whose saved
+ * dates in 決算書の設定 are authoritative. Payroll rows remain as they are; the social-insurance
+ * application is synchronized once for the company because its date can precede a not-yet-created
+ * fiscal year.
  */
 export async function syncCalendarItems(
   db: Db,
@@ -472,6 +531,18 @@ export async function syncCalendarItems(
       firstSocialInsuredOn: fromDbDateOrNull(firstSocialInsured?.insuredFrom ?? null),
     };
     const fiscalYears = await listFiscalYears(tx);
+    const statementSettings = await tx.fiscalYear.findMany({
+      where: { id: { in: fiscalYears.map((year) => year.id) } },
+      select: { id: true, statementSettings: true },
+    });
+    const statementDates = new Map(
+      statementSettings.map((year) => [
+        year.id,
+        year.statementSettings === null
+          ? normalizeStatementSettings(null)
+          : normalizeStatementSettings(year.statementSettings),
+      ]),
+    );
     const proposal = await proposeNextFiscalYear(tx);
     const { years: assessments, proposed } = await loadConsumptionTaxAssessments(
       tx,
@@ -523,7 +594,19 @@ export async function syncCalendarItems(
     let updated = 0;
     const given = new Set<string>();
     for (const fiscalYear of fiscalYears) {
-      const items = buildCalendarItems({ company: calendarCompany, fiscalYear });
+      const settings = statementDates.get(fiscalYear.id);
+      const items = buildCalendarItems({
+        company: calendarCompany,
+        fiscalYear: {
+          ...fiscalYear,
+          ...(settings
+            ? {
+                shareholdersMeetingOn: settings.shareholdersMeetingOn,
+                announcementPublishedOn: settings.announcementPublishedOn,
+              }
+            : {}),
+        },
+      });
       const previous = fiscalYears.find((year) => year.no === fiscalYear.no - 1);
       if (previous)
         items.push(
@@ -563,6 +646,12 @@ export async function syncCalendarItems(
               title: item.title,
               dueDate: toDbDate(item.dueDate),
               note: item.note,
+              ...(item.completedOn !== undefined
+                ? {
+                    completedAt: item.completedOn ? toDbDate(item.completedOn) : null,
+                    completedBy: item.completedOn ? options.actor : null,
+                  }
+                : {}),
             },
           });
           await appendAuditLog(tx, {
@@ -575,7 +664,12 @@ export async function syncCalendarItems(
           created += 1;
           continue;
         }
-        if (row.completedAt !== null || !differs(row, item)) continue;
+        const completionChanged = completionDiffers(row, item);
+        if (
+          (row.completedAt !== null && item.completedOn === undefined) ||
+          (!differs(row, item) && !completionChanged)
+        )
+          continue;
         const after = await tx.calendarItem.update({
           where: { id: row.id },
           data: {
@@ -583,11 +677,23 @@ export async function syncCalendarItems(
             title: item.title,
             dueDate: toDbDate(item.dueDate),
             note: item.note,
+            ...(item.completedOn !== undefined
+              ? {
+                  completedAt: item.completedOn ? toDbDate(item.completedOn) : null,
+                  completedBy: item.completedOn ? options.actor : null,
+                }
+              : {}),
           },
         });
         await appendAuditLog(tx, {
           actor: options.actor,
-          action: "calendar_item.update",
+          action: completionChanged
+            ? item.completedOn === null
+              ? "calendar_item.reopen"
+              : row.completedAt === null
+                ? "calendar_item.complete"
+                : "calendar_item.update"
+            : "calendar_item.update",
           entity: "calendar_item",
           entityId: row.id,
           before: row,
@@ -601,8 +707,9 @@ export async function syncCalendarItems(
     // being mailed. Completed ones stay as the record of what was done.
     let removed = 0;
     for (const [key, row] of existing) {
+      const announcementWithoutApproval = row.ruleKey === FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY;
       if (row.ruleKey === SOCIAL_INSURANCE_APPLICATION_KEY) continue;
-      if (given.has(key) || row.completedAt !== null) continue;
+      if (given.has(key) || (row.completedAt !== null && !announcementWithoutApproval)) continue;
       await tx.calendarItem.delete({ where: { id: row.id } });
       await appendAuditLog(tx, {
         actor: options.actor,
@@ -777,7 +884,9 @@ export interface CalendarListItem {
    * Where the completion is recorded: on the calendar screen, or on the payroll screen for the
    * payments a pay run added (22 §7: 納付を登録 posts the entry and completes the item).
    */
-  managedBy: "calendar" | "payroll" | "company" | "labor_notice";
+  managedBy: "calendar" | "payroll" | "company" | "labor_notice" | "statements";
+  statementTask?: "approval" | "announcement";
+  statementHref?: string;
   filing?: "interim" | "annual";
   laborNoticeHref?: string;
   withholdingPeriod?: string;
@@ -814,6 +923,12 @@ function toListItem(row: CalendarItem): CalendarListItem {
   const laborNoticeHref = laborNoticeCalendarHref(row.ruleKey);
   const withholdingPeriod = withholdingSlipValueFromRuleKey(row.ruleKey);
   const filing = filingCalendarSection(row.ruleKey);
+  const statementTask =
+    row.ruleKey === STATEMENTS_APPROVAL_KEY
+      ? "approval"
+      : row.ruleKey === FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY
+        ? "announcement"
+        : undefined;
   return {
     ...(withholdingPeriod ? { withholdingPeriod } : {}),
     id: row.id,
@@ -823,8 +938,9 @@ function toListItem(row: CalendarItem): CalendarListItem {
     dueDate: fromDbDate(row.dueDate),
     completedAt: row.completedAt,
     completedBy: row.completedBy,
-    managedBy:
-      row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY
+    managedBy: statementTask
+      ? "statements"
+      : row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY
         ? "company"
         : laborNoticeHref
           ? "labor_notice"
@@ -832,6 +948,7 @@ function toListItem(row: CalendarItem): CalendarListItem {
             ? "payroll"
             : "calendar",
     ...(laborNoticeHref ? { laborNoticeHref } : {}),
+    ...(statementTask ? { statementTask } : {}),
     ...(filing ? { filing } : {}),
   };
 }
@@ -858,6 +975,7 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
     include: feePaymentNotes,
     orderBy: [{ dueDate: "asc" }, { title: "asc" }, { id: "asc" }],
   });
+  const yearById = new Map(fiscalYears.map((year) => [year.id, year]));
   const company = await getCompany(db);
   const groups = new Map<string | null, CalendarGroup>(
     fiscalYears.map((year) => [year.id, { fiscalYear: year, open: [], completed: [] }]),
@@ -869,7 +987,11 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
         continue;
       presentNotices.add(row.fiscalYearId);
     }
+    const owningYear = row.fiscalYearId ? yearById.get(row.fiscalYearId) : undefined;
     const item = toListItem({ ...row, note: feeNote(row) });
+    if (item.statementTask && owningYear) {
+      item.statementHref = `/closing/statements?fy=${owningYear.no}#settings`;
+    }
     const yearId =
       row.fiscalYearId ??
       fiscalYears.find((year) => year.startDate <= item.dueDate && item.dueDate <= year.endDate)
@@ -899,6 +1021,10 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
         (a, b) => compareDates(a.dueDate, b.dueDate) || a.title.localeCompare(b.title, "ja"),
       );
     }
+  }
+  for (const group of groups.values()) {
+    group.open.sort(compareCalendarItems);
+    group.completed.sort(compareCalendarItems);
   }
   return [...groups.values()];
 }
@@ -944,6 +1070,11 @@ async function setCalendarItemCompleted(
     // entry (22 §7): completing or reopening it here would put the schedule and the ledger apart.
     if (row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY)
       throw new SettingsError("提出日は 設定 › 事業所 から記録してください");
+    if (
+      row.ruleKey === STATEMENTS_APPROVAL_KEY ||
+      row.ruleKey === FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY
+    )
+      throw new SettingsError("日付は 決算 › 決算書の設定 から記録してください");
     if (laborNoticeCalendarHref(row.ruleKey))
       throw new SettingsError("契約の更新は対象の労働条件通知書から記録してください");
     if (isPayrollCalendarItem(row)) {

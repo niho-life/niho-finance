@@ -4,7 +4,7 @@
  * 設定 of each fiscal year is stored (`FiscalYear.statementSettings`), and every download is in the
  * audit log (`export.download`).
  */
-import type { TaxRateRule } from "@niho-finance/ledger";
+import { corporateTaxDueDate, type TaxRateRule } from "@niho-finance/ledger";
 import {
   buildFinancialStatements,
   EMPTY_STATEMENT_SETTINGS,
@@ -22,7 +22,8 @@ import { loadFixedAssetLedger } from "./fixed-assets";
 import { EXPORT_AUDIT_ACTION, loadReportSource } from "./reports-query";
 import { statementSettingsSchema, type StatementSettingsInput } from "./schemas";
 import { requireCompanyRow, type WriteOptions } from "./settings";
-import { runInTransaction } from "./transaction";
+import { syncCalendarItems } from "./calendar";
+import { lockSettings, runInTransaction } from "./transaction";
 
 /** The audit action of a change of 決算書の設定 (entity `fiscal_year`). */
 export const STATEMENTS_UPDATE_ACTION = "statements.update";
@@ -156,10 +157,11 @@ function displayDate(date: string): string {
 
 /**
  * Saves 決算書の設定 of a fiscal year (17 §3.1): validated with `statementSettingsSchema` (a missing
- * key keeps the stored value), checked against the year (株主総会 after the year end, 決算公告 on or
- * after the meeting), stored as JSON and written to the audit log (`statements.update`, entity
- * `fiscal_year`, only the changed keys). A closed year can be saved too: only words and dates change.
- * Saving a text unchanged still records it (the 雛形 is then the directors' own text).
+ * key keeps the stored value), checked against the year (株主総会 after the year end and by the tax
+ * filing deadline, 決算公告 on or after the meeting), stored as JSON and written to the audit log
+ * (`statements.update`, entity `fiscal_year`, only the changed keys). Saved dates also synchronize
+ * the approval and announcement calendar items. A closed year can be saved too: only words and
+ * dates change. Saving a text unchanged still records it (the 雛形 is then the directors' own text).
  */
 export async function saveStatementSettings(
   db: Db,
@@ -169,6 +171,7 @@ export async function saveStatementSettings(
 ): Promise<StatementSettings> {
   const patch = statementSettingsSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "fiscalYears");
     const year = await tx.fiscalYear.findUnique({ where: { id: fiscalYearId } });
     if (!year) throw new SettingsError("会計期間が見つかりません。画面を読み込み直してください");
     const stored =
@@ -208,10 +211,17 @@ export async function saveStatementSettings(
         { field: "shareholdersMeetingOn" },
       );
     }
+    const approvalDeadline = corporateTaxDueDate(endDate);
+    if (next.shareholdersMeetingOn !== null && next.shareholdersMeetingOn > approvalDeadline) {
+      throw new SettingsError(
+        `株主総会の日は申告期限（${displayDate(approvalDeadline)}）までにしてください`,
+        { field: "shareholdersMeetingOn" },
+      );
+    }
     if (
       next.announcementPublishedOn !== null &&
-      next.shareholdersMeetingOn !== null &&
-      next.announcementPublishedOn < next.shareholdersMeetingOn
+      (next.shareholdersMeetingOn === null ||
+        next.announcementPublishedOn < next.shareholdersMeetingOn)
     ) {
       throw new SettingsError("決算公告の掲載日は株主総会の日以後にしてください", {
         field: "announcementPublishedOn",
@@ -232,6 +242,7 @@ export async function saveStatementSettings(
       before: changes.before,
       after: changes.after,
     });
+    await syncCalendarItems(tx, options);
     return next;
   });
 }
@@ -311,7 +322,11 @@ export interface StatementsChecklistStep {
 export async function loadStatementsChecklistSteps(
   db: Db,
   fiscalYearId: string,
-): Promise<{ statements: StatementsChecklistStep; export: StatementsChecklistStep }> {
+): Promise<{
+  statements: StatementsChecklistStep;
+  approval: StatementsChecklistStep;
+  export: StatementsChecklistStep;
+}> {
   const source = await loadFinancialStatementsSource(db);
   const report = buildFinancialStatements(source, fiscalYearId, {
     fixedAssets: await loadFixedAssetRegister(db, fiscalYearId),
@@ -319,12 +334,20 @@ export async function loadStatementsChecklistSteps(
   const readiness = financialStatementsReadiness(report);
   const exports = await loadStatementsExportStatus(db, fiscalYearId);
   const left = readiness.issues.length;
+  const approvedOn = source.fiscalYears.find((year) => year.id === fiscalYearId)?.statementSettings
+    ?.shareholdersMeetingOn;
   return {
     statements: {
       done: readiness.done,
       summary: readiness.done
         ? "確認が済み、書き出せます"
         : `${readiness.issues[0] ?? ""}${left > 1 ? `（ほか ${left - 1} 件）` : ""}`,
+    },
+    approval: {
+      done: approvedOn !== null && approvedOn !== undefined,
+      summary: approvedOn
+        ? `承認日 ${displayDate(approvedOn)} を記録済み`
+        : "計算書類を承認し、株主総会または書面決議の日を記録します",
     },
     export: {
       done: exports.done,

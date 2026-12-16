@@ -81,6 +81,9 @@ export async function loadFilingWorkflow(db: Db, fiscalYearId: string) {
   });
   if (!year) throw new SettingsError("会計期間が見つかりません");
   const source = await loadFinancialStatementsSource(db);
+  const approvalDate =
+    source.fiscalYears.find((fiscalYear) => fiscalYear.id === fiscalYearId)?.statementSettings
+      ?.shareholdersMeetingOn ?? null;
   const data = await loadCorporateFiling(db, fiscalYearId, source);
   if (!data.filing) return null;
   const consumptionData = await loadConsumptionFiling(db, fiscalYearId, source);
@@ -109,6 +112,7 @@ export async function loadFilingWorkflow(db: Db, fiscalYearId: string) {
       ),
     )
     .update(consumption ? filingCsv(consumption.sections) : "")
+    .update(approvalDate ?? "")
     .update(
       JSON.stringify(checks.checks, (_key, value: unknown) =>
         typeof value === "bigint" ? value.toString() : value,
@@ -146,6 +150,7 @@ export async function loadFilingWorkflow(db: Db, fiscalYearId: string) {
     corporate: data.filing,
     inputs: data.inputs,
     statements: data.statements,
+    approvalDate,
     hasConsumption: consumption !== null,
     completeReceipts: receipts.every((item) => item.document !== null),
   };
@@ -218,6 +223,11 @@ export async function saveFilingWorkflow(
         );
         if (!group || (group.key === "consumption" && !workflow.hasConsumption))
           throw new SettingsError("この期に該当する手順を選んでください");
+        if (change.checked && change.key.endsWith("-send") && !workflow.approvalDate) {
+          throw new SettingsError(
+            "計算書類の承認日を決算書の設定に記録してから署名・送信してください",
+          );
+        }
         const keys = group.tasks.map((task) => task.key);
         const index = keys.indexOf(change.key);
         if (change.checked) {
@@ -233,6 +243,11 @@ export async function saveFilingWorkflow(
         break;
       }
       case "receipt": {
+        if (!workflow.approvalDate) {
+          throw new SettingsError(
+            "計算書類の承認日を決算書の設定に記録してから受信通知を保存してください",
+          );
+        }
         const scope = workflow.receipts.find((item) => item.key === change.key);
         const group = FILING_TASK_GROUPS.find((item) => item.key === scope?.group);
         const last = group?.tasks.at(-1);
@@ -259,6 +274,11 @@ export async function saveFilingWorkflow(
         break;
       }
       case "paid": {
+        if (change.checked && !workflow.approvalDate) {
+          throw new SettingsError(
+            "計算書類の承認日を決算書の設定に記録してから納付を記録してください",
+          );
+        }
         if (change.checked && !workflow.completeReceipts)
           throw new SettingsError("対象の受信通知をすべて保存してください");
         if (Boolean(progress.paid) === change.checked) return;
