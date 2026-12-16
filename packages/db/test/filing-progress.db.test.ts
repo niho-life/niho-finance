@@ -7,6 +7,26 @@ import { testPrisma } from "./support/prisma";
 const options = { actor: "owner@example.com" };
 
 describe.skipIf(!hasTestDatabase)("申告の済みと受信通知", () => {
+  it("keeps a saved interim amount when the interim input is hidden", async () => {
+    const rollback = new Error("restore the seed");
+    await expect(
+      testPrisma().$transaction(async (tx) => {
+        const { id } = await tx.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
+        await saveCorporateFilingInputs(tx, id, { interimAssessed: { corporate: "100" } }, options);
+        await saveCorporateFilingInputs(
+          tx,
+          id,
+          { interestTax: "0" },
+          { ...options, preserveInterimAssessed: true },
+        );
+        expect(await tx.fiscalYear.findUniqueOrThrow({ where: { id } })).toMatchObject({
+          filingInputs: { interestTax: "0", interimAssessed: { corporate: "100" } },
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("requires checks, audits the task marks, and updates the deadlines when the PDF receipts are saved", async () => {
     const rollback = new Error("restore the seed");
     await expect(

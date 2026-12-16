@@ -19,6 +19,7 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
   ]);
   if (!workflow) return null;
   const { corporate: filing, inputs, consumption: tax, consumptionInputs, overview } = workflow;
+  const hasPreviousPeriod = Boolean(workflow.statements.previousFiscalYear);
   const controls = (
     <div className="grid gap-3">
       <FilingWorkflow workflow={workflow} anchor={workflow.progress.method === "self"} />
@@ -50,7 +51,12 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
           </a>
         </div>
       </div>
-      <CorporateFilingForm fiscalYearId={fiscalYearId} inputs={inputs} />
+      <CorporateFilingForm
+        fiscalYearId={fiscalYearId}
+        inputs={inputs}
+        mealEntries={filing.mealEntries}
+        hasPreviousPeriod={hasPreviousPeriod}
+      />
       <FilingValues sections={[...filing.sections, overview]} />
       <a
         href={`/closing/filing-export?fy=${no}&kind=corporate-business-overview`}
@@ -93,6 +99,7 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
             fiscalYearId={fiscalYearId}
             inputs={consumptionInputs}
             simple={tax.summary.method === "simplified"}
+            classificationLines={tax.classificationLines}
           />
           <FilingValues sections={tax.sections} />
         </section>
@@ -131,20 +138,22 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
       ) : (
         controls
       )}
-      <section id="filing-interim" className="grid gap-2">
-        <h3 className="font-bold">予定申告</h3>
-        {interim ? (
-          <CompletionButton
-            id={interim.id}
-            title={interim.title}
-            completed={interim.completedAt !== null}
-            filing
+      {hasPreviousPeriod ? (
+        <section id="filing-interim" className="grid gap-2">
+          <h3 className="font-bold">予定申告</h3>
+          {interim ? (
+            <CompletionButton
+              id={interim.id}
+              title={interim.title}
+              completed={interim.completedAt !== null}
+              filing
+            />
+          ) : null}
+          <FilingValues
+            sections={tax ? [...filing.intermediate, tax.interimSection] : filing.intermediate}
           />
-        ) : null}
-        <FilingValues
-          sections={tax ? [...filing.intermediate, tax.interimSection] : filing.intermediate}
-        />
-      </section>
+        </section>
+      ) : null}
     </section>
   );
 }

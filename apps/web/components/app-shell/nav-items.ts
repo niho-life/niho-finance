@@ -68,6 +68,7 @@ export const CLOSING_TABS = [
   { key: "review", label: "月次確認", href: "/closing?tab=review", summary: "締める前の確認" },
   { key: "deadlines", label: "期限", href: "/closing?tab=deadlines", summary: "申告・届出・納付" },
   { key: "year-end", label: "決算", href: "/closing?tab=year-end", summary: "決算整理と締め" },
+  { key: "filing", label: "申告", href: "/closing?tab=filing", summary: "検算と転記" },
 ] as const;
 
 export function closingTab(value: string | string[] | undefined) {
@@ -170,6 +171,7 @@ export const SELF_SERVICE_ITEMS: readonly {
   enabled: boolean;
   match?: readonly string[];
   requiresEmployee?: boolean;
+  requiresYearEndRequest?: boolean;
 }[] = [
   {
     href: "/me/expenses",
@@ -178,6 +180,29 @@ export const SELF_SERVICE_ITEMS: readonly {
     match: ["/me/payment-requests", "/me/issue-requests"],
   },
   { href: "/me/payslips", label: "給与明細", enabled: true, requiresEmployee: true },
-  { href: "/me/year-end", label: "年末調整", enabled: true, requiresEmployee: true },
+  {
+    href: "/me/year-end",
+    label: "年末調整",
+    enabled: true,
+    requiresEmployee: true,
+    requiresYearEndRequest: true,
+  },
   { href: "/me/profile", label: "登録情報", enabled: true },
 ] as const;
+
+export function selfServiceItems({
+  payrollOnly,
+  hasEmployee,
+  hasYearEndRequest,
+}: {
+  payrollOnly: boolean;
+  hasEmployee: boolean;
+  hasYearEndRequest: boolean;
+}) {
+  return SELF_SERVICE_ITEMS.filter(
+    ({ href, enabled, requiresEmployee, requiresYearEndRequest }) =>
+      enabled &&
+      (payrollOnly ? href === "/me/payslips" : hasEmployee || !requiresEmployee) &&
+      (!requiresYearEndRequest || hasYearEndRequest),
+  );
+}

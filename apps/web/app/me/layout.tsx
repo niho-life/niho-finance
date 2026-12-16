@@ -4,6 +4,7 @@ import { CompanyShell } from "@/components/app-shell/company-shell";
 import { BrandMark } from "@/components/app-shell/brand-mark";
 import { ActorError } from "@/lib/actor";
 import { selfServiceIdentity } from "@/lib/authz";
+import { hasSelfServiceYearEndRequest } from "@/lib/data";
 import { SelfServiceNav } from "./nav";
 
 export const metadata = { title: { default: "本人の画面", template: "%s | NIHO finance" } };
@@ -31,6 +32,9 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
       <SelfServiceNav
         payrollOnly={user.payrollOnly === true}
         hasEmployee={Boolean(user.employeeId)}
+        hasYearEndRequest={
+          !user.payrollOnly && (await hasSelfServiceYearEndRequest(user.employeeId))
+        }
       />
       <main className="min-w-0 px-4 pt-5 pb-[calc(72px+env(safe-area-inset-bottom))] md:rounded-b-card md:border-x md:border-b md:border-border md:px-5 md:pb-6">
         {children}

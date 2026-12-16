@@ -3,6 +3,7 @@
 import type {
   ConsumptionFilingInputs,
   CorporateFilingInputs,
+  CorporateFilingReport,
   FilingShareholder,
 } from "@niho-finance/reports";
 import {
@@ -15,13 +16,15 @@ import {
 import { useId } from "react";
 import { useFormSubmit } from "@/components/settings/inline";
 import { Button } from "@/components/ui/button";
-import { Checkbox, FormField, Input, Select, Textarea } from "@/components/ui/form";
+import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
+import { formatDate, formatYenDisplay } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
 import {
   saveConsumptionFilingAction,
   saveCorporateFilingAction,
   saveFilingShareholdersAction,
 } from "./actions";
+import { FilingTable } from "./filing-table";
 
 function MoneyField({ name, label, value }: { name: string; label: string; value?: string }) {
   const id = useId();
@@ -36,36 +39,21 @@ function Known({ name, children, checked }: { name: string; children: string; ch
   return <Checkbox name={name} defaultChecked={checked} label={children} />;
 }
 
-function TableInput({
-  name,
-  label,
-  help,
-  rows,
-}: {
-  name: string;
-  label: string;
-  help: string;
-  rows: readonly (readonly (string | number)[])[];
-}) {
-  const id = useId();
-  return (
-    <FormField label={label} htmlFor={id} help={help}>
-      <Textarea
-        name={name}
-        id={id}
-        rows={3}
-        defaultValue={rows.map((row) => row.join(" | ")).join("\n")}
-      />
-    </FormField>
-  );
-}
+const classChoices = SIMPLIFIED_TAX_CLASSES.map((value) => ({
+  value,
+  label: SIMPLIFIED_TAX_CLASS_LABELS[value],
+}));
 
 export function CorporateFilingForm({
   fiscalYearId,
   inputs,
+  mealEntries,
+  hasPreviousPeriod,
 }: {
   fiscalYearId: string;
   inputs: CorporateFilingInputs;
+  mealEntries: CorporateFilingReport["mealEntries"];
+  hasPreviousPeriod: boolean;
 }) {
   const toast = useToast();
   const { onSubmit, pending, error } = useFormSubmit(
@@ -109,10 +97,14 @@ export function CorporateFilingForm({
           <legend className="mb-2 font-bold">別表七（一）</legend>
           {(["priorLosses", "carriedLosses"] as const).map((key) => (
             <div key={key} className="space-y-2">
-              <TableInput
+              <FilingTable
                 name={key}
                 label={key === "priorLosses" ? "過年度の初期明細" : "当期申告で確定した次期繰越"}
-                help="1行に、発生期の開始日 | 終了日 | 残額（円）"
+                columns={[
+                  { label: "開始日", type: "date" },
+                  { label: "終了日", type: "date" },
+                  { label: "残額（円）", type: "money" },
+                ]}
                 rows={(inputs[key] ?? []).map((row) => [row.startDate, row.endDate, row.remaining])}
               />
               <Known name={`${key}Known`} checked={inputs[key] !== undefined}>
@@ -123,13 +115,31 @@ export function CorporateFilingForm({
         </fieldset>
         <fieldset className="space-y-2">
           <legend className="mb-2 font-bold">別表十五</legend>
-          <TableInput
+          <FilingTable
             name="meals"
             label="接待・社内飲食の明細"
-            help="1行に、交際費の仕訳番号 | 人数 | 社内（社内飲食の場合）"
-            rows={(inputs.meals ?? []).map((row) =>
-              row.internal ? [row.entryNo, row.people, "社内"] : [row.entryNo, row.people],
-            )}
+            columns={[
+              {
+                label: "交際費の仕訳",
+                choices: mealEntries.map((entry) => ({
+                  value: entry.entryNo,
+                  label: `${formatDate(entry.date)} ${entry.description} · ${formatYenDisplay(entry.amount)}円（No.${entry.entryNo}）`,
+                })),
+              },
+              { label: "人数", type: "number" },
+              {
+                label: "飲食の区分",
+                choices: [
+                  { value: "external", label: "取引先などとの飲食" },
+                  { value: "internal", label: "社内だけの飲食" },
+                ],
+              },
+            ]}
+            rows={(inputs.meals ?? []).map((row) => [
+              row.entryNo,
+              row.people,
+              row.internal ? "internal" : "external",
+            ])}
           />
           <Known name="confirmedMeals" checked={inputs.confirmedMeals === true}>
             飲食の明細を確認した
@@ -137,10 +147,20 @@ export function CorporateFilingForm({
         </fieldset>
         <fieldset className="space-y-2">
           <legend className="mb-2 font-bold">別表五（二）</legend>
-          <TableInput
+          <FilingTable
             name="taxPayments"
             label="租税公課の発生・納付"
-            help="1行に、欄番号 | 期首未納 | 当期発生 | 充当金取崩し | 仮払い | 損金経理（各円）"
+            columns={[
+              {
+                label: "税目",
+                choices: TAX_PAYMENT_ROWS.map(({ code, label }) => ({ value: code, label })),
+              },
+              { label: "期首未納（円）", type: "money" },
+              { label: "当期発生（円）", type: "money" },
+              { label: "充当金取崩し（円）", type: "money" },
+              { label: "仮払い（円）", type: "money" },
+              { label: "損金経理（円）", type: "money" },
+            ]}
             rows={(inputs.taxPayments ?? []).map((row) => [
               row.code,
               row.opening,
@@ -150,29 +170,24 @@ export function CorporateFilingForm({
               row.expensed,
             ])}
           />
-          <details className="text-sm text-muted">
-            <summary className="cursor-pointer">欄番号を確認</summary>
-            <ul>
-              {TAX_PAYMENT_ROWS.map((row) => (
-                <li key={row.code}>
-                  {row.code} {row.label}
-                </li>
-              ))}
-            </ul>
-          </details>
           <Known name="taxPaymentsKnown" checked={inputs.taxPayments !== undefined}>
             納付明細を確認した（発生・納付なしの場合を含む）
           </Known>
         </fieldset>
         <fieldset className="space-y-2">
-          <legend className="mb-2 font-bold">当期の中間申告と確定税額</legend>
+          <legend className="mb-2 font-bold">
+            {hasPreviousPeriod ? "当期の中間申告と確定税額" : "当期の確定税額"}
+          </legend>
+          {hasPreviousPeriod ? <input type="hidden" name="editInterim" value="1" /> : null}
           {FILING_TAXES.map(({ key, label }) => (
             <div key={key} className="grid gap-3 sm:grid-cols-2">
-              <MoneyField
-                name={`interim.${key}`}
-                label={`${label} 中間申告額（円）`}
-                value={inputs.interimAssessed?.[key]}
-              />
+              {hasPreviousPeriod ? (
+                <MoneyField
+                  name={`interim.${key}`}
+                  label={`${label} 中間申告額（円）`}
+                  value={inputs.interimAssessed?.[key]}
+                />
+              ) : null}
               <MoneyField
                 name={`final.${key}`}
                 label={`${label} 確定年税額（円）`}
@@ -211,15 +226,23 @@ export function FilingShareholdersForm({
     >
       <h2 className="font-bold">株主名簿</h2>
       <form className="mt-3 space-y-3" onSubmit={onSubmit}>
-        <TableInput
+        <FilingTable
           name="shareholders"
           label="株主と保有株式"
-          help="1行に、株主名 | 同族グループ名 | 株式数 | 保有開始日 | 保有終了日（終了日の保有分から除外）"
-          rows={shareholders.map((row) =>
-            row.until
-              ? [row.name, row.group, row.shares, row.since, row.until]
-              : [row.name, row.group, row.shares, row.since],
-          )}
+          columns={[
+            { label: "株主名" },
+            { label: "同族グループ名" },
+            { label: "株式数", type: "number" },
+            { label: "保有開始日", type: "date" },
+            { label: "保有終了日", type: "date", optional: true },
+          ]}
+          rows={shareholders.map((row) => [
+            row.name,
+            row.group,
+            row.shares,
+            row.since,
+            row.until ?? "",
+          ])}
         />
         {error ? (
           <p role="alert" className="text-sm text-danger">
@@ -238,10 +261,12 @@ export function ConsumptionFilingForm({
   fiscalYearId,
   inputs,
   simple,
+  classificationLines,
 }: {
   fiscalYearId: string;
   inputs: ConsumptionFilingInputs;
   simple: boolean;
+  classificationLines: readonly { entryNo: number; lineNo: number; description: string }[];
 }) {
   const id = useId();
   const toast = useToast();
@@ -291,25 +316,36 @@ export function ConsumptionFilingForm({
                 ))}
               </Select>
             </FormField>
-            <TableInput
+            <FilingTable
               name="byPartner"
               label="取引先の事業区分"
-              help="1行に、取引先名 | 事業区分（1〜6）"
+              columns={[{ label: "取引先名" }, { label: "事業区分", choices: classChoices }]}
               rows={(inputs.byPartner ?? []).map((item) => [item.match, item.taxClass])}
             />
-            <TableInput
+            <FilingTable
               name="byItem"
               label="品目の事業区分"
-              help="1行に、摘要と同じ品目名 | 事業区分（1〜6）"
+              columns={[
+                { label: "摘要と同じ品目名" },
+                { label: "事業区分", choices: classChoices },
+              ]}
               rows={(inputs.byItem ?? []).map((item) => [item.match, item.taxClass])}
             />
-            <TableInput
+            <FilingTable
               name="overrides"
               label="仕訳行の事業区分"
-              help="1行に、仕訳番号 | 行番号 | 事業区分（1〜6）"
+              columns={[
+                {
+                  label: "売上の仕訳行",
+                  choices: classificationLines.map(({ entryNo, lineNo, description }) => ({
+                    value: `${entryNo}/${lineNo}`,
+                    label: `${description}（No.${entryNo} 第${lineNo}行）`,
+                  })),
+                },
+                { label: "事業区分", choices: classChoices },
+              ]}
               rows={(inputs.overrides ?? []).map((item) => [
-                item.entryNo,
-                item.lineNo,
+                `${item.entryNo}/${item.lineNo}`,
                 item.taxClass,
               ])}
             />

@@ -55,13 +55,24 @@ function OpenLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-export function FilingWorkflow({ workflow, anchor }: { workflow: Workflow; anchor: boolean }) {
+export function FilingWorkflow({
+  workflow,
+  anchor = true,
+}: {
+  workflow: Workflow;
+  anchor?: boolean;
+}) {
   const year = workflow.statements.fiscalYear;
   const { preparation, progress, checks, ready, comparisons, receipts, hasConsumption, revision } =
     workflow;
   const links = stepsLinks(year.no);
   const prepared = preparation.items.every((item) => item.completedAt !== null);
-  const canProceed = ready && prepared;
+  const blocked = !prepared
+    ? "電子申告の準備を済ませてください"
+    : !ready
+      ? "転記前の検算を確かめてください"
+      : undefined;
+  const canProceed = !blocked;
   const status = { mismatch: "合わない", pending: "入力待ち", match: "一致" };
   const selectedGroups = FILING_TASK_GROUPS.filter(
     (group) => group.key !== "consumption" || hasConsumption,
@@ -70,8 +81,8 @@ export function FilingWorkflow({ workflow, anchor }: { workflow: Workflow; ancho
   return (
     <section className="grid gap-3" id={anchor ? "filing-procedure" : undefined}>
       <h2 className="flex items-center gap-1 text-lg font-bold">
-        申告
-        <InfoButton label="申告">
+        申告の手順
+        <InfoButton label="申告の手順">
           検算のあと、上から進めます。提出は e-Tax ソフトと PCdesk で行い、受信通知を保存します。
         </InfoButton>
       </h2>
@@ -171,7 +182,11 @@ export function FilingWorkflow({ workflow, anchor }: { workflow: Workflow; ancho
                   yearId={year.id}
                   input={{ kind: "task", key: task.key }}
                   checked={current}
-                  disabled={!current && (!canProceed || waiting)}
+                  disabledReason={
+                    current
+                      ? undefined
+                      : (blocked ?? (waiting ? "上の手順を先に済ませてください" : undefined))
+                  }
                 />
               </Row>
             );
@@ -212,7 +227,12 @@ export function FilingWorkflow({ workflow, anchor }: { workflow: Workflow; ancho
             yearId={year.id}
             input={{ kind: "paid" }}
             checked={Boolean(progress.paid)}
-            disabled={!progress.paid && (!canProceed || !workflow.completeReceipts)}
+            disabledReason={
+              progress.paid
+                ? undefined
+                : (blocked ??
+                  (!workflow.completeReceipts ? "受信通知をすべて保存してください" : undefined))
+            }
             label="納付を記録"
           />
         </Row>

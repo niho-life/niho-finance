@@ -61,6 +61,7 @@ export interface FilingAsset {
 export interface CorporateFilingReport {
   sections: FilingSection[];
   intermediate: FilingSection[];
+  mealEntries: { entryNo: number; date: CalendarDate; description: string; amount: bigint }[];
   adjustments: FilingSection[];
   local: FilingSection[];
   figures: {
@@ -314,6 +315,10 @@ export function buildCorporateFiling(
     }
     return { entry, entertainment, interest };
   });
+  // Only a reversal in this fiscal year cancels the original meal input in this year's report.
+  const inPeriodReversals = new Set(
+    entries.flatMap(({ entry }) => (entry.reversalOfId ? [entry.reversalOfId] : [])),
+  );
   const interest = sum(entries.map((row) => row.interest));
   const entertainment = positive(sum(entries.map((row) => row.entertainment)));
   const mealEntries = new Map((inputs.meals ?? []).map((meal) => [meal.entryNo, meal]));
@@ -642,6 +647,20 @@ export function buildCorporateFiling(
     adjustments,
     local,
     intermediate: previousTaxSections(period, statements.previousFiscalYear, previous, localScope),
+    mealEntries: entries
+      .filter(
+        ({ entry, entertainment }) =>
+          !entry.reversalOfId &&
+          entertainment > 0n &&
+          (entry.status === "posted" ||
+            (entry.status === "voided" && !inPeriodReversals.has(entry.id))),
+      )
+      .map(({ entry, entertainment }) => ({
+        entryNo: entry.no,
+        date: entry.entryDate,
+        description: entry.description,
+        amount: entertainment,
+      })),
     figures: {
       netIncome,
       assessableIncome: beforeLoss,
