@@ -2046,8 +2046,8 @@ async function searchIds(db: Db, q: string): Promise<string[]> {
 export type StatementFilters = Partial<StatementsFilter>;
 
 /**
- * The statement list (15 §3): one state at a time; pending lines oldest first (to be settled in
- * order), settled ones newest first; `pageSize` (50) per page, a page past the end shows the last.
+ * The statement list (15 §3): one state at a time; rows are newest first; `pageSize` (50) per page,
+ * a page past the end shows the last.
  * Pending rows carry their suggestion and transfer candidates; the wallet chips carry pending counts.
  */
 export async function listWalletTransactions(

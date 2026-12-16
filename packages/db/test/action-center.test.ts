@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchActionEvidence } from "../src/action-center";
+import { isLikelyWalletTransfer, matchActionEvidence } from "../src/action-center";
 import { expenseEvidenceDetails } from "../src/document-expenses";
 import { documentsShareRecordedTransaction, type ReadingProposal } from "../src/reading";
 
@@ -126,5 +126,27 @@ describe("要対応の明細と証憑の組み合わせ", () => {
       amount: 2_000n,
       partner: { kind: "candidate", name: "確定先" },
     });
+  });
+});
+
+describe("明細の振替候補", () => {
+  const destinations = [
+    { kind: "cash", name: "手許現金" },
+    { kind: "card", name: "架空カード" },
+  ];
+
+  it("ATM 引出とカード代金の出金を振替候補にする", () => {
+    expect(isLikelyWalletTransfer("ATM引出", "bank", -10_000n, destinations)).toBe(true);
+    expect(isLikelyWalletTransfer("架空カード引落", "bank", -10_000n, destinations)).toBe(true);
+  });
+
+  it("経費・手数料・相手口座のない明細を振替候補にしない", () => {
+    expect(isLikelyWalletTransfer("架空文具店", "bank", -1_100n, destinations)).toBe(false);
+    expect(isLikelyWalletTransfer("ATM振込 架空文具店", "bank", -1_100n, destinations)).toBe(false);
+    expect(isLikelyWalletTransfer("ATM", "bank", -10_000n, destinations)).toBe(false);
+    expect(isLikelyWalletTransfer("ATM手数料", "bank", -110n, destinations)).toBe(false);
+    expect(isLikelyWalletTransfer("ATM引出", "bank", -10_000n, [])).toBe(false);
+    expect(isLikelyWalletTransfer("カード引落", "bank", -10_000n, [destinations[0]!])).toBe(false);
+    expect(isLikelyWalletTransfer("ATM引出", "card", -10_000n, destinations)).toBe(false);
   });
 });
