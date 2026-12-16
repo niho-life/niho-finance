@@ -301,6 +301,7 @@ export async function saveExpenseWait(
     if (previous && previous.status !== "waiting") {
       throw new SettingsError("この経費はすでに処理済みです。要対応を開き直してください");
     }
+    await lockExpenseWaitPeriod(tx, values.expense.entryDate);
     let partnerName = rawName;
     if (values.expense.partnerId) {
       const partner = await tx.partner.findFirst({
@@ -397,6 +398,17 @@ export async function saveExpenseWait(
     }
     return { id: row.id, status: "waiting" };
   });
+}
+
+/** Serialize saves with a monthly close. A later-arriving wait stays saved; posting rechecks the close. */
+async function lockExpenseWaitPeriod(tx: Tx, date: CalendarDate): Promise<void> {
+  const dateValue = toDbDate(date);
+  const candidate = await tx.fiscalYear.findFirst({
+    where: { startDate: { lte: dateValue }, endDate: { gte: dateValue } },
+    select: { id: true },
+  });
+  if (!candidate) return;
+  await tx.$queryRaw`SELECT "id" FROM "fiscal_year" WHERE "id" = ${candidate.id} FOR UPDATE`;
 }
 
 /** The queued expenses and the pending lines that match them. Waiting rows never affect the badge. */

@@ -66,6 +66,7 @@ export {
 } from "./calendar";
 export { createPrismaClient, getPrismaClient, type CreatePrismaClientOptions } from "./client";
 export {
+  closeMonthlyPeriod,
   cancelYearEnd,
   checkYearEndStart,
   closeFiscalYearThrough,
@@ -74,12 +75,14 @@ export {
   closingEntryIds,
   corporateSegmentId,
   countEntriesBetween,
+  getMonthlyCloseAvailability,
   isCloseDate,
   listCloseOptions,
   lockedThroughAfterStart,
   neighborYears,
   netIncomeOf,
   previewFiscalYearClose,
+  previewMonthlyClose,
   profitAndLossRows,
   reopenYear,
   requireAccountByCode,
@@ -89,6 +92,8 @@ export {
   type CloseFiscalYearResult,
   type ClosePreview,
   type CloseRange,
+  type MonthlyCloseAvailability,
+  type MonthlyClosePreview,
   type ProfitAndLossRow,
   type YearEndAccount,
   type YearEndStartCheck,
