@@ -110,11 +110,7 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
         <EmptyState
           title={item ? "条件に合う入金明細がありません" : "未照合の入金明細はありません"}
           action={
-            invoice && target ? (
-              <ButtonLink href={`/invoices/${target}#invoice-sending`} size="sm">
-                請求書を開く
-              </ButtonLink>
-            ) : null
+            invoice && target ? <InvoiceDepositEmptyActions target={target} query={query} /> : null
           }
         />
       )}
@@ -124,6 +120,30 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
         pageCount={pageCount}
         href={(next) => salesHref({ ...query, page: next })}
       />
+    </>
+  );
+}
+
+export function InvoiceDepositEmptyActions({
+  target,
+  query,
+}: {
+  target: string;
+  query: SalesQuery;
+}) {
+  const list = encodeURIComponent(salesQuery(query));
+  return (
+    <>
+      <ButtonLink href={`/invoices/${target}?list=${list}`} size="sm">
+        請求書を開く
+      </ButtonLink>
+      <ButtonLink
+        href={`/invoices/${target}?list=${list}#invoice-sending`}
+        variant="primary"
+        size="sm"
+      >
+        催促のメールを送る
+      </ButtonLink>
     </>
   );
 }
