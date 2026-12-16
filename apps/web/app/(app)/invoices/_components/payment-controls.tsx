@@ -57,6 +57,20 @@ interface PaymentDraft {
 }
 
 function startingDraft(model: PaymentSheetModel): PaymentDraft {
+  const candidate = model.candidates.find((item) => {
+    const difference = BigInt(item.difference);
+    return difference >= -1100n && difference <= 1100n;
+  });
+  if (candidate) {
+    const difference = BigInt(candidate.difference);
+    return {
+      source: candidate.id,
+      paidOn: candidate.txnDate,
+      walletId: candidate.walletId,
+      amount: formatYen(BigInt(candidate.amount)),
+      feeChecked: difference > 0n && difference <= 1100n,
+    };
+  }
   const wallet = model.wallets.find((item) => item.isBank) ?? model.wallets[0];
   return {
     source: MANUAL,
@@ -111,7 +125,7 @@ export function RecordPaymentButton({
             paidOn: candidate.txnDate,
             walletId: candidate.walletId,
             amount: formatYen(BigInt(candidate.amount)),
-            feeChecked: false,
+            feeChecked: BigInt(candidate.difference) > 0n && BigInt(candidate.difference) <= 1100n,
           }
         : { ...draft, source: MANUAL },
     );
@@ -194,6 +208,12 @@ export function RecordPaymentButton({
             {model.candidates.length === 0 ? (
               <p className="text-[13px] text-muted">
                 未処理の入金の明細はありません。手入力で登録します
+              </p>
+            ) : null}
+            {!fromStatement && model.candidates.length > 0 ? (
+              <p role="status" className="rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
+                明細 {model.candidates.length}{" "}
+                件が候補にあります。二重登録を防ぐため確認してください。
               </p>
             ) : null}
             <ul className="flex flex-col">

@@ -1,11 +1,12 @@
 import { requirePageRole } from "@/lib/authz";
 import { loadPayrollFilings, todayInJapan } from "@niho-finance/db";
 import { formatYen } from "@niho-finance/ledger";
-import { yearMonthLabel } from "@niho-finance/payroll";
+import { filingGrade, yearMonthLabel } from "@niho-finance/payroll";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { PayrollHeader } from "../../_components/payroll-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
+import { ApplyStandard } from "./apply-standard";
 
 export const metadata = { title: "算定基礎・年度更新" };
 
@@ -86,7 +87,11 @@ export default async function FilingsPage({
                 (health !== null && health !== item.currentHealth) ||
                 (pension !== null && pension !== item.currentPension);
               return (
-                <li key={item.employeeId} className="space-y-2 p-3 text-sm">
+                <li
+                  id={`standard-${item.employeeId}`}
+                  key={item.employeeId}
+                  className="space-y-2 p-3 text-sm"
+                >
                   <div className="flex flex-wrap justify-between gap-2">
                     <strong>{item.name}</strong>
                     <span className={changed ? "font-bold" : "text-muted"}>
@@ -112,6 +117,18 @@ export default async function FilingsPage({
                     </div>
                   </dl>
                   {item.baseDaysMissing ? <p className="text-muted">支払基礎日数未入力</p> : null}
+                  {changed && item.grade ? (
+                    <ApplyStandard
+                      employeeId={item.employeeId}
+                      month={`${year}-09`}
+                      health={health?.toString() ?? null}
+                      pension={pension?.toString() ?? null}
+                      applied={
+                        data.appliedById.get(item.employeeId)?.health === health &&
+                        data.appliedById.get(item.employeeId)?.pension === pension
+                      }
+                    />
+                  ) : null}
                 </li>
               );
             })}
@@ -127,15 +144,36 @@ export default async function FilingsPage({
                     {yearMonthLabel(payMonth)}の支給 · {candidates.length} 人
                   </strong>
                   <ul className="space-y-1">
-                    {candidates.map(({ employeeId, name, effective, average, baseDaysMissing }) => (
-                      <li key={employeeId} className="flex flex-wrap gap-x-2">
-                        <span>{name}</span>
-                        <span className="text-muted">
-                          {yearMonthLabel(effective)}の候補 · 平均 {formatYen(average)} 円
-                          {baseDaysMissing ? " · 日数を確認" : ""}
-                        </span>
-                      </li>
-                    ))}
+                    {candidates.map(
+                      ({ employeeId, name, effective, average, baseDaysMissing, applied }) => (
+                        <li key={employeeId} className="flex flex-wrap gap-x-2">
+                          <a
+                            href={`/payroll/employees?employee=${employeeId}`}
+                            className="font-bold underline"
+                          >
+                            {name}
+                          </a>
+                          <span className="text-muted">
+                            {yearMonthLabel(effective)}の候補 · 平均 {formatYen(average)} 円
+                            {baseDaysMissing ? " · 日数を確認" : ""}
+                          </span>
+                          {filingGrade(effective, average)
+                            ? (() => {
+                                const grade = filingGrade(effective, average)!;
+                                return (
+                                  <ApplyStandard
+                                    employeeId={employeeId}
+                                    month={effective}
+                                    health={grade.health.smr.toString()}
+                                    pension={grade.pension.smr.toString()}
+                                    applied={applied}
+                                  />
+                                );
+                              })()
+                            : null}
+                        </li>
+                      ),
+                    )}
                   </ul>
                 </li>
               ))}

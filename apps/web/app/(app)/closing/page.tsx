@@ -422,14 +422,31 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
         return {
           details: <CorporateTaxDetails summary={corporate} readOnly={readOnly} />,
           actions:
-            mode === "closing" && !corporate.posted ? (
-              <CorporateTaxForm
-                fiscalYearId={year.id}
-                endDate={endDate}
-                estimate={formatYenDisplay(corporate.estimate.total)}
-                booked={formatYenDisplay(corporate.booked)}
-                suggested={corporate.suggested === 0n ? "" : formatYenInput(corporate.suggested)}
-              />
+            mode === "closing" &&
+            (!corporate.posted || corporate.reviewedIncome !== corporate.pretaxIncome) ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {!corporate.posted && corporate.estimate.total !== 0n ? (
+                  <CorporateTaxForm
+                    fiscalYearId={year.id}
+                    endDate={endDate}
+                    estimate={formatYenDisplay(corporate.estimate.total)}
+                    booked={formatYenDisplay(corporate.booked)}
+                    suggested={
+                      corporate.suggested === 0n ? "" : formatYenInput(corporate.suggested)
+                    }
+                  />
+                ) : (
+                  <CheckToggle
+                    fiscalYearId={year.id}
+                    checkKey="corporate_tax"
+                    record={null}
+                    label={corporate.posted ? "法人税等を見直した" : "計上不要を確認した"}
+                    doneText="確認しました"
+                    subject="法人税等"
+                    readOnly={readOnly}
+                  />
+                )}
+              </div>
             ) : mode === "open" ? (
               <Waiting>{WAIT_FOR_START}</Waiting>
             ) : undefined,

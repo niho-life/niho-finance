@@ -3,6 +3,7 @@ import {
   DEFAULT_DEPRECIATION_POLICY,
   STATEMENT_TEXT_MAX_LENGTH,
 } from "@niho-finance/reports";
+import { addDays } from "@niho-finance/ledger";
 import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
@@ -12,10 +13,13 @@ import {
   loadFixedAssetRegister,
   loadStatementsChecklistSteps,
   loadStatementsExportStatus,
+  closeYear,
+  fromDbDate,
   recordExport,
   saveStatementSettings,
   SettingsError,
   STATEMENTS_UPDATE_ACTION,
+  startYearEnd,
   updateAccount,
 } from "../src";
 import { SEED_COMPANY, SEED_FISCAL_YEAR } from "../src/seed";
@@ -212,7 +216,7 @@ describe.skipIf(!hasTestDatabase)("financial statements queries", () => {
 
   it("tells whether 計算書類 and 財務諸表 CSV were downloaded for the year", async () => {
     const own = await createFiscalYear(prisma, {
-      no: 96,
+      no: 996,
       startDate: "2096-04-01",
       endDate: "2097-03-31",
     });
@@ -225,12 +229,45 @@ describe.skipIf(!hasTestDatabase)("financial statements queries", () => {
     // Another year's download does not count.
     await recordExport(
       prisma,
-      { kind: "financial-statements", format: "pdf", fiscalYearNo: 97, ...range },
+      { kind: "financial-statements", format: "pdf", fiscalYearNo: 997, ...range },
       { actor },
     );
     await recordExport(
       prisma,
-      { kind: "financial-statements", format: "pdf", fiscalYearNo: 96, ...range },
+      { kind: "financial-statements", format: "pdf", fiscalYearNo: 996, ...range },
+      { actor },
+    );
+    await recordExport(
+      prisma,
+      { kind: "etax-csv", format: "zip", fiscalYearNo: 996, encoding: "sjis", ...range },
+      { actor },
+    );
+
+    // Exports made before closing do not satisfy the post-close checklist.
+    expect(await loadStatementsExportStatus(prisma, own.id)).toEqual({
+      financialStatementsAt: null,
+      etaxCsvAt: null,
+      done: false,
+    });
+    await startYearEnd(
+      prisma,
+      own.id,
+      {},
+      {
+        actor,
+        today: addDays(fromDbDate(own.endDate), 1),
+      },
+    );
+    await closeYear(prisma, own.id, {}, { actor });
+    expect(await loadStatementsExportStatus(prisma, own.id)).toEqual({
+      financialStatementsAt: null,
+      etaxCsvAt: null,
+      done: false,
+    });
+
+    await recordExport(
+      prisma,
+      { kind: "financial-statements", format: "pdf", fiscalYearNo: 996, ...range },
       { actor },
     );
     const half = await loadStatementsExportStatus(prisma, own.id);
@@ -239,17 +276,16 @@ describe.skipIf(!hasTestDatabase)("financial statements queries", () => {
     expect(half.done).toBe(false);
     await recordExport(
       prisma,
-      { kind: "etax-csv", format: "zip", fiscalYearNo: 96, encoding: "sjis", ...range },
+      { kind: "etax-csv", format: "zip", fiscalYearNo: 996, encoding: "sjis", ...range },
       { actor },
     );
     const done = await loadStatementsExportStatus(prisma, own.id);
     expect(done.etaxCsvAt).toBeInstanceOf(Date);
     expect(done.done).toBe(true);
 
-    // The year-end checklist's 決算書 and 書き出し (17 §10): the year is open, the files are out.
+    // The year-end checklist's 書き出し is complete only with post-close files.
     const steps = await loadStatementsChecklistSteps(prisma, own.id);
     expect(steps.statements.done).toBe(false);
-    expect(steps.statements.summary).toContain("期が締め済みではありません");
     expect(steps.export).toEqual({
       done: true,
       summary: "計算書類（PDF）と財務諸表 CSV を書き出し済み",

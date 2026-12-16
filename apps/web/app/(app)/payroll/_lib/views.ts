@@ -151,13 +151,18 @@ export interface RunItemResultView {
   allowances: { id: string; name: string; amount: string; nonzero: boolean }[];
   attendanceNotes: string[];
   overtimePay: string;
+  yearEndDelta?: Money;
 }
 
 function adjustmentText(amount: Money): string {
   return amount > 0n ? `+${formatYenDisplay(amount)}` : formatYenDisplay(amount);
 }
 
-export function toItemResultView(item: PayrollRunItem, notes: string[]): RunItemResultView {
+export function toItemResultView(
+  item: PayrollRunItem,
+  notes: string[],
+  yearEndDelta: Money = 0n,
+): RunItemResultView {
   const { result } = item;
   const health = result.socialInsurance.health.employee;
   const pension = result.socialInsurance.pension.employee;
@@ -191,8 +196,9 @@ export function toItemResultView(item: PayrollRunItem, notes: string[]): RunItem
         ? `税額表 ${formatYenDisplay(result.incomeTax)} · 調整 ${adjustmentText(taxAdjustment)}`
         : null,
     residentTax: formatYenDisplay(result.residentTax),
-    totalDeductions: formatYenDisplay(result.totalDeductions),
-    netPay: formatYenDisplay(result.netPay),
+    totalDeductions: formatYenDisplay(result.totalDeductions + yearEndDelta),
+    netPay: formatYenDisplay(result.netPay - yearEndDelta),
+    ...(yearEndDelta !== 0n ? { yearEndDelta } : {}),
     coverageNotes: notes,
     basePay: formatYenDisplay(breakdown?.basePay ?? item.input.taxablePay),
     proration:
@@ -239,6 +245,7 @@ export interface RunPreviewView {
   digest: string;
   officerWarnings: string[];
   revisionCount: number;
+  revisionPeople: { id: string; name: string }[];
   tableTitles: string[];
   totals: RunTotalsView;
   entries: { pay: EntryView; employer: EntryView | null };
@@ -381,6 +388,10 @@ export async function loadRunPreview(
     digest: preview.digest,
     officerWarnings: preview.officerWarnings,
     revisionCount: preview.revisionCandidates.length,
+    revisionPeople: preview.revisionCandidates.map(({ employeeId, name }) => ({
+      id: employeeId,
+      name,
+    })),
     items: preview.items.map((item) =>
       toItemResultView(
         item,

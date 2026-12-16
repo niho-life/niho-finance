@@ -13,7 +13,7 @@ import { postConsumptionTaxSettlementAction } from "../actions";
 
 /**
  * 「精算を計上」 (16 §8): 納付税額 (the return's amount; negative for a refund), the suggestion being
- * 仮受 − 仮払 truncated to 100 yen.
+ * 申告の納付税額.
  */
 export function ConsumptionTaxSheet({
   fiscalYearId,
@@ -28,7 +28,7 @@ export function ConsumptionTaxSheet({
   endDate: string;
   /** 税抜経理. */
   exclusive: boolean;
-  /** 仮受消費税 / 仮払消費税 at the year end, formatted. */
+  /** 申告の納付税額を既定値にする。 */
   outputTax: string;
   inputTax: string;
   /** The default of 納付税額 as the input shows it ("" for none). */

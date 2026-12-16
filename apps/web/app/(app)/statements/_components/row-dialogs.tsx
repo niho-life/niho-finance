@@ -53,6 +53,7 @@ export function EditDialog({
   onRule,
   onTransfer,
   onIgnore,
+  onPersonalUse,
 }: {
   row: ClientStatementRow;
   draft: RowDraft;
@@ -71,6 +72,7 @@ export function EditDialog({
   onRule?: (draft: RowDraft) => void;
   onTransfer?: () => void;
   onIgnore?: () => void;
+  onPersonalUse?: () => void;
 }) {
   const id = useId();
   const direction = directionOf(row);
@@ -129,8 +131,11 @@ export function EditDialog({
       }}
       footer={
         <>
-          {onSplit || onRule ? (
+          {onSplit || onRule || onPersonalUse ? (
             <span className="mr-auto flex gap-2">
+              {onPersonalUse ? (
+                <DialogLink onClick={onPersonalUse}>役員の私用にする</DialogLink>
+              ) : null}
               {onSplit ? <DialogLink onClick={() => onSplit(result())}>分割</DialogLink> : null}
               {onRule && !bookOnlyPurchase(draft.taxCategoryCode) ? (
                 <DialogLink onClick={() => onRule(result())}>ルールにする</DialogLink>
@@ -505,7 +510,7 @@ export function IgnoreDialog({
       <FormField
         label="理由"
         htmlFor={`${id}-reason`}
-        help="帳簿に載せない理由（私用・重複・残高調整など）"
+        help="帳簿に載せない理由（重複・残高調整など）"
       >
         <Input
           id={`${id}-reason`}

@@ -22,8 +22,11 @@ import { partnerRegistrationAt } from "./registry-check";
 import { runInTransaction } from "./transaction";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { countOpenReceivableInvoices } from "./invoices";
+import { listOpenExpenseReports } from "./expense-reports";
 import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
 import { listWalletBalanceRows } from "./year-end";
+import { PAYROLL_SUB_ACCOUNTS, yearMonthOf } from "@niho-finance/payroll";
+import { listPayrollSchedule, loadPayrollPayoutCandidates } from "./payroll";
 
 export type MonthlyReviewList = "statements" | "evidence" | "waiting" | "originals";
 export const MONTHLY_REVIEW_PAGE_SIZE = 50;
@@ -53,17 +56,29 @@ export async function loadMonthlyReview(
   today: CalendarDate,
 ) {
   const scope = reviewScopes(from, to);
-  const [statements, evidence, waiting, originals, wallets, calendar, receivables, observed] =
-    await Promise.all([
-      db.walletTransaction.count({ where: scope.statements }),
-      db.document.count({ where: scope.evidence }),
-      db.expenseWait.count({ where: scope.waiting }),
-      db.documentEmail.count({ where: scope.originals }),
-      listWalletBalanceRows(db, to),
-      listCalendarItems(db),
-      countOpenReceivableInvoices(db, today),
-      db.monthlyWalletBalance.findMany({ where: { monthEnd: toDbDate(to) } }),
-    ]);
+  const [
+    statements,
+    evidence,
+    waiting,
+    originals,
+    wallets,
+    calendar,
+    receivables,
+    observed,
+    reports,
+    payroll,
+  ] = await Promise.all([
+    db.walletTransaction.count({ where: scope.statements }),
+    db.document.count({ where: scope.evidence }),
+    db.expenseWait.count({ where: scope.waiting }),
+    db.documentEmail.count({ where: scope.originals }),
+    listWalletBalanceRows(db, to),
+    listCalendarItems(db),
+    countOpenReceivableInvoices(db, today),
+    db.monthlyWalletBalance.findMany({ where: { monthEnd: toDbDate(to) } }),
+    listOpenExpenseReports(db, { from, to }),
+    loadPayrollBalanceChecks(db, to),
+  ]);
   const manual = new Map(observed.map((row) => [row.walletId, row.amount]));
   const balanceRows = wallets
     .map((wallet) => {
@@ -98,6 +113,11 @@ export async function loadMonthlyReview(
     balanceRows,
     deadlines,
     receivables,
+    expenseReports: {
+      count: reports.length,
+      amount: reports.reduce((sum, row) => sum + row.amount, 0n),
+    },
+    payroll,
   };
 }
 
@@ -118,10 +138,10 @@ export async function recordMonthlyWalletBalance(
     throw new SettingsError("残高を円で入力してください");
   }
   await runInTransaction(db, async (tx) => {
-    const found = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM wallet WHERE id = ${walletId} AND is_active
-        AND kind IN ('bank', 'card', 'stripe') FOR UPDATE
-    `;
+    const found = await tx.$queryRawUnsafe<{ id: string }[]>(
+      "SELECT id FROM wallet WHERE id = $1 AND is_active AND kind IN ('bank', 'card', 'stripe') FOR UPDATE",
+      walletId,
+    );
     if (!found.length) throw new SettingsError("照合する口座を確認してください");
     const identity = { walletId, monthEnd: toDbDate(monthEnd) };
     const where = { walletId_monthEnd: identity };
@@ -141,6 +161,75 @@ export async function recordMonthlyWalletBalance(
       after,
     });
   });
+}
+
+/** Compare payroll liability subaccounts with unpaid deadlines and accrued net pay. */
+async function loadPayrollBalanceChecks(db: Db, through: CalendarDate) {
+  const [schedule, payouts, lines] = await Promise.all([
+    listPayrollSchedule(db),
+    loadPayrollPayoutCandidates(db),
+    db.journalLine.findMany({
+      where: {
+        account: { code: { in: ["2300", "2100", "2110"] } },
+        journalEntry: { status: "posted", entryDate: { lte: toDbDate(through) } },
+      },
+      select: {
+        side: true,
+        amount: true,
+        account: { select: { code: true } },
+        subAccount: { select: { name: true } },
+      },
+    }),
+  ]);
+  const throughMonth = yearMonthOf(through);
+  const expected = new Map<string, Money>();
+  const add = (account: string, name: string, amount: Money) => {
+    const key = account + ":" + name;
+    expected.set(key, (expected.get(key) ?? 0n) + amount);
+  };
+  for (const item of schedule) {
+    const belongs = [...item.payMonths, ...item.bonusMonths, ...item.yearEndMonths].some(
+      (month) => month <= throughMonth,
+    );
+    if (!belongs || item.completedAt) continue;
+    const sub =
+      item.category === "withholding"
+        ? PAYROLL_SUB_ACCOUNTS.withholdingTax.name
+        : item.category === "resident_tax"
+          ? PAYROLL_SUB_ACCOUNTS.residentTax.name
+          : PAYROLL_SUB_ACCOUNTS.socialInsurance.name;
+    add("2300", sub, item.withheld);
+    if (item.category === "social_insurance")
+      add("2110", PAYROLL_SUB_ACCOUNTS.employerSocialInsurance.name, item.employer);
+  }
+  const unpaidAccruedPay = payouts
+    .filter((row) => !row.journalEntryId && row.employeeIds.length === 1)
+    .reduce((sum, row) => sum + row.amount, 0n);
+  add("2100", PAYROLL_SUB_ACCOUNTS.pay.name, unpaidAccruedPay);
+  const balance = new Map<string, Money>();
+  for (const line of lines) {
+    const name = line.subAccount?.name;
+    if (!name) continue;
+    const key = line.account.code + ":" + name;
+    balance.set(
+      key,
+      (balance.get(key) ?? 0n) + (line.side === "credit" ? line.amount : -line.amount),
+    );
+  }
+  const keys = new Set(
+    [...expected.keys(), ...balance.keys()].filter((key) => {
+      const [account, name] = key.split(":");
+      return account !== "2300" || name !== PAYROLL_SUB_ACCOUNTS.employmentInsurance.name;
+    }),
+  );
+  return [...keys]
+    .map((key) => ({
+      name: key.slice(key.indexOf(":") + 1),
+      expected: expected.get(key) ?? 0n,
+      balance: balance.get(key) ?? 0n,
+      difference: (balance.get(key) ?? 0n) - (expected.get(key) ?? 0n),
+    }))
+    .filter((row) => row.difference !== 0n);
 }
 
 export interface MonthlyReviewItem {

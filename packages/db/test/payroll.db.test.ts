@@ -25,7 +25,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
   activePayrollNoticeIds,
+  applyOutgoingMatch,
   confirmPayrollRun,
+  cancelPayrollPayment,
   loadOwnPayrollDelivery,
   listOwnPayrollDeliveries,
   markPayrollDeliverySeen,
@@ -38,6 +40,8 @@ import {
   listEmployees,
   listPayrollRuns,
   listPayrollSchedule,
+  loadOutgoingMatches,
+  loadActionCenter,
   loadResidentTaxYear,
   saveResidentTaxNotice,
   loadPayrollDraft,
@@ -48,6 +52,8 @@ import {
   previewPayrollPayment,
   previewPayrollRun,
   regularPayRevisionDeadline,
+  newId,
+  toDbDate,
   savePayrollAllowance,
   previewAttendance,
   saveAttendance,
@@ -167,6 +173,12 @@ describe.skipIf(!hasTestDatabase)("employees (従業員)", () => {
     });
     expect(created.warnings.map((warning) => warning.code)).toEqual(["OFFICER_ZERO_PAY_INSURED"]);
     const id = created.employee.id;
+    expect(
+      await prisma.employeeStandardRemuneration.findMany({
+        where: { employeeId: id },
+        select: { effectiveMonth: true, health: true, pension: true },
+      }),
+    ).toEqual([{ effectiveMonth: "2026-04", health: 300_000n, pension: 300_000n }]);
 
     // 期首 (2026-04-01) から 3 か月以内の改定: no 定期同額 warning.
     const early = await updateEmployee(
@@ -471,6 +483,140 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
         previewRows(preview.entries.employer?.lines ?? []),
       );
     }
+  });
+
+  it("matches payroll payouts and tax remittances without adding another expense", async () => {
+    const rollback = new Error("roll back payroll statement matching");
+    const result = prisma.$transaction(async (tx) => {
+      const employee = run1.items[0];
+      if (!employee) throw new Error("the payroll run has an employee");
+      const salaryLine = await tx.walletTransaction.create({
+        data: {
+          id: newId(),
+          walletId: ownerWallet,
+          txnDate: toDbDate("2026-09-25"),
+          amount: -employee.result.netPay,
+          descriptionRaw: "給与振込",
+          counterpartyRaw: null,
+          externalId: `payroll-match-${newId()}`,
+        },
+      });
+      const salaryMatches = await loadOutgoingMatches(tx, "2026-12-01");
+      expect(salaryMatches.get(salaryLine.id)).toContainEqual(
+        expect.objectContaining({
+          kind: "payroll",
+          id: run1.id,
+          sourceKind: "monthly",
+          employeeIds: [employee.employeeId],
+          amount: employee.result.netPay,
+        }),
+      );
+      const action = await loadActionCenter(tx, "2026-12-01");
+      expect(action.items.find((item) => item.statementId === salaryLine.id)).toMatchObject({
+        label: "給与の振込に充てる",
+        href: `/payables/match?statement=${salaryLine.id}`,
+      });
+      const withoutEmployee = await rejectionOf(
+        applyOutgoingMatch(
+          tx,
+          salaryLine.id,
+          { kind: "payroll", id: run1.id, sourceKind: "monthly" },
+          { actor },
+        ),
+      );
+      expect(withoutEmployee).toBeInstanceOf(SettingsError);
+      await applyOutgoingMatch(
+        tx,
+        salaryLine.id,
+        {
+          kind: "payroll",
+          id: run1.id,
+          sourceKind: "monthly",
+          employeeIds: [employee.employeeId],
+        },
+        { actor },
+      );
+      const paidSalaryLine = await tx.walletTransaction.findUniqueOrThrow({
+        where: { id: salaryLine.id },
+        include: { journalEntry: true },
+      });
+      expect(paidSalaryLine.status).toBe("registered");
+      expect(paidSalaryLine.journalEntry).toMatchObject({
+        sourceKind: "payroll",
+        sourceId: `payout:${salaryLine.id}`,
+      });
+      if (!paidSalaryLine.journalEntryId) throw new Error("the salary statement has an entry");
+      const payrollLines = await tx.journalLine.findMany({
+        where: { journalEntryId: paidSalaryLine.journalEntryId },
+        orderBy: { lineNo: "asc" },
+        include: { account: true, subAccount: true },
+      });
+      expect(
+        payrollLines.map((line) => [
+          line.side,
+          line.subAccount ? `${line.account.code}〔${line.subAccount.name}〕` : line.account.code,
+          line.amount,
+          line.taxAmount,
+        ]),
+      ).toEqual([
+        ["debit", "2100〔給与〕", employee.result.netPay, 0n],
+        ["credit", "2400〔役員立替〕", employee.result.netPay, 0n],
+      ]);
+      const duplicatePayrollCosts = await tx.journalLine.count({
+        where: {
+          journalEntry: { id: paidSalaryLine.journalEntryId, status: "posted" },
+          account: { code: { in: ["5200", "5210"] } },
+        },
+      });
+      expect(duplicatePayrollCosts).toBe(0);
+
+      const withholding = (await listPayrollSchedule(tx)).find(
+        (row) => row.category === "withholding" && row.amount > 0n && !row.completedAt,
+      );
+      if (!withholding) throw new Error("an unpaid withholding deadline exists");
+      const taxLine = await tx.walletTransaction.create({
+        data: {
+          id: newId(),
+          walletId: ownerWallet,
+          txnDate: toDbDate(withholding.dueDate),
+          amount: -withholding.amount,
+          descriptionRaw: "源泉所得税の納付",
+          counterpartyRaw: "税務署",
+          externalId: `payroll-tax-match-${newId()}`,
+        },
+      });
+      const taxMatches = await loadOutgoingMatches(tx, withholding.dueDate);
+      expect(taxMatches.get(taxLine.id)).toContainEqual(
+        expect.objectContaining({ kind: "payroll_tax", id: withholding.id }),
+      );
+      await applyOutgoingMatch(
+        tx,
+        taxLine.id,
+        { kind: "payroll_tax", id: withholding.id },
+        { actor },
+      );
+      const paidWithholding = (await listPayrollSchedule(tx)).find(
+        (row) => row.id === withholding.id,
+      );
+      expect(paidWithholding?.completedAt).toBeInstanceOf(Date);
+      expect(paidWithholding?.paymentEntry).not.toBeNull();
+      expect(
+        await tx.walletTransaction.findUniqueOrThrow({ where: { id: taxLine.id } }),
+      ).toMatchObject({ status: "registered" });
+      await cancelPayrollPayment(tx, withholding.id, { actor });
+      expect(
+        await tx.walletTransaction.findUniqueOrThrow({ where: { id: taxLine.id } }),
+      ).toMatchObject({
+        status: "pending",
+        journalEntryId: null,
+      });
+      expect(
+        (await listPayrollSchedule(tx)).find((row) => row.id === withholding.id),
+      ).toMatchObject({ completedAt: null, paymentEntry: null });
+
+      throw rollback;
+    });
+    await expect(result).rejects.toBe(rollback);
   });
 
   it("§8.4: the officer and the employee, 2 balanced entries with the expected amounts", async () => {
@@ -1033,6 +1179,35 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
       }),
     );
     expect((unknown as SettingsError).field).toBe("items.2.employeeId");
+
+    const payCorrectionNoNote = await rejectionOf(
+      previewPayrollRun(prisma, {
+        ...input,
+        items: input.items.map((item, index) =>
+          index === 0 ? { ...item, salaryCorrection: 1_000n } : item,
+        ),
+      }),
+    );
+    expect(zodPaths(payCorrectionNoNote)).toEqual(["items.0.adjustmentNote"]);
+
+    const correctedInput = {
+      ...input,
+      items: input.items.map((item) =>
+        item.employeeId === employeeId
+          ? {
+              ...item,
+              salaryCorrection: 10_000n,
+              adjustmentNote: "2026-06 分の不足額を訂正",
+            }
+          : item,
+      ),
+    };
+    const corrected = await previewPayrollRun(prisma, correctedInput);
+    const regularEmployee = shown.items.find((item) => item.employeeId === employeeId)!;
+    const correctedEmployee = corrected.items.find((item) => item.employeeId === employeeId)!;
+    expect(correctedEmployee.result.grossPay - regularEmployee.result.grossPay).toBe(10_000n);
+    expect(correctedEmployee.adjustmentNote).toContain("課税支給の訂正 10,000 円");
+    expect(correctedEmployee.adjustmentNote).toContain("2026-06 分の不足額を訂正");
 
     const noNote = await rejectionOf(
       previewPayrollRun(prisma, {

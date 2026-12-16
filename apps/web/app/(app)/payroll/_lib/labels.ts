@@ -17,4 +17,4 @@ export const SIDE_LABELS = { debit: "借方", credit: "貸方" } as const;
 
 /** The hint after a missing yearly table (docs/research/payroll-sources.md §7). */
 export const TABLE_MISSING_HINT =
-  "取り込みの手順は docs/research/payroll-sources.md の「取り込みの手順」にあります";
+  "表が登録されるまで、この対象月の計算は確定できません。給与の設定で登録状況を確認してください";

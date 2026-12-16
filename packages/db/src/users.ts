@@ -10,6 +10,7 @@ import type { User } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
+import { queueNotification } from "./notifications";
 import type { ActorOptions } from "./journal";
 import {
   idField,
@@ -361,6 +362,12 @@ export async function createUser(
       entity: "user",
       entityId: row.id,
       after: auditSnapshot(row),
+    });
+    await queueNotification(tx, {
+      recipientId: row.id,
+      kind: "user_invited",
+      eventKey: `user_invited:${row.id}`,
+      resourceId: row.id,
     });
     return toRecord(row);
   });

@@ -58,7 +58,7 @@ const SETTING_FIELDS = new Set([
 ]);
 /** Fields of a person drawn with an error line (`items.<n>` itself: under the name). */
 const ITEM_FIELD =
-  /^items\.(\d+)(\.(taxablePay|commuteAllowance|residentTax|incomeTaxAdjustment|socialInsuranceAdjustment|adjustmentNote))?$/;
+  /^items\.(\d+)(\.(taxablePay|commuteAllowance|residentTax|salaryCorrection|incomeTaxAdjustment|socialInsuranceAdjustment|adjustmentNote))?$/;
 
 const PREVIEW_DELAY_MS = 300;
 
@@ -73,6 +73,7 @@ function previewKey(payMonth: string, draft: RunDraft): string {
       allowances: item.allowances.map(({ id, amount }) => ({ id, amount: amountKey(amount) })),
       commuteAllowance: amountKey(item.commuteAllowance),
       residentTax: amountKey(item.residentTax),
+      salaryCorrection: amountKey(item.salaryCorrection),
       incomeTaxAdjustment: amountKey(item.incomeTaxAdjustment),
       socialInsuranceAdjustment: amountKey(item.socialInsuranceAdjustment),
       adjustmentNote: item.adjustmentNote.trim(),
@@ -85,7 +86,11 @@ function isAdjusted(item: RunItemDraft): boolean {
     const amount = parseYenInput(text, { allowNegative: true });
     return text.trim() !== "" && amount !== 0n;
   };
-  return nonZero(item.incomeTaxAdjustment) || nonZero(item.socialInsuranceAdjustment);
+  return (
+    nonZero(item.salaryCorrection) ||
+    nonZero(item.incomeTaxAdjustment) ||
+    nonZero(item.socialInsuranceAdjustment)
+  );
 }
 
 function Result({
@@ -435,6 +440,7 @@ export function RunForm({
     const notes = result?.coverageNotes ?? employee.coverageNotes;
     const adjusted = isAdjusted(item);
     const adjustmentError =
+      itemError(index, "salaryCorrection") ??
       itemError(index, "incomeTaxAdjustment") ??
       itemError(index, "socialInsuranceAdjustment") ??
       itemError(index, "adjustmentNote");
@@ -570,8 +576,25 @@ export function RunForm({
           {showAdjustments ? (
             <div
               id={itemField("adjustments")}
-              className="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-3"
+              className="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 xl:grid-cols-4"
             >
+              <FormField
+                label="課税支給の訂正（円）"
+                htmlFor={itemField("salary-correction")}
+                error={itemError(index, "salaryCorrection")}
+                help="前回の支給額の差額を次回に反映します。対象月と理由を調整のメモに記録してください。"
+              >
+                <MoneyInput
+                  id={itemField("salary-correction")}
+                  allowNegative
+                  value={item.salaryCorrection}
+                  placeholder="0"
+                  onValueChange={(salaryCorrection) => changeItem(index, { salaryCorrection })}
+                  {...describedBy(itemField("salary-correction"), {
+                    error: itemError(index, "salaryCorrection"),
+                  })}
+                />
+              </FormField>
               <FormField
                 label="源泉所得税の調整（円）"
                 htmlFor={itemField("tax-adjustment")}
@@ -710,9 +733,18 @@ export function RunForm({
       </div>
       <PayrollDifferences differences={view?.differences ?? null} />
       {view?.revisionCount ? (
-        <p className="text-sm font-bold">
+        <div className="text-sm font-bold">
           月額変更の候補 {view.revisionCount} 人（届出は速やかに）
-        </p>
+          <ul>
+            {view.revisionPeople.map((person) => (
+              <li key={person.id}>
+                <a className="underline" href="/payroll/annual/filings">
+                  {person.name} · 算定基礎・月額変更を開く
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       {alerts.length > 0 ? (
@@ -1109,7 +1141,8 @@ export function RunForm({
               </div>
             ) : null}
             <p className="mt-1 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
-              確定後は変えられません。直すときは次の支給の調整で行うか、取引で仕訳を訂正します。
+              確定した支給・仕訳は給与の訂正欄から差額を次回支給へ反映します。取消・訂正は取引の画面からできません。納付の取消は給与
+              › 毎月 › 納付の予定から行えます。
             </p>
           </div>
         ) : null}

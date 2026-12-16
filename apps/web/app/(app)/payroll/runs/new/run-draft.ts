@@ -8,6 +8,7 @@ export interface RunItemDraft {
   taxablePay: string;
   commuteAllowance: string;
   residentTax: string;
+  salaryCorrection: string;
   incomeTaxAdjustment: string;
   socialInsuranceAdjustment: string;
   adjustmentNote: string;
