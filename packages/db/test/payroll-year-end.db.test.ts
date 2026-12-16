@@ -18,6 +18,7 @@
  * deadline positive, so no refund carries into another file's deadline.
  */
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
+import banks from "zengin-code";
 import {
   calculateYearEnd,
   emptyYearEndDeclaration,
@@ -33,10 +34,12 @@ import {
   confirmBonusRun,
   confirmPayrollRun,
   confirmYearEnd,
+  changeEmployeeProfileFields,
   cancelPayrollPayment,
   createEmployee,
   exportAuditLog,
   finishYearEndReview,
+  yearEndReviewActionItems,
   listYearEndSubmissions,
   setUserEmployeeLink,
   getOwnYearEndSubmission,
@@ -46,6 +49,7 @@ import {
   loadPayrollPayoutCandidates,
   loadWithholdingSlipValues,
   requestYearEndSubmissions,
+  requestOwnYearEndReturnSubmission,
   reviewYearEndSubmission,
   saveOwnYearEndSubmission,
   saveYearEndFile,
@@ -752,6 +756,61 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
         expect(await listYearEndSubmissions(tx, 2026, actor)).toContainEqual(
           expect.objectContaining({ id: own.id, status: "accepted", selfReview: true }),
         );
+        const accepted = await getOwnYearEndSubmission(tx, employeeId, email);
+        if (!accepted) throw new Error("accepted submission missing");
+        await requestOwnYearEndReturnSubmission(tx, employeeId, own.id, accepted.revision, email);
+        expect(await yearEndReviewActionItems(tx)).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              key: `year-end-return-request:2026`,
+              status: "本人から依頼",
+              href: "/payroll/year-end?year=2026&status=accepted",
+            }),
+          ]),
+        );
+        const requestedReturn = await getOwnYearEndSubmission(tx, employeeId, email);
+        if (!requestedReturn) throw new Error("return request missing");
+        await finishYearEndReview(
+          tx,
+          {
+            id: own.id,
+            revision: requestedReturn.revision,
+            outcome: "return",
+            step: 2,
+            reason: "扶養する家族の内容を確認してください",
+          },
+          { actor },
+        );
+        const returnedAgain = await getOwnYearEndSubmission(tx, employeeId, email);
+        expect(returnedAgain).toMatchObject({
+          status: "returned",
+          returnStep: 2,
+          returnReason: "扶養する家族の内容を確認してください",
+          returnRequestedAt: null,
+        });
+        expect(
+          await tx.notification.findFirst({
+            where: { kind: "year_end_requested", resourceId: own.id },
+          }),
+        ).not.toBeNull();
+        if (!returnedAgain) throw new Error("returned submission missing");
+        const submittedAgain = await saveOwnYearEndSubmission(
+          tx,
+          employeeId,
+          {
+            id: own.id,
+            revision: returnedAgain.revision,
+            step: 6,
+            declaration: employeeDeclaration,
+            submit: true,
+          },
+          { actor: email },
+        );
+        await finishYearEndReview(
+          tx,
+          { id: own.id, revision: submittedAgain.revision, outcome: "accept" },
+          { actor: email },
+        );
         await saveYearEndSettlementSetting(
           tx,
           { year: 2026, target: "december_bonus", januaryApproved: false },
@@ -771,7 +830,7 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
           await tx.auditLog.count({
             where: { action: "year_end_submission.submit", entityId: own.id },
           }),
-        ).toBe(2);
+        ).toBe(3);
         const unlink = { id: "year-end-fixture", expectedEmployeeId: employeeId, employeeId: null };
         expect(await setUserEmployeeLink(tx, unlink, { actor })).toBe("needs_confirmation");
         expect(await tx.user.findUnique({ where: { id: unlink.id } })).toMatchObject({
@@ -843,6 +902,49 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
         settled.result.difference,
       );
     });
+  }, 180_000);
+
+  it("resolves employee transfers from official bank codes and opens that employee's sheet", async () => {
+    const oldKeys = process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS;
+    process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS = JSON.stringify({
+      active: "fixture",
+      keys: { fixture: Buffer.alloc(32, 23).toString("base64url") },
+    });
+    try {
+      await inScenario({ december: true }, async (tx, { officerId, december }) => {
+        if (!december) throw new Error("December payroll run missing");
+        const bank = Object.values(banks).find((row) => Object.keys(row.branches).length > 0);
+        if (!bank) throw new Error("bank directory fixture missing");
+        const branch = Object.values(bank.branches)[0];
+        if (!branch) throw new Error("branch directory fixture missing");
+        await changeEmployeeProfileFields(
+          tx,
+          officerId,
+          {
+            kind: "bank",
+            bankCode: bank.code,
+            branchCode: branch.code,
+            bankType: "ordinary",
+            bankNumber: "7654321",
+            bankHolder: "ｶｸｳ ｲﾁﾛｳ",
+          },
+          actor,
+        );
+        const ref = `payroll:${december.id}:${officerId}`;
+        expect(await loadTransferOptions(tx, "payroll", december.id, [ref])).toMatchObject({
+          rows: [
+            {
+              ref,
+              problem: null,
+              settingsHref: `/payroll/employees?employee=${officerId}`,
+            },
+          ],
+        });
+      });
+    } finally {
+      if (oldKeys === undefined) delete process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS;
+      else process.env.NIHO_FINANCE_PERSONAL_DATA_KEYS = oldKeys;
+    }
   }, 180_000);
 
   it("settles a 不足 and a 過納 with balanced entries and keeps 預り金 equal to the schedule", async () => {

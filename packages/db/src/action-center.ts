@@ -1046,9 +1046,9 @@ export async function loadActionCenter(
   items.push(...contractActions);
   if (options.commentRole === "owner" || options.commentRole === "accountant") {
     items.push(...(await payrollUnconfirmedActions(db, today)));
-    for (const { employeeId, employee } of await listProfileChanges(db)) {
+    for (const { employee, changeRequestId } of await listProfileChanges(db)) {
       items.push({
-        key: `employee-profile-change:${employeeId}`,
+        key: `employee-profile-change:${changeRequestId}`,
         kind: "problem",
         category: "record",
         date: null,

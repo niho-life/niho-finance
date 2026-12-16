@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import banks from "zengin-code";
 import {
+  acceptProfileChange,
   createEmployee,
   employeeFilingSource,
   getOwnOnboarding,
@@ -7,6 +9,11 @@ import {
   importOnboardingRequest,
   loadOnboardingAttachment,
   loadPayrollDraft,
+  listOwnProfileChanges,
+  listProfileChanges,
+  newId,
+  requestOwnProfileChange,
+  returnProfileChange,
   requestEmployeeOnboarding,
   returnOnboardingRequest,
   revealEmployeePersonalData,
@@ -14,7 +21,10 @@ import {
   saveOnboardingStep,
   setEmployeeActive,
   updateEmployee,
+  withdrawOwnProfileChange,
 } from "../src";
+import { personalDataCipher } from "../src/crypto";
+import { normalizeTransferKana } from "../src/partner-directory";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
@@ -191,6 +201,127 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
       expect(profile.bankEncrypted).not.toContain("1234567");
       expect(profile.electronicConsentAt).toBeInstanceOf(Date);
       expect(await revealEmployeePersonalData(db, employeeId, "bank", owner)).toContain("1234567");
+      const directoryBank = Object.values(banks).find(
+        (row) => Object.keys(row.branches).length > 0,
+      );
+      if (!directoryBank) throw new Error("bank directory fixture missing");
+      const directoryBranch = Object.values(directoryBank.branches)[0];
+      if (!directoryBranch) throw new Error("branch directory fixture missing");
+      const addressRequest = await requestOwnProfileChange(
+        db,
+        employeeId,
+        {
+          kind: "address",
+          postalCode: "1234567",
+          municipality: "架空変更市",
+          street: "架空通り1-2",
+        },
+        staff.actor,
+      );
+      const bankRequest = await requestOwnProfileChange(
+        db,
+        employeeId,
+        {
+          kind: "bank",
+          bankCode: directoryBank.code,
+          branchCode: directoryBranch.code,
+          bankType: "ordinary",
+          bankNumber: "7654321",
+          bankHolder: "カクウ ニュウシャ",
+        },
+        staff.actor,
+      );
+      expect(
+        (await listProfileChanges(db)).filter((row) => row.employeeId === employeeId),
+      ).toHaveLength(2);
+      await withdrawOwnProfileChange(db, addressRequest, employeeId, staff.actor);
+      await acceptProfileChange(db, bankRequest, owner.actor);
+      const profileHistory = await listOwnProfileChanges(db, employeeId, staff.actor);
+      expect(profileHistory.map(({ id, status }) => [id, status])).toEqual(
+        expect.arrayContaining([
+          [addressRequest, "withdrawn"],
+          [bankRequest, "accepted"],
+        ]),
+      );
+      const storedProfile = await db.employeeProfile.findUniqueOrThrow({ where: { employeeId } });
+      if (!storedProfile.bankEncrypted) throw new Error("bank profile missing");
+      expect(storedProfile.bankEncrypted).not.toContain("7654321");
+      expect(
+        JSON.parse(
+          personalDataCipher().decrypt(storedProfile.bankEncrypted, {
+            id: employeeId,
+            field: "employee_bank_account",
+          }),
+        ),
+      ).toMatchObject({
+        bankCode: directoryBank.code,
+        branchCode: directoryBranch.code,
+        bankHolder: normalizeTransferKana("カクウ ニュウシャ"),
+        bankNumber: "7654321",
+      });
+      expect(() =>
+        requestOwnProfileChange(
+          db,
+          employeeId!,
+          {
+            kind: "bank",
+            bankCode: "0000",
+            branchCode: "000",
+            bankType: "ordinary",
+            bankNumber: "1234567",
+            bankHolder: "ｶｸｳ",
+          },
+          staff.actor,
+        ),
+      ).toThrow(/公式の一覧/);
+      const legacyRequestId = newId();
+      await db.employeeProfileChangeRequest.create({
+        data: {
+          id: legacyRequestId,
+          employeeId,
+          encrypted: personalDataCipher().encrypt(
+            JSON.stringify({
+              kind: "bank",
+              bankName: directoryBank.name,
+              bankBranch: directoryBranch.name,
+              bankNumber: "7654321",
+              bankHolder: "ｶｸｳ",
+            }),
+            { id: `change:${legacyRequestId}`, field: "employee_profile" },
+          ),
+        },
+      });
+      const legacyRequest = (await listOwnProfileChanges(db, employeeId, staff.actor)).find(
+        ({ id: requestId }) => requestId === legacyRequestId,
+      );
+      if (legacyRequest?.change.kind !== "bank") throw new Error("legacy bank change missing");
+      expect(legacyRequest.change.bankType).toBe("ordinary");
+      await acceptProfileChange(db, legacyRequestId, owner.actor);
+      const returnedRequest = await requestOwnProfileChange(
+        db,
+        employeeId,
+        { kind: "name", name: "架空 入社（変更）" },
+        staff.actor,
+      );
+      await returnProfileChange(db, returnedRequest, "氏名の表記を確かめてください", owner.actor);
+      expect(await listOwnProfileChanges(db, employeeId, staff.actor)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: returnedRequest,
+            status: "returned",
+            reason: "氏名の表記を確かめてください",
+          }),
+        ]),
+      );
+      expect(
+        await db.notification.findFirst({
+          where: {
+            recipient: { employeeId },
+            kind: "employee_profile_returned",
+            resourceId: returnedRequest,
+          },
+        }),
+      ).not.toBeNull();
       expect(
         (await getYearEndDeclaration(db, 2026, employeeId))?.declaration.previousEmployer,
       ).toEqual({

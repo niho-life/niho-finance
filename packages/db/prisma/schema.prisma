@@ -2053,9 +2053,10 @@ model Employee {
   yearEndSubmissions    YearEndSubmission[]
   user                  User?
 
-  profile      EmployeeProfile?
-  addressYears EmployeeAddressYear[]
-  onboarding   EmployeeOnboarding?
+  profile               EmployeeProfile?
+  profileChangeRequests EmployeeProfileChangeRequest[]
+  addressYears          EmployeeAddressYear[]
+  onboarding            EmployeeOnboarding?
 
   officerTerms     OfficerTerms?
   officerRevisions OfficerPayRevision[]
@@ -2165,6 +2166,15 @@ enum EmployeeOnboardingStatus {
   @@map("employee_onboarding_status")
 }
 
+enum EmployeeProfileChangeStatus {
+  pending
+  accepted
+  returned
+  withdrawn
+
+  @@map("employee_profile_change_status")
+}
+
 model OfficerTerms {
   employeeId      String    @id @map("employee_id")
   resolutionOn    DateTime? @map("resolution_on") @db.Date
@@ -2230,8 +2240,6 @@ model EmployeeProfile {
   bankEncrypted       String?   @map("bank_encrypted")
   bankMasked          String?   @map("bank_masked")
   detailsEncrypted    String?   @map("details_encrypted")
-  changeRequestId     String?   @unique @map("change_request_id")
-  changeEncrypted     String?   @map("change_encrypted")
   residentTaxStart    String?   @map("resident_tax_start")
   residentTaxAmount   BigInt?   @map("resident_tax_amount")
   electronicConsentAt DateTime? @map("electronic_consent_at") @db.Timestamptz(6)
@@ -2242,6 +2250,21 @@ model EmployeeProfile {
 
   @@index([defaultSegmentId])
   @@map("employee_profile")
+}
+
+model EmployeeProfileChangeRequest {
+  id              String                      @id
+  employeeId      String                      @map("employee_id")
+  encrypted       String
+  status          EmployeeProfileChangeStatus @default(pending)
+  reasonEncrypted String?                     @map("reason_encrypted")
+  createdAt       DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedAt       DateTime?                   @map("decided_at") @db.Timestamptz(6)
+  employee        Employee                    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, createdAt])
+  @@index([status, createdAt])
+  @@map("employee_profile_change_request")
 }
 
 model EmployeeAddressYear {
@@ -2700,20 +2723,21 @@ enum YearEndSubmissionStatus {
 }
 
 model YearEndSubmission {
-  id           String                  @id
-  year         Int
-  employeeId   String                  @map("employee_id")
-  dueDate      DateTime                @map("due_date") @db.Date
-  status       YearEndSubmissionStatus @default(requested)
-  step         Int                     @default(0)
-  revision     Int                     @default(0)
-  encrypted    String?
-  returnStep   Int?                    @map("return_step")
-  returnReason String?                 @map("return_reason")
-  reminderAt   DateTime?               @map("reminder_at") @db.Timestamptz(6)
-  submittedAt  DateTime?               @map("submitted_at") @db.Timestamptz(6)
-  employee     Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  attachments  YearEndSubmissionFile[]
+  id                String                  @id
+  year              Int
+  employeeId        String                  @map("employee_id")
+  dueDate           DateTime                @map("due_date") @db.Date
+  status            YearEndSubmissionStatus @default(requested)
+  step              Int                     @default(0)
+  revision          Int                     @default(0)
+  encrypted         String?
+  returnStep        Int?                    @map("return_step")
+  returnReason      String?                 @map("return_reason")
+  reminderAt        DateTime?               @map("reminder_at") @db.Timestamptz(6)
+  submittedAt       DateTime?               @map("submitted_at") @db.Timestamptz(6)
+  returnRequestedAt DateTime?               @map("return_requested_at") @db.Timestamptz(6)
+  employee          Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attachments       YearEndSubmissionFile[]
 
   @@unique([year, employeeId])
   @@index([status, dueDate])
@@ -2840,6 +2864,7 @@ enum NotificationKind {
   payroll_published
   labor_notice_issued
   year_end_requested
+  employee_profile_returned
   comment_received
   document_approval_requested
   document_approval_returned

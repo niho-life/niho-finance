@@ -1948,10 +1948,12 @@ export async function confirmYearEnd(
     if (blocker !== undefined) throw new SettingsError(blocker);
     const submission = await tx.yearEndSubmission.findUnique({
       where: key,
-      select: { status: true },
+      select: { status: true, returnRequestedAt: true },
     });
     if (submission && submission.status !== "accepted")
       throw new SettingsError("本人の申告を確認してから確定してください");
+    if (submission?.returnRequestedAt)
+      throw new SettingsError("本人の差戻し依頼を確認してから年末調整を確定してください");
     const choice = await settlementChoice(tx, context, employeeId);
     if (data.settlementLabel !== undefined && data.settlementLabel !== choice.label) {
       throw new SettingsError("精算先が変わりました。画面を読み込み直してから確定してください");

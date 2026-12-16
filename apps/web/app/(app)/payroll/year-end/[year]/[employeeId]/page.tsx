@@ -20,6 +20,7 @@ import {
   toYearEndPreviewView,
   yearEndOptions,
 } from "../../../_lib/year-end-views";
+import { yearEndPermissions } from "../../../_lib/year-end-permissions";
 import { YearEndForm } from "./year-end-form";
 
 export const metadata: Metadata = { title: "年末調整" };
@@ -68,6 +69,11 @@ export default async function YearEndEmployeePage({
     throw error;
   }
   const { employee } = preview;
+  const permissions = yearEndPermissions({
+    confirmed: preview.confirmed !== null,
+    submissionStatus: submission?.status,
+    returnRequested: Boolean(submission?.returnRequestedAt),
+  });
   const ledgerHref = `/payroll/year-end/${year}/${employee.id}/ledger`;
   const saved = preview.declaration ? declarationDraftOf(preview.declaration.declaration) : null;
   const [overview, requests] = await Promise.all([
@@ -151,12 +157,18 @@ export default async function YearEndEmployeePage({
         savedDraft={saved}
         initialView={toYearEndPreviewView(preview)}
         options={yearEndOptions(preview.birthDates)}
-        readOnly={preview.confirmed !== null || submission?.status === "submitted"}
+        readOnly={permissions.declarationReadOnly}
+        canConfirmYearEnd={permissions.canConfirmYearEnd}
         settlementSummary={totals}
         ledgerHref={ledgerHref}
       />
-      {submission?.status === "submitted" ? (
-        <YearEndReviewControls id={submission.id} revision={submission.revision} />
+      {submission?.status === "submitted" ||
+      (submission?.status === "accepted" && submission.returnRequestedAt) ? (
+        <YearEndReviewControls
+          id={submission.id}
+          revision={submission.revision}
+          returnRequest={Boolean(submission.returnRequestedAt)}
+        />
       ) : null}
     </>
   );

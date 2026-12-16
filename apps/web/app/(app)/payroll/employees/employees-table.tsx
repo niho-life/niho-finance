@@ -3,7 +3,7 @@
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { InfoButton } from "@/components/ui/info-button";
 import { ProfileChangeFields } from "@/app/me/profile/change-fields";
-import { changeProfileAction } from "./profile-changes/actions";
+import { changeProfileAction, searchEmployeeBankAction } from "./profile-changes/actions";
 import {
   displayDate,
   formatYenInput,
@@ -37,6 +37,8 @@ type LinkableUser = { id: string; label: string };
 export interface EmployeeRow {
   id: string;
   name: string;
+  address: string;
+  bank: string;
   kind: WorkerKind;
   birthDate: string;
   hiredOn: CalendarDate | "";
@@ -288,7 +290,10 @@ function EmployeeSheet({
       footer={
         <>
           {employee ? (
-            <ProfileChangeFields save={changeProfileAction.bind(null, employee.id)} />
+            <ProfileChangeFields
+              save={changeProfileAction.bind(null, employee.id)}
+              searchBank={searchEmployeeBankAction}
+            />
           ) : null}
           {employee ? (
             <Button
@@ -334,6 +339,21 @@ function EmployeeSheet({
         >
           退職手当
         </Link>
+      ) : null}
+      {employee ? (
+        <section aria-label="登録情報" className="mb-4 border-b border-border pb-3 text-sm">
+          <h2 className="mb-2 font-bold">登録情報</h2>
+          <dl className="grid gap-1">
+            <div className="grid grid-cols-[10em_minmax(0,1fr)] gap-2">
+              <dt className="text-muted">住所（市区町村）</dt>
+              <dd className="break-words">{employee.address || "未登録"}</dd>
+            </div>
+            <div className="grid grid-cols-[10em_minmax(0,1fr)] gap-2">
+              <dt className="text-muted">振込先</dt>
+              <dd className="break-words">{employee.bank || "未登録"}</dd>
+            </div>
+          </dl>
+        </section>
       ) : null}
       <form id={formId} onSubmit={submit} className="flex flex-col gap-4" noValidate>
         {alerts.length > 0 ? (
@@ -690,6 +710,7 @@ export function EmployeesTable({
   gradeTool,
   linkableUsers,
   startAdding,
+  openEmployeeId,
 }: {
   showSegments: boolean;
   employees: EmployeeRow[];
@@ -698,10 +719,13 @@ export function EmployeesTable({
   linkableUsers: LinkableUser[] | null;
   /** Open the add sheet at once (「従業員を追加」 of 給与). */
   startAdding: boolean;
+  openEmployeeId: string | null;
 }) {
   const [showInactive, setShowInactive] = useState(false);
   /** `"new"`, an employee id, or `null` when the sheet is closed. */
-  const [editing, setEditing] = useState<string | null>(startAdding ? "new" : null);
+  const [editing, setEditing] = useState<string | null>(
+    startAdding ? "new" : (openEmployeeId ?? null),
+  );
   const [notice, setNotice] = useState<SavedNotice | null>(null);
   const [filter, setFilter] = useState<"all" | WorkerKind>("all");
   const matches = (kind: WorkerKind) => filter === "all" || filter === kind;

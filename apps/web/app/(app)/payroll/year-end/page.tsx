@@ -219,9 +219,11 @@ export default async function YearEndListPage({
                         <Link href={href} className="underline-offset-4 hover:underline">
                           {row.employee.name}
                         </Link>
-                        {selfStatus === "submitted" ? (
+                        {selfStatus === "submitted" || request?.returnRequestedAt ? (
                           <Link className="block text-xs underline" href={href}>
-                            内容を確かめる
+                            {request?.returnRequestedAt
+                              ? "本人から差戻し依頼 · 内容を確かめる"
+                              : "内容を確かめる"}
                           </Link>
                         ) : null}
                         <span className="block text-[11px] font-normal text-muted">

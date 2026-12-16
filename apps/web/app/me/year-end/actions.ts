@@ -6,6 +6,7 @@ import {
   getPrismaClient,
   saveOwnYearEndSubmission,
   saveYearEndFile,
+  requestOwnYearEndReturnSubmission,
 } from "@niho-finance/db";
 import {
   earthquakeDeduction,
@@ -15,6 +16,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attemptPayroll } from "@/app/(app)/payroll/_lib/errors";
+import { parseId } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
 import { getReader } from "@/lib/reader/config";
 
@@ -135,6 +137,25 @@ export async function withdrawOwnYearEndAction(id: string, revision: number) {
     return { ok: false as const, error: "従業員の登録を確認してください", fieldErrors: {} };
   const result = await attemptPayroll(() =>
     withdrawOwnYearEndSubmission(getPrismaClient(), user.employeeId!, id, revision, user.email),
+  );
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+export async function requestOwnYearEndReturnAction(id: string, revision: number) {
+  const denied = await authorizeAction("employee");
+  if (denied) return denied;
+  const user = await selfServiceIdentity();
+  if (!user.employeeId)
+    return { ok: false as const, error: "従業員の登録を確認してください", fieldErrors: {} };
+  const result = await attemptPayroll(() =>
+    requestOwnYearEndReturnSubmission(
+      getPrismaClient(),
+      user.employeeId!,
+      parseId(id),
+      revision,
+      user.email,
+    ),
   );
   if (result.ok) revalidatePath("/", "layout");
   return result;

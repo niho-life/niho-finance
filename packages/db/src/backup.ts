@@ -54,6 +54,7 @@ export const BACKUP_TABLES = [
   { table: "partner", model: "Partner" },
   { table: "partner_bank_account", model: "PartnerBankAccount" },
   { table: "employee", model: "Employee" },
+  { table: "employee_profile_change_request", model: "EmployeeProfileChangeRequest" },
   { table: "employee_standard_remuneration", model: "EmployeeStandardRemuneration" },
   { table: "employment_absence", model: "EmploymentAbsence" },
   { table: "labor_roster", model: "LaborRoster" },

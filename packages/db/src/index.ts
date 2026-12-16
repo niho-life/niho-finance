@@ -595,6 +595,7 @@ export {
   YEAR_END_CERTIFICATES,
   YEAR_END_SETTLEMENTS,
   yearEndSettlementLabel,
+  yearEndReviewActionItems,
 } from "./year-end-self-service";
 export * from "./payroll-delivery";
 export type { PayrollDeliveryKind } from "./prisma";
@@ -1221,11 +1222,17 @@ export {
   acceptProfileChange,
   changeEmployeeProfileFields,
   listProfileChanges,
+  listOwnProfileChanges,
   readProfileChange,
   requestOwnProfileChange,
+  returnProfileChange,
+  withdrawOwnProfileChange,
 } from "./payroll-onboarding";
 
-export { withdrawOwnYearEndSubmission } from "./year-end-self-service";
+export {
+  requestOwnYearEndReturnSubmission,
+  withdrawOwnYearEndSubmission,
+} from "./year-end-self-service";
 
 export {
   getPayrollEditDraft,

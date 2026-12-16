@@ -44,7 +44,7 @@ export default async function EmployeesPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await requirePageRole("accountant");
-  const { add } = await searchParams;
+  const { add, employee: employeeParam } = await searchParams;
   const prisma = await db();
   const user = await currentUser();
   const features = await loadCompanyFeatures();
@@ -62,6 +62,7 @@ export default async function EmployeesPage({
       : null,
   ]);
   const segmentNames = new Map(segments.map(({ id, name }) => [id, name]));
+  const profileByEmployee = new Map(profiles.map((profile) => [profile.employeeId, profile]));
   const employeeSegments = new Map(
     profiles.map(({ employeeId, defaultSegmentId }) => [
       employeeId,
@@ -71,6 +72,8 @@ export default async function EmployeesPage({
   const rows: EmployeeRow[] = employees.map((employee) => ({
     id: employee.id,
     name: employee.name,
+    address: profileByEmployee.get(employee.id)?.addressMunicipality ?? "",
+    bank: profileByEmployee.get(employee.id)?.bankMasked ?? "",
     kind: employee.kind,
     birthDate: employee.birthDate,
     hiredOn: employee.hiredOn ?? "",
@@ -104,6 +107,11 @@ export default async function EmployeesPage({
         }
         gradeTool={gradeTool()}
         startAdding={add === "1"}
+        openEmployeeId={
+          typeof employeeParam === "string" && employees.some(({ id }) => id === employeeParam)
+            ? employeeParam
+            : null
+        }
       />
     </>
   );

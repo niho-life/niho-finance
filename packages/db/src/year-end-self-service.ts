@@ -49,6 +49,7 @@ function viewSubmission(row: YearEndSubmission) {
     step: row.step,
     revision: row.revision,
     returnStep: row.returnStep,
+    returnRequestedAt: row.returnRequestedAt,
     due: fromDbDate(row.dueDate),
     returnReason: row.returnReason
       ? personalDataCipher().decrypt(row.returnReason, cipherKey(`${row.id}:return`))
@@ -199,6 +200,13 @@ export async function getOwnYearEndSubmission(
   if (!row) return null;
   const initial = await prepareDeclaration(db, row.year, employeeId);
   const saved = decryptDeclaration(row);
+  const yearEndConfirmed =
+    row.status === "accepted"
+      ? await db.payrollYearEnd.findUnique({
+          where: { year_employeeId: { year: row.year, employeeId } },
+          select: { id: true },
+        })
+      : null;
   if (saved || row.returnReason)
     await auditPersonalDataAccess(db, actor, "view", cipherKey(row.id));
   return {
@@ -206,6 +214,7 @@ export async function getOwnYearEndSubmission(
     ...viewSubmission(row),
     declaration: saved ?? initial.declaration,
     files: row.attachments,
+    canRequestReturn: row.status === "accepted" && !yearEndConfirmed,
   };
 }
 
@@ -291,6 +300,57 @@ export function withdrawOwnYearEndSubmission(
   });
 }
 
+export function requestOwnYearEndReturnSubmission(
+  db: Db,
+  employeeId: string,
+  id: string,
+  revision: number,
+  actor: string,
+) {
+  const data = z
+    .object({
+      employeeId: idField("従業員"),
+      id: idField("年末調整の依頼"),
+      revision: z.number().int().min(0),
+    })
+    .parse({ employeeId, id, revision });
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const before = await tx.yearEndSubmission.findFirst({
+      where: {
+        id: data.id,
+        employeeId: data.employeeId,
+        status: "accepted",
+        revision: data.revision,
+        returnRequestedAt: null,
+      },
+    });
+    if (!before)
+      throw new SettingsError("年末調整の状態が変わりました。画面を読み込み直してください");
+    if (
+      await tx.payrollYearEnd.findUnique({
+        where: { year_employeeId: { year: before.year, employeeId: data.employeeId } },
+        select: { id: true },
+      })
+    ) {
+      throw new SettingsError("年末調整の確定後は変更できません。経理に相談してください");
+    }
+    const returnRequestedAt = new Date();
+    const updated = await tx.yearEndSubmission.update({
+      where: { id: data.id },
+      data: { returnRequestedAt, revision: { increment: 1 } },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      action: "year_end_submission.request_return",
+      entity: "year_end_submission",
+      entityId: data.id,
+      before: { status: before.status, revision: data.revision },
+      after: { status: updated.status, returnRequestedAt, revision: updated.revision },
+    });
+  });
+}
+
 const SELF_REVIEW_REASON = "本人の申告";
 
 async function yearEndSelfReviews(
@@ -329,7 +389,13 @@ async function yearEndSelfReviews(
 export async function listYearEndSubmissions(db: Db, year: number, reviewer?: string) {
   const rows = await db.yearEndSubmission.findMany({
     where: { year },
-    select: { id: true, employeeId: true, status: true, dueDate: true },
+    select: {
+      id: true,
+      employeeId: true,
+      status: true,
+      dueDate: true,
+      returnRequestedAt: true,
+    },
   });
   const selfReviews = reviewer ? await yearEndSelfReviews(db, rows, reviewer) : null;
   return rows.map((row) => ({ ...row, selfReview: selfReviews?.has(row.id) ?? false }));
@@ -365,7 +431,9 @@ export async function finishYearEndReview(db: Db, input: unknown, { actor }: Act
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const row = await tx.yearEndSubmission.findUnique({ where: { id: data.id } });
-    if (row?.status !== "submitted" || row.revision !== data.revision) {
+    const returnRequest =
+      row?.status === "accepted" && row.returnRequestedAt !== null && data.outcome === "return";
+    if ((!returnRequest && row?.status !== "submitted") || row.revision !== data.revision) {
       throw new SettingsError("提出内容が変わりました。画面を読み込み直してください");
     }
     const accepting = data.outcome === "accept";
@@ -386,6 +454,7 @@ export async function finishYearEndReview(db: Db, input: unknown, { actor }: Act
       data: {
         status: accepting ? "accepted" : "returned",
         step: accepting ? row.step : data.step,
+        returnRequestedAt: null,
         revision: { increment: 1 },
         ...(!accepting && data.reason
           ? {
@@ -413,11 +482,18 @@ export async function finishYearEndReview(db: Db, input: unknown, { actor }: Act
     }
     await appendAuditLog(tx, {
       actor,
-      action: accepting ? "year_end_submission.accept" : "year_end_submission.return",
+      action: returnRequest
+        ? "year_end_submission.return_request.approve"
+        : accepting
+          ? "year_end_submission.accept"
+          : "year_end_submission.return",
       ...(selfReview ? { reason: SELF_REVIEW_REASON } : {}),
       entity: "year_end_submission",
       entityId: row.id,
-      before: { status: row.status },
+      before: {
+        status: row.status,
+        ...(returnRequest ? { returnRequestedAt: row.returnRequestedAt } : {}),
+      },
       after: {
         status: updated.status,
         returnStep: updated.returnStep,
@@ -507,21 +583,40 @@ export async function readYearEndFile(
 }
 
 export async function yearEndReviewActionItems(db: Db): Promise<ActionItem[]> {
-  const rows = await db.yearEndSubmission.groupBy({
-    by: ["year"],
-    where: { status: "submitted" },
-    _count: true,
-  });
-  return rows.map(({ year, _count: count }) => ({
-    key: `year-end-submitted:${year}`,
-    date: null,
-    kind: "problem",
-    category: "payment",
-    title: `年末調整の申告を確かめる（${count} 人）`,
-    status: "提出済み",
-    label: "申告を確かめる",
-    href: `/payroll/year-end?year=${year}`,
-  }));
+  const [rows, returnRequests] = await Promise.all([
+    db.yearEndSubmission.groupBy({
+      by: ["year"],
+      where: { status: "submitted" },
+      _count: true,
+    }),
+    db.yearEndSubmission.groupBy({
+      by: ["year"],
+      where: { status: "accepted", returnRequestedAt: { not: null } },
+      _count: true,
+    }),
+  ]);
+  return [
+    ...rows.map(({ year, _count: count }) => ({
+      key: `year-end-submitted:${year}`,
+      date: null,
+      kind: "problem" as const,
+      category: "payment" as const,
+      title: `年末調整の申告を確かめる（${count} 人）`,
+      status: "提出済み",
+      label: "申告を確かめる",
+      href: `/payroll/year-end?year=${year}`,
+    })),
+    ...returnRequests.map(({ year, _count: count }) => ({
+      key: `year-end-return-request:${year}`,
+      date: null,
+      kind: "problem" as const,
+      category: "payment" as const,
+      title: `年末調整の差戻し依頼を確かめる（${count} 人）`,
+      status: "本人から依頼",
+      label: "差戻し依頼を確かめる",
+      href: `/payroll/year-end?year=${year}&status=accepted`,
+    })),
+  ];
 }
 
 export async function queueYearEndReminders(db: Db, now: Date) {
