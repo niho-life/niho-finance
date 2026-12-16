@@ -18,7 +18,7 @@ import {
 import { getPayrollSettings } from "./payroll-settings";
 import { loadPayslip, toStoredRun } from "./payroll";
 import type { PayrollDeliveryKind, Prisma } from "./prisma";
-import { idField } from "./schemas";
+import { idField, requiredDate } from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const recipientFields = {
@@ -150,6 +150,10 @@ const publicationInput = sourceInput.extend({
       .datetime({ local: true })
       .refine((value) => !value.endsWith("Z"), "日本時間で入力してください"),
   ]),
+});
+const handoffInput = z.object({
+  id: idField("給与明細"),
+  handedOn: requiredDate("渡した日"),
 });
 
 export async function publishPayrollDelivery(
@@ -341,13 +345,44 @@ export async function markPayrollDeliverySeen(
   });
 }
 
-export async function recordPayrollHandoff(db: Db, id: string, { actor }: ActorOptions) {
+export async function recordPayrollHandoff(db: Db, value: unknown, { actor }: ActorOptions) {
+  const { id, handedOn } = handoffInput.parse(value);
+  if (handedOn > todayInJapan()) throw new SettingsError("渡した日は今日以前にしてください");
+  const handedAt = new Date(handedOn + "T00:00:00.000+09:00");
   await runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const now = new Date();
+    const delivery = await tx.payrollDelivery.findUnique({
+      where: { id },
+      select: {
+        electronic: true,
+        availableAt: true,
+        seenAt: true,
+        handedAt: true,
+        revokedAt: true,
+        employee: { select: recipientFields },
+      },
+    });
+    if (
+      !delivery ||
+      delivery.seenAt ||
+      delivery.handedAt ||
+      delivery.revokedAt ||
+      delivery.availableAt > now
+    )
+      return;
+    const settings = await getPayrollSettings(tx);
+    if (delivery.electronic && mayRead(delivery.employee, settings.retiredPaperOnly, now)) return;
     const result = await tx.payrollDelivery.updateMany({
-      where: { id, handedAt: null, revokedAt: null, availableAt: { lte: now } },
-      data: { handedAt: now },
+      where: {
+        id,
+        electronic: delivery.electronic,
+        seenAt: null,
+        handedAt: null,
+        revokedAt: null,
+        availableAt: { lte: now },
+      },
+      data: { handedAt },
     });
     if (result.count)
       await appendAuditLog(tx, {
@@ -355,7 +390,35 @@ export async function recordPayrollHandoff(db: Db, id: string, { actor }: ActorO
         action: "payroll_delivery.handoff",
         entity: "payroll_delivery",
         entityId: id,
-        after: { handedAt: now.toISOString() },
+        after: { handedAt: handedAt.toISOString(), handedOn },
+      });
+  });
+}
+
+export async function undoPayrollHandoff(db: Db, id: string, { actor }: ActorOptions) {
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "payroll");
+    const before = await tx.payrollDelivery.findFirst({
+      where: { id, handedAt: { not: null }, revokedAt: null },
+      select: { handedAt: true },
+    });
+    if (!before?.handedAt) return;
+    const result = await tx.payrollDelivery.updateMany({
+      where: {
+        id,
+        handedAt: before.handedAt,
+        revokedAt: null,
+      },
+      data: { handedAt: null },
+    });
+    if (result.count)
+      await appendAuditLog(tx, {
+        actor,
+        action: "payroll_delivery.handoff_undo",
+        entity: "payroll_delivery",
+        entityId: id,
+        before: { handedAt: before.handedAt.toISOString() },
+        after: { handedAt: null },
       });
   });
 }

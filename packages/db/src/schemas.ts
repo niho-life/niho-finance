@@ -2086,7 +2086,7 @@ const employeeFields = {
   pensionSmr: optionalPositiveYen("標準報酬月額（厚生年金）"),
   employmentInsured: booleanField("雇用保険"),
   taxColumn: enumField("源泉徴収の区分", EMPLOYEE_TAX_COLUMNS),
-  dependents: optionalIntegerInRange("扶養親族等の数", 0, 99),
+  dependents: integerInRange("扶養親族等の数", 0, 99),
   residentTax: nonNegativeYen("住民税", { emptyAs: 0n }),
   /** 退職日 (22-payroll §12.3); empty = 在職. */
   leftOn: optionalDate("退職日"),
@@ -2145,7 +2145,7 @@ function normalizeEmployee<T extends EmployeeFieldsOutput>(value: T) {
     insuredFrom: value.socialInsured ? value.insuredFrom : null,
     healthSmr: value.socialInsured ? value.healthSmr : null,
     pensionSmr: value.socialInsured ? value.pensionSmr : null,
-    dependents: value.dependents ?? 0,
+    dependents: value.dependents,
   };
 }
 

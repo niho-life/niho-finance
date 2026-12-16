@@ -6,6 +6,7 @@ import {
   recordPayrollHandoff,
   remindUnreadPayrollDeliveries,
   revokePayrollDelivery,
+  undoPayrollHandoff,
 } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { actor } from "@/lib/actor";
@@ -34,11 +35,21 @@ export async function revokeDeliveryAction(input: unknown) {
   });
 }
 
-export async function recordHandoffAction(id: string) {
+export async function recordHandoffAction(input: unknown) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attemptPayroll(async () => {
-    await recordPayrollHandoff(getPrismaClient(), id, { actor: await actor() });
+    await recordPayrollHandoff(getPrismaClient(), input, { actor: await actor() });
+    revalidatePath("/payroll", "layout");
+    return null;
+  });
+}
+
+export async function undoHandoffAction(id: string) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attemptPayroll(async () => {
+    await undoPayrollHandoff(getPrismaClient(), id, { actor: await actor() });
     revalidatePath("/payroll", "layout");
     return null;
   });

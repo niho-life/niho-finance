@@ -13,6 +13,7 @@ import {
   recordHandoffAction,
   remindDeliveryAction,
   revokeDeliveryAction,
+  undoHandoffAction,
 } from "./delivery-actions";
 
 const dateLabel = new Intl.DateTimeFormat("ja-JP", {
@@ -23,6 +24,19 @@ const dateLabel = new Intl.DateTimeFormat("ja-JP", {
   minute: "2-digit",
   hourCycle: "h23",
 });
+const handoffDateLabel = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo",
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+});
+const todayDateLabel = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Tokyo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const todayInTokyo = (date: Date) => todayDateLabel.format(date);
 
 export function DeliveryControls({
   kind,
@@ -37,6 +51,7 @@ export function DeliveryControls({
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<"publication" | "revoke" | null>(null);
   const [at, setAt] = useState(plan.plannedAt);
+  const [handoffDates, setHandoffDates] = useState<Record<string, string>>({});
   const toast = useToast();
   const dateId = useId();
   const now = new Date();
@@ -47,6 +62,7 @@ export function DeliveryControls({
   const paper = available.filter(
     ({ electronic, handedAt, seenAt }) => !electronic && !handedAt && !seenAt,
   );
+  const handed = plan.recipients.filter(({ electronic, handedAt }) => !electronic && handedAt);
   const scheduled = plan.recipients.find(
     ({ availableAt }) => availableAt && availableAt > now,
   )?.availableAt;
@@ -127,14 +143,61 @@ export function DeliveryControls({
               <a className={buttonClass({ size: "sm" })} href={pdfHref(employeeId)}>
                 PDF を書き出す
               </a>
+              <label className="sr-only" htmlFor={id + "-" + employeeId + "-handoff-date"}>
+                {name} 渡した日
+              </label>
+              <Input
+                id={id + "-" + employeeId + "-handoff-date"}
+                type="date"
+                className="w-36"
+                aria-label={name + " 渡した日"}
+                max={todayInTokyo(new Date())}
+                value={handoffDates[employeeId] ?? todayInTokyo(new Date())}
+                onChange={(event) =>
+                  setHandoffDates((dates) => ({
+                    ...dates,
+                    [employeeId]: event.currentTarget.value,
+                  }))
+                }
+              />
               <Button
                 size="sm"
                 disabled={pending || id === null}
                 onClick={() => {
-                  if (id) apply(() => recordHandoffAction(id), "渡した日を記録しました");
+                  if (id)
+                    apply(
+                      () =>
+                        recordHandoffAction({
+                          id,
+                          handedOn: handoffDates[employeeId] ?? todayInTokyo(new Date()),
+                        }),
+                      "渡した日を記録しました",
+                    );
                 }}
               >
                 渡した日を記録
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {handed.length ? (
+        <ul className="divide-y divide-border border-y border-border">
+          {handed.map(({ employeeId, name, id: deliveryId, handedAt }) => (
+            <li key={employeeId} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+              <span className="mr-auto break-words font-bold">
+                {name} · 渡した日 {handedAt ? handoffDateLabel.format(handedAt) : ""}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={pending || deliveryId === null}
+                onClick={() => {
+                  if (deliveryId)
+                    apply(() => undoHandoffAction(deliveryId), "渡した日の記録を取り消しました");
+                }}
+              >
+                記録を取り消す
               </Button>
             </li>
           ))}
