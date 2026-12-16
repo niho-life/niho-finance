@@ -749,7 +749,7 @@ const OWNED_SOURCE_KINDS: ReadonlySet<SourceKind> = new Set(["invoice", "expense
 
 export interface VoidOwnerOptions {
   /** The module voiding its own entry (e.g. `invoice` from `invoices.ts`); screens leave it out. */
-  owner?: SourceKind | "manual_open_trade";
+  owner?: SourceKind | "manual_open_trade" | "payroll";
 }
 
 /** Why an entry posted by the invoices cannot be voided or corrected on the transaction screen. */
@@ -778,7 +778,9 @@ async function ownedEntryProblem(
       where: { journalEntryId: entry.id },
       select: { id: true },
     });
-    if (retirement) return "退職手当の支給仕訳は取引画面から取消・訂正できません";
+    if (retirement) return "退職手当の支給仕訳は退職手当の画面で確認してください";
+    if (owner !== "payroll")
+      return "給与から作った仕訳です。給与の支給・納付・年末調整の画面で確認してください";
   }
   if (
     owner !== "manual_open_trade" &&

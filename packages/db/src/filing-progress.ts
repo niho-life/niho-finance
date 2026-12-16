@@ -77,7 +77,7 @@ async function filingPreparation(db: Db) {
 export async function loadFilingWorkflow(db: Db, fiscalYearId: string) {
   const year = await db.fiscalYear.findUnique({
     where: { id: fiscalYearId },
-    select: { filingProgress: true },
+    select: { filingProgress: true, status: true },
   });
   if (!year) throw new SettingsError("会計期間が見つかりません");
   const source = await loadFinancialStatementsSource(db);
@@ -140,6 +140,7 @@ export async function loadFilingWorkflow(db: Db, fiscalYearId: string) {
   return {
     ...checks,
     revision,
+    closed: year.status === "closed",
     preparation,
     progress,
     receipts,
@@ -189,6 +190,12 @@ export async function saveFilingWorkflow(
     const workflow = await loadFilingWorkflow(tx, yearId);
     if (!workflow) throw new SettingsError("この期の申告様式はありません");
     const { preparation, progress, revision } = workflow;
+    if (
+      (change.kind === "task" || change.kind === "receipt" || change.kind === "paid") &&
+      !workflow.closed
+    ) {
+      throw new SettingsError("会計期間を締めてから、申告の完了や受信通知を記録してください");
+    }
     const next: FilingProgress = {
       ...progress,
       steps: { ...progress.steps },

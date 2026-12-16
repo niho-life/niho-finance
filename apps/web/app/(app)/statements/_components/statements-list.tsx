@@ -288,6 +288,21 @@ export function StatementsList({
     );
   }
 
+  function transferForPersonalUse(row: ClientStatementRow) {
+    const owner = options.wallets.find(
+      (wallet) => wallet.kind === "owner" && wallet.isActive && wallet.id !== row.walletId,
+    );
+    if (!owner || row.walletKind === "owner" || BigInt(row.amount) >= 0n) return;
+    transfer(
+      row,
+      {
+        ...draftOf(row),
+        description: `役員の私用 ${row.descriptionRaw}`.slice(0, 200),
+      },
+      { counterpart: `wallet:${owner.id}`, fee: "" },
+    );
+  }
+
   function ignore(row: ClientStatementRow, reasonText: string, ruleId = "") {
     settle(
       row,
@@ -573,6 +588,13 @@ export function StatementsList({
   // -------------------------------------------------------------------------
 
   const dialogRow = dialog && "rowId" in dialog ? (rowById.get(dialog.rowId) ?? null) : null;
+  const personalUseAvailable =
+    dialogRow !== null &&
+    dialogRow.walletKind !== "owner" &&
+    BigInt(dialogRow.amount) < 0n &&
+    options.wallets.some(
+      (wallet) => wallet.kind === "owner" && wallet.isActive && wallet.id !== dialogRow.walletId,
+    );
   const reopenRow = dialog?.kind === "reopen" ? dialogRow : null;
   const voids = Boolean(
     reopenRow &&
@@ -633,6 +655,27 @@ export function StatementsList({
           label: "証憑を紐づける",
           onSelect: () => setDialog({ kind: "documents", rowId: row.id }),
         },
+        ...(() => {
+          const owner = options.wallets.find(
+            (wallet) => wallet.kind === "owner" && wallet.isActive && wallet.id !== row.walletId,
+          );
+          if (!owner || row.walletKind === "owner" || BigInt(row.amount) >= 0n) return [];
+          return [
+            {
+              label: "役員の私用にする",
+              onSelect: () =>
+                settle(
+                  row,
+                  () =>
+                    transferStatementAction(row.id, {
+                      counterpart: `wallet:${owner.id}`,
+                      description: `役員の私用 ${row.descriptionRaw}`.slice(0, 60),
+                    }),
+                  transferred,
+                ),
+            },
+          ];
+        })(),
         { label: "メモ", onSelect: () => setDialog({ kind: "note", rowId: row.id }) },
         {
           label: "分割",
@@ -814,6 +857,7 @@ export function StatementsList({
             setDrafts({ ...drafts, [dialogRow.id]: draft });
             openRule(dialogRow, draft);
           }}
+          onPersonalUse={personalUseAvailable ? () => transferForPersonalUse(dialogRow) : undefined}
         />
       ) : null}
 

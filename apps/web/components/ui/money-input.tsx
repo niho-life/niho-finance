@@ -31,7 +31,7 @@ export function MoneyInput({
   return (
     <input
       type="text"
-      inputMode="numeric"
+      inputMode={allowNegative ? "text" : "numeric"}
       autoComplete="off"
       spellCheck={false}
       {...(value === undefined ? {} : { value })}

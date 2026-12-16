@@ -2178,6 +2178,7 @@ export const payrollRunItemSchema = z
       .max(100)
       .default([]),
     taxablePay: nonNegativeYen("課税支給"),
+    salaryCorrection: signedYenOrZero("課税支給の訂正").default(0n),
     commuteAllowance: nonNegativeYen("通勤手当", { emptyAs: 0n }),
     residentTax: nonNegativeYen("住民税", { emptyAs: 0n }),
     incomeTaxAdjustment: signedYenOrZero("源泉所得税の調整"),
@@ -2185,7 +2186,10 @@ export const payrollRunItemSchema = z
     adjustmentNote: optionalText("調整のメモ", 200),
   })
   .superRefine((value, ctx) => {
-    const adjusted = value.incomeTaxAdjustment !== 0n || value.socialInsuranceAdjustment !== 0n;
+    const adjusted =
+      value.salaryCorrection !== 0n ||
+      value.incomeTaxAdjustment !== 0n ||
+      value.socialInsuranceAdjustment !== 0n;
     if (adjusted && value.adjustmentNote === null) {
       ctx.addIssue({
         code: "custom",
@@ -2197,7 +2201,9 @@ export const payrollRunItemSchema = z
   .transform((value) => ({
     ...value,
     adjustmentNote:
-      value.incomeTaxAdjustment !== 0n || value.socialInsuranceAdjustment !== 0n
+      value.salaryCorrection !== 0n ||
+      value.incomeTaxAdjustment !== 0n ||
+      value.socialInsuranceAdjustment !== 0n
         ? value.adjustmentNote
         : null,
   }));
@@ -2320,7 +2326,7 @@ export const yearEndTransitionSchema = z.object({ reason: optionalText("理由",
 export type YearEndTransitionInput = z.input<typeof yearEndTransitionSchema>;
 
 /** 「照合した」「確認した」 of the checklist (§3). */
-export const YEAR_END_CHECK_KEYS = ["balances", "accruals"] as const;
+export const YEAR_END_CHECK_KEYS = ["balances", "accruals", "corporate_tax"] as const;
 export type YearEndCheckKey = (typeof YEAR_END_CHECK_KEYS)[number];
 
 export const yearEndCheckSchema = z.object({

@@ -1,10 +1,12 @@
 "use server";
 
 import {
+  closeMonthlyPeriod as closeMonthlyPeriodInDb,
   cancelYearEnd,
   closeYear,
   disposeFixedAsset,
   getPrismaClient,
+  loadMonthlyReview,
   recordMonthlyWalletBalance,
   markFilingDeadline,
   SettingsError,
@@ -32,6 +34,10 @@ import {
   type YearEndTransitionInput,
   type YearEndTransitionResult,
   type YearEndVoidInput,
+  previewMonthlyClose as previewMonthlyPeriod,
+  summarizeOpenBookChecks,
+  todayInJapan,
+  type MonthlyClosePreview,
 } from "@niho-finance/db";
 import { formatYen, type CalendarDate } from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
@@ -54,9 +60,57 @@ const by = async () => ({ actor: await actor() });
 
 /** Form values from the client: a plain object (the repository checks every field). */
 const valuesSchema = z.record(z.string(), z.unknown());
+const monthSchema = z.string().regex(/^\d{4}-\d{2}$/u, "対象月を確認してください");
 
 function values<T>(input: unknown): T {
   return valuesSchema.parse(input) as T;
+}
+
+export type MonthlyCloseDialogPreview = MonthlyClosePreview & { pendingChecks: number };
+
+/** 管理者・経理向けの月次締めプレビュー。未完了確認は表示し、明細待ちだけ締めを止める。 */
+export async function previewMonthlyCloseAction(
+  month: string,
+): Promise<ActionResult<MonthlyCloseDialogPreview>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    const selectedMonth = monthSchema.parse(month);
+    const database = prisma();
+    const preview = await previewMonthlyPeriod(database, selectedMonth);
+    const today = todayInJapan();
+    const [review, bookChecks] = await Promise.all([
+      loadMonthlyReview(database, preview.range.from, preview.range.to, today),
+      summarizeOpenBookChecks(database, preview.range.from, preview.range.to),
+    ]);
+    const pendingChecks =
+      review.statements +
+      review.evidence +
+      review.waiting +
+      review.originals +
+      review.balances.length +
+      review.deadlines +
+      bookChecks.count;
+    return { ...preview, pendingChecks };
+  });
+}
+
+/** 対象月末まで締める。DB 側でも明細待ち経費の有無を確認する。 */
+export async function closeMonthlyPeriodAction(
+  month: string,
+): Promise<
+  ActionResult<{ no: number; lockedThrough: CalendarDate | null; affectedCount: number }>
+> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => closeMonthlyPeriodInDb(prisma(), monthSchema.parse(month), await by()),
+    (result) => ({
+      no: result.no,
+      lockedThrough: result.lockedThrough,
+      affectedCount: result.affectedCount,
+    }),
+  );
 }
 
 async function write<T, R>(

@@ -17,6 +17,7 @@ import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
+import { queueNotification } from "./notifications";
 import type { ActorOptions } from "./journal";
 import { createEmployee, toEmployeeRecord, updateEmployee } from "./payroll";
 import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
@@ -399,6 +400,14 @@ export async function returnOnboardingRequest(db: Db, values: unknown, { actor }
       before: { status: row.status },
       after: { status: "returned", step: input.step },
     });
+    if (row.userId) {
+      await queueNotification(tx, {
+        recipientId: row.userId,
+        kind: "onboarding_returned",
+        eventKey: `onboarding_returned:${row.id}:${row.revision + 1}`,
+        resourceId: row.id,
+      });
+    }
   });
 }
 
@@ -659,6 +668,12 @@ export async function requestEmployeeOnboarding(db: Db, values: unknown, { actor
       entityId: row.id,
       action: "employee_onboarding.request",
       after: { status: row.status, employeeId: row.employeeId, userId: user.id },
+    });
+    await queueNotification(tx, {
+      recipientId: user.id,
+      kind: "onboarding_requested",
+      eventKey: `onboarding_requested:${row.id}`,
+      resourceId: row.id,
     });
     return { id: row.id };
   });

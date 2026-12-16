@@ -67,6 +67,7 @@ import {
 } from "./closing";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { countActionEvidence } from "./documents";
+import { loadConsumptionFiling } from "./consumption-filing";
 import { countPendingWalletTransactions } from "./statements";
 import { voidJournalEntryWithOpenDate, type EntryRef } from "./entries";
 import { SettingsError } from "./errors";
@@ -171,10 +172,6 @@ async function accountIdOf(db: Db, code: string): Promise<string | null> {
 /** The segment of a year-end line: the account's default, else 共通. */
 async function segmentFor(db: Db, account: { defaultSegmentId: string | null }): Promise<string> {
   return account.defaultSegmentId ?? (await corporateSegmentId(db));
-}
-
-function floorTo100TowardZero(value: Money): Money {
-  return value - (value % 100n);
 }
 
 // ---------------------------------------------------------------------------
@@ -543,7 +540,9 @@ export interface YearEndConsumptionTax {
   outputTaxBalance: Money;
   /** 仮払消費税 (1400) through the year end, before the settlement (debit positive). */
   inputTaxBalance: Money;
-  /** 仮受 − 仮払, truncated to 100 yen toward 0 (the form's default). */
+  /** 申告の国税と地方税の合計。未入力の場合は null。 */
+  filingPayable: Money | null;
+  /** 申告の納付税額を精算の既定に使う。 */
   suggestedPayable: Money;
   posted: EntryRef | null;
 }
@@ -563,13 +562,15 @@ async function loadConsumptionTax(db: Db, year: FiscalYear): Promise<YearEndCons
   });
   const outputTaxBalance = -(ids[0] ? (nets.get(ids[0]) ?? 0n) : 0n);
   const inputTaxBalance = ids[1] ? (nets.get(ids[1]) ?? 0n) : 0n;
+  const filingPayable = (await loadConsumptionFiling(db, year.id))?.filing?.figures.total ?? null;
   return {
     applicable: year.consumptionTax !== "exempt",
     consumptionTax: year.consumptionTax,
     accountingMethod: year.accountingMethod,
     outputTaxBalance,
     inputTaxBalance,
-    suggestedPayable: floorTo100TowardZero(outputTaxBalance - inputTaxBalance),
+    filingPayable,
+    suggestedPayable: filingPayable ?? 0n,
     posted: await liveEntry(db, year.id, sourceId),
   };
 }
@@ -592,6 +593,7 @@ export interface CorporateTaxSummary {
   /** max(0, estimate − booked): the default of the entry. */
   suggested: Money;
   posted: EntryRef | null;
+  reviewedIncome: Money | null;
   /** 申告・納付の期限. */
   dueDate: CalendarDate;
 }
@@ -621,10 +623,27 @@ async function corporateTaxSummary(db: Db, year: FiscalYear): Promise<CorporateT
     pretaxIncome,
     lossCarryforward: carryforward,
   });
+  const confirmation = await db.auditLog.findFirst({
+    where: {
+      entity: "fiscal_year",
+      entityId: year.id,
+      action: "fiscal_year.corporate_tax_confirmed",
+    },
+    orderBy: { at: "desc" },
+    select: { after: true },
+  });
+  const snapshot = confirmation?.after;
+  const income =
+    snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
+      ? (snapshot as Record<string, unknown>).pretaxIncome
+      : null;
+  const reviewedIncome =
+    typeof income === "string" && /^-?[0-9]+$/.test(income) ? BigInt(income) : null;
   const suggested = estimate.total - booked;
   return {
     fiscalYear: { id: year.id, no: year.no, startDate: period.startDate, endDate: period.endDate },
     pretaxIncome,
+    reviewedIncome,
     lossCarryforward: carryforward,
     estimate,
     booked,
@@ -721,9 +740,9 @@ interface YearEndCheckRecord {
 export type YearEndChecks = Record<YearEndCheckKey, YearEndCheckRecord | null>;
 
 function readChecks(value: Prisma.JsonValue | null): YearEndChecks {
-  const result: YearEndChecks = { balances: null, accruals: null };
+  const result: YearEndChecks = { balances: null, accruals: null, corporate_tax: null };
   if (!value || typeof value !== "object" || Array.isArray(value)) return result;
-  for (const key of ["balances", "accruals"] as const) {
+  for (const key of ["balances", "accruals", "corporate_tax"] as const) {
     const item = (value as Record<string, unknown>)[key];
     if (item && typeof item === "object" && !Array.isArray(item)) {
       const { at, actor } = item as Record<string, unknown>;
@@ -853,7 +872,7 @@ export async function loadYearEndChecklist(
   const statementsSteps = await loadStatementsChecklistSteps(db, year.id);
   // Use the action center's base statement/evidence eligibility before display pairing or
   // categorization. Maintenance and scheduled actions cannot block these two checks.
-  const inboxDocuments = await countActionEvidence(db);
+  const inboxDocuments = await countActionEvidence(db, period.endDate);
   const pendingStatements = await countPendingWalletTransactions(db, period.endDate);
   const checks = readChecks(year.yearEndChecks);
 
@@ -930,11 +949,21 @@ export async function loadYearEndChecklist(
       key: "corporate_tax",
       no: 7,
       label: YEAR_END_STEP_LABELS.corporate_tax,
-      state: corporateTax.booked !== 0n ? "done" : "todo",
+      state:
+        corporateTax.reviewedIncome === corporateTax.pretaxIncome &&
+        (corporateTax.posted !== null || corporateTax.estimate.total === 0n)
+          ? "done"
+          : "todo",
       summary:
-        corporateTax.booked !== 0n
-          ? `${formatYen(corporateTax.booked)} 円を計上済み`
-          : `概算 ${formatYen(corporateTax.estimate.total)} 円（納付期限 ${displayDate(corporateTax.dueDate)}）`,
+        corporateTax.reviewedIncome !== null &&
+        corporateTax.reviewedIncome !== corporateTax.pretaxIncome
+          ? "所得の概算が変わりました。法人税等を見直してください"
+          : corporateTax.posted
+            ? `期末の計上 No. ${corporateTax.posted.no}`
+            : corporateTax.reviewedIncome === corporateTax.pretaxIncome &&
+                corporateTax.estimate.total === 0n
+              ? "計上不要を確認しました"
+              : `概算 ${formatYen(corporateTax.estimate.total)} 円（納付期限 ${displayDate(corporateTax.dueDate)}）`,
     },
     {
       key: "closing",
@@ -1315,6 +1344,13 @@ export async function postCorporateTax(
       { ...entry, fiscalYearId: year.id },
       options,
     );
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "fiscal_year.corporate_tax_confirmed",
+      entity: "fiscal_year",
+      entityId: year.id,
+      after: { pretaxIncome: (await pretaxIncomeOf(tx, year.id)).toString(), entryId: stored.id },
+    });
     return { id: stored.id, no: stored.no, entryDate: stored.entryDate };
   });
 }
@@ -1443,10 +1479,23 @@ export async function setYearEndCheck(
     }
     const checks = readChecks(year.yearEndChecks);
     const before = checks[data.key];
+    if (data.key === "corporate_tax") {
+      const summary = await corporateTaxSummary(tx, year);
+      if (data.checked && !summary.posted && summary.estimate.total !== 0n) {
+        throw new SettingsError("法人税等の期末計上を先に登録してください");
+      }
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        action: "fiscal_year.corporate_tax_confirmed",
+        entity: "fiscal_year",
+        entityId: year.id,
+        after: data.checked ? { pretaxIncome: summary.pretaxIncome.toString() } : null,
+      });
+    }
     const after = data.checked ? { at: new Date().toISOString(), actor: options.actor } : null;
     const next: YearEndChecks = { ...checks, [data.key]: after };
     const stored: Record<string, Prisma.InputJsonObject> = {};
-    for (const key of ["balances", "accruals"] as const) {
+    for (const key of ["balances", "accruals", "corporate_tax"] as const) {
       const item = next[key];
       if (item) stored[key] = { at: item.at, actor: item.actor };
     }

@@ -71,7 +71,9 @@ export function FilingWorkflow({
     ? "電子申告の準備を済ませてください"
     : !ready
       ? "転記前の検算を確かめてください"
-      : undefined;
+      : !workflow.closed
+        ? "会計期間を締めてから申告手順に進んでください"
+        : undefined;
   const canProceed = !blocked;
   const status = { mismatch: "合わない", pending: "入力待ち", match: "一致" };
   const selectedGroups = FILING_TASK_GROUPS.filter(
@@ -153,6 +155,11 @@ export function FilingWorkflow({
           </details>
         ) : null}
       </section>
+      {workflow.closed ? null : (
+        <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm">
+          申告の完了・受信通知・納付の記録は、会計期間を締めた後に行えます。
+        </p>
+      )}
       <h3 className="font-bold">入力順</h3>
       {selectedGroups.map((group) => (
         <section

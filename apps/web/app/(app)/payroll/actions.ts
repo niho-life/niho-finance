@@ -7,6 +7,8 @@ import {
   createEmployee,
   getPrismaClient,
   savePayrollEditDraft,
+  saveStandardRemuneration,
+  cancelPayrollPayment,
   markPayrollPaymentDone,
   postPayrollPayment,
   saveYearEndDeclaration,
@@ -110,11 +112,12 @@ export async function saveEmployeeAction(
     async () => {
       const input = valuesSchema.parse(values);
       if (id !== null) {
-        return updateEmployee(
-          prisma(),
-          { ...input, id: parseId(id) } as EmployeeUpdateInput,
-          await by(),
-        );
+        return updateEmployee(prisma(), { ...input, id: parseId(id) } as EmployeeUpdateInput, {
+          ...(await by()),
+          ...(typeof input.standardRemunerationMonth === "string"
+            ? { standardRemunerationMonth: input.standardRemunerationMonth }
+            : {}),
+        });
       }
       const link =
         input.linkedUserId !== undefined && input.linkedUserId !== ""
@@ -266,6 +269,36 @@ export async function markPayrollPaymentDoneAction(
   return write(
     async () => markPayrollPaymentDone(prisma(), parseId(calendarItemId), await by()),
     (row) => ({ title: row.title }),
+  );
+}
+
+export async function cancelPayrollPaymentAction(
+  id: string,
+): Promise<ActionResult<{ title: string }>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => cancelPayrollPayment(prisma(), parseId(id), await by()),
+    (row) => row,
+  );
+}
+
+export async function saveStandardRemunerationAction(values: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const data = z
+        .object({
+          employeeId: z.string().min(1).max(64),
+          effectiveMonth: z.string(),
+          health: z.string().nullable(),
+          pension: z.string().nullable(),
+        })
+        .parse(values);
+      await saveStandardRemuneration(prisma(), data, await by());
+    },
+    () => null,
   );
 }
 

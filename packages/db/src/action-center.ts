@@ -1,4 +1,9 @@
-import { expenseReportHistory, expenseReportLines } from "./expense-reports";
+import {
+  expenseClosedPeriods,
+  expenseReportHistory,
+  expenseReportLines,
+  isExpenseDateClosed,
+} from "./expense-reports";
 import { documentSplitSchema, documentSplitCount } from "@niho-finance/reader";
 import {
   addDays,
@@ -33,6 +38,7 @@ import { listExpenseWaits } from "./expense-waits";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listOpenPayables } from "./payables";
+import { loadOutgoingMatches } from "./reconcile-outgoing";
 import { yearEndReviewActionItems } from "./year-end-self-service";
 import { payrollUnconfirmedActions } from "./payroll-edit-draft";
 import { payrollTableActionItems } from "./payroll-table-actions";
@@ -126,6 +132,43 @@ interface EvidenceCandidate {
 
 function normalizedPartner(name: string | null) {
   return name?.normalize("NFKC").trim().replace(/\s+/gu, " ") ?? "";
+}
+
+/**
+ * First bank withdrawals can have neither a rule nor a transfer candidate yet. The destination
+ * wallet kind and an unambiguous bank description are enough to avoid calling that movement a
+ * missing receipt; they never settle the statement.
+ */
+export function isLikelyWalletTransfer(
+  description: string,
+  sourceKind: string,
+  amount: bigint,
+  wallets: readonly { kind: string; name: string }[],
+): boolean {
+  if (amount >= 0n || sourceKind !== "bank") return false;
+  const text = description
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[\s\u3000]/gu, "");
+  const hasCashDestination = wallets.some((wallet) => wallet.kind === "cash");
+  const cardWallets = wallets.filter((wallet) => wallet.kind === "card");
+  const matchesCardName = cardWallets.some((wallet) => {
+    const name = wallet.name
+      .normalize("NFKC")
+      .toUpperCase()
+      .replace(/[\s\u3000]/gu, "");
+    return name.length >= 2 && text.includes(name);
+  });
+  const cashWithdrawal =
+    hasCashDestination &&
+    /ATM|現金/u.test(text) &&
+    !/手数料|FEE/u.test(text) &&
+    /引出|引き出し|お引出|出金|シュッキン/u.test(text);
+  const cardDebit =
+    cardWallets.length > 0 &&
+    (/カード|クレジット|VISA|JCB|MASTER|AMEX|DINERS/u.test(text) || matchesCardName) &&
+    /引落|引き落とし|支払|利用代金|口座振替/u.test(text);
+  return cashWithdrawal || cardDebit;
 }
 
 /** The two sides are unique within the entire candidate graph, before filtering the list. */
@@ -441,6 +484,22 @@ export async function loadActionCenter(
   );
 
   const invoiceTargets = invoices.filter((invoice) => (invoice.balance ?? 0n) > 0n);
+  const matchedWithdrawals = await loadOutgoingMatches(db, today);
+  const outgoingTargets = new Set(
+    [...matchedWithdrawals.values()].flatMap((items) =>
+      items
+        .map((item) =>
+          item.kind === "expense"
+            ? `expense:${item.id}`
+            : item.kind === "payroll_tax"
+              ? `payroll_tax:${item.id}`
+              : item.kind === "payroll"
+                ? ""
+                : `${item.kind}:${item.id}`,
+        )
+        .filter(Boolean),
+    ),
+  );
   const matchedDeposits = new Map(
     deposits.flatMap((deposit) => {
       // The existing deposit review makes the final choice of receivables and revalidates the balance.
@@ -474,7 +533,10 @@ export async function loadActionCenter(
     lines
       .filter(
         (line) =>
-          !line._count.documentLinks && !matchedDeposits.has(line.id) && !waitingLines.has(line.id),
+          !line._count.documentLinks &&
+          !matchedDeposits.has(line.id) &&
+          !waitingLines.has(line.id) &&
+          !isLikelyWalletTransfer(line.descriptionRaw, line.wallet.kind, line.amount, wallets),
       )
       .map((line) => ({
         ...line,
@@ -604,7 +666,56 @@ export async function loadActionCenter(
   }
   for (const line of lines) {
     if (matchedDeposits.has(line.id)) continue;
+    const outgoing = matchedWithdrawals.get(line.id) ?? [];
+    if (outgoing.length === 1) {
+      const match = outgoing[0]!;
+      items.push({
+        key: `outgoing:${line.id}`,
+        kind: "payment",
+        category: "payment",
+        date: fromDbDate(line.txnDate),
+        title: line.descriptionRaw,
+        partner: line.counterpartyRaw,
+        detail: line.wallet.name,
+        amount: line.amount,
+        statementId: line.id,
+        walletId: line.walletId,
+        status: `${match.name} と一致する支払予定`,
+        label:
+          match.kind === "payroll_tax"
+            ? "納付に充てる"
+            : match.kind === "payroll"
+              ? "給与の振込に充てる"
+              : "支払に充てる",
+        href: `/payables/match?statement=${encodeURIComponent(line.id)}`,
+      });
+      continue;
+    }
+    if (outgoing.length > 1) {
+      items.push({
+        key: `outgoing:${line.id}`,
+        kind: "payment",
+        category: "payment",
+        date: fromDbDate(line.txnDate),
+        title: line.descriptionRaw,
+        partner: line.counterpartyRaw,
+        detail: line.wallet.name,
+        amount: line.amount,
+        statementId: line.id,
+        walletId: line.walletId,
+        status: `支払予定の候補 ${outgoing.length} 件`,
+        label: "候補を確認",
+        href: `/payables/match?statement=${encodeURIComponent(line.id)}`,
+      });
+      continue;
+    }
     const pair = pairs.get(line.id);
+    const likelyTransfer = isLikelyWalletTransfer(
+      line.descriptionRaw,
+      line.wallet.kind,
+      line.amount,
+      wallets,
+    );
     const waitsForLine = waitingLines.get(line.id) ?? [];
     const wait = waitsForLine.length === 1 ? waitsForLine[0] : undefined;
     items.push({
@@ -624,9 +735,11 @@ export async function loadActionCenter(
             ? "証憑の候補を確認"
             : line._count.documentLinks
               ? "証憑あり"
-              : line.amount < 0n
-                ? "証憑なし"
-                : "入金",
+              : likelyTransfer
+                ? "振替候補"
+                : line.amount < 0n
+                  ? "証憑なし"
+                  : "入金",
       ...(pair || waitsForLine.length ? { tone: "ok" } : {}),
       label: waitsForLine.length ? "照合を確認" : pair ? "組み合わせを確認" : "記録",
       statementId: line.id,
@@ -752,7 +865,7 @@ export async function loadActionCenter(
         expenseProblem || mailReview
           ? "証憑を確認"
           : canSetPayable
-            ? "未払として登録"
+            ? "支払予定を登録"
             : state === "awaiting_original"
               ? "原本を確認"
               : !isReading && (needsInput || state === "failed" || state === "needs_review")
@@ -869,7 +982,11 @@ export async function loadActionCenter(
     });
   }
   for (const payable of payables) {
-    if (unresolvedIds.has(payable.documentId)) continue;
+    if (
+      unresolvedIds.has(payable.documentId) ||
+      outgoingTargets.has(`payable:${payable.documentId}`)
+    )
+      continue;
     items.push({
       key: `payable:${payable.documentId}`,
       kind: "payment",
@@ -889,6 +1006,7 @@ export async function loadActionCenter(
     ["payment", manualPayments],
   ] as const) {
     for (const trade of trades) {
+      if (category === "payment" && outgoingTargets.has(`trade:${trade.id}`)) continue;
       const dueDate = fromDbDate(trade.dueDate);
       if (trade.journalEntry.status !== "posted") continue;
       const sale = category === "sales";
@@ -910,6 +1028,7 @@ export async function loadActionCenter(
     }
   }
   for (const claim of claims) {
+    if (outgoingTargets.has(`expense:${claim.claimant.id}`)) continue;
     items.push({
       key: `claim:${claim.id}`,
       kind: "payment",
@@ -974,6 +1093,7 @@ export async function loadActionCenter(
     });
   }
   for (const item of deadlines) {
+    if (item.ruleKey && outgoingTargets.has(`payroll_tax:${item.id}`)) continue;
     const contractHref = serviceContractCalendarHref(item.ruleKey);
     if (contractHref && actionableContracts.has(contractHref.split("#")[0]!)) continue;
     const dueDate = fromDbDate(item.dueDate);
@@ -1181,6 +1301,28 @@ export async function loadActionCenter(
       });
   }
   if (options.showExpenseReportsToPay) {
+    const periods = await expenseClosedPeriods(db);
+    const pending = await db.expenseReport.findMany({
+      where: { status: "pending" },
+      select: { id: true, title: true, lines: true, claimant: { select: { name: true } } },
+    });
+    for (const report of pending) {
+      if (
+        !expenseReportLines(report.lines).some((line) => isExpenseDateClosed(line.spentOn, periods))
+      )
+        continue;
+      items.push({
+        key: `expense-closed:${report.id}`,
+        kind: "payment",
+        category: "payment",
+        date: today,
+        title: report.title,
+        partner: report.claimant.name,
+        status: "締め済みの利用日を含む申請",
+        label: "申請を開く",
+        href: `/me/expenses/${report.id}`,
+      });
+    }
     const payableReports = await db.expenseReport.findMany({
       where: { status: "payable" },
       select: {

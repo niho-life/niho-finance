@@ -267,9 +267,20 @@ export async function loadStatementsExportStatus(
 ): Promise<StatementsExportStatus> {
   const year = await db.fiscalYear.findUnique({
     where: { id: fiscalYearId },
-    select: { no: true },
+    select: { id: true, no: true, status: true },
   });
   if (!year) throw new SettingsError("会計期間が見つかりません。画面を読み込み直してください");
+  const closed = await db.auditLog.findFirst({
+    where: { entity: "fiscal_year", entityId: fiscalYearId, action: "fiscal_year.close_year" },
+    orderBy: { at: "desc" },
+    select: { at: true },
+  });
+  const reopened = await db.auditLog.findFirst({
+    where: { entity: "fiscal_year", entityId: fiscalYearId, action: "fiscal_year.reopen_year" },
+    orderBy: { at: "desc" },
+    select: { at: true },
+  });
+  const closeAt = closed && (!reopened || closed.at > reopened.at) ? closed.at : null;
   const latest = async (kind: StatementExportKind): Promise<Date | null> => {
     const row = await db.auditLog.findFirst({
       where: {
@@ -282,14 +293,18 @@ export async function loadStatementsExportStatus(
       orderBy: { at: "desc" },
       select: { at: true },
     });
-    return row?.at ?? null;
+    return row?.at && closeAt && row.at > closeAt && year.status === "closed" ? row.at : null;
   };
   const financialStatementsAt = await latest("financial-statements");
   const etaxCsvAt = await latest("etax-csv");
   return {
     financialStatementsAt,
     etaxCsvAt,
-    done: financialStatementsAt !== null && etaxCsvAt !== null,
+    done:
+      year.status === "closed" &&
+      closeAt !== null &&
+      financialStatementsAt !== null &&
+      etaxCsvAt !== null,
   };
 }
 

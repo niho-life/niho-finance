@@ -1,10 +1,14 @@
 import { FILING_DEADLINE_KEY, FILING_PREPARATION, FILING_TASK_GROUPS } from "@niho-finance/reports";
+import { addDays } from "@niho-finance/ledger";
 import { describe, expect, it } from "vitest";
 import {
+  closeYear,
+  fromDbDate,
   loadFilingWorkflow,
   saveCorporateFilingInputs,
   saveFilingWorkflow,
   saveStatementSettings,
+  startYearEnd,
 } from "../src";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
@@ -42,6 +46,24 @@ describe.skipIf(!hasTestDatabase)("申告の済みと受信通知", () => {
             where: { id: year.companyId },
             data: { address: "神奈川県鎌倉市 架空町" },
           });
+          await expect(
+            saveFilingWorkflow(
+              tx,
+              year.id,
+              { kind: "task", key: "corporate-financials", checked: true },
+              options,
+            ),
+          ).rejects.toThrow("会計期間を締めてから");
+          await startYearEnd(
+            tx,
+            year.id,
+            {},
+            {
+              ...options,
+              today: addDays(fromDbDate(year.endDate), 1),
+            },
+          );
+          await closeYear(tx, year.id, {}, options);
           await expect(
             saveFilingWorkflow(
               tx,
