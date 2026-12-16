@@ -76,6 +76,15 @@ const CANDIDATE_LIMIT = 20;
 const INBOX_LIMIT = 50;
 const CLAIM_NOT_FOUND = "立替精算が見つかりません。画面を読み込み直してください";
 const PAYMENT_NOT_FOUND = "支払が見つかりません。画面を読み込み直してください";
+export const OFFICER_EXPENSE_CLAIM_MESSAGE =
+  "役員の立替は立替精算に申請できません。経費を記録で口座「役員立替」を選んでください";
+
+/** Officers use the 役員立替 wallet instead of 立替精算 (23 §4.1・§5.1). */
+export function assertExpenseClaimantMaySubmit(employeeKind: string | null | undefined): void {
+  if (employeeKind === "officer") {
+    throw new SettingsError(OFFICER_EXPENSE_CLAIM_MESSAGE, { field: "claimantId" });
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Records
@@ -1037,11 +1046,23 @@ export async function submitExpenseClaim(
     throw new SettingsError("交通費の金額が区間の運賃と一致しません");
   }
   return runInTransaction(db, async (tx) => {
-    const claimant = await tx.user.findUnique({ where: { id: data.claimantId } });
+    const claimant = await tx.user.findUnique({
+      where: { id: data.claimantId },
+      include: { employee: { select: { kind: true } } },
+    });
     if (!claimant?.isActive) {
       throw new SettingsError("立替えた人は有効な利用者から選んでください", {
         field: "claimantId",
       });
+    }
+    if (claimant.employee?.kind === "officer") {
+      const pendingReport = report
+        ? await tx.expenseReport.findFirst({
+            where: { id: report.id, claimantId: claimant.id, status: "pending" },
+            select: { id: true },
+          })
+        : null;
+      if (!pendingReport) assertExpenseClaimantMaySubmit(claimant.employee.kind);
     }
     // Match the document → issuer → fiscal-year order used by simple postings.
     const splitEntryIds = data.documentId

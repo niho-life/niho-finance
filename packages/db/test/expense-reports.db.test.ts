@@ -25,6 +25,50 @@ import { testPrisma } from "./support/prisma";
 import { createFiscalYear } from "./support/refs";
 
 describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
+  it("rejects saving or submitting a report after its claimant is linked to an officer", async () => {
+    const db = testPrisma();
+    const rollback = new Error("roll back officer report fixtures");
+    await expect(
+      db.$transaction(async (tx) => {
+        const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+        const actor: ExpenseReportActor = { id: owner.id, email: owner.email, role: "owner" };
+        const report = await saveExpenseReport(
+          tx,
+          { claimantId: owner.id, title: "架空の役員立替", lines: [] },
+          actor,
+        );
+        const officer = await tx.employee.create({
+          data: {
+            id: newId(),
+            name: "架空 役員",
+            kind: "officer",
+            birthDate: new Date("1980-04-01"),
+            basePay: 0n,
+            employmentInsured: false,
+            socialInsured: false,
+            taxColumn: "kou",
+          },
+        });
+        await tx.user.update({ where: { id: owner.id }, data: { employeeId: officer.id } });
+
+        await expect(
+          saveExpenseReport(
+            tx,
+            { id: report, claimantId: owner.id, title: "架空の役員立替", lines: [] },
+            actor,
+          ),
+        ).rejects.toThrow("役員の立替は立替精算に申請できません");
+        await expect(transitionExpenseReport(tx, report, "submit", "", actor)).rejects.toThrow(
+          "役員の立替は立替精算に申請できません",
+        );
+        expect(await tx.expenseReport.findUnique({ where: { id: report } })).toMatchObject({
+          status: "draft",
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("posts once for a sole owner and snapshots the reviewer once another owner joins", async () => {
     const db = testPrisma();
     const rollback = new Error("roll back approval fixtures");
