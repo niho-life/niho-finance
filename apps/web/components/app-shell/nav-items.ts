@@ -68,6 +68,7 @@ export const CLOSING_TABS = [
   { key: "review", label: "月次確認", href: "/closing?tab=review", summary: "締める前の確認" },
   { key: "deadlines", label: "期限", href: "/closing?tab=deadlines", summary: "申告・届出・納付" },
   { key: "year-end", label: "決算", href: "/closing?tab=year-end", summary: "決算整理と締め" },
+  { key: "filing", label: "申告", href: "/closing?tab=filing", summary: "検算と転記" },
 ] as const;
 
 export function closingTab(value: string | string[] | undefined) {

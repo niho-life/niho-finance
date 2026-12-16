@@ -41,7 +41,11 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
           </a>
         </div>
       </div>
-      <CorporateFilingForm fiscalYearId={fiscalYearId} inputs={inputs} />
+      <CorporateFilingForm
+        fiscalYearId={fiscalYearId}
+        inputs={inputs}
+        mealEntries={filing.mealEntries}
+      />
       <FilingValues sections={[...filing.sections, overview]} />
       <a
         href={`/closing/filing-export?fy=${no}&kind=corporate-business-overview`}
@@ -84,6 +88,7 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
             fiscalYearId={fiscalYearId}
             inputs={consumptionInputs}
             simple={tax.summary.method === "simplified"}
+            classificationLines={tax.classificationLines}
           />
           <FilingValues sections={tax.sections} />
         </section>

@@ -14,22 +14,7 @@ import { attempt, formValues, parseId } from "@/lib/action-result";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 
-function table(value: string, min: number, max: number, field: string) {
-  return value
-    .split(/\r?\n/)
-    .filter((row) => row.trim())
-    .map((row, index) => {
-      const columns = row.split(/\t|\|/).map((part) => part.trim());
-      if (
-        columns.length < min ||
-        columns.length > max ||
-        columns.slice(0, min).some((part) => !part)
-      ) {
-        throw new SettingsError(`${index + 1}行目の項目数と区切りを確かめてください`, { field });
-      }
-      return columns;
-    });
-}
+import { filingRows } from "./row-inputs";
 
 export async function saveCorporateFilingAction(fiscalYearId: string, formData: FormData) {
   const denied = await authorizeAction("accountant");
@@ -43,11 +28,13 @@ export async function saveCorporateFilingAction(fiscalYearId: string, formData: 
     const optionalAmount = (field: string) => values[field]?.trim() || undefined;
     const losses = (field: string) =>
       values[field + "Known"] === "on"
-        ? table(values[field] ?? "", 3, 3, field).map(([startDate, endDate, remaining]) => ({
-            startDate,
-            endDate,
-            remaining,
-          }))
+        ? filingRows(values, field, ["開始日", "終了日", "残額"]).map(
+            ([startDate, endDate, remaining]) => ({
+              startDate,
+              endDate,
+              remaining,
+            }),
+          )
         : undefined;
     const interim = FILING_TAXES.map((tax) => tax.key);
     await saveCorporateFilingInputs(
@@ -64,25 +51,35 @@ export async function saveCorporateFilingAction(fiscalYearId: string, formData: 
         priorLosses: losses("priorLosses"),
         carriedLosses: losses("carriedLosses"),
         confirmedMeals: values.confirmedMeals === "on",
-        meals: table(values.meals ?? "", 2, 3, "meals").map(([entryNo, people, scope]) => {
-          if (scope && scope !== "社内")
-            throw new SettingsError("社内の飲食は3列目に「社内」と入れてください", {
-              field: "meals",
-            });
-          return { entryNo: Number(entryNo), people: Number(people), internal: scope === "社内" };
-        }),
+        meals: filingRows(values, "meals", ["仕訳", "人数", "飲食の区分"]).map(
+          ([entryNo, people, scope]) => {
+            if (scope !== "internal" && scope !== "external") {
+              throw new SettingsError("飲食の区分を選んでください", { field: "meals" });
+            }
+            return {
+              entryNo: Number(entryNo),
+              people: Number(people),
+              internal: scope === "internal",
+            };
+          },
+        ),
         taxPayments:
           values.taxPaymentsKnown === "on"
-            ? table(values.taxPayments ?? "", 6, 6, "taxPayments").map(
-                ([code, opening, assessed, reserve, advance, expensed]) => ({
-                  code,
-                  opening,
-                  assessed,
-                  reserve,
-                  advance,
-                  expensed,
-                }),
-              )
+            ? filingRows(values, "taxPayments", [
+                "税目",
+                "期首未納",
+                "当期発生",
+                "充当金取崩し",
+                "仮払い",
+                "損金経理",
+              ]).map(([code, opening, assessed, reserve, advance, expensed]) => ({
+                code,
+                opening,
+                assessed,
+                reserve,
+                advance,
+                expensed,
+              }))
             : undefined,
         interimAssessed: amounts("interim.", interim),
         finalTaxes: amounts("final.", interim),
@@ -102,15 +99,18 @@ export async function saveFilingShareholdersAction(formData: FormData) {
     const values = formValues(formData);
     await saveFilingShareholders(
       getPrismaClient(),
-      table(values.shareholders ?? "", 4, 5, "shareholders").map(
-        ([name, group, shares, since, until]) => ({
-          name,
-          group,
-          shares,
-          since,
-          until: until || undefined,
-        }),
-      ),
+      filingRows(
+        values,
+        "shareholders",
+        ["株主名", "同族グループ名", "株式数", "保有開始日"],
+        ["保有終了日"],
+      ).map(([name, group, shares, since, until]) => ({
+        name,
+        group,
+        shares,
+        since,
+        until: until || undefined,
+      })),
       { actor: await actor() },
     );
     return null;
@@ -128,10 +128,12 @@ export async function saveConsumptionFilingAction(fiscalYearId: string, formData
   const result = await attempt(async () => {
     const values = formValues(formData);
     const matches = (field: string) =>
-      table(values[field] ?? "", 2, 2, field).map(([match, taxClass]) => ({
-        match,
-        taxClass: Number(taxClass),
-      }));
+      filingRows(values, field, [field === "byPartner" ? "取引先名" : "品目名", "事業区分"]).map(
+        ([match, taxClass]) => ({
+          match,
+          taxClass: Number(taxClass),
+        }),
+      );
     await saveConsumptionFilingInputs(
       getPrismaClient(),
       parseId(fiscalYearId),
@@ -142,12 +144,11 @@ export async function saveConsumptionFilingAction(fiscalYearId: string, formData
         classDefault: values.classDefault ? Number(values.classDefault) : undefined,
         byPartner: matches("byPartner"),
         byItem: matches("byItem"),
-        overrides: table(values.overrides ?? "", 3, 3, "overrides").map(
-          ([entryNo, lineNo, taxClass]) => ({
-            entryNo: Number(entryNo),
-            lineNo: Number(lineNo),
-            taxClass: Number(taxClass),
-          }),
+        overrides: filingRows(values, "overrides", ["仕訳行", "事業区分"]).map(
+          ([reference, taxClass]) => {
+            const [entryNo, lineNo] = (reference ?? "").split("/");
+            return { entryNo: Number(entryNo), lineNo: Number(lineNo), taxClass: Number(taxClass) };
+          },
         ),
         proportional: values.proportional === "on",
         ordinaryTransactions: values.ordinaryTransactions === "on",
