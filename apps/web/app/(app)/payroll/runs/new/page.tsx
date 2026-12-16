@@ -129,12 +129,12 @@ export default async function NewPayrollRunPage({
           return {
             ...item,
             ...savedItem,
-            allowances: draft.allowances
-              .filter(({ fixed }) => !fixed)
-              .map(({ id }) => ({
-                id,
-                amount: savedAmounts.get(id) ?? defaultAmounts.get(id) ?? "",
-              })),
+            allowances: draft.allowances.map(({ id, fixed }) => ({
+              id,
+              amount: fixed
+                ? (defaultAmounts.get(id) ?? "")
+                : (savedAmounts.get(id) ?? defaultAmounts.get(id) ?? ""),
+            })),
           };
         }),
       }
@@ -157,6 +157,7 @@ export default async function NewPayrollRunPage({
           label: `${PREMIUM_TIMING_LABELS[timing]}（${yearMonthLabel(premiumMonthFor(draft.payMonth, timing))}分）`,
         }))}
         premiumTimingLocked={draft.premiumTimingLocked}
+        defaultDraft={initialDraft}
         initialDraft={restored}
         savedRevision={saved?.revision ?? 0}
         initialPreview={initialPreview}
