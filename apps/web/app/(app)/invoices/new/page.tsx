@@ -1,3 +1,4 @@
+import { actionReturn } from "@/lib/action-center-view";
 import {
   loadInvoiceDraftInput,
   getInvoiceDetail,
@@ -64,6 +65,7 @@ function param(value: string | string[] | undefined): string | null {
  */
 export default async function NewInvoicePage({ searchParams }: PageProps<"/invoices/new">) {
   const query = await searchParams;
+  const origin = actionReturn(query.actionReturn);
   const listQuery = listContext(query.list);
   const typeParam = isInvoiceDocType(param(query.type))
     ? (param(query.type) as InvoiceDocType)
@@ -78,7 +80,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
   let sourceNote: string | null = null;
   let billingLimit: bigint | null = null;
   let billingError: string | null = null;
-  let back = { href: listHref(listQuery), label: "請求・見積" };
+  let back = { href: listHref(listQuery), label: "売上・請求" };
 
   if (docType === "payment_notice" && !copyId) notFound();
 
@@ -97,7 +99,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     if (!to || !issued) {
       return (
         <>
-          <PageHeader title="書類の作成" back={back} />
+          <PageHeader title="書類の作成" back={origin?.back ?? back} />
           <EmptyState
             title={
               to
@@ -183,7 +185,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
 
   return (
     <>
-      <PageHeader title={`${INVOICE_DOC_TYPE_LABELS[docType]}の作成`} back={back} />
+      <PageHeader title={`${INVOICE_DOC_TYPE_LABELS[docType]}の作成`} back={origin?.back ?? back} />
       {plain ? <DocTypeSwitch current={docType} list={listQuery} /> : null}
       {billingLimit !== null && fromId ? (
         <form
@@ -194,6 +196,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
           <input type="hidden" name="from" value={fromId} />
           <input type="hidden" name="type" value={docType} />
           <input type="hidden" name="list" value={listQuery} />
+          {origin ? <input type="hidden" name="actionReturn" value={origin.back.href} /> : null}
           <label className="grid gap-1 text-sm">
             請求する額
             <select name="mode" className="control" defaultValue={param(query.mode) || "all"}>
@@ -231,6 +234,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
           initial={initial}
           sourceNote={sourceNote}
           listQuery={listQuery}
+          completedHref={origin?.completed}
         />
       ) : null}
     </>

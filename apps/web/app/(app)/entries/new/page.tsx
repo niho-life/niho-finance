@@ -29,6 +29,7 @@ import { RECORD_TYPES, recordType } from "@/components/app-shell/record-items";
 import { notFound, redirect } from "next/navigation";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { Button } from "@/components/ui/button";
+import { actionReturn } from "@/lib/action-center-view";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { currentUser } from "@/lib/authz";
@@ -69,12 +70,17 @@ function queryText(value: string | string[] | undefined, max: number): string | 
 function TemplatePicker({
   templates,
   current,
+  context,
 }: {
+  context: URLSearchParams;
   templates: readonly RecurringEntryTemplate[];
   current: string | null;
 }) {
   return (
     <Form action="/record" className="flex items-center gap-2">
+      {[...context].map(([key, value]) => (
+        <input key={key} type="hidden" name={key} value={value} />
+      ))}
       <label className="min-w-0">
         <span className="sr-only">テンプレートから</span>
         <AutoSubmitSelect name="template" defaultValue={current ?? ""} className="min-w-44">
@@ -137,7 +143,22 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     returnNext: returnNextParam,
     template: templateParam,
     copy: copyParam,
+    actionReturn: actionReturnParam,
+    from,
   } = await searchParams;
+  const origin = actionReturn(actionReturnParam);
+  const back =
+    origin?.back ??
+    (from === "expenses"
+      ? { href: "/expenses", label: "経費・支払" }
+      : from === "sales"
+        ? { href: "/sales", label: "売上・請求" }
+        : from === "home"
+          ? { href: "/", label: "ホーム" }
+          : { href: BOOKS.href, label: BOOKS.label });
+  const recordContext = new URLSearchParams();
+  if (origin) recordContext.set("actionReturn", origin.back.href);
+  if (from === "expenses" || from === "sales" || from === "home") recordContext.set("from", from);
   const prisma = await db();
   if (copyParam !== undefined) {
     const id = queryText(copyParam, 64);
@@ -348,18 +369,19 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     <>
       <PageHeader
         title={RECORD_TYPES[entryType].title}
-        back={
-          waitDraft
-            ? { href: "/actions?category=waiting", label: "待機中" }
-            : { href: BOOKS.href, label: BOOKS.label }
-        }
+        back={waitDraft && !origin ? { href: "/actions?category=waiting", label: "待機中" } : back}
       />
       {waitDraft ? null : (
         <EntryTypeSwitch
           current={entryType}
+          context={recordContext.toString()}
           aside={
             templates.length > 0 ? (
-              <TemplatePicker templates={templates} current={template?.recurringItemId ?? null} />
+              <TemplatePicker
+                templates={templates}
+                current={template?.recurringItemId ?? null}
+                context={recordContext}
+              />
             ) : undefined
           }
         />
@@ -393,6 +415,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           defaultClaimantId={defaultClaimantId}
           waitDraft={waitDraft}
           returnNext={returnNext}
+          completedHref={origin?.completed}
           initialPayment={
             payment === "company" || payment === "cash" || payment === "owner" ? payment : null
           }
@@ -419,6 +442,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           today={today}
           initial={initial}
           linkDocument={linkDocument}
+          completedHref={origin?.completed}
         />
       )}
     </>

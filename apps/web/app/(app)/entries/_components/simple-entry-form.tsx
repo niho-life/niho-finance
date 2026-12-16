@@ -255,6 +255,7 @@ export function SimpleEntryForm({
   guidedPayment,
   waitResolution,
   returnNext,
+  completedHref,
   evidenceChoices = [],
   onEvidenceChange,
   assetLimits = [],
@@ -277,6 +278,7 @@ export function SimpleEntryForm({
   guidedPayment?: GuidedExpensePayment;
   waitResolution?: Pick<ExpenseWaitDraft, "id" | "documentId" | "updatedAt">;
   returnNext?: string;
+  completedHref?: string;
   evidenceChoices?: readonly ExpenseFormOptions["inboxDocuments"][number][];
   onEvidenceChange?: (evidence: ExpenseEvidenceSelection | null) => void;
   assetLimits?: Readonly<Awaited<ReturnType<typeof loadExpenseAssetLimits>>>;
@@ -582,7 +584,7 @@ export function SimpleEntryForm({
           ? "照合できる明細があります"
           : "仕訳はまだ作成せず、明細を待機中にしました",
       );
-      if (!loaded.candidates.length) router.push("/actions?category=waiting");
+      if (!loaded.candidates.length) router.push(completedHref ?? "/actions?category=waiting");
     });
   }
 
@@ -844,11 +846,12 @@ export function SimpleEntryForm({
             : { href: `/entries/${result.data.id}`, label: "仕訳を開く" },
         });
         router.replace(
-          actionHref({
-            category: "waiting",
-            item: `wait:${id}`,
-            ...(returnNext ? { next: returnNext } : {}),
-          }),
+          completedHref ??
+            actionHref({
+              category: "waiting",
+              item: `wait:${id}`,
+              ...(returnNext ? { next: returnNext } : {}),
+            }),
         );
       });
       return;
@@ -861,6 +864,13 @@ export function SimpleEntryForm({
       }
       setError(null);
       const no = entryNo(result.data.no);
+      if (completedHref) {
+        toast(`${no} を登録しました`, {
+          link: { href: `/entries/${result.data.id}`, label: "仕訳を開く" },
+        });
+        router.push(completedHref);
+        return;
+      }
       if (result.data.openTradeId) {
         const target = type === "income" ? "/receivables" : "/payables";
         if (pendingLink) {

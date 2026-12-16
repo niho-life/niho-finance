@@ -35,7 +35,7 @@ export default async function WaitingExpensesPage({
         <EmptyState
           title={rawId ? "対象の経費は待機中ではありません" : "明細待ちの経費はありません"}
           action={
-            <ButtonLink href="/record?type=expense" size="sm">
+            <ButtonLink href="/record?type=expense&from=expenses" size="sm">
               経費を記録
             </ButtonLink>
           }

@@ -80,7 +80,7 @@ export async function EntryDocuments({
               <TableRow key={document.id} {...COLUMNS} muted={voided}>
                 <Td>
                   <Link
-                    href={`/documents/${document.id}`}
+                    href={`/documents/${document.id}?entry=${encodeURIComponent(entryId)}`}
                     className="block truncate font-semibold underline-offset-4 hover:underline"
                   >
                     {documentTitle(document)}

@@ -218,6 +218,9 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
         today={today}
         thisYear={dateLabel}
         initialItem={filtered[selectedIndex]?.key ?? ""}
+        query={{ ...query, page }}
+        nextPageItem={filtered[page * PAGE_SIZE]?.key ?? ""}
+        previousPageItem={filtered[(page - 1) * PAGE_SIZE - 1]?.key ?? ""}
         empty={empty}
       />
       {pageCount > 1 ? (

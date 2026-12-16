@@ -64,7 +64,7 @@ export function EditDialog({
   lookups: Lookups;
   thisYear: number;
   onCancel: () => void;
-  /** 反映: keep as the row's draft. */
+  /** 下書きに残す: keep as the row's draft. */
   onApply: (draft: RowDraft) => void;
   onRegister: (draft: RowDraft) => void;
   onSplit?: (draft: RowDraft) => void;
@@ -141,7 +141,7 @@ export function EditDialog({
             キャンセル
           </Button>
           <Button variant="secondary" onClick={() => onApply(result())}>
-            反映
+            下書きに残す
           </Button>
           <Button type="submit" variant="primary">
             登録
