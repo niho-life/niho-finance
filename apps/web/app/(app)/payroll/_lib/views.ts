@@ -442,6 +442,7 @@ export function scheduleTarget(title: string): string {
 /** One row of 納付の予定 (§6.6) for the client table. */
 export interface ScheduleRowView {
   id: string;
+  defaultWalletId: string | null;
   isSocialInsurance: boolean;
   withholdingPeriod?: string;
   categoryLabel: string;
@@ -480,11 +481,13 @@ function withholdingNote(row: PayrollScheduleRow): string | null {
 export function toScheduleRowView(
   row: PayrollScheduleRow,
   formatTime: (date: Date) => string,
+  defaultWalletId: string | null = null,
 ): ScheduleRowView {
   const withholdingPeriod = withholdingSlipValueFromRuleKey(row.ruleKey);
   return {
     ...(withholdingPeriod ? { withholdingPeriod } : {}),
     id: row.id,
+    defaultWalletId,
     isSocialInsurance: row.category === "social_insurance",
     categoryLabel: row.categoryLabel,
     title: row.title,

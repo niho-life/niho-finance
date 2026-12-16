@@ -36,7 +36,7 @@
 
 - PC（768px 以上）: 一覧の上にドロップゾーン「ここにドロップ、または選ぶ」。画像・PDF・CSV、1 ファイル 20 MB まで、複数可。`<input type="file" multiple accept="image/*,.heic,.heif,application/pdf,.pdf,text/csv,.csv">`。
 - スマホ（768px 未満）: PageHeader の操作に「撮影」（primary。`<input type="file" accept="image/*" capture="environment">`）と「選ぶ」（secondary。複数可）。ドロップゾーンは出さない。
-- 流れ（client。`apps/web/lib/documents/upload-client.ts`）: ① `crypto.subtle.digest` で SHA-256 → ② `POST /api/documents/prepare` → 重複なら送信せず「保存済みのファイルと同じ」として既存を開く導線 → ③ 送信先へ `PUT`（GCS の署名付き URL、またはローカルの受け口）→ ④ `POST /api/documents/complete` → ⑤ 証憑一覧では 1 件なら詳細へ移動し、複数なら一覧を更新する。「＋」と要対応からは Sheet で結果を示して続けて撮影できるようにし、閉じると元の一覧を更新する。
+- 流れ（client。`apps/web/lib/documents/upload-client.ts`）: ① `crypto.subtle.digest` で SHA-256 → ② `POST /api/documents/prepare` → 重複なら送信せず「保存済みのファイルと同じ」として既存を開く導線 → ③ 送信先へ `PUT`（GCS の署名付き URL、またはローカルの受け口）→ ④ `POST /api/documents/complete` → ⑤ 証憑一覧では 1 件なら詳細へ移動し、複数なら一覧を更新する。「＋」と要対応からは Sheet で結果を示し、主ボタン「続けて撮る」から撮影を続けられるようにする。閉じると元の一覧を更新する。
 - 進捗は一覧の上の小さな表（ファイル名 ・ 状態: 計算中 / 送信中 / 登録中 / 保存済み / 保存済みのファイルと同じ / エラー（理由））。終わったら失敗と重複の行だけ残す。
 - `source` は「撮影」からは `camera`、それ以外は `upload`。`kind` の初期値は CSV → `statement`、それ以外 → `receipt`（詳細で変える）。
 

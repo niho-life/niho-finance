@@ -28,6 +28,7 @@ describe.skipIf(!hasTestDatabase)("役員の就任、報酬と期限", () => {
       pensionSmr: 300_000n,
       employmentInsured: false,
       taxColumn: "kou",
+      dependents: 0,
       residentTax: 0n,
     };
     const { employee } = await createEmployee(db, input, actor);

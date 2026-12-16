@@ -40,32 +40,30 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
     source,
     issueRequests,
     linkedEmployee,
-  ] =
-    await Promise.all([
-      listExpenseReports(prisma, user),
-      listPaymentRequests(prisma, user, "self_service"),
-      reportId ? getExpenseReport(prisma, reportId, user) : null,
-      listPreapprovalRequests(prisma, user.id),
-      loadCompanyFeatures(),
-      origin && (query.new === "1" || query.request === "new")
-        ? preapprovalForHandoff(
-            prisma,
-            origin,
-            user.id,
-            query.request === "new" ? "invoice" : "reimbursement",
-          )
-        : null,
-      hasIssueRequestEntry(user.id),
-      user.employeeId
-        ? prisma.employee.findUnique({
-            where: { id: user.employeeId },
-            select: { kind: true },
-          })
-        : Promise.resolve(null),
-    ]);
+  ] = await Promise.all([
+    listExpenseReports(prisma, user),
+    listPaymentRequests(prisma, user, "self_service"),
+    reportId ? getExpenseReport(prisma, reportId, user) : null,
+    listPreapprovalRequests(prisma, user.id),
+    loadCompanyFeatures(),
+    origin && (query.new === "1" || query.request === "new")
+      ? preapprovalForHandoff(
+          prisma,
+          origin,
+          user.id,
+          query.request === "new" ? "invoice" : "reimbursement",
+        )
+      : null,
+    hasIssueRequestEntry(user.id),
+    user.employeeId
+      ? prisma.employee.findUnique({
+          where: { id: user.employeeId },
+          select: { kind: true },
+        })
+      : Promise.resolve(null),
+  ]);
   const ownerWallet =
-    linkedEmployee?.kind === "officer" &&
-    (user.role === "owner" || user.role === "accountant")
+    linkedEmployee?.kind === "officer" && (user.role === "owner" || user.role === "accountant")
       ? await prisma.wallet.findFirst({
           where: { kind: "owner", isActive: true },
           select: { id: true },

@@ -11,10 +11,7 @@ export function selfExpenseClaimAction(input: {
   if (input.employeeKind !== "officer") {
     return { href: "/me/expenses?new=1", label: "立替精算を申請" };
   }
-  if (
-    (input.role === "owner" || input.role === "accountant") &&
-    input.ownerWalletId
-  ) {
+  if ((input.role === "owner" || input.role === "accountant") && input.ownerWalletId) {
     return {
       href: `/record?type=expense&counterpart=wallet:${encodeURIComponent(input.ownerWalletId)}`,
       label: "役員立替を記録",

@@ -18,7 +18,12 @@ import { readAllowanceCsv } from "../../_lib/allowance-csv";
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
 import { amountKey } from "../../_lib/preview-key";
 import type { RunItemResultView, RunPreviewView } from "../../_lib/views";
-import { toInput, type RunDraft, type RunItemDraft } from "./run-draft";
+import {
+  payrollDraftDefaultDifferences,
+  toInput,
+  type RunDraft,
+  type RunItemDraft,
+} from "./run-draft";
 import { AttendanceImport } from "./attendance-import";
 import {
   confirmPayrollRunAction,
@@ -165,6 +170,7 @@ export function RunForm({
   wallets,
   premiumTimings,
   premiumTimingLocked,
+  defaultDraft,
   initialDraft,
   savedRevision,
   initialPreview,
@@ -178,6 +184,8 @@ export function RunForm({
   wallets: { value: string; label: string }[];
   premiumTimings: { value: PremiumTiming; label: string }[];
   premiumTimingLocked: boolean;
+  /** Current employee and allowance values from the ledger, before restoring a saved draft. */
+  defaultDraft: RunDraft;
   initialDraft: RunDraft;
   savedRevision: number;
   initialPreview: ActionResult<RunPreviewView>;
@@ -200,6 +208,16 @@ export function RunForm({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sequence = useRef(0);
   const revision = useRef(savedRevision);
+  const ledgerDifferences = savedRevision
+    ? payrollDraftDefaultDifferences(
+        defaultDraft,
+        draft,
+        allowances.filter(({ fixed }) => !fixed),
+      )
+    : [];
+  const differencesByEmployee = new Map(
+    ledgerDifferences.map((difference) => [difference.employeeId, difference.fields]),
+  );
   const queuedDraft = useRef<RunDraft | null>(null);
   const writingDraft = useRef(false);
   const [draftState, setDraftState] = useState(savedRevision ? "保存した下書き" : "");
@@ -444,6 +462,23 @@ export function RunForm({
           <span className="text-[12px] text-muted">{notes.join(" · ")}</span>
           <span className="text-[12px] text-muted">{prorationLabel(employee, result)}</span>
         </header>
+        {differencesByEmployee.get(employee.id)?.length ? (
+          <p className="text-[12px] text-muted" aria-label={employee.name + " 台帳の既定との差"}>
+            台帳の既定との差:{" "}
+            {differencesByEmployee
+              .get(employee.id)!
+              .map(
+                ({ label, draft: saved, defaultValue }) =>
+                  label +
+                  " 下書き " +
+                  (saved || "未入力") +
+                  " 円（台帳 " +
+                  (defaultValue || "未入力") +
+                  " 円）",
+              )
+              .join("、")}
+          </p>
+        ) : null}
         {itemError(index) ? (
           <p role="alert" className="text-[12px] font-bold text-danger">
             {itemError(index)}
@@ -904,6 +939,23 @@ export function RunForm({
                         <span className="block font-normal text-muted">
                           {prorationLabel(employee, result)}
                         </span>
+                        {differencesByEmployee.get(employee.id)?.length ? (
+                          <span className="block font-normal text-muted">
+                            台帳の既定との差:{" "}
+                            {differencesByEmployee
+                              .get(employee.id)!
+                              .map(
+                                ({ label, draft: saved, defaultValue }) =>
+                                  label +
+                                  " 下書き " +
+                                  (saved || "未入力") +
+                                  " 円（台帳 " +
+                                  (defaultValue || "未入力") +
+                                  " 円）",
+                              )
+                              .join("、")}
+                          </span>
+                        ) : null}
                         {itemError(index) ? (
                           <span role="alert" className="block text-danger">
                             {itemError(index)}

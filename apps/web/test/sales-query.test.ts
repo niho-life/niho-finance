@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import InvoicesPage from "../app/(app)/invoices/page";
 import RecurringPage from "../app/(app)/invoices/recurring/page";
 import ReceivablesPage from "../app/(app)/receivables/page";
 import { listContext, listHref } from "../app/(app)/invoices/_components/list-query";
+import { InvoiceDepositEmptyActions } from "../app/(app)/receivables/deposit-list";
 import { parseSalesQuery, reviewedSaleIds, salesHref, salesPeriod } from "@/lib/sales-query";
 
 const redirect = vi.hoisted(() => vi.fn());
@@ -92,5 +95,39 @@ describe("売上・請求の URL", () => {
     const fifty = Array.from({ length: 50 }, (_, index) => `doc-${index}`);
     expect(reviewedSaleIds(fifty)).toEqual(fifty);
     expect(reviewedSaleIds([...fifty, "overflow"])).toEqual([]);
+  });
+
+  it("offers invoice and reminder actions when no deposit statement matches", () => {
+    const html = renderToStaticMarkup(
+      createElement(InvoiceDepositEmptyActions, {
+        target: "fictional-invoice",
+        canRemind: true,
+        query: parseSalesQuery({
+          queue: "overdue",
+          tab: "statements",
+          target: "fictional-invoice",
+        }),
+      }),
+    );
+    expect(html).toContain("請求書を開く");
+    expect(html).toContain("催促のメールを送る");
+    expect(html).toContain("#invoice-sending");
+  });
+
+  it("does not offer a reminder before an invoice is overdue", () => {
+    const html = renderToStaticMarkup(
+      createElement(InvoiceDepositEmptyActions, {
+        target: "fictional-invoice",
+        canRemind: false,
+        query: parseSalesQuery({
+          queue: "receivable",
+          tab: "statements",
+          target: "fictional-invoice",
+        }),
+      }),
+    );
+    expect(html).toContain("請求書を開く");
+    expect(html).not.toContain("催促のメールを送る");
+    expect(html).not.toContain("#invoice-sending");
   });
 });

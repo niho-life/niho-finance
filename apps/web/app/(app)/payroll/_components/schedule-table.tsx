@@ -280,7 +280,12 @@ export function ScheduleTable({
   function openPayment(row: ScheduleRowView) {
     const values: PaymentValues = {
       calendarItemId: row.id,
-      walletId: wallets[0]?.value ?? "",
+      walletId:
+        (row.defaultWalletId && wallets.some(({ value }) => value === row.defaultWalletId)
+          ? row.defaultWalletId
+          : null) ??
+        wallets[0]?.value ??
+        "",
       paymentDate: today,
       amount: "",
     };
@@ -375,12 +380,17 @@ export function ScheduleTable({
                     </Button>
                   ) : (
                     <span className="ml-auto flex flex-wrap gap-1">
-                      <Button size="sm" onClick={() => openPayment(row)}>
+                      <Button
+                        size="sm"
+                        aria-label={row.title + "：納付を登録"}
+                        onClick={() => openPayment(row)}
+                      >
                         納付を登録
                       </Button>
                       <Button
                         size="sm"
                         variant="ghost"
+                        aria-label={row.title + "：納付済みにする"}
                         onClick={() => {
                           setMarkError(null);
                           setMarking(row);

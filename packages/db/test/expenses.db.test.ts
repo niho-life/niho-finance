@@ -1071,15 +1071,11 @@ describe.skipIf(!hasTestDatabase)("expense claims (立替精算)", () => {
     expect(
       settingsError(
         await rejectionOf(
-          submitExpenseClaim(
-            prisma,
-            claimInput({ claimantId: officer.id }),
-            options,
-          ),
+          submitExpenseClaim(prisma, claimInput({ claimantId: officer.id }), options),
         ),
       ),
     ).toEqual({
-      message: '役員の立替は立替精算に申請できません。経費を記録で口座「役員立替」を選んでください',
+      message: "役員の立替は立替精算に申請できません。経費を記録で口座「役員立替」を選んでください",
       field: "claimantId",
     });
   });
