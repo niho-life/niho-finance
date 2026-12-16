@@ -294,6 +294,21 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
     });
   });
 
+  it("allows closing the first month when the fiscal year starts mid-month", async () => {
+    const targetYear = await createFiscalYear(prisma, {
+      no: 23803,
+      startDate: "2399-05-02",
+      endDate: "2400-04-30",
+    });
+
+    expect(await getMonthlyCloseAvailability(prisma, "2399-05", "2399-06-05")).toEqual({
+      state: "available",
+      fiscalYearId: targetYear.id,
+      no: 23803,
+      target: "2399-05-31",
+    });
+  });
+
   it("refuses to post on or before the close, with the state and the way back", async () => {
     const refused = await rejectionOf(postSimpleEntry(prisma, expense("2043-05-31"), { actor }));
     expect(ledgerErrors(refused)).toEqual([{ code: "PERIOD_LOCKED", field: "entryDate" }]);

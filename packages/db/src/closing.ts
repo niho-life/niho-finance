@@ -107,7 +107,7 @@ export async function getMonthlyCloseAvailability(
     return { state: "unavailable", reason: "未来の月は締められません" };
   }
   const row = await db.fiscalYear.findFirst({
-    where: { startDate: { lte: toDbDate(first) }, endDate: { gte: toDbDate(first) } },
+    where: { startDate: { lte: toDbDate(target) }, endDate: { gte: toDbDate(first) } },
     orderBy: { startDate: "desc" },
     select: {
       id: true,
