@@ -1,6 +1,11 @@
 import { FILING_DEADLINE_KEY, FILING_PREPARATION, FILING_TASK_GROUPS } from "@niho-finance/reports";
 import { describe, expect, it } from "vitest";
-import { loadFilingWorkflow, saveCorporateFilingInputs, saveFilingWorkflow } from "../src";
+import {
+  loadFilingWorkflow,
+  saveCorporateFilingInputs,
+  saveFilingWorkflow,
+  saveStatementSettings,
+} from "../src";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
@@ -62,6 +67,12 @@ describe.skipIf(!hasTestDatabase)("申告の済みと受信通知", () => {
               options,
             );
           }
+          await saveStatementSettings(
+            tx,
+            year.id,
+            { shareholdersMeetingOn: "2027-05-28" },
+            options,
+          );
           for (const group of FILING_TASK_GROUPS.filter((item) => item.key !== "consumption")) {
             for (const task of group.tasks) {
               await saveFilingWorkflow(

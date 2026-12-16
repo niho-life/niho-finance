@@ -747,6 +747,7 @@ export const YEAR_END_STEP_LABELS = {
   corporate_tax: "法人税等",
   closing: "締め",
   statements_report: "決算書",
+  approval: "計算書類の承認",
   export: "書き出し",
 } as const;
 export type YearEndStepKey = keyof typeof YEAR_END_STEP_LABELS;
@@ -955,8 +956,15 @@ export async function loadYearEndChecklist(
       summary: statementsSteps.statements.summary,
     },
     {
-      key: "export",
+      key: "approval",
       no: 10,
+      label: YEAR_END_STEP_LABELS.approval,
+      state: statementsSteps.approval.done ? "done" : "todo",
+      summary: statementsSteps.approval.summary,
+    },
+    {
+      key: "export",
+      no: 11,
       label: YEAR_END_STEP_LABELS.export,
       state: statementsSteps.export.done ? "done" : "todo",
       summary: statementsSteps.export.summary,

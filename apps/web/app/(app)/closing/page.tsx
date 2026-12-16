@@ -511,6 +511,24 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
             </ButtonLink>
           ),
         };
+      case "approval":
+        return {
+          details: (
+            <Note>
+              計算書類を承認した日を記録します。株主が 1
+              名の場合は、株主全員の書面による同意で決議を省略できます。
+            </Note>
+          ),
+          actions: (
+            <ButtonLink
+              href={`/closing/statements?fy=${year.no}#settings`}
+              variant="secondary"
+              size="sm"
+            >
+              承認日を記録
+            </ButtonLink>
+          ),
+        };
       case "export":
         // 書き出し (#15): 計算書類 (PDF), 財務諸表 CSV and the other files of the year.
         return {
