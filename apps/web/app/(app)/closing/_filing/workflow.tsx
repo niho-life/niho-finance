@@ -185,6 +185,11 @@ export function FilingWorkflow({
                 }
               >
                 {link ? <OpenLink href={link.href}>{link.name}</OpenLink> : null}
+                {!workflow.approvalDate && task.key.endsWith("-send") ? (
+                  <OpenLink href={`/closing/statements?fy=${year.no}#settings`}>
+                    承認日を記録
+                  </OpenLink>
+                ) : null}
                 <FilingStatusButton
                   yearId={year.id}
                   input={{ kind: "task", key: task.key }}
@@ -192,7 +197,9 @@ export function FilingWorkflow({
                   disabledReason={
                     current
                       ? undefined
-                      : (blocked ?? (waiting ? "上の手順を先に済ませてください" : undefined))
+                      : task.key.endsWith("-send") && !workflow.approvalDate
+                        ? "計算書類の承認日を記録してください"
+                        : (blocked ?? (waiting ? "上の手順を先に済ませてください" : undefined))
                   }
                 />
               </Row>

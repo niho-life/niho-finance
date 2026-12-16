@@ -60,7 +60,19 @@ function ItemRow({
         <StatusText status={status} />
       </Td>
       <Td align="right">
-        {item.managedBy === "company" ? (
+        {item.managedBy === "statements" ? (
+          <ButtonLink
+            href={item.statementHref ?? "/closing/statements"}
+            size="sm"
+            variant="secondary"
+          >
+            {completed
+              ? "決算書を開く"
+              : item.statementTask === "approval"
+                ? "承認日を記録"
+                : "公告日を記録"}
+          </ButtonLink>
+        ) : item.managedBy === "company" ? (
           <ButtonLink href={ELECTRONIC_BOOKS_NOTICE_HREF} size="sm" variant="secondary">
             届出を記録
           </ButtonLink>
