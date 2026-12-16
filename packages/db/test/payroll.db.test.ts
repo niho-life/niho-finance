@@ -26,6 +26,7 @@ import { ZodError } from "zod";
 import {
   activePayrollNoticeIds,
   confirmPayrollRun,
+  getPayrollDeliveryPlan,
   loadOwnPayrollDelivery,
   listOwnPayrollDeliveries,
   markPayrollDeliverySeen,
@@ -705,6 +706,26 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
       expect(
         await tx.auditLog.count({
           where: { entityId: paper.id, action: "payroll_delivery.handoff_undo" },
+        }),
+      ).toBe(1);
+      await tx.user.update({ where: { id: recipient.id }, data: { isActive: false } });
+      expect(
+        (await getPayrollDeliveryPlan(tx, "monthly", source.sourceId, now))?.recipients.find(
+          (row) => row.employeeId === employeeId,
+        ),
+      ).toMatchObject({ electronic: false });
+      await recordPayrollHandoff(tx, { id: own.id, handedOn }, { actor });
+      expect(
+        (await tx.payrollDelivery.findUniqueOrThrow({ where: { id: own.id } })).handedAt,
+      ).toEqual(new Date(handedOn + "T00:00:00.000+09:00"));
+      await tx.user.update({ where: { id: recipient.id }, data: { isActive: true } });
+      await undoPayrollHandoff(tx, own.id, { actor });
+      expect(
+        (await tx.payrollDelivery.findUniqueOrThrow({ where: { id: own.id } })).handedAt,
+      ).toBeNull();
+      expect(
+        await tx.auditLog.count({
+          where: { entityId: own.id, action: "payroll_delivery.handoff_undo" },
         }),
       ).toBe(1);
       expect(await listOwnPayrollDeliveries(tx, employeeId, now)).toMatchObject({ rows: [] });

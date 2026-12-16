@@ -352,10 +352,31 @@ export async function recordPayrollHandoff(db: Db, value: unknown, { actor }: Ac
   await runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const now = new Date();
+    const delivery = await tx.payrollDelivery.findUnique({
+      where: { id },
+      select: {
+        electronic: true,
+        availableAt: true,
+        seenAt: true,
+        handedAt: true,
+        revokedAt: true,
+        employee: { select: recipientFields },
+      },
+    });
+    if (
+      !delivery ||
+      delivery.seenAt ||
+      delivery.handedAt ||
+      delivery.revokedAt ||
+      delivery.availableAt > now
+    )
+      return;
+    const settings = await getPayrollSettings(tx);
+    if (delivery.electronic && mayRead(delivery.employee, settings.retiredPaperOnly, now)) return;
     const result = await tx.payrollDelivery.updateMany({
       where: {
         id,
-        electronic: false,
+        electronic: delivery.electronic,
         seenAt: null,
         handedAt: null,
         revokedAt: null,
@@ -378,14 +399,13 @@ export async function undoPayrollHandoff(db: Db, id: string, { actor }: ActorOpt
   await runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const before = await tx.payrollDelivery.findFirst({
-      where: { id, electronic: false, handedAt: { not: null }, revokedAt: null },
+      where: { id, handedAt: { not: null }, revokedAt: null },
       select: { handedAt: true },
     });
     if (!before?.handedAt) return;
     const result = await tx.payrollDelivery.updateMany({
       where: {
         id,
-        electronic: false,
         handedAt: before.handedAt,
         revokedAt: null,
       },
