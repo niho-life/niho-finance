@@ -6,7 +6,7 @@ import {
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { salesHref } from "@/lib/sales-query";
 import { documentName, listContext, listHref } from "../../_components/list-query";
 import { RecurringInvoiceForm } from "../_components/recurring-invoice-form";
@@ -30,6 +30,7 @@ export default async function NewRecurringInvoicePage({
   const prisma = await db();
   const today = todayInJapan();
   const form = await loadRecurringInvoiceFormOptions(prisma, { today, from: param(query.from) });
+  const { segments: showSegments } = await loadCompanyFeatures();
   if (!form) notFound();
   const sourceNote = form.sourceProblem
     ? form.sourceProblem
@@ -49,6 +50,7 @@ export default async function NewRecurringInvoicePage({
       <RecurringInvoiceForm
         mode={{ kind: "new" }}
         options={form.options}
+        showSegments={showSegments}
         initial={form.values}
         today={today}
         dueWindowDays={RECURRING_DUE_DAYS}

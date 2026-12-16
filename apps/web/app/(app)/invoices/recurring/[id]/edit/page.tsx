@@ -6,7 +6,7 @@ import {
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { RecurringInvoiceForm } from "../../_components/recurring-invoice-form";
 
 export const metadata: Metadata = { title: "定期請求の編集" };
@@ -22,6 +22,7 @@ export default async function EditRecurringInvoicePage({
   const prisma = await db();
   const today = todayInJapan();
   const form = await loadRecurringInvoiceFormOptions(prisma, { today, id });
+  const { segments: showSegments } = await loadCompanyFeatures();
   if (!form?.recurringInvoice) notFound();
   return (
     <>
@@ -32,6 +33,7 @@ export default async function EditRecurringInvoicePage({
       <RecurringInvoiceForm
         mode={{ kind: "edit", id }}
         options={form.options}
+        showSegments={showSegments}
         initial={form.values}
         today={today}
         dueWindowDays={RECURRING_DUE_DAYS}

@@ -261,19 +261,21 @@ export function EditAssetSheet({
               onChange={(event) => change({ name: event.currentTarget.value })}
             />
           </FormField>
-          <FormField label="セグメント" htmlFor={`${id}-segment`} error={fieldError("segmentId")}>
-            <Select
-              id={`${id}-segment`}
-              value={draft.segmentId}
-              onChange={(event) => change({ segmentId: event.currentTarget.value })}
-            >
-              {segments.map((segment) => (
-                <option key={segment.id} value={segment.id}>
-                  {segment.name}
-                </option>
-              ))}
-            </Select>
-          </FormField>
+          {segments.length > 0 ? (
+            <FormField label="セグメント" htmlFor={`${id}-segment`} error={fieldError("segmentId")}>
+              <Select
+                id={`${id}-segment`}
+                value={draft.segmentId}
+                onChange={(event) => change({ segmentId: event.currentTarget.value })}
+              >
+                {segments.map((segment) => (
+                  <option key={segment.id} value={segment.id}>
+                    {segment.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : null}
           <FormField label="メモ" htmlFor={`${id}-note`} error={fieldError("note")}>
             <Textarea
               id={`${id}-note`}

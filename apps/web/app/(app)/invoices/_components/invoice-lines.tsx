@@ -501,6 +501,7 @@ export function InvoiceTotalsSummary({
 export function RevenueFieldset({
   idPrefix,
   options,
+  showSegments,
   revenueAccountId,
   segmentId,
   onAccountChange,
@@ -509,6 +510,7 @@ export function RevenueFieldset({
 }: {
   idPrefix: string;
   options: InvoiceFormOptions;
+  showSegments: boolean;
   revenueAccountId: string;
   segmentId: string;
   onAccountChange: (revenueAccountId: string) => void;
@@ -537,24 +539,26 @@ export function RevenueFieldset({
             ))}
           </Select>
         </FormField>
-        <FormField
-          label="セグメント"
-          htmlFor={`${idPrefix}-segment`}
-          error={fieldError("segmentId")}
-        >
-          <Select
-            id={`${idPrefix}-segment`}
-            value={segmentId}
-            aria-invalid={fieldError("segmentId") ? true : undefined}
-            onChange={(event) => onSegmentChange(event.currentTarget.value)}
+        {showSegments ? (
+          <FormField
+            label="セグメント"
+            htmlFor={`${idPrefix}-segment`}
+            error={fieldError("segmentId")}
           >
-            {options.segments.map((segment) => (
-              <option key={segment.id} value={segment.id}>
-                {segment.isActive ? segment.name : `${segment.name}（無効）`}
-              </option>
-            ))}
-          </Select>
-        </FormField>
+            <Select
+              id={`${idPrefix}-segment`}
+              value={segmentId}
+              aria-invalid={fieldError("segmentId") ? true : undefined}
+              onChange={(event) => onSegmentChange(event.currentTarget.value)}
+            >
+              {options.segments.map((segment) => (
+                <option key={segment.id} value={segment.id}>
+                  {segment.isActive ? segment.name : `${segment.name}（無効）`}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        ) : null}
       </div>
     </fieldset>
   );

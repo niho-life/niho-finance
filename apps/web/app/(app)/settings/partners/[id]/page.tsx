@@ -19,7 +19,7 @@ import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { db, requireSetupReady } from "@/lib/data";
+import { db, loadCompanyFeatures, requireSetupReady } from "@/lib/data";
 import { authorize } from "@/lib/authz";
 import { formatAmountDisplay, formatDate, formatPeriod } from "@/lib/format";
 import { segmentName } from "../../../reports/_lib/format";
@@ -85,9 +85,10 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
   ]);
   if (!partner || !directory) notFound();
   if (directory.mergedIntoId) redirect(`/settings/partners/${directory.mergedIntoId}`);
-  const [source, contracts] = await Promise.all([
+  const [source, contracts, features] = await Promise.all([
     loadReportSource(prisma),
     listServiceContracts(prisma, id),
+    loadCompanyFeatures(),
   ]);
   const today = todayInJapan();
   const aliases = new Set(directory.aliases.map((alias) => alias.id));
@@ -203,11 +204,13 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
             <span className="num">{partner.invoiceRegistrationNumber ?? "—"}</span>
           </Field>
           <Field label="既定の科目">{account ? `${account.code} ${account.name}` : "—"}</Field>
-          <Field label="既定のセグメント">
-            {partner.defaultSegmentId
-              ? segmentName(source.segments, partner.defaultSegmentId)
-              : "—"}
-          </Field>
+          {features.segments ? (
+            <Field label="既定のセグメント">
+              {partner.defaultSegmentId
+                ? segmentName(source.segments, partner.defaultSegmentId)
+                : "—"}
+            </Field>
+          ) : null}
           <Field label="既定の税区分">{tax?.name ?? "—"}</Field>
         </dl>
         <p className="mt-2 text-[12px] text-muted">

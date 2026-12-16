@@ -46,6 +46,7 @@ export function AccrualSheet({
   endDate,
   accounts,
   segments,
+  showSegments,
   corporateSegmentId,
   reversalAvailable,
   reversalBlockedReason,
@@ -57,6 +58,7 @@ export function AccrualSheet({
   endDate: string;
   accounts: readonly AccrualAccountOption[];
   segments: readonly { id: string; name: string }[];
+  showSegments: boolean;
   corporateSegmentId: string | null;
   reversalAvailable: boolean;
   reversalBlockedReason: string | null;
@@ -237,22 +239,24 @@ export function AccrualSheet({
               onValueChange={(amount) => setDraft({ ...draft, amount })}
             />
           </FormField>
-          <FormField label="セグメント" htmlFor={`${id}-segment`} error={fieldError("segmentId")}>
-            <Select
-              id={`${id}-segment`}
-              value={draft.segmentId}
-              onChange={(event) => {
-                setSegmentEdited(true);
-                setDraft({ ...draft, segmentId: event.currentTarget.value });
-              }}
-            >
-              {segments.map((segment) => (
-                <option key={segment.id} value={segment.id}>
-                  {segment.name}
-                </option>
-              ))}
-            </Select>
-          </FormField>
+          {showSegments ? (
+            <FormField label="セグメント" htmlFor={`${id}-segment`} error={fieldError("segmentId")}>
+              <Select
+                id={`${id}-segment`}
+                value={draft.segmentId}
+                onChange={(event) => {
+                  setSegmentEdited(true);
+                  setDraft({ ...draft, segmentId: event.currentTarget.value });
+                }}
+              >
+                {segments.map((segment) => (
+                  <option key={segment.id} value={segment.id}>
+                    {segment.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : null}
           <FormField label="摘要" htmlFor={`${id}-description`} error={fieldError("description")}>
             <Input
               id={`${id}-description`}
