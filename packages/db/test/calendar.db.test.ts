@@ -22,6 +22,7 @@ import {
 } from "../src";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
+import { createFiscalYear } from "./support/refs";
 
 const actor = "system";
 /** Who completes and reopens on the calendar screen (the Server Action's actor). */
@@ -57,6 +58,9 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
   }
 
   async function ruleItem(ruleKey: string) {
+    if (ruleKey === "founding.social-insurance-application") {
+      return prisma.calendarItem.findFirstOrThrow({ where: { ruleKey } });
+    }
     const fiscalYear = await prisma.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
     return prisma.calendarItem.findUniqueOrThrow({
       where: { fiscalYearId_ruleKey: { fiscalYearId: fiscalYear.id, ruleKey } },
@@ -126,7 +130,7 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
         );
         await syncCalendarItems(tx, { actor });
         const row = await tx.calendarItem.findFirstOrThrow({
-          where: { fiscalYear: { no: 1 }, ruleKey: "founding.social-insurance-application" },
+          where: { ruleKey: "founding.social-insurance-application" },
         });
         expect(fromDbDate(row.dueDate)).toBe("2026-12-06");
         const employeeFiling = await tx.calendarItem.findFirstOrThrow({
@@ -136,6 +140,134 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
           },
         });
         expect(fromDbDate(employeeFiling.dueDate)).toBe("2026-12-06");
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("keeps the application deadline visible before its fiscal year exists", async () => {
+    const rollback = new Error("rollback future social-insurance deadline");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const years = await listFiscalYears(tx);
+        const firstYear = years[0];
+        const lastYear = years.at(-1);
+        const company = await getCompany(tx);
+        if (!firstYear || !lastYear || !company) throw new Error("not seeded");
+        const insuredOn = addDays(lastYear.endDate, 1);
+        const key = "founding.social-insurance-application";
+        await tx.employee.updateMany({
+          data: { socialInsured: false, insuredFrom: null, healthSmr: null, pensionSmr: null },
+        });
+        await tx.calendarItem.deleteMany({ where: { ruleKey: key } });
+        await tx.calendarItem.create({
+          data: {
+            id: "calendar-test-social-insurance-future",
+            fiscalYearId: firstYear.id,
+            ruleKey: key,
+            kind: "filing",
+            title: "健康保険・厚生年金 新規適用届（年金事務所）",
+            dueDate: toDbDate(addDays(company.foundedOn, 5)),
+            note: "役員報酬を払う場合",
+          },
+        });
+        await createEmployee(
+          tx,
+          {
+            name: "架空 従業員",
+            kind: "employee",
+            birthDate: "1990-01-01",
+            hiredOn: insuredOn,
+            basePay: 300_000n,
+            commuteAllowance: 0n,
+            socialInsured: true,
+            insuredFrom: insuredOn,
+            healthSmr: 300_000n,
+            pensionSmr: 300_000n,
+            employmentInsured: false,
+            taxColumn: "kou",
+            dependents: 0,
+            residentTax: 0n,
+          },
+          { actor },
+        );
+
+        await syncCalendarItems(tx, { actor });
+        const item = await tx.calendarItem.findFirstOrThrow({ where: { ruleKey: key } });
+        expect(item.fiscalYearId).toBeNull();
+        expect(fromDbDate(item.dueDate)).toBe(addDays(insuredOn, 5));
+        expect((await loadOpenCalendarItems(tx)).some(({ id }) => id === item.id)).toBe(true);
+        const outside = (await listCalendarItems(tx)).find((group) => group.fiscalYear === null);
+        expect(outside?.open.some(({ id }) => id === item.id)).toBe(true);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("does not create a second application after its completed deadline moves periods", async () => {
+    const rollback = new Error("rollback completed social-insurance filing");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const years = await listFiscalYears(tx);
+        const firstYear = years[0];
+        const lastYear = years.at(-1);
+        if (!firstYear || !lastYear) throw new Error("not seeded");
+        const nextStart = addDays(lastYear.endDate, 1);
+        await createFiscalYear(tx, {
+          no: lastYear.no + 1,
+          startDate: nextStart,
+          endDate: addDays(nextStart, 364),
+        });
+        await tx.employee.updateMany({
+          data: { socialInsured: false, insuredFrom: null, healthSmr: null, pensionSmr: null },
+        });
+        const key = "founding.social-insurance-application";
+        await tx.calendarItem.deleteMany({ where: { ruleKey: key } });
+        const firstInsuredOn = addDays(firstYear.startDate, 1);
+        const employee = await createEmployee(
+          tx,
+          {
+            name: "架空 従業員",
+            kind: "employee",
+            birthDate: "1990-01-01",
+            hiredOn: firstInsuredOn,
+            basePay: 300_000n,
+            commuteAllowance: 0n,
+            socialInsured: true,
+            insuredFrom: firstInsuredOn,
+            healthSmr: 300_000n,
+            pensionSmr: 300_000n,
+            employmentInsured: false,
+            taxColumn: "kou",
+            dependents: 0,
+            residentTax: 0n,
+          },
+          { actor },
+        );
+        await syncCalendarItems(tx, { actor });
+        const item = await tx.calendarItem.findFirstOrThrow({ where: { ruleKey: key } });
+        await tx.calendarItem.update({
+          where: { id: item.id },
+          data: { fiscalYearId: firstYear.id },
+        });
+        const completedAt = new Date("2026-11-20T00:00:00Z");
+        await tx.calendarItem.update({
+          where: { id: item.id },
+          data: { completedAt, completedBy: owner },
+        });
+        await tx.employee.update({
+          where: { id: employee.employee.id },
+          data: { insuredFrom: toDbDate(nextStart) },
+        });
+
+        await syncCalendarItems(tx, { actor });
+        expect(await tx.calendarItem.count({ where: { ruleKey: key } })).toBe(1);
+        const preserved = await tx.calendarItem.findFirstOrThrow({ where: { ruleKey: key } });
+        expect(preserved).toMatchObject({ id: item.id, completedAt, completedBy: owner });
+        expect(fromDbDate(preserved.dueDate)).toBe(addDays(firstInsuredOn, 5));
+        expect((await loadOpenCalendarItems(tx)).some(({ ruleKey }) => ruleKey === key)).toBe(
+          false,
+        );
         throw rollback;
       }),
     ).rejects.toBe(rollback);
@@ -482,7 +614,7 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
     const reopen = page.rows.find(
       (row) => row.action === "calendar_item.reopen" && row.entityId === item.id,
     );
-    expect(reopen?.target).toBe(`期限 第 1 期 ${item.title}`);
+    expect(reopen?.target).toBe(`期限 ${item.title}`);
   });
 
   it("deletes an open item whose rule is gone, keeping its row in the audit log and completed ones", async () => {
