@@ -6,6 +6,7 @@ import {
   expireUnconfirmedNotifications,
   finishNotificationDelivery,
   queueDuePayrollDeliveries,
+  queueOverdueExpenseApprovals,
   queueYearEndReminders,
 } from "@niho-finance/db";
 import { appEnv } from "../env";
@@ -15,6 +16,9 @@ import type { JobContext, JobSummary } from "./run";
 type Delivery = NonNullable<Awaited<ReturnType<typeof claimNotificationDelivery>>>;
 
 const SUBJECTS: Record<Delivery["kind"], string> = {
+  user_invited: "利用者の登録",
+  onboarding_requested: "入社の入力依頼",
+  onboarding_returned: "差し戻された入社の入力",
   document_approval_requested: "承認待ちの書類",
   document_approval_returned: "差し戻された書類",
   document_approval_completed: "発行された書類",
@@ -28,6 +32,7 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   expense_paid: "支払済みの立替精算",
   expense_payment_cancelled: "支払を取り消した立替精算",
   payroll_published: "公開された給与資料",
+  payroll_adjusted: "更新された給与明細",
   labor_notice_issued: "交付された労働条件通知書",
   year_end_requested: "年末調整の入力依頼",
   comment_received: "帳簿へのコメント",
@@ -39,29 +44,36 @@ export function notificationMessage(
   appUrl: string,
   paymentRequest = false,
   details: readonly string[] = [],
+  options: { onboardingDueDates?: readonly string[] } = {},
 ) {
   const count = resources.length;
-  const base = paymentRequest
-    ? "/me/payment-requests"
-    : kind.startsWith("preapproval_") && count === 1
-      ? "/me/preapprovals"
-      : kind.startsWith("document_approval_")
-        ? "/me/issue-requests"
-        : kind === "payroll_published"
-          ? "/me/payslips"
-          : kind === "year_end_requested"
-            ? "/me/year-end"
-            : kind === "labor_notice_issued"
-              ? "/me/payslips/terms"
-              : kind === "comment_received"
-                ? "/actions"
-                : "/me/expenses";
+  const onboarding = kind === "onboarding_requested" || kind === "onboarding_returned";
+  const base = onboarding
+    ? "/me/onboarding"
+    : kind === "user_invited"
+      ? "/me"
+      : paymentRequest
+        ? "/me/payment-requests"
+        : kind.startsWith("preapproval_") && count === 1
+          ? "/me/preapprovals"
+          : kind.startsWith("document_approval_")
+            ? "/me/issue-requests"
+            : kind === "payroll_published" || kind === "payroll_adjusted"
+              ? "/me/payslips"
+              : kind === "year_end_requested"
+                ? "/me/year-end"
+                : kind === "labor_notice_issued"
+                  ? "/me/payslips/terms"
+                  : kind === "comment_received"
+                    ? "/actions"
+                    : "/me/expenses";
   const single = resources[0];
   const scoped =
     (base === "/me/expenses" ||
       base === "/me/issue-requests" ||
       base === "/me/preapprovals" ||
-      base === "/me/payment-requests") &&
+      base === "/me/payment-requests" ||
+      base === "/me/payslips") &&
     count === 1 &&
     single !== null &&
     single !== undefined;
@@ -69,7 +81,11 @@ export function notificationMessage(
   const url = new URL(paymentRequest && !scoped ? "/me/expenses" : base + detail, appUrl);
   return {
     subject: `${SUBJECTS[kind]}が ${count} 件あります`,
-    text: [`${count} 件`, ...details, "", url.href, ""].join("\n"),
+    text: onboarding
+      ? `本人の画面を開き、入社の情報を入力して提出してください。${options.onboardingDueDates?.length ? `\n入社予定日（提出期限） ${options.onboardingDueDates.join("、")}` : ""}\n\n${url.href}\n`
+      : kind === "user_invited"
+        ? `本人の画面を開いて登録内容を確認してください。\n\n${url.href}\n`
+        : [`${count} 件`, ...details, "", url.href, ""].join("\n"),
   };
 }
 
@@ -80,6 +96,7 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
   await expireUnconfirmedNotifications(prisma, startedAt);
   await queueDuePayrollDeliveries(prisma, startedAt);
   await queueYearEndReminders(prisma, startedAt);
+  await queueOverdueExpenseApprovals(prisma, startedAt);
   const counts = { sent: 0, retry: 0, uncertain: 0, skipped: 0 };
   for (let batch = 0; batch < 20; batch += 1) {
     const delivery = await claimNotificationDelivery(prisma, startedAt);
@@ -107,6 +124,20 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
         appUrl,
         delivery.paymentRequest,
         delivery.details,
+        delivery.kind === "onboarding_requested" || delivery.kind === "onboarding_returned"
+          ? {
+              onboardingDueDates: (
+                await prisma.employeeOnboarding.findMany({
+                  where: { id: { in: resources.filter((id): id is string => id !== null) } },
+                  select: { id: true, hiredOn: true },
+                })
+              ).map(({ hiredOn }) => {
+                const date = hiredOn.toISOString().slice(0, 10);
+                const [year, month, day] = date.split("-");
+                return `${year}年${Number(month)}月${Number(day)}日`;
+              }),
+            }
+          : undefined,
       );
       const result = await sendMail({ ...message, to: [recipient.email], trackDelivery: true });
       outcome = result.ok

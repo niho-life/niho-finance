@@ -1,6 +1,11 @@
 import { requirePageRole } from "@/lib/authz";
 import { ButtonLink } from "@/components/ui/button";
-import { getBonusRun, todayInJapan, type BonusRunDetail } from "@niho-finance/db";
+import {
+  getBonusRun,
+  postedYearEndDelta,
+  todayInJapan,
+  type BonusRunDetail,
+} from "@niho-finance/db";
 import { displayDate } from "@niho-finance/ledger";
 import { yearMonthLabel } from "@niho-finance/payroll";
 import type { Metadata } from "next";
@@ -73,11 +78,16 @@ function EntryRefLink({ label, entry }: { label: string; entry: BonusRunDetail["
 export default async function BonusRunPage({ params }: { params: Promise<{ id: string }> }) {
   await requirePageRole("accountant");
   const { id } = await params;
-  const run = await getBonusRun(await db(), id);
+  const prisma = await db();
+  const run = await getBonusRun(prisma, id);
   if (!run) notFound();
   const today = todayInJapan();
-  const items = run.items.map((item) =>
-    toBonusItemView(item, storedBonusNotes(item, run.payMonth)),
+  const deltas = await Promise.all(
+    run.items.map((item) => postedYearEndDelta(prisma, "bonus", id, item.employeeId)),
+  );
+  const yearEndDelta = deltas.reduce((sum, delta) => sum + delta, 0n);
+  const items = run.items.map((item, index) =>
+    toBonusItemView(item, storedBonusNotes(item, run.payMonth), deltas[index] ?? 0n),
   );
   const label = `${run.title}（${yearMonthLabel(run.payMonth)}支給）`;
 
@@ -193,6 +203,11 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
                 </Td>
                 <Td align="right" className="font-bold">
                   {item.netPay}
+                  {item.yearEndDelta !== undefined ? (
+                    <span className="block text-[11px] font-normal text-muted">
+                      年末調整 {formatYenDisplay(item.yearEndDelta)} 円
+                    </span>
+                  ) : null}
                 </Td>
                 <Td sm="full">
                   <Link
@@ -224,7 +239,7 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
                 {formatYenDisplay(run.totals.incomeTax)}
               </Td>
               <Td sm="hide" />
-              <Td align="right">{formatYenDisplay(run.totals.netPay)}</Td>
+              <Td align="right">{formatYenDisplay(run.totals.netPay - yearEndDelta)}</Td>
               <Td sm="hide" />
             </TableRow>
           </Table>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   payrollDraftDefaultDifferences,
+  restorePayrollRunDraft,
   type RunDraft,
 } from "../app/(app)/payroll/runs/new/run-draft";
 
@@ -23,6 +24,7 @@ const defaults: RunDraft = {
       taxablePay: "300000",
       commuteAllowance: "12000",
       residentTax: "18000",
+      salaryCorrection: "",
       incomeTaxAdjustment: "",
       socialInsuranceAdjustment: "",
       adjustmentNote: "",
@@ -59,6 +61,35 @@ describe("payrollDraftDefaultDifferences", () => {
         ],
       },
     ]);
+  });
+
+  it("does not restore fixed allowances as employee inputs", () => {
+    const saved: RunDraft = {
+      ...defaults,
+      premiumTiming: "same_month",
+      items: [
+        {
+          ...defaults.items[0]!,
+          allowances: [
+            { id: "overtime", amount: "45000" },
+            { id: "fixed", amount: "10000" },
+          ],
+        },
+      ],
+    };
+
+    const restored = restorePayrollRunDraft(
+      defaults,
+      saved,
+      [
+        { id: "overtime", fixed: false },
+        { id: "fixed", fixed: true },
+      ],
+      true,
+    );
+
+    expect(restored.premiumTiming).toBe(defaults.premiumTiming);
+    expect(restored.items[0]?.allowances).toEqual([{ id: "overtime", amount: "45000" }]);
   });
 
   it("treats formatted equivalent amounts as the same value", () => {

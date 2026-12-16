@@ -346,6 +346,7 @@ export {
   listRecordedPayables,
   loadDocumentPayableStatus,
   loadPayableCandidates,
+  listOpenPaymentMatches,
   loadPayableFormOptions,
   loadPayableHistory,
   loadPaymentCandidates,
@@ -522,6 +523,11 @@ export {
   loadPayrollDraft,
   loadRuns,
   loadPayslip,
+  loadPayrollPayoutCandidates,
+  payPayrollFromStatement,
+  payPayrollTaxFromStatement,
+  saveStandardRemuneration,
+  cancelPayrollPayment,
   markPayrollPaymentDone,
   postPayrollPayment,
   previewPayrollPayment,
@@ -1092,6 +1098,10 @@ export {
 export {
   EXPENSE_REPORT_LABELS,
   expenseReportHistory,
+  expenseClosedPeriods,
+  isExpenseDateClosed,
+  listOpenExpenseReports,
+  queueOverdueExpenseApprovals,
   expenseReportLines,
   getExpenseReport,
   listExpenseReports,
@@ -1217,3 +1227,6 @@ export {
 } from "./payroll-edit-draft";
 
 export { pendingPriorYearEnd } from "./payroll-yearend";
+export { loadOutgoingMatches, applyOutgoingMatch } from "./reconcile-outgoing";
+
+export { postedYearEndDelta } from "./year-end-self-service";

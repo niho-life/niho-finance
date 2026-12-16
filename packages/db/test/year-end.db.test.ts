@@ -798,7 +798,7 @@ describe.skipIf(!hasTestDatabase)("year-end closing (決算)", () => {
     expect(detail?.lines.map((line) => [line.side, line.accountCode, line.amount])).toEqual([
       ["debit", "2310", tax.outputTaxBalance],
       ["credit", "1400", tax.inputTaxBalance],
-      ["credit", "2130", payable],
+      ...(payable < 0n ? [["debit", "1250", -payable]] : [["credit", "2130", payable]]),
       ["credit", "4510", difference],
     ]);
     await expect(

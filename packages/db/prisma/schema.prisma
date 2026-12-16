@@ -1025,6 +1025,7 @@ model WalletTransaction {
   nihoAppSalesPayout     NihoAppSalesPayout?
   rule                   Rule?                       @relation(fields: [ruleId], references: [id])
   expensePayments        ExpensePayment[]
+  payrollPayout          PayrollPayout?
   expenseWait            ExpenseWait?
   manualTradeSettlements ManualOpenTradeSettlement[]
   depositAllocations     DepositAllocation[]
@@ -1170,6 +1171,7 @@ model JournalEntry {
   payableWithholding      PayableWithholding?     @relation("PayableWithholdingRegistration")
   feeWithholdingPayment   FeeWithholdingPayment?
   payrollYearEnds         PayrollYearEnd[]        @relation("PayrollYearEndSettlement")
+  payrollPayouts          PayrollPayout[]
 
   manualOpenTrade       ManualOpenTrade?           @relation("ManualOpenTradeEntry")
   manualOpenTradeCancel ManualOpenTrade?           @relation("ManualOpenTradeCancel")
@@ -2035,11 +2037,12 @@ model Employee {
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  allowances          EmployeeAllowance[]
-  yearEndDeclarations PayrollYearEndDeclaration[]
-  yearEnds            PayrollYearEnd[]
-  yearEndSubmissions  YearEndSubmission[]
-  user                User?
+  standardRemunerations EmployeeStandardRemuneration[]
+  allowances            EmployeeAllowance[]
+  yearEndDeclarations   PayrollYearEndDeclaration[]
+  yearEnds              PayrollYearEnd[]
+  yearEndSubmissions    YearEndSubmission[]
+  user                  User?
 
   profile      EmployeeProfile?
   addressYears EmployeeAddressYear[]
@@ -2176,6 +2179,37 @@ model OfficerPayRevision {
 
   @@id([employeeId, firstPayMonth])
   @@map("officer_pay_revision")
+}
+
+model PayrollPayout {
+  id                       String            @id
+  sourceKind               String            @map("source_kind")
+  sourceId                 String            @map("source_id")
+  employeeIds              Json              @map("employee_ids")
+  yearEndRefundEmployeeIds Json              @default("[]") @map("year_end_refund_employee_ids")
+  amount                   BigInt
+  statementLineId          String            @unique @map("statement_line_id")
+  journalEntryId           String            @map("journal_entry_id")
+  voidedAt                 DateTime?         @map("voided_at") @db.Timestamptz(6)
+  createdAt                DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  statementLine            WalletTransaction @relation(fields: [statementLineId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  journalEntry             JournalEntry      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([sourceKind, sourceId])
+  @@map("payroll_payout")
+}
+
+model EmployeeStandardRemuneration {
+  id             String   @id
+  employeeId     String   @map("employee_id")
+  effectiveMonth String   @map("effective_month")
+  health         BigInt?
+  pension        BigInt?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, effectiveMonth])
+  @@map("employee_standard_remuneration")
 }
 
 model EmployeeProfile {
@@ -2784,6 +2818,10 @@ model Comment {
 }
 
 enum NotificationKind {
+  payroll_adjusted
+  user_invited
+  onboarding_requested
+  onboarding_returned
   approval_requested
   expense_returned
   expense_rejected
