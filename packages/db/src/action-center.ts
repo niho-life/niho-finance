@@ -134,6 +134,43 @@ function normalizedPartner(name: string | null) {
   return name?.normalize("NFKC").trim().replace(/\s+/gu, " ") ?? "";
 }
 
+/**
+ * First bank withdrawals can have neither a rule nor a transfer candidate yet. The destination
+ * wallet kind and an unambiguous bank description are enough to avoid calling that movement a
+ * missing receipt; they never settle the statement.
+ */
+export function isLikelyWalletTransfer(
+  description: string,
+  sourceKind: string,
+  amount: bigint,
+  wallets: readonly { kind: string; name: string }[],
+): boolean {
+  if (amount >= 0n || sourceKind !== "bank") return false;
+  const text = description
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[\s\u3000]/gu, "");
+  const hasCashDestination = wallets.some((wallet) => wallet.kind === "cash");
+  const cardWallets = wallets.filter((wallet) => wallet.kind === "card");
+  const matchesCardName = cardWallets.some((wallet) => {
+    const name = wallet.name
+      .normalize("NFKC")
+      .toUpperCase()
+      .replace(/[\s\u3000]/gu, "");
+    return name.length >= 2 && text.includes(name);
+  });
+  const cashWithdrawal =
+    hasCashDestination &&
+    /ATM|現金/u.test(text) &&
+    !/手数料|FEE/u.test(text) &&
+    /引出|引き出し|お引出|出金|シュッキン/u.test(text);
+  const cardDebit =
+    cardWallets.length > 0 &&
+    (/カード|クレジット|VISA|JCB|MASTER|AMEX|DINERS/u.test(text) || matchesCardName) &&
+    /引落|引き落とし|支払|利用代金|口座振替/u.test(text);
+  return cashWithdrawal || cardDebit;
+}
+
 /** The two sides are unique within the entire candidate graph, before filtering the list. */
 export function matchActionEvidence<T extends NamedAmount & { title: string | null }>(
   statements: readonly NamedAmount[],
@@ -496,7 +533,10 @@ export async function loadActionCenter(
     lines
       .filter(
         (line) =>
-          !line._count.documentLinks && !matchedDeposits.has(line.id) && !waitingLines.has(line.id),
+          !line._count.documentLinks &&
+          !matchedDeposits.has(line.id) &&
+          !waitingLines.has(line.id) &&
+          !isLikelyWalletTransfer(line.descriptionRaw, line.wallet.kind, line.amount, wallets),
       )
       .map((line) => ({
         ...line,
@@ -670,6 +710,12 @@ export async function loadActionCenter(
       continue;
     }
     const pair = pairs.get(line.id);
+    const likelyTransfer = isLikelyWalletTransfer(
+      line.descriptionRaw,
+      line.wallet.kind,
+      line.amount,
+      wallets,
+    );
     const waitsForLine = waitingLines.get(line.id) ?? [];
     const wait = waitsForLine.length === 1 ? waitsForLine[0] : undefined;
     items.push({
@@ -689,9 +735,11 @@ export async function loadActionCenter(
             ? "証憑の候補を確認"
             : line._count.documentLinks
               ? "証憑あり"
-              : line.amount < 0n
-                ? "証憑なし"
-                : "入金",
+              : likelyTransfer
+                ? "振替候補"
+                : line.amount < 0n
+                  ? "証憑なし"
+                  : "入金",
       ...(pair || waitsForLine.length ? { tone: "ok" } : {}),
       label: waitsForLine.length ? "照合を確認" : pair ? "組み合わせを確認" : "記録",
       statementId: line.id,
@@ -817,7 +865,7 @@ export async function loadActionCenter(
         expenseProblem || mailReview
           ? "証憑を確認"
           : canSetPayable
-            ? "未払として登録"
+            ? "支払予定を登録"
             : state === "awaiting_original"
               ? "原本を確認"
               : !isReading && (needsInput || state === "failed" || state === "needs_review")

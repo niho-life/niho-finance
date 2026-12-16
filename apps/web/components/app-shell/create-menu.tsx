@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent } from "react";
+import { buttonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { uploadDocument } from "@/lib/documents/upload-client";
 import { DepositedEvidence, type DepositedFile } from "./deposited-evidence";
@@ -29,8 +30,12 @@ export const PHONE_CAMERA_INPUT = { accept: "image/*", capture: "environment" } 
 
 const itemClass =
   "flex min-h-12 flex-col justify-center rounded-lg px-3 py-2 hover:bg-track hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
+export const phoneCameraPrimaryClass = buttonClass({
+  variant: "primary",
+  className: "w-full cursor-pointer focus-within:outline-2 focus-within:outline-primary",
+});
 
-function CreateLinks({
+export function CreateLinks({
   items,
   close,
   camera,
@@ -55,9 +60,7 @@ function CreateLinks({
           </li>
         ) : camera ? (
           <li key={item.kind}>
-            <label
-              className={`${itemClass} cursor-pointer focus-within:outline-2 focus-within:outline-primary`}
-            >
+            <label className={phoneCameraPrimaryClass}>
               <span className="flex items-center gap-2 text-sm font-bold">
                 <NavIcon name="camera" className="size-5" />
                 {camera.capturing ? "保存中…" : camera.continuing ? "続けて撮る" : item.label}

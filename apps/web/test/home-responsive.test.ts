@@ -6,7 +6,9 @@ import { EvidencePreview } from "../app/(app)/entries/_components/expense-record
 import {
   DESKTOP_CREATE_ITEMS,
   PHONE_CAMERA_INPUT,
+  phoneCameraPrimaryClass,
   PHONE_CREATE_ITEMS,
+  CreateLinks,
 } from "@/components/app-shell/create-menu";
 
 describe("home metrics", () => {
@@ -34,11 +36,26 @@ describe("phone capture and narrow evidence views", () => {
       expect.objectContaining({ href: "/invoices/new" }),
     );
     expect(PHONE_CAMERA_INPUT).toEqual({ accept: "image/*", capture: "environment" });
+    expect(phoneCameraPrimaryClass).toContain("bg-primary");
+    expect(phoneCameraPrimaryClass).toContain("text-white");
     expect(DESKTOP_CREATE_ITEMS[0]).toMatchObject({
       kind: "link",
       label: "経費",
       href: "/record?type=expense",
     });
+  });
+
+  it("shows the continued camera action as the primary button", () => {
+    const html = renderToStaticMarkup(
+      createElement(CreateLinks, {
+        items: [PHONE_CREATE_ITEMS[0]!],
+        close: () => undefined,
+        camera: { capturing: false, continuing: true, onCapture: () => undefined },
+      }),
+    );
+    expect(html).toContain("続けて撮る");
+    expect(html).toContain("bg-primary");
+    expect(html).toContain("text-white");
   });
 
   it("limits the original height on narrow expense entry and restores the PC preview", () => {
