@@ -20,7 +20,7 @@ import { walletLabel } from "@/lib/format";
 import { attemptPayroll } from "../../_lib/errors";
 import { coverageNotes, loadRunPreview } from "../../_lib/views";
 import { RunForm, type RunEmployee } from "./run-form";
-import { toInput, type RunDraft } from "./run-draft";
+import { restorePayrollRunDraft, toInput, type RunDraft } from "./run-draft";
 
 export const metadata: Metadata = { title: "支給の計算" };
 
@@ -117,28 +117,7 @@ export default async function NewPayrollRunPage({
   };
 
   const restored: RunDraft = saved
-    ? {
-        ...saved.draft,
-        premiumTiming: draft.premiumTimingLocked
-          ? initialDraft.premiumTiming
-          : saved.draft.premiumTiming,
-        items: initialDraft.items.map((item) => {
-          const savedItem = saved.draft.items.find((row) => row.employeeId === item.employeeId);
-          if (!savedItem) return item;
-          const savedAmounts = new Map(savedItem.allowances.map(({ id, amount }) => [id, amount]));
-          const defaultAmounts = new Map(item.allowances.map(({ id, amount }) => [id, amount]));
-          return {
-            ...item,
-            ...savedItem,
-            allowances: draft.allowances.map(({ id, fixed }) => ({
-              id,
-              amount: fixed
-                ? (defaultAmounts.get(id) ?? "")
-                : (savedAmounts.get(id) ?? defaultAmounts.get(id) ?? ""),
-            })),
-          };
-        }),
-      }
+    ? restorePayrollRunDraft(initialDraft, saved.draft, draft.allowances, draft.premiumTimingLocked)
     : initialDraft;
   const initialPreview = await attemptPayroll(() =>
     loadRunPreview(prisma, toInput(draft.payMonth, restored)),
