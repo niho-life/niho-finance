@@ -865,7 +865,7 @@ export async function loadActionCenter(
         expenseProblem || mailReview
           ? "証憑を確認"
           : canSetPayable
-            ? "未払として登録"
+            ? "支払予定を登録"
             : state === "awaiting_original"
               ? "原本を確認"
               : !isReading && (needsInput || state === "failed" || state === "needs_review")
