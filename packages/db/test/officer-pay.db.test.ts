@@ -1,17 +1,85 @@
+import { addDays } from "@niho-finance/ledger";
 import { describe, expect, it } from "vitest";
 import {
   createEmployee,
+  fromDbDate,
   loadOfficerPay,
   loadPayrollDraft,
   saveOfficerRevision,
   saveOfficerTerms,
   setEmployeeActive,
+  toDbDate,
   updateEmployee,
 } from "../src";
+import { syncOfficerDeadlines } from "../src/officer-pay";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
 describe.skipIf(!hasTestDatabase)("役員の就任、報酬と期限", () => {
+  it("does not create a founding officer appointment filing and removes only an open stale one", async () => {
+    const db = testPrisma();
+    const actor = { actor: "tester@example.com" };
+    const rollback = new Error("rollback fictional founding officer");
+    await expect(
+      db.$transaction(async (tx) => {
+        const company = await tx.company.findFirstOrThrow({ select: { foundedOn: true } });
+        const hiredOn = fromDbDate(company.foundedOn);
+        const appointmentDue = toDbDate(addDays(hiredOn, 14));
+        const { employee } = await createEmployee(
+          tx,
+          {
+            name: "架空 設立時役員",
+            kind: "officer",
+            hiredOn,
+            birthDate: "1980-04-10",
+            basePay: 0n,
+            commuteAllowance: 0n,
+            socialInsured: false,
+            employmentInsured: false,
+            taxColumn: "kou",
+            dependents: 0,
+            residentTax: 0n,
+          },
+          { ...actor, today: hiredOn },
+        );
+        const ruleKey = `payroll.officer.${employee.id}.appointment`;
+        expect(await tx.calendarItem.findFirst({ where: { ruleKey } })).toBeNull();
+
+        const stale = await tx.calendarItem.create({
+          data: {
+            id: `${employee.id}-appointment-open`,
+            fiscalYearId: null,
+            kind: "filing",
+            title: `${employee.name} 役員変更の登記（就任）`,
+            dueDate: appointmentDue,
+            ruleKey,
+          },
+        });
+        await syncOfficerDeadlines(tx, employee.id, actor.actor);
+        expect(await tx.calendarItem.findUnique({ where: { id: stale.id } })).toBeNull();
+
+        const completed = await tx.calendarItem.create({
+          data: {
+            id: `${employee.id}-appointment-done`,
+            fiscalYearId: null,
+            kind: "filing",
+            title: `${employee.name} 役員変更の登記（就任）`,
+            dueDate: appointmentDue,
+            ruleKey,
+            completedAt: appointmentDue,
+            completedBy: actor.actor,
+          },
+        });
+        await syncOfficerDeadlines(tx, employee.id, actor.actor);
+        expect(await tx.calendarItem.findUnique({ where: { id: completed.id } })).toMatchObject({
+          completedBy: actor.actor,
+          dueDate: appointmentDue,
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("creates the three filings and uses the effective pay amount while auditing revisions and departure", async () => {
     const db = testPrisma();
     const actor = { actor: "tester@example.com", today: "2026-12-15" as const };

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildCalendarItems,
   completeCalendarItem,
+  createEmployee,
   fromDbDate,
   getCompany,
   listAuditLog,
@@ -88,6 +89,56 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
     expect(fromDbDate(blueReturn.dueDate)).toBe("2027-02-01");
     expect(blueReturn.kind).toBe("filing");
     expect(blueReturn.note).toBe("少額減価償却資産の特例の前提。最優先");
+  });
+
+  it("moves the new social insurance application to the earliest qualification date", async () => {
+    const rollback = new Error("rollback fictional insured employees");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.employee.updateMany({
+          data: { socialInsured: false, insuredFrom: null, healthSmr: null, pensionSmr: null },
+        });
+        const input = {
+          birthDate: "1990-01-01",
+          hiredOn: "2026-12-15",
+          basePay: 300_000n,
+          commuteAllowance: 0n,
+          socialInsured: true,
+          insuredFrom: "2026-12-15",
+          healthSmr: 300_000n,
+          pensionSmr: 300_000n,
+          employmentInsured: false,
+          taxColumn: "kou" as const,
+          dependents: 0,
+          residentTax: 0n,
+        };
+        await createEmployee(tx, { ...input, name: "架空 従業員", kind: "employee" }, { actor });
+        const second = await createEmployee(
+          tx,
+          {
+            ...input,
+            name: "架空 従業員 二人目",
+            kind: "employee",
+            hiredOn: "2026-12-01",
+            insuredFrom: "2026-12-01",
+          },
+          { actor },
+        );
+        await syncCalendarItems(tx, { actor });
+        const row = await tx.calendarItem.findFirstOrThrow({
+          where: { fiscalYear: { no: 1 }, ruleKey: "founding.social-insurance-application" },
+        });
+        expect(fromDbDate(row.dueDate)).toBe("2026-12-06");
+        const employeeFiling = await tx.calendarItem.findFirstOrThrow({
+          where: {
+            fiscalYearId: null,
+            ruleKey: `payroll.hire.${second.employee.id}.social_insurance`,
+          },
+        });
+        expect(fromDbDate(employeeFiling.dueDate)).toBe("2026-12-06");
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("refreshes a pre-existing open founding deadline and preserves a completed filing", async () => {

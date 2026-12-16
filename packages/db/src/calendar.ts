@@ -43,6 +43,7 @@ import { lockSettings, runInTransaction } from "./transaction";
 export interface CalendarRuleInput {
   company: {
     foundedOn: CalendarDate;
+    firstSocialInsuredOn?: CalendarDate | null;
     electronicBooksNoticeFiledOn?: CalendarDate | null;
     electronicBooksNoticeOptedOut?: boolean;
   };
@@ -154,7 +155,15 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     kind: "filing",
     title: "健康保険・厚生年金 新規適用届（年金事務所）",
     note: "役員報酬を払う場合",
-    due: firstYearOnly((foundedOn) => addDays(foundedOn, 5)),
+    due: ({ company, fiscalYear }) => {
+      const firstInsuredOn = company.firstSocialInsuredOn;
+      if (firstInsuredOn) {
+        return firstInsuredOn >= fiscalYear.startDate && firstInsuredOn <= fiscalYear.endDate
+          ? addDays(firstInsuredOn, 5)
+          : null;
+      }
+      return fiscalYear.no === 1 ? addDays(company.foundedOn, 5) : null;
+    },
   },
   {
     key: "founding.local-notice-city",
@@ -348,6 +357,15 @@ export async function syncCalendarItems(
     await lockSettings(tx, "fiscalYears");
     const company = await getCompany(tx);
     if (!company) return { created: 0, updated: 0, removed: 0 };
+    const firstSocialInsured = await tx.employee.findFirst({
+      where: { socialInsured: true, insuredFrom: { not: null } },
+      select: { insuredFrom: true },
+      orderBy: { insuredFrom: "asc" },
+    });
+    const calendarCompany = {
+      ...company,
+      firstSocialInsuredOn: fromDbDateOrNull(firstSocialInsured?.insuredFrom ?? null),
+    };
     const fiscalYears = await listFiscalYears(tx);
     const proposal = await proposeNextFiscalYear(tx);
     const { years: assessments, proposed } = await loadConsumptionTaxAssessments(
@@ -400,7 +418,7 @@ export async function syncCalendarItems(
     let updated = 0;
     const given = new Set<string>();
     for (const fiscalYear of fiscalYears) {
-      const items = buildCalendarItems({ company, fiscalYear });
+      const items = buildCalendarItems({ company: calendarCompany, fiscalYear });
       const previous = fiscalYears.find((year) => year.no === fiscalYear.no - 1);
       if (previous)
         items.push(
