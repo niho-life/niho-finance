@@ -125,6 +125,7 @@ export function YearEndForm({
   initialView,
   options,
   readOnly,
+  canConfirmYearEnd,
   settlementSummary,
   ledgerHref,
 }: {
@@ -136,8 +137,10 @@ export function YearEndForm({
   savedDraft: DeclarationDraft | null;
   initialView: YearEndPreviewView;
   options: YearEndOptions;
-  /** Confirmed: the declaration and the result are read only. */
+  /** Whether the declaration itself is locked while submitted or accepted. */
   readOnly: boolean;
+  /** Whether the accountant may open the settlement confirmation flow. */
+  canConfirmYearEnd: boolean;
   settlementSummary: {
     count: number;
     refunds: number;
@@ -182,7 +185,12 @@ export function YearEndForm({
       ]
     : [];
   const canConfirm =
-    !readOnly && view !== null && upToDate && !dirty && view.blockers.length === 0 && !confirming;
+    canConfirmYearEnd &&
+    view !== null &&
+    upToDate &&
+    !dirty &&
+    view.blockers.length === 0 &&
+    !confirming;
 
   function requestPreview(next: DeclarationDraft, nextKey: string) {
     if (timer.current) clearTimeout(timer.current);
@@ -730,7 +738,7 @@ export function YearEndForm({
         )}
       </section>
 
-      {readOnly || !view ? null : (
+      {!canConfirmYearEnd || !view ? null : (
         <section className="flex flex-col gap-3">
           <h2 className="text-[15px] font-extrabold">精算</h2>
           {view.entry ? (
