@@ -215,8 +215,8 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
     "expenseReportAction",
   ],
   "me/profile/actions.ts": [
-    "searchProfileBankAction",
     "requestProfileChangeAction",
+    "searchProfileBankAction",
     "withdrawProfileChangeAction",
   ],
   "me/onboarding/actions.ts": [
