@@ -27,6 +27,8 @@ export default async function OwnYearEndPage() {
           key={`${data.id}:${data.status}`}
           readOnly={readOnly}
           accepted={data.status === "accepted"}
+          returnRequested={Boolean(data.returnRequestedAt)}
+          canRequestReturn={data.canRequestReturn}
           id={data.id}
           year={data.year}
           revision={data.revision}

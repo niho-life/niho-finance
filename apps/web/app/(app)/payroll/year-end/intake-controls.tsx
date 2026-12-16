@@ -176,7 +176,15 @@ export function YearEndIntakeControls({
   );
 }
 
-export function YearEndReviewControls({ id, revision }: { id: string; revision: number }) {
+export function YearEndReviewControls({
+  id,
+  revision,
+  returnRequest = false,
+}: {
+  id: string;
+  revision: number;
+  returnRequest?: boolean;
+}) {
   const fieldId = useId();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState(0);
@@ -208,21 +216,24 @@ export function YearEndReviewControls({ id, revision }: { id: string; revision: 
         </p>
       ) : null}
       <div className="mb-4 flex flex-wrap gap-2">
-        <Button variant="primary" disabled={pending} onClick={() => finish("accept")}>
-          確認済みにする
-        </Button>
+        {!returnRequest ? (
+          <Button variant="primary" disabled={pending} onClick={() => finish("accept")}>
+            確認済みにする
+          </Button>
+        ) : null}
         <Button
+          variant={returnRequest ? "primary" : undefined}
           disabled={pending}
           onClick={() => {
             setError(null);
             setOpen(true);
           }}
         >
-          差し戻す
+          {returnRequest ? "本人へ差し戻す" : "差し戻す"}
         </Button>
       </div>
       <Sheet
-        title="申告を差し戻す"
+        title={returnRequest ? "本人へ年末調整を差し戻す" : "申告を差し戻す"}
         open={open}
         onClose={() => {
           if (!pending) setOpen(false);
@@ -233,7 +244,7 @@ export function YearEndReviewControls({ id, revision }: { id: string; revision: 
             disabled={pending || !reason.trim()}
             onClick={() => finish("return")}
           >
-            差し戻す
+            {returnRequest ? "本人へ差し戻す" : "差し戻す"}
           </Button>
         }
       >

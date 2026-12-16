@@ -12,10 +12,10 @@ export default async function EmployeeProfileChangesPage() {
       <PageHeader title="登録情報の変更届" back={{ href: "/payroll/employees", label: "従業員" }} />
       {requests.length ? (
         <ul className="divide-y divide-border border-y border-border">
-          {requests.map(({ employee, employeeId, changeRequestId }) =>
+          {requests.map(({ employee, changeRequestId }) =>
             changeRequestId ? (
               <li
-                key={employeeId}
+                key={changeRequestId}
                 className="flex flex-wrap items-center justify-between gap-2 py-3"
               >
                 <strong>{employee.name}</strong>

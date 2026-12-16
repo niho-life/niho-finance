@@ -1,5 +1,6 @@
 import {
   hasOnboardingRequest,
+  listOwnProfileChanges,
   ownEmployeeProfile,
   resolveExpenseApprover,
   SettingsError,
@@ -8,19 +9,21 @@ import { redirect } from "next/navigation";
 import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { ProfileChangeFields } from "./change-fields";
-import { requestProfileChangeAction } from "./actions";
+import { requestProfileChangeAction, searchProfileBankAction } from "./actions";
+import { OwnProfileChanges } from "./change-list";
 import { db } from "@/lib/data";
 
 export default async function SelfServiceProfile() {
   const user = await selfServiceIdentity();
   const prisma = await db();
   if (await hasOnboardingRequest(prisma, user.id)) redirect("/me/onboarding");
-  const [profile, approverId] = await Promise.all([
+  const [profile, approverId, changes] = await Promise.all([
     user.employeeId ? ownEmployeeProfile(prisma, user.employeeId, user.email) : null,
     resolveExpenseApprover(prisma, user.id).catch((error: unknown) => {
       if (error instanceof SettingsError) return null;
       throw error;
     }),
+    user.employeeId ? listOwnProfileChanges(prisma, user.employeeId, user.email) : [],
   ]);
   const approver = approverId
     ? await prisma.user.findUnique({
@@ -39,7 +42,11 @@ export default async function SelfServiceProfile() {
         title="登録情報"
         actions={
           user.employeeId ? (
-            <ProfileChangeFields save={requestProfileChangeAction} employee />
+            <ProfileChangeFields
+              save={requestProfileChangeAction}
+              searchBank={searchProfileBankAction}
+              employee
+            />
           ) : null
         }
       />
@@ -52,6 +59,7 @@ export default async function SelfServiceProfile() {
           </div>
         ))}
       </dl>
+      {changes.length ? <OwnProfileChanges changes={changes} /> : null}
     </>
   );
 }

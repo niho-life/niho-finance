@@ -16,6 +16,7 @@ import { Checkbox, FormField, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import {
   saveOwnYearEndAction,
+  requestOwnYearEndReturnAction,
   withdrawOwnYearEndAction,
   uploadYearEndFileAction,
   yearEndInsuranceEstimateAction,
@@ -62,6 +63,8 @@ export function YearEndWizard({
   options,
   readOnly = false,
   accepted = false,
+  returnRequested = false,
+  canRequestReturn = false,
 }: {
   id: string;
   year: number;
@@ -76,6 +79,8 @@ export function YearEndWizard({
   options: YearEndOptions;
   readOnly?: boolean;
   accepted?: boolean;
+  returnRequested?: boolean;
+  canRequestReturn?: boolean;
 }) {
   const router = useRouter();
   const fieldId = useId();
@@ -91,6 +96,7 @@ export function YearEndWizard({
   const [ocrField, selectOcrField] = useState<string>("newGeneral");
   const [allowOCR, setAllowOCR] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [returnPending, setReturnPending] = useState(returnRequested);
 
   function save(value: DeclarationDraft, requested = position, back = false, submit = false) {
     start(async () => {
@@ -225,9 +231,30 @@ export function YearEndWizard({
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <p>{accepted ? "経理 確認済み" : "提出済み · 経理の確認待ち"}</p>
           {accepted ? (
-            <Link href="/me/profile" className="underline">
-              経理に差戻しを頼む
-            </Link>
+            returnPending ? (
+              <p role="status" className="font-medium text-muted">
+                差戻しを依頼済み · 経理の確認待ち
+              </p>
+            ) : canRequestReturn ? (
+              <Button
+                size="sm"
+                disabled={pending}
+                onClick={() =>
+                  start(async () => {
+                    const result = await requestOwnYearEndReturnAction(id, version);
+                    if (!result.ok) setError(result.error);
+                    else {
+                      setReturnPending(true);
+                      router.refresh();
+                    }
+                  })
+                }
+              >
+                経理に差戻しを頼む
+              </Button>
+            ) : (
+              <p className="text-muted">年末調整の確定後は変更できません。経理に相談してください</p>
+            )
           ) : (
             <Button
               size="sm"

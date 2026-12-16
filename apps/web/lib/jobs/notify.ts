@@ -36,6 +36,7 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   payroll_adjusted: "更新された給与明細",
   labor_notice_issued: "交付された労働条件通知書",
   year_end_requested: "年末調整の入力依頼",
+  employee_profile_returned: "差し戻された登録情報の変更届",
   comment_received: "帳簿へのコメント",
 };
 
@@ -65,9 +66,11 @@ export function notificationMessage(
                 ? "/me/year-end"
                 : kind === "labor_notice_issued"
                   ? "/me/payslips/terms"
-                  : kind === "comment_received"
-                    ? "/actions"
-                    : "/me/expenses";
+                  : kind === "employee_profile_returned"
+                    ? "/me/profile"
+                    : kind === "comment_received"
+                      ? "/actions"
+                      : "/me/expenses";
   const single = resources[0];
   const scoped =
     (base === "/me/expenses" ||

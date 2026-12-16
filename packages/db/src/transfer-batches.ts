@@ -73,12 +73,22 @@ interface TransferCandidate {
 const employeeBank = z.object({
   bankName: z.string(),
   bankBranch: z.string(),
+  bankCode: z
+    .string()
+    .regex(/^\d{4}$/)
+    .optional(),
+  branchCode: z
+    .string()
+    .regex(/^\d{3}$/)
+    .optional(),
   bankType: z.enum(["ordinary", "current"]).default("ordinary"),
   bankNumber: z.string().regex(/^\d{7}$/),
   bankHolder: holder(30),
 });
 
 const transferTarget = (id: string) => ({ id, field: "transfer_batch" as const });
+const employeeSettingsHref = (id: string) =>
+  `/payroll/employees?employee=${encodeURIComponent(id)}`;
 function withZenginBankNames<T extends ZenginAccount>(account: T): T {
   const bank = banks[account.bankCode];
   const branch = bank?.branches[account.branchCode];
@@ -125,22 +135,41 @@ async function employeeTransferAccount(db: Db, employeeId: string | null) {
     );
     const bankText = normalizeBankText(data.bankName);
     const branchText = normalizeBankText(data.bankBranch);
-    const bank =
-      banks[bankText] ??
-      (() => {
-        const matches = Object.values(banks).filter((item) =>
-          matchesTransferBankName(bankText, item),
-        );
-        return matches.length === 1 ? matches[0] : undefined;
-      })();
-    const branch =
-      bank &&
-      (bank.branches[branchText] ??
-        Object.values(bank.branches).find((item) =>
-          [item.name, item.kana, `${item.name}支店`].some(
-            (name) => normalizeBankText(name) === branchText,
-          ),
-        ));
+    const codesSpecified = data.bankCode !== undefined || data.branchCode !== undefined;
+    const bank = codesSpecified
+      ? data.bankCode
+        ? banks[data.bankCode]
+        : undefined
+      : (banks[bankText] ??
+        (() => {
+          const matches = Object.values(banks).filter((item) =>
+            matchesTransferBankName(bankText, item),
+          );
+          return matches.length === 1 ? matches[0] : undefined;
+        })());
+    const branch = bank
+      ? codesSpecified
+        ? data.branchCode
+          ? bank.branches[data.branchCode]
+          : undefined
+        : (bank.branches[branchText] ??
+          Object.values(bank.branches).find((item) =>
+            [item.name, item.kana, `${item.name}支店`].some(
+              (name) => normalizeBankText(name) === branchText,
+            ),
+          ))
+      : undefined;
+    if (
+      codesSpecified &&
+      (!bank ||
+        !branch ||
+        !matchesTransferBankName(data.bankName, bank) ||
+        ![branch.name, branch.kana, `${branch.name}支店`].some(
+          (name) => normalizeBankText(name) === branchText,
+        ))
+    ) {
+      return null;
+    }
     return bank && branch
       ? {
           bankCode: bank.code,
@@ -223,7 +252,7 @@ async function collectTransferCandidates(
           amount,
           recipient: await employeeTransferAccount(db, row.employeeId),
           problem: null,
-          settingsHref: "/payroll/employees",
+          settingsHref: employeeSettingsHref(row.employeeId),
         })),
     );
     const yearEnds = await db.payrollYearEnd.findMany({
@@ -247,7 +276,7 @@ async function collectTransferCandidates(
           amount: -yearEnd.difference,
           recipient: await employeeTransferAccount(db, yearEnd.employeeId),
           problem: null,
-          settingsHref: "/payroll/employees",
+          settingsHref: employeeSettingsHref(yearEnd.employeeId),
         });
     }
     return candidates;
@@ -315,7 +344,9 @@ async function collectTransferCandidates(
           amount: row.amount,
           recipient,
           problem: null,
-          settingsHref: claimant?.employeeId ? "/payroll/employees" : "/settings/users",
+          settingsHref: claimant?.employeeId
+            ? employeeSettingsHref(claimant.employeeId)
+            : "/settings/users",
         }));
       }),
     )

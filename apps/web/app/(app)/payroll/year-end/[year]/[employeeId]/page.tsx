@@ -151,12 +151,21 @@ export default async function YearEndEmployeePage({
         savedDraft={saved}
         initialView={toYearEndPreviewView(preview)}
         options={yearEndOptions(preview.birthDates)}
-        readOnly={preview.confirmed !== null || submission?.status === "submitted"}
+        readOnly={
+          preview.confirmed !== null ||
+          submission?.status === "submitted" ||
+          submission?.status === "accepted"
+        }
         settlementSummary={totals}
         ledgerHref={ledgerHref}
       />
-      {submission?.status === "submitted" ? (
-        <YearEndReviewControls id={submission.id} revision={submission.revision} />
+      {submission?.status === "submitted" ||
+      (submission?.status === "accepted" && submission.returnRequestedAt) ? (
+        <YearEndReviewControls
+          id={submission.id}
+          revision={submission.revision}
+          returnRequest={Boolean(submission.returnRequestedAt)}
+        />
       ) : null}
     </>
   );
