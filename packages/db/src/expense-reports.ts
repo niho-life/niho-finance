@@ -8,11 +8,7 @@ import { lockExternalDocumentNumbers } from "./external-document-numbers";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
 import { resolveExpenseItem } from "./expense-items";
-import {
-  assertExpenseClaimantMaySubmit,
-  submitExpenseClaim,
-  voidExpenseClaim,
-} from "./expenses";
+import { assertExpenseClaimantMaySubmit, submitExpenseClaim, voidExpenseClaim } from "./expenses";
 import { newId } from "./ids";
 import { PREAPPROVAL_SUMMARY, requirePreapprovalHandoff } from "./preapproval-links";
 import { queueNotification } from "./notifications";

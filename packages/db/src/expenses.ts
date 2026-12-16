@@ -76,7 +76,7 @@ const INBOX_LIMIT = 50;
 const CLAIM_NOT_FOUND = "立替精算が見つかりません。画面を読み込み直してください";
 const PAYMENT_NOT_FOUND = "支払が見つかりません。画面を読み込み直してください";
 export const OFFICER_EXPENSE_CLAIM_MESSAGE =
-  '役員の立替は立替精算に申請できません。経費を記録で口座「役員立替」を選んでください';
+  "役員の立替は立替精算に申請できません。経費を記録で口座「役員立替」を選んでください";
 
 /** Officers use the 役員立替 wallet instead of 立替精算 (23 §4.1・§5.1). */
 export function assertExpenseClaimantMaySubmit(employeeKind: string | null | undefined): void {
