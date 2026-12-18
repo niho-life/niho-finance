@@ -679,6 +679,9 @@ export async function issueStandaloneReceipt(
       })),
       { pricesIncludeTax: true, issueDate: data.transactionDate, taxRules: await loadTaxRules(tx) },
     );
+    // Approval-based receipt issuance takes the numbering lock before the fiscal year.
+    // Use the same order when a standalone issue also posts to the ledger.
+    await lockNumbering(tx);
     let journalEntryId: string | undefined;
     if (data.recordSale) {
       const separatePayment = data.transactionDate !== data.receivedOn;
@@ -730,7 +733,6 @@ export async function issueStandaloneReceipt(
       }
       journalEntryId = entry.id;
     }
-    await lockNumbering(tx);
     const year = await fiscalYearOn(tx, data.issueDate);
     if (!year) throw new SettingsError(noFiscalYearMessage(data.issueDate), { field: "issueDate" });
     const row = await tx.receipt.create({
@@ -955,6 +957,12 @@ export async function linkStandaloneReceipt(
       return toView(receipt);
     if (receipt.invoiceId || receipt.journalEntryId)
       throw new SettingsError("この領収書はすでに取引に紐づいています");
+    const delivery = await tx.receiptDelivery.findUnique({
+      where: { receiptId },
+      select: { status: true },
+    });
+    if (delivery?.status === "processing" || delivery?.status === "uncertain")
+      throw new SettingsError("領収書の送付結果を確かめてください");
 
     if (invoice) {
       await assertReceiptApprovalForIssue(tx, { sourceInvoiceId: invoice.id });

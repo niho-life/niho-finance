@@ -10,6 +10,8 @@ import {
   getReceiptPdfDataById,
   issueSaleReceipt,
   issueStandaloneReceipt,
+  reserveReceiptMail,
+  finishReceiptMail,
   linkStandaloneReceipt,
   listReceiptLinkCandidates,
   listSales,
@@ -786,6 +788,25 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
     );
     const original = await getReceiptPdfDataById(prisma, receipt.id);
     const entries = await prisma.journalEntry.count();
+    const attemptKey = newId();
+    expect(
+      await reserveReceiptMail(prisma, receipt.id, attemptKey, {
+        ...options,
+        pdfDocumentId: null,
+        to: "customer@example.com",
+      }),
+    ).toBe("reserved");
+    await expect(
+      linkStandaloneReceipt(
+        prisma,
+        receipt.id,
+        { kind: "invoice", id: invoice.id },
+        { ...options, today: TODAY },
+      ),
+    ).rejects.toThrow("送付結果");
+    expect(
+      await finishReceiptMail(prisma, receipt.id, attemptKey, { status: "failed" }, options),
+    ).toBe(true);
     await linkStandaloneReceipt(
       prisma,
       receipt.id,

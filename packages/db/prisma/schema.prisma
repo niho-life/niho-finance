@@ -1725,46 +1725,46 @@ model RecurringInvoice {
 /// The issued body is immutable (DB trigger); standalone receipts can acquire one source.
 /// One receipt in force per invoice or sale; the partial unique indexes keep this rule.
 model Receipt {
-  id                 String        @id
-  invoiceId          String?       @map("invoice_id")
-  journalEntryId     String?       @map("journal_entry_id")
-  standalone         Boolean       @default(false)
-  recipientPartnerId String?       @map("recipient_partner_id")
-  recipientEmail     String?       @map("recipient_email")
+  id                 String    @id
+  invoiceId          String?   @map("invoice_id")
+  journalEntryId     String?   @map("journal_entry_id")
+  standalone         Boolean   @default(false)
+  recipientPartnerId String?   @map("recipient_partner_id")
+  recipientEmail     String?   @map("recipient_email")
   title              String?
-  transactionDate    DateTime?     @map("transaction_date") @db.Date
+  transactionDate    DateTime? @map("transaction_date") @db.Date
   /// RC-2026-0001: per fiscal year of the issue date, like the invoices' numbers (18 §2)
-  number             String        @unique
-  issueDate          DateTime      @map("issue_date") @db.Date
+  number             String    @unique
+  issueDate          DateTime  @map("issue_date") @db.Date
   /// 入金日: the last payment date of the invoice
-  receivedOn         DateTime      @map("received_on") @db.Date
+  receivedOn         DateTime  @map("received_on") @db.Date
   amount             BigInt
   /// 但し書き
   proviso            String
-  note               String?       @map("note")
-  recipientSnapshot  Json          @map("recipient_snapshot")
-  issuerSnapshot     Json          @map("issuer_snapshot")
-  subtotalByRate     Json          @map("subtotal_by_rate")
-  taxByRate          Json          @map("tax_by_rate")
+  note               String?   @map("note")
+  recipientSnapshot  Json      @map("recipient_snapshot")
+  issuerSnapshot     Json      @map("issuer_snapshot")
+  subtotalByRate     Json      @map("subtotal_by_rate")
+  taxByRate          Json      @map("tax_by_rate")
   /// The stored copy of the issued PDF (証憑); set once
-  pdfDocumentId      String?       @map("pdf_document_id")
-  issuedAt           DateTime      @default(now()) @map("issued_at") @db.Timestamptz(6)
-  issuedBy           String        @map("issued_by")
-  voidedAt           DateTime?     @map("voided_at") @db.Timestamptz(6)
-  voidReason         String?       @map("void_reason")
+  pdfDocumentId      String?   @map("pdf_document_id")
+  issuedAt           DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  issuedBy           String    @map("issued_by")
+  voidedAt           DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidReason         String?   @map("void_reason")
 
-  recipientPartner   Partner?      @relation(fields: [recipientPartnerId], references: [id], onDelete: Restrict)
-  invoice            Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
-  journalEntry       JournalEntry? @relation("SaleReceiptEntry", fields: [journalEntryId], references: [id], onDelete: Restrict)
-  pdfDocument        Document?     @relation(fields: [pdfDocumentId], references: [id])
+  recipientPartner Partner?      @relation(fields: [recipientPartnerId], references: [id], onDelete: Restrict)
+  invoice          Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  journalEntry     JournalEntry? @relation("SaleReceiptEntry", fields: [journalEntryId], references: [id], onDelete: Restrict)
+  pdfDocument      Document?     @relation(fields: [pdfDocumentId], references: [id])
 
-  delivery           ReceiptDelivery?
+  delivery ReceiptDelivery?
 
-  mailAttachments    DocumentMailAttachment[]
+  mailAttachments DocumentMailAttachment[]
 
-  mailSchedules      DocumentMailSchedule[]
+  mailSchedules DocumentMailSchedule[]
 
-  issueApproval      DocumentIssueApproval? @relation("IssuedReceiptApproval")
+  issueApproval DocumentIssueApproval? @relation("IssuedReceiptApproval")
 
   @@index([invoiceId])
   @@index([journalEntryId])

@@ -172,7 +172,7 @@ export default async function SalesReceiptPage({
         ) : (
           <>
             <p className="text-sm text-muted">取引未紐づけ</p>
-            {unlinked && !receipt.voided ? (
+            {unlinked && !receipt.voided && !blocked ? (
               <ReceiptLinkForm receiptId={id} candidates={linkCandidates} />
             ) : null}
           </>
