@@ -24,10 +24,10 @@ export function ReceiptPicker({ invoices, sales }: { invoices: Candidate[]; sale
   );
   return (
     <>
-      <Button size="sm" variant="primary" onClick={() => setOpen(true)}>
-        領収書を作る
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        既存取引から作る
       </Button>
-      <Sheet open={open} onClose={() => setOpen(false)} title="領収書を作る">
+      <Sheet open={open} onClose={() => setOpen(false)} title="既存取引から領収書を作る">
         <div className="space-y-4">
           <div role="group" aria-label="領収書の発行元" className="flex flex-wrap gap-1">
             {(

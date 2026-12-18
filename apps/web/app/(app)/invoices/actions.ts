@@ -11,6 +11,9 @@ import {
   issueInvoice,
   issueReceipt,
   issueSaleReceipt,
+  issueStandaloneReceipt,
+  linkStandaloneReceipt,
+  type StandaloneReceiptInput,
   markInvoiceSent,
   resolveInvoiceMailAttempt,
   invoiceMailSchema,
@@ -301,6 +304,47 @@ export async function issueSaleReceiptAction(
       return { receipt, pdfDocumentId };
     },
     ({ receipt, pdfDocumentId }) => savedReceipt(receipt, pdfDocumentId),
+  );
+}
+
+export async function issueStandaloneReceiptAction(
+  values: unknown,
+): Promise<ActionResult<SavedReceipt>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const byActor = await by();
+      const receipt = await issueStandaloneReceipt(
+        prisma(),
+        valuesSchema.parse(values) as StandaloneReceiptInput,
+        byActor,
+      );
+      const pdfDocumentId = await keepReceiptPdfAsDocument(
+        prisma(),
+        { receiptId: receipt.id },
+        byActor,
+      );
+      return { receipt, pdfDocumentId };
+    },
+    ({ receipt, pdfDocumentId }) => savedReceipt(receipt, pdfDocumentId),
+  );
+}
+
+export async function linkStandaloneReceiptAction(
+  receiptId: string,
+  source: unknown,
+): Promise<ActionResult<SavedReceipt>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const target = z
+        .object({ kind: z.enum(["invoice", "sale"]), id: z.string().transform(parseId) })
+        .parse(source);
+      return linkStandaloneReceipt(prisma(), parseId(receiptId), target, await by());
+    },
+    (receipt) => savedReceipt(receipt),
   );
 }
 

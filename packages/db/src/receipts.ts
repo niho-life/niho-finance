@@ -1,14 +1,11 @@
 /**
- * 領収書 (18-invoicing §15): issued from a paid invoice with the copies of its recipient, issuer and
- * totals per tax rate, numbered `RC-<期>-<連番>` under an advisory lock like the documents (§2). It
- * never touches the ledger. After the issue only the void (once, with a reason) and the stored PDF
- * (once) change; the DB trigger refuses anything else and every DELETE.
- *
- * Every write runs in one transaction that first locks the invoice's row (the same lock as the
- * invoice's own writes, so 入金の取消 and 無効 see the receipt in force), then the receipt's row and
- * the number's lock, and appends to the audit log (`receipt.*`).
+ * 領収書 (18-invoicing §15): issued from a paid invoice, a paid sale, or direct input.
+ * The issued body is immutable. A standalone receipt can acquire its accounting source once;
+ * otherwise only the void and the stored PDF change. Every write is audited. A receipt optionally
+ * posts a new sale and its payment in the same transaction using the normal ledger rules.
  */
 import {
+  computeInvoiceTotals,
   defaultReceiptProviso,
   displayDate,
   formatReceiptNumber,
@@ -29,7 +26,7 @@ import {
 import type { FiscalYear, Invoice, Prisma, Receipt } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
-import { loadTaxRules, lockFiscalYearOn } from "./entries";
+import { loadTaxRules, lockFiscalYearOn, postSimpleEntry } from "./entries";
 import {
   assertApprovalIssuePeriod,
   assertReceiptApprovalForIssue,
@@ -56,9 +53,12 @@ import {
   type StoredInvoicePayment,
 } from "./invoices";
 import type { ActorOptions } from "./journal";
+import { postManualTradeSettlement } from "./manual-trades";
 import {
   receiptIssueSchema,
   receiptVoidSchema,
+  standaloneReceiptSchema,
+  type StandaloneReceiptInput,
   type ReceiptIssueInput,
   type ReceiptVoidInput,
 } from "./schemas";
@@ -79,6 +79,11 @@ export interface ReceiptView {
   id: string;
   invoiceId: string | null;
   journalEntryId: string | null;
+  standalone: boolean;
+  recipientPartnerId: string | null;
+  recipientEmail: string | null;
+  title: string | null;
+  transactionDate: CalendarDate | null;
   /** RC-2026-0001 */
   number: string;
   issueDate: CalendarDate;
@@ -104,6 +109,11 @@ function toView(row: Receipt): ReceiptView {
     id: row.id,
     invoiceId: row.invoiceId,
     journalEntryId: row.journalEntryId,
+    standalone: row.standalone,
+    recipientPartnerId: row.recipientPartnerId,
+    recipientEmail: row.recipientEmail,
+    title: row.title,
+    transactionDate: row.transactionDate ? fromDbDate(row.transactionDate) : null,
     number: row.number,
     issueDate: fromDbDate(row.issueDate),
     receivedOn: fromDbDate(row.receivedOn),
@@ -604,7 +614,389 @@ export async function lockReceipt(
   if (found.journalEntryId) await lockSaleSource(tx, found.journalEntryId);
   await tx.$queryRaw`SELECT "id" FROM "receipt" WHERE "id" = ${receiptId} FOR UPDATE`;
   const row = await tx.receipt.findUniqueOrThrow({ where: { id: receiptId } });
+  // A standalone receipt may have acquired its source while waiting for its row.
+  // Retry with the source lock before performing a write that depends on it.
+  if (row.invoiceId !== found.invoiceId || row.journalEntryId !== found.journalEntryId)
+    throw new SettingsError("領収書の関連取引が変わりました。画面を読み込み直してください");
   return { invoice, row };
+}
+
+/** Issue using the values entered on the receipt itself. A request ID is reused on retries. */
+export async function issueStandaloneReceipt(
+  db: Db,
+  input: StandaloneReceiptInput,
+  options: ActorOptions & { today?: CalendarDate },
+): Promise<ReceiptView> {
+  const data = standaloneReceiptSchema.parse(input);
+  const today = options.today ?? todayInJapan();
+  return runInTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"standalone-receipt:" + data.requestId}, 0))::text AS "locked"`;
+    const existing = await tx.receipt.findUnique({ where: { id: data.requestId } });
+    if (existing) {
+      if (!existing.standalone || existing.issuedBy !== options.actor || existing.voidedAt)
+        throw new SettingsError("この発行操作は完了しています。画面を開き直してください");
+      return toView(existing);
+    }
+    if (data.transactionDate > data.receivedOn)
+      throw new SettingsError("取引日は入金日以前にしてください", { field: "transactionDate" });
+    const dateProblem = receiptDateProblem(data.issueDate, data.receivedOn, today);
+    if (dateProblem) throw new SettingsError(dateProblem, { field: "issueDate" });
+    const settings = await getInvoiceSettings(tx);
+    if (!settings.issuer) throw new SettingsError("書類の設定で発行者を登録してください");
+    const qualified = isQualifiedInvoice(settings.issuer, data.transactionDate);
+    const issuer: InvoiceIssuerSnapshot = {
+      ...settings.issuer,
+      qualified,
+      invoiceRegistrationNumber: qualified ? settings.issuer.invoiceRegistrationNumber : null,
+      invoiceRegisteredOn: qualified ? settings.issuer.invoiceRegisteredOn : null,
+      bankAccount: null,
+    };
+    const partner = data.recipientPartnerId
+      ? await tx.partner.findFirst({
+          where: { id: data.recipientPartnerId, isActive: true },
+          select: salePartnerSelect,
+        })
+      : null;
+    if (data.recipientPartnerId && !partner)
+      throw new SettingsError("有効な取引先を選んでください", { field: "recipientPartnerId" });
+    const name = data.recipientName ?? partner?.name ?? "上様";
+    const recipient: InvoiceRecipientSnapshot = {
+      name,
+      address: data.recipientAddress,
+      contactName: data.recipientContactName ?? null,
+      honorific:
+        name === "上様"
+          ? "none"
+          : partner?.recipientHonorific === "company" || partner?.recipientHonorific === "none"
+            ? partner.recipientHonorific
+            : "individual",
+    };
+    const totals = computeInvoiceTotals(
+      data.amounts.map(({ amount, taxCategoryCode }) => ({
+        quantity: 100n,
+        unitPrice: amount,
+        taxCategoryCode,
+      })),
+      { pricesIncludeTax: true, issueDate: data.transactionDate, taxRules: await loadTaxRules(tx) },
+    );
+    let journalEntryId: string | undefined;
+    if (data.recordSale) {
+      const separatePayment = data.transactionDate !== data.receivedOn;
+      if (separatePayment && !partner)
+        throw new SettingsError("売上と入金の日が異なる場合は取引先を選んでください", {
+          field: "recipientPartnerId",
+        });
+      if (!data.walletId || !data.accountId)
+        throw new SettingsError("入金先と売上科目を選んでください");
+      const wallet = await tx.wallet.findFirst({
+        where: { id: data.walletId, isActive: true, account: { isActive: true, isCashLike: true } },
+        select: { id: true },
+      });
+      if (!wallet) throw new SettingsError("入金先を確認してください", { field: "walletId" });
+      const details = totals.rates.map((rate) => ({
+        accountId: data.accountId,
+        amount: rate.amountInclusive,
+        taxCategoryCode: rate.taxCategoryCode,
+        segmentId: data.segmentId,
+      }));
+      const first = details[0]!;
+      const entry = await postSimpleEntry(
+        tx,
+        {
+          type: "income",
+          entryDate: data.transactionDate,
+          description: data.title ?? data.proviso ?? defaultReceiptProviso(null),
+          timing: separatePayment ? "later" : "settled",
+          dueDate: separatePayment ? data.receivedOn : undefined,
+          counterpart: separatePayment ? "" : `wallet:${wallet.id}`,
+          partnerId: partner?.id,
+          ...first,
+          detailLines: details.slice(1),
+        },
+        options,
+      );
+      if (separatePayment) {
+        if (!entry.openTradeId) throw new SettingsError("売上の登録を確認してください");
+        await postManualTradeSettlement(
+          tx,
+          {
+            tradeId: entry.openTradeId,
+            walletId: wallet.id,
+            paidOn: data.receivedOn,
+            amount: totals.total,
+          },
+          options,
+        );
+      }
+      journalEntryId = entry.id;
+    }
+    await lockNumbering(tx);
+    const year = await fiscalYearOn(tx, data.issueDate);
+    if (!year) throw new SettingsError(noFiscalYearMessage(data.issueDate), { field: "issueDate" });
+    const row = await tx.receipt.create({
+      data: {
+        id: data.requestId,
+        standalone: true,
+        journalEntryId,
+        recipientPartnerId: partner?.id,
+        recipientEmail: data.recipientEmail,
+        title: data.title,
+        transactionDate: toDbDate(data.transactionDate),
+        issueDate: toDbDate(data.issueDate),
+        receivedOn: toDbDate(data.receivedOn),
+        number: await nextReceiptNumber(tx, year),
+        amount: totals.total,
+        proviso: data.proviso ?? defaultReceiptProviso(data.title),
+        note: data.note === undefined ? (await listDocumentPresets(tx)).receipt?.note : data.note,
+        recipientSnapshot: json(recipient),
+        issuerSnapshot: json(issuer),
+        subtotalByRate: json(
+          Object.fromEntries(
+            totals.rates.map(
+              ({
+                taxCategoryCode,
+                ratePercent,
+                reduced,
+                taxable,
+                lineCount,
+                subtotal,
+                amountExclusive,
+                amountInclusive,
+              }) => [
+                taxCategoryCode,
+                {
+                  ratePercent,
+                  reduced,
+                  taxable,
+                  lineCount,
+                  subtotal,
+                  amountExclusive,
+                  amountInclusive,
+                },
+              ],
+            ),
+          ),
+        ),
+        taxByRate: json(
+          Object.fromEntries(
+            totals.rates.map(({ taxCategoryCode, taxAmount }) => [taxCategoryCode, taxAmount]),
+          ),
+        ),
+        issuedBy: options.actor,
+      },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "receipt.issue",
+      entity: "receipt",
+      entityId: row.id,
+      after: { ...row, issuerSnapshot: issuerAuditSnapshot(issuer) },
+    });
+    return toView(row);
+  });
+}
+
+export type ReceiptLinkSource = { kind: "invoice" | "sale"; id: string };
+
+function matchesReceiptRates(receipt: Receipt, rates: ReturnType<typeof storedRates>): boolean {
+  const saved = storedRates(receipt);
+  return (
+    saved.length === rates.length &&
+    saved.every((rate) =>
+      rates.some(
+        (other) =>
+          rate.taxCategoryCode === other.taxCategoryCode &&
+          rate.ratePercent === other.ratePercent &&
+          rate.amountInclusive === other.amountInclusive &&
+          rate.taxAmount === other.taxAmount,
+      ),
+    )
+  );
+}
+
+function matchesPaidInvoice(receipt: Receipt, invoice: Invoice, today: CalendarDate): boolean {
+  return (
+    !issueProblem(invoice, today) &&
+    lastPaidOn(invoice) === fromDbDate(receipt.receivedOn) &&
+    invoice.total === receipt.amount &&
+    paymentsInForce(invoice).reduce((sum, p) => sum + BigInt(p.amount) + BigInt(p.fee), 0n) ===
+      receipt.amount &&
+    matchesReceiptRates(receipt, storedRates(invoice))
+  );
+}
+
+async function matchesPaidSale(
+  db: Db,
+  receipt: Receipt,
+  sale: NonNullable<ReturnType<typeof paidSale>>,
+) {
+  if (sale.amount !== receipt.amount || sale.receivedOn !== fromDbDate(receipt.receivedOn))
+    return false;
+  const rates = await saleReceiptRates(db, sale);
+  const saved = storedRates(receipt);
+  return (
+    saved.length === rates.length &&
+    saved.every((rate) =>
+      rates.some(
+        ({ code, subtotal, tax }) =>
+          rate.taxCategoryCode === code &&
+          rate.ratePercent === subtotal.ratePercent &&
+          rate.amountInclusive === subtotal.amountInclusive &&
+          rate.taxAmount === tax,
+      ),
+    )
+  );
+}
+
+export interface ReceiptLinkCandidate extends ReceiptLinkSource {
+  label: string;
+  recipient: string | null;
+}
+
+export async function listReceiptLinkCandidates(
+  db: Db,
+  receiptId: string,
+  today = todayInJapan(),
+): Promise<ReceiptLinkCandidate[]> {
+  const receipt = await db.receipt.findUnique({ where: { id: receiptId } });
+  if (!receipt?.standalone || receipt.voidedAt || receipt.invoiceId || receipt.journalEntryId)
+    return [];
+  const [invoices, entries] = await Promise.all([
+    db.invoice.findMany({
+      where: {
+        docType: "invoice",
+        status: "paid",
+        total: receipt.amount,
+        journalEntry: { is: { status: "posted" } },
+        receipts: { none: { voidedAt: null } },
+      },
+      include: { partner: { select: { name: true } } },
+      orderBy: { issueDate: "desc" },
+    }),
+    db.journalEntry.findMany({
+      where: {
+        ...eligibleSales,
+        entryDate: { lte: receipt.receivedOn },
+        saleReceipts: { none: { voidedAt: null } },
+      },
+      select: saleSource,
+      orderBy: { entryDate: "desc" },
+    }),
+  ]);
+  const candidates: ReceiptLinkCandidate[] = invoices
+    .filter((invoice) => matchesPaidInvoice(receipt, invoice, today))
+    .map((invoice) => ({
+      kind: "invoice",
+      id: invoice.id,
+      label: `請求書 ${invoice.number}${invoice.title ? " · " + invoice.title : ""}`,
+      recipient: invoice.partner.name,
+    }));
+  for (const entry of entries) {
+    const sale = paidSale(entry, today);
+    if (sale && (await matchesPaidSale(db, receipt, sale))) {
+      candidates.push({
+        kind: "sale",
+        id: sale.id,
+        label: `売上 · ${sale.description}`,
+        recipient: sale.recipientName,
+      });
+    }
+  }
+  return candidates;
+}
+
+async function linkReceiptEvidence(
+  tx: Tx,
+  receipt: Pick<Receipt, "invoiceId" | "journalEntryId">,
+  invoice: Invoice | null,
+  documentId: string,
+  options: ActorOptions,
+) {
+  if (invoice) {
+    await linkDocument(tx, { kind: "invoice", id: invoice.id, documentId }, options);
+  }
+  const entryIds = new Set(
+    invoice ? paymentsInForce(invoice).map((payment) => payment.journalEntryId) : [],
+  );
+  if (receipt.journalEntryId) {
+    entryIds.add(receipt.journalEntryId);
+    const trade = await tx.manualOpenTrade.findUnique({
+      where: { journalEntryId: receipt.journalEntryId },
+      select: {
+        settlements: { where: { reversalEntryId: null }, select: { journalEntryId: true } },
+      },
+    });
+    for (const payment of trade?.settlements ?? []) entryIds.add(payment.journalEntryId);
+  }
+  for (const entryId of entryIds) {
+    await linkDocument(tx, { kind: "journal_entry", id: entryId, documentId }, options);
+  }
+}
+
+/** Link an already issued and immutable standalone receipt to its confirmed payment. */
+export async function linkStandaloneReceipt(
+  db: Db,
+  receiptId: string,
+  source: ReceiptLinkSource,
+  options: ActorOptions & { today?: CalendarDate },
+): Promise<ReceiptView> {
+  const today = options.today ?? todayInJapan();
+  return runInTransaction(db, async (tx) => {
+    const invoice = source.kind === "invoice" ? await lockInvoice(tx, source.id) : null;
+    if (source.kind === "sale") await lockSaleSource(tx, source.id);
+    await tx.$queryRaw`SELECT "id" FROM "receipt" WHERE "id" = ${receiptId} FOR UPDATE`;
+    const receipt = await tx.receipt.findUnique({ where: { id: receiptId } });
+    if (!receipt?.standalone || receipt.voidedAt)
+      throw new SettingsError("有効な単独発行の領収書を選んでください");
+    if (
+      (invoice && receipt.invoiceId === source.id) ||
+      (source.kind === "sale" && receipt.journalEntryId === source.id)
+    )
+      return toView(receipt);
+    if (receipt.invoiceId || receipt.journalEntryId)
+      throw new SettingsError("この領収書はすでに取引に紐づいています");
+
+    if (invoice) {
+      await assertReceiptApprovalForIssue(tx, { sourceInvoiceId: invoice.id });
+      const posted = await tx.journalEntry.count({
+        where: { id: invoice.journalEntryId ?? "", status: "posted" },
+      });
+      if (
+        !posted ||
+        !matchesPaidInvoice(receipt, invoice, today) ||
+        (await tx.receipt.count({ where: { invoiceId: invoice.id, voidedAt: null } }))
+      )
+        throw new SettingsError(
+          "金額・入金日・税内訳が一致する未発行の入金済み請求書を選んでください",
+        );
+    } else {
+      await assertReceiptApprovalForIssue(tx, { journalEntryId: source.id });
+      const entry = await tx.journalEntry.findFirst({
+        where: { ...eligibleSales, id: source.id },
+        select: saleSource,
+      });
+      const sale = entry && paidSale(entry, today);
+      if (!sale || sale.currentReceiptId || !(await matchesPaidSale(tx, receipt, sale)))
+        throw new SettingsError(
+          "金額・入金日・税内訳が一致する未発行の入金済み売上を選んでください",
+        );
+    }
+    const row = await tx.receipt.update({
+      where: { id: receiptId },
+      data: invoice ? { invoiceId: invoice.id } : { journalEntryId: source.id },
+    });
+    if (receipt.pdfDocumentId)
+      await linkReceiptEvidence(tx, row, invoice, receipt.pdfDocumentId, options);
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "receipt.link",
+      entity: "receipt",
+      entityId: receiptId,
+      before: { invoiceId: null, journalEntryId: null },
+      after: { invoiceId: row.invoiceId, journalEntryId: row.journalEntryId },
+    });
+    return toView(row);
+  });
 }
 
 /**
@@ -781,27 +1173,7 @@ export async function attachReceiptPdf(
     if (delivery?.status === "processing" || delivery?.status === "uncertain") {
       throw new SettingsError("領収書の送付結果を確かめてください");
     }
-    if (invoice) {
-      await linkDocument(
-        tx,
-        { kind: "invoice", id: invoice.id, documentId: input.documentId },
-        options,
-      );
-    }
-    const entryIds = new Set(
-      invoice
-        ? paymentsInForce(invoice).map((payment) => payment.journalEntryId)
-        : current.journalEntryId
-          ? [current.journalEntryId]
-          : [],
-    );
-    for (const entryId of entryIds) {
-      await linkDocument(
-        tx,
-        { kind: "journal_entry", id: entryId, documentId: input.documentId },
-        options,
-      );
-    }
+    await linkReceiptEvidence(tx, current, invoice, input.documentId, options);
     const row = await tx.receipt.update({
       where: { id: receiptId },
       data: { pdfDocumentId: input.documentId },

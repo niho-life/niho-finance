@@ -1,4 +1,10 @@
-import { getSaleReceiptCandidate, listDocumentPresets, todayInJapan } from "@niho-finance/db";
+import {
+  getSaleReceiptCandidate,
+  listDocumentPresets,
+  loadInvoiceFormOptions,
+  newId,
+  todayInJapan,
+} from "@niho-finance/db";
 import { defaultReceiptProviso } from "@niho-finance/ledger";
 import { notFound, redirect } from "next/navigation";
 import { ReceiptStampInfo } from "@/components/documents/receipt-stamp-info";
@@ -6,25 +12,58 @@ import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
-import { salesListHref } from "@/lib/sales-query";
+import { salesHref, salesListHref } from "@/lib/sales-query";
 import { listContext } from "../../../invoices/_components/list-query";
 import { receiptDetailHref } from "../../receipt-links";
 import { SaleReceiptForm } from "./form";
+import { StandaloneReceiptForm } from "./standalone-form";
 
 export default async function NewSaleReceiptPage({
   searchParams,
 }: PageProps<"/sales/receipts/new">) {
   await authorize("accountant");
   const { entry, list: queryList } = await searchParams;
-  if (typeof entry !== "string" || entry.length > 64) notFound();
   const today = todayInJapan();
   const prisma = await db();
+  const list = listContext(queryList);
+  if (entry === undefined) {
+    const [options, presets, wallets] = await Promise.all([
+      loadInvoiceFormOptions(prisma),
+      listDocumentPresets(prisma),
+      prisma.wallet.findMany({
+        where: { isActive: true, account: { isActive: true, isCashLike: true } },
+        select: { id: true },
+      }),
+    ]);
+    const allowedWallets = new Set(wallets.map(({ id }) => id));
+    return (
+      <>
+        <PageHeader
+          title="領収書を作る"
+          back={{
+            href: list ? salesListHref(list) : salesHref({ type: "receipt" }),
+            label: "領収書",
+          }}
+        />
+        <StandaloneReceiptForm
+          requestId={newId()}
+          list={list}
+          today={today}
+          options={{
+            ...options,
+            wallets: options.wallets.filter(({ id }) => allowedWallets.has(id)),
+          }}
+          note={presets.receipt?.note ?? ""}
+        />
+      </>
+    );
+  }
+  if (typeof entry !== "string" || entry.length > 64) notFound();
   const [sale, presets] = await Promise.all([
     getSaleReceiptCandidate(prisma, entry, today),
     listDocumentPresets(prisma),
   ]);
   if (!sale) notFound();
-  const list = listContext(queryList);
   if (sale.currentReceiptId) redirect(receiptDetailHref(sale.currentReceiptId, list));
 
   return (

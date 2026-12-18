@@ -9,6 +9,10 @@ import {
   getSaleReceiptCandidate,
   getReceiptPdfDataById,
   issueSaleReceipt,
+  issueStandaloneReceipt,
+  linkStandaloneReceipt,
+  listReceiptLinkCandidates,
+  listSales,
   listSaleReceiptCandidates,
   postManualTradeSettlement,
   postSimpleEntry,
@@ -33,6 +37,7 @@ import {
   voidReceipt,
   type InvoiceDraftInput,
   type InvoiceRecord,
+  type StandaloneReceiptInput,
 } from "../src";
 import { hasTestDatabase } from "./support/database";
 import { rejectionOf } from "./support/fictional";
@@ -668,5 +673,234 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
     await voidReceipt(prisma, receipt.id, { reason: "訂正" }, options);
     await cancelManualTradeSettlement(prisma, payment.id, "訂正", options);
     expect(await getSaleReceiptCandidate(prisma, entry.id, TODAY)).toBeNull();
+  });
+
+  const standaloneInput = (
+    overrides: Partial<StandaloneReceiptInput> = {},
+  ): StandaloneReceiptInput => ({
+    requestId: newId(),
+    title: "架空の受領",
+    recipientName: "架空顧客",
+    recordSale: false,
+    recipientEmail: "customer@example.com",
+    transactionDate: "2067-06-20",
+    receivedOn: "2067-06-20",
+    issueDate: TODAY,
+    amounts: [
+      { amount: "1100", taxCategoryCode: "sales_10" },
+      { amount: "1080", taxCategoryCode: "sales_8r" },
+    ],
+    ...overrides,
+  });
+
+  it("issues a standalone receipt, freezes its contents, and retries the same request without posting", async () => {
+    const entries = await prisma.journalEntry.count();
+    const input = standaloneInput();
+    const [first, again] = await Promise.all([
+      issueStandaloneReceipt(prisma, input, { ...options, today: TODAY }),
+      issueStandaloneReceipt(prisma, input, { ...options, today: TODAY }),
+    ]);
+    expect(first.id).toBe(again.id);
+    expect(first).toMatchObject({
+      standalone: true,
+      invoiceId: null,
+      journalEntryId: null,
+      amount: 2180n,
+      title: "架空の受領",
+      recipientName: "架空顧客",
+    });
+    expect(await prisma.journalEntry.count()).toBe(entries);
+    const pdf = await getReceiptPdfDataById(prisma, first.id);
+    expect(pdf).toMatchObject({
+      invoice: null,
+      sale: null,
+      taxTotal: 180n,
+      recipient: { name: "架空顧客" },
+    });
+    expect(
+      await prisma.auditLog.count({ where: { entityId: first.id, action: "receipt.issue" } }),
+    ).toBe(1);
+    expect(
+      (await listSales(prisma, { type: "receipt", queue: "all", page: 1, today: TODAY })).rows,
+    ).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: first.id, title: "架空の受領" })]),
+    );
+    await expect(
+      prisma.receipt.update({ where: { id: first.id }, data: { title: "変更" } }),
+    ).rejects.toThrow(/body is immutable/);
+    await expect(
+      issueStandaloneReceipt(prisma, standaloneInput({ receivedOn: "2067-07-02" }), {
+        ...options,
+        today: TODAY,
+      }),
+    ).rejects.toBeInstanceOf(SettingsError);
+    await expect(
+      issueStandaloneReceipt(
+        prisma,
+        standaloneInput({ amounts: [{ amount: "1.5", taxCategoryCode: "sales_10" }] }),
+        { ...options, today: TODAY },
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("records a paid sale and issues its standalone receipt atomically and once", async () => {
+    const refs = await seededRefs(prisma);
+    const input = standaloneInput({
+      recordSale: true,
+      walletId: bankWalletId,
+      accountId: refs.account("4040"),
+      segmentId: refs.segment("corporate"),
+      recipientPartnerId: partnerId,
+    });
+    const entries = await prisma.journalEntry.count();
+    const result = await issueStandaloneReceipt(prisma, input, { ...options, today: TODAY });
+    expect(result.journalEntryId).toBeTruthy();
+    expect(await getSaleReceiptCandidate(prisma, result.journalEntryId!, TODAY)).toMatchObject({
+      amount: 2180n,
+      currentReceiptId: result.id,
+    });
+    expect(await issueStandaloneReceipt(prisma, input, { ...options, today: TODAY })).toMatchObject(
+      { id: result.id },
+    );
+    expect(await prisma.journalEntry.count()).toBe(entries + 1);
+    await expect(
+      voidJournalEntry(prisma, result.journalEntryId!, { ...options, reason: "訂正" }),
+    ).rejects.toThrow(result.number);
+    const invalid = { ...input, requestId: newId(), issueDate: "2099-07-01" };
+    await expect(
+      issueStandaloneReceipt(prisma, invalid, { ...options, today: "2099-07-01" }),
+    ).rejects.toBeInstanceOf(SettingsError);
+    expect(await prisma.journalEntry.count()).toBe(entries + 1);
+  });
+
+  it("links an already issued standalone receipt to a paid invoice without changing its printed fields", async () => {
+    const invoice = await paid();
+    const input = standaloneInput({
+      transactionDate: "2067-06-01",
+      recipientName: "架空の宛名",
+      amounts: [{ amount: "110000", taxCategoryCode: "sales_10" }],
+    });
+    const receipt = await issueStandaloneReceipt(prisma, input, { ...options, today: TODAY });
+    expect(await listReceiptLinkCandidates(prisma, receipt.id, TODAY)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "invoice", id: invoice.id })]),
+    );
+    const original = await getReceiptPdfDataById(prisma, receipt.id);
+    const entries = await prisma.journalEntry.count();
+    await linkStandaloneReceipt(
+      prisma,
+      receipt.id,
+      { kind: "invoice", id: invoice.id },
+      { ...options, today: TODAY },
+    );
+    const linked = await getReceiptPdfDataById(prisma, receipt.id);
+    expect(linked?.receipt).toEqual({ ...original!.receipt, invoiceId: invoice.id });
+    expect(linked?.recipient).toEqual(original?.recipient);
+    expect(await prisma.journalEntry.count()).toBe(entries);
+    expect((await getInvoiceReceipts(prisma, invoice.id, { today: TODAY }))?.current?.id).toBe(
+      receipt.id,
+    );
+    await expect(
+      issueReceipt(prisma, invoice.id, { issueDate: TODAY }, { ...options, today: TODAY }),
+    ).rejects.toThrow(receipt.number);
+    await expect(
+      prisma.receipt.update({ where: { id: receipt.id }, data: { invoiceId: null } }),
+    ).rejects.toThrow(/body is immutable/);
+    expect(
+      await prisma.auditLog.count({ where: { entityId: receipt.id, action: "receipt.link" } }),
+    ).toBe(1);
+  });
+
+  it("records the sale and its later payment with the original dates in one operation", async () => {
+    const refs = await seededRefs(prisma);
+    const count = await prisma.journalEntry.count();
+    const receipt = await issueStandaloneReceipt(
+      prisma,
+      standaloneInput({
+        transactionDate: "2067-06-15",
+        receivedOn: "2067-06-29",
+        recipientPartnerId: partnerId,
+        recordSale: true,
+        walletId: bankWalletId,
+        accountId: refs.account("4040"),
+        segmentId: refs.segment("corporate"),
+      }),
+      { ...options, today: TODAY },
+    );
+    const trade = await prisma.manualOpenTrade.findUniqueOrThrow({
+      where: { journalEntryId: receipt.journalEntryId! },
+      include: { journalEntry: true, settlements: { include: { journalEntry: true } } },
+    });
+    expect(trade.balance).toBe(0n);
+    expect(trade.journalEntry.entryDate.toISOString().slice(0, 10)).toBe("2067-06-15");
+    expect(trade.settlements[0]?.journalEntry.entryDate.toISOString().slice(0, 10)).toBe(
+      "2067-06-29",
+    );
+    expect(await prisma.journalEntry.count()).toBe(count + 2);
+    await expect(
+      cancelManualTradeSettlement(prisma, trade.settlements[0]!.id, "訂正", options),
+    ).rejects.toThrow(receipt.number);
+  });
+
+  it("links a standalone receipt to an existing sale and its saved evidence", async () => {
+    const refs = await seededRefs(prisma);
+    const entry = await postSimpleEntry(
+      prisma,
+      {
+        type: "income",
+        counterpart: `wallet:${bankWalletId}`,
+        entryDate: "2067-06-20",
+        description: "架空の売上",
+        amount: "11,000",
+        taxCategoryCode: "sales_10",
+        accountId: refs.account("4040"),
+        segmentId: refs.segment("corporate"),
+      },
+      options,
+    );
+    const receipt = await issueStandaloneReceipt(
+      prisma,
+      standaloneInput({
+        amounts: [{ amount: "11000", taxCategoryCode: "sales_10" }],
+      }),
+      { ...options, today: TODAY },
+    );
+    const document = (
+      await registerDocument(
+        prisma,
+        {
+          storageKey: `documents/2067/06/${newId()}.pdf`,
+          sha256: randomBytes(32).toString("hex"),
+          mime: "application/pdf",
+          byteSize: 2048,
+          originalName: "架空領収書.pdf",
+          source: "generated",
+          kind: "other",
+          txnDate: "2067-06-20",
+          amount: 11000n,
+          partnerName: "架空顧客",
+        },
+        { ...options, outgoing: true },
+      )
+    ).document;
+    expect(
+      (await prisma.document.findUniqueOrThrow({ where: { id: document.id } })).evidenceDisposition,
+    ).toBe("outgoing");
+    await attachReceiptPdf(prisma, receipt.id, { documentId: document.id }, options);
+    expect(await listReceiptLinkCandidates(prisma, receipt.id, TODAY)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "sale", id: entry.id })]),
+    );
+    await linkStandaloneReceipt(
+      prisma,
+      receipt.id,
+      { kind: "sale", id: entry.id },
+      { ...options, today: TODAY },
+    );
+    expect((await getReceiptPdfDataById(prisma, receipt.id))?.sale?.id).toBe(entry.id);
+    expect((await getDocumentDetail(prisma, document.id))?.links).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "journal_entry", id: entry.id })]),
+    );
+    await expect(
+      issueSaleReceipt(prisma, entry.id, { issueDate: TODAY }, { ...options, today: TODAY }),
+    ).rejects.toThrow("領収書を発行済み");
   });
 });

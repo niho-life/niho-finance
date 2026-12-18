@@ -57,10 +57,14 @@ function VoidNotice({ reason }: { reason: string | null }) {
 }
 
 export function ReceiptPdf({ data }: { data: ReceiptPdfData }) {
-  const { receipt, invoice, recipient, issuer } = data;
+  const { receipt, recipient, issuer } = data;
+  const invoice = receipt.standalone ? null : data.invoice;
+  const title = receipt.standalone ? receipt.title : invoice?.title;
   return (
     <Document
       title={`領収書 ${receipt.number}`}
+      creationDate={receipt.issuedAt}
+      modificationDate={receipt.issuedAt}
       author={issuer.name}
       creator="NIHO finance"
       producer="NIHO finance"
@@ -85,17 +89,24 @@ export function ReceiptPdf({ data }: { data: ReceiptPdfData }) {
         <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 24 }}>
           <View style={{ width: "56%" }}>
             <PdfAddressee recipient={recipient} organizationHonorific="様" />
+            {receipt.standalone && recipient.address ? <Small>{recipient.address}</Small> : null}
             <View style={{ marginTop: 8, gap: 2 }}>
-              {invoice?.title ? (
+              {title ? (
                 <Text>
                   <Text style={pdfStyles.muted}>件名 </Text>
-                  {invoice.title}
+                  {title}
                 </Text>
               ) : null}
               {invoice ? (
                 <Text>
                   <Text style={pdfStyles.muted}>請求書番号 </Text>
                   {invoice.number}
+                </Text>
+              ) : null}
+              {receipt.standalone && receipt.transactionDate ? (
+                <Text>
+                  <Text style={pdfStyles.muted}>取引日 </Text>
+                  {japaneseDate(receipt.transactionDate)}
                 </Text>
               ) : null}
               <Text>

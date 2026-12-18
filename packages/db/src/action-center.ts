@@ -664,6 +664,24 @@ export async function loadActionCenter(
       href: `/sales/receipts/${receipt.id}`,
     });
   }
+  const unlinkedReceipts = await db.receipt.findMany({
+    where: { standalone: true, voidedAt: null, invoiceId: null, journalEntryId: null },
+    select: { id: true, receivedOn: true, amount: true, number: true },
+  });
+  for (const receipt of unlinkedReceipts) {
+    items.push({
+      key: `receipt-link:${receipt.id}`,
+      kind: "invoice",
+      salesDocumentType: "receipt",
+      category: "sales",
+      date: fromDbDate(receipt.receivedOn),
+      title: receipt.number,
+      amount: receipt.amount,
+      status: "取引未紐づけ",
+      label: "取引を確認",
+      href: `/sales/receipts/${receipt.id}`,
+    });
+  }
   for (const line of lines) {
     if (matchedDeposits.has(line.id)) continue;
     const outgoing = matchedWithdrawals.get(line.id) ?? [];

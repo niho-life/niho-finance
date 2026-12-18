@@ -107,6 +107,7 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
                       []
                     ).join(", "),
                     to:
+                      detail.receipt.recipientEmail ??
                       row?.invoice?.partner.email ??
                       (detail.sale?.partner?.isActive ? detail.sale.partner.email : null) ??
                       "",
@@ -121,7 +122,9 @@ ${detail.issuer.name}`,
                   {
                     name: detail.recipient.name,
                     contactName: detail.recipient.contactName,
-                    title: detail.invoice?.title ?? detail.sale?.description ?? null,
+                    title: detail.receipt.standalone
+                      ? detail.receipt.title
+                      : (detail.invoice?.title ?? detail.sale?.description ?? null),
                     number: detail.receipt.number,
                     amount: detail.receipt.amount,
                     dueDate: null,

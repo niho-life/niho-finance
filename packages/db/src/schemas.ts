@@ -1252,6 +1252,34 @@ export const receiptIssueSchema = z.object({
 });
 export type ReceiptIssueInput = z.input<typeof receiptIssueSchema>;
 
+/** The standalone form takes positive, tax-inclusive amounts and an optional bookkeeping instruction. */
+export const standaloneReceiptSchema = receiptIssueSchema.extend({
+  requestId: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/, "発行操作が正しくありません"),
+  recipientPartnerId: optionalIdField("取引先"),
+  recipientAddress: optionalText("住所", 300),
+  recipientEmail: optionalText("メールアドレス", 254).refine(
+    (value) => value === null || z.email().safeParse(value).success,
+    "メールアドレスを確認してください",
+  ),
+  title: optionalText("件名", INVOICE_TEXT_MAX.title),
+  transactionDate: requiredDate("取引日"),
+  receivedOn: requiredDate("入金日"),
+  amounts: z
+    .array(
+      z.object({
+        amount: positiveYen("税込金額"),
+        taxCategoryCode: salesTaxCategoryField,
+      }),
+    )
+    .min(1)
+    .max(20),
+  recordSale: booleanField("売上を記録").default(false),
+  walletId: optionalIdField("入金先"),
+  accountId: optionalIdField("売上科目"),
+  segmentId: optionalIdField("セグメント"),
+});
+export type StandaloneReceiptInput = z.input<typeof standaloneReceiptSchema>;
+
 /** 領収書を無効にする (18 §15.4): the reason is required. */
 export const receiptVoidSchema = z.object({ reason: requiredText("理由", 500) });
 export type ReceiptVoidInput = z.input<typeof receiptVoidSchema>;
