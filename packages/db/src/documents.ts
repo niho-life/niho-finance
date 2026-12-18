@@ -716,7 +716,7 @@ export async function findDocumentBySha256(
 export async function registerDocument(
   db: Db,
   input: DocumentRegisterInput,
-  options: WriteOptions,
+  options: WriteOptions & { outgoing?: boolean },
 ): Promise<DocumentRegistration> {
   const data = documentRegisterSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -739,6 +739,9 @@ export async function registerDocument(
         originalName: data.originalName,
         uploadedBy: options.actor,
         source: data.source,
+        ...(options.outgoing && data.source === "generated"
+          ? { evidenceDisposition: "outgoing" as const }
+          : {}),
         txnDate: dbDateOrNull(data.txnDate),
         amount: data.amount,
         ...partner,

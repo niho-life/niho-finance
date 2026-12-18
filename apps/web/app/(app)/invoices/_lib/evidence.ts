@@ -78,6 +78,12 @@ export async function keepReceiptPdfAsDocument(
     const invoice = data.invoice
       ? await getInvoiceDetail(db, data.invoice.id, { today: todayInJapan() })
       : null;
+    const recipientPartner = data.receipt.recipientPartnerId
+      ? await db.partner.findFirst({
+          where: { id: data.receipt.recipientPartnerId, isActive: true },
+          select: { id: true },
+        })
+      : null;
     const bytes = await renderReceiptPdf(data);
     const saved = await saveBytesAsDocument(
       db,
@@ -87,18 +93,20 @@ export async function keepReceiptPdfAsDocument(
         originalName: receiptPdfFileNames(data).utf8FileName,
         kind: "other",
         source: "generated",
-        txnDate: data.receipt.issueDate,
+        txnDate: data.receipt.transactionDate ?? data.receipt.issueDate,
         amount: data.receipt.amount,
         // A partner deactivated since cannot be chosen on a document: its name is kept instead.
-        partnerId: invoice?.recipient.partnerIsActive
-          ? invoice.recipient.partnerId
-          : data.sale?.partner?.isActive
-            ? data.sale.partner.id
-            : null,
+        partnerId:
+          recipientPartner?.id ??
+          (invoice?.recipient.partnerIsActive
+            ? invoice.recipient.partnerId
+            : data.sale?.partner?.isActive
+              ? data.sale.partner.id
+              : null),
         partnerName: data.recipient.name,
         note: `領収書 ${data.receipt.number} の控え（発行した PDF）`,
       },
-      options,
+      { ...options, outgoing: data.receipt.standalone },
     );
     await attachReceiptPdf(db, input.receiptId, { documentId: saved.documentId }, options);
     return saved.documentId;

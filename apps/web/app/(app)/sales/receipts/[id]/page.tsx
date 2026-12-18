@@ -2,6 +2,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import {
   canResolveReceiptMail,
   getReceiptPdfDataById,
+  listReceiptLinkCandidates,
   listDocumentMailAttachments,
   documentMailScheduleSummary,
 } from "@niho-finance/db";
@@ -23,6 +24,7 @@ import {
 import { receiptPdfHref } from "../../receipt-links";
 import { ScheduleControls } from "../../send/schedule-controls";
 import { ReceiptDeliveryAction } from "./delivery-actions";
+import { ReceiptLinkForm } from "./receipt-link-form";
 
 export default async function SalesReceiptPage({
   params,
@@ -42,7 +44,8 @@ export default async function SalesReceiptPage({
   const detail = await getReceiptPdfDataById(prisma, id);
   if (!detail) notFound();
   const { receipt } = detail;
-  const [schedule, files, sendLog] = await Promise.all([
+  const unlinked = receipt.standalone && !receipt.invoiceId && !receipt.journalEntryId;
+  const [schedule, files, sendLog, linkCandidates] = await Promise.all([
     documentMailScheduleSummary(prisma, { receiptId: id }),
     listDocumentMailAttachments(prisma, { receiptId: id }),
     prisma.auditLog.findFirst({
@@ -50,6 +53,7 @@ export default async function SalesReceiptPage({
       orderBy: { at: "desc" },
       select: { after: true },
     }),
+    unlinked && !receipt.voided ? listReceiptLinkCandidates(prisma, id) : [],
   ]);
   const sentDetails = sendLog?.after;
   const sentFiles =
@@ -150,17 +154,29 @@ export default async function SalesReceiptPage({
         editable={!receipt.voided && !blocked}
       />
       <section className="mt-6 space-y-3">
-        <h2 className="font-bold">関連する書類</h2>
-        <Link
-          className="text-sm font-bold underline underline-offset-4"
-          href={
-            detail.invoice ? detailHref(detail.invoice.id, list) : `/entries/${detail.sale?.id}`
-          }
-        >
-          {detail.invoice
-            ? `請求書 ${detail.invoice.number}`
-            : `取引 · ${detail.sale?.description}`}
-        </Link>
+        <h2 className="font-bold">関連する取引・書類</h2>
+        {detail.invoice ? (
+          <Link
+            className="text-sm font-bold underline underline-offset-4"
+            href={detailHref(detail.invoice.id, list)}
+          >
+            請求書 {detail.invoice.number}
+          </Link>
+        ) : detail.sale ? (
+          <Link
+            className="text-sm font-bold underline underline-offset-4"
+            href={`/entries/${detail.sale.id}`}
+          >
+            取引 · {detail.sale.description}
+          </Link>
+        ) : (
+          <>
+            <p className="text-sm text-muted">取引未紐づけ</p>
+            {unlinked && !receipt.voided && !blocked ? (
+              <ReceiptLinkForm receiptId={id} candidates={linkCandidates} />
+            ) : null}
+          </>
+        )}
       </section>
       {delivery?.sentAt ? (
         <section className="mt-6 space-y-3">

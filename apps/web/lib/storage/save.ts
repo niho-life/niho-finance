@@ -89,7 +89,7 @@ export interface SavedDocument {
 export async function saveBytesAsDocument(
   db: Db,
   input: SaveBytesAsDocumentInput,
-  options: { actor: string; storage?: DocumentStorage; now?: Date },
+  options: { actor: string; storage?: DocumentStorage; now?: Date; outgoing?: boolean },
 ): Promise<SavedDocument> {
   const { bytes, mime: declared, ...items } = input;
   const mime = normalizeDocumentMime(declared, input.originalName);
@@ -120,7 +120,7 @@ export async function saveBytesAsDocument(
   const { document, duplicate } = await registerDocument(
     db,
     { ...items, storageKey: key, sha256, mime, byteSize: bytes.byteLength },
-    { actor: options.actor },
+    { actor: options.actor, outgoing: options.outgoing },
   );
   return { documentId: document.id, duplicate, document };
 }

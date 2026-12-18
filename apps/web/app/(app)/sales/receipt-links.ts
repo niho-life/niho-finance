@@ -11,3 +11,7 @@ export function newSaleReceiptHref(entry: string, list = ""): string {
   if (list) query.set("list", list);
   return `/sales/receipts/new?${query}`;
 }
+
+export function newStandaloneReceiptHref(list = ""): string {
+  return list ? `/sales/receipts/new?list=${encodeURIComponent(list)}` : "/sales/receipts/new";
+}

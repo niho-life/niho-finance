@@ -261,6 +261,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   // 領収書 (18 §15.5): mixed into the invoice's history, so they say 領収書.
   "receipt.issue": "領収書の発行",
   "receipt.attach_pdf": "領収書の PDF の保存",
+  "receipt.link": "領収書と取引の紐づけ",
   "receipt.void": "領収書の無効",
   // 支払 (25-payables §1)
   ...PAYABLE_AUDIT_ACTION_LABELS,

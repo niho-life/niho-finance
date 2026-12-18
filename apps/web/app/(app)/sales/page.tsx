@@ -33,7 +33,7 @@ import {
 import { detailHref, newInvoiceHref } from "../invoices/_components/list-query";
 import { DepositList } from "../receivables/deposit-list";
 import { DocumentCsvImport } from "./csv/import-sheet";
-import { newSaleReceiptHref } from "./receipt-links";
+import { newSaleReceiptHref, newStandaloneReceiptHref } from "./receipt-links";
 import { ReceiptPicker } from "./receipt-picker";
 import { RecurringSalesRows } from "./recurring-sales-rows";
 import { SalesRows } from "./sales-rows";
@@ -194,21 +194,26 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
               </ButtonLink>
             </MoreMenu>
             {type === "receipt" ? (
-              <ReceiptPicker
-                invoices={receiptCandidates.map(({ id, number, title, partner }) => ({
-                  href: `${detailHref(id, list)}${list ? "&" : "?"}receipt=create#invoice-receipt`,
-                  number,
-                  title,
-                  partner: partner.name,
-                }))}
-                sales={saleReceiptCandidates.map((sale) => ({
-                  href: newSaleReceiptHref(sale.id, list),
-                  number: entryNo(sale.no),
-                  title: sale.description,
-                  partner: sale.recipientName ?? "取引先なし",
-                  payment: `${formatDate(sale.receivedOn)} · ${formatYenDisplay(sale.amount)}`,
-                }))}
-              />
+              <>
+                <ReceiptPicker
+                  invoices={receiptCandidates.map(({ id, number, title, partner }) => ({
+                    href: `${detailHref(id, list)}${list ? "&" : "?"}receipt=create#invoice-receipt`,
+                    number,
+                    title,
+                    partner: partner.name,
+                  }))}
+                  sales={saleReceiptCandidates.map((sale) => ({
+                    href: newSaleReceiptHref(sale.id, list),
+                    number: entryNo(sale.no),
+                    title: sale.description,
+                    partner: sale.recipientName ?? "取引先なし",
+                    payment: `${formatDate(sale.receivedOn)} · ${formatYenDisplay(sale.amount)}`,
+                  }))}
+                />
+                <ButtonLink href={newStandaloneReceiptHref(list)} variant="primary" size="sm">
+                  領収書を作る
+                </ButtonLink>
+              </>
             ) : (
               <ButtonLink
                 href={

@@ -171,6 +171,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
               ? {
                   OR: [
                     { invoice: { partnerId: partner } },
+                    { recipientPartnerId: partner },
                     { journalEntry: { lines: { some: { partnerId: partner } } } },
                     { journalEntry: { manualOpenTrade: { partnerId: partner } } },
                   ],
@@ -190,6 +191,8 @@ export async function listSales(db: Db, filters: SalesFilters) {
             issueDate: true,
             amount: true,
             proviso: true,
+            title: true,
+            recipientPartnerId: true,
             recipientSnapshot: true,
             voidedAt: true,
             mailSchedules: {
@@ -270,7 +273,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       receipt.invoice?.partner.name ??
       "上様";
     const source = receipt.invoice?.number ?? receipt.journalEntry?.description ?? null;
-    if (!matches(partnerName, receipt.number, source, receipt.proviso)) continue;
+    if (!matches(partnerName, receipt.number, source, receipt.proviso, receipt.title)) continue;
     const entryPartners = new Set(receipt.journalEntry?.lines.map(({ partnerId }) => partnerId));
     rows.push({
       id: receipt.id,
@@ -278,9 +281,10 @@ export async function listSales(db: Db, filters: SalesFilters) {
       invoiceNumber: receipt.invoice?.number ?? null,
       type: "receipt",
       number: receipt.number,
-      title: receipt.proviso,
+      title: receipt.title ?? receipt.proviso,
       partnerName,
       partnerId:
+        receipt.recipientPartnerId ??
         receipt.invoice?.partnerId ??
         receipt.journalEntry?.manualOpenTrade?.partnerId ??
         (entryPartners.size === 1 ? ([...entryPartners][0] ?? undefined) : undefined),

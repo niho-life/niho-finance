@@ -28,6 +28,7 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   "invoice.attach_pdf": "PDF の保存",
   "receipt.issue": "領収書の発行",
   "receipt.attach_pdf": "領収書の PDF の保存",
+  "receipt.link": "領収書と取引の紐づけ",
   "receipt.void": "領収書の無効",
   "recurring_invoice.create": "追加",
   "recurring_invoice.update": "編集",

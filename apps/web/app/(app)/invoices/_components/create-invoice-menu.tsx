@@ -26,8 +26,8 @@ export function CreateInvoiceMenu({ list }: { list?: string }) {
               {INVOICE_DOC_TYPE_LABELS[type]}を作る
             </ButtonLink>
           ))}
-          <ButtonLink href="/sales?queue=paid&type=invoice" onClick={() => setOpen(false)}>
-            領収書を作る請求書を探す
+          <ButtonLink href="/sales/receipts/new" onClick={() => setOpen(false)}>
+            領収書を作る
           </ButtonLink>
         </div>
       </Sheet>
