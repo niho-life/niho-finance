@@ -7,6 +7,7 @@ import {
   saveLaborInsuranceSettings,
 } from "../src";
 import { LABOR_INSURANCE_FILING_PREFIX, syncInitialLaborFilings } from "../src/labor-insurance";
+import { lockSettings } from "../src/transaction";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
@@ -102,5 +103,51 @@ describe.skipIf(!hasTestDatabase)("初めて従業員を雇った場合の届出
         throw rollback;
       }),
     ).rejects.toBe(rollback);
+  });
+
+  it("事業所の変更と同時に保存しても、互いに待ち続けない", async () => {
+    const db = testPrisma();
+    const rollback = new Error("rollback test data");
+    const saving: Promise<unknown>[] = [];
+    await expect(
+      db.$transaction(
+        async (tx) => {
+          // As 期間を編集 does: the company row first, the labour filings afterwards.
+          await lockSettings(tx, "company");
+          await tx.company.updateMany({ data: { fiscalYearStartMonth: 10 } });
+          const save = db.$transaction(
+            async (other) => {
+              await saveLaborInsuranceSettings(
+                other,
+                {
+                  laborInsuranceNumber: "00000000000001",
+                  employmentOfficeNumber: "",
+                  workersCompensationIndustry: "98",
+                },
+                "owner@example.com",
+              );
+              throw rollback;
+            },
+            { timeout: 20_000 },
+          );
+          save.catch(() => undefined);
+          saving.push(save);
+          await expect
+            .poll(
+              async () => {
+                const [row] = await tx.$queryRaw<{ waiting: number }[]>`
+                  SELECT count(*)::int AS "waiting" FROM pg_locks WHERE NOT granted`;
+                return row?.waiting;
+              },
+              { timeout: 10_000 },
+            )
+            .toBeGreaterThan(0);
+          await syncInitialLaborFilings(tx, "owner@example.com");
+          throw rollback;
+        },
+        { timeout: 20_000 },
+      ),
+    ).rejects.toBe(rollback);
+    await expect(saving[0]).rejects.toBe(rollback);
   });
 });

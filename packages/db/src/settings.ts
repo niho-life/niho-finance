@@ -303,13 +303,17 @@ export async function listFiscalYears(db: Db): Promise<FiscalYearSettings[]> {
   return rows.map(toFiscalYearSettings);
 }
 
-/** A fiscal year is at most a year and ends in the 決算月. */
-function assertFiscalYearPeriod(period: FiscalYearPeriod, fiscalYearEndMonth: number): void {
+/** A fiscal year is at most a year and ends in the 決算月; `changedAt` says where to change that. */
+function assertFiscalYearPeriod(
+  period: FiscalYearPeriod,
+  fiscalYearEndMonth: number,
+  changedAt: string,
+): void {
   const check = checkFiscalYearPeriod(period);
   if (!check.ok) throw new SettingsError(check.message, { field: "endDate" });
   if (dateParts(period.endDate).month !== fiscalYearEndMonth) {
     throw new SettingsError(
-      `終了日は決算月（${fiscalYearEndMonth} 月）の日付にしてください。決算月は 設定 › 事業所 で変えます`,
+      `終了日は決算月（${fiscalYearEndMonth} 月）の日付にしてください。決算月は${changedAt}`,
       { field: "endDate" },
     );
   }
@@ -334,7 +338,7 @@ export async function createFirstFiscalYear(
       throw new SettingsError("第 1 期はすでに作っています。設定 › 会計期間 で確かめてください");
     }
     const period = { startDate: company.foundedOn, endDate: data.endDate };
-    assertFiscalYearPeriod(period, company.fiscalYearEndMonth);
+    assertFiscalYearPeriod(period, company.fiscalYearEndMonth, " 設定 › 事業所 で変えます");
     const row = await tx.fiscalYear.create({
       data: {
         id: newId(),
@@ -380,7 +384,11 @@ export async function createNextFiscalYear(
     }
     const derived = deriveNextFiscalYear(fromDbDate(last.endDate));
     const period = { startDate: derived.startDate, endDate: data.endDate ?? derived.endDate };
-    assertFiscalYearPeriod(period, company.fiscalYearEndMonth);
+    assertFiscalYearPeriod(
+      period,
+      company.fiscalYearEndMonth,
+      "、期を作った後に「期間を編集」で変えます",
+    );
     const row = await tx.fiscalYear.create({
       data: {
         id: newId(),
