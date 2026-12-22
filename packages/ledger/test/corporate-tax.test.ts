@@ -55,6 +55,23 @@ describe("estimateCorporateTax", () => {
     ]);
   });
 
+  it("9 月決算の第 1 期が赤字: 国税は 11 か月、均等割は 10 か月 → 県 16,600 + 市 41,600 = 58,200", () => {
+    const period = { startDate: "2026-11-02", endDate: "2027-09-30" } as const;
+    const estimate = estimateCorporateTax({
+      period,
+      pretaxIncome: -800_000n,
+      lossCarryforward: 0n,
+    });
+    expect(estimate.months).toBe(11);
+    expect(estimate.localMonths).toBe(10);
+    expect(amountsOf(estimate)).toMatchObject({
+      prefecture_per_capita: 16_600n,
+      municipal_per_capita: 41_600n,
+    });
+    expect(estimate.total).toBe(58_200n);
+    expect(corporateTaxDueDate(period.endDate)).toBe("2027-11-30");
+  });
+
   it("12 か月の黒字の期 (第 2 期、所得 10,000,000・繰越欠損金 1,200,000)", () => {
     // 所得 = 10,000,000 − 1,200,000 = 8,800,000。
     // 法人税: 8,000,000 × 19% + 800,000 × 23.2% = 1,520,000 + 185,600 = 1,705,600。

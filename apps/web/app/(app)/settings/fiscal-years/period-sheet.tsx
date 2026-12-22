@@ -9,10 +9,10 @@ import {
 } from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { FormField, Input, Select } from "@/components/ui/form";
+import { describedBy, FormField, Input, Select } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
-import { formatPeriod } from "@/lib/format";
+import { formatDate, formatPeriod } from "@/lib/format";
 import { previewFiscalYearPeriodAction, updateFiscalYearPeriodAction } from "../actions";
 
 export function FiscalYearPeriodSheet({
@@ -24,16 +24,21 @@ export function FiscalYearPeriodSheet({
 }) {
   const id = useId();
   const toast = useToast();
+  // 第 1 期 starts on the founding date; the later years start the day after the previous one.
+  const first = year.no === 1;
+  const [startDate, setStartDate] = useState<string>(year.startDate);
   const [endDate, setEndDate] = useState<string>(year.endDate);
   const [preview, setPreview] = useState<FiscalYearPeriodPreview | null>(null);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
-  const start = dateParts(year.startDate);
+  const validStart = isCalendarDate(startDate) ? startDate : year.startDate;
+  const start = dateParts(validStart);
   const month = isCalendarDate(endDate) ? dateParts(endDate).month : dateParts(year.endDate).month;
-  const changed = endDate !== year.endDate;
+  const changed = startDate !== year.startDate || endDate !== year.endDate;
+  const values = first ? { foundedOn: startDate, endDate } : { endDate };
 
-  function changeDate(next: string) {
-    setEndDate(next);
+  function change(set: (date: string) => void, next: string) {
+    set(next);
     setPreview(null);
     setError("");
   }
@@ -41,17 +46,18 @@ export function FiscalYearPeriodSheet({
   function showPreview() {
     setError("");
     startTransition(async () => {
-      const result = await previewFiscalYearPeriodAction(year.id, endDate);
+      const result = await previewFiscalYearPeriodAction(year.id, values);
       if (result.ok) setPreview(result.data);
       else setError(result.error);
     });
   }
 
   function save() {
-    if (!preview || preview.blockedReason || preview.endDate !== endDate) return;
+    if (!preview || preview.blockedReason) return;
+    if (preview.startDate !== startDate || preview.endDate !== endDate) return;
     setError("");
     startTransition(async () => {
-      const result = await updateFiscalYearPeriodAction(year.id, endDate);
+      const result = await updateFiscalYearPeriodAction(year.id, values);
       if (!result.ok) {
         setError(result.error);
         setPreview(null);
@@ -80,7 +86,9 @@ export function FiscalYearPeriodSheet({
           ) : (
             <Button
               variant="primary"
-              disabled={pending || !changed || !isCalendarDate(endDate)}
+              disabled={
+                pending || !changed || !isCalendarDate(startDate) || !isCalendarDate(endDate)
+              }
               onClick={showPreview}
             >
               変更を確認
@@ -90,6 +98,19 @@ export function FiscalYearPeriodSheet({
       }
     >
       <div className="flex flex-col gap-4">
+        {first ? (
+          <FormField label="設立日" htmlFor={`${id}-founded`} help="第 1 期の開始日">
+            <Input
+              id={`${id}-founded`}
+              type="date"
+              value={startDate}
+              max={endDate}
+              disabled={pending}
+              onChange={(event) => change(setStartDate, event.currentTarget.value)}
+              {...describedBy(`${id}-founded`, { help: true })}
+            />
+          </FormField>
+        ) : null}
         <FormField label="決算月" htmlFor={`${id}-month`}>
           <Select
             id={`${id}-month`}
@@ -98,7 +119,7 @@ export function FiscalYearPeriodSheet({
             onChange={(event) => {
               const nextMonth = Number(event.currentTarget.value);
               const nextYear = start.year + (nextMonth < start.month ? 1 : 0);
-              changeDate(lastDayOfMonth(nextYear, nextMonth));
+              change(setEndDate, lastDayOfMonth(nextYear, nextMonth));
             }}
           >
             {Array.from({ length: 12 }, (_, index) => index + 1).map((item) => (
@@ -113,22 +134,33 @@ export function FiscalYearPeriodSheet({
             id={`${id}-end`}
             type="date"
             value={endDate}
-            min={year.startDate}
-            max={maxFiscalYearEndDate(year.startDate)}
+            min={validStart}
+            max={maxFiscalYearEndDate(validStart)}
             disabled={pending}
-            onChange={(event) => changeDate(event.currentTarget.value)}
+            onChange={(event) => change(setEndDate, event.currentTarget.value)}
           />
         </FormField>
         {preview ? (
           <div className="border-t border-border pt-4 text-[14px]" aria-live="polite">
             <p className="font-bold">変更内容</p>
             <p className="mt-2">
-              {formatPeriod(preview.startDate, preview.currentEndDate)} →{" "}
-              {formatPeriod(preview.startDate, preview.endDate)}
+              <span className="inline-block">
+                {formatPeriod(preview.currentStartDate, preview.currentEndDate)} →
+              </span>{" "}
+              <span className="inline-block">
+                {formatPeriod(preview.startDate, preview.endDate)}
+              </span>
             </p>
-            <p>
-              決算月 {preview.currentEndMonth} 月 → {preview.endMonth} 月
-            </p>
+            {preview.startDate !== preview.currentStartDate ? (
+              <p>
+                設立日 {formatDate(preview.currentStartDate)} → {formatDate(preview.startDate)}
+              </p>
+            ) : null}
+            {preview.endMonth !== preview.currentEndMonth ? (
+              <p>
+                決算月 {preview.currentEndMonth} 月 → {preview.endMonth} 月
+              </p>
+            ) : null}
             <p className="mt-2 text-muted">
               変更範囲の仕訳：{preview.affectedEntries.toLocaleString("ja-JP")}{" "}
               件。仕訳は変更しません。
@@ -137,7 +169,9 @@ export function FiscalYearPeriodSheet({
               <p role="alert" className="mt-2 font-bold text-danger">
                 {preview.blockedReason}
               </p>
-            ) : null}
+            ) : (
+              <p className="text-muted">未完了の期限は、変更後の期間に合わせて更新します。</p>
+            )}
           </div>
         ) : null}
         {error ? (

@@ -89,6 +89,30 @@ describe("calendar rules", () => {
     });
   });
 
+  it("follow a September year-end (founded 2026-11-10, 第 1 期 to 2027-09-30)", () => {
+    const first = build("2026-11-10", { no: 1, startDate: "2026-11-10", endDate: "2027-09-30" });
+    expect(first).toMatchObject({
+      // Counted from the founding date: the year-end does not move them.
+      "founding.establishment-notice-tax-office": "2027-01-09",
+      "founding.blue-return-application": "2027-02-09",
+      "founding.salary-office-notice": "2026-12-10",
+      // Counted from the year-end.
+      "founding.invoice-registration": "2027-09-30",
+      "founding.simplified-tax-election": "2027-09-30",
+      "founding.depreciation-method-notice": "2027-11-30",
+      "annual.tax-return": "2027-11-30",
+      "annual.shareholders-meeting": "2027-11-30",
+      "annual.withholding-special-jul": "2027-07-10",
+    });
+    expect(first["annual.interim-return"]).toBeUndefined();
+
+    const second = build("2026-11-10", { no: 2, startDate: "2027-10-01", endDate: "2028-09-30" });
+    expect(second).toMatchObject({
+      "annual.tax-return": "2028-11-30",
+      "annual.interim-return": "2028-05-31",
+    });
+  });
+
   it("uses the corporate return deadline and skips the notice once the company has decided", () => {
     const company = { foundedOn: "2026-11-10" as const };
     const fiscalYear = { id: "fy", no: 1, startDate: "2026-11-10", endDate: "2027-02-28" } as const;

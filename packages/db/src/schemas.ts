@@ -373,9 +373,12 @@ export type FiscalYearUpdateInput = z.input<typeof fiscalYearUpdateSchema>;
 
 export const fiscalYearPeriodUpdateSchema = z.object({
   id: idField("会計期間"),
+  /** 第 1 期 only: it starts on the founding date. Left out, the first day stays as it is. */
+  foundedOn: requiredDate("設立日").optional(),
   endDate: requiredDate("終了日"),
 });
 export type FiscalYearPeriodUpdateInput = z.input<typeof fiscalYearPeriodUpdateSchema>;
+export type FiscalYearPeriodUpdate = z.output<typeof fiscalYearPeriodUpdateSchema>;
 
 // ---------------------------------------------------------------------------
 // Accounts and sub-accounts (勘定科目・補助科目)

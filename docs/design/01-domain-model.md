@@ -37,7 +37,7 @@ erDiagram
 | corporateNumber | string? | 法人番号（13 桁） |
 | invoiceRegistrationNumber | string? | T + 13 桁。登録したら設定。請求書に印字 |
 | address, representative | string | 請求書・決算書に印字 |
-| fiscalYearStartMonth | int | 4 |
+| fiscalYearStartMonth | int | 10（決算月は 9 月） |
 | bankAccountForInvoice | json? | 請求書に印字する振込先（v2） |
 
 ### FiscalYear（会計期間）
@@ -45,7 +45,7 @@ erDiagram
 | 項目 | 型 | 備考 |
 | --- | --- | --- |
 | no | int | 第 n 期 |
-| startDate / endDate | date | 第 1 期は設立日〜2027-03-31 |
+| startDate / endDate | date | 第 1 期は設立日〜2027-09-30 |
 | status | `open` / `closing` / `closed` | `closing` は決算整理中（通常仕訳は不可、決算整理仕訳のみ可） |
 | consumptionTax | `exempt` / `general` / `simplified` | 免税 / 本則課税 / 簡易課税 |
 | accountingMethod | `tax_inclusive` / `tax_exclusive` | 税込経理 / 税抜経理。免税の期は `tax_inclusive` 固定 |

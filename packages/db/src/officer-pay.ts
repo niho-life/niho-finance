@@ -194,6 +194,40 @@ export async function syncOfficerDeadlines(tx: Tx, employeeId: string, actor: st
   );
 }
 
+/**
+ * The officers' deadlines after the founding date (the first day of 第 1 期) was corrected. The key
+ * of the 事前確定届出給与 notice carries that day: its row moves with it and keeps its completion.
+ */
+export async function syncOfficerDeadlinesOnFounding(
+  tx: Tx,
+  { from, to }: { from: CalendarDate; to: CalendarDate },
+  actor: string,
+): Promise<void> {
+  const officers = await tx.employee.findMany({
+    where: { kind: "officer" },
+    select: { id: true },
+  });
+  for (const { id } of officers) {
+    const prefix = `payroll.officer.${id}.advance_bonus.`;
+    const notices = await tx.calendarItem.findMany({
+      where: { fiscalYearId: null, ruleKey: { startsWith: `${prefix}${from}.` } },
+    });
+    for (const before of notices) {
+      const ruleKey = `${prefix}${to}${before.ruleKey!.slice(`${prefix}${from}`.length)}`;
+      const after = await tx.calendarItem.update({ where: { id: before.id }, data: { ruleKey } });
+      await appendAuditLog(tx, {
+        actor,
+        action: "calendar_item.update",
+        entity: "calendar_item",
+        entityId: before.id,
+        before,
+        after,
+      });
+    }
+    await syncOfficerDeadlines(tx, id, actor);
+  }
+}
+
 const termsInput = z.object({
   employeeId: idField("役員"),
   resolutionOn: optionalDate("決議日"),
