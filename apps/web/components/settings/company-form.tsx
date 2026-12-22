@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { describedBy, FormField, Input, Select } from "@/components/ui/form";
@@ -20,23 +21,20 @@ export interface CompanyFormValues {
   invoiceRegisteredOn: string;
 }
 
-export const EMPTY_COMPANY: CompanyFormValues = {
-  name: "",
-  nameKana: "",
-  representative: "",
-  address: "",
-  foundedOn: "",
-  fiscalYearEndMonth: "3",
-  corporateNumber: "",
-  invoiceRegistrationNumber: "",
-  invoiceRegisteredOn: "",
-};
-
 const MONTHS = Array.from({ length: 12 }, (_, index) => String(index + 1));
 
+const PERIOD_HELP = (
+  <>
+    <Link href="/settings/fiscal-years" className="underline underline-offset-2">
+      会計期間
+    </Link>
+    で変更できます
+  </>
+);
+
 /**
- * 事業所 (setup Step 1 and 設定 › 事業所). The founding date and 決算月 become read-only once a
- * fiscal year exists: the periods were derived from them.
+ * 事業所 (setup Step 1 and 設定 › 事業所). Once a fiscal year exists the founding date and 決算月 are
+ * read-only here and change with its period (設定 › 会計期間): the periods were derived from them.
  */
 export function CompanyForm({
   action,
@@ -111,19 +109,37 @@ export function CompanyForm({
 
         {locked ? (
           <>
-            <FormField label="設立日" htmlFor={field("foundedOn")} error={fieldError("foundedOn")}>
-              <Input id={field("foundedOn")} value={formatDate(initial.foundedOn)} readOnly />
+            <FormField
+              label="設立日"
+              htmlFor={field("foundedOn")}
+              help={PERIOD_HELP}
+              error={fieldError("foundedOn")}
+            >
+              <Input
+                id={field("foundedOn")}
+                value={formatDate(initial.foundedOn)}
+                readOnly
+                {...describedBy(field("foundedOn"), {
+                  help: true,
+                  error: fieldError("foundedOn"),
+                })}
+              />
               <input type="hidden" name="foundedOn" value={initial.foundedOn} />
             </FormField>
             <FormField
               label="決算月"
               htmlFor={field("fiscalYearEndMonth")}
+              help={PERIOD_HELP}
               error={fieldError("fiscalYearEndMonth")}
             >
               <Input
                 id={field("fiscalYearEndMonth")}
                 value={`${initial.fiscalYearEndMonth} 月`}
                 readOnly
+                {...describedBy(field("fiscalYearEndMonth"), {
+                  help: true,
+                  error: fieldError("fiscalYearEndMonth"),
+                })}
               />
               <input type="hidden" name="fiscalYearEndMonth" value={initial.fiscalYearEndMonth} />
             </FormField>

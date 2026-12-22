@@ -206,6 +206,8 @@ describe("国税庁の計算例 (ゴールデンテスト, §4.4)", () => {
     };
     expect(amounts(planDepreciation(asset, [FIRST_YEAR], { project: true }))).toEqual([350_000n]);
     expect(specialSmallAssetCap(FIRST_YEAR)).toBe(1_250_000n);
+    // 9 月決算の第 1 期 (11 か月): 3,000,000 × 11 ÷ 12。
+    expect(specialSmallAssetCap({ ...FIRST_YEAR, endDate: "2027-09-30" })).toBe(2_750_000n);
     expect(isSpecialSmallAsset(asset)).toBe(true);
     expect(isDepreciableAssetTaxed({ ...asset, accountCode: "1510" })).toBe(true);
     expect(

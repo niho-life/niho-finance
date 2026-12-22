@@ -75,6 +75,23 @@ describe("assessment of consumption tax liability", () => {
     },
   );
 
+  it("judges 第 2 期 by the first half of a first year longer than seven months", () => {
+    const longFirst = {
+      id: "first",
+      no: 1,
+      startDate: "2026-11-10",
+      endDate: "2027-09-30",
+    } as const;
+    const next = { id: "second", no: 2, startDate: "2027-10-01", endDate: "2028-09-30" } as const;
+    const periods = consumptionTaxPeriods(next, [longFirst]);
+    expect(periods).toMatchObject({
+      basis: [],
+      specific: { yearId: longFirst.id, startDate: "2026-11-10", endDate: "2027-04-30" },
+    });
+    expect(assessConsumptionTax(periods, false, () => 10_000_001n).taxable).toBe(true);
+    expect(assessConsumptionTax(periods, false, () => 10_000_000n).taxable).toBe(false);
+  });
+
   it("uses the adjusted end to tell whether two months remain", () => {
     const midMonth = { ...first, startDate: "2026-04-15", endDate: "2026-11-30" } as const;
     expect(consumptionTaxPeriods(second, [midMonth]).specific?.endDate).toBe("2026-09-30");

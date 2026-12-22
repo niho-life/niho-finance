@@ -106,6 +106,8 @@ export async function syncOfficerDeadlines(tx: Tx, employeeId: string, actor: st
   const prefix = `payroll.officer.${employeeId}`;
   const company = await tx.company.findFirst({ select: { foundedOn: true } });
   const foundedOn = company?.foundedOn ? fromDbDate(company.foundedOn) : null;
+  // An officer entered with a 就任日 before the founding date serves from the founding date.
+  const servesFrom = foundedOn && hiredOn < foundedOn ? foundedOn : hiredOn;
   for (const [event, date, label] of [
     ["appointment", row.hiredOn, "就任"],
     ["retirement", row.leftOn, "退任"],
@@ -138,12 +140,12 @@ export async function syncOfficerDeadlines(tx: Tx, employeeId: string, actor: st
       {
         ruleKey: `payroll.hire.${employeeId}.social_insurance`,
         title: `${row.name} 健康保険・厚生年金の資格取得届`,
-        dueDate: addDays(hiredOn, 5),
+        dueDate: addDays(servesFrom, 5),
       },
       actor,
     );
   }
-  const dutiesFrom = terms?.reappointedOn ? fromDbDate(terms.reappointedOn) : hiredOn;
+  const dutiesFrom = terms?.reappointedOn ? fromDbDate(terms.reappointedOn) : servesFrom;
   const fiscal = await fiscalFor(tx, dutiesFrom);
   if (!fiscal) return;
   const start = fromDbDate(fiscal.startDate);
@@ -192,6 +194,44 @@ export async function syncOfficerDeadlines(tx: Tx, employeeId: string, actor: st
     },
     actor,
   );
+}
+
+/**
+ * The officers' deadlines after the founding date (the first day of 第 1 期) was corrected. The key
+ * of the 事前確定届出給与 notice carries that day and the day the duties began: its row moves with
+ * them and keeps its completion.
+ */
+export async function syncOfficerDeadlinesOnFounding(
+  tx: Tx,
+  { from, to }: { from: CalendarDate; to: CalendarDate },
+  actor: string,
+): Promise<void> {
+  const officers = await tx.employee.findMany({
+    where: { kind: "officer" },
+    select: { id: true, hiredOn: true },
+  });
+  for (const { id, hiredOn } of officers) {
+    const prefix = `payroll.officer.${id}.advance_bonus.`;
+    const notices = await tx.calendarItem.findMany({
+      where: { fiscalYearId: null, ruleKey: { startsWith: `${prefix}${from}.` } },
+    });
+    for (const before of notices) {
+      const began = before.ruleKey!.slice(`${prefix}${from}.`.length);
+      // Duties that began with the company begin on the corrected day, or on a later 就任日.
+      const appointed = began === from && hiredOn ? fromDbDate(hiredOn) : began;
+      const ruleKey = `${prefix}${to}.${appointed < to ? to : appointed}`;
+      const after = await tx.calendarItem.update({ where: { id: before.id }, data: { ruleKey } });
+      await appendAuditLog(tx, {
+        actor,
+        action: "calendar_item.update",
+        entity: "calendar_item",
+        entityId: before.id,
+        before,
+        after,
+      });
+    }
+    await syncOfficerDeadlines(tx, id, actor);
+  }
 }
 
 const termsInput = z.object({

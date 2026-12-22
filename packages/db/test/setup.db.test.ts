@@ -12,10 +12,12 @@ import { ZodError } from "zod";
 import {
   bootstrapStandardData,
   createCompany,
+  createEmployee,
   createFirstFiscalYear,
   createNextFiscalYear,
   createWallets,
   ensureDefaultWallets,
+  fromDbDate,
   getCompany,
   getSettingsSummary,
   getSetupProgress,
@@ -25,13 +27,17 @@ import {
   loadOpeningEntries,
   loadTrialBalance,
   postOpeningEntries,
+  previewFiscalYearPeriod,
   previewOpeningEntries,
   proposeFirstFiscalYear,
+  saveOfficerTerms,
   SettingsError,
   skipSetupStep,
   setWalletActive,
+  syncCalendarItems,
   updateCompany,
   updateFiscalYear,
+  updateFiscalYearPeriod,
   type CompanyInput,
   type OpeningInput,
 } from "../src";
@@ -201,13 +207,13 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
     ).rejects.toThrow(SettingsError);
   });
 
-  it("fixes the founding date and 決算月 once a fiscal year exists", async () => {
+  it("leaves the founding date and 決算月 to 会計期間 once a fiscal year exists", async () => {
     const endMonth = await rejectionOf(
       updateCompany(prisma, { ...COMPANY, fiscalYearEndMonth: "12" }, { actor }),
     );
     expect(endMonth).toMatchObject({
       field: "fiscalYearEndMonth",
-      message: "決算月は会計期間を作った後は変えられません",
+      message: "決算月は 設定 › 会計期間 の「期間を編集」で変えます",
     });
     const foundedOn = await rejectionOf(
       updateCompany(prisma, { ...COMPANY, foundedOn: "2026-11-05" }, { actor }),
@@ -233,6 +239,170 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
     } finally {
       await prisma.company.update({ where: { id: company.id }, data: { invoiceSealImage: null } });
     }
+  });
+
+  it("corrects the founding date with 第 1 期, and the open deadlines follow", async () => {
+    const rollback = new Error("rollback the corrected period");
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          const year = await tx.fiscalYear.findFirstOrThrow();
+          await syncCalendarItems(tx, { actor });
+          const appoint = async (name: string, hiredOn: string) => {
+            const { employee } = await createEmployee(
+              tx,
+              {
+                name,
+                kind: "officer",
+                hiredOn,
+                birthDate: "1980-04-10",
+                basePay: 300_000n,
+                commuteAllowance: 0n,
+                socialInsured: false,
+                employmentInsured: false,
+                taxColumn: "kou",
+                dependents: 0,
+                residentTax: 0n,
+              },
+              { actor, today: "2026-11-20" },
+            );
+            await saveOfficerTerms(
+              tx,
+              {
+                employeeId: employee.id,
+                resolutionOn: hiredOn,
+                reappointedOn: "",
+                extraordinaryOn: "",
+                bonusPlanned: true,
+              },
+              { actor },
+            );
+            return employee.id;
+          };
+          // The real founding date is 2026-11-20. One 就任日 is right, the other is still the old one.
+          const officer = `payroll.officer.${await appoint("架空 太郎", "2026-11-20")}`;
+          const founderId = await appoint("架空 花子", "2026-11-02");
+          const founder = [
+            `payroll.hire.${founderId}.social_insurance`,
+            `payroll.officer.${founderId}.`,
+          ];
+          const rows = async (...ruleKeys: string[]) =>
+            (
+              await tx.calendarItem.findMany({
+                where: { OR: ruleKeys.map((key) => ({ ruleKey: { startsWith: key } })) },
+                orderBy: { ruleKey: "asc" },
+              })
+            ).map((row) => [row.ruleKey, fromDbDate(row.dueDate), row.completedAt !== null]);
+          const filings = [
+            "founding.blue-return-application",
+            "founding.invoice-registration",
+            "founding.salary-office-notice",
+          ];
+          expect(await rows(...filings)).toEqual([
+            ["founding.blue-return-application", "2027-02-01", false],
+            ["founding.invoice-registration", "2027-03-31", false],
+            ["founding.salary-office-notice", "2026-12-02", false],
+          ]);
+          expect((await rows(officer)).map(([key]) => key)).toEqual([
+            `${officer}.advance_bonus.2026-11-02.2026-11-20`,
+            `${officer}.appointment`,
+          ]);
+          const founderRows = await rows(...founder);
+          expect(founderRows).toEqual([
+            [founder[0], "2026-11-07", false],
+            [`${founder[1]}advance_bonus.2026-11-02.2026-11-02`, "2027-01-01", false],
+          ]);
+          // Filed before the correction: a completed deadline keeps its date and its completion.
+          await tx.calendarItem.updateMany({
+            where: {
+              OR: [
+                { ruleKey: "founding.salary-office-notice" },
+                { ruleKey: { startsWith: `${officer}.advance_bonus.` } },
+              ],
+            },
+            data: { completedAt: new Date(), completedBy: actor },
+          });
+          const [notice] = await rows(`${officer}.advance_bonus.`);
+
+          const input = { id: year.id, foundedOn: "2026-11-20", endDate: "2027-09-30" };
+          expect(await previewFiscalYearPeriod(tx, input)).toEqual({
+            currentStartDate: "2026-11-02",
+            startDate: "2026-11-20",
+            currentEndDate: "2027-03-31",
+            endDate: "2027-09-30",
+            currentEndMonth: 3,
+            endMonth: 9,
+            affectedEntries: 0,
+            blockedReason: null,
+          });
+          await updateFiscalYearPeriod(tx, input, { actor });
+          expect(await getCompany(tx)).toMatchObject({
+            foundedOn: "2026-11-20",
+            fiscalYearEndMonth: 9,
+          });
+          expect(await listFiscalYears(tx)).toMatchObject([
+            { no: 1, startDate: "2026-11-20", endDate: "2027-09-30" },
+          ]);
+          expect(await rows(...filings)).toEqual([
+            ["founding.blue-return-application", "2027-02-19", false],
+            ["founding.invoice-registration", "2027-09-30", false],
+            ["founding.salary-office-notice", "2026-12-02", true],
+          ]);
+          // Appointed at the founding: no registration of its own; the filed notice stays filed.
+          expect(await rows(officer)).toEqual([
+            [`${officer}.advance_bonus.2026-11-20.2026-11-20`, notice?.[1], true],
+          ]);
+          // Entered with an earlier 就任日: the open deadlines count from the founding date.
+          expect(await rows(...founder)).toEqual([
+            [founder[0], "2026-11-25", false],
+            [`${founder[1]}advance_bonus.2026-11-20.2026-11-20`, "2027-01-19", false],
+          ]);
+          const audited = await tx.auditLog.findMany({
+            where: {
+              action: {
+                in: [
+                  "fiscal_year.period_update",
+                  "company.founded_on_update",
+                  "company.fiscal_year_end_month_update",
+                ],
+              },
+            },
+            orderBy: { action: "asc" },
+          });
+          expect(audited.map(({ action, before, after }) => [action, before, after])).toEqual([
+            ["company.fiscal_year_end_month_update", { endMonth: 3 }, { endMonth: 9 }],
+            ["company.founded_on_update", { foundedOn: "2026-11-02" }, { foundedOn: "2026-11-20" }],
+            [
+              "fiscal_year.period_update",
+              { startDate: "2026-11-02", endDate: "2027-03-31", endMonth: 3 },
+              { startDate: "2026-11-20", endDate: "2027-09-30", endMonth: 9 },
+            ],
+          ]);
+
+          // Moved back, the same rows return to their first keys and dates.
+          await updateFiscalYearPeriod(
+            tx,
+            { id: year.id, foundedOn: "2026-11-02", endDate: "2027-03-31" },
+            { actor },
+          );
+          expect(await rows(...founder)).toEqual(founderRows);
+          await updateFiscalYearPeriod(tx, input, { actor });
+
+          const next = await createNextFiscalYear(tx, { consumptionTax: "exempt" }, { actor });
+          expect(next).toMatchObject({ startDate: "2027-10-01", endDate: "2028-09-30" });
+          await expect(
+            previewFiscalYearPeriod(tx, {
+              id: next.id,
+              foundedOn: "2027-10-02",
+              endDate: "2028-09-30",
+            }),
+          ).rejects.toThrow("第 1 期だけ");
+          expect((await previewFiscalYearPeriod(tx, input)).blockedReason).toContain("第 2 期");
+          throw rollback;
+        },
+        { timeout: 30_000 },
+      ),
+    ).rejects.toBe(rollback);
   });
 
   it("Step 3 creates the standard data once (idempotent)", async () => {
@@ -459,6 +629,22 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
     expect(progress.skipped.opening).toBe(false);
   });
 
+  it("does not move the founding date past an entry", async () => {
+    const [year] = await listFiscalYears(prisma);
+    if (!year) throw new Error("fiscal year missing");
+    const preview = (foundedOn: string) =>
+      previewFiscalYearPeriod(prisma, { id: year.id, foundedOn, endDate: year.endDate });
+    const later = await preview("2026-11-20");
+    expect(later.affectedEntries).toBeGreaterThan(0);
+    expect(later.blockedReason).toContain("変更範囲に仕訳があります");
+    const input = { id: year.id, foundedOn: "2026-11-20", endDate: year.endDate };
+    await expect(updateFiscalYearPeriod(prisma, input, { actor })).rejects.toThrow(
+      "変更範囲に仕訳があります",
+    );
+    expect(await getCompany(prisma)).toMatchObject({ foundedOn: "2026-11-02" });
+    expect(await preview("2026-11-01")).toMatchObject({ affectedEntries: 0, blockedReason: null });
+  });
+
   it("refuses a second registration of the opening entries", async () => {
     const error = await rejectionOf(postOpeningEntries(prisma, await openingInput(), { actor }));
     expect(error).toBeInstanceOf(SettingsError);
@@ -479,6 +665,14 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
   });
 
   it("creates the next fiscal year and edits the consumption tax of a year", async () => {
+    const otherMonth = await rejectionOf(
+      createNextFiscalYear(prisma, { endDate: "2027-09-30", consumptionTax: "general" }, { actor }),
+    );
+    expect(otherMonth).toMatchObject({
+      field: "endDate",
+      message:
+        "終了日は決算月（3 月）の日付にしてください。決算月は、期を作った後に「期間を編集」で変えます",
+    });
     const year2 = await createNextFiscalYear(prisma, { consumptionTax: "general" }, { actor });
     expect(year2).toMatchObject({
       no: 2,

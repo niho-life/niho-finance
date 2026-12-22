@@ -163,7 +163,7 @@ export function FiscalYearStep({
           {CONSUMPTION_TAX_METHOD_LABELS[consumptionTax]} · {ACCOUNTING_METHOD_LABELS[method]}
         </p>
         <p className="mt-3 text-[13px] text-muted">
-          期間はあとから変えられません。消費税の区分と経理方式は 設定 › 会計期間 で変えられます。
+          期間・消費税の区分・経理方式は、作成した後も 設定 › 会計期間 で変更できます。
         </p>
       </ConfirmDialog>
     </div>

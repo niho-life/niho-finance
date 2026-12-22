@@ -139,23 +139,32 @@ export async function updateFiscalYearAction(
   );
 }
 
+/** `foundedOn` is sent for 第 1 期 only, which starts on the founding date. */
+type FiscalYearPeriodValues = { foundedOn?: string; endDate: string };
+
+const periodInput = (id: string, { foundedOn, endDate }: FiscalYearPeriodValues) => ({
+  id: parseId(id),
+  foundedOn,
+  endDate,
+});
+
 export async function previewFiscalYearPeriodAction(
   id: string,
-  endDate: string,
+  values: FiscalYearPeriodValues,
 ): Promise<ActionResult<FiscalYearPeriodPreview>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
-  return attempt(() => previewFiscalYearPeriod(prisma(), { id: parseId(id), endDate }));
+  return attempt(() => previewFiscalYearPeriod(prisma(), periodInput(id, values)));
 }
 
 export async function updateFiscalYearPeriodAction(
   id: string,
-  endDate: string,
+  values: FiscalYearPeriodValues,
 ): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   return write(
-    async () => updateFiscalYearPeriod(prisma(), { id: parseId(id), endDate }, await by()),
+    async () => updateFiscalYearPeriod(prisma(), periodInput(id, values), await by()),
     nothing,
   );
 }

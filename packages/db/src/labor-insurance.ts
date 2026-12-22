@@ -222,6 +222,9 @@ const settings = z.object({
 export function saveLaborInsuranceSettings(db: Db, input: unknown, actor: string) {
   const data = settings.parse(input);
   return runInTransaction(db, async (tx) => {
+    // The company row is written here and by changes that then reach the labour filings: the
+    // company lock comes first, or the two would wait for each other.
+    await lockSettings(tx, "company");
     await lockSettings(tx, "initialLaborInsurance");
     const before = await getLaborInsuranceSettings(tx);
     if (!before) throw new SettingsError("事業所を登録してください");

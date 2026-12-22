@@ -57,6 +57,10 @@ describe("deriveFirstFiscalYear", () => {
     });
     expect(deriveFirstFiscalYear("2026-12-01", 12).endDate).toBe("2026-12-31");
     expect(deriveFirstFiscalYear("2027-01-05", 12).endDate).toBe("2027-12-31");
+    expect(deriveFirstFiscalYear("2026-11-10", 9)).toEqual({
+      startDate: "2026-11-10",
+      endDate: "2027-09-30",
+    });
   });
 
   it("ends in the founding month when it is the 決算月", () => {

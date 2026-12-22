@@ -61,7 +61,6 @@ import {
   activeToggleSchema,
   companyInputSchema,
   firstFiscalYearSchema,
-  fiscalYearPeriodUpdateSchema,
   fiscalYearUpdateSchema,
   memoTagCreateSchema,
   memoTagUpdateSchema,
@@ -81,7 +80,6 @@ import {
   type ActiveToggleInput,
   type CompanyInput,
   type FirstFiscalYearInput,
-  type FiscalYearPeriodUpdateInput,
   type FiscalYearUpdateInput,
   type MemoTagCreateInput,
   type MemoTagUpdateInput,
@@ -223,8 +221,8 @@ export async function createCompany(
 }
 
 /**
- * Updates the company. The founding date and 決算月 are fixed once a fiscal year exists:
- * the periods were derived from them.
+ * Updates the company. Once a fiscal year exists the founding date and 決算月 change only with its
+ * period (`updateFiscalYearPeriod`): the periods were derived from them.
  */
 export async function updateCompany(
   db: Db,
@@ -237,12 +235,12 @@ export async function updateCompany(
     const current = await requireCompanyRow(tx);
     if ((await tx.fiscalYear.count()) > 0) {
       if (data.fiscalYearStartMonth !== current.fiscalYearStartMonth) {
-        throw new SettingsError("決算月は会計期間を作った後は変えられません", {
+        throw new SettingsError("決算月は 設定 › 会計期間 の「期間を編集」で変えます", {
           field: "fiscalYearEndMonth",
         });
       }
       if (data.foundedOn.getTime() !== current.foundedOn.getTime()) {
-        throw new SettingsError("設立日は会計期間を作った後は変えられません", {
+        throw new SettingsError("設立日は 設定 › 会計期間 の「期間を編集」で変えます", {
           field: "foundedOn",
         });
       }
@@ -305,13 +303,17 @@ export async function listFiscalYears(db: Db): Promise<FiscalYearSettings[]> {
   return rows.map(toFiscalYearSettings);
 }
 
-/** A fiscal year is at most a year and ends in the 決算月. */
-function assertFiscalYearPeriod(period: FiscalYearPeriod, fiscalYearEndMonth: number): void {
+/** A fiscal year is at most a year and ends in the 決算月; `changedAt` says where to change that. */
+function assertFiscalYearPeriod(
+  period: FiscalYearPeriod,
+  fiscalYearEndMonth: number,
+  changedAt: string,
+): void {
   const check = checkFiscalYearPeriod(period);
   if (!check.ok) throw new SettingsError(check.message, { field: "endDate" });
   if (dateParts(period.endDate).month !== fiscalYearEndMonth) {
     throw new SettingsError(
-      `終了日は決算月（${fiscalYearEndMonth} 月）の日付にしてください。決算月は 設定 › 事業所 で変えます`,
+      `終了日は決算月（${fiscalYearEndMonth} 月）の日付にしてください。決算月は${changedAt}`,
       { field: "endDate" },
     );
   }
@@ -336,7 +338,7 @@ export async function createFirstFiscalYear(
       throw new SettingsError("第 1 期はすでに作っています。設定 › 会計期間 で確かめてください");
     }
     const period = { startDate: company.foundedOn, endDate: data.endDate };
-    assertFiscalYearPeriod(period, company.fiscalYearEndMonth);
+    assertFiscalYearPeriod(period, company.fiscalYearEndMonth, " 設定 › 事業所 で変えます");
     const row = await tx.fiscalYear.create({
       data: {
         id: newId(),
@@ -382,7 +384,11 @@ export async function createNextFiscalYear(
     }
     const derived = deriveNextFiscalYear(fromDbDate(last.endDate));
     const period = { startDate: derived.startDate, endDate: data.endDate ?? derived.endDate };
-    assertFiscalYearPeriod(period, company.fiscalYearEndMonth);
+    assertFiscalYearPeriod(
+      period,
+      company.fiscalYearEndMonth,
+      "、期を作った後に「期間を編集」で変えます",
+    );
     const row = await tx.fiscalYear.create({
       data: {
         id: newId(),
@@ -435,135 +441,6 @@ export async function updateFiscalYear(
       entityId: row.id,
       before: current,
       after: row,
-    });
-    return toFiscalYearSettings(row);
-  });
-}
-
-export interface FiscalYearPeriodPreview {
-  startDate: CalendarDate;
-  currentEndDate: CalendarDate;
-  endDate: CalendarDate;
-  currentEndMonth: number;
-  endMonth: number;
-  affectedEntries: number;
-  blockedReason: string | null;
-}
-
-async function inspectFiscalYearPeriod(
-  db: Db,
-  id: string,
-  endDate: CalendarDate,
-): Promise<FiscalYearPeriodPreview> {
-  const [year, company] = await Promise.all([
-    db.fiscalYear.findUnique({ where: { id } }),
-    requireCompanyRow(db),
-  ]);
-  if (!year) throw new SettingsError("会計期間が見つかりません。画面を読み込み直してください");
-  const startDate = fromDbDate(year.startDate);
-  const currentEndDate = fromDbDate(year.endDate);
-  const endMonth = dateParts(endDate).month;
-  const currentEndMonth = fiscalYearEndMonthFromStartMonth(company.fiscalYearStartMonth);
-  const check = checkFiscalYearPeriod({ startDate, endDate });
-  const next = await db.fiscalYear.findFirst({
-    where: { companyId: year.companyId, no: { gt: year.no } },
-    select: { no: true },
-    orderBy: { no: "asc" },
-  });
-  const overlap = await db.fiscalYear.count({
-    where: {
-      companyId: year.companyId,
-      id: { not: id },
-      startDate: { lte: toDbDate(endDate) },
-      endDate: { gte: toDbDate(startDate) },
-    },
-  });
-  const affectedEntries = await db.journalEntry.count({
-    where:
-      endDate < currentEndDate
-        ? { fiscalYearId: id, entryDate: { gt: toDbDate(endDate) } }
-        : { entryDate: { gt: toDbDate(currentEndDate), lte: toDbDate(endDate) } },
-  });
-  const blockedReason =
-    year.status !== "open" || year.lockedThrough !== null
-      ? "締めまたは決算を進めた期の期間は変更できません"
-      : next
-        ? `第 ${next.no} 期があるため、期間は変更できません`
-        : !check.ok
-          ? check.message
-          : overlap
-            ? "ほかの会計期間と重なるため変更できません"
-            : affectedEntries > 0
-              ? "変更範囲に仕訳があります。仕訳を別の期へ移す変更はできません"
-              : null;
-  return {
-    startDate,
-    currentEndDate,
-    endDate,
-    currentEndMonth,
-    endMonth,
-    affectedEntries,
-    blockedReason,
-  };
-}
-
-/** Shows the period and ledger impact before the owner confirms a change. */
-export async function previewFiscalYearPeriod(
-  db: Db,
-  input: FiscalYearPeriodUpdateInput,
-): Promise<FiscalYearPeriodPreview> {
-  const data = fiscalYearPeriodUpdateSchema.parse(input);
-  return inspectFiscalYearPeriod(db, data.id, data.endDate);
-}
-
-/** Changes the last unlocked period and the company's year-end month together. */
-export async function updateFiscalYearPeriod(
-  db: Db,
-  input: FiscalYearPeriodUpdateInput,
-  options: WriteOptions,
-): Promise<FiscalYearSettings> {
-  const data = fiscalYearPeriodUpdateSchema.parse(input);
-  return runInTransaction(db, async (tx) => {
-    await lockSettings(tx, "company");
-    await lockSettings(tx, "fiscalYears");
-    await tx.$queryRaw`SELECT "id" FROM "fiscal_year" WHERE "id" = ${data.id} FOR UPDATE`;
-    const preview = await inspectFiscalYearPeriod(tx, data.id, data.endDate);
-    if (preview.blockedReason) throw new SettingsError(preview.blockedReason);
-    const current = await tx.fiscalYear.findUniqueOrThrow({ where: { id: data.id } });
-    if (
-      preview.currentEndDate === preview.endDate &&
-      preview.currentEndMonth === preview.endMonth
-    ) {
-      return toFiscalYearSettings(
-        await tx.fiscalYear.findUniqueOrThrow({
-          where: { id: data.id },
-          include: fiscalYearInclude,
-        }),
-      );
-    }
-    const company = await requireCompanyRow(tx);
-    const row = await tx.fiscalYear.update({
-      where: { id: data.id },
-      data: { endDate: toDbDate(data.endDate) },
-      include: fiscalYearInclude,
-    });
-    await tx.company.update({
-      where: { id: company.id },
-      data: { fiscalYearStartMonth: fiscalYearStartMonthFromEndMonth(preview.endMonth) },
-    });
-    await audit(tx, options, {
-      action: "fiscal_year.period_update",
-      entity: "fiscal_year",
-      entityId: row.id,
-      before: { endDate: fromDbDate(current.endDate), endMonth: preview.currentEndMonth },
-      after: { endDate: preview.endDate, endMonth: preview.endMonth },
-    });
-    await audit(tx, options, {
-      action: "company.fiscal_year_end_month_update",
-      entity: "company",
-      entityId: company.id,
-      before: { endMonth: preview.currentEndMonth },
-      after: { endMonth: preview.endMonth },
     });
     return toFiscalYearSettings(row);
   });
