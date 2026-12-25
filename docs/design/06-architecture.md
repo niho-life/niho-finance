@@ -47,7 +47,7 @@ Prisma CLI と seed 用の `tsx` は migrate コンテナで実行するため�
 - プロジェクト: 既存の NIHO 本番プロジェクトに置く（請求先が同じ会社になるため）。将来分けたくなったら `pg_dump` と GCS のコピーで移せる。
 - Cloud Run: 同じイメージから `niho-finance`（画面。IAP）と `niho-finance-jobs`（ジョブ。IAP なし、Cloud Run の IAM で Scheduler のサービスアカウントだけ）の 2 サービス（どちらも min 0 / max 1。[決定](../decisions/2026-10-28-jobs-service-without-iap.md)）。配備のたびに Cloud Run ジョブ `niho-finance-migrate` が migration を流す。コールドスタートは許容。
 - Cloud SQL: 既存インスタンス（PostgreSQL 15、private IP のみ）に新しいデータベース `niho_finance` と専用ロール 2 つ（migration 用とアプリ用）を作る（追加の固定費なし）。アプリのロールには `audit_log`・`journal_line` への UPDATE / DELETE を与えない（`scripts/db/grants.sql`）。
-- GCS: 証憑（オブジェクトのバージョニング ON、保持ポリシー 7 年）と日次エクスポート（保持ポリシー 10 年）の 2 バケット。名前はプロジェクトを前置するのでリポには書かない。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。
+- GCS: 証憑（オブジェクトのバージョニング ON、保持ポリシー 7 年）と日次エクスポート（保持ポリシー 10 年）の 2 バケット。名前はプロジェクトを前置するのでリポには書かない。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。このほか、登録前の写真だけを置く仮置きのバケット（保持ポリシーなし、削除可。[13 §4.2](13-documents.md)）を持つ。
 - Secret Manager: Stripe の制限付きキー、DB 接続（ロールごと）、メールのアプリパスワード、銀行 API のキー、個人情報の暗号鍵。個人情報の鍵セットはバージョンを固定して画面サービスに渡す。発行と更新は `docs/ops/secrets.md`。
 - Cloud Scheduler: 5 分ごとの tick を 1 件だけ登録。JST の定期ジョブは `ops/job-schedules.tsv` の実行枠を tick が順に処理する。
 - 通知: 期限や取込の失敗はメール（Gmail API または SendGrid）。LINE は使わない。
@@ -119,7 +119,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 | --- | --- |
 | バックアップ | Cloud SQL 自動バックアップ（7 日）＋ PITR。加えて日次エクスポート（`backup-export`）を GCS（バージョニング・保持 10 年）に保存 |
 | 復元訓練 | 年 1 回、local にエクスポートを読み込んで試算表が一致することを確認する（`npm run db:restore`。手順と記録は `docs/ops/restore.md`） |
-| 証憑 | GCS のバージョニング ON、削除保護（保持ポリシーは「ロックしない」で 7 年）。アプリからの削除は論理削除のみ |
+| 証憑 | GCS のバージョニング ON、削除保護（保持ポリシーは「ロックしない」で 7 年）。アプリからの削除は論理削除のみ。登録前の写真は仮置きにあり、取り消すと消える（[13 §4.2](13-documents.md)） |
 | 改ざん検知 | 証憑は SHA-256、仕訳は監査ログ（追記のみ）。日次エクスポートの差分を非公開 git に積む |
 | 秘密 | Secret Manager。Stripe は読み取り専用の制限付きキー（Balance transactions / Payouts / Charges / Invoices の read） |
 | アクセス | IAP の許可メールだけ。管理画面の URL は非公開 |

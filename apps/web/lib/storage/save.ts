@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   findDocumentBySha256,
   getDocumentDetail,
+  keepStagedDocument,
   registerDocument,
   SettingsError,
   type Db,
@@ -84,7 +85,8 @@ export interface SavedDocument {
 /**
  * Stores bytes the server holds as a document (13 §9: the CSV of an import, a generated PDF):
  * checks the format, writes the file under a new key, then `registerDocument`. When a document
- * with the same file exists, nothing is written and that one is returned.
+ * with the same file exists, nothing is written and that one is returned; it can no longer be
+ * cancelled as a staged photo (§4.2).
  */
 export async function saveBytesAsDocument(
   db: Db,
@@ -110,6 +112,7 @@ export async function saveBytesAsDocument(
   const sha256 = sha256Hex(bytes);
   const existing = await findDocumentBySha256(db, sha256);
   if (existing) {
+    await keepStagedDocument(db, existing.id);
     const document = await getDocumentDetail(db, existing.id);
     if (document) return { documentId: document.id, duplicate: true, document };
   }
@@ -122,5 +125,6 @@ export async function saveBytesAsDocument(
     { ...items, storageKey: key, sha256, mime, byteSize: bytes.byteLength },
     { actor: options.actor, outgoing: options.outgoing },
   );
+  if (duplicate) await keepStagedDocument(db, document.id);
   return { documentId: document.id, duplicate, document };
 }

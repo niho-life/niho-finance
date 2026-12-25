@@ -2,7 +2,9 @@
 
 import {
   attachEmailDocument,
+  cancelRecordedEvidence,
   confirmEvidenceCorrespondence,
+  discardStagedDocument,
   separateEmailAttachments,
   setExpenseEvidenceDecision,
   setEmailAttachmentDisposition,
@@ -21,6 +23,7 @@ import { attempt, inlinePatch, parseId } from "@/lib/action-result";
 import type { ActionResult, RowValues } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
+import { deleteDiscardedPhoto } from "@/lib/documents/staging";
 
 /*
  * Server Actions of /documents (13-documents §4): the items, 無効にする, 紐づける / 外す. The
@@ -43,6 +46,16 @@ async function write<T, R>(
 }
 
 const nothing = () => null;
+
+const cancelSchema = z.object({
+  documentId: z.string().min(1).max(64),
+  targetId: z.string().min(1).max(64),
+  reason: z
+    .string()
+    .trim()
+    .min(1, "理由を入力してください")
+    .max(200, "理由は 200 字までにしてください"),
+});
 
 /** The items the detail edits in place. */
 const DOCUMENT_FIELDS = [
@@ -91,6 +104,35 @@ export async function voidDocumentAction(id: string, reason: string): Promise<Ac
   if (denied) return denied;
   return write(
     async () => voidDocument(prisma(), { id: parseId(id), reason }, await by()),
+    nothing,
+  );
+}
+
+/**
+ * 取り消す (13 §4.2): a photo nothing uses yet goes away with what was read from it. The page of the
+ * document is gone then, so the caller moves on and refreshes; nothing is revalidated here.
+ */
+export async function discardDocumentAction(id: string): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  const result = await attempt(async () => {
+    const documentId = parseId(id);
+    await discardStagedDocument(prisma(), documentId, await by());
+    await deleteDiscardedPhoto(documentId);
+  });
+  return result.ok ? { ok: true, data: null } : result;
+}
+
+/** 取引と証憑を取り消す (13 §4.2): `targetId` is the entry or the 明細待ち the person saw. */
+export async function cancelRecordedEvidenceAction(values: {
+  documentId: string;
+  targetId: string;
+  reason: string;
+}): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => cancelRecordedEvidence(prisma(), cancelSchema.parse(values), await by()),
     nothing,
   );
 }

@@ -6,8 +6,8 @@ import {
   NO_STORE,
   readBodyBytes,
 } from "@/lib/documents/api";
-import { getDocumentStorage, StoredFileExistsError } from "@/lib/storage";
-import { isLocalDocumentStorage } from "@/lib/storage/local";
+import { getEvidenceStorages, StoredFileExistsError } from "@/lib/storage";
+import { isLocalDocumentStorage, LOCAL_STAGING_QUERY } from "@/lib/storage/local";
 import { authorizeRoute } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
@@ -21,10 +21,12 @@ export async function PUT(request: Request): Promise<Response> {
   const denied = await authorizeRoute("accountant", { json: true });
   if (denied) return denied;
   return handleApi(async () => {
-    const storage = getDocumentStorage();
-    if (!isLocalDocumentStorage(storage)) return jsonError(404, "見つかりません");
+    const query = new URL(request.url).searchParams;
+    const { kept, staging } = getEvidenceStorages();
+    const storage = query.get("staging") === LOCAL_STAGING_QUERY.staging ? staging : kept;
+    if (!storage || !isLocalDocumentStorage(storage)) return jsonError(404, "見つかりません");
     assertSameOrigin(request);
-    const check = storage.verifyUpload(new URL(request.url).searchParams);
+    const check = storage.verifyUpload(query);
     if (!check.ok) {
       throw new ApiError(
         403,

@@ -13,13 +13,14 @@ import {
   isPreviewableMime,
   type CalendarDate,
 } from "@niho-finance/ledger";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
 import { useReadingStates } from "@/lib/documents/use-reading-states";
 import { selectedEvidenceTax } from "@/lib/evidence-tax";
 import { formatDate, formatYenDisplay } from "@/lib/format";
+import { DiscardDocumentButton } from "../../documents/_components/discard-document";
 import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
 import {
   ExpenseClaimForm,
@@ -41,7 +42,13 @@ const METHODS: readonly { key: Method; title: string; description: string }[] = 
   { key: "unpaid", title: "まだ払っていない", description: "支払予定として記録します" },
 ];
 
-export function EvidencePreview({ evidence }: { evidence: ExpenseEvidenceSelection }) {
+export function EvidencePreview({
+  evidence,
+  actions,
+}: {
+  evidence: ExpenseEvidenceSelection;
+  actions?: ReactNode;
+}) {
   const fileHref = `/api/documents/${evidence.id}/file`;
   const format = (extensionForMime(evidence.mime) ?? evidence.mime).toUpperCase();
   const preview =
@@ -74,6 +81,7 @@ export function EvidencePreview({ evidence }: { evidence: ExpenseEvidenceSelecti
           ファイルを開く
         </a>
         <span className="text-muted">{format}</span>
+        {actions}
       </div>
       {evidence.foreignAmount ? (
         <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
@@ -110,6 +118,7 @@ export function ExpenseRecordFlow({
   initialPayment = null,
   initialCompanyWalletId,
   nextHref,
+  discardedHref,
   assetLimits,
 }: {
   options: ExpenseFormOptions;
@@ -126,6 +135,8 @@ export function ExpenseRecordFlow({
   initialCompanyWalletId?: string | undefined;
   /** 続けて記録: the next document. */
   nextHref?: string | undefined;
+  /** Where to go when the photo of the page is cancelled (13 §4.2). */
+  discardedHref?: string | undefined;
   assetLimits: Readonly<Awaited<ReturnType<typeof loadExpenseAssetLimits>>>;
 }) {
   const [evidence, setEvidence] = useState<ExpenseEvidenceSelection | null>(sourceEvidence ?? null);
@@ -337,7 +348,15 @@ export function ExpenseRecordFlow({
     >
       {evidence ? (
         <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
-          <EvidencePreview evidence={evidence} />
+          <EvidencePreview
+            evidence={evidence}
+            actions={
+              // Only the document the page was opened with: another one belongs to the open form.
+              evidence.staged && discardedHref && evidence.id === sourceEvidence?.id ? (
+                <DiscardDocumentButton documentId={evidence.id} nextHref={discardedHref} />
+              ) : null
+            }
+          />
         </aside>
       ) : null}
       <section className="min-w-0" aria-labelledby="expense-method-title">

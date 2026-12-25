@@ -8,6 +8,7 @@ import type { ArchiveDocument } from "@niho-finance/reports";
 import type { Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull } from "./dates";
+import { isContentWithheld } from "./document-content";
 import type { DocumentIndexRecord } from "./documents";
 import { newId } from "./ids";
 import { listRecentExports, loadDocumentsForArchive, type ExportLogRow } from "./reports-query";
@@ -85,6 +86,7 @@ function toIndexRecord(row: IndexRow): DocumentIndexRecord {
 /**
  * The documents of `from`..`to` chosen as S7's documents archive does (`loadDocumentsForArchive`:
  * dated within the range, or undated and saved within it; voided ones included), in its order.
+ * Photos nothing uses yet are left out (13 §4.2): they may still be cancelled.
  */
 export async function loadHandoverDocuments(
   db: Db,
@@ -98,10 +100,11 @@ export async function loadHandoverDocuments(
     include: indexInclude,
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
-  return archive.map((document) => {
+  return archive.flatMap((document) => {
     const row = byId.get(document.id);
     if (!row) throw new Error(`handover: document ${document.id} disappeared while loading`);
-    return { archive: document, index: toIndexRecord(row), byteSize: row.byteSize };
+    if (isContentWithheld(row)) return [];
+    return [{ archive: document, index: toIndexRecord(row), byteSize: row.byteSize }];
   });
 }
 

@@ -25,6 +25,7 @@ const summary = (id: string, state: ReadingSummary["state"]): ReadingSummary => 
   amount: null,
   partnerName: null,
   recordable: true,
+  staged: true,
 });
 
 function clock() {

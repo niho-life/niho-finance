@@ -403,7 +403,14 @@ export function Uploader({
         className="hidden"
         onChange={(event) => choose(event.currentTarget, "upload")}
       />
-      {stay ? <DepositedEvidence files={deposited} /> : null}
+      {stay ? (
+        <DepositedEvidence
+          files={deposited}
+          onDiscarded={(id) =>
+            setDeposited((previous) => previous.filter((file) => file.id !== id))
+          }
+        />
+      ) : null}
       {progress}
     </div>
   );

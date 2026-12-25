@@ -127,6 +127,8 @@ export interface DocumentDetail {
   id: string;
   kind: DocumentKind;
   status: DocumentStatus;
+  /** Not used yet: the photo can still be cancelled with everything read from it (13 §4.2). */
+  staged: boolean;
   source: DocumentSource;
   storageKey: string;
   sha256: string;
@@ -334,7 +336,7 @@ async function lockDocument(tx: Tx, id: string, missing = NOT_FOUND): Promise<Do
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "document" WHERE "id" = ${id} FOR UPDATE`;
   const row = locked.length > 0 ? await tx.document.findUnique({ where: { id } }) : null;
-  if (!row) throw new SettingsError(missing);
+  if (!row || row.discardedAt) throw new SettingsError(missing);
   return row;
 }
 
@@ -614,6 +616,7 @@ function toDocumentDetail(row: DetailRow, history: DocumentHistoryEntry[]): Docu
     id: row.id,
     kind: row.kind,
     status: row.status,
+    staged: row.staging === "staged",
     source: row.source,
     storageKey: row.storageKey,
     sha256: row.sha256,
@@ -673,10 +676,13 @@ async function loadHistory(db: Db, id: string): Promise<DocumentHistoryEntry[]> 
   }));
 }
 
-/** One document with its links, the replacement chain and its audit log; `null` when missing. */
+/**
+ * One document with its links, the replacement chain and its audit log; `null` when missing or
+ * cancelled before use (13 §4.2).
+ */
 export async function getDocumentDetail(db: Db, id: string): Promise<DocumentDetail | null> {
   const row = await db.document.findUnique({ where: { id }, include: detailInclude });
-  if (!row) return null;
+  if (!row || row.discardedAt) return null;
   return toDocumentDetail(row, await loadHistory(db, id));
 }
 
@@ -686,10 +692,10 @@ async function requireDocumentDetail(db: Db, id: string): Promise<DocumentDetail
   return detail;
 }
 
-/** The stored file of a document (voided ones included); `null` when missing. */
+/** The stored file of a document (voided ones included); `null` when missing or cancelled. */
 export async function getDocumentFile(db: Db, id: string): Promise<DocumentFile | null> {
   return db.document.findUnique({
-    where: { id },
+    where: { id, discardedAt: null },
     select: { id: true, storageKey: true, mime: true, originalName: true, status: true },
   });
 }
@@ -712,11 +718,12 @@ export async function findDocumentBySha256(
 /**
  * Registers a stored file as a document (`uploadedBy` = actor). When a document that is not voided
  * already has the same SHA-256, nothing is written and that one is returned (`duplicate: true`).
+ * `staging`: the file is in the staging storage (13 §4.2), to be used later or already in use.
  */
 export async function registerDocument(
   db: Db,
   input: DocumentRegisterInput,
-  options: WriteOptions & { outgoing?: boolean },
+  options: WriteOptions & { outgoing?: boolean; staging?: "staged" | "keeping" },
 ): Promise<DocumentRegistration> {
   const data = documentRegisterSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -739,6 +746,7 @@ export async function registerDocument(
         originalName: data.originalName,
         uploadedBy: options.actor,
         source: data.source,
+        staging: options.staging ?? null,
         ...(options.outgoing && data.source === "generated"
           ? { evidenceDisposition: "outgoing" as const }
           : {}),
@@ -840,7 +848,7 @@ async function voidRow(
 
 /**
  * Voids a document with a reason. The file and the links stay; it keeps showing (with the reason)
- * in 「すべて」 and 「無効」. A void is final (DB guard).
+ * in 「無効」. A void is final (DB guard), and a staged photo is kept from then on (13 §4.2).
  */
 export async function voidDocument(
   db: Db,
@@ -872,11 +880,12 @@ export async function voidDocument(
  * `replacement` win), the links and the payable (支払, 25 §8.1), then the original is voided with
  * 「差し替え: 理由」. When a
  * document that is not voided already has the new file, nothing is written (`duplicate: true`).
+ * `inStaging`: the new file is in the staging storage; it is in use from the start (13 §4.2).
  */
 export async function replaceDocument(
   db: Db,
   input: DocumentReplaceInput,
-  options: WriteOptions,
+  options: WriteOptions & { inStaging?: boolean },
 ): Promise<DocumentRegistration> {
   const data = documentReplaceSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -920,6 +929,7 @@ export async function replaceDocument(
         originalName: file.originalName,
         uploadedBy: options.actor,
         source: file.source,
+        staging: options.inStaging ? "keeping" : null,
         txnDate: file.txnDate === undefined ? original.txnDate : dbDateOrNull(file.txnDate),
         amount: file.amount === undefined ? original.amount : file.amount,
         ...partner,
@@ -1374,11 +1384,15 @@ function galleryStatusWhere(now: Date): Record<DocumentGalleryStatus, Prisma.Doc
   };
 }
 
-/** The search conditions of 13 §3.2 (ANDed). Empty dates / amounts never match a range. */
+/**
+ * The search conditions of 13 §3.2 (ANDed). Empty dates / amounts never match a range. 「すべて」
+ * leaves the voided ones to 「無効」 (§4.2); only the index (索引簿) asks for them (`withVoided`).
+ */
 function documentWhere(
   filters: DocumentSearchFilters,
   tab: DocumentTab,
   now = new Date(),
+  withVoided = false,
 ): Prisma.DocumentWhereInput {
   const and: Prisma.DocumentWhereInput[] = [
     DOCUMENT_EVIDENCE_SCOPE,
@@ -1386,6 +1400,8 @@ function documentWhere(
   ];
   if (tab === "inbox") and.push(DOCUMENT_INBOX_WHERE);
   if (tab === "voided") and.push({ status: "voided" });
+  if (tab === "all" && filters.status === null && !withVoided)
+    and.push({ status: { not: "voided" } });
   const facts: Prisma.DocumentWhereInput[] = [];
   if (filters.from !== null) facts.push({ txnDate: { gte: toDbDate(filters.from) } });
   if (filters.to !== null) facts.push({ txnDate: { lte: toDbDate(filters.to) } });
@@ -1550,10 +1566,11 @@ export async function countDocumentFacets(db: Db, filters: DocumentSearchFilters
 /** Counts of the tabs, whatever the search conditions (13 §3.2). */
 export async function countDocuments(db: Db): Promise<DocumentCounts> {
   const inbox = await db.document.count({ where: DOCUMENT_INBOX_WHERE });
-  const voided = await db.document.count({ where: { status: "voided" } });
+  const voided = await db.document.count({ where: { status: "voided", discardedAt: null } });
   const all = await db.document.count({
     where: {
       ...DOCUMENT_EVIDENCE_SCOPE,
+      status: { not: "voided" },
       NOT: { emailAttachments: { some: {}, every: { disposition: "other" } } },
     },
   });
@@ -1884,7 +1901,7 @@ export async function loadDocumentIndex(
 ): Promise<DocumentIndexRecord[]> {
   const tab = filters.tab ?? "all";
   const rows = await db.document.findMany({
-    where: documentWhere(filters, tab),
+    where: documentWhere(filters, tab, new Date(), true),
     orderBy: documentOrder(tab),
     include: indexInclude,
     omit: { thumbnail: true },
@@ -2048,7 +2065,10 @@ const splitContextSelect = {
 } satisfies Prisma.DocumentSelect;
 
 export async function getDocumentSplitContext(db: Db, id: string) {
-  const row = await db.document.findUnique({ where: { id }, select: splitContextSelect });
+  const row = await db.document.findUnique({
+    where: { id, discardedAt: null },
+    select: splitContextSelect,
+  });
   if (!row) return null;
   const parsed = documentSplitSchema.safeParse(row.splitSuggestion);
   const canSplit =

@@ -793,7 +793,7 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
       // Linked, but without a partner (the line has no counterparty): in the inbox until voided.
       expect(await countDocuments(prisma)).toEqual({
         inbox: counts.inbox - 1,
-        all: counts.all,
+        all: counts.all - 1,
         voided: counts.voided + 1,
       });
 
@@ -876,16 +876,18 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
         "jun01",
         "noAmount",
         "may15",
-        "voided",
         "may01",
       ]);
+      // 「すべて」 leaves the voided one to 「無効」 (13 §4.2), also as a condition.
       expect(await search({ tab: "voided" })).toEqual(["voided"]);
-      const all = await searchDocuments(prisma, documentSearchSchema.parse({ q: tag, tab: "all" }));
-      expect(all.rows.find((row) => row.id === ids.voided)).toMatchObject({
-        status: "voided",
-        voidReason: "重複",
-      });
+      expect(await search({ tab: "all", status: "voided" })).toEqual(["voided"]);
+      const voided = await searchDocuments(
+        prisma,
+        documentSearchSchema.parse({ q: tag, tab: "voided" }),
+      );
       // 未整理 includes an empty partner: the voided one has a date and an amount, but no partner.
+      expect(voided.rows).toMatchObject([{ status: "voided", voidReason: "重複", unsorted: true }]);
+      const all = await searchDocuments(prisma, documentSearchSchema.parse({ q: tag, tab: "all" }));
       expect(
         all.rows.map((row) => [Object.keys(ids).find((key) => ids[key] === row.id), row.unsorted]),
       ).toEqual([
@@ -893,7 +895,6 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
         ["jun01", false],
         ["noAmount", true],
         ["may15", false],
-        ["voided", true],
         ["may01", false],
       ]);
     });
@@ -902,7 +903,6 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
       expect(await search({ tab: "all", from: "2040-05-01", to: "2040-05-31" })).toEqual([
         "noAmount",
         "may15",
-        "voided",
         "may01",
       ]);
       expect(await search({ tab: "all", from: "2040-05-15" })).toEqual([
@@ -916,7 +916,6 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
       expect(await search({ tab: "all", amountMin: "1,000", amountMax: "5000" })).toEqual([
         "undated",
         "may15",
-        "voided",
         "may01",
       ]);
       expect(await search({ tab: "all", amountMin: "5001" })).toEqual(["jun01"]);
@@ -951,8 +950,8 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
         documentSearchSchema.parse({ q: tag, tab: "all" }),
         { page: 2, pageSize: 4 },
       );
-      expect(page).toMatchObject({ total: 6, page: 2, pageSize: 4 });
-      expect(page.rows.map((row) => row.id)).toEqual([ids.voided, ids.may01]);
+      expect(page).toMatchObject({ total: 5, page: 2, pageSize: 4 });
+      expect(page.rows.map((row) => row.id)).toEqual([ids.may01]);
       expect(documentSearchSchema.parse({}).page).toBe(1);
       const reversed = documentSearchSchema.safeParse({ from: "2040-05-02", to: "2040-05-01" });
       expect(reversed.success).toBe(false);
@@ -1256,7 +1255,7 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
       const counts = await countDocuments(prisma);
       expect(counts).toEqual({
         inbox: before.inbox + 2,
-        all: before.all + 4,
+        all: before.all + 3,
         voided: before.voided + 1,
       });
       expect(await countInboxDocuments(prisma)).toBe(counts.inbox);

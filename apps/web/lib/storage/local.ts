@@ -3,13 +3,14 @@ import { link, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { findRepoRoot } from "@niho-finance/db";
 import { DOCUMENT_MAX_BYTES } from "@niho-finance/ledger";
-import { contentDisposition, isSafeDocumentKey } from "./keys";
+import { isSafeDocumentKey } from "./keys";
+import { fileBytesResponse } from "./response";
 import {
-  FILE_RESPONSE_HEADERS,
   StoredFileExistsError,
   StoredFileNotFoundError,
   StoredFileTooLargeError,
   type DocumentStorage,
+  type StagingStorage,
   type UploadTarget,
 } from "./types";
 
@@ -95,12 +96,17 @@ export interface LocalDocumentStorage extends DocumentStorage {
   verifyUpload(params: URLSearchParams, now?: Date): UploadTokenCheck;
 }
 
+/** The staging folder (13 §4.2) next to the storage folder: `<name>-staging`. */
+export type LocalStagingStorage = LocalDocumentStorage & StagingStorage;
+
 export interface LocalDocumentStorageOptions {
   /** Defaults to `localStorageDir()`. */
   rootDir?: string;
   /** Defaults to `uploadSecret()`. */
   secret?: string;
   now?: () => Date;
+  /** Added to the upload URL (which storage the endpoint writes to). */
+  uploadQuery?: Record<string, string>;
 }
 
 function isErrno(error: unknown, code: string): boolean {
@@ -142,7 +148,13 @@ export function createLocalDocumentStorage(
     const info = await stat(key);
     if (!info) throw new StoredFileNotFoundError(key);
     if (info.byteSize > DOCUMENT_MAX_BYTES) throw new StoredFileTooLargeError(key);
-    return new Uint8Array(await readFile(fileOf(key)));
+    try {
+      return new Uint8Array(await readFile(fileOf(key)));
+    } catch (error) {
+      // Moved out of the staging folder since `stat`.
+      if (isErrno(error, "ENOENT")) throw new StoredFileNotFoundError(key);
+      throw error;
+    }
   }
 
   async function write(key: string, bytes: Uint8Array, _mime: string): Promise<void> {
@@ -174,6 +186,7 @@ export function createLocalDocumentStorage(
         const exp = Math.floor(clock().getTime() / 1000) + UPLOAD_URL_SECONDS;
         const fields: UploadTokenFields = { key, mime, size: byteSize, exp };
         const query = new URLSearchParams({
+          ...options.uploadQuery,
           key,
           mime,
           size: String(byteSize),
@@ -191,23 +204,34 @@ export function createLocalDocumentStorage(
     stat,
     read,
     write,
-    async fileResponse(key, { mime, filename }): Promise<Response> {
-      const bytes = await read(key);
-      return new Response(bytes, {
-        status: 200,
-        headers: {
-          ...FILE_RESPONSE_HEADERS,
-          "Content-Type": mime,
-          "Content-Length": String(bytes.byteLength),
-          "Content-Disposition": contentDisposition(
-            mime === "message/rfc822" ? "attachment" : "inline",
-            filename,
-          ),
-        },
-      });
+    async fileResponse(key, file): Promise<Response> {
+      return fileBytesResponse(await read(key), file);
     },
     verifyUpload(params, now) {
       return verifyUploadToken(params, secret, now ?? clock());
+    },
+  };
+}
+
+/** Marks an upload URL of the staging folder. */
+export const LOCAL_STAGING_QUERY = { staging: "1" } as const;
+
+/** The staging folder of `options.rootDir`. Its upload URLs are signed with a key of their own. */
+export function createLocalStagingStorage(
+  options: LocalDocumentStorageOptions = {},
+): LocalStagingStorage {
+  const rootDir = `${path.resolve(/* turbopackIgnore: true */ options.rootDir ?? localStorageDir())}-staging`;
+  const storage = createLocalDocumentStorage({
+    ...options,
+    rootDir,
+    secret: `${options.secret ?? uploadSecret()}:staging`,
+    uploadQuery: LOCAL_STAGING_QUERY,
+  });
+  return {
+    ...storage,
+    async remove(key) {
+      if (!isSafeDocumentKey(key)) throw new RangeError(`unsafe document key "${key}"`);
+      await rm(path.join(/* turbopackIgnore: true */ rootDir, ...key.split("/")), { force: true });
     },
   };
 }

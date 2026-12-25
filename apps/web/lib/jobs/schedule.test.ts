@@ -53,6 +53,7 @@ describe("Cloud Scheduler tick の JST 枠", () => {
     expect(due.map(({ job }) => job.route)).toEqual([
       "document-mail",
       "evidence-mail",
+      "evidence-staging",
       "notifications",
     ]);
   });

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DiscardDocumentButton } from "@/app/(app)/documents/_components/discard-document";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import type { CompleteResponse } from "@/lib/documents/api-types";
 import type { ReadingSummary } from "@/lib/documents/reading-wait";
@@ -60,12 +61,15 @@ function statusText(
 export function DepositedEvidence({
   files,
   onNavigate,
+  onDiscarded,
   saving = false,
 }: {
   /** More files are being sent: going on waits for them. */
   saving?: boolean;
   files: readonly DepositedFile[];
   onNavigate?: () => void;
+  /** The photo was cancelled (13 §4.2): the caller takes it off the list. */
+  onDiscarded: (id: string) => void;
 }) {
   const { summaries, timedOut } = useReadingStates(
     files.filter((file) => file.expense !== false).map(({ id }) => id),
@@ -81,19 +85,27 @@ export function DepositedEvidence({
       <p className="text-sm font-bold" role="status">
         {files.length} 枚を預けました
       </p>
-      <ul className="divide-y divide-border text-sm" aria-live="polite">
+      <ul className="divide-y divide-border text-sm">
         {files.map((file) => (
-          <li key={file.id} className="break-all py-1.5">
-            <Link
-              href={`/documents/${file.id}?origin=actions`}
-              onClick={onNavigate}
-              className="underline underline-offset-4"
-            >
-              {file.name}
-            </Link>
-            <span className="ml-2 text-xs text-muted">
-              {statusText(file, summaries.get(file.id), timedOut)}
+          <li key={file.id} className="flex min-h-11 items-center justify-between gap-2 py-1.5">
+            <span className="min-w-0 break-all">
+              <Link
+                href={`/documents/${file.id}?origin=actions`}
+                onClick={onNavigate}
+                className="underline underline-offset-4"
+              >
+                {file.name}
+              </Link>
+              <span className="ml-2 text-xs text-muted" aria-live="polite">
+                {statusText(file, summaries.get(file.id), timedOut)}
+              </span>
             </span>
+            {summaries.get(file.id)?.staged ? (
+              <DiscardDocumentButton
+                documentId={file.id}
+                onDiscarded={() => onDiscarded(file.id)}
+              />
+            ) : null}
           </li>
         ))}
       </ul>

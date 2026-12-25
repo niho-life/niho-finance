@@ -1,5 +1,6 @@
 import {
   chainedEntryIds,
+  checkEntryEvidence,
   describeRecurringSource,
   getJournalEntryDetail,
   getSaleReceiptCandidate,
@@ -187,6 +188,7 @@ export default async function EntryDetailPage({
     canWrite &&
     detail.blockedReason === null &&
     detail.reversalDate !== null;
+  const evidence = canChange ? (await checkEntryEvidence(prisma, id)).target : null;
   const meta = [
     formatDate(detail.entryDate),
     ENTRY_KIND_LABELS[detail.kind],
@@ -237,6 +239,7 @@ export default async function EntryDetailPage({
                     no={detail.no}
                     reversalDate={detail.reversalDate}
                     lockedThrough={detail.isLocked ? detail.fiscalYear.lockedThrough : null}
+                    evidenceId={evidence?.documentId ?? null}
                   />
                 </>
               ) : null}

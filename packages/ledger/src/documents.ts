@@ -80,6 +80,8 @@ export const DOCUMENT_LINK_KIND_LABELS: Readonly<Record<DocumentLinkKind, string
 /** Audit log actions of the evidence module (13 §1). */
 export const DOCUMENT_AUDIT_ACTIONS = [
   "document.create",
+  "document.keep",
+  "document.discard",
   "document.update",
   "document.link",
   "document.unlink",
@@ -97,6 +99,8 @@ export type DocumentAuditAction = (typeof DOCUMENT_AUDIT_ACTIONS)[number];
 
 export const DOCUMENT_AUDIT_ACTION_LABELS: Readonly<Record<DocumentAuditAction, string>> = {
   "document.create": "保存",
+  "document.keep": "保管",
+  "document.discard": "登録前の取り消し",
   "document.update": "変更",
   "document.link": "紐づけ",
   "document.unlink": "紐づけを外す",

@@ -7,6 +7,7 @@ import {
   StoredFileNotFoundError,
   StoredFileTooLargeError,
   type DocumentStorage,
+  type StagingStorage,
   type UploadTarget,
 } from "./types";
 
@@ -31,6 +32,8 @@ export interface GcsDocumentStorageOptions {
    * tests pass a client with fictional credentials (signing works offline).
    */
   bucketClient?: () => Bucket | Promise<Bucket>;
+  /** Signed into the upload URL and sent by the browser. */
+  uploadHeaders?: Record<string, string>;
 }
 
 /** HTTP status of a GCS API error (404 missing, 412 precondition failed). */
@@ -40,17 +43,40 @@ function statusOf(error: unknown): number | undefined {
   return typeof code === "number" ? code : undefined;
 }
 
-export function createGcsDocumentStorage(options: GcsDocumentStorageOptions): DocumentStorage {
-  const clock = options.now ?? (() => new Date());
-  let bucket: Promise<Bucket> | undefined;
+type FileOf = (key: string) => Promise<File>;
 
-  async function fileOf(key: string): Promise<File> {
+function bucketFiles(options: GcsDocumentStorageOptions): FileOf {
+  let bucket: Promise<Bucket> | undefined;
+  return async (key) => {
     if (!isSafeDocumentKey(key)) throw new RangeError(`unsafe document key "${key}"`);
     bucket ??= options.bucketClient
       ? Promise.resolve(options.bucketClient())
       : import("@google-cloud/storage").then(({ Storage }) => new Storage().bucket(options.bucket));
     return (await bucket).file(key);
-  }
+  };
+}
+
+/**
+ * The staging bucket (`NIHO_FINANCE_EVIDENCE_STAGING_BUCKET`, 13 §4.2): no retention policy and no
+ * versions, so a removed photo is gone. An upload URL cannot replace a photo that is already there
+ * (generation 0 is part of the signature).
+ */
+export function createGcsStagingStorage(options: GcsDocumentStorageOptions): StagingStorage {
+  const fileOf = bucketFiles(options);
+  return {
+    ...createGcsDocumentStorage({
+      ...options,
+      uploadHeaders: { "x-goog-if-generation-match": "0" },
+    }),
+    async remove(key) {
+      await (await fileOf(key)).delete({ ignoreNotFound: true });
+    },
+  };
+}
+
+export function createGcsDocumentStorage(options: GcsDocumentStorageOptions): DocumentStorage {
+  const clock = options.now ?? (() => new Date());
+  const fileOf = bucketFiles(options);
 
   async function stat(key: string): Promise<{ byteSize: number } | null> {
     try {
@@ -68,16 +94,29 @@ export function createGcsDocumentStorage(options: GcsDocumentStorageOptions): Do
       const expiresAt = new Date(clock().getTime() + UPLOAD_URL_SECONDS * 1000);
       const [url] = await (
         await fileOf(key)
-      ).getSignedUrl({ version: "v4", action: "write", expires: expiresAt, contentType: mime });
-      return { url, method: "PUT", headers: { "Content-Type": mime }, expiresAt };
+      ).getSignedUrl({
+        version: "v4",
+        action: "write",
+        expires: expiresAt,
+        contentType: mime,
+        ...(options.uploadHeaders ? { extensionHeaders: options.uploadHeaders } : {}),
+      });
+      const headers = { "Content-Type": mime, ...options.uploadHeaders };
+      return { url, method: "PUT", headers, expiresAt };
     },
     stat,
     async read(key): Promise<Uint8Array<ArrayBuffer>> {
       const info = await stat(key);
       if (!info) throw new StoredFileNotFoundError(key);
       if (info.byteSize > DOCUMENT_MAX_BYTES) throw new StoredFileTooLargeError(key);
-      const [contents] = await (await fileOf(key)).download();
-      return new Uint8Array(contents);
+      try {
+        const [contents] = await (await fileOf(key)).download();
+        return new Uint8Array(contents);
+      } catch (error) {
+        // Moved out of the staging bucket since `stat`.
+        if (statusOf(error) === 404) throw new StoredFileNotFoundError(key);
+        throw error;
+      }
     },
     async write(key, bytes, mime): Promise<void> {
       if (bytes.byteLength > DOCUMENT_MAX_BYTES) throw new StoredFileTooLargeError(key);

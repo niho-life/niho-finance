@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { Storage } from "@google-cloud/storage";
 import { describe, expect, it } from "vitest";
-import { createGcsDocumentStorage } from "@/lib/storage/gcs";
+import { createGcsDocumentStorage, createGcsStagingStorage } from "@/lib/storage/gcs";
 
 // Signed URLs are computed locally from a service account key, so they can be checked without a
 // bucket or network. Everything here is fictional (a throwaway key, example names).
@@ -37,6 +37,25 @@ describe("GCS document storage (signed URLs)", () => {
     expect(url.searchParams.get("X-Goog-Signature")).toMatch(/^[0-9a-f]{512}$/);
     expect(target).toMatchObject({ method: "PUT", headers: { "Content-Type": "image/png" } });
     expect(target.expiresAt.getTime() - before).toBeGreaterThanOrEqual(15 * 60 * 1000 - 1000);
+  });
+
+  it("signs a staging upload that cannot replace a photo already there (13 §4.2)", async () => {
+    const staging = createGcsStagingStorage({
+      bucket: "example-staging",
+      bucketClient: () => client.bucket("example-staging"),
+    });
+    const target = await staging.createUploadTarget({ key, mime: "image/jpeg", byteSize: 203 });
+    const url = new URL(target.url);
+    expect(url.pathname).toBe(`/example-staging/${key}`);
+    expect(url.searchParams.get("X-Goog-SignedHeaders")).toBe(
+      "content-type;host;x-goog-if-generation-match",
+    );
+    expect(target.headers).toEqual({
+      "Content-Type": "image/jpeg",
+      "x-goog-if-generation-match": "0",
+    });
+    expect(storage).not.toHaveProperty("remove");
+    await expect(staging.remove("../secrets.png")).rejects.toThrow(/unsafe document key/);
   });
 
   it("redirects a read to a 10-minute signed GET URL with the file name and type", async () => {

@@ -381,6 +381,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           readingIssues: sourceProposal?.issues.map((issue) => issue.message) ?? [],
           foreignAmount: sourceProposal?.foreignAmount ?? null,
           suggestedAccountId: sourceDraft.suggestedAccountId ?? null,
+          staged: source.staged,
           readingPending,
         }
       : undefined;
@@ -460,6 +461,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           returnNext={returnNext}
           completedHref={origin?.completed}
           nextHref={nextHref ?? undefined}
+          discardedHref={nextHref ?? queueExit}
           initialPayment={
             payment === "company" || payment === "cash" || payment === "owner"
               ? payment

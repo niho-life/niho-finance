@@ -11,6 +11,27 @@ describe("documentStorageConfig", () => {
     ).toEqual({ kind: "gcs", bucket: "example-finance-documents" });
   });
 
+  it("takes a staging bucket of its own (13 §4.2)", () => {
+    const env = { NIHO_FINANCE_DOCUMENTS_BUCKET: "example-finance-documents" };
+    expect(
+      documentStorageConfig({ ...env, NIHO_FINANCE_EVIDENCE_STAGING_BUCKET: "example-staging" }),
+    ).toEqual({
+      kind: "gcs",
+      bucket: "example-finance-documents",
+      stagingBucket: "example-staging",
+    });
+    expect(documentStorageConfig({ ...env, NIHO_FINANCE_EVIDENCE_STAGING_BUCKET: " " })).toEqual({
+      kind: "gcs",
+      bucket: "example-finance-documents",
+    });
+    expect(() =>
+      documentStorageConfig({
+        ...env,
+        NIHO_FINANCE_EVIDENCE_STAGING_BUCKET: "example-finance-documents",
+      }),
+    ).toThrow(/must not be/);
+  });
+
   it("uses a local folder without a bucket, outside production", () => {
     expect(documentStorageConfig({})).toEqual({ kind: "local" });
     expect(documentStorageConfig({ NIHO_FINANCE_ENV: "local", NIHO_FINANCE_STORAGE: "" })).toEqual({

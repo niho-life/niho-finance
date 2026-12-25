@@ -15,6 +15,7 @@ import { backupExportJob } from "./backup-export";
 import { bankSyncFinished, handleBankSyncJob, type BankSyncJobBody } from "./bank-sync";
 import { calendarNotifyJob } from "./calendar-notify";
 import { scheduledDocumentMailJob } from "./document-mail";
+import { evidenceStagingJob } from "./evidence-staging";
 import { notificationsJob } from "./notify";
 import { logJobFinished, type JobContext, type JobSummary } from "./run";
 import { stripeSyncFinished } from "./stripe-sync-result";
@@ -28,6 +29,7 @@ const JOB_LOG_NAMES: Record<string, string> = {
   calendar: "calendar-notify",
   "document-mail": "document-mail",
   "evidence-mail": "evidence-mail",
+  "evidence-staging": "evidence-staging",
   "niho-app-sync": "niho-app-sync",
   notifications: "notifications",
   "registry-check": "registry-check",
@@ -50,6 +52,8 @@ async function runHandler(
       return scheduledDocumentMailJob(context);
     case "evidence-mail":
       return importEvidenceMailInbox(context);
+    case "evidence-staging":
+      return evidenceStagingJob(context);
     case "notifications":
       return notificationsJob(context);
     case "bank-sync": {

@@ -1,4 +1,4 @@
-import { getPrismaClient } from "@niho-finance/db";
+import { getPrismaClient, isDocumentDiscarded } from "@niho-finance/db";
 import { authorizeRoute } from "@/lib/authz";
 import { canThumbnail, createDocumentThumbnail } from "@/lib/documents/thumbnail";
 import { logEvent } from "@/lib/log";
@@ -13,7 +13,7 @@ export async function GET(
   const { id } = await params;
   const db = getPrismaClient();
   const file = await db.document.findUnique({
-    where: { id },
+    where: { id, discardedAt: null },
     select: { mime: true, storageKey: true, thumbnail: true },
   });
   if (!file || !canThumbnail(file.mime)) return new Response(null, { status: 404 });
@@ -23,10 +23,13 @@ export async function GET(
       const original = await getDocumentStorage().read(file.storageKey);
       thumbnail = await createDocumentThumbnail(original, file.mime);
       if (!thumbnail) return new Response(null, { status: 404 });
-      await db.document.updateMany({
-        where: { id, thumbnail: null },
+      const saved = await db.document.updateMany({
+        where: { id, thumbnail: null, discardedAt: null },
         data: { thumbnail },
       });
+      // Cancelled while the thumbnail was made (13 §4.2): it is neither stored nor shown.
+      if (saved.count === 0 && (await isDocumentDiscarded(db, id)))
+        return new Response(null, { status: 404 });
     } catch {
       logEvent("WARNING", "document.thumbnail_failed", { mime: file.mime });
       return new Response(null, { status: 422, headers: FILE_RESPONSE_HEADERS });

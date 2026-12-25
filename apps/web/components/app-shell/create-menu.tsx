@@ -201,14 +201,16 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
       <dialog
         ref={dialogRef}
         aria-labelledby="create-menu-title"
-        onClose={() => {
+        onClose={(event) => {
+          // A dialog inside this one (写真を消す) closes on its own.
+          if (event.target !== event.currentTarget) return;
           setOpen(false);
           if (files.length) router.refresh();
           setFiles([]);
           buttonRef.current?.focus();
         }}
         onCancel={(event) => {
-          if (cameraBusy.current) event.preventDefault();
+          if (event.target === event.currentTarget && cameraBusy.current) event.preventDefault();
         }}
         onClick={(event) => {
           if (event.target === event.currentTarget) closeSheet();
@@ -227,7 +229,12 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
             閉じる
           </button>
         </div>
-        <DepositedEvidence files={files} saving={capturing} onNavigate={closeSheet} />
+        <DepositedEvidence
+          files={files}
+          saving={capturing}
+          onNavigate={closeSheet}
+          onDiscarded={(id) => setFiles((previous) => previous.filter((file) => file.id !== id))}
+        />
         <CreateLinks
           items={
             files.length

@@ -15,6 +15,8 @@ export interface ReadingSummary {
   partnerName: string | null;
   /** `false`: already recorded (or not one to record as an expense). */
   recordable: boolean;
+  /** Nothing uses the photo yet: it can still be cancelled (13 §4.2). */
+  staged: boolean;
 }
 
 export interface ReadingSummariesResponse {
@@ -90,6 +92,7 @@ export async function pollReadings(options: {
             amount: null,
             partnerName: null,
             recordable: false,
+            staged: false,
           },
       );
       onUpdate(all);

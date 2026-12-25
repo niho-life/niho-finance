@@ -3,6 +3,7 @@ import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   listBookComments,
   buildReadingProposal,
+  checkRecordedEvidence,
   expenseEvidenceDetails,
   getWalletTransaction,
   listAccountOptions,
@@ -63,10 +64,15 @@ import {
   EmailAttachmentDispositionButton,
   EmailEvidenceAttachments,
 } from "../_components/email-evidence";
+import { CancelRecordedEvidenceButton } from "../_components/cancel-recorded-evidence";
+import { DiscardDocumentButton } from "../_components/discard-document";
+import { recordedEvidenceSummary } from "../_components/recorded-evidence";
 import { ReplaceDocumentButton } from "../_components/replace-document";
 import { VoidDocumentButton } from "../_components/void-document";
 
 export const metadata: Metadata = { title: "証憑の詳細" };
+
+const DOCUMENTS_BACK = { href: "/documents", label: "証憑" };
 
 /** States of a statement line (05-ui-ux §2.2), for the summaries. */
 const LINE_STATUS_LABELS: Readonly<Record<string, string>> = {
@@ -347,6 +353,8 @@ export default async function DocumentDetailPage({
         ...(draft.date ? { suggestedDate: draft.date } : {}),
         ...(draft.amount ? { suggestedAmount: draft.amount } : {}),
       });
+  // 取引と証憑を取り消す (13 §4.2): only for a transaction with this one evidence.
+  const recorded = voided ? null : (await checkRecordedEvidence(prisma, detail.id)).target;
   // 支払 (25 §5): a received invoice (or one still in the inbox) without a registration in force
   // can be registered as unpaid; a registered one opens its payable.
   const payable = await loadDocumentPayableStatus(prisma, detail.id);
@@ -537,7 +545,7 @@ export default async function DocumentDetailPage({
       <PageHeader
         title={<span className="wrap-anywhere">{title}</span>}
         meta={meta}
-        back={back ?? { href: "/documents", label: "証憑" }}
+        back={back ?? DOCUMENTS_BACK}
         actions={
           voided ? (
             hasPayable ? (
@@ -592,6 +600,20 @@ export default async function DocumentDetailPage({
                   </ButtonLink>
                 ) : null}
                 <ReplaceDocumentButton documentId={detail.id} title={title} />
+                {recorded ? (
+                  <CancelRecordedEvidenceButton
+                    documentId={detail.id}
+                    targetId={recorded.id}
+                    summary={recordedEvidenceSummary(recorded)}
+                    reversalDate={recorded.reversalDate}
+                  />
+                ) : null}
+                {detail.staged ? (
+                  <DiscardDocumentButton
+                    documentId={detail.id}
+                    nextHref={(back ?? DOCUMENTS_BACK).href}
+                  />
+                ) : null}
                 <VoidDocumentButton documentId={detail.id} title={title} />
               </MoreMenu>
             </>

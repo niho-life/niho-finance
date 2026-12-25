@@ -41,6 +41,7 @@ export async function loadReadingSummaries(
         amount: draft.amount?.toString() ?? null,
         partnerName: draft.partner.kind === "none" ? null : draft.partner.name,
         recordable: recordable.includes(id),
+        staged: detail.staged,
       };
     }),
   );

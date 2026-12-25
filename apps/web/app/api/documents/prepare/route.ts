@@ -1,4 +1,4 @@
-import { findDocumentBySha256, getPrismaClient } from "@niho-finance/db";
+import { findDocumentBySha256, getPrismaClient, isStagedUpload } from "@niho-finance/db";
 import {
   assertSameOrigin,
   handleApi,
@@ -7,7 +7,7 @@ import {
   readJson,
 } from "@/lib/documents/api";
 import type { PrepareResponse } from "@/lib/documents/api-types";
-import { getDocumentStorage } from "@/lib/storage";
+import { getEvidenceStorages } from "@/lib/storage";
 import { newDocumentKey } from "@/lib/storage/keys";
 import { authorizeRoute } from "@/lib/authz";
 
@@ -15,7 +15,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Before an upload (13-documents §7): checks the format, the size and the file name, and either
- * points to the document that already has the same file or issues the upload target.
+ * points to the document that already has the same file or issues the upload target: the staging
+ * storage for a photo that may be cancelled before use (§4.2), the evidence bucket otherwise.
  */
 export async function POST(request: Request): Promise<Response> {
   const denied = await authorizeRoute("accountant", { json: true });
@@ -33,7 +34,8 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json(duplicate, { headers: NO_STORE });
     }
     const key = newDocumentKey(body.mime);
-    const target = await getDocumentStorage().createUploadTarget({
+    const { kept, staging } = getEvidenceStorages();
+    const target = await (staging && isStagedUpload(body) ? staging : kept).createUploadTarget({
       key,
       mime: body.mime,
       byteSize: body.byteSize,

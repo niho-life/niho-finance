@@ -76,6 +76,8 @@ export interface ExpenseEvidenceSelection {
   foreignAmount: { currency: string; amount: string } | null;
   /** The account of the reading's category: a candidate, not a choice. */
   suggestedAccountId?: string | null;
+  /** Nothing uses the photo yet: it can still be cancelled (13 §4.2). */
+  staged?: boolean;
   /** Still being read: the form waits and fills what has not been changed. */
   readingPending?: boolean;
 }
@@ -111,6 +113,7 @@ export async function loadExpenseEvidenceAction(
       readingIssues: proposal?.issues.map((issue) => issue.message) ?? [],
       foreignAmount: proposal?.foreignAmount ?? null,
       suggestedAccountId: draft.suggestedAccountId ?? null,
+      staged: document.staged,
       readingPending,
     };
   });

@@ -21,6 +21,12 @@ load_deploy_env() {
     IAP_MEMBERS MAIL_FROM MAIL_TO SMTP_HOST SMTP_PORT SMTP_USER ALERT_EMAIL; do
     [[ -n "${!name:-}" ]] || die "$name is not set in $DEPLOY_ENV"
   done
+  # Optional (docs/ops/deploy.md §3.1). The runtime deletes files there, so it is never one of the
+  # buckets that keep them.
+  EVIDENCE_STAGING_BUCKET="${EVIDENCE_STAGING_BUCKET:-}"
+  if [[ "$EVIDENCE_STAGING_BUCKET" == "$DOCUMENTS_BUCKET" || "$EVIDENCE_STAGING_BUCKET" == "$BACKUPS_BUCKET" ]]; then
+    die "EVIDENCE_STAGING_BUCKET must be a bucket of its own in $DEPLOY_ENV"
+  fi
   TASKS_QUEUE="${TASKS_QUEUE:-niho-finance-manual}"
   # Every resource that takes labels carries this one: Cloud Billing reports filter on it.
   COST_LABEL="app=niho-finance"
@@ -72,6 +78,8 @@ service_env_vars() {
     "NIHO_FINANCE_BACKUP_BUCKET=$BACKUPS_BUCKET"
     "NIHO_FINANCE_AUTO_READ_BUDGET_CENTS=${NIHO_FINANCE_AUTO_READ_BUDGET_CENTS:-0}"
   )
+  [[ -z "$EVIDENCE_STAGING_BUCKET" ]] \
+    || vars+=("NIHO_FINANCE_EVIDENCE_STAGING_BUCKET=$EVIDENCE_STAGING_BUCKET")
   local niho_app_setting
   for niho_app_setting in NIHO_FINANCE_NIHO_APP_API_ORIGIN NIHO_FINANCE_NIHO_APP_AUDIENCE; do
     if [[ -n "${!niho_app_setting:-}" ]]; then
