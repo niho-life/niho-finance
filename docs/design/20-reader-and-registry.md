@@ -61,7 +61,7 @@ interface ProviderResult {
 
 - `client.messages.create`。`model` は §2.2、`max_tokens` 4096、`output_config: { effort: "medium", format: { type: "json_schema", schema: READING_JSON_SCHEMA } }`（構造化出力で JSON Schema に従わせる）。Haiku 5.5 の既定の effort は `medium` なので明示する。thinking は既定（adaptive）のまま。
 - 入力: 画像（JPEG・PNG・WebP）は `image` ブロック（base64）、PDF は `document` ブロック（base64）、その後に指示の `text`。HEIC・CSV は読み取らない（`unsupported_mime`）。画像は 5 MB まで（API の上限。超えたら `too_large`「画像が大きすぎます。5 MB 以下にして撮り直すか、PDF にしてください」）。
-- system は固定の指示（日本の領収書・適格請求書・適格簡易請求書の読み方。日付は取引日、合計は税込の支払額、税率ごとの対価は印字どおり税込か税抜かを `taxIncluded` で示す、読めない項目は null、推測で埋めない）。プロンプトに会社のデータを入れない。
+- system は固定の指示（日本の領収書・適格請求書・適格簡易請求書の読み方。日付は取引日、合計は税込の支払額、税率ごとの対価は印字どおり税込か税抜かを `taxIncluded` で示す、読めない項目は、文字だけの項目なら空文字、ほかは null、推測で埋めない）。プロンプトに会社のデータを入れない。
 - `stop_reason` が `refusal` なら `refusal`、`max_tokens` か `model_context_window_exceeded` なら `truncated`、それ以外で本文が JSON でなければ `invalid_output`。SDK の型つき例外（`Anthropic.APIError` の各派生。接続の失敗と時間切れは別の文）は `api` に、それ以外の SDK の例外（認証情報を解決できないなど）は `not_configured` に包む。タイムアウト 60 秒、再試行は SDK の既定（2 回）。SDK は `@anthropic-ai/sdk` 0.133.0（`output_config: { effort, format: { type: "json_schema", schema } }` を型定義で確かめた）。
 - サーバー側の fallbacks（拒否時に別モデルで再実行）は付けない。領収書の読み取りで拒否はまれで、拒否されたら人が手で入れれば足りる（Haiku 5.5 にはサーバー側の fallbacks もない）。
 - 費用の目安（2026-10 の単価）: Haiku 5.5 は入力 $0.10・出力 $0.50 / 100 万トークン。1 枚あたり入力 2 千・出力 1 千トークン程度で約 $0.0007（0.1 円）。Sonnet 5.5（$2 / $10）は約 $0.013（2 円）。月 100 枚なら Haiku 10 円・Sonnet 200 円程度で、月 300 円の予算（[06](06-architecture.md)）に収まる。
@@ -76,19 +76,21 @@ interface ProviderResult {
 
 `READING_JSON_SCHEMA`（すべての object は `additionalProperties: false`、すべてのキーが `required`。null は `anyOf` で表す）。
 
+Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで、超えると API が要求ごと拒否する（[Structured outputs の上限](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/earlier-models)）。メール用の `MAIL_READING_JSON_SCHEMA` は `READING_JSON_SCHEMA` を含むので、合わせて数える。文字の項目は null を使わず、記載がなければ空文字で答えさせ、`parseReading` が null に直す。null は、真偽・数・日付・決まった値の項目だけに使う。項目を足すときは、両方の形が上限に収まることをテストで確かめる。
+
 | キー | 型 | 意味 |
 | --- | --- | --- |
 | `documentType` | `"receipt"` / `"invoice"` / `"other"` | 領収書・レシート / 請求書 / それ以外。種別の提案に使う（`receipt` → 領収書、`invoice` → 受領した請求書） |
 | `legible` | boolean | 全体が読めたか。かすれ・切れ・ピンぼけで読めない部分があれば false |
-| `issuerName` | string \| null | 発行者の名称（印字どおり） |
+| `issuerName` | string（なければ空文字） | 発行者の名称（印字どおり） |
 | `issuerOverseas` | boolean \| null | 印字された発行者の所在地が日本国外か。記載がなければ null。以前の読み取りにはない |
-| `recipientName` / `recipientRegistrationNumber` | string \| null | 印字された宛名・宛名側の登録番号。発行者やメールの宛先アドレスから補わない |
+| `recipientName` / `recipientRegistrationNumber` | string（なければ空文字） | 印字された宛名・宛名側の登録番号。発行者やメールの宛先アドレスから補わない |
 | `role` | string \| null | 取引の書類、原本が別途必要な案内、督促、受取明細、取引の対象外 |
-| `documentNumber` / `referencedNumber` | string \| null | 自身の書類番号と、本文や書類が参照する取引の書類番号 |
-| `numberIssuerName` / `numberIssuerRegistrationNumber` | string \| null | 売り手と別に請求代行などの採番者が印字されているときの名称・登録番号 |
+| `documentNumber` / `referencedNumber` | string（なければ空文字） | 自身の書類番号と、本文や書類が参照する取引の書類番号 |
+| `numberIssuerName` / `numberIssuerRegistrationNumber` | string（なければ空文字） | 売り手と別に請求代行などの採番者が印字されているときの名称・登録番号 |
 | `dueDate` / `originalDueDate` | string \| null | 支払期日と原本の取得期限。基準日と期間が明記された取得期限は暦日に直す |
 | `unpaidAmount` | integer \| null | 印字された未払額。請求額や支払総額から推測しない |
-| `registrationNumber` | string \| null | 登録番号（印字どおり。T と 13 桁） |
+| `registrationNumber` | string（なければ空文字） | 登録番号（印字どおり。T と 13 桁） |
 | `transactionDate` | string(`date`) \| null | 取引年月日（YYYY-MM-DD）。請求書で取引日がなければ請求日 |
 | `currency` | string | ISO 4217（`JPY` など） |
 | `totalAmount` | integer \| null | 支払う合計（税込） |
@@ -97,7 +99,7 @@ interface ProviderResult {
 | `rates[].amount` | integer | その税率の対価の額（印字どおり） |
 | `rates[].taxIncluded` | boolean | `amount` が税込か |
 | `rates[].taxAmount` | integer \| null | その税率の消費税額（印字がなければ null） |
-| `description` | string \| null | 但し書き・品目の要約（60 字まで） |
+| `description` | string（なければ空文字） | 但し書き・品目の要約（60 字まで） |
 
 `parseReading(raw)` が Zod で検査し（負の金額・小数・安全な整数を超える金額は提案全体を `invalid_output` にする）、正規化する: 登録番号は `normalizeInvoiceRegistrationNumber`、発行者名と但し書きは前後の空白を除いて 200 字・60 字まで、日付は暦日として正しいものだけ（正しくなければ null にして検証で警告）、金額は 0 以上の整数（安全な整数の範囲）を `bigint` に。税率別の内訳には税込の額 `inclusiveAmount` を足す（税込ならそのまま、税抜なら `amount + taxAmount`、税額が null なら `exclusiveToInclusive`）。
 
@@ -291,7 +293,7 @@ interface ProviderResult {
 - `packages/reader`（単体）:
   - ゴールドセット: 架空の領収書 10 枚（`fixtures/receipts/r01`〜`r10`。画像 7 枚・PDF 3 枚。発行者・登録番号はすべて架空で、登録番号は 9 の並びを基にした検査用数字の正しい番号）と正解 `expected.json`、記録済みの応答 `recorded.json`。日付・合計・税率別の内訳が 8 枚以上一致し、一致しない分はすべて `validateReading` が警告を出すこと。
   - `recorded.json` は既定のモデル（`claude-haiku-5-5`）の実 API の応答（`npm -w @niho-finance/reader run record` で記録。2026-10-29 に 10 枚とも 日付・合計・内訳・登録番号・発行者が一致、10 枚で 約 $0.0056）。`recorded.synthetic.json` は正解に 2 枚の読み違い（合計の数字の読み違い・8% の内訳の読み違い）を加えた合成の応答で、一致しない分に警告が出る経路をテストで保つために残す。モデルや指示を変えたら `record` → `npm -w @niho-finance/reader run eval <file>` で測り直し、8 枚に届かなければ `claude-sonnet-5-5` を測る。
-  - `parseReading`（null・型違い・不正な日付・負の金額・大きすぎる金額）、`validateReading` の各 code、`estimatePurchaseTaxCategory`、`costNanoUsd`、`readerConfig`（鍵なし → off、prod で recorded → off、未知のモデル → 設定の誤り）、Anthropic provider の要求の形（SDK をモックしてブロックの種類・`output_config`・拒否・切り詰め・形式違い）。
+  - `parseReading`（null・空文字・型違い・不正な日付・負の金額・大きすぎる金額）、JSON Schema の `anyOf` の数、`validateReading` の各 code、`estimatePurchaseTaxCategory`、`costNanoUsd`、`readerConfig`（鍵なし → off、prod で recorded → off、未知のモデル → 設定の誤り）、Anthropic provider の要求の形（SDK をモックしてブロックの種類・`output_config`・拒否・切り詰め・形式違い）。
 - `packages/importers`（単体）: `parseNtaResponse`（新規・失効・取消・履歴・見つからない）、`statusAt` の境界（登録日当日・失効日当日）、`createNtaClient` の 10 件ずつの分割・間隔・キャッシュ・失敗の扱い・URL の形（fetch をモック）。
 - `packages/db`（`reading.db.test.ts`・`registry-check.db.test.ts`）: 読み取りが項目を変えず `document.read` だけを残すこと、保存で `document.update` が別に残り選んだ項目だけ変わること、error の項目と無効の証憑の拒否、取引先の当てはめ、重複の候補、未読の受信箱、件数の記録、照合で 5 列と監査ログ、検査用数字の誤りの番号は照合しないこと、取引日時点の状況。
 - `apps/web`（単体）: ジョブのハンドラ（認証の失敗・未設定・成功・失敗でも 200）。
