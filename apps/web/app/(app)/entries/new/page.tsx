@@ -12,6 +12,7 @@ import {
   loadEntryFormOptions,
   previewVoucherCopyTax,
   todayInJapan,
+  UNCLASSIFIED_ATTACHMENT_WHERE,
   VOUCHER_KINDS,
   type RecurringEntryTemplate,
 } from "@niho-finance/db";
@@ -291,7 +292,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
         expenseDecision: true,
         relatedEvidenceId: true,
         emailAttachments: {
-          where: { email: { readAsMessage: true, document: { status: { not: "voided" } } } },
+          where: UNCLASSIFIED_ATTACHMENT_WHERE,
           select: { emailId: true },
           take: 1,
         },

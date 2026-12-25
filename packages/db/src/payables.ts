@@ -86,6 +86,7 @@ import {
   emailAttachmentProblem,
   expenseEvidenceProblem,
   EXPENSE_EVIDENCE_CLASSIFICATION_WHERE,
+  UNCLASSIFIED_ATTACHMENT_WHERE,
 } from "./evidence-review";
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
 import { ACTIVE_PAYMENT_REQUESTS, assertInvoiceAvailable } from "./payment-request-identity";
@@ -1478,15 +1479,7 @@ async function registrationProblem(
     };
   }
   const grouped = await db.documentEmailAttachment.count({
-    where: {
-      documentId: document.id,
-      primary: false,
-      email: {
-        readAsMessage: true,
-        classifiedAt: null,
-        document: { status: { not: "voided" } },
-      },
-    },
+    where: { documentId: document.id, ...UNCLASSIFIED_ATTACHMENT_WHERE },
   });
   if (grouped) return { problem: "メールの代表の証憑から登録してください", registered: false };
   const manualTradeLink = await db.documentLink.findFirst({
@@ -1531,14 +1524,7 @@ export async function loadPayableFormOptions(
         {
           NOT: {
             emailAttachments: {
-              some: {
-                primary: false,
-                email: {
-                  readAsMessage: true,
-                  classifiedAt: null,
-                  document: { status: { not: "voided" } },
-                },
-              },
+              some: UNCLASSIFIED_ATTACHMENT_WHERE,
             },
           },
         },

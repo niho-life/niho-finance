@@ -59,7 +59,11 @@ import { loadTaxRules } from "./tax-rules";
 export { loadTaxRules } from "./tax-rules";
 import { ACTIVE_SPLIT_CHILD } from "./document-split-scope";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
-import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
+import {
+  emailAttachmentProblem,
+  expenseEvidenceProblem,
+  UNCLASSIFIED_ATTACHMENT_WHERE,
+} from "./evidence-review";
 import { linkEvidenceGroup } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
 import { applyNewEntrySegment, newEntrySegmentOverride, usesSegments } from "./company-features";
@@ -396,14 +400,7 @@ export async function lockAvailableEvidence(
           expenseDecision: true,
           relatedEvidenceId: true,
           emailAttachments: {
-            where: {
-              primary: false,
-              email: {
-                readAsMessage: true,
-                classifiedAt: null,
-                document: { status: { not: "voided" } },
-              },
-            },
+            where: UNCLASSIFIED_ATTACHMENT_WHERE,
             select: { emailId: true },
             take: 1,
           },
