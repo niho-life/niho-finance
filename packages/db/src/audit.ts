@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "./prisma";
+import { isContentWithheld } from "./document-content";
 import { newId } from "./ids";
 
 export type Db = PrismaClient | Prisma.TransactionClient;
@@ -23,11 +24,42 @@ export function toAuditJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(text) as Prisma.InputJsonValue;
 }
 
+/** The names of the items that `entry` changes (13-documents §4.2), without their values. */
+function changedFields(entry: AuditEntry): string[] {
+  const before = (toAuditJson(entry.before ?? {}) ?? {}) as Record<string, unknown>;
+  const after = (toAuditJson(entry.after ?? {}) ?? {}) as Record<string, unknown>;
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (key) => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null),
+  );
+}
+
+/**
+ * A photo that is only staged can still be cancelled with everything read from it, and this log
+ * cannot be erased: until the photo is used, a document's rows name the changed items only.
+ */
+async function withoutStagedContent(db: Db, entry: AuditEntry): Promise<AuditEntry> {
+  if (entry.entity !== "document" || !entry.entityId) return entry;
+  const document = await db.document.findUnique({
+    where: { id: entry.entityId },
+    select: { staging: true, discardedAt: true },
+  });
+  if (!document || !isContentWithheld(document)) return entry;
+  const fields = changedFields(entry);
+  return {
+    actor: entry.actor,
+    action: entry.action,
+    entity: entry.entity,
+    entityId: entry.entityId,
+    ...(fields.length > 0 ? { after: { changedFields: fields } } : {}),
+  };
+}
+
 /**
  * Appends to the audit log. There is deliberately no update or delete:
  * the table is append-only (DB triggers reject UPDATE / DELETE / TRUNCATE).
  */
-export async function appendAuditLog(db: Db, entry: AuditEntry): Promise<void> {
+export async function appendAuditLog(db: Db, input: AuditEntry): Promise<void> {
+  const entry = await withoutStagedContent(db, input);
   await db.auditLog.create({
     data: {
       id: newId(),

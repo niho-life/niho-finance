@@ -1339,6 +1339,15 @@ enum EmailAttachmentConfidence {
   low
 }
 
+/// 13-documents §4.2. Null: in the evidence bucket, or cancelled and gone.
+enum DocumentStaging {
+  staged
+  keeping
+  discarding
+
+  @@map("document_staging")
+}
+
 /// Evidence file (GCS object). Never deleted; the stored file's identity columns are immutable.
 model Document {
   mailAttachmentOnly        Boolean              @default(false) @map("mail_attachment_only")
@@ -1382,6 +1391,10 @@ model Document {
   /// Set when voided (with the reason); never cleared (DB guard)
   voidedAt                  DateTime?            @map("voided_at") @db.Timestamptz(6)
   voidReason                String?              @map("void_reason")
+  /// 仮置き (13-documents §4.2): where the photo is until it is used; changes only as the guard allows
+  staging                   DocumentStaging?
+  /// Cancelled before any use: the content columns are empty and the photo is gone (DB guard)
+  discardedAt               DateTime?            @map("discarded_at") @db.Timestamptz(6)
   note                      String?
   /// 支払 (25-payables §8.1): the 計上 entry of a received invoice (kept after a cancel; a new
   /// registration overwrites it). The rest and the state are derived from the ledger, never stored

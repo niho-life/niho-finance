@@ -1,7 +1,7 @@
 /**
  * The storage of evidence files (13-documents §6): GCS in production, a local folder in
  * development. Files are only ever added: there is no delete, and an existing key is never
- * overwritten. Server-only.
+ * overwritten. Only the staging side (§4.2) can remove a file. Server-only.
  */
 
 /** Where the browser sends a file: GCS's signed URL, or the local endpoint. */
@@ -26,6 +26,12 @@ export interface DocumentStorage {
   write(key: string, bytes: Uint8Array, mime: string): Promise<void>;
   /** The file for the browser: a redirect to a signed URL (GCS) or the bytes (local). */
   fileResponse(key: string, options: { mime: string; filename: string }): Promise<Response>;
+}
+
+/** 仮置き (13 §4.2): photos not used yet. The only storage a file can be removed from. */
+export interface StagingStorage extends DocumentStorage {
+  /** Deletes the photo; nothing happens when there is none. */
+  remove(key: string): Promise<void>;
 }
 
 /** Headers of every file response: never cached, never sniffed as another type. */

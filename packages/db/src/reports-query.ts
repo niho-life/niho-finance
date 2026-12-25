@@ -15,6 +15,7 @@ import type {
   WalletStatus,
 } from "@niho-finance/reports";
 import type { Prisma } from "./prisma";
+import { isContentWithheld } from "./document-content";
 import { DOCUMENT_ARCHIVE_SCOPE } from "./document-split-scope";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
@@ -487,7 +488,8 @@ export async function loadBackupSource(db: Db): Promise<BackupSource> {
     orderBy: [{ walletId: "asc" }, { txnDate: "asc" }, { createdAt: "asc" }],
   });
   const documents = await db.document.findMany({
-    select: documentSelect,
+    where: { discardedAt: null },
+    select: { ...documentSelect, staging: true, discardedAt: true },
     orderBy: { uploadedAt: "asc" },
   });
   const dateFields = (row: Record<string, unknown>): Record<string, unknown> =>
@@ -533,20 +535,32 @@ export async function loadBackupSource(db: Db): Promise<BackupSource> {
       journalEntryId: row.journalEntryId,
       ignoredReason: row.ignoredReason,
     })),
-    documents: documents.map((row: DocumentRow): BackupDocument => ({
+    documents: documents.map((row): BackupDocument => ({
       id: row.id,
       kind: row.kind,
       storageKey: row.storageKey,
       sha256: row.sha256,
       mime: row.mime,
       byteSize: row.byteSize,
-      originalName: row.originalName,
       uploadedAt: row.uploadedAt,
-      txnDate: fromDbDateOrNull(row.txnDate),
-      amount: row.amount,
-      partnerId: row.partnerId,
-      partnerName: row.partner?.name ?? row.partnerName,
-      invoiceRegistrationNumber: row.invoiceRegistrationNumber,
+      // As in `snapshot.json`: nothing of a photo that may still be cancelled (13 §4.2).
+      ...(isContentWithheld(row)
+        ? {
+            originalName: null,
+            txnDate: null,
+            amount: null,
+            partnerId: null,
+            partnerName: null,
+            invoiceRegistrationNumber: null,
+          }
+        : {
+            originalName: row.originalName,
+            txnDate: fromDbDateOrNull(row.txnDate),
+            amount: row.amount,
+            partnerId: row.partnerId,
+            partnerName: row.partner?.name ?? row.partnerName,
+            invoiceRegistrationNumber: row.invoiceRegistrationNumber,
+          }),
       status: row.status,
       journalEntryIds: row.links
         .map((link) => link.journalEntry?.id)

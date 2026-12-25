@@ -5,12 +5,12 @@
 ## 1. 方針と不変条件
 
 - 証憑は電子取引データ（電子帳簿保存法 7 条）の保存庫。ファイル本体は GCS（本番）またはローカルのフォルダ（開発）に置き、Document 行が検索項目・SHA-256・形式・大きさ・保存者・保存日時を持つ。
-- 追記のみ。Document は削除できず、storage_key / sha256 / byte_size / mime は変えられない。誤った証憑は「無効」（理由と日時を残し、ファイルも紐づけも残す）、差し替えは新しい行と supersedesId で表す。無効は戻せない。
+- 追記のみ。Document は削除できず、storage_key / sha256 / byte_size / mime は変えられない。誤った証憑は「無効」（理由と日時を残し、ファイルも紐づけも残す）、差し替えは新しい行と supersedesId で表す。無効は戻せない。例外は、画面から預けて一度も使っていない写真だけ（§4.2）。
 - 真実性の措置は事務処理規程方式。タイムスタンプは使わない（[03 §3.2](03-compliance.md)）。システム側は SHA-256 の記録・追記のみ・監査ログで規程を裏づける。
 - 検索要件（取引年月日・取引金額・取引先。日付と金額は範囲、2 項目以上の組み合わせ）は v1 から満たす。3 項目は保存時には任意にし、どれかが空のものは「未整理」とする。未整理または未紐づけの有効な証憑は「要対応 › 記録」に出す。帳簿の証憑一覧には全件・無効・検索結果を保管する。取込 CSV は明細の各行が日付・金額・相手を持つため未整理には数えない。
 - 同じファイル（SHA-256 が同じ）の再アップロードは新しい行を作らず、無効でない既存の証憑に結ぶ。
 - メールの添付で取引の書類ではないものは原本に保存し、証憑の一覧・検索・要対応・月次確認から外す。既存の証憑をメールの添付に戻す場合は、仕訳や明細に紐づいていないことを確認し、理由と操作者を監査する。再び証憑にできる。無効化の履歴は変更しない。
-- 監査ログの action: document.create / document.update / document.link / document.unlink / document.void / document.export / records_policy.save。
+- 監査ログの action: document.create / document.keep / document.discard / document.update / document.link / document.unlink / document.void / document.export / records_policy.save。
 - 金額は税込の整数円、日付は暦日。内部の識別子・SHA-256・読み取りモデル名・費用は通常画面に出さない。必要な証跡は索引 CSV と詳細情報に残す。
 
 ## 2. ルートと殻
@@ -77,6 +77,31 @@
 
 分割前に件数を確認する。分割は元の原本・SHA-256 を保持し、子ごとに分割後のファイルと SHA-256 を記録する。子から元の詳細へ移動でき、分割元は保管一覧・検索・要対応の集計と、同じ取引や重複の判定候補から外す。子の登録をまとめて確定し、元の取得経路を引き継いで読み取りと要対応に渡す。有効な子がすべてなくなると、元が一覧・検索・紐づけ・記録・分割の対象に戻る。無効な子の履歴は保管する。選んだ証憑の ZIP、証憑一式、受け渡しパッケージは同じ条件で有効な分割の構成を収録する。
 
+### 4.2 仮置きと取り消し
+
+対象は、画面から預けた写真（`source` が `camera` / `upload`、形式が `image/jpeg` / `image/heic` / `image/heif`）。紙の原本を保管する前提の、帳簿づけの補助になる写真に限る（[03 §3.4](03-compliance.md)）。差し替え・メールの原本・メールに添えるだけのファイルは対象にしない。
+
+`document.staging` で状態を持つ。
+
+| 値 | 意味 | 写真の場所 | 次の状態 |
+| --- | --- | --- | --- |
+| `staged` | 仮置き。まだ使っていない | 仮置き | `keeping` / `discarding` |
+| `keeping` | 使った。保管へ写している | 仮置き（写した後は両方） | null |
+| `discarding` | 取り消した。写真を消している | 仮置き | null |
+| null | 保管済み、または取り消しの完了 | 保管（取り消しは なし） | 変わらない |
+
+- **使ったとき**: 仕訳・明細・請求の紐づけ、取込、請求書・領収書の PDF、支払依頼、立替の申請と明細、明細待ち、契約、メール、証憑どうしの差し替え・分割・関連づけ、支払の計上。どれも、行を足した時点でトリガーが `staged` を `keeping` に変える。取り消した証憑を使おうとすると拒否する。読み取りの費用の記録（`external_api_usage`）は使ったことにしない。
+- **保管へ写す**: 5 分ごとの tick が `keeping` を順に処理する。仮置きを読んで `sha256` を確かめ、保管用へ同じキーで書き、書いたものを読み直して `sha256` を確かめ、仮置きを消し、状態を null にする。最後の更新と同じトランザクションで `document.keep` を監査ログに残す（その時点の項目すべて。actor は `system`）。どこで止まっても次の回で続ける。`sha256` が合わないときは何も消さず、ジョブの失敗として知らせる。
+- **読む**: 保管用、仮置きの順に探す。呼ぶ側は場所を知らなくてよい。
+- **登録前に取り消す**: `staged` だけ。行をロックし、1 つのトランザクションで `status = voided`、`void_reason = 登録前に取り消し`、`discarded_at`、`staging = discarding` にして、ファイル名・縮小画像・取引年月日・金額・取引先・登録番号・読み取り結果・先方の番号・分割の候補・メモを null にする。監査ログ `document.discard` には ID・日時・操作した人だけを残す。コミットの後に写真を消し、できなければ tick がやり直す。
+- 取り消した証憑は、一覧・検索・件数・要対応・索引簿・証憑一式・受け渡しパッケージに出さない。詳細とファイルは 404。同じ写真をもう一度預けられる。
+- 読み取りの最中に取り消したときは、結果を捨て、費用だけを記録する。
+- **仮置きの間に書かないもの**: `document` の監査ログは、変わった項目の名前だけを残し、値を入れない。日次エクスポートは内容の列を null にする。受け渡しパッケージには入れない。
+- DB の守り: `staging` は表のとおりにだけ変わる。null から仮置きには戻せない。`discarded_at` のある行は内容の列がすべて null（CHECK）で、`staging` を null にする以外の変更を拒否する。
+- 画面: 預けた後の表示、経費の記録（証憑から開いたとき）、証憑の詳細に「取り消す」を置く。確認は 1 回で、「写真と読み取った内容を消します。元に戻せません。紙の原本がないときは、「無効にする」で残してください。」とし、ボタンは「写真を消す」。理由は聞かない。詳細には「無効にする」も残す（選ぶと保管に切り替わる）。
+- **登録した後に取り消す**: 証憑の詳細と取引の詳細に「取引と証憑を取り消す」を置く。手入力の仕訳 1 件、またはまだ照合していない明細待ち 1 件と、証憑 1 件だけが対になっているときに出す。仕訳の取消（明細待ちはその取消）と証憑の無効を 1 つのトランザクションで行う。反対仕訳の日付は [11](11-transactions.md) の取消と同じ。理由の初期値は「間違えて登録した」。複数の証憑、明細からの登録、支払予定、立替の申請、固定資産、領収書を発行した取引には出さず、いまの取消と無効を使う。
+- 無効の証憑は「すべて」に出さず、「無効」に出す。索引簿の CSV には、いまと同じく理由つきで入れる。
+
 ## 5. 設定 › 証憑の規程 `/settings/documents-policy`
 
 - 上: 状態「未制定（施行日を入れて保存すると制定済みになります）」または「制定済み · 施行日 2026/11/10 · 版 2026-10」。フォーム: 施行日（必須）、管理責任者（既定は代表者）、処理責任者（既定は管理責任者と同じ）。「保存」で `Company` の列に保存し、監査ログ `records_policy.save`（before / after）。
@@ -95,9 +120,11 @@
 - S8 に渡すバケットの要件: バージョニング ON、削除保護（保持ポリシー 7 年・ロックしない）、均一なバケットレベルのアクセス、公開アクセスの防止。CORS: アプリの origin（Cloud Run の URL）から `PUT`、ヘッダー `Content-Type`、`maxAgeSeconds` 3600。サービスアカウントに `storage.objects.create` と `storage.objects.get`（削除と上書きの権限は与えない）、自身への `roles/iam.serviceAccountTokenCreator`（署名付き URL の signBlob）。ライフサイクルの削除は置かない。送信の途中で検証に失敗したオブジェクト（どの `Document` からも参照されない）は保持ポリシーの下で残るが、量は小さく、証憑一式の書き出し（S7）は `Document` から辿るので混ざらない。
 - 受け付ける形式（`mime.ts`。純粋関数は `packages/ledger/src/documents.ts`）: `image/jpeg` `image/png` `image/webp` `image/heic` `image/heif` `application/pdf` `text/csv`。ブラウザの `type` が空か `application/octet-stream` / `text/plain` / `application/vnd.ms-excel` のときは拡張子から決める。`complete` では先頭バイトで形式を確かめる（JPEG `FF D8 FF`、PNG の署名、WEBP の `RIFF….WEBP`、HEIC / HEIF の `ftyp`、PDF の `%PDF`。CSV は UTF-8 か Shift_JIS として読めること）。合わなければ「ファイルの中身が形式と合いません」。
 
+- 仮置き: `NIHO_FINANCE_EVIDENCE_STAGING_BUCKET` のバケット。保持ポリシー・バージョニング・ソフトデリートなし、公開アクセスの防止、均一なアクセス。サービスアカウントに作成・閲覧・削除を与える。送信先の署名には `x-goog-if-generation-match: 0` を含め、同じ URL で上書きできないようにする（CORS にもこのヘッダーを足す）。変数がなければ仮置きを使わず、保管用へ直接保存する。ローカルは `NIHO_FINANCE_STORAGE_DIR` の隣の `<名前>-staging` を使う。
+
 ## 7. API
 
-- `POST /api/documents/prepare` `{ sha256, mime, byteSize, originalName, source }` → `{ kind: "duplicate", documentId }`（無効でない同じ SHA-256 がある）| `{ kind: "upload", key, url, method: "PUT", headers, mime, expiresAt }`（`mime` は正規化した形式。PUT の `Content-Type` と `complete` の `mime` に使う）。形式・大きさ・ファイル名（200 字）の検査はここで行い、違反は 400。
+- `POST /api/documents/prepare` `{ sha256, mime, byteSize, originalName, source }` → `{ kind: "duplicate", documentId }`（無効でない同じ SHA-256 がある）| `{ kind: "upload", key, url, method: "PUT", headers, mime, expiresAt }`（`mime` は正規化した形式。PUT の `Content-Type` と `complete` の `mime` に使う）。§4.2 の対象は仮置きの送信先を返す。形式・大きさ・ファイル名（200 字）の検査はここで行い、違反は 400。
 - `POST /api/documents/complete` `{ key, sha256, mime, byteSize, originalName, source, kind?, supersedesId?, reason?, link?: { kind, id } }` → `{ documentId, duplicate }`。サーバーは `stat` で大きさ、`read` で SHA-256 と先頭バイトを確かめ（合わなければ 400。オブジェクトはそのまま）、`registerDocument`（`supersedesId` があれば `replaceDocument`、`link` があれば同じトランザクションで `linkDocument`）を呼ぶ。
 - `GET /api/documents/[id]/file` → GCS は 302、ローカルは本体。`Cache-Control: private, no-store`、`Content-Disposition: inline; filename*=UTF-8''…`、`X-Content-Type-Options: nosniff`。無効の証憑も開ける。見つからなければ 404。
 - `GET /api/documents/index.csv?tab&from&to&amountMin&amountMax&partner&kind&q` → `text/csv; charset=utf-8`、先頭に BOM、CRLF。列: 証憑ID, 取引年月日, 取引金額, 取引先, 登録番号, 種別, 状態, 無効の理由, 仕訳番号（`第1期 No.12 / 第1期 No.15`）, 明細（`架空カード 2026/11/07 3,980 / …`）, ファイル名, 形式, SHA-256, 保存日時, 保存者, メモ。`tab` は `all` または `voided`。監査ログ `document.export`（after に条件と件数）。
@@ -172,7 +199,7 @@ Issue #7 の条件に加えて:
 
 - バケットを設定しない（ローカル保存の）状態で GCS なしに、アップロード → 要対応 → 証憑詳細 → 紐づけ → 索引簿の書き出しまで通る。
 - 同じファイルを 2 回アップロードすると 2 回目は送信されず、既存の証憑が開く。
-- 無効にした証憑が「すべて」「無効」で理由つきで出て、項目は変えられず、ファイルは開ける。
+- 無効にした証憑が「無効」で理由つきで出て、項目は変えられず、ファイルは開ける。
 - 候補の「紐づける」で証憑の空の項目が相手から埋まり、監査ログに `document.link` と `document.update` が残る。
 - 320px で一覧・詳細・規程が操作でき、横スクロールが出ない。撮影ボタンの `<input>` に `capture` がある。
 - `npm run check`、`test:db`、`next build` が通る。

@@ -13,6 +13,7 @@ NIHO finance を GCP に配備し、毎月使える状態に保つ手順です�
 | Cloud Run ジョブ | `niho-finance-migrate` | `prisma migrate deploy` と権限の付与（`scripts/db/grants.sql`）。配備のたびに新しいイメージで 1 回実行する |
 | Cloud SQL | 既存インスタンス（PostgreSQL 15）に データベース `niho_finance` | 専用ロール 2 つ: `niho_finance_migrate`（テーブルの所有者。migration だけが使う）と `niho_finance_app`（アプリ。`audit_log` と `journal_line` の UPDATE / DELETE / TRUNCATE を持たない） |
 | GCS | 証憑バケット | オブジェクトのバージョニング ON、保持ポリシー 7 年（ロックしない）、公開アクセス禁止、均一なバケットレベルのアクセス。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。CORS は画面の origin（`run.app` と `APP_URL`）からの `PUT`（ブラウザが署名付き URL へ直接送る。13 §6） |
+| GCS | 仮置きバケット | 登録前の写真だけ（[13 §4.2](../design/13-documents.md)）。保持ポリシー・バージョニング・ソフトデリートなし、公開アクセス禁止。アプリのサービスアカウントは作成・閲覧・削除。CORS は証憑バケットと同じ origin からの `PUT`（ヘッダー `x-goog-if-generation-match` を足す） |
 | GCS | バックアップバケット | 日次エクスポート。保持ポリシー 10 年（ロックしない）、公開アクセス禁止 |
 | Secret Manager | `niho-finance-database-url`、`niho-finance-migrate-database-url`、`niho-finance-mail-password` | 鍵の発行と更新は [secrets.md](secrets.md) |
 | Cloud Scheduler | 定期実行の一覧は [§6](#6-ジョブ) | ジョブ用サービスへ OIDC で POST。audience はジョブ用サービスの URL。再試行なし |
@@ -71,6 +72,7 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 | `NIHO_FINANCE_SMTP_PASSWORD` | Secret | Secret | アプリパスワード |
 | `NIHO_FINANCE_BACKUP_BUCKET` | ○ | ○ | 日次エクスポートと受け渡しパッケージ（`packages/`）の書き先（ローカルは `NIHO_FINANCE_BACKUP_DIR`）。画面は受け渡しパッケージの署名付き URL を作るのに読む |
 | `NIHO_FINANCE_DOCUMENTS_BUCKET` | ○ | ○ | 証憑（S6 #7 が使う） |
+| `NIHO_FINANCE_EVIDENCE_STAGING_BUCKET` | ○ | ○ | 登録前の写真の仮置き（`deploy.env` の `EVIDENCE_STAGING_BUCKET`）。空なら仮置きを使わない |
 | `NIHO_FINANCE_APP_URL` | ○ | ○ | メールに載せる画面の URL |
 | `NIHO_FINANCE_GIT_SHA` | ○ | ○ | 配備したコミット（バックアップの manifest とヘルスチェックに載る） |
 | `NIHO_FINANCE_JOB_AUDIENCE` / `_SERVICE_ACCOUNT` | — | ○ | Scheduler の OIDC トークンの `aud`（ジョブ用サービスの URL）と、そのサービスアカウントのメール（12 §5。`scripts/deploy.sh` が入れる） |
@@ -87,12 +89,22 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 1. API の有効化（run・sqladmin・secretmanager・cloudscheduler・iap・artifactregistry・cloudbuild・monitoring・logging）
 2. サービスアカウント 2 つと権限
 3. Cloud SQL: データベース `niho_finance`、ロール 2 つ（パスワードは生成して Secret へ）
-4. Artifact Registry と GCS バケット 2 つ。Cloud Build は既定でプロジェクトの compute サービスアカウントで動くので、ソースの tarball を置く `<project>_cloudbuild` バケットの読み取り（`roles/storage.objectViewer`）を付ける
+4. Artifact Registry と GCS バケット 3 つ。Cloud Build は既定でプロジェクトの compute サービスアカウントで動くので、ソースの tarball を置く `<project>_cloudbuild` バケットの読み取り（`roles/storage.objectViewer`）を付ける
 5. Secret 3 つ。DB の 2 つは生成した値が入る。SMTP のアプリパスワードは端末があれば入力を求め、なければ仮の値（`placeholder`）を 1 版入れて配備を通す。本物は発行した人が [secrets.md §2](secrets.md) の手順で足す（それまでメールは失敗し、`calendar-notify` が失敗として記録される）
 6. 最初のビルドと配備（`scripts/deploy.sh`）。migrate ジョブが `prisma migrate deploy` と `grants.sql` を流す
 7. IAP: IAP のサービスエージェントに `run.invoker`、画面サービスで IAP を有効化、許可するアカウントに `roles/iap.httpsResourceAccessor`
 8. Cloud Scheduler の定期ジョブ（ジョブ用サービスの URL が決まってから）
 9. 監視: 通知チャネル（メール）とアラート 2 つ
+
+### 3.1 仮置きバケットを後から足す
+
+アプリの配備より先に行います。順番を守れば、途中の状態でも証憑は今までどおり保管用に入ります。
+
+1. `scripts/deploy.env` に `EVIDENCE_STAGING_BUCKET` を書く。
+2. `scripts/gcp-bootstrap.sh staging` でバケット・権限・CORS を作る（このバケット以外は変えない）。
+3. `scripts/deploy.sh` で配備する。環境変数が画面とジョブの両方に入り、仮置きが始まる。
+
+やめるときは、仮置きの写真がなくなってから変数を空にします（`document.staging` が空でない行が 0 件）。
 
 ## 4. 毎回の配備
 
@@ -135,6 +147,7 @@ Cloud Scheduler は `/api/jobs/tick` に 5 分ごとに POST する 1 件だけ�
 | `bank-sync` | `/api/jobs/bank-sync` | 毎日 06:15 | 接続した銀行口座の明細を同期 | `job.finished ok=false` と口座ごとの結果 |
 | `calendar-notify` | `/api/jobs/calendar` | 毎日 09:00 | 会計期間から期限を生成し、7 日前・当日・超過の期限をメール | `job.finished ok=false` |
 | `document-mail` | `/api/jobs/document-mail` | 5 分ごと | 期限に達した書類の送付予約を処理 | 失敗した予約は要対応に表示。処理全体は `job.finished ok=false` |
+| `evidence-staging` | `/api/jobs/evidence-staging` | 5 分ごと | 使った写真を仮置きから保管へ写し、取り消した写真を仮置きから消す（13 §4.2） | 残った分は次の回でやり直す。`job.finished ok=false` |
 | `evidence-mail` | `/api/jobs/evidence-mail` | 5 分ごと（`EVIDENCE_MAIL_URL` を設定した環境） | メールで受信した証憑を取り込む | 個別の失敗は実行結果に記録。処理全体は `job.finished ok=false` |
 | `niho-app-sync` | `/api/jobs/niho-app-sync` | 毎日 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | `job.finished ok=false` と取込履歴 |
 | `notifications` | `/api/jobs/notifications` | 5 分ごと | 未送信の利用者通知を宛先・種類ごとにまとめてメールする（23 §9） | 送付結果を通知に保存。処理全体は `job.finished ok=false` |

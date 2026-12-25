@@ -16,7 +16,8 @@ case "${1:-}" in
   stripe-sync) job=stripe-sync ;;
   niho-app-sync) job=niho-app-sync ;;
   evidence-mail) job=evidence-mail ;;
-  *) die "usage: $0 mail-check|backup|calendar|stripe-sync|niho-app-sync|evidence-mail|notifications" ;;
+  evidence-staging) job=evidence-staging ;;
+  *) die "usage: $0 mail-check|backup|calendar|stripe-sync|niho-app-sync|evidence-mail|evidence-staging|notifications" ;;
 esac
 path="$1"
 jobs_url="$(service_url "$JOBS_SERVICE")"

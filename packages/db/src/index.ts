@@ -103,6 +103,24 @@ export {
 } from "./closing";
 export { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 export {
+  cancelRecordedEvidence,
+  checkEntryEvidence,
+  checkRecordedEvidence,
+  discardStagedDocument,
+  getStagedFile,
+  isDocumentDiscarded,
+  isStagedUpload,
+  keepStagedDocument,
+  listStagedFiles,
+  lockStorageKey,
+  recordDiscardedFile,
+  recordKeptDocument,
+  removeIfUnregistered,
+  type RecordedEvidence,
+  type RecordedEvidenceCheck,
+  type StagedFile,
+} from "./document-staging";
+export {
   attachImportBatchDocument,
   countDocuments,
   countInboxDocuments,
@@ -896,6 +914,7 @@ export {
   loadReadingStates,
   matchReadingPartner,
   parseDocumentExtraction,
+  DISCARDED_READING,
   performDocumentReading,
   READING_PROPOSAL_FIELD_LABELS,
   recordApiUsage,

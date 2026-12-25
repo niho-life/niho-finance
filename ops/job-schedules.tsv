@@ -5,6 +5,7 @@ bank-sync	activation-pending	niho-finance-bank-sync	15 6 * * *
 calendar	tick	niho-finance-calendar-notify	0 9 * * *
 document-mail	tick	niho-finance-document-mail	*/5 * * * *
 evidence-mail	evidence-mail	niho-finance-evidence-mail	*/5 * * * *
+evidence-staging	tick	niho-finance-evidence-staging	*/5 * * * *
 handover-package	task	-	-
 mail-check	manual	-	-
 niho-app-sync	tick	niho-finance-niho-app-sync	0 6 * * *

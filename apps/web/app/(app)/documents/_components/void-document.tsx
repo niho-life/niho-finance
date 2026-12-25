@@ -60,7 +60,9 @@ export function VoidDocumentButton({ documentId, title }: { documentId: string; 
         onCancel={close}
         onConfirm={confirm}
       >
-        <p>紐づけは残り、検索にも理由つきで出ます。ファイルは消えません。無効は元に戻せません。</p>
+        <p>
+          紐づけは残り、「無効」に理由つきで出ます。ファイルは消えません。無効は元に戻せません。
+        </p>
       </ReasonDialog>
     </>
   );

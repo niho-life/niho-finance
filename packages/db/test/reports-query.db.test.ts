@@ -370,7 +370,9 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     expect(archive.length).toBeLessThanOrEqual(await prisma.document.count());
     const source = await loadBackupSource(prisma);
     expect(source.walletTransactions).toHaveLength(await prisma.walletTransaction.count());
-    expect(source.documents).toHaveLength(await prisma.document.count());
+    expect(source.documents).toHaveLength(
+      await prisma.document.count({ where: { discardedAt: null } }),
+    );
     expect(source.settings.taxRateRules.length).toBeGreaterThan(0);
     expect(source.settings.company).toMatchObject({
       name: "架空商会株式会社",

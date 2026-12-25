@@ -1,8 +1,10 @@
 import {
+  DISCARDED_READING,
   claimDocumentReading,
   finishDocumentReading,
   getPrismaClient,
   getDocumentSplitContext,
+  isDocumentDiscarded,
   saveDocumentSplitSuggestion,
   performDocumentReading,
   SettingsError,
@@ -101,7 +103,11 @@ export async function readWithLease(
     }
     return result;
   } catch (error) {
-    if (error instanceof StoredFileNotFoundError) throw new SettingsError(FILE_MISSING);
+    if (error instanceof StoredFileNotFoundError) {
+      // Cancelled between the claim and the read: the photo is gone on purpose (13 §4.2).
+      if (await isDocumentDiscarded(getPrismaClient(), documentId)) return DISCARDED_READING;
+      throw new SettingsError(FILE_MISSING);
+    }
     throw error;
   }
 }

@@ -428,6 +428,13 @@ function resultOf(extraction: DocumentExtraction): DocumentReadingResult {
   };
 }
 
+/** What a reading returns when the photo was cancelled meanwhile (13 §4.2): nothing is stored. */
+export const DISCARDED_READING: DocumentReadingResult = {
+  status: "failed",
+  issues: [],
+  error: "証憑を取り消したため、読み取り結果は保存していません",
+};
+
 // ---------------------------------------------------------------------------
 // Documents and partners
 // ---------------------------------------------------------------------------
@@ -436,6 +443,7 @@ const proposalDocumentSelect = {
   id: true,
   kind: true,
   status: true,
+  discardedAt: true,
   txnDate: true,
   amount: true,
   partnerId: true,
@@ -832,6 +840,7 @@ export async function findReadingDuplicates(
       id: true,
       relatedEvidenceId: true,
       kind: true,
+      staging: true,
       originalName: true,
       partnerName: true,
       invoiceRegistrationNumber: true,
@@ -861,7 +870,11 @@ export async function findReadingDuplicates(
     })
     .map((row) => ({
       documentId: row.id,
-      label: row.originalName ?? `${DOCUMENT_KIND_LABELS[row.kind]} ${displayDate(txnDate)}`,
+      // The label is stored in the other document's reading: a photo that may still be cancelled
+      // (13 §4.2) does not leave its file name there.
+      label:
+        (row.staging === "staged" ? null : row.originalName) ??
+        `${DOCUMENT_KIND_LABELS[row.kind]} ${displayDate(txnDate)}`,
     }));
 }
 
@@ -950,7 +963,7 @@ export async function loadReadingStates(
   const states = new Map<string, ReadingState>();
   if (ids.length === 0) return states;
   const documents = await db.document.findMany({
-    where: { id: { in: [...ids] } },
+    where: { id: { in: [...ids] }, discardedAt: null },
     select: {
       ...proposalDocumentSelect,
       autoReadQueuedAt: true,
@@ -1404,7 +1417,8 @@ async function recordMailAttachmentReadings(
 /**
  * Stores a reading (20-reader §5.2) in one transaction: the document row is locked (a voided one is
  * refused), a proposal is checked (`validateReading` with the duplicates and the stored lookup),
- * `extraction` is written (no other item), then one usage row per call and `document.read`.
+ * `extraction` is written (no other item), then one usage row per call and `document.read`. When the
+ * photo was cancelled during the reading, only the usage rows are written (`DISCARDED_READING`).
  */
 export async function recordDocumentReading(
   db: Db,
@@ -1427,6 +1441,12 @@ export async function recordDocumentReading(
       : null;
     if (issuerKey) await lockEvidenceIssuer(tx, issuerKey);
     const document = await lockProposalDocument(tx, input.documentId);
+    if (document.discardedAt) {
+      for (const call of input.usage) {
+        await recordApiUsage(tx, { ...call, documentId: document.id, actor: options.actor });
+      }
+      return DISCARDED_READING;
+    }
     if (document.status === "voided") throw new SettingsError(VOIDED_IS_NOT_READ);
     if (input.leaseId) {
       const lease = await tx.document.findUnique({
@@ -1604,6 +1624,7 @@ export async function performDocumentReading(
     select: {
       id: true,
       status: true,
+      discardedAt: true,
       mime: true,
       storageKey: true,
       sha256: true,
@@ -1636,6 +1657,7 @@ export async function performDocumentReading(
     },
   });
   if (!document) throw new SettingsError(NOT_FOUND);
+  if (document.discardedAt) return DISCARDED_READING;
   if (document.status === "voided") throw new SettingsError(VOIDED_IS_NOT_READ);
   const mail =
     document.mime === EVIDENCE_MAIL_MIME &&

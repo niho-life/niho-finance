@@ -2,6 +2,7 @@ import type { CalendarDate } from "@niho-finance/ledger";
 import { Prisma, type PrismaClient } from "./prisma";
 import { toAuditJson, type Db } from "./audit";
 import { fromDbDate } from "./dates";
+import { DOCUMENT_CONTENT_FIELDS, isContentWithheld } from "./document-content";
 import { backupModels } from "./generated/backup/models";
 import { loadTrialBalance } from "./queries";
 
@@ -159,6 +160,17 @@ export const WITHHELD_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   wallet: ["bank_api_tokens", "bank_api_account_id"],
 };
 
+/**
+ * Fields left out of one row: what is on a photo that is only staged (13-documents §4.2). It may
+ * still be cancelled, and an export cannot be erased. `staging` itself is exported.
+ */
+function withheldFields(table: string, row: Row): readonly string[] {
+  if (table !== "document") return [];
+  return isContentWithheld(row as { staging: string | null; discardedAt: Date | null })
+    ? DOCUMENT_CONTENT_FIELDS
+    : [];
+}
+
 export interface BackupColumn {
   /** Prisma field name. */
   field: string;
@@ -280,7 +292,7 @@ export async function latestAppliedMigration(db: Db): Promise<string | null> {
   }
 }
 
-/** Every table of the database as JSON, in primary key order, without `WITHHELD_COLUMNS`. */
+/** Every table of the database as JSON, in primary key order, without what is withheld above. */
 export async function exportBackupSnapshot(
   db: Db,
   options: { now?: Date } = {},
@@ -293,14 +305,17 @@ export async function exportBackupSnapshot(
       orderBy: spec.primaryKey.map((field) => ({ [field]: "asc" as const })),
     });
     const withheld = WITHHELD_COLUMNS[spec.table] ?? [];
-    const byColumn = rows.map((row) =>
-      Object.fromEntries(
+    const byColumn = rows.map((row) => {
+      const hidden = withheldFields(spec.table, row);
+      return Object.fromEntries(
         spec.columns.map((column) => [
           column.column,
-          withheld.includes(column.column) ? null : columnValue(column, row[column.field]),
+          withheld.includes(column.column) || hidden.includes(column.field)
+            ? null
+            : columnValue(column, row[column.field]),
         ]),
-      ),
-    );
+      );
+    });
     tables[spec.table] = toBackupJson(byColumn) as BackupRow[];
   }
   return {

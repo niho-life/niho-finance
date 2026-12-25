@@ -6,6 +6,7 @@
 #   scripts/deploy.sh                    # first build and deploy
 #   scripts/gcp-bootstrap.sh access      # IAP, Scheduler, monitoring            (after Cloud Run exists)
 #   scripts/gcp-bootstrap.sh scheduler   # reconcile the Scheduler jobs only
+#   scripts/gcp-bootstrap.sh staging     # the staging bucket of the photos only (§3.1)
 #
 # Secret values are generated here or typed on the terminal; they are never written to a file or
 # printed. Needs scripts/deploy.env (see deploy.env.example) and a gcloud login with project access.
@@ -17,7 +18,7 @@ load_deploy_env
 cd "$REPO_ROOT" || exit 1
 
 phase="${1:-all}"
-case "$phase" in resources|access|scheduler|all) ;; *) die "usage: $0 [resources|access|scheduler|all]" ;; esac
+case "$phase" in resources|access|scheduler|staging|all) ;; *) die "usage: $0 [resources|access|scheduler|staging|all]" ;; esac
 
 PROJECT_NUMBER="$(project_number)"
 CONNECTION="$(cloudsql_connection_name)"
@@ -51,6 +52,34 @@ ensure_bucket() {
     gcp storage buckets add-iam-policy-binding "gs://$name" \
       --member "serviceAccount:$RUNNER_SA_EMAIL" --role "$role" > /dev/null
   done
+}
+# Photos nothing uses yet (13-documents §4.2). Unlike the buckets above the runtime deletes here, and
+# a deleted photo is really gone: no retention, no versioning, no soft delete.
+ensure_staging_bucket() {
+  local name="$1"
+  if ! gcp storage buckets describe "gs://$name" > /dev/null 2>&1; then
+    gcp storage buckets create "gs://$name" --location "$GCP_REGION" \
+      --uniform-bucket-level-access --public-access-prevention --soft-delete-duration 0
+  fi
+  gcp storage buckets update "gs://$name" --no-versioning --clear-soft-delete \
+    --update-labels "$COST_LABEL" > /dev/null
+  gcp storage buckets add-iam-policy-binding "gs://$name" \
+    --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/storage.objectUser > /dev/null
+}
+# The screens upload evidence files straight to the bucket with signed PUT URLs (13-documents §6).
+# Usage: allow_uploads <bucket> <allowed headers as JSON strings>
+allow_uploads() {
+  local name="$1" headers="$2" origins cors
+  origins="\"$(service_url "$WEB_SERVICE")\""
+  if [[ -n "${APP_URL:-}" ]]; then origins+=", \"$APP_URL\""; fi
+  cors="$(mktemp)"
+  printf '[{"origin": [%s], "method": ["PUT"], "responseHeader": [%s], "maxAgeSeconds": 3600}]\n' \
+    "$origins" "$headers" > "$cors"
+  gcp storage buckets update "gs://$name" --cors-file "$cors" > /dev/null
+  rm -f "$cors"
+}
+allow_staging_uploads() {
+  allow_uploads "$EVIDENCE_STAGING_BUCKET" '"Content-Type", "x-goog-if-generation-match"'
 }
 
 resources() {
@@ -136,6 +165,7 @@ resources() {
   log "buckets"
   ensure_bucket "$DOCUMENTS_BUCKET" P7Y 1
   ensure_bucket "$BACKUPS_BUCKET" P10Y 0
+  if [[ -n "$EVIDENCE_STAGING_BUCKET" ]]; then ensure_staging_bucket "$EVIDENCE_STAGING_BUCKET"; fi
   log "resources: done. Next: scripts/deploy.sh, then scripts/gcp-bootstrap.sh access"
 }
 
@@ -144,6 +174,14 @@ scheduler() {
   gcp run services add-iam-policy-binding "$JOBS_SERVICE" --region "$GCP_REGION" \
     --member "serviceAccount:$SCHEDULER_SA_EMAIL" --role roles/run.invoker > /dev/null
   ensure_scheduler_jobs
+}
+
+staging() {
+  [[ -n "$EVIDENCE_STAGING_BUCKET" ]] || die "EVIDENCE_STAGING_BUCKET is not set in $DEPLOY_ENV"
+  log "staging bucket: permissions and CORS"
+  ensure_staging_bucket "$EVIDENCE_STAGING_BUCKET"
+  allow_staging_uploads
+  log "staging: done. Next: scripts/deploy.sh"
 }
 
 ensure_alert_policy() {
@@ -185,16 +223,9 @@ access() {
     log "IAP: $member"
   done
 
-  # The screens upload evidence files straight to the bucket with signed PUT URLs (13-documents §6).
-  log "documents bucket: CORS for uploads from the screens"
-  local origins cors
-  origins="\"$(service_url "$WEB_SERVICE")\""
-  if [[ -n "${APP_URL:-}" ]]; then origins+=", \"$APP_URL\""; fi
-  cors="$(mktemp)"
-  printf '[{"origin": [%s], "method": ["PUT"], "responseHeader": ["Content-Type"], "maxAgeSeconds": 3600}]\n' \
-    "$origins" > "$cors"
-  gcp storage buckets update "gs://$DOCUMENTS_BUCKET" --cors-file "$cors" > /dev/null
-  rm -f "$cors"
+  log "documents buckets: CORS for uploads from the screens"
+  allow_uploads "$DOCUMENTS_BUCKET" '"Content-Type"'
+  if [[ -n "$EVIDENCE_STAGING_BUCKET" ]]; then allow_staging_uploads; fi
 
   scheduler
   # Manual runs (scripts/run-job.sh): Cloud Tasks reaches the internal jobs service like Scheduler.
@@ -226,5 +257,6 @@ case "$phase" in
   resources) resources ;;
   access) access ;;
   scheduler) scheduler ;;
+  staging) staging ;;
   all) resources; access ;;
 esac

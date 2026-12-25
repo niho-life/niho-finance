@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, type Db } from "./audit";
 import { todayInJapan } from "./dates";
+import { isDocumentDiscarded } from "./document-staging";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
@@ -47,7 +48,7 @@ async function assertTarget(db: Db, subject: BookCommentTarget): Promise<void> {
       ? await db.fiscalYear.count({ where })
       : subject.target === "entry"
         ? await db.journalEntry.count({ where })
-        : await db.document.count({ where });
+        : await db.document.count({ where: { ...where, discardedAt: null } });
   if (count === 0) throw new SettingsError("コメントの対象が見つかりません");
 }
 
@@ -152,6 +153,7 @@ const postSelect = {
 const newest = [{ createdAt: "desc" }, { id: "desc" }] as const;
 
 export async function listBookComments(db: Db, target: CommentTarget, targetId: string) {
+  if (target === "document" && (await isDocumentDiscarded(db, targetId))) return [];
   const rows = await db.comment.findMany({
     where: { target, targetId, threadId: null },
     orderBy: [...newest],
@@ -203,7 +205,7 @@ export async function loadCommentActions(db: Db, role: UserRole): Promise<Action
       select: { id: true, description: true },
     }),
     db.document.findMany({
-      where: { id: { in: ids("document") } },
+      where: { id: { in: ids("document") }, discardedAt: null },
       select: { id: true, originalName: true },
     }),
     db.fiscalYear.findMany({

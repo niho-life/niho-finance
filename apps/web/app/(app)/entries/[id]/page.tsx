@@ -1,5 +1,6 @@
 import {
   chainedEntryIds,
+  checkEntryEvidence,
   describeRecurringSource,
   getJournalEntryDetail,
   getSaleReceiptCandidate,
@@ -25,7 +26,9 @@ import { db } from "@/lib/data";
 import { entryNo, formatDate, formatDateTime } from "@/lib/format";
 import { CommentPanel } from "../../_comments/comment-panel";
 import { manualTradeHref } from "../../_manual-trades/view";
+import { CancelRecordedEvidenceButton } from "../../documents/_components/cancel-recorded-evidence";
 import { EntryDocuments } from "../../documents/_components/entry-documents";
+import { recordedEvidenceSummary } from "../../documents/_components/recorded-evidence";
 import { entryCorrectionHref, reportReturnHref } from "../../reports/_lib/links";
 import { newSaleReceiptHref, receiptDetailHref } from "../../sales/receipt-links";
 import { EntryHistory } from "../_components/entry-history";
@@ -187,6 +190,7 @@ export default async function EntryDetailPage({
     canWrite &&
     detail.blockedReason === null &&
     detail.reversalDate !== null;
+  const evidence = canChange ? (await checkEntryEvidence(prisma, id)).target : null;
   const meta = [
     formatDate(detail.entryDate),
     ENTRY_KIND_LABELS[detail.kind],
@@ -238,6 +242,14 @@ export default async function EntryDetailPage({
                     reversalDate={detail.reversalDate}
                     lockedThrough={detail.isLocked ? detail.fiscalYear.lockedThrough : null}
                   />
+                  {evidence ? (
+                    <CancelRecordedEvidenceButton
+                      documentId={evidence.documentId}
+                      targetId={evidence.id}
+                      summary={recordedEvidenceSummary(evidence)}
+                      reversalDate={evidence.reversalDate}
+                    />
+                  ) : null}
                 </>
               ) : null}
             </>
