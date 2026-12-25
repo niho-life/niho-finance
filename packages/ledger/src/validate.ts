@@ -25,7 +25,11 @@ export interface ValidationContext {
 export type ValidationResult = { ok: true } | { ok: false; errors: LedgerError[] };
 
 const KINDS_ALLOWED_WHILE_CLOSING = new Set(["adjusting", "closing"]);
-const SEGMENT_REQUIRED_KINDS = new Set(["revenue", "expense", "internal"]);
+export const SEGMENT_REQUIRED_KINDS: ReadonlySet<string> = new Set([
+  "revenue",
+  "expense",
+  "internal",
+]);
 
 function isBlank(value: string | null | undefined): boolean {
   return value === null || value === undefined || value.trim() === "";
