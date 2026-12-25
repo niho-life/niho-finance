@@ -89,7 +89,6 @@ interface Draft {
 /** The fields chosen by hand: the defaults (取引先 → 科目) no longer overwrite them. */
 interface Edited {
   accountId: boolean;
-  taxCategoryCode: boolean;
   segmentId: boolean;
 }
 
@@ -188,7 +187,6 @@ export function ExpenseClaimForm({
       accountId,
       taxCategoryCode: expenseTaxCategory({
         exempt: exempt && !waitResolution,
-        byHand: edited.taxCategoryCode ? draft.taxCategoryCode : null,
         source: taxSource,
         defaults: tax,
         fallback: DEFAULT_TAX,
@@ -201,7 +199,6 @@ export function ExpenseClaimForm({
 
   const initialEdited: Edited = {
     accountId: Boolean(initial?.accountId),
-    taxCategoryCode: false,
     segmentId: Boolean(initial?.segmentId),
   };
   // Opened from a document, the initial 税区分 is that document's; a saved draft keeps its own.
@@ -255,7 +252,7 @@ export function ExpenseClaimForm({
     if (!documentId) {
       setUploaded(null);
       setEvidenceHints((hints) => ({ ...hints, registrationNumberPresent: undefined }));
-      change({ documentId: "" }, undefined, { own: taxSource.own });
+      change({ documentId: "" }, undefined, { ...taxSource, evidence: undefined });
       onEvidenceChange?.(null);
       return;
     }
@@ -290,7 +287,7 @@ export function ExpenseClaimForm({
         ...(evidence.description ? { description: evidence.description.slice(0, 60) } : {}),
       },
       undefined,
-      { own: taxSource.own, evidence: selectedEvidenceTax(evidence) },
+      { ...taxSource, evidence: selectedEvidenceTax(evidence) },
     );
   }
 
@@ -576,7 +573,7 @@ export function ExpenseClaimForm({
                 id={`${id}-tax`}
                 value={draft.taxCategoryCode}
                 onChange={(event) =>
-                  change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
+                  change({}, undefined, { ...taxSource, byHand: event.currentTarget.value })
                 }
               >
                 <TaxCategoryOptions
