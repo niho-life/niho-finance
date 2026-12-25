@@ -7,8 +7,9 @@
 set -euo pipefail
 
 cd /app/packages/db
+prisma=/app/node_modules/.bin/prisma # called directly: the image has no npm / npx
 echo "[migrate] prisma migrate deploy"
-npx --no-install prisma migrate deploy
+"$prisma" migrate deploy
 
 if [[ -n "${NIHO_FINANCE_APP_DATABASE_URL:-}" ]]; then
   url="$NIHO_FINANCE_APP_DATABASE_URL"
@@ -30,9 +31,9 @@ if [[ -n "${NIHO_FINANCE_APP_DATABASE_URL:-}" ]]; then
     "  CREATE ROLE niho_finance_app LOGIN NOCREATEDB NOCREATEROLE;" \
     "END IF; END \$\$;" \
     "ALTER ROLE niho_finance_app WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD '${password}';" \
-    | npx --no-install prisma db execute --stdin > /dev/null
+    | "$prisma" db execute --stdin > /dev/null
 fi
 
 echo "[migrate] grants"
-npx --no-install prisma db execute --file /app/scripts/db/grants.sql
+"$prisma" db execute --file /app/scripts/db/grants.sql
 echo "[migrate] done"

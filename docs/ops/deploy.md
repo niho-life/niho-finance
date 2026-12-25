@@ -97,7 +97,7 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 ## 4. 毎回の配備
 
 ```sh
-scripts/deploy.sh            # 現在の HEAD を配備する（clean な worktree で、main を取り込んでから）
+scripts/deploy.sh            # 現在の HEAD を配備する（clean な worktree で、origin/main に入ったコミットだけ）
 scripts/deploy.sh --no-build # いま動いているイメージのまま配備し直す（Secret の新しい版を読ませる）
 ```
 
