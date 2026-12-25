@@ -21,8 +21,28 @@ collect() {
   pids+=("$!")
 }
 status_of() { curl -sS -m 15 -o /dev/null -w '%{http_code}' "$1"; }
-tcp_state() { if nc -z -G 4 "$1" "$2"; then echo open; else echo closed; fi; }
-local_db_listeners() { lsof -nP -iTCP:5433 -sTCP:LISTEN -Fn || true; }
+# Opens a TCP connection and closes it: open / refused (something answered) / unreachable.
+# "lan" is this machine's own address on its network. Any other failure ends with an error.
+tcp_state() {
+  python3 -I - "$1" "$2" "$db_ip" <<'PY'
+import socket, sys
+
+host, port, remote = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+if host == "lan":
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect((remote, 9))  # UDP: sends nothing, only picks the outgoing address
+        host = s.getsockname()[0]
+try:
+    socket.create_connection((host, port), timeout=4).close()
+    print("open")
+except ConnectionRefusedError:
+    print("refused")
+except OSError as error:
+    if not isinstance(error, TimeoutError) and error.errno not in (51, 65, 101, 113):  # no route (macOS, Linux)
+        raise
+    print("unreachable")
+PY
+}
 
 log "reading the settings"
 number="$(project_number)"
@@ -45,7 +65,7 @@ collect app-status status_of "${APP_URL:-$web_url}/api/health"
 collect jobs-status status_of "$jobs_url/api/health"
 collect db-5432 tcp_state "$db_ip" 5432
 collect db-3307 tcp_state "$db_ip" 3307
-collect local-db local_db_listeners
+collect local-db tcp_state lan 5433
 for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || die "could not read ${names[$i]}; nothing was checked"
 done
@@ -70,18 +90,23 @@ def annotation(name, key):
     return data(name)["metadata"].get("annotations", {}).get(f"run.googleapis.com/{key}")
 
 
-def members(name):
-    return {m for b in data(name).get("bindings", []) for m in b["members"]}
+def bindings(name):
+    return [(b["role"], m) for b in data(name).get("bindings", []) for m in b["members"]]
+
+
+def only_invoker(name, member):
+    # A role other than viewer might also allow a call, so it counts as a difference.
+    return {b for b in bindings(name) if b[0] != "roles/run.viewer"} == {("roles/run.invoker", member)}
 
 
 iap = f"serviceAccount:service-{number}@gcp-sa-iap.iam.gserviceaccount.com"
 check("web: IAP is on", annotation("web.json", "iap-enabled") == "true")
-check("web: only IAP may invoke the service", members("web-iam.json") == {iap})
+check("web: the service lets only IAP invoke it", only_invoker("web-iam.json", iap))
 check("web: without a login only the login page answers (denied by authentication)",
       text("web-status") == text("app-status") == "302")
 check("jobs: ingress is internal", annotation("jobs.json", "ingress") == "internal")
-check("jobs: only the scheduler account may invoke the service",
-      members("jobs-iam.json") == {f"serviceAccount:{scheduler}"})
+check("jobs: the service lets only the scheduler account invoke it",
+      only_invoker("jobs-iam.json", f"serviceAccount:{scheduler}"))
 check("jobs: not reachable from the internet (rejected at the ingress)", text("jobs-status") == "404")
 
 settings = data("sql.json")["settings"]
@@ -89,7 +114,7 @@ ip = settings["ipConfiguration"]
 check("db: no public IP", ip["ipv4Enabled"] is False)
 check("db: encrypted connections only", ip.get("sslMode") == "ENCRYPTED_ONLY")
 check("db: connectors (IAM) only", settings.get("connectorEnforcement") == "REQUIRED")
-check("db: no route from this machine", text("db-5432") == text("db-3307") == "closed")
+check("db: no route from this machine", text("db-5432") == text("db-3307") == "unreachable")
 
 peers = {p["name"] for p in data("network.json").get("peerings", [])}
 check("vpc: peered with Google managed services only", peers <= {"servicenetworking-googleapis-com"})
@@ -101,13 +126,11 @@ check("vpc: no firewall rule accepts traffic from every source", not open_rules)
 own = f"@{project}.iam.gserviceaccount.com"
 # Google-managed agents are named after the number of the project they serve.
 agent = re.compile(rf"serviceAccount:(service-)?{number}[@-]")
-foreign = [m for m in members("project-iam.json")
+foreign = [m for _, m in bindings("project-iam.json")
            if m.startswith("serviceAccount:") and not m.endswith(own) and not agent.match(m)]
 check("iam: no service account of another project has a role in the production project", not foreign)
 
-listeners = [line[1:] for line in text("local-db").splitlines() if line.startswith("n")]
-check("dev: the local database is not open to the network",
-      all(re.match(r"(127\.0\.0\.1|\[::1\]):", name) for name in listeners))
+check("dev: the local database is not open to the network", text("local-db") != "open")
 sys.exit(1 if failed else 0)
 PY
 log "done: the boundary matches the design"
