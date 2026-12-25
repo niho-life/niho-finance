@@ -186,7 +186,8 @@ export function ExpenseClaimForm({
       ...draft,
       accountId,
       taxCategoryCode: expenseTaxCategory({
-        exempt: exempt && !waitResolution,
+        exempt,
+        resumed: Boolean(waitResolution),
         source: taxSource,
         defaults: tax,
         fallback: DEFAULT_TAX,

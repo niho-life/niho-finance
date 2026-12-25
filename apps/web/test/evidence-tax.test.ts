@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { expenseTaxCategory, selectedEvidenceTax, type TaxSource } from "@/lib/evidence-tax";
+import {
+  bookedTaxCategory,
+  expenseTaxCategory,
+  selectedEvidenceTax,
+  type TaxSource,
+} from "@/lib/evidence-tax";
 
 const overseas = selectedEvidenceTax({
   registrationNumberPresent: false,
@@ -66,6 +71,21 @@ describe("税区分 of an expense form", () => {
     expect(tax({ evidence: overseas }, { exempt: true, defaults: "purchase_exempt" })).toBe(
       "purchase_exempt",
     );
-    expect(tax({ evidence: overseas }, { exempt: true })).toBe("purchase_out");
+  });
+
+  it("lets no document change the category in an exempt year", () => {
+    const exempt = { exempt: true };
+    for (const evidence of [unregistered, overseas]) {
+      expect(tax({ evidence }, { ...exempt, defaults: "purchase_10" })).toBe("purchase_10");
+      expect(tax({ evidence }, exempt)).toBe("purchase_10");
+      expect(bookedTaxCategory("purchase_8r", { ...exempt, evidence })).toBe("purchase_8r");
+      // A waiting expense keeps the category it was saved with.
+      expect(
+        tax(
+          { own: "purchase_8r", evidence },
+          { ...exempt, resumed: true, defaults: "purchase_10" },
+        ),
+      ).toBe("purchase_8r");
+    }
   });
 });
