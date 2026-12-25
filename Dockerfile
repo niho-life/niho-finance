@@ -42,6 +42,10 @@ RUN npm -C apps/web run build
 # ---------------------------------------------------------------------------
 FROM base AS runtime
 ENV NODE_ENV=production PORT=8080 HOSTNAME=0.0.0.0
+# The server runs with `node` alone: leave the package managers of the base image out.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+  /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+  /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=build --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
 # The standalone output leaves out public/: the home-screen app's manifest, icons, service worker
