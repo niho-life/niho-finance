@@ -6,7 +6,12 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { buttonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { uploadDocument } from "@/lib/documents/upload-client";
-import { DepositedEvidence, type DepositedFile } from "./deposited-evidence";
+import {
+  addDeposited,
+  DepositedEvidence,
+  depositedFile,
+  type DepositedFile,
+} from "./deposited-evidence";
 import { NavIcon } from "./icons";
 import { RECORD_GROUPS } from "./record-items";
 
@@ -17,23 +22,29 @@ const evidence = {
   description: "領収書などを取り込む",
 };
 type LinkItem = { kind: "link"; href: string; label: string; description: string };
-type CreateItem = LinkItem | { kind: "camera"; label: string };
+type CreateItem = LinkItem | { kind: "camera" | "photos"; label: string };
 
 export const DESKTOP_CREATE_ITEMS: readonly LinkItem[] = [expense, income, evidence, transfer].map(
   (item) => ({ ...item, kind: "link" }),
 );
 export const PHONE_CREATE_ITEMS: readonly CreateItem[] = [
   { kind: "camera", label: "証憑を撮影" },
+  { kind: "photos", label: "写真を選ぶ" },
   ...DESKTOP_CREATE_ITEMS.filter((item) => item.href !== evidence.href),
 ];
 export const PHONE_CAMERA_INPUT = { accept: "image/*", capture: "environment" } as const;
+/** Photos already taken: several at once, without opening the camera. */
+export const PHONE_PHOTOS_INPUT = { accept: "image/*", multiple: true } as const;
 
 const itemClass =
   "flex min-h-12 flex-col justify-center rounded-lg px-3 py-2 hover:bg-track hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
+const phonePickClass =
+  "min-h-11 w-full cursor-pointer focus-within:outline-2 focus-within:outline-primary";
 export const phoneCameraPrimaryClass = buttonClass({
   variant: "primary",
-  className: "w-full cursor-pointer focus-within:outline-2 focus-within:outline-primary",
+  className: phonePickClass,
 });
+const phoneSecondaryClass = buttonClass({ variant: "secondary", className: phonePickClass });
 
 export function CreateLinks({
   items,
@@ -46,6 +57,7 @@ export function CreateLinks({
     capturing: boolean;
     continuing: boolean;
     onCapture: (event: ChangeEvent<HTMLInputElement>) => void;
+    onSelect?: (event: ChangeEvent<HTMLInputElement>) => void;
   };
 }) {
   return (
@@ -59,18 +71,31 @@ export function CreateLinks({
             </Link>
           </li>
         ) : camera ? (
-          <li key={item.kind}>
-            <label className={phoneCameraPrimaryClass}>
+          <li key={item.kind} className="mb-2">
+            {/* After a deposit the primary button is 「確認して記録」. */}
+            <label
+              className={
+                item.kind === "camera" && !camera.continuing
+                  ? phoneCameraPrimaryClass
+                  : phoneSecondaryClass
+              }
+            >
               <span className="flex items-center gap-2 text-sm font-bold">
-                <NavIcon name="camera" className="size-5" />
-                {camera.capturing ? "保存中…" : camera.continuing ? "続けて撮る" : item.label}
+                {item.kind === "camera" ? <NavIcon name="camera" className="size-5" /> : null}
+                {item.kind === "photos"
+                  ? item.label
+                  : camera.capturing
+                    ? "保存中…"
+                    : camera.continuing
+                      ? "続けて撮る"
+                      : item.label}
               </span>
               <input
                 type="file"
-                {...PHONE_CAMERA_INPUT}
+                {...(item.kind === "camera" ? PHONE_CAMERA_INPUT : PHONE_PHOTOS_INPUT)}
                 className="sr-only"
                 disabled={camera.capturing}
-                onChange={camera.onCapture}
+                onChange={item.kind === "camera" ? camera.onCapture : camera.onSelect}
               />
             </label>
           </li>
@@ -134,27 +159,25 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
     if (!cameraBusy.current) dialogRef.current?.close();
   }
 
-  async function capture(event: ChangeEvent<HTMLInputElement>) {
-    const [file] = Array.from(event.currentTarget.files ?? []);
+  /** One after another; a failure or a duplicate is told for that file and the rest go on. */
+  async function deposit(event: ChangeEvent<HTMLInputElement>, source: "camera" | "upload") {
+    const chosen = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    if (!file || cameraBusy.current) return;
+    if (!chosen.length || cameraBusy.current) return;
     cameraBusy.current = true;
     setCapturing(true);
-    const result = await uploadDocument(file, { source: "camera" });
+    for (const file of chosen) {
+      const result = await uploadDocument(file, { source });
+      const named = chosen.length > 1 ? `${file.name}: ` : "";
+      if (result.outcome === "error") {
+        toast(`${named}${result.message}`, { tone: "error" });
+        continue;
+      }
+      if (result.outcome === "duplicate") toast(`${named}保存済みのファイルと同じです`);
+      setFiles((previous) => addDeposited(previous, depositedFile(file, result)));
+    }
     cameraBusy.current = false;
     setCapturing(false);
-    if (result.outcome === "error") {
-      toast(result.message, { tone: "error" });
-      return;
-    }
-    if (result.outcome === "duplicate") {
-      toast("保存済みのファイルと同じです");
-      return;
-    }
-    setFiles((previous) => [
-      ...previous,
-      { id: result.documentId, name: file.name, items: result.items },
-    ]);
   }
 
   return (
@@ -204,18 +227,19 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
             閉じる
           </button>
         </div>
-        <DepositedEvidence files={files} onNavigate={closeSheet} />
+        <DepositedEvidence files={files} saving={capturing} onNavigate={closeSheet} />
         <CreateLinks
           items={
             files.length
-              ? PHONE_CREATE_ITEMS.filter((item) => item.kind === "camera")
+              ? PHONE_CREATE_ITEMS.filter((item) => item.kind !== "link")
               : PHONE_CREATE_ITEMS
           }
           close={closeSheet}
           camera={{
             capturing,
             continuing: files.length > 0,
-            onCapture: (event) => void capture(event),
+            onCapture: (event) => void deposit(event, "camera"),
+            onSelect: (event) => void deposit(event, "upload"),
           }}
         />
       </dialog>

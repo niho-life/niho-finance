@@ -32,6 +32,7 @@ describe("home metrics", () => {
 describe("phone capture and narrow evidence views", () => {
   it("starts the phone create menu with camera capture while keeping the desktop menu", () => {
     expect(PHONE_CREATE_ITEMS[0]).toEqual({ kind: "camera", label: "証憑を撮影" });
+    expect(PHONE_CREATE_ITEMS[1]).toEqual({ kind: "photos", label: "写真を選ぶ" });
     expect([...DESKTOP_CREATE_ITEMS, ...PHONE_CREATE_ITEMS]).not.toContainEqual(
       expect.objectContaining({ href: "/invoices/new" }),
     );
@@ -45,7 +46,7 @@ describe("phone capture and narrow evidence views", () => {
     });
   });
 
-  it("shows the continued camera action as the primary button", () => {
+  it("shows the continued camera action as a secondary button", () => {
     const html = renderToStaticMarkup(
       createElement(CreateLinks, {
         items: [PHONE_CREATE_ITEMS[0]!],
@@ -54,8 +55,8 @@ describe("phone capture and narrow evidence views", () => {
       }),
     );
     expect(html).toContain("続けて撮る");
-    expect(html).toContain("bg-primary");
-    expect(html).toContain("text-white");
+    // 「確認して記録」 is the primary button after a deposit (05 §1.1).
+    expect(html).not.toContain("bg-primary");
   });
 
   it("limits the original height on narrow expense entry and restores the PC preview", () => {

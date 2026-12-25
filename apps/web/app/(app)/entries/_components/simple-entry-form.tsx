@@ -36,7 +36,16 @@ import {
   type TaxDirection,
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -53,6 +62,7 @@ import {
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
 import { actionHref } from "@/lib/action-center-view";
 import { defaultExpenseDescription } from "@/lib/expense-account-choices";
+import { accountFromReading, lateReadingPatch, type ReadingField } from "@/lib/late-reading";
 import { postSimpleEntryAction } from "../actions";
 import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
 import {
@@ -224,6 +234,8 @@ export interface SimpleEntryInitial {
   /** `wallet:<id>` / `account:<id>`. */
   counterpart?: string;
   accountId?: string;
+  /** The reading's candidate: after the partner's, and not counted as chosen. */
+  suggestedAccountId?: string;
   taxCategoryCode?: string;
   /** The unmatched read or saved free-text vendor name; shown as a candidate, never auto-created. */
   partnerNameCandidate?: string;
@@ -264,6 +276,8 @@ export function SimpleEntryForm({
   onEvidenceChange,
   assetLimits = [],
   initialAssetDecision,
+  lateEvidence,
+  nextHref,
 }: {
   type: FlowType;
   options: EntryFormOptions;
@@ -287,6 +301,10 @@ export function SimpleEntryForm({
   onEvidenceChange?: (evidence: ExpenseEvidenceSelection | null) => void;
   assetLimits?: Readonly<Awaited<ReturnType<typeof loadExpenseAssetLimits>>>;
   initialAssetDecision?: ExpenseAssetDecision;
+  /** A reading that finished while the form was open: it fills what has not been changed. */
+  lateEvidence?: ExpenseEvidenceSelection | null;
+  /** 続けて記録: the next document, opened once this one is recorded. */
+  nextHref?: string | undefined;
 }) {
   const id = useId();
   const router = useRouter();
@@ -313,13 +331,18 @@ export function SimpleEntryForm({
    * while its account is offered and in place), then the partner's defaults, then the account's
    * (and the wallet's segment). The order of 明細の推定 (15 §4, steps 3–5).
    */
-  function withDefaults(draft: Draft, edited: Edited, taxSource: TaxSource): Draft {
+  function withDefaults(
+    draft: Draft,
+    edited: Edited,
+    taxSource: TaxSource,
+    suggestion: string | undefined,
+  ): Draft {
     const partner = lookups.partners.get(draft.partnerId);
     const preset = draft.partnerId ? candidates.partnerPresets[draft.partnerId]?.[type] : undefined;
     const usablePreset = preset && lookups.choiceIds.has(preset.accountId) ? preset : undefined;
     const accountId = edited.accountId
       ? draft.accountId
-      : ([usablePreset?.accountId, partner?.defaultAccountId].find(
+      : ([usablePreset?.accountId, partner?.defaultAccountId, suggestion].find(
           (candidate): candidate is string =>
             Boolean(candidate && lookups.choiceIds.has(candidate)),
         ) ?? draft.accountId);
@@ -383,6 +406,18 @@ export function SimpleEntryForm({
   const edited = useRef<Edited>(initialEdited);
   const taxSource = useRef<TaxSource>(initialTaxSource);
   const [taxEvidence, setTaxEvidence] = useState(initialTaxSource.evidence);
+  const suggestion = useRef(initial?.suggestedAccountId);
+  const [suggestedAccountId, setSuggestedAccountId] = useState(initial?.suggestedAccountId);
+  const [accountByHand, setAccountByHand] = useState(initialEdited.accountId);
+  /** What a late reading leaves alone: changed here, or given when the form opened. */
+  const touched = useRef(new Set<ReadingField>());
+  const given = useRef(
+    new Set(
+      (["entryDate", "amount", "partnerId", "description"] as const).filter(
+        (key) => initial?.[key],
+      ),
+    ),
+  );
   function changeTaxSource(next: TaxSource) {
     taxSource.current = next;
     setTaxEvidence(next.evidence);
@@ -406,6 +441,7 @@ export function SimpleEntryForm({
       },
       initialEdited,
       initialTaxSource,
+      initial?.suggestedAccountId,
     ),
   );
   const [timing, setTiming] = useState<"settled" | "later">(
@@ -492,6 +528,8 @@ export function SimpleEntryForm({
   const [pending, startTransition] = useTransition();
   /** Linked to the first entry registered here only (続けて登録 does not link it again). */
   const [pendingLink, setPendingLink] = useState(linkDocument ?? null);
+  /** Opened to record one document: there is no blank form to go on with. */
+  const [fromDocument] = useState(Boolean(guidedPayment && linkDocument));
   const [evidenceHints, setEvidenceHints] = useState({
     partnerNameCandidate: initial?.partnerNameCandidate,
     registrationNumberPresent: initial?.registrationNumberPresent,
@@ -518,15 +556,35 @@ export function SimpleEntryForm({
     return () => window.clearInterval(timer);
   }, [matched]);
 
-  function change(patch: Partial<Draft>, by?: keyof Edited) {
+  /**
+   * `stale`: a candidate that no longer holds, taken out unless it was chosen. `keepDescription`:
+   * the 摘要 the person changed is not filled from the partner and the account.
+   */
+  function change(
+    patch: Partial<Draft>,
+    by?: keyof Edited,
+    stale?: string,
+    keepDescription = false,
+  ) {
     if (patch.accountId !== undefined && patch.accountId !== draft.accountId) setAssetDraft({});
 
     const nextEdited = by ? { ...edited.current, [by]: true } : edited.current;
     edited.current = nextEdited;
+    if (by === "accountId") setAccountByHand(true);
     const nextTaxSource = taxSource.current;
+    const nextSuggestion = suggestion.current;
     setDraft((current) => {
-      const next = withDefaults({ ...current, ...patch }, nextEdited, nextTaxSource);
-      if (type === "expense" && guidedPayment && ("partnerId" in patch || "accountId" in patch)) {
+      const base =
+        stale && !nextEdited.accountId && current.accountId === stale
+          ? { ...current, accountId: "" }
+          : current;
+      const next = withDefaults({ ...base, ...patch }, nextEdited, nextTaxSource, nextSuggestion);
+      if (
+        !keepDescription &&
+        type === "expense" &&
+        guidedPayment &&
+        ("partnerId" in patch || "accountId" in patch)
+      ) {
         next.description = defaultExpenseDescription(
           next.description,
           lookups.partners.get(next.partnerId)?.name,
@@ -537,13 +595,60 @@ export function SimpleEntryForm({
     });
   }
 
+  /** A change typed or chosen by the person. */
+  function typed(field: ReadingField, value: string) {
+    if (value !== draft[field]) touched.current.add(field);
+    change({ [field]: value });
+  }
+
+  /** Returns the candidate being replaced. */
+  function changeSuggestion(next: string | undefined) {
+    const previous = suggestion.current;
+    suggestion.current = next;
+    setSuggestedAccountId(next);
+    return previous === next ? undefined : previous;
+  }
+
+  const fillFromReading = useEffectEvent((evidence: ExpenseEvidenceSelection) => {
+    if (pendingLink?.id !== evidence.id) return;
+    const patch = lateReadingPatch(evidence, {
+      keep: new Set([...touched.current, ...given.current]),
+      partnerIds: new Set(
+        options.partners.filter((partner) => partner.isActive).map((partner) => partner.id),
+      ),
+      descriptionMax: 200,
+    });
+    setEvidenceHints((hints) => ({
+      partnerNameCandidate: touched.current.has("partnerId")
+        ? hints.partnerNameCandidate
+        : (evidence.partnerName ?? hints.partnerNameCandidate),
+      registrationNumberPresent: evidence.registrationNumberPresent ?? undefined,
+      descriptionTruncated:
+        patch.description !== undefined && (evidence.description?.length ?? 0) > 200,
+    }));
+    changeTaxSource({ ...taxSource.current, evidence: selectedEvidenceTax(evidence) });
+    change(
+      patch,
+      undefined,
+      changeSuggestion(evidence.suggestedAccountId ?? undefined),
+      touched.current.has("description"),
+    );
+    if (patch.entryDate) setDateChanged(true);
+  });
+  const filled = useRef(lateEvidence);
+  useEffect(() => {
+    if (!lateEvidence || filled.current === lateEvidence) return;
+    filled.current = lateEvidence;
+    fillFromReading(lateEvidence);
+  }, [lateEvidence]);
+
   async function selectEvidence(documentId: string) {
     if (!documentId) {
       setPendingLink(null);
       onEvidenceChange?.(null);
       setEvidenceHints((hints) => ({ ...hints, registrationNumberPresent: undefined }));
       changeTaxSource({ ...taxSource.current, evidence: undefined });
-      change({});
+      change({}, undefined, changeSuggestion(undefined));
       return;
     }
     const result = await loadExpenseEvidenceAction(documentId);
@@ -567,12 +672,17 @@ export function SimpleEntryForm({
     });
     const amount = evidence.amount === null ? null : BigInt(evidence.amount);
     changeTaxSource({ ...taxSource.current, evidence: selectedEvidenceTax(evidence) });
-    change({
-      ...(evidence.txnDate && !waitResolution ? { entryDate: evidence.txnDate } : {}),
-      ...(amount !== null && amount > 0n ? { amount: formatYenInput(amount) } : {}),
-      partnerId,
-      ...(evidence.description ? { description: evidence.description.slice(0, 200) } : {}),
-    });
+    given.current.clear();
+    change(
+      {
+        ...(evidence.txnDate && !waitResolution ? { entryDate: evidence.txnDate } : {}),
+        ...(amount !== null && amount > 0n ? { amount: formatYenInput(amount) } : {}),
+        partnerId,
+        ...(evidence.description ? { description: evidence.description.slice(0, 200) } : {}),
+      },
+      undefined,
+      changeSuggestion(evidence.suggestedAccountId ?? undefined),
+    );
     if (evidence.txnDate) setDateChanged(true);
   }
 
@@ -620,7 +730,8 @@ export function SimpleEntryForm({
           ? "照合できる明細があります"
           : "仕訳はまだ作成せず、明細を待機中にしました",
       );
-      if (!loaded.candidates.length) router.push(completedHref ?? "/actions?category=waiting");
+      if (!loaded.candidates.length)
+        router.push(nextHref ?? completedHref ?? "/actions?category=waiting");
     });
   }
 
@@ -881,7 +992,8 @@ export function SimpleEntryForm({
             : { href: `/entries/${result.data.id}`, label: "仕訳を開く" },
         });
         router.replace(
-          completedHref ??
+          nextHref ??
+            completedHref ??
             actionHref({
               category: "waiting",
               item: `wait:${id}`,
@@ -899,11 +1011,12 @@ export function SimpleEntryForm({
       }
       setError(null);
       const no = entryNo(result.data.no);
-      if (completedHref) {
+      const onward = nextHref ?? completedHref;
+      if (onward) {
         toast(`${no} を登録しました`, {
           link: { href: `/entries/${result.data.id}`, label: "仕訳を開く" },
         });
-        router.push(completedHref);
+        router.push(onward);
         return;
       }
       if (result.data.openTradeId) {
@@ -928,6 +1041,10 @@ export function SimpleEntryForm({
         // The type, the date and the 支払元 / 入金先 stay; the rest starts over (11 §4.5).
         const none: Edited = { accountId: false, segmentId: false };
         edited.current = none;
+        setAccountByHand(false);
+        changeSuggestion(undefined);
+        touched.current.clear();
+        given.current.clear();
         const noTaxSource: TaxSource = {};
         changeTaxSource(noTaxSource);
         setDraft((current) =>
@@ -946,6 +1063,7 @@ export function SimpleEntryForm({
             },
             none,
             noTaxSource,
+            undefined,
           ),
         );
         document.getElementById(`${id}-partner`)?.focus();
@@ -957,7 +1075,7 @@ export function SimpleEntryForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    send(!later);
+    send(!later && !fromDocument);
   }
 
   // Errors of fields that are not drawn (the tags when there are none) go above the form.
@@ -1000,6 +1118,11 @@ export function SimpleEntryForm({
             取引を開く
           </ButtonLink>
         )}
+        {nextHref ? (
+          <ButtonLink href={nextHref} variant="primary" className="min-h-11 self-start">
+            次の証憑へ
+          </ButtonLink>
+        ) : null}
         <FormAlerts messages={alerts} />
       </section>
     );
@@ -1013,7 +1136,7 @@ export function SimpleEntryForm({
         value={draft.entryDate}
         onChange={(entryDate) => {
           setDateChanged(true);
-          change({ entryDate });
+          typed("entryDate", entryDate);
         }}
         fiscalYears={options.fiscalYears}
         error={fieldError("entryDate")}
@@ -1105,7 +1228,7 @@ export function SimpleEntryForm({
         <Select
           id={`${id}-partner`}
           value={draft.partnerId}
-          onChange={(event) => change({ partnerId: event.currentTarget.value })}
+          onChange={(event) => typed("partnerId", event.currentTarget.value)}
         >
           <option value="">なし</option>
           <ChoiceOptions choices={partnerChoiceList} recent={candidates.recentPartnerIds} />
@@ -1118,9 +1241,19 @@ export function SimpleEntryForm({
       ) : null}
     </>
   );
+  const candidateAccount = accountFromReading({
+    byHand: accountByHand,
+    accountId: draft.accountId,
+    suggestion: suggestedAccountId,
+    preferred: [
+      candidates.partnerPresets[draft.partnerId]?.[type]?.accountId,
+      lookups.partners.get(draft.partnerId)?.defaultAccountId,
+    ],
+  });
   const accountField = (
     <>
       <FormField
+        help={candidateAccount ? "読み取りの候補" : undefined}
         label={guidedPayment && type === "expense" ? "何に使った（科目）" : text.account}
         htmlFor={`${id}-account`}
         required
@@ -1160,7 +1293,7 @@ export function SimpleEntryForm({
         <MoneyInput
           id={`${id}-amount`}
           value={draft.amount}
-          onValueChange={(amount) => change({ amount })}
+          onValueChange={(amount) => typed("amount", amount)}
         />
       </FormField>
     </>
@@ -1188,7 +1321,7 @@ export function SimpleEntryForm({
           id={`${id}-description`}
           value={draft.description}
           maxLength={200}
-          onChange={(event) => change({ description: event.currentTarget.value })}
+          onChange={(event) => typed("description", event.currentTarget.value)}
         />
       </FormField>
     </>
@@ -1604,6 +1737,11 @@ export function SimpleEntryForm({
               待機中の経費を開く
             </ButtonLink>
           </div>
+          {nextHref ? (
+            <ButtonLink href={nextHref} className="mt-3 min-h-11">
+              次の証憑へ
+            </ButtonLink>
+          ) : null}
         </section>
       ) : null}
       {guidedPayment?.kind === "company" ? (
@@ -1625,6 +1763,12 @@ export function SimpleEntryForm({
               ? "登録中…"
               : (assetActionLabel ??
                 (type === "income" ? "登録して入金確認を開く" : "登録して支払を開く"))}
+          </Button>
+        </div>
+      ) : fromDocument ? (
+        <div className="flex justify-end border-t border-border pt-4">
+          <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
+            {pending ? "記録中…" : (assetActionLabel ?? (nextHref ? "記録して次へ" : "経費を記録"))}
           </Button>
         </div>
       ) : (

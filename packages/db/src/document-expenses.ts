@@ -81,6 +81,8 @@ export function expenseEvidenceDetails(
     partner: evidencePartner,
     note: detail.note ?? accepted("note")?.proposed ?? undefined,
     taxCategoryCode,
+    suggestedAccountId:
+      proposal?.status === "proposed" ? (proposal.suggestedAccountId ?? undefined) : undefined,
     registrationNumberPresent:
       registrationNumber === null ? (proposal?.status === "proposed" ? false : null) : true,
   };
