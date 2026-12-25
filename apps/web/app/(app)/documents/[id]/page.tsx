@@ -54,7 +54,7 @@ import { DocumentMeta, type DocumentItems } from "../_components/document-meta";
 import { DocumentPreview } from "../_components/document-preview";
 import { LinkCandidates, type CandidateView } from "../_components/link-candidates";
 import { documentTitle } from "../_components/list-query";
-import { ReadingSection, readingView } from "../_components/reading-section";
+import { mailReadingFailure, ReadingSection, readingView } from "../_components/reading-section";
 import { StartDocumentReading } from "../_components/reading-proposal";
 import { ExpenseReview, type ExpenseReviewProps } from "../_components/expense-review";
 import { ReadingProgress } from "../_components/reading-progress";
@@ -642,7 +642,7 @@ export default async function DocumentDetailPage({
       ) : null}
       {!isEmailOriginal && (readingState === "queued" || readingState === "reading") ? (
         <ReadingProgress state={readingState} />
-      ) : !isEmailOriginal && readingState === "failed" && !proposal ? (
+      ) : (!isEmailOriginal || reading.readAsMessage) && readingState === "failed" && !proposal ? (
         <div className="mb-4">
           <Band>自動読み取りが完了していません。手動で読み取るか、項目を入力してください。</Band>
         </div>
@@ -664,6 +664,7 @@ export default async function DocumentDetailPage({
               awaiting={awaitingOriginal}
               canRead={readerStatus().enabled && (email.readAsMessage || attachments.length === 0)}
               previouslyRead={Boolean(proposal)}
+              readingFailure={mailReadingFailure(reading)}
               skipped={email.skippedAttachments}
               attachments={attachments}
               separateAvailable={

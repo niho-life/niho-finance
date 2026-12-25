@@ -99,6 +99,12 @@ export class ReaderError extends Error {
     this.code = code;
     this.usage = usage;
   }
+
+  /** The API's HTTP status, which `api` messages carry; `null` when there was no response. */
+  get httpStatus(): number | null {
+    const status = this.code === "api" ? /（HTTP (\d{3})）/.exec(this.message)?.[1] : undefined;
+    return status === undefined ? null : Number(status);
+  }
 }
 
 /** Rejects what no provider reads, before anything is sent: other formats and large images. */

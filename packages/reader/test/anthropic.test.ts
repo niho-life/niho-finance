@@ -266,6 +266,7 @@ describe("createAnthropicReader (20-reader §2.3)", () => {
       );
       expect(error.code).toBe("api");
       expect(error.message).toBe(`読み取りの API でエラーが起きました（HTTP ${status}）`);
+      expect(error.httpStatus).toBe(status);
       expect(error.usage).toBeNull();
     }
   });
@@ -283,6 +284,7 @@ describe("createAnthropicReader (20-reader §2.3)", () => {
     );
     expect(error.code).toBe("api");
     expect(error.message).toBe("読み取りの API に接続できませんでした");
+    expect(error.httpStatus).toBeNull();
     expect(error.message).not.toContain(API_KEY);
   });
 
