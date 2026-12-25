@@ -19,6 +19,7 @@ import {
   suggestsFixedAsset,
   usefulLifeHint,
   specialSmallAssetLimit,
+  SEGMENT_REQUIRED_KINDS,
   SMALL_ASSET_LIMIT,
   LUMP_SUM_LIMIT,
   formatYenInput,
@@ -544,6 +545,19 @@ export function SimpleEntryForm({
   } | null>(null);
   const [undoSeconds, setUndoSeconds] = useState(0);
   const [flowMessage, setFlowMessage] = useState<string | null>(null);
+  const guidedExpense = Boolean(guidedPayment && type === "expense");
+  const [detailsOpen, setDetailsOpen] = useState(!guidedPayment);
+
+  /** Shows the errors of a save; 詳細 opens when one of them is inside it. */
+  function showError(result: ActionError) {
+    setError(result);
+    const inside = (field: string) =>
+      field === "taxCategoryCode" ||
+      field === "memoTagIds" ||
+      field.startsWith("detailLines") ||
+      (field === "segmentId" && !guidedExpense);
+    if (Object.keys(result.fieldErrors).some(inside)) setDetailsOpen(true);
+  }
 
   useEffect(() => {
     if (!matched) return;
@@ -653,7 +667,7 @@ export function SimpleEntryForm({
     }
     const result = await loadExpenseEvidenceAction(documentId);
     if (!result.ok) {
-      setError(result);
+      showError(result);
       return;
     }
     const evidence = result.data;
@@ -706,7 +720,7 @@ export function SimpleEntryForm({
       documentId: pendingLink?.id ?? null,
     });
     if (!saved.ok) {
-      setError(saved);
+      showError(saved);
       return null;
     }
     const loaded = await loadExpenseWaitCandidatesAction(saved.data.id);
@@ -747,7 +761,7 @@ export function SimpleEntryForm({
       }
       const result = await registerExpenseWaitFromStatementAction(latest.id, statementId);
       if (!result.ok) {
-        setError(result);
+        showError(result);
         return;
       }
       setWait(null);
@@ -767,7 +781,7 @@ export function SimpleEntryForm({
     startTransition(async () => {
       const result = await undoExpenseWaitMatchAction(waitId);
       if (!result.ok) {
-        setError(result);
+        showError(result);
         return;
       }
       const loaded = await loadExpenseWaitCandidatesAction(waitId);
@@ -842,6 +856,11 @@ export function SimpleEntryForm({
         ? "special"
         : "life";
   const assetFields = { accountId: assetAccount?.id ?? "", name: assetName, inServiceDate };
+  // 明細を待つ saves without one; a 収益・費用 line cannot be posted without (02 §1).
+  const bookedAccount = assetReview && assetKind !== "keep" ? assetAccount : entryAccount;
+  const segmentRequired =
+    guidedPayment?.kind !== "company" &&
+    (!bookedAccount || SEGMENT_REQUIRED_KINDS.has(bookedAccount.kind));
   const assetDecision = !assetReview
     ? undefined
     : assetKind === "keep"
@@ -983,7 +1002,7 @@ export function SimpleEntryForm({
           assetDecision,
         );
         if (!result.ok) {
-          setError(result);
+          showError(result);
           return;
         }
         toast(`${entryNo(result.data.no)} を記録し、会社明細待ちを終了しました`, {
@@ -1006,7 +1025,7 @@ export function SimpleEntryForm({
     startTransition(async () => {
       const result = await postSimpleEntryAction(values, pendingLink?.id, assetDecision);
       if (!result.ok) {
-        setError(result);
+        showError(result);
         return;
       }
       setError(null);
@@ -1078,11 +1097,14 @@ export function SimpleEntryForm({
     send(!later && !fromDocument);
   }
 
-  // Errors of fields that are not drawn (the tags when there are none) go above the form.
+  // Errors of fields that are not drawn (the tags when there are none, the 税区分 of an exempt
+  // year) go above the form.
   const alerts = formLevelErrors(error, (field) => {
     if (field === "dueDate") return later;
     if (field === "counterpart") return !later && !guidedPayment;
     if (field.endsWith("memoTagIds") && !options.memoTags.length) return false;
+    if (field === "taxCategoryCode") return year?.consumptionTax !== "exempt";
+    if (field.endsWith("segmentId")) return options.showSegments;
     return (
       FIELDS.has(field) ||
       /^detailLines\.\d+\.(accountId|amount|taxCategoryCode|segmentId|memoTagIds)$/.test(field)
@@ -1298,6 +1320,27 @@ export function SimpleEntryForm({
       </FormField>
     </>
   );
+  const segmentField = options.showSegments ? (
+    <FormField
+      label="セグメント"
+      htmlFor={`${id}-segment`}
+      required={segmentRequired}
+      error={fieldError("segmentId")}
+    >
+      <Select
+        id={`${id}-segment`}
+        value={draft.segmentId}
+        onChange={(event) => change({ segmentId: event.currentTarget.value }, "segmentId")}
+      >
+        <option value="">{segmentRequired ? "選んでください" : "なし"}</option>
+        {options.segments.map((segment) => (
+          <option key={segment.id} value={segment.id}>
+            {segment.isActive ? segment.name : `${segment.name}（無効）`}
+          </option>
+        ))}
+      </Select>
+    </FormField>
+  ) : null;
   const descriptionField = (
     <>
       {type === "expense" && guidedPayment?.kind !== "company" ? (
@@ -1380,13 +1423,14 @@ export function SimpleEntryForm({
         </FormField>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2">
-        {guidedPayment && type === "expense" ? (
+        {guidedExpense ? (
           <>
             {amountField}
             {accountField}
             {assetSection}
             {dateFields}
             {partnerFields}
+            {segmentField}
           </>
         ) : (
           <>
@@ -1399,7 +1443,11 @@ export function SimpleEntryForm({
         )}
         {descriptionField}
       </div>
-      <details open={!guidedPayment} className="rounded-card border border-border px-3 py-2">
+      <details
+        open={detailsOpen}
+        onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+        className="rounded-card border border-border px-3 py-2"
+      >
         <summary className="cursor-pointer text-sm font-bold">
           詳細（税区分・内訳・控除・仕訳プレビュー）
         </summary>
@@ -1442,28 +1490,7 @@ export function SimpleEntryForm({
                 </Select>
               </FormField>
             )}
-            {options.showSegments ? (
-              <FormField
-                label="セグメント"
-                htmlFor={`${id}-segment`}
-                error={fieldError("segmentId")}
-              >
-                <Select
-                  id={`${id}-segment`}
-                  value={draft.segmentId}
-                  onChange={(event) =>
-                    change({ segmentId: event.currentTarget.value }, "segmentId")
-                  }
-                >
-                  <option value="">なし</option>
-                  {options.segments.map((segment) => (
-                    <option key={segment.id} value={segment.id}>
-                      {segment.isActive ? segment.name : `${segment.name}（無効）`}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-            ) : null}
+            {guidedExpense ? null : segmentField}
             <TagsField
               idPrefix={id}
               tags={options.memoTags}

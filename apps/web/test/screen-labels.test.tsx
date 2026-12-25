@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DocumentPreview } from "../app/(app)/documents/_components/document-preview";
+import { EntryHistory } from "../app/(app)/entries/_components/entry-history";
 import { accountLabel } from "../app/(app)/entries/_components/form-kit";
 import { displayActor } from "../lib/format";
 
@@ -12,6 +13,33 @@ describe("screen labels", () => {
     expect(accountLabel(account, [account, { ...account, code: "5340" }])).toBe("消耗品費（5330）");
     expect(displayActor("system")).toBe("自動");
     expect(displayActor("owner@example.test")).toBe("owner@example.test");
+  });
+
+  it("names every operation of an entry's history without the internal action", () => {
+    const labels = ["journal_entry.external_number", "journal_entry.not_named_yet"].map(
+      (action) => {
+        const html = renderToStaticMarkup(
+          <EntryHistory
+            rows={[
+              {
+                id: "row",
+                entryId: "entry",
+                at: new Date("2026-12-20T00:00:00Z"),
+                action,
+                actor: "owner@example.test",
+                entryNo: 1,
+                reason: null,
+                before: null,
+                after: null,
+              },
+            ]}
+          />,
+        );
+        expect(html).not.toContain("journal_entry");
+        return /font-bold md:text-left">([^<]*)/.exec(html)?.[1];
+      },
+    );
+    expect(labels).toEqual(["先方番号の記録", "変更"]);
   });
 
   it("keeps evidence identifiers and model name inside collapsed details", () => {

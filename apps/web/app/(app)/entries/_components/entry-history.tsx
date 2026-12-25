@@ -7,6 +7,7 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   "journal_entry.void": "取消",
   "journal_entry.correct": "訂正",
   "journal_entry.asset_expense.keep": "消耗品として記録",
+  "journal_entry.external_number": "先方番号の記録",
 };
 
 const GRID =
@@ -43,9 +44,11 @@ export function EntryHistory({ rows }: { rows: readonly EntryHistoryRow[] }) {
                 >
                   <span className="num text-[13px] text-muted">{formatDateTime(row.at)}</span>
                   <span className="text-right font-bold md:text-left">
-                    {OPERATIONS[row.action] ?? row.action}
+                    {OPERATIONS[row.action] ?? "変更"}
                     {row.entryNo !== null ? (
-                      <span className="ml-1.5 font-normal text-muted">{entryNo(row.entryNo)}</span>
+                      <span className="ml-1.5 font-normal whitespace-nowrap text-muted">
+                        {entryNo(row.entryNo)}
+                      </span>
                     ) : null}
                   </span>
                   <span className="truncate text-[13px] text-muted">{displayActor(row.actor)}</span>
