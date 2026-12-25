@@ -523,6 +523,7 @@ export function SimpleEntryForm({
     if (!documentId) {
       setPendingLink(null);
       onEvidenceChange?.(null);
+      setEvidenceHints((hints) => ({ ...hints, registrationNumberPresent: undefined }));
       taxSource.current = { own: taxSource.current.own };
       change({});
       return;

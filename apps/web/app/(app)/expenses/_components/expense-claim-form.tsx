@@ -254,6 +254,7 @@ export function ExpenseClaimForm({
   async function selectEvidence(documentId: string) {
     if (!documentId) {
       setUploaded(null);
+      setEvidenceHints((hints) => ({ ...hints, registrationNumberPresent: undefined }));
       change({ documentId: "" }, undefined, { own: taxSource.own });
       onEvidenceChange?.(null);
       return;
