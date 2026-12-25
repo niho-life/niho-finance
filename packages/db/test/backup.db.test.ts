@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { sealTokens } from "@niho-finance/importers";
 import type { PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Wallet } from "../src/prisma";
@@ -30,7 +32,15 @@ function roundTrip<T>(value: T): T {
 const BYTES_BATCH_ID = "01JBACKUPBYTESTEST00000000";
 const CSV_TEXT = "日付,金額\n2026-11-20,1000\n";
 /** Fictional sealed tokens and bank account of a connected wallet: never in an export. */
-const SEALED_TOKENS = "v1.ZmFrZS1pdi0wMDAw.ZmFrZS10YWctMDAwMDAwMA.ZmFrZS1zZWFsZWQtdG9rZW5z";
+const SEALED_TOKENS = sealTokens(
+  {
+    accessToken: "fake-access",
+    refreshToken: "fake-refresh",
+    accessTokenExpiresAt: "2026-12-30T00:00:00.000Z",
+    scope: "openid offline_access private:account",
+  },
+  randomBytes(32).toString("base64"),
+);
 const BANK_ACCOUNT_ID = "301019999996";
 
 describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
