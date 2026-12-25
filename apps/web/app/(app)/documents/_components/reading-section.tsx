@@ -245,6 +245,15 @@ export function readingView(input: {
 }
 
 /**
+ * Why a mail could not be read, in the words of 読み取り: a mail original has no such section
+ * (20-reader §10.1). `null` once its attachments are read one by one; each shows its own result.
+ */
+export function mailReadingFailure(input: Parameters<typeof readingView>[0]): string | null {
+  const view = input.readAsMessage ? readingView(input) : null;
+  return view?.state === "failed" ? view.message : null;
+}
+
+/**
  * 読み取り of the detail, above 項目 (20-reader §10.1). Nothing without a provider and a stored
  * reading. A new reading starts the checks over (the key is the time it was read).
  */

@@ -909,6 +909,7 @@ export {
   type DocumentTransactionLink,
   type DocumentReadingDeps,
   type DocumentReadingRecord,
+  type DocumentReadingFailure,
   type DocumentReadingResult,
   type MatchablePartner,
   type ProposalRate,

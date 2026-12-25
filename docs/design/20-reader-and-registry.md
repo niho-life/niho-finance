@@ -42,7 +42,7 @@ interface ProviderResult {
 }
 ```
 
-失敗は `ReaderError`（`code`: `unsupported_mime` / `too_large` / `refusal` / `truncated` / `invalid_output` / `api` / `not_configured` / `not_recorded`、利用者向けの `message`、課金された呼び出しなら `usage`）。拒否・切り詰め・形式違いも API は課金するので、`usage` を件数と費用に残す（§9）。`api` の文には鍵・URL・応答の本文を入れず、HTTP の状態コードだけを書く。
+失敗は `ReaderError`（`code`: `unsupported_mime` / `too_large` / `refusal` / `truncated` / `invalid_output` / `api` / `not_configured` / `not_recorded`、利用者向けの `message`、課金された呼び出しなら `usage`）。拒否・切り詰め・形式違いも API は課金するので、`usage` を件数と費用に残す（§9）。`api` の文には鍵・URL・応答の本文を入れず、HTTP の状態コードだけを書く。状態コードは `httpStatus` でも取れる（接続の失敗・時間切れなど、応答がなければ null）。
 
 ### 2.2 切替（環境変数）
 
@@ -142,7 +142,7 @@ Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで�
 
 1. 詳細の「読み取る」→ Server Action `readDocumentAction(id)` → `apps/web/lib/reader/read-document.ts` の `readDocument(id)`:
    - 証憑を読み込む（無効は拒否、形式が読めないものは拒否）→ 保存層 `read(storageKey)` → `provider.read` → `parseReading` → 照合（§8。アプリケーション ID があり、登録番号が正しい形式なら。取引年月日の登録状況）→ 重複の候補 → `validateReading` → `recordDocumentReading`。
-   - 失敗（API・拒否・形式）も `recordDocumentReading` に `status: "failed"` で残す（費用が発生しうるため件数に数え、一括読み取りで同じ証憑を何度も読まない）。
+   - 失敗（API・拒否・形式）も `recordDocumentReading` に `status: "failed"` で残す（費用が発生しうるため件数に数え、一括読み取りで同じ証憑を何度も読まない）。失敗の種類は戻り値の `failure`（`code`・`httpStatus`）で返し、ログに残す（§5.3）。
 2. `recordDocumentReading(db, { documentId, extraction, usage }, { actor })`（1 トランザクション）: `document.extraction` を書き、`external_api_usage` に 1 行、監査ログ `document.read`（after: provider・model・状態・提案の要約・検証の code の一覧）。証憑の他の列は変えない。
 3. 詳細は提案の欄を出す（§10.1）。項目ごとにチェックがあり、既定は「今の値が空で、提案があり、error がない項目」。ただし警告で疑わしい項目（`date_future`・`date_old` の日付、`total_range`・`rates_sum` の金額、`registration_not_found` の登録番号）は選べるが既定ではチェックしない（見ずに保存しないため）。今の値と違う提案はチェックなしで並べて見せる。
 4. 「提案を保存」→ `applyDocumentReadingAction(id, fields)` → `applyDocumentReading(db, { documentId, fields }, { actor })`: DB の `extraction` から（クライアントの値は使わない）選んだ項目の値を作り、同じトランザクションで `updateDocument` を呼ぶ（`document.update`）。取引先は §5.1 で決める。提案がない・`error` の項目・無効の証憑は拒否。
@@ -155,6 +155,19 @@ Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで�
 ### 5.2 但し書き
 
 `description` は証憑のメモに提案する（メモが空のときだけ既定でチェック）。
+
+### 5.3 失敗のログと通知
+
+失敗した読み取りは、手動・自動とも `document.read_failed` を 1 行残す。項目は `documentId`・`trigger`（`manual` / `automatic`）・`code`（§2.1）・`httpStatus` だけで、鍵・URL・利用者向けの文・応答の本文・証憑の中身は入れない。
+
+| 失敗の原因 | `code` | severity | 自動読み取りのジョブ |
+| --- | --- | --- | --- |
+| 証憑 | `unsupported_mime` / `too_large` / `refusal` / `truncated` | WARNING | `job.finished` は `ok=true`。`reading: "failed"` と `code` を付ける |
+| 読み取りの仕組み | `api` / `invalid_output` / `not_configured` / `not_recorded` | ERROR | `job.finished` を `ok=false` にし、「ジョブの失敗」の通知（[06 §9](06-architecture.md)）で運用者に知らせる |
+
+- 仕組みの失敗は、直すまで次の証憑でも続くことが多い。証憑の失敗は利用者が撮り直すか手で入れれば済むので、運用者には通知しない。
+- ジョブが読み取りの結果を受け取れない例外（ファイルがない、DB の失敗など）は `document.auto_read_failed` に例外の種類の名前だけを残し、`ok=false` にする。
+- タスクは再試行しない（キューの試行は 1 回）ので、`ok=false` でも同じ証憑を二重に読まない。
 
 ## 6. 取引日時点の登録状況と経過措置への接続
 
@@ -254,6 +267,8 @@ Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで�
 | 提案あり | §下の表、要確認の一覧、「提案を保存」（primary・sm。チェックが 0 なら押せない）と「読み取り直す」（ghost・sm。provider があるときだけ） |
 | 無効の証憑 | 提案があれば読み取り専用で出す（操作なし） |
 
+- メール原本の詳細には節「読み取り」を出さないので、失敗は「メールの証憑」の「メールを読み取り直す」の上に、写真・PDF と同じ文「読み取れませんでした（理由）」で出す。自動・手動のどちらの失敗も、画面を開き直しても残る。添付ごとの読み取りに切り替えたメールには出さない（結果は各添付に出る）。
+- 自動読み取りを始められなかったときの帯「自動読み取りが完了していません。…」は、メール原本にも出す。
 - 自動読み取りの待機中・処理中は詳細にも状態の帯を出し、提案が保存されるか失敗に変わるまで定期的に状態を再取得する。完了後は更新を止める。
 
 - 見出しの右に読み取り日時「2026/11/07 10:15」（muted）。モデル名は証憑詳細の「保存・読み取り情報」に畳む。
@@ -316,7 +331,7 @@ Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで�
   - `parseReading`（null・空文字・型違い・不正な日付・負の金額・大きすぎる金額）、JSON Schema の `anyOf` の数、`validateReading` の各 code、`estimatePurchaseTaxCategory`、`costNanoUsd`、`readerConfig`（鍵なし → off、prod で recorded → off、未知のモデル → 設定の誤り）、Anthropic provider の要求の形（SDK をモックしてブロックの種類・`output_config`・拒否・切り詰め・形式違い）。
 - `packages/importers`（単体）: `parseNtaResponse`（新規・失効・取消・履歴・見つからない）、`statusAt` の境界（登録日当日・失効日当日）、`createNtaClient` の 10 件ずつの分割・間隔・キャッシュ・失敗の扱い・URL の形（fetch をモック）。
 - `packages/db`（`reading.db.test.ts`・`registry-check.db.test.ts`）: 読み取りが項目を変えず `document.read` だけを残すこと、保存で `document.update` が別に残り選んだ項目だけ変わること、error の項目と無効の証憑の拒否、取引先の当てはめ、重複の候補、未読の受信箱、件数の記録、照合で 5 列と監査ログ、検査用数字の誤りの番号は照合しないこと、取引日時点の状況。
-- `apps/web`（単体）: ジョブのハンドラ（認証の失敗・未設定・成功・失敗でも 200）。
+- `apps/web`（単体）: ジョブのハンドラ（認証の失敗・未設定・成功・失敗でも 200）。読み取りの失敗のログ（`code`・`httpStatus` があり、理由の文を含まない）と `job.finished` の `ok`、メールの証憑に出す失敗の文。
 
 ## 13. 他レーンに渡すもの
 

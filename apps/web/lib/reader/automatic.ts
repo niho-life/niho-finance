@@ -5,6 +5,7 @@ import {
   getPrismaClient,
   queueDocumentReading,
   todayInJapan,
+  type DocumentReadingFailure,
 } from "@niho-finance/db";
 import { EVIDENCE_MAIL_MIME, isReadableMime } from "@niho-finance/reader";
 import { after } from "next/server";
@@ -13,6 +14,7 @@ import { enqueueJob, taskQueueConfig } from "@/lib/jobs/enqueue";
 import { JOB_ACTOR } from "@/lib/jobs/run";
 import { logEvent } from "@/lib/log";
 import { getAutoReader, readerStatus } from "./config";
+import { logReadingFailure } from "./failure";
 import { japanMonthRange } from "./month";
 import { readWithLease } from "./read-document";
 
@@ -24,23 +26,32 @@ const RUN_ERROR = "自動読み取りに失敗しました。手動で読み取�
 const RESERVATION = 5_000_000n;
 const ONE_CENT = 10_000_000n;
 
-export async function automaticRead(documentId: string): Promise<void> {
+export type AutomaticReadResult =
+  /** `skipped`: already claimed or read, voided, or over the monthly budget. */
+  | { reading: "proposed" | "skipped" }
+  | { reading: "failed"; failure: DocumentReadingFailure }
+  /** Something other than the reading failed (the file, the database). */
+  | { reading: "error" };
+
+export async function automaticRead(documentId: string): Promise<AutomaticReadResult> {
   const db = getPrismaClient();
   const cents = appEnv().NIHO_FINANCE_AUTO_READ_BUDGET_CENTS;
   const reader = getAutoReader();
   if (!reader || !cents) {
     await failQueuedDocumentReading(db, documentId, NOT_CONFIGURED);
-    return;
+    const failure = { code: "not_configured", httpStatus: null } as const;
+    logReadingFailure(documentId, "automatic", failure);
+    return { reading: "failed", failure };
   }
   const lease = await claimDocumentReading(db, documentId, {
     ...japanMonthRange(todayInJapan()),
     limit: BigInt(cents) * ONE_CENT,
     reservation: RESERVATION,
   });
-  if (!lease) return;
+  if (!lease) return { reading: "skipped" };
   let reason: string | null = null;
   try {
-    await readWithLease(documentId, JOB_ACTOR, reader, lease);
+    const { failure } = await readWithLease(documentId, JOB_ACTOR, reader, lease);
     const fallback = await db.documentEmail.findUnique({
       where: { documentId, readAsMessage: false },
       select: {
@@ -53,9 +64,15 @@ export async function automaticRead(documentId: string): Promise<void> {
     for (const { document } of fallback?.attachments ?? []) {
       await scheduleAutomaticReading(document.id, document.mime);
     }
-  } catch {
+    return failure ? { reading: "failed", failure } : { reading: "proposed" };
+  } catch (error) {
     reason = RUN_ERROR;
-    logEvent("ERROR", "document.auto_read_failed", { documentId });
+    // The kind of the error only: its message can hold a path or a value.
+    logEvent("ERROR", "document.auto_read_failed", {
+      documentId,
+      error: error instanceof Error ? error.name : "unknown",
+    });
+    return { reading: "error" };
   } finally {
     await finishDocumentReading(db, documentId, lease, reason);
   }

@@ -141,7 +141,7 @@ Cloud Scheduler は `/api/jobs/tick` に 5 分ごとに POST する 1 件だけ�
 | `registry-check` | `/api/jobs/registry-check` | 毎月 1 日 06:35（照合設定時） | 取引先のインボイス登録番号を再照合 | `job.finished ok=false` |
 | `stripe-sync` | `/api/jobs/stripe-sync` | 毎日 06:30 | 接続済み Stripe 口座の balance transactions を明細化（12 §4） | `job.finished ok=false` と取込履歴 |
 | `handover-package` | `/api/jobs/handover-package` | 作成依頼ごと（Cloud Tasks） | 20 MB を超える受け渡しパッケージを作り、バックアップバケットの `packages/` に保存 | 監査ログに `failed` を記録して HTTP 500 |
-| `read-document` | `/api/jobs/read-document` | 自動読み取りの依頼ごと（Cloud Tasks） | 証憑から日付・金額などの候補を読み取る | HTTP 500 |
+| `read-document` | `/api/jobs/read-document` | 自動読み取りの依頼ごと（Cloud Tasks） | 証憑から日付・金額などの候補を読み取る | 読み取りの仕組みの失敗は `job.finished ok=false`。証憑が原因の失敗は `document.read_failed` だけ |
 | `mail-check` | `/api/jobs/mail-check` | 手動 | SMTP の「送信の確認」を 1 通送る | HTTP 500 |
 
 - `ops/job-schedules.tsv` が各ジョブの cron と旧 Scheduler 名を持ちます。`gcp-bootstrap.sh scheduler` は tick を作成・更新し、個別の定期ジョブを停止してから削除します。`deploy.sh` は tick 1 件が有効で旧ジョブが残っていないことを確認します。
@@ -200,6 +200,17 @@ IAP はサービスに掛かっているので、独自ドメイン経由でも 
 ### 証憑の自動読み取り
 
 有効にするには、Cloud Run の実行アカウントからアクセスできる既存の Reader 用 Secret Manager のシークレット名を `READER_API_SECRET` に指定します。`NIHO_FINANCE_AUTO_READ_BUDGET_CENTS=100` は月 $1 の例です。既定の `0` では自動読み取りは無効です。原本保存後のタスクは既存の内部ジョブサービスで実行し、使用量は証憑の受信箱で確認できます。鍵や書類を公開リポジトリに記録しません。
+
+読み取りに失敗すると、ログに `jsonPayload.event="document.read_failed"` が残ります。`code` と `httpStatus` で原因を分けます（[20 §5.3](../design/20-reader-and-registry.md)）。
+
+| `code` | 見るところ |
+| --- | --- |
+| `api` | `httpStatus` が 400 なら要求の形（JSON Schema の上限など）、401・403 なら鍵、429・529 なら混雑や利用上限、null なら接続の失敗か時間切れ |
+| `invalid_output` | 応答が決まった形に合わない。モデルや指示を変えた直後なら戻す |
+| `not_configured` | ジョブのサービスに鍵か予算の設定がない |
+| `unsupported_mime` / `too_large` / `refusal` / `truncated` | 証憑が原因。画面の理由に従って撮り直すか、手で入れる |
+
+直した後は、失敗した証憑の詳細で「読み取り直す」（メールは「メールを読み取り直す」）を押します。
 
 ### 証憑メールの受信
 

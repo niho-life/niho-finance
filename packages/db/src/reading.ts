@@ -41,6 +41,7 @@ import {
   READABLE_MIMES,
   READER_ERROR_MESSAGES,
   ReaderError,
+  type ReaderErrorCode,
   READING_ISSUE_CODES,
   readingCostNanoUsd,
   toStoredReading,
@@ -165,11 +166,19 @@ export interface DocumentReadingDeps {
   today?: CalendarDate;
 }
 
+/** The kind of a failure, for the log (20-reader §5.3): no message, no content. */
+export interface DocumentReadingFailure {
+  code: ReaderErrorCode;
+  httpStatus: number | null;
+}
+
 export interface DocumentReadingResult {
   status: "proposed" | "failed";
   issues: ReadingIssue[];
   /** Why it failed (owner-facing). */
   error?: string;
+  /** Set by `performDocumentReading` when it failed. */
+  failure?: DocumentReadingFailure;
 }
 
 export interface DocumentReadingRecord {
@@ -1778,7 +1787,7 @@ export async function performDocumentReading(
       registryError: null,
       error: error.message,
     };
-    return recordDocumentReading(
+    const recorded = await recordDocumentReading(
       db,
       {
         documentId,
@@ -1792,6 +1801,7 @@ export async function performDocumentReading(
       },
       options,
     );
+    return { ...recorded, failure: { code: error.code, httpStatus: error.httpStatus } };
   }
   const readAt = new Date();
   const calls: ApiUsageCall[] = [readerCall("ok", usage, null)];

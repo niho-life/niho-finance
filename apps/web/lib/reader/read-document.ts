@@ -11,9 +11,11 @@ import {
 } from "@niho-finance/db";
 import { ReaderError, type ReaderProvider } from "@niho-finance/reader";
 import { guessDocumentSplit } from "@/lib/documents/split";
+import { JOB_ACTOR } from "@/lib/jobs/run";
 import { logEvent } from "@/lib/log";
 import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
 import { getNtaLookup, getReader } from "./config";
+import { logReadingFailure } from "./failure";
 import { shrinkImageForReading } from "./shrink-image";
 
 const NOT_CONFIGURED = "読み取りは設定されていません";
@@ -91,6 +93,9 @@ export async function readWithLease(
       { documentId, leaseId },
       { actor },
     );
+    if (result.failure) {
+      logReadingFailure(documentId, actor === JOB_ACTOR ? "automatic" : "manual", result.failure);
+    }
     try {
       const file = await getDocumentSplitContext(prisma, documentId);
       const original = file && sources.get(file.storageKey);
