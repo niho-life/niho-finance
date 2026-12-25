@@ -1269,6 +1269,42 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
     );
   });
 
+  it("keeps the tokens of a wallet made active again while the daily job deletes", async () => {
+    const walletId = await oauthWallet("架空銀行 API 再有効化", storedTokens("w1"));
+    await setWalletActive(prisma, { id: walletId, isActive: false }, { actor });
+    const before = await walletRow(walletId);
+    let raced = 0;
+    // The user's change lands right after the job has read which wallets hold unused tokens.
+    const racing = prisma.$extends({
+      query: {
+        wallet: {
+          async findMany({ args, query }) {
+            const rows = await query(args);
+            if (args.where?.bankApiTokens !== undefined) {
+              raced += 1;
+              await setWalletActive(prisma, { id: walletId, isActive: true }, { actor });
+            }
+            return rows;
+          },
+        },
+      },
+    }) as unknown as typeof prisma;
+
+    await syncAllBankWallets(racing, {
+      actor: "system",
+      now: LATER,
+      key: KEY,
+      apiFor: () => new FakeBankApi(),
+    });
+    expect(raced).toBe(1);
+    expect(await walletRow(walletId)).toMatchObject({
+      isActive: true,
+      bankApiStatus: "connected",
+      bankApiTokens: before.bankApiTokens,
+      bankApiError: null,
+    });
+  });
+
   it("masks tokens the bank or an error repeats, in what is stored and logged", async () => {
     const walletId = await oauthWallet("架空銀行 API 伏字", storedTokens("m1", EXPIRED));
     const sealed = (await walletRow(walletId)).bankApiTokens ?? "";

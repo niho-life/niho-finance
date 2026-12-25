@@ -555,12 +555,13 @@ function settingsErrorOf(error: unknown, secrets: readonly string[]): unknown {
  * Deletes a wallet's tokens that cannot be used any more, in one update with its state
  * (19-bank-api §2.4, §2.5): 再接続が必要 with the account and the period kept, or 未接続 when no
  * account was chosen yet. Only while the wallet still holds the `sealed` tokens found useless:
- * tokens stored meanwhile (another sync's refresh, a reconnection) stay, with their state.
+ * tokens stored meanwhile (another sync's refresh, a reconnection) stay, with their state. With
+ * `isActive`, also only while the wallet is still that: one made active again keeps its tokens.
  */
 async function discardTokens(
   tx: Db,
   walletId: string,
-  useless: { sealed: string | null; reason: string },
+  useless: { sealed: string | null; reason: string; isActive?: boolean },
   options: WriteOptions,
 ): Promise<void> {
   const current = await tx.wallet.findUniqueOrThrow({ where: { id: walletId } });
@@ -572,6 +573,7 @@ async function discardTokens(
       bankApiStatus: current.bankApiStatus,
       bankApiAccountId: current.bankApiAccountId,
       bankApiTokens: useless.sealed,
+      ...(useless.isActive === undefined ? {} : { isActive: useless.isActive }),
     },
     data: unchosen
       ? NO_LINK
@@ -1329,7 +1331,12 @@ export async function syncAllBankWallets(
       const reason = unusedTokensReason(wallet, options.now ?? new Date(), key);
       if (reason === null) continue;
       await runInTransaction(db, (tx) =>
-        discardTokens(tx, wallet.id, { sealed: wallet.bankApiTokens, reason }, options),
+        discardTokens(
+          tx,
+          wallet.id,
+          { sealed: wallet.bankApiTokens, reason, isActive: wallet.isActive },
+          options,
+        ),
       );
     } catch (error) {
       outcomes.push(unsyncedOutcome(wallet.id, error));
