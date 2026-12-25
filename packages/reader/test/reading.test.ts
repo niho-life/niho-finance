@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ReaderError } from "../src/provider";
 import {
   fromStoredReading,
+  MAIL_READING_JSON_SCHEMA,
   parseReading,
   READING_JSON_SCHEMA,
   toStoredReading,
@@ -56,7 +57,7 @@ describe("READING_JSON_SCHEMA (20-reader §3)", () => {
 
   it("expresses null as anyOf, the date with format and the rate as an integer enum", () => {
     const { properties } = READING_JSON_SCHEMA;
-    expect(properties.issuerName.anyOf).toEqual([{ type: "string" }, { type: "null" }]);
+    expect(properties.issuerName).toMatchObject({ type: "string" });
     expect(properties.transactionDate.anyOf).toEqual([
       { type: "string", format: "date" },
       { type: "null" },
@@ -72,9 +73,33 @@ describe("READING_JSON_SCHEMA (20-reader §3)", () => {
     });
     expect(JSON.stringify(READING_JSON_SCHEMA)).not.toMatch(/minimum|maximum|maxLength|minLength/);
   });
+
+  it.each([
+    ["one file", READING_JSON_SCHEMA],
+    ["a mail", MAIL_READING_JSON_SCHEMA],
+  ])("stays within the 16 anyOf parameters the API accepts for %s", (_name, schema) => {
+    expect(JSON.stringify(schema).match(/"anyOf":/g)!.length).toBeLessThanOrEqual(16);
+  });
 });
 
 describe("parseReading (20-reader §3)", () => {
+  it("reads empty text as missing", () => {
+    const names = {
+      issuerName: "",
+      registrationNumber: "",
+      description: "",
+      recipientName: "",
+      recipientRegistrationNumber: "",
+      documentNumber: "",
+      referencedNumber: "",
+      numberIssuerName: "",
+      numberIssuerRegistrationNumber: "",
+    };
+    const reading = parseReading(raw(names));
+    for (const name of Object.keys(names)) expect(reading).toHaveProperty(name, null);
+    expect(reading.registrationNumberAsPrinted).toBeNull();
+  });
+
   it("turns amounts into bigint and adds the tax-inclusive amount", () => {
     expect(parseReading(raw())).toEqual({
       documentType: "receipt",

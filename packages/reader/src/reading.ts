@@ -93,43 +93,33 @@ export interface Reading extends EvidenceReadingFields<Money> {
   description: string | null;
 }
 
+/**
+ * The API rejects a schema with more than 16 `anyOf` parameters, nested ones included
+ * (20-reader §3), so only a value that no plain type can leave out is nullable.
+ */
 const nullable = <T extends Record<string, unknown>>(schema: T) => ({
   anyOf: [schema, { type: "null" }],
 });
+
+/** Text that may be missing: "" stands for it, and `parseReading` turns it into `null`. */
+const text = (description: string) =>
+  ({ type: "string", description: `${description}。なければ空文字` }) as const;
 
 const extraOutput = {
   issuerOverseas: {
     ...nullable({ type: "boolean" }),
     description: "発行者の所在地が日本国外なら true、日本国内なら false。記載がなければ null",
   },
-  recipientName: {
-    ...nullable({ type: "string" }),
-    description: "書類に印字された宛名。メールヘッダーの宛先は使わない",
-  },
-  recipientRegistrationNumber: {
-    ...nullable({ type: "string" }),
-    description: "宛名の登録番号。発行者の登録番号を流用しない",
-  },
+  recipientName: text("書類に印字された宛名。メールヘッダーの宛先は使わない"),
+  recipientRegistrationNumber: text("宛名の登録番号。発行者の登録番号を流用しない"),
   role: {
     ...nullable({ type: "string", enum: [...READING_ROLES] }),
     description: "取引の請求・領収、別途原本が必要、督促、売上・受取の振込明細、取引対象外",
   },
-  documentNumber: {
-    ...nullable({ type: "string" }),
-    description: "この書類の請求書番号または領収書番号",
-  },
-  referencedNumber: {
-    ...nullable({ type: "string" }),
-    description: "領収・督促が参照する請求書番号。注文番号や追跡番号ではない",
-  },
-  numberIssuerName: {
-    ...nullable({ type: "string" }),
-    description: "売り手と別に請求書番号を振る請求代行会社がある場合、その名称",
-  },
-  numberIssuerRegistrationNumber: {
-    ...nullable({ type: "string" }),
-    description: "売り手とは別の採番者の登録番号",
-  },
+  documentNumber: text("この書類の請求書番号または領収書番号"),
+  referencedNumber: text("領収・督促が参照する請求書番号。注文番号や追跡番号ではない"),
+  numberIssuerName: text("売り手と別に請求書番号を振る請求代行会社がある場合、その名称"),
+  numberIssuerRegistrationNumber: text("売り手とは別の採番者の登録番号"),
   dueDate: { ...nullable({ type: "string", format: "date" }), description: "請求の支払期日" },
   originalDueDate: {
     ...nullable({ type: "string", format: "date" }),
@@ -140,8 +130,8 @@ const extraOutput = {
 
 /**
  * Structured output schema (20-reader §3). Every object is closed and every key required; `null`
- * is an `anyOf` branch. Constraints structured outputs do not accept (minimum, maxLength) are left
- * to `parseReading`.
+ * is an `anyOf` branch and missing text is "". Constraints structured outputs do not accept
+ * (minimum, maxLength) are left to `parseReading`.
  */
 export const READING_JSON_SCHEMA = {
   type: "object",
@@ -169,14 +159,8 @@ export const READING_JSON_SCHEMA = {
       type: "boolean",
       description: "全体が読めたか。かすれ・切れ・ピンぼけで読めない部分があれば false",
     },
-    issuerName: {
-      ...nullable({ type: "string" }),
-      description: "発行者の名称（印字どおり）",
-    },
-    registrationNumber: {
-      ...nullable({ type: "string" }),
-      description: "登録番号（印字どおり。T と 13 桁）",
-    },
+    issuerName: text("発行者の名称（印字どおり）"),
+    registrationNumber: text("登録番号（印字どおり。T と 13 桁）"),
     transactionDate: {
       ...nullable({ type: "string", format: "date" }),
       description: "取引年月日（YYYY-MM-DD）。請求書で取引日がなければ請求日",
@@ -208,10 +192,7 @@ export const READING_JSON_SCHEMA = {
         },
       },
     },
-    description: {
-      ...nullable({ type: "string" }),
-      description: "但し書き・品目の要約（60 字まで）",
-    },
+    description: text("但し書き・品目の要約（60 字まで）"),
   },
 } as const;
 
