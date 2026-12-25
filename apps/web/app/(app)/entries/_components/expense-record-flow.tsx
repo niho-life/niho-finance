@@ -17,6 +17,7 @@ import { useState } from "react";
 import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
+import { selectedEvidenceTax } from "@/lib/evidence-tax";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import type { ExpenseEvidenceSelection } from "../../expenses/actions";
 import {
@@ -177,10 +178,18 @@ export function ExpenseRecordFlow({
     amount: row.amount === null ? null : formatYenDisplay(row.amount),
     partner: row.partnerName,
   }));
+  // 税区分 of the document the page was opened with leaves with that document.
+  const ownTaxCategoryCode = sourceEvidence && !waitDraft ? undefined : initial.taxCategoryCode;
   function handleEvidenceChange(next: ExpenseEvidenceSelection | null) {
     setEvidence(next);
     if (!next) {
-      setFormInitial((current) => ({ ...current, documentId: undefined, documentName: undefined }));
+      setFormInitial((current) => ({
+        ...current,
+        taxCategoryCode: ownTaxCategoryCode,
+        registrationNumberPresent: undefined,
+        documentId: undefined,
+        documentName: undefined,
+      }));
       return;
     }
     const amount = next.amount === null ? null : BigInt(next.amount);
@@ -197,6 +206,9 @@ export function ExpenseRecordFlow({
       partnerNameCandidate: partnerId ? undefined : (next.partnerName ?? undefined),
       description: next.description?.slice(0, 200) ?? current.description,
       descriptionTruncated: (next.description?.length ?? 0) > 200,
+      taxCategoryCode: waitDraft
+        ? ownTaxCategoryCode
+        : (selectedEvidenceTax(next)?.proposal ?? ownTaxCategoryCode),
       registrationNumberPresent: next.registrationNumberPresent ?? undefined,
       documentId: next.id,
       documentName: next.title,

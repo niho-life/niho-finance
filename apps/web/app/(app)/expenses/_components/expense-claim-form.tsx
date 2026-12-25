@@ -26,6 +26,7 @@ import { FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
+import { expenseTaxCategory, selectedEvidenceTax, type TaxSource } from "@/lib/evidence-tax";
 import { entryNo, formatYenDisplay } from "@/lib/format";
 import { actionHref } from "@/lib/action-center-view";
 import { Uploader } from "../../documents/_components/uploader";
@@ -165,7 +166,7 @@ export function ExpenseClaimForm({
   );
 
   /** 取引先 → 科目 → 共通, for the fields not chosen by hand (11 §4). */
-  function withDefaults(draft: Draft, edited: Edited): Draft {
+  function withDefaults(draft: Draft, edited: Edited, taxSource: TaxSource): Draft {
     const partner = lookups.partners.get(draft.partnerId);
     let accountId = draft.accountId;
     if (
@@ -185,21 +186,35 @@ export function ExpenseClaimForm({
     return {
       ...draft,
       accountId,
-      taxCategoryCode:
-        (exempt && !waitResolution) || !edited.taxCategoryCode
-          ? (tax ?? draft.taxCategoryCode)
-          : draft.taxCategoryCode,
+      taxCategoryCode: expenseTaxCategory({
+        exempt: exempt && !waitResolution,
+        byHand: edited.taxCategoryCode ? draft.taxCategoryCode : null,
+        source: taxSource,
+        defaults: tax,
+        fallback: DEFAULT_TAX,
+      }),
       segmentId: edited.segmentId
         ? draft.segmentId
         : (partner?.defaultSegmentId ?? account?.defaultSegmentId ?? lookups.corporateSegmentId),
     };
   }
 
-  const [edited, setEdited] = useState<Edited>({
+  const initialEdited: Edited = {
     accountId: Boolean(initial?.accountId),
-    taxCategoryCode: Boolean(initial?.taxCategoryCode),
+    taxCategoryCode: false,
     segmentId: Boolean(initial?.segmentId),
-  });
+  };
+  // Opened from a document, the initial 税区分 is that document's; a saved draft keeps its own.
+  const openedFromDocument = Boolean(initial?.documentId) && !waitResolution;
+  const initialTaxSource: TaxSource = {
+    own: openedFromDocument ? undefined : initial?.taxCategoryCode,
+    evidence: {
+      registrationNumberPresent: initial?.registrationNumberPresent,
+      proposal: openedFromDocument ? initial?.taxCategoryCode : null,
+    },
+  };
+  const [edited, setEdited] = useState<Edited>(initialEdited);
+  const [taxSource, setTaxSource] = useState<TaxSource>(initialTaxSource);
   const [draft, setDraft] = useState<Draft>(() =>
     withDefaults(
       {
@@ -215,11 +230,8 @@ export function ExpenseClaimForm({
         partnerId: initial?.partnerId ?? "",
         documentId: initial?.documentId ?? waitResolution?.documentId ?? "",
       },
-      {
-        accountId: Boolean(initial?.accountId),
-        taxCategoryCode: Boolean(initial?.taxCategoryCode),
-        segmentId: Boolean(initial?.segmentId),
-      },
+      initialEdited,
+      initialTaxSource,
     ),
   );
   /** A file added here (not in the inbox list yet). */
@@ -232,16 +244,17 @@ export function ExpenseClaimForm({
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function change(patch: Partial<Draft>, by?: keyof Edited) {
+  function change(patch: Partial<Draft>, by?: keyof Edited, nextTaxSource = taxSource) {
     const nextEdited = by ? { ...edited, [by]: true } : edited;
     if (by) setEdited(nextEdited);
-    setDraft(withDefaults({ ...draft, ...patch }, nextEdited));
+    setTaxSource(nextTaxSource);
+    setDraft(withDefaults({ ...draft, ...patch }, nextEdited, nextTaxSource));
   }
 
   async function selectEvidence(documentId: string) {
     if (!documentId) {
       setUploaded(null);
-      change({ documentId: "" });
+      change({ documentId: "" }, undefined, { own: taxSource.own });
       onEvidenceChange?.(null);
       return;
     }
@@ -265,8 +278,6 @@ export function ExpenseClaimForm({
       descriptionTruncated: evidence.description !== null && evidence.description.length > 60,
     });
     onEvidenceChange?.(evidence);
-    const fromEvidence =
-      evidence.registrationNumberPresent === false ? evidence.taxCategoryCode : null;
     change(
       {
         documentId: evidence.id,
@@ -276,9 +287,9 @@ export function ExpenseClaimForm({
           : {}),
         partnerId,
         ...(evidence.description ? { description: evidence.description.slice(0, 60) } : {}),
-        ...(fromEvidence ? { taxCategoryCode: fromEvidence } : {}),
       },
-      fromEvidence ? "taxCategoryCode" : undefined,
+      undefined,
+      { own: taxSource.own, evidence: selectedEvidenceTax(evidence) },
     );
   }
 
