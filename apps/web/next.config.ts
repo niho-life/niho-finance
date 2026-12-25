@@ -12,7 +12,21 @@ const pdfPreviewFiles = [
   "../../node_modules/@napi-rs/canvas-*/**/*",
 ];
 
+/*
+ * Every response (docs/ops/security-review.md §3). `self`, not `none`: the screens show their own
+ * PDFs in an iframe. `same-origin` keeps `Origin` on Server Actions and sends no URL to other sites.
+ */
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: "base-uri 'self'; frame-ancestors 'self'" },
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "same-origin" },
+  { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=()" },
+  { key: "Strict-Transport-Security", value: "max-age=31536000" },
+];
+
 const nextConfig: NextConfig = {
+  headers: () => Promise.resolve([{ source: "/:path*", headers: securityHeaders }]),
   // Workspace packages ship TypeScript source.
   transpilePackages: [
     "@niho-finance/db",
