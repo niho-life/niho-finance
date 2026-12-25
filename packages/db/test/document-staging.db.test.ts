@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { ProviderResult, ReaderProvider } from "@niho-finance/reader";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { FiscalYear, PrismaClient } from "../src/prisma";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   cancelRecordedEvidence,
   checkEntryEvidence,
@@ -77,6 +77,12 @@ describe.skipIf(!hasTestDatabase)("仮置きと取り消し (13 §4.2)", () => {
     bank = await wallet("bank");
     cash = await wallet("cash");
     owner = await wallet("owner");
+  });
+
+  // Other tests of the shared database take the first active account they find.
+  afterAll(async () => {
+    const ids = [bank, cash, owner].filter(Boolean).map((wallet) => wallet.id);
+    await prisma.wallet.updateMany({ where: { id: { in: ids } }, data: { isActive: false } });
   });
 
   function fileInput(overrides: Partial<DocumentRegisterInput> = {}): DocumentRegisterInput {
