@@ -1044,11 +1044,8 @@ export async function syncBankWallet(
   const wallet = await loadBankWallet(db, walletId);
   const status = bankApiStatusOf(wallet.bankApiStatus);
   if (status === null) throw new SettingsError(NOT_CONNECTED, { field: "walletId" });
-  const accountId = wallet.bankApiAccountId;
-  if (status === "authorized" || accountId === null) {
-    throw new SettingsError(NO_ACCOUNT_CHOSEN, { field: "walletId" });
-  }
   const period = await syncPeriodOf(db, wallet, todayInJapan(now));
+  // Before the account is looked at: a connection restored from a backup has none (§2.3).
   if (status === "reauth_required") {
     return recordFailedSync(
       db,
@@ -1056,6 +1053,10 @@ export async function syncBankWallet(
       { error: wallet.bankApiError ?? REAUTH_REQUIRED, period },
       options,
     );
+  }
+  const accountId = wallet.bankApiAccountId;
+  if (status === "authorized" || accountId === null) {
+    throw new SettingsError(NO_ACCOUNT_CHOSEN, { field: "walletId" });
   }
 
   let connection = opened;

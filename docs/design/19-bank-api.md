@@ -51,7 +51,7 @@ v2 #17 の仕様です。法人口座（[D3](../decisions/2026-10-28-bank-gmo-ao
 ### 2.3 トークンの置き場と更新
 
 - 置き場: 口座の `bank_api_tokens` に `{ accessToken, refreshToken, accessTokenExpiresAt, scope }` を AES-256-GCM で暗号化した文字列（`v1.<iv>.<tag>.<本文>`、各 base64url）。鍵は `NIHO_FINANCE_BANK_TOKEN_KEY`（32 バイトの base64。本番は Secret Manager から結ぶ）。クライアント ID・シークレットも環境変数（本番は Secret Manager）。決定と理由は [決定記録](../decisions/2026-10-28-bank-api-token-storage.md)。
-- トークン・口座 ID・クライアントシークレットはログ・監査ログ・画面・バックアップ（S7 の `settings.json`）に出さない。
+- トークン・口座 ID・クライアントシークレットはログ・監査ログ・画面・日次バックアップ（`snapshot.json` と S7 の `settings.json`）に出さない。`snapshot.json` では `bank_api_tokens` と `bank_api_account_id` を null で書き出す。復元した口座は再接続が必要になり、再接続から口座を選び直す。
 - 更新: 呼び出しの前に `accessTokenExpiresAt − 5 分 ≤ 現在` なら、`grant_type=refresh_token` で更新する。API が 401 を返したときも 1 回だけ更新して呼び直す。応答に新しい `refresh_token` があれば差し替える（なければ前のものを使い続ける）。リフレッシュ時の ID Token は `nonce` を持たないので検証しない（トークンエンドポイントへの TLS の直接の応答として扱う）。
 - 同時の更新（手動の「今すぐ同期」とジョブが重なる）: 保存は「読んだときの暗号文と同じなら書く」の比較つき更新にし、負けた側は保存済みのトークンを読み直して使う（リフレッシュトークンが 1 回限りでも、もう一方を失効させない）。
 - 期限: アクセストークンは `accessTokenExpiresAt` を過ぎたら使わない。リフレッシュトークンの期限は銀行の仕様に無いので推測せず、銀行が更新を断ったら使えないとみなす。使えなくなったトークンは消す（§2.4・§2.5）。
@@ -257,7 +257,7 @@ export function syncAllBankWallets(db, options: ImportOptions & { now? }): Promi
 - `accountId` は画面に出さないが、口座の選択の radio の値には要る。サーバーで「その口座のトークンで今見える一覧に含まれるか」を確かめてから保存する（改ざんされた値を保存しない）。
 - 監査ログ（entity `wallet`）: `wallet.authorize_bank`・`wallet.connect_bank`・`wallet.disconnect_bank`・`wallet.require_bank_reauth`、同期は `import_batch.sync`。スナップショットに トークン・口座 ID を入れない（表記と状態だけ）。
 - 入力の Zod スキーマ（`bankWalletInputSchema`・`bankAccountChoiceSchema`）は `schemas.ts` に追記、公開する関数と型は `index.ts` に追記。
-- S7 への追記: `loadWalletStatus`（§4）、`HOME_TODO_SOURCES` に `bankReconnectTodo`、`loadBackupSource` の口座から `bankApiTokens` と `bankApiAccountId` を除く。
+- S7 への追記: `loadWalletStatus`（§4）、`HOME_TODO_SOURCES` に `bankReconnectTodo`、`loadBackupSource` の口座から `bankApiTokens` と `bankApiAccountId` を除く。日次エクスポート（`backup.ts`）で書き出さない列は `WITHHELD_COLUMNS` の 1 か所にまとめる。
 
 ### 6.4 `apps/web`
 

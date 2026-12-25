@@ -1,13 +1,19 @@
 import type { PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Wallet } from "../src/prisma";
 import {
   BACKUP_TABLES,
+  connectBankAccount,
   exportBackup,
   exportBackupSnapshot,
+  getBankLink,
   restoreBackupSnapshot,
+  saveBankAuthorization,
+  syncAllBankWallets,
   trialBalancesForBackup,
   type BackupSnapshot,
 } from "../src";
+import { ACCOUNT_ID, ACCOUNT_LABEL, FakeBankApi } from "./support/bank-api";
 import { hasTestDatabase } from "./support/database";
 import { restoreTestPrisma, testPrisma } from "./support/prisma";
 
@@ -23,12 +29,17 @@ function roundTrip<T>(value: T): T {
 /** An imported CSV kept as bytes (`import_batch.file_bytes`, S4): written as base64. */
 const BYTES_BATCH_ID = "01JBACKUPBYTESTEST00000000";
 const CSV_TEXT = "日付,金額\n2026-11-20,1000\n";
+/** Fictional sealed tokens and bank account of a connected wallet: never in an export. */
+const SEALED_TOKENS = "v1.ZmFrZS1pdi0wMDAw.ZmFrZS10YWctMDAwMDAwMA.ZmFrZS1zZWFsZWQtdG9rZW5z";
+const BANK_ACCOUNT_ID = "301019999996";
 
 describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
   let source: PrismaClient;
   let target: PrismaClient;
   let snapshot: BackupSnapshot;
   let createdPayrollSettings = false;
+  /** A bank wallet of the seeded book, connected to the bank API for these tests. */
+  let bankWallet: Wallet;
 
   beforeAll(async () => {
     source = testPrisma();
@@ -50,10 +61,32 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
         executedBy: "tester@example.com",
       },
     });
+    bankWallet = await source.wallet.findFirstOrThrow({
+      where: { kind: "bank", isActive: true, bankApiStatus: null },
+      orderBy: { id: "asc" },
+    });
+    await source.wallet.update({
+      where: { id: bankWallet.id },
+      data: {
+        bankApiEnv: "stg",
+        bankApiStatus: "connected",
+        bankApiAccountId: BANK_ACCOUNT_ID,
+        bankApiAccountLabel: ACCOUNT_LABEL,
+        bankApiTokens: SEALED_TOKENS,
+      },
+    });
   });
 
-  // The test database is shared by the files: take the batch out again.
+  // The test database is shared by the files: take the batch and the connection out again.
   afterAll(async () => {
+    if (bankWallet) {
+      const { bankApiEnv, bankApiStatus, bankApiAccountId, bankApiAccountLabel, bankApiTokens } =
+        bankWallet;
+      await source.wallet.update({
+        where: { id: bankWallet.id },
+        data: { bankApiEnv, bankApiStatus, bankApiAccountId, bankApiAccountLabel, bankApiTokens },
+      });
+    }
     await source?.importBatch.deleteMany({ where: { id: BYTES_BATCH_ID } });
     if (createdPayrollSettings) await source.payrollSettings.delete({ where: { id: 1 } });
   });
@@ -73,6 +106,24 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     expect(exported.extra).toBeUndefined();
     const batch = snapshot.tables.import_batch?.find((row) => row.id === BYTES_BATCH_ID);
     expect(batch?.file_bytes).toBe(Buffer.from(CSV_TEXT, "utf8").toString("base64"));
+  });
+
+  it("leaves the bank API's tokens and account ID out of the export", () => {
+    const rows = snapshot.tables.wallet ?? [];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row).toMatchObject({ bank_api_tokens: null, bank_api_account_id: null });
+    }
+    // The rest of the connection is there as it was.
+    expect(rows.find((row) => row.id === bankWallet.id)).toMatchObject({
+      name: bankWallet.name,
+      bank_api_env: "stg",
+      bank_api_status: "connected",
+      bank_api_account_label: ACCOUNT_LABEL,
+    });
+    const text = JSON.stringify(snapshot);
+    expect(text).not.toContain(SEALED_TOKENS);
+    expect(text).not.toContain(BANK_ACCOUNT_ID);
   });
 
   it("reads the extra source in the same view as the snapshot", async () => {
@@ -101,9 +152,49 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     expect(await trialBalancesForBackup(target)).toEqual(
       roundTrip(await trialBalancesForBackup(source)),
     );
-    // Every row and column comes back as it was (IDs, timestamps, voids and links included).
+    // Every row and column comes back as it was (IDs, timestamps, voids and links included),
+    // except that a bank API connection needs reconnecting.
     const again = roundTrip(await exportBackupSnapshot(target));
-    expect(again.tables).toEqual(snapshot.tables);
+    const wallets = (tables: BackupSnapshot["tables"]) =>
+      (tables.wallet ?? []).map((row) =>
+        row.bank_api_status === null
+          ? row
+          : { ...row, bank_api_status: "", bank_api_error: "", updated_at: "" },
+      );
+    expect({ ...again.tables, wallet: wallets(again.tables) }).toEqual({
+      ...snapshot.tables,
+      wallet: wallets(snapshot.tables),
+    });
+  });
+
+  it("brings a bank API connection back as 再接続が必要, up to choosing the account again", async () => {
+    const walletId = bankWallet.id;
+    const reason = "バックアップから復元しました。再接続して、銀行の口座を選び直してください";
+    expect(await getBankLink(target, walletId)).toMatchObject({
+      status: "reauth_required",
+      accountLabel: ACCOUNT_LABEL,
+      error: reason,
+    });
+    // The daily job says so too, without calling the bank.
+    const api = new FakeBankApi({ balance: 0n });
+    const actor = "restore@example.com";
+    const outcomes = await syncAllBankWallets(target, { actor, apiFor: () => api });
+    expect(outcomes.find((outcome) => outcome.walletId === walletId)?.error).toBe(reason);
+    expect(api.calls).toEqual([]);
+
+    // 再接続 leads to 口座の選択, and from there to a connection that syncs.
+    await saveBankAuthorization(target, { walletId, env: "sunabar", tokens: null }, { actor });
+    expect(await getBankLink(target, walletId)).toMatchObject({
+      status: "authorized",
+      error: null,
+    });
+    const connected = await connectBankAccount(
+      target,
+      { walletId, accountId: ACCOUNT_ID },
+      { actor, api },
+    );
+    expect(connected.error).toBeNull();
+    expect(await getBankLink(target, walletId)).toMatchObject({ status: "connected" });
   });
 
   it("keeps the ledger guards in force on the restored book", async () => {
