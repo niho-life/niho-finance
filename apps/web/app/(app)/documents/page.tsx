@@ -3,6 +3,7 @@ import {
   evidenceRetention,
   getDocumentDetail,
   documentSearchSchema,
+  lastEvidenceMail,
   listDocumentRetentionYears,
   listPartners,
   loadReadingStates,
@@ -80,7 +81,8 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
     ...new Set(partners.filter((partner) => partner.isActive).map((partner) => partner.name)),
   ];
   const previewRow = result.rows.find((row) => row.id === raw.preview);
-  const [readingStates, retentionYears, detail] = await Promise.all([
+  const mailAddress = appEnv().NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS;
+  const [readingStates, retentionYears, detail, lastMail] = await Promise.all([
     view === "table" && result.rows.length
       ? loadReadingStates(
           prisma,
@@ -89,11 +91,11 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
       : undefined,
     view === "table" || previewRow ? listDocumentRetentionYears(prisma) : [],
     previewRow ? getDocumentDetail(prisma, previewRow.id) : null,
+    mailAddress ? lastEvidenceMail(prisma) : null,
   ]);
   const clearHref = documentsHref({ tab: "all" }, view);
   const conditions = { ...filters, page: 1 };
   const narrowed = hasConditions(filters) || !parsed.success;
-  const mailAddress = appEnv().NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS;
   const currentHref = documentsHref({ ...filters, page: result.page }, view);
   const previewHref = (id: string) => `${currentHref}&preview=${encodeURIComponent(id)}`;
   const retention = detail ? evidenceRetention(detail.txnDate, retentionYears) : null;
@@ -116,7 +118,17 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
               索引簿の CSV
             </a>
             <DepositEvidence initialOpen={false} primary>
-              {mailAddress ? <EmailForwarding address={mailAddress} /> : null}
+              {mailAddress ? (
+                <EmailForwarding
+                  address={mailAddress}
+                  lastReceived={
+                    lastMail &&
+                    [formatDateTime(lastMail.receivedAt), lastMail.senderDomain]
+                      .filter(Boolean)
+                      .join(" · ")
+                  }
+                />
+              ) : null}
             </DepositEvidence>
           </>
         }

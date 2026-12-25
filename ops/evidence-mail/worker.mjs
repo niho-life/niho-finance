@@ -36,11 +36,14 @@ export default {
       .split(",")
       .map((sender) => sender.trim());
     const authenticated = authenticatedFrom(mail.headers);
-    const kind = classifyEnvelope(
+    const route = classifyEnvelope(
       {
         recipient,
         from,
         subject: mail.subject ?? "",
+        text: mail.text,
+        html: mail.html,
+        attachments: mail.attachments,
         via: message.from.toLowerCase(),
         authenticated,
       },
@@ -51,9 +54,13 @@ export default {
         manualSenders,
       },
     );
-    if (!kind) {
+    // Logs name the reason and the sender's domain, never an address, a subject or a body.
+    const senderDomain = from?.slice(from.lastIndexOf("@") + 1) ?? null;
+    if (!route.kind) {
       const results = mail.headers.find(({ key }) => key === "authentication-results")?.value;
       console.warn("evidence_mail_route_rejected", {
+        reason: route.reason,
+        senderDomain,
         manualAddress: recipient === manualAddress,
         forwardAddress: recipient === forwardAddress,
         allowedManualSender: Boolean(from && manualSenders.includes(from)),
@@ -70,11 +77,12 @@ export default {
       return;
     }
     const id = Array.from(await digest(raw), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const prefix = kind === "verification" ? "verification/" : "pending/";
+    const prefix = route.kind === "verification" ? "verification/" : "pending/";
     await env.INBOX.put(prefix + id, raw, {
-      customMetadata: { kind },
+      customMetadata: { kind: route.kind },
       onlyIf: { etagDoesNotMatch: "*" },
     });
+    console.info("evidence_mail_accepted", { route: route.kind, senderDomain });
   },
 
   async fetch(request, env) {

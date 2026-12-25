@@ -111,6 +111,7 @@ export {
   findDocumentBySha256,
   findImportBatchDocument,
   findLinkCandidates,
+  findRecordedPayments,
   getDocumentDetail,
   getDocumentSplitContext,
   dismissDocumentSplit,
@@ -1025,6 +1026,7 @@ export {
 export {
   attachEmailDocument,
   documentEmailDetails,
+  lastEvidenceMail,
   separateEmailAttachments,
   previewEmailAttachmentDispositionChange,
   setEmailAttachmentDisposition,

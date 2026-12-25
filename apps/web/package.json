@@ -23,6 +23,7 @@
     "jose": "^6.2.13",
     "next": "16.4.6",
     "nodemailer": "^10.2.1",
+    "parse5": "^8.1.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "postal-mime": "^4.2.1",

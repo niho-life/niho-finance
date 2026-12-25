@@ -9,7 +9,14 @@ import { readDocumentAction } from "../reading-actions";
 import { ReasonDialog } from "./reason-dialog";
 import { Uploader } from "./uploader";
 
-export function EmailForwarding({ address }: { address: string }) {
+export function EmailForwarding({
+  address,
+  lastReceived,
+}: {
+  address: string;
+  /** 日時 and the sender's domain of the newest mail taken in; `null` before the first one. */
+  lastReceived: string | null;
+}) {
   const [copied, setCopied] = useState(false);
   function copyAddress() {
     void navigator.clipboard.writeText(address).then(
@@ -27,6 +34,7 @@ export function EmailForwarding({ address }: { address: string }) {
           {copied ? "コピーしました" : "宛先をコピーする"}
         </Button>
       </div>
+      <p className="mt-2 text-muted">最終受信 {lastReceived ?? "なし"}</p>
     </details>
   );
 }

@@ -483,6 +483,36 @@ describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () =>
       expect(JSON.stringify(secondExtraction.extraction)).toContain('"duplicate"');
     }));
 
+  it("asks to link a receipt whose payment is registered instead of recording it again", () =>
+    fixture(async (tx) => {
+      const mail = await document(tx);
+      await record(tx, mail, receipt);
+      const item = async () =>
+        (await loadActionCenter(tx, today)).items.find(({ documentId }) => documentId === mail);
+      expect(await item()).toMatchObject({ canRecordReceipt: true });
+      const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "cash" } });
+      const refs = await seededRefs(tx);
+      await postSimpleEntry(
+        tx,
+        {
+          type: "expense",
+          amount: "1100",
+          counterpart: `wallet:${wallet.id}`,
+          accountId: refs.account("5325"),
+          segmentId: refs.segment("corporate"),
+          taxCategoryCode: "purchase_10",
+          entryDate: "2026-12-12",
+          description: "架空の通信費",
+        },
+        { actor },
+      );
+      expect(await item()).toMatchObject({
+        canRecordReceipt: false,
+        status: "登録済みの取引の候補を確認",
+        label: "証憑を確認",
+      });
+    }));
+
   it("reads body fields without accessing links and keeps a recorded transaction on original wait", () =>
     fixture(async (tx) => {
       const mail = await document(tx, {

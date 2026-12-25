@@ -19,6 +19,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   applyDocumentReading,
   buildReadingProposal,
+  expenseEvidenceDetails,
+  getDocumentDetail,
   claimDocumentReading,
   finishDocumentReading,
   queueDocumentReading,
@@ -225,6 +227,42 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
   }
 
   describe("reading", () => {
+    it("proposes no input tax credit for an unregistered issuer outside Japan", async () => {
+      const readAs = async (overrides: Record<string, unknown>) => {
+        const document = await register();
+        await read(
+          document.id,
+          answering({
+            ...answer({ issuerName: `Kakuu Cloud${newId()}`, totalAmount: uniqueTotal() }),
+            ...overrides,
+          }),
+        );
+        const proposal = await buildReadingProposal(prisma, document.id);
+        const detail = await getDocumentDetail(prisma, document.id);
+        return { proposal, draft: expenseEvidenceDetails(detail!, proposal) };
+      };
+
+      const yen = await readAs({ issuerOverseas: true });
+      expect(yen.proposal).toMatchObject({
+        overseasUnregistered: true,
+        rates: [{ estimatedTaxCategory: "purchase_out", deductiblePercent: null }],
+      });
+      expect(yen.draft.taxCategoryCode).toBe("purchase_out");
+
+      // A foreign total has no yen breakdown, and an older reading no issuer's place.
+      const dollar = await readAs({ currency: "USD", totalAmount: "110.00", rates: [] });
+      expect(dollar.proposal).toMatchObject({ overseasUnregistered: true, rates: [] });
+      expect(dollar.draft).toMatchObject({
+        amount: undefined,
+        taxCategoryCode: "purchase_out",
+        registrationNumberPresent: false,
+      });
+
+      const domestic = await readAs({ issuerOverseas: false });
+      expect(domestic.proposal?.overseasUnregistered).toBe(false);
+      expect(domestic.draft.taxCategoryCode).toBe("purchase_10_ni");
+    });
+
     it("stores the proposal, one usage row and document.read, and changes no item", async () => {
       const document = await register({ note: "既存のメモ" });
       const before = await itemsOf(document.id);

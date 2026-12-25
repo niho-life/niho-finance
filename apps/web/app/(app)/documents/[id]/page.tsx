@@ -17,6 +17,7 @@ import {
   expenseEvidenceProblem,
   loadEvidenceCorrespondence,
   findLinkCandidates,
+  findRecordedPayments,
   getDocumentDetail,
   getDocumentSplitContext,
   evidenceRetention,
@@ -454,6 +455,15 @@ export default async function DocumentDetailPage({
   };
   const canRegisterEntry =
     canRecordEmail && !hasEntry && !hasPayable && !canRegisterPayable && !expenseDraft;
+  // The payment is probably booked already: linking comes first, recording again goes to the menu.
+  const recordedPayment =
+    canRegisterEntry && draft.date && draft.amount
+      ? (
+          await findRecordedPayments(prisma, [
+            { id: detail.id, date: draft.date, amount: draft.amount },
+          ])
+        ).has(detail.id)
+      : false;
   const readFirst =
     !isEmailOriginal &&
     canRegisterEntry &&
@@ -506,7 +516,7 @@ export default async function DocumentDetailPage({
           ? (suggestion.accountId ?? "")
           : "",
       taxCategoryCode:
-        proposal?.rates[0]?.estimatedTaxCategory ??
+        draft.taxCategoryCode ??
         (suggestion?.mode === "register" ? (suggestion.taxCategoryCode ?? "") : ""),
       hasExistingCandidates: Boolean(
         candidates?.journalEntries.length ||
@@ -558,7 +568,7 @@ export default async function DocumentDetailPage({
                 </ButtonLink>
               ) : null}
               {readFirst ? <StartDocumentReading documentId={detail.id} /> : null}
-              {canRegisterEntry && !readFirst ? (
+              {canRegisterEntry && !readFirst && !recordedPayment ? (
                 <ButtonLink
                   href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
                   size="sm"
@@ -568,7 +578,7 @@ export default async function DocumentDetailPage({
                 </ButtonLink>
               ) : null}
               <MoreMenu>
-                {readFirst ? (
+                {readFirst || recordedPayment ? (
                   <ButtonLink
                     href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
                     size="sm"
@@ -612,6 +622,13 @@ export default async function DocumentDetailPage({
         </p>
       ) : null}
       <Bands detail={detail} />
+      {recordedPayment ? (
+        <div className="mb-4">
+          <Band tone="warn">
+            同じ金額・近い日付の登録済みの取引があります。同じ支払いなら、候補から紐づけてください。
+          </Band>
+        </div>
+      ) : null}
       {split?.splitParent ? (
         <p className="mb-3 text-[13px] text-muted">
           分割元{" "}

@@ -31,7 +31,7 @@ import { loadCommentActions } from "./comments";
 import type { UserRole } from "./prisma";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { expenseEvidenceDetails } from "./document-expenses";
-import { ACTION_EVIDENCE_WHERE } from "./documents";
+import { ACTION_EVIDENCE_WHERE, findRecordedPayments } from "./documents";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { expenseEvidenceProblem } from "./evidence-review";
 import { listExpenseWaits } from "./expense-waits";
@@ -573,6 +573,19 @@ export async function loadActionCenter(
   const candidateDocuments = new Set(
     [...candidates.values()].flatMap((options) => options.map((item) => item.id)),
   );
+  const recordedDocuments = await findRecordedPayments(
+    db,
+    documents.flatMap((document) => {
+      const draft = evidence.get(document.id)?.draft;
+      return document.kind === "receipt" &&
+        document.status === "inbox" &&
+        !candidateDocuments.has(document.id) &&
+        draft?.date &&
+        draft.amount
+        ? [{ id: document.id, date: draft.date, amount: draft.amount }]
+        : [];
+    }),
+  );
   const work = await Promise.all([
     onboardingActionItems(db),
     payrollDeliveryActionItems(db),
@@ -807,6 +820,10 @@ export async function loadActionCenter(
         : (document.partner?.name ?? document.partnerName);
     const receive = document.kind === "invoice_in";
     const mailGroup = document.emailAttachments[0] ?? null;
+    const otherAttachments =
+      (mailGroup?.email.attachments.filter(
+        ({ transactionGroup }) => transactionGroup === mailGroup.transactionGroup,
+      ).length ?? 0) - 1;
     const mailReview = mailGroup?.disposition === "review";
     const expenseProblem = expenseEvidenceProblem(document);
     const ready = state === "proposed" || state === "saved";
@@ -840,17 +857,7 @@ export async function loadActionCenter(
       partner,
       detail:
         document.emailReception || mailGroup
-          ? [
-              "メールで受信",
-              mailGroup
-                ? `${Math.max(
-                    0,
-                    mailGroup.email.attachments.filter(
-                      ({ transactionGroup }) => transactionGroup === mailGroup.transactionGroup,
-                    ).length - 1,
-                  )} 件のほかの添付`
-                : null,
-            ]
+          ? ["メールで受信", otherAttachments > 0 ? `ほかの添付 ${otherAttachments} 件` : null]
               .filter(Boolean)
               .join(" · ")
           : null,
@@ -860,11 +867,13 @@ export async function loadActionCenter(
           ? "証憑ではないかもしれません"
           : candidateDocuments.has(document.id)
             ? "明細の候補を確認"
-            : state
-              ? READING_LABELS[state]
-              : needsInput
-                ? "未整理"
-                : "未紐づけ"),
+            : recordedDocuments.has(document.id) && ready
+              ? "登録済みの取引の候補を確認"
+              : state
+                ? READING_LABELS[state]
+                : needsInput
+                  ? "未整理"
+                  : "未紐づけ"),
       ...(expenseProblem || mailReview || state === "failed" || state === "needs_review"
         ? { tone: "warn" }
         : {}),
@@ -902,6 +911,7 @@ export async function loadActionCenter(
         document.status === "inbox" &&
         (!needsInput || state === "proposed") &&
         !candidateDocuments.has(document.id) &&
+        !recordedDocuments.has(document.id) &&
         !isReading &&
         state !== "awaiting_original" &&
         state !== "failed" &&

@@ -47,9 +47,13 @@ export function expenseEvidenceDetails(
   const registrationNumber =
     detail.invoiceRegistrationNumber ?? accepted("invoiceRegistrationNumber")?.proposed ?? null;
   const taxCategoryCode =
-    proposal?.status === "proposed" && proposal.rates.length === 1
-      ? (proposal.rates[0]?.estimatedTaxCategory ?? undefined)
-      : undefined;
+    proposal?.status !== "proposed"
+      ? undefined
+      : proposal.overseasUnregistered && registrationNumber === null
+        ? "purchase_out"
+        : proposal.rates.length === 1
+          ? (proposal.rates[0]?.estimatedTaxCategory ?? undefined)
+          : undefined;
   let evidencePartner: EvidencePartner;
   if (detail.partnerId) {
     evidencePartner = {

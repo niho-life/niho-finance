@@ -207,7 +207,20 @@ IAP はサービスに掛かっているので、独自ドメイン経由でも 
 
 Cloud Run 側は `EVIDENCE_MAIL_ADDRESS`、`EVIDENCE_MAIL_URL`、`EVIDENCE_MAIL_TOKEN_SECRET` を deploy.env に設定します。Cloud Run ジョブだけに Worker と同じトークンを Secret Manager から渡し、アプリ側の OIDC と内部 ingress を維持します。tick は `EVIDENCE_MAIL_URL` がある場合だけ 5 分ごとの受信処理を実行します。手動確認には `scripts/run-job.sh evidence-mail` を使います。
 
-Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケットの `verification/` の最新の確認メールを取得して確認コードを Gmail 設定に入力します。コードはログや Issue に残しません。対象の送信元と件名をフィルタに設定し、全体転送は無効にした状態で、転送した証憑が受信箱に現れることを確かめます。一時バケットは `verification/` に短いライフサイクルを設定できます。`pending/` は取込後にアプリが削除します。未取込の受信原本を保持するため、`pending/` に期限での削除は設定しません。
+Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケットの `verification/` の最新の確認メールを取得して確認コードを Gmail 設定に入力します。コードはログや Issue に残しません。フィルタの条件（[documents-operations.md §9](documents-operations.md)）を設定し、全体転送は無効にした状態で、転送した証憑が受信箱に現れることを確かめます。一時バケットは `verification/` に短いライフサイクルを設定できます。`pending/` は取込後にアプリが削除します。未取込の受信原本を保持するため、`pending/` に期限での削除は設定しません。
+
+転送したメールが証憑に現れないときは、Worker のログ（ひな形の `[observability]` を有効にすると残ります）で `evidence_mail_route_rejected` の `reason` を見ます。
+
+| `reason` | 意味と直し方 |
+| --- | --- |
+| `authentication_failed` | 送信元の認証（DMARC）が通っていない。本人のメールなら原本ファイルをアップロードする |
+| `manual_sender_not_registered` | 手動の宛先に、`MANUAL_SENDERS` にない送信元から届いた |
+| `forwarder_mismatch` | 自動の宛先に、`FORWARDER` の Gmail の自動転送以外から届いた |
+| `own_domain` | 自動の宛先に、`FORWARDER` と同じドメインの差出人から届いた。経費の書類なら手動で転送する |
+| `not_payment` | 支払いのメールと判定しなかった。必要なら手動で転送する |
+| `unknown_address` / `sender_missing` | 宛先の設定違い、差出人なし |
+
+`ops/evidence-mail/` を変えたときは、アプリとは別に Worker を `wrangler deploy` で配備します。
 
 取込に3回失敗した配送は非公開バケットの `failed/` へ移し、後続の取込を継続します。エラーの配送ハッシュをログで確認し、原因の解消後に該当原本を `pending/` に戻して取り込みます。
 

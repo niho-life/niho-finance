@@ -87,7 +87,7 @@
 | 5300 | 地代家賃 | purchase_10 | 居住用は非課税（purchase_exempt） |
 | 5310 | 水道光熱費 | purchase_10 | |
 | 5320 | 通信費 | purchase_10 | 回線・クラウド・SaaS |
-| 5325 | ソフトウェア利用料 | purchase_10 | 海外 SaaS は登録国外事業者かどうかで税区分が変わる。インボイスなしなら purchase_10_ni |
+| 5325 | ソフトウェア利用料 | purchase_10 | 国内の発行者でインボイスなしなら purchase_10_ni。国外の発行者で登録番号がなければ経過措置を使えず purchase_out（[03 §2.7](03-compliance.md)） |
 | 5330 | 消耗品費 | purchase_10 | 10 万円未満の備品 |
 | 5340 | 修繕費 | purchase_10 | |
 | 5350 | 広告宣伝費 | purchase_10 | |

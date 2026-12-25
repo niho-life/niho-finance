@@ -45,6 +45,7 @@ import { useToast } from "@/components/ui/toast";
 import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
 import { Uploader } from "../../documents/_components/uploader";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
+import { expenseTaxCategory, selectedEvidenceTax, type TaxSource } from "@/lib/evidence-tax";
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
 import { actionHref } from "@/lib/action-center-view";
 import { defaultExpenseDescription } from "@/lib/expense-account-choices";
@@ -309,7 +310,7 @@ export function SimpleEntryForm({
    * while its account is offered and in place), then the partner's defaults, then the account's
    * (and the wallet's segment). The order of 明細の推定 (15 §4, steps 3–5).
    */
-  function withDefaults(draft: Draft, edited: Edited): Draft {
+  function withDefaults(draft: Draft, edited: Edited, taxSource: TaxSource): Draft {
     const partner = lookups.partners.get(draft.partnerId);
     const preset = draft.partnerId ? candidates.partnerPresets[draft.partnerId]?.[type] : undefined;
     const usablePreset = preset && lookups.choiceIds.has(preset.accountId) ? preset : undefined;
@@ -341,15 +342,18 @@ export function SimpleEntryForm({
       account?.defaultSegmentId,
       wallet?.defaultSegmentId,
     ].find((segmentId) => Boolean(segmentId && lookups.segmentIds.has(segmentId)));
-    const taxCategoryCode =
-      (exempt && !waitResolution) || !edited.taxCategoryCode
-        ? (tax ?? draft.taxCategoryCode)
-        : draft.taxCategoryCode;
+    const taxCategoryCode = expenseTaxCategory({
+      exempt: exempt && !waitResolution,
+      byHand: edited.taxCategoryCode ? draft.taxCategoryCode : null,
+      source: taxSource,
+      defaults: tax,
+      fallback: text.defaultTax,
+    });
     return {
       ...draft,
       accountId,
       taxCategoryCode:
-        type === "expense" && initial?.registrationNumberPresent === false
+        taxSource.evidence?.registrationNumberPresent === false
           ? payableTaxCategoryCode(taxCategoryCode, false)
           : taxCategoryCode,
       segmentId: edited.segmentId ? draft.segmentId : (segment ?? ""),
@@ -358,13 +362,27 @@ export function SimpleEntryForm({
 
   const initialEdited: Edited = {
     accountId: Boolean(initial?.accountId),
-    taxCategoryCode: Boolean(initial?.taxCategoryCode),
+    taxCategoryCode: false,
     segmentId: Boolean(initial?.segmentId),
+  };
+  // Opened from a document, the initial 税区分 is that document's; a saved draft keeps its own.
+  const openedFromDocument =
+    type === "expense" && Boolean(linkDocument ?? initial?.documentId) && !waitResolution;
+  const initialTaxSource: TaxSource = {
+    own: openedFromDocument ? undefined : initial?.taxCategoryCode,
+    evidence:
+      type === "expense"
+        ? {
+            registrationNumberPresent: initial?.registrationNumberPresent,
+            proposal: openedFromDocument ? initial?.taxCategoryCode : null,
+          }
+        : undefined,
   };
   const fixedWalletCounterpart = guidedPayment?.walletId
     ? `wallet:${guidedPayment.walletId}`
     : undefined;
   const edited = useRef<Edited>(initialEdited);
+  const taxSource = useRef<TaxSource>(initialTaxSource);
   const [draft, setDraft] = useState<Draft>(() =>
     withDefaults(
       {
@@ -383,6 +401,7 @@ export function SimpleEntryForm({
         memoTagIds: initial?.memoTagIds ?? [],
       },
       initialEdited,
+      initialTaxSource,
     ),
   );
   const [timing, setTiming] = useState<"settled" | "later">(
@@ -486,8 +505,9 @@ export function SimpleEntryForm({
 
     const nextEdited = by ? { ...edited.current, [by]: true } : edited.current;
     edited.current = nextEdited;
+    const nextTaxSource = taxSource.current;
     setDraft((current) => {
-      const next = withDefaults({ ...current, ...patch }, nextEdited);
+      const next = withDefaults({ ...current, ...patch }, nextEdited, nextTaxSource);
       if (type === "expense" && guidedPayment && ("partnerId" in patch || "accountId" in patch)) {
         next.description = defaultExpenseDescription(
           next.description,
@@ -503,6 +523,9 @@ export function SimpleEntryForm({
     if (!documentId) {
       setPendingLink(null);
       onEvidenceChange?.(null);
+      setEvidenceHints((hints) => ({ ...hints, registrationNumberPresent: undefined }));
+      taxSource.current = { own: taxSource.current.own };
+      change({});
       return;
     }
     const result = await loadExpenseEvidenceAction(documentId);
@@ -525,18 +548,16 @@ export function SimpleEntryForm({
       descriptionTruncated: evidence.description !== null && evidence.description.length > 200,
     });
     const amount = evidence.amount === null ? null : BigInt(evidence.amount);
-    change(
-      {
-        ...(evidence.txnDate && !waitResolution ? { entryDate: evidence.txnDate } : {}),
-        ...(amount !== null && amount > 0n ? { amount: formatYenInput(amount) } : {}),
-        partnerId,
-        ...(evidence.description ? { description: evidence.description.slice(0, 200) } : {}),
-        ...(evidence.registrationNumberPresent === false
-          ? { taxCategoryCode: payableTaxCategoryCode(draft.taxCategoryCode, false) }
-          : {}),
-      },
-      evidence.registrationNumberPresent === false ? "taxCategoryCode" : undefined,
-    );
+    taxSource.current = {
+      own: taxSource.current.own,
+      evidence: selectedEvidenceTax(evidence),
+    };
+    change({
+      ...(evidence.txnDate && !waitResolution ? { entryDate: evidence.txnDate } : {}),
+      ...(amount !== null && amount > 0n ? { amount: formatYenInput(amount) } : {}),
+      partnerId,
+      ...(evidence.description ? { description: evidence.description.slice(0, 200) } : {}),
+    });
     if (evidence.txnDate) setDateChanged(true);
   }
 
@@ -893,6 +914,8 @@ export function SimpleEntryForm({
         // The type, the date and the 支払元 / 入金先 stay; the rest starts over (11 §4.5).
         const none: Edited = { accountId: false, taxCategoryCode: false, segmentId: false };
         edited.current = none;
+        const noTaxSource: TaxSource = {};
+        taxSource.current = noTaxSource;
         setDraft((current) =>
           withDefaults(
             {
@@ -908,6 +931,7 @@ export function SimpleEntryForm({
               memoTagIds: [],
             },
             none,
+            noTaxSource,
           ),
         );
         document.getElementById(`${id}-partner`)?.focus();
