@@ -27,7 +27,6 @@ import {
   isCalendarDate,
   isReservedAccount,
   LedgerValidationError,
-  payableTaxCategoryCode,
   parseYenInput,
   SIMPLE_DETAIL_LIMIT,
   splitTaxInclusive,
@@ -116,7 +115,6 @@ function detailValues(row: Detail) {
 /** The fields the owner chose by hand: defaults no longer overwrite them (11 §4). */
 interface Edited {
   accountId: boolean;
-  taxCategoryCode: boolean;
   segmentId: boolean;
 }
 
@@ -344,7 +342,6 @@ export function SimpleEntryForm({
     ].find((segmentId) => Boolean(segmentId && lookups.segmentIds.has(segmentId)));
     const taxCategoryCode = expenseTaxCategory({
       exempt: exempt && !waitResolution,
-      byHand: edited.taxCategoryCode ? draft.taxCategoryCode : null,
       source: taxSource,
       defaults: tax,
       fallback: text.defaultTax,
@@ -352,17 +349,13 @@ export function SimpleEntryForm({
     return {
       ...draft,
       accountId,
-      taxCategoryCode:
-        taxSource.evidence?.registrationNumberPresent === false
-          ? payableTaxCategoryCode(taxCategoryCode, false)
-          : taxCategoryCode,
+      taxCategoryCode,
       segmentId: edited.segmentId ? draft.segmentId : (segment ?? ""),
     };
   }
 
   const initialEdited: Edited = {
     accountId: Boolean(initial?.accountId),
-    taxCategoryCode: false,
     segmentId: Boolean(initial?.segmentId),
   };
   // Opened from a document, the initial 税区分 is that document's; a saved draft keeps its own.
@@ -524,7 +517,7 @@ export function SimpleEntryForm({
       setPendingLink(null);
       onEvidenceChange?.(null);
       setEvidenceHints((hints) => ({ ...hints, registrationNumberPresent: undefined }));
-      taxSource.current = { own: taxSource.current.own };
+      taxSource.current = { ...taxSource.current, evidence: undefined };
       change({});
       return;
     }
@@ -549,7 +542,7 @@ export function SimpleEntryForm({
     });
     const amount = evidence.amount === null ? null : BigInt(evidence.amount);
     taxSource.current = {
-      own: taxSource.current.own,
+      ...taxSource.current,
       evidence: selectedEvidenceTax(evidence),
     };
     change({
@@ -912,7 +905,7 @@ export function SimpleEntryForm({
         setDetails([]);
         setAssetDraft({});
         // The type, the date and the 支払元 / 入金先 stay; the rest starts over (11 §4.5).
-        const none: Edited = { accountId: false, taxCategoryCode: false, segmentId: false };
+        const none: Edited = { accountId: false, segmentId: false };
         edited.current = none;
         const noTaxSource: TaxSource = {};
         taxSource.current = noTaxSource;
@@ -1277,9 +1270,13 @@ export function SimpleEntryForm({
                 <Select
                   id={`${id}-tax`}
                   value={draft.taxCategoryCode}
-                  onChange={(event) =>
-                    change({ taxCategoryCode: event.currentTarget.value }, "taxCategoryCode")
-                  }
+                  onChange={(event) => {
+                    taxSource.current = {
+                      ...taxSource.current,
+                      byHand: event.currentTarget.value,
+                    };
+                    change({});
+                  }}
                 >
                   <TaxCategoryOptions
                     categories={options.taxCategories}

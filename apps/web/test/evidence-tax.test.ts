@@ -17,7 +17,6 @@ const unregistered = selectedEvidenceTax({
 function tax(source: TaxSource, options: Partial<Parameters<typeof expenseTaxCategory>[0]> = {}) {
   return expenseTaxCategory({
     exempt: false,
-    byHand: null,
     source,
     defaults: undefined,
     fallback: "purchase_10",
@@ -41,14 +40,25 @@ describe("税区分 of an expense form", () => {
     );
   });
 
-  it("never replaces what the person chose", () => {
-    expect(tax({ evidence: overseas }, { byHand: "purchase_10" })).toBe("purchase_10");
-    expect(tax({ evidence: registered }, { byHand: "purchase_exempt" })).toBe("purchase_exempt");
+  it("puts what the person chose first", () => {
+    expect(tax({ byHand: "purchase_exempt", evidence: overseas })).toBe("purchase_exempt");
+    expect(tax({ byHand: "purchase_exempt", evidence: registered })).toBe("purchase_exempt");
+    expect(tax({ byHand: "purchase_out", own: "purchase_8r" }, { defaults: "purchase_10" })).toBe(
+      "purchase_out",
+    );
+  });
+
+  it("books a choice as 「インボイスなし」 only while the document has no number", () => {
+    for (const byHand of ["purchase_10", "purchase_8r"]) {
+      expect(tax({ byHand, evidence: unregistered })).toBe(`${byHand}_ni`);
+      expect(tax({ byHand, evidence: overseas })).toBe(`${byHand}_ni`);
+      expect(tax({ byHand, evidence: registered })).toBe(byHand);
+      expect(tax({ byHand })).toBe(byHand);
+    }
   });
 
   it("uses the category without an invoice for a document without a number", () => {
-    const code = tax({ evidence: unregistered }, { defaults: "purchase_10" });
-    expect(code).not.toBe("purchase_10");
+    expect(tax({ evidence: unregistered }, { defaults: "purchase_10" })).toBe("purchase_10_ni");
     expect(tax({ evidence: registered }, { defaults: "purchase_10" })).toBe("purchase_10");
   });
 

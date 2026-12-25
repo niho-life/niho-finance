@@ -52,6 +52,9 @@ const options: EntryFormOptions = {
     purchase("purchase_10", "課税仕入 10%"),
     purchase("purchase_exempt", "非課税仕入"),
     purchase("purchase_out", "不課税仕入"),
+    purchase("purchase_10_ni", "課税仕入 10%（インボイスなし）"),
+    purchase("purchase_8r", "課税仕入 8%（軽減）"),
+    purchase("purchase_8r_ni", "課税仕入 8%（軽減・インボイスなし）"),
   ],
   showSegments: true,
   segments: [],
@@ -168,6 +171,24 @@ describe.each(Object.entries(forms))("%s: 税区分 when the evidence changes", 
     await choose("", "overseas");
     expect(tax()).toBe("purchase_10");
   });
+
+  it.each(["purchase_10", "purchase_8r"])(
+    "books %s chosen by hand without an invoice only while the document has no number",
+    async (code) => {
+      // Choosing another category first makes the choice of the default itself an edit.
+      await choose("purchase_exempt");
+      await choose(code);
+      const seen = [tax()];
+      await choose("overseas");
+      seen.push(tax());
+      await choose("domestic");
+      seen.push(tax());
+      await choose("overseas");
+      await choose("", "overseas");
+      seen.push(tax());
+      expect(seen).toEqual([code, `${code}_ni`, code, code]);
+    },
+  );
 
   it("keeps the category chosen by hand", async () => {
     await choose("purchase_exempt");
