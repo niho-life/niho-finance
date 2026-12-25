@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACKUP_TABLES, backupTableSpecs } from "../src/backup";
+import { BACKUP_TABLES, backupTableSpecs, WITHHELD_COLUMNS } from "../src/backup";
 import { backupModels } from "../src/generated/backup/models";
 
 describe("BACKUP_TABLES", () => {
@@ -24,6 +24,15 @@ describe("BACKUP_TABLES", () => {
           position.get(field.type) ?? Infinity,
           `${model.name}.${field.name} → ${field.type}`,
         ).toBeLessThanOrEqual(position.get(model.name) ?? -1);
+      }
+    }
+  });
+
+  it("withholds columns that exist under those names", () => {
+    const specs = new Map(backupTableSpecs().map((spec) => [spec.table, spec]));
+    for (const [table, columns] of Object.entries(WITHHELD_COLUMNS)) {
+      for (const column of columns) {
+        expect(specs.get(table)?.byColumn.has(column), `${table}.${column}`).toBe(true);
       }
     }
   });

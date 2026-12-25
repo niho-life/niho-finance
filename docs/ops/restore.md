@@ -30,6 +30,7 @@ DATABASE_URL="postgresql://niho:niho_dev_password@localhost:5433/niho_finance_re
 
 - `db:restore` は空の DB（会社・仕訳・監査ログが 0 件）にしか入れない。
 - 仕訳は台帳のガードを通して入れる（仕訳と行を同じトランザクションで、取消は登録後に取消の列だけを更新）。復元後も登録済みの仕訳は書き換えられない。
+- 銀行の接続は復元後に再接続する。銀行のトークンと口座 ID はエクスポートに入らないので、復元した口座は「再接続が必要」になる（設定 › 口座 › 銀行 API の接続 で「再接続する」→ 口座を選び直す）。
 - `db:restore` は先に `manifest.json` の SHA-256 とサイズを照合し、違えば復元せずに止まる。相対パスは `npm run` を実行した場所から解決する。
 - 復元先の migration がエクスポート時点（`manifest.json` の `migration`）より新しいときは警告して続行する。表や列が合わないときは `manifest.json` の `gitSha` のコミットで復元する。
 
