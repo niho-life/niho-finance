@@ -74,6 +74,19 @@ export function expenseEvidenceProblem(document: ExpenseEvidence): string | null
     : null;
 }
 
+/**
+ * Until the attachments of a mail read as one message are classified, only its primary one can be
+ * recorded.
+ */
+export const UNCLASSIFIED_ATTACHMENT_WHERE = {
+  primary: false,
+  email: {
+    readAsMessage: true,
+    classifiedAt: null,
+    document: { status: { not: "voided" } },
+  },
+} satisfies Prisma.DocumentEmailAttachmentWhereInput;
+
 /** Attachments classified as other or uncertain require an explicit review before posting. */
 export async function emailAttachmentProblem(db: Db, documentId: string): Promise<string | null> {
   const row = await db.documentEmailAttachment.findFirst({

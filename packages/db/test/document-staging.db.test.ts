@@ -856,7 +856,7 @@ describe.skipIf(!hasTestDatabase)("仮置きと取り消し (13 §4.2)", () => {
       // The entry an asset was bought with, and one with a receipt issued.
       const asset = await photo();
       const bought = await record(asset.id);
-      await prisma.fixedAsset.create({
+      const machine = await prisma.fixedAsset.create({
         data: {
           id: newId(),
           name: "架空の機械",
@@ -864,10 +864,13 @@ describe.skipIf(!hasTestDatabase)("仮置きと取り消し (13 §4.2)", () => {
           acquisitionDate: toDbDate(DAY),
           cost: 1_200n,
           method: "straight_line",
+          usefulLifeYears: 5,
           acquisitionEntryId: bought.id,
         },
       });
       await refused(asset.id, bought.id, /固定資産/);
+      // The tests of the asset register read every asset of the database.
+      await prisma.fixedAsset.delete({ where: { id: machine.id } });
       const receipted = await photo();
       const sale = await record(receipted.id);
       await prisma.receipt.create({

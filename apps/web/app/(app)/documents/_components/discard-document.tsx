@@ -68,7 +68,7 @@ export function DiscardDocumentButton({
         onConfirm={confirm}
       >
         <p>
-          写真と読み取った内容を消します。元に戻せません。紙の原本がないときは、「無効にする」で残してください。
+          写真と読み取った内容を消します。元に戻せません。紙の原本がないときは消さずに、証憑の詳細の「無効にする」で残してください。
         </p>
       </ConfirmDialog>
     </>

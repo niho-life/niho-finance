@@ -27,6 +27,7 @@ import { attempt, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
+import { isReadingPending } from "@/lib/documents/reading-summary";
 
 /*
  * Server Actions of 立替精算 (23-users-and-expenses §5–§6), 経理 and up. The repository validates
@@ -73,6 +74,12 @@ export interface ExpenseEvidenceSelection {
   taxCategoryCode: string | null;
   readingIssues: string[];
   foreignAmount: { currency: string; amount: string } | null;
+  /** The account of the reading's category: a candidate, not a choice. */
+  suggestedAccountId?: string | null;
+  /** Nothing uses the photo yet: it can still be cancelled (13 §4.2). */
+  staged?: boolean;
+  /** Still being read: the form waits and fills what has not been changed. */
+  readingPending?: boolean;
 }
 
 /** Safe preview and OCR fields for an evidence file selected on the expense form. */
@@ -82,7 +89,10 @@ export async function loadExpenseEvidenceAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () => {
-    const document = await getDocumentDetail(prisma(), parseId(id));
+    const documentId = parseId(id);
+    // Before the values: a reading that ends in between is then waited for, not missed (20 §10.5).
+    const readingPending = await isReadingPending(prisma(), documentId);
+    const document = await getDocumentDetail(prisma(), documentId);
     if (!document || document.status === "voided") {
       throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
     }
@@ -102,6 +112,9 @@ export async function loadExpenseEvidenceAction(
       taxCategoryCode: draft.taxCategoryCode ?? null,
       readingIssues: proposal?.issues.map((issue) => issue.message) ?? [],
       foreignAmount: proposal?.foreignAmount ?? null,
+      suggestedAccountId: draft.suggestedAccountId ?? null,
+      staged: document.staged,
+      readingPending,
     };
   });
 }

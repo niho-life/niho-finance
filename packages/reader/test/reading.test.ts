@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { READER_SYSTEM_PROMPT } from "../src/anthropic";
 import { ReaderError } from "../src/provider";
 import {
+  EXPENSE_CATEGORIES,
   fromStoredReading,
+  MAIL_READING_JSON_SCHEMA,
   parseReading,
   READING_JSON_SCHEMA,
   toStoredReading,
@@ -56,7 +59,7 @@ describe("READING_JSON_SCHEMA (20-reader §3)", () => {
 
   it("expresses null as anyOf, the date with format and the rate as an integer enum", () => {
     const { properties } = READING_JSON_SCHEMA;
-    expect(properties.issuerName.anyOf).toEqual([{ type: "string" }, { type: "null" }]);
+    expect(properties.issuerName).toMatchObject({ type: "string" });
     expect(properties.transactionDate.anyOf).toEqual([
       { type: "string", format: "date" },
       { type: "null" },
@@ -72,9 +75,33 @@ describe("READING_JSON_SCHEMA (20-reader §3)", () => {
     });
     expect(JSON.stringify(READING_JSON_SCHEMA)).not.toMatch(/minimum|maximum|maxLength|minLength/);
   });
+
+  it.each([
+    ["one file", READING_JSON_SCHEMA],
+    ["a mail", MAIL_READING_JSON_SCHEMA],
+  ])("stays within the 16 anyOf parameters the API accepts for %s", (_name, schema) => {
+    expect(JSON.stringify(schema).match(/"anyOf":/g)!.length).toBeLessThanOrEqual(16);
+  });
 });
 
 describe("parseReading (20-reader §3)", () => {
+  it("reads empty text as missing", () => {
+    const names = {
+      issuerName: "",
+      registrationNumber: "",
+      description: "",
+      recipientName: "",
+      recipientRegistrationNumber: "",
+      documentNumber: "",
+      referencedNumber: "",
+      numberIssuerName: "",
+      numberIssuerRegistrationNumber: "",
+    };
+    const reading = parseReading(raw(names));
+    for (const name of Object.keys(names)) expect(reading).toHaveProperty(name, null);
+    expect(reading.registrationNumberAsPrinted).toBeNull();
+  });
+
   it("turns amounts into bigint and adds the tax-inclusive amount", () => {
     expect(parseReading(raw())).toEqual({
       documentType: "receipt",
@@ -97,6 +124,7 @@ describe("parseReading (20-reader §3)", () => {
         },
       ],
       description: "飲食代",
+      expenseCategory: null,
     } satisfies Reading);
   });
 
@@ -258,5 +286,35 @@ describe("StoredReading", () => {
       totalAmount: null,
       foreignAmount: "123",
     });
+  });
+});
+
+describe("expenseCategory (20-reader §10.5)", () => {
+  it("keeps a known category and reads anything else as null", () => {
+    expect(parseReading(raw({ expenseCategory: "books" })).expenseCategory).toBe("books");
+    expect(parseReading(raw()).expenseCategory).toBeNull();
+    for (const value of ["none", null, "travel", 1]) {
+      expect(parseReading(raw({ expenseCategory: value })).expenseCategory).toBeNull();
+    }
+  });
+
+  it("reads back stored readings, also those made before it was asked", () => {
+    const stored = toStoredReading(parseReading(raw({ expenseCategory: "software" })));
+    expect(fromStoredReading(stored)?.expenseCategory).toBe("software");
+    const { expenseCategory: _, ...before } = stored;
+    expect(fromStoredReading(before)?.expenseCategory).toBeNull();
+  });
+
+  it("asks with general categories only, never the company's accounts or names", () => {
+    expect(READING_JSON_SCHEMA.required).toContain("expenseCategory");
+    expect(READING_JSON_SCHEMA.properties.expenseCategory.enum).toEqual([
+      ...EXPENSE_CATEGORIES,
+      "none",
+    ]);
+    const request = JSON.stringify([READING_JSON_SCHEMA, READER_SYSTEM_PROMPT]);
+    for (const account of ["旅費交通費", "会議費", "交際費", "消耗品費", "支払手数料"]) {
+      expect(request).not.toContain(account);
+    }
+    expect(request).not.toMatch(/T\d{13}|株式会社/);
   });
 });

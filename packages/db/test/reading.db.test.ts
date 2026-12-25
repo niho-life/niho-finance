@@ -458,6 +458,7 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
         status: "failed",
         issues: [],
         error: "読み取りを断られました。項目は手で入れてください",
+        failure: { code: "refusal", httpStatus: null },
       });
       expect(await getDocumentReading(prisma, document.id)).toMatchObject({
         status: "failed",
@@ -495,6 +496,17 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
           applyDocumentReading(prisma, { documentId: document.id, fields: ["amount"] }, { actor }),
         ),
       ).toBeInstanceOf(SettingsError);
+    });
+
+    it("returns the kind and the HTTP status of an API failure for the log", async () => {
+      const document = await register();
+      const rejected = fakeReader(() => {
+        throw new ReaderError("api", "読み取りの API でエラーが起きました（HTTP 400）");
+      });
+      expect(await read(document.id, rejected)).toMatchObject({
+        status: "failed",
+        failure: { code: "api", httpStatus: 400 },
+      });
     });
 
     it("counts a malformed answer with the provider's usage, and rethrows other errors", async () => {

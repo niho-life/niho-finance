@@ -16,6 +16,7 @@ import {
   setExpenseEvidenceDecision,
   setEmailAttachmentDisposition,
   toDbDate,
+  UNCLASSIFIED_ATTACHMENT_WHERE,
 } from "../src";
 import { lockAvailableEvidence } from "../src/entries";
 import { attachEmailDocument, separateEmailAttachments } from "../src/document-email";
@@ -248,9 +249,16 @@ describe.skipIf(!hasTestDatabase)("evidence email reading and addressees", () =>
           },
         ],
       };
+      const waiting = () =>
+        tx.documentEmailAttachment.count({
+          where: { emailId: root, ...UNCLASSIFIED_ATTACHMENT_WHERE },
+        });
+      expect(await waiting()).toBe(4);
       const calls = await record(tx, root, combined);
       expect(calls.read).toHaveBeenCalledTimes(1);
       expect(calls.read.mock.calls[0]?.[0].email?.files).toHaveLength(4);
+      expect(await waiting()).toBe(0);
+      await expect(lockAvailableEvidence(tx, receiptFile)).resolves.toBeUndefined();
 
       const joins = await tx.documentEmailAttachment.findMany({
         where: { emailId: root },

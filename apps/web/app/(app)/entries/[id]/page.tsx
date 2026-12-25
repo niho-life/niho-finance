@@ -26,9 +26,7 @@ import { db } from "@/lib/data";
 import { entryNo, formatDate, formatDateTime } from "@/lib/format";
 import { CommentPanel } from "../../_comments/comment-panel";
 import { manualTradeHref } from "../../_manual-trades/view";
-import { CancelRecordedEvidenceButton } from "../../documents/_components/cancel-recorded-evidence";
 import { EntryDocuments } from "../../documents/_components/entry-documents";
-import { recordedEvidenceSummary } from "../../documents/_components/recorded-evidence";
 import { entryCorrectionHref, reportReturnHref } from "../../reports/_lib/links";
 import { newSaleReceiptHref, receiptDetailHref } from "../../sales/receipt-links";
 import { EntryHistory } from "../_components/entry-history";
@@ -241,15 +239,8 @@ export default async function EntryDetailPage({
                     no={detail.no}
                     reversalDate={detail.reversalDate}
                     lockedThrough={detail.isLocked ? detail.fiscalYear.lockedThrough : null}
+                    evidenceId={evidence?.documentId ?? null}
                   />
-                  {evidence ? (
-                    <CancelRecordedEvidenceButton
-                      documentId={evidence.documentId}
-                      targetId={evidence.id}
-                      summary={recordedEvidenceSummary(evidence)}
-                      reversalDate={evidence.reversalDate}
-                    />
-                  ) : null}
                 </>
               ) : null}
             </>

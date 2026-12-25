@@ -928,6 +928,7 @@ export {
   type DocumentTransactionLink,
   type DocumentReadingDeps,
   type DocumentReadingRecord,
+  type DocumentReadingFailure,
   type DocumentReadingResult,
   type MatchablePartner,
   type ProposalRate,
@@ -1037,6 +1038,12 @@ export {
   finishDocumentReading,
   queueDocumentReading,
 } from "./document-reading-queue";
+export { EXPENSE_CATEGORY_ACCOUNT_CODES } from "./expense-category";
+export {
+  listRecordableEvidenceIds,
+  loadLastEvidencePayment,
+  type LastEvidencePayment,
+} from "./evidence-record";
 export {
   expenseEvidenceDetails,
   postSimpleEntryWithDocument,

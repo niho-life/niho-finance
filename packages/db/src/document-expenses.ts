@@ -5,7 +5,11 @@ import { fromDbDate } from "./dates";
 import { getDocumentDetail, updateDocument } from "./documents";
 import { ACTIVE_SPLIT_CHILD } from "./document-split-scope";
 import { linkEvidenceGroup } from "./evidence-correspondence";
-import { emailAttachmentProblem, expenseEvidenceProblem } from "./evidence-review";
+import {
+  emailAttachmentProblem,
+  expenseEvidenceProblem,
+  UNCLASSIFIED_ATTACHMENT_WHERE,
+} from "./evidence-review";
 import { postSimpleEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { applyDocumentReading, buildReadingProposal, type ReadingProposal } from "./reading";
@@ -77,6 +81,8 @@ export function expenseEvidenceDetails(
     partner: evidencePartner,
     note: detail.note ?? accepted("note")?.proposed ?? undefined,
     taxCategoryCode,
+    suggestedAccountId:
+      proposal?.status === "proposed" ? (proposal.suggestedAccountId ?? undefined) : undefined,
     registrationNumberPresent:
       registrationNumber === null ? (proposal?.status === "proposed" ? false : null) : true,
   };
@@ -93,14 +99,7 @@ async function unpostedEvidence(tx: Tx, id: string) {
       expenseDecision: true,
       relatedEvidenceId: true,
       emailAttachments: {
-        where: {
-          primary: false,
-          email: {
-            readAsMessage: true,
-            classifiedAt: null,
-            document: { status: { not: "voided" } },
-          },
-        },
+        where: UNCLASSIFIED_ATTACHMENT_WHERE,
         select: { emailId: true },
         take: 1,
       },

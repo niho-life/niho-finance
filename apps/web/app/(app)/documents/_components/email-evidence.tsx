@@ -44,6 +44,7 @@ export function EmailEvidenceAttachments({
   awaiting,
   canRead,
   previouslyRead,
+  readingFailure,
   skipped,
   senderDomain,
   linkDomains,
@@ -60,6 +61,8 @@ export function EmailEvidenceAttachments({
   awaiting: boolean;
   canRead: boolean;
   previouslyRead: boolean;
+  /** Why the stored reading failed (`mailReadingFailure`), automatic or not. */
+  readingFailure: string | null;
   separateAvailable: boolean;
   showManualHint: boolean;
   skipped: number;
@@ -106,8 +109,7 @@ export function EmailEvidenceAttachments({
     void readDocumentAction(id)
       .then((result) => {
         if (!result.ok) setReadMessage(result.error);
-        else if (result.data.status === "failed")
-          setReadMessage(result.data.error ?? "読み取りに失敗しました");
+        // A failed reading is stored: `readingFailure` shows why after the refresh.
         else router.refresh();
       })
       .catch(() => setReadMessage("読み取りの結果を確認できません。画面を読み直してください"))
@@ -149,6 +151,11 @@ export function EmailEvidenceAttachments({
         <p className="text-[13px] text-muted">
           原本待ち
           {due ? <span className="ml-2 font-bold">取得期限 {due}</span> : null}
+        </p>
+      ) : null}
+      {readingFailure ? (
+        <p role="status" className="text-[13px] break-words text-warn">
+          {readingFailure}
         </p>
       ) : null}
       {canRead ? (

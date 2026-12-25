@@ -41,6 +41,7 @@ import {
   READABLE_MIMES,
   READER_ERROR_MESSAGES,
   ReaderError,
+  type ReaderErrorCode,
   READING_ISSUE_CODES,
   readingCostNanoUsd,
   toStoredReading,
@@ -75,6 +76,7 @@ import {
   relateEvidence,
 } from "./evidence-correspondence";
 import { classifyEvidence, evidenceRegistrationNumber } from "./evidence-review";
+import { loadExpenseCategoryAccounts } from "./expense-category";
 import { SettingsError } from "./errors";
 import {
   lookupErrors,
@@ -153,10 +155,21 @@ export interface DocumentReadingDeps {
   reader: ReaderProvider;
   /** The stored file (the storage's `read`). */
   readFile: (storageKey: string) => Promise<Uint8Array>;
+  /**
+   * A smaller copy of an image over `MAX_IMAGE_BYTES`, for the provider only; the stored file and
+   * the record stay as they are. Without it such an image is `too_large`.
+   */
+  shrinkImage?: (bytes: Uint8Array) => Promise<{ bytes: Uint8Array; mime: "image/jpeg" }>;
   /** `null` without the application ID: only the format and the check digit are checked. */
   registry: NtaLookup | null;
   /** Defaults to today in Japan (the validation's 未来 / 2 年以上前). */
   today?: CalendarDate;
+}
+
+/** The kind of a failure, for the log (20-reader §5.3): no message, no content. */
+export interface DocumentReadingFailure {
+  code: ReaderErrorCode;
+  httpStatus: number | null;
 }
 
 export interface DocumentReadingResult {
@@ -164,6 +177,8 @@ export interface DocumentReadingResult {
   issues: ReadingIssue[];
   /** Why it failed (owner-facing). */
   error?: string;
+  /** Set by `performDocumentReading` when it failed. */
+  failure?: DocumentReadingFailure;
 }
 
 export interface DocumentReadingRecord {
@@ -226,6 +241,8 @@ export interface ReadingProposal {
   issues: ReadingIssue[];
   /** A precise non-JPY total for display only. */
   foreignAmount: { currency: string; amount: string } | null;
+  /** The active expense account of the reading's category (20-reader §10.5). */
+  suggestedAccountId: string | null;
   rows: ProposalRow[];
   rates: ProposalRate[];
   registry: StoredRegistry | null;
@@ -665,7 +682,9 @@ function proposalContext(db: Db) {
   let partners: ReturnType<typeof loadMatchablePartners> | undefined;
   let rules: ReturnType<typeof loadTaxRules> | undefined;
   const taxPeriods = new Map<CalendarDate, Promise<boolean>>();
+  let categoryAccounts: ReturnType<typeof loadExpenseCategoryAccounts> | undefined;
   return {
+    categoryAccounts: () => (categoryAccounts ??= loadExpenseCategoryAccounts(db)),
     partners: () => (partners ??= loadMatchablePartners(db)),
     rules: () => (rules ??= loadTaxRules(db)),
     taxApplies: (date: CalendarDate) => {
@@ -731,6 +750,9 @@ async function proposalOf(
               "registration_inactive",
             ].includes(code),
         ),
+    suggestedAccountId: reading?.expenseCategory
+      ? ((await context.categoryAccounts()).get(reading.expenseCategory) ?? null)
+      : null,
     foreignAmount:
       reading?.foreignAmount === null || reading?.foreignAmount === undefined
         ? null
@@ -1686,7 +1708,8 @@ export async function performDocumentReading(
   });
   const head = { version: 1 as const, provider: reader.provider, model: reader.model };
 
-  const bytes = mail ? new Uint8Array() : await deps.readFile(document.storageKey);
+  let bytes: Uint8Array = mail ? new Uint8Array() : await deps.readFile(document.storageKey);
+  let mime = document.mime;
   let usage: ProviderUsage | null = null;
   let reading: Reading;
   let mailReading: MailReading | undefined;
@@ -1721,9 +1744,12 @@ export async function performDocumentReading(
         files,
       };
     }
+    if (deps.shrinkImage && mime.startsWith("image/") && bytes.byteLength > MAX_IMAGE_BYTES) {
+      ({ bytes, mime } = await deps.shrinkImage(bytes));
+    }
     const answer = await reader.read({
       bytes,
-      mime: document.mime,
+      mime,
       sha256: document.sha256,
       ...(email ? { email } : {}),
     });
@@ -1747,6 +1773,7 @@ export async function performDocumentReading(
         reading =
           main?.reading ??
           ({
+            expenseCategory: null,
             documentType: "other",
             legible: true,
             issuerName: null,
@@ -1782,7 +1809,7 @@ export async function performDocumentReading(
       registryError: null,
       error: error.message,
     };
-    return recordDocumentReading(
+    const recorded = await recordDocumentReading(
       db,
       {
         documentId,
@@ -1796,6 +1823,7 @@ export async function performDocumentReading(
       },
       options,
     );
+    return { ...recorded, failure: { code: error.code, httpStatus: error.httpStatus } };
   }
   const readAt = new Date();
   const calls: ApiUsageCall[] = [readerCall("ok", usage, null)];
