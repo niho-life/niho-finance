@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Read-only check of the network boundary (docs/design/06-architecture.md §3.4, docs/ops/deploy.md §1.2).
+# Changes nothing: it reads settings, opens TCP connections without sending data, and sends GET requests.
+# Usage: scripts/check-network.sh   (once a year, and after a change of the network, IAM or Cloud Run)
+# Prints ok / NG per item and never the values behind it. Keep the output with the private evidence.
+# Needs scripts/deploy.env (see deploy.env.example) and a gcloud login with access to the project.
+# shellcheck source=scripts/lib.sh
+source "$(dirname "$0")/lib.sh"
+load_deploy_env
+
+work="$(mktemp -d)"
+trap 'rm -rf "${work:?}"' EXIT
+names=()
+pids=()
+# Runs in the background and keeps the output. A check never runs on a setting that could not be read.
+collect() {
+  local name="$1"
+  shift
+  "$@" > "$work/$name" 2> "$work/$name.err" &
+  names+=("$name")
+  pids+=("$!")
+}
+status_of() { curl -sS -m 15 -o /dev/null -w '%{http_code}' "$1"; }
+tcp_state() { if nc -z -G 4 "$1" "$2"; then echo open; else echo closed; fi; }
+local_db_listeners() { lsof -nP -iTCP:5433 -sTCP:LISTEN -Fn || true; }
+
+log "reading the settings"
+number="$(project_number)"
+db_ip="$(gcp sql instances describe "$CLOUDSQL_INSTANCE" --format='value(ipAddresses[0].ipAddress)')"
+[[ -n "$number" && -n "$db_ip" ]] || die "cannot read the project or the database instance"
+web_url="$(printf 'https://%s-%s.%s.run.app' "$WEB_SERVICE" "$number" "$GCP_REGION")"
+jobs_url="$(printf 'https://%s-%s.%s.run.app' "$JOBS_SERVICE" "$number" "$GCP_REGION")"
+collect web.json gcp run services describe "$WEB_SERVICE" --region "$GCP_REGION" --format=json
+collect jobs.json gcp run services describe "$JOBS_SERVICE" --region "$GCP_REGION" --format=json
+collect web-iam.json gcp run services get-iam-policy "$WEB_SERVICE" --region "$GCP_REGION" --format=json
+collect jobs-iam.json gcp run services get-iam-policy "$JOBS_SERVICE" --region "$GCP_REGION" --format=json
+collect project-iam.json gcp projects get-iam-policy "$GCP_PROJECT" --format=json
+collect sql.json gcp sql instances describe "$CLOUDSQL_INSTANCE" --format=json
+collect network.json gcp compute networks describe "$VPC_NETWORK" --format=json
+collect firewall.json gcp compute firewall-rules list --format=json
+collect vpn.json gcp compute vpn-tunnels list --format=json
+collect interconnect.json gcp compute interconnects attachments list --format=json
+collect web-status status_of "$web_url/api/health"
+collect app-status status_of "${APP_URL:-$web_url}/api/health"
+collect jobs-status status_of "$jobs_url/api/health"
+collect db-5432 tcp_state "$db_ip" 5432
+collect db-3307 tcp_state "$db_ip" 3307
+collect local-db local_db_listeners
+for i in "${!pids[@]}"; do
+  wait "${pids[$i]}" || die "could not read ${names[$i]}; nothing was checked"
+done
+
+python3 -I - "$work" "$GCP_PROJECT" "$number" "$SCHEDULER_SA_EMAIL" "$VPC_NETWORK" <<'PY' \
+  || die "the boundary differs from docs/design/06-architecture.md §3.4 (see the NG lines)"
+import json, re, sys
+
+work, project, number, scheduler, network = sys.argv[1:]
+text = lambda name: open(f"{work}/{name}").read().strip()
+data = lambda name: json.loads(text(name))
+failed = False
+
+
+def check(label, ok):
+    global failed
+    failed |= not ok
+    print("ok " if ok else "NG ", label)
+
+
+def annotation(name, key):
+    return data(name)["metadata"].get("annotations", {}).get(f"run.googleapis.com/{key}")
+
+
+def members(name):
+    return {m for b in data(name).get("bindings", []) for m in b["members"]}
+
+
+iap = f"serviceAccount:service-{number}@gcp-sa-iap.iam.gserviceaccount.com"
+check("web: IAP is on", annotation("web.json", "iap-enabled") == "true")
+check("web: only IAP may invoke the service", members("web-iam.json") == {iap})
+check("web: without a login only the login page answers (denied by authentication)",
+      text("web-status") == text("app-status") == "302")
+check("jobs: ingress is internal", annotation("jobs.json", "ingress") == "internal")
+check("jobs: only the scheduler account may invoke the service",
+      members("jobs-iam.json") == {f"serviceAccount:{scheduler}"})
+check("jobs: not reachable from the internet (rejected at the ingress)", text("jobs-status") == "404")
+
+settings = data("sql.json")["settings"]
+ip = settings["ipConfiguration"]
+check("db: no public IP", ip["ipv4Enabled"] is False)
+check("db: encrypted connections only", ip.get("sslMode") == "ENCRYPTED_ONLY")
+check("db: connectors (IAM) only", settings.get("connectorEnforcement") == "REQUIRED")
+check("db: no route from this machine", text("db-5432") == text("db-3307") == "closed")
+
+peers = {p["name"] for p in data("network.json").get("peerings", [])}
+check("vpc: peered with Google managed services only", peers <= {"servicenetworking-googleapis-com"})
+check("vpc: no VPN tunnel and no interconnect", data("vpn.json") == data("interconnect.json") == [])
+open_rules = [r for r in data("firewall.json")
+              if r["network"].endswith(f"/{network}") and r["direction"] == "INGRESS"
+              and not r.get("disabled") and r.get("allowed") and "0.0.0.0/0" in r.get("sourceRanges", [])]
+check("vpc: no firewall rule accepts traffic from every source", not open_rules)
+own = f"@{project}.iam.gserviceaccount.com"
+# Google-managed agents are named after the number of the project they serve.
+agent = re.compile(rf"serviceAccount:(service-)?{number}[@-]")
+foreign = [m for m in members("project-iam.json")
+           if m.startswith("serviceAccount:") and not m.endswith(own) and not agent.match(m)]
+check("iam: no service account of another project has a role in the production project", not foreign)
+
+listeners = [line[1:] for line in text("local-db").splitlines() if line.startswith("n")]
+check("dev: the local database is not open to the network",
+      all(re.match(r"(127\.0\.0\.1|\[::1\]):", name) for name in listeners))
+sys.exit(1 if failed else 0)
+PY
+log "done: the boundary matches the design"

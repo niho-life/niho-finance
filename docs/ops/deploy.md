@@ -38,6 +38,25 @@ Cloud Run の IAP は呼び出し元の ID を IAP のものに置き換える�
 
 Cloud SQL は private IP のみなので、サービスとジョブは Direct VPC egress（`default` ネットワーク・`private-ranges-only`）で VPC に出て、Cloud SQL コネクタ（Unix ソケット `/cloudsql/<接続名>`）で接続します。インターネット（Stripe・SMTP・Google API）は Cloud Run から直接出るので Cloud NAT は使いません。`DATABASE_URL` は `postgresql://<role>:<password>@localhost/niho_finance?host=/cloudsql/<接続名>` の形です。
 
+許可する通信と断る通信の一覧は [06 §3.4](../design/06-architecture.md#34-環境の分離と通信の制限) です。年 1 回と、ネットワーク・IAM・Cloud Run の構成を変えた後に確かめます。
+
+```sh
+scripts/check-network.sh   # 読み取りだけ。約 10 秒。項目ごとに ok / NG を出し、値は出さない
+```
+
+- 設定（IAP・ingress・呼び出せるアカウント・DB の公開 IP と暗号化とコネクタ・VPC の接続先・ファイアウォール・他プロジェクトの権限）と、この端末からの到達（画面は認証で断る、ジョブは入口で断る、DB は経路なし）を見ます。設定を 1 つでも読めなければ、判定せずに止まります。
+- 許可している側は、ブラウザで `/api/health`（`db: true`、`iap: "verified"`）を開き、直近の tick の `job.finished` が `ok=true` であることで確かめます。
+- 結果・実際の値・NG の内容は非公開の証跡に置き、このリポジトリ・Issue・PR には書きません。
+- 項目を足す・個別に見るときの読み取りコマンド（`source scripts/lib.sh && load_deploy_env` の後、bash で実行）:
+
+```sh
+gcp run services describe "$JOBS_SERVICE" --region "$GCP_REGION" --format='yaml(metadata.annotations)'
+gcp sql instances describe "$CLOUDSQL_INSTANCE" --format='yaml(settings.ipConfiguration,settings.connectorEnforcement)'
+gcp compute networks describe "$VPC_NETWORK" --format='yaml(peerings)'
+gcp compute firewall-rules list --format='table(name,direction,disabled,sourceRanges.list(),targetTags.list(),allowed[].map().firewall_rule().list())'
+gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,bindings.members)' --flatten='bindings[].members'
+```
+
 ## 2. 環境変数
 
 | 変数 | 画面 | ジョブ | 内容 |
