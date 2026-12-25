@@ -353,7 +353,7 @@ Issue #50 の条件に加えて:
 - 「書き出す」: 大きさの見積り（§16.4）が上限以下ならその場で zip をダウンロード。超えるときは「作成を依頼」になり、ジョブで作る。依頼すると下の「作成した受け渡しパッケージ」に「作成中」で出る。
 - 作成した受け渡しパッケージ: 監査ログ `export.package` の直近 10 件の依頼（日時 ・ 期 ・ 証憑を含むか ・ 状態〔作成中 / 作成済み / 失敗〕・ 大きさ ・ 依頼者）。作成済みの行に「ダウンロード」（`/settings/export/package/download?request=<id>`。署名付き URL への 302）。作成中が 30 分を超えたら「失敗した可能性があります。もう一度依頼してください」。
 - スマホ（768px 未満）でも操作できる（表は 期・状態・ダウンロード の 3 列に畳む）。320px で欠けない。
-- 閲覧（#21 の viewer）以上が取れる（[決定](../decisions/2026-10-29-handover-package-viewer.md)）。画面は proxy が `/settings/export/*` を閲覧に通し、依頼の Server Action とダウンロードの route は入口で `authorizeAction("viewer")` / `authorizeRoute("viewer")`。
+- 閲覧（#21 の viewer）以上が取れる（[決定](../decisions/2026-10-29-handover-package-viewer.md)）。画面は proxy が `/settings/export/*` を、依頼の Server Action は `/settings/export/package` だけを閲覧に通す。依頼の Server Action とダウンロードの route は入口で `authorizeAction("viewer")` / `authorizeRoute("viewer")`。
 
 ### 16.2 zip の中身
 

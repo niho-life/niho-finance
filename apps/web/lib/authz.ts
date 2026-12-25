@@ -212,6 +212,12 @@ export function viewerMayOpen(pathname: string, searchParams?: URLSearchParams):
   return VIEWER_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
+/**
+ * The one screen whose Server Actions 閲覧 may send: 受け渡しパッケージ「作成を依頼」 (14-reports
+ * §16.1). The proxy knows the screen, not the action: `authorizeAction` refuses any other one.
+ */
+const VIEWER_ACTION_PATH = "/settings/export/package";
+
 /** Why the screen is refused (`/forbidden?reason=…`). */
 export type ForbiddenPageReason = "employee" | "role" | "unregistered" | "unverified";
 
@@ -275,7 +281,7 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
       : { kind: "forbidden_page", reason: "employee", status: 403 };
   }
   if (user.role !== "viewer") return { kind: "next" };
-  if (request.serverAction) {
+  if (request.serverAction && request.pathname !== VIEWER_ACTION_PATH) {
     return { kind: "refuse", status: 403, message: VIEWER_CANNOT_WRITE_MESSAGE };
   }
   if (request.pathname === "/") return { kind: "redirect", location: "/books?tab=reports" };
