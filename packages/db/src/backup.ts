@@ -150,6 +150,15 @@ export const BACKUP_TABLES = [
   { table: "scheduled_job_slot", model: "ScheduledJobSlot" },
 ] as const satisfies readonly { table: string; model: Prisma.ModelName }[];
 
+/**
+ * Columns written as null, by table. The exports are kept for 10 years and cannot be deleted
+ * sooner, so the bank API's sealed tokens and the bank's account ID never go in (19-bank-api
+ * §2.3). A restored connection has to be made again: see `restoreBackupSnapshot`.
+ */
+export const WITHHELD_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  wallet: ["bank_api_tokens", "bank_api_account_id"],
+};
+
 export interface BackupColumn {
   /** Prisma field name. */
   field: string;
@@ -271,7 +280,7 @@ export async function latestAppliedMigration(db: Db): Promise<string | null> {
   }
 }
 
-/** Every table of the database as JSON, in primary key order. */
+/** Every table of the database as JSON, in primary key order, without `WITHHELD_COLUMNS`. */
 export async function exportBackupSnapshot(
   db: Db,
   options: { now?: Date } = {},
@@ -283,9 +292,13 @@ export async function exportBackupSnapshot(
     const rows = await delegateOf(db, spec.model).findMany({
       orderBy: spec.primaryKey.map((field) => ({ [field]: "asc" as const })),
     });
+    const withheld = WITHHELD_COLUMNS[spec.table] ?? [];
     const byColumn = rows.map((row) =>
       Object.fromEntries(
-        spec.columns.map((column) => [column.column, columnValue(column, row[column.field])]),
+        spec.columns.map((column) => [
+          column.column,
+          withheld.includes(column.column) ? null : columnValue(column, row[column.field]),
+        ]),
       ),
     );
     tables[spec.table] = toBackupJson(byColumn) as BackupRow[];
@@ -539,7 +552,8 @@ async function restoreJournal(
 /**
  * Loads a snapshot into an empty, migrated database in one transaction (all or nothing), keeping
  * every ID, timestamp and audit log row. The ledger guards stay in force: entries go in as posted
- * with their lines and are voided afterwards, so the restored book passes the same checks.
+ * with their lines and are voided afterwards, so the restored book passes the same checks. Bank
+ * API connections come back as 再接続が必要: their tokens and account are not in a snapshot.
  */
 export async function restoreBackupSnapshot(
   db: PrismaClient,
@@ -560,6 +574,14 @@ export async function restoreBackupSnapshot(
       }
       await insertRows(tx, spec.model, orderBySelfReferences(spec, tableRows));
     }
+    await tx.wallet.updateMany({
+      where: { bankApiStatus: { not: null } },
+      data: {
+        bankApiStatus: "reauth_required",
+        bankApiTokens: null,
+        bankApiError: "バックアップから復元しました。再接続して、銀行の口座を選び直してください",
+      },
+    });
     if (snapshot.tables.expense_draft_evidence === undefined) {
       tables.expense_draft_evidence = await tx.$executeRaw`
         INSERT INTO expense_draft_evidence (report_id, document_id)

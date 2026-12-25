@@ -4,7 +4,8 @@
  * on the wallet (AES-256-GCM, the key in `NIHO_FINANCE_BANK_TOKEN_KEY`); neither they nor the
  * bank's account ID are ever logged, audited, shown or backed up. Expected failures (the bank
  * refusing the token, a rate limit, a network error) are recorded as a batch with `error` and on
- * the wallet, and returned, never thrown; a refused token marks the wallet 再接続が必要.
+ * the wallet, and returned, never thrown; a refused token marks the wallet 再接続が必要 and is
+ * deleted with it (19-bank-api §2.4).
  */
 import {
   checkBalanceContinuity,
@@ -290,8 +291,10 @@ export async function listBankLinkStatuses(
 
 interface BankConnection {
   api: GmoAozoraApi;
-  /** The token values in use, masked out of any message that is kept. */
+  /** The token values in use, sealed and open, masked out of any message that is kept. */
   secrets(): string[];
+  /** The sealed tokens as last read or stored here: only these may be deleted (§2.4). */
+  sealed(): string | null;
 }
 
 function openStoredTokens(sealed: string, key: string): StoredTokens {
@@ -310,11 +313,15 @@ function openStoredTokens(sealed: string, key: string): StoredTokens {
   }
 }
 
-/** The refresh token is revoked or the client refused: only a new authorization helps. */
+/**
+ * The refresh token is revoked or the client refused: only a new authorization helps, and the
+ * tokens are deleted. An error code in a 429 or a 5xx is the bank's trouble, not an answer.
+ */
 function isRevoked(error: unknown): error is GmoOAuthError {
+  if (!(error instanceof GmoOAuthError)) return false;
+  if (error.status === 401) return true;
   return (
-    error instanceof GmoOAuthError &&
-    (error.error === "invalid_grant" || error.error === "invalid_client" || error.status === 401)
+    error.status === 400 && (error.error === "invalid_grant" || error.error === "invalid_client")
   );
 }
 
@@ -335,11 +342,12 @@ function tokenSession(
   let sealed = storedSealed;
   let tokens = openStoredTokens(sealed, key);
   const seen = new Set<string>();
-  const remember = (stored: StoredTokens) => {
+  const remember = (stored: StoredTokens, storedAs: string) => {
+    seen.add(storedAs);
     seen.add(stored.accessToken);
     if (stored.refreshToken) seen.add(stored.refreshToken);
   };
-  remember(tokens);
+  remember(tokens, sealed);
 
   /** Takes the tokens stored by someone else since they were read; false when there are none. */
   async function adoptStored(): Promise<boolean> {
@@ -350,7 +358,7 @@ function tokenSession(
     if (!row?.bankApiTokens || row.bankApiTokens === sealed) return false;
     sealed = row.bankApiTokens;
     tokens = openStoredTokens(sealed, key);
-    remember(tokens);
+    remember(tokens, sealed);
     return true;
   }
 
@@ -379,8 +387,8 @@ function tokenSession(
       refreshToken: answer.refreshToken ?? refreshToken,
       scope: answer.scope === "" ? tokens.scope : answer.scope,
     };
-    remember(next);
     const nextSealed = sealTokens(next, key);
+    remember(next, nextSealed);
     const { count } = await db.wallet.updateMany({
       where: { id: walletId, bankApiTokens: sealed },
       data: { bankApiTokens: nextSealed },
@@ -406,6 +414,7 @@ function tokenSession(
       return tokens.accessToken;
     },
     secrets: () => [...seen],
+    sealed: () => sealed,
   };
 }
 
@@ -444,7 +453,7 @@ function connect(
     if (options.config && options.config.env !== connected) {
       throw environmentMismatch(connected, options.config.env);
     }
-    return { api: options.api, secrets: () => [] };
+    return { api: options.api, secrets: () => [], sealed: () => wallet.bankApiTokens };
   }
   const config = configOrProblem(options);
   if (config.env !== connected) throw environmentMismatch(connected, config.env);
@@ -457,6 +466,7 @@ function connect(
         fetch: options.fetch,
       }),
       secrets: () => [token],
+      sealed: () => wallet.bankApiTokens,
     };
   }
   const key = options.key ?? resolveBankTokenKey();
@@ -478,6 +488,7 @@ function connect(
       fetch: options.fetch,
     }),
     secrets: session.secrets,
+    sealed: session.sealed,
   };
 }
 
@@ -499,7 +510,9 @@ function storedMessage(text: string, secrets: readonly string[]): string {
 
 /** Why a sync could not fetch (19-bank-api §2.4, §3.4), and whether it needs a reconnection. */
 function failureOf(error: unknown, secrets: readonly string[]): { error: string; reauth: boolean } {
-  if (error instanceof BankReauthRequired) return { error: error.message, reauth: true };
+  if (error instanceof BankReauthRequired) {
+    return { error: storedMessage(error.message, secrets), reauth: true };
+  }
   if (error instanceof BankSetupProblem) return { error: error.message, reauth: false };
   if (error instanceof GmoApiError) {
     return error.kind === "unauthorized"
@@ -532,6 +545,97 @@ function settingsErrorOf(error: unknown, secrets: readonly string[]): unknown {
     return new SettingsError(failureOf(error, secrets).error, { field: "walletId" });
   }
   return error;
+}
+
+// ---------------------------------------------------------------------------
+// Deleting tokens that are of no use
+// ---------------------------------------------------------------------------
+
+/**
+ * Deletes a wallet's tokens that cannot be used any more, in one update with its state
+ * (19-bank-api §2.4, §2.5): 再接続が必要 with the account and the period kept, or 未接続 when no
+ * account was chosen yet. Only while the wallet still holds the `sealed` tokens found useless:
+ * tokens stored meanwhile (another sync's refresh, a reconnection) stay, with their state. With
+ * `isActive`, also only while the wallet is still that: one made active again keeps its tokens.
+ */
+async function discardTokens(
+  tx: Db,
+  walletId: string,
+  useless: { sealed: string | null; reason: string; isActive?: boolean },
+  options: WriteOptions,
+): Promise<void> {
+  const current = await tx.wallet.findUniqueOrThrow({ where: { id: walletId } });
+  if (current.bankApiStatus === null) return;
+  const unchosen = current.bankApiAccountId === null;
+  const { count } = await tx.wallet.updateMany({
+    where: {
+      id: walletId,
+      bankApiStatus: current.bankApiStatus,
+      bankApiAccountId: current.bankApiAccountId,
+      bankApiTokens: useless.sealed,
+      ...(useless.isActive === undefined ? {} : { isActive: useless.isActive }),
+    },
+    data: unchosen
+      ? NO_LINK
+      : { bankApiTokens: null, bankApiStatus: "reauth_required", bankApiError: useless.reason },
+  });
+  if (count === 0) return;
+  const updated = await tx.wallet.findUniqueOrThrow({ where: { id: walletId } });
+  await appendAuditLog(tx, {
+    actor: options.actor,
+    action: unchosen ? "wallet.disconnect_bank" : "wallet.require_bank_reauth",
+    entity: "wallet",
+    entityId: walletId,
+    before: linkSnapshot(current),
+    after: linkSnapshot(updated),
+    reason: useless.reason,
+  });
+}
+
+/**
+ * Why a wallet that is not synced has no use for its tokens (19-bank-api §2.5); `null` keeps them:
+ * a wallet waiting for 口座の選択 until its access token expires, or tokens that cannot be read
+ * for want of the key.
+ */
+function unusedTokensReason(wallet: Wallet, now: Date, key: string | null): string | null {
+  if (!wallet.isActive) {
+    return "口座が無効になったため、銀行のトークンを削除しました。再接続してください";
+  }
+  const status = bankApiStatusOf(wallet.bankApiStatus);
+  if (status === "reauth_required") return wallet.bankApiError ?? REAUTH_REQUIRED;
+  if (status !== "authorized" || wallet.bankApiTokens === null || key === null) return null;
+  try {
+    const { accessTokenExpiresAt } = openStoredTokens(wallet.bankApiTokens, key);
+    return Date.parse(accessTokenExpiresAt) <= now.getTime()
+      ? "口座を選ばないまま認可の期限が過ぎたため、銀行のトークンを削除しました"
+      : null;
+  } catch (error) {
+    if (error instanceof BankReauthRequired) return error.message;
+    if (error instanceof BankSetupProblem) return null;
+    throw error;
+  }
+}
+
+/**
+ * A refusal while the account is being chosen: tokens that cannot be used any more are deleted
+ * (the wallet is 未接続 again) and the screen gets the reason.
+ */
+async function refuseOnScreen(
+  db: Db,
+  wallet: Wallet,
+  error: unknown,
+  connection: BankConnection | null,
+  options: WriteOptions,
+): Promise<unknown> {
+  const secrets = connection?.secrets() ?? [];
+  const sealed = connection ? connection.sealed() : wallet.bankApiTokens;
+  const failure = failureOf(error, secrets);
+  if (failure.reauth && sealed !== null) {
+    await runInTransaction(db, (tx) =>
+      discardTokens(tx, wallet.id, { sealed, reason: failure.error }, options),
+    );
+  }
+  return settingsErrorOf(error, secrets);
 }
 
 // ---------------------------------------------------------------------------
@@ -676,12 +780,13 @@ async function linkableAccounts(
   wallet: Wallet,
   env: GmoAozoraEnvironment,
   connection: BankConnection,
+  options: WriteOptions,
 ): Promise<LinkableBankAccount[]> {
   let accounts;
   try {
     accounts = (await connection.api.listAccounts()).filter(isYenOrdinaryAccount);
   } catch (error) {
-    throw settingsErrorOf(error, connection.secrets());
+    throw await refuseOnScreen(db, wallet, error, connection, options);
   }
   const linked = await db.wallet.findMany({
     where: {
@@ -700,16 +805,16 @@ async function linkableAccounts(
   }));
 }
 
-function connectOrSettingsError(
+async function connectOrSettingsError(
   db: Db,
   wallet: Wallet,
-  options: BankApiOptions,
+  options: BankApiOptions & WriteOptions,
   now: Date,
-): BankConnection {
+): Promise<BankConnection> {
   try {
     return connect(db, wallet, options, now);
   } catch (error) {
-    throw settingsErrorOf(error, []);
+    throw await refuseOnScreen(db, wallet, error, null, options);
   }
 }
 
@@ -721,8 +826,10 @@ export async function listLinkableBankAccounts(
 ): Promise<LinkableBankAccount[]> {
   const { walletId } = bankWalletInputSchema.parse(input);
   const { wallet, env } = await loadAuthorizedWallet(db, walletId);
-  const connection = connectOrSettingsError(db, wallet, options, options.now ?? new Date());
-  return linkableAccounts(db, wallet, env, connection);
+  // Opening the page is not a user's change: what it deletes is recorded as the system's.
+  const write = { ...options, actor: "system" };
+  const connection = await connectOrSettingsError(db, wallet, write, options.now ?? new Date());
+  return linkableAccounts(db, wallet, env, connection, write);
 }
 
 /**
@@ -738,8 +845,8 @@ export async function connectBankAccount(
   const data = bankAccountChoiceSchema.parse(input);
   const now = input.now ?? new Date();
   const { wallet, env } = await loadAuthorizedWallet(db, data.walletId);
-  const connection = connectOrSettingsError(db, wallet, options, now);
-  const accounts = await linkableAccounts(db, wallet, env, connection);
+  const connection = await connectOrSettingsError(db, wallet, options, now);
+  const accounts = await linkableAccounts(db, wallet, env, connection, options);
   const chosen = accounts.find((account) => account.accountId === data.accountId);
   if (!chosen) {
     throw new SettingsError(
@@ -781,7 +888,7 @@ export async function connectBankAccount(
       after: linkSnapshot(updated),
     });
   });
-  return syncBankWallet(db, { walletId: wallet.id, now }, { ...options, api: connection.api });
+  return syncBankWallet(db, { walletId: wallet.id, now }, options, connection);
 }
 
 /**
@@ -854,13 +961,17 @@ function readBalance(answer: GmoBalance | null): { amount: Money; date: Calendar
 
 /**
  * A sync that could not fetch (19-bank-api §3.4): a batch with `error` and the reason on the
- * wallet; the period fetched and the last sync stay. `reauth` marks the wallet 再接続が必要
- * (`wallet.require_bank_reauth` when it was not already).
+ * wallet; the period fetched and the last sync stay. `lapsed` are the tokens that failed for
+ * good: the wallet is marked 再接続が必要 without them (`discardTokens`).
  */
 async function recordFailedSync(
   db: Db,
   walletId: string,
-  failure: { error: string; reauth: boolean; period: { from: CalendarDate; to: CalendarDate } },
+  failure: {
+    error: string;
+    period: { from: CalendarDate; to: CalendarDate };
+    lapsed?: { sealed: string | null };
+  },
   options: ImportOptions,
 ): Promise<ImportOutcome> {
   return runInTransaction(db, async (tx) => {
@@ -897,24 +1008,13 @@ async function recordFailedSync(
       entityId: batchId,
       after: outcome,
     });
-    const current = await tx.wallet.findUniqueOrThrow({ where: { id: walletId } });
-    if (current.bankApiStatus === null) return outcome;
-    const updated = await tx.wallet.update({
-      where: { id: walletId },
-      data: {
-        bankApiError: failure.error,
-        ...(failure.reauth ? { bankApiStatus: "reauth_required" } : {}),
-      },
-    });
-    if (failure.reauth && current.bankApiStatus !== "reauth_required") {
-      await appendAuditLog(tx, {
-        actor: options.actor,
-        action: "wallet.require_bank_reauth",
-        entity: "wallet",
-        entityId: walletId,
-        before: linkSnapshot(current),
-        after: linkSnapshot(updated),
-        reason: failure.error,
+    if (failure.lapsed) {
+      const { sealed } = failure.lapsed;
+      await discardTokens(tx, walletId, { sealed, reason: failure.error }, options);
+    } else {
+      await tx.wallet.updateMany({
+        where: { id: walletId, bankApiStatus: { not: null } },
+        data: { bankApiError: failure.error },
       });
     }
     return outcome;
@@ -932,46 +1032,51 @@ const LINK_CHANGED =
  * hook, and records the bank's balance and the period fetched. A sync that brings nothing new
  * records no batch (only the last sync and the audit log). A wallet that needs reconnecting is
  * recorded as failed without calling the bank. Throws `SettingsError` only for a wallet that is
- * not an active bank wallet connected to an account.
+ * not an active bank wallet connected to an account. `opened` is a connection already in use
+ * (「この口座を接続する」).
  */
 export async function syncBankWallet(
   db: Db,
   input: { walletId: string; now?: Date },
   options: BankSyncOptions,
+  opened: BankConnection | null = null,
 ): Promise<ImportOutcome> {
   const now = input.now ?? new Date();
   const { walletId } = bankWalletInputSchema.parse(input);
   const wallet = await loadBankWallet(db, walletId);
   const status = bankApiStatusOf(wallet.bankApiStatus);
   if (status === null) throw new SettingsError(NOT_CONNECTED, { field: "walletId" });
-  const accountId = wallet.bankApiAccountId;
-  if (status === "authorized" || accountId === null) {
-    throw new SettingsError(NO_ACCOUNT_CHOSEN, { field: "walletId" });
-  }
   const period = await syncPeriodOf(db, wallet, todayInJapan(now));
+  // Before the account is looked at: a connection restored from a backup has none (§2.3).
   if (status === "reauth_required") {
     return recordFailedSync(
       db,
       wallet.id,
-      { error: wallet.bankApiError ?? REAUTH_REQUIRED, reauth: false, period },
+      { error: wallet.bankApiError ?? REAUTH_REQUIRED, period },
       options,
     );
   }
+  const accountId = wallet.bankApiAccountId;
+  if (status === "authorized" || accountId === null) {
+    throw new SettingsError(NO_ACCOUNT_CHOSEN, { field: "walletId" });
+  }
 
-  let connection: BankConnection | null = null;
+  let connection = opened;
   let fetched: Awaited<ReturnType<typeof fetchAllTransactions>>;
   try {
-    connection = connect(db, wallet, options, now);
+    connection ??= connect(db, wallet, options, now);
     fetched = await fetchAllTransactions(connection.api, {
       accountId,
       dateFrom: period.from,
       dateTo: period.to,
     });
   } catch (error) {
+    const failure = failureOf(error, connection?.secrets() ?? []);
+    const sealed = connection ? connection.sealed() : wallet.bankApiTokens;
     return recordFailedSync(
       db,
       wallet.id,
-      { ...failureOf(error, connection?.secrets() ?? []), period },
+      { error: failure.error, period, ...(failure.reauth ? { lapsed: { sealed } } : {}) },
       options,
     );
   }
@@ -981,7 +1086,6 @@ export async function syncBankWallet(
       wallet.id,
       {
         error: storedMessage(`円の口座ではありません（${fetched.currencyCode}）`, []),
-        reauth: false,
         period,
       },
       options,
@@ -1154,10 +1258,11 @@ function unsyncedOutcome(walletId: string, error: unknown): ImportOutcome {
   if (error instanceof SettingsError) {
     message = error.message;
   } else {
-    // Long digit runs (an account ID) are masked out of the log.
-    console.error(
-      `[niho-finance] Bank sync of wallet ${walletId} failed: ${messageOf(error).replace(/\d{10,}/g, "***")}`,
-    );
+    // Sealed tokens and long digit runs (an account ID) are masked out of the log.
+    const masked = messageOf(error)
+      .replace(/\bv1\.[\w-]+\.[\w-]+\.[\w-]+/g, "***")
+      .replace(/\d{10,}/g, "***");
+    console.error(`[niho-finance] Bank sync of wallet ${walletId} failed: ${masked}`);
     message = "同期できませんでした。時間をおいて、もう一度同期してください";
   }
   return {
@@ -1176,7 +1281,7 @@ function unsyncedOutcome(walletId: string, error: unknown): ImportOutcome {
 /**
  * Syncs every active bank wallet that is connected or needs reconnecting, in turn (the daily
  * job, 19-bank-api §3.5): one wallet's failure is that wallet's outcome (`error`); it never stops
- * the others or throws.
+ * the others or throws. Then the tokens left on wallets that are not synced are deleted (§2.5).
  */
 export async function syncAllBankWallets(
   db: Db,
@@ -1210,6 +1315,31 @@ export async function syncAllBankWallets(
       );
     } catch (error) {
       outcomes.push(unsyncedOutcome(id, error));
+    }
+  }
+
+  const holders = await db.wallet.findMany({
+    where: {
+      bankApiTokens: { not: null },
+      OR: [{ isActive: false }, { bankApiStatus: { not: "connected" } }],
+    },
+    orderBy: { id: "asc" },
+  });
+  const key = options.key ?? resolveBankTokenKey();
+  for (const wallet of holders) {
+    try {
+      const reason = unusedTokensReason(wallet, options.now ?? new Date(), key);
+      if (reason === null) continue;
+      await runInTransaction(db, (tx) =>
+        discardTokens(
+          tx,
+          wallet.id,
+          { sealed: wallet.bankApiTokens, reason, isActive: wallet.isActive },
+          options,
+        ),
+      );
+    } catch (error) {
+      outcomes.push(unsyncedOutcome(wallet.id, error));
     }
   }
   return outcomes;

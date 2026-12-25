@@ -8,7 +8,7 @@ import {
 } from "@niho-finance/importers";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { PrismaClient } from "../src/prisma";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   authorizeBankToken,
   loadActionCenter,
@@ -794,7 +794,11 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
       "銀行のトークンを更新できませんでした（invalid_grant）。再接続してください",
     );
     expect(bank.requests.map((request) => request.path)).toEqual(["/token"]);
-    expect(await walletRow(walletId)).toMatchObject({ bankApiStatus: "reauth_required" });
+    expect(await walletRow(walletId)).toMatchObject({
+      bankApiStatus: "reauth_required",
+      bankApiTokens: null,
+      bankApiAccountLabel: ACCOUNT_LABEL,
+    });
 
     // A key that does not open the tokens (the key was replaced) needs reconnecting too.
     const otherKey = await oauthWallet("架空銀行 API 鍵", {
@@ -811,7 +815,10 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
     expect(replaced.error).toBe(
       "保存したトークンを復号できません（暗号鍵が変わりました）。再接続してください",
     );
-    expect((await walletRow(otherKey)).bankApiStatus).toBe("reauth_required");
+    expect(await walletRow(otherKey)).toMatchObject({
+      bankApiStatus: "reauth_required",
+      bankApiTokens: null,
+    });
 
     // All wallets that need reauthorization get an individual recovery action.
     const wallets = await prisma.wallet.findMany({
@@ -903,6 +910,465 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
     );
     expect(second.error).toBeNull();
     expect((await walletRow(walletId)).bankApiStatus).toBe("connected");
+  });
+
+  /** Tokens of `oauthWallet`, valid for a day unless given otherwise. */
+  function storedTokens(name: string, fields: Partial<StoredTokens> = {}): StoredTokens {
+    return {
+      accessToken: `fake-access-${name}`,
+      refreshToken: `fake-refresh-${name}`,
+      accessTokenExpiresAt: new Date(NOW.getTime() + 24 * 3_600_000).toISOString(),
+      scope: "openid offline_access private:account",
+      ...fields,
+    };
+  }
+  const EXPIRED = { accessTokenExpiresAt: new Date(NOW.getTime() - 60_000).toISOString() };
+  const newTokens = (name: string) =>
+    jsonResponse(200, {
+      access_token: `fake-access-${name}`,
+      refresh_token: `fake-refresh-${name}`,
+      token_type: "Bearer",
+      expires_in: 3600,
+    });
+
+  it("deletes the tokens with the state when they fail for good, and resumes after 再接続", async () => {
+    // Refreshed, and still refused by the API: the pair just stored is the one deleted.
+    const refused = await oauthWallet("架空銀行 API 削除 401", storedTokens("d1"));
+    const always401 = oauthBank(
+      new FakeBankApi(),
+      () => newTokens("d1-new"),
+      () => false,
+    );
+    const options = { actor, config: OAUTH_CONFIG, key: KEY };
+    const outcome = await syncBankWallet(
+      prisma,
+      { walletId: refused, now: NOW },
+      { ...options, fetch: always401.fetch },
+    );
+    expect(outcome.error).toMatch(/再接続してください$/);
+    expect(always401.requests.map((request) => request.path)).toEqual([
+      "/accounts/transactions",
+      "/token",
+      "/accounts/transactions",
+    ]);
+    const before = await walletRow(refused);
+    expect(before).toMatchObject({ bankApiStatus: "reauth_required", bankApiTokens: null });
+    expect(before.bankApiAccountId).not.toBeNull();
+
+    // Expired without a refresh token: not used at all.
+    const expired = await oauthWallet(
+      "架空銀行 API 削除 期限",
+      storedTokens("d2", { ...EXPIRED, refreshToken: null }),
+    );
+    const unused = oauthBank(new FakeBankApi(), () => newTokens("d2-new"));
+    const lapsed = await syncBankWallet(
+      prisma,
+      { walletId: expired, now: NOW },
+      { ...options, fetch: unused.fetch },
+    );
+    expect(lapsed.error).toBe("リフレッシュトークンがありません。再接続してください");
+    expect(unused.requests).toEqual([]);
+    expect(await walletRow(expired)).toMatchObject({
+      bankApiStatus: "reauth_required",
+      bankApiTokens: null,
+    });
+
+    // Tokens of another environment than the one running now.
+    const moved = await oauthWallet("架空銀行 API 削除 環境", storedTokens("d3"));
+    await syncBankWallet(
+      prisma,
+      { walletId: moved, now: NOW },
+      { ...options, config: TOKEN_CONFIG, fetch: unused.fetch },
+    );
+    expect(unused.requests).toEqual([]);
+    expect(await walletRow(moved)).toMatchObject({
+      bankApiStatus: "reauth_required",
+      bankApiTokens: null,
+    });
+
+    // 再接続: the account and the period are still there.
+    await saveBankAuthorization(
+      prisma,
+      { walletId: refused, env: "stg", tokens: tokenSet({ accessToken: "fake-access-again" }) },
+      { actor, key: KEY },
+    );
+    expect(await walletRow(refused)).toMatchObject({
+      bankApiStatus: "connected",
+      bankApiAccountId: before.bankApiAccountId,
+      bankApiError: null,
+    });
+    const again = oauthBank(
+      new FakeBankApi({ balance: 0n }),
+      () => jsonResponse(500, undefined),
+      (token) => token === "fake-access-again",
+    );
+    const resumed = await syncBankWallet(
+      prisma,
+      { walletId: refused, now: NOW },
+      { ...options, fetch: again.fetch },
+    );
+    expect(resumed.error).toBeNull();
+  });
+
+  it("keeps the tokens when the bank is unreachable, busy or failing, or the key is not set up", async () => {
+    const walletId = await oauthWallet("架空銀行 API 一時失敗", storedTokens("k1", EXPIRED));
+    const sealed = (await walletRow(walletId)).bankApiTokens;
+    const options = { actor, config: OAUTH_CONFIG, key: KEY };
+    const answers: (() => Response | Promise<Response>)[] = [
+      () => Promise.reject(new TypeError("fetch failed")),
+      () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+      () => jsonResponse(429, { error: "too_many_requests" }),
+      () => jsonResponse(503, undefined),
+      // An error code in a 5xx or a 429 is not the bank's answer about the token.
+      () => jsonResponse(503, { error: "invalid_grant" }),
+      () => jsonResponse(429, { error: "invalid_client" }),
+      () => jsonResponse(400, { error: "server_error" }),
+      () => new Response("<html>", { status: 200 }),
+    ];
+    for (const answer of answers) {
+      const bank = oauthBank(new FakeBankApi(), answer);
+      const outcome = await syncBankWallet(
+        prisma,
+        { walletId, now: NOW },
+        { ...options, fetch: bank.fetch },
+      );
+      expect(outcome.error).not.toBeNull();
+      // The expired access token is never sent.
+      expect(bank.requests.map((request) => request.path)).toEqual(["/token"]);
+      expect(await walletRow(walletId)).toMatchObject({
+        bankApiStatus: "connected",
+        bankApiTokens: sealed,
+        bankApiSyncedThrough: null,
+      });
+    }
+
+    const apiFails = await oauthWallet("架空銀行 API 一時失敗 照会", storedTokens("k2"));
+    const apiSealed = (await walletRow(apiFails)).bankApiTokens;
+    for (const status of [429, 500, 503, 403]) {
+      const bank = bankFetch(() => jsonResponse(status, undefined));
+      const outcome = await syncBankWallet(
+        prisma,
+        { walletId: apiFails, now: NOW },
+        { ...options, fetch: bank.fetch },
+      );
+      expect(outcome.error).not.toBeNull();
+      expect(await walletRow(apiFails)).toMatchObject({
+        bankApiStatus: "connected",
+        bankApiTokens: apiSealed,
+      });
+    }
+
+    // A malformed key is a setup problem: the tokens still open with the right one.
+    const setup = await syncBankWallet(
+      prisma,
+      { walletId: apiFails, now: NOW },
+      { ...options, key: "not-a-key" },
+    );
+    expect(setup.error).toContain("NIHO_FINANCE_BANK_TOKEN_KEY");
+    expect(await walletRow(apiFails)).toMatchObject({
+      bankApiStatus: "connected",
+      bankApiTokens: apiSealed,
+    });
+  });
+
+  it("never deletes tokens stored meanwhile, nor brings back those of a disconnected wallet", async () => {
+    const options = { actor, config: OAUTH_CONFIG, key: KEY };
+    // The owner reconnects while the bank is refusing the old tokens for the second time.
+    const walletId = await oauthWallet("架空銀行 API 競合 再接続", storedTokens("r1"));
+    let refusals = 0;
+    const bank = bankFetch(async (request) => {
+      if (request.path === "/token") return newTokens("r1-refreshed");
+      refusals += 1;
+      if (refusals === 2) {
+        await saveBankAuthorization(
+          prisma,
+          {
+            walletId,
+            env: "stg",
+            tokens: tokenSet({
+              accessToken: "fake-access-r1-owner",
+              refreshToken: "fake-refresh-r1-owner",
+            }),
+          },
+          { actor, key: KEY },
+        );
+      }
+      return jsonResponse(401, { errorCode: "WG_ERR_101" });
+    });
+    const outcome = await syncBankWallet(
+      prisma,
+      { walletId, now: NOW },
+      { ...options, fetch: bank.fetch },
+    );
+    expect(refusals).toBe(2);
+    expect(outcome.error).toMatch(/再接続してください$/);
+    const row = await walletRow(walletId);
+    expect(row).toMatchObject({ bankApiStatus: "connected", bankApiError: null });
+    expect(openTokens(row.bankApiTokens ?? "", KEY)).toMatchObject({
+      accessToken: "fake-access-r1-owner",
+      refreshToken: "fake-refresh-r1-owner",
+    });
+    expect(
+      await prisma.auditLog.count({
+        where: { entityId: walletId, action: "wallet.require_bank_reauth" },
+      }),
+    ).toBe(0);
+
+    // 接続を外す while the bank is issuing the next pair: it is not stored.
+    const gone = await oauthWallet("架空銀行 API 競合 解除", storedTokens("r2", EXPIRED));
+    const issuing = oauthBank(new FakeBankApi(), async () => {
+      await disconnectBankLink(prisma, { walletId: gone }, { actor });
+      return newTokens("r2-new");
+    });
+    await syncBankWallet(
+      prisma,
+      { walletId: gone, now: NOW },
+      { ...options, fetch: issuing.fetch },
+    );
+    expect(await walletRow(gone)).toMatchObject({
+      bankApiStatus: null,
+      bankApiTokens: null,
+      bankApiAccountId: null,
+      bankApiError: null,
+    });
+  });
+
+  it("goes back to 未接続 when the tokens fail before an account is chosen", async () => {
+    const walletId = await bankWallet("架空銀行 API 選択前の失効");
+    const authorize = (name: string) =>
+      saveBankAuthorization(
+        prisma,
+        {
+          walletId,
+          env: "stg",
+          tokens: tokenSet({
+            accessToken: `fake-access-${name}`,
+            refreshToken: `fake-refresh-${name}`,
+          }),
+        },
+        { actor, key: KEY },
+      );
+    await authorize("a1");
+    const sealed = (await walletRow(walletId)).bankApiTokens;
+    const options = { config: OAUTH_CONFIG, key: KEY, now: NOW };
+    const busy = bankFetch(() => jsonResponse(503, undefined));
+    await expect(
+      listLinkableBankAccounts(prisma, { walletId }, { ...options, fetch: busy.fetch }),
+    ).rejects.toBeInstanceOf(SettingsError);
+    expect(await walletRow(walletId)).toMatchObject({
+      bankApiStatus: "authorized",
+      bankApiTokens: sealed,
+    });
+
+    const revoked = oauthBank(
+      new FakeBankApi(),
+      () => jsonResponse(400, { error: "invalid_grant" }),
+      () => false,
+    );
+    await expect(
+      listLinkableBankAccounts(prisma, { walletId }, { ...options, fetch: revoked.fetch }),
+    ).rejects.toThrow("銀行のトークンを更新できませんでした（invalid_grant）");
+    expect(await walletRow(walletId)).toMatchObject({
+      bankApiEnv: null,
+      bankApiStatus: null,
+      bankApiTokens: null,
+    });
+    // Opening the page did it, not a user.
+    expect(
+      await prisma.auditLog.findFirstOrThrow({
+        where: { entityId: walletId, action: "wallet.disconnect_bank" },
+      }),
+    ).toMatchObject({
+      actor: "system",
+      reason: expect.stringContaining("invalid_grant") as string,
+    });
+
+    await authorize("a2");
+    await expect(
+      connectBankAccount(
+        prisma,
+        { walletId, accountId: ACCOUNT_ID, now: NOW },
+        { actor, config: OAUTH_CONFIG, key: KEY, fetch: revoked.fetch },
+      ),
+    ).rejects.toBeInstanceOf(SettingsError);
+    expect(await walletRow(walletId)).toMatchObject({ bankApiStatus: null, bankApiTokens: null });
+  });
+
+  it("deletes the tokens of wallets the daily job does not sync", async () => {
+    const asleep = await oauthWallet("架空銀行 API 無効", storedTokens("s1"));
+    await setWalletActive(prisma, { id: asleep, isActive: false }, { actor });
+    const waiting = await bankWallet("架空銀行 API 選択待ち");
+    const abandoned = await bankWallet("架空銀行 API 選択放置");
+    for (const [walletId, expiresAt] of [
+      [waiting, LATER.getTime() + 60_000],
+      [abandoned, LATER.getTime()],
+    ] as const) {
+      await saveBankAuthorization(
+        prisma,
+        {
+          walletId,
+          env: "stg",
+          tokens: tokenSet({
+            accessToken: "fake-access-s2",
+            refreshToken: "fake-refresh-s2",
+            accessTokenExpiresAt: new Date(expiresAt),
+          }),
+        },
+        { actor, key: KEY },
+      );
+    }
+    // As left by the code before this rule: 再接続が必要 with its tokens.
+    const leftover = await oauthWallet("架空銀行 API 残り", storedTokens("s3"));
+    await prisma.wallet.update({
+      where: { id: leftover },
+      data: {
+        bankApiStatus: "reauth_required",
+        bankApiError: "トークンが失効しました。再接続してください",
+      },
+    });
+    const synced = await oauthWallet("架空銀行 API 同期中", storedTokens("s4"));
+    const kept = (await walletRow(synced)).bankApiTokens;
+    const waitingSealed = (await walletRow(waiting)).bankApiTokens;
+
+    const outcomes = await syncAllBankWallets(prisma, {
+      actor: "system",
+      now: LATER,
+      key: KEY,
+      apiFor: () => new FakeBankApi(),
+    });
+    expect(outcomes.find((outcome) => outcome.walletId === synced)?.error).toBeNull();
+    expect(outcomes.some((outcome) => outcome.walletId === asleep)).toBe(false);
+    expect(await walletRow(asleep)).toMatchObject({
+      isActive: false,
+      bankApiStatus: "reauth_required",
+      bankApiTokens: null,
+      bankApiAccountLabel: ACCOUNT_LABEL,
+      bankApiError: "口座が無効になったため、銀行のトークンを削除しました。再接続してください",
+    });
+    expect(await walletRow(abandoned)).toMatchObject({ bankApiStatus: null, bankApiTokens: null });
+    expect(await walletRow(leftover)).toMatchObject({
+      bankApiStatus: "reauth_required",
+      bankApiTokens: null,
+      bankApiError: "トークンが失効しました。再接続してください",
+    });
+    expect(await walletRow(waiting)).toMatchObject({
+      bankApiStatus: "authorized",
+      bankApiTokens: waitingSealed,
+    });
+    expect(await walletRow(synced)).toMatchObject({
+      bankApiStatus: "connected",
+      bankApiTokens: kept,
+    });
+    // Whatever the wallet, only those the sync can still use keep tokens.
+    const holders = await prisma.wallet.findMany({
+      where: { bankApiTokens: { not: null } },
+      select: { isActive: true, bankApiStatus: true },
+    });
+    expect(holders.every((row) => row.isActive && row.bankApiStatus !== "reauth_required")).toBe(
+      true,
+    );
+  });
+
+  it("keeps the tokens of a wallet made active again while the daily job deletes", async () => {
+    const walletId = await oauthWallet("架空銀行 API 再有効化", storedTokens("w1"));
+    await setWalletActive(prisma, { id: walletId, isActive: false }, { actor });
+    const before = await walletRow(walletId);
+    let raced = 0;
+    // The user's change lands right after the job has read which wallets hold unused tokens.
+    const racing = prisma.$extends({
+      query: {
+        wallet: {
+          async findMany({ args, query }) {
+            const rows = await query(args);
+            if (args.where?.bankApiTokens !== undefined) {
+              raced += 1;
+              await setWalletActive(prisma, { id: walletId, isActive: true }, { actor });
+            }
+            return rows;
+          },
+        },
+      },
+    }) as unknown as typeof prisma;
+
+    await syncAllBankWallets(racing, {
+      actor: "system",
+      now: LATER,
+      key: KEY,
+      apiFor: () => new FakeBankApi(),
+    });
+    expect(raced).toBe(1);
+    expect(await walletRow(walletId)).toMatchObject({
+      isActive: true,
+      bankApiStatus: "connected",
+      bankApiTokens: before.bankApiTokens,
+      bankApiError: null,
+    });
+  });
+
+  it("masks tokens the bank or an error repeats, in what is stored and logged", async () => {
+    const walletId = await oauthWallet("架空銀行 API 伏字", storedTokens("m1", EXPIRED));
+    const sealed = (await walletRow(walletId)).bankApiTokens ?? "";
+    const options = { actor, config: OAUTH_CONFIG, key: KEY };
+    const secrets = ["fake-access-m1", "fake-refresh-m1", sealed];
+    const messages: string[] = [];
+    for (const answer of [
+      () => jsonResponse(503, { error: "x", error_description: "bad fake-refresh-m1" }),
+      () => Promise.reject(new Error(`row ${sealed} fake-access-m1`)),
+      () => jsonResponse(401, { error: "fake-refresh-m1" }),
+    ]) {
+      const bank = oauthBank(new FakeBankApi(), answer);
+      const outcome = await syncBankWallet(
+        prisma,
+        { walletId, now: NOW },
+        { ...options, fetch: bank.fetch },
+      );
+      messages.push(outcome.error ?? "", (await walletRow(walletId)).bankApiError ?? "");
+    }
+    expect(messages.every((message) => message !== "")).toBe(true);
+    // The first sync, right after the account is chosen, goes through the same connection.
+    const fresh = await bankWallet("架空銀行 API 伏字 最初の同期");
+    await saveBankAuthorization(
+      prisma,
+      { walletId: fresh, env: "stg", tokens: tokenSet({ accessToken: "fake-access-m2" }) },
+      { actor, key: KEY },
+    );
+    const accountId = "301019999997";
+    const echo = bankFetch((request) =>
+      request.path === "/accounts"
+        ? jsonResponse(200, {
+            accounts: FICTIONAL_ACCOUNTS.map((account, index) =>
+              index === 0 ? { ...account, accountId } : account,
+            ),
+          })
+        : jsonResponse(500, { errorCode: "E", errorMessage: "token fake-access-m2" }),
+    );
+    const first = await connectBankAccount(
+      prisma,
+      { walletId: fresh, accountId, now: NOW },
+      { ...options, fetch: echo.fetch },
+    );
+    expect(first.error).toContain("***");
+    messages.push(first.error ?? "");
+
+    // An unexpected error of the daily job goes to the log without the sealed tokens.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const line = bankLine("2026113009000000000777", "2026-11-30", 1_000n, 1_000n);
+      await syncAllBankWallets(prisma, {
+        actor,
+        now: NOW,
+        key: KEY,
+        apiFor: () => new FakeBankApi({ transactions: [line] }),
+        afterImport: () => Promise.reject(new Error(`failed with ${sealed}`)),
+      });
+      expect(logged).toHaveBeenCalled();
+      messages.push(...logged.mock.calls.map((call) => call.join(" ")));
+    } finally {
+      logged.mockRestore();
+    }
+    for (const secret of [...secrets, "fake-access-m2"]) {
+      for (const message of messages) expect(message).not.toContain(secret);
+    }
   });
 
   it("connects through the authorization code flow's tokens end to end", async () => {
@@ -1191,7 +1657,15 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
       where: { OR: [{ entityId: { in: created } }, { action: "import_batch.sync" }] },
     });
     expect(audits.length).toBeGreaterThan(10);
-    const text = JSON.stringify(audits);
+    const batches = await prisma.importBatch.findMany({
+      where: { walletId: { in: created } },
+      select: { error: true, warnings: true, failures: true },
+    });
+    const errors = await prisma.wallet.findMany({
+      where: { id: { in: created } },
+      select: { bankApiError: true },
+    });
+    const text = JSON.stringify([audits, batches, errors]);
     for (const secret of [ACCOUNT_ID, "fake-access", "fake-refresh", "fake-sunabar-token"]) {
       expect(text).not.toContain(secret);
     }

@@ -51,16 +51,40 @@ v2 #17 の仕様です。法人口座（[D3](../decisions/2026-10-28-bank-gmo-ao
 ### 2.3 トークンの置き場と更新
 
 - 置き場: 口座の `bank_api_tokens` に `{ accessToken, refreshToken, accessTokenExpiresAt, scope }` を AES-256-GCM で暗号化した文字列（`v1.<iv>.<tag>.<本文>`、各 base64url）。鍵は `NIHO_FINANCE_BANK_TOKEN_KEY`（32 バイトの base64。本番は Secret Manager から結ぶ）。クライアント ID・シークレットも環境変数（本番は Secret Manager）。決定と理由は [決定記録](../decisions/2026-10-28-bank-api-token-storage.md)。
-- トークン・口座 ID・クライアントシークレットはログ・監査ログ・画面・バックアップ（S7 の `settings.json`）に出さない。
+- トークン・口座 ID・クライアントシークレットはログ・監査ログ・画面・日次バックアップ（`snapshot.json` と S7 の `settings.json`）に出さない。`snapshot.json` では `bank_api_tokens` と `bank_api_account_id` を null で書き出す。復元した口座は再接続が必要になり、再接続から口座を選び直す。
 - 更新: 呼び出しの前に `accessTokenExpiresAt − 5 分 ≤ 現在` なら、`grant_type=refresh_token` で更新する。API が 401 を返したときも 1 回だけ更新して呼び直す。応答に新しい `refresh_token` があれば差し替える（なければ前のものを使い続ける）。リフレッシュ時の ID Token は `nonce` を持たないので検証しない（トークンエンドポイントへの TLS の直接の応答として扱う）。
 - 同時の更新（手動の「今すぐ同期」とジョブが重なる）: 保存は「読んだときの暗号文と同じなら書く」の比較つき更新にし、負けた側は保存済みのトークンを読み直して使う（リフレッシュトークンが 1 回限りでも、もう一方を失効させない）。
+- 期限: アクセストークンは `accessTokenExpiresAt` を過ぎたら使わない。リフレッシュトークンの期限は銀行の仕様に無いので推測せず、銀行が更新を断ったら使えないとみなす。使えなくなったトークンは消す（§2.4・§2.5）。
 
 ### 2.4 失効と再接続
 
-- 次は 再接続が必要（状態 `reauth_required`）にする: トークンエンドポイントが `invalid_grant` / `invalid_client` / 401 を返す、更新後もなお API が 401、トークンの方式で API が 401、口座に保存した環境と今の環境が違う（sunabar で接続した口座を本番で同期しようとした）、暗号鍵で復号できない（鍵の差し替え）。暗号鍵そのものがない・形式が違うのは設定の問題で、再接続にはせず失敗として記録する。
-- このとき同期は失敗として `ImportBatch`（`error` 入り）を記録し、口座の `bank_api_error` に理由を残して終える（throw しない。ジョブは 200）。監査ログ `wallet.require_bank_reauth`。
+- トークンが使えなくなったら、再接続が必要（状態 `reauth_required`）にし、同じ更新で `bank_api_tokens` を null にする。口座と取得済みの期間は残す（[決定](../decisions/2026-12-25-bank-token-deletion.md)）。
+
+| 起きたこと | トークン | 状態 |
+| --- | --- | --- |
+| トークンエンドポイントが 400 の `invalid_grant` / `invalid_client`、または 401 を返した | 消す | 再接続が必要 |
+| 更新した後も API が 401 | 消す | 再接続が必要 |
+| アクセストークンの期限が近い・過ぎた、または API が 401 で、リフレッシュトークンが無い | 使わずに消す | 再接続が必要 |
+| 暗号鍵で復号できない（鍵の差し替え）・保存した形式が違う | 消す | 再接続が必要 |
+| 口座に保存した環境と今の環境が違う（sunabar で接続した口座を本番で同期しようとした） | 消す | 再接続が必要 |
+| 通信の失敗・時間切れ・429（`WG_ERR_154`。利用上限）・5xx・読めない応答・上のほかの 4xx | 残す | 変えない。失敗として記録し、次の同期で取り直す |
+| 暗号鍵そのものがない・形式が違う、銀行 API の環境変数がない | 残す | 変えない。設定の問題として失敗を記録する |
+
+- トークンの方式（sunabar）は DB にトークンを持たないので、API の 401 と環境の違いで状態だけを変える。
+- 消すのは、読んだときの暗号文がまだ DB にあるときだけ（比較つき更新）。ほかの同期や再接続が新しいトークンを保存していたら、トークンにも状態にも触らず、その同期の失敗だけを記録する。
+- 口座の選択待ち（`authorized`）で同じことが起きたら、トークンを消して未接続に戻す（残す口座も期間もまだない）。監査ログは `wallet.disconnect_bank` に理由を付ける。
+- 同期は失敗として `ImportBatch`（`error` 入り）を記録し、口座の `bank_api_error` に理由を残して終える（throw しない。ジョブは 200）。監査ログ `wallet.require_bank_reauth`。
 - 再接続（§1.1）が成功すると状態を `connected` に戻し、`bank_api_error` を消す。同じ環境なら口座と取得済みの期間は変えない。別の環境で認可し直したときは（sunabar の口座 ID は本番の一覧にない）、口座と取得済みの期間を消して「口座の選択」に戻す。
-- 429（`WG_ERR_154`。利用上限）・5xx・通信の失敗は再接続にしない。失敗として記録し、次の同期で取り直す（取得済みの期間を進めないので取りこぼさない）。
+- 再接続にしない失敗では、取得済みの期間を進めないので取りこぼさない。
+
+### 2.5 使わなくなったトークンの削除
+
+- 接続を外す: 口座の銀行 API の列をすべて null にする。トークンも同じ更新で消える。
+- 毎日の同期ジョブ（§3.5）は、口座の同期の後に、同期の対象でない口座に残ったトークンを消す。
+  - 無効にした口座。もう一度有効にしたら、再接続が必要になる。消す直前に有効に戻っていたら、消さない。
+  - 口座の選択待ちのまま、アクセストークンの期限が過ぎた口座。未接続に戻す。
+- 銀行側の認可: 銀行の仕様に、認可を取り消す API は無い。こちらでトークンを消しても、銀行の側では期限まで有効なことがある。漏えいの疑いがあるときは、銀行の画面で API 連携を止める（[手順](../ops/secrets.md)）。
+- 消した後に残るもの: DB の自動バックアップ（7 世代）と復旧用のログ（7 日）には、保持期間が過ぎるまで暗号文が残る。列を null にしただけで、物理的に消えたとは扱わない。
 
 ## 3. 同期
 
@@ -120,7 +144,7 @@ v2 #17 の仕様です。法人口座（[D3](../decisions/2026-10-28-bank-gmo-ao
 ### 3.5 手動の同期とジョブ
 
 - 手動: 接続ページの「今すぐ同期」→ Server Action `syncBankWalletAction(walletId)`。
-- ジョブ: `POST /api/jobs/bank-sync`。S4 の `verifyJobRequest`（OIDC。12 §5）を通った要求だけ受け、接続済み（`connected` と `reauth_required`）の有効な銀行の口座を順に同期し、`{ ok, wallets: [{ walletId, ok, importedCount, duplicateCount, failedCount, error }] }` を 200 で返す。`reauth_required` の口座は API を呼ばずに失敗として記録する（毎日の失敗が履歴とメールに残り、再接続を促す）。認証の失敗は 401 / 403 / 503。同期の失敗で 5xx を返さない。`GET` は 405。S8 の決まり（[deploy §6](../ops/deploy.md)）どおりジョブのサービス（`NIHO_FINANCE_SERVICE=jobs`）でだけ動き（画面のサービスでは 404）、結果を `job.finished` のログ 1 行に残す。失敗した口座（再接続が必要を含む）があれば `ok=false` で、S8 のアラートのメールに届く。
+- ジョブ: `POST /api/jobs/bank-sync`。S4 の `verifyJobRequest`（OIDC。12 §5）を通った要求だけ受け、接続済み（`connected` と `reauth_required`）の有効な銀行の口座を順に同期し、`{ ok, wallets: [{ walletId, ok, importedCount, duplicateCount, failedCount, error }] }` を 200 で返す。`reauth_required` の口座は API を呼ばずに失敗として記録する（毎日の失敗が履歴とメールに残り、再接続を促す）。認証の失敗は 401 / 403 / 503。最後に、使わなくなったトークンを消す（§2.5）。同期の失敗で 5xx を返さない。`GET` は 405。S8 の決まり（[deploy §6](../ops/deploy.md)）どおりジョブのサービス（`NIHO_FINANCE_SERVICE=jobs`）でだけ動き（画面のサービスでは 404）、結果を `job.finished` のログ 1 行に残す。失敗した口座（再接続が必要を含む）があれば `ok=false` で、S8 のアラートのメールに届く。
 - Cloud Scheduler: 毎日 06:15 JST（`stripe-sync` の後）。4 本目のジョブで、無料枠（3 件）を超えるので月 15 円ほどかかる。本番の接続の日に足す（§9）。
 
 ## 4. 残高の照合（S7 の仕組みに追記）
@@ -166,7 +190,7 @@ v2 #17 の仕様です。法人口座（[D3](../decisions/2026-10-28-bank-gmo-ao
 | | `bank_api_status text?` | `authorized`（口座の選択待ち）/ `connected` / `reauth_required`。null = 未接続 |
 | | `bank_api_account_id text?` | 銀行の口座 ID（GMO の `accountId`。支店・口座番号を含むので DB にだけ置き、画面・ログ・監査ログ・バックアップに出さない） |
 | | `bank_api_account_label text?` | 画面の表記（「支店名 科目名 ••••末尾 4 桁」） |
-| | `bank_api_tokens text?` | 暗号化したトークン（§2.3）。トークンの方式では null |
+| | `bank_api_tokens text?` | 暗号化したトークン（§2.3）。トークンの方式と、再接続が必要・未接続の口座では null（§2.4） |
 | | `bank_api_synced_through date?` | 取得済みの期間の末日（§3.1） |
 | | `bank_api_last_synced_at timestamptz?` | 最終同期（成功・新規 0 件を含む） |
 | | `bank_api_balance bigint?` / `bank_api_balance_date date?` | 銀行の残高とその基準日（§4） |
@@ -233,7 +257,7 @@ export function syncAllBankWallets(db, options: ImportOptions & { now? }): Promi
 - `accountId` は画面に出さないが、口座の選択の radio の値には要る。サーバーで「その口座のトークンで今見える一覧に含まれるか」を確かめてから保存する（改ざんされた値を保存しない）。
 - 監査ログ（entity `wallet`）: `wallet.authorize_bank`・`wallet.connect_bank`・`wallet.disconnect_bank`・`wallet.require_bank_reauth`、同期は `import_batch.sync`。スナップショットに トークン・口座 ID を入れない（表記と状態だけ）。
 - 入力の Zod スキーマ（`bankWalletInputSchema`・`bankAccountChoiceSchema`）は `schemas.ts` に追記、公開する関数と型は `index.ts` に追記。
-- S7 への追記: `loadWalletStatus`（§4）、`HOME_TODO_SOURCES` に `bankReconnectTodo`、`loadBackupSource` の口座から `bankApiTokens` と `bankApiAccountId` を除く。
+- S7 への追記: `loadWalletStatus`（§4）、`HOME_TODO_SOURCES` に `bankReconnectTodo`、`loadBackupSource` の口座から `bankApiTokens` と `bankApiAccountId` を除く。日次エクスポート（`backup.ts`）で書き出さない列は `WITHHELD_COLUMNS` の 1 か所にまとめる。
 
 ### 6.4 `apps/web`
 
@@ -248,7 +272,8 @@ Issue #17 の条件に加えて:
 - 架空のフィクスチャ（30 日分・2 ページ）から全件が `pending` の明細になり、同じ応答の 2 回目の同期で新規 0 件・`ImportBatch` は増えない。
 - CSV で取り込んだ期間と重なる API の明細は、同日同額の数だけ既存に結ばれて新規にならず、CSV にない分だけ入る。2 回目の同期でも同じ。
 - トークンの失効（401・`invalid_grant`・環境の違い・復号の失敗）で 状態 = 再接続が必要、`ImportBatch.error` と `bank_api_error` に理由、設定 › 口座 と接続ページとホームに再接続の案内。再接続で前回の続きから取り込む。
-- 429・5xx・通信の失敗では再接続にならず、取得済みの期間が進まない。
+- 429・5xx・通信の失敗では再接続にならず、トークンが残り、取得済みの期間が進まない。
+- 再接続が必要になった口座・接続を外した口座・無効にした口座（次のジョブの後）の `bank_api_tokens` は null。ほかの同期が保存した新しいトークンは消えない。
 - ID Token の署名・`iss`・`aud`・`azp`・`exp`・`iat`・`nonce` のそれぞれの違いで接続しない。`state` が違うコールバックは 400。
 - `/api/jobs/bank-sync` はトークンなし・署名が違うで拒み、正しいトークンで 200（同期の失敗も 200）。
 - トークン・口座 ID・クライアントシークレットが、監査ログ・バックアップ・画面・ログに出ない。リポには架空の値だけ。
@@ -257,7 +282,7 @@ Issue #17 の条件に加えて:
 ## 8. 要確認（実物で確かめる）
 
 - sunabar の法人 API の URL と、sunabar の「認可利用」の認可・トークンのエンドポイント（公開ページは個人の `personal/v1` の例だけ）。違えば `_API_BASE` / `_AUTH_BASE` で合わせ、§5 の既定を直す。
-- アクセストークン（応答例は `expires_in = 2592000`、30 日）とリフレッシュトークンの有効期間、更新でリフレッシュトークンが新しくなるか。
+- アクセストークン（応答例は `expires_in = 2592000`、30 日）とリフレッシュトークンの有効期間（認可の仕様 1.20.0 に記載なし）、更新でリフレッシュトークンが新しくなるか。
 - 入出金明細の照会できる過去の期間の上限（仕様書に記載なし。最初の同期で古い日付が 400 になれば、その旨を失敗の理由に出す）。
 - 本番の通知（Webhook）は使わない前提。日次で足りないと分かったら別 Issue。
 
