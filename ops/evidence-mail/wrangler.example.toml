@@ -4,8 +4,12 @@ compatibility_date = "2026-12-14"
 workers_dev = true
 preview_urls = false
 
+# Keeps why a forwarded mail was not accepted (`evidence_mail_route_rejected`, with a reason).
+[observability]
+enabled = true
+
 [[r2_buckets]]
 binding = "INBOX"
 bucket_name = "niho-finance-evidence-mail"
 
-# Use wrangler secrets for INGEST_TOKEN, MANUAL_SENDERS, MANUAL_ADDRESS FORWARD_ADDRESS and FORWARDER.
+# Use wrangler secrets for INGEST_TOKEN, MANUAL_SENDERS, MANUAL_ADDRESS, FORWARD_ADDRESS and FORWARDER.

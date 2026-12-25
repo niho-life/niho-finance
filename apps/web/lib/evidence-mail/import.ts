@@ -22,8 +22,9 @@ import { sha256Hex } from "@/lib/storage/save";
 import { StoredFileExistsError, type DocumentStorage } from "@/lib/storage/types";
 
 import { evidenceMailDomains } from "./domains";
+import { mailText } from "./text";
 
-const TEXT_LIMIT = 6_000;
+const TEXT_LIMIT = 12_000;
 export type EvidenceMailChannel = "automatic" | "manual";
 type StagedOriginal = DocumentRegisterInput & { sha256: string; byteSize: number; mime: string };
 
@@ -139,15 +140,8 @@ export async function importEvidenceEmail(
   const subject = clean(message.subject || "領収書メール", 190).replace(/[\r\n]/g, " ");
   // The application renders only text. HTML anchors are detected independently of the preview.
   const html = message.html ?? "";
-  const fallback = html
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/<\/(?:p|li|div|tr)>|<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, " ")
-    .replaceAll("&nbsp;", " ")
-    .replaceAll("&yen;", "¥")
-    .replaceAll("&amp;", "&");
-  const text = clean(message.text || fallback, TEXT_LIMIT);
-  const { senderDomain, linkDomains } = evidenceMailDomains(from, text, html);
+  const text = clean(mailText({ text: message.text, html }), TEXT_LIMIT);
+  const { senderDomain, linkDomains } = evidenceMailDomains(from, message.text ?? "", html);
   const sentAt = message.date ? new Date(message.date) : null;
   const receivedOn = toDbDate(
     todayInJapan(sentAt && Number.isFinite(sentAt.getTime()) ? sentAt : undefined),

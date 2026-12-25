@@ -532,7 +532,10 @@ export function SimpleEntryForm({
         partnerId,
         ...(evidence.description ? { description: evidence.description.slice(0, 200) } : {}),
         ...(evidence.registrationNumberPresent === false
-          ? { taxCategoryCode: payableTaxCategoryCode(draft.taxCategoryCode, false) }
+          ? {
+              taxCategoryCode:
+                evidence.taxCategoryCode ?? payableTaxCategoryCode(draft.taxCategoryCode, false),
+            }
           : {}),
       },
       evidence.registrationNumberPresent === false ? "taxCategoryCode" : undefined,

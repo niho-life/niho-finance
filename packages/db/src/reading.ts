@@ -31,6 +31,7 @@ import {
   MAX_IMAGE_BYTES,
   fromStoredReading,
   isBlockingReadingIssue,
+  isOverseasIssuer,
   isReadableMime,
   isMailReadableMime,
   MAIL_READABLE_MIMES,
@@ -231,6 +232,8 @@ export interface ReadingProposal {
   registryError: string | null;
   /** What the estimate used: the lookup, else the matched partner's stored registration. */
   registrationStatus: RegistrationStatusAtDate;
+  /** An issuer outside Japan without a registration, in a taxable period: no input tax credit. */
+  overseasUnregistered: boolean;
   /** Every proposed item equals the current value (提案はすべて保存済みです). */
   allSaved: boolean;
   voided: boolean;
@@ -625,9 +628,10 @@ function proposalRates(
   status: RegistrationStatusAtDate,
   date: CalendarDate,
   rules: Iterable<TaxRateRule>,
+  overseas: boolean,
 ): ProposalRate[] {
   return reading.rates.map((rate) => {
-    const estimated = estimatePurchaseTaxCategory(rate.ratePercent, status);
+    const estimated = estimatePurchaseTaxCategory(rate.ratePercent, status, overseas);
     const rule = estimated === null ? undefined : resolveTaxRule(estimated, date, rules);
     return {
       ratePercent: rate.ratePercent,
@@ -681,7 +685,9 @@ async function proposalOf(
   let rates: ProposalRate[] = [];
   let registrationStatus: RegistrationStatusAtDate = "unknown";
   let taxCreditApplicable = true;
+  let overseas = false;
   if (reading) {
+    overseas = isOverseasIssuer(reading);
     const date = reading.transactionDate ?? todayInJapan();
     taxCreditApplicable = await context.taxApplies(date);
     if (reading.registrationNumber === null) registrationStatus = "not_registered";
@@ -694,6 +700,7 @@ async function proposalOf(
         registrationStatus,
         date,
         stored.length > 0 ? stored : STANDARD_TAX_RATE_RULES,
+        overseas,
       );
     }
   }
@@ -725,6 +732,8 @@ async function proposalOf(
     registry: extraction.registry,
     registryError: extraction.registryError,
     registrationStatus,
+    overseasUnregistered:
+      taxCreditApplicable && overseas && registrationStatus === "not_registered",
     allSaved: isAllSaved(rows),
     voided: document.status === "voided",
   };

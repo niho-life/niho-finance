@@ -70,6 +70,7 @@ export interface ExpenseEvidenceSelection {
   partnerName: string | null;
   description: string | null;
   registrationNumberPresent: boolean | null;
+  taxCategoryCode: string | null;
   readingIssues: string[];
   foreignAmount: { currency: string; amount: string } | null;
 }
@@ -98,6 +99,7 @@ export async function loadExpenseEvidenceAction(
       partnerName: draft.partner.kind === "none" ? null : draft.partner.name,
       description: draft.note ?? null,
       registrationNumberPresent: draft.registrationNumberPresent,
+      taxCategoryCode: draft.taxCategoryCode ?? null,
       readingIssues: proposal?.issues.map((issue) => issue.message) ?? [],
       foreignAmount: proposal?.foreignAmount ?? null,
     };

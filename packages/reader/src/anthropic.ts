@@ -26,6 +26,7 @@ export const READER_SYSTEM_PROMPT = [
   "宛名は印字された値だけを返し、メールの宛先や推測で補わない。送金を受ける側の明細を請求書としない。",
   "- issuerName: 発行者（売り手）の名称を印字どおりに。宛名（買い手）と取り違えない。",
   "- registrationNumber: 登録番号（T と 13 桁）を印字どおりに。なければ null。",
+  "- issuerOverseas: 印字された発行者の住所・国名が日本国外なら true、日本国内なら false。通貨や言語だけで決めず、記載がなければ null。",
   "- transactionDate: 取引日を YYYY-MM-DD で。請求書で取引日がなければ請求日。",
   "- currency: ISO 4217 の通貨コード。円なら JPY。",
   "- totalAmount: 支払う合計（税込）。円は整数で、外貨は小数桁を含む印字どおりの10進文字列で答える。桁区切りや通貨記号は含めない。",

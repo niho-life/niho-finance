@@ -1758,6 +1758,63 @@ export async function findLinkCandidates(
   return { basis: "amount", walletTransactions, journalEntries };
 }
 
+/**
+ * The documents whose payment looks registered already: a posted expense or purchase of the same
+ * amount within ±7 days that has no evidence, itself or through its statement line. Recording such
+ * a document again would book the payment twice; it should be linked to that entry (13 §10).
+ */
+export async function findRecordedPayments(
+  db: Db,
+  documents: readonly { id: string; date: CalendarDate; amount: Money }[],
+): Promise<Set<string>> {
+  if (documents.length === 0) return new Set();
+  const dates = documents.map(({ date }) => date).sort();
+  const from = addDays(dates[0]!, -DOCUMENT_CANDIDATE_WINDOW_DAYS);
+  const to = addDays(dates.at(-1)!, DOCUMENT_CANDIDATE_WINDOW_DAYS);
+  const amounts = [...new Set(documents.map(({ amount }) => amount))];
+  const entries = await db.$queryRaw<{ date: Date; amount: bigint }[]>`
+    SELECT je."entry_date" AS "date", sum(jl."amount")::bigint AS "amount"
+      FROM "journal_entry" AS je
+      JOIN "journal_line" AS jl ON jl."journal_entry_id" = je."id" AND jl."side" = 'debit'
+     WHERE je."status" = 'posted'
+       AND je."kind" <> 'reversal'
+       AND je."entry_date" BETWEEN ${from}::date AND ${to}::date
+       AND NOT EXISTS (
+         SELECT 1
+           FROM "document_link" AS dl
+           JOIN "document" AS d ON d."id" = dl."document_id" AND d."status" <> 'voided'
+           LEFT JOIN "wallet_transaction" AS wt ON wt."id" = dl."wallet_transaction_id"
+          WHERE dl."journal_entry_id" = je."id" OR wt."journal_entry_id" = je."id")
+       AND EXISTS (
+         SELECT 1
+           FROM "journal_line" AS purchase
+           JOIN "account" AS a ON a."id" = purchase."account_id"
+          WHERE purchase."journal_entry_id" = je."id"
+            AND purchase."side" = 'debit'
+            AND (a."kind" = 'expense' OR a."kind" = 'asset')
+            AND NOT EXISTS (SELECT 1 FROM "wallet" AS w WHERE w."account_id" = a."id"))
+       AND NOT EXISTS (
+         SELECT 1
+           FROM "journal_line" AS sale
+           JOIN "account" AS a ON a."id" = sale."account_id"
+          WHERE sale."journal_entry_id" = je."id"
+            AND sale."side" = 'credit'
+            AND a."kind" = 'revenue')
+     GROUP BY je."id"
+    HAVING sum(jl."amount") IN (${Prisma.join(amounts)})`;
+  return new Set(
+    documents
+      .filter(({ date, amount }) =>
+        entries.some(
+          (entry) =>
+            entry.amount === amount &&
+            Math.abs(daysBetween(date, fromDbDate(entry.date))) <= DOCUMENT_CANDIDATE_WINDOW_DAYS,
+        ),
+      )
+      .map(({ id }) => id),
+  );
+}
+
 const indexInclude = {
   partner: { select: { name: true } },
   links: {

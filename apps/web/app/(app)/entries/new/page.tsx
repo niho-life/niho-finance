@@ -355,6 +355,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           partnerName: sourceDraft.partner.kind === "none" ? null : sourceDraft.partner.name,
           description: sourceDraft.note ?? null,
           registrationNumberPresent: sourceDraft.registrationNumberPresent,
+          taxCategoryCode: sourceDraft.taxCategoryCode ?? null,
           readingIssues: sourceProposal?.issues.map((issue) => issue.message) ?? [],
           foreignAmount: sourceProposal?.foreignAmount ?? null,
         }

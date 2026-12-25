@@ -111,6 +111,12 @@ function registryLine(
   ntaEnabled: boolean,
 ): ReadingView["registry"] {
   const { registry } = proposal;
+  if (proposal.overseasUnregistered) {
+    return {
+      text: "国外の発行者で、登録番号がありません。不課税仕入を提案します（税込 1 万円未満は少額特例を選べる場合があります）",
+      muted: false,
+    };
+  }
   if (registry) {
     const name = registry.name ?? null;
     if (registry.status === "registered") {

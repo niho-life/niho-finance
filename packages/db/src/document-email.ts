@@ -288,3 +288,12 @@ export async function documentEmailDetails(db: Db, documentId: string) {
     })),
   };
 }
+
+/** The newest mail taken in: shows whether forwarding works without opening the inbox. */
+export async function lastEvidenceMail(db: Db) {
+  const mail = await db.documentEmail.findFirst({
+    orderBy: { document: { uploadedAt: "desc" } },
+    select: { senderDomain: true, document: { select: { uploadedAt: true } } },
+  });
+  return mail && { receivedAt: mail.document.uploadedAt, senderDomain: mail.senderDomain };
+}

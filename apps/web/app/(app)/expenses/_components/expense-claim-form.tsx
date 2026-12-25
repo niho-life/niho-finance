@@ -265,15 +265,21 @@ export function ExpenseClaimForm({
       descriptionTruncated: evidence.description !== null && evidence.description.length > 60,
     });
     onEvidenceChange?.(evidence);
-    change({
-      documentId: evidence.id,
-      ...(evidence.txnDate && !waitResolution ? { spentOn: evidence.txnDate } : {}),
-      ...(amount !== null && amount > 0n && !waitResolution
-        ? { amount: formatYenInput(amount) }
-        : {}),
-      partnerId,
-      ...(evidence.description ? { description: evidence.description.slice(0, 60) } : {}),
-    });
+    const fromEvidence =
+      evidence.registrationNumberPresent === false ? evidence.taxCategoryCode : null;
+    change(
+      {
+        documentId: evidence.id,
+        ...(evidence.txnDate && !waitResolution ? { spentOn: evidence.txnDate } : {}),
+        ...(amount !== null && amount > 0n && !waitResolution
+          ? { amount: formatYenInput(amount) }
+          : {}),
+        partnerId,
+        ...(evidence.description ? { description: evidence.description.slice(0, 60) } : {}),
+        ...(fromEvidence ? { taxCategoryCode: fromEvidence } : {}),
+      },
+      fromEvidence ? "taxCategoryCode" : undefined,
+    );
   }
 
   const fieldError = (field: keyof Draft) => error?.fieldErrors[field];

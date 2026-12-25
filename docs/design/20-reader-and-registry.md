@@ -81,6 +81,7 @@ interface ProviderResult {
 | `documentType` | `"receipt"` / `"invoice"` / `"other"` | 領収書・レシート / 請求書 / それ以外。種別の提案に使う（`receipt` → 領収書、`invoice` → 受領した請求書） |
 | `legible` | boolean | 全体が読めたか。かすれ・切れ・ピンぼけで読めない部分があれば false |
 | `issuerName` | string \| null | 発行者の名称（印字どおり） |
+| `issuerOverseas` | boolean \| null | 印字された発行者の所在地が日本国外か。記載がなければ null。以前の読み取りにはない |
 | `recipientName` / `recipientRegistrationNumber` | string \| null | 印字された宛名・宛名側の登録番号。発行者やメールの宛先アドレスから補わない |
 | `role` | string \| null | 取引の書類、原本が別途必要な案内、督促、受取明細、取引の対象外 |
 | `documentNumber` / `referencedNumber` | string \| null | 自身の書類番号と、本文や書類が参照する取引の書類番号 |
@@ -157,7 +158,7 @@ interface ProviderResult {
 - 照合の結果は「取引日時点の登録状況」として扱う: 公表情報の登録年月日 ≤ 取引年月日 < 失効年月日・取消年月日 なら `registered`、それ以外（登録前・失効後・取消後・見つからない）は `not_registered`、照合していなければ `unknown`。
 - 証憑: 読み取りのときの照合結果（番号・公表名・登録年月日・失効/取消年月日・取引年月日時点の状況・照合日時）を `extraction.registry` に保存する。
 - 取引先: 照合の結果を列に保存する（§8.2）。`partnerRegistrationAt(partner, date)` が任意の取引日の状況を返す。
-- 推定: `estimatePurchaseTaxCategory(ratePercent, status)` が、`registered` なら `purchase_10` / `purchase_8r`、`not_registered` なら `purchase_10_ni` / `purchase_8r_ni`（経過措置。控除割合は `TaxRateRule` が取引日で決める: 2026-10-01〜2028-09-30 は 70%）、`unknown` か税率 0 なら推定しない。提案の欄の税率別の内訳に「推定の税区分」として出す（例「課税仕入 10%（インボイスなし・控除 70%）」）。帳簿のみで控除できる特例（3 万円未満の公共交通機関など、[03 §2.4](03-compliance.md)）は推定しない。
+- 推定: `estimatePurchaseTaxCategory(ratePercent, status)` が、`registered` なら `purchase_10` / `purchase_8r`、`not_registered` なら `purchase_10_ni` / `purchase_8r_ni`（経過措置。控除割合は `TaxRateRule` が取引日で決める: 2026-10-01〜2028-09-30 は 70%）、`unknown` か税率 0 なら推定しない。国外の発行者（`issuerOverseas`、なければ外貨の証憑）で `not_registered` なら経過措置を使えないので、内訳がなくても `purchase_out` を提案する（[03 §2.7](03-compliance.md)）。提案の欄の税率別の内訳に「推定の税区分」として出す（例「課税仕入 10%（インボイスなし・控除 70%）」）。帳簿のみで控除できる特例（3 万円未満の公共交通機関など、[03 §2.4](03-compliance.md)）は推定しない。
 - 取引の登録フォーム（S3）と明細の推定（S5）への接続は §13 の引き継ぎ。
 
 ## 7. DB 層

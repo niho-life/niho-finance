@@ -21,6 +21,7 @@ import {
   findDocumentBySha256,
   findImportBatchDocument,
   findLinkCandidates,
+  findRecordedPayments,
   getDocumentDetail,
   getDocumentFile,
   getRecordsPolicy,
@@ -1323,6 +1324,37 @@ describe.skipIf(!hasTestDatabase)("documents repository", () => {
       const after = await findLinkCandidates(prisma, { documentId: document.id });
       expect(after.walletTransactions.map((line) => line.id)).toEqual([edge.id, registered.id]);
       expect(after.journalEntries.map((entry) => entry.id)).toEqual([late.id]);
+    });
+
+    it("finds the receipts whose payment is registered without evidence", async () => {
+      const amount = 8_642n;
+      const receipt = (id: string, date: CalendarDate, value = amount) => ({
+        id,
+        date,
+        amount: value,
+      });
+      const receipts = [
+        receipt("same", "2040-08-12"),
+        receipt("far", "2040-08-18"),
+        receipt("other", "2040-08-10", amount + 1n),
+      ];
+      expect(await findRecordedPayments(prisma, receipts)).toEqual(new Set());
+
+      const cancelled = await postExpense("2040-08-10", amount);
+      await voidJournalEntry(prisma, cancelled.id, { actor, reason: "二重登録" });
+      expect(await findRecordedPayments(prisma, receipts)).toEqual(new Set());
+
+      const entry = await postExpense("2040-08-10", amount);
+      expect(await findRecordedPayments(prisma, receipts)).toEqual(new Set(["same"]));
+
+      const evidence = await register({ txnDate: "2040-08-10", amount });
+      await linkDocument(
+        prisma,
+        { kind: "journal_entry", id: entry.id, documentId: evidence.id },
+        { actor },
+      );
+      expect(await findRecordedPayments(prisma, receipts)).toEqual(new Set());
+      expect(await findRecordedPayments(prisma, [])).toEqual(new Set());
     });
 
     it("without an amount, lists pending lines of any amount within ±7 days of the date", async () => {

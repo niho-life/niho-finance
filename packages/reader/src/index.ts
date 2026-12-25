@@ -95,6 +95,7 @@ export {
 } from "./validate";
 export {
   estimatePurchaseTaxCategory,
+  isOverseasIssuer,
   type EstimatedPurchaseTaxCategory,
   type RegistrationStatusAtDate,
 } from "./tax-estimate";

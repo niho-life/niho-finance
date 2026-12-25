@@ -39,6 +39,8 @@ export type MailAttachmentConfidence = (typeof MAIL_ATTACHMENT_CONFIDENCES)[numb
 
 /** Absent on historical stored readings and recordings. */
 interface EvidenceReadingFields<Amount> {
+  /** `null` when the document does not say where the issuer is. */
+  issuerOverseas?: boolean | null;
   recipientName?: string | null;
   recipientRegistrationNumber?: string | null;
   role?: ReadingRole | null;
@@ -96,6 +98,10 @@ const nullable = <T extends Record<string, unknown>>(schema: T) => ({
 });
 
 const extraOutput = {
+  issuerOverseas: {
+    ...nullable({ type: "boolean" }),
+    description: "発行者の所在地が日本国外なら true、日本国内なら false。記載がなければ null",
+  },
   recipientName: {
     ...nullable({ type: "string" }),
     description: "書類に印字された宛名。メールヘッダーの宛先は使わない",
@@ -283,6 +289,7 @@ const rawRateSchema = z.object({
 
 const optionalText = z.string().nullable().optional();
 const extraRawFields = {
+  issuerOverseas: z.boolean().nullable().optional(),
   recipientName: optionalText,
   recipientRegistrationNumber: optionalText,
   role: z.enum(READING_ROLES).nullable().optional(),
@@ -384,6 +391,7 @@ export function parseReading(raw: unknown): Reading {
   }
 
   return {
+    ...(value.issuerOverseas !== undefined ? { issuerOverseas: value.issuerOverseas } : {}),
     ...(value.recipientName !== undefined
       ? { recipientName: cleanText(value.recipientName, 200) }
       : {}),

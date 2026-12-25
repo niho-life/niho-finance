@@ -7,7 +7,7 @@ import {
   readingCostNanoUsd,
 } from "../src/pricing";
 import { parseReading } from "../src/reading";
-import { estimatePurchaseTaxCategory } from "../src/tax-estimate";
+import { estimatePurchaseTaxCategory, isOverseasIssuer } from "../src/tax-estimate";
 
 describe("estimatePurchaseTaxCategory (20-reader §6)", () => {
   it("maps registered issuers to the ordinary purchase categories", () => {
@@ -18,6 +18,19 @@ describe("estimatePurchaseTaxCategory (20-reader §6)", () => {
   it("maps unregistered issuers to the transitional categories", () => {
     expect(estimatePurchaseTaxCategory(10, "not_registered")).toBe("purchase_10_ni");
     expect(estimatePurchaseTaxCategory(8, "not_registered")).toBe("purchase_8r_ni");
+  });
+
+  it("gives an unregistered issuer outside Japan no transitional credit", () => {
+    expect(estimatePurchaseTaxCategory(10, "not_registered", true)).toBe("purchase_out");
+    expect(estimatePurchaseTaxCategory(10, "registered", true)).toBe("purchase_10");
+    expect(estimatePurchaseTaxCategory(10, "unknown", true)).toBeNull();
+  });
+
+  it("takes the printed place of the issuer before the currency", () => {
+    expect(isOverseasIssuer({ issuerOverseas: true, currency: "JPY" })).toBe(true);
+    expect(isOverseasIssuer({ issuerOverseas: false, currency: "USD" })).toBe(false);
+    expect(isOverseasIssuer({ issuerOverseas: null, currency: "USD" })).toBe(true);
+    expect(isOverseasIssuer({ currency: "JPY" })).toBe(false);
   });
 
   it("estimates nothing without a lookup or for 0%", () => {
