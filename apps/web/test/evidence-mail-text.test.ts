@@ -16,11 +16,11 @@ describe("the text of a receipt mail", () => {
     const html = `<!doctype html><html><head><title>領収書</title><style>td { color: #333 }</style></head>
       <body><div style="display:none">前書き${"&nbsp;&zwnj;".repeat(300)}</div><!-- 広告 -->
       <table>${row("架空アプリ合同会社", "")}${row("&nbsp;", "&nbsp;").repeat(60)}
-      ${row("合計（税込）", "&#165;12,980")}${row("登録番号", "T0000000000000")}</table>
+      ${row("合計（税込）", "&#165;12,980")}${row("登録番号", "T-0000")}</table>
       <script>track("9,999")</script></body></html>`;
     const text = htmlToText(html);
     expect(html.length).toBeGreaterThan(12_000);
-    expect(text).toBe("架空アプリ合同会社\n合計（税込） ¥12,980\n登録番号 T0000000000000");
+    expect(text).toBe("架空アプリ合同会社\n合計（税込） ¥12,980\n登録番号 T-0000");
   });
 
   it("decodes entities and separates cells, blocks and line breaks", () => {
