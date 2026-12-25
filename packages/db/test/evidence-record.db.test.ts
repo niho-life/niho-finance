@@ -23,7 +23,7 @@ import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear, seededRefs, type SeededRefs } from "./support/refs";
 
-const spentOn = "2601-06-20" as const;
+const spentOn = "2390-06-20" as const;
 
 describe.skipIf(!hasTestDatabase)("recording from evidence (撮影から記録まで)", () => {
   let prisma: PrismaClient;
@@ -36,7 +36,7 @@ describe.skipIf(!hasTestDatabase)("recording from evidence (撮影から記録�
   beforeAll(async () => {
     prisma = testPrisma();
     refs = await seededRefs(prisma);
-    await createFiscalYear(prisma, { no: 961, startDate: "2601-04-01", endDate: "2602-03-31" });
+    await createFiscalYear(prisma, { no: 490, startDate: "2390-04-01", endDate: "2391-03-31" });
     const by = { actor: newActor() };
     bank = await createWallet(prisma, { name: `記録テスト口座${newId()}`, kind: "bank" }, by);
     cash = await createWallet(prisma, { name: `記録テスト現金${newId()}`, kind: "cash" }, by);
@@ -127,7 +127,7 @@ describe.skipIf(!hasTestDatabase)("recording from evidence (撮影から記録�
       {
         ...form(cash.id, await document(actor)),
         timing: "later",
-        dueDate: "2601-07-31",
+        dueDate: "2390-07-31",
         counterpart: "",
         partnerId: partner.id,
       },
