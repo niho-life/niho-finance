@@ -85,7 +85,7 @@
 - App Router のレイアウトは画面の移動で再実行されない（Partial Rendering）ため、画面の制限は `apps/web/proxy.ts`（Next 16 の proxy。Node の実行環境）で行う。proxy は画面・RSC の読み込み・Server Action・route のすべての要求の前に走る。
 - proxy は actor と同じ検証で利用者を解決し（DB の `app_user` を 1 回引く）、
   - 未登録 → `/forbidden?reason=unregistered` に rewrite。
-  - 閲覧 → 許す path だけ通す: `/books?tab=reports`、旧 `/reports` とその下、`/settings/export` とその下、`/forbidden`。`/` は `/books?tab=reports` へ redirect。ほかの画面は `/forbidden?reason=role` に rewrite。コメントの要対応、取引・証憑の詳細、決算の手順を追加で通す。閲覧の API アクセスはコメントの投稿と証憑 1 件の読み取りに限る。Server Action は 403 の本文を返す。
+  - 閲覧 → 許す path だけ通す: `/books?tab=reports`、旧 `/reports` とその下、`/settings/export` とその下、`/forbidden`。`/` は `/books?tab=reports` へ redirect。ほかの画面は `/forbidden?reason=role` に rewrite。コメントの要対応、取引・証憑の詳細、決算の手順を追加で通す。閲覧の API アクセスはコメントの投稿と証憑 1 件の読み取りに限る。Server Action は、受け渡しパッケージの画面（`/settings/export/package`）から送るものだけを通し、ほかは 403 の本文を返す。proxy に分かるのは画面だけなので、この画面から別の操作を送られたときは §3.1 の入口で断る。
   - 管理者・経理・最初の管理者 → そのまま通す。
   - 本番で IAP の署名がない・検証できない → `/forbidden?reason=unverified`（Server Action と `/api/*` は 401）。
   - 権限の画面は HTTP の status 200 で描かれる（Next は rewrite した画面を自分の status で描く。403 を返すには experimental の `forbidden()` が要るので使わない）。拒否は画面の中身で、求めた画面は何も描かない。

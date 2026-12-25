@@ -116,6 +116,36 @@ describe("proxyDecision", () => {
     });
   });
 
+  it("lets 閲覧 request a handover package, and send no other screen's Server Action", () => {
+    const viewer = user("viewer");
+    expect(proxyDecision(action("/settings/export/package"), viewer)).toEqual({ kind: "next" });
+    for (const path of [
+      "/",
+      "/actions",
+      "/closing/assets",
+      "/settings/export",
+      "/settings/export/package/download",
+      "/settings/export/packages",
+    ]) {
+      expect(proxyDecision(action(path), viewer), path).toMatchObject({
+        kind: "refuse",
+        status: 403,
+      });
+    }
+    expect(proxyDecision(action("/settings/export/package"), user("employee"))).toMatchObject({
+      kind: "refuse",
+      status: 403,
+    });
+    expect(proxyDecision(action("/settings/export/package"), unregistered)).toMatchObject({
+      kind: "refuse",
+      status: 403,
+    });
+    expect(proxyDecision(action("/settings/export/package"), null)).toMatchObject({
+      kind: "refuse",
+      status: 401,
+    });
+  });
+
   it("refuses an account that is not a user, and one that could not be verified", () => {
     expect(proxyDecision(page("/reports"), unregistered)).toEqual({
       kind: "forbidden_page",
