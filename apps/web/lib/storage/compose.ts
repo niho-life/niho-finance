@@ -1,3 +1,4 @@
+import { fileBytesResponse } from "./response";
 import { StoredFileNotFoundError, type DocumentStorage, type StagingStorage } from "./types";
 
 /**
@@ -12,6 +13,18 @@ export function composeDocumentStorage(
 ): DocumentStorage {
   if (!staging) return kept;
   const places = [kept, staging, kept];
+
+  async function read(key: string): Promise<Uint8Array<ArrayBuffer>> {
+    for (const place of places) {
+      try {
+        return await place.read(key);
+      } catch (error) {
+        if (!(error instanceof StoredFileNotFoundError)) throw error;
+      }
+    }
+    throw new StoredFileNotFoundError(key);
+  }
+
   return {
     kind: kept.kind,
     createUploadTarget: (input) => kept.createUploadTarget(input),
@@ -23,19 +36,11 @@ export function composeDocumentStorage(
       }
       return null;
     },
-    async read(key) {
-      for (const place of places) {
-        try {
-          return await place.read(key);
-        } catch (error) {
-          if (!(error instanceof StoredFileNotFoundError)) throw error;
-        }
-      }
-      throw new StoredFileNotFoundError(key);
-    },
+    read,
     async fileResponse(key, options) {
-      const inStaging = !(await kept.stat(key)) && (await staging.stat(key));
-      return (inStaging ? staging : kept).fileResponse(key, options);
+      if (await kept.stat(key)) return kept.fileResponse(key, options);
+      // Never a URL of the staging bucket: the photo may be moved before the browser follows it.
+      return fileBytesResponse(await read(key), options);
     },
   };
 }

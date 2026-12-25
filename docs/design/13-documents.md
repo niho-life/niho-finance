@@ -92,7 +92,7 @@
 
 - **使ったとき**: 仕訳・明細・請求の紐づけ、取込、請求書・領収書の PDF、支払依頼、立替の申請と明細、明細待ち、契約、メール、証憑どうしの差し替え・分割・関連づけ、支払の計上。どれも、行を足した時点でトリガーが `staged` を `keeping` に変える。取り消した証憑を使おうとすると拒否する。読み取りの費用の記録（`external_api_usage`）は使ったことにしない。
 - **保管へ写す**: 5 分ごとの tick が `keeping` を順に処理する。仮置きを読んで `sha256` を確かめ、保管用へ同じキーで書き、書いたものを読み直して `sha256` を確かめ、仮置きを消し、状態を null にする。最後の更新と同じトランザクションで `document.keep` を監査ログに残す（その時点の項目すべて。actor は `system`）。どこで止まっても次の回で続ける。`sha256` が合わないときは何も消さず、ジョブの失敗として知らせる。
-- **読む**: 保管用、仮置きの順に探す。呼ぶ側は場所を知らなくてよい。
+- **読む**: 保管用、仮置きの順に探す。呼ぶ側は場所を知らなくてよい。ブラウザで開くとき、仮置きの写真は署名付き URL へ飛ばさず、サーバーが中身を返す（URL を開く前に保管へ移ると、開けなくなるため）。
 - **登録前に取り消す**: `staged` だけ。行をロックし、1 つのトランザクションで `status = voided`、`void_reason = 登録前に取り消し`、`discarded_at`、`staging = discarding` にして、ファイル名・縮小画像・取引年月日・金額・取引先・登録番号・読み取り結果・先方の番号・分割の候補・メモを null にする。監査ログ `document.discard` には ID・日時・操作した人だけを残す。コミットの後に写真を消し、できなければ tick がやり直す。
 - 取り消した証憑は、一覧・検索・件数・要対応・索引簿・証憑一式・受け渡しパッケージに出さない。詳細とファイルは 404。同じ写真をもう一度預けられる。
 - 読み取りの最中に取り消したときは、結果を捨て、費用だけを記録する。
@@ -126,7 +126,7 @@
 
 - `POST /api/documents/prepare` `{ sha256, mime, byteSize, originalName, source }` → `{ kind: "duplicate", documentId }`（無効でない同じ SHA-256 がある）| `{ kind: "upload", key, url, method: "PUT", headers, mime, expiresAt }`（`mime` は正規化した形式。PUT の `Content-Type` と `complete` の `mime` に使う）。§4.2 の対象は仮置きの送信先を返す。形式・大きさ・ファイル名（200 字）の検査はここで行い、違反は 400。
 - `POST /api/documents/complete` `{ key, sha256, mime, byteSize, originalName, source, kind?, supersedesId?, reason?, link?: { kind, id } }` → `{ documentId, duplicate }`。サーバーは `stat` で大きさ、`read` で SHA-256 と先頭バイトを確かめ（合わなければ 400。オブジェクトはそのまま）、`registerDocument`（`supersedesId` があれば `replaceDocument`、`link` があれば同じトランザクションで `linkDocument`）を呼ぶ。
-- `GET /api/documents/[id]/file` → GCS は 302、ローカルは本体。`Cache-Control: private, no-store`、`Content-Disposition: inline; filename*=UTF-8''…`、`X-Content-Type-Options: nosniff`。無効の証憑も開ける。見つからなければ 404。
+- `GET /api/documents/[id]/file` → GCS は 302、ローカルと仮置きの写真（§4.2）は本体。`Cache-Control: private, no-store`、`Content-Disposition: inline; filename*=UTF-8''…`、`X-Content-Type-Options: nosniff`。無効の証憑も開ける。見つからなければ 404。
 - `GET /api/documents/index.csv?tab&from&to&amountMin&amountMax&partner&kind&q` → `text/csv; charset=utf-8`、先頭に BOM、CRLF。列: 証憑ID, 取引年月日, 取引金額, 取引先, 登録番号, 種別, 状態, 無効の理由, 仕訳番号（`第1期 No.12 / 第1期 No.15`）, 明細（`架空カード 2026/11/07 3,980 / …`）, ファイル名, 形式, SHA-256, 保存日時, 保存者, メモ。`tab` は `all` または `voided`。監査ログ `document.export`（after に条件と件数）。
 - 同一オリジンの fetch だけを受ける: `POST` は `Content-Type: application/json` 以外を 415、`Sec-Fetch-Site: cross-site` を 403。認証は S8 の IAP（ローカルは無認証）。
 - 失敗は `{ error: "利用者向けの文" }` と 4xx。想定外は 500 と汎用の文。

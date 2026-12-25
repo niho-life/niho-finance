@@ -319,6 +319,65 @@ describe("保管と仮置きを合わせた保存先", () => {
     expect(await composeDocumentStorage(kept, moving).read(file.storageKey)).toEqual(bytes);
   });
 
+  describe("opening a file in the browser, with buckets that answer with a signed URL", () => {
+    const options = { mime: MIME, filename: "架空.jpg" };
+    const redirecting = <T extends LocalDocumentStorage>(storage: T, host: string) =>
+      withFault(storage, {
+        fileResponse: (key: string) =>
+          Promise.resolve(
+            new Response(null, { status: 302, headers: { Location: `https://${host}/${key}` } }),
+          ),
+      });
+
+    it("sends the photo itself while it is in staging, also when it is moved meanwhile", async () => {
+      const { file, bytes } = await staged("keeping");
+      const moving = withFault(redirecting(staging, "staging.example.com"), {
+        async stat(key) {
+          const info = await staging.stat(key);
+          await settle();
+          return info;
+        },
+        async read(key) {
+          await settle();
+          return staging.read(key);
+        },
+      });
+      const both = composeDocumentStorage(redirecting(kept, "kept.example.com"), moving);
+      const response = await both.fileResponse(file.storageKey, options);
+      expect(await staging.stat(file.storageKey)).toBeNull();
+      expect(await kept.stat(file.storageKey)).not.toBeNull();
+      expect(response.status).toBe(200);
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+      expect(Object.fromEntries(response.headers)).toEqual({
+        "cache-control": "private, no-store",
+        "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent("架空.jpg")}`,
+        "content-length": String(bytes.byteLength),
+        "content-type": MIME,
+        "x-content-type-options": "nosniff",
+      });
+    });
+
+    it("redirects to the evidence bucket once the file is there", async () => {
+      const { file, bytes } = await staged("keeping");
+      // Written to the evidence bucket, not yet removed from staging.
+      await kept.write(file.storageKey, bytes, MIME);
+      const both = composeDocumentStorage(
+        redirecting(kept, "kept.example.com"),
+        redirecting(staging, "staging.example.com"),
+      );
+      const response = await both.fileResponse(file.storageKey, options);
+      expect(response.status).toBe(302);
+      expect(response.headers.get("Location")).toBe(`https://kept.example.com/${file.storageKey}`);
+    });
+
+    it("reports a file that is in neither", async () => {
+      const both = composeDocumentStorage(redirecting(kept, "kept.example.com"), staging);
+      await expect(both.fileResponse(newDocumentKey(MIME), options)).rejects.toBeInstanceOf(
+        StoredFileNotFoundError,
+      );
+    });
+  });
+
   it("passes on an error that is not about a missing file", async () => {
     const { file } = await staged("keeping");
     const both = composeDocumentStorage(withFault(kept, { read: broken }), staging);

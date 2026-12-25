@@ -7,8 +7,8 @@ import { authorizeRoute } from "@/lib/authz";
 export const dynamic = "force-dynamic";
 
 /**
- * The file of a document (voided ones too): a redirect to a signed URL (GCS) or the bytes (local),
- * never cached, `inline` with the original file name.
+ * The file of a document (voided ones too): a redirect to a signed URL (GCS) or the bytes (local and
+ * photos in 仮置き), never cached, `inline` with the original file name.
  */
 export async function GET(
   _request: Request,

@@ -24,7 +24,7 @@ export interface DocumentStorage {
   read(key: string): Promise<Uint8Array<ArrayBuffer>>;
   /** Stores a file from the server (imported CSV, generated PDF). Throws `StoredFileExistsError`. */
   write(key: string, bytes: Uint8Array, mime: string): Promise<void>;
-  /** The file for the browser: a redirect to a signed URL (GCS) or the bytes (local). */
+  /** The file for the browser: a redirect to a signed URL (GCS) or the bytes (local, 仮置き). */
   fileResponse(key: string, options: { mime: string; filename: string }): Promise<Response>;
 }
 

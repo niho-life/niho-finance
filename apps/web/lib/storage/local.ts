@@ -3,9 +3,9 @@ import { link, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { findRepoRoot } from "@niho-finance/db";
 import { DOCUMENT_MAX_BYTES } from "@niho-finance/ledger";
-import { contentDisposition, isSafeDocumentKey } from "./keys";
+import { isSafeDocumentKey } from "./keys";
+import { fileBytesResponse } from "./response";
 import {
-  FILE_RESPONSE_HEADERS,
   StoredFileExistsError,
   StoredFileNotFoundError,
   StoredFileTooLargeError,
@@ -204,20 +204,8 @@ export function createLocalDocumentStorage(
     stat,
     read,
     write,
-    async fileResponse(key, { mime, filename }): Promise<Response> {
-      const bytes = await read(key);
-      return new Response(bytes, {
-        status: 200,
-        headers: {
-          ...FILE_RESPONSE_HEADERS,
-          "Content-Type": mime,
-          "Content-Length": String(bytes.byteLength),
-          "Content-Disposition": contentDisposition(
-            mime === "message/rfc822" ? "attachment" : "inline",
-            filename,
-          ),
-        },
-      });
+    async fileResponse(key, file): Promise<Response> {
+      return fileBytesResponse(await read(key), file);
     },
     verifyUpload(params, now) {
       return verifyUploadToken(params, secret, now ?? clock());
