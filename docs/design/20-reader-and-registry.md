@@ -64,7 +64,7 @@ interface ProviderResult {
 - system は固定の指示（日本の領収書・適格請求書・適格簡易請求書の読み方。日付は取引日、合計は税込の支払額、税率ごとの対価は印字どおり税込か税抜かを `taxIncluded` で示す、読めない項目は、文字だけの項目なら空文字、ほかは null、推測で埋めない）。プロンプトに会社のデータを入れない。
 - `stop_reason` が `refusal` なら `refusal`、`max_tokens` か `model_context_window_exceeded` なら `truncated`、それ以外で本文が JSON でなければ `invalid_output`。SDK の型つき例外（`Anthropic.APIError` の各派生。接続の失敗と時間切れは別の文）は `api` に、それ以外の SDK の例外（認証情報を解決できないなど）は `not_configured` に包む。タイムアウト 60 秒、再試行は SDK の既定（2 回）。SDK は `@anthropic-ai/sdk` 0.133.0（`output_config: { effort, format: { type: "json_schema", schema } }` を型定義で確かめた）。
 - サーバー側の fallbacks（拒否時に別モデルで再実行）は付けない。領収書の読み取りで拒否はまれで、拒否されたら人が手で入れれば足りる（Haiku 5.5 にはサーバー側の fallbacks もない）。
-- 費用の目安（2026-10 の単価）: Haiku 5.5 は入力 $0.10・出力 $0.50 / 100 万トークン。1 枚あたり入力 2 千・出力 1 千トークン程度で約 $0.0007（0.1 円）。Sonnet 5.5（$2 / $10）は約 $0.013（2 円）。月 100 枚なら Haiku 10 円・Sonnet 200 円程度で、月 300 円の予算（[06](06-architecture.md)）に収まる。
+- 費用の目安（2026-10 の単価）: Haiku 5.5 は入力 $0.10・出力 $0.50 / 100 万トークン。§12 の 11 枚の実測（2026-12-25）で 1 枚あたり入力 6.5 千・出力 0.6 千トークン、約 $0.001（0.15 円）。Sonnet 5.5（$2 / $10）は同じトークン数なら約 $0.02（3 円）。月 100 枚なら Haiku 16 円・Sonnet 310 円程度（1 USD ≒ 162 円）で、Haiku は月 300 円の予算（[06](06-architecture.md)）に収まり、Sonnet は超える。
 
 ## 3. 提案の形（JSON Schema）
 
@@ -326,8 +326,8 @@ Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで�
 ## 12. テスト
 
 - `packages/reader`（単体）:
-  - ゴールドセット: 架空の領収書 10 枚（`fixtures/receipts/r01`〜`r10`。画像 7 枚・PDF 3 枚。発行者・登録番号はすべて架空で、登録番号は 9 の並びを基にした検査用数字の正しい番号）と正解 `expected.json`、記録済みの応答 `recorded.json`。日付・合計・税率別の内訳が 8 枚以上一致し、一致しない分はすべて `validateReading` が警告を出すこと。
-  - `recorded.json` は既定のモデル（`claude-haiku-5-5`）の実 API の応答（`npm -w @niho-finance/reader run record` で記録。2026-10-29 に 10 枚とも 日付・合計・内訳・登録番号・発行者が一致、10 枚で 約 $0.0056）。`recorded.synthetic.json` は正解に 2 枚の読み違い（合計の数字の読み違い・8% の内訳の読み違い）を加えた合成の応答で、一致しない分に警告が出る経路をテストで保つために残す。モデルや指示を変えたら `record` → `npm -w @niho-finance/reader run eval <file>` で測り直し、8 枚に届かなければ `claude-sonnet-5-5` を測る。
+  - ゴールドセット: 架空の領収書 11 枚（`fixtures/receipts/r01`〜`r11`。画像 8 枚・PDF 3 枚。発行者・登録番号はすべて架空で、登録番号は 9 の並びを基にした検査用数字の正しい番号）と正解 `expected.json`、記録済みの応答 `recorded.json`。日付・合計・税率別の内訳が 8 枚以上一致し、一致しない分はすべて `validateReading` が警告を出すこと。
+  - `recorded.json` は既定のモデル（`claude-haiku-5-5`）の実 API の応答（`npm -w @niho-finance/reader run record` で記録。2026-12-25 に 11 枚とも 日付・合計・内訳・登録番号・発行者が一致、11 枚で 約 $0.0105）。`recorded.synthetic.json` は正解に 2 枚の読み違い（合計の数字の読み違い・8% の内訳の読み違い）を加えた合成の応答で、一致しない分に警告が出る経路をテストで保つために残す。モデルや指示を変えたら `record` → `npm -w @niho-finance/reader run eval <file>` で測り直し、8 枚に届かなければ `claude-sonnet-5-5` を測る。
   - `parseReading`（null・空文字・型違い・不正な日付・負の金額・大きすぎる金額）、JSON Schema の `anyOf` の数、`validateReading` の各 code、`estimatePurchaseTaxCategory`、`costNanoUsd`、`readerConfig`（鍵なし → off、prod で recorded → off、未知のモデル → 設定の誤り）、Anthropic provider の要求の形（SDK をモックしてブロックの種類・`output_config`・拒否・切り詰め・形式違い）。
 - `packages/importers`（単体）: `parseNtaResponse`（新規・失効・取消・履歴・見つからない）、`statusAt` の境界（登録日当日・失効日当日）、`createNtaClient` の 10 件ずつの分割・間隔・キャッシュ・失敗の扱い・URL の形（fetch をモック）。
 - `packages/db`（`reading.db.test.ts`・`registry-check.db.test.ts`）: 読み取りが項目を変えず `document.read` だけを残すこと、保存で `document.update` が別に残り選んだ項目だけ変わること、error の項目と無効の証憑の拒否、取引先の当てはめ、重複の候補、未読の受信箱、件数の記録、照合で 5 列と監査ログ、検査用数字の誤りの番号は照合しないこと、取引日時点の状況。
