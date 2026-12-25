@@ -60,7 +60,7 @@ interface ProviderResult {
 ### 2.3 Anthropic API の呼び方
 
 - `client.messages.create`。`model` は §2.2、`max_tokens` 4096、`output_config: { effort: "medium", format: { type: "json_schema", schema: READING_JSON_SCHEMA } }`（構造化出力で JSON Schema に従わせる）。Haiku 5.5 の既定の effort は `medium` なので明示する。thinking は既定（adaptive）のまま。
-- 入力: 画像（JPEG・PNG・WebP）は `image` ブロック（base64）、PDF は `document` ブロック（base64）、その後に指示の `text`。HEIC・CSV は読み取らない（`unsupported_mime`）。画像は 5 MB まで（API の上限。超えたら `too_large`「画像が大きすぎます。5 MB 以下にして撮り直すか、PDF にしてください」）。
+- 入力: 画像（JPEG・PNG・WebP）は `image` ブロック（base64）、PDF は `document` ブロック（base64）、その後に指示の `text`。HEIC・CSV は読み取らない（`unsupported_mime`）。provider が受け取る画像は 5 MB まで。保存した画像がこれを超えるときは、読み取りに送る写しだけを向きを直して長辺 2,576 px 以下の JPEG に縮める。原本・`sha256`・記録は変えない。縮められないときだけ `too_large` にする。
 - system は固定の指示（日本の領収書・適格請求書・適格簡易請求書の読み方。日付は取引日、合計は税込の支払額、税率ごとの対価は印字どおり税込か税抜かを `taxIncluded` で示す、読めない項目は、文字だけの項目なら空文字、ほかは null、推測で埋めない）。プロンプトに会社のデータを入れない。
 - `stop_reason` が `refusal` なら `refusal`、`max_tokens` か `model_context_window_exceeded` なら `truncated`、それ以外で本文が JSON でなければ `invalid_output`。SDK の型つき例外（`Anthropic.APIError` の各派生。接続の失敗と時間切れは別の文）は `api` に、それ以外の SDK の例外（認証情報を解決できないなど）は `not_configured` に包む。タイムアウト 60 秒、再試行は SDK の既定（2 回）。SDK は `@anthropic-ai/sdk` 0.133.0（`output_config: { effort, format: { type: "json_schema", schema } }` を型定義で確かめた）。
 - サーバー側の fallbacks（拒否時に別モデルで再実行）は付けない。領収書の読み取りで拒否はまれで、拒否されたら人が手で入れれば足りる（Haiku 5.5 にはサーバー側の fallbacks もない）。
@@ -100,6 +100,7 @@ Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで�
 | `rates[].taxIncluded` | boolean | `amount` が税込か |
 | `rates[].taxAmount` | integer \| null | その税率の消費税額（印字がなければ null） |
 | `description` | string（なければ空文字） | 但し書き・品目の要約（60 字まで） |
+| `expenseCategory` | string（なければ `none`） | 費用の分類。固定の一覧（§10.5）から 1 つ。買ったものから判断できなければ `none` で、`Reading` では null。以前の読み取りにはない |
 
 `parseReading(raw)` が Zod で検査し（負の金額・小数・安全な整数を超える金額は提案全体を `invalid_output` にする）、正規化する: 登録番号は `normalizeInvoiceRegistrationNumber`、発行者名と但し書きは前後の空白を除いて 200 字・60 字まで、日付は暦日として正しいものだけ（正しくなければ null にして検証で警告）、金額は 0 以上の整数（安全な整数の範囲）を `bigint` に。税率別の内訳には税込の額 `inclusiveAmount` を足す（税込ならそのまま、税抜なら `amount + taxAmount`、税額が null なら `exclusiveToInclusive`）。
 
@@ -296,6 +297,25 @@ Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで�
 - 明細計上の確認送信には取引先IDと表示名を同じスナップショットとして含め、読み直した証憑と一致しない場合は登録しない。
 - 取引入力で変更できるのは利用者の確認値。登録時に仕訳・証憑リンク・証憑項目の確定を 1 トランザクションで行う。証憑の日付・金額・取引先・メモは登録した値で保存し、変更があれば `document.update`、リンクは `document.link` を監査する。再送や同時登録は既存の文書行ロックと二重登録検査で拒否する。
 - 未処理明細に一致する場合の確認・計上は既存の `ExpenseReview` を使い、確認画面や確定処理を複製しない。
+
+### 10.5 撮影から記録まで
+
+- 預けた直後の表示と経費の記録は、読み取りの状態を短い間隔で確かめる。待つのは画面が見えている間だけで、60 秒を過ぎたら「読み取りに時間がかかっています」とし、手で入力できることを示す。状態は 読み取り中 / 読み取り済み / 手で入力 の 3 つで示し、内部の状態名や費用は出さない。
+- 記録の画面を読み取りの前に開いたときは、終わりしだい空の項目に値を入れる。利用者が変えた項目は上書きしない。初期値にしてよい値の決まりは §10.4 と同じ。
+- `expenseCategory` は次の分類で、標準の科目コードに対応づける。科目が無効か、ないときは候補を出さない。科目名は読み取りに渡さない。
+
+| 分類 | 科目コード | 分類 | 科目コード |
+| --- | --- | --- | --- |
+| `transport` | 5360 旅費交通費 | `utilities` | 5310 水道光熱費 |
+| `meeting` | 5370 会議費 | `rent` | 5300 地代家賃 |
+| `entertainment` | 5380 交際費 | `repair` | 5340 修繕費 |
+| `supplies` | 5330 消耗品費 | `advertising` | 5350 広告宣伝費 |
+| `books` | 5420 新聞図書費 | `fee` | 5400 支払手数料 |
+| `communication` | 5320 通信費 | `membership` | 5430 諸会費 |
+| `software` | 5325 ソフトウェア利用料 | | |
+
+- 科目の優先順は、取引先の前回の科目、取引先の既定の科目、読み取りの候補。候補から入れた科目には「読み取りの候補」と添える。利用者が科目を変えたら消す。税区分・固定資産の確認は、選ばれた科目に対するいまの決まりのままにする。
+- 飲食は会議費・交際費・福利厚生費のどれかを写真だけでは決められないことが多い。目的が書かれていなければ null にする。
 
 ## 11. 月次の再照合ジョブ `POST /api/jobs/registry-check`
 

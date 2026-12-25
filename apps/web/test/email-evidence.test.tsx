@@ -35,6 +35,7 @@ const failedProposal: ReadingProposal = {
   error: REASON,
   issues: [],
   foreignAmount: null,
+  suggestedAccountId: null,
   rows: [],
   rates: [],
   registry: null,

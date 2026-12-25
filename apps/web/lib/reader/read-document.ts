@@ -16,6 +16,7 @@ import { logEvent } from "@/lib/log";
 import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
 import { getNtaLookup, getReader } from "./config";
 import { logReadingFailure } from "./failure";
+import { shrinkImageForReading } from "./shrink-image";
 
 const NOT_CONFIGURED = "読み取りは設定されていません";
 const FILE_MISSING =
@@ -85,6 +86,7 @@ export async function readWithLease(
           sources.set(key, bytes);
           return bytes;
         },
+        shrinkImage: shrinkImageForReading,
         registry: getNtaLookup(),
         today: todayInJapan(),
       },

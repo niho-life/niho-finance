@@ -4,7 +4,12 @@ import type { DocumentLinkKind, DocumentSource } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { DepositedEvidence, type DepositedFile } from "@/components/app-shell/deposited-evidence";
+import {
+  addDeposited,
+  DepositedEvidence,
+  depositedFile,
+  type DepositedFile,
+} from "@/components/app-shell/deposited-evidence";
 import { NavIcon } from "@/components/app-shell/icons";
 import { buttonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -166,12 +171,15 @@ export function Uploader({
       duplicates: outcomes.flatMap((item) => (item.phase === "duplicate" ? [item.documentId] : [])),
     };
     if (stay) {
-      const saved = results.flatMap((result, index) =>
-        result.outcome === "saved"
-          ? [{ id: result.documentId, name: files[index]?.name ?? "証憑", items: result.items }]
-          : [],
-      );
-      setDeposited((previous) => [...previous, ...saved]);
+      // A stored duplicate is offered too: it may not be recorded yet.
+      const saved = results.flatMap((result, index) => {
+        const file = files[index];
+        const offered =
+          result.outcome === "saved" ||
+          (result.outcome === "duplicate" && !link && !emailOriginalId);
+        return file && offered ? [depositedFile(file, result)] : [];
+      });
+      setDeposited((previous) => saved.reduce(addDeposited, previous));
     }
     if (onSaved) {
       onSaved(outcome);
@@ -236,7 +244,7 @@ export function Uploader({
     } ${extra}`;
 
   const camera = (size: "sm" | "md", extra = "") => (
-    <label className={pickLabel("primary", size, extra)}>
+    <label className={pickLabel(deposited.length ? "secondary" : "primary", size, extra)}>
       <NavIcon name="camera" className={size === "md" ? "size-5" : "size-4"} />
       {deposited.length ? "続けて撮る" : "撮影"}
       <input
