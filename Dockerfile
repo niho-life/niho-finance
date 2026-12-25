@@ -62,10 +62,15 @@ FROM deps AS migrate
 ENV NODE_ENV=production
 # Keep only the runtime dependencies used by Prisma migrate and the seed script.
 RUN npm prune --omit=dev
+# migrate.sh calls the Prisma CLI directly: leave the package managers out, as in runtime.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* /root/.npm \
+  /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+  /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY packages/db ./packages/db
 COPY scripts/db ./scripts/db
 # Cloud Build can preserve restrictive modes from its source archive. The job runs as `node`.
 RUN chmod -R a+rX /app/scripts/db
 USER node
-RUN test -r /app/scripts/db/migrate.sh && test -r /app/scripts/db/grants.sql
+RUN test -r /app/scripts/db/migrate.sh && test -r /app/scripts/db/grants.sql \
+  && /app/node_modules/.bin/prisma --version > /dev/null
 CMD ["bash", "/app/scripts/db/migrate.sh"]

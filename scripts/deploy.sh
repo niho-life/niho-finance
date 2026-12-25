@@ -5,6 +5,7 @@
 #   3. the web service (IAP) and the jobs service (IAM) are deployed with the new image
 #   4. health and Scheduler checks
 # Usage: scripts/deploy.sh [--no-build] [--allow-dirty]
+#   --allow-dirty  skips the checks that HEAD is committed and on origin/main
 #   --no-build  redeploys the image that is serving now (picks up new secret versions; no build)
 # Needs scripts/deploy.env (see deploy.env.example) and a gcloud login with access to the project.
 # shellcheck source=scripts/lib.sh
@@ -30,6 +31,10 @@ if [[ $build -eq 1 ]]; then
     [[ $allow_dirty -eq 1 ]] || die "the worktree has uncommitted changes (deploy what is committed, or pass --allow-dirty)"
     TAG="$TAG-dirty"
   fi
+  # main is protected: a commit on it has passed the required checks (docs/ops/ci.md).
+  git fetch --quiet origin main
+  git merge-base --is-ancestor HEAD origin/main || [[ $allow_dirty -eq 1 ]] \
+    || die "HEAD is not on origin/main (merge it first, or pass --allow-dirty)"
 else
   serving="$(gcp run services describe "$WEB_SERVICE" --region "$GCP_REGION" \
     --format='value(spec.template.spec.containers[0].image)')"
