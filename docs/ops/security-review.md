@@ -78,23 +78,30 @@ npm -C apps/web run test:smoke
 
 ### 3.4 画面への動的検査
 
-煙テストの後の DB に、本番と同じイメージを管理者でつなぎ、ZAP を実行する。検査で DB の中身が変わるので、使い終わったら DB ごと捨てる。
+煙テストの後の DB に、本番と同じビルドを管理者でつなぎ、ZAP を自動実行の計画ファイルで動かす。検査で DB の中身が変わるので、使い終わったら DB ごと捨てる。
 
 ```sh
 docker run -d --name niho-finance-review -p 127.0.0.1:3400:8080 \
   -e NIHO_FINANCE_ENV=local -e NIHO_FINANCE_ACTOR=owner@example.com \
   -e DATABASE_URL='<手元の架空データの DB>' niho-finance:review
 docker run --rm -v "$PWD/tmp/security-review:/zap/wrk" ghcr.io/zaproxy/zaproxy:stable \
-  zap-full-scan.py -t http://host.docker.internal:3400 -m 5 -T 60 -J zap.json -r zap.html
+  zap.sh -cmd -autorun /zap/wrk/plan.yaml
 docker rm -f niho-finance-review
 ```
+
+- 計画ファイルと、画面の URL を集めるスクリプトは、前回の診断の記録（非公開側）にあるものを使う。
+- URL は全画面を対象にし、ID だけが違うものは 1 つにまとめ、画面ごとに各パラメータが 1 回ずつ入るようにする。巡回に任せると同じ画面が増えて時間内に終わらない。
+- 規則は、この構成で起こりうるもの（SQL・コマンド・コードの注入、XSS、パス遡り、外部への転送、SSRF、設定ファイルの露出など）に絞る。
+- 登録の多くは JavaScript から送るので、ZAP では保存した値の表示までは調べられない。架空データの名前・摘要・メモなどに `<img src=x onerror=…>` のような目印を直接入れ、全画面を開いて、HTML にそのまま出ていないことを確かめる。
+- 実行ログで、選んだ規則がすべて最後まで終わったかを見る。時間切れの規則は、上限を延ばしてやり直すか、終わらなかったことを記録に残す。
 
 ### 3.5 本番の外側
 
 - ログインしていない状態で、画面の独自ドメインと `run.app` の URL を開くと、どのパスも Google のログインに移る。
 - ジョブのサービスの URL は、インターネットから開けない。
 - Worker の URL は、トークンなしではすべて 404 になる。
-- Cloud Run の ingress と IAM、IAP の許可リスト、Cloud SQL の IP の種類、GCS の公開アクセス防止を、`gcloud` の読み取りで確かめる。
+- `scripts/check-network.sh`（[手順](deploy.md#12-ネットワーク)）の全項目が ok になる。
+- IAP の許可リストと、GCS の公開アクセス防止を、`gcloud` の読み取りで確かめる。
 - TLS は `docker run --rm ghcr.io/testssl/testssl.sh:<版> -p -s -S <画面の URL>` で見る。
 
 ## 4. 仕分けと対応
