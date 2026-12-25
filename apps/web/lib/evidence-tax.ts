@@ -27,26 +27,38 @@ export function selectedEvidenceTax(evidence: {
 }
 
 /**
+ * The 税区分 to book for a chosen one: while the document has no registration number, 課税仕入 becomes
+ * 「インボイスなし」. In an exempt year the document changes nothing (11 §4).
+ */
+export function bookedTaxCategory(
+  code: string,
+  { exempt, evidence }: { exempt: boolean; evidence: TaxSource["evidence"] },
+): string {
+  return !exempt && evidence?.registrationNumberPresent === false
+    ? payableTaxCategoryCode(code, false)
+    : code;
+}
+
+/**
  * 税区分 of an expense form: the person's choice, then the document's proposal, then the value the
- * form was opened with, then the defaults (partner, account). While the document has no
- * registration number, 課税仕入 becomes 「インボイスなし」, chosen by hand or not. It is worked out from
- * these every time, so nothing of a document stays after another one is chosen. In an exempt year
- * the defaults come first (11 §4).
+ * form was opened with, then the defaults (partner, account), as `bookedTaxCategory` books it. It is
+ * worked out from these every time, so nothing of a document stays after another one is chosen. In
+ * an exempt year the account's default comes first, except in a waiting expense taken up again.
  */
 export function expenseTaxCategory({
   exempt,
+  resumed = false,
   source,
   defaults,
   fallback,
 }: {
   exempt: boolean;
+  resumed?: boolean;
   source: TaxSource;
   defaults: string | null | undefined;
   fallback: string;
 }): string {
-  const chosen = source.byHand || source.evidence?.proposal || source.own;
-  const code = (exempt ? defaults || chosen : chosen || defaults) || fallback;
-  return source.evidence?.registrationNumberPresent === false
-    ? payableTaxCategoryCode(code, false)
-    : code;
+  const chosen = source.byHand || (exempt ? null : source.evidence?.proposal) || source.own;
+  const code = (exempt && !resumed ? defaults || chosen : chosen || defaults) || fallback;
+  return bookedTaxCategory(code, { exempt, evidence: source.evidence });
 }

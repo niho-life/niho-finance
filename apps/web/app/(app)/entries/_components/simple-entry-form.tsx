@@ -44,7 +44,12 @@ import { useToast } from "@/components/ui/toast";
 import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
 import { Uploader } from "../../documents/_components/uploader";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
-import { expenseTaxCategory, selectedEvidenceTax, type TaxSource } from "@/lib/evidence-tax";
+import {
+  bookedTaxCategory,
+  expenseTaxCategory,
+  selectedEvidenceTax,
+  type TaxSource,
+} from "@/lib/evidence-tax";
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
 import { actionHref } from "@/lib/action-center-view";
 import { defaultExpenseDescription } from "@/lib/expense-account-choices";
@@ -341,7 +346,8 @@ export function SimpleEntryForm({
       wallet?.defaultSegmentId,
     ].find((segmentId) => Boolean(segmentId && lookups.segmentIds.has(segmentId)));
     const taxCategoryCode = expenseTaxCategory({
-      exempt: exempt && !waitResolution,
+      exempt,
+      resumed: Boolean(waitResolution),
       source: taxSource,
       defaults: tax,
       fallback: text.defaultTax,
@@ -376,6 +382,11 @@ export function SimpleEntryForm({
     : undefined;
   const edited = useRef<Edited>(initialEdited);
   const taxSource = useRef<TaxSource>(initialTaxSource);
+  const [taxEvidence, setTaxEvidence] = useState(initialTaxSource.evidence);
+  function changeTaxSource(next: TaxSource) {
+    taxSource.current = next;
+    setTaxEvidence(next.evidence);
+  }
   const [draft, setDraft] = useState<Draft>(() =>
     withDefaults(
       {
@@ -461,6 +472,20 @@ export function SimpleEntryForm({
     setDetails((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
 
+  const year = fiscalYearOn(draft.entryDate, options.fiscalYears);
+  /** `details` keeps what was chosen; these are shown, previewed and registered. */
+  const bookedDetails = details.map((row) =>
+    row.deduction
+      ? row
+      : {
+          ...row,
+          taxCategoryCode: bookedTaxCategory(row.taxCategoryCode, {
+            exempt: year?.consumptionTax === "exempt",
+            evidence: taxEvidence,
+          }),
+        },
+  );
+
   /** The date's problem is told once the date is changed (11 §4: none on opening). */
   const [dateChanged, setDateChanged] = useState(false);
   const [error, setError] = useState<ActionError | null>(null);
@@ -517,7 +542,7 @@ export function SimpleEntryForm({
       setPendingLink(null);
       onEvidenceChange?.(null);
       setEvidenceHints((hints) => ({ ...hints, registrationNumberPresent: undefined }));
-      taxSource.current = { ...taxSource.current, evidence: undefined };
+      changeTaxSource({ ...taxSource.current, evidence: undefined });
       change({});
       return;
     }
@@ -541,10 +566,7 @@ export function SimpleEntryForm({
       descriptionTruncated: evidence.description !== null && evidence.description.length > 200,
     });
     const amount = evidence.amount === null ? null : BigInt(evidence.amount);
-    taxSource.current = {
-      ...taxSource.current,
-      evidence: selectedEvidenceTax(evidence),
-    };
+    changeTaxSource({ ...taxSource.current, evidence: selectedEvidenceTax(evidence) });
     change({
       ...(evidence.txnDate && !waitResolution ? { entryDate: evidence.txnDate } : {}),
       ...(amount !== null && amount > 0n ? { amount: formatYenInput(amount) } : {}),
@@ -563,7 +585,7 @@ export function SimpleEntryForm({
       timing: "settled",
       dueDate: "",
       documentId: pendingLink?.id ?? "",
-      detailLines: details.map(detailValues),
+      detailLines: bookedDetails.map(detailValues),
       assetDecision,
     };
     const saved = await saveExpenseWaitAction({
@@ -646,7 +668,6 @@ export function SimpleEntryForm({
   }
 
   const fieldError = (field: keyof Draft | "dueDate") => error?.fieldErrors[field];
-  const year = fiscalYearOn(draft.entryDate, options.fiscalYears);
   const assetAccounts = options.accounts.filter(
     (account) => account.isActive && isDepreciableAccount(account),
   );
@@ -758,7 +779,7 @@ export function SimpleEntryForm({
     if (!isCalendarDate(draft.entryDate) || !year) return null;
     const amount = parseYenInput(draft.amount);
     if (amount === null || !draft.accountId) return null;
-    const parts = details.map(detailValues);
+    const parts = bookedDetails.map(detailValues);
     const parsed = parts.flatMap((row) => {
       const value = parseYenInput(row.amount, { allowNegative: true });
       return value === null || !row.accountId
@@ -835,7 +856,7 @@ export function SimpleEntryForm({
       ...draft,
       timing,
       dueDate: later ? dueDate : "",
-      detailLines: details.map(detailValues),
+      detailLines: bookedDetails.map(detailValues),
     };
     const method = guidedPayment?.kind;
     if (waitResolution && method) {
@@ -908,7 +929,7 @@ export function SimpleEntryForm({
         const none: Edited = { accountId: false, segmentId: false };
         edited.current = none;
         const noTaxSource: TaxSource = {};
-        taxSource.current = noTaxSource;
+        changeTaxSource(noTaxSource);
         setDraft((current) =>
           withDefaults(
             {
@@ -1271,10 +1292,7 @@ export function SimpleEntryForm({
                   id={`${id}-tax`}
                   value={draft.taxCategoryCode}
                   onChange={(event) => {
-                    taxSource.current = {
-                      ...taxSource.current,
-                      byHand: event.currentTarget.value,
-                    };
+                    changeTaxSource({ ...taxSource.current, byHand: event.currentTarget.value });
                     change({});
                   }}
                 >
@@ -1321,7 +1339,7 @@ export function SimpleEntryForm({
               error={fieldError("memoTagIds")}
             />
           </div>
-          {details.map((row, index) => {
+          {bookedDetails.map((row, index) => {
             const prefix = `${id}-detail-${row.key}`;
             const problem = (field: keyof Detail) =>
               error?.fieldErrors[`detailLines.${index}.${field}`];
@@ -1347,7 +1365,9 @@ export function SimpleEntryForm({
                       const account = lookups.choices.find((choice) => choice.id === accountId);
                       changeDetail(row.key, {
                         accountId,
-                        taxCategoryCode: account?.defaultTaxCategoryCode ?? row.taxCategoryCode,
+                        ...(account?.defaultTaxCategoryCode
+                          ? { taxCategoryCode: account.defaultTaxCategoryCode }
+                          : {}),
                         segmentId: account?.defaultSegmentId ?? row.segmentId,
                       });
                     }}
