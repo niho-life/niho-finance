@@ -9,6 +9,7 @@
 - 最初の provider は Anthropic API（`@anthropic-ai/sdk`）。構造化出力（`output_config.format` の JSON Schema）で答えの形を強制する。
 - 既定のモデルは軽量の `claude-haiku-5-5`。精度が足りなければ環境変数 `NIHO_FINANCE_READER_MODEL=claude-sonnet-5-5` で切り替える（オーナーの指示 2026-10-28）。
 - 架空の領収書 10 枚（画像 7・PDF 3）で実 API の一致率を測った（2026-10-29、`npm -w @niho-finance/reader run record` → `eval`）。Haiku 5.5 で 10 枚とも 日付・合計・税率別の内訳・登録番号・発行者が一致し、費用は 10 枚で 約 $0.0056 だったので、既定は Haiku 5.5 のままにする。
+- 指示文と答えの項目が増えたので、架空の領収書 11 枚（画像 8・PDF 3）で測り直した（2026-12-25）。Haiku 5.5 で 11 枚とも同じ 5 項目が一致し、費用は 11 枚で 約 $0.0105（1 枚 約 0.15 円）。既定は変えない。Sonnet 5.5 は同じトークン数なら 1 枚 約 3 円、月 100 枚で 約 310 円になるので、切り替えるときは月 300 円の予算を見直す。
 - Document AI と Azure は、Haiku と Sonnet の両方で一致率が足りないときに同じゴールドセットで比べる。
 
 ## 理由

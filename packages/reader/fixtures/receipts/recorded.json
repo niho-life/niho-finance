@@ -1,10 +1,21 @@
 {
   "model": "claude-haiku-5-5",
-  "note": "claude-haiku-5-5 の実 API の応答（2026-10-29 JST に npm -w @niho-finance/reader run record で記録）。",
+  "note": "claude-haiku-5-5 の実 API の応答（2026-12-25 に npm -w @niho-finance/reader run record で記録）。",
   "responses": {
     "9633bd33ad38093a449438e1452f023c15dae46e45d05329594a5a40d8464c51": {
       "fixture": "r01",
       "raw": {
+        "issuerOverseas": false,
+        "recipientName": "",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "0123",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": null,
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "receipt",
         "legible": true,
         "issuerName": "架空食堂",
@@ -20,16 +31,28 @@
             "taxAmount": 227
           }
         ],
-        "description": "日替わり定食×2、ドリンク"
+        "description": "日替わり定食×2、ドリンク",
+        "expenseCategory": "none"
       },
       "usage": {
-        "inputTokens": 3088,
-        "outputTokens": 744
+        "inputTokens": 6291,
+        "outputTokens": 629
       }
     },
     "23cff8d2011b57c2ec494e6caa311483be7c1955fa94e765bfc19f1ecaa81f1a": {
       "fixture": "r02",
       "raw": {
+        "issuerOverseas": false,
+        "recipientName": "",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": null,
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "receipt",
         "legible": true,
         "issuerName": "架空マート 架空駅前店",
@@ -51,16 +74,28 @@
             "taxAmount": 80
           }
         ],
-        "description": "お茶、おにぎり×2、ボールペン、乾電池（※は軽減税率対象）"
+        "description": "お茶、おにぎり×2、ボールペン、乾電池",
+        "expenseCategory": "supplies"
       },
       "usage": {
-        "inputTokens": 3192,
-        "outputTokens": 478
+        "inputTokens": 6395,
+        "outputTokens": 708
       }
     },
     "7a78f19a54bb0213cf296bb9bb91dca92a9d283ee1f8feb8a5c9a84c5654909d": {
       "fixture": "r03",
       "raw": {
+        "issuerOverseas": false,
+        "recipientName": "",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": null,
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "receipt",
         "legible": true,
         "issuerName": "架空タクシー株式会社",
@@ -76,20 +111,32 @@
             "taxAmount": 260
           }
         ],
-        "description": "タクシー代として"
+        "description": "タクシー代として（乗車 14:02 降車 14:31）",
+        "expenseCategory": "transport"
       },
       "usage": {
-        "inputTokens": 3088,
-        "outputTokens": 439
+        "inputTokens": 6291,
+        "outputTokens": 280
       }
     },
     "66e4675d0fef21850e65235797690bf375130bb16ecd69fe0d819ee51bfef22e": {
       "fixture": "r04",
       "raw": {
+        "issuerOverseas": null,
+        "recipientName": "",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": null,
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "receipt",
         "legible": true,
         "issuerName": "架空パーキング",
-        "registrationNumber": null,
+        "registrationNumber": "",
         "transactionDate": "2026-10-09",
         "currency": "JPY",
         "totalAmount": 800,
@@ -101,16 +148,28 @@
             "taxAmount": 72
           }
         ],
-        "description": "駐車料金（2026/10/09 13:05入庫、15:20出庫、駐車時間2時間15分）"
+        "description": "駐車料金（入庫13:05・出庫15:20、2時間15分）",
+        "expenseCategory": "transport"
       },
       "usage": {
-        "inputTokens": 2958,
-        "outputTokens": 330
+        "inputTokens": 6161,
+        "outputTokens": 512
       }
     },
     "89de026b703a6bbdf40c0123c8c68cdcd05402e7d226d57cc4924a37b457f03a": {
       "fixture": "r05",
       "raw": {
+        "issuerOverseas": false,
+        "recipientName": "",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": null,
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "receipt",
         "legible": true,
         "issuerName": "架空書店 本店",
@@ -126,16 +185,28 @@
             "taxAmount": 260
           }
         ],
-        "description": "書籍 架空の簿記入門、雑誌 月刊架空"
+        "description": "書籍 架空の簿記入門、雑誌 月刊架空",
+        "expenseCategory": "books"
       },
       "usage": {
-        "inputTokens": 2958,
-        "outputTokens": 150
+        "inputTokens": 6161,
+        "outputTokens": 272
       }
     },
     "67b2c3e935fe001b894c08d373a7fa5e6b4caa626bf7348262dd9fa6ec7184ba": {
       "fixture": "r06",
       "raw": {
+        "issuerOverseas": false,
+        "recipientName": "",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": null,
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "receipt",
         "legible": true,
         "issuerName": "架空文具店",
@@ -151,16 +222,28 @@
             "taxAmount": 230
           }
         ],
-        "description": "ノート×3、クリアファイル×2、万年筆インク"
+        "description": "ノート、クリアファイル、万年筆インク",
+        "expenseCategory": "supplies"
       },
       "usage": {
-        "inputTokens": 2906,
-        "outputTokens": 758
+        "inputTokens": 6109,
+        "outputTokens": 266
       }
     },
     "842ade2e551ca2f32147a9479d82de51acfd132ef14b4952f629b7b0c7f718be": {
       "fixture": "r07",
       "raw": {
+        "issuerOverseas": false,
+        "recipientName": "",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": null,
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "receipt",
         "legible": true,
         "issuerName": "架空スーパー 架空店",
@@ -182,16 +265,28 @@
             "taxAmount": 73
           }
         ],
-        "description": "牛乳・食パン・弁当・コーヒー豆・キッチンペーパー・洗剤など"
+        "description": "牛乳・食パン・弁当・コーヒー豆・キッチンペーパー・洗剤",
+        "expenseCategory": "supplies"
       },
       "usage": {
-        "inputTokens": 3270,
-        "outputTokens": 455
+        "inputTokens": 6473,
+        "outputTokens": 845
       }
     },
     "26b4f3d4e1e48517faf3946f1d679d240aad323d7b52a7d367ca9ba93a27de56": {
       "fixture": "r08",
       "raw": {
+        "issuerOverseas": false,
+        "recipientName": "架空商事株式会社",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "INV-0001",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": "2026-11-30",
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "invoice",
         "legible": true,
         "issuerName": "架空クラウドサービス株式会社",
@@ -207,16 +302,28 @@
             "taxAmount": 1200
           }
         ],
-        "description": "クラウド利用料（2026年10月分） 1式"
+        "description": "クラウド利用料（2026年10月分） 1式",
+        "expenseCategory": "software"
       },
       "usage": {
-        "inputTokens": 3879,
-        "outputTokens": 152
+        "inputTokens": 7082,
+        "outputTokens": 292
       }
     },
     "5d1318488fe201633bb2aeefce915b645dc1fa5697ce75e70cd473b3df47ea8d": {
       "fixture": "r09",
       "raw": {
+        "issuerOverseas": false,
+        "recipientName": "架空商事株式会社",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "2026-1023-01",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": "2026-11-30",
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "invoice",
         "legible": true,
         "issuerName": "架空印刷株式会社",
@@ -232,16 +339,28 @@
             "taxAmount": 2300
           }
         ],
-        "description": "名刺印刷 100枚×2名、チラシ印刷 1,000枚"
+        "description": "名刺印刷 100枚×2名、チラシ印刷 1,000枚",
+        "expenseCategory": "advertising"
       },
       "usage": {
-        "inputTokens": 3879,
-        "outputTokens": 675
+        "inputTokens": 7082,
+        "outputTokens": 1056
       }
     },
     "6a9a6f22b386116993d6d30b006d1837ba9f1000b22622dafb48efc824a5b26d": {
       "fixture": "r10",
       "raw": {
+        "issuerOverseas": false,
+        "recipientName": "架空商事株式会社",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "F-1027",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": "2026-11-30",
+        "originalDueDate": null,
+        "unpaidAmount": null,
         "documentType": "invoice",
         "legible": true,
         "issuerName": "架空食品株式会社",
@@ -263,11 +382,49 @@
             "taxAmount": 100
           }
         ],
-        "description": "菓子詰め合わせ10箱（軽減税率対象）、配送料"
+        "description": "菓子詰め合わせ 10箱、配送料",
+        "expenseCategory": "entertainment"
       },
       "usage": {
-        "inputTokens": 3879,
-        "outputTokens": 484
+        "inputTokens": 7082,
+        "outputTokens": 1363
+      }
+    },
+    "4ac8e888496f2bfc5b29131de623e6924659fe2987b687b788926a3df865623b": {
+      "fixture": "r11",
+      "raw": {
+        "issuerOverseas": null,
+        "recipientName": "上様",
+        "recipientRegistrationNumber": "",
+        "role": "transaction",
+        "documentNumber": "No.0109",
+        "referencedNumber": "",
+        "numberIssuerName": "",
+        "numberIssuerRegistrationNumber": "",
+        "dueDate": null,
+        "originalDueDate": null,
+        "unpaidAmount": null,
+        "documentType": "receipt",
+        "legible": true,
+        "issuerName": "架空文具店",
+        "registrationNumber": "",
+        "transactionDate": "2026-10-24",
+        "currency": "JPY",
+        "totalAmount": 1100,
+        "rates": [
+          {
+            "ratePercent": 10,
+            "amount": 1100,
+            "taxIncluded": true,
+            "taxAmount": 100
+          }
+        ],
+        "description": "事務用紙",
+        "expenseCategory": "supplies"
+      },
+      "usage": {
+        "inputTokens": 5953,
+        "outputTokens": 657
       }
     }
   }

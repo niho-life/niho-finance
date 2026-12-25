@@ -80,12 +80,10 @@ describe("the gold set (20-reader §12)", () => {
     ["recorded.json", recorded],
     ["recorded.synthetic.json", synthetic],
   ])("%s has an answer for every fixture", (_name, recordings) => {
-    const recordedEntries =
-      recordings === recorded ? entries.filter(({ id }) => id !== "r11") : entries;
     expect(Object.keys(recordings.responses).sort()).toEqual(
-      recordedEntries.map((entry) => entry.sha256).sort(),
+      entries.map((entry) => entry.sha256).sort(),
     );
-    for (const entry of recordedEntries) {
+    for (const entry of entries) {
       expect(recordings.responses[entry.sha256]?.fixture).toBe(entry.id);
     }
   });
@@ -94,9 +92,7 @@ describe("the gold set (20-reader §12)", () => {
     ["recorded.json", recorded],
     ["recorded.synthetic.json", synthetic],
   ])("%s: 8 or more fixtures read right, every misread one warned", async (_name, recordings) => {
-    const recordedEntries =
-      recordings === recorded ? entries.filter(({ id }) => id !== "r11") : entries;
-    const results = await evaluateGoldSet(createRecordedReader({ recordings }), recordedEntries);
+    const results = await evaluateGoldSet(createRecordedReader({ recordings }), entries);
     const summary = summarizeGoldSet(results);
 
     expect(summary.matched).toBeGreaterThanOrEqual(8);
