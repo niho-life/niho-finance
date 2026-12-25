@@ -314,6 +314,8 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
       redirect(`/books/evidence/${evidence.emailAttachments[0].emailId}`);
     if (evidence && expenseEvidenceProblem(evidence)) redirect(`/books/evidence/${sourceId}`);
   }
+  // Before the values: a reading that ends in between is then waited for, not missed (20 §10.5).
+  const readingPending = sourceId && simple ? await isReadingPending(prisma, sourceId) : false;
   const source = sourceId && simple ? await getDocumentDetail(prisma, sourceId) : null;
   const sourceProposal = source ? await buildReadingProposal(prisma, source.id) : null;
   const sourceDraft = source ? expenseEvidenceDetails(source, sourceProposal) : null;
@@ -378,7 +380,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           readingIssues: sourceProposal?.issues.map((issue) => issue.message) ?? [],
           foreignAmount: sourceProposal?.foreignAmount ?? null,
           suggestedAccountId: sourceDraft.suggestedAccountId ?? null,
-          readingPending: await isReadingPending(prisma, source.id),
+          readingPending,
         }
       : undefined;
   // From a document, the way the person paid the last one is chosen (05 §5).

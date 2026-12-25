@@ -87,7 +87,10 @@ export async function loadExpenseEvidenceAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () => {
-    const document = await getDocumentDetail(prisma(), parseId(id));
+    const documentId = parseId(id);
+    // Before the values: a reading that ends in between is then waited for, not missed (20 §10.5).
+    const readingPending = await isReadingPending(prisma(), documentId);
+    const document = await getDocumentDetail(prisma(), documentId);
     if (!document || document.status === "voided") {
       throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
     }
@@ -108,7 +111,7 @@ export async function loadExpenseEvidenceAction(
       readingIssues: proposal?.issues.map((issue) => issue.message) ?? [],
       foreignAmount: proposal?.foreignAmount ?? null,
       suggestedAccountId: draft.suggestedAccountId ?? null,
-      readingPending: await isReadingPending(prisma(), document.id),
+      readingPending,
     };
   });
 }
