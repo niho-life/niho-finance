@@ -27,6 +27,7 @@ import { attempt, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
+import { isReadingPending } from "@/lib/documents/reading-summary";
 
 /*
  * Server Actions of 立替精算 (23-users-and-expenses §5–§6), 経理 and up. The repository validates
@@ -73,6 +74,10 @@ export interface ExpenseEvidenceSelection {
   taxCategoryCode: string | null;
   readingIssues: string[];
   foreignAmount: { currency: string; amount: string } | null;
+  /** The account of the reading's category: a candidate, not a choice. */
+  suggestedAccountId?: string | null;
+  /** Still being read: the form waits and fills what has not been changed. */
+  readingPending?: boolean;
 }
 
 /** Safe preview and OCR fields for an evidence file selected on the expense form. */
@@ -102,6 +107,8 @@ export async function loadExpenseEvidenceAction(
       taxCategoryCode: draft.taxCategoryCode ?? null,
       readingIssues: proposal?.issues.map((issue) => issue.message) ?? [],
       foreignAmount: proposal?.foreignAmount ?? null,
+      suggestedAccountId: draft.suggestedAccountId ?? null,
+      readingPending: await isReadingPending(prisma(), document.id),
     };
   });
 }

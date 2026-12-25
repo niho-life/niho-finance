@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { READER_SYSTEM_PROMPT } from "../src/anthropic";
 import { ReaderError } from "../src/provider";
 import {
+  EXPENSE_CATEGORIES,
   fromStoredReading,
   parseReading,
   READING_JSON_SCHEMA,
@@ -97,6 +99,7 @@ describe("parseReading (20-reader §3)", () => {
         },
       ],
       description: "飲食代",
+      expenseCategory: null,
     } satisfies Reading);
   });
 
@@ -258,5 +261,35 @@ describe("StoredReading", () => {
       totalAmount: null,
       foreignAmount: "123",
     });
+  });
+});
+
+describe("expenseCategory (20-reader §10.5)", () => {
+  it("keeps a known category and reads anything else as null", () => {
+    expect(parseReading(raw({ expenseCategory: "books" })).expenseCategory).toBe("books");
+    expect(parseReading(raw()).expenseCategory).toBeNull();
+    for (const value of ["none", null, "travel", 1]) {
+      expect(parseReading(raw({ expenseCategory: value })).expenseCategory).toBeNull();
+    }
+  });
+
+  it("reads back stored readings, also those made before it was asked", () => {
+    const stored = toStoredReading(parseReading(raw({ expenseCategory: "software" })));
+    expect(fromStoredReading(stored)?.expenseCategory).toBe("software");
+    const { expenseCategory: _, ...before } = stored;
+    expect(fromStoredReading(before)?.expenseCategory).toBeNull();
+  });
+
+  it("asks with general categories only, never the company's accounts or names", () => {
+    expect(READING_JSON_SCHEMA.required).toContain("expenseCategory");
+    expect(READING_JSON_SCHEMA.properties.expenseCategory.enum).toEqual([
+      ...EXPENSE_CATEGORIES,
+      "none",
+    ]);
+    const request = JSON.stringify([READING_JSON_SCHEMA, READER_SYSTEM_PROMPT]);
+    for (const account of ["旅費交通費", "会議費", "交際費", "消耗品費", "支払手数料"]) {
+      expect(request).not.toContain(account);
+    }
+    expect(request).not.toMatch(/T\d{13}|株式会社/);
   });
 });

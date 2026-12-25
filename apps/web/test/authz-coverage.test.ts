@@ -113,6 +113,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "api/documents/complete/route.ts": '"accountant", { json: true }',
   "api/documents/index.csv/route.ts": '"accountant"',
   "api/documents/prepare/route.ts": '"accountant", { json: true }',
+  "api/documents/readings/route.ts": '"accountant", { json: true }',
   "api/documents/upload/route.ts": '"accountant", { json: true }',
 };
 const UNGUARDED_ROUTES = /^api\/(health|jobs)\//;

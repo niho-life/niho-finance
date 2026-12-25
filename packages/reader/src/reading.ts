@@ -26,6 +26,24 @@ export const READING_ROLES = [
 ] as const;
 export type ReadingRole = (typeof READING_ROLES)[number];
 
+/** What was bought, in general terms (20-reader §10.5). The company's accounts are never sent. */
+export const EXPENSE_CATEGORIES = [
+  "transport",
+  "meeting",
+  "entertainment",
+  "supplies",
+  "books",
+  "communication",
+  "software",
+  "utilities",
+  "rent",
+  "repair",
+  "advertising",
+  "fee",
+  "membership",
+] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
 export const MAIL_ATTACHMENT_TYPES = [
   "receipt",
   "invoice",
@@ -91,6 +109,8 @@ export interface Reading extends EvidenceReadingFields<Money> {
   foreignAmount: string | null;
   rates: ReadingRate[];
   description: string | null;
+  /** `null` when it cannot be told, and on readings made before it was asked. */
+  expenseCategory: ExpenseCategory | null;
 }
 
 const nullable = <T extends Record<string, unknown>>(schema: T) => ({
@@ -156,6 +176,7 @@ export const READING_JSON_SCHEMA = {
     "totalAmount",
     "rates",
     "description",
+    "expenseCategory",
     ...Object.keys(extraOutput),
   ],
   properties: {
@@ -211,6 +232,12 @@ export const READING_JSON_SCHEMA = {
     description: {
       ...nullable({ type: "string" }),
       description: "但し書き・品目の要約（60 字まで）",
+    },
+    // A string with "none" instead of `null`: structured outputs limit the `anyOf` parameters.
+    expenseCategory: {
+      type: "string",
+      enum: [...EXPENSE_CATEGORIES, "none"],
+      description: "買ったものから判断した費用の分類。判断できなければ none",
     },
   },
 } as const;
@@ -312,6 +339,8 @@ const rawReadingSchema = z.object({
   totalAmount: z.union([z.number(), z.string()]).nullable(),
   rates: z.array(rawRateSchema),
   description: z.string().nullable(),
+  /** Missing, "none" and unknown values are `null`: a suggestion never fails the reading. */
+  expenseCategory: z.enum(EXPENSE_CATEGORIES).nullable().catch(null),
 });
 
 /** Trimmed, cut to `max` characters (code points); empty → `null`. */
@@ -428,6 +457,7 @@ export function parseReading(raw: unknown): Reading {
     foreignAmount,
     rates: value.rates.map((rate) => ({ ...rate, inclusiveAmount: inclusiveAmountOf(rate) })),
     description: cleanText(value.description, DESCRIPTION_MAX_LENGTH),
+    expenseCategory: value.expenseCategory,
   };
 }
 
@@ -562,6 +592,8 @@ export interface StoredReading extends EvidenceReadingFields<string> {
   foreignAmount?: string | null;
   rates: StoredReadingRate[];
   description: string | null;
+  /** Absent on readings stored before it was asked. */
+  expenseCategory?: ExpenseCategory | null;
 }
 
 export function toStoredReading(reading: Reading): StoredReading {
@@ -618,6 +650,7 @@ const storedReadingSchema = z.object({
     }),
   ),
   description: z.string().nullable(),
+  expenseCategory: z.enum(EXPENSE_CATEGORIES).nullable().default(null).catch(null),
 });
 
 /** Back from JSON; `null` when the value is not a stored reading (old or broken). */

@@ -7,8 +7,10 @@ import {
   loadExpenseFormOptions,
   loadExpenseAssetLimits,
   expenseEvidenceProblem,
+  listRecordableEvidenceIds,
   listRecurringEntryTemplates,
   loadEntryCandidates,
+  loadLastEvidencePayment,
   loadEntryFormOptions,
   previewVoucherCopyTax,
   todayInJapan,
@@ -28,11 +30,14 @@ import { BOOKS } from "@/components/app-shell/nav-items";
 import { RECORD_TYPES, recordType } from "@/components/app-shell/record-items";
 import { notFound, redirect } from "next/navigation";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { actionReturn } from "@/lib/action-center-view";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { currentUser } from "@/lib/authz";
+import { actor } from "@/lib/actor";
+import { isReadingPending } from "@/lib/documents/reading-summary";
+import { nextRecordHref, parseRecordQueue, recordDocumentHref } from "@/lib/record-queue";
 import { EntryTypeSwitch } from "../_components/entry-type-switch";
 import { ExpenseRecordFlow } from "../_components/expense-record-flow";
 import { SimpleEntryForm, type SimpleEntryInitial } from "../_components/simple-entry-form";
@@ -145,6 +150,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     copy: copyParam,
     actionReturn: actionReturnParam,
     from,
+    queue: queueParam,
   } = await searchParams;
   const origin = actionReturn(actionReturnParam);
   const back =
@@ -160,6 +166,13 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   if (origin) recordContext.set("actionReturn", origin.back.href);
   if (from === "expenses" || from === "sales" || from === "home") recordContext.set("from", from);
   const prisma = await db();
+  // 続けて記録: `?queue=` without a document opens the next one that is not recorded yet.
+  const queueValue = Array.isArray(queueParam) ? queueParam[0] : queueParam;
+  const queueExit = origin?.completed ?? "/actions";
+  if (queueValue !== undefined && documentParam === undefined) {
+    const [next, ...rest] = await listRecordableEvidenceIds(prisma, parseRecordQueue(queueValue));
+    redirect(next ? recordDocumentHref(next, rest, recordContext.toString()) : queueExit);
+  }
   if (copyParam !== undefined) {
     const id = queryText(copyParam, 64);
     if (!id) notFound();
@@ -304,6 +317,11 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   const source = sourceId && simple ? await getDocumentDetail(prisma, sourceId) : null;
   const sourceProposal = source ? await buildReadingProposal(prisma, source.id) : null;
   const sourceDraft = source ? expenseEvidenceDetails(source, sourceProposal) : null;
+  const queue =
+    queueValue !== undefined && entryType === "expense" && !waitDraft && documentId
+      ? await listRecordableEvidenceIds(prisma, parseRecordQueue(queueValue, documentId))
+      : null;
+  const nextHref = queue ? nextRecordHref(queue, recordContext.toString()) : null;
   const linkDocument =
     source && source.status !== "voided"
       ? { id: source.id, name: source.originalName ?? DOCUMENT_KIND_LABELS[source.kind] }
@@ -341,6 +359,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     }
     if (!initial.taxCategoryCode && draft.taxCategoryCode)
       initial.taxCategoryCode = draft.taxCategoryCode;
+    if (draft.suggestedAccountId) initial.suggestedAccountId = draft.suggestedAccountId;
   }
   const sourceEvidence =
     source && linkDocument && sourceDraft
@@ -358,8 +377,20 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           taxCategoryCode: sourceDraft.taxCategoryCode ?? null,
           readingIssues: sourceProposal?.issues.map((issue) => issue.message) ?? [],
           foreignAmount: sourceProposal?.foreignAmount ?? null,
+          suggestedAccountId: sourceDraft.suggestedAccountId ?? null,
+          readingPending: await isReadingPending(prisma, source.id),
         }
       : undefined;
+  // From a document, the way the person paid the last one is chosen (05 §5).
+  const lastPayment =
+    entryType === "expense" &&
+    documentId &&
+    payment === undefined &&
+    waitParam === undefined &&
+    templateParam === undefined &&
+    counterpartParam === undefined
+      ? await loadLastEvidencePayment(prisma, await actor())
+      : null;
   const user = expenseOptions ? await currentUser() : null;
   const defaultClaimantId = expenseOptions
     ? (expenseOptions.claimants.find((claimant) => claimant.email === user?.email)?.id ??
@@ -387,6 +418,14 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           }
         />
       )}
+      {queue ? (
+        <div className="mb-3 flex items-center justify-between gap-3 lg:justify-start">
+          <p className="text-sm font-bold">残り {queue.length + 1} 枚</p>
+          <ButtonLink href={nextHref ?? queueExit} className="min-h-11">
+            あとで
+          </ButtonLink>
+        </div>
+      ) : null}
       {entryType === "voucher" ? (
         <VoucherForm
           key={dateParam ?? "voucher"}
@@ -417,8 +456,14 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           waitDraft={waitDraft}
           returnNext={returnNext}
           completedHref={origin?.completed}
+          nextHref={nextHref ?? undefined}
           initialPayment={
-            payment === "company" || payment === "cash" || payment === "owner" ? payment : null
+            payment === "company" || payment === "cash" || payment === "owner"
+              ? payment
+              : (lastPayment?.kind ?? null)
+          }
+          initialCompanyWalletId={
+            lastPayment?.kind === "company" ? lastPayment.walletId : undefined
           }
         />
       ) : (

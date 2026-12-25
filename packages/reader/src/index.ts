@@ -26,6 +26,7 @@ export {
 export {
   DESCRIPTION_MAX_LENGTH,
   DOCUMENT_TYPE_GUESSES,
+  EXPENSE_CATEGORIES,
   fromStoredReading,
   inclusiveAmountOf,
   ISSUER_NAME_MAX_LENGTH,
@@ -38,6 +39,7 @@ export {
   READING_RATE_PERCENTS,
   toStoredReading,
   type DocumentTypeGuess,
+  type ExpenseCategory,
   type MailAttachmentConfidence,
   type MailAttachmentReading,
   type MailAttachmentType,

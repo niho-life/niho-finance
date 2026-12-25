@@ -13,13 +13,14 @@ import {
   isPreviewableMime,
   type CalendarDate,
 } from "@niho-finance/ledger";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
+import { useReadingStates } from "@/lib/documents/use-reading-states";
 import { selectedEvidenceTax } from "@/lib/evidence-tax";
 import { formatDate, formatYenDisplay } from "@/lib/format";
-import type { ExpenseEvidenceSelection } from "../../expenses/actions";
+import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
 import {
   ExpenseClaimForm,
   type ExpenseClaimInitial,
@@ -107,6 +108,8 @@ export function ExpenseRecordFlow({
   returnNext,
   completedHref,
   initialPayment = null,
+  initialCompanyWalletId,
+  nextHref,
   assetLimits,
 }: {
   options: ExpenseFormOptions;
@@ -119,6 +122,10 @@ export function ExpenseRecordFlow({
   returnNext?: string;
   completedHref?: string;
   initialPayment?: Method | null;
+  /** The account or card the person paid the last evidence with. */
+  initialCompanyWalletId?: string | undefined;
+  /** 続けて記録: the next document. */
+  nextHref?: string | undefined;
   assetLimits: Readonly<Awaited<ReturnType<typeof loadExpenseAssetLimits>>>;
 }) {
   const [evidence, setEvidence] = useState<ExpenseEvidenceSelection | null>(sourceEvidence ?? null);
@@ -142,6 +149,7 @@ export function ExpenseRecordFlow({
   );
   const initialCompanyId =
     waitDraft?.walletId ??
+    initialCompanyWalletId ??
     (initialWallet?.kind === "bank" || initialWallet?.kind === "card"
       ? initialWallet.id
       : (options.entry.wallets.find(
@@ -180,13 +188,72 @@ export function ExpenseRecordFlow({
   }));
   // 税区分 of the document the page was opened with leaves with that document.
   const ownTaxCategoryCode = sourceEvidence && !waitDraft ? undefined : initial.taxCategoryCode;
+  // 読み取り中の証憑: wait, then hand the values to the open form and to the ones opened later.
+  const pendingId = !waitDraft && evidence?.readingPending ? evidence.id : null;
+  const { summaries, timedOut } = useReadingStates(pendingId ? [pendingId] : []);
+  const readingState = pendingId ? summaries.get(pendingId)?.state : undefined;
+  const [lateEvidence, setLateEvidence] = useState<ExpenseEvidenceSelection | null>(null);
+  const [unread, setUnread] = useState(false);
+  const currentId = useRef(evidence?.id);
+  const finishReading = useEffectEvent((next: ExpenseEvidenceSelection, manual: boolean) => {
+    if (currentId.current !== next.id) return;
+    const done = { ...next, readingPending: false };
+    setUnread(manual);
+    setEvidence(done);
+    setLateEvidence(done);
+    const amount = next.amount === null ? null : BigInt(next.amount);
+    const partnerId = options.entry.partners.some(
+      (partner) => partner.id === next.partnerId && partner.isActive,
+    )
+      ? (next.partnerId ?? "")
+      : "";
+    // Only the empty values: a form opened from here on has nothing typed in it yet.
+    setFormInitial((current) => ({
+      ...current,
+      entryDate: current.entryDate ?? next.txnDate ?? undefined,
+      amount:
+        current.amount ??
+        (amount !== null && amount > 0n ? formatYenInput(amount) : current.amount),
+      partnerId: current.partnerId || partnerId,
+      partnerNameCandidate:
+        current.partnerId || partnerId
+          ? undefined
+          : (current.partnerNameCandidate ?? next.partnerName ?? undefined),
+      description: current.description || next.description?.slice(0, 200),
+      descriptionTruncated: (next.description?.length ?? 0) > 200,
+      suggestedAccountId: next.suggestedAccountId ?? undefined,
+      taxCategoryCode: selectedEvidenceTax(next)?.proposal ?? current.taxCategoryCode,
+      registrationNumberPresent: next.registrationNumberPresent ?? undefined,
+    }));
+  });
+  const settledId = readingState && readingState !== "reading" ? pendingId : null;
+  useEffect(() => {
+    if (!settledId) return;
+    const manual = readingState === "manual";
+    void loadExpenseEvidenceAction(settledId).then((result) => {
+      if (result.ok) finishReading(result.data, manual);
+      else if (currentId.current === settledId) setUnread(true);
+    });
+  }, [settledId, readingState]);
+  const readingMessage = unread
+    ? "読み取れませんでした。手で入力してください"
+    : !pendingId
+      ? null
+      : timedOut
+        ? "読み取りに時間がかかっています。手で入力できます"
+        : "読み取り中";
+
   function handleEvidenceChange(next: ExpenseEvidenceSelection | null) {
+    currentId.current = next?.id;
+    setLateEvidence(null);
+    setUnread(false);
     setEvidence(next);
     if (!next) {
       setFormInitial((current) => ({
         ...current,
         taxCategoryCode: ownTaxCategoryCode,
         registrationNumberPresent: undefined,
+        suggestedAccountId: undefined,
         documentId: undefined,
         documentName: undefined,
       }));
@@ -210,6 +277,7 @@ export function ExpenseRecordFlow({
         ? ownTaxCategoryCode
         : (selectedEvidenceTax(next)?.proposal ?? ownTaxCategoryCode),
       registrationNumberPresent: next.registrationNumberPresent ?? undefined,
+      suggestedAccountId: next.suggestedAccountId ?? undefined,
       documentId: next.id,
       documentName: next.title,
     }));
@@ -227,6 +295,9 @@ export function ExpenseRecordFlow({
     ...(claimAmount ? { amount: claimAmount } : {}),
     ...(formInitial.description ? { description: formInitial.description } : {}),
     ...(formInitial.accountId ? { accountId: formInitial.accountId } : {}),
+    ...(formInitial.suggestedAccountId
+      ? { suggestedAccountId: formInitial.suggestedAccountId }
+      : {}),
     ...(formInitial.taxCategoryCode ? { taxCategoryCode: formInitial.taxCategoryCode } : {}),
     ...(formInitial.segmentId ? { segmentId: formInitial.segmentId } : {}),
     ...(formInitial.partnerId ? { partnerId: formInitial.partnerId } : {}),
@@ -270,6 +341,14 @@ export function ExpenseRecordFlow({
         </aside>
       ) : null}
       <section className="min-w-0" aria-labelledby="expense-method-title">
+        <p
+          aria-live="polite"
+          className={
+            readingMessage ? "mb-3 rounded-lg bg-surface-2 px-3.5 py-2.5 text-sm" : "sr-only"
+          }
+        >
+          {readingMessage}
+        </p>
         {waitDraft && method !== "company" ? (
           <p className="mb-4 text-sm text-muted">会社明細待ち</p>
         ) : null}
@@ -342,6 +421,8 @@ export function ExpenseRecordFlow({
                   completedHref={completedHref}
                   candidates={candidates}
                   onEvidenceChange={handleEvidenceChange}
+                  lateEvidence={lateEvidence}
+                  nextHref={nextHref}
                 />
               ) : (
                 <p className="rounded-lg bg-warn-soft px-3.5 py-3 text-sm">
@@ -364,6 +445,8 @@ export function ExpenseRecordFlow({
                   waitResolution={waitDraft ?? undefined}
                   returnNext={returnNext}
                   completedHref={completedHref}
+                  lateEvidence={lateEvidence}
+                  nextHref={nextHref}
                   guidedPayment={{
                     kind: method,
                     walletId: method === "cash" ? cashWalletId : ownerWalletId,
@@ -390,6 +473,8 @@ export function ExpenseRecordFlow({
                   initial={flowInitial}
                   linkDocument={evidenceLink}
                   onEvidenceChange={handleEvidenceChange}
+                  lateEvidence={lateEvidence}
+                  nextHref={nextHref}
                   guidedPayment={{
                     kind: "company",
                     walletId: companyWalletId,
@@ -410,6 +495,8 @@ export function ExpenseRecordFlow({
                 initial={flowInitial}
                 linkDocument={evidenceLink}
                 onEvidenceChange={handleEvidenceChange}
+                lateEvidence={lateEvidence}
+                nextHref={nextHref}
                 guidedPayment={{ kind: "unpaid" }}
                 waitResolution={waitDraft ?? undefined}
                 returnNext={returnNext}
