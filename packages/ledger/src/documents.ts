@@ -94,6 +94,9 @@ export const DOCUMENT_AUDIT_ACTIONS = [
   "document.email_attachment_review",
   "document.related_evidence",
   "document.expense_review",
+  "document.timestamp_request",
+  "document.timestamp_send",
+  "document.timestamp_verify",
 ] as const;
 export type DocumentAuditAction = (typeof DOCUMENT_AUDIT_ACTIONS)[number];
 
@@ -113,6 +116,9 @@ export const DOCUMENT_AUDIT_ACTION_LABELS: Readonly<Record<DocumentAuditAction, 
   "document.email_attachment_review": "添付の扱いを変更",
   "document.related_evidence": "同じ取引に紐づけ",
   "document.expense_review": "経費の対象を確認",
+  "document.timestamp_request": "タイムスタンプの依頼",
+  "document.timestamp_send": "タイムスタンプの送信",
+  "document.timestamp_verify": "タイムスタンプの確認",
 };
 
 /**

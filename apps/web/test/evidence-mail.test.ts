@@ -129,6 +129,25 @@ describe("payment mail", () => {
   });
 });
 
+it("accepts the timestamp service's certificates, which carry no payment words", () => {
+  const certificate = {
+    recipient: config.forwardAddress,
+    from: "stamp@tsa.example.com",
+    authenticated: true,
+    via: "accounting+caf_=private@example.org",
+    subject: "certificate",
+  };
+  expect(classifyEnvelope(certificate, config)).toEqual({ kind: null, reason: "not_payment" });
+  const on = { ...config, timestampSender: certificate.from };
+  expect(classifyEnvelope(certificate, on)).toEqual({ kind: "automatic" });
+  for (const [envelope, reason] of [
+    [{ ...certificate, authenticated: false }, "authentication_failed"],
+    [{ ...certificate, via: "someone@example.net" }, "forwarder_mismatch"],
+  ] as const) {
+    expect(classifyEnvelope(envelope, on)).toEqual({ kind: null, reason });
+  }
+});
+
 it("routes a mail by its address and says why it was not accepted", () => {
   const automatic = {
     recipient: config.forwardAddress,

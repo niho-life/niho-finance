@@ -1348,6 +1348,43 @@ enum DocumentStaging {
   @@map("document_staging")
 }
 
+/// 13-documents §4.3. `failed`: not sent (not counted); `unknown`: may have gone (never resent alone).
+enum DocumentTimestampStatus {
+  sending
+  sent
+  failed
+  unknown
+  verified
+  rejected
+
+  @@map("document_timestamp_status")
+}
+
+/// 13-documents §4.3: one row per request sent to the timestamp service, or per certificate that a
+/// person brought in without one. Never deleted.
+model DocumentTimestamp {
+  id                String                  @id
+  documentId        String                  @map("document_id")
+  status            DocumentTimestampStatus
+  requestedBy       String                  @map("requested_by")
+  requestedAt       DateTime                @default(now()) @map("requested_at") @db.Timestamptz(6)
+  certificateKey    String?                 @map("certificate_key")
+  certificateSha256 String?                 @map("certificate_sha256")
+  certificateSize   Int?                    @map("certificate_byte_size")
+  stampedAt         DateTime?               @map("stamped_at") @db.Timestamptz(6)
+  authority         String?
+  expiresAt         DateTime?               @map("expires_at") @db.Timestamptz(6)
+  checkedAt         DateTime?               @map("checked_at") @db.Timestamptz(6)
+  problem           String?
+  updatedAt         DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  document Document @relation(fields: [documentId], references: [id])
+
+  @@index([documentId])
+  @@index([requestedAt])
+  @@map("document_timestamp")
+}
+
 /// Evidence file (GCS object). Never deleted; the stored file's identity columns are immutable.
 model Document {
   mailAttachmentOnly        Boolean              @default(false) @map("mail_attachment_only")
@@ -1414,6 +1451,7 @@ model Document {
   payableEntry      JournalEntry?             @relation("PayableEntry", fields: [payableEntryId], references: [id])
   payableWallet     Wallet?                   @relation("PayableWallet", fields: [payableWalletId], references: [id])
   links             DocumentLink[]
+  timestamps        DocumentTimestamp[]
   importBatches     ImportBatch[]
   invoicePdfs       Invoice[]
   receiptPdfs       Receipt[]

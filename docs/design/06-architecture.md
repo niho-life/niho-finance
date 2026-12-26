@@ -90,6 +90,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 | `backup-export` | 毎日 03:00 JST | 全テーブルの JSON スナップショット・会計期間ごとの試算表・manifest（SHA-256）を GCS に書き、S7 の CSV / beancount を同じフォルダに足す。Cloud SQL の自動バックアップとは別 |
 | `bank-sync`（v2） | 毎日 06:15 JST | 銀行 API の入出金明細を前回から 3 日重ねて取得（[19](19-bank-api.md)）。失敗は記録し、失効なら再接続を案内 |
 | `calendar-notify` | 毎日 09:00 JST | 会計期間から `CalendarItem` を生成（冪等）し、7 日前・当日・超過の期限を 1 通のメールで知らせる |
+| `evidence-staging` | 5 分ごと | 仮置きの写真の保管と削除、設定時のタイムスタンプの依頼（[13 §4.3](13-documents.md)） |
 | `document-mail` / `evidence-mail` | 5 分ごと | 書類送付、設定時の証憑メール取込 |
 | `niho-app-sync` | 毎日 06:00 JST | 直営拠点の会計記録と証憑を同期 |
 | `notifications` | 5 分ごと | 利用者への通知 |

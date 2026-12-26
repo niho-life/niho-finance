@@ -31,6 +31,11 @@ import { loadCommentActions } from "./comments";
 import type { UserRole } from "./prisma";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { expenseEvidenceDetails } from "./document-expenses";
+import {
+  listTimestampAttention,
+  type TimestampAttention,
+  type TimestampSettings,
+} from "./document-timestamps";
 import { ACTION_EVIDENCE_WHERE, findRecordedPayments } from "./documents";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { expenseEvidenceProblem } from "./evidence-review";
@@ -266,6 +271,40 @@ const READING_LABELS: Record<ReadingState, string> = {
   saved: "読み取り済み",
 };
 
+const TIMESTAMP_PROBLEMS: Record<
+  Extract<TimestampAttention, { kind: "document" }>["state"],
+  string
+> = {
+  overdue: "タイムスタンプの証明書が届いていません",
+  unknown: "タイムスタンプの依頼が届いたか分かりません",
+  failed: "タイムスタンプの依頼を送れません",
+  rejected: "タイムスタンプを確認できません",
+};
+
+function timestampActionItem(entry: TimestampAttention, today: CalendarDate): ActionItem {
+  const item = { kind: "problem", category: "record", tone: "warn" } as const;
+  if (entry.kind === "quota") {
+    return {
+      ...item,
+      key: "timestamp-quota",
+      date: today,
+      title: `タイムスタンプを待つ写真 ${entry.waiting} 件`,
+      status: "今月の枠を使い切りました",
+      label: "証憑を見る",
+      href: "/books?tab=evidence",
+    };
+  }
+  return {
+    ...item,
+    key: `timestamp:${entry.documentId}`,
+    date: todayInJapan(entry.requestedAt),
+    title: entry.title ?? "撮影した写真",
+    status: TIMESTAMP_PROBLEMS[entry.state],
+    label: "証憑を確認",
+    href: `/books/evidence/${entry.documentId}`,
+  };
+}
+
 export async function loadActionCenter(
   db: Db,
   today: CalendarDate,
@@ -274,6 +313,8 @@ export async function loadActionCenter(
     notificationFailures?: number;
     expenseApprovalActorId?: string | undefined;
     showExpenseReportsToPay?: boolean;
+    /** Set while タイムスタンプ is on (13 §4.3). */
+    timestamp?: TimestampSettings | null;
   } = {},
 ) {
   const comments = options.commentRole ? await loadCommentActions(db, options.commentRole) : [];
@@ -1375,6 +1416,10 @@ export async function loadActionCenter(
       });
   }
   items.push(...comments);
+  if (options.timestamp) {
+    const attention = await listTimestampAttention(db, options.timestamp, new Date());
+    items.push(...attention.map((entry) => timestampActionItem(entry, today)));
+  }
   items.sort(compareActionItems);
   const waiting: ActionItem[] = waits.map((wait) => ({
     key: `wait:${wait.id}`,

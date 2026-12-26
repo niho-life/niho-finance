@@ -1,7 +1,21 @@
 import { settleStagedPhotos } from "@/lib/documents/staging";
-import type { JobContext, JobSummary } from "./run";
+import { timestampConfig } from "@/lib/timestamp/config";
+import { requestWaitingTimestamps } from "@/lib/timestamp/request";
+import { JOB_ACTOR, type JobContext, type JobSummary } from "./run";
 
-/** evidence-staging (every 5 minutes; 13-documents §4.2, docs/ops/deploy.md §6). */
+/**
+ * evidence-staging (every 5 minutes; 13-documents §4.2, docs/ops/deploy.md §6). While
+ * タイムスタンプ is on (§4.3), the kept photos are sent to the service afterwards.
+ */
 export async function evidenceStagingJob({ prisma }: JobContext): Promise<JobSummary> {
-  return settleStagedPhotos(prisma);
+  const staged = await settleStagedPhotos(prisma);
+  const config = timestampConfig();
+  if (!config) return staged;
+  const timestamps = await requestWaitingTimestamps(prisma, { config, actor: JOB_ACTOR });
+  return {
+    ...staged,
+    timestampsSent: timestamps.sent,
+    timestampsFailed: timestamps.failed,
+    ...(timestamps.failed ? { ok: false, error: "タイムスタンプの依頼を送れませんでした" } : {}),
+  };
 }

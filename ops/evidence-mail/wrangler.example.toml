@@ -13,3 +13,5 @@ binding = "INBOX"
 bucket_name = "niho-finance-evidence-mail"
 
 # Use wrangler secrets for INGEST_TOKEN, MANUAL_SENDERS, MANUAL_ADDRESS, FORWARD_ADDRESS and FORWARDER.
+# TIMESTAMP_SENDER (only while タイムスタンプ is on, 13-documents §4.3): the address the certificates
+# come from, so that they are accepted although they carry no payment words.
