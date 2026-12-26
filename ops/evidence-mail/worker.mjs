@@ -52,6 +52,7 @@ export default {
         manualAddress,
         forwarder: env.FORWARDER?.toLowerCase(),
         manualSenders,
+        timestampSender: env.TIMESTAMP_SENDER?.toLowerCase(),
       },
     );
     // Logs name the reason and the sender's domain, never an address, a subject or a body.

@@ -261,7 +261,7 @@ describe.skipIf(!hasTestDatabase)("仮置きと取り消し (13 §4.2)", () => {
         return `${table}.${match?.[1]}`;
       });
       const expected = (await users()).map(({ table, column }) => `${table}.${column}`);
-      expect(expected).toHaveLength(17);
+      expect(expected).toHaveLength(18);
       expect(covered.sort()).toEqual(expected.sort());
     });
 

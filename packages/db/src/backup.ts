@@ -95,6 +95,7 @@ export const BACKUP_TABLES = [
   // A document points at its payable's entry (25-payables §8.1), so it comes after the journal.
   { table: "document", model: "Document" },
   { table: "document_retention", model: "DocumentRetention" },
+  { table: "document_timestamp", model: "DocumentTimestamp" },
   { table: "service_contract", model: "ServiceContract" },
   { table: "contract_notice", model: "ContractNotice" },
   { table: "contract_installment", model: "ContractInstallment" },

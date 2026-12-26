@@ -24,6 +24,8 @@ import type { ActionResult, RowValues } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { deleteDiscardedPhoto } from "@/lib/documents/staging";
+import { timestampConfig } from "@/lib/timestamp/config";
+import { recheckTimestamp, requestTimestampAgain } from "@/lib/timestamp/manage";
 
 /*
  * Server Actions of /documents (13-documents §4): the items, 無効にする, 紐づける / 外す. The
@@ -133,6 +135,27 @@ export async function cancelRecordedEvidenceAction(values: {
   if (denied) return denied;
   return write(
     async () => cancelRecordedEvidence(prisma(), cancelSchema.parse(values), await by()),
+    nothing,
+  );
+}
+
+/** タイムスタンプ (13 §4.3): 「もう一度依頼する」. */
+export async function requestTimestampAgainAction(id: string): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      requestTimestampAgain(prisma(), parseId(id), timestampConfig(), { actor: await actor() }),
+    nothing,
+  );
+}
+
+/** タイムスタンプ (13 §4.3): 「もう一度確認する」. */
+export async function recheckTimestampAction(id: string): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => recheckTimestamp(prisma(), parseId(id), { actor: await actor() }),
     nothing,
   );
 }

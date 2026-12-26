@@ -21,6 +21,7 @@ import {
   findRecordedPayments,
   getDocumentDetail,
   getDocumentSplitContext,
+  getDocumentTimestamp,
   evidenceRetention,
   listDocumentRetentionYears,
   listPartners,
@@ -48,6 +49,7 @@ import { CommentPanel } from "../../_comments/comment-panel";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
 import { ntaStatus, readerStatus } from "@/lib/reader/config";
+import { timestampConfig } from "@/lib/timestamp/config";
 import { Band } from "../_components/band";
 import { DocumentHistory } from "../_components/document-history";
 import { DocumentLinks, type LinkView } from "../_components/document-links";
@@ -68,6 +70,8 @@ import { CancelRecordedEvidenceButton } from "../_components/cancel-recorded-evi
 import { DiscardDocumentButton } from "../_components/discard-document";
 import { recordedEvidenceSummary } from "../_components/recorded-evidence";
 import { ReplaceDocumentButton } from "../_components/replace-document";
+import { TimestampSection } from "../_components/timestamp-section";
+import { timestampSummary } from "../_components/timestamp-summary";
 import { VoidDocumentButton } from "../_components/void-document";
 
 export const metadata: Metadata = { title: "証憑の詳細" };
@@ -293,6 +297,8 @@ export default async function DocumentDetailPage({
       </>
     );
   const voided = detail.status === "voided";
+  const timestampSettings = timestampConfig();
+  const timestamp = await getDocumentTimestamp(prisma, detail.id, timestampSettings?.from ?? null);
   const [proposal, readingStates, emailDetails, correspondence, retentionYears, paymentRequest] =
     await Promise.all([
       buildReadingProposal(prisma, detail.id),
@@ -782,6 +788,12 @@ export default async function DocumentDetailPage({
               申告期限の翌日から 7 年。欠損金がある期は 10 年です。
             </InfoButton>
           </p>
+          {timestamp ? (
+            <TimestampSection
+              documentId={detail.id}
+              timestamp={timestampSummary(timestamp, timestampSettings !== null && !voided)}
+            />
+          ) : null}
           {/* A new link can fill empty items on the server: the cells start over from them. */}
           {!isEmailOriginal ? (
             <DocumentMeta

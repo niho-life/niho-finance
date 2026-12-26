@@ -13,6 +13,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { currentUser } from "./authz";
+import { timestampConfig } from "./timestamp/config";
 
 /**
  * Server-side reads for pages and layouts. Everything here renders per request: the book changes
@@ -53,6 +54,7 @@ export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) 
       user.state === "registered" && user.role === "owner"
         ? await countNotificationFailures(prisma)
         : 0,
+    timestamp: timestampConfig(),
   });
 });
 

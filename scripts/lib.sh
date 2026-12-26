@@ -80,6 +80,12 @@ service_env_vars() {
   )
   [[ -z "$EVIDENCE_STAGING_BUCKET" ]] \
     || vars+=("NIHO_FINANCE_EVIDENCE_STAGING_BUCKET=$EVIDENCE_STAGING_BUCKET")
+  # タイムスタンプ (13-documents §4.3): off unless both the address and the day are set.
+  local timestamp_setting
+  for timestamp_setting in TIMESTAMP_ADDRESS TIMESTAMP_FROM TIMESTAMP_MONTHLY_LIMIT; do
+    [[ -z "${!timestamp_setting:-}" ]] \
+      || vars+=("NIHO_FINANCE_$timestamp_setting=${!timestamp_setting}")
+  done
   local niho_app_setting
   for niho_app_setting in NIHO_FINANCE_NIHO_APP_API_ORIGIN NIHO_FINANCE_NIHO_APP_AUDIENCE; do
     if [[ -n "${!niho_app_setting:-}" ]]; then

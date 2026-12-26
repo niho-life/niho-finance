@@ -6,6 +6,8 @@ import { JOB_ACTOR, type JobContext } from "@/lib/jobs/run";
 import { logEvent } from "@/lib/log";
 import { getDocumentStorage } from "@/lib/storage";
 import { sha256Hex } from "@/lib/storage/save";
+import { timestampConfig } from "@/lib/timestamp/config";
+import { takeTimestampMail } from "@/lib/timestamp/receive";
 import { scheduleAutomaticReading } from "@/lib/reader/automatic";
 import { importEvidenceEmail } from "./import";
 
@@ -25,6 +27,29 @@ export async function importEvidenceMailInbox({ prisma }: JobContext) {
       signal: AbortSignal.timeout(15_000),
     });
   }
+  /** A timestamp certificate is kept with its photo (13 §4.3); everything else is evidence. */
+  async function importMessage(raw: Uint8Array, channel: "automatic" | "manual") {
+    const timestamp = timestampConfig();
+    if (
+      timestamp &&
+      (await takeTimestampMail(prisma, getDocumentStorage(), raw, channel, {
+        config: timestamp,
+        actor: JOB_ACTOR,
+      }))
+    ) {
+      return;
+    }
+    const imported = await importEvidenceEmail(
+      prisma,
+      getDocumentStorage(),
+      raw,
+      channel,
+      JOB_ACTOR,
+    );
+    if (imported.readAsMessage) await scheduleAutomaticReading(imported.id, EVIDENCE_MAIL_MIME);
+    else
+      for (const file of imported.attachments) await scheduleAutomaticReading(file.id, file.mime);
+  }
   const listing = await request("/pending");
   if (!listing.ok) throw new Error("証憑メールの受信箱を取得できません");
   const pending = deliveryKeys.parse(await listing.json());
@@ -43,16 +68,7 @@ export async function importEvidenceMailInbox({ prisma }: JobContext) {
         throw new Error("oversized staging message");
       const raw = new Uint8Array(await inbox.arrayBuffer());
       if (sha256Hex(raw) !== id) throw new Error("staging message hash mismatch");
-      const imported = await importEvidenceEmail(
-        prisma,
-        getDocumentStorage(),
-        raw,
-        channel,
-        JOB_ACTOR,
-      );
-      if (imported.readAsMessage) await scheduleAutomaticReading(imported.id, EVIDENCE_MAIL_MIME);
-      else
-        for (const file of imported.attachments) await scheduleAutomaticReading(file.id, file.mime);
+      await importMessage(raw, channel);
       if (!(await request(path, "DELETE")).ok)
         throw new Error("failed to acknowledge staged email");
       received++;

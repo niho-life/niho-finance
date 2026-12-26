@@ -19,6 +19,7 @@ REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM niho_finance_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON journal_line FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON journal_entry FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON document FROM niho_finance_app;
+REVOKE DELETE, TRUNCATE ON document_timestamp FROM niho_finance_app;
 -- The daily export records the last applied migration; nothing else touches this table.
 REVOKE ALL ON _prisma_migrations FROM niho_finance_app;
 GRANT SELECT ON _prisma_migrations TO niho_finance_app;

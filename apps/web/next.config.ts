@@ -53,7 +53,9 @@ const nextConfig: NextConfig = {
     "/**": ["./lib/pdf/fonts/*.ttf"],
     "/api/documents/**": pdfPreviewFiles,
     "/api/jobs/read-document": pdfPreviewFiles,
-    "/api/jobs/tick": ["../../ops/job-schedules.tsv"],
+    // Certificates that come back by mail are read with pdfjs (13-documents §4.3).
+    "/api/jobs/evidence-mail": pdfPreviewFiles,
+    "/api/jobs/tick": ["../../ops/job-schedules.tsv", ...pdfPreviewFiles],
     "/documents/**": pdfPreviewFiles,
   },
   experimental: {

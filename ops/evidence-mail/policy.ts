@@ -146,6 +146,8 @@ export function classifyEnvelope(
     manualAddress?: string;
     forwarder?: string;
     manualSenders: readonly string[];
+    /** The timestamp service (13-documents §4.3): its certificates carry no payment words. */
+    timestampSender?: string;
   },
 ): EnvelopeRoute {
   const rejected = (reason: EnvelopeRejection): EnvelopeRoute => ({ kind: null, reason });
@@ -167,6 +169,8 @@ export function classifyEnvelope(
     (envelopeUser === forwarderUser || envelopeUser?.startsWith(forwarderUser + "+caf_=")),
   );
   if (!deliveredByForwarder) return rejected("forwarder_mismatch");
+  // The application keeps these with their photo; they never become evidence.
+  if (config.timestampSender && from === config.timestampSender) return { kind: "automatic" };
   // Receipts and refund notices we send to customers carry the same words, but they are sales.
   const senderDomain = from.slice(from.lastIndexOf("@") + 1);
   if (senderDomain === forwarderDomain || senderDomain.endsWith("." + forwarderDomain))

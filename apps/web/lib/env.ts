@@ -53,6 +53,16 @@ const environmentSchema = z.object({
    * 受け渡しパッケージ, 14-reports §16.4). Unset locally: the screen runs the job itself.
    */
   NIHO_FINANCE_TASKS_QUEUE: optionalText,
+  /**
+   * タイムスタンプ (13-documents §4.3): the service's address and the day from which photos get
+   * one. Both set turns it on.
+   */
+  NIHO_FINANCE_TIMESTAMP_ADDRESS: z.preprocess(unsetIfBlank, z.email().optional()),
+  NIHO_FINANCE_TIMESTAMP_FROM: z.preprocess(unsetIfBlank, z.iso.date().optional()),
+  NIHO_FINANCE_TIMESTAMP_MONTHLY_LIMIT: z.preprocess(
+    unsetIfBlank,
+    z.coerce.number().int().min(1).max(10_000).default(5),
+  ),
   NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS: optionalText,
   NIHO_FINANCE_EVIDENCE_MAIL_URL: z.preprocess(
     unsetIfBlank,

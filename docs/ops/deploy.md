@@ -74,6 +74,7 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 | `NIHO_FINANCE_DOCUMENTS_BUCKET` | ○ | ○ | 証憑（S6 #7 が使う） |
 | `NIHO_FINANCE_EVIDENCE_STAGING_BUCKET` | ○ | ○ | 登録前の写真の仮置き（`deploy.env` の `EVIDENCE_STAGING_BUCKET`）。空なら仮置きを使わない |
 | `NIHO_FINANCE_APP_URL` | ○ | ○ | メールに載せる画面の URL |
+| `NIHO_FINANCE_TIMESTAMP_ADDRESS` / `_FROM` / `_MONTHLY_LIMIT` | ○ | ○ | タイムスタンプの送信先、対象にする写真の開始日、月の件数の上限（既定 5）。最初の 2 つがそろうとオン（13 §4.3。[設定の手順](documents-operations.md)） |
 | `NIHO_FINANCE_GIT_SHA` | ○ | ○ | 配備したコミット（バックアップの manifest とヘルスチェックに載る） |
 | `NIHO_FINANCE_JOB_AUDIENCE` / `_SERVICE_ACCOUNT` | — | ○ | Scheduler の OIDC トークンの `aud`（ジョブ用サービスの URL）と、そのサービスアカウントのメール（12 §5。`scripts/deploy.sh` が入れる） |
 | `NIHO_FINANCE_JOB_TOKEN` | — | ローカルだけ | 手元でジョブを `curl` するときの Bearer（`NIHO_FINANCE_ENV=prod` では無視） |
@@ -147,7 +148,7 @@ Cloud Scheduler は `/api/jobs/tick` に 5 分ごとに POST する 1 件だけ�
 | `bank-sync` | `/api/jobs/bank-sync` | 毎日 06:15 | 接続した銀行口座の明細を同期 | `job.finished ok=false` と口座ごとの結果 |
 | `calendar-notify` | `/api/jobs/calendar` | 毎日 09:00 | 会計期間から期限を生成し、7 日前・当日・超過の期限をメール | `job.finished ok=false` |
 | `document-mail` | `/api/jobs/document-mail` | 5 分ごと | 期限に達した書類の送付予約を処理 | 失敗した予約は要対応に表示。処理全体は `job.finished ok=false` |
-| `evidence-staging` | `/api/jobs/evidence-staging` | 5 分ごと | 使った写真を仮置きから保管へ写し、取り消した写真を仮置きから消す（13 §4.2） | 残った分は次の回でやり直す。`job.finished ok=false` |
+| `evidence-staging` | `/api/jobs/evidence-staging` | 5 分ごと | 使った写真を仮置きから保管へ写し、取り消した写真を仮置きから消す（13 §4.2）。タイムスタンプがオンなら、保管した写真を依頼する（§4.3） | 残った分は次の回でやり直す。`job.finished ok=false` |
 | `evidence-mail` | `/api/jobs/evidence-mail` | 5 分ごと（`EVIDENCE_MAIL_URL` を設定した環境） | メールで受信した証憑を取り込む | 個別の失敗は実行結果に記録。処理全体は `job.finished ok=false` |
 | `niho-app-sync` | `/api/jobs/niho-app-sync` | 毎日 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | `job.finished ok=false` と取込履歴 |
 | `notifications` | `/api/jobs/notifications` | 5 分ごと | 未送信の利用者通知を宛先・種類ごとにまとめてメールする（23 §9） | 送付結果を通知に保存。処理全体は `job.finished ok=false` |
