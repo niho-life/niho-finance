@@ -70,6 +70,8 @@ digests = sha512
     subjects: [["O=Example TSA"]],
   };
 
+  // Like the service's token, it carries the signer's certificate only: the rest of the chain has
+  // to come from the anchors. OpenSSL 3.0 (CI and production) is stricter about this than 4.x.
   function token(signed: Uint8Array): Buffer {
     writeFileSync(file("signed.bin"), signed);
     openssl("ts", "-query", "-data", "signed.bin", "-sha512", "-cert", "-out", "request.tsq");

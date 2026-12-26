@@ -132,15 +132,16 @@ async function verifyToken(token: Buffer, trust: TimestampTrust) {
   try {
     await Promise.all([
       writeFile(file("token.der"), token),
-      writeFile(file("root.pem"), trust.root),
-      writeFile(file("issuer.pem"), trust.issuer),
+      // Both in one file: the token carries the signer's certificate only, and OpenSSL 3.0 (the
+      // production image) does not build the chain from `-certfile`.
+      writeFile(file("anchors.pem"), `${trust.root.trim()}\n${trust.issuer.trim()}\n`),
     ]);
     try {
       await run("openssl", [
         ...["cms", "-verify", "-binary", "-inform", "DER", "-in", file("token.der")],
         // Only the authority named here is trusted, never the system's store.
-        ...["-CAfile", file("root.pem"), "-no-CApath", "-no-CAstore"],
-        ...["-certfile", file("issuer.pem"), "-purpose", "timestampsign"],
+        ...["-CAfile", file("anchors.pem"), "-no-CApath", "-no-CAstore"],
+        ...["-purpose", "timestampsign"],
         // Validity is judged at the time of the stamp, below.
         "-no_check_time",
         ...["-signer", file("signer.pem"), "-out", file("tstinfo.der")],
