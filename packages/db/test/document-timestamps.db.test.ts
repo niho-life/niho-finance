@@ -148,8 +148,8 @@ describe.skipIf(!hasTestDatabase)("タイムスタンプ (13 §4.3)", () => {
     const now = moment(2110);
     const [first, second] = await Promise.all([claim(id, now), claim(id, now)]);
     expect([first.claimed, second.claimed].sort()).toEqual([false, true]);
-    if (first.claimed) await recordTimestampSend(prisma, first.id, "sent");
-    if (second.claimed) await recordTimestampSend(prisma, second.id, "sent");
+    if (first.claimed) await recordTimestampSend(prisma, first.id, "sent", { actor });
+    if (second.claimed) await recordTimestampSend(prisma, second.id, "sent", { actor });
     expect(await waiting([id])).toEqual([]);
     expect(await claim(id, now)).toEqual({ claimed: false, reason: "busy" });
     // Asking again is for a request that will not come back by itself.
@@ -159,12 +159,31 @@ describe.skipIf(!hasTestDatabase)("タイムスタンプ (13 §4.3)", () => {
     );
   });
 
+  it("audits what became of each request, and only when it changes", async () => {
+    const { id } = await used();
+    const request = await claimed(id, moment(2115));
+    await recordTimestampSend(prisma, request, "failed", { actor, problem: "送れませんでした" });
+    await recordTimestampSend(prisma, request, "sent", { actor });
+    const logs = await prisma.auditLog.findMany({
+      where: { entityId: id, action: "document.timestamp_send" },
+    });
+    expect(logs.map(({ before, after }) => [before, after])).toEqual([
+      [{ status: "sending" }, { status: "failed", problem: "送れませんでした" }],
+    ]);
+    expect(await prisma.documentTimestamp.findUnique({ where: { id: request } })).toMatchObject({
+      status: "failed",
+    });
+  });
+
   it("retries a refused send three times, and an unknown one never", async () => {
     const { id } = await used();
     const now = moment(2120);
     for (let attempt = 0; attempt < 3; attempt++) {
       expect(await waiting([id])).toEqual([id]);
-      await recordTimestampSend(prisma, await claimed(id, now), "failed", "送れませんでした");
+      await recordTimestampSend(prisma, await claimed(id, now), "failed", {
+        actor,
+        problem: "送れませんでした",
+      });
     }
     expect(await waiting([id])).toEqual([]);
     expect(await claim(id, now)).toEqual({ claimed: false, reason: "busy" });
@@ -173,7 +192,7 @@ describe.skipIf(!hasTestDatabase)("タイムスタンプ (13 §4.3)", () => {
     expect((await claim(id, now, { again: true })).claimed).toBe(true);
 
     const other = await used();
-    await recordTimestampSend(prisma, await claimed(other.id, now), "unknown");
+    await recordTimestampSend(prisma, await claimed(other.id, now), "unknown", { actor });
     expect(await waiting([other.id])).toEqual([]);
     expect(await claim(other.id, now)).toEqual({ claimed: false, reason: "busy" });
   });
@@ -182,8 +201,8 @@ describe.skipIf(!hasTestDatabase)("タイムスタンプ (13 §4.3)", () => {
     const documents = [await used(), await used(), await used()];
     const [a, b, c] = documents.map(({ id }) => id) as [string, string, string];
     const now = moment(2130);
-    await recordTimestampSend(prisma, await claimed(a, now), "sent");
-    await recordTimestampSend(prisma, await claimed(b, now), "failed");
+    await recordTimestampSend(prisma, await claimed(a, now), "sent", { actor });
+    await recordTimestampSend(prisma, await claimed(b, now), "failed", { actor });
     expect((await claim(c, now, { limit: 2 })).claimed).toBe(true);
     expect(await claim(b, now, { limit: 2 })).toEqual({ claimed: false, reason: "quota" });
     const later = new Date(now.getTime() + 32 * DAYS);
@@ -196,7 +215,7 @@ describe.skipIf(!hasTestDatabase)("タイムスタンプ (13 §4.3)", () => {
     const now = moment(2140);
     expect(await getDocumentTimestamp(prisma, id, FROM, now)).toMatchObject({ state: "waiting" });
     expect(await getDocumentTimestamp(prisma, id, null, now)).toBeNull();
-    await recordTimestampSend(prisma, await claimed(id, now), "sent");
+    await recordTimestampSend(prisma, await claimed(id, now), "sent", { actor });
     expect(await getDocumentTimestamp(prisma, id, FROM, now)).toMatchObject({ state: "sent" });
 
     const file = certificate();
@@ -224,6 +243,7 @@ describe.skipIf(!hasTestDatabase)("タイムスタンプ (13 §4.3)", () => {
     });
     expect(actions.map(({ action }) => action)).toEqual([
       "document.timestamp_request",
+      "document.timestamp_send",
       "document.timestamp_verify",
     ]);
     expect(JSON.stringify(await exportBackupSnapshot(prisma))).toContain(file.sha256);
@@ -253,7 +273,7 @@ describe.skipIf(!hasTestDatabase)("タイムスタンプ (13 §4.3)", () => {
     const bad = await used();
     const fine = await used();
     const sentAt = new Date(Date.now() - 2 * DAYS);
-    await recordTimestampSend(prisma, await claimed(overdue.id, sentAt), "sent");
+    await recordTimestampSend(prisma, await claimed(overdue.id, sentAt), "sent", { actor });
     await recordTimestampCertificate(prisma, bad.id, certificate(), rejected, {
       actor,
       now: new Date(),

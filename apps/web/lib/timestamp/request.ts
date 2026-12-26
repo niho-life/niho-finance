@@ -55,7 +55,10 @@ export async function requestTimestamp(
     content = Buffer.from(await storage.read(file.storageKey));
     if (sha256Hex(content) !== file.sha256) throw new Error("the stored photo has changed");
   } catch (error) {
-    await recordTimestampSend(prisma, claim.id, "failed", "写真を読み出せませんでした");
+    await recordTimestampSend(prisma, claim.id, "failed", {
+      actor,
+      problem: "写真を読み出せませんでした",
+    });
     throw error;
   }
   const day = todayInJapan(file.uploadedAt).replaceAll("-", "");
@@ -73,12 +76,15 @@ export async function requestTimestamp(
     trackDelivery: true,
   });
   if (result.ok) {
-    await recordTimestampSend(prisma, claim.id, "sent");
+    await recordTimestampSend(prisma, claim.id, "sent", { actor });
     return "sent";
   }
   // Only a refusal before delivery is safe to send again.
   const outcome = result.deliveryFailure === "smtp_unknown" ? "unknown" : "failed";
-  await recordTimestampSend(prisma, claim.id, outcome, "メールを送れませんでした");
+  await recordTimestampSend(prisma, claim.id, outcome, {
+    actor,
+    problem: "メールを送れませんでした",
+  });
   logEvent("WARNING", "document.timestamp_send_failed", { documentId, outcome });
   return outcome;
 }

@@ -234,6 +234,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "document.void": "証憑の無効化",
   "document.export": "索引簿の書き出し",
   "document.timestamp_request": "タイムスタンプの依頼",
+  "document.timestamp_send": "タイムスタンプの送信",
   "document.timestamp_verify": "タイムスタンプの確認",
   "document.archive.download": "選んだ証憑の書き出し",
   "document.retention.update": "保存期限の設定",

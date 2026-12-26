@@ -256,11 +256,24 @@ export async function recordTimestampSend(
   db: Db,
   id: string,
   outcome: "sent" | "failed" | "unknown",
-  problem: string | null = null,
+  { actor, problem = null }: { actor: string; problem?: string | null },
 ): Promise<void> {
-  await db.documentTimestamp.updateMany({
-    where: { id, status: "sending" },
-    data: { status: outcome, problem },
+  await runInTransaction(db, async (tx) => {
+    await lockTimestamps(tx);
+    const row = await tx.documentTimestamp.findUnique({
+      where: { id },
+      select: { documentId: true, status: true },
+    });
+    if (row?.status !== "sending") return;
+    await tx.documentTimestamp.update({ where: { id }, data: { status: outcome, problem } });
+    await appendAuditLog(tx, {
+      actor,
+      action: "document.timestamp_send",
+      entity: "document",
+      entityId: row.documentId,
+      before: { status: row.status },
+      after: { status: outcome, problem },
+    });
   });
 }
 
