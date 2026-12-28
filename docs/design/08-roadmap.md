@@ -59,3 +59,9 @@ S1 → S2 → S3 と S4 は並行可 → S5 → S6 と S7 は並行可 → S8。
 - インボイス登録した場合: 会員向けの領収書・請求書に登録番号と税率別の表記を加える。
 - 自社拠点への application fee を 0 にする、または内部取引として識別できる metadata を付ける。
 - NIHO株式会社の法人アカウントを新設し、NIHO アプリの決済を移転する（platform の作り替え、連結アカウントの再接続、顧客と決済手段のコピー、Webhook と鍵の再発行、自社拠点の application fee を 0 に）。[D4](../decisions/2026-10-28-stripe-new-corporate-account.md)・[D5](../decisions/2026-10-28-own-spot-application-fee-zero.md)
+
+## 6. 外販を検討するときの順序
+
+小規模法人と税理士向けに提供する場合の検討事項を [外販に向けた安全性と認証](../research/external-release-security.md) にまとめた。現在の対象は [1 社分の帳簿](00-overview.md) で、外販の開始時期は未定。複数社で同じシステムを使う構成は [#93](https://github.com/niho-life/niho-finance/issues/93) で検討する。
+
+今は [二つ星の自己宣言 #475](https://github.com/niho-life/niho-finance/issues/475) と社内運用の改善を進める。外販を始める場合は、顧客ごとのデータ分離と復元を検証し、販売する製品の仕様を固めてから電子帳簿の認証を検討する。
