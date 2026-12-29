@@ -142,6 +142,8 @@ jobs:
       - run: npm run db:seed
       - run: npm -C apps/web run build
       - run: npm -C apps/web run test:smoke
+      - name: Independent company environments
+        run: npm -C apps/web run test:companies
 
   image:
     name: image (docker build, shellcheck)
