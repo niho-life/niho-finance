@@ -1,9 +1,25 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  renameSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+export interface Fixture {
+  documentId: string;
+  entryId: string;
+  upload: string;
+  database: string;
+  sha256: string;
+}
 
 const web = fileURLToPath(new URL("../", import.meta.url));
 const db = resolve(web, "../../packages/db");
@@ -23,16 +39,19 @@ function run(
     return execFileSync(program, args, {
       cwd: root,
       input,
+      timeout: 120_000,
       env: { ...env, ...variables },
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (error) {
     // Do not print the child's environment, upload URLs or a full snapshot on failure.
-    const details = error as { stderr?: string };
-    const reason = details.stderr?.split("\n").find((line) => /Error|FATAL|^error:/.test(line));
+    const details = error as { stderr?: string; code?: string; status?: number; signal?: string };
+    const reason = details.stderr
+      ?.split("\n")
+      .find((line) => /error:|fatal:|could not|assertionerror/i.test(line));
     throw new Error(
-      `${program} ${args[0]}: ${reason?.replace(/[0-9a-f]{64}/g, "[redacted]") ?? "failed"}`,
+      `${program} ${args[0]}: ${reason?.replace(/[0-9a-f]{64}/g, "[redacted]") ?? details.code ?? details.signal ?? details.status ?? "failed"}`,
     );
   }
 }
@@ -45,7 +64,7 @@ const sql = (statement: string) =>
     statement,
   );
 
-function provision(company: "a" | "b") {
+function provision(company: "a" | "b" | "restore") {
   const role = "book_" + company;
   const name = "niho_finance_" + company;
   const password = randomBytes(32).toString("hex");
@@ -79,11 +98,21 @@ function worker<T>(variables: ReturnType<typeof provision>, action: string, inpu
     ],
     { ...variables, REHEARSAL_INPUT: JSON.stringify(input) },
   );
-  return JSON.parse(output) as T;
+  const line = output.trimEnd().split("\n").at(-1);
+  try {
+    return JSON.parse(line ?? "") as T;
+  } catch {
+    throw new Error(`Invalid rehearsal output for ${action}`);
+  }
 }
 
-type Fixture = { documentId: string; entryId: string; upload: string; database: string };
-
+const failures: unknown[] = [];
+// A terminal interrupt can stop a child while the server is still running.
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    process.exitCode = signal === "SIGINT" ? 130 : 143;
+  });
+}
 try {
   writeFileSync(passwordFile, adminPassword, { mode: 0o600 });
   postgres("initdb", [
@@ -123,9 +152,49 @@ try {
   worker(a, "check", { company: "a", own: first, other: second });
   worker(b, "check", { company: "b", own: second, other: first });
   console.log("2 社の利用者・帳簿・証憑・署名・DB 接続の分離を確認しました。");
+  const pairA = { company: "a", own: first, other: second };
+  const pairB = { company: "b", own: second, other: first };
+  const backupA = worker<{ path: string; balances: string }>(a, "backup", pairA);
+  const backupB = worker<{ path: string; balances: string }>(b, "backup", pairB);
+  assert.notEqual(backupA.balances, backupB.balances);
+  assert.notEqual(backupA.path, backupB.path);
+  const before = worker(b, "compare", pairB);
+  worker(b, "rejectRestore", { ...pairB, source: backupA.path });
+  const target = provision("restore");
+  assert.equal(worker(target, "empty", { company: "restore" }), true);
+  const original = a.NIHO_FINANCE_STORAGE_DIR;
+  assert.notEqual(original, target.NIHO_FINANCE_STORAGE_DIR);
+  assert.notEqual(b.NIHO_FINANCE_STORAGE_DIR, target.NIHO_FINANCE_STORAGE_DIR);
+  assert.equal(original, join(root, "a", "evidence"));
+  const archive = join(root, "archived-evidence");
+  renameSync(original, archive);
+  cpSync(archive, target.NIHO_FINANCE_STORAGE_DIR, {
+    recursive: true,
+    errorOnExist: true,
+    force: false,
+  });
+  const output = run(
+    resolve(web, "../../node_modules/.bin/tsx"),
+    [join(db, "scripts/restore-snapshot.ts"), backupA.path],
+    target,
+  );
+  assert.match(output, /restore: OK niho_finance_restore /);
+  worker(target, "restored", { ...pairA, company: "restore", expected: backupA.balances });
+  assert.deepEqual(worker(b, "compare", pairB), before);
+  console.log(
+    "A 社の試算表・証憑を復元し、B 社の帳簿・証憑・バックアップが変わらないことを確認しました。",
+  );
+} catch (error) {
+  failures.push(error);
 } finally {
   // Stop before removing the cluster. Keep the directory if shutdown fails.
-  if (existsSync(join(data, "postmaster.pid")))
-    postgres("pg_ctl", ["-D", data, "-m", "fast", "-w", "stop"]);
-  rmSync(root, { recursive: true, force: true });
+  try {
+    if (existsSync(join(data, "postmaster.pid")))
+      postgres("pg_ctl", ["-D", data, "-m", "fast", "-w", "stop"]);
+    rmSync(root, { recursive: true, force: true });
+  } catch (cleanupError) {
+    failures.push(cleanupError);
+  }
 }
+if (failures.length === 1) throw failures[0];
+if (failures.length > 1) throw new AggregateError(failures, "Rehearsal and cleanup failed");

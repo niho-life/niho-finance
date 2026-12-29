@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import type { Fixture } from "./company-rehearsal";
+import { backup, compare, evidence, rejectRestore } from "./company-rehearsal-backup";
+import { createHash, randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
@@ -12,10 +14,11 @@ import {
   postSimpleEntryWithDocument,
   registerDocument,
   resolveUserAccess,
+  trialBalancesForBackup,
 } from "@niho-finance/db";
 import { PDFDocument } from "pdf-lib";
 import { getDocumentStorage } from "../lib/storage";
-import { uploadSecret, verifyUploadToken } from "../lib/storage/local";
+import { signUploadToken, uploadSecret, verifyUploadToken } from "../lib/storage/local";
 import { backupSinkFromEnv } from "../lib/backup/sink";
 
 const url = new URL(process.env.DATABASE_URL ?? "");
@@ -25,7 +28,7 @@ assert.match(basename(root), /^finance-rehearsal-[a-zA-Z0-9]+$/);
 assert.equal(dirname(root), realpathSync("/tmp"));
 assert.equal(url.searchParams.get("host"), root);
 assert.equal(url.hostname, "localhost");
-assert.match(name, /^niho_finance_[ab]$/);
+assert.match(name, /^niho_finance_(a|b|restore)$/);
 assert.equal(process.env.NIHO_FINANCE_ENV, "local");
 assert.equal(process.env.NIHO_FINANCE_STORAGE, "local");
 assert.ok(process.env.NIHO_FINANCE_UPLOAD_SECRET);
@@ -38,7 +41,7 @@ const mime = "application/pdf";
 const amount = (company: string) => (company === "a" ? "1100" : "2200");
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-async function seed(company: string) {
+async function seed(company: string): Promise<Fixture> {
   const { seedDatabase } = await import("../../../packages/db/src/seed");
   assert.equal((await seedDatabase(db)).seeded, true);
   await createUser(db, { email: email(company), role: "accountant", name: "架空経理" }, { actor });
@@ -89,7 +92,18 @@ async function seed(company: string) {
   };
 }
 
-type Fixture = Awaited<ReturnType<typeof seed>>;
+async function checkEntry(company: string, own: Fixture, other: Fixture) {
+  const entry = await loadStoredEntry(db, own.entryId);
+  assert.equal(entry.description, `架空経費 ${company}`);
+  assert.equal(
+    entry.lines
+      .filter((line) => line.side === "debit")
+      .reduce((sum, line) => sum + line.amount, 0n),
+    BigInt(amount(company)),
+  );
+  await assert.rejects(loadStoredEntry(db, other.entryId), JournalEntryNotFoundError);
+}
+
 async function check({ company, own, other }: { company: string; own: Fixture; other: Fixture }) {
   assert.equal((await resolveUserAccess(db, actor)).state, "registered");
   assert.equal((await resolveUserAccess(db, email(company))).state, "registered");
@@ -97,9 +111,7 @@ async function check({ company, own, other }: { company: string; own: Fixture; o
     (await resolveUserAccess(db, email(company === "a" ? "b" : "a"))).state,
     "unregistered",
   );
-  const entry = await loadStoredEntry(db, own.entryId);
-  assert.equal(entry.description, `架空経費 ${company}`);
-  await assert.rejects(loadStoredEntry(db, other.entryId), JournalEntryNotFoundError);
+  await checkEntry(company, own, other);
   const file = await getDocumentFile(db, own.documentId);
   assert.ok(file);
   assert.equal(file.storageKey, key);
@@ -110,6 +122,11 @@ async function check({ company, own, other }: { company: string; own: Fixture; o
     verifyUploadToken(new URL(url, "http://localhost").searchParams, uploadSecret());
   assert.equal(verify(own.upload).ok, true);
   assert.deepEqual(verify(other.upload), { ok: false, reason: "invalid" });
+  const ownQuery = new URL(own.upload, "http://localhost").searchParams;
+  const valid = verifyUploadToken(ownQuery, uploadSecret());
+  assert.ok(valid.ok);
+  ownQuery.set("sig", signUploadToken(valid.fields, randomBytes(32).toString("hex")));
+  assert.deepEqual(verifyUploadToken(ownQuery, uploadSecret()), { ok: false, reason: "invalid" });
   const foreign = new URL(url);
   foreign.pathname = "/" + other.database;
   const client = createPrismaClient({ databaseUrl: foreign.href });
@@ -126,18 +143,49 @@ async function check({ company, own, other }: { company: string; own: Fixture; o
 async function main() {
   const action = process.argv[2];
   const input = JSON.parse(process.env.REHEARSAL_INPUT ?? "") as
-    "a" | "b" | Parameters<typeof check>[0];
+    "a" | "b" | (Parameters<typeof check>[0] & { expected?: string; source?: string });
   const company = typeof input === "string" ? input : input.company;
-  assert.ok(company === "a" || company === "b");
+  assert.ok(company === "a" || company === "b" || company === "restore");
   assert.equal(name, "niho_finance_" + company);
   assert.equal(process.env.NIHO_FINANCE_STORAGE_DIR, join(root, company, "evidence"));
   assert.equal(backupSinkFromEnv().describe(), join(root, company, "backup"));
   const [connection] = await db.$queryRaw<
-    { db: string; role: string }[]
-  >`SELECT current_database() AS db, current_user AS role`;
-  assert.deepEqual(connection, { db: name, role: "book_" + company });
+    { db: string; role: string; privateSocket: boolean; limited: boolean }[]
+  >`SELECT current_database() AS db, current_user AS role,
+    inet_server_addr() IS NULL AS "privateSocket",
+    NOT (rolsuper OR rolcreatedb OR rolcreaterole) AS limited
+    FROM pg_roles WHERE rolname = current_user`;
+  assert.deepEqual(connection, {
+    db: name,
+    role: "book_" + company,
+    privateSocket: true,
+    limited: true,
+  });
   if (action === "seed") return seed(company);
   assert.ok(typeof input !== "string");
+  const folder = join(root, company, "backup");
+  if (action === "empty") {
+    assert.equal(company, "restore");
+    assert.equal(await db.company.count(), 0);
+    assert.equal(await db.journalEntry.count(), 0);
+    return true;
+  }
+  if (action === "backup") return backup(input, folder);
+  if (action === "compare") return compare(input, folder);
+  if (action === "rejectRestore") {
+    assert.equal(company, "b");
+    assert.equal(input.source, join(root, "a", "backup", "exports", "2026-12-28", "180000Z"));
+    await rejectRestore(input.source);
+    return true;
+  }
+  if (action === "restored") {
+    assert.equal(company, "restore");
+    await evidence(input);
+    await checkEntry("a", input.own, input.other);
+    const balances = await trialBalancesForBackup(db);
+    assert.equal(hash(Buffer.from(JSON.stringify(balances))), input.expected);
+    return true;
+  }
   assert.equal(action, "check");
   await check(input);
   return true;
