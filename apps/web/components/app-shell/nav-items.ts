@@ -206,7 +206,7 @@ export const SELF_SERVICE_ITEMS: readonly {
   requiresEmployee?: boolean;
   requiresYearEndRequest?: boolean;
 }[] = [
-  { href: "/me/attendance", label: "勤怠", enabled: true, requiresEmployee: true },
+  { href: "/me/attendance", label: "勤怠", enabled: true },
   {
     href: "/me/expenses",
     label: "申請",
@@ -227,6 +227,7 @@ export const SELF_SERVICE_ITEMS: readonly {
 export interface SelfServiceAccess {
   payrollOnly: boolean;
   hasEmployee: boolean;
+  /** 打刻の対象か、承認する修正の申請がある。 */
   attendance: boolean;
   hasYearEndRequest: boolean;
   /** 経費の申請 is in use (10 §4.9). */

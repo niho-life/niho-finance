@@ -325,7 +325,9 @@ it("本人の勤怠は対象者の先頭にだけ出す", () => {
     attendance: true,
   };
   expect(selfServiceItems(access)[0]?.href).toBe("/me/attendance");
-  for (const change of [{ attendance: false }, { hasEmployee: false }, { payrollOnly: true }]) {
+  // 従業員に紐づかない承認者も、承認する申請があるあいだは開ける。
+  expect(selfServiceItems({ ...access, hasEmployee: false })[0]?.href).toBe("/me/attendance");
+  for (const change of [{ attendance: false }, { payrollOnly: true }]) {
     expect(labels(selfServiceItems({ ...access, ...change }))).not.toContain("勤怠");
   }
 });
