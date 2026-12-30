@@ -87,7 +87,7 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
             description: "架空の移動",
             spentOn: "2180-05-01" as const,
             amount: "9999",
-            taxRate: "10",
+            taxRate: "8",
             registration: "none",
             distance: {
               departure: "架空駅",
@@ -127,6 +127,7 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
             expenseReportLines((await getExpenseReport(tx, report, actor))!.lines);
           expect((await read())[0]).toMatchObject({
             amount: "31",
+            taxRate: "10",
             distance: { unitPriceTenths: 105 },
           });
           await expect(

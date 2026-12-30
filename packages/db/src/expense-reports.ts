@@ -223,8 +223,11 @@ async function prepareLines(
       next.distance = { ...line.distance, unitPriceTenths: price };
       next.amount = distanceAmount(next.distance).toString();
     }
-    if (line.registration || line.distance) {
-      next.taxRate = line.taxRate ?? expenseTaxRate(mapped.taxCategoryCode);
+    // 交通費 and 距離精算 have no rate to choose: always the one of the kind.
+    const fixedRate = Boolean(line.transport || line.distance);
+    if (line.registration || line.distance || (line.taxRate && fixedRate)) {
+      next.taxRate =
+        (fixedRate ? undefined : line.taxRate) ?? expenseTaxRate(mapped.taxCategoryCode);
     }
     result.push(lineSchema.parse(next));
   }

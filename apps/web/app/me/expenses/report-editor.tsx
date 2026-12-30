@@ -116,6 +116,10 @@ const EMPTY_TRANSPORT: ExpenseTransport = {
 
 const yen = (amount: bigint) => amount.toLocaleString("ja-JP");
 
+function distanceText(distance: ExpenseDistance): string {
+  return distance.distanceTenths ? distanceAmount(distance).toString() : "";
+}
+
 function fareText(transport: ExpenseTransport): string {
   if (!/^[1-9][0-9]{0,8}$/.test(transport.oneWayFare)) return "";
   return (
@@ -484,8 +488,7 @@ export function ReportEditor({
   }
 
   function updateDistance(distance: ExpenseDistance) {
-    const amount = distance.distanceTenths ? distanceAmount(distance).toString() : "";
-    update({ distance, amount });
+    update({ distance, amount: distanceText(distance) });
   }
 
   const full = reading?.rates?.find((rate) => rate.rate === 10);
@@ -837,23 +840,28 @@ export function ReportEditor({
                       !card && next.transportDefault
                         ? (line.transport ?? EMPTY_TRANSPORT)
                         : undefined;
+                    // Between kinds paid by distance, the route stays and the price changes.
+                    const distance = initial.distance && {
+                      ...(line.distance ?? initial.distance),
+                      unitPriceTenths: initial.distance.unitPriceTenths,
+                    };
+                    // The rate has a field only for an entered amount: elsewhere it is the kind's,
+                    // and it starts over on the way back.
+                    const fixedRate = next.taxRate === "none" || !!transport || !!distance;
+                    const wasFixed = line.taxRate === "none" || !!line.transport || !!line.distance;
                     update({
                       itemId: e.target.value,
-                      distance: initial.distance,
-                      // Coming back from a kind without a rate, the rate starts over.
-                      taxRate:
-                        next.taxRate === "none"
-                          ? "none"
-                          : line.taxRate === "none"
-                            ? values?.taxRate === "8"
-                              ? "8"
-                              : next.taxRate
-                            : line.touched?.taxRate || values?.taxRate
-                              ? line.taxRate
-                              : next.taxRate,
-                      ...(next.taxRate === "none"
-                        ? { touched: { ...line.touched, taxRate: false } }
-                        : {}),
+                      distance,
+                      taxRate: fixedRate
+                        ? next.taxRate
+                        : wasFixed
+                          ? values?.taxRate === "8"
+                            ? "8"
+                            : next.taxRate
+                          : line.touched?.taxRate || values?.taxRate
+                            ? line.taxRate
+                            : next.taxRate,
+                      ...(fixedRate ? { touched: { ...line.touched, taxRate: false } } : {}),
                       registration:
                         next.taxRate !== "none" ? (line.registration ?? "unknown") : undefined,
                       registrationNumber:
@@ -862,9 +870,11 @@ export function ReportEditor({
                       transport,
                       amount: transport
                         ? fareText(transport)
-                        : initial.distance || line.distance
-                          ? ""
-                          : line.amount,
+                        : distance
+                          ? distanceText(distance)
+                          : line.distance
+                            ? ""
+                            : line.amount,
                       ...(transport ? { description: transport.purpose } : {}),
                     });
                   }}

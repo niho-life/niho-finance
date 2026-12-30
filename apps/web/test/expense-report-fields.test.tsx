@@ -135,3 +135,74 @@ it("shows the current price of a draft and asks for the number only where it mat
     host.remove();
   }
 });
+
+it("keeps the route between kinds paid by distance, and the rate of the kind where it has no field", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const user = userEvent.setup();
+  const kind = { description: null, available: true, taxRate: "10" as const };
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === label)!;
+  const field = <T extends HTMLElement>(id: string) =>
+    host.querySelector<T>('[id$="-' + id + '"]')!;
+  save.mockClear();
+  try {
+    act(() =>
+      root.render(
+        <ReportEditor
+          today="2026-12-01"
+          report={{
+            id: "report",
+            title: "架空の申請",
+            comment: null,
+            lines: [
+              {
+                itemId: "goods",
+                spentOn: "2026-12-01",
+                amount: "500",
+                description: "架空の移動",
+                documentId: "receipt",
+                taxRate: "10",
+                registration: "none",
+              },
+            ],
+          }}
+          types={[
+            { ...kind, id: "goods", name: "架空の消耗品", unitPriceTenths: null },
+            { ...kind, id: "car", name: "架空の車", unitPriceTenths: 150 },
+            { ...kind, id: "bike", name: "架空の二輪車", unitPriceTenths: 100 },
+          ]}
+        />,
+      ),
+    );
+    await user.click(button("架空の消耗品"));
+    await user.selectOptions(field<HTMLSelectElement>("rate"), "8");
+    await user.selectOptions(field<HTMLSelectElement>("kind"), "car");
+    expect(host.querySelector('[id$="-rate"]')).toBeNull();
+    await user.type(field("from"), "架空駅");
+    await user.type(field("to"), "架空港");
+    await user.type(field("km"), "12.5");
+    await user.selectOptions(field<HTMLSelectElement>("kind"), "bike");
+    expect(field<HTMLInputElement>("km").value).toBe("12.5");
+    expect(host.textContent).toContain("金額 125 円");
+    await user.click(button("保存"));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(JSON.parse(save.mock.calls[0]![0].get("lines") as string)).toMatchObject([
+      {
+        itemId: "bike",
+        amount: "125",
+        taxRate: "10",
+        distance: {
+          departure: "架空駅",
+          arrival: "架空港",
+          distanceTenths: "125",
+          unitPriceTenths: 100,
+        },
+      },
+    ]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});

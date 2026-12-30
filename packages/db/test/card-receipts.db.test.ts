@@ -277,7 +277,7 @@ describe.skipIf(!hasTestDatabase)("card receipts", () => {
           expect(await tx.expenseClaim.count({ where: { documentId: document.id } })).toBe(0);
           // Recorded from 明細待ち, the number reaches the receipt; once linked, it stays submitted.
           const numbered = await photo(actor.id);
-          const registrationNumber = "T9000000000000";
+          const registrationNumber = `T9${"0".repeat(12)}`;
           const numberedId = await submitCardReceipt(
             tx,
             { ...line, documentId: numbered.id, registration: "registered", registrationNumber },

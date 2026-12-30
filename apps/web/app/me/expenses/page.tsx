@@ -87,9 +87,10 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
   )
     notFound();
 
-  const [cards, wallets, staged] = features.expenseRequests
+  // With 経費の申請 off, only new ones stop: what was handed in stays, and can be withdrawn.
+  const cards = await listCardReceipts(prisma, user);
+  const [wallets, staged] = features.expenseRequests
     ? await Promise.all([
-        listCardReceipts(prisma, user),
         cardWallets(prisma),
         prisma.document.findMany({
           where: {
@@ -102,7 +103,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           orderBy: { uploadedAt: "desc" },
         }),
       ])
-    : [[], [], []];
+    : [[], []];
   const card = cards.find((row) => row.id === query.card);
   if (query.card && !card) notFound();
   const preapprovalRows = preapprovals.map((row) => ({
