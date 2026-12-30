@@ -32,7 +32,9 @@ describe("期間按分", () => {
     expect(
       expenseTaxGroups(period, "2026-10-31", 0, "purchase_10_ni", { ...inclusive, exempt: true }),
     ).toHaveLength(1);
-    expect(expenseTaxGroups(period, "2026-10-31", 0, "na", tax)).toHaveLength(1);
+    expect(expenseTaxGroups(period, "2026-10-31", 0, "na", tax)).toEqual([
+      { date: "2026-10-31", splits: [{ amount: 2200n, taxAmount: 0n, taxLineAmount: 0n }] },
+    ]);
   });
 
   it("同じ税率でまとめても月別の端数を保つ", () => {

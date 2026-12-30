@@ -77,7 +77,7 @@ function RegisterAdjustment({
         pending={pending}
         error={error}
       >
-        {rows.some((row) => row.move !== undefined) && (
+        {rows.some((row) => row.move) && (
           <div className="flex flex-wrap gap-x-3">
             <span>費用 {formatYenDisplay(rows.reduce((sum, row) => sum + row.amount, 0n))} 円</span>
             <span>
@@ -280,49 +280,51 @@ function CancelSchedule({
           });
         }}
       >
-        <FormField label="解約月" htmlFor="cancel-month">
-          <Input
-            type="month"
-            className="min-w-0 max-w-full max-md:min-h-11"
-            id="cancel-month"
-            value={selected}
-            min={row.paymentMonth}
-            max={month}
-            disabled={!!yearId}
-            onChange={(event) => setMonth(event.currentTarget.value)}
-          />
-        </FormField>
-        <FormField label="残額の処理" htmlFor="cancel-kind">
-          <Select
-            className="min-w-0 max-w-full max-md:min-h-11"
-            id="cancel-kind"
-            value={kind}
-            onChange={(event) =>
-              setKind(event.currentTarget.value === "refund" ? "refund" : "expense")
-            }
-          >
-            <option value="refund">返金として受け取る（未収入金）</option>
-            <option value="expense">残りを費用にする</option>
-          </Select>
-        </FormField>
-        {kind === "refund" && !row.partnerId && (
-          <FormField label="取引先" htmlFor="refund-partner">
+        <div className="space-y-4">
+          <FormField label="解約月" htmlFor="cancel-month">
+            <Input
+              type="month"
+              className="min-w-0 max-w-full max-md:min-h-11"
+              id="cancel-month"
+              value={selected}
+              min={row.paymentMonth}
+              max={month}
+              disabled={!!yearId}
+              onChange={(event) => setMonth(event.currentTarget.value)}
+            />
+          </FormField>
+          <FormField label="残額の処理" htmlFor="cancel-kind">
             <Select
               className="min-w-0 max-w-full max-md:min-h-11"
-              id="refund-partner"
-              value={partnerId}
-              onChange={(event) => setPartner(event.currentTarget.value)}
+              id="cancel-kind"
+              value={kind}
+              onChange={(event) =>
+                setKind(event.currentTarget.value === "refund" ? "refund" : "expense")
+              }
             >
-              <option value="">選んでください</option>
-              {partners.map((partner) => (
-                <option key={partner.id} value={partner.id}>
-                  {partner.name}
-                </option>
-              ))}
+              <option value="refund">返金として受け取る（未収入金）</option>
+              <option value="expense">残りを費用にする</option>
             </Select>
           </FormField>
-        )}
-        <div>残額 {formatYenDisplay(balance)} 円</div>
+          {kind === "refund" && !row.partnerId && (
+            <FormField label="取引先" htmlFor="refund-partner">
+              <Select
+                className="min-w-0 max-w-full max-md:min-h-11"
+                id="refund-partner"
+                value={partnerId}
+                onChange={(event) => setPartner(event.currentTarget.value)}
+              >
+                <option value="">選んでください</option>
+                {partners.map((partner) => (
+                  <option key={partner.id} value={partner.id}>
+                    {partner.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          )}
+          <div>残額 {formatYenDisplay(balance)} 円</div>
+        </div>
       </ConfirmDialog>
     </>
   );
