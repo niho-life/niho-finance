@@ -213,7 +213,7 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
                 taxAmount: 0n,
               },
               {
-                accountId: await account("4010"),
+                accountId: await account("4000"),
                 side: "credit",
                 amount: 100000n,
                 taxCategoryCode: "sales_10",
