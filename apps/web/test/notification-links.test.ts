@@ -30,3 +30,19 @@ it("opens individual payment requests and links grouped messages to the applicat
     }).text,
   ).toContain("入社予定日（提出期限） 2026年12月30日");
 });
+
+it("勤怠修正の通知から申請と一覧を開く", () => {
+  const base = "https://fictional.example";
+  for (const kind of [
+    "attendance_correction_requested",
+    "attendance_correction_approved",
+    "attendance_correction_returned",
+  ] as const) {
+    expect(notificationMessage(kind, ["request"], base).text).toContain(
+      "/me/attendance/corrections/request",
+    );
+    expect(notificationMessage(kind, ["request", "another"], base).text).toContain(
+      "/me/attendance\n",
+    );
+  }
+});

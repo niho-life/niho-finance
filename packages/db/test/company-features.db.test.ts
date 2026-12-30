@@ -6,6 +6,7 @@ import {
   correctJournalEntry,
   getCompanyFeatures,
   loadEntryFormOptions,
+  loadPayrollDraft,
   newId,
   postVoucherEntry,
   saveLaborInsuranceSettings,
@@ -39,6 +40,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           payables: true,
           expenseRequests: true,
           preapproval: false,
+          attendance: false,
           payroll: true,
           planning: true,
           employeeSelfService: false,
@@ -77,6 +79,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           payables: true,
           expenseRequests: true,
           preapproval: false,
+          attendance: false,
           payroll: true,
           planning: true,
           employeeSelfService: true,
@@ -225,6 +228,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           payables: true,
           expenseRequests: true,
           preapproval: true,
+          attendance: false,
           payroll: true,
           planning: true,
           employeeSelfService: true,
@@ -243,6 +247,8 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
     await expect(
       db.$transaction(async (tx) => {
         const logs = () => tx.auditLog.count({ where: { action: "company.feature" } });
+        expect((await getCompanyFeatures(tx)).attendance).toBe(false);
+        await setCompanyFeature(tx, "attendance", true, { actor });
         const before = await logs();
         for (const { key } of COMPANY_FEATURES) {
           if (key === "preapproval") continue;
@@ -250,7 +256,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           await setCompanyFeature(tx, key, false, { actor });
           expect((await getCompanyFeatures(tx))[key]).toBe(false);
         }
-        expect(await logs()).toBe(before + 5);
+        expect(await logs()).toBe(before + 6);
         const last = await tx.auditLog.findFirst({
           where: { action: "company.feature" },
           select: { entity: true, after: true },
@@ -260,7 +266,32 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         for (const { key } of COMPANY_FEATURES) {
           if (key !== "preapproval") await setCompanyFeature(tx, key, true, { actor });
         }
-        expect(await getCompanyFeatures(tx)).toMatchObject({ invoicing: true, payroll: true });
+        expect(await getCompanyFeatures(tx)).toMatchObject({
+          invoicing: true,
+          attendance: true,
+          payroll: true,
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("勤怠を使う間だけ設定の締め日を支給の初期値に使う", async () => {
+    const rollback = new Error("rollback test data");
+    await expect(
+      testPrisma().$transaction(async (tx) => {
+        const draft = async () => (await loadPayrollDraft(tx, "2027-01")).input;
+        const before = await draft();
+        await tx.payrollSettings.upsert({
+          where: { id: 1 },
+          create: { id: 1, wageClosingDay: 1 },
+          update: { wageClosingDay: 1 },
+        });
+        await setCompanyFeature(tx, "attendance", true, { actor });
+        const input = await draft();
+        expect(input.wageCutoffDate).toBe(input.paymentDate === "2027-01-01" ? null : "2027-01-01");
+        await setCompanyFeature(tx, "attendance", false, { actor });
+        expect((await draft()).wageCutoffDate).toBe(before.wageCutoffDate);
         throw rollback;
       }),
     ).rejects.toBe(rollback);

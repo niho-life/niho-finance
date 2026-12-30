@@ -65,7 +65,7 @@ export function Sheet({
               onClick={onClose}
               aria-label="閉じる"
               data-dialog-close
-              className="-mr-2 inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-black/5 hover:text-text"
+              className="-mr-2 inline-flex size-11 items-center justify-center rounded-lg text-muted hover:bg-black/5 hover:text-text"
             >
               <svg
                 viewBox="0 0 24 24"

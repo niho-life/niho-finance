@@ -213,6 +213,7 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
     "savePaymentRequestAction",
     "decidePaymentRequestAction",
   ],
+  "me/attendance/actions.ts": ["punchAction", "requestCorrectionAction", "reviewCorrectionAction"],
   "me/preapprovals/actions.ts": ["savePreapprovalAction", "changePreapprovalAction"],
   "me/payslips/actions.ts": ["setConsentAction"],
   "me/payslips/terms/actions.ts": ["setNoticeConsentAction"],
@@ -318,6 +319,16 @@ describe("payroll pages and inline actions", () => {
     const name = relative(file);
     const source = parse(file);
     const payroll = name.startsWith("(app)/payroll/");
+    if (name.startsWith("(app)/attendance/") && name.endsWith("/page.tsx")) {
+      it(name, () => {
+        const page = exportedFunctions(source).find((fn) =>
+          fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword),
+        );
+        expect(page?.body?.statements[0]?.getText(source)).toBe(
+          'await requirePageRole("accountant");',
+        );
+      });
+    }
     if (payroll && name.endsWith("/page.tsx")) {
       it(name, () => {
         const page = exportedFunctions(source).find((fn) =>

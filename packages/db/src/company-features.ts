@@ -27,6 +27,7 @@ export const COMPANY_FEATURES = [
   { key: "payables", column: "payablesEnabled" },
   { key: "expenseRequests", column: "expenseRequestsEnabled" },
   { key: "preapproval", column: "preapprovalEnabled", requires: "expenseRequests" },
+  { key: "attendance", column: "attendanceEnabled" },
   { key: "payroll", column: "payrollEnabled" },
   { key: "planning", column: "planningEnabled" },
 ] as const satisfies readonly { key: string; column: string; requires?: string }[];
@@ -37,6 +38,7 @@ const featureColumns = {
   payablesEnabled: true,
   expenseRequestsEnabled: true,
   preapprovalEnabled: true,
+  attendanceEnabled: true,
   payrollEnabled: true,
   planningEnabled: true,
 } as const satisfies Record<(typeof COMPANY_FEATURES)[number]["column"], true>;
@@ -76,6 +78,7 @@ export async function getCompanyFeatures(db: Db) {
     payables: company?.payablesEnabled ?? true,
     expenseRequests: company?.expenseRequestsEnabled ?? true,
     preapproval: Boolean(company?.expenseRequestsEnabled && company.preapprovalEnabled),
+    attendance: company?.attendanceEnabled ?? false,
     payroll: company?.payrollEnabled ?? true,
     planning: company?.planningEnabled ?? true,
     employeeSelfService: employee !== null,

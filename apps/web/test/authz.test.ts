@@ -200,3 +200,10 @@ it("restricts payroll pages and actions to authorized accountants and owners", (
   }
   expect(proxyDecision(page("/payables"), user("accountant"))).toEqual({ kind: "next" });
 });
+
+it("勤怠は給与の権限がない経理も使える", () => {
+  for (const path of ["/attendance", "/attendance/employee", "/attendance/settings"]) {
+    expect(proxyDecision(page(path), user("accountant"))).toEqual({ kind: "next" });
+    expect(proxyDecision(page(path), user("viewer"))).toMatchObject({ kind: "forbidden_page" });
+  }
+});
