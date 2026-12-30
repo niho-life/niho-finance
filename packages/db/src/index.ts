@@ -1279,6 +1279,16 @@ export {
   setCompanyFeature,
   type CompanyFeatureKey,
 } from "./company-features";
+export {
+  getChatSettings,
+  requestChatTest,
+  stopChatNotifications,
+  deliverChatNotifications,
+  queueChatDeadlines,
+  queueChatEvent,
+  queueChatFailure,
+} from "./chat";
+export type { ChatFetch } from "./chat-transport";
 export { countOpenFeatureWork } from "./company-feature-work";
 
 export {

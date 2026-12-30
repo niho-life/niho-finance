@@ -1604,6 +1604,25 @@ export async function loadActionCenter(
     walletId: wait.walletId,
     waitId: wait.id,
   }));
+  if (
+    options.commentRole === "owner" &&
+    (await db.chatSettings.findFirst({
+      where: { stoppedAt: { not: null }, company: { chatNotificationsEnabled: true } },
+      select: { companyId: true },
+    }))
+  ) {
+    items.unshift({
+      key: "chat-failure",
+      category: "record",
+      kind: "problem",
+      date: today,
+      title: "チャットへの通知を確認",
+      status: "停止中",
+      tone: "warn",
+      label: "設定を開く",
+      href: "/settings/chat",
+    });
+  }
   const failures = options.notificationFailures ?? 0;
   if (failures > 0)
     items.unshift({

@@ -4,6 +4,7 @@ import {
   countActiveRules,
   countActiveEntryTemplates,
   countUsers,
+  getChatSettings,
   getDefaultExpenseApprover,
   getPreapprovalSettings,
   getRecordsPolicy,
@@ -15,8 +16,10 @@ import { CONSUMPTION_TAX_METHOD_LABELS } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
+import { currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay, formatDate, formatPeriod } from "@/lib/format";
+import { CHAT_SERVICES } from "./chat/services";
 import { FEATURE_TEXT } from "./features/rows";
 
 export const metadata: Metadata = { title: "設定" };
@@ -50,6 +53,8 @@ export default async function SettingsPage() {
     features,
     preapproval,
     handover,
+    user,
+    chat,
   ] = await Promise.all([
     getSettingsSummary(prisma, { today: todayInJapan() }),
     countActiveRules(prisma),
@@ -62,6 +67,8 @@ export default async function SettingsPage() {
     loadCompanyFeatures(),
     getPreapprovalSettings(prisma),
     loadHandover(prisma),
+    currentUser(),
+    getChatSettings(prisma),
   ]);
   const { counts, fiscalYear } = summary;
   const off = COMPANY_FEATURES.filter(({ key }) => !features[key]);
@@ -73,6 +80,19 @@ export default async function SettingsPage() {
         ? `オフ: ${off.map(({ key }) => FEATURE_TEXT[key].label).join("、")}`
         : "すべてオン",
     },
+    ...(features.chatNotifications && user.state !== "unregistered" && user.role === "owner"
+      ? [
+          {
+            label: "チャットへの通知",
+            href: "/settings/chat",
+            summary: chat.stopped
+              ? "停止中"
+              : chat.destination
+                ? CHAT_SERVICES[chat.destination.service].name
+                : "未登録",
+          },
+        ]
+      : []),
     { label: "会社の情報", href: "/settings/company", summary: "名前・住所・登録番号" },
     {
       label: "会計期間",
@@ -152,6 +172,7 @@ export default async function SettingsPage() {
     {
       label: "記録と連携",
       sections: [
+        "チャットへの通知",
         "監査ログ",
         "タグ",
         "ルール",

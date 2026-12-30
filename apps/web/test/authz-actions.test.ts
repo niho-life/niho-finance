@@ -24,6 +24,8 @@ const db = vi.hoisted(() => ({
   appendAuditLog: vi.fn(),
   postSimpleEntry: vi.fn(),
   updateCompany: vi.fn(),
+  requestChatTest: vi.fn(),
+  stopChatNotifications: vi.fn(),
   closeFiscalYearThrough: vi.fn(),
   submitExpenseClaim: vi.fn(),
   createUser: vi.fn(),
@@ -84,6 +86,8 @@ function as(access: UserAccess) {
 const writes = () => [
   db.postSimpleEntry,
   db.updateCompany,
+  db.requestChatTest,
+  db.stopChatNotifications,
   db.closeFiscalYearThrough,
   db.submitExpenseClaim,
   db.createUser,
@@ -116,6 +120,7 @@ afterEach(() => {
 const { postSimpleEntryAction } = await import("@/app/(app)/entries/actions");
 const { saveCompanyAction, closeFiscalYearAction } = await import("@/app/(app)/settings/actions");
 const { submitExpenseClaimAction } = await import("@/app/(app)/expenses/actions");
+const { requestChatTestAction, stopChatAction } = await import("@/app/(app)/settings/chat/actions");
 const { createUserAction } = await import("@/app/(app)/settings/users/actions");
 const { GET: downloadExport } = await import("@/app/(app)/settings/export/download/route");
 
@@ -175,6 +180,17 @@ describe("閲覧 (viewer)", () => {
 
 describe("経理 (accountant)", () => {
   beforeEach(() => as(registered("accountant")));
+
+  it("refuses both chat settings actions and the settings page", async () => {
+    const { default: ChatPage } = await import("@/app/(app)/settings/chat/page");
+    await expect(ChatPage()).rejects.toThrow("Redirected to /forbidden?reason=owner_only");
+    expect(await requestChatTestAction(new FormData())).toMatchObject({
+      ok: false,
+      error: OWNER_ONLY_MESSAGE,
+    });
+    expect(await stopChatAction()).toMatchObject({ ok: false, error: OWNER_ONLY_MESSAGE });
+    for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
+  });
 
   it("is refused the 管理者-only close with its message", async () => {
     const result = await closeFiscalYearAction("fiscal-year-1", {
