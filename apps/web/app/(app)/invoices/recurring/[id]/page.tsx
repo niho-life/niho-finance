@@ -20,6 +20,7 @@ import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { salesHref } from "@/lib/sales-query";
 import { listContext, listHref } from "../../_components/list-query";
+import { INVOICE_AUTOMATION_LABELS } from "@niho-finance/ledger";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { InvoiceHistory } from "../../_components/invoice-history";
 import { PauseButton } from "../_components/pause-button";
@@ -122,6 +123,10 @@ export default async function RecurringInvoiceDetailPage({
         <dl className="grid gap-x-6 gap-y-2 text-[14px] md:grid-cols-[auto_minmax(0,1fr)]">
           <dt className="text-[12px] font-bold text-muted md:text-[14px] md:font-normal">発行日</dt>
           <dd>{detail.scheduleLabel}</dd>
+          <dt className="text-[12px] font-bold text-muted md:text-[14px] md:font-normal">
+            自動処理
+          </dt>
+          <dd>{INVOICE_AUTOMATION_LABELS[detail.automation]}</dd>
           <dt className="text-[12px] font-bold text-muted md:text-[14px] md:font-normal">対象月</dt>
           <dd>{detail.targetMonthLabel}</dd>
           <dt className="text-[12px] font-bold text-muted md:text-[14px] md:font-normal">

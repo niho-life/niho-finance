@@ -148,6 +148,7 @@ export function splitRecordedTax(
 // ---------------------------------------------------------------------------
 
 export interface EntryAccount {
+  isActive?: boolean;
   id: string;
   code: string;
   name: string;

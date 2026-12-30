@@ -312,7 +312,7 @@ export async function importDocumentCsv(
       await insertInvoiceDraft(
         tx,
         input,
-        options,
+        { ...options, fillMissingDueDate: true },
         null,
         source && payable
           ? { kind: "notice", source, withheld: String(payable.withheld) }
@@ -335,12 +335,9 @@ export async function importDocumentCsv(
   });
 }
 
-export async function exportInvoiceCsv(db: Db, scope: { id: string } | { fiscalYearId: string }) {
+export async function exportInvoiceCsv(db: Db, scope: { fiscalYearId: string }) {
   const documents = await db.invoice.findMany({
-    where:
-      "id" in scope
-        ? { id: scope.id }
-        : { docType: "invoice", journalEntry: { fiscalYearId: scope.fiscalYearId } },
+    where: { docType: "invoice", journalEntry: { fiscalYearId: scope.fiscalYearId } },
     include: {
       partner: { select: { name: true } },
       journalEntry: { select: { entryDate: true, no: true } },

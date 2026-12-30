@@ -80,7 +80,7 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
       await setDocumentApprovalTypes(db, ["invoice"], owner.email);
       const request = await createDocumentIssueRequest(
         db,
-        { type: "invoice", values: values() },
+        { type: "invoice", values: { ...values(), dueDate: "" } },
         owner,
       );
       expect(await submitDocumentIssueRequest(db, request.id, owner)).toMatchObject({
@@ -90,6 +90,7 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
       const issued = await getDocumentIssueApproval(db, request.id, owner.id);
       expect(issued?.row).toMatchObject({ approvalSkipped: true, approverId: null });
       expect(issued?.document?.number).toMatch(/^INV-2193-\d+$/);
+      expect(issued?.document?.dueDate).toBeNull();
       expect(
         await db.auditLog.findFirst({
           where: { entityId: request.invoiceId!, action: "invoice.approval.submit" },

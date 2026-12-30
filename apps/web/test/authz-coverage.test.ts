@@ -73,7 +73,6 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/closing/statements/export/route.ts": '"accountant"',
   "(app)/closing/assets/export/route.ts": '"viewer", { registerFirstOwner: false }',
   "(app)/closing/assets/return/export/route.ts": '"accountant"',
-  "(app)/invoices/[id]/csv/route.ts": '"accountant"',
   "(app)/invoices/[id]/pdf/route.ts": '"accountant"',
   "(app)/invoices/preview/pdf/route.ts": '"accountant", { json: true, registerFirstOwner: false }',
   "(app)/invoices/[id]/receipt/pdf/route.ts": '"accountant"',

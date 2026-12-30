@@ -1,5 +1,6 @@
 import {
   buildMonthlyTrend,
+  buildFinancialStatements,
   buildConsumptionTaxSummary,
   resolveReportPeriod,
 } from "@niho-finance/reports";
@@ -39,6 +40,8 @@ import {
   issueInvoice,
   listInvoices,
   listSales,
+  listReceivableInvoices,
+  countOpenReceivableInvoices,
   reserveInvoiceMail,
   finishInvoiceMail,
   finishReceiptMail,
@@ -265,7 +268,12 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
 
   async function storedPayments(invoiceId: string) {
     const row = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
-    return row.payments as { id: string; journalEntryId: string; cancelledAt: string | null }[];
+    return row.payments as {
+      id: string;
+      journalEntryId: string;
+      applicationEntryId?: string;
+      cancelledAt: string | null;
+    }[];
   }
 
   async function statementLine(amount: bigint, txnDate: CalendarDate, walletId = bankWalletId) {
@@ -291,6 +299,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       journalEntryId: null,
     });
     expect(draft.number).toBe(`INV-draft-${draft.id}`);
+    expect(draft.dueDate).toBeNull();
 
     const stored = await prisma.invoice.findUniqueOrThrow({ where: { id: draft.id } });
     // 10% 125,005 → 12,500 once (per line it would be 12,501); 8% 1,035 → 82.
@@ -2774,7 +2783,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       }),
       options,
     );
-    expect(converted.dueDate).toBe("2052-05-31");
+    expect(converted.dueDate).toBeNull();
     const beforeReport = await loadReportSource(prisma);
     const period = resolveReportPeriod({ fy: 52 }, beforeReport.fiscalYears, "2052-04-05")!;
     const beforeMonthly = buildMonthlyTrend(beforeReport, period);
@@ -2820,10 +2829,10 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       recordInvoicePayment(
         prisma,
         invoice.id,
-        payment({ paidOn: "2052-04-04", amount: "17" }),
+        payment({ paidOn: "2052-03-29", amount: "17" }),
         options,
       ),
-    ).rejects.toThrow("売上の計上日");
+    ).rejects.toThrow("発行日");
     await recordInvoicePayment(
       prisma,
       invoice.id,
@@ -2841,6 +2850,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       ...options,
       today: "2052-10-01",
     });
+    expect(combined.dueDate).not.toBeNull();
     const input = await loadInvoiceDraftInput(prisma, combined.id);
     expect(
       input?.values.lines.filter((line) => line.kind === "amount").map((line) => line.unitPrice),
@@ -2881,5 +2891,207 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(ledgerErrors(await rejectionOf(issueInvoice(prisma, draft.id, options)))[0]?.field).toBe(
       "revenueDate",
     );
+  });
+
+  it("期末の前受金と計上日の消込を分け、期全体の締めでは両方の取消を止める", async () => {
+    const year = await createFiscalYear(prisma, {
+      no: 9301,
+      startDate: "2931-01-01",
+      endDate: "2931-12-31",
+    });
+    await createFiscalYear(prisma, { no: 9302, startDate: "2932-01-01", endDate: "2932-12-31" });
+    const partner = await createPartner(
+      prisma,
+      { name: "架空の前受先", kind: "customer" },
+      options,
+    );
+    const today = "2931-12-25";
+    const before = await countOpenReceivableInvoices(prisma, today);
+    const invoice = await issued({
+      issueDate: "2931-12-10",
+      revenueDate: "2932-01-31",
+      partnerId: partner.id,
+    });
+    const query = {
+      type: "invoice",
+      queue: "receivable",
+      partner: partner.id,
+      page: 1,
+      today,
+    } as const;
+    expect(await listSales(prisma, query)).toMatchObject({
+      outstanding: invoice.total,
+      counts: { receivable: 1 },
+    });
+    expect(await countOpenReceivableInvoices(prisma, today)).toBe(before + 1);
+    const list = await listReceivableInvoices(prisma, { today, status: "open", page: 1 });
+    expect(list.total).toBe(before + 1);
+    // The other tests of the file leave their balances: the payment is compared with before it.
+    const balances = async () => {
+      const sheet = buildFinancialStatements(
+        await loadFinancialStatementsSource(prisma),
+        year.id,
+      ).balanceSheet;
+      return ["1200", "2200"].map(
+        (code) =>
+          sheet.lines.find(
+            (line) => line.kind === "amount" && line.accountIds.includes(refs.account(code)),
+          )?.amount ?? 0n,
+      ) as [bigint, bigint];
+    };
+    const [receivable, advances] = await balances();
+    await recordInvoicePayment(
+      prisma,
+      invoice.id,
+      payment({ paidOn: today, amount: "99000", fee: "1000" }),
+      options,
+    );
+    const first = (await storedPayments(invoice.id))[0]!;
+    expect(await entryLines(first.journalEntryId)).toEqual([
+      ["debit", "1100", 99000n, "na", 0n],
+      ["debit", "5400", 1000n, "purchase_10", 90n],
+      ["credit", "2200", 100000n, "na", 0n],
+    ]);
+    expect(await entryLines(first.applicationEntryId!)).toEqual([
+      ["debit", "2200", 100000n, "na", 0n],
+      ["credit", "1200", 100000n, "na", 0n],
+    ]);
+    const source = await loadReportSource(prisma);
+    const aging = async (date: CalendarDate) =>
+      (await loadAgingReport(prisma, source, "receivable", date)).rows.find(
+        (row) => row.id === partner.id,
+      );
+    expect(await aging("2931-12-31")).toBeUndefined();
+    expect(await aging("2932-01-31")).toMatchObject({
+      total: invoice.total - 100000n,
+      lastPayment: "2932-01-31",
+    });
+    expect(await balances()).toEqual([receivable, advances + 100000n]);
+    await prisma.fiscalYear.update({
+      where: { id: year.id },
+      data: { lockedThrough: toDbDate("2931-12-31") },
+    });
+    await expect(
+      recordInvoicePayment(prisma, invoice.id, payment({ paidOn: today, amount: "100" }), options),
+    ).rejects.toThrow("締め");
+    await expect(
+      cancelInvoicePayment(
+        prisma,
+        invoice.id,
+        { paymentId: first.id, reason: "入金の訂正" },
+        options,
+      ),
+    ).rejects.toThrow("締め");
+    expect(
+      await prisma.journalEntry.count({
+        where: { reversalOfId: { in: [first.journalEntryId, first.applicationEntryId!] } },
+      }),
+    ).toBe(0);
+    await prisma.fiscalYear.update({
+      where: { id: year.id },
+      data: { lockedThrough: toDbDate("2931-11-30") },
+    });
+    await cancelInvoicePayment(
+      prisma,
+      invoice.id,
+      { paymentId: first.id, reason: "入金の訂正" },
+      options,
+    );
+    const reversed = await prisma.journalEntry.findMany({
+      where: { reversalOfId: { in: [first.journalEntryId, first.applicationEntryId!] } },
+    });
+    expect(reversed.map((row) => fromDbDate(row.entryDate)).sort()).toEqual([
+      "2931-12-25",
+      "2932-01-31",
+    ]);
+    await voidInvoice(prisma, invoice.id, { reason: "試験終了" }, options);
+  });
+
+  it.each(["明細", "照合"])("前受金の全額入金と取消（%s）", async (route) => {
+    const date = "2932-03-10";
+    const invoice = await issued({ issueDate: date, revenueDate: "2932-03-31" });
+    const bank = await statementLine(invoice.total, date);
+    expect(
+      (await loadDepositCandidates(prisma, invoice.id)).some((row) => row.id === bank.id),
+    ).toBe(true);
+    expect(
+      (await loadDepositReview(prisma, bank.id, date))?.choices.find((row) => row.id === invoice.id)
+        ?.applicationDate,
+    ).toBe("2932-03-31");
+    if (route === "照合") {
+      await reconcileIncomingDeposit(
+        prisma,
+        bank.id,
+        {
+          expectedRemaining: String(invoice.total),
+          fee: "0",
+          allocations: [
+            {
+              kind: "invoice",
+              id: invoice.id,
+              applied: String(invoice.total),
+              expectedBalance: String(invoice.total),
+            },
+          ],
+        },
+        options,
+      );
+    } else {
+      await recordInvoicePayment(
+        prisma,
+        invoice.id,
+        payment({ paidOn: date, walletTransactionId: bank.id }),
+        options,
+      );
+    }
+    expect(await getInvoiceDetail(prisma, invoice.id, { today: date })).toMatchObject({
+      balance: 0n,
+      status: "paid",
+    });
+    const paid = (await storedPayments(invoice.id))[0]!;
+    const reason = "再確認";
+    if (route === "照合")
+      await cancelIncomingDeposit(
+        prisma,
+        bank.id,
+        { journalEntryId: paid.journalEntryId, reason },
+        options,
+      );
+    else {
+      await expect(
+        reopenWalletTransaction(prisma, bank.id, { reason }, options),
+      ).rejects.toMatchObject({ code: "INVOICE_PAYMENT" });
+      await cancelInvoicePayment(prisma, invoice.id, { paymentId: paid.id, reason }, options);
+    }
+    expect(
+      await prisma.journalEntry.count({
+        where: { reversalOfId: { in: [paid.journalEntryId, paid.applicationEntryId!] } },
+      }),
+    ).toBe(2);
+    expect(
+      await prisma.walletTransaction.findUniqueOrThrow({ where: { id: bank.id } }),
+    ).toMatchObject({ status: "pending", journalEntryId: null });
+    await voidInvoice(prisma, invoice.id, { reason }, options);
+  });
+
+  it("入金の月を締めた後は最初の開いた日に反対仕訳を登録する", async () => {
+    const invoice = await issued({ issueDate: "2932-04-01", revenueDate: "2932-05-31" });
+    const paidOn = "2932-04-12";
+    const year = await prisma.fiscalYear.findFirstOrThrow({ where: { no: 9302 } });
+    await recordInvoicePayment(prisma, invoice.id, payment({ paidOn }), options);
+    const paid = (await storedPayments(invoice.id))[0]!;
+    await prisma.fiscalYear.update({
+      where: { id: year.id },
+      data: { lockedThrough: toDbDate("2932-04-30") },
+    });
+    await cancelInvoicePayment(prisma, invoice.id, { paymentId: paid.id, reason: "訂正" }, options);
+    const reversed = await prisma.journalEntry.findMany({
+      where: { reversalOfId: { in: [paid.journalEntryId, paid.applicationEntryId!] } },
+    });
+    expect(reversed.map((row) => fromDbDate(row.entryDate)).sort()).toEqual([
+      "2932-05-01",
+      "2932-05-31",
+    ]);
+    await voidInvoice(prisma, invoice.id, { reason: "試験終了" }, options);
   });
 });

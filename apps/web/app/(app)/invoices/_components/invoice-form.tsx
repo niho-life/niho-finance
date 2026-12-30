@@ -798,7 +798,7 @@ export function InvoiceForm({
       </div>
 
       <div className="sticky bottom-[calc(63px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface py-3 md:bottom-0">
-        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div className="flex min-w-0 grow basis-full flex-wrap items-baseline gap-x-3 gap-y-1 md:basis-0">
           <span className="num text-[14px] font-bold">
             合計（税込）{totals ? `${formatYenDisplay(totals.total)} 円` : "—"}
           </span>

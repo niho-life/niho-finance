@@ -8,7 +8,7 @@ import {
   todayInJapan,
   type Db,
 } from "@niho-finance/db";
-import { addDays } from "@niho-finance/ledger";
+import { addDays, invoicePaymentStart } from "@niho-finance/ledger";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
@@ -25,6 +25,7 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
           where: { id: target },
           select: {
             title: true,
+            issueDate: true,
             journalEntry: { select: { entryDate: true } },
             partner: { select: { name: true, nameKana: true, id: true } },
           },
@@ -37,7 +38,10 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
         partnerId: invoice.partner.id,
         name: invoice.partner.name,
         kana: invoice.partner.nameKana,
-        date: fromDbDate(invoice.journalEntry.entryDate),
+        date: invoicePaymentStart(
+          fromDbDate(invoice.issueDate),
+          fromDbDate(invoice.journalEntry.entryDate),
+        ),
         title: invoice.title,
       }
     : trade && tradeOrigin(trade).active

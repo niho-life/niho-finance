@@ -127,7 +127,7 @@ export async function loadAgingReport(
         ),
       href: `/sales/invoices/${row.id}`,
       payments: readPayments(row.payments).map((payment) => ({
-        entryId: payment.journalEntryId,
+        entryId: payment.applicationEntryId ?? payment.journalEntryId,
         amount: BigInt(payment.amount) + BigInt(payment.fee),
       })),
     });

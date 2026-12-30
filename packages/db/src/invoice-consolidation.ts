@@ -99,7 +99,7 @@ export async function createConsolidatedInvoice(
         sourceInvoiceId: "",
         lines,
       }),
-      options,
+      { ...options, fillMissingDueDate: true },
     );
     const stored = await tx.invoice.findUniqueOrThrow({ where: { id: draft.id } });
     await assertInvoiceBillingCapacity(tx, bases, draft.total, undefined, stored);

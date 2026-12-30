@@ -1,3 +1,4 @@
+import { DEFERRED_REVENUE_CODE } from "./year-end";
 import { addDays, dateParts, daysBetween, displayDate, type CalendarDate } from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
 import { CORPORATE_SEGMENT_CODE } from "./master-data";
@@ -892,6 +893,10 @@ export function buildInvoiceIssueEntry(
   };
 }
 
+export function invoicePaymentStart(issueDate: CalendarDate, revenueDate: CalendarDate) {
+  return issueDate < revenueDate ? issueDate : revenueDate;
+}
+
 export interface InvoicePaymentEntryInput {
   invoiceId: string;
   number: string;
@@ -926,6 +931,36 @@ export function buildInvoicePaymentEntry(
     },
     context,
   );
+}
+
+export function buildAdvanceInvoicePayment(
+  input: InvoicePaymentEntryInput,
+  revenueDate: CalendarDate,
+  context: SimpleEntryContext,
+) {
+  const advance = [...context.accounts.values()].find(
+    (account) => account.code === DEFERRED_REVENUE_CODE,
+  );
+  if (!advance || advance.kind !== "liability" || advance.isActive === false) {
+    throw new LedgerValidationError([
+      {
+        code: "ACCOUNT_NOT_ALLOWED",
+        field: "paidOn",
+        message: "設定 › 勘定科目 で前受金（2200）を追加するか、有効にしてください",
+      },
+    ]);
+  }
+  const entry = buildInvoicePaymentEntry(input, context);
+  const receivable = entry.lines.at(-1)!;
+  const credit = { ...receivable, accountId: advance.id };
+  const receipt = { ...entry, lines: [...entry.lines.slice(0, -1), credit] };
+  const application: JournalEntryInput = {
+    ...receipt,
+    entryDate: revenueDate,
+    description: `前受金の充当 ${input.number} ${input.partnerName}`,
+    lines: [{ ...credit, side: "debit" }, receivable],
+  };
+  return { receipt, application };
 }
 
 /** Post against 売掛金, including fees deducted from the received amount. */

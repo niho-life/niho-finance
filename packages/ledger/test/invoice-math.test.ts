@@ -7,6 +7,8 @@ import {
   invoiceDefaults,
   buildInvoiceIssueEntry,
   buildInvoicePaymentEntry,
+  buildAdvanceInvoicePayment,
+  invoicePaymentStart,
   computeInvoiceTotals,
   defaultDueDate,
   defaultReceiptProviso,
@@ -637,6 +639,56 @@ describe("a payment: 普通預金 / 売掛金, the fee as 支払手数料", () =
     fee: 660n,
     segmentId: "seg_contract",
   };
+
+  it("前受金と売掛金の充当を分け、入金日にだけ手数料を計上する", () => {
+    const context = postingContext("tax_exclusive");
+    const advance = {
+      id: "acc_advance",
+      code: "2200",
+      name: "前受金",
+      kind: "liability",
+      defaultTaxCategoryCode: "na",
+    } as const;
+    const accounts = new Map(context.accounts);
+    accounts.set(advance.id, advance);
+    const { receipt, application } = buildAdvanceInvoicePayment(payment, "2027-01-31", {
+      ...context,
+      accounts,
+    });
+    expect(receipt.entryDate).toBe(payment.paidOn);
+    expect(application.entryDate).toBe("2027-01-31");
+    expect(side(receipt, "acc_ar")).toEqual([]);
+    expect(side(receipt, "acc_fee")[0]?.amount).toBe(600n);
+    expect(side(receipt, "acc_input_tax")[0]?.amount).toBe(60n);
+    expect(application.lines).toMatchObject([
+      { side: "debit", accountId: advance.id, amount: 138622n, partnerId: payment.partnerId },
+      { side: "credit", accountId: "acc_ar", amount: 138622n, partnerId: payment.partnerId },
+    ]);
+    const validation = validationContext("tax_exclusive");
+    const refs = new Map(validation.accounts);
+    refs.set(advance.id, advance);
+    for (const entry of [receipt, application]) {
+      expect(validateEntry(entry, { ...validation, accounts: refs })).toEqual({ ok: true });
+    }
+    expect(invoicePaymentStart("2027-01-31", "2027-01-01")).toBe("2027-01-01");
+    expect(invoicePaymentStart("2027-01-01", "2027-01-31")).toBe("2027-01-01");
+  });
+
+  it("前受金の科目がない場合と無効な場合は設定を案内する", () => {
+    const context = postingContext("tax_inclusive");
+    const accounts = new Map(context.accounts);
+    const build = () => buildAdvanceInvoicePayment(payment, "2027-01-31", { ...context, accounts });
+    expect(build).toThrow("前受金（2200）");
+    accounts.set("advance", {
+      id: "advance",
+      code: "2200",
+      name: "前受金",
+      kind: "liability",
+      defaultTaxCategoryCode: "na",
+      isActive: false,
+    });
+    expect(build).toThrow("前受金（2200）");
+  });
 
   it("debits the wallet and the fee, credits the receivable with both (tax-inclusive)", () => {
     const entry = buildInvoicePaymentEntry(payment, postingContext("tax_inclusive"));

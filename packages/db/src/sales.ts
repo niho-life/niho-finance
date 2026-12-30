@@ -238,7 +238,6 @@ export async function listSales(db: Db, filters: SalesFilters) {
     const balance = balanceOf(invoice);
     if (
       invoice.journalEntry?.status === "posted" &&
-      fromDbDate(invoice.journalEntry.entryDate) <= today &&
       (invoice.status === "issued" || invoice.status === "sent") &&
       balance !== null &&
       balance > 0n

@@ -1,4 +1,5 @@
 import type { RecurringInvoiceListRow } from "@niho-finance/db";
+import { INVOICE_AUTOMATION_LABELS } from "@niho-finance/ledger";
 import Link from "next/link";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
@@ -38,6 +39,11 @@ export function RecurringSalesRows({
             >
               {row.name}
             </Link>
+            {row.automation !== "none" ? (
+              <span className="block text-xs text-muted">
+                自動処理: {INVOICE_AUTOMATION_LABELS[row.automation]}
+              </span>
+            ) : null}
             <span className="block break-words text-xs text-muted md:hidden">
               {row.partnerName} · {row.scheduleLabel}
             </span>

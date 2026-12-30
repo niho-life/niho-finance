@@ -333,7 +333,8 @@ export default async function InvoiceDetailPage({
       invoiceId: id,
       name,
       balance: (detail.balance ?? 0n).toString(),
-      issueDate: detail.revenueDate ?? detail.issueDate,
+      issueDate: detail.issueDate,
+      revenueDate: detail.revenueDate ?? detail.issueDate,
       today,
       wallets: options.wallets.map((wallet) => ({
         id: wallet.id,
@@ -366,6 +367,15 @@ export default async function InvoiceDetailPage({
     }),
   ]);
   const preset = presets[detail.docType];
+  // Only what differs from the usual: revenue on the issue date, tax truncated.
+  const revenueDate =
+    detail.docType === "invoice" && detail.revenueDate !== detail.issueDate
+      ? detail.revenueDate
+      : null;
+  const rounding =
+    detail.docType === "invoice" && detail.invoiceRounding !== "truncate"
+      ? detail.invoiceRounding
+      : null;
   const attachmentFiles = attachments.map(({ id, filename, document }) => ({
     id,
     filename,
@@ -548,12 +558,6 @@ export default async function InvoiceDetailPage({
                 .map((type) => conversion(type))}
               <InvoiceOperations model={operations} />
               <a
-                className={buttonClass({ variant: "ghost", size: "sm" })}
-                href={`/invoices/${id}/csv`}
-              >
-                CSV を書き出す
-              </a>
-              <a
                 href={pdfHref}
                 target="_blank"
                 rel="noopener"
@@ -640,10 +644,10 @@ export default async function InvoiceDetailPage({
         </p>
       ) : null}
       <div id="invoice-document" className="scroll-mt-20">
-        {detail.docType === "invoice" ? (
+        {revenueDate || rounding ? (
           <p className="mb-2 flex flex-wrap gap-x-4 text-sm text-muted">
-            <span>売上の計上日 {formatDate(detail.revenueDate ?? detail.issueDate)}</span>
-            <span>端数処理 {INVOICE_ROUNDING_LABELS[detail.invoiceRounding ?? "truncate"]}</span>
+            {revenueDate ? <span>売上の計上日 {formatDate(revenueDate)}</span> : null}
+            {rounding ? <span>端数処理 {INVOICE_ROUNDING_LABELS[rounding]}</span> : null}
           </p>
         ) : null}
         {reviewToken && !approval ? (

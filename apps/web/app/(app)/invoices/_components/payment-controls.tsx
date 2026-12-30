@@ -2,6 +2,7 @@
 
 import {
   displayDate,
+  invoicePaymentStart,
   formatYen,
   isCalendarDate,
   parseYenInput,
@@ -16,7 +17,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
-import { entryNo, formatYenDisplay } from "@/lib/format";
+import { entryNo, formatDate, formatYenDisplay } from "@/lib/format";
 import { cancelInvoicePaymentAction, recordInvoicePaymentAction } from "../actions";
 
 /** An unhandled deposit that can pay the invoice (amounts as decimal text). */
@@ -38,6 +39,7 @@ export interface PaymentSheetModel {
   /** 残高 as decimal text. */
   balance: string;
   issueDate: CalendarDate;
+  revenueDate: CalendarDate;
   today: CalendarDate;
   /** Active wallets on an asset account. */
   wallets: { id: string; label: string; isBank: boolean }[];
@@ -164,9 +166,10 @@ export function RecordPaymentButton({
     error,
     (field) => FIELDS.has(field) && (field !== "fee" || difference > 0n),
   );
+  const start = invoicePaymentStart(model.issueDate, model.revenueDate);
   const paidOnProblem =
-    isCalendarDate(draft.paidOn) && draft.paidOn < model.issueDate
-      ? `売上の計上日 ${displayDate(model.issueDate)} 以後にしてください`
+    isCalendarDate(draft.paidOn) && draft.paidOn < start
+      ? `${formatDate(start)} 以後にしてください`
       : null;
 
   return (
@@ -332,6 +335,11 @@ export function RecordPaymentButton({
             </div>
           ) : null}
 
+          {isCalendarDate(draft.paidOn) && !paidOnProblem && draft.paidOn < model.revenueDate ? (
+            <p className="text-[14px]">
+              前受金として登録し、{formatDate(model.revenueDate)} に売掛金へ充てます
+            </p>
+          ) : null}
           {applied !== null ? (
             <p aria-live="polite" className="text-[14px]">
               充当額 <span className="num font-bold">{formatYenDisplay(applied)}</span> 円

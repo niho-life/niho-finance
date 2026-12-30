@@ -15,6 +15,8 @@ import { createHash } from "node:crypto";
 import {
   buildInvoiceIssueEntry,
   buildInvoicePaymentEntry,
+  buildAdvanceInvoicePayment,
+  invoicePaymentStart,
   invoiceDefaults,
   SALES_ACCOUNT_CODE,
   CONTRACT_REVENUE_ACCOUNT_CODE,
@@ -236,6 +238,8 @@ export interface StoredInvoicePayment {
   /** 振込手数料 */
   fee: string;
   journalEntryId: string;
+  applicationEntryId?: string;
+  applicationReversalEntryId?: string;
   /** ISO timestamp. */
   createdAt: string;
   createdBy: string;
@@ -777,6 +781,7 @@ async function loadIssuer(db: Db): Promise<CompanyIssuer | null> {
 export type InvoiceListFilters = Partial<Omit<InvoicesFilter, "page">>;
 
 export interface InvoiceListRow {
+  revenueDate?: CalendarDate;
   id: string;
   docType: InvoiceDocType;
   /** Raw (`invoiceNumberLabel` shows a draft's as 「下書き」). */
@@ -917,6 +922,7 @@ function toListRow(row: ListInvoiceRow, today: CalendarDate): InvoiceListRow {
     number: row.number,
     partnerId: row.partnerId,
     partnerName: recipient?.name ?? row.partner.name,
+    revenueDate: fromDbDate(row.revenueDate ?? row.issueDate),
     title: row.title,
     issueDate: fromDbDate(row.issueDate),
     dueDate: fromDbDateOrNull(row.dueDate),
@@ -980,7 +986,7 @@ function receivableInvoiceWhere(
   return {
     docType: "invoice",
     status: status === "paid" ? "paid" : { in: ["issued", "sent"] },
-    journalEntry: { is: { status: "posted", entryDate: { lte: toDbDate(today) } } },
+    journalEntry: { is: { status: "posted" } },
     ...(status === "late" ? { dueDate: { lt: toDbDate(today) } } : {}),
   };
 }
@@ -1139,6 +1145,7 @@ export interface InvoicePaymentRow {
   fee: Money;
   /** 充当額 = 入金額 + 振込手数料. */
   applied: Money;
+  applicationDate?: CalendarDate;
   journalEntry: { id: string; no: number } | null;
   createdAt: Date;
   createdBy: string;
@@ -1382,7 +1389,7 @@ function unique<T>(values: Iterable<T>): T[] {
 }
 
 /** Why a draft cannot be issued now, besides the checklist (no fiscal year, a closed date). */
-function issueDateProblem(
+export function issueDateProblem(
   docType: InvoiceDocType,
   issueDate: CalendarDate,
   fiscalYear: FiscalYear | null,
@@ -1588,6 +1595,7 @@ export async function getInvoiceDetail(
       amount,
       fee,
       applied: amount + fee,
+      ...(payment.applicationEntryId && revenueDate ? { applicationDate: revenueDate } : {}),
       journalEntry: entryRef(payment.journalEntryId),
       createdAt: new Date(payment.createdAt),
       createdBy: payment.createdBy,
@@ -2113,7 +2121,14 @@ export async function loadDepositCandidates(
       cancelledAt: null,
       status: "pending",
       amount: { gt: 0n },
-      txnDate: { gte: invoice.journalEntry.entryDate },
+      txnDate: {
+        gte: toDbDate(
+          invoicePaymentStart(
+            fromDbDate(invoice.issueDate),
+            fromDbDate(invoice.journalEntry.entryDate),
+          ),
+        ),
+      },
       wallet: { isActive: true, account: { kind: "asset" } },
     },
     orderBy: [{ txnDate: "desc" }, { id: "desc" }],
@@ -2141,6 +2156,7 @@ export async function loadDepositCandidates(
 
 /** An invoice a statement line can pay (18 §9.4: 明細から「この請求に充てる」). */
 export interface InvoiceForDeposit {
+  revenueDate: CalendarDate;
   id: string;
   partnerId: string;
   number: string;
@@ -2155,6 +2171,13 @@ export interface InvoiceForDeposit {
   overdue: boolean;
 }
 
+function paymentCandidates(date: Date): Prisma.InvoiceWhereInput {
+  return {
+    journalEntry: { status: "posted" },
+    OR: [{ issueDate: { lte: date } }, { journalEntry: { entryDate: { lte: date } } }],
+  };
+}
+
 export async function listReceivableInvoiceTargets(
   db: Db,
   depositDate: CalendarDate,
@@ -2163,13 +2186,14 @@ export async function listReceivableInvoiceTargets(
   const rows = await db.invoice.findMany({
     where: {
       ...receivableInvoiceWhere(today, "open"),
-      journalEntry: { status: "posted", entryDate: { lte: toDbDate(depositDate) } },
+      ...paymentCandidates(toDbDate(depositDate)),
     },
     orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
     select: {
       id: true,
       docType: true,
       number: true,
+      issueDate: true,
       journalEntry: { select: { entryDate: true } },
       total: true,
       payments: true,
@@ -2187,6 +2211,7 @@ export async function listReceivableInvoiceTargets(
             id: row.id,
             number: row.number,
             revenueDate: fromDbDate(row.journalEntry!.entryDate),
+            issueDate: fromDbDate(row.issueDate),
             partnerId: row.partnerId,
             partnerName: row.partner.name,
             partnerKana: row.partner.nameKana,
@@ -2256,13 +2281,13 @@ export async function loadInvoicesForDeposit(
     where: {
       docType: "invoice",
       status: { in: ["issued", "sent"] },
-      journalEntry: { status: "posted", entryDate: { lte: row.txnDate } },
+      ...paymentCandidates(row.txnDate),
     },
     orderBy: [{ journalEntry: { entryDate: "asc" } }, { id: "asc" }],
     take: INVOICE_LIST_LIMIT,
     include: {
       partner: { select: { name: true } },
-      journalEntry: { select: { status: true } },
+      journalEntry: { select: { status: true, entryDate: true } },
     },
   });
   const invoices = rows
@@ -2279,6 +2304,7 @@ export async function loadInvoicesForDeposit(
           partnerName: recipient?.name ?? invoice.partner.name,
           title: invoice.title,
           issueDate: fromDbDate(invoice.issueDate),
+          revenueDate: fromDbDate(invoice.journalEntry!.entryDate),
           dueDate: fromDbDateOrNull(invoice.dueDate),
           total: invoice.total,
           balance,
@@ -2726,7 +2752,7 @@ export async function createQuoteRevisionDraft(
 export async function insertInvoiceDraft(
   tx: Tx,
   data: ParsedInvoiceDraft,
-  options: ActorOptions,
+  options: ActorOptions & { fillMissingDueDate?: boolean },
   recurring: { recurringInvoiceId: string; recurringMonth: RecurringMonth } | null = null,
   supplierNotice?: Extract<SupplierDetails, { kind: "notice" }>,
 ): Promise<InvoiceRecord> {
@@ -2738,7 +2764,7 @@ export async function insertInvoiceDraft(
       if (source?.docType === "delivery")
         revenueDate = fromDbDate(source.deliveryDate ?? source.issueDate);
     }
-    if (dueDate === null && !recurring) {
+    if (dueDate === null && options.fillMissingDueDate) {
       const partner = await requireInvoicePartner(tx, data.partnerId);
       dueDate = defaultDueDate(
         "invoice",
@@ -3539,9 +3565,11 @@ export async function postInvoicePaymentInTransaction(
     where: { id: current.journalEntryId },
     select: { entryDate: true },
   });
-  if (paidOn < fromDbDate(receivable.entryDate)) {
+  const revenueDate = fromDbDate(receivable.entryDate);
+  const issueDate = fromDbDate(current.issueDate);
+  if (paidOn < invoicePaymentStart(issueDate, revenueDate)) {
     throw new SettingsError(
-      current.revenueDate
+      revenueDate < issueDate
         ? "入金日は売上の計上日以後にしてください"
         : "入金日は発行日以後にしてください",
       { field: "paidOn" },
@@ -3562,27 +3590,40 @@ export async function postInvoicePaymentInTransaction(
     (await tx.partner.findUniqueOrThrow({ where: { id: current.partnerId } })).name;
   let entry: JournalEntryInput | undefined;
   let journalEntryId: string;
+  let applicationEntryId: string | undefined;
   try {
-    entry = buildInvoicePaymentEntry(
-      {
-        invoiceId: id,
-        number: current.number,
-        partnerId: current.partnerId,
-        partnerName,
-        paidOn,
-        walletId,
-        amount,
-        fee,
-        segmentId: current.segmentId,
-      },
-      await loadSimpleEntryContext(tx, fiscalYear),
-    );
+    const input = {
+      invoiceId: id,
+      number: current.number,
+      partnerId: current.partnerId,
+      partnerName,
+      paidOn,
+      walletId,
+      amount,
+      fee,
+      segmentId: current.segmentId,
+    };
+    const context = await loadSimpleEntryContext(tx, fiscalYear);
+    const advance =
+      paidOn < revenueDate ? buildAdvanceInvoicePayment(input, revenueDate, context) : null;
+    const applicationYear = advance ? await lockFiscalYearFor(tx, revenueDate, "paidOn") : null;
+    entry = advance?.receipt ?? buildInvoicePaymentEntry(input, context);
     const posted = await postJournalEntryInTransaction(
       tx,
       { ...entry, fiscalYearId: fiscalYear.id },
       options,
     );
     journalEntryId = posted.id;
+    if (advance && applicationYear) {
+      entry = advance.application;
+      applicationEntryId = (
+        await postJournalEntryInTransaction(
+          tx,
+          { ...entry, fiscalYearId: applicationYear.id },
+          options,
+        )
+      ).id;
+    }
   } catch (error) {
     if (error instanceof LedgerValidationError) {
       throw withLedgerFields(error, paymentField(entry));
@@ -3598,6 +3639,7 @@ export async function postInvoicePaymentInTransaction(
     amount: amount.toString(),
     fee: fee.toString(),
     journalEntryId,
+    ...(applicationEntryId ? { applicationEntryId } : {}),
     createdAt: new Date().toISOString(),
     createdBy: options.actor,
     cancelledAt: null,
@@ -3664,6 +3706,17 @@ export async function cancelInvoicePayment(
       reversalEntryId = reversal.id;
     }
 
+    let applicationReversalEntryId: string | undefined;
+    if (payment.applicationEntryId) {
+      const { reversal } = await voidJournalEntryWithOpenDate(
+        tx,
+        payment.applicationEntryId,
+        { reason: data.reason },
+        { ...options, owner: "invoice" },
+      );
+      applicationReversalEntryId = reversal.id;
+    }
+
     const cancelledAllocation = line
       ? await cancelDepositAllocation(tx, payment.journalEntryId, options)
       : false;
@@ -3693,6 +3746,7 @@ export async function cancelInvoicePayment(
       cancelledAt: new Date().toISOString(),
       cancelReason: data.reason,
       reversalEntryId,
+      ...(applicationReversalEntryId ? { applicationReversalEntryId } : {}),
     };
     const next = payments.map((item, position) => (position === index ? cancelled : item));
     const status: InvoiceStatus =

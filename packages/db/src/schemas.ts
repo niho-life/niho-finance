@@ -1158,6 +1158,7 @@ export type ParsedRecurringInvoiceLine = z.output<typeof recurringInvoiceLineSch
  */
 export const recurringInvoiceSchema = z
   .object({
+    automation: z.enum(["none", "draft", "issue", "send"]).default("none"),
     name: requiredText("名前", 60),
     partnerId: idField("取引先"),
     /** `{対象月}` is replaced when a draft is made. */

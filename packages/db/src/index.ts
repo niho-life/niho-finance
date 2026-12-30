@@ -494,6 +494,7 @@ export {
   type RecurringItemSettings,
 } from "./recurring";
 export {
+  runRecurringInvoiceAutomation,
   countDueRecurringInvoices,
   createRecurringInvoice,
   createRecurringInvoiceDraft,
