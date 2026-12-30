@@ -313,11 +313,9 @@ export function bulkTargets(
   direction: BulkDirection | "",
 ) {
   const excluded = new Map<string, number>();
-  const targets: ClientStatementRow[] = [];
-  const directions = new Set<BulkDirection>();
+  const eligible: Record<BulkDirection, ClientStatementRow[]> = { in: [], out: [] };
   for (const row of rows) {
     const year = years.find((year) => year.startDate <= row.txnDate && row.txnDate <= year.endDate);
-    const sign = amountOf(row) > 0n ? "in" : "out";
     let reason = "";
     if (row.status === "ignored") reason = "無視";
     else if (row.status !== "pending") reason = row.status === "transfer" ? "振替" : "登録済み";
@@ -339,27 +337,11 @@ export function bulkTargets(
       row.nihoAppBankMatch === "cancelled"
     )
       reason = "照合候補・個別確認";
-    else {
-      directions.add(sign);
-      if (direction && direction !== sign) reason = sign === "in" ? "入金" : "出金";
-    }
     if (reason) excluded.set(reason, (excluded.get(reason) ?? 0) + 1);
-    else targets.push(row);
+    else eligible[amountOf(row) > 0n ? "in" : "out"].push(row);
   }
-  const mixed = directions.size > 1;
-  const selectedDirection: BulkDirection | "" =
-    direction || (mixed ? "" : ([...directions][0] ?? ""));
-  if (mixed && !direction) {
-    for (const row of targets) {
-      const key = amountOf(row) > 0n ? "入金" : "出金";
-      excluded.set(key, (excluded.get(key) ?? 0) + 1);
-    }
-    targets.length = 0;
-  }
-  return {
-    targets,
-    excluded,
-    mixed,
-    direction: selectedDirection,
-  };
+  const counts = { in: eligible.in.length, out: eligible.out.length };
+  // One account fits one direction only: start with the one that has more lines.
+  const chosen = direction || (counts.in > counts.out ? "in" : "out");
+  return { targets: eligible[chosen], excluded, counts, direction: chosen };
 }

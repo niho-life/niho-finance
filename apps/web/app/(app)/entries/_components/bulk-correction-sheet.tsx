@@ -14,6 +14,8 @@ export interface BulkOption {
   id: string;
   label: string;
   isActive: boolean;
+  /** 税区分 only: 売上 and 仕入 cannot replace each other. */
+  direction?: "sales" | "purchase" | "none";
 }
 
 export interface BulkOptions {
@@ -102,6 +104,16 @@ function BulkCorrectionSheet({
   const [error, setError] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const fromDirection = options[kind].find((option) => option.id === from)?.direction;
+  const targets = options[kind].filter(
+    (option) =>
+      option.isActive &&
+      option.id !== from &&
+      (!fromDirection ||
+        fromDirection === "none" ||
+        option.direction === "none" ||
+        option.direction === fromDirection),
+  );
   const values = { ids, change: { kind, from, to }, reason };
 
   function review(event: FormEvent<HTMLFormElement>) {
@@ -164,7 +176,10 @@ function BulkCorrectionSheet({
             <select
               className={FIELD}
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
+              onChange={(event) => {
+                setFrom(event.target.value);
+                setTo("");
+              }}
               required
             >
               <option value="">選択してください</option>
@@ -187,13 +202,11 @@ function BulkCorrectionSheet({
             required
           >
             <option value="">選択してください</option>
-            {options[kind]
-              .filter((option) => option.isActive)
-              .map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
+            {targets.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </label>
         <label className="block space-y-1">
@@ -228,7 +241,7 @@ function BulkCorrectionSheet({
             <p>合計 {formatYenDisplay(preview.amount)} 円</p>
             {preview.excluded.map(({ reason, count }) => (
               <p key={reason}>
-                除外・{reason} {count} 件
+                対象外: {reason} {count} 件
               </p>
             ))}
             {preview.taxChanges.length > 0 ? (

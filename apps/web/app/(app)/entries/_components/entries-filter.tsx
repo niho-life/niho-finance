@@ -3,7 +3,8 @@
 import type { EntryStatusFilter } from "@niho-finance/db";
 import Form from "next/form";
 import Link from "next/link";
-import { useId, type ChangeEvent } from "react";
+import { useId, useState, type ChangeEvent } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 
 export interface PeriodPresets {
@@ -47,13 +48,17 @@ export function PeriodFields({
 }: {
   values: Pick<FilterValues, "from" | "to">;
   presets: PeriodPresets;
+  /** 「すべて」 is a choice, and 開始・終了 show only for 任意. */
   all?: boolean;
 }) {
   const id = useId();
+  const initial = all && !values.from && !values.to ? "all" : presetOf(values, presets);
+  const [datesShown, setDatesShown] = useState(!all || initial === "custom");
   function choosePeriod(event: ChangeEvent<HTMLSelectElement>) {
     const form = event.currentTarget.form;
     const key = event.currentTarget.value as keyof PeriodPresets | "custom" | "all";
     if (!form || key === "custom") {
+      flushSync(() => setDatesShown(true));
       document.getElementById(`${id}-from`)?.focus();
       return;
     }
@@ -70,11 +75,7 @@ export function PeriodFields({
     <>
       <label className="flex min-w-0 flex-col gap-1">
         <span className="text-[12px] font-bold text-muted">期間</span>
-        <select
-          defaultValue={all && !values.from && !values.to ? "all" : presetOf(values, presets)}
-          onChange={choosePeriod}
-          className="control"
-        >
+        <select defaultValue={initial} onChange={choosePeriod} className="control">
           <option value="this_month">今月</option>
           <option value="last_month">{all ? "先月" : "前月"}</option>
           {presets.this_year ? <option value="this_year">今期</option> : null}
@@ -82,7 +83,7 @@ export function PeriodFields({
           <option value="custom">任意</option>
         </select>
       </label>
-      <label className="flex min-w-0 flex-col gap-1">
+      <label className={datesShown ? "flex min-w-0 flex-col gap-1" : "hidden"}>
         <span className="text-[12px] font-bold text-muted">開始</span>
         <input
           id={`${id}-from`}
@@ -92,7 +93,7 @@ export function PeriodFields({
           className="control"
         />
       </label>
-      <label className="flex min-w-0 flex-col gap-1">
+      <label className={datesShown ? "flex min-w-0 flex-col gap-1" : "hidden"}>
         <span className="text-[12px] font-bold text-muted">終了</span>
         <input name="to" type="date" defaultValue={values.to} className="control" />
       </label>

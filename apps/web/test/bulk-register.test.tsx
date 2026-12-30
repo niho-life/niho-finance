@@ -109,17 +109,20 @@ it("期間をページ送りと状態変更に引き継ぐ", () => {
   expect(statementsFilterSchema.parse({ from: "2026-02-30" }).from).toBeNull();
 });
 
-it("混在時は方向を選ぶまで登録対象がない", () => {
-  expect(bulkTargets(rows, options.fiscalYears, "").targets).toHaveLength(0);
-  const selected = bulkTargets(rows, options.fiscalYears, "out");
-  expect(selected.targets.map((item) => item.id)).toEqual(["a", "b"]);
-  expect(Object.fromEntries(selected.excluded)).toEqual({
-    入金: 1,
+it("入出金が混ざる選択は、件数の多い方から始めて切り替えられる", () => {
+  const first = bulkTargets(rows, options.fiscalYears, "");
+  expect(first.direction).toBe("out");
+  expect(first.counts).toEqual({ in: 1, out: 2 });
+  expect(first.targets.map((item) => item.id)).toEqual(["a", "b"]);
+  expect(Object.fromEntries(first.excluded)).toEqual({
     "照合候補・個別確認": 1,
     "締め済み・期間外": 1,
     登録済み: 1,
     無視: 1,
   });
+  expect(bulkTargets(rows, options.fiscalYears, "in").targets.map((item) => item.id)).toEqual([
+    "c",
+  ]);
 });
 
 it("シートに対象・除外件数を表示し、科目の既定税区分と補助科目で登録する", async () => {
@@ -137,19 +140,24 @@ it("シートに対象・除外件数を表示し、科目の既定税区分と�
         <BulkRegisterSheet rows={rows} options={options} onSubmit={submit} onClose={() => {}} />,
       ),
     );
-    expect(host.textContent).toContain("登録対象 0 件");
     const select = async (label: string, value: string) => {
-      const field = [...host.querySelectorAll("label")]
-        .find((item) => item.textContent?.startsWith(label))!
-        .querySelector("select")!;
+      const target = [...host.querySelectorAll("label")].find((item) =>
+        item.textContent?.startsWith(label),
+      )!;
+      const field = host.querySelector<HTMLSelectElement>(`[id="${target.htmlFor}"]`)!;
       await act(async () => user.selectOptions(field, value));
     };
-    await select("入出金", "out");
-    expect(host.textContent).toContain("登録対象 2 件");
-    for (const reason of ["無視", "登録済み", "締め済み・期間外", "照合候補・個別確認", "入金"])
-      expect(host.textContent).toContain(`除外・${reason} 1 件`);
+    const direction = (value: string) =>
+      host.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`)!;
+    expect(direction("out").checked).toBe(true);
+    expect(host.textContent).toContain("2 件を登録する");
+    await act(async () => user.click(direction("in")));
+    expect(host.textContent).toContain("1 件を登録する");
+    await act(async () => user.click(direction("out")));
+    for (const reason of ["無視", "登録済み", "締め済み・期間外", "照合候補・個別確認"])
+      expect(host.textContent).toContain(`${reason} 1 件`);
     expect(host.textContent).not.toContain("セグメント");
-    await select("勘定科目", "supplies");
+    await select("科目", "supplies");
     await select("補助科目", "sub");
     await act(async () => user.click(host.querySelector('button[type="submit"]')!));
     expect(submit).toHaveBeenCalledWith(

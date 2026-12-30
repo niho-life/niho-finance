@@ -86,10 +86,11 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
             label: name,
             isActive,
           })),
-          tax: options.taxCategories.map(({ code, name, isActive }) => ({
+          tax: options.taxCategories.map(({ code, name, isActive, direction }) => ({
             id: code,
             label: name,
             isActive,
+            direction,
           })),
           tag: options.memoTags.map(({ id, name, isActive }) => ({ id, label: name, isActive })),
         }

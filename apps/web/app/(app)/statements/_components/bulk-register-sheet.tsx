@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { ACCOUNT_KIND_LABELS } from "@niho-finance/ledger";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { FormField, Select } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { accountLabel, formatYenDisplay } from "@/lib/format";
 import { TaxCategoryOptions } from "../../entries/_components/form-kit";
@@ -14,6 +16,8 @@ import {
   type ClientStatementRow,
   type StatementOptions,
 } from "./model";
+
+const DIRECTION_LABELS: Record<BulkDirection, string> = { in: "入金", out: "出金" };
 
 export interface BulkRegistration {
   rows: ClientStatementRow[];
@@ -36,17 +40,16 @@ export function BulkRegisterSheet({
   onClose: () => void;
   onSubmit: (input: BulkRegistration) => void;
 }) {
+  const id = useId();
   const [sign, setSign] = useState<BulkDirection | "">("");
   const [accountId, setAccountId] = useState("");
   const [subAccountId, setSubAccountId] = useState("");
   const [taxCategoryCode, setTax] = useState("");
   const [partnerId, setPartnerId] = useState("");
   const [segmentId, setSegmentId] = useState("");
-  const { targets, excluded, mixed, direction } = bulkTargets(rows, options.fiscalYears, sign);
-  const accounts = direction
-    ? accountChoices(direction, options).flatMap((group) => group.accounts)
-    : [];
-  const account = accounts.find((item) => item.id === accountId);
+  const { targets, excluded, counts, direction } = bulkTargets(rows, options.fiscalYears, sign);
+  const groups = accountChoices(direction, options);
+  const account = groups.flatMap((group) => group.accounts).find((item) => item.id === accountId);
   const segmentRequired =
     options.showSegments && (account?.kind === "expense" || account?.kind === "revenue");
   const subs = options.subAccounts.filter((sub) => sub.isActive && sub.accountId === accountId);
@@ -60,28 +63,56 @@ export function BulkRegisterSheet({
           {item.name}
         </option>
       ));
-  const field = "control block w-full min-w-0";
+
+  function chooseDirection(next: BulkDirection) {
+    setSign(next);
+    setAccountId("");
+    setSubAccountId("");
+    setTax("");
+    setSegmentId("");
+  }
+
+  function chooseAccount(next: string) {
+    const chosen = groups.flatMap((group) => group.accounts).find((item) => item.id === next);
+    setAccountId(next);
+    setSubAccountId("");
+    const tax = chosen?.defaultTaxCategoryCode;
+    setTax(tax && taxFits(tax, direction) ? tax : "");
+    const defaults = new Set(
+      targets.map(
+        (row) => options.wallets.find((wallet) => wallet.id === row.walletId)?.defaultSegmentId,
+      ),
+    );
+    setSegmentId(chosen?.defaultSegmentId ?? (defaults.size === 1 ? ([...defaults][0] ?? "") : ""));
+  }
+
   return (
     <Sheet
       open
       title="科目を付けて登録"
       onClose={onClose}
       footer={
-        <Button
-          type="submit"
-          form="bulk-register"
-          disabled={!count || !accountId || !taxCategoryCode || (segmentRequired && !segmentId)}
-        >
-          {count} 件を登録する
-        </Button>
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            キャンセル
+          </Button>
+          <Button
+            type="submit"
+            form={`${id}-form`}
+            variant="primary"
+            disabled={!count || !accountId || !taxCategoryCode || (segmentRequired && !segmentId)}
+          >
+            {count} 件を登録する
+          </Button>
+        </>
       }
     >
       <form
-        id="bulk-register"
-        className="space-y-3 text-sm"
+        id={`${id}-form`}
+        className="grid gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (direction && count && accountId && taxCategoryCode)
+          if (count && accountId && taxCategoryCode)
             onSubmit({
               rows: targets,
               direction,
@@ -93,83 +124,67 @@ export function BulkRegisterSheet({
             });
         }}
       >
-        {mixed ? (
-          <label className="block">
-            入出金
-            <select
-              className={field}
-              value={sign}
-              required
-              onChange={(event) => {
-                setSign(event.target.value as BulkDirection | "");
-                setAccountId("");
-                setSubAccountId("");
-                setTax("");
-                setSegmentId("");
-              }}
-            >
-              <option value="">選択</option>
-              <option value="in">入金</option>
-              <option value="out">出金</option>
-            </select>
-          </label>
+        {counts.in && counts.out ? (
+          <div role="radiogroup" aria-label="入出金" className="flex flex-wrap gap-1.5">
+            {(["out", "in"] as const).map((value) => (
+              <label
+                key={value}
+                className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[13px] font-bold ${
+                  direction === value ? "border-text text-text" : "border-border text-muted"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={`${id}-direction`}
+                  value={value}
+                  checked={direction === value}
+                  onChange={() => chooseDirection(value)}
+                  className="size-3.5 accent-[var(--primary)]"
+                />
+                {DIRECTION_LABELS[value]} {counts[value]} 件
+              </label>
+            ))}
+          </div>
         ) : null}
-        <div aria-live="polite" className="rounded-card border border-border p-3">
-          <strong>登録対象 {count} 件</strong>{" "}
-          {direction === "in" ? "入金" : direction === "out" ? "出金" : ""}{" "}
-          {formatYenDisplay(total < 0n ? -total : total)} 円
+        <div aria-live="polite" className="text-sm">
+          <p>
+            <b>
+              {DIRECTION_LABELS[direction]} <span className="num">{count}</span> 件
+            </b>{" "}
+            · 合計 <span className="num">{formatYenDisplay(total < 0n ? -total : total)}</span> 円
+          </p>
           {excluded.size ? (
-            <ul className="mt-2 text-muted">
-              {[...excluded].map(([reason, n]) => (
-                <li key={reason}>
-                  除外・{reason} {n} 件
-                </li>
-              ))}
-            </ul>
+            <p className="mt-1 text-[13px] text-muted">
+              対象外: {[...excluded].map(([reason, n]) => `${reason} ${n} 件`).join("、")}
+            </p>
           ) : null}
         </div>
-        <label className="block">
-          勘定科目
-          <select
-            className={field}
+        <FormField label="科目" htmlFor={`${id}-account`} required>
+          <Select
+            id={`${id}-account`}
             required
             disabled={!count}
             value={accountId}
-            onChange={(event) => {
-              const account = accounts.find((a) => a.id === event.target.value);
-              setAccountId(event.target.value);
-              setSubAccountId("");
-              setTax(
-                direction && taxFits(account?.defaultTaxCategoryCode, direction)
-                  ? (account?.defaultTaxCategoryCode ?? "")
-                  : "",
-              );
-              const defaults = new Set(
-                targets.map(
-                  (row) =>
-                    options.wallets.find((wallet) => wallet.id === row.walletId)?.defaultSegmentId,
-                ),
-              );
-              setSegmentId(
-                account?.defaultSegmentId ?? (defaults.size === 1 ? ([...defaults][0] ?? "") : ""),
-              );
-            }}
+            onChange={(event) => chooseAccount(event.currentTarget.value)}
           >
-            <option value="">選択</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {accountLabel(a, accounts)}
-              </option>
+            <option value="">選んでください</option>
+            {groups.map((group) => (
+              <optgroup key={group.kind} label={ACCOUNT_KIND_LABELS[group.kind]}>
+                {group.accounts.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {accountLabel(item, group.accounts)}
+                  </option>
+                ))}
+              </optgroup>
             ))}
-          </select>
-        </label>
+          </Select>
+        </FormField>
         {subs.length ? (
-          <label className="block">
-            補助科目
-            <select
-              className={field}
+          <FormField label="補助科目" htmlFor={`${id}-sub`}>
+            <Select
+              id={`${id}-sub`}
               value={subAccountId}
-              onChange={(event) => setSubAccountId(event.target.value)}
+              onChange={(event) => setSubAccountId(event.currentTarget.value)}
             >
               <option value="">なし</option>
               {subs.map((sub) => (
@@ -177,50 +192,47 @@ export function BulkRegisterSheet({
                   {sub.name}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </FormField>
         ) : null}
-        <label className="block">
-          税区分
-          <select
-            className={field}
+        <FormField label="税区分" htmlFor={`${id}-tax`} required>
+          <Select
+            id={`${id}-tax`}
             required
             value={taxCategoryCode}
-            onChange={(event) => setTax(event.target.value)}
+            onChange={(event) => setTax(event.currentTarget.value)}
           >
-            <option value="">選択</option>
+            <option value="">選んでください</option>
             <TaxCategoryOptions
               categories={options.taxCategories.filter(
-                (c) => c.isActive && direction && taxFits(c.code, direction),
+                (category) => category.isActive && taxFits(category.code, direction),
               )}
               first={direction === "in" ? "sales" : "purchase"}
             />
-          </select>
-        </label>
-        <label className="block">
-          取引先
-          <select
-            className={field}
+          </Select>
+        </FormField>
+        <FormField label="取引先" htmlFor={`${id}-partner`}>
+          <Select
+            id={`${id}-partner`}
             value={partnerId}
-            onChange={(event) => setPartnerId(event.target.value)}
+            onChange={(event) => setPartnerId(event.currentTarget.value)}
           >
             <option value="">なし</option>
             {active(options.partners)}
-          </select>
-        </label>
+          </Select>
+        </FormField>
         {options.showSegments ? (
-          <label className="block">
-            セグメント{segmentRequired ? "（必須）" : ""}
-            <select
+          <FormField label="セグメント" htmlFor={`${id}-segment`} required={segmentRequired}>
+            <Select
+              id={`${id}-segment`}
               required={segmentRequired}
-              className={field}
               value={segmentId}
-              onChange={(event) => setSegmentId(event.target.value)}
+              onChange={(event) => setSegmentId(event.currentTarget.value)}
             >
-              <option value="">選択</option>
+              <option value="">{segmentRequired ? "選んでください" : "なし"}</option>
               {active(options.segments)}
-            </select>
-          </label>
+            </Select>
+          </FormField>
         ) : null}
       </form>
     </Sheet>

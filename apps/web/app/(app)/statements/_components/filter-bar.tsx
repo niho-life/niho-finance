@@ -98,7 +98,7 @@ export function FilterBar({
           aria-label="明細の検索"
           className="mb-2 flex w-full min-w-0 flex-wrap items-end gap-2"
         >
-          <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:w-auto sm:grid-cols-3">
+          <div className="flex w-full min-w-0 flex-wrap gap-2 *:min-w-32 *:flex-1 sm:w-auto">
             <PeriodFields
               key={`${filters.from}-${filters.to}`}
               all

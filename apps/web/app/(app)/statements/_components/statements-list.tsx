@@ -766,7 +766,7 @@ export function StatementsList({
           </span>
           <Button
             size="sm"
-            variant="primary"
+            variant={pendingTab ? "secondary" : "primary"}
             disabled={bulkPending}
             onClick={() => setDialog({ kind: "bulkAccount" })}
           >

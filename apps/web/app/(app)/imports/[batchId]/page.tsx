@@ -104,10 +104,15 @@ export default async function ImportBatchPage({ params }: PageProps<"/imports/[b
           <WarningsList warnings={batch.warnings} />
         </section>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-        <ButtonLink href="/imports" variant="primary">
-          取込へ
-        </ButtonLink>
+      <div className="flex flex-wrap items-center gap-3">
+        {batch.importedCount > 0 && !batch.cancelledAt ? (
+          <ButtonLink
+            href={`/actions/statements?batch=${encodeURIComponent(batch.id)}`}
+            variant="primary"
+          >
+            取り込んだ明細を開く
+          </ButtonLink>
+        ) : null}
         {batch.source === "csv" && !batch.cancelledAt ? (
           batch.blockers.length ? (
             batch.blockers.map(({ status, count }) => (
