@@ -19,6 +19,7 @@ type Choice = {
   title: string;
   partnerName: string;
   dueDate: CalendarDate | null;
+  applicationDate: CalendarDate | null;
   balance: string;
   matchesPartner: boolean;
 };
@@ -228,6 +229,14 @@ export function DepositForm({
               ))
             : null}
         </dl>
+        {previewed.map((item) =>
+          item.applicationDate ? (
+            <p key={item.id} className="mt-2 break-words text-[14px]">
+              {item.title} · 前受金として登録し、{formatDate(item.applicationDate)}{" "}
+              に売掛金へ充てます
+            </p>
+          ) : null,
+        )}
         {error && !open ? (
           <p role="alert" className="mt-2 text-[13px] text-danger">
             {error}
@@ -252,7 +261,14 @@ export function DepositForm({
         <ul className="divide-y divide-border">
           {previewed.map((item) => (
             <li key={item.id} className="flex justify-between gap-2 py-2">
-              <span className="min-w-0 break-words">{item.title}</span>
+              <span className="min-w-0 break-words">
+                {item.title}
+                {item.applicationDate ? (
+                  <span className="block text-sm">
+                    前受金として登録し、{formatDate(item.applicationDate)} に売掛金へ充てます
+                  </span>
+                ) : null}
+              </span>
               <span className="num shrink-0">{yen(item.amount ?? 0n)}</span>
             </li>
           ))}

@@ -44,6 +44,8 @@ export async function POST(request: Request) {
     }
     const totals = computeInvoiceTotals(amountLines, {
       issueDate: input.issueDate,
+      revenueDate: input.revenueDate,
+      rounding: partner.invoiceRounding ?? options.billing?.invoiceRounding,
       pricesIncludeTax: input.pricesIncludeTax,
       taxRules: options.taxRules,
     });

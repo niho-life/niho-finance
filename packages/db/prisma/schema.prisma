@@ -311,6 +311,10 @@ model Company {
   fiscalYearStartMonth          Int                @map("fiscal_year_start_month")
   /// Bank account printed on invoices (v2)
   bankAccountForInvoice         Json?              @map("bank_account_for_invoice")
+  billingClosingDay             Int                @default(31) @map("billing_closing_day")
+  billingDueMonths              Int                @default(1) @map("billing_due_months")
+  billingDueDay                 Int                @default(31) @map("billing_due_day")
+  invoiceRounding               InvoiceRounding    @default(truncate) @map("invoice_rounding")
   /// Optional line below the issuer's address on invoices, quotes and delivery notes.
   invoiceBuildingName           String?            @map("invoice_building_name")
   /// Normalized PNG data URI for the seal on billing documents.
@@ -702,6 +706,10 @@ model Partner {
   withholdingKind              String?                   @map("withholding_kind")
   mergedIntoId                 String?                   @map("merged_into_id")
   dismissedDuplicateIds        String[]                  @default([]) @map("dismissed_duplicate_ids")
+  billingClosingDay            Int?                      @map("billing_closing_day")
+  billingDueMonths             Int?                      @map("billing_due_months")
+  billingDueDay                Int?                      @map("billing_due_day")
+  invoiceRounding              InvoiceRounding?          @map("invoice_rounding")
   /// 支払条件 (25-payables §3): 締め日 1–31 (31 = 末日), 何か月後 0–3, 支払日 1–31; all three or none
   paymentClosingDay            Int?                      @map("payment_closing_day")
   paymentDueMonths             Int?                      @map("payment_due_months")
@@ -1740,6 +1748,14 @@ enum InvoiceMailAttemptError {
   @@map("invoice_mail_attempt_error")
 }
 
+enum InvoiceRounding {
+  truncate
+  half_up
+  up
+
+  @@map("invoice_rounding")
+}
+
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {
@@ -1751,6 +1767,8 @@ model Invoice {
   recipientContactName String?                   @map("recipient_contact_name")
   recipientHonorific   String                    @default("company") @map("recipient_honorific")
   issueDate            DateTime                  @map("issue_date") @db.Date
+  revenueDate          DateTime?                 @map("revenue_date") @db.Date
+  invoiceRounding      InvoiceRounding           @default(truncate) @map("invoice_rounding")
   dueDate              DateTime?                 @map("due_date") @db.Date
   title                String?
   /// Items: name, quantity, unit price, rate, tax category
@@ -1808,17 +1826,18 @@ model Invoice {
   createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partner          Partner           @relation(fields: [partnerId], references: [id])
-  revenueAccount   Account?          @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)
-  segment          Segment?          @relation(fields: [segmentId], references: [id])
-  sourceInvoice    Invoice?          @relation("InvoiceConversion", fields: [sourceInvoiceId], references: [id])
-  convertedTo      Invoice[]         @relation("InvoiceConversion")
-  pdfDocument      Document?         @relation(fields: [pdfDocumentId], references: [id])
-  journalEntry     JournalEntry?     @relation(fields: [journalEntryId], references: [id])
-  recurringInvoice RecurringInvoice? @relation(fields: [recurringInvoiceId], references: [id], onDelete: Restrict)
+  partner          Partner              @relation(fields: [partnerId], references: [id])
+  revenueAccount   Account?             @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)
+  segment          Segment?             @relation(fields: [segmentId], references: [id])
+  sourceInvoice    Invoice?             @relation("InvoiceConversion", fields: [sourceInvoiceId], references: [id])
+  convertedTo      Invoice[]            @relation("InvoiceConversion")
+  pdfDocument      Document?            @relation(fields: [pdfDocumentId], references: [id])
+  journalEntry     JournalEntry?        @relation(fields: [journalEntryId], references: [id])
+  automationRun    RecurringInvoiceRun?
+  recurringInvoice RecurringInvoice?    @relation(fields: [recurringInvoiceId], references: [id], onDelete: Restrict)
   documentLinks    DocumentLink[]
   receipts         Receipt[]
-  orderPayments    ManualOpenTrade[] @relation("PurchaseOrderPayments")
+  orderPayments    ManualOpenTrade[]    @relation("PurchaseOrderPayments")
 
   consolidationSources InvoiceSource[] @relation("ConsolidatedInvoice")
   consolidatedInto     InvoiceSource[] @relation("ConsolidatedSource")
@@ -1852,9 +1871,57 @@ model InvoiceSource {
   @@map("invoice_source")
 }
 
-/// 定期請求 (18 §14): the template of an invoice and the rule of its due dates. Drafts are made from
-/// it on the due dates, never issued automatically. Never deleted (paused instead); editing it never
-/// changes the invoices already made.
+/// 自動処理 of 定期請求 (18 §14.4): how far the morning job takes a due date
+enum InvoiceAutomation {
+  /// 案内のみ: a person makes the draft
+  none
+  draft
+  issue
+  /// 発行・送付 (by mail)
+  send
+
+  @@map("invoice_automation")
+}
+
+enum RecurringInvoiceStage {
+  /// No draft yet
+  pending
+  draft
+  /// 発行の承認 was requested; a person sends the invoice after it
+  approval
+  issued
+  /// The PDF is being kept or the mail sent
+  sending
+  sent
+  /// The month had an invoice, or 自動処理 was changed first
+  skipped
+
+  @@map("recurring_invoice_stage")
+}
+
+/// What 自動処理 did on a due date (18 §14.4): one row per recurring invoice and date. `reason` is
+/// what a person has to look at; the job does not touch the row again.
+model RecurringInvoiceRun {
+  id                 String                @id
+  recurringInvoiceId String                @map("recurring_invoice_id")
+  date               DateTime              @db.Date
+  automation         InvoiceAutomation
+  /// The mail address of the user who set 自動処理: the applicant of 発行の承認
+  configuredBy       String                @map("configured_by")
+  stage              RecurringInvoiceStage @default(pending)
+  reason             String?
+  invoiceId          String?               @unique @map("invoice_id")
+  updatedAt          DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  recurringInvoice RecurringInvoice @relation(fields: [recurringInvoiceId], references: [id], onDelete: Restrict)
+  invoice          Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([recurringInvoiceId, date])
+  @@map("recurring_invoice_run")
+}
+
+/// 定期請求 (18 §14): the template of an invoice, the rule of its due dates and how far the job takes
+/// them. Never deleted (paused instead); editing it never changes the invoices already made.
 model RecurringInvoice {
   id                String                    @id
   /// Shown in the lists (e.g. 顧問料 架空デザイン)
@@ -1881,13 +1948,18 @@ model RecurringInvoice {
   /// Inclusive; null = no end
   endDate           DateTime?                 @map("end_date") @db.Date
   isActive          Boolean                   @default(true) @map("is_active")
+  automation        InvoiceAutomation         @default(none)
+  /// The first due date 自動処理 may handle: the day of the last save or 再開
+  automationFrom    DateTime?                 @map("automation_from") @db.Date
+  configuredBy      String?                   @map("configured_by")
   createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partner        Partner   @relation(fields: [partnerId], references: [id])
-  revenueAccount Account?  @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)
-  segment        Segment?  @relation(fields: [segmentId], references: [id])
+  partner        Partner               @relation(fields: [partnerId], references: [id])
+  revenueAccount Account?              @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)
+  segment        Segment?              @relation(fields: [segmentId], references: [id])
   invoices       Invoice[]
+  runs           RecurringInvoiceRun[]
 
   @@index([partnerId])
   @@map("recurring_invoice")

@@ -3,6 +3,10 @@ import {
   queueChatDeadlines,
   queueChatFailure,
   loadOpenCalendarItems,
+  runRecurringInvoiceAutomation,
+  getInvoiceDetail,
+  invoiceMailSchema,
+  listDocumentPresets,
   markCalendarItemsNotified,
   selectCalendarNotices,
   syncCalendarItems,
@@ -11,7 +15,10 @@ import {
 } from "@niho-finance/db";
 import { appEnv } from "../env";
 import { displayDate } from "@niho-finance/ledger";
-import { checkMail, sendMail } from "../mail";
+import { keepInvoicePdfAsDocument } from "@/app/(app)/invoices/_lib/evidence";
+import { deliverReviewedInvoiceMail } from "@/app/(app)/invoices/_lib/mail";
+import { buildInvoiceMailDraft } from "@/app/(app)/invoices/_lib/mail-draft";
+import { checkMail, sendMail, invoiceSenderReady } from "../mail";
 import { JOB_ACTOR, type JobContext, type JobSummary } from "./run";
 
 /*
@@ -46,6 +53,34 @@ export function calendarNoticeText(notices: readonly CalendarNotice[], appUrl?: 
 }
 
 export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<JobSummary> {
+  const automation = await runRecurringInvoiceAutomation(prisma, today, async (id, key, send) => {
+    const options = { actor: JOB_ACTOR };
+    const pdfDocumentId = await keepInvoicePdfAsDocument(prisma, id, options);
+    if (!pdfDocumentId) return "発行した PDF を証憑に保存してください";
+    if (!send) return null;
+    if (!invoiceSenderReady()) return "差出の設定を確認してください";
+    const detail = await getInvoiceDetail(prisma, id, { today });
+    if (!detail?.recipient.email || !detail.recipient.partnerIsActive)
+      return "取引先と宛先を確認してください";
+    const presets = await listDocumentPresets(prisma);
+    const mail = invoiceMailSchema.safeParse(buildInvoiceMailDraft(detail, presets.invoice));
+    if (!mail.success) return "宛先とメールの内容を確認してください";
+    const result = await deliverReviewedInvoiceMail(
+      prisma,
+      id,
+      {
+        key,
+        pdfDocumentId,
+        review: { mode: "unsent" },
+      },
+      mail.data,
+      options,
+    );
+    if (result.status === "sent" || result.status === "already_sent") return null;
+    if (result.status === "retryable") return result.message;
+    return "メールの送付結果を確認してください";
+  });
+  if (automation.failed) await queueChatFailure(prisma, "invoices:" + today);
   const { created, updated, removed } = await runInTransaction(prisma, async (tx) => {
     const result = await syncCalendarItems(tx, { actor: JOB_ACTOR });
     await queueChatDeadlines(tx, today);
@@ -55,7 +90,14 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
   if (notices.length === 0) {
     const check = await checkMail();
     if (!check.ok) throw new Error(check.error);
-    return { created, updated, removed, notified: 0, transport: check.transport };
+    return {
+      automationFailed: automation.failed,
+      created,
+      updated,
+      removed,
+      notified: 0,
+      transport: check.transport,
+    };
   }
 
   const result = await sendMail({
@@ -75,6 +117,7 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
   const count = (stage: CalendarNoticeStage) =>
     notices.filter((notice) => notice.stage === stage).length;
   return {
+    automationFailed: automation.failed,
     created,
     updated,
     removed,

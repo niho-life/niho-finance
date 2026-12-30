@@ -29,6 +29,7 @@ import {
   removeDocumentMailAttachment,
   documentPresetTypes,
   updateInvoiceSettings,
+  updateBillingSettings,
   voidInvoice,
   voidReceipt,
   type CancelInvoicePaymentInput,
@@ -579,6 +580,15 @@ export async function saveDocumentPresetAction(form: FormData): Promise<ActionRe
 }
 
 /** 請求の設定: the 振込先 printed on invoices. */
+export async function saveBillingSettingsAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => updateBillingSettings(prisma(), formInput(formData), await by()),
+    () => null,
+  );
+}
+
 export async function saveInvoiceSettingsAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;

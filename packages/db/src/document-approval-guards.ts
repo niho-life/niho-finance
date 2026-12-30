@@ -3,17 +3,25 @@ import { SettingsError } from "./errors";
 import type { FiscalYear } from "./prisma";
 
 export class ApprovalIssueDateClosed extends SettingsError {
-  constructor() {
-    super("発行日が締めた期間に入っています。発行日を直してください", { field: "issueDate" });
+  constructor(invoice = false) {
+    const label = invoice ? "売上の計上日" : "発行日";
+    super(`${label}が締めた期間に入っています。${label}を直してください`, {
+      field: invoice ? "revenueDate" : "issueDate",
+    });
   }
 }
 
-export function assertApprovalIssuePeriod(year: FiscalYear, date: Date, approvalId?: string) {
+export function assertApprovalIssuePeriod(
+  year: FiscalYear,
+  date: Date,
+  approvalId?: string,
+  invoice = false,
+) {
   if (
     approvalId &&
     (year.status === "closed" || (year.lockedThrough && year.lockedThrough >= date))
   ) {
-    throw new ApprovalIssueDateClosed();
+    throw new ApprovalIssueDateClosed(invoice);
   }
 }
 

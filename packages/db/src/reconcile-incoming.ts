@@ -1,7 +1,7 @@
 import { payerDirectory, rememberPayerName, statementPayerName } from "./partner-payer-names";
 import { carriedTradeCutoff } from "./carried-trades";
 import { tradeOrigin } from "./trade-origin";
-import { type CalendarDate } from "@niho-finance/ledger";
+import { invoicePaymentStart, type CalendarDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import type { Db } from "./audit";
 import {
@@ -12,7 +12,8 @@ import {
   matchesDepositPartner,
   recordDepositAllocations,
 } from "./statement-deposits";
-import { fromDbDate } from "./dates";
+import { lockFiscalYearOn } from "./entries";
+import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
@@ -65,10 +66,13 @@ async function depositChoices(db: Db, through: CalendarDate, today: CalendarDate
   return (deposit: StatementDeposit) =>
     [
       ...invoices
-        .filter((invoice) => invoice.issueDate <= deposit.date)
+        .filter(
+          (invoice) => invoicePaymentStart(invoice.issueDate, invoice.revenueDate) <= deposit.date,
+        )
         .map((item) => ({
           ...item,
           title: item.title ?? item.number,
+          applicationDate: deposit.date < item.revenueDate ? item.revenueDate : null,
           kind: "invoice" as const,
         })),
       ...manual
@@ -86,6 +90,7 @@ async function depositChoices(db: Db, through: CalendarDate, today: CalendarDate
           partnerName: item.partner.name,
           partnerKana: item.partner.nameKana,
           title: tradeOrigin(item).title,
+          applicationDate: null,
           balance: item.balance,
           dueDate: fromDbDate(item.dueDate),
           kind: "trade" as const,
@@ -191,6 +196,17 @@ export async function reconcileIncomingDeposit(
       throw new SettingsError("同じ取引先の入金予定を選んでください");
     }
     const deposit = await lockStatementDeposit(tx, statementId, data.expectedRemaining);
+    const postingDates = [...locked.values()].flatMap((entry) =>
+      entry.kind === "invoice" &&
+      entry.row.revenueDate &&
+      entry.row.revenueDate > toDbDate(deposit.date)
+        ? [fromDbDate(entry.row.revenueDate)]
+        : [],
+    );
+    if (postingDates.length) {
+      for (const date of [...new Set([deposit.date, ...postingDates])].sort())
+        await lockFiscalYearOn(tx, date);
+    }
     const posted = [];
     for (const [index, allocation] of data.allocations.entries()) {
       const entry = locked.get(allocation.kind + ":" + allocation.id)!;

@@ -26,6 +26,7 @@ export const OUTPUT_TAX_ACCOUNT_CODE = "2310";
 export const INPUT_TAX_ACCOUNT_CODE = "1400";
 /** 支払手数料: the fee of a transfer (11 §4.3). */
 export const TRANSFER_FEE_ACCOUNT_CODE = "5400";
+export const SUGGESTED_FEE_LIMIT: Money = 1_100n;
 
 // ---------------------------------------------------------------------------
 // Consumption tax of a line
@@ -147,6 +148,7 @@ export function splitRecordedTax(
 // ---------------------------------------------------------------------------
 
 export interface EntryAccount {
+  isActive?: boolean;
   id: string;
   code: string;
   name: string;

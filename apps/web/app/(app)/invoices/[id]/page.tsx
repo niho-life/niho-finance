@@ -22,6 +22,7 @@ import {
   INVOICE_STATUS_LABELS,
   isSupplierDocument,
   type CalendarDate,
+  INVOICE_ROUNDING_LABELS,
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -333,6 +334,7 @@ export default async function InvoiceDetailPage({
       name,
       balance: (detail.balance ?? 0n).toString(),
       issueDate: detail.issueDate,
+      revenueDate: detail.revenueDate ?? detail.issueDate,
       today,
       wallets: options.wallets.map((wallet) => ({
         id: wallet.id,
@@ -365,6 +367,15 @@ export default async function InvoiceDetailPage({
     }),
   ]);
   const preset = presets[detail.docType];
+  // Only what differs from the usual: revenue on the issue date, tax truncated.
+  const revenueDate =
+    detail.docType === "invoice" && detail.revenueDate !== detail.issueDate
+      ? detail.revenueDate
+      : null;
+  const rounding =
+    detail.docType === "invoice" && detail.invoiceRounding !== "truncate"
+      ? detail.invoiceRounding
+      : null;
   const attachmentFiles = attachments.map(({ id, filename, document }) => ({
     id,
     filename,
@@ -405,6 +416,7 @@ export default async function InvoiceDetailPage({
         : null,
     totalText: formatYenDisplay(detail.total),
     issueDate: detail.issueDate,
+    revenueDate: detail.revenueDate ?? detail.issueDate,
     plannedNumber: detail.plannedNumber,
     revisionSourceNumber: detail.revisionSource?.number,
     qualified: detail.qualified,
@@ -632,6 +644,12 @@ export default async function InvoiceDetailPage({
         </p>
       ) : null}
       <div id="invoice-document" className="scroll-mt-20">
+        {revenueDate || rounding ? (
+          <p className="mb-2 flex flex-wrap gap-x-4 text-sm text-muted">
+            {revenueDate ? <span>売上の計上日 {formatDate(revenueDate)}</span> : null}
+            {rounding ? <span>端数処理 {INVOICE_ROUNDING_LABELS[rounding]}</span> : null}
+          </p>
+        ) : null}
         {reviewToken && !approval ? (
           <InvoiceIssueReview
             key={reviewToken}
@@ -645,11 +663,6 @@ export default async function InvoiceDetailPage({
               {detail.plannedNumber ? `予定番号 ${detail.plannedNumber} · ` : ""}
               {formatYenDisplay(detail.total)} 円（税込）
             </p>
-            {detail.docType === "invoice" ? (
-              <p className="mb-2 text-sm text-muted">
-                計上日 {formatDate(detail.issueDate)} · 売掛金 / 売上
-              </p>
-            ) : null}
             <iframe
               title="発行前のPDF"
               src={`${pdfHref}?review=${reviewToken}`}

@@ -103,6 +103,12 @@ export async function savePartnerPaymentAction(id: string, form: FormData) {
         getPrismaClient(),
         {
           partnerId: id,
+          billing: {
+            billingClosingDay: text(form, "billingClosingDay"),
+            billingDueMonths: text(form, "billingDueMonths"),
+            billingDueDay: text(form, "billingDueDay"),
+            invoiceRounding: text(form, "invoiceRounding"),
+          },
           closingDay: text(form, "closingDay"),
           dueMonths: text(form, "dueMonths"),
           dueDay: text(form, "dueDay"),

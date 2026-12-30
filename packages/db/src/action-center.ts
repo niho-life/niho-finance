@@ -47,6 +47,7 @@ import { ACTION_EVIDENCE_WHERE, findRecordedPayments } from "./documents";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { expenseEvidenceProblem } from "./evidence-review";
 import { listExpenseWaits } from "./expense-waits";
+import { invoicePaymentStart } from "@niho-finance/ledger";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import { listOpenPayables } from "./payables";
@@ -566,10 +567,13 @@ export async function loadActionCenter(
       // The existing deposit review makes the final choice of receivables and revalidates the balance.
       const targets = [...invoiceTargets, ...manualSales].filter(
         (item) =>
-          directory
+          (!("issueDate" in item) ||
+            invoicePaymentStart(item.issueDate, item.revenueDate ?? item.issueDate) <=
+              deposit.date) &&
+          (directory
             .get(item.partnerId)
             ?.names.some((name) => matchesDepositPartner(deposit, name)) ||
-          ("partnerName" in item && matchesDepositPartner(deposit, item.partnerName)),
+            ("partnerName" in item && matchesDepositPartner(deposit, item.partnerName))),
       );
       const target = targets[0];
       const partial = deposit.remaining < deposit.amount;
@@ -1296,6 +1300,58 @@ export async function loadActionCenter(
       });
     }
   }
+  // A due date whose draft could not be made is in `recurringInvoices` with its reason.
+  const automationProblems = await db.recurringInvoiceRun.findMany({
+    where: {
+      OR: [
+        { reason: { not: null } },
+        { stage: "sending", updatedAt: { lt: new Date(Date.now() - 20 * 60_000) } },
+      ],
+    },
+    include: {
+      recurringInvoice: { select: { name: true } },
+      invoice: {
+        select: { status: true, sentAt: true, pdfDocumentId: true, mailAttemptStatus: true },
+      },
+    },
+  });
+  for (const run of automationProblems) {
+    if (!run.invoice || run.invoice.status === "void" || run.invoice.sentAt) continue;
+    // A payment settles the invoice, not a mail whose result is unknown.
+    if (
+      run.invoice.status === "paid" &&
+      !["processing", "uncertain"].includes(run.invoice.mailAttemptStatus ?? "")
+    )
+      continue;
+    if (run.stage === "draft" && run.invoice.status !== "draft") continue;
+    if (run.stage === "issued" && run.automation === "issue" && run.invoice.pdfDocumentId) continue;
+    const problem = {
+      status: "自動の請求を確認",
+      detail:
+        run.reason ??
+        (run.automation === "send"
+          ? "メールの送付結果を確認してください"
+          : "PDF の保存を確認してください"),
+      tone: "warn" as const,
+    };
+    // One invoice is one item: its own draft or unsent item carries the reason.
+    const own = items.find((item) => item.key === `invoice:${run.invoiceId}`);
+    if (own) {
+      Object.assign(own, problem);
+      continue;
+    }
+    items.push({
+      key: `recurring-invoice-run:${run.id}`,
+      category: "sales",
+      kind: "problem",
+      salesDocumentType: "invoice",
+      date: fromDbDate(run.date),
+      title: run.recurringInvoice.name,
+      ...problem,
+      label: "請求書を開く",
+      href: `/invoices/${run.invoiceId}`,
+    });
+  }
   for (const item of recurringInvoices) {
     items.push({
       key: `recurring-invoice:${item.key}`,
@@ -1306,7 +1362,8 @@ export async function loadActionCenter(
       title: item.title || item.name,
       partner: item.partnerName,
       amount: item.total,
-      status: "定期請求を作成",
+      status: item.reason ? "自動の請求を確認" : "定期請求を作成",
+      ...(item.reason ? { detail: item.reason, tone: "warn" as const } : {}),
       label: "下書きを作成",
       href: "/sales/invoices/recurring/due",
     });

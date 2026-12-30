@@ -5,6 +5,7 @@ import {
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_DUE_DATE_LABELS,
   invoiceNumberLabel,
+  formatUnitPrice,
 } from "@niho-finance/ledger";
 import Image from "next/image";
 import type { ReactNode } from "react";
@@ -290,14 +291,14 @@ export function InvoiceDocument({
                   {line.unit ?? ""}
                 </span>
                 <span role="cell" className={`num text-right ${desktopCell}`}>
-                  {formatYen(line.unitPrice)}
+                  {formatUnitPrice(line.unitPrice)}
                 </span>
                 <span role="cell" className={`text-[13px] ${desktopCell}`}>
                   {rateLabels.get(line.taxCategoryCode) ?? "—"}
                 </span>
                 <span role="cell" className={`num text-[13px] text-muted ${mobileCell}`}>
                   {line.quantity}
-                  {line.unit ?? ""} × {formatYen(line.unitPrice)} 円 ·{" "}
+                  {line.unit ?? ""} × {formatUnitPrice(line.unitPrice)} 円 ·{" "}
                   {rateLabels.get(line.taxCategoryCode) ?? "—"}
                 </span>
                 <span role="cell" className="num text-right">

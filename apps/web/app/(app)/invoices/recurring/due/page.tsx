@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "定期請求の下書き" };
 
 /**
  * 予定日の作成 (18 §14.5): the due dates of the last 3 months without a draft, oldest first. A draft is
- * made here and issued from its detail after the owner checks it (never automatically).
+ * made here and issued from its detail after the owner checks it.
  */
 export default async function DueRecurringInvoicesPage({
   searchParams,
@@ -44,6 +44,7 @@ export default async function DueRecurringInvoicesPage({
             date: row.date,
             title: row.title,
             total: row.total === null ? null : row.total.toString(),
+            reason: row.reason,
           }))}
         />
       )}

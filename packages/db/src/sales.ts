@@ -103,7 +103,7 @@ const saleSelect = {
     select: { id: true },
   },
   mailAttemptStatus: true,
-  journalEntry: { select: { status: true } },
+  journalEntry: { select: { status: true, entryDate: true } },
   convertedTo: {
     where: { status: { not: "void" }, docType: { in: ["invoice", "delivery"] } },
     select: { docType: true },

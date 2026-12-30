@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { salesHref } from "@/lib/sales-query";
 import { documentName, listContext, listHref } from "../../_components/list-query";
+import { invoiceSenderReady } from "@/lib/mail";
 import { RecurringInvoiceForm } from "../_components/recurring-invoice-form";
 
 export const metadata: Metadata = { title: "定期請求の追加" };
@@ -50,6 +51,8 @@ export default async function NewRecurringInvoicePage({
       <RecurringInvoiceForm
         mode={{ kind: "new" }}
         options={form.options}
+        senderReady={invoiceSenderReady()}
+        approvalRequired={form.approvalRequired}
         showSegments={showSegments}
         initial={form.values}
         today={today}

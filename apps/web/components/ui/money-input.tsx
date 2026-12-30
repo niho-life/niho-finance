@@ -1,6 +1,6 @@
 "use client";
 
-import { formatYenInput, parseYenInput } from "@niho-finance/ledger";
+import { parseYenInput, parseUnitPrice, formatUnitPrice } from "@niho-finance/ledger";
 import type { InputHTMLAttributes } from "react";
 
 export interface MoneyInputProps extends Omit<
@@ -11,6 +11,7 @@ export interface MoneyInputProps extends Omit<
   value?: string;
   onValueChange?: (text: string) => void;
   allowNegative?: boolean;
+  unitPrice?: boolean;
   /** Use the inline-cell look instead of a form control. */
   variant?: "control" | "cell";
 }
@@ -23,6 +24,7 @@ export function MoneyInput({
   value,
   onValueChange,
   allowNegative = false,
+  unitPrice = false,
   variant = "control",
   className = "",
   onBlur,
@@ -37,9 +39,11 @@ export function MoneyInput({
       {...(value === undefined ? {} : { value })}
       onChange={(event) => onValueChange?.(event.currentTarget.value)}
       onBlur={(event) => {
-        const parsed = parseYenInput(event.currentTarget.value, { allowNegative });
+        const parsed = unitPrice
+          ? parseUnitPrice(event.currentTarget.value)
+          : parseYenInput(event.currentTarget.value, { allowNegative });
         if (parsed !== null) {
-          const formatted = formatYenInput(parsed);
+          const formatted = formatUnitPrice(parsed);
           if (value === undefined) event.currentTarget.value = formatted;
           else onValueChange?.(formatted);
         }

@@ -10,7 +10,7 @@ import {
 } from "@niho-finance/reports";
 import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
-import { readPayments } from "./invoices";
+import { readPayments, billingTerms, loadBillingSettings } from "./invoices";
 
 const termsSelect = {
   paymentClosingDay: true,
@@ -77,10 +77,12 @@ export async function loadAgingReport(
             number: true,
             title: true,
             journalEntryId: true,
-            issueDate: true,
+            journalEntry: { select: { entryDate: true } },
             dueDate: true,
             payments: true,
-            partner: { select: termsSelect },
+            partner: {
+              select: { billingClosingDay: true, billingDueMonths: true, billingDueDay: true },
+            },
           },
         })
       : [],
@@ -111,15 +113,21 @@ export async function loadAgingReport(
       })),
     };
   });
+  const billing = invoices.some((row) => !row.dueDate) ? await loadBillingSettings(db) : undefined;
   for (const row of invoices) {
-    if (!row.journalEntryId) continue;
+    if (!row.journalEntryId || !row.journalEntry) continue;
     debts.push({
       entryId: row.journalEntryId,
       title: row.title ? `${row.number} ${row.title}` : row.number,
-      dueDate: agingDueDate(row.issueDate, row.dueDate, row.partner),
+      dueDate:
+        fromDbDateOrNull(row.dueDate) ??
+        defaultPayableDueDate(
+          fromDbDate(row.journalEntry.entryDate),
+          billingTerms(row.partner, billing),
+        ),
       href: `/sales/invoices/${row.id}`,
       payments: readPayments(row.payments).map((payment) => ({
-        entryId: payment.journalEntryId,
+        entryId: payment.applicationEntryId ?? payment.journalEntryId,
         amount: BigInt(payment.amount) + BigInt(payment.fee),
       })),
     });

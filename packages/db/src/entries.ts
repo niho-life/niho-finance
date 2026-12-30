@@ -358,6 +358,7 @@ export async function loadSimpleEntryContext(
       kind: true,
       defaultTaxCategoryCode: true,
       isCashLike: true,
+      isActive: true,
     },
   });
   const wallets = await tx.wallet.findMany({

@@ -22,6 +22,8 @@ export interface DueRowModel {
   title: string | null;
   /** 税込の合計, or `null` when a tax category has no rule on the date. */
   total: string | null;
+  /** Why 自動処理 could not make the draft. */
+  reason: string | null;
 }
 
 const COLUMNS = {
@@ -120,7 +122,7 @@ export function DueList({ rows }: { rows: readonly DueRowModel[] }) {
           </Th>
         </TableHead>
         {rows.map((row) => {
-          const reason = reasons[row.key];
+          const reason = reasons[row.key] ?? row.reason;
           return (
             <TableRow key={row.key} {...COLUMNS}>
               <Td sm="hide" className="num text-[13px]">

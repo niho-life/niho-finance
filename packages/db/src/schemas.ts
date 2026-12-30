@@ -42,6 +42,8 @@ import {
   normalizeCorporateNumber,
   normalizeInvoiceRegistrationNumber,
   parseQuantity,
+  parseUnitPrice,
+  INVOICE_ROUNDINGS,
   parseYenInput,
   PARTNER_KINDS,
   paymentTermsProblem,
@@ -872,7 +874,10 @@ export const invoiceLineSchema = z.object({
   quantity: invoiceQuantityField,
   unit: optionalText("単位", 20),
   /** Negative for a discount. */
-  unitPrice: signedYen("単価"),
+  unitPrice: fromText("単価", (text) => {
+    const price = parseUnitPrice(text);
+    return price === null ? problem("単価は小数 2 桁までで入力してください") : ok(price);
+  }),
   taxCategoryCode: salesTaxCategoryField,
 });
 export type InvoiceLineFormInput = z.input<typeof invoiceLineSchema>;
@@ -918,6 +923,7 @@ const invoiceDraftFields = {
   recipientHonorific: invoiceRecipientHonorificSchema,
   title: optionalText("件名", INVOICE_TEXT_MAX.title),
   issueDate: requiredDate("発行日"),
+  revenueDate: optionalDate("売上の計上日").optional(),
   /** 支払期限 (請求書) / 有効期限 (見積書); a delivery note has none. */
   dueDate: optionalDate("期限"),
   /** Unit prices include the tax (税込) instead of excluding it (税抜). */
@@ -956,6 +962,13 @@ export const invoiceDraftSchema = z
     sourceInvoiceId: optionalIdField("変換元"),
   })
   .superRefine((value, ctx) => {
+    if (value.docType !== "invoice" && value.revenueDate) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["revenueDate"],
+        message: "売上の計上日は請求書に指定してください",
+      });
+    }
     if (value.docType !== "payment_notice") checkDueDate(value, ctx);
   });
 export type InvoiceDraftInput = z.input<typeof invoiceDraftSchema>;
@@ -1145,6 +1158,7 @@ export type ParsedRecurringInvoiceLine = z.output<typeof recurringInvoiceLineSch
  */
 export const recurringInvoiceSchema = z
   .object({
+    automation: z.enum(["none", "draft", "issue", "send"]).default("none"),
     name: requiredText("名前", 60),
     partnerId: idField("取引先"),
     /** `{対象月}` is replaced when a draft is made. */
@@ -1334,6 +1348,33 @@ export type CancelPayableInput = z.input<typeof cancelPayableSchema>;
 
 const PAYMENT_TERM_FIELDS = ["closingDay", "dueMonths", "dueDay"] as const;
 
+function checkPaymentTerms(
+  value: Record<keyof PaymentTerms, number | null>,
+  ctx: z.RefinementCtx,
+  billing = false,
+) {
+  const path = (field: keyof PaymentTerms) =>
+    billing ? "billing" + field.charAt(0).toUpperCase() + field.slice(1) : field;
+  const missing = PAYMENT_TERM_FIELDS.filter((field) => value[field] === null);
+  if (missing.length === PAYMENT_TERM_FIELDS.length) return;
+  const [first] = missing;
+  if (first) {
+    ctx.addIssue({
+      code: "custom",
+      message:
+        "締め日・何か月後・支払日の 3 つを入力してください（支払条件をなくすときは 3 つとも空にします）",
+      path: [path(first)],
+    });
+    return;
+  }
+  const problem = paymentTermsProblem({
+    closingDay: value.closingDay ?? 0,
+    dueMonths: value.dueMonths ?? 0,
+    dueDay: value.dueDay ?? 0,
+  });
+  if (problem) ctx.addIssue({ code: "custom", message: problem, path: [path("dueDay")] });
+}
+
 /**
  * 支払条件 of a partner (25 §3): 締め日・何か月後・支払日 (31 = 末日), all three or none (none clears
  * them). Parsed into `terms` (`null` = no terms).
@@ -1345,26 +1386,7 @@ export const partnerPaymentTermsSchema = z
     dueMonths: optionalIntegerInRange("何か月後", 0, 3),
     dueDay: optionalIntegerInRange("支払日", 1, 31),
   })
-  .superRefine((value, ctx) => {
-    const missing = PAYMENT_TERM_FIELDS.filter((field) => value[field] === null);
-    if (missing.length === PAYMENT_TERM_FIELDS.length) return;
-    const [first] = missing;
-    if (first) {
-      ctx.addIssue({
-        code: "custom",
-        message:
-          "締め日・何か月後・支払日の 3 つを入力してください（支払条件をなくすときは 3 つとも空にします）",
-        path: [first],
-      });
-      return;
-    }
-    const problem = paymentTermsProblem({
-      closingDay: value.closingDay ?? 0,
-      dueMonths: value.dueMonths ?? 0,
-      dueDay: value.dueDay ?? 0,
-    });
-    if (problem) ctx.addIssue({ code: "custom", message: problem, path: ["dueDay"] });
-  })
+  .superRefine((value, ctx) => checkPaymentTerms(value, ctx))
   .transform((value): { partnerId: string; terms: PaymentTerms | null } => ({
     partnerId: value.partnerId,
     terms:
@@ -1372,6 +1394,26 @@ export const partnerPaymentTermsSchema = z
         ? null
         : { closingDay: value.closingDay, dueMonths: value.dueMonths, dueDay: value.dueDay },
   }));
+export const billingSettingsSchema = z
+  .object({
+    billingClosingDay: optionalIntegerInRange("締め日", 1, 31),
+    billingDueMonths: optionalIntegerInRange("何か月後", 0, 3),
+    billingDueDay: optionalIntegerInRange("支払日", 1, 31),
+    invoiceRounding: optionalEnumField("端数処理", INVOICE_ROUNDINGS),
+  })
+  .superRefine((value, ctx) =>
+    checkPaymentTerms(
+      {
+        closingDay: value.billingClosingDay,
+        dueMonths: value.billingDueMonths,
+        dueDay: value.billingDueDay,
+      },
+      ctx,
+      true,
+    ),
+  );
+export type BillingSettingsInput = z.input<typeof billingSettingsSchema>;
+
 export type PartnerPaymentTermsInput = z.input<typeof partnerPaymentTermsSchema>;
 
 /** 状態 of the list: 未払 (default: 未払・一部支払) / 支払済み / すべて (取消 too; never void documents). */
