@@ -51,13 +51,17 @@ export function withholdingLedgerData(ledger: WithholdingLedger): WithholdingLed
       rows: ledger.months.map((month) => ({
         key: month.runId,
         cells: {
-          month: `${yearMonthParts(month.payMonth).month} 月`,
+          month: month.priorLabel ?? `${yearMonthParts(month.payMonth).month} 月`,
           paymentDate: displayDate(month.paymentDate),
           taxablePay: yen(month.taxablePay),
           socialInsurance: yen(month.socialInsurance),
           employmentInsurance: yen(month.employmentInsurance),
           withholdingBase: yen(month.withholdingBase),
-          dependents: month.dependents === null ? "乙欄" : `${month.dependents} 人`,
+          dependents: month.dependentsMissing
+            ? "—"
+            : month.dependents === null
+              ? "乙欄"
+              : `${month.dependents} 人`,
           tableTax: yen(month.tableTax),
           adjustment: signed(month.adjustment),
           withheld: yen(month.withheld),

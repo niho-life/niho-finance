@@ -16,6 +16,7 @@ function openText(key: HandoverStepKey, facts: Handover["facts"]): string {
   if (key === "handover-assets") return "台帳と開始残高に差額";
   if (key === "handover-pre-book")
     return `${facts.preBook.missing.map((no) => `第 ${no} 期`).join("・")}の売上が未登録`;
+  if (key === "handover-payroll" && facts.payroll) return `${facts.payroll.missing} 人が未登録`;
   return "未登録";
 }
 
@@ -24,8 +25,15 @@ function doneText(key: HandoverStepKey, facts: Handover["facts"]): string {
     return `${formatDate(facts.journal.throughDate)} まで · ${facts.journal.entryCount.toLocaleString("ja-JP")} 件`;
   if (key === "handover-pre-book")
     return `済み · 繰越欠損金${facts.preBook.losses ? ` ${facts.preBook.losses} 件` : "なし"}`;
+  if (key === "handover-payroll" && facts.payroll) return `済み · ${facts.payroll.registered} 人`;
   return "済み";
 }
+
+/** What an `unneeded` step has nothing of. */
+const UNNEEDED_TEXT: Partial<Record<HandoverStepKey, string>> = {
+  "handover-pre-book": "導入前の期なし",
+  "handover-payroll": "対象の給与なし",
+};
 
 function stateText({ key, status }: HandoverStep, facts: Handover["facts"]): string {
   switch (status) {
@@ -34,7 +42,7 @@ function stateText({ key, status }: HandoverStep, facts: Handover["facts"]): str
     case "waiting":
       return "開始残高の登録が先";
     case "unneeded":
-      return key === "handover-pre-book" ? "導入前の期なし" : "残高なし";
+      return UNNEEDED_TEXT[key] ?? "残高なし";
     case "skipped":
       return "不要";
     case "done":
@@ -43,12 +51,17 @@ function stateText({ key, status }: HandoverStep, facts: Handover["facts"]): str
 }
 
 /** The steps in order: the first one to do has the primary button (10 §3.2). */
-export function handoverRows({ facts, steps }: Handover, canManage: boolean): HandoverRow[] {
+export function handoverRows(
+  { facts, steps }: Handover,
+  { canManage, payrollDetail }: { canManage: boolean; payrollDetail: boolean },
+): HandoverRow[] {
   const first = steps.find((step) => step.status === "open");
   return steps.map((step) => {
-    const opens = step.status === "open" || step.status === "done";
-    // Only 管理者 writes these; 経理 brings over 仕訳 and 固定資産.
-    const writes = canManage || step.key === "handover-journal" || step.key === "handover-assets";
+    const payroll = step.key === "handover-payroll";
+    const opens = (step.status === "open" || step.status === "done") && (payrollDetail || !payroll);
+    // Only 管理者 writes the rest; 経理 brings over 仕訳 and 固定資産, and 給与 when allowed to see it.
+    const writes =
+      canManage || payroll || step.key === "handover-journal" || step.key === "handover-assets";
     return {
       key: step.key,
       title: step.title,

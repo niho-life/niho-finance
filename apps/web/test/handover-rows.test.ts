@@ -9,11 +9,13 @@ const facts: HandoverFacts = {
   trades: { any: true, remaining: 1_200_000n },
   assets: { any: true, matched: false },
   preBook: { years: [], missing: [], losses: 0 },
+  payroll: null,
 };
+const owner = { canManage: true, payrollDetail: true };
 
 describe("引き継ぎの一覧 (10 §3.2)", () => {
   it("状態と、最初の残りだけの主ボタンを出す", () => {
-    const rows = handoverRows(buildHandover(facts, {}), true);
+    const rows = handoverRows(buildHandover(facts, {}), owner);
     expect(rows.map((row) => row.state)).toEqual([
       "2026/11/30 まで · 1,320 件",
       "済み",
@@ -32,7 +34,7 @@ describe("引き継ぎの一覧 (10 §3.2)", () => {
 
   it("導入前の期は、売上の無い期と繰越欠損金を示す", () => {
     const state = (preBook: HandoverFacts["preBook"]) =>
-      handoverRows(buildHandover({ ...facts, preBook }, {}), true)[4]!.state;
+      handoverRows(buildHandover({ ...facts, preBook }, {}), owner)[4]!.state;
     expect(state({ years: [6, 7], missing: [6, 7], losses: 1 })).toBe(
       "第 6 期・第 7 期の売上が未登録",
     );
@@ -41,7 +43,10 @@ describe("引き継ぎの一覧 (10 §3.2)", () => {
   });
 
   it("経理には、管理者だけが登録する項目を「見る」で出す", () => {
-    const rows = handoverRows(buildHandover(facts, {}), false);
+    const rows = handoverRows(buildHandover(facts, {}), {
+      canManage: false,
+      payrollDetail: false,
+    });
     expect(rows.map((row) => row.link?.label)).toEqual([
       "見る",
       "見る",
@@ -54,9 +59,31 @@ describe("引き継ぎの一覧 (10 §3.2)", () => {
   it("開始残高の前は、後の項目に行き先を出さない", () => {
     const rows = handoverRows(
       buildHandover({ ...facts, journal: null, hasOpening: false }, {}),
-      true,
+      owner,
     );
     expect(rows.map((row) => row.link?.primary ?? null)).toEqual([true, false, null, null, null]);
     expect(rows[2]!.state).toBe("開始残高の登録が先");
+  });
+
+  it("導入前の給与は、給与を扱う人だけに行き先を出す", () => {
+    const row = (payroll: HandoverFacts["payroll"], payrollDetail = true) =>
+      handoverRows(buildHandover({ ...facts, payroll }, {}), {
+        canManage: false,
+        payrollDetail,
+      }).at(-1)!;
+    expect(row({ registered: 2, missing: 3 })).toMatchObject({
+      title: "導入前の給与",
+      state: "3 人が未登録",
+      link: { label: "取り込む" },
+    });
+    expect(row({ registered: 5, missing: 0 })).toMatchObject({
+      state: "済み · 5 人",
+      link: { label: "見る" },
+    });
+    expect(row({ registered: 0, missing: 0 })).toMatchObject({
+      state: "対象の給与なし",
+      link: null,
+    });
+    expect(row({ registered: 0, missing: 3 }, false).link).toBeNull();
   });
 });

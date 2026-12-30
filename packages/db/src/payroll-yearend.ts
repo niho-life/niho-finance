@@ -106,6 +106,9 @@ import {
   bonusLeaveExemption,
   coverageAfterLeave,
   bonusInputOf,
+  priorLabel,
+  standardBonusAmount,
+  sumYearEndSalary,
 } from "@niho-finance/payroll";
 import type {
   Employee,
@@ -164,6 +167,13 @@ import {
   type YearEndStatementSaveInput,
 } from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";
+import {
+  loadPriorPay,
+  lockPayrollEmployees,
+  assertAfterPriorPay,
+  type PriorPayment,
+} from "./prior-pay";
+
 import {
   redactYearEndAuditPayload,
   restoreYearEndAddresses,
@@ -355,7 +365,13 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
       { field: "paymentDate" },
     );
   }
-  const [bonusRuns, monthlyRuns, settings] = await Promise.all([
+  await assertAfterPriorPay(
+    db,
+    data.items.map((item) => item.employeeId),
+    data.payMonth,
+  );
+  const [priorPayments, bonusRuns, monthlyRuns, settings] = await Promise.all([
+    loadPriorPay(db),
     loadBonusRuns(db),
     loadRuns(db),
     getPayrollSettings(db),
@@ -403,6 +419,17 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
   const tables = requestedBonusTables(data.tableIds, data.paymentDate);
   checkPreviewInsurance(tables, insurance);
   const prior = priorHealthStandardBonuses(bonusRuns, data.payMonth, data.paymentDate);
+  for (const payment of priorPayments) {
+    if (
+      payment.kind === "bonus" &&
+      insuranceYearOf(payment.paymentDate) === insuranceYearOf(data.paymentDate)
+    ) {
+      prior.set(
+        payment.employeeId,
+        (prior.get(payment.employeeId) ?? 0n) + standardBonusAmount(payment.taxablePay),
+      );
+    }
+  }
   const run = { paymentDate: data.paymentDate, calcPeriodOver6Months: data.calcPeriodOver6Months };
   const items: PayrollBonusItem[] = [];
   const warnings: BonusRunWarning[] = [];
@@ -642,6 +669,10 @@ export async function confirmBonusRun(
   const data = payrollBonusRunSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await lockPayrollEmployees(
+      tx,
+      data.items.map((item) => item.employeeId),
+    );
     const plan = await planBonus(tx, data);
     const slots = runPaymentSlots(plan.summary);
     for (const { slot } of slots) {
@@ -819,7 +850,7 @@ export interface BonusDraftEmployee {
   coverage: PayrollCoverage;
   taxColumn: TaxColumn;
   /** From the confirmed run of the month before, when the person was in it. */
-  previousMonth: { pay: Money; incomeTax: Money } | null;
+  previousMonth: { pay: Money; incomeTax: Money; prior?: boolean } | null;
 }
 
 export interface BonusDraft {
@@ -855,7 +886,8 @@ export async function loadBonusDraft(db: Db, payMonth: string): Promise<BonusDra
   }
   const month = payMonth as YearMonth;
   const previousPayMonth = shiftYearMonth(month, -1);
-  const [runs, bonus, settings] = await Promise.all([
+  const [prior, runs, bonus, settings] = await Promise.all([
+    loadPriorPay(db, { month: previousPayMonth }),
     loadRuns(db),
     db.payrollBonusRun.findUnique({ where: { payMonth: month }, select: { id: true } }),
     getPayrollSettings(db),
@@ -891,6 +923,9 @@ export async function loadBonusDraft(db: Db, payMonth: string): Promise<BonusDra
   );
   const draftEmployees = employees.map((employee): BonusDraftEmployee => {
     const item = previous?.items.find((candidate) => candidate.employeeId === employee.id);
+    const imported = prior.find(
+      (p) => p.employeeId === employee.id && p.kind === "monthly" && !p.fromMonth,
+    );
     return {
       employee,
       coverage: coverageAfterLeave(
@@ -900,7 +935,9 @@ export async function loadBonusDraft(db: Db, payMonth: string): Promise<BonusDra
       taxColumn: taxColumnOf(employee),
       previousMonth: item
         ? { pay: item.result.withholdingBase, incomeTax: item.result.incomeTax }
-        : null,
+        : imported
+          ? { pay: imported.withholdingBase, incomeTax: imported.withheld, prior: true }
+          : null,
     };
   });
   return {
@@ -1304,6 +1341,9 @@ export async function saveYearEndDeclaration(
 
 /** One confirmed run's share of a person's year (支払日がその年). */
 export interface YearEndRunLine {
+  prior?: boolean;
+  version?: number;
+  dependents?: number | null;
   kind: "monthly" | "bonus";
   runId: string;
   payMonth: YearMonth;
@@ -1335,6 +1375,7 @@ function yearTotalsOf(
   year: number,
   runs: readonly StoredRun[],
   bonuses: readonly StoredBonusRun[],
+  prior: readonly PriorPayment[],
 ): YearEndTotals {
   const lines: YearEndRunLine[] = [];
   for (const run of runs) {
@@ -1371,25 +1412,37 @@ function yearTotalsOf(
       withheld: item.result.incomeTax,
     });
   }
+  for (const p of prior) {
+    if (p.employeeId !== employeeId || !inYear(p.paymentDate, year)) continue;
+    lines.push({
+      kind: p.kind,
+      runId: p.id,
+      payMonth: p.payMonth,
+      paymentDate: p.paymentDate,
+      label: priorLabel(p),
+      pay: p.taxablePay,
+      socialInsurance: p.socialInsurance + p.employmentInsurance,
+      withheld: p.withheld,
+      prior: true,
+      version: p.version,
+      dependents: p.taxColumn === "kou" && p.dependents === null ? undefined : p.dependents,
+    });
+  }
   lines.sort(
     (a, b) =>
       (a.paymentDate < b.paymentDate ? -1 : a.paymentDate > b.paymentDate ? 1 : 0) ||
       (a.kind === b.kind ? 0 : a.kind === "monthly" ? -1 : 1),
   );
-  const totals: YearEndTotals = {
-    pay: 0n,
-    bonus: 0n,
-    socialInsurance: 0n,
-    withheld: 0n,
-    runs: lines,
-  };
-  for (const line of lines) {
-    if (line.kind === "monthly") totals.pay += line.pay;
-    else totals.bonus += line.pay;
-    totals.socialInsurance += line.socialInsurance;
-    totals.withheld += line.withheld;
-  }
-  return totals;
+  return { ...sumYearEndSalary(lines), runs: lines };
+}
+
+export async function loadEmployeeAnnualPay(db: Db, employeeId: string, year: number) {
+  const [runs, bonuses, prior] = await Promise.all([
+    loadRuns(db),
+    loadBonusRuns(db),
+    loadPriorPay(db, { employeeId, year }),
+  ]);
+  return yearTotalsOf(employeeId, year, runs, bonuses, prior);
 }
 
 /** What every person's 年末調整 of one year reads. */
@@ -1400,19 +1453,25 @@ interface YearEndContext {
   table: YearEndTable;
   runs: StoredRun[];
   bonuses: StoredBonusRun[];
+  prior: PriorPayment[];
   /** The year's December monthly run (最後の給与), when confirmed. */
   decemberRun: StoredRun | null;
 }
 
 async function loadYearEndContext(db: Db, year: number): Promise<YearEndContext> {
   const table = findYearEndTable(year);
-  const [runs, bonuses] = await Promise.all([loadRuns(db), loadBonusRuns(db)]);
+  const [runs, bonuses, prior] = await Promise.all([
+    loadRuns(db),
+    loadBonusRuns(db),
+    loadPriorPay(db, { year }),
+  ]);
   const december = `${String(year).padStart(4, "0")}-12`;
   return {
     year,
     table,
     runs,
     bonuses,
+    prior,
     decemberRun: runs.find((run) => run.payMonth === december) ?? null,
   };
 }
@@ -1451,7 +1510,13 @@ function planFor(
   declaration: YearEndDeclarationRecord | null,
   override: YearEndDeclaration | null,
 ): YearEndPlan {
-  const totals = yearTotalsOf(employee.id, context.year, context.runs, context.bonuses);
+  const totals = yearTotalsOf(
+    employee.id,
+    context.year,
+    context.runs,
+    context.bonuses,
+    context.prior,
+  );
   const decemberItem =
     context.decemberRun?.items.find((item) => item.employeeId === employee.id) ?? null;
   const input: YearEndInput = {
@@ -1533,6 +1598,8 @@ const snapshotRunSchema = z.object({
   label: z.string().min(1),
   pay: z.string().regex(/^\d+$/),
   socialInsurance: z.string().regex(/^\d+$/),
+  prior: z.boolean().optional(),
+  dependents: z.number().int().nonnegative().nullable().optional(),
   withheld: z.string().regex(/^\d+$/),
 });
 
@@ -1585,6 +1652,8 @@ function readYearEnd(
       pay: BigInt(line.pay),
       socialInsurance: BigInt(line.socialInsurance),
       withheld: BigInt(line.withheld),
+      ...(line.prior ? { prior: true } : {}),
+      ...(line.dependents !== undefined ? { dependents: line.dependents } : {}),
     })),
     result,
     settlementEntry: entry,
@@ -1675,6 +1744,7 @@ async function decemberRunView(db: Db, run: StoredRun | null): Promise<YearEndDe
 
 /** One person of 年末調整の一覧. */
 export interface YearEndListRow {
+  prior?: boolean;
   employee: Pick<EmployeeRecord, "id" | "name" | "kind" | "isActive" | "taxColumn">;
   /** The saved declaration's time, `null` = 未入力. */
   declaration: { updatedAt: Date; updatedBy: string } | null;
@@ -1726,7 +1796,7 @@ export async function loadYearEnd(
   const submitted = new Map(submissions.map((row) => [row.employeeId, row]));
   const confirmed = await readYearEnds(db, confirmedRows, context.runs);
   const declared = new Map(declarations.map((row) => [row.employeeId, toDeclarationRecord(row)]));
-  const paid = new Set<string>();
+  const paid = new Set(context.prior.map((p) => p.employeeId));
   for (const run of context.runs) {
     if (inYear(run.paymentDate, year)) for (const item of run.items) paid.add(item.employeeId);
   }
@@ -1762,6 +1832,7 @@ export async function loadYearEnd(
         isActive: employee.isActive,
         taxColumn: plan.input.taxColumn,
       },
+      prior: context.prior.some((p) => p.employeeId === employee.id),
       ledgerDependents: employee.dependents,
       // 乙欄の人数は従たる給与の申告によるため、年末調整の申告とは比べない。
       declaredDependents:
@@ -1977,6 +2048,7 @@ export async function confirmYearEnd(
   });
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await lockPayrollEmployees(tx, [data.employeeId]);
     const context = await loadYearEndContext(tx, data.year);
     const row = await tx.employee.findUnique({ where: { id: data.employeeId } });
     if (!row) {
@@ -2197,6 +2269,8 @@ export async function confirmYearEnd(
 
 /** One monthly pay of 源泉徴収簿. */
 export interface WithholdingLedgerMonth {
+  priorLabel?: string;
+  dependentsMissing?: boolean;
   runId: string;
   payMonth: YearMonth;
   paymentDate: CalendarDate;
@@ -2276,7 +2350,8 @@ export async function loadWithholdingLedger(
   }
   const row = await db.employee.findUnique({ where: { id: employeeId } });
   if (!row) return null;
-  const [runs, bonusRuns, company] = await Promise.all([
+  const [prior, runs, bonusRuns, company] = await Promise.all([
+    loadPriorPay(db, { year, employeeId }),
     loadRuns(db),
     loadBonusRuns(db),
     db.company.findFirst({ select: { name: true } }),
@@ -2323,6 +2398,30 @@ export async function loadWithholdingLedger(
           : BONUS_WITHHOLDING_METHOD_LABELS[result.withholding.method],
       withheld: result.incomeTax,
     });
+  }
+  for (const p of prior) {
+    const common = {
+      runId: p.id,
+      payMonth: p.payMonth,
+      paymentDate: p.paymentDate,
+      socialInsurance: p.socialInsurance,
+      employmentInsurance: p.employmentInsurance,
+      withholdingBase: p.withholdingBase,
+      withheld: p.withheld,
+    };
+    if (p.kind === "bonus")
+      bonuses.push({ ...common, bonus: p.taxablePay, title: priorLabel(p), rate: "—" });
+    else
+      months.push({
+        ...common,
+        priorLabel: priorLabel(p),
+        dependentsMissing: p.taxColumn === "kou" && p.dependents === null,
+        taxablePay: p.taxablePay,
+        nonTaxablePay: p.nonTaxablePay,
+        dependents: p.dependents,
+        tableTax: p.withheld,
+        adjustment: 0n,
+      });
   }
   const byDate = <T extends { paymentDate: CalendarDate }>(a: T, b: T) =>
     a.paymentDate < b.paymentDate ? -1 : a.paymentDate > b.paymentDate ? 1 : 0;
@@ -2376,6 +2475,7 @@ export type StatementState = "adjusted" | "not_adjusted" | "pending";
 
 /** One recipient of the year (everyone paid in it): the slip and what to do with it. */
 export interface StatementRecipient {
+  prior?: boolean;
   employee: Pick<EmployeeRecord, "id" | "name" | "kind" | "isActive" | "leftOn">;
   slip: WithholdingSlip;
   /**
@@ -2419,17 +2519,22 @@ async function loadPayer(db: Db): Promise<StatementPayer> {
 }
 
 /** 甲欄 / 乙欄 at the year's last monthly pay of the person, else the master data's. */
-function lastTaxColumn(
-  employee: EmployeeRecord,
-  year: number,
-  runs: readonly StoredRun[],
-): "kou" | "otsu" {
-  const last = [...runs]
-    .filter((run) => inYear(run.paymentDate, year))
+function lastTaxColumn(employee: EmployeeRecord, context: YearEndContext): "kou" | "otsu" {
+  const last = [...context.runs]
+    .filter((run) => inYear(run.paymentDate, context.year))
     .reverse()
     .find((run) => run.items.some((item) => item.employeeId === employee.id));
   const item = last?.items.find((candidate) => candidate.employeeId === employee.id);
-  return item ? item.input.taxColumn.column : employee.taxColumn;
+  const prior = [...context.prior]
+    .reverse()
+    .find((p) => p.employeeId === employee.id && p.kind === "monthly");
+  return item
+    ? item.input.taxColumn.column
+    : prior
+      ? prior.taxColumn === "otsu"
+        ? "otsu"
+        : "kou"
+      : employee.taxColumn;
 }
 
 /** Why a person paid in the year has no 年末調整 (`null`: they should have one). */
@@ -2454,7 +2559,7 @@ async function statementRecipients(
   onlyEmployeeId: string | null,
 ): Promise<{ context: YearEndContext; payer: StatementPayer; recipients: StatementRecipient[] }> {
   const context = await loadYearEndContext(db, year);
-  const paid = new Set<string>();
+  const paid = new Set(context.prior.map((p) => p.employeeId));
   for (const run of context.runs) {
     if (inYear(run.paymentDate, year)) for (const item of run.items) paid.add(item.employeeId);
   }
@@ -2493,7 +2598,7 @@ async function statementRecipients(
         name: employee.name,
         kind: employee.kind,
         birthDate: employee.birthDate,
-        taxColumn: lastTaxColumn(employee, year, context.runs),
+        taxColumn: lastTaxColumn(employee, context),
         leftOn: employee.leftOn,
         joinedOn,
       },
@@ -2512,6 +2617,7 @@ async function statementRecipients(
         leftOn: employee.leftOn,
       },
       slip,
+      prior: context.prior.some((p) => p.employeeId === employee.id),
       state,
       reason:
         state === "pending"
@@ -2881,7 +2987,7 @@ export async function pendingPriorYearEnd(db: Db, year: number) {
     where: { payMonth: { startsWith: `${prior}-` } },
     select: { id: true },
   });
-  if (!hasRun) return 0;
+  if (!hasRun && !(await loadPriorPay(db, { year: prior })).length) return 0;
   try {
     const overview = await loadYearEnd(db, prior);
     return overview.rows.filter(({ result, confirmed }) => result.eligible && !confirmed).length;

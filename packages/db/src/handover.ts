@@ -18,6 +18,7 @@ import { fromDbDate, toDbDate } from "./dates";
 import { loadAssetReconciliation } from "./fixed-assets";
 import { activeJournalImport } from "./journal-import";
 import { loadOpeningBalance } from "./opening-balance";
+import { loadPriorPayPeople } from "./prior-pay";
 import { listAccounts, readPreBookTax, requireCompanyRow } from "./settings";
 
 export const HANDOVER_STEP_KEYS = [
@@ -26,6 +27,7 @@ export const HANDOVER_STEP_KEYS = [
   "handover-trades",
   "handover-assets",
   "handover-pre-book",
+  "handover-payroll",
 ] as const;
 export type HandoverStepKey = (typeof HANDOVER_STEP_KEYS)[number];
 
@@ -37,7 +39,7 @@ export function isHandoverStepKey(value: unknown): value is HandoverStepKey {
 const TRADE_ACCOUNT_CODES = [RECEIVABLE_ACCOUNT_CODE, "1250", "2000", PAYABLE_ACCOUNT_CODE];
 
 export interface HandoverFacts {
-  /** The books start in the founding year: only 仕訳 can come from other software. */
+  /** The books start in the founding year: only 仕訳 and 給与 can come from other software. */
   founding: boolean;
   journal: { throughDate: CalendarDate; entryCount: number } | null;
   hasOpening: boolean;
@@ -47,6 +49,8 @@ export interface HandoverFacts {
   assets: { any: boolean; matched: boolean };
   /** The years before the book that 消費税の判定 reads, those without sales yet, and 繰越欠損金. */
   preBook: { years: number[]; missing: number[]; losses: number };
+  /** People with 導入前の給与, and those still without it; `null` without the payroll feature. */
+  payroll: { registered: number; missing: number } | null;
 }
 
 /** `waiting`: 開始残高 comes first. `unneeded`: the book has nothing to bring over. `skipped`: 不要 by hand. */
@@ -85,6 +89,11 @@ const STEP_TEXT: Record<HandoverStepKey, { title: string; href: string; cta: str
     href: "/settings/fiscal-years/pre-book",
     cta: "登録する",
   },
+  "handover-payroll": {
+    title: "導入前の給与",
+    href: "/payroll/settings/prior-pay",
+    cta: "取り込む",
+  },
 };
 
 function derivedStatus(key: HandoverStepKey, facts: HandoverFacts): HandoverStatus {
@@ -104,6 +113,9 @@ function derivedStatus(key: HandoverStepKey, facts: HandoverFacts): HandoverStat
     case "handover-pre-book":
       if (facts.preBook.years.length === 0) return "unneeded";
       return facts.preBook.missing.length === 0 ? "done" : "open";
+    case "handover-payroll":
+      if (facts.payroll?.missing) return "open";
+      return facts.payroll?.registered ? "done" : "unneeded";
   }
 }
 
@@ -111,7 +123,11 @@ export function buildHandover(
   facts: HandoverFacts,
   skipped: Partial<Record<HandoverStepKey, unknown>>,
 ): Handover {
-  const keys = facts.founding ? HANDOVER_STEP_KEYS.slice(0, 1) : HANDOVER_STEP_KEYS;
+  const keys = HANDOVER_STEP_KEYS.filter((key) =>
+    key === "handover-payroll"
+      ? facts.payroll !== null
+      : !facts.founding || key === "handover-journal",
+  );
   const steps = keys.map((key): HandoverStep => {
     const derived = derivedStatus(key, facts);
     const open = derived === "open" || derived === "waiting";
@@ -203,10 +219,11 @@ async function loadAssetState(
 
 /** The facts of the hand-over, or `null` before the first fiscal year. */
 export async function loadHandoverFacts(db: Db): Promise<HandoverFacts | null> {
-  const [company, first, journal] = await Promise.all([
-    requireCompanyRow(db),
+  const company = await requireCompanyRow(db);
+  const [first, journal, payroll] = await Promise.all([
     db.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { no: true, startDate: true } }),
     activeJournalImport(db),
+    company.payrollEnabled ? loadPriorPayPeople(db) : null,
   ]);
   if (!first) return null;
   const startDate = fromDbDate(first.startDate);
@@ -226,6 +243,10 @@ export async function loadHandoverFacts(db: Db): Promise<HandoverFacts | null> {
       years,
       missing: years.filter((no) => !saved.some((year) => year.no === no)),
       losses: losses.length,
+    },
+    payroll: payroll && {
+      registered: payroll.filter((person) => person.rows > 0).length,
+      missing: payroll.filter((person) => person.missing).length,
     },
   };
   if (facts.founding) return facts;

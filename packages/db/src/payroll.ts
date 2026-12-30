@@ -175,6 +175,7 @@ import {
 } from "./schemas";
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
+import { assertAfterPriorPay, lockPayrollEmployees } from "./prior-pay";
 import { setUserEmployeeLink } from "./users";
 import { effectiveTerms, settingsOf } from "./workdays";
 
@@ -1516,6 +1517,11 @@ async function planRun(
   entered: ParsedPayrollRun | ParsedPayrollPreview,
   preview = false,
 ): Promise<RunPlan | PartialPayrollPreview> {
+  await assertAfterPriorPay(
+    db,
+    entered.items.map((item) => item.employeeId),
+    entered.payMonth,
+  );
   const [runs, bonusRuns, settings, allowances, officerAmounts, attendance, residentTax, closings] =
     await Promise.all([
       loadRuns(db),
@@ -2066,6 +2072,10 @@ export async function confirmPayrollRun(
   const entered = payrollRunSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await lockPayrollEmployees(
+      tx,
+      entered.items.map((item) => item.employeeId),
+    );
     const plan = await planRun(tx, entered);
     if ("kind" in plan) throw new Error("Expected a complete payroll plan");
     const { data } = plan;

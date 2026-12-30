@@ -169,6 +169,7 @@ export default async function FilingsPage({
                         effective,
                         average,
                         baseDaysMissing,
+                        prior,
                         applied,
                         computed,
                       }) => (
@@ -181,6 +182,7 @@ export default async function FilingsPage({
                           </a>
                           <span className="text-muted">
                             {yearMonthLabel(effective)}の候補 · 平均 {formatYen(average)} 円
+                            {prior ? " · 導入前" : null}
                             {baseDaysMissing ? " · 日数を確認" : ""}
                           </span>
                           <ApplyStandard

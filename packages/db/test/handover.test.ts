@@ -9,6 +9,7 @@ const MOVED: HandoverFacts = {
   trades: { any: false, remaining: 0n },
   assets: { any: false, matched: true },
   preBook: { years: [6, 7], missing: [6, 7], losses: 0 },
+  payroll: null,
 };
 
 function statuses(facts: Partial<HandoverFacts>, skipped = {}) {
@@ -69,5 +70,15 @@ describe("buildHandover (10 §3.2)", () => {
 
   it("設立の期から始めた会社は仕訳だけ", () => {
     expect(statuses({ founding: true })).toEqual({ left: 1, status: ["open"] });
+  });
+
+  it("給与機能があれば、導入前の給与を最後に足す", () => {
+    const status = (payroll: HandoverFacts["payroll"], founding = false) =>
+      statuses({ payroll, founding }).status;
+    expect(status({ registered: 0, missing: 2 })).toHaveLength(6);
+    expect(status({ registered: 0, missing: 2 }, true)).toEqual(["open", "open"]);
+    expect(status({ registered: 1, missing: 1 }, true)[1]).toBe("open");
+    expect(status({ registered: 2, missing: 0 }, true)[1]).toBe("done");
+    expect(status({ registered: 0, missing: 0 }, true)[1]).toBe("unneeded");
   });
 });

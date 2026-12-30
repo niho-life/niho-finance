@@ -1,4 +1,5 @@
 import { attendanceInput } from "./attendance";
+import { loadPriorPay } from "./prior-pay";
 import { dateParts, lastDayOfMonth, type Money } from "@niho-finance/ledger";
 import {
   filingGrade,
@@ -98,18 +99,34 @@ export async function payrollRevisionCandidates(
     db,
     draft ? [...posted, { payMonth: month, items: draft }] : posted,
   );
+  const prior = await loadPriorPay(db, { month: shiftYearMonth(month, -3) });
   const names = new Map(
     (draft ?? posted.find(({ payMonth }) => payMonth === month)?.items ?? []).map(
       ({ employeeId, name }) => [employeeId, name],
     ),
   );
   return [...names].flatMap(([employeeId, name]) => {
-    const found = payRevisionCandidate(
-      month,
-      basis.filter((row) => row.employeeId === employeeId).map(({ input }) => input),
-      kenpoPrefecture,
+    const rows = basis.filter((row) => row.employeeId === employeeId).map(({ input }) => input);
+    const previous = prior.find(
+      (p) => p.employeeId === employeeId && p.kind === "monthly" && !p.fromMonth,
     );
-    return found ? [{ employeeId, name, ...found }] : [];
+    const imported =
+      previous &&
+      previous.fixedPay !== null &&
+      (previous.healthSmr || previous.pensionSmr) &&
+      !rows.some((row) => row.month === previous.payMonth);
+    if (imported)
+      rows.push({
+        month: previous.payMonth,
+        baseDays: previous.basisDays,
+        prorated: false,
+        total: previous.taxablePay + previous.nonTaxablePay,
+        fixed: previous.fixedPay,
+        health: previous.healthSmr ?? 0n,
+        pension: previous.pensionSmr ?? 0n,
+      });
+    const found = payRevisionCandidate(month, rows, kenpoPrefecture);
+    return found ? [{ employeeId, name, ...found, prior: Boolean(imported) }] : [];
   });
 }
 

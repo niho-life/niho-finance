@@ -82,6 +82,16 @@ import {
   type EmployeeCreateInput,
   type PayrollRunDetail,
 } from "../src";
+import { backupTableSpecs, exportBackupSnapshot, readSnapshotTables } from "../src/backup";
+import {
+  previewPriorPay,
+  savePriorPay,
+  deletePriorPay,
+  loadPriorPay,
+  loadStatements,
+  workerWageLedger,
+  loadEmployeeAnnualPay,
+} from "../src";
 import { migrateYearEndAddresses } from "../src/year-end-addresses";
 import { hasTestDatabase } from "./support/database";
 import { rejectionOf } from "./support/fictional";
@@ -333,6 +343,211 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
   const testKeyset = JSON.stringify({
     active: "test",
     keys: { test: Buffer.alloc(32, 41).toString("base64url") },
+  });
+
+  it("合計行は源泉徴収簿に残し、賃金台帳・賞与の前月分から除く", async () => {
+    await inScenario({ december: false }, async (tx, { employeeId }) => {
+      const source = {
+        paste:
+          "氏名\t支給年月\t開始月\t課税支給額\t所得税\t社会保険料\n年調 二子\t2026-06\t1\t1680000\t27000\t250000",
+      };
+      const preview = await previewPriorPay(tx, source);
+      expect(preview.ready).toBe(true);
+      expect(preview.months).toBe(6);
+      await savePriorPay(tx, source, preview.version, { actor });
+      const ledger = await loadWithholdingLedger(tx, 2026, employeeId);
+      expect(ledger?.months).toHaveLength(1);
+      expect(ledger?.months[0]?.priorLabel).toBe("導入前 1〜6 月の合計");
+      expect(ledger?.totals.taxablePay).toBe(1680000n);
+      expect(
+        (await workerWageLedger(tx, employeeId, 2026)).rows.every((row) => row.kind === "bonus"),
+      ).toBe(true);
+      expect(
+        (await loadBonusDraft(tx, "2026-07")).employees.find(
+          (row) => row.employee.id === employeeId,
+        )?.previousMonth,
+      ).toBeNull();
+      const extra = {
+        employeeId,
+        cells: { paymentDate: "2026-05-25", taxablePay: "100000", dependents: "0" },
+      };
+      expect((await previewPriorPay(tx, extra)).ready).toBe(false);
+    });
+  });
+
+  it("導入前の取込・訂正・削除・控え・確定後の拒否を同じ取引で検証する", async () => {
+    const error = await rejectionOf(
+      prisma.$transaction(
+        async (tx) => {
+          for (const employee of await listEmployees(tx))
+            if (employee.isActive)
+              await setEmployeeActive(tx, { id: employee.id, isActive: false }, { actor });
+          const employeeId = (
+            await createEmployee(
+              tx,
+              { ...employeeInput, hiredOn: "2026-04-01" },
+              { actor, today: TODAY },
+            )
+          ).employee.id;
+          await saveYearEndDeclaration(
+            tx,
+            { year: 2026, employeeId, declaration: employeeDeclaration },
+            { actor },
+          );
+          const csv = (rows: string) => ({
+            csv: new TextEncoder().encode(
+              "社員名,支給月,課税支給合計,扶養人数,所得税,社会保険料,雇用保険料\n" + rows,
+            ),
+          });
+          const bad = await previewPriorPay(
+            tx,
+            csv(
+              "不明,2026-04,不明,0,0,0,0\n年調 二子,2026-03,100,1,0,0,0\n年調 二子,2026-03,200,0,0,0,0",
+            ),
+          );
+          expect(bad.ready).toBe(false);
+          expect(bad.rows[0]?.errors).toContain("従業員を特定できません");
+          expect(bad.rows[1]?.errors).toContain("支給期間外です");
+          expect(bad.rows[2]?.errors).toContain("同じ月の記録が重なっています");
+          const input = csv(
+            '年調 二子,2026-04,"￥２８０,０００",0,5000,40000,1500\n年調 二子,2026-06,280000,1,4000,40000,1500',
+          );
+          const preview = await previewPriorPay(tx, input);
+          expect(preview.ready).toBe(true);
+          expect(preview.rows[0]?.warnings).toContain("前職分に入力があります");
+          expect(preview.rows[0]?.warnings).toContain("5 月の給与がありません");
+          expect(preview.rows[1]?.warnings).toEqual(["前職分に入力があります"]);
+          expect(preview.totals[0]).toMatchObject({
+            months: 2,
+            taxablePay: 560000n,
+            socialInsurance: 83000n,
+            withheld: 9000n,
+          });
+          const entries = await tx.journalEntry.count();
+          await expect(savePriorPay(tx, input, "changed", { actor })).rejects.toThrow("読み直し");
+          await savePriorPay(tx, input, preview.version, { actor });
+          expect(await tx.journalEntry.count()).toBe(entries);
+          await expect(savePriorPay(tx, input, preview.version, { actor })).rejects.toThrow();
+          await tx.company.updateMany({ data: { payrollEnabled: false } });
+          await expect(savePriorPay(tx, input, preview.version, { actor })).rejects.toThrow(
+            "給与の設定",
+          );
+          await tx.company.updateMany({ data: { payrollEnabled: true } });
+          const [first, last] = await loadPriorPay(tx, { employeeId });
+          assert(first && last);
+          expect(first.employmentWages).toBe(280000n);
+          const edit = { id: first.id, version: first.version, reason: "明細の訂正" };
+          const manual = {
+            employeeId,
+            edit,
+            cells: {
+              paymentDate: "令和8年4月25日",
+              taxablePay: "300000",
+              dependents: "0",
+              withheld: "5000",
+              socialInsurance: "40000",
+              employmentInsurance: "1500",
+            },
+          };
+          expect(
+            (await previewPriorPay(tx, { ...manual, edit: { ...edit, reason: " " } })).ready,
+          ).toBe(false);
+          const changed = await previewPriorPay(tx, manual);
+          await savePriorPay(tx, manual, changed.version, { actor });
+          expect((await previewYearEnd(tx, 2026, employeeId)).totals.pay).toBe(580000n);
+          await deletePriorPay(
+            tx,
+            { id: last.id, version: last.version, reason: "再登録" },
+            { actor },
+          );
+          expect((await previewYearEnd(tx, 2026, employeeId)).totals.pay).toBe(300000n);
+          const aggregate = {
+            employeeId,
+            cells: {
+              paymentDate: "2026-06-25",
+              fromMonth: "04",
+              taxablePay: "600000",
+              dependents: "1",
+            },
+          };
+          expect((await previewPriorPay(tx, aggregate)).ready).toBe(false);
+          const may = {
+            employeeId,
+            cells: { paymentDate: "2026-05-25", taxablePay: "280000", dependents: "1" },
+          };
+          await savePriorPay(tx, may, (await previewPriorPay(tx, may)).version, { actor });
+          const bonusInput = {
+            employeeId,
+            cells: {
+              paymentDate: "2026-05-30",
+              kind: "賞与",
+              taxablePay: "120000",
+              withheld: "10000",
+              dependents: "1",
+            },
+          };
+          await savePriorPay(tx, bonusInput, (await previewPriorPay(tx, bonusInput)).version, {
+            actor,
+          });
+          expect((await loadBonusDraft(tx, "2026-06")).employees[0]?.previousMonth).toMatchObject({
+            pay: 280000n,
+            prior: true,
+          });
+          expect(
+            (await loadWithholdingLedger(tx, 2026, employeeId))?.months.map((p) => p.dependents),
+          ).toEqual([0, 1]);
+          expect((await workerWageLedger(tx, employeeId, 2026)).totals.gross).toBe(700000n);
+          const snapshot = await exportBackupSnapshot(tx);
+          const restored = readSnapshotTables(snapshot, backupTableSpecs()).get("prior_pay");
+          expect(restored?.find((r) => r.id === first.id)).toEqual(
+            await tx.priorPay.findUnique({ where: { id: first.id } }),
+          );
+          expect(restored?.find((r) => r.id === last.id)?.deletedAt).toBeInstanceOf(Date);
+          const draft = await loadPayrollDraft(tx, "2026-05");
+          await expect(previewPayrollRun(tx, draft.input)).rejects.toThrow("導入前");
+          await monthly(tx, "2026-12", "2026-12-25", employeeId);
+          expect(
+            (
+              await previewPriorPay(tx, {
+                ...may,
+                cells: { ...may.cells, paymentDate: "2026-12-01" },
+              })
+            ).ready,
+          ).toBe(false);
+          const annual = await loadEmployeeAnnualPay(tx, employeeId, 2026);
+          const confirmed = await confirmYearEnd(tx, 2026, employeeId, { actor });
+          expect(confirmed.result.totalPay).toBe(
+            annual.pay + annual.bonus + employeeDeclaration.previousEmployer!.paid,
+          );
+          const statements = await loadStatements(tx, 2026);
+          expect(statements.recipients.find((r) => r.employee.id === employeeId)?.slip.paid).toBe(
+            confirmed.result.totalPay,
+          );
+          expect(statements.totals.all).toMatchObject({
+            people: 1,
+            paid: confirmed.result.totalPay,
+            withheld: confirmed.result.annualTax,
+          });
+          expect(
+            (
+              await previewPriorPay(tx, {
+                ...may,
+                cells: { ...may.cells, paymentDate: "2026-06-25" },
+              })
+            ).rows[0]?.errors,
+          ).toContain("年末調整が確定済みです");
+          expect(
+            (await previewPriorPay(tx, { ...manual, edit: { ...edit, version: 2 } })).ready,
+          ).toBe(false);
+          await expect(deletePriorPay(tx, { ...edit, version: 2 }, { actor })).rejects.toThrow(
+            "年末調整が確定済み",
+          );
+          throw new Rollback();
+        },
+        { timeout: 170000 },
+      ),
+    );
+    if (!(error instanceof Rollback)) throw error;
   });
 
   it("encrypts both addresses when saving a declaration and when editing its statement fields", async () => {

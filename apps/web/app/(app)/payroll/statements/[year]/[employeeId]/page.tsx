@@ -114,7 +114,7 @@ export default async function WithholdingSlipPage({
       <div data-print="hide">
         <PageHeader
           title="源泉徴収票"
-          meta={`${recipient.employee.name} · ${year} 年分`}
+          meta={`${recipient.employee.name} · ${year} 年分${recipient.prior ? " · 導入前を含む" : ""}`}
           back={{ href: `/payroll/statements?year=${year}`, label: "法定調書" }}
           actions={
             pending ? null : (

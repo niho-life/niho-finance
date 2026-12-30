@@ -2351,6 +2351,7 @@ model Employee {
   officerTerms     OfficerTerms?
   officerRevisions OfficerPayRevision[]
 
+  priorPay             PriorPay[]
   payrollDeliveries    PayrollDelivery[]
   attendance           AttendanceSummary[]
   attendanceAliases    AttendanceAlias[]
@@ -2614,6 +2615,44 @@ model EmployeeOnboardingAttachment {
 
   @@id([onboardingId, kind])
   @@map("employee_onboarding_attachment")
+}
+
+/// Pay of the months before this ledger was used (#524). No entries; corrections keep the old
+/// version in `history`, and a deletion only sets `deletedAt` (DB trigger).
+model PriorPay {
+  id                  String    @id
+  employeeId          String    @map("employee_id")
+  kind                String
+  paymentDate         DateTime  @map("payment_date") @db.Date
+  fromMonth           String?   @map("from_month")
+  taxablePay          BigInt    @map("taxable_pay")
+  nonTaxablePay       BigInt    @map("non_taxable_pay")
+  socialInsurance     BigInt    @map("social_insurance")
+  employmentInsurance BigInt    @map("employment_insurance")
+  withheld            BigInt
+  residentTax         BigInt    @map("resident_tax")
+  taxColumn           String    @map("tax_column")
+  dependents          Int?
+  employmentWages     BigInt?   @map("employment_wages")
+  healthSmr           BigInt?   @map("health_smr")
+  pensionSmr          BigInt?   @map("pension_smr")
+  fixedPay            BigInt?   @map("fixed_pay")
+  basisDays           Int?      @map("basis_days")
+  workDays            Float?    @map("work_days")
+  workMinutes         Int?      @map("work_minutes")
+  overtime            Int?
+  holiday             Int?
+  night               Int?
+  startsOn            DateTime? @map("starts_on") @db.Date
+  endsOn              DateTime? @map("ends_on") @db.Date
+  memo                String    @default("")
+  version             Int       @default(1)
+  history             Json      @default("[]")
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(6)
+  employee            Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([employeeId, paymentDate])
+  @@map("prior_pay")
 }
 
 /// A confirmed pay run (1 per pay month). Append-only (DB triggers): corrections are made by the

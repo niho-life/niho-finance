@@ -70,7 +70,7 @@ export default async function NewBonusRunPage({
         taxColumn.column === "kou" ? taxColumn.dependents : (taxColumn.secondaryDependents ?? 0),
       ),
       previousMonthSource: previousMonth
-        ? `${previousLabel}の支給から（${formatYenDisplay(previousMonth.pay)} 円・税額 ${formatYenDisplay(previousMonth.incomeTax)} 円）`
+        ? `${previousMonth.prior ? "導入前 · " : ""}${previousLabel}の支給から（${formatYenDisplay(previousMonth.pay)} 円・税額 ${formatYenDisplay(previousMonth.incomeTax)} 円）`
         : `${previousLabel}の支給にこの人はいません`,
     }),
   );

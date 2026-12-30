@@ -1,3 +1,4 @@
+import { loadPriorPay } from "./prior-pay";
 import { attendanceInput } from "./attendance";
 import { addDays, daysBetween, type CalendarDate } from "@niho-finance/ledger";
 import {
@@ -269,7 +270,9 @@ export async function wageCertificateFor(db: Db, employeeId: string, cutoff: Cal
 export async function workerWageLedger(db: Db, employeeId: string, year: number) {
   const from = parseYearMonth(`${year}-01`);
   const to = parseYearMonth(`${year}-12`);
-  const [monthly, bonuses] = await Promise.all([
+  const [prior, employee, monthly, bonuses] = await Promise.all([
+    loadPriorPay(db, { employeeId, year }),
+    db.employee.findUnique({ where: { id: employeeId }, select: { name: true, kind: true } }),
     wageRows(db, employeeId, from, to),
     db.payrollBonusRun.findMany({ where: { payMonth: { gte: from, lte: to } } }),
   ]);
@@ -355,8 +358,47 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
       };
     }),
   );
-  const rows = [...salaryRows, ...bonusRows.filter((row) => row !== null)].sort((a, b) =>
-    a.date.localeCompare(b.date),
+  const imported = prior
+    .filter((p) => !p.fromMonth && employee?.kind === "employee")
+    .map((p) => {
+      const gross = p.taxablePay + p.nonTaxablePay;
+      const deduction = p.socialInsurance + p.employmentInsurance + p.withheld + p.residentTax;
+      return {
+        kind: p.kind,
+        month: p.payMonth,
+        date: p.paymentDate,
+        type: p.kind === "bonus" ? "導入前 賞与" : "導入前 給与",
+        name: employee!.name,
+        from: p.startsOn,
+        through: p.endsOn,
+        basisDays: p.basisDays,
+        basisMinutes: null,
+        workDays: p.workDays,
+        workMinutes: p.workMinutes,
+        suggestedWorkMinutes: null,
+        overtime: p.overtime,
+        holiday: p.holiday,
+        night: p.night,
+        base: 0n,
+        allowances:
+          p.kind === "bonus"
+            ? `賞与 ${p.taxablePay}`
+            : `課税支給 ${p.taxablePay} / 非課税支給 ${p.nonTaxablePay}`,
+        deductionItems: "",
+        commute: 0n,
+        social: p.socialInsurance,
+        employment: p.employmentInsurance,
+        incomeTax: p.withheld,
+        residentTax: p.residentTax,
+        gross,
+        deduction,
+        net: gross - deduction,
+        settlement: 0n,
+        prior: true,
+      };
+    });
+  const rows = [...salaryRows, ...bonusRows.filter((row) => row !== null), ...imported].sort(
+    (a, b) => a.date.localeCompare(b.date),
   );
   return {
     rows,

@@ -131,6 +131,7 @@ function Recipients({ overview }: { overview: StatementsOverview }) {
               </Link>
               <span className="block text-[11px] font-normal text-muted">
                 {WORKER_KIND_LABELS[recipient.employee.kind]}
+                {recipient.prior ? " · 導入前" : null}
                 {recipient.employee.leftOn
                   ? ` · ${displayDate(recipient.employee.leftOn)} 退職`
                   : ""}

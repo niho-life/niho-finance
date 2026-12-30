@@ -1,4 +1,9 @@
-import { getPayrollSettings, loadEmployeeDetail } from "@niho-finance/db";
+import {
+  getPayrollSettings,
+  loadEmployeeDetail,
+  loadEmployeeAnnualPay,
+  todayInJapan,
+} from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
 import { ABSENCE_LABELS, EMPLOYMENT_LABELS } from "@niho-finance/payroll";
 import Link from "next/link";
@@ -37,6 +42,8 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   ]);
   const { employee, profile, notice, revision, absences, onboarding, payments, remuneration } =
     detail;
+  const year = features.payroll ? Number(todayInJapan().slice(0, 4)) : null;
+  const annual = year ? await loadEmployeeAnnualPay(prisma, id, year) : null;
   const officer = employee.kind === "officer";
   const href = `/payroll/employees/${id}`;
   const employment = EMPLOYMENT_LABELS[profile?.employmentType as keyof typeof EMPLOYMENT_LABELS];
@@ -170,6 +177,35 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
           })}
         </dl>
       </Section>
+      {annual && (
+        <Section
+          title={`${year} 年の支給`}
+          action={
+            <ButtonLink href={`/payroll/settings/prior-pay?employee=${encodeURIComponent(id)}`}>
+              導入前の給与を開く
+            </ButtonLink>
+          }
+        >
+          <dl className={fields}>
+            {(
+              [
+                ["課税支給", annual.pay],
+                ["賞与", annual.bonus],
+                ["社会保険料等", annual.socialInsurance],
+                ["源泉所得税", annual.withheld],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}（円）</dt>
+                <dd className="num break-all">{formatAmountDisplay(value)}</dd>
+              </div>
+            ))}
+          </dl>
+          {annual.runs.some((row) => row.prior) ? (
+            <p className="mt-2 text-sm text-muted">導入前の給与を含む</p>
+          ) : null}
+        </Section>
+      )}
       <Section title="社会保険・雇用保険">
         <dl className={fields}>
           <div>

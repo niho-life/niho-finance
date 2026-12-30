@@ -635,6 +635,7 @@ export {
   savePayrollAllowance,
 } from "./payroll-settings";
 export { attendanceTemplate, previewAttendance, saveAttendance } from "./attendance";
+export * from "./prior-pay";
 export {
   importResidentTaxNotices,
   loadResidentTaxYear,
@@ -698,6 +699,7 @@ export {
   listBonusRuns,
   loadBonusDraft,
   loadAnnualTotals,
+  loadEmployeeAnnualPay,
   loadBonusPayslip,
   loadFeeReports,
   loadStatements,

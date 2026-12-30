@@ -11,6 +11,7 @@ export * from "./components";
 export * from "./attendance";
 export * from "./wage";
 export * from "./attendance-mapping";
+export * from "./prior-pay";
 export * from "./run";
 export * from "./bonus";
 export * from "./year-end";
