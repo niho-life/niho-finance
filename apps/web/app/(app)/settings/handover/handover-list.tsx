@@ -14,6 +14,7 @@ export function HandoverList({ rows }: { rows: HandoverRow[] }) {
   const [pending, startTransition] = useTransition();
 
   function setSkipped(row: HandoverRow, skipped: boolean) {
+    if (pending) return;
     startTransition(async () => {
       const result = await setHandoverSkippedAction(row.key, skipped);
       if (!result.ok) {
@@ -47,28 +48,16 @@ export function HandoverList({ rows }: { rows: HandoverRow[] }) {
               <p className="num text-[13px] text-muted">{row.state}</p>
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              {settled ? null : (
+              {/* One button for both ways, never disabled: the keyboard stays on it. */}
+              {!settled || row.status === "skipped" ? (
                 <Button
                   size="sm"
                   variant="ghost"
                   className="min-h-11"
-                  disabled={pending}
-                  aria-label={`${row.title} を不要にする`}
-                  onClick={() => setSkipped(row, true)}
+                  aria-label={`${row.title} を${settled ? "戻す" : "不要にする"}`}
+                  onClick={() => setSkipped(row, !settled)}
                 >
-                  不要にする
-                </Button>
-              )}
-              {row.status === "skipped" ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="min-h-11"
-                  disabled={pending}
-                  aria-label={`${row.title} を戻す`}
-                  onClick={() => setSkipped(row, false)}
-                >
-                  戻す
+                  {settled ? "戻す" : "不要にする"}
                 </Button>
               ) : null}
               {row.link ? (
