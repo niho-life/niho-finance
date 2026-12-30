@@ -73,6 +73,8 @@ export interface CsvPreviewView {
   rows: PreviewRowView[];
   rowCount: number;
   duplicateCount: number;
+  carriedCount?: number;
+  carriedMessage?: string | null;
   failures: RowFailure[];
   warnings: string[];
   period: { from: CalendarDate; to: CalendarDate } | null;
@@ -90,6 +92,8 @@ export interface StripeSyncView {
   batchId: string | null;
   importedCount: number;
   duplicateCount: number;
+  carriedCount?: number;
+  carriedMessage?: string | null;
   failedCount: number;
   error: string | null;
 }

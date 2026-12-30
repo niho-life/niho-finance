@@ -22,8 +22,14 @@ interface TaxTotals {
 }
 export interface OpeningBalance {
   accountId: string;
+  subAccountId?: string | null;
+  partnerId?: string | null;
   amount: Money;
 }
+
+/** A 補助科目 already names its partner, which the opening entry may leave out. */
+const detailKey = ({ subAccountId, partnerId }: Omit<OpeningBalance, "accountId" | "amount">) =>
+  JSON.stringify([subAccountId ?? null, subAccountId ? null : (partnerId ?? null)]);
 
 export function reconcile(
   entries: readonly ConvertedEntry[],
@@ -34,7 +40,7 @@ export function reconcile(
 ) {
   const totals = new Map<string, Totals>();
   const taxTotals = new Map<string, TaxTotals>();
-  const targets = new Map(mapping.accounts.map((item) => [accountKey(item), item.accountId]));
+  const targets = new Map(mapping.accounts.map((item) => [accountKey(item), item]));
   const byName = new Map<string, Set<string>>();
   for (const { account, accountId } of mapping.accounts) {
     const ids = byName.get(account) ?? new Set<string>();
@@ -44,6 +50,19 @@ export function reconcile(
   const unmapped = new Set<string>();
   const openings = new Map<string, Money>();
   const ledger = new Map<string, Money>();
+  /** Opening balances below an account the table breaks down by 補助科目: [table, ledger]. */
+  const details = new Map<string, Map<string, [Money, Money]>>();
+  const resolve = (row: SourceTrialBalanceRow): Omit<OpeningBalance, "amount"> | undefined => {
+    const ids = byName.get(row.account);
+    const only = ids?.size === 1 ? ids.values().next().value : undefined;
+    return targets.get(accountKey(row)) ?? (only ? { accountId: only } : undefined);
+  };
+  const addDetail = (item: OpeningBalance, side: 0 | 1) => {
+    const rows = details.get(item.accountId)!;
+    const pair = rows.get(detailKey(item)) ?? [0n, 0n];
+    pair[side] += item.amount;
+    rows.set(detailKey(item), pair);
+  };
   const get = (name: string) => {
     let value = totals.get(name);
     if (!value) {
@@ -74,15 +93,14 @@ export function reconcile(
       total.closing += row.closing;
       total.expectedDebit += row.debit;
       total.expectedCredit += row.credit;
-      const ids = byName.get(row.account);
-      const id =
-        targets.get(accountKey(row)) ?? (ids?.size === 1 ? ids.values().next().value : undefined);
+      const id = resolve(row)?.accountId;
       if (!id || !accounts.has(id)) {
         unmapped.add(row.account);
         continue;
       }
       total.accountIds.add(id);
       openings.set(id, (openings.get(id) ?? 0n) + row.opening);
+      if (row.subAccount && !details.has(id)) details.set(id, new Map());
     }
   }
   for (const { entry, sourceAccounts } of entries) {
@@ -124,8 +142,23 @@ export function reconcile(
     const closing = total.opening + change - total.closing;
     if (debit || credit || closing) differences.push({ account, debit, credit, closing });
   }
-  for (const { accountId, amount } of openingBalances)
-    ledger.set(accountId, (ledger.get(accountId) ?? 0n) + amount);
+  for (const row of tables.flat()) {
+    const target = resolve(row);
+    if (!row.isTotal && target && details.has(target.accountId))
+      addDetail({ ...target, amount: row.opening }, 0);
+  }
+  for (const item of openingBalances) {
+    ledger.set(item.accountId, (ledger.get(item.accountId) ?? 0n) + item.amount);
+    if (details.has(item.accountId)) addDetail(item, 1);
+  }
+  const openingDetails = Array.from(details, ([accountId, rows]) =>
+    Array.from(rows, ([key, [table, book]]) => {
+      const [subAccountId, partnerId] = JSON.parse(key) as [string | null, string | null];
+      return { accountId, subAccountId, partnerId, table, book };
+    }),
+  )
+    .flat()
+    .filter((row) => row.table !== row.book);
   const openingDifferences = [];
   for (const accountId of new Set([...openings.keys(), ...ledger.keys()])) {
     const difference = (ledger.get(accountId) ?? 0n) - (openings.get(accountId) ?? 0n);
@@ -135,11 +168,14 @@ export function reconcile(
     tables.length > 0 &&
     totals.size > 0 &&
     unmapped.size === 0 &&
-    ![differences, openingDifferences, onlyInTable, onlyInJournal].some((list) => list.length);
+    ![differences, openingDifferences, openingDetails, onlyInTable, onlyInJournal].some(
+      (list) => list.length,
+    );
   return {
     matched,
     differences,
     openingDifferences,
+    openingDetails,
     onlyInTable,
     onlyInJournal,
     unmapped: [...unmapped],

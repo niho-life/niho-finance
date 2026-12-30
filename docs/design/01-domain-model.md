@@ -6,6 +6,8 @@
 erDiagram
   Company ||--o{ FiscalYear : has
   FiscalYear ||--o{ JournalEntry : contains
+  FiscalYear ||--o{ JournalImport : contains
+  JournalImport ||--|{ JournalImportItem : contains
   JournalEntry ||--|{ JournalLine : has
   JournalLine }o--|| Account : posts_to
   JournalLine }o--o| SubAccount : detail
@@ -153,6 +155,11 @@ Stripe の口座は `StripeAccountLink`（stripeAccountId、Secret Manager 上�
 
 ## 3. 台帳
 
+### JournalImport（仕訳の引き継ぎ）
+
+最初の期に切替日、形式、経理方式、ファイル名と SHA-256、対応表、照合結果（円は十進文字列）、差額の理由、件数、登録・取消の担当者と日時、取消理由を保存する。登録中（registered）の期とファイルはそれぞれ一意。取消（voided）後も履歴を残す。
+JournalImportItem は元の行範囲、伝票番号、指紋、出現順を保持する。同じ引き継ぎ内で先頭行と指紋・出現順の組はそれぞれ一意。仕訳の sourceKind は import、sourceId は明細の ID。反対仕訳を除き一意とする。両表とも会社別のバックアップに含める。
+
 ### JournalEntry（仕訳）
 
 | 項目 | 型 | 備考 |
@@ -173,7 +180,7 @@ Stripe の口座は `StripeAccountLink`（stripeAccountId、Secret Manager 上�
 - 行の借方合計 = 貸方合計。行は 2 本以上。各行の金額は正。
 - `posted` になった仕訳は行を書き換えない。DB のトリガーでも `posted` 行の UPDATE / DELETE を禁止し、貸借一致は deferred constraint で commit 時に検証する。訂正は `voidEntry(reason)` が反対仕訳（`kind=reversal`）を同日付で作り、必要なら新しい仕訳を作って `replacedById` で結ぶ。締めた期間の仕訳を訂正するときは反対仕訳と新仕訳を開いている最初の日付で作る。
 - `entryDate` が `FiscalYear.lockedThrough` 以前なら登録・取消とも拒否。`status=closed` の期は決算整理も不可。
-- 行は仕訳ヘッダと同じトランザクションで、ヘッダの INSERT の直後にだけ追加できる（DB トリガー）。登録済みの仕訳に後から行を足すことはできない。一括取込も「ヘッダ → その行」の順で書く。
+- 行は仕訳ヘッダと同じトランザクションで、直前のヘッダ INSERT で作った仕訳にだけ追加できる（DB トリガー）。登録済みの仕訳に後から行を足すことはできない。一括取込も「ヘッダ → その行」の順で書く。
 - 連番 `no` は `FiscalYear.nextEntryNo` を行ロックの下で `UPDATE ... RETURNING` して採る。DB が保証するのは一意だけで、欠番のなさはリポジトリ層（`postJournalEntry`）を通すことで守る。
 - 連番 `no` は登録時に採番し、取消しても欠番にしない（取消は別の仕訳として連番を消費する）。
 

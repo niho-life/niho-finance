@@ -37,7 +37,9 @@ export function SyncButton({
       } else if (result.data.error) {
         toast(`${walletName} を同期できませんでした。${result.data.error}`, { tone: "error" });
       } else {
-        toast(`${walletName} を同期しました。${countsText(result.data)}`);
+        toast(
+          `${walletName} を同期しました。${countsText(result.data)}${result.data.carriedMessage ?? ""}`,
+        );
       }
       router.refresh();
     });

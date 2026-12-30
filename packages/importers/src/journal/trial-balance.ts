@@ -58,10 +58,11 @@ function guess(keys: string[]) {
 
 export function parseTrialBalanceFile(
   file: string | Uint8Array,
-  options: { columns?: Partial<TrialBalanceColumns> } = {},
+  options: { columns?: Partial<TrialBalanceColumns>; excludedRows?: readonly number[] } = {},
 ) {
   const { table, failures, fileHash } = readFile(file);
   const rows: SourceTrialBalanceRow[] = [];
+  const excluded: { row: number; name: string }[] = [];
   const index = findHeaderRow(
     table,
     (keys) => {
@@ -79,7 +80,15 @@ export function parseTrialBalanceFile(
   );
   const columns = { ...guess((table[index] ?? []).map(headerKey)), ...options.columns };
   const lastColumn = Math.max(...amounts.map((key) => columns[key]));
-  const result = { rows, failures, fileHash, headerRow: index + 1, columns };
+  const result = {
+    rows,
+    failures,
+    fileHash,
+    headerRow: index + 1,
+    columns,
+    excluded,
+    headers: table[index] ?? table.find((row) => !isBlankRow(row)) ?? [],
+  };
   if (failures.length) return result;
   if (index < 0 || columns.account < 0 || amounts.some((key) => columns[key] < 0)) {
     failures.push(
@@ -96,6 +105,10 @@ export function parseTrialBalanceFile(
     // A heading (資産の部) may be shorter than the table; an account's row may not.
     if (isBlankRow(cells) || cells.every((cell, at) => at === columns.account || !cell.trim()))
       continue;
+    if (options.excludedRows?.includes(i + 1)) {
+      excluded.push({ row: i + 1, name: cellAt(cells, columns.account).trim() });
+      continue;
+    }
     if (cells.length <= lastColumn) {
       failures.push(rowFailure(i + 1, "列数が不足しています", cells));
       continue;
@@ -150,7 +163,7 @@ export function parseTrialBalanceFile(
         ),
       );
   }
-  if (!rows.length && !failures.length)
+  if (!rows.length && !excluded.length && !failures.length)
     failures.push(rowFailure(index + 1, "試算表の明細がありません", table[index]!));
   return result;
 }

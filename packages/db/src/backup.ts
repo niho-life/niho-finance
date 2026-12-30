@@ -86,6 +86,8 @@ export const BACKUP_TABLES = [
   { table: "stripe_account_link", model: "StripeAccountLink" },
   { table: "rule", model: "Rule" },
   { table: "rule_suggestion_dismissal", model: "RuleSuggestionDismissal" },
+  { table: "journal_import", model: "JournalImport" },
+  { table: "journal_import_item", model: "JournalImportItem" },
   { table: "journal_entry", model: "JournalEntry" },
   { table: "retirement_payment", model: "RetirementPayment" },
   { table: "payable_withholding", model: "PayableWithholding" },

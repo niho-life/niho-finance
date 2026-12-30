@@ -1,3 +1,4 @@
+import { assertStatementDate } from "./imports";
 /**
  * 明細 (15-statements §1, §3, §4, §8, §11): the statement lines imported from the wallets, settled as
  * 登録 / 振替 / 無視 and reopened. Registrations and transfers are posted through
@@ -1293,6 +1294,7 @@ export async function reopenWalletTransaction(
         "この明細は別の操作で変わりました。画面を読み込み直してください",
       );
     }
+    if (row.status === "ignored") await assertStatementDate(tx, row.txnDate);
     const reopen = async (target: LockedRow) => {
       const updated = await tx.walletTransaction.update({
         where: { id: target.id },

@@ -444,6 +444,8 @@ export async function syncStripeWallet(
   return runInTransaction(db, async (tx) => {
     let batchId: string | null = null;
     let created: string[] = [];
+    let carriedCount = 0;
+    let carriedMessage: string | null = null;
     let duplicateCount = rows.length;
     if (hasNewLines || failures.length > 0) {
       batchId = newId();
@@ -464,14 +466,21 @@ export async function syncStripeWallet(
         },
         select: { id: true },
       });
-      ({ created, duplicateCount } = await insertWalletTransactions(tx, {
-        walletId: wallet.id,
-        importBatchId: batchId,
-        drafts: rows,
-      }));
+      ({ created, duplicateCount, carriedCount, carriedMessage } = await insertWalletTransactions(
+        tx,
+        {
+          walletId: wallet.id,
+          importBatchId: batchId,
+          drafts: rows,
+        },
+      ));
       await tx.importBatch.update({
         where: { id: batchId },
-        data: { importedCount: created.length, duplicateCount },
+        data: {
+          importedCount: created.length,
+          duplicateCount,
+          warnings: carriedMessage ? [carriedMessage] : undefined,
+        },
         select: { id: true },
       });
       await finishImportBatch(
@@ -494,9 +503,10 @@ export async function syncStripeWallet(
       source: "stripe",
       rowCount,
       importedCount: created.length,
+      ...(carriedCount ? { carriedCount, carriedMessage } : {}),
       duplicateCount,
       failedCount: failures.length,
-      warnings: [],
+      warnings: carriedMessage ? [carriedMessage] : [],
       error: null,
     };
     await appendAuditLog(tx, {

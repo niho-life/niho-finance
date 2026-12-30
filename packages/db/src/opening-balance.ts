@@ -31,7 +31,7 @@ export interface OpeningBalanceLine {
   amount: Money;
 }
 
-async function openingYear(db: Db) {
+export async function openingYear(db: Db) {
   const first = await db.fiscalYear.findFirst({ orderBy: { no: "asc" } });
   if (!first) throw new SettingsError("最初の期がまだありません。初期設定から作ってください");
   const company = await requireCompanyRow(db);
@@ -47,7 +47,7 @@ function blockedReason(year: Awaited<ReturnType<typeof openingYear>>) {
   return year.status === "open" ? null : "決算を進めているため、開始残高を直せません";
 }
 
-async function currentOpening(db: Db, year: Awaited<ReturnType<typeof openingYear>>) {
+export async function currentOpening(db: Db, year: Awaited<ReturnType<typeof openingYear>>) {
   const entries = await db.journalEntry.findMany({
     where: { fiscalYearId: year.id, entryDate: year.startDate, kind: "opening", status: "posted" },
     select: { id: true },
@@ -100,7 +100,7 @@ function lineKey(line: OpeningBalanceLine) {
   return JSON.stringify([line.accountId, line.subAccountId ?? null, line.partnerId ?? null]);
 }
 
-async function buildLines(
+export async function buildOpeningLines(
   db: Db,
   rows: readonly OpeningBalanceLine[],
 ): Promise<JournalLineInput[]> {
@@ -183,7 +183,7 @@ async function saveOpeningBalance(
     if (!correction && original) throw new SettingsError("開始残高はすでに登録しています");
     if (correction && original?.id !== correction.entryId)
       throw new SettingsError("開始残高が変わりました。画面を読み込み直してください");
-    const lines = await buildLines(tx, rows);
+    const lines = await buildOpeningLines(tx, rows);
     const post = () =>
       postJournalEntryInTransaction(
         tx,

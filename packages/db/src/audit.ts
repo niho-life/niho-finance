@@ -58,18 +58,20 @@ async function withoutStagedContent(db: Db, entry: AuditEntry): Promise<AuditEnt
  * Appends to the audit log. There is deliberately no update or delete:
  * the table is append-only (DB triggers reject UPDATE / DELETE / TRUNCATE).
  */
+export function auditLogData(entry: AuditEntry): Prisma.AuditLogCreateManyInput {
+  return {
+    id: newId(),
+    actor: entry.actor,
+    action: entry.action,
+    entity: entry.entity,
+    entityId: entry.entityId ?? null,
+    ...(entry.before === undefined ? {} : { before: toAuditJson(entry.before) }),
+    ...(entry.after === undefined ? {} : { after: toAuditJson(entry.after) }),
+    reason: entry.reason ?? null,
+  };
+}
+
 export async function appendAuditLog(db: Db, input: AuditEntry): Promise<void> {
   const entry = await withoutStagedContent(db, input);
-  await db.auditLog.create({
-    data: {
-      id: newId(),
-      actor: entry.actor,
-      action: entry.action,
-      entity: entry.entity,
-      entityId: entry.entityId ?? null,
-      ...(entry.before === undefined ? {} : { before: toAuditJson(entry.before) }),
-      ...(entry.after === undefined ? {} : { after: toAuditJson(entry.after) }),
-      reason: entry.reason ?? null,
-    },
-  });
+  await db.auditLog.create({ data: auditLogData(entry) });
 }
