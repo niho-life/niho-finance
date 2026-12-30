@@ -13,7 +13,16 @@ export async function GET(
   const db = getPrismaClient();
   const report = await getExpenseReport(db, id, user);
   if (!report || !expenseReportLines(report.lines).some((line) => line.documentId === documentId)) {
-    return new Response(null, { status: 404 });
+    const card = await db.cardReceipt.findFirst({
+      where: {
+        id,
+        documentId,
+        submitterId: user.id,
+        document: { OR: [{ expenseDecision: null }, { expenseDecision: true }] },
+      },
+      select: { id: true },
+    });
+    if (!card) return new Response(null, { status: 404 });
   }
   const document = await db.document.findFirst({
     where: { id: documentId, status: { not: "voided" } },

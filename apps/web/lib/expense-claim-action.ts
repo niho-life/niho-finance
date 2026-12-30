@@ -9,7 +9,7 @@ export function selfExpenseClaimAction(input: {
   ownerWalletId: string | null;
 }): ExpenseClaimAction | null {
   if (input.employeeKind !== "officer") {
-    return { href: "/me/expenses?new=1", label: "立替精算を申請" };
+    return { href: "/me/expenses?new=1", label: "経費を申請" };
   }
   if ((input.role === "owner" || input.role === "accountant") && input.ownerWalletId) {
     return {

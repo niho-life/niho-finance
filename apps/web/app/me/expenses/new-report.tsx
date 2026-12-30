@@ -1,7 +1,11 @@
+import { bookOnlyPurchase, expenseTaxRate } from "@niho-finance/ledger";
 import {
+  cardWallets,
+  getCompanyFeatures,
   expenseClosedPeriods,
   getPreapprovalSettings,
   expenseReportLines,
+  type getExpenseReport,
   listExpenseItems,
   recentExpenseTransport,
   resolveExpenseApprover,
@@ -12,23 +16,34 @@ import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import type { PreapprovalReference } from "../preapprovals/reference";
 import { ReportEditor } from "./report-editor";
+import { automaticReadingEnabled } from "@/lib/reader/automatic";
 import { notFound } from "next/navigation";
 
 export async function NewExpenseReportForm({
   sheet = false,
   source = null,
+  copy = null,
 }: {
   sheet?: boolean;
+  copy?: {
+    title: string;
+    lines: NonNullable<Awaited<ReturnType<typeof getExpenseReport>>>["lines"];
+  } | null;
   source?: PreapprovalReference | null;
 }) {
   const user = await selfServiceIdentity();
   const prisma = await db();
+  const features = await getCompanyFeatures(prisma);
+  if (!features.expenseRequests) notFound();
+  const cardAvailable = !source && !copy && (await cardWallets(prisma)).length > 0;
+  let cardOnly = false;
   if (user.employeeId) {
     const linkedEmployee = await prisma.employee.findUnique({
       where: { id: user.employeeId },
       select: { kind: true },
     });
-    if (linkedEmployee?.kind === "officer") notFound();
+    cardOnly = linkedEmployee?.kind === "officer";
+    if (cardOnly && !cardAvailable) notFound();
   }
   const [items, settings, claimants, recent, approverId, lastReport] = await Promise.all([
     listExpenseItems(prisma),
@@ -64,6 +79,22 @@ export async function NewExpenseReportForm({
   const approvalContext = approver ? `承認者 ${approver.name ?? "設定済み"}` : "";
   return (
     <ReportEditor
+      cardAvailable={cardAvailable}
+      cardOnly={cardOnly}
+      autoRead={automaticReadingEnabled()}
+      copy={
+        copy
+          ? {
+              title: copy.title,
+              lines: expenseReportLines(copy.lines).map((line) => ({
+                ...line,
+                claimId: undefined,
+                documentId: null,
+                taxOverride: undefined,
+              })),
+            }
+          : null
+      }
       today={todayInJapan()}
       closedPeriods={await expenseClosedPeriods(prisma)}
       source={source}
@@ -71,13 +102,28 @@ export async function NewExpenseReportForm({
       recent={recent}
       preferredItemId={lastReport ? expenseReportLines(lastReport.lines).at(-1)?.itemId : undefined}
       showAccountingFields={user.role === "owner" || user.role === "accountant"}
-      types={items.map(({ id, name, description, isActive, problem, transportDefault }) => ({
-        id,
-        name,
-        description,
-        available: isActive && !problem,
-        transportDefault,
-      }))}
+      types={items.map(
+        ({
+          id,
+          name,
+          description,
+          isActive,
+          problem,
+          transportDefault,
+          unitPriceTenths,
+          taxCategoryCode,
+          bookOnlyReason,
+        }) => ({
+          id,
+          name,
+          description,
+          available: isActive && !problem,
+          transportDefault,
+          unitPriceTenths,
+          taxRate: expenseTaxRate(taxCategoryCode),
+          exception: bookOnlyReason ?? bookOnlyPurchase(taxCategoryCode)?.reason.key ?? null,
+        }),
+      )}
       claimants={(source ? [] : claimants)
         .filter(({ employee }) => employee?.kind !== "officer")
         .map(({ id, name, email }) => ({ id, name: name ?? email }))}

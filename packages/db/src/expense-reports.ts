@@ -1,13 +1,38 @@
-import { isCalendarDate } from "@niho-finance/ledger";
+import {
+  expenseLineDetails,
+  allowsSmallPurchaseException,
+  bookOnlyPurchaseProblem,
+  distanceAmount,
+  expenseTaxCategoryCode,
+  expenseTaxRate,
+  bookOnlyPurchase,
+  isCalendarDate,
+  resolveTaxRule,
+} from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
-import { newEntrySegmentOverride } from "./company-features";
+import { getCompanyFeatures, newEntrySegmentOverride } from "./company-features";
 import { assertExpenseReceiptSplitAmount, lockAvailableEvidence } from "./entries";
+import { updateDocument } from "./documents";
 import { SettingsError } from "./errors";
 import { lockExternalDocumentNumbers } from "./external-document-numbers";
-import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
-import { transportAmount, transportSchema, type ExpenseTransport } from "./expense-transport";
-import { resolveExpenseItem } from "./expense-items";
+import {
+  APPROVAL_SKIPPED_LABEL,
+  requireExpenseUser,
+  resolveRequestApproval,
+} from "./expense-approver";
+import {
+  distanceSchema,
+  transportAmount,
+  transportSchema,
+  type ExpenseTransport,
+} from "./expense-transport";
+import { listFiscalYears } from "./settings";
+import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
+import { todayInJapan, toDbDate } from "./dates";
+import { loadTaxRules } from "./tax-rules";
+import { optionalInvoiceRegistrationNumber } from "./schemas";
+import { listExpenseItems, expenseItemMapping } from "./expense-items";
 import { expenseReportHistory } from "./expense-report-history";
 import { assertExpenseClaimantMaySubmit, submitExpenseClaim, voidExpenseClaim } from "./expenses";
 import { newId } from "./ids";
@@ -16,7 +41,7 @@ import { queueNotification } from "./notifications";
 import { Prisma, type ExpenseReportStatus, type UserRole } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
 
-export { expenseReportHistory };
+export { expenseReportHistory, expenseLineDetails };
 
 export const EXPENSE_REPORT_LABELS: Record<ExpenseReportStatus, string> = {
   draft: "下書き",
@@ -29,7 +54,7 @@ export const EXPENSE_REPORT_LABELS: Record<ExpenseReportStatus, string> = {
 };
 
 const id = z.string().min(1).max(64);
-const lineSchema = z
+export const lineSchema = z
   .object({
     itemId: id,
     spentOn: z.string().refine(isCalendarDate, "利用日を選んでください"),
@@ -41,7 +66,18 @@ const lineSchema = z
     documentId: id.nullish(),
     itemName: z.string().max(40).optional(),
     transport: transportSchema.optional(),
+    distance: distanceSchema.optional(),
+    taxRate: z.enum(["10", "8", "none"]).optional(),
+    registration: z.enum(["registered", "none", "unknown"]).optional(),
+    registrationNumber: optionalInvoiceRegistrationNumber.optional(),
+    taxOverride: id.optional(),
+    claimId: id.optional(),
   })
+  .refine((line) => !(line.transport && line.distance), "精算方法を選んでください")
+  .refine(
+    (line) => !line.registrationNumber || line.registration === "registered",
+    "登録番号の有無を確認してください",
+  )
   .transform((line) =>
     line.transport
       ? {
@@ -139,7 +175,144 @@ export function expenseReportLines(lines: Prisma.JsonValue): ExpenseReportLine[]
   return z.array(lineSchema).parse(lines);
 }
 
-async function checkReceiptAmounts(tx: Prisma.TransactionClient, lines: ExpenseReportLine[]) {
+/** After leaving, only 経理 can settle what the employee paid while employed. */
+async function requireClaimant(
+  tx: Prisma.TransactionClient,
+  claimantId: string,
+  actor: ExpenseReportActor,
+) {
+  const claimant = await tx.user.findFirst({
+    where: { id: claimantId, isActive: true },
+    select: { employee: { select: { kind: true, leftOn: true } } },
+  });
+  if (
+    !claimant ||
+    (!accounting(actor) &&
+      claimant.employee?.leftOn &&
+      claimant.employee.leftOn < toDbDate(todayInJapan()))
+  ) {
+    throw new SettingsError("立替えた人を選んでください");
+  }
+  assertExpenseClaimantMaySubmit(claimant.employee?.kind);
+}
+
+async function prepareLines(
+  tx: Prisma.TransactionClient,
+  lines: ExpenseReportLine[],
+  pending?: ExpenseReportLine[],
+  allowOverride = false,
+) {
+  const result: ExpenseReportLine[] = [];
+  const items = await listExpenseItems(tx);
+  for (const line of lines) {
+    const mapped = expenseItemMapping(items, line.itemId, allowOverride && !!line.taxOverride);
+    const original = pending?.find(
+      (row) =>
+        row.itemId === line.itemId &&
+        !!row.distance === !!line.distance &&
+        row.distance?.unitPriceTenths === line.distance?.unitPriceTenths,
+    );
+    // A requested line keeps the calculation and the price it was requested with.
+    const price = original ? original.distance?.unitPriceTenths : mapped.unitPriceTenths;
+    if (!!price !== !!line.distance)
+      throw new SettingsError("経費の種類と計算のしかたを確認してください");
+    const next = { ...line, itemName: mapped.name };
+    delete next.claimId;
+    if (!allowOverride) delete next.taxOverride;
+    if (line.distance && price) {
+      next.distance = { ...line.distance, unitPriceTenths: price };
+      next.amount = distanceAmount(next.distance).toString();
+    }
+    // 交通費 and 距離精算 have no rate to choose: always the one of the kind.
+    const fixedRate = Boolean(line.transport || line.distance);
+    if (line.registration || line.distance || (line.taxRate && fixedRate)) {
+      next.taxRate =
+        (fixedRate ? undefined : line.taxRate) ?? expenseTaxRate(mapped.taxCategoryCode);
+    }
+    result.push(lineSchema.parse(next));
+  }
+  return result;
+}
+
+export async function expensePostingTaxes(db: Db, lines: ExpenseReportLine[]) {
+  const [rules, categories, years, items] = await Promise.all([
+    loadTaxRules(db),
+    db.taxCategory.findMany({
+      where: { isActive: true, direction: { not: "sales" } },
+      select: { code: true, name: true },
+    }),
+    listFiscalYears(db),
+    listExpenseItems(db),
+  ]);
+  const needsSmall =
+    items.some(
+      (item) =>
+        item.bookOnlyReason === "small" ||
+        bookOnlyPurchase(item.taxCategoryCode)?.reason.key === "small",
+    ) ||
+    lines.some(
+      (line) => line.taxOverride && bookOnlyPurchase(line.taxOverride)?.reason.key === "small",
+    );
+  const assessments = needsSmall ? await loadConsumptionTaxAssessments(db, years, null) : null;
+  // The limits of the exceptions are per purchase: the parts of one receipt count together.
+  const purchase = (line: ExpenseReportLine) =>
+    line.documentId && !line.transport ? `${line.documentId} ${line.spentOn}` : null;
+  const totals = new Map<string, bigint>();
+  for (const line of lines) {
+    const key = purchase(line);
+    if (key) totals.set(key, (totals.get(key) ?? 0n) + BigInt(line.amount));
+  }
+  return lines.map((line) => {
+    const item = items.find((row) => row.id === line.itemId);
+    if (!item?.isActive || !item.canPost)
+      return { selected: undefined, options: [], mapping: undefined };
+    const year = years.find((y) => y.startDate <= line.spentOn && line.spentOn <= y.endDate);
+    const taxable = !!year && year.consumptionTax !== "exempt";
+    const assessment = year && assessments?.years[year.id];
+    const base = item.taxCategoryCode;
+    const exception = item.bookOnlyReason ?? bookOnlyPurchase(base)?.reason.key;
+    const gross = totals.get(purchase(line) ?? "") ?? BigInt(line.amount);
+    const publicTransport = line.transport && gross < 30_000n && expenseTaxRate(base) !== "none";
+    const reason = publicTransport ? "public_transport" : exception;
+    const special = reason && taxable && (line.taxRate || line.registration);
+    const codeFor = (bookOnlyReason: string | null) =>
+      expenseTaxCategoryCode(base, { ...line, bookOnlyReason }, rules);
+    const options = categories.filter(({ code }) => {
+      const book = bookOnlyPurchase(code);
+      if (book?.reason.key === "small" && !needsSmall) return false;
+      if (line.distance && book?.reason.key === "public_transport") return false;
+      if (
+        bookOnlyPurchaseProblem(code, {
+          date: line.spentOn,
+          gross,
+          taxable,
+          smallEligible: !!assessment && allowsSmallPurchaseException(assessment),
+          missingBefore: !!assessment?.missingBefore,
+        })
+      )
+        return false;
+      try {
+        return !!resolveTaxRule(code, line.spentOn, rules);
+      } catch {
+        return false;
+      }
+    });
+    const option = (code: string | null) => options.find((row) => row.code === code);
+    // Over the limit of the exception, 登録番号 decides as for any other purchase.
+    const undecided = !!bookOnlyPurchase(base) && (line.registration ?? "unknown") === "unknown";
+    const selected = line.taxOverride
+      ? option(line.taxOverride)
+      : ((special ? option(codeFor(reason)) : undefined) ??
+        (special && undecided ? undefined : option(codeFor(null))));
+    return { selected, options, mapping: expenseItemMapping(items, line.itemId, true) };
+  });
+}
+
+async function checkReceiptAmounts(
+  tx: Prisma.TransactionClient,
+  lines: ExpenseReportLine[],
+  actor?: ExpenseReportActor,
+) {
   const amountsById = new Map<string, bigint[]>();
   for (const { documentId, amount } of lines) {
     if (!documentId) continue;
@@ -150,18 +323,41 @@ async function checkReceiptAmounts(tx: Prisma.TransactionClient, lines: ExpenseR
   // Lock every receipt before posting any line, in the same order across reports.
   const receipts = [...amountsById].sort(([left], [right]) => left.localeCompare(right));
   for (const [documentId, amounts] of receipts) {
-    await lockAvailableEvidence(tx, documentId);
-    if (amounts.length > 1) {
-      const receipt = await tx.document.findUniqueOrThrow({
-        where: { id: documentId },
-        select: { amount: true },
-      });
-      assertExpenseReceiptSplitAmount(
-        receipt.amount,
-        amounts.reduce((sum, amount) => sum + amount, 0n),
+    await lockAvailableEvidence(tx, documentId, true, undefined, true);
+    const receipt = await tx.document.findUniqueOrThrow({
+      where: { id: documentId },
+      select: { amount: true },
+    });
+    const total = amounts.reduce((sum, amount) => sum + amount, 0n);
+    if (receipt.amount === total) continue;
+    if (
+      actor &&
+      (receipt.amount === null ? amounts.length > 1 : await followsLines(tx, documentId))
+    ) {
+      await updateDocument(
+        tx,
+        { id: documentId, amount: total.toString() },
+        { actor: actor.email, reason: AMOUNT_FROM_LINES },
       );
+    } else if (amounts.length > 1) {
+      assertExpenseReceiptSplitAmount(receipt.amount, total);
     }
   }
+}
+
+const AMOUNT_FROM_LINES = "立替の明細から記録";
+
+/**
+ * A split receipt without an amount takes the total of its lines, which the approver checks. That
+ * amount follows later corrections of the lines until the receipt itself is changed.
+ */
+async function followsLines(tx: Prisma.TransactionClient, documentId: string) {
+  const last = await tx.auditLog.findFirst({
+    where: { entity: "document", entityId: documentId, action: "document.update" },
+    orderBy: [{ at: "desc" }, { id: "desc" }],
+    select: { reason: true },
+  });
+  return last?.reason === AMOUNT_FROM_LINES;
 }
 
 async function checkReceipts(
@@ -190,7 +386,15 @@ async function checkReceipts(
     },
   });
   if (allowed !== ids.length) throw new SettingsError("申請に使える証憑を選んでください");
-  await checkReceiptAmounts(tx, lines);
+  await checkReceiptAmounts(tx, lines, actor);
+  await checkReportUse(tx, ids, reportId);
+}
+
+export async function checkReportUse(
+  tx: Prisma.TransactionClient,
+  ids: string[],
+  reportId: string | null,
+) {
   const uses = await tx.$queryRaw<{ found: number }[]>`
     SELECT 1 AS found FROM expense_report r
     WHERE r.id IS DISTINCT FROM ${reportId}::text
@@ -207,6 +411,24 @@ async function checkReceipts(
   }
 }
 
+const REQUESTS_OFF = "経費の申請を利用できません";
+
+async function requestsEnabled(db: Db) {
+  return (await getCompanyFeatures(db)).expenseRequests;
+}
+
+/** While 経費の申請 is off, receipts are added only to reports already under way (10 §4.9). */
+export async function requireExpenseUpload(db: Db, actor: ExpenseReportActor) {
+  await requireExpenseUser(db, actor);
+  if (await requestsEnabled(db)) return;
+  const underway = await db.expenseReport.count({
+    where: accounting(actor)
+      ? { status: { in: ["pending", "returned"] } }
+      : { status: "returned", claimantId: actor.id },
+  });
+  if (!underway) throw new SettingsError(REQUESTS_OFF);
+}
+
 export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportActor) {
   const draft = draftSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -215,6 +437,8 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
       ? await tx.expenseReport.findFirst({ where: { id: draft.id, ...allowedView(actor) } })
       : null;
     if (draft.id && !before) throw new SettingsError("申請が見つかりません");
+    if ((!before || before.status === "draft") && !(await requestsEnabled(tx)))
+      throw new SettingsError(REQUESTS_OFF);
     const isRequester =
       !before || before.claimantId === actor.id || before.createdBy === actor.email;
     const correction = Boolean(before && before.status === "pending" && accounting(actor));
@@ -223,28 +447,24 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
     }
     const claimantId =
       before?.claimantId ?? (accounting(actor) ? draft.claimantId : undefined) ?? actor.id;
-    const claimant = await tx.user.findFirst({
-      where: { id: claimantId, isActive: true },
-      select: { id: true, employee: { select: { kind: true } } },
-    });
-    if (!claimant) throw new SettingsError("立替えた人を選んでください");
-    assertExpenseClaimantMaySubmit(claimant.employee?.kind);
+    await requireClaimant(tx, claimantId, actor);
     if (!before && draft.preapprovalId) {
       await requirePreapprovalHandoff(tx, draft.preapprovalId, actor, claimantId, "reimbursement");
     }
-    await checkReceipts(
+    const previous = before ? expenseReportLines(before.lines) : [];
+    const lines = await prepareLines(
       tx,
       draft.lines,
-      actor,
-      before ? expenseReportLines(before.lines) : [],
-      before?.id ?? null,
+      correction ? previous : undefined,
+      accounting(actor),
     );
-    const lines = await Promise.all(
-      draft.lines.map(async (line) => {
-        const mapped = await resolveExpenseItem(tx, line.itemId);
-        return { ...line, itemName: mapped.name };
-      }),
-    );
+    if (lines.some((line) => line.taxOverride)) {
+      const taxes = await expensePostingTaxes(tx, lines);
+      if (taxes.some((tax, index) => lines[index]?.taxOverride && !tax.selected)) {
+        throw new SettingsError("有効な税区分を選んでください");
+      }
+    }
+    await checkReceipts(tx, lines, actor, previous, before?.id ?? null);
     const data = {
       claimantId,
       title: draft.title,
@@ -252,6 +472,24 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
       lines: toAuditJson(lines),
     };
     const history = before ? expenseReportHistory(before.history) : [];
+    const overrides = correction
+      ? await tx.taxCategory.findMany({
+          where: {
+            code: { in: [...previous, ...lines].flatMap((line) => line.taxOverride ?? []) },
+          },
+          select: { code: true, name: true },
+        })
+      : [];
+    const describe = (line: ExpenseReportLine) =>
+      [
+        line.spentOn,
+        line.itemName ?? "",
+        `${line.amount}円`,
+        expenseLineDetails(line),
+        overrides.find((row) => row.code === line.taxOverride)?.name,
+      ]
+        .filter(Boolean)
+        .join(" ");
     const record = before
       ? await tx.expenseReport.update({
           where: { id: before.id },
@@ -265,11 +503,9 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
                       action: "訂正",
                       at: new Date().toISOString(),
                       by: actor.email,
-                      reason: `${expenseReportLines(before.lines)
-                        .map((line) => `${line.spentOn} ${line.itemName ?? ""} ${line.amount}円`)
-                        .join(
-                          " / ",
-                        )} → ${lines.map((line) => `${line.spentOn} ${line.itemName} ${line.amount}円`).join(" / ")}`,
+                      reason: [previous, lines]
+                        .map((rows) => rows.map(describe).join(" / "))
+                        .join(" → "),
                     },
                   ]
                 : []),
@@ -390,7 +626,10 @@ export async function transitionExpenseReport(
       status,
       history: toAuditJson(history),
     };
-    const lines = expenseReportLines(report.lines);
+    const stored = expenseReportLines(report.lines);
+    const lines =
+      action === "submit" ? await prepareLines(tx, stored, undefined, accounting(actor)) : stored;
+    if (action === "submit") data.lines = toAuditJson(lines);
     if (
       (action === "submit" || action === "approve") &&
       lines.some(
@@ -406,12 +645,9 @@ export async function transitionExpenseReport(
     let approvalSkipped = false;
     let postingSegmentId = report.segmentId;
     if (action === "submit") {
-      const claimantEligibility = await tx.user.findFirst({
-        where: { id: report.claimantId, isActive: true },
-        select: { employee: { select: { kind: true } } },
-      });
-      if (!claimantEligibility) throw new SettingsError("立替えた人を選んでください");
-      assertExpenseClaimantMaySubmit(claimantEligibility.employee?.kind);
+      if (report.status === "draft" && !(await requestsEnabled(tx)))
+        throw new SettingsError(REQUESTS_OFF);
+      await requireClaimant(tx, report.claimantId, actor);
       if (!lines.length) throw new SettingsError("明細を 1 件以上追加してください");
       await checkReceipts(tx, lines, actor, lines, report.id);
       const claimant = await tx.user.findFirstOrThrow({
@@ -488,13 +724,23 @@ export async function transitionExpenseReport(
           payable: false,
         })),
       );
-      for (const line of [...lines].sort((a, b) => a.spentOn.localeCompare(b.spentOn))) {
-        const mapping = await resolveExpenseItem(tx, line.itemId);
-        await submitExpenseClaim(
+      const taxes = await expensePostingTaxes(tx, lines);
+      const postings = lines.map((line, index) => ({
+        line,
+        tax: taxes[index]?.selected,
+        mapping: taxes[index]?.mapping,
+      }));
+      for (const { line, tax, mapping } of postings.sort((a, b) =>
+        a.line.spentOn.localeCompare(b.line.spentOn),
+      )) {
+        if (!mapping) throw new SettingsError("有効な経費の種類を選んでください");
+        if (!tax) throw new SettingsError("経理で税区分を選んでください");
+        const posted = await submitExpenseClaim(
           tx,
           {
             ...line,
             ...mapping,
+            taxCategoryCode: tax.code,
             claimantId: report.claimantId,
             segmentId: postingSegmentId,
           },
@@ -502,7 +748,9 @@ export async function transitionExpenseReport(
           undefined,
           { id: report.id, ...(line.transport ? { transport: line.transport } : {}) },
         );
+        if (line.taxRate || line.registration || line.distance) line.claimId = posted.claim.id;
       }
+      data.lines = toAuditJson(lines);
     }
     const updated = await tx.expenseReport.update({ where: { id: reportId }, data });
     if (["payable", "rejected", "void"].includes(updated.status)) {
@@ -513,9 +761,10 @@ export async function transitionExpenseReport(
       entity: "expense_report",
       entityId: reportId,
       action: `expense_report.${action}`,
-      before: { status: report.status },
+      before: { status: report.status, lines: report.lines },
       after: {
         status: updated.status,
+        lines: updated.lines,
         approverId: updated.approverId,
         approvalSkipped: updated.approvalSkipped,
       },

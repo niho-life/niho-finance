@@ -1,5 +1,6 @@
 "use client";
 
+import { BOOK_ONLY_REASONS, tenthsText } from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
 import { useFormSubmit } from "@/components/settings/inline";
 import { FormError } from "@/components/settings/row-parts";
@@ -19,6 +20,8 @@ interface Item {
   taxName: string;
   isActive: boolean;
   transportDefault: boolean;
+  unitPriceTenths: number | null;
+  bookOnlyReason: string | null;
   problem: string | null;
 }
 interface Choice {
@@ -119,6 +122,7 @@ function ItemEditor({
   close: () => void;
 }) {
   const id = useId();
+  const [distance, setDistance] = useState(!!item?.unitPriceTenths);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [moving, startTransition] = useTransition();
   const { onSubmit, pending, error } = useFormSubmit(saveExpenseItemAction, { onSuccess: close });
@@ -181,12 +185,56 @@ function ItemEditor({
             </Select>
           </FormField>
         ))}
+        <FormField label="計算のしかた" htmlFor={id + "-calculation"}>
+          <Select
+            id={id + "-calculation"}
+            name="calculation"
+            value={distance ? "distance" : "amount"}
+            onChange={(event) => setDistance(event.target.value === "distance")}
+          >
+            <option value="amount">金額を入れる</option>
+            <option value="distance">距離 × 単価</option>
+          </Select>
+        </FormField>
+        {distance ? (
+          <FormField label="単価（円/km）" htmlFor={id + "-price"} required>
+            <Input
+              name="unitPrice"
+              id={id + "-price"}
+              inputMode="decimal"
+              pattern="[0-9]+([.][0-9])?"
+              required
+              defaultValue={item?.unitPriceTenths ? tenthsText(item.unitPriceTenths) : ""}
+            />
+          </FormField>
+        ) : null}
+        <FormField label="登録番号が不要な特例" htmlFor={id + "-exception"}>
+          <Select
+            id={id + "-exception"}
+            name="bookOnlyReason"
+            defaultValue={item?.bookOnlyReason ?? ""}
+          >
+            <option value="">なし</option>
+            {BOOK_ONLY_REASONS.filter(
+              (reason) => !distance || reason.key !== "public_transport",
+            ).map((reason) => (
+              <option key={reason.key} value={reason.key}>
+                {reason.label}
+              </option>
+            ))}
+          </Select>
+        </FormField>
         <label className="flex gap-2">
           <input name="isActive" type="checkbox" defaultChecked={item?.isActive ?? true} />
           有効にする
         </label>
         <label className="flex gap-2">
-          <input name="transportDefault" type="checkbox" defaultChecked={item?.transportDefault} />
+          <input
+            name="transportDefault"
+            type="checkbox"
+            disabled={distance}
+            defaultChecked={item?.transportDefault}
+          />
           交通費の既定にする
         </label>
         {error ? <FormError error={error} /> : null}

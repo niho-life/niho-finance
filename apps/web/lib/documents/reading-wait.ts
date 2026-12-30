@@ -13,6 +13,8 @@ export interface ReadingSummary {
   /** Yen as decimal text. */
   amount: string | null;
   partnerName: string | null;
+  registrationNumber?: string | null;
+  rates?: { rate: number; amount: string }[];
   /** `false`: already recorded (or not one to record as an expense). */
   recordable: boolean;
   /** Nothing uses the photo yet: it can still be cancelled (13 §4.2). */
@@ -39,11 +41,12 @@ export function parseIdList(value: string | null | undefined, max = READING_IDS_
 export async function fetchReadingSummaries(
   ids: readonly string[],
   signal: AbortSignal,
+  path = "/api/documents/readings",
 ): Promise<ReadingSummary[]> {
   const chunks: ReadingSummary[] = [];
   for (let start = 0; start < ids.length; start += READING_IDS_MAX) {
     const chunk = ids.slice(start, start + READING_IDS_MAX);
-    const response = await fetch(`/api/documents/readings?ids=${chunk.join(",")}`, {
+    const response = await fetch(`${path}?ids=${chunk.join(",")}`, {
       credentials: "same-origin",
       cache: "no-store",
       signal,

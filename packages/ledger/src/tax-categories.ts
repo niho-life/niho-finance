@@ -2,7 +2,7 @@ import type { ConsumptionTaxAssessment } from "./consumption-tax-assessment";
 import type { CalendarDate } from "./date";
 import type { TaxRateRule } from "./tax";
 
-const BOOK_ONLY_REASONS = [
+export const BOOK_ONLY_REASONS = [
   { key: "small", label: "少額特例", limit: 10_000n },
   { key: "public_transport", label: "公共交通機関", limit: 30_000n },
   { key: "vending", label: "自動販売機・自動サービス機", limit: 30_000n },
@@ -19,7 +19,7 @@ const BOOK_ONLY_RATES = [
   { suffix: "8r", label: "8%（軽減）", percent: 8 },
 ] as const;
 
-const BOOK_ONLY_PURCHASES = BOOK_ONLY_REASONS.flatMap((reason, index) =>
+export const BOOK_ONLY_PURCHASES = BOOK_ONLY_REASONS.flatMap((reason, index) =>
   BOOK_ONLY_RATES.map((rate, rateIndex) => ({
     code: `purchase_${rate.suffix}_books_${reason.key}` as const,
     name: `課税仕入 ${rate.label}・帳簿のみ特例（${reason.label}）`,
@@ -195,7 +195,7 @@ export function getTaxCategory(code: string): TaxCategoryDefinition | undefined 
 /** 10% (and the reduced 8%) took effect on this date. */
 const RATE_10_START = "2019-10-01";
 /** Qualified invoice system (インボイス制度) start: transitional credit for purchases without an invoice. */
-const INVOICE_SYSTEM_START = BOOK_ONLY_START;
+export const INVOICE_SYSTEM_START = BOOK_ONLY_START;
 
 /** Purchases without a qualified invoice: credit ratio by period (経過措置). */
 const NO_INVOICE_SCHEDULE = [

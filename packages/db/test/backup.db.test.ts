@@ -299,6 +299,17 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       delete monthly[key];
     const result = await restoreBackupSnapshot(target, legacy);
     expect(
+      await target.expenseItem.findMany({
+        select: { id: true, unitPriceTenths: true, bookOnlyReason: true },
+        orderBy: { id: "asc" },
+      }),
+    ).toEqual(
+      await source.expenseItem.findMany({
+        select: { id: true, unitPriceTenths: true, bookOnlyReason: true },
+        orderBy: { id: "asc" },
+      }),
+    );
+    expect(
       await target.attendanceDay.findFirstOrThrow({ where: { employeeId: attendanceEmployee } }),
     ).toMatchObject({ leave: "half_paid_leave" });
     expect(

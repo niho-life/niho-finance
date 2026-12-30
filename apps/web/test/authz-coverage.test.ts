@@ -65,9 +65,11 @@ const VIEWER_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 /** The argument of `authorizeRoute` per route (23 §3.2); `/api/health` and `/api/jobs/*` are not users'. */
 const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/payables/transfers/[id]/file/route.ts": '"accountant"',
+  "me/expenses/settlements/[paymentId]/csv/route.ts": '"employee"',
   "me/expenses/settlements/[paymentId]/pdf/route.ts": '"employee"',
   "me/issue-requests/[id]/pdf/route.ts": '"employee"',
   "me/payment-requests/[id]/evidence/route.ts": '"employee"',
+  "me/expenses/readings/route.ts": '"employee", { json: true }',
   "me/expenses/[id]/receipt/[documentId]/route.ts": '"employee"',
   "(app)/settings/partners/csv/route.ts": '"accountant"',
   "(app)/closing/filing-export/route.ts": '"accountant"',
@@ -224,6 +226,9 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
   "me/expenses/actions.ts": [
     "saveExpenseReportAction",
     "uploadExpenseReceiptAction",
+    "submitCardReceiptAction",
+    "withdrawCardReceiptAction",
+    "discardExpenseReceiptAction",
     "expenseReportAction",
   ],
   "me/profile/actions.ts": [

@@ -4,6 +4,8 @@ import {
   listBookComments,
   buildReadingProposal,
   checkRecordedEvidence,
+  loadCardReceiptDefaults,
+  needsEntryForm,
   expenseEvidenceDetails,
   getWalletTransaction,
   listAccountOptions,
@@ -316,7 +318,8 @@ export default async function DocumentDetailPage({
     ]);
   const readingState = readingStates.get(detail.id);
   const retention = evidenceRetention(detail.txnDate, retentionYears);
-  const draft = expenseEvidenceDetails(detail, proposal);
+  const card = (await loadCardReceiptDefaults(prisma, [detail.id])).get(detail.id);
+  const draft = expenseEvidenceDetails(detail, proposal, card);
   const email = emailDetails?.email;
   const attachments =
     email?.attachments
@@ -370,7 +373,8 @@ export default async function DocumentDetailPage({
   // can be registered as unpaid; a registered one opens its payable.
   const payable = await loadDocumentPayableStatus(prisma, detail.id);
   const payableKind = detail.kind === "invoice_in" || detail.status === "inbox" || detail.unsorted;
-  const canRegisterPayable = Boolean(payable?.canRegister) && payableKind && canRecordEmail;
+  const canRegisterPayable =
+    !card && Boolean(payable?.canRegister) && payableKind && canRecordEmail;
   const hasPayable = (payable?.state ?? null) !== null;
   const partners = (await listPartners(prisma))
     .filter((partner) => partner.isActive || partner.id === detail.partnerId)
@@ -386,6 +390,7 @@ export default async function DocumentDetailPage({
       ? `${detail.displayPartnerName} ${formatDate(detail.txnDate)} ${formatYenDisplay(detail.amount)} 円`
       : documentTitle(detail));
   const meta = [
+    ...(card ? [`${card.submitter}が提出`] : []),
     isEmailOriginal ? "メール原本" : DOCUMENT_KIND_LABELS[detail.kind],
     `${formatDateTime(detail.uploadedAt)} に ${names[detail.uploadedBy] ?? "名前未登録"} が保存`,
     DOCUMENT_SOURCE_LABELS[detail.source],
@@ -484,15 +489,13 @@ export default async function DocumentDetailPage({
         ).has(detail.id)
       : false;
   const readFirst =
+    !card &&
     !isEmailOriginal &&
     canRegisterEntry &&
     readingView(reading)?.state === "empty" &&
     readingState !== "queued" &&
     readingState !== "reading";
-  const complex =
-    proposal?.issues.some(
-      ({ code }) => code === "duplicate" || code === "rates_sum" || code === "currency",
-    ) || (proposal?.rates.length ?? 0) > 1;
+  const complex = needsEntryForm(proposal, card);
   const partnerName = draft.partner.kind === "none" ? null : draft.partner.name;
   const partnerId = draft.partner.kind === "registered" ? draft.partner.id : null;
   let expenseReview: ExpenseReviewProps | null = null;
@@ -530,13 +533,15 @@ export default async function DocumentDetailPage({
       segments,
       segmentId: suggestion?.segmentId ?? (segments.length === 1 ? (segments[0]?.value ?? "") : ""),
       readAt: proposal?.readAt.toISOString() ?? "",
-      accountId:
-        suggestion?.mode === "register" && suggestion.sources.account !== "default"
+      accountId: card
+        ? (card.accountId ?? "")
+        : suggestion?.mode === "register" && suggestion.sources.account !== "default"
           ? (suggestion.accountId ?? "")
           : "",
-      taxCategoryCode:
-        draft.taxCategoryCode ??
-        (suggestion?.mode === "register" ? (suggestion.taxCategoryCode ?? "") : ""),
+      taxCategoryCode: card
+        ? (draft.taxCategoryCode ?? "")
+        : (draft.taxCategoryCode ??
+          (suggestion?.mode === "register" ? (suggestion.taxCategoryCode ?? "") : "")),
       hasExistingCandidates: Boolean(
         candidates?.journalEntries.length ||
         candidates?.walletTransactions.some((line) => line.status === "registered"),

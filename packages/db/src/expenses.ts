@@ -1072,6 +1072,7 @@ export async function submitExpenseClaim(
           data.documentId,
           true,
           report ? { id: report.id, amount: data.amount } : undefined,
+          true,
         )
       : undefined;
     const numberPlan = await prepareExternalDocumentNumber(
