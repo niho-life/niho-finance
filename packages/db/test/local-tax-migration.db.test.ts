@@ -38,7 +38,14 @@ describe.skipIf(!hasTestDatabase)("地方税の移行", () => {
         await tx.company.updateMany({ data: { address: "神奈川県鎌倉市架空町 1-2-3" } });
         await tx.$executeRawUnsafe(update);
         expect((await getCompany(tx))?.localTax).toEqual(DEFAULT_LOCAL_TAX);
-        expect((await loadCorporateTaxEstimate(tx, year.id)).estimate).toEqual(previous);
+        expect((await loadCorporateTaxEstimate(tx, year.id)).estimate).toEqual(
+          estimateCorporateTax({
+            period: current.fiscalYear,
+            pretaxIncome: current.pretaxIncome,
+            lossCarryforward: current.lossCarryforward,
+            local: DEFAULT_LOCAL_TAX,
+          }),
+        );
         throw rollback;
       }),
     ).rejects.toBe(rollback);

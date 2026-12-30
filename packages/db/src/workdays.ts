@@ -1,0 +1,851 @@
+import { addDays, type CalendarDate } from "@niho-finance/ledger";
+import {
+  applyPunch,
+  dayProblems,
+  isScheduledDay,
+  monthOfWorkDate,
+  nextPunches,
+  punchState,
+  workDateOf,
+  workPeriod,
+  workedMinutes,
+  type PunchKind,
+  type Workday,
+  type YearMonth,
+} from "@niho-finance/payroll";
+import { z } from "zod";
+import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { fromDbDate, toDbDate, todayInJapan } from "./dates";
+import { SettingsError } from "./errors";
+import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
+import { expenseReportHistory } from "./expense-report-history";
+import type { ExpenseReportActor } from "./expense-reports";
+import { newId } from "./ids";
+import { queueNotification } from "./notifications";
+import type { AttendanceDay, AttendanceDaySource } from "./prisma";
+import { requiredText } from "./schemas";
+import { lockSettings, runInTransaction, type Tx } from "./transaction";
+
+type Actor = ExpenseReportActor;
+const forbidden = () => new SettingsError("この勤怠を扱う権限がありません");
+const stale = () => new SettingsError("勤務が変わりました。画面を読み込み直してください");
+
+async function user(db: Db, id: string) {
+  const row = await db.user.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      isActive: true,
+      employeeId: true,
+      employee: { select: { leftOn: true } },
+    },
+  });
+  if (
+    !row?.isActive ||
+    row.role === "viewer" ||
+    (row.employee?.leftOn && row.employee.leftOn < toDbDate(todayInJapan()))
+  )
+    throw forbidden();
+  return row;
+}
+
+async function authorize(
+  db: Db,
+  actor: Actor,
+  scope: "company" | "company_read" | "self" | "review",
+  employeeId?: string,
+) {
+  // 初回の管理者は最初の書き込みで登録される。
+  if (scope === "company_read" && actor.role === "owner" && !actor.id && !(await db.user.count()))
+    return;
+  const row = await user(db, actor.id);
+  if (row.email !== actor.email || row.role !== actor.role) throw forbidden();
+  if (
+    (scope === "company" || scope === "company_read") &&
+    row.role !== "owner" &&
+    row.role !== "accountant"
+  )
+    throw forbidden();
+  if (scope === "self" && (!row.employeeId || row.employeeId !== employeeId)) throw forbidden();
+}
+
+const employeeSelect = {
+  id: true,
+  name: true,
+  kind: true,
+  hiredOn: true,
+  leftOn: true,
+  isActive: true,
+  workTerms: true,
+} as const;
+
+async function lockEmployee(tx: Tx, employeeId: string) {
+  await tx.$queryRaw`SELECT id FROM employee WHERE id = ${employeeId} FOR UPDATE`;
+  return tx.employee.findUniqueOrThrow({ where: { id: employeeId }, select: employeeSelect });
+}
+
+type Employee = Awaited<ReturnType<typeof lockEmployee>>;
+function records(employee: Employee) {
+  return employee.workTerms?.recordsAttendance ?? employee.kind === "employee";
+}
+
+function employedOn(employee: Employee, date: CalendarDate) {
+  const day = toDbDate(date);
+  return (
+    (employee.isActive || employee.leftOn !== null) &&
+    (!employee.hiredOn || day >= employee.hiredOn) &&
+    (!employee.leftOn || day <= employee.leftOn)
+  );
+}
+
+export async function recordsAttendanceToday(db: Db, employeeId: string) {
+  const employee = await db.employee.findUnique({
+    where: { id: employeeId },
+    select: employeeSelect,
+  });
+  return !!employee && records(employee) && employedOn(employee, todayInJapan());
+}
+
+function checkDate(employee: Employee, date: CalendarDate) {
+  if (!records(employee) || !employedOn(employee, date)) {
+    throw new SettingsError("この日は勤怠の記録対象外です");
+  }
+}
+
+// #516 で締め月の判定をここに追加する。
+async function assertMonthOpen(_tx: Tx, _employeeId: string, _workDate: CalendarDate) {}
+
+const weekday = z.number().int().min(0).max(6);
+const weekdays = z
+  .array(weekday)
+  .max(7)
+  .transform((days) => [...new Set(days)].sort());
+const minutes = z.number().int().min(0).max(1440);
+const settingsSchema = z.object({
+  wageClosingDay: z.union([z.number().int().min(1).max(28), z.literal(31)]),
+  workStartMinutes: minutes,
+  workEndMinutes: minutes,
+  breakMinutes: minutes,
+  weekdays,
+  legalHoliday: weekday,
+  weekStart: weekday,
+  publicHolidaysOff: z.boolean(),
+});
+export type WorkSettings = z.input<typeof settingsSchema>;
+const defaults: WorkSettings = {
+  wageClosingDay: 31,
+  workStartMinutes: 540,
+  workEndMinutes: 1080,
+  breakMinutes: 60,
+  weekdays: [1, 2, 3, 4, 5],
+  legalHoliday: 0,
+  weekStart: 0,
+  publicHolidaysOff: true,
+};
+
+const termsSchema = z.object({
+  startMinutes: minutes.nullable(),
+  endMinutes: minutes.nullable(),
+  breakMinutes: minutes.nullable(),
+  weekdays,
+  recordsAttendance: z.boolean(),
+});
+export type EmployeeTerms = z.input<typeof termsSchema>;
+
+function effectiveTerms(settings: WorkSettings, terms: EmployeeTerms | null) {
+  const startMinutes = terms?.startMinutes ?? settings.workStartMinutes;
+  const endMinutes = terms?.endMinutes ?? settings.workEndMinutes;
+  const breakMinutes = terms?.breakMinutes ?? settings.breakMinutes;
+  const days = terms?.weekdays.length ? terms.weekdays : settings.weekdays;
+  return { ...settings, startMinutes, endMinutes, breakMinutes, weekdays: days };
+}
+
+function checkTerms(settings: WorkSettings, terms: EmployeeTerms | null) {
+  const { startMinutes, endMinutes, breakMinutes, weekdays } = effectiveTerms(settings, terms);
+  if (!weekdays.length || endMinutes - startMinutes <= breakMinutes)
+    throw new SettingsError("所定労働日と始業・終業・休憩の時間を確認してください");
+}
+
+async function settingsOf(db: Db) {
+  const row = await db.payrollSettings.findUnique({
+    where: { id: 1 },
+    select: {
+      wageClosingDay: true,
+      workStartMinutes: true,
+      workEndMinutes: true,
+      breakMinutes: true,
+      weekdays: true,
+      legalHoliday: true,
+      weekStart: true,
+      publicHolidaysOff: true,
+    },
+  });
+  return row ?? defaults;
+}
+
+export async function getWorkSettings(db: Db, actor: Actor) {
+  await authorize(db, actor, "company_read");
+  return settingsOf(db);
+}
+
+export async function listCompanyHolidays(db: Db, actor: Actor) {
+  await authorize(db, actor, "company_read");
+  const holidays = await db.companyHoliday.findMany({
+    where: { isActive: true },
+    select: { date: true, name: true },
+    orderBy: { date: "asc" },
+  });
+  return holidays.map((item) => ({ date: fromDbDate(item.date), name: item.name }));
+}
+
+export function saveWorkSettings(db: Db, input: WorkSettings, actor: Actor) {
+  return runInTransaction(db, async (tx) => {
+    await authorize(tx, actor, "company");
+    await lockSettings(tx, "payroll");
+    const after = settingsSchema.parse(input);
+    checkTerms(after, null);
+    for (const terms of await tx.employeeWorkTerms.findMany()) checkTerms(after, terms);
+    const before = await settingsOf(tx);
+    await tx.payrollSettings.upsert({
+      where: { id: 1 },
+      create: { id: 1, ...after },
+      update: after,
+    });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "work_settings",
+      action: "work_settings.update",
+      before,
+      after,
+    });
+    return after;
+  });
+}
+
+export function saveEmployeeWorkTerms(
+  db: Db,
+  employeeId: string,
+  input: EmployeeTerms,
+  actor: Actor,
+) {
+  return runInTransaction(db, async (tx) => {
+    await authorize(tx, actor, "company");
+    await lockSettings(tx, "payroll");
+    const employee = await lockEmployee(tx, employeeId);
+    const after = termsSchema.parse(input);
+    checkTerms(await settingsOf(tx), after);
+    await tx.employeeWorkTerms.upsert({
+      where: { employeeId },
+      create: { employeeId, ...after },
+      update: after,
+    });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "employee_work_terms",
+      entityId: employeeId,
+      action: "employee_work_terms.update",
+      before: employee.workTerms,
+      after,
+    });
+    return after;
+  });
+}
+
+export function saveCompanyHolidays(
+  db: Db,
+  holidays: readonly { date: CalendarDate; name: string }[],
+  actor: Actor,
+) {
+  return runInTransaction(db, async (tx) => {
+    await authorize(tx, actor, "company");
+    await lockSettings(tx, "payroll");
+    const after = holidays.map((item) => ({
+      date: toDbDate(item.date),
+      name: requiredText("休日名").parse(item.name),
+    }));
+    if (new Set(after.map((item) => item.date.getTime())).size !== after.length)
+      throw new SettingsError("同じ日付の休日が重複しています");
+    const before = await tx.companyHoliday.findMany({
+      where: { isActive: true },
+      orderBy: { date: "asc" },
+    });
+    await tx.companyHoliday.updateMany({
+      where: { isActive: true, date: { notIn: after.map((item) => item.date) } },
+      data: { isActive: false },
+    });
+    for (const item of after) {
+      await tx.companyHoliday.upsert({
+        where: { date: item.date },
+        create: item,
+        update: { name: item.name, isActive: true },
+      });
+    }
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "company_holiday",
+      action: "company_holiday.update",
+      before,
+      after,
+    });
+  });
+}
+
+const timestamp = z.iso
+  .datetime({ offset: true })
+  .transform((time) => new Date(time).toISOString());
+const workdaySchema = z.object({
+  start: timestamp.nullable(),
+  end: timestamp.nullable(),
+  breaks: z.array(z.object({ start: timestamp, end: timestamp.nullable() })),
+});
+
+function valueOf(row: AttendanceDay | null): Workday {
+  return {
+    start: row?.startAt?.toISOString() ?? null,
+    end: row?.endAt?.toISOString() ?? null,
+    breaks: workdaySchema.shape.breaks.parse(row?.breaks ?? []),
+  };
+}
+
+function getDay(db: Db, employeeId: string, workDate: CalendarDate) {
+  return db.attendanceDay.findUnique({
+    where: { employeeId_workDate: { employeeId, workDate: toDbDate(workDate) } },
+  });
+}
+
+async function writeDay(
+  tx: Tx,
+  employeeId: string,
+  workDate: CalendarDate,
+  day: Workday,
+  source: AttendanceDaySource,
+  actor: Actor,
+) {
+  const key = { employeeId, workDate: toDbDate(workDate) };
+  const data = {
+    startAt: day.start ? new Date(day.start) : null,
+    endAt: day.end ? new Date(day.end) : null,
+    breaks: day.breaks,
+    source,
+    updatedBy: actor.id,
+  };
+  const row = await tx.attendanceDay.upsert({
+    where: { employeeId_workDate: key },
+    create: { ...key, ...data },
+    update: { ...data, revision: { increment: 1 } },
+  });
+  return { employeeId, workDate, day, source, revision: row.revision };
+}
+
+async function validateDay(db: Db, employeeId: string, workDate: CalendarDate, input: Workday) {
+  const day = workdaySchema.parse(input);
+  const now = new Date();
+  if (
+    workDate > todayInJapan(now) ||
+    (day.start && todayInJapan(new Date(day.start)) !== workDate) ||
+    dayProblems(day, { now }).some((problem) => problem !== "insufficient_break")
+  )
+    throw new SettingsError("勤務日・始業・終業・休憩の時刻を確認してください");
+  if (day.start && day.end) {
+    const overlap = await db.attendanceDay.findFirst({
+      where: {
+        employeeId,
+        workDate: { not: toDbDate(workDate) },
+        startAt: { lt: new Date(day.end) },
+        // 退勤を忘れた日は終わりが分からないため、出勤の時刻だけを照合する。
+        OR: [
+          { endAt: null, startAt: { gte: new Date(day.start) } },
+          { endAt: { gt: new Date(day.start) } },
+        ],
+      },
+      select: { workDate: true },
+    });
+    if (overlap) throw new SettingsError("別の勤務日と時間が重なっています");
+  }
+  return day;
+}
+
+const resultSchema = z.object({
+  employeeId: z.string(),
+  workDate: z.iso.date().transform((date) => date as CalendarDate),
+  day: workdaySchema,
+  source: z.literal("punch"),
+  revision: z.number().int(),
+  id: z.string(),
+  punchedAt: timestamp,
+  kind: z.enum(["clock_in", "break_start", "break_end", "clock_out"]),
+});
+
+async function clockDay(db: Db, employeeId: string, now: Date, kind?: PunchKind) {
+  const today = todayInJapan(now);
+  const yesterday = addDays(today, -1);
+  const days = await db.attendanceDay.findMany({
+    where: { employeeId, workDate: { in: [toDbDate(today), toDbDate(yesterday)] } },
+  });
+  const current = days.find((row) => fromDbDate(row.workDate) === today) ?? null;
+  const previous = days.find((row) => fromDbDate(row.workDate) === yesterday) ?? null;
+  const todayValue = valueOf(current);
+  const prior = valueOf(previous);
+  const workDate = workDateOf(now, { ...prior, workDate: yesterday }, todayValue, kind);
+  const previousOpen = workDate === yesterday;
+  return { workDate, day: previousOpen ? prior : todayValue, previousOpen };
+}
+
+export async function loadPunchClock(
+  db: Db,
+  input: { employeeId: string; now: Date; actor: Actor },
+) {
+  const { employeeId, now, actor } = input;
+  await authorize(db, actor, "self", employeeId);
+  const employee = await db.employee.findUniqueOrThrow({
+    where: { id: employeeId },
+    select: employeeSelect,
+  });
+  const clock = await clockDay(db, employeeId, now);
+  const state = punchState(clock.day);
+  const recordsAttendance = records(employee) && employedOn(employee, todayInJapan(now));
+  const next = recordsAttendance ? [...nextPunches(state)] : [];
+  if (recordsAttendance && clock.previousOpen) next.push("clock_in");
+  return { ...clock, state, next, recordsAttendance };
+}
+
+export function punch(
+  db: Db,
+  input: { employeeId: string; kind: PunchKind; now: Date; actor: Actor },
+) {
+  const { employeeId, kind, now, actor } = input;
+  return runInTransaction(db, async (tx) => {
+    await authorize(tx, actor, "self", employeeId);
+    const employee = await lockEmployee(tx, employeeId);
+    const today = todayInJapan(now);
+    checkDate(employee, today);
+    const last = await tx.attendancePunch.findFirst({
+      where: { employeeId },
+      orderBy: [{ punchedAt: "desc" }, { id: "desc" }],
+      select: { kind: true, punchedAt: true, result: true },
+    });
+    if (last) {
+      const elapsed = now.getTime() - last.punchedAt.getTime();
+      if (elapsed < 0) throw new SettingsError("前の打刻より早い時刻です");
+      if (last.kind === kind && elapsed <= 60_000) return resultSchema.parse(last.result);
+    }
+    const { workDate, day: before } = await clockDay(tx, employeeId, now, kind);
+    await assertMonthOpen(tx, employeeId, workDate);
+    const day = applyPunch(before, kind, now);
+    if (dayProblems(day, { now }).includes("over_24_hours"))
+      throw new SettingsError("出勤から24時間を超えています。修正を申請してください");
+    const saved = await writeDay(tx, employeeId, workDate, day, "punch", actor);
+    const result = {
+      ...saved,
+      source: "punch" as const,
+      id: newId(),
+      kind,
+      punchedAt: now.toISOString(),
+    };
+    await tx.attendancePunch.create({
+      data: {
+        id: result.id,
+        employeeId,
+        kind,
+        punchedAt: now,
+        workDate: toDbDate(workDate),
+        createdBy: actor.id,
+        result: toAuditJson(result),
+      },
+    });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "attendance_punch",
+      entityId: result.id,
+      action: "attendance_punch.create",
+      before,
+      after: result,
+    });
+    return result;
+  });
+}
+
+interface DayInput {
+  employeeId: string;
+  workDate: CalendarDate;
+  after: Workday;
+  reason: string;
+  actor: Actor;
+  expectedRevision: number;
+}
+
+async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self") {
+  const { employeeId, workDate, actor } = input;
+  await authorize(tx, actor, scope, employeeId);
+  const employee = await lockEmployee(tx, employeeId);
+  checkDate(employee, workDate);
+  await assertMonthOpen(tx, employeeId, workDate);
+  const current = await getDay(tx, employeeId, workDate);
+  const dayRevision = current?.revision ?? 0;
+  if (dayRevision !== input.expectedRevision) throw stale();
+  if (scope === "self" && workDate === todayInJapan() && current?.startAt && !current.endAt)
+    throw new SettingsError("退勤してから修正を申請してください");
+  const after = await validateDay(tx, employeeId, workDate, input.after);
+  return {
+    before: valueOf(current),
+    after,
+    dayRevision,
+    reason: requiredText("理由", 500).parse(input.reason),
+  };
+}
+
+export function enterWorkday(db: Db, input: DayInput) {
+  return runInTransaction(db, async (tx) => {
+    const { employeeId, workDate, actor } = input;
+    const { before, after, reason } = await prepareChange(tx, input, "company");
+    const saved = await writeDay(tx, employeeId, workDate, after, "entry", actor);
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "attendance_day",
+      entityId: employeeId,
+      action: "attendance_day.entry",
+      before: { workDate, day: before },
+      after: saved,
+      reason,
+    });
+    return saved;
+  });
+}
+
+export function requestCorrection(db: Db, input: DayInput) {
+  return runInTransaction(db, async (tx) => {
+    const { employeeId, workDate, actor } = input;
+    const change = await prepareChange(tx, input, "self");
+    const key = { employeeId, workDate: toDbDate(workDate) };
+    if (
+      await tx.attendanceCorrection.findFirst({
+        where: { ...key, status: "pending" },
+        select: { id: true },
+      })
+    )
+      throw new SettingsError("この日は承認待ちの修正申請があります");
+    await lockSettings(tx, "users");
+    const { approverId } = await resolveRequestApproval(tx, actor.id);
+    const approvalSkipped = approverId === null;
+    const status = approvalSkipped ? "approved" : "pending";
+    const history = [
+      {
+        action: "申請",
+        at: new Date().toISOString(),
+        by: actor.email,
+        reason: approvalSkipped ? APPROVAL_SKIPPED_LABEL : change.reason,
+      },
+    ];
+    const row = await tx.attendanceCorrection.create({
+      data: {
+        id: newId(),
+        ...key,
+        ...change,
+        before: toAuditJson(change.before),
+        after: toAuditJson(change.after),
+        requestedBy: actor.id,
+        approverId,
+        approvalSkipped,
+        status,
+        history,
+      },
+    });
+    if (approverId) {
+      await queueNotification(tx, {
+        kind: "attendance_correction_requested",
+        recipientId: approverId,
+        resourceId: row.id,
+        eventKey: `${row.id}:${row.revision}`,
+      });
+    } else {
+      await writeDay(tx, employeeId, workDate, change.after, "correction", actor);
+    }
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "attendance_correction",
+      entityId: row.id,
+      action: "attendance_correction.request",
+      after: row,
+      reason: approvalSkipped ? APPROVAL_SKIPPED_LABEL : change.reason,
+    });
+    return row;
+  });
+}
+
+interface ReviewInput {
+  id: string;
+  expectedRevision: number;
+  actor: Actor;
+}
+
+async function finishCorrection(
+  db: Db,
+  input: ReviewInput,
+  status: "approved" | "returned" | "withdrawn",
+  comment?: string,
+) {
+  const { id, actor, expectedRevision } = input;
+  return runInTransaction(db, async (tx) => {
+    await authorize(tx, actor, "review");
+    await tx.$queryRaw`SELECT id FROM attendance_correction WHERE id = ${id} FOR UPDATE`;
+    const row = await tx.attendanceCorrection.findUniqueOrThrow({ where: { id } });
+    const withdrawing = status === "withdrawn";
+    if (
+      withdrawing
+        ? row.requestedBy !== actor.id
+        : row.approverId !== actor.id || row.requestedBy === actor.id
+    )
+      throw forbidden();
+    if (row.status !== "pending" || row.revision !== expectedRevision) throw stale();
+    const { employeeId } = row;
+    const workDate = fromDbDate(row.workDate);
+    const employee = await lockEmployee(tx, employeeId);
+    await assertMonthOpen(tx, employeeId, workDate);
+    if (status === "approved") {
+      checkDate(employee, workDate);
+      const current = await getDay(tx, employeeId, workDate);
+      if ((current?.revision ?? 0) !== row.dayRevision) throw stale();
+      const after = await validateDay(tx, employeeId, workDate, workdaySchema.parse(row.after));
+      await writeDay(tx, employeeId, workDate, after, "correction", actor);
+    }
+    const reason = status === "returned" ? requiredText("差戻しの理由", 500).parse(comment) : null;
+    const action = { approved: "承認", returned: "差戻し", withdrawn: "取下げ" }[status];
+    const history = [
+      ...expenseReportHistory(row.history),
+      {
+        action,
+        by: actor.email,
+        at: new Date().toISOString(),
+        ...(reason ? { reason } : {}),
+      },
+    ];
+    const updated = await tx.attendanceCorrection.update({
+      where: { id },
+      data: { status, revision: { increment: 1 }, history: toAuditJson(history) },
+    });
+    await tx.notification.updateMany({
+      where: { kind: "attendance_correction_requested", resourceId: id, status: "pending" },
+      data: { status: "skipped" },
+    });
+    if (!withdrawing) {
+      await queueNotification(tx, {
+        kind:
+          status === "approved"
+            ? "attendance_correction_approved"
+            : "attendance_correction_returned",
+        recipientId: row.requestedBy,
+        resourceId: id,
+        eventKey: `${id}:${updated.revision}`,
+      });
+    }
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "attendance_correction",
+      entityId: id,
+      action: `attendance_correction.${status}`,
+      before: { status: row.status, revision: row.revision },
+      after: { status, revision: updated.revision },
+      reason,
+    });
+    return updated;
+  });
+}
+
+export function withdrawCorrection(db: Db, input: ReviewInput) {
+  return finishCorrection(db, input, "withdrawn");
+}
+
+export function decideCorrection(
+  db: Db,
+  input: ReviewInput & ({ decision: "approve" } | { decision: "return"; reason: string }),
+) {
+  if (input.decision === "approve") return finishCorrection(db, input, "approved");
+  if (input.decision === "return") return finishCorrection(db, input, "returned", input.reason);
+  throw new SettingsError("承認か差戻しを選んでください");
+}
+
+export async function listPendingCorrections(db: Db, userId: string) {
+  return db.attendanceCorrection.findMany({
+    where: {
+      approverId: userId,
+      status: "pending",
+      approver: {
+        isActive: true,
+        role: { not: "viewer" },
+        OR: [
+          { employee: null },
+          { employee: { leftOn: null } },
+          { employee: { leftOn: { gte: toDbDate(todayInJapan()) } } },
+        ],
+      },
+    },
+    orderBy: [{ workDate: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      employeeId: true,
+      employee: { select: { name: true } },
+      workDate: true,
+      before: true,
+      after: true,
+      reason: true,
+      revision: true,
+      dayRevision: true,
+    },
+  });
+}
+
+export async function getAttendanceCorrection(db: Db, id: string, actor: Actor) {
+  await authorize(db, actor, "review");
+  const row = await db.attendanceCorrection.findFirst({
+    where: {
+      id,
+      ...(actor.role === "owner" || actor.role === "accountant"
+        ? {}
+        : { OR: [{ requestedBy: actor.id }, { approverId: actor.id }] }),
+    },
+    include: { employee: { select: { name: true } } },
+  });
+  if (!row) throw forbidden();
+  const current = await getDay(db, row.employeeId, fromDbDate(row.workDate));
+  return {
+    ...row,
+    before: workdaySchema.parse(row.before),
+    after: workdaySchema.parse(row.after),
+    current: valueOf(current),
+    currentRevision: current?.revision ?? 0,
+  };
+}
+
+async function monthRows(
+  db: Db,
+  month: YearMonth | undefined,
+  employeeId?: string,
+  today?: CalendarDate,
+) {
+  const settings = await settingsOf(db);
+  const current = monthOfWorkDate(today ?? todayInJapan(), settings.wageClosingDay);
+  const selected = month && (!today || month <= current) ? month : current;
+  const period = workPeriod(selected, settings.wageClosingDay);
+  const range = { gte: toDbDate(period.start), lte: toDbDate(period.end) };
+  const [employees, holidays, days, corrections] = await Promise.all([
+    db.employee.findMany({
+      where: employeeId ? { id: employeeId } : {},
+      select: employeeSelect,
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    }),
+    db.companyHoliday.findMany({ where: { isActive: true, date: range }, select: { date: true } }),
+    db.attendanceDay.findMany({
+      where: { workDate: range, ...(employeeId ? { employeeId } : {}) },
+    }),
+    db.attendanceCorrection.findMany({
+      where: { workDate: range, ...(employeeId ? { employeeId } : {}) },
+      select: { id: true, employeeId: true, workDate: true, status: true, revision: true },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+  const dayKey = (row: { employeeId: string; workDate: Date }) =>
+    `${row.employeeId}:${fromDbDate(row.workDate)}`;
+  const daysByDate = new Map(days.map((day) => [dayKey(day), day]));
+  const correctionsByDate = new Map<string, typeof corrections>();
+  for (const correction of corrections) {
+    const key = dayKey(correction);
+    const group = correctionsByDate.get(key) ?? [];
+    group.push(correction);
+    correctionsByDate.set(key, group);
+  }
+  const companyHolidays = holidays.map((item) => fromDbDate(item.date));
+  const now = new Date();
+  return employees
+    .filter(
+      (employee) =>
+        employeeId ||
+        (records(employee) &&
+          (employee.isActive || employee.leftOn !== null) &&
+          (!employee.hiredOn || employee.hiredOn <= range.lte) &&
+          (!employee.leftOn || employee.leftOn >= range.gte)),
+    )
+    .map((employee) => {
+      const terms = effectiveTerms(settings, employee.workTerms);
+      const recordsAttendance = records(employee);
+      const dates = [];
+      let problemCount = 0;
+      for (let date = period.start; date <= period.end; date = addDays(date, 1)) {
+        const key = `${employee.id}:${date}`;
+        const row = daysByDate.get(key);
+        const day = valueOf(row ?? null);
+        const problems = dayProblems(day, { now });
+        const employed = employedOn(employee, date);
+        const scheduled =
+          recordsAttendance && employed && isScheduledDay(date, terms, companyHolidays);
+        problemCount += problems.length;
+        dates.push({
+          workDate: date,
+          scheduled,
+          editable: employed && recordsAttendance,
+          day,
+          revision: row?.revision ?? 0,
+          source: row?.source ?? null,
+          problems,
+          minutes: day.end ? workedMinutes(day) : null,
+          corrections: correctionsByDate.get(key) ?? [],
+        });
+      }
+      return {
+        employeeId: employee.id,
+        name: employee.name,
+        period,
+        month: selected,
+        terms,
+        recordsAttendance,
+        individual: Boolean(
+          employee.workTerms &&
+          (employee.workTerms.startMinutes !== null ||
+            employee.workTerms.endMinutes !== null ||
+            employee.workTerms.breakMinutes !== null ||
+            employee.workTerms.weekdays.length),
+        ),
+        problemCount,
+        days: dates,
+      };
+    });
+}
+
+export async function listOwnMonth(
+  db: Db,
+  input: { employeeId: string; month?: YearMonth; actor: Actor; today?: CalendarDate },
+) {
+  await authorize(db, input.actor, "self", input.employeeId);
+  const [own] = await monthRows(db, input.month, input.employeeId, input.today);
+  if (!own) throw forbidden();
+  return own;
+}
+
+export async function listAttendanceMonth(db: Db, input: { month: YearMonth; actor: Actor }) {
+  await authorize(db, input.actor, "company_read");
+  return monthRows(db, input.month);
+}
+
+export async function loadEmployeeAttendance(
+  db: Db,
+  input: { employeeId: string; month: YearMonth; actor: Actor },
+) {
+  await authorize(db, input.actor, "company_read");
+  const [row] = await monthRows(db, input.month, input.employeeId);
+  return row ?? null;
+}
+
+export async function listAttendanceEmployees(db: Db, actor: Actor) {
+  await authorize(db, actor, "company_read");
+  const employees = await db.employee.findMany({
+    select: employeeSelect,
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    where: { isActive: true },
+  });
+  return employees.map((employee) => ({
+    id: employee.id,
+    name: employee.name,
+    recordsAttendance: records(employee),
+  }));
+}
