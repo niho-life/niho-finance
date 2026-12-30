@@ -188,6 +188,18 @@ describe("区分の見落としの再検査", () => {
     expect(short.directionError).toBeUndefined();
     expect(short.failures[0]?.reason).toBe("列が足りません（5 列が要ります）");
   });
+  it("片側が全行空欄でも、入金と出金の両方の列を対応に残す", () => {
+    const first = guessGenericConfig(parseCsvTable("日付,摘要,出金,入金\n2026/1/1,a,100,"));
+    expect(first?.columns).toEqual({ date: 0, description: 1, withdrawal: 2, deposit: 3 });
+    const next = parseCsvTable("日付,摘要,出金,入金\n2026/2/1,b,,300\n2026/2/2,c,50,");
+    expect(
+      parseStatement({ format: "generic", config: first, table: next }).rows.map(
+        (row) => row.amount,
+      ),
+    ).toEqual([300n, -50n]);
+    const single = parseCsvTable("日付,摘要,金額,出金,入金\n2026/1/1,a,-100,,");
+    expect(guessGenericConfig(single)?.columns.amount).toBe(2);
+  });
   it("入出金額は区分ではなく金額の列とみなす", () => {
     const guess = guessGenericConfig(parseCsvTable("日付,摘要,入出金額\n2026/1/1,a,-100"));
     expect(guess?.columns).toEqual({ date: 0, description: 1, amount: 2 });

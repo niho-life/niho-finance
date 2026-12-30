@@ -182,23 +182,28 @@ export function guessGenericColumns(table: string[][]) {
   const headerRows = index + 1;
   const keys = table[index]!.map(headerKey);
   const columns: Partial<Columns> = { ...dateColumns(keys) };
-  const numeric = (column: number) => {
+  /** `null` for a column with other text, else whether it has an amount. */
+  const hasAmount = (column: number): boolean | null => {
     let found = false;
     for (let row = headerRows; row < table.length; row++) {
       const cell = readAmountCell(cellAt(table[row]!, column));
-      if (cell.kind === "invalid") return false;
+      if (cell.kind === "invalid") return null;
       if (cell.kind === "amount") found = true;
     }
     return found;
   };
-  const split = (field: "deposit" | "withdrawal") =>
-    keys.findIndex(
-      (key, column) =>
-        matches(key, field) &&
-        !matches(key, "direction") &&
-        !(matches(key, "deposit") && matches(key, "withdrawal")) &&
-        numeric(column),
-    );
+  // A blank side is mapped too: the saved mapping must read the next file, which may have it.
+  const split = (field: "deposit" | "withdrawal") => {
+    let blank = -1;
+    for (const [column, key] of keys.entries()) {
+      if (!matches(key, field) || matches(key, "direction")) continue;
+      if (matches(key, "deposit") && matches(key, "withdrawal")) continue;
+      const found = hasAmount(column);
+      if (found) return column;
+      if (found === false && blank < 0) blank = column;
+    }
+    return blank;
+  };
   const deposit = split("deposit");
   const withdrawal = split("withdrawal");
   const amount = keys.findIndex(
@@ -209,7 +214,8 @@ export function guessGenericColumns(table: string[][]) {
       !matches(key, "withdrawal") &&
       !matches(key, "direction"),
   );
-  if ((deposit >= 0 && withdrawal >= 0) || amount < 0) {
+  const both = deposit >= 0 && withdrawal >= 0 && (hasAmount(deposit) || hasAmount(withdrawal));
+  if (both || amount < 0) {
     if (deposit >= 0) columns.deposit = deposit;
     if (withdrawal >= 0) columns.withdrawal = withdrawal;
   } else {
