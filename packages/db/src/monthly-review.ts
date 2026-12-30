@@ -25,6 +25,8 @@ import { waitForOriginalWhere } from "./evidence-correspondence";
 import { countOpenReceivableInvoices } from "./invoices";
 import { listOpenExpenseReports } from "./expense-reports";
 import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
+import { loadExpenseSchedules } from "./expense-schedules";
+import { loadMonthlyAdjustments } from "./monthly-adjustments";
 import { listWalletBalanceRows } from "./year-end";
 import { PAYROLL_SUB_ACCOUNTS, yearMonthOf } from "@niho-finance/payroll";
 import { listPayrollSchedule, loadPayrollPayoutCandidates } from "./payroll";
@@ -69,6 +71,7 @@ export async function loadMonthlyReview(
     observed,
     reports,
     payroll,
+    adjustments,
   ] = await Promise.all([
     db.walletTransaction.count({ where: scope.statements }),
     db.document.count({ where: scope.evidence }),
@@ -80,6 +83,7 @@ export async function loadMonthlyReview(
     db.monthlyWalletBalance.findMany({ where: { monthEnd: toDbDate(to) } }),
     listOpenExpenseReports(db, { from, to }),
     loadPayrollBalanceChecks(db, to),
+    loadMonthlyAdjustments(db, to.slice(0, 7), today),
   ]);
   const manual = new Map(observed.map((row) => [row.walletId, row.amount]));
   const balanceRows = wallets
@@ -120,6 +124,8 @@ export async function loadMonthlyReview(
       amount: reports.reduce((sum, row) => sum + row.amount, 0n),
     },
     payroll,
+    adjustments,
+    prepaid: adjustments ? null : await loadExpenseSchedules(db, to),
   };
 }
 

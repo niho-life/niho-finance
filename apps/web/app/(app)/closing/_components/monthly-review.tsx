@@ -20,6 +20,7 @@ import { MonthEndBalance } from "./month-end-balance";
 import { db } from "@/lib/data";
 import { agingHref } from "../../reports/_lib/aging-query";
 import { BookChecks } from "./book-checks";
+import { MonthlyAdjustments, PrepaidExpenses } from "./monthly-adjustments";
 import { MonthlyCloseButton } from "./monthly-close-button";
 import { formatAmountDisplay, formatDate, formatMonth } from "@/lib/format";
 
@@ -326,6 +327,15 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
           </Link>
         </section>
       ) : null}
+      {review.prepaid && <PrepaidExpenses data={review.prepaid} month={month} canRecord={false} />}
+      {review.adjustments && (
+        <MonthlyAdjustments
+          key={month}
+          month={month}
+          canRecord={canRecord}
+          data={review.adjustments}
+        />
+      )}
       {closeAvailability ? (
         <section className="mt-6 border-t border-border py-4" aria-labelledby="monthly-close">
           <div className="flex flex-wrap items-center justify-between gap-3">

@@ -152,7 +152,7 @@ function Schedule({ rows }: { rows: readonly FixedAssetScheduleRow[] }) {
                 {formatYenDisplay(row.opening)}
               </Td>
               <Td align="right" className="font-bold">
-                {formatYenDisplay(row.posted ?? row.amount)}
+                {formatYenDisplay(row.amount)}
               </Td>
               <Td align="right" sm="hide">
                 {formatYenDisplay(row.closing)}

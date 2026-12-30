@@ -66,7 +66,9 @@ export function StepItem({
                 <path d="M9 6l6 6-6 6" />
               </svg>
             </summary>
-            <div className="mt-3 flex min-w-0 flex-col gap-3">{details}</div>
+            <div id={step.key} className="mt-3 flex min-w-0 flex-col gap-3">
+              {details}
+            </div>
           </details>
         ) : (
           head

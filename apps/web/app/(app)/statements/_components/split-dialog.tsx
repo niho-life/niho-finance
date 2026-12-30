@@ -1,4 +1,5 @@
 "use client";
+import { ExpenseScheduleFields } from "../../entries/_components/expense-schedule-fields";
 
 import { ACCOUNT_KIND_LABELS, splitTemplateLines, type Side } from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
@@ -29,6 +30,7 @@ import {
 
 interface SplitLine {
   key: number;
+  schedule?: RowDraft["schedule"];
   side?: Side;
   automatic?: boolean;
   unavailable?: string[];
@@ -126,6 +128,7 @@ export function SplitDialog({
       {
         ...emptyLine(0, draft.segmentId),
         accountId: draft.accountId,
+        schedule: draft.schedule,
         taxCategoryCode: draft.taxCategoryCode,
         touched: draft.touched,
       },
@@ -206,6 +209,7 @@ export function SplitDialog({
       accountId,
       subAccountId: "",
       taxCategoryCode: next.taxCategoryCode,
+      schedule: undefined,
       segmentId: next.segmentId,
     });
   }
@@ -235,6 +239,7 @@ export function SplitDialog({
             ruleId: templateId && templateId === initial?.id ? ruleIdOf(row, draft) : "",
             lines: lines.map((line) => ({
               accountId: line.accountId,
+              schedule: line.schedule,
               side: line.side,
               subAccountId: line.subAccountId,
               amount: line.amount,
@@ -492,6 +497,18 @@ export function SplitDialog({
                   ×
                 </button>
               </span>
+              {direction === "out" &&
+                line.side !== "credit" &&
+                lookups.accounts.get(line.accountId)?.kind === "expense" && (
+                  <div className="col-span-full min-w-0">
+                    <ExpenseScheduleFields
+                      date={row.txnDate}
+                      tax={line.taxCategoryCode}
+                      value={line.schedule}
+                      onChange={(schedule) => change(index, { schedule })}
+                    />
+                  </div>
+                )}
             </div>
           );
         })}

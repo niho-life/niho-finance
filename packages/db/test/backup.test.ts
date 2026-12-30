@@ -39,6 +39,9 @@ describe("BACKUP_TABLES", () => {
 
   it("knows the columns, primary keys and self references from the schema", () => {
     const specs = new Map(backupTableSpecs().map((spec) => [spec.table, spec]));
+    expect(specs.get("company")?.byColumn.get("monthly_adjustments_enabled")?.field).toBe(
+      "monthlyAdjustmentsEnabled",
+    );
     expect(specs.get("company")?.byColumn.get("attendance_enabled")?.field).toBe(
       "attendanceEnabled",
     );

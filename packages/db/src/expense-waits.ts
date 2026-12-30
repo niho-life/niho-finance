@@ -19,6 +19,7 @@ import {
   expenseEntrySchema,
   expenseAssetDecisionSchema,
   type ExpenseAssetDecision,
+  type ExpenseScheduleInput,
   type ExpenseClaimSubmitInput,
   type SimpleEntryFormInput,
 } from "./schemas";
@@ -89,7 +90,9 @@ export interface ExpenseWaitDraft {
     partnerId: string;
     memoTagIds: string[];
     assetDecision?: ExpenseAssetDecision;
+    schedule?: ExpenseScheduleInput;
     detailLines: {
+      schedule?: ExpenseScheduleInput;
       accountId: string;
       amount: string;
       taxCategoryCode: string;
@@ -175,7 +178,9 @@ function normalizeExpenseForm(input: unknown, walletId: string, documentId: stri
     dueDate: "",
     documentId: resolvedDocumentId ?? "",
     counterpart: `wallet:${walletId}`,
+    ...(expense.schedule ? { schedule: expense.schedule } : {}),
     detailLines: expense.detailLines.map((line) => ({
+      ...(line.schedule ? { schedule: line.schedule } : {}),
       accountId: line.accountId,
       amount: line.amount.toString(),
       taxCategoryCode: line.taxCategoryCode,
@@ -492,7 +497,9 @@ export async function getExpenseWaitDraft(db: Db, id: string): Promise<ExpenseWa
       partnerId: form.partnerId ?? "",
       memoTagIds: [...form.memoTagIds],
       ...(decision ? { assetDecision: decision } : {}),
+      ...(form.schedule ? { schedule: form.schedule } : {}),
       detailLines: form.detailLines.map((line) => ({
+        ...(line.schedule ? { schedule: line.schedule } : {}),
         accountId: line.accountId,
         amount: line.amount.toString(),
         taxCategoryCode: line.taxCategoryCode,
@@ -547,13 +554,15 @@ export async function registerExpenseWaitFromStatement(
       throw new SettingsError("口座・金額・日付・取引先が一致しません。候補を選び直してください");
     }
     const formData = wait.formData as Prisma.JsonObject;
-    expenseEntrySchema.parse(formData);
+    const form = expenseEntrySchema.parse(formData);
     const assetDecision = expenseAssetDecisionSchema.optional().parse(formData.assetDecision);
     const entryInput = {
       ...formData,
       type: "expense",
       entryDate:
-        assetDecision && assetDecision.kind !== "keep"
+        form.schedule ||
+        form.detailLines.some((line) => line.schedule) ||
+        (assetDecision && assetDecision.kind !== "keep")
           ? fromDbDate(wait.spentOn)
           : fromDbDate(line.txnDate),
       counterpart: `wallet:${wait.walletId}`,
@@ -772,7 +781,9 @@ export async function submitExpenseClaimForWait(
     data.documentId,
     options,
     async (tx, row) => {
-      const { detailLines, memoTagIds } = expenseEntrySchema.parse(row.formData);
+      const { detailLines, memoTagIds, schedule } = expenseEntrySchema.parse(row.formData);
+      if (schedule || detailLines.some((line) => line.schedule))
+        throw new SettingsError("立替精算の前に期間按分を外してください");
       const { entry } = await submitExpenseClaim(tx, input, options, { detailLines, memoTagIds });
       return entry;
     },

@@ -203,6 +203,7 @@ export {
   ENTRY_PAGE_SIZE,
   getJournalEntryDetail,
   isInventoryEntry,
+  isMonthlyAdjustmentEntry,
   listJournalEntries,
   loadEntryCandidates,
   loadEntryFormOptions,
@@ -743,6 +744,8 @@ export {
 } from "./partner-payer-names";
 export * from "./partner-csv";
 export * from "./monthly-review";
+export * from "./monthly-adjustments";
+export * from "./expense-schedules";
 export {
   getSetupProgress,
   SETUP_STEPS,

@@ -719,6 +719,35 @@ describe("inventory", () => {
     }
     expect(balance).toBe(ending);
   });
+  it("月末と翌月初の棚卸は通常仕訳で相殺する", () => {
+    const entries = buildInventoryEntries({
+      ...input,
+      date: "2026-12-31",
+      monthly: true,
+      opening: 120n,
+      ending: 145n,
+    });
+    expect(entries).toHaveLength(4);
+    for (const [index, entry] of entries.entries()) {
+      expect(entry.kind).toBe("normal");
+      expect(entry.entryDate).toBe(index < 2 ? "2026-12-31" : "2027-01-01");
+      expect(parseYearEndSourceId(entry.sourceId)).toMatchObject({
+        purpose: "inventory",
+        fiscalYearId: FY,
+        detail: index < 2 ? "2026-12:end" : "2026-12:reverse",
+      });
+    }
+    for (const index of [0, 1]) {
+      expect(linesOf(entries[index + 2]!)).toEqual(
+        linesOf(entries[index]!).map(([side, id, amount]) => [
+          side === "debit" ? "credit" : "debit",
+          id,
+          amount,
+        ]),
+      );
+    }
+  });
+
   it("rejects negative amounts", () =>
     expect(() => buildInventoryEntries({ ...input, opening: 0n, ending: -1n })).toThrow(
       LedgerValidationError,
