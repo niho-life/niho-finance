@@ -15,6 +15,7 @@ import {
   loadExpenseSchedules,
   postSimpleEntry,
   registerWalletTransaction,
+  saveEntryTemplate,
   type SimpleEntryFormInput,
   closeFiscalYearThrough,
   closeYear,
@@ -809,7 +810,16 @@ describe.skipIf(!hasTestDatabase)("前払費用", () => {
       await prepaid(tx);
       await postMonthlyExpenses(tx, second, options);
       await prepaid(tx, { entryDate: "2022-04-18" });
-      expect(await postMonthlyExpenses(tx, first, options)).toHaveLength(1);
+      const [entry, ...rest] = await postMonthlyExpenses(tx, first, options);
+      expect(rest).toHaveLength(0);
+      await expect(
+        saveEntryTemplate(
+          tx,
+          entry!.id,
+          { name: "架空の計上", amounts: entry!.lines.map(() => true) },
+          options,
+        ),
+      ).rejects.toThrow("この取引はテンプレートに保存できません");
       await voidMonthlyAdjustment(tx, first, "prepaid", "訂正", options);
       expect((await loadExpenseSchedules(tx, "2022-05-31"))?.registered).toHaveLength(1);
     });

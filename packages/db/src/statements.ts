@@ -34,6 +34,7 @@ import {
   type SimpleEntryContext,
   type StatementLine,
   type SuggestAccount,
+  type SuggestBookItem,
   type SuggestContext,
   type SuggestHistoryItem,
   type SuggestPartner,
@@ -43,6 +44,7 @@ import {
   type TransferCandidate,
   type WalletKind,
   type WalletTransactionStatus,
+  walletAccountIdsOf,
 } from "@niho-finance/ledger";
 import { Prisma, type FiscalYear, type WalletTransaction } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
@@ -1503,10 +1505,83 @@ export async function updateWalletTransactionNote(
 
 type SuggestBase = Omit<SuggestContext, "candidates">;
 
+async function loadBookHistory(db: Db, walletAccounts: ReadonlySet<string>) {
+  const index = () => ({
+    byDescription: new Map<string, SuggestBookItem>(),
+    byPartner: new Map<string, SuggestBookItem>(),
+  });
+  const book = { in: index(), out: index() };
+  if (!walletAccounts.size) return book;
+  const rows = await db.$queryRaw<
+    Array<{
+      id: string;
+      entryDate: Date;
+      description: string;
+      sourceKind: SourceKind;
+      accountId: string;
+      code: string;
+      side: "debit" | "credit";
+      partnerId: string | null;
+      taxCategoryCode: string;
+      segmentId: string | null;
+    }>
+  >`
+    WITH recent AS (
+      SELECT e.id, e.entry_date, e.description, e.source_kind, e.posted_at
+      FROM journal_entry e
+      WHERE e.status = 'posted' AND e.kind NOT IN ('opening', 'closing', 'reversal')
+        AND e.source_kind NOT IN ('wallet_txn', 'payroll')
+        AND e.reversal_of_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM journal_entry r WHERE r.reversal_of_id = e.id)
+        AND NOT EXISTS (SELECT 1 FROM wallet_transaction t WHERE t.journal_entry_id = e.id)
+        AND EXISTS (SELECT 1 FROM journal_line w WHERE w.journal_entry_id = e.id
+                    AND w.account_id IN (${Prisma.join([...walletAccounts])}))
+      ORDER BY e.entry_date DESC, e.posted_at DESC, e.id DESC
+      LIMIT ${HISTORY_LIMIT}
+    )
+    SELECT e.id, e.entry_date AS "entryDate", e.description, e.source_kind AS "sourceKind",
+      l.account_id AS "accountId", a.code, l.side, l.partner_id AS "partnerId",
+      l.tax_category_code AS "taxCategoryCode", l.segment_id AS "segmentId"
+    FROM recent e JOIN journal_line l ON l.journal_entry_id = e.id
+    JOIN account a ON a.id = l.account_id
+    ORDER BY e.entry_date DESC, e.posted_at DESC, e.id DESC, l.line_no
+  `;
+  const entries = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const lines = entries.get(row.id) ?? [];
+    lines.push(row);
+    entries.set(row.id, lines);
+  }
+  for (const lines of entries.values()) {
+    const main = lines.filter(
+      (line) => !walletAccounts.has(line.accountId) && !TAX_LINE_ACCOUNT_CODES.includes(line.code),
+    );
+    if (main.length !== 1) continue;
+    const line = main[0]!;
+    const direction = line.side === "debit" ? "out" : "in";
+    const item: SuggestBookItem = {
+      entryDate: fromDbDate(line.entryDate),
+      sourceKind: line.sourceKind,
+      accountId: line.accountId,
+      taxCategoryCode: bookOnlyPurchase(line.taxCategoryCode) ? null : line.taxCategoryCode,
+      partnerId: line.partnerId,
+      segmentId: line.segmentId,
+    };
+    const { byDescription, byPartner } = book[direction];
+    const key = descriptionKey(line.description);
+    if (key && !byDescription.has(key)) byDescription.set(key, item);
+    for (const { partnerId } of lines) {
+      if (partnerId && !byPartner.has(partnerId)) byPartner.set(partnerId, item);
+    }
+  }
+  return book;
+}
+
 /** Rules, history, partners, accounts and wallets for `suggest` (15 §4). */
 async function loadSuggestBase(db: Db): Promise<SuggestBase> {
   const wallets = await db.wallet.findMany({
     select: {
+      kind: true,
       id: true,
       accountId: true,
       subAccountId: true,
@@ -1519,6 +1594,9 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
       id: true,
       code: true,
       kind: true,
+      name: true,
+      group: true,
+      standardChart: true,
       defaultTaxCategoryCode: true,
       defaultSegmentId: true,
       isCashLike: true,
@@ -1541,7 +1619,13 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
     where: {
       cancelledAt: null,
       status: { in: ["registered", "transfer"] },
-      journalEntry: { is: { status: "posted" } },
+      journalEntry: {
+        is: {
+          status: "posted",
+          kind: { notIn: ["opening", "closing", "reversal"] },
+          sourceKind: { not: "payroll" },
+        },
+      },
     },
     orderBy: [{ txnDate: "desc" }, { id: "desc" }],
     take: HISTORY_LIMIT,
@@ -1555,6 +1639,7 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
           lines: {
             orderBy: { lineNo: "asc" },
             select: {
+              side: true,
               accountId: true,
               subAccountId: true,
               taxCategoryCode: true,
@@ -1594,10 +1679,12 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
       );
       if (other) item = { ...base, mode: "transfer", transferToWalletId: other.id };
     } else {
-      const main = lines.find(
+      const mains = lines.filter(
         (line) => !onWallet(line) && !TAX_LINE_ACCOUNT_CODES.includes(line.account.code),
       );
-      if (main) {
+      const [main] = mains;
+      // A split with an opposite line (a fee taken from a sale) is not one account's history.
+      if (main && mains.every((line) => line.side === main.side)) {
         item = {
           ...base,
           mode: "register",
@@ -1615,6 +1702,7 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
   }
   return {
     rules: await loadActiveRules(db),
+    book: await loadBookHistory(db, walletAccountIdsOf(wallets)),
     history,
     partners: partners satisfies SuggestPartner[],
     accounts: new Map(accounts.map((account) => [account.id, account satisfies SuggestAccount])),
@@ -1623,6 +1711,7 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
         wallet.id,
         {
           id: wallet.id,
+          kind: wallet.kind,
           accountId: wallet.accountId,
           defaultSegmentId: wallet.defaultSegmentId,
           isActive: wallet.isActive,
@@ -2020,8 +2109,11 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
       proposed && feeAccount
         ? {
             ...proposed,
+            splitTemplate: undefined,
             mode: "register" as const,
             accountId: feeAccount.id,
+            accountEvidence: undefined,
+            sources: { ...proposed.sources, account: "default" as const },
             taxCategoryCode: null,
             segmentId: row.wallet.defaultSegmentId ?? feeAccount.defaultSegmentId,
             candidate: null,
@@ -2381,6 +2473,7 @@ export async function settlePendingLines(
     }
     const wins =
       suggestion.source === "rule" &&
+      !suggestion.splitTemplate &&
       (options.ruleId ? suggestion.ruleId === options.ruleId : suggestion.autoPost);
     if (!wins) continue;
     try {

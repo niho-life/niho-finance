@@ -17,6 +17,7 @@ import { noteStatementAction } from "../actions";
 import { DialogLink, Modal } from "./modal";
 import {
   accountChoices,
+  accountReason,
   amountOf,
   directionOf,
   shortDate,
@@ -80,6 +81,7 @@ export function EditDialog({
   const [draft, setDraft] = useState<RowDraft>(initial);
   const [problem, setProblem] = useState<string | null>(null);
   const groups = accountChoices(direction, options);
+  const reason = accountReason(row, draft);
   const wallet = lookups.wallets.get(row.walletId);
   const year = fiscalYearOn(row.txnDate, options.fiscalYears);
   const amount = amountOf(row);
@@ -171,6 +173,8 @@ export function EditDialog({
       <div className="grid gap-3">
         <FormField
           label="科目"
+          help={reason}
+          className="break-words"
           htmlFor={`${id}-account`}
           required
           error={problem ?? fieldError("lines.0.accountId")}
@@ -180,6 +184,7 @@ export function EditDialog({
             value={draft.accountId}
             {...autofocus("account")}
             {...describedBy(`${id}-account`, {
+              help: reason,
               error: problem ?? fieldError("lines.0.accountId"),
             })}
             onChange={(event) => {

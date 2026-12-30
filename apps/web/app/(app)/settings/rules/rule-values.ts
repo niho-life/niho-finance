@@ -20,6 +20,7 @@ export interface RuleFormValues {
   /** "" = both. */
   sign: "" | RuleSign;
   mode: RuleMode;
+  splitTemplateId?: string;
   accountId: string;
   taxCategoryCode: string;
   partnerId: string;
@@ -51,7 +52,7 @@ export interface ClientRule {
 export type RuleSheetOptions = Pick<
   EntryFormOptions,
   "accounts" | "taxCategories" | "partners" | "segments" | "wallets"
->;
+> & { entryTemplates?: { id: string; name: string }[] };
 
 export function emptyRuleValues(): RuleFormValues {
   return {
@@ -121,6 +122,7 @@ export function toClientRule(rule: RuleRow): ClientRule {
       amountMax: yen(rule.match.amountMax),
       sign: rule.match.sign ?? "",
       mode: rule.action.mode,
+      splitTemplateId: text(rule.action.splitTemplateId),
       accountId: text(rule.action.accountId),
       taxCategoryCode: text(rule.action.taxCategoryCode),
       partnerId: text(rule.action.partnerId),

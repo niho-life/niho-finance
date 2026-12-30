@@ -84,6 +84,7 @@ export const BACKUP_TABLES = [
   { table: "transfer_batch", model: "TransferBatch" },
   { table: "niho_app_wallet_link", model: "NihoAppWalletLink" },
   { table: "stripe_account_link", model: "StripeAccountLink" },
+  { table: "entry_template", model: "EntryTemplate" },
   { table: "rule", model: "Rule" },
   { table: "rule_suggestion_dismissal", model: "RuleSuggestionDismissal" },
   { table: "journal_import", model: "JournalImport" },

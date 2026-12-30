@@ -203,7 +203,7 @@ export {
   ENTRY_PAGE_SIZE,
   getJournalEntryDetail,
   isInventoryEntry,
-  isMonthlyDepreciationDetail,
+  isMonthlyAdjustmentEntry,
   listJournalEntries,
   loadEntryCandidates,
   loadEntryFormOptions,
@@ -1357,3 +1357,6 @@ export {
 } from "./carried-trades";
 
 export * from "./workdays";
+
+export * from "./entry-templates";
+export * from "./entry-template-body";

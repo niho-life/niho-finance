@@ -13,6 +13,7 @@ import {
   type EntryWallet,
   type SimpleEntryContext,
 } from "./simple-entry";
+import { getTaxCategory } from "./tax-categories";
 import { allowedStatementAccount, statementDirection, type StatementDirection } from "./suggest";
 import type { JournalEntryInput, JournalLineInput, Side } from "./types";
 
@@ -23,6 +24,8 @@ import type { JournalEntryInput, JournalLineInput, Side } from "./types";
  */
 
 export interface StatementEntryLineInput {
+  /** The opposite side reduces the net amount, e.g. a fee on a sale. */
+  side?: Side;
   subAccountId?: string | null;
   accountId: string;
   /** Tax-inclusive, > 0. */
@@ -44,7 +47,7 @@ export interface StatementEntryInput {
   salesRefund?: boolean;
   description: string;
   partnerId: string | null;
-  /** One line, or several (分割, §9); their sum is |amount|. */
+  /** One line, or several (分割, §9); their net amount is |amount|. */
   lines: readonly StatementEntryLineInput[];
   memoTagIds?: readonly string[];
 }
@@ -200,14 +203,17 @@ export function buildStatementEntry(
 
   const side: Side = flow === "out" ? "debit" : "credit";
   let total = 0n;
-  let taxLineTotal = 0n;
+  const taxTotals = { in: 0n, out: 0n };
   const accountLines: JournalLineInput[] = [];
   input.lines.forEach((line, index) => {
     const field = (name: string) => `lines.${index}.${name}`;
-    total += line.amount;
+    const lineSide = line.side ?? side;
+    const opposite = lineSide !== side;
+    const lineDirection = opposite ? (flow === "in" ? "out" : "in") : direction;
+    total += opposite ? -line.amount : line.amount;
     const account = findAccount(
       line.accountId,
-      direction,
+      lineDirection,
       field("accountId"),
       context,
       walletAccountIds,
@@ -229,9 +235,17 @@ export function buildStatementEntry(
       }),
     );
     if (!account || !split) return;
-    taxLineTotal += split.taxLineAmount;
+    const taxDirection = getTaxCategory(line.taxCategoryCode)?.direction ?? "none";
+    if (taxDirection !== "none" && taxDirection !== (lineDirection === "in" ? "sales" : "purchase"))
+      problems.add({
+        code: "UNKNOWN_TAX_CATEGORY",
+        message:
+          lineDirection === "in" ? "売上の税区分を選んでください" : "仕入の税区分を選んでください",
+        field: field("taxCategoryCode"),
+      });
+    taxTotals[lineDirection] += split.taxLineAmount;
     accountLines.push({
-      side,
+      side: lineSide,
       accountId: account.id,
       subAccountId: line.subAccountId ?? null,
       amount: split.amount,
@@ -251,16 +265,26 @@ export function buildStatementEntry(
       field: "lines",
     });
   }
-  const taxAccount =
-    taxLineTotal > 0n
-      ? standardAccount(
-          direction === "out" ? INPUT_TAX_ACCOUNT_CODE : OUTPUT_TAX_ACCOUNT_CODE,
-          context,
-          problems,
-        )
-      : null;
+  const taxLines: JournalLineInput[] = [];
+  for (const kind of ["out", "in"] as const) {
+    if (taxTotals[kind] === 0n) continue;
+    const account = standardAccount(
+      kind === "out" ? INPUT_TAX_ACCOUNT_CODE : OUTPUT_TAX_ACCOUNT_CODE,
+      context,
+      problems,
+    );
+    if (account)
+      taxLines.push(
+        plainLine(
+          kind === direction ? side : side === "debit" ? "credit" : "debit",
+          { accountId: account.id, subAccountId: null, segmentId: null },
+          taxTotals[kind],
+          tags,
+        ),
+      );
+  }
   problems.throwIfAny();
-  if (!wallet || taxAccount === undefined) {
+  if (!wallet) {
     throw new Error("buildStatementEntry: unreachable after the problems check");
   }
 
@@ -274,16 +298,6 @@ export function buildStatementEntry(
     size,
     tags,
   );
-  const taxLines = taxAccount
-    ? [
-        plainLine(
-          side,
-          { accountId: taxAccount.id, subAccountId: null, segmentId: null },
-          taxLineTotal,
-          tags,
-        ),
-      ]
-    : [];
   return {
     entryDate: input.txnDate,
     description: input.description,

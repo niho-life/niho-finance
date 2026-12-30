@@ -19,6 +19,7 @@ import {
   type SettledStatement,
 } from "../statements/actions";
 import {
+  accountReason,
   buildLookups,
   initialDraft,
   primaryPlan,
@@ -337,6 +338,9 @@ export function ActionList({
     const draft = draftOf(row);
     const plan = primaryPlan(row, draft);
     switch (plan.kind) {
+      case "split":
+        setDialog({ kind: "split", row, item });
+        break;
       case "register":
         register(item, row, draft);
         break;
@@ -456,7 +460,7 @@ export function ActionList({
       {visible.length ? (
         <ul
           aria-label="要対応の一覧"
-          className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface"
+          className="divide-y divide-border rounded-card [&>li:first-child]:rounded-t-card [&>li:last-child]:rounded-b-card border border-border bg-surface"
         >
           {visible.map((item) => {
             const row = item.statementId ? statementById.get(item.statementId) : undefined;
@@ -581,8 +585,15 @@ export function ActionList({
                   {row && draft && lookups
                     ? [
                         {
-                          name: lookups.accounts.get(draft.accountId)?.name,
-                          source: row.suggestion?.sources.account,
+                          name:
+                            !draft.edited && row.suggestion?.splitTemplate
+                              ? `分割: ${row.suggestion.splitTemplate.name}`
+                              : lookups.accounts.get(draft.accountId)?.name,
+                          source:
+                            !draft.edited && row.suggestion?.splitTemplate
+                              ? "rule"
+                              : row.suggestion?.sources.account,
+                          reason: accountReason(row, draft),
                         },
                         {
                           name: lookups.partners.get(draft.partnerId),
@@ -601,19 +612,27 @@ export function ActionList({
                               : null,
                           source: row.suggestion?.sources.transfer,
                         },
-                      ].map(({ name, source }, index) =>
+                      ].map(({ name, source, reason }, index) =>
                         name ? (
                           <button
                             key={index}
                             type="button"
+                            aria-label={reason ? `${name} ${reason}` : undefined}
                             title={
-                              source === "rule" && !draft.edited
+                              reason ??
+                              (source === "rule" && !draft.edited
                                 ? "ルール"
                                 : draft.edited
                                   ? "編集済み"
-                                  : "推定"
+                                  : "推定")
                             }
-                            onClick={() => setDialog({ kind: "edit", item, row })}
+                            onClick={() =>
+                              setDialog({
+                                kind: primaryPlan(row, draft).kind === "split" ? "split" : "edit",
+                                item,
+                                row,
+                              })
+                            }
                             className={`${TAG} border-border-2 text-muted hover:text-text ${source === "rule" || draft.edited ? "" : "border-dashed"}`}
                           >
                             {name}
@@ -819,7 +838,13 @@ export function ActionList({
             walletId: dialog.row.walletId,
             descriptionContains: dialog.row.descriptionRaw.slice(0, 100),
             sign: BigInt(dialog.row.amount) < 0n ? "out" : "in",
-            mode: draftOf(dialog.row).mode,
+            mode:
+              primaryPlan(dialog.row, draftOf(dialog.row)).kind === "split"
+                ? "suggest"
+                : draftOf(dialog.row).mode,
+            splitTemplateId: !draftOf(dialog.row).edited
+              ? (dialog.row.suggestion?.splitTemplate?.id ?? "")
+              : "",
             accountId: draftOf(dialog.row).accountId,
             taxCategoryCode: draftOf(dialog.row).taxCategoryCode,
             transferToWalletId: draftOf(dialog.row).transferToWalletId,

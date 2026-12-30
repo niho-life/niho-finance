@@ -2,6 +2,7 @@ import {
   COMPANY_FEATURES,
   countActiveRecurringItems,
   countActiveRules,
+  countActiveEntryTemplates,
   countUsers,
   getDefaultExpenseApprover,
   getPreapprovalSettings,
@@ -40,6 +41,7 @@ export default async function SettingsPage() {
   const [
     summary,
     activeRules,
+    templateCount,
     policy,
     users,
     recurringCount,
@@ -51,6 +53,7 @@ export default async function SettingsPage() {
   ] = await Promise.all([
     getSettingsSummary(prisma, { today: todayInJapan() }),
     countActiveRules(prisma),
+    countActiveEntryTemplates(prisma),
     getRecordsPolicy(prisma),
     countUsers(prisma),
     countActiveRecurringItems(prisma),
@@ -105,6 +108,11 @@ export default async function SettingsPage() {
     { label: "取引先", href: "/settings/partners", summary: String(counts.partners) },
     { label: "セグメント", href: "/settings/segments", summary: String(counts.segments) },
     { label: "タグ", href: "/settings/memo-tags", summary: String(counts.memoTags) },
+    {
+      label: "取引テンプレート",
+      href: "/settings/entry-templates",
+      summary: `${templateCount} 件`,
+    },
     { label: "ルール", href: "/settings/rules", summary: `有効 ${activeRules} 件` },
     {
       label: "定期取引",

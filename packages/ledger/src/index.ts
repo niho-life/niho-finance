@@ -18,6 +18,7 @@ export * from "./master-data";
 export * from "./documents";
 export * from "./book-checks";
 export * from "./simple-entry";
+export * from "./entry-template";
 export * from "./recurring";
 export * from "./recurring-invoice";
 export * from "./suggest";

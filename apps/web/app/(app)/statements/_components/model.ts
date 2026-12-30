@@ -1,16 +1,24 @@
-import type { EntryFormOptions, StatementRow, ExpenseScheduleInput } from "@niho-finance/db";
+import type {
+  EntryFormOptions,
+  ExpenseScheduleInput,
+  StatementRow,
+  UsableEntryTemplate,
+} from "@niho-finance/db";
 import {
   addDays,
   allowedStatementAccount,
   dateParts,
   descriptionKey,
+  displayDate,
   firstOpenDate,
   formatYen,
+  parseYenInput,
   getTaxCategory,
   statementDirection,
   walletAccountIdsOf,
   type AccountKind,
   type CalendarDate,
+  type Side,
   type StatementDirection,
   type TransferCandidate,
 } from "@niho-finance/ledger";
@@ -40,7 +48,7 @@ export type StatementOptions = Pick<
   | "showSegments"
   | "wallets"
   | "fiscalYears"
->;
+> & { entryTemplates?: UsableEntryTemplate[] };
 
 export type Account = StatementOptions["accounts"][number];
 
@@ -94,6 +102,33 @@ export function shortDate(date: CalendarDate, thisYear: number): string {
   const { year, month, day } = dateParts(date);
   const md = `${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
   return year === thisYear ? md : `${year}/${md}`;
+}
+
+export function accountReason(
+  row: Pick<ClientStatementRow, "suggestion">,
+  draft: Pick<RowDraft, "accountId">,
+): string | undefined {
+  const suggestion = row.suggestion;
+  if (!suggestion || !draft.accountId || draft.accountId !== suggestion.accountId) return;
+  const evidence = suggestion.accountEvidence;
+  switch (evidence?.source) {
+    case "rule":
+      return `ルール「${evidence.label}」`;
+    case "recurring":
+      return `定期取引「${evidence.label}」`;
+    case "history":
+      return `同じ摘要の明細 ${displayDate(evidence.date)}`;
+    case "book":
+      return `${evidence.sourceKind === "import" ? "引き継いだ仕訳" : "登録した取引"} ${displayDate(evidence.date)}`;
+    case "partner":
+      return `取引先の前回の仕訳 ${displayDate(evidence.date)}`;
+    case "general":
+      return `一般的な摘要「${evidence.label}」`;
+    case undefined:
+      if (suggestion.sources.account === "partner") return "取引先の既定";
+      if (suggestion.sources.account === "rule") return "ルール";
+      return;
+  }
 }
 
 export function initialDraft(row: ClientStatementRow): RowDraft {
@@ -195,7 +230,8 @@ export function buildLookups(options: StatementOptions): Lookups {
 /** What Enter does on a pending row (15 §5). */
 export type PrimaryPlan =
   | { kind: "register" }
-  | { kind: "edit" }
+  | { kind: "split" }
+  | { kind: "edit"; focus: "account" | "taxCategory" }
   | { kind: "transfer"; counterpart: string }
   | { kind: "transferDialog" }
   | { kind: "ignore" };
@@ -213,7 +249,9 @@ export function primaryPlan(row: ClientStatementRow, draft: RowDraft): PrimaryPl
     }
     return { kind: "transferDialog" };
   }
-  return draft.accountId ? { kind: "register" } : { kind: "edit" };
+  if (!draft.edited && row.suggestion?.splitTemplate) return { kind: "split" };
+  if (!draft.accountId) return { kind: "edit", focus: "account" };
+  return draft.taxCategoryCode ? { kind: "register" } : { kind: "edit", focus: "taxCategory" };
 }
 
 export const PRIMARY_LABELS: Readonly<Record<DraftMode, string>> = {
@@ -346,4 +384,42 @@ export function bulkTargets(
   // One account fits one direction only: start with the one that has more lines.
   const chosen = direction || (counts.in > counts.out ? "in" : "out");
   return { targets: eligible[chosen], excluded, counts, direction: chosen };
+}
+
+type SplitAmount = {
+  amount: string;
+  automatic?: boolean;
+  side?: Side;
+};
+
+export function splitTotals(lines: readonly SplitAmount[], amount: bigint) {
+  const side = amount < 0n ? "debit" : "credit";
+  const values = lines.map((line) => parseYenInput(line.amount));
+  const total = values.reduce<bigint>(
+    (sum, value, index) =>
+      sum + (lines[index]?.side && lines[index]?.side !== side ? -(value ?? 0n) : (value ?? 0n)),
+    0n,
+  );
+  return {
+    total,
+    difference: (amount < 0n ? -amount : amount) - total,
+    complete: values.every((value) => value !== null && value > 0n),
+  };
+}
+
+export function fillSplitRemainder<T extends SplitAmount>(lines: T[], amount: bigint): T[] {
+  lines = lines.map((line) => (line.automatic ? { ...line, amount: "", automatic: false } : line));
+  const blanks = lines.filter((line) => !line.amount.trim());
+  if (blanks.length !== 1) return lines;
+  const blank = blanks[0]!;
+  const { difference, complete } = splitTotals(
+    lines.filter((line) => line !== blank),
+    amount,
+  );
+  const remainder =
+    blank.side && blank.side !== (amount < 0n ? "debit" : "credit") ? -difference : difference;
+  if (!complete || remainder <= 0n) return lines;
+  return lines.map((line) =>
+    line === blank ? { ...line, amount: formatYen(remainder), automatic: true } : line,
+  );
 }
