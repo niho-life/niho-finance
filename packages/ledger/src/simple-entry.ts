@@ -117,10 +117,25 @@ export function splitTaxInclusive(
     throw new LedgerValidationError([missingRule(taxCategoryCode, date, options.field)]);
   }
   const taxAmount = rule ? inclusiveTaxAmount(amountInclusive, rule.ratePercent) : 0n;
-  if (options.accountingMethod === "tax_exclusive") {
+  return splitRecordedTax(
+    amountInclusive,
+    taxAmount,
+    options.accountingMethod,
+    rule?.deductiblePercent,
+  );
+}
+
+/** Keep the recorded tax, including any rounding made by the source. */
+export function splitRecordedTax(
+  amountInclusive: Money,
+  taxAmount: Money,
+  accountingMethod: AccountingMethod,
+  deductiblePercent: number | null = null,
+): TaxSplit {
+  if (accountingMethod === "tax_exclusive") {
     // 経過措置 (02 §3): without a qualified invoice only the creditable share of the tax goes to
     // 仮払消費税; the rest stays in the cost. `deductiblePercent` is null for sales and 100% purchases.
-    const percent = rule?.deductiblePercent ?? 100;
+    const percent = deductiblePercent ?? 100;
     const taxLineAmount = percent === 100 ? taxAmount : (taxAmount * BigInt(percent)) / 100n;
     return { amount: amountInclusive - taxLineAmount, taxAmount, taxLineAmount };
   }
