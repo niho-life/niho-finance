@@ -113,6 +113,9 @@ describe("freee汎用形式", () => {
       freeeNewCsvHeader,
     );
     expect(parseJournalFile(text).lacksTransitionalTax).toBe(false);
+    // A name nobody knows says nothing.
+    const unknown = text.replace("課対仕入（控70）10%", "独自仕入（控70）10%");
+    expect(parseJournalFile(unknown).lacksTransitionalTax).toBe(true);
   });
 });
 
@@ -233,7 +236,8 @@ it.each([false, true])("仕訳と2つの試算表が一致する 税抜 %s", (ap
     accounts: [...mapping.accounts, { account: "売上高", accountId: id("売上高") }],
     departments: mapping.departments,
   };
-  const converted = convertSourceEntries(parseJournalFile(book.journal).entries, names, ctx);
+  const file = parseJournalFile(book.journal);
+  const converted = convertSourceEntries(file.entries, names, ctx, file);
   expect(converted.failures).toEqual([]);
   expect(converted.filledTaxCount).toBe(0);
   // The book keeps the whole tax, of which 70% is credited.

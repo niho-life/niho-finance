@@ -1,10 +1,4 @@
-import {
-  abs,
-  TAX_CATEGORIES,
-  type Money,
-  type Side,
-  type TaxCategoryCode,
-} from "@niho-finance/ledger";
+import { TAX_CATEGORIES, type Money, type Side, type TaxCategoryCode } from "@niho-finance/ledger";
 import { FREEE_TAX_NAMES, YAYOI_TAX_NAMES } from "@niho-finance/reports";
 import { headerKey } from "../csv/cells";
 
@@ -43,15 +37,12 @@ export function sourceDeductiblePercent(name: string): number | null {
 }
 
 /**
- * The whole tax of a line, which is what the ledger keeps (02-accounting-rules §3). Under 経過措置
- * freee writes only the creditable share (控70: 140 of 200), other files the whole: the one the
- * written tax is nearer to tells which. `expected` is the whole tax worked out from the amount.
+ * The whole tax of which `written` is the creditable share (経過措置, 控70: 200 for 140). The ledger
+ * keeps the whole one (02-accounting-rules §3). `expected` is worked out from the amount; when the
+ * source rounded in another way, it is the smallest tax whose share is the written one.
  */
 export function wholeTaxAmount(written: Money, expected: Money, percent: number): Money {
-  const creditable = (expected * BigInt(percent)) / 100n;
-  if (percent === 100 || abs(written - expected) < abs(written - creditable)) return written;
-  if (written === creditable || percent === 0) return expected;
-  // The smallest whole tax whose creditable share is the written one.
+  if (percent === 0 || (expected * BigInt(percent)) / 100n === written) return expected;
   return (written * 100n + BigInt(percent - 1)) / BigInt(percent);
 }
 

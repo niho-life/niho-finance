@@ -7,6 +7,7 @@ import {
   type Side,
 } from "@niho-finance/ledger";
 import {
+  isTransitionalPurchase,
   YAYOI_COLUMN_COUNT,
   YAYOI_FLAGS as flags,
   YAYOI_TRANSITIONAL_MEMO,
@@ -18,7 +19,7 @@ import { isBlankRow } from "../csv/table";
 import { sha256Hex } from "../hash";
 import { readFile } from "./file";
 import { SUSPENSE_ACCOUNTS } from "./mapping";
-import { sourceDeductiblePercent } from "./tax";
+import { parseSourceTaxName, sourceDeductiblePercent } from "./tax";
 
 export interface SourceLine {
   row: number;
@@ -130,6 +131,8 @@ const freeeHeader: Readonly<Partial<Record<Field, string>>> = {
 };
 const isFreee = (keys: readonly string[]) =>
   keys.includes("借方決算書表示名") && keys.includes("仕訳ID");
+/** マネーフォワード クラウド会計 and Plus › 仕訳帳. */
+const isMoneyForward = (keys: readonly string[]) => keys.includes("MF仕訳タイプ");
 /** 「（新）CSV」 has every column of 「freee汎用形式」 but the 補助科目. */
 const isFreeeNewCsv = (keys: readonly string[]) =>
   isFreee(keys) && keys.includes("借方勘定科目ショートカット1") && !keys.includes("借方補助科目名");
@@ -240,6 +243,7 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
     options.format ??
     (options.columns || !/^\d{4}$/.test(cellAt(header, 0).trim()) ? "header" : "yayoi");
   const yayoi = format === "yayoi";
+  const keys = header.map(headerKey);
   const guessedColumns = yayoi ? { ...yayoiColumns } : guessJournalColumns(header);
   const columns = yayoi ? { ...guessedColumns } : { ...guessedColumns, ...options.columns };
   const missingColumns = yayoi
@@ -260,7 +264,9 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
     columns,
     missingColumns,
     /** The file may not tell a purchase without a qualified invoice from an ordinary one. */
-    lacksTransitionalTax: !yayoi && isFreeeNewCsv(header.map(headerKey)),
+    lacksTransitionalTax: !yayoi && isFreeeNewCsv(keys),
+    /** The tax of a purchase under 経過措置 is known to be its creditable share only. */
+    writesCreditableTax: !yayoi && isFreee(keys),
   };
   if (failures.length) return result;
   if (first < 0 || missingColumns.length) {
@@ -276,10 +282,9 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
   const grouped: SourceEntry[] = [];
   const invalid = new Set<SourceEntry>();
   const numbered = new Map<string, SourceEntry>();
-  // The マネーフォワード guide asks for 0 or nothing as the tax.
-  const zeroTaxIsBlank = !yayoi && columns.debitInvoice !== undefined;
-  // Under this very name (freee, マネーフォワード) any text but freee's 0 marks 決算整理.
-  const anyTextAdjusts = headerKey(cellAt(header, columns.adjusting ?? -1)) === "決算整理仕訳";
+  // The マネーフォワード guide asks for 0 or nothing as the tax,
+  // and lets any text mark 決算整理仕訳.
+  const moneyForward = !yayoi && isMoneyForward(keys);
   let open: SourceEntry | undefined;
   const fail = (row: number, reason: string) =>
     failures.push(rowFailure(row, reason, table[row - 1]!));
@@ -320,12 +325,9 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
       (sourceNo || entryId) && date ? JSON.stringify([sourceNo, entryId, date]) : null;
     const previous = yayoi ? open : numberKey ? numbered.get(numberKey) : undefined;
     const closing = headerKey(cell("adjusting"));
-    const adjusting =
-      !yayoi && anyTextAdjusts
-        ? !["", "0"].includes(closing)
-        : ["中決", "本決", "決算", "決算整理仕訳", "1", "true", "○", "〇", "はい"].includes(
-            closing,
-          );
+    const adjusting = moneyForward
+      ? !["", "0", "false"].includes(closing)
+      : ["中決", "本決", "決算", "決算整理仕訳", "1", "true", "○", "〇", "はい"].includes(closing);
     if (!date || (previous && date !== previous.date)) {
       if (previous) invalid.add(previous);
       fail(row, "日付が正しくないか、同じ伝票の中で異なります");
@@ -359,7 +361,7 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
     if (!yayoi) entry.adjusting ||= adjusting;
     entry.description ||= cell("debitNote") || cell("creditNote") || cell("description");
     for (const side of ["debit", "credit"] as const) {
-      const reason = addLine(entry, row, side, cell, zeroTaxIsBlank);
+      const reason = addLine(entry, row, side, cell, moneyForward);
       if (reason) {
         fail(row, reason);
         invalid.add(entry);
@@ -395,7 +397,10 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
   if (!grouped.length && !failures.length) fail(first + 1, "仕訳がありません");
   // freee says 「（新）CSV」 leaves 経過措置 out, but real files have it: one such line settles it.
   result.lacksTransitionalTax &&= !entries.some(({ debits, credits }) =>
-    [...debits, ...credits].some(({ taxName }) => sourceDeductiblePercent(taxName) !== null),
+    [...debits, ...credits].some(({ taxName }) => {
+      const tax = parseSourceTaxName(taxName, "debit");
+      return "code" in tax && isTransitionalPurchase(tax.code);
+    }),
   );
   return result;
 }
