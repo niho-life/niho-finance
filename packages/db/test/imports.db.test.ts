@@ -433,6 +433,46 @@ describe.skipIf(!hasTestDatabase)("imports repository", () => {
     });
   });
 
+  it("区分の見落としと未分類の語は全行の取込を拒む", async () => {
+    const wallet = await createWallet(prisma, { name: "架空銀行 区分", kind: "bank" }, { actor });
+    const walletId = wallet.id;
+    const config = { headerRows: 1, columns: { date: 0, description: 1, amount: 2 } };
+    await updateWalletImporter(
+      prisma,
+      { walletId, importer: "generic", importerConfig: config },
+      { actor },
+    );
+    const bytes = new TextEncoder().encode(
+      "日付;摘要;金額;入出金\n2026/12/01;振込;3000;出金\n2026/12/02;振込;500;入金",
+    );
+    const input = { walletId, bytes, fileName: "direction.csv", rememberFormat: false };
+    const preview = await previewCsvImport(prisma, input);
+    expect(preview.unmappedDirection).toEqual({ column: 3, values: ["出金", "入金"] });
+    await expect(importCsv(prisma, input, { actor })).rejects.toMatchObject({
+      field: "config.columns.direction",
+      message: "入金と出金の区分の列を選んでください",
+    });
+    const mapped = {
+      ...config,
+      columns: { ...config.columns, direction: 3 },
+      directionValues: { deposit: ["入金"], withdrawal: [], ignore: [] },
+    };
+    await expect(importCsv(prisma, { ...input, config: mapped }, { actor })).rejects.toMatchObject({
+      field: "config.columns.direction",
+      message: "区分「出金」を入金・出金・取り込まない から選んでください",
+    });
+    expect(await prisma.walletTransaction.count({ where: { walletId } })).toBe(0);
+    expect(await prisma.importBatch.count({ where: { walletId } })).toBe(0);
+    const complete = {
+      ...mapped,
+      directionValues: { ...mapped.directionValues, withdrawal: ["出金"] },
+    };
+    await importCsv(prisma, { ...input, config: complete }, { actor });
+    expect(
+      await prisma.walletTransaction.findFirst({ where: { walletId, amount: -3000n } }),
+    ).not.toBeNull();
+  });
+
   describe("a card statement with the generic format", () => {
     const first = cardFile(
       '2026/11/03,テストスーパー,"1,980",',

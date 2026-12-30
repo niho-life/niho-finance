@@ -18,7 +18,16 @@ export { checkBalanceContinuity } from "./csv/balance";
 export { decodeCsvBytes, type CsvEncoding } from "./csv/decode";
 export { parseStatementAmount, parseStatementDate } from "./csv/fields";
 export { CSV_FORMAT_LABELS, CSV_FORMATS, detectCsvFormat, parseStatement } from "./csv/registry";
-export { parseCsvTable } from "./csv/table";
+export { detectDelimiter, parseCsvTable } from "./csv/table";
+export {
+  findUnmappedDirection,
+  guessGenericConfig,
+  guessGenericColumns,
+  directionValuesOf,
+  knownDirectionValues,
+  directionMappingError,
+} from "./csv/guess";
+export { rowNumberOf } from "./csv/rows";
 export { sha256Hex } from "./hash";
 export { createStripeBalanceTransactionSource } from "./stripe/client";
 export { convertBalanceTransaction, STRIPE_CATEGORY_LABELS } from "./stripe/convert";

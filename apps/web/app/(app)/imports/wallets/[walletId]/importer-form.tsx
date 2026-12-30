@@ -26,6 +26,8 @@ const SHOWN_FIELDS: ReadonlySet<string> = new Set([
   "importerConfig.headerRows",
   "importerConfig.order",
   "importerConfig.invertSign",
+  "importerConfig.directionValues",
+  "importerConfig.ignoredDirectionColumns",
 ]);
 
 /**
