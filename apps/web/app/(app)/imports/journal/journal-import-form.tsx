@@ -141,8 +141,17 @@ export function Result({ entry }: { entry: JournalImportResult }) {
       <details className="border-t border-border pt-4">
         <summary className="cursor-pointer font-bold">引き継ぎを取り消す</summary>
         <div className="mt-3 grid gap-3">
-          <FormField label="取消の理由" htmlFor="reason">
-            <Textarea id="reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <FormField
+            label="取消の理由"
+            htmlFor="reason"
+            help="一緒に作った科目・補助科目・取引先は残ります"
+          >
+            <Textarea
+              id="reason"
+              aria-describedby="reason-help"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
           </FormField>
           {error && <p role="alert">{error}</p>}
           <div>
@@ -209,6 +218,7 @@ function Mapping({
         <option value="">選択してください</option>
         {item.source?.subAccount && <option value="sub">補助科目を作る</option>}
         {item.type === "account" && <option value="create">科目を作る</option>}
+        {item.type === "partner" && <option value="create">取引先を作る</option>}
         {list.map((a) => (
           <option key={a.id} value={a.id}>
             {a.name}
@@ -221,7 +231,7 @@ function Mapping({
             </option>
           ))}
       </Select>
-      {choice.id === "create" && (
+      {choice.id === "create" && item.type === "account" && (
         <>
           <Input
             aria-label="番号"
@@ -281,7 +291,8 @@ function mappingValues(names: Name[], choices: Choices, preview: Preview | null)
     partners = [],
     taxes = [],
     createAccounts: NonNullable<JournalImportInput["createAccounts"]> = [],
-    createSubAccounts = [];
+    createSubAccounts = [],
+    createPartners: string[] = [];
   for (const item of names) {
     const choice = choices[key(item)];
     if (!choice?.id) continue;
@@ -305,10 +316,20 @@ function mappingValues(names: Name[], choices: Choices, preview: Preview | null)
         accounts.push({ ...item.source, accountId: sub?.accountId ?? id, subAccountId: sub?.id });
       }
     } else if (item.type === "department") departments.push([item.name, id]);
-    else if (item.type === "partner") partners.push([item.name, id]);
-    else taxes.push([item.name, id]);
+    else if (item.type === "partner") {
+      if (id === "create") createPartners.push(item.name);
+      else partners.push([item.name, id]);
+    } else taxes.push([item.name, id]);
   }
-  return { accounts, departments, partners, taxes, createAccounts, createSubAccounts };
+  return {
+    accounts,
+    departments,
+    partners,
+    taxes,
+    createAccounts,
+    createSubAccounts,
+    createPartners,
+  };
 }
 export function JournalImportForm({ start, end }: { start: string; end: string }) {
   const router = useRouter();
@@ -377,7 +398,13 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
           const parent = accounts.find((a) => a.name === item.suggestion)?.id;
           const choice =
             choices[key(item)] ??
-            (item.source?.subAccount && parent ? { id: "sub", parent } : undefined);
+            (item.source?.subAccount && parent
+              ? { id: "sub", parent }
+              : // The same name twice in the book is a choice between the two.
+                item.type === "partner" &&
+                  !result.data.choices.partners.some((p) => p.name === item.name)
+                ? { id: "create" }
+                : undefined);
           if (choice?.id && !known.has(key(item))) offered[key(item)] = choice;
         }
         setChoices({ ...choices, ...offered });
@@ -399,16 +426,33 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
     <form className="grid max-w-4xl gap-6" onSubmit={submit}>
       <fieldset className="grid gap-4" disabled={pending}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="仕訳のファイル" htmlFor="file">
-            <Input id="file" type="file" name="file" accept=".csv,.txt" required onChange={reset} />
+          <FormField
+            label="仕訳のファイル"
+            htmlFor="file"
+            help="freee は 仕訳帳 › CSVテンプレートでエクスポート › freee汎用形式"
+          >
+            <Input
+              id="file"
+              type="file"
+              name="file"
+              accept=".csv,.txt"
+              required
+              aria-describedby="file-help"
+              onChange={reset}
+            />
           </FormField>
-          <FormField label="残高試算表のファイル" htmlFor="trialBalances">
+          <FormField
+            label="残高試算表のファイル"
+            htmlFor="trialBalances"
+            help="freee は 試算表 › CSV・PDFエクスポート。貸借対照表と損益計算書の両方"
+          >
             <Input
               id="trialBalances"
               type="file"
               name="trialBalances"
               accept=".csv,.txt"
               multiple
+              aria-describedby="trialBalances-help"
               onChange={reset}
             />
           </FormField>

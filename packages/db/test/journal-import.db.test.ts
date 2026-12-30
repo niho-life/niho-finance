@@ -50,7 +50,7 @@ import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 import { balanceTransaction, FakeBalanceTransactionSource, jst } from "./support/stripe-source";
 import type { PrismaClient } from "../src/prisma";
-import { fixture, header, throughDate } from "./support/journal-import";
+import { fixture, freeeFixture, header, throughDate } from "./support/journal-import";
 const actor = { actor: "tester@example.com" };
 /** Restores into an empty migrated database, as in the backup restore test. */
 async function restored(
@@ -364,6 +364,40 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
         "NIHO アプリと接続した口座",
       );
     }));
+  it.each([false, true])(
+    "freee のファイルから、取引先も作って登録する 税抜 %s",
+    async (exclusive) =>
+      book(exclusive, async (db) => {
+        const input = { ...freeeFixture(exclusive), createPartners: ["架空工房", "架空商会"] };
+        await registerJournalImport(db, await prepare(db, input), actor);
+        expect(await db.partner.findMany({ select: { name: true, kind: true } })).toEqual(
+          expect.arrayContaining([
+            { name: "架空工房", kind: "both" },
+            { name: "架空商会", kind: "both" },
+          ]),
+        );
+        expect(await db.auditLog.count({ where: { action: "partner.create" } })).toBe(2);
+        const entries = await db.journalEntry.findMany({
+          where: { sourceKind: "import" },
+          orderBy: { no: "asc" },
+          include: { lines: { include: { partner: true }, orderBy: { lineNo: "asc" } } },
+        });
+        expect(entries.map((entry) => [entry.description, entry.kind])).toEqual([
+          ["4月分の制作", "normal"],
+          ["架空商会", "normal"],
+          ["通信費 / 現金", "normal"],
+          ["値引", "adjusting"],
+        ]);
+        expect(entries[0]!.lines[0]!.partner?.name).toBe("架空工房");
+        expect(await balances(db)).toMatchObject({ "1000": 45620n, "1200": 9900n, "3000": 50000n });
+        // The same names again: the partners are there already.
+        const again = await previewJournalImport(db, freeeFixture(exclusive));
+        expect(again.missing).toEqual([]);
+        await expect(
+          previewJournalImport(db, { ...input, createPartners: ["架空工房"] }),
+        ).rejects.toThrow("すでにあります");
+      }),
+  );
   it("NIHOアプリとの接続と引き継ぎを同時に行っても、片方だけが成功する", async () =>
     book(false, async (db, other) => {
       const cash = await db.account.findUniqueOrThrow({ where: { code: "1000" } });

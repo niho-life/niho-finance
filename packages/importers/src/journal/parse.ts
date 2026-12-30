@@ -17,6 +17,7 @@ import { rowFailure } from "../csv/rows";
 import { isBlankRow } from "../csv/table";
 import { sha256Hex } from "../hash";
 import { readFile } from "./file";
+import { SUSPENSE_ACCOUNTS } from "./mapping";
 
 export interface SourceLine {
   row: number;
@@ -55,16 +56,19 @@ const labels = {
   debitPartner: ["借方取引先"],
   debitTaxName: ["借方税区分"],
   debitAmount: ["借方金額"],
-  debitTaxAmount: ["借方税額", "借方消費税額"],
+  debitTaxAmount: ["借方税額", "借方消費税額", "借方税金額"],
   creditAccount: ["貸方勘定科目"],
   creditSubAccount: ["貸方補助科目"],
   creditDepartment: ["貸方部門"],
   creditPartner: ["貸方取引先"],
   creditTaxName: ["貸方税区分"],
   creditAmount: ["貸方金額"],
-  creditTaxAmount: ["貸方税額", "貸方消費税額"],
+  creditTaxAmount: ["貸方税額", "貸方消費税額", "貸方税金額"],
 };
-type Field = keyof typeof labels;
+type Label = keyof typeof labels;
+type SideField = `${Side}${"Note" | "Item" | "Memo"}`;
+/** `entryId`: what ties the rows of an entry together when it has no number. */
+type Field = Label | SideField | "entryId";
 export type JournalColumns = Partial<Record<Field, number>>;
 export interface JournalFileOptions {
   format?: "yayoi" | "header";
@@ -92,12 +96,56 @@ const yayoiColumns: JournalColumns = {
 
 const YAYOI_MEMO_COLUMN = 21;
 
+/**
+ * freee 会計 › 仕訳帳, 「freee汎用形式」 and 「（新）CSV」: the names of its columns, taken from real
+ * exports. Its 補助科目 repeats the 取引先 or the 品目 of the same row, so it is not read.
+ */
+const freeeHeader: Readonly<Partial<Record<Field, string>>> = {
+  date: "取引日",
+  sourceNo: "仕訳番号",
+  entryId: "仕訳ID",
+  description: "取引内容",
+  adjusting: "決算整理仕訳",
+  debitAccount: "借方勘定科目",
+  debitDepartment: "借方部門",
+  debitPartner: "借方取引先名",
+  debitTaxName: "借方税区分",
+  debitAmount: "借方金額",
+  debitTaxAmount: "借方税金額",
+  debitNote: "借方備考",
+  debitItem: "借方品目",
+  debitMemo: "借方メモ",
+  creditAccount: "貸方勘定科目",
+  creditDepartment: "貸方部門",
+  creditPartner: "貸方取引先名",
+  creditTaxName: "貸方税区分",
+  creditAmount: "貸方金額",
+  creditTaxAmount: "貸方税金額",
+  creditNote: "貸方備考",
+  creditItem: "貸方品目",
+  creditMemo: "貸方メモ",
+};
+const isFreee = (keys: readonly string[]) =>
+  keys.includes("借方決算書表示名") && keys.includes("仕訳ID");
+/** 「（新）CSV」 has every column of 「freee汎用形式」 but the 補助科目. */
+const isFreeeNewCsv = (keys: readonly string[]) =>
+  isFreee(keys) && keys.includes("借方勘定科目ショートカット1") && !keys.includes("借方補助科目名");
+
 export function guessJournalColumns(header: readonly string[]): JournalColumns {
   const keys = header.map(headerKey);
   const columns: JournalColumns = {};
-  for (const field of Object.keys(labels) as Field[]) {
+  if (isFreee(keys)) {
+    for (const [field, name] of Object.entries(freeeHeader) as [Field, string][]) {
+      const index = keys.indexOf(name);
+      if (index >= 0) columns[field] = index;
+    }
+    return columns;
+  }
+  for (const field of Object.keys(labels) as Label[]) {
     const index = keys.findIndex(
-      (key) => labels[field].some((word) => key.includes(word)) && !key.includes("コード"),
+      (key) =>
+        labels[field].some((word) => key.includes(word)) &&
+        !/コード|決算書|ショートカット/.test(key),
     );
     if (index >= 0) columns[field] = index;
   }
@@ -139,6 +187,8 @@ function addLine(entry: SourceEntry, row: number, side: Side, cell: (key: Field)
   // A negative amount goes to the other side with its own 科目・部門・税区分.
   const target =
     (value < 0n ? oppositeSide(side) : side) === "debit" ? entry.debits : entry.credits;
+  const note = cell(`${side}Note`) || cell("description");
+  const details = [note !== entry.description && note, cell(`${side}Item`), cell(`${side}Memo`)];
   target.push({
     row,
     account,
@@ -148,11 +198,27 @@ function addLine(entry: SourceEntry, row: number, side: Side, cell: (key: Field)
     taxName: cell(`${side}TaxName`),
     amount: abs(value),
     taxAmount,
-    description:
-      cell("description") && cell("description") !== entry.description ? cell("description") : null,
+    description: details.filter(Boolean).join(" ") || null,
   });
   return null;
 }
+
+/**
+ * 諸口・複合 only tie the rows of an entry together: they go when they cancel out within it. One that
+ * says anything else (a tax, a 補助科目 …) stays, and the user says what it is.
+ */
+function withoutSuspense(lines: SourceLine[]) {
+  return lines.filter(
+    (line) =>
+      !SUSPENSE_ACCOUNTS.includes(headerKey(line.account)) ||
+      !["", "対象外"].includes(headerKey(line.taxName)) ||
+      line.taxAmount ||
+      line.subAccount ||
+      line.department ||
+      line.partner,
+  );
+}
+const amountOf = (lines: SourceLine[]) => sum(lines.map((line) => line.amount));
 
 export function parseJournalFile(file: string | Uint8Array, options: JournalFileOptions = {}) {
   const { table, failures, fileHash } = readFile(file);
@@ -173,7 +239,17 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
         )
         .map((key) => labels[key][0]!);
   const entries: ParsedSourceEntry[] = [];
-  const result = { entries, failures, fileHash, format, guessedColumns, columns, missingColumns };
+  const result = {
+    entries,
+    failures,
+    fileHash,
+    format,
+    guessedColumns,
+    columns,
+    missingColumns,
+    /** The file cannot tell a purchase without a qualified invoice from an ordinary one. */
+    lacksTransitionalTax: !yayoi && isFreeeNewCsv(header.map(headerKey)),
+  };
   if (failures.length) return result;
   if (first < 0 || missingColumns.length) {
     failures.push(
@@ -223,7 +299,9 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
     const date = cell("date") ? parseStatementDate(cell("date")) : continuation ? open?.date : null;
     // Some software starts the numbers again every month: the same number on another date is
     // another entry (each must balance on its own).
-    const numberKey = sourceNo && date ? JSON.stringify([sourceNo, date]) : null;
+    const entryId = sourceNo ? null : cell("entryId");
+    const numberKey =
+      (sourceNo || entryId) && date ? JSON.stringify([sourceNo, entryId, date]) : null;
     const previous = yayoi ? open : numberKey ? numbered.get(numberKey) : undefined;
     const closing = headerKey(cell("adjusting"));
     const adjusting = [
@@ -258,7 +336,7 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
       sourceNo,
       date,
       adjusting,
-      description: cell("description"),
+      description: "",
       debits: [],
       credits: [],
     };
@@ -268,7 +346,7 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
     }
     entry.lastRow = row;
     if (!yayoi) entry.adjusting ||= adjusting;
-    if (!entry.description) entry.description = cell("description");
+    entry.description ||= cell("debitNote") || cell("creditNote") || cell("description");
     for (const side of ["debit", "credit"] as const) {
       const reason = addLine(entry, row, side, cell);
       if (reason) {
@@ -290,10 +368,11 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
   const counts = new Map<string, number>();
   for (const entry of grouped) {
     if (invalid.has(entry)) continue;
-    if (
-      !entry.debits.length ||
-      sum(entry.debits.map((l) => l.amount)) !== sum(entry.credits.map((l) => l.amount))
-    ) {
+    const debits = withoutSuspense(entry.debits);
+    const credits = withoutSuspense(entry.credits);
+    if (debits.length && amountOf(debits) === amountOf(credits))
+      Object.assign(entry, { debits, credits });
+    if (!entry.debits.length || amountOf(entry.debits) !== amountOf(entry.credits)) {
       fail(entry.firstRow, "貸借の合計が一致しません");
       continue;
     }

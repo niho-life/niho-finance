@@ -7,9 +7,10 @@ import {
 } from "@niho-finance/ledger";
 import { previewJournalImport, type Db } from "../src";
 import { toDbDate } from "../src/dates";
-import { fixture } from "./support/journal-import";
+import { fixture, freeeFixture } from "./support/journal-import";
+import { freeeJournal, freeeNewCsvHeader } from "../../importers/test/fixtures/journal/freee";
 
-function book(accountingMethod: AccountingMethod) {
+function book(accountingMethod: AccountingMethod, consumptionTax = "general") {
   const empty = { findMany: () => [] };
   return {
     fiscalYear: {
@@ -21,7 +22,7 @@ function book(accountingMethod: AccountingMethod) {
         status: "open",
         nextEntryNo: 1,
         lockedThrough: null,
-        consumptionTax: "general",
+        consumptionTax,
         accountingMethod,
       }),
     },
@@ -85,4 +86,50 @@ it("試算表だけの科目と除外行を区別する", async () => {
     excludedCount: 1,
     excluded: [{ row: 5, name: "独自集計" }],
   });
+});
+it.each([true, false])(
+  "freee の3つのファイルを、列を選ばずに照合する 税抜 %s",
+  async (exclusive) => {
+    const db = book(exclusive ? "tax_exclusive" : "tax_inclusive");
+    const input = freeeFixture(exclusive);
+    const preview = await previewJournalImport(db, input);
+    expect(preview.balances.map((b) => b.needsColumns)).toEqual([false, false]);
+    expect(preview.missing.map((item) => [item.type, item.name, item.count])).toEqual([
+      ["partner", "架空工房", 1],
+      ["partner", "架空商会", 1],
+    ]);
+    const made = await previewJournalImport(db, {
+      ...input,
+      createPartners: ["架空工房", "架空商会"],
+    });
+    expect(made.missing).toEqual([]);
+    expect(made.reasons).toEqual([]);
+    expect(made.reconciliation.matched).toBe(true);
+    await expect(
+      previewJournalImport(db, { ...input, createPartners: ["別の店"] }),
+    ).rejects.toThrow("ファイルにある取引先を選んでください");
+  },
+);
+it("freee の（新）CSV は、一般課税の会社だけ止める", async () => {
+  const input = freeeFixture(false);
+  input.trialBalances = [];
+  input.file.bytes = freeeJournal(
+    [
+      {
+        取引日: "2026/12/01",
+        借方勘定科目: "消耗品費",
+        借方金額: "1100",
+        借方税区分: "課対仕入10%",
+        借方税金額: "100",
+        貸方勘定科目: "現金",
+        貸方金額: "1100",
+      },
+    ],
+    freeeNewCsvHeader,
+  );
+  const reasons = async (consumptionTax: string) =>
+    (await previewJournalImport(book("tax_inclusive", consumptionTax), input)).reasons.join();
+  expect(await reasons("general")).toContain("freee汎用形式");
+  expect(await reasons("simplified")).not.toContain("freee汎用形式");
+  expect(await reasons("exempt")).not.toContain("freee汎用形式");
 });

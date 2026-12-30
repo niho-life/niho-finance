@@ -49,10 +49,16 @@ import {
 } from "./opening-balance";
 import type { FiscalYear, JournalImport } from "./prisma";
 import { toFiscalYearContext } from "./queries";
-import { accountCreateSchema, requiredDate, requiredText, subAccountCreateSchema } from "./schemas";
-import { createAccount, createSubAccount, requireCompanyRow } from "./settings";
+import {
+  accountCreateSchema,
+  partnerCreateSchema,
+  requiredDate,
+  requiredText,
+  subAccountCreateSchema,
+} from "./schemas";
+import { createAccount, createPartner, createSubAccount, requireCompanyRow } from "./settings";
 import { loadTaxRules } from "./tax-rules";
-import type { Tx } from "./transaction";
+import { lockSettings, type Tx } from "./transaction";
 
 export const MAX_JOURNAL_IMPORT_ENTRIES = 5000;
 const CHANGED = "帳簿が変わりました。もう一度照合してください";
@@ -72,6 +78,8 @@ export interface JournalImportInput {
   mapping?: Partial<JournalMapping>;
   createAccounts?: { account: string; code: string; kind: AccountKind; group: AccountGroup }[];
   createSubAccounts?: (SourceAccount & { accountId?: string })[];
+  /** 取引先 of the file to add to the book, by name. */
+  createPartners?: string[];
   differenceReason?: string;
 }
 interface Name {
@@ -317,7 +325,8 @@ async function prepareAccounts(
   actor?: ActorOptions,
 ) {
   const accounts = [...masters.accounts],
-    subs = [...masters.subs];
+    subs = [...masters.subs],
+    partners = [...masters.partners];
   const created = new Map<string, string>();
   const choices = new Map(input.mapping?.accounts?.map((a) => [accountKey(a), a]));
   for (const { account, ...fields } of input.createAccounts ?? []) {
@@ -350,9 +359,22 @@ async function prepareAccounts(
       subAccountId: id,
     });
   }
+  const chosenPartners = new Map(input.mapping?.partners);
+  for (const name of new Set(input.createPartners)) {
+    // 顧客 or 仕入先 is not in the file.
+    const data = partnerCreateSchema.parse({ name, kind: "both" });
+    if (partners.some((p) => p.name === data.name))
+      throw new SettingsError(`取引先「${data.name}」はすでにあります`);
+    const id = actor ? (await createPartner(db, data, actor)).id : newId();
+    partners.push({ id, name: data.name });
+    chosenPartners.set(name, id);
+  }
   return {
-    masters: { ...masters, accounts, subs },
-    input: { ...input, mapping: { ...input.mapping, accounts: [...choices.values()] } },
+    masters: { ...masters, accounts, subs, partners },
+    input: {
+      ...input,
+      mapping: { ...input.mapping, accounts: [...choices.values()], partners: chosenPartners },
+    },
   };
 }
 
@@ -599,6 +621,13 @@ async function plan(
     input.createSubAccounts?.some((account) => !sourceNames.has(account.account))
   )
     throw new SettingsError("ファイルにある科目を選んでください");
+  const partnerNames = new Set(
+    file.entries.flatMap((entry) =>
+      [...entry.debits, ...entry.credits].map((line) => line.partner),
+    ),
+  );
+  if (input.createPartners?.some((name) => !partnerNames.has(name)))
+    throw new SettingsError("ファイルにある取引先を選んでください");
   const { masters, input: prepared } = await prepareAccounts(db, input, book, actor);
   const { mapping, missing, automatic } = resolveMapping(prepared, masters, file.entries, tables);
   const accounts = new Map(masters.accounts.map((a) => [a.id, a]));
@@ -624,6 +653,11 @@ async function plan(
       "ファイルは税抜経理、この会社は税込経理です。設定 › 事業所 の経理方式をそろえてください",
     );
   }
+  // Only 一般課税 counts the credit purchase by purchase.
+  if (file.lacksTransitionalTax && year.consumptionTax === "general")
+    reasons.push(
+      "このファイルでは、インボイスのない仕入を区別できません。freee の「CSVテンプレートでエクスポート」で「freee汎用形式」を選んで書き出してください",
+    );
   const converted = convertSourceEntries(file.entries, mapping, context);
   if (!file.entries.length && !file.failures.length) reasons.push("仕訳がありません");
   if (resultHasAmbiguousMapping(mapping)) reasons.push("同じ旧科目の対応先を確認してください");
@@ -744,6 +778,8 @@ export async function registerJournalImport(
     >`SELECT id FROM fiscal_year ORDER BY no LIMIT 1 FOR UPDATE`;
     if (!locked) throw new SettingsError(CHANGED);
     const year = await tx.fiscalYear.findUniqueOrThrow({ where: { id: locked.id } });
+    // Names are not unique: nobody may add the same 取引先 between the check and the insert.
+    if (input.createPartners?.length) await lockSettings(tx, "partners");
     const book = await loadBook(tx, year, toDbDate(input.throughDate));
     if (book.basis !== input.basis) throw new SettingsError(CHANGED);
     const { preview, converted, opening, mapping, file, fileName, throughDate, differenceReason } =

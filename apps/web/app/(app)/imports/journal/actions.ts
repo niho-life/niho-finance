@@ -49,6 +49,7 @@ const schema = z.object({
     }),
   ),
   createSubAccounts: z.array(source.extend({ accountId: z.string().optional() })),
+  createPartners: z.array(z.string()),
   trialBalances: z.array(
     z.object({ columns: columns.optional(), excludedRows: z.array(z.number().int().positive()) }),
   ),
@@ -81,6 +82,7 @@ async function input(data: FormData) {
     },
     createAccounts: values.createAccounts,
     createSubAccounts: values.createSubAccounts,
+    createPartners: values.createPartners,
     trialBalances: balances.map((f, i) => ({ ...f, ...values.trialBalances[i] })),
   };
 }

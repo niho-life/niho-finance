@@ -110,7 +110,7 @@ export function buildFreeeJournalExport(
           result.deductiblePercent === null ? "" : `${result.deductiblePercent}%`,
           result.deductiblePercent === null
             ? "取引日に適用できる経過措置がありません"
-            : "この控除割合の税区分は freee の取込で未確認です",
+            : "この税率と控除割合に当たる freee の税区分を確認できていません",
         ]);
       }
     }

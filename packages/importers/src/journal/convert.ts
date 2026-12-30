@@ -13,11 +13,10 @@ import {
   type TaxRateRule,
   type ValidationContext,
 } from "@niho-finance/ledger";
-import { headerKey } from "../csv/cells";
 import type { RowFailure } from "../types";
 import { accountKey, type JournalMapping } from "./mapping";
 import type { SourceEntry, SourceLine } from "./parse";
-import { parseSourceTaxName, sourceTaxInput, type TaxInput } from "./tax";
+import { parseSourceTaxName, sourceDeductiblePercent, sourceTaxInput, type TaxInput } from "./tax";
 
 export interface JournalContext extends ValidationContext {
   taxRules: Iterable<TaxRateRule>;
@@ -75,6 +74,14 @@ function allocate({ bodies, tax }: Allocation) {
   if (largest) largest.taxAmount += difference;
 }
 
+/** freee does not ask for a 摘要: an entry without one is named after its 取引先, else its 科目. */
+function nameOf({ debits, credits }: SourceEntry) {
+  const partners = new Set([...debits, ...credits].flatMap(({ partner }) => partner ?? []));
+  const [first] = partners;
+  if (first) return partners.size > 1 ? `${first} ほか` : first;
+  return [debits[0]?.account, credits[0]?.account].filter(Boolean).join(" / ");
+}
+
 function convert(
   source: SourceEntry,
   mapped: MappedLine[],
@@ -115,8 +122,8 @@ function convert(
     if (category.kind !== "taxable") continue;
     const rule = resolveTaxRule(category.code, source.date, context.taxRules);
     if (!rule) throw new Error("取引日の税率がありません");
-    const ratio = headerKey(original.taxName).match(/(?:区分|控除)(80|70|50|30)%/);
-    if (ratio && Number(ratio[1]) !== rule.deductiblePercent)
+    const stated = sourceDeductiblePercent(original.taxName);
+    if (stated !== null && stated !== rule.deductiblePercent)
       throw new Error("控除割合が取引日の規則と一致しません");
     if (inclusive) {
       if (original.taxAmount === null) {
@@ -160,7 +167,7 @@ function convert(
   for (const allocation of groups.values()) allocate(allocation);
   const entry: JournalEntryInput = {
     entryDate: source.date,
-    description: source.description,
+    description: source.description || nameOf(source),
     kind: source.adjusting ? "adjusting" : "normal",
     sourceKind: "import",
     lines,

@@ -1,4 +1,5 @@
 import type { JournalImportInput } from "../../src";
+import { freeeBook } from "../../../importers/test/fixtures/journal/freee";
 export const header =
   "日付,伝票番号,借方勘定科目,借方金額,借方税区分,借方税額,貸方勘定科目,貸方金額,摘要,決算";
 export const throughDate = "2026-06-30";
@@ -41,5 +42,18 @@ export function fixture(exclusive: boolean): JournalImportInput {
     file: { fileName: "仕訳.csv", bytes: [header, ...journal].join("\n") },
     throughDate,
     trialBalances: [{ fileName: "試算表.csv", bytes: balance.join("\n") }],
+  };
+}
+
+/** A year of a fictional shop, as the three files freee writes. */
+export function freeeFixture(exclusive: boolean): JournalImportInput {
+  const { journal, balanceSheet, incomeStatement } = freeeBook(exclusive);
+  return {
+    file: { fileName: "仕訳帳 freee汎用形式.csv", bytes: journal },
+    throughDate: "2027-03-31",
+    trialBalances: [
+      { fileName: "試算表：貸借対照表.csv", bytes: balanceSheet },
+      { fileName: "試算表：損益計算書.csv", bytes: incomeStatement },
+    ],
   };
 }
