@@ -754,9 +754,12 @@ export {
   isFirstMonthStepKey,
   loadFirstMonthFacts,
   loadFirstMonthGuide,
+  loadHandover,
   readSetupGuideState,
   showFirstMonthGuide,
+  skipHandoverStep,
   uncheckFirstMonthStep,
+  unskipHandoverStep,
   type FirstMonthCheck,
   type FirstMonthDeadline,
   type FirstMonthFacts,
@@ -765,6 +768,16 @@ export {
   type FirstMonthStepKey,
   type SetupGuideState,
 } from "./first-month";
+export {
+  buildHandover,
+  HANDOVER_STEP_KEYS,
+  loadHandoverFacts,
+  type Handover,
+  type HandoverFacts,
+  type HandoverStatus,
+  type HandoverStep,
+  type HandoverStepKey,
+} from "./handover";
 export {
   findClosingYear,
   loadCorporateTaxEstimate,
