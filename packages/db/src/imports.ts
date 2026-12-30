@@ -11,6 +11,13 @@ import {
   CSV_FORMATS,
   decodeCsvBytes,
   detectCsvFormat,
+  detectDelimiter,
+  directionValuesOf,
+  findUnmappedDirection,
+  guessGenericColumns,
+  guessGenericConfig,
+  knownDirectionValues,
+  rowNumberOf,
   parseCsvTable,
   parseStatement,
   sha256Hex,
@@ -114,6 +121,19 @@ export interface CsvImportPreview {
   detectedFormat: CsvFormatKey | null;
   /** The column mapping used for the generic format. */
   config: GenericCsvConfig | null;
+  guessed: boolean;
+  suggestedColumns: ReturnType<typeof guessGenericColumns>;
+  unmappedDirection: ReturnType<typeof findUnmappedDirection>;
+  directionError: string | null;
+  directionValues: string[];
+  summary: {
+    firstRow: number;
+    depositCount: number;
+    withdrawalCount: number;
+    deposit: Money;
+    withdrawal: Money;
+    ignoredCount: number;
+  };
   /** The first rows of the file as cells (for the mapping editor). */
   table: string[][];
   columnCount: number;
@@ -472,6 +492,9 @@ interface CsvReading {
   detectedFormat: CsvFormatKey | null;
   format: CsvFormatKey | null;
   config: GenericCsvConfig | null;
+  guessed: boolean;
+  suggestedColumns: ReturnType<typeof guessGenericColumns>;
+  unmappedDirection: ReturnType<typeof findUnmappedDirection>;
   /** `null` until a format (and, for 汎用, a column mapping) is known. */
   statement: ParsedStatement | null;
 }
@@ -482,13 +505,25 @@ interface CsvReading {
  */
 function readCsvFile(wallet: Wallet, input: ParsedCsvImportInput): CsvReading {
   const { text, encoding } = decodeCsvBytes(input.bytes);
-  const table = parseCsvTable(text);
+  const table = parseCsvTable(text, detectDelimiter(text));
   const detectedFormat = detectCsvFormat(table);
   const savedFormat = isCsvFormatKey(wallet.importer) ? wallet.importer : null;
-  const format = input.format ?? savedFormat ?? detectedFormat;
+  const selected = input.format ?? savedFormat ?? detectedFormat;
+  const saved =
+    selected === "generic" || selected === null
+      ? (input.config ?? readGenericCsvConfig(wallet.importerConfig))
+      : null;
+  const suggestedColumns =
+    selected === null || (selected === "generic" && !saved) ? guessGenericColumns(table) : null;
+  const config = saved ?? guessGenericConfig(table, suggestedColumns);
+  const format = selected ?? (config ? "generic" : null);
+  if (config?.columns.direction !== undefined && !config.directionValues) {
+    const words = directionValuesOf(table, config);
+    const values = knownDirectionValues(words);
+    if (values) config.directionValues = values;
+  }
   if (format !== null) assertFormatFitsWallet(format, wallet.kind, "format");
-  const config =
-    format === "generic" ? (input.config ?? readGenericCsvConfig(wallet.importerConfig)) : null;
+  const unmappedDirection = config ? findUnmappedDirection(table, config) : null;
   const statement =
     format === null || (format === "generic" && config === null)
       ? null
@@ -500,6 +535,9 @@ function readCsvFile(wallet: Wallet, input: ParsedCsvImportInput): CsvReading {
     detectedFormat,
     format,
     config,
+    guessed: suggestedColumns !== null,
+    suggestedColumns,
+    unmappedDirection,
     statement,
   };
 }
@@ -616,9 +654,44 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
     where: { fileSha256: reading.fileSha256 },
     select: { id: true, executedAt: true },
   });
+  const directionValues = reading.config
+    ? directionValuesOf(reading.table, reading.config, reading.config.directionValues)
+    : [];
+  const firstRow = rows.reduce(
+    (first, row) => Math.min(first, rowNumberOf(row) ?? first),
+    Infinity,
+  );
+  const summary = {
+    firstRow:
+      reading.config || reading.suggestedColumns
+        ? (reading.config?.headerRows ?? reading.suggestedColumns?.headerRows ?? 0) + 1
+        : Number.isFinite(firstRow)
+          ? firstRow
+          : 1,
+    depositCount: 0,
+    withdrawalCount: 0,
+    deposit: 0n,
+    withdrawal: 0n,
+    ignoredCount: statement?.ignoredCount ?? 0,
+  };
+  for (const row of rows) {
+    if (row.amount > 0n) {
+      summary.depositCount++;
+      summary.deposit += row.amount;
+    } else if (row.amount < 0n) {
+      summary.withdrawalCount++;
+      summary.withdrawal -= row.amount;
+    }
+  }
   return {
     walletId: wallet.id,
     fileName: data.fileName,
+    guessed: reading.guessed,
+    suggestedColumns: reading.suggestedColumns,
+    unmappedDirection: reading.unmappedDirection,
+    directionError: statement?.directionError ?? null,
+    directionValues,
+    summary,
     fileSha256: reading.fileSha256,
     byteSize: data.bytes.byteLength,
     encoding: reading.encoding,
@@ -655,7 +728,12 @@ export async function importCsv(
   const data = csvImportInputSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const wallet = await loadCsvWallet(tx, data.walletId);
-    const { fileSha256, format, config, statement } = readCsvFile(wallet, data);
+    const { fileSha256, format, config, statement, unmappedDirection } = readCsvFile(wallet, data);
+    if (unmappedDirection || statement?.directionError) {
+      throw new SettingsError(statement?.directionError ?? "入金と出金の区分の列を選んでください", {
+        field: "config.columns.direction",
+      });
+    }
     if (format === null) throw new SettingsError("取込形式を選んでください", { field: "format" });
     if (statement === null) {
       throw new SettingsError("列の対応を指定してください", { field: "config" });

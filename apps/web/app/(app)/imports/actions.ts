@@ -104,6 +104,16 @@ function toPreviewView(preview: CsvImportPreview): CsvPreviewView {
     format: preview.format,
     detectedFormat: preview.detectedFormat,
     config: preview.config,
+    guessed: preview.guessed,
+    suggestedColumns: preview.suggestedColumns,
+    unmappedDirection: preview.unmappedDirection,
+    directionError: preview.directionError,
+    directionValues: preview.directionValues,
+    summary: {
+      ...preview.summary,
+      deposit: String(preview.summary.deposit),
+      withdrawal: String(preview.summary.withdrawal),
+    },
     table: preview.table,
     columnCount: preview.columnCount,
     rows: preview.rows.map((row) => ({

@@ -14,7 +14,7 @@ export function isBlankRow(row: readonly string[]): boolean {
  */
 export function parseCsvTable(
   text: string,
-  delimiter: "," | "\t" = ",",
+  delimiter: Delimiter = ",",
   options: { rejectUnclosedQuote?: boolean } = {},
 ): string[][] {
   const source = text.startsWith("\uFEFF") ? text.slice(1) : text;
@@ -77,4 +77,41 @@ export function parseCsvTable(
 
   while (rows.length > 0 && rows[rows.length - 1]?.every((value) => value === "")) rows.pop();
   return rows;
+}
+
+type Delimiter = "," | "\t" | ";";
+
+/** The delimiter that splits the most of the first 20 lines, ignoring quoted text and blank lines. */
+export function detectDelimiter(text: string): Delimiter {
+  const delimiters: readonly Delimiter[] = [",", "\t", ";"];
+  const scores = delimiters.map((delimiter) => ({ delimiter, lines: 0, total: 0, inLine: 0 }));
+  let quoted = false;
+  let nonempty = false;
+  let rows = 0;
+  for (let index = 0; index <= text.length && rows < 20; index++) {
+    const char = text.charAt(index);
+    if (char === QUOTE) quoted = !quoted;
+    if (quoted && char !== "") continue;
+    if (char === CR || char === LF || char === "") {
+      if (nonempty) rows++;
+      for (const score of scores) {
+        if (nonempty && score.inLine > 0) {
+          score.lines++;
+          score.total += score.inLine;
+        }
+        score.inLine = 0;
+      }
+      nonempty = false;
+    } else {
+      if (char.trim()) nonempty = true;
+      const score = scores.find(({ delimiter }) => delimiter === char);
+      if (score) score.inLine++;
+    }
+  }
+  // The comma wins a tie: a mark inside a 摘要 must not split a file that reads with commas.
+  return scores.reduce((best, score) =>
+    score.lines > best.lines || (score.lines === best.lines && score.total > best.total)
+      ? score
+      : best,
+  ).delimiter;
 }
