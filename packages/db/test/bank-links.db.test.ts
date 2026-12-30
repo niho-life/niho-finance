@@ -457,8 +457,8 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
     expect(await externalIds()).toContain(third.itemKey);
     // The CSV line is never changed.
     expect(
-      await prisma.walletTransaction.findUniqueOrThrow({
-        where: { walletId_externalId: { walletId, externalId: "fake-csv-hash-0001" } },
+      await prisma.walletTransaction.findFirstOrThrow({
+        where: { walletId, externalId: "fake-csv-hash-0001", cancelledAt: null },
       }),
     ).toMatchObject({ importBatchId: csvBatchId, status: "pending" });
   });

@@ -36,7 +36,9 @@ import {
   type CalendarDate,
   type Money,
   type WalletKind,
+  type WalletTransactionStatus,
 } from "@niho-finance/ledger";
+import { z } from "zod";
 import { Prisma, type Wallet } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
@@ -58,6 +60,7 @@ import { runInTransaction, type Tx } from "./transaction";
 // ---------------------------------------------------------------------------
 
 export interface ImportBatchSummary {
+  cancelledAt: Date | null;
   id: string;
   walletId: string;
   walletName: string;
@@ -79,6 +82,7 @@ export interface ImportBatchSummary {
 }
 
 export interface ImportBatchDetail extends ImportBatchSummary {
+  blockers: { status: WalletTransactionStatus; count: number }[];
   failures: RowFailure[];
   warnings: string[];
 }
@@ -212,6 +216,7 @@ const ALREADY_IMPORTED = "このファイルは取り込み済みです。取込
 
 /** The columns of a batch summary: never `fileBytes`. */
 const batchSummarySelect = {
+  cancelledAt: true,
   id: true,
   walletId: true,
   source: true,
@@ -246,6 +251,7 @@ function toImportBatchSummary(row: BatchSummaryRow): ImportBatchSummary {
     duplicateCount: row.duplicateCount,
     failedCount: row.failedCount,
     error: row.error,
+    cancelledAt: row.cancelledAt,
     executedAt: row.executedAt,
     executedBy: row.executedBy,
   };
@@ -257,7 +263,7 @@ export async function latestImportBatch(
   walletId: string,
 ): Promise<ImportBatchSummary | null> {
   const row = await db.importBatch.findFirst({
-    where: { walletId },
+    where: { walletId, cancelledAt: null },
     orderBy: [{ executedAt: "desc" }, { id: "desc" }],
     select: batchSummarySelect,
   });
@@ -386,6 +392,7 @@ export async function getImportBatch(db: Db, id: string): Promise<ImportBatchDet
   if (!row) return null;
   return {
     ...toImportBatchSummary(row),
+    blockers: row.source === "csv" && !row.cancelledAt ? await cancellationBlockers(db, id) : [],
     failures: readFailures(row.failures),
     warnings: readWarnings(row.warnings),
   };
@@ -548,14 +555,14 @@ function readCsvFile(wallet: Wallet, input: ParsedCsvImportInput): CsvReading {
 }
 
 /** The external IDs among `externalIds` that the wallet already has. */
-async function storedExternalIds(
+export async function storedExternalIds(
   db: Db,
   walletId: string,
   externalIds: readonly string[],
 ): Promise<Set<string>> {
   if (externalIds.length === 0) return new Set();
   const rows = await db.walletTransaction.findMany({
-    where: { walletId, externalId: { in: [...externalIds] } },
+    where: { cancelledAt: null, walletId, externalId: { in: [...externalIds] } },
     select: { externalId: true },
   });
   return new Set(rows.map((row) => row.externalId));
@@ -577,6 +584,7 @@ async function balanceReference(
 ): Promise<{ date: CalendarDate; balance: Money; opening: boolean } | null> {
   const latest = await db.walletTransaction.findFirst({
     where: {
+      cancelledAt: null,
       walletId: wallet.id,
       balanceAfter: { not: null },
       txnDate: { lte: toDbDate(firstDate) },
@@ -607,8 +615,8 @@ async function crossBatchWarnings(
   const first = rows[0];
   const firstBalance = first?.balanceAfter ?? null;
   if (first === undefined || firstBalance === null) return [];
-  const stored = await db.walletTransaction.findUnique({
-    where: { walletId_externalId: { walletId: wallet.id, externalId: first.externalId } },
+  const stored = await db.walletTransaction.findFirst({
+    where: { cancelledAt: null, walletId: wallet.id, externalId: first.externalId },
     select: { id: true },
   });
   if (stored) return [];
@@ -659,8 +667,8 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
   const warnings = statement
     ? [...statement.warnings, ...(await crossBatchWarnings(db, wallet, rows))]
     : [];
-  const imported = await db.importBatch.findUnique({
-    where: { fileSha256: reading.fileSha256 },
+  const imported = await db.importBatch.findFirst({
+    where: { cancelledAt: null, fileSha256: reading.fileSha256 },
     select: { id: true, executedAt: true },
   });
   const directionValues = reading.config
@@ -738,6 +746,7 @@ export async function importCsv(
 ): Promise<ImportOutcome> {
   const data = csvImportInputSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockCarriedPeriod(tx, "shared");
     const wallet = await loadCsvWallet(tx, data.walletId);
     const { fileSha256, format, config, statement, unmappedDirection } = readCsvFile(wallet, data);
     if (unmappedDirection || statement?.directionError) {
@@ -754,8 +763,8 @@ export async function importCsv(
         field: "format",
       });
     }
-    const imported = await tx.importBatch.findUnique({
-      where: { fileSha256 },
+    const imported = await tx.importBatch.findFirst({
+      where: { cancelledAt: null, fileSha256 },
       select: { id: true },
     });
     if (imported) throw new SettingsError(ALREADY_IMPORTED, { field: "bytes" });
@@ -861,8 +870,8 @@ function toTransactionRow(
 }
 
 /**
- * Writers of statement lines share this lock and the journal import takes it alone, both before the
- * fiscal year: a line saved while the entries are registered cannot slip into the carried period.
+ * Imports and syncs take this lock before checking duplicates or locking a wallet or fiscal year.
+ * Journal imports and cancellations take it exclusively so writers see the committed state.
  */
 export async function lockCarriedPeriod(tx: Tx, mode: "shared" | "exclusive") {
   await (mode === "shared"
@@ -933,7 +942,7 @@ export async function insertWalletTransactions(
     return { created: [], duplicateCount: drafts.length, carriedCount, carriedMessage };
   await tx.walletTransaction.createMany({ data, skipDuplicates: true });
   const rows = await tx.walletTransaction.findMany({
-    where: { id: { in: data.map((row) => row.id) } },
+    where: { cancelledAt: null, id: { in: data.map((row) => row.id) } },
     select: { id: true },
     orderBy: { id: "asc" },
   });
@@ -957,4 +966,70 @@ export async function finishImportBatch(
     { id: batch.id, walletId: batch.walletId, source: batch.source, transactionIds: [...created] },
     { actor: options.actor },
   );
+}
+
+async function cancellationBlockers(db: Db, id: string) {
+  // Reopening clears the journal link, but a previously registered or matched line still has history.
+  const records = await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT wt.id FROM wallet_transaction wt
+    JOIN audit_log a ON a.entity_id = wt.id
+    WHERE wt.import_batch_id = ${id} AND wt.cancelled_at IS NULL
+      AND a.entity = 'wallet_transaction' AND a.action IN
+        ('wallet_transaction.register','wallet_transaction.transfer','wallet_transaction.niho_app_match','wallet_transaction.allocate_deposit')`;
+  const rows = await db.walletTransaction.groupBy({
+    by: ["status"],
+    where: {
+      importBatchId: id,
+      cancelledAt: null,
+      OR: [
+        { status: { notIn: ["pending", "ignored"] } },
+        { id: { in: records.map((row) => row.id) } },
+        { journalEntryId: { not: null } },
+        { documentLinks: { some: {} } },
+        { depositAllocations: { some: {} } },
+        { manualTradeSettlements: { some: {} } },
+        { payrollPayout: { isNot: null } },
+        { expensePayments: { some: {} } },
+        { expenseWait: { isNot: null } },
+        { nihoAppBankMatch: { isNot: null } },
+        { nihoAppRecord: { isNot: null } },
+      ],
+    },
+    _count: { _all: true },
+  });
+  return rows.map((row) => ({ status: row.status, count: row._count._all }));
+}
+
+export async function cancelImportBatch(db: Db, id: string, reason: string, options: WriteOptions) {
+  const note = z.string().trim().max(500).parse(reason);
+  return runInTransaction(db, async (tx) => {
+    await lockCarriedPeriod(tx, "exclusive");
+    await tx.$queryRaw`SELECT id FROM import_batch WHERE id = ${id} FOR UPDATE`;
+    const batch = await tx.importBatch.findUnique({
+      where: { id },
+      select: { source: true, cancelledAt: true },
+    });
+    if (batch?.source !== "csv" || batch.cancelledAt)
+      throw new SettingsError("この取込は取り消せません");
+    await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE import_batch_id = ${id} ORDER BY id FOR UPDATE`;
+    const blockers = await cancellationBlockers(tx, id);
+    if (blockers.length)
+      throw new SettingsError("登録・照合・証憑の記録があります。取込の結果を確認してください");
+    const cancelledAt = new Date();
+    const { count } = await tx.walletTransaction.updateMany({
+      where: { importBatchId: id, cancelledAt: null },
+      data: { cancelledAt },
+    });
+    await tx.importBatch.update({ where: { id }, data: { cancelledAt } });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "import_batch.cancel",
+      entity: "import_batch",
+      entityId: id,
+      before: { cancelledAt: null },
+      after: { cancelledAt, transactionCount: count },
+      reason: note || null,
+    });
+    return count;
+  });
 }

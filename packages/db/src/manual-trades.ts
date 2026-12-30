@@ -281,8 +281,9 @@ export async function postManualTradeSettlementInTransaction(
     throw new SettingsError("入出金日は発生日以後にしてください", { field: "paidOn" });
   }
   if (input.statementLineId) {
+    await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${input.statementLineId} FOR UPDATE`;
     const line = await tx.walletTransaction.findUnique({
-      where: { id: input.statementLineId },
+      where: { cancelledAt: null, id: input.statementLineId },
       select: { walletId: true, status: true, txnDate: true, amount: true },
     });
     const continuingAllocation =

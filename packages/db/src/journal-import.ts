@@ -137,8 +137,12 @@ async function loadBook(db: Db, year: FiscalYear, date: Date) {
       },
     }),
     db.walletTransaction.findMany({
-      // A line cannot be deleted, so one settled as 無視 does not stand in the way.
-      where: { txnDate: { gte: year.startDate, lte: date }, status: { not: "ignored" } },
+      // Ignored and cancelled lines do not block the cutover.
+      where: {
+        cancelledAt: null,
+        txnDate: { gte: year.startDate, lte: date },
+        status: { not: "ignored" },
+      },
       select: { id: true },
     }),
     db.journalImport.findFirst({ where: { status: "registered" } }),
@@ -917,7 +921,7 @@ export async function voidJournalImport(
         OR: [
           { externalDocumentNumber: { isNot: null } },
           { retirementPayment: { isNot: null } },
-          { walletTransactions: { some: {} } },
+          { walletTransactions: { some: { cancelledAt: null } } },
           { documentLinks: { some: {} } },
           { invoices: { some: {} } },
           { saleReceipts: { some: {} } },

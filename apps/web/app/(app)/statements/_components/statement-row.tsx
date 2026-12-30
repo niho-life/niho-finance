@@ -396,19 +396,17 @@ export function StatementRowView({
       onFocus={() => handlers.onFocusRow(row)}
       className={`statement-row ${pending ? "" : "is-settled"} ${selected ? "bg-primary-soft/60" : ""}`}
     >
-      {pending ? (
-        <span role="cell" data-area="sel" className="flex min-h-7 items-center">
-          {!row.nihoAppSales ? (
-            <input
-              type="checkbox"
-              checked={selected}
-              aria-label={`選択: ${where}`}
-              onChange={() => handlers.onToggle(row)}
-              className="size-4 cursor-pointer accent-[var(--primary)]"
-            />
-          ) : null}
-        </span>
-      ) : null}
+      <span role="cell" data-area="sel" className="flex min-h-7 items-center">
+        {!row.nihoAppSales ? (
+          <input
+            type="checkbox"
+            checked={selected}
+            aria-label={`選択: ${where}`}
+            onChange={() => handlers.onToggle(row)}
+            className="size-4 cursor-pointer accent-[var(--primary)]"
+          />
+        ) : null}
+      </span>
       <span role="cell" data-area="date" className="num text-[13px] leading-tight text-muted">
         {year ? <span className="block text-[11px] text-muted">{year}</span> : null}
         {monthDay}

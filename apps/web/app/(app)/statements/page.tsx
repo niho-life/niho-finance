@@ -12,6 +12,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { db } from "@/lib/data";
+import { periodPresets } from "@/lib/period-presets";
+import { loadCurrentFiscalYear } from "@niho-finance/db";
 import { FilterBar } from "./_components/filter-bar";
 import { statementsHref, statementsQuery } from "./_components/list-query";
 import type { ClientStatementRow } from "./_components/model";
@@ -27,7 +29,11 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
   const params = await searchParams;
   const filters = statementsFilterSchema.parse(params);
   const prisma = await db();
-  const page = await listWalletTransactions(prisma, filters);
+  const today = todayInJapan();
+  const [page, year] = await Promise.all([
+    listWalletTransactions(prisma, filters),
+    loadCurrentFiscalYear(prisma, today),
+  ]);
   // The names of what the chips and results refer to, inactive ones included.
   const referenced = page.rows.flatMap((row) => {
     const suggestion = row.suggestion;
@@ -41,7 +47,15 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
     ].flatMap((id) => (id ? [id] : []));
   });
   const options = await loadEntryFormOptions(prisma, { includeIds: referenced });
-  const narrowed = Boolean(filters.wallet || filters.item || filters.q || filters.by);
+  const narrowed = Boolean(
+    filters.wallet ||
+    filters.item ||
+    filters.q ||
+    filters.by ||
+    filters.from ||
+    filters.to ||
+    filters.batch,
+  );
   const listQuery = statementsQuery({ ...filters, page: page.page });
 
   const rows: ClientStatementRow[] = page.rows.map(
@@ -71,7 +85,12 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
           </ButtonLink>
         }
       />
-      <FilterBar filters={filters} page={page} narrowed={narrowed} />
+      <FilterBar
+        presets={periodPresets(today, year)}
+        filters={filters}
+        page={page}
+        narrowed={narrowed}
+      />
       {filters.item ? (
         <p className="mb-4 text-sm text-muted">
           選択した明細を表示しています。{" "}
@@ -88,6 +107,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
         status={filters.status}
         options={{
           accounts: options.accounts,
+          subAccounts: options.subAccounts,
           taxCategories: options.taxCategories,
           partners: options.partners,
           segments: options.segments,
@@ -95,7 +115,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
           wallets: options.wallets,
           fiscalYears: options.fiscalYears,
         }}
-        thisYear={dateParts(todayInJapan()).year}
+        thisYear={dateParts(today).year}
         empty={
           narrowed ? (
             <EmptyState

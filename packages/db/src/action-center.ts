@@ -460,6 +460,7 @@ export async function loadActionCenter(
         kind: true,
         bankApiStatus: true,
         importBatches: {
+          where: { cancelledAt: null },
           take: 1,
           orderBy: [{ executedAt: "desc" }, { id: "desc" }],
           select: { id: true, error: true, executedAt: true },
