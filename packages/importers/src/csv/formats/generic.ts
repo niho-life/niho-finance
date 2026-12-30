@@ -6,7 +6,7 @@ import type {
   RowFailure,
   WalletTransactionDraft,
 } from "../../types";
-import { cellAt, headerKey, readAmountCell, statementDateOf } from "../cells";
+import { statementEnd, cellAt, headerKey, readAmountCell, statementDateOf } from "../cells";
 import { normalizeText } from "../fields";
 import { directionMappingError } from "../guess";
 import { csvDraft, rowFailure } from "../rows";
@@ -155,7 +155,9 @@ function parse(table: string[][], config: GenericCsvConfig | null): ParsedStatem
   let ignoredCount = 0;
   let directionError: string | undefined;
 
+  const end = statementEnd(table, headerRows, [columns.date, columns.month, columns.day]);
   for (const [index, cells] of table.entries()) {
+    if (index >= end) break;
     const rowNumber = index + 1;
     if (index < headerRows || isBlankRow(cells)) continue;
     const word = columns.direction === null ? "" : cellAt(cells, columns.direction).trim();
@@ -172,7 +174,6 @@ function parse(table: string[][], config: GenericCsvConfig | null): ParsedStatem
         ? {}
         : { month: columns.month, day: columns.day }),
     });
-    // Only a dated row is a statement line: a total row at the end does not stop the file.
     if (txnDate === null) {
       failures.push(rowFailure(rowNumber, short ? shortReason : "日付が読めません", cells));
       continue;

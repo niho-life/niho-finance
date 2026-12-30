@@ -41,6 +41,12 @@ export const EXPENSE_CATEGORIES = [
   "advertising",
   "fee",
   "membership",
+  "purchase",
+  "outsourcing",
+  "vehicle",
+  "shipping",
+  "lease",
+  "training",
 ] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 

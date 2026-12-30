@@ -222,6 +222,21 @@ it("uses the configured authorities independently of the address and combines To
       null,
       [],
     )!;
+  expect(filing().local.map((section) => section.url)).toEqual([null, null]);
+  const unknown = filing({
+    prefecture: { ...DEFAULT_LOCAL_TAX.prefecture, name: "架空県" },
+    municipality: { ...DEFAULT_LOCAL_TAX.municipality, name: "架空市" },
+  });
+  expect(unknown.local.map((section) => section.url)).toEqual([null, null]);
+  expect(
+    unknown.intermediate
+      .filter((section) => section.id !== "interim-corporate")
+      .map((section) => section.url),
+  ).toEqual([null, null]);
+  expect(filing(DEFAULT_LOCAL_TAX).local.map((section) => section.url)).toEqual([
+    expect.stringContaining("kanagawa"),
+    expect.stringContaining("kamakura"),
+  ]);
   const flat = (localTax?: typeof DEFAULT_LOCAL_TAX) =>
     filing(localTax).local[0]!.rows.find((row) => row.field === "⑱")?.value;
   expect(flat()).toBeNull();
@@ -235,6 +250,7 @@ it("uses the configured authorities independently of the address and combines To
     prefecture: { name: "東京都", perCapitaAnnual: 70_000n, corporateTaxRateBp: 700 },
     municipality: { ...DEFAULT_LOCAL_TAX.municipality, name: "中央区" },
   });
+  expect(tokyo.local[0]?.url).toContain("tax.metro.tokyo.lg.jp");
   expect(tokyo.local.map((section) => section.id)).toEqual(["prefecture"]);
   expect(tokyo.intermediate.map((section) => section.id)).toEqual([
     "interim-corporate",

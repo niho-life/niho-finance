@@ -223,6 +223,18 @@ describe("ドコモ SMTB", () => {
   const parse = (...lines: string[]) =>
     parseStatement({ table: table(...lines), format: "docomo_smtb" });
 
+  it("末尾の集計だけを読み飛ばす", () => {
+    const statement = parse(
+      HEADER,
+      ",合計,,100,100,",
+      "081102,計,,100,100,",
+      ",小計,,100,100,",
+      "総計,,,100,100,",
+    );
+    expect(statement.rows.map((row) => row.txnDate)).toEqual(["2026-11-02"]);
+    expect(statement.failures.map((row) => row.rowNumber)).toEqual([2]);
+  });
+
   it("lists rows it cannot read with their reason", () => {
     const statement = parse(
       HEADER,

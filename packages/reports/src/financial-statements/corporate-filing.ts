@@ -21,9 +21,11 @@ import { yearEntries, type FinancialStatementsSource } from "./source";
 
 export const CORPORATE_FORMS_URL =
   "https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/hojin/shinkoku/itiran2026/01.htm";
-const PREFECTURE_FORMS_URL = "https://www.pref.kanagawa.jp/zei/kenzei/a006/019.html";
-const MUNICIPAL_FORMS_URL =
-  "https://www.city.kamakura.kanagawa.jp/shiminzei/shinseisho_26houjinshiminzei.html";
+const localForms = new Map([
+  ["神奈川県", "https://www.pref.kanagawa.jp/zei/kenzei/a006/019.html"],
+  ["鎌倉市", "https://www.city.kamakura.kanagawa.jp/shiminzei/shinseisho_26houjinshiminzei.html"],
+  ["東京都", "https://www.tax.metro.tokyo.lg.jp/ja/application/kakusyuyoshiki/shomei/z1"],
+]);
 const CORPORATE_EDITION = "令和8年4月1日以後終了分";
 const LOCAL_EDITION = "令和5年4月1日以後開始分";
 const BOOK = "帳簿";
@@ -38,7 +40,12 @@ const positive = (value: bigint) => (value > 0n ? value : 0n);
 const sum = (amounts: readonly bigint[]) => amounts.reduce((total, value) => total + value, 0n);
 const smaller = (a: bigint, b: bigint) => (a < b ? a : b);
 
-function form(id: string, title: string, rows: FilingSection["rows"], url = CORPORATE_FORMS_URL) {
+function form(
+  id: string,
+  title: string,
+  rows: FilingSection["rows"],
+  url: string | null = CORPORATE_FORMS_URL,
+) {
   return {
     id,
     title,
@@ -305,7 +312,7 @@ function previousTaxSections(
         filingRow("⑳", "事業税 所得割", localDue("enterprise"), CALC),
         filingRow("㉕", "特別法人事業税", localDue("specialEnterprise"), CALC),
       ],
-      PREFECTURE_FORMS_URL,
+      localForms.get(local?.prefecture.name ?? "") ?? null,
     ),
     ...(tokyo
       ? []
@@ -317,7 +324,7 @@ function previousTaxSections(
               filingRow("④", "市町村民税 法人税割", localDue("municipality"), CALC),
               filingRow("⑥", "市町村民税 均等割", flat("municipality"), CALC),
             ],
-            MUNICIPAL_FORMS_URL,
+            localForms.get(local?.municipality.name ?? "") ?? null,
           ),
         ]),
   ];
@@ -658,7 +665,7 @@ export function buildCorporateFiling(
         filingRow("㉜", "事業税 所得割", localTax("enterprise_tax", localScope), CALC),
         filingRow("55", "特別法人事業税", localTax("special_enterprise_tax", localScope), CALC),
       ],
-      PREFECTURE_FORMS_URL,
+      localForms.get(settings?.prefecture.name ?? "") ?? null,
     ),
     ...(tokyo
       ? []
@@ -687,7 +694,7 @@ export function buildCorporateFiling(
                 CALC,
               ),
             ],
-            MUNICIPAL_FORMS_URL,
+            localForms.get(settings?.municipality.name ?? "") ?? null,
           ),
         ]),
   ];

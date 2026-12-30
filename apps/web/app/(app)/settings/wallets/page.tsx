@@ -1,3 +1,4 @@
+import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
 import {
   getCompany,
   listFiscalYears,
@@ -38,6 +39,7 @@ async function importerLabels(
       wallet,
     ]),
   );
+  const enabled = isNihoAppEnabled();
   const labels = new Map<string, string | null>();
   for (const wallet of wallets) {
     if (wallet.kind === "stripe") {
@@ -47,7 +49,7 @@ async function importerLabels(
         ? listed.connected
         : (await getStripeAccountLink(prisma, wallet.id)) !== null;
       labels.set(wallet.id, stripeImporterLabel(connected));
-    } else if (importable.get(wallet.id)?.nihoApp || wallet.kind === "cash") {
+    } else if (importable.get(wallet.id)?.nihoApp || (wallet.kind === "cash" && enabled)) {
       labels.set(
         wallet.id,
         importable.get(wallet.id)?.nihoApp ? "NIHO アプリ接続済み" : "NIHO アプリ未接続",

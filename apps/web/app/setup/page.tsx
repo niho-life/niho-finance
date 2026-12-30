@@ -19,11 +19,12 @@ import {
   proposeFiscalYear,
   isFoundingYear,
   ACCOUNTING_METHOD_LABELS,
-  CHART_TEMPLATE,
+  INITIAL_CHART_TEMPLATE,
   CONSUMPTION_TAX_METHOD_LABELS,
   STANDARD_SEGMENTS,
   STANDARD_TAX_RATE_RULES,
   TAX_CATEGORIES,
+  findTemplateAccount,
   WALLET_DEFAULT_ACCOUNT_CODES,
   WALLET_KIND_LABELS,
 } from "@niho-finance/ledger";
@@ -244,9 +245,9 @@ async function AccountsStep({ prisma, done }: { prisma: PrismaClient; done: bool
   }
   return (
     <>
-      <ChartPreview accounts={CHART_TEMPLATE} />
+      <ChartPreview accounts={INITIAL_CHART_TEMPLATE} />
       <p className="mt-4 text-[13px] text-muted">
-        {CHART_TEMPLATE.length} 科目と、税区分 {TAX_CATEGORIES.length}・税率規則{" "}
+        {INITIAL_CHART_TEMPLATE.length} 科目と、税区分 {TAX_CATEGORIES.length}・税率規則{" "}
         {STANDARD_TAX_RATE_RULES.length}・セグメント {STANDARD_SEGMENTS.length}（
         {STANDARD_SEGMENTS.map((segment) => segment.name).join("・")}
         ）を作ります。すでにあるものはそのままです。
@@ -300,6 +301,9 @@ async function WalletsStepContent({ prisma, moving }: { prisma: PrismaClient; mo
   for (const code of Object.values(WALLET_DEFAULT_ACCOUNT_CODES)) {
     const account = code ? accounts.find((item) => item.code === code) : undefined;
     if (code && account) accountNames[code] = account.name;
+    if (code && code === WALLET_DEFAULT_ACCOUNT_CODES.stripe && !account) {
+      accountNames[code] = findTemplateAccount(code)!.name;
+    }
   }
   return (
     <WalletsStep

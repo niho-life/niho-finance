@@ -16,11 +16,35 @@ export function statementDateOf(
 ): CalendarDate | null {
   if (columns.date === undefined) return null;
   const date = cellAt(row, columns.date);
+  if (
+    columns.month !== undefined &&
+    columns.day !== undefined &&
+    /^\d{2}$/.test(date.normalize("NFKC").trim())
+  )
+    return null;
   return parseStatementDate(
     columns.month === undefined || columns.day === undefined
       ? date
       : [date, cellAt(row, columns.month), cellAt(row, columns.day)].join("/"),
   );
+}
+
+export function statementEnd(
+  table: string[][],
+  start: number,
+  dateColumns: readonly (number | null)[],
+) {
+  const total = (cell: string) => /^(合計|計|小計|総合計|総計)$/.test(headerKey(cell));
+  let end = table.length;
+  while (end > start) {
+    const cells = table[end - 1]!;
+    const hasDate = dateColumns.some(
+      (column) => column !== null && cellAt(cells, column).trim() && !total(cellAt(cells, column)),
+    );
+    if (!isBlankRow(cells) && (hasDate || !cells.some(total))) break;
+    end--;
+  }
+  return end;
 }
 
 /** A header cell compared without spaces and without full-width / half-width differences. */
