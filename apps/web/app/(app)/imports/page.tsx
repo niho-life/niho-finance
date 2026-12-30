@@ -256,9 +256,6 @@ export default async function ImportsPage() {
           </Link>
         }
       />
-      <ButtonLink className="mb-6" href="/imports/journal" size="sm">
-        仕訳の引き継ぎ
-      </ButtonLink>
       <section aria-labelledby="imports-wallets" className="mb-8">
         <h2 id="imports-wallets" className="mb-2 text-[15px] font-extrabold">
           口座

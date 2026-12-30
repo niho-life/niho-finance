@@ -13,11 +13,12 @@ import {
   type AccountGroup,
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { formatAmountDisplay, formatDate, formatDateTime } from "@/lib/format";
 import {
+  journalFileLastDateAction,
   previewJournalImportAction,
   registerJournalImportAction,
   voidJournalImportAction,
@@ -343,6 +344,22 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
+  const [throughDate, setThroughDate] = useState("");
+  const chosen = useRef<{ file: File | null; offered: string }>({ file: null, offered: "" });
+  /** 切替日 starts at the last entry of the file; a date typed in stays. */
+  async function offerThroughDate(file: File | null) {
+    chosen.current.file = file;
+    if (!file) return;
+    const data = new FormData();
+    data.set("file", file);
+    const result = await journalFileLastDateAction(data).catch(() => null);
+    if (!result?.ok || !result.data || chosen.current.file !== file) return;
+    const last = result.data > end ? end : result.data;
+    if (last < start) return;
+    const { offered } = chosen.current;
+    chosen.current.offered = last;
+    setThroughDate((current) => (current && current !== offered ? current : last));
+  }
   /** Another file: what was chosen for a name stays, and is offered when the name comes up again. */
   function reset() {
     setPreview(null);
@@ -438,7 +455,10 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
               accept=".csv,.txt"
               required
               aria-describedby="file-help"
-              onChange={reset}
+              onChange={(e) => {
+                reset();
+                void offerThroughDate(e.target.files?.[0] ?? null);
+              }}
             />
           </FormField>
           <FormField
@@ -465,7 +485,11 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
             min={start}
             max={end}
             required
-            onChange={() => setDirty(true)}
+            value={throughDate}
+            onChange={(e) => {
+              setThroughDate(e.target.value);
+              setDirty(true);
+            }}
           />
         </FormField>
         {preview && (

@@ -3,6 +3,10 @@ import type { CalendarDate } from "@niho-finance/ledger";
 import {
   cancelCarriedTrade,
   registerCarriedTrades,
+  loadFirstMonthGuide,
+  loadHandover,
+  skipHandoverStep,
+  unskipHandoverStep,
   previewCarriedTrades,
   loadCarriedTrades,
   postOpeningBalance,
@@ -721,6 +725,39 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
       );
     }),
   );
+  it("引き継ぎの一覧は、登録した分だけ残りを減らし、不要を監査ログに残す", () =>
+    book(false, async (db) => {
+      const state = async () => {
+        const view = await loadHandover(db);
+        return [view?.left, view?.facts.trades.remaining, view?.steps.map((step) => step.status)];
+      };
+      expect(await state()).toEqual([5, 0n, ["open", "open", "waiting", "waiting", "open"]]);
+      const { receivable, payable } = await setup(db);
+      // 未払金 is not counted: it also holds cards.
+      expect(await state()).toEqual([3, 12000n, ["open", "done", "open", "unneeded", "open"]]);
+      await registerCarriedTrades(
+        db,
+        [
+          row(receivable, { amount: 10000n }),
+          row(payable, { direction: "payable", sourceNumber: "請求乙", amount: 2000n }),
+        ],
+        { ...actor, splitOpening: false },
+      );
+      expect(await state()).toEqual([2, 0n, ["open", "done", "done", "unneeded", "open"]]);
+      const guide = await loadFirstMonthGuide(db, today);
+      expect(guide?.steps[0]).toMatchObject({ key: "handover", done: false });
+      await skipHandoverStep(db, { key: "handover-journal" }, actor);
+      await skipHandoverStep(db, { key: "handover-pre-book" }, actor);
+      expect((await loadFirstMonthGuide(db, today))?.steps[0]).toMatchObject({ done: true });
+      await unskipHandoverStep(db, { key: "handover-journal" }, actor);
+      expect((await state())[0]).toBe(1);
+      expect(
+        await db.auditLog.count({ where: { action: { startsWith: "setup.handover_" } } }),
+      ).toBe(3);
+      await expect(skipHandoverStep(db, { key: "account" }, actor)).rejects.toThrow(
+        "見つかりません",
+      );
+    }));
   it("取引先に付いた逆向きの残高と、統合した取引先のある開始残高を分ける", () =>
     book(false, async (db) => {
       const { receivable, opening, wallet } = await setup(db);

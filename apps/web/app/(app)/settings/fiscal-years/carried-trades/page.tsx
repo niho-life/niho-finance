@@ -21,10 +21,7 @@ export default async function Page() {
     });
   return (
     <>
-      <PageHeader
-        title={metadata.title}
-        back={{ href: "/settings/fiscal-years", label: "会計期間" }}
-      />
+      <PageHeader title={metadata.title} back={{ href: "/settings/handover", label: "引き継ぎ" }} />
       {content}
     </>
   );
