@@ -299,6 +299,7 @@ export async function listWalletBalanceRows(
 }
 
 export interface YearEndDepreciationRow {
+  disposalReason: string | null;
   accumulatedBefore: Money;
   assetId: string;
   name: string;
@@ -358,6 +359,10 @@ export async function loadDepreciationRows(db: Db, year: FiscalYear) {
       period: row,
       inServiceDate: fromDbDate(asset.inServiceDate ?? asset.acquisitionDate),
       disposedOn,
+      disposalReason:
+        disposedOn && disposedOn > row.endDate
+          ? `${asset.name} の除却・売却を先に取り消してください`
+          : null,
       monthlyPosted: row.entries.reduce(
         (sum, entry) => (entry.entryDate === row.endDate ? sum : sum + (entry.amount ?? 0n)),
         0n,
@@ -1249,11 +1254,7 @@ export async function postDepreciation(
   const data = postDepreciationSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const year = await lockClosingYear(tx, fiscalYearId);
-    if (data.assetIds) {
-      for (const id of data.assetIds) {
-        await tx.$queryRaw`SELECT "id" FROM "fixed_asset" WHERE "id" = ${id} FOR UPDATE`;
-      }
-    }
+    await tx.$queryRaw`SELECT id FROM fixed_asset WHERE voided_at IS NULL AND acquisition_date <= ${year.endDate} ORDER BY id FOR UPDATE`;
     const rows = await loadDepreciationRows(tx, year);
     const wanted = data.assetIds ? new Set(data.assetIds) : null;
     if (wanted) {
@@ -1290,6 +1291,8 @@ export async function postAssetDepreciation(
   date = fromDbDate(year.endDate),
 ) {
   if (targets.length === 0) return [];
+  const blocked = targets.find((row) => row.remaining > 0n && row.disposalReason);
+  if (blocked?.disposalReason) throw new SettingsError(blocked.disposalReason);
   const expense = await requireAccountByCode(tx, DEPRECIATION_EXPENSE_CODE);
   const accumulated = targets.some((row) => row.creditAccountCode === ACCUMULATED_DEPRECIATION_CODE)
     ? await requireAccountByCode(tx, ACCUMULATED_DEPRECIATION_CODE)

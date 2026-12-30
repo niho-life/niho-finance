@@ -1,5 +1,6 @@
 import {
   expenseAllocation,
+  expenseTaxGroups,
   prepaidAssetCode,
   prepaidTransfer,
   getTaxCategory,
@@ -67,13 +68,13 @@ export async function postExpensePayment(
   const rules = original ? await loadTaxRules(tx) : [];
   const lines = input.lines.map((line) => ({ ...line }));
   const taxLines = lines.filter(
-    (line) => byId.get(line.accountId)?.code === INPUT_TAX_ACCOUNT_CODE && line.side === "debit",
+    (line) => byId.get(line.accountId)?.code === INPUT_TAX_ACCOUNT_CODE,
   );
   const details = original
     ? lines
     : lines.filter((line) => byId.get(line.accountId)?.code !== INPUT_TAX_ACCOUNT_CODE);
   const plans = [];
-  let removedTax = 0n;
+  const removedTax: Money[] = [];
   for (const [index, source] of schedules.entries()) {
     const { schedule } = source;
     if (!schedule) continue;
@@ -109,7 +110,7 @@ export async function postExpensePayment(
       original && !atPayment && year.accountingMethod === "tax_exclusive"
         ? storedTaxShare({ ...line, taxCategory: category }, input.entryDate, rules)
         : 0n;
-    removedTax += share;
+    if (share > 0n) removedTax.push(share);
     const amount = line.amount + share;
     const position = lines.indexOf(line);
     plans.push({
@@ -139,23 +140,35 @@ export async function postExpensePayment(
     };
   }
   if (!plans.length) throw new SettingsError("按分する費用を選んでください");
-  if (removedTax > 0n) {
-    const expected = input.lines.reduce((sum, line) => {
-      const category = getTaxCategory(line.taxCategoryCode);
-      if (!category || category.direction !== "purchase") return sum;
-      return (
-        sum +
-        (line.side === "debit" ? 1n : -1n) *
-          storedTaxShare({ ...line, taxCategory: category }, input.entryDate, rules)
+  if (original && year.accountingMethod === "tax_exclusive") {
+    for (const side of ["debit", "credit"] as const) {
+      const expected = input.lines.reduce((sum, line) => {
+        const category = getTaxCategory(line.taxCategoryCode);
+        if (line.side !== side || category?.direction !== "purchase") return sum;
+        return sum + storedTaxShare({ ...line, taxCategory: category }, input.entryDate, rules);
+      }, 0n);
+      const actual = taxLines.reduce(
+        (sum, line) => (line.side === side ? sum + line.amount : sum),
+        0n,
       );
-    }, 0n);
-    if (
-      taxLines.length !== 1 ||
-      taxLines[0]?.amount !== expected ||
-      taxLines[0].taxCategoryCode !== "na"
-    )
-      throw new SettingsError("仮払消費税の内訳を確認してください");
-    taxLines[0].amount -= removedTax;
+      if (expected !== actual) throw new SettingsError("仮払消費税の内訳を確認してください");
+    }
+    const debits = taxLines.filter((line) => line.side === "debit");
+    for (const share of removedTax) {
+      const exact = debits.find((line) => line.amount === share);
+      if (exact) {
+        exact.amount = 0n;
+        continue;
+      }
+      let remaining = share;
+      for (const line of debits) {
+        const deduction = line.amount < remaining ? line.amount : remaining;
+        line.amount -= deduction;
+        remaining -= deduction;
+        if (!remaining) break;
+      }
+      if (remaining) throw new SettingsError("仮払消費税の内訳を確認してください");
+    }
   }
   const kept = lines.filter((line) => line.amount !== 0n);
   const entry = await postJournalEntryInTransaction(
@@ -281,7 +294,10 @@ export async function loadExpenseSchedules(db: Db, date: CalendarDate) {
     },
     include: {
       paymentLine: {
-        select: { description: true, journalEntry: { select: { description: true } } },
+        select: {
+          description: true,
+          journalEntry: { select: { description: true, entryDate: true } },
+        },
       },
       assetAccount: { select: { code: true } },
       partner: { select: { name: true } },
@@ -293,57 +309,88 @@ export async function loadExpenseSchedules(db: Db, date: CalendarDate) {
     orderBy: [{ startMonth: "asc" }, { id: "asc" }],
   });
   if (!schedules.length) return null;
+  const years = await db.fiscalYear.findMany({
+    where: { startDate: { lte: toDbDate(date) } },
+    orderBy: { endDate: "asc" },
+    select: { endDate: true },
+  });
+  const ends = years.map((year) => fromDbDate(year.endDate));
+  const yearEnd = ends.includes(date);
   const rows = schedules.map((schedule) => {
-    let posted = 0n,
-      long = schedule.assetAccount.code === "1800" ? schedule.amount : 0n;
-    let cancelled = false,
-      current = 0n,
-      transfer = 0n,
-      later = false,
-      previous = 0;
+    const paymentDate = fromDbDate(schedule.paymentLine.journalEntry.entryDate);
     const period = {
       amount: schedule.amount,
       months: schedule.months,
       startMonth: fromDbDate(schedule.startMonth),
     };
-    for (const posting of schedule.postings) {
-      const day = fromDbDate(posting.journalEntry.entryDate);
-      if (day > date) {
-        later = true;
-        continue;
+    const postings = schedule.postings.map((posting) => ({
+      ...posting,
+      day: fromDbDate(posting.journalEntry.entryDate),
+    }));
+    function balance(day: CalendarDate, atEnd: boolean) {
+      let posted = 0n;
+      let long = schedule.assetAccount.code === "1800" ? schedule.amount : 0n;
+      let cancelled = false;
+      let current = 0n;
+      let refund = 0n;
+      let transfer = 0n;
+      let previous = 0;
+      for (const posting of postings) {
+        if (posting.day > day) continue;
+        long -= posting.longAmount;
+        if (posting.kind === "transfer") {
+          if (posting.day === day) transfer += posting.amount;
+          continue;
+        }
+        posted += posting.amount;
+        if (posting.day === day) {
+          if (posting.kind === "refund") refund += posting.amount;
+          else current += posting.amount;
+        }
+        if (posting.kind !== "monthly") cancelled = true;
+        if (posting.day < day)
+          previous = Math.max(previous, expenseAllocation(period, posting.day, 0n).elapsed);
       }
-      long -= posting.longAmount;
-      if (posting.kind === "transfer") {
-        if (day === date) transfer += posting.amount;
-        continue;
-      }
-      posted += posting.amount;
-      if (day === date) current += posting.amount;
-      if (posting.kind !== "monthly") cancelled = true;
-      if (day < date) previous = Math.max(previous, expenseAllocation(period, day, 0n).elapsed);
+      const remaining = schedule.amount - posted;
+      const allocation = expenseAllocation(period, day, posted);
+      const short = remaining - long;
+      const amount = remaining > 0n ? allocation.amount : 0n;
+      const shortAfter = short > amount ? short - amount : 0n;
+      const move =
+        atEnd && remaining > amount
+          ? prepaidTransfer(period, day, posted + amount, shortAfter)
+          : 0n;
+      return {
+        remaining,
+        long,
+        short,
+        amount,
+        move,
+        current,
+        refund,
+        transfer,
+        cancelled,
+        previous,
+        endMonth: allocation.endMonth,
+        months: allocation.elapsed - previous,
+        cumulative: allocation.cumulative,
+      };
     }
-    const remaining = schedule.amount - posted;
-    const allocation = expenseAllocation(period, date, posted);
-    const short = remaining - long;
-    const amount = remaining > 0n ? allocation.amount : 0n;
-    const move = remaining > 0n && !amount ? prepaidTransfer(period, date, posted, short) : 0n;
+    const state = balance(date, yearEnd);
+    const missing = ends.find((end) => {
+      if (end >= date || end < paymentDate) return false;
+      const prior = balance(end, true);
+      return prior.amount > 0n || prior.move > 0n;
+    });
     return {
+      ...state,
       scheduleId: schedule.id,
       name: schedule.paymentLine.description || schedule.paymentLine.journalEntry.description,
       partner: schedule.partner?.name ?? null,
       total: schedule.amount,
-      remaining,
-      long,
-      short,
-      endMonth: allocation.endMonth,
-      months: allocation.elapsed - previous,
-      amount,
-      cumulative: allocation.cumulative,
-      current,
-      transfer,
-      move,
-      later,
-      cancelled,
+      later: postings.some((posting) => posting.day > date),
+      missingMonth: missing?.slice(0, 7) ?? null,
+      paymentMonth: paymentDate.slice(0, 7),
       partnerId: schedule.partnerId,
       startMonth: period.startMonth.slice(0, 7),
       monthsTotal: schedule.months,
@@ -370,20 +417,33 @@ export async function loadExpenseSchedules(db: Db, date: CalendarDate) {
         orderBy: { name: "asc" },
       })
     : [];
-  const later = rows.some((row) => row.later);
-  const proposals = rows.filter((row) => row.amount > 0n);
-  const posted = rows.some((row) => row.current > 0n);
+  const proposals = rows.filter((row) => row.amount > 0n || row.move > 0n);
+  const registered = rows.filter((row) => row.current || row.refund || row.transfer);
+  const eligible = proposals.filter((row) => !row.later && !row.transfer);
+  const missingMonth =
+    rows
+      .filter((row) => !row.later && row.remaining > 0n)
+      .flatMap((row) => row.missingMonth ?? [])
+      .sort()[0] ?? null;
   return {
     rows,
     balances,
-    later,
-    posted,
+    later: registered.some((row) => row.later),
+    posted: registered.length > 0,
+    registered,
     proposals,
+    eligible,
+    missingMonth,
     partners,
     total: rows.reduce((sum, row) => sum + row.current + row.amount, 0n),
+    refund: rows.reduce((sum, row) => sum + row.refund, 0n),
     transfer: rows.reduce((sum, row) => sum + row.transfer, 0n),
-    move: proposals.length ? 0n : rows.reduce((sum, row) => sum + row.move, 0n),
+    move: rows.reduce((sum, row) => sum + row.move, 0n),
   };
+}
+
+function requirePriorMonth(month: string | null) {
+  if (month) throw new SettingsError(`${month} の前払費用を先に登録してください`);
 }
 
 type Expenses = NonNullable<Awaited<ReturnType<typeof loadExpenseSchedules>>>;
@@ -424,11 +484,16 @@ async function lockSchedules(tx: Tx, date: CalendarDate) {
   await tx.$queryRaw`SELECT id FROM expense_schedule ORDER BY id FOR UPDATE`;
   const data = await loadExpenseSchedules(tx, date);
   if (!data) throw new SettingsError("前払費用がありません");
-  if (data.later) throw new SettingsError("後の月の前払費用を先に取り消してください");
   return data;
 }
 
-const confirmation = z.array(z.object({ scheduleId: z.string(), amount: z.bigint().positive() }));
+const confirmation = z.array(
+  z.object({
+    scheduleId: z.string(),
+    amount: z.bigint().nonnegative(),
+    move: z.bigint().nonnegative().optional(),
+  }),
+);
 type Confirmed = z.input<typeof confirmation>;
 
 export async function postExpenseAllocations(
@@ -441,15 +506,22 @@ export async function postExpenseAllocations(
 ) {
   confirmed = confirmation.optional().parse(confirmed);
   const data = await lockSchedules(tx, date);
-  if (data.transfer) throw new SettingsError("前払費用振替を先に取り消してください");
   const rows = cancel
     ? data.rows.filter((row) => row.scheduleId === cancel.scheduleId)
-    : data.proposals;
+    : data.eligible;
   if (cancel) {
     const row = rows[0];
-    if (!row || row.remaining <= row.amount || row.startMonth > date.slice(0, 7))
+    if (row?.later) throw new SettingsError("後の月の前払費用を先に取り消してください");
+    if (row?.transfer) throw new SettingsError("前払費用振替を先に取り消してください");
+    requirePriorMonth(row?.missingMonth ?? null);
+    if (!row || row.remaining <= row.amount || row.paymentMonth > date.slice(0, 7))
       throw new SettingsError("解約月と残額を確認してください");
   } else {
+    requirePriorMonth(data.missingMonth);
+    if (!rows.length && data.proposals.some((row) => row.transfer))
+      throw new SettingsError("前払費用振替を先に取り消してください");
+    if (!rows.length && data.proposals.length)
+      throw new SettingsError("後の月の前払費用を先に取り消してください");
     if (!rows.length)
       throw new SettingsError(data.posted ? "登録済みです" : "登録するものはありません");
     if (
@@ -458,7 +530,10 @@ export async function postExpenseAllocations(
         rows.some(
           (row) =>
             !confirmed.some(
-              (item) => item.scheduleId === row.scheduleId && item.amount === row.amount,
+              (item) =>
+                item.scheduleId === row.scheduleId &&
+                item.amount === row.amount &&
+                (item.move === undefined || item.move === row.move),
             ),
         ))
     )
@@ -475,6 +550,7 @@ export async function postExpenseAllocations(
     kind: Posting;
     amount: Money;
     longAmount: Money;
+    remaining: Money;
     partnerId: string | null;
   }[] = [];
   for (const row of rows) {
@@ -493,13 +569,32 @@ export async function postExpenseAllocations(
       if (!amount) continue;
       const refund = kind === "refund";
       const code = refund || schedule.taxTiming === "at_payment" ? "na" : schedule.taxCategoryCode;
-      const split = splitTaxInclusive(amount, code, date, {
-        accountingMethod: year.accountingMethod,
+      const exempt = year.consumptionTax === "exempt";
+      const tax = {
+        accountingMethod: exempt ? ("tax_inclusive" as const) : year.accountingMethod,
         taxRules: rules,
-      });
+        exempt,
+      };
+      const groups =
+        kind === "monthly"
+          ? expenseTaxGroups(
+              {
+                startMonth: fromDbDate(schedule.startMonth),
+                months: schedule.months,
+                amount: schedule.amount,
+              },
+              date,
+              row.previous,
+              code,
+              tax,
+            )
+          : [{ date, splits: [splitTaxInclusive(amount, code, date, tax)] }];
       const plain = { taxCategoryCode: "na", taxAmount: 0n, partnerId };
-      const lines: JournalLineInput[] = [
-        {
+      let allocated = 0n;
+      for (const group of groups) {
+        if (year.lockedThrough && group.date <= fromDbDate(year.lockedThrough))
+          throw new SettingsError(`${group.date.slice(0, 7)} の締めを戻してから登録してください`);
+        const lines: JournalLineInput[] = group.splits.map((split) => ({
           ...plain,
           side: "debit",
           accountId: refund ? id(OTHER_RECEIVABLE_CODE) : schedule.accountId,
@@ -508,48 +603,60 @@ export async function postExpenseAllocations(
           amount: split.amount,
           taxCategoryCode: code,
           taxAmount: split.taxAmount,
-        },
-      ];
-      if (split.taxLineAmount)
-        lines.push({
-          ...plain,
-          partnerId: null,
-          side: "debit",
-          accountId: id(INPUT_TAX_ACCOUNT_CODE),
-          amount: split.taxLineAmount,
+        }));
+        const taxAmount = group.splits.reduce((sum, split) => sum + split.taxLineAmount, 0n);
+        if (taxAmount)
+          lines.push({
+            ...plain,
+            partnerId: null,
+            side: "debit",
+            accountId: id(INPUT_TAX_ACCOUNT_CODE),
+            amount: taxAmount,
+          });
+        const gross = group.splits.reduce((sum, split) => sum + split.amount, taxAmount);
+        const longAmount = gross > short ? gross - short : 0n;
+        if (gross > longAmount)
+          lines.push({
+            ...plain,
+            side: "credit",
+            accountId: id(PREPAID_EXPENSE_CODE),
+            amount: gross - longAmount,
+          });
+        if (longAmount)
+          lines.push({ ...plain, side: "credit", accountId: id("1800"), amount: longAmount });
+        short -= gross - longAmount;
+        allocated += gross;
+        inputs.push({
+          entryDate: group.date,
+          kind: year.status === "closing" ? "adjusting" : "normal",
+          sourceKind: "year_end",
+          sourceId: yearEndSourceId("prepaid", year.id, schedule.id),
+          description:
+            `${refund ? "解約返金" : kind === "expense" ? "解約費用" : "前払費用"} ${row.name}`.slice(
+              0,
+              200,
+            ),
+          lines,
         });
-      const longAmount = amount > short ? amount - short : 0n;
-      if (amount > longAmount)
-        lines.push({
-          ...plain,
-          side: "credit",
-          accountId: id(PREPAID_EXPENSE_CODE),
-          amount: amount - longAmount,
-        });
-      if (longAmount)
-        lines.push({ ...plain, side: "credit", accountId: id("1800"), amount: longAmount });
-      short -= amount - longAmount;
-      remaining -= amount;
-      inputs.push({
-        entryDate: date,
-        kind: year.status === "closing" ? "adjusting" : "normal",
-        sourceKind: "year_end",
-        sourceId: yearEndSourceId("prepaid", year.id, schedule.id),
-        description:
-          `${refund ? "解約返金" : kind === "expense" ? "解約費用" : "前払費用"} ${row.name}`.slice(
-            0,
-            200,
-          ),
-        lines,
-      });
-      postings.push({ row, kind, amount, longAmount, partnerId });
+        postings.push({ row, kind, amount: gross, longAmount, remaining, partnerId });
+        remaining -= gross;
+      }
+      if (allocated !== amount) throw new SettingsError("前払費用の登録済み額を確認してください");
     }
   }
   const entries = await postJournalEntriesInTransaction(tx, year, inputs, options.actor);
   for (const [index, posting] of postings.entries()) {
     const { row, amount, kind, longAmount, partnerId } = posting;
     const entry = entries[index]!;
-    await recordPosting(tx, row, entry.id, kind, amount, longAmount, options);
+    await recordPosting(
+      tx,
+      { ...row, remaining: posting.remaining },
+      entry.id,
+      kind,
+      amount,
+      longAmount,
+      options,
+    );
     if (kind === "refund") {
       const trade = await tx.manualOpenTrade.create({
         data: {
@@ -572,26 +679,14 @@ export async function postExpenseAllocations(
       });
     }
   }
-  return entries;
-}
-
-export async function postPrepaidTransfer(
-  tx: Tx,
-  year: FiscalYear,
-  date: CalendarDate,
-  options: ActorOptions,
-  confirmed: Money,
-) {
-  const data = await lockSchedules(tx, date);
-  if (data.proposals.length || data.transfer || !data.move || data.move !== confirmed)
-    throw new SettingsError("期末の按分額と振替額を確認してください");
-  const { id } = await accountsFor(tx);
+  const move = cancel ? 0n : rows.reduce((sum, row) => sum + row.move, 0n);
+  if (!move) return entries;
   const entry = await postJournalEntryInTransaction(
     tx,
     {
       fiscalYearId: year.id,
       entryDate: date,
-      kind: "adjusting",
+      kind: year.status === "closing" ? "adjusting" : "normal",
       sourceKind: "year_end",
       sourceId: yearEndSourceId("prepaid_transfer", year.id),
       description: "長期前払費用の振替",
@@ -599,14 +694,14 @@ export async function postPrepaidTransfer(
         {
           side: "debit",
           accountId: id(PREPAID_EXPENSE_CODE),
-          amount: data.move,
+          amount: move,
           taxCategoryCode: "na",
           taxAmount: 0n,
         },
         {
           side: "credit",
           accountId: id("1800"),
-          amount: data.move,
+          amount: move,
           taxCategoryCode: "na",
           taxAmount: 0n,
         },
@@ -614,9 +709,20 @@ export async function postPrepaidTransfer(
     },
     options,
   );
-  for (const row of data.rows)
+  for (const row of rows)
     if (row.move) await recordPosting(tx, row, entry.id, "transfer", row.move, row.move, options);
-  return entry;
+  return [...entries, entry];
+}
+
+// 入金と同じ順序で、会計期間を取る前に返金の未収取引を確保する。
+export async function lockRefundTrades(tx: Tx, date: CalendarDate) {
+  const trades = await tx.$queryRaw<{ id: string }[]>`
+    SELECT trade.id FROM manual_open_trade trade
+    JOIN journal_entry entry ON entry.id = trade.journal_entry_id
+    JOIN expense_schedule_posting posting ON posting.journal_entry_id = entry.id
+    WHERE entry.entry_date = ${toDbDate(date)} AND entry.status = 'posted' AND posting.kind = 'refund'
+    ORDER BY trade.id FOR UPDATE OF trade`;
+  return new Set(trades.map((trade) => trade.id));
 }
 
 export async function voidExpenseAllocations(
@@ -624,15 +730,17 @@ export async function voidExpenseAllocations(
   date: CalendarDate,
   reason: string,
   options: ActorOptions,
+  lockedTrades: Set<string>,
   voidEntry: typeof voidEntryInYearEnd = voidJournalEntryInTransaction,
 ) {
   const data = await lockSchedules(tx, date);
+  if (data.later) throw new SettingsError("後の月の前払費用を先に取り消してください");
   const entries = await tx.journalEntry.findMany({
     where: {
       entryDate: toDbDate(date),
       status: "posted",
       expensePostings: {
-        some: data.transfer ? { kind: "transfer" } : { kind: { not: "transfer" } },
+        some: {},
       },
     },
     include: { expensePostings: true, manualOpenTrade: true },
@@ -641,13 +749,18 @@ export async function voidExpenseAllocations(
   if (!entries.length) throw new SettingsError("登録済みの仕訳がありません");
   for (const entry of entries) {
     const trade = entry.manualOpenTrade;
-    if (trade)
-      await tx.$queryRaw`SELECT id FROM manual_open_trade WHERE id = ${trade.id} FOR UPDATE`;
     if (
-      trade &&
-      (await tx.manualOpenTrade.count({ where: { id: trade.id, balance: { not: trade.amount } } }))
+      entry.expensePostings.some((posting) => posting.kind === "refund") &&
+      (!trade ||
+        !lockedTrades.has(trade.id) ||
+        trade.cancelEntryId ||
+        trade.voidedAt ||
+        trade.balance !== trade.amount)
     )
       throw new SettingsError("返金の入金を先に取り消してください");
+  }
+  for (const entry of entries) {
+    const trade = entry.manualOpenTrade;
     const { reversal } = await voidEntry(tx, entry.id, {
       ...options,
       reason,

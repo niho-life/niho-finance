@@ -38,6 +38,7 @@ export interface DepreciationAssetView {
   /** The year's amount, formatted. */
   amount: string;
   entries: EntryView[];
+  disposalReason?: string | null;
   monthly: { posted: string; remaining: string; complete: boolean } | null;
 }
 
@@ -145,7 +146,10 @@ export function DepreciationTables({
                   </span>
                 )}
                 {asset.entries.length > 0 ? (
-                  <PostedState entries={asset.entries} mode={mode} />
+                  <PostedState
+                    entries={asset.entries}
+                    mode={asset.disposalReason ? "closed" : mode}
+                  />
                 ) : (
                   <span className="text-[13px] text-muted">
                     {asset.monthly?.complete

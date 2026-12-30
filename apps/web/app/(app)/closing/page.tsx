@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { FilingPanel } from "./_filing/panel";
 import {
   listBookComments,
@@ -297,6 +298,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
           complete: row.remaining === 0n,
         }
       : null,
+    disposalReason: row.disposalReason,
     entries: row.entries.map((entry) => ({ id: entry.id, no: entry.no })),
   }));
   const deferred: DeferredView[] = checklist.deferred.map((row) => ({
@@ -313,6 +315,9 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     finished: !row.posted && row.cost - row.amortizedBefore <= 0n,
   }));
   const unposted = checklist.depreciation.filter((row) => row.remaining > 0n);
+  const blockedAssets = checklist.depreciation.filter(
+    (row) => row.disposalReason && (row.remaining > 0n || row.entries.length),
+  );
   const excess = checklist.depreciation.some((row) => row.remaining < 0n);
 
   const accrualAccounts: AccrualAccountOption[] = (formOptions?.accounts ?? [])
@@ -364,11 +369,22 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
           ),
           actions: (
             <>
+              {blockedAssets.map((row) => (
+                <Link
+                  key={row.assetId}
+                  href={`/closing/assets/${row.assetId}`}
+                  className="min-w-0 break-words text-sm underline"
+                >
+                  {row.disposalReason}
+                </Link>
+              ))}
               {mode === "closing" && excess ? (
                 <span className="text-sm text-danger">
                   月次で登録した額が当期の額を超えています。月次の償却を取り消してください
                 </span>
-              ) : mode === "closing" && unposted.length > 0 ? (
+              ) : mode === "closing" &&
+                unposted.length > 0 &&
+                !blockedAssets.some((row) => row.remaining > 0n) ? (
                 <PostDepreciationButton
                   fiscalYearId={year.id}
                   endDate={endDate}

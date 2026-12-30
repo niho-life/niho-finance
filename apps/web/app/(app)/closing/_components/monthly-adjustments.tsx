@@ -2,6 +2,7 @@
 
 import type { loadMonthlyAdjustments } from "@niho-finance/db";
 import { expenseAllocation, type CalendarDate } from "@niho-finance/ledger";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,14 @@ function RegisterAdjustment({
   run,
 }: {
   title: string;
-  rows: { name: string; months: number; amount: bigint; cumulative: bigint; annual?: bigint }[];
+  rows: {
+    name: string;
+    months: number;
+    amount: bigint;
+    cumulative: bigint;
+    annual?: bigint;
+    move?: bigint;
+  }[];
   run: () => Promise<ActionResult>;
 }) {
   const router = useRouter();
@@ -51,6 +59,7 @@ function RegisterAdjustment({
     <>
       <Button
         size="sm"
+        className="max-md:min-h-11"
         onClick={() => {
           setError(null);
           setOpen(true);
@@ -62,18 +71,33 @@ function RegisterAdjustment({
         open={open}
         title={title}
         confirmLabel="登録"
+        buttonClassName="max-md:min-h-11"
         onCancel={() => setOpen(false)}
         onConfirm={register}
         pending={pending}
         error={error}
       >
+        {rows.some((row) => row.move !== undefined) && (
+          <div className="flex flex-wrap gap-x-3">
+            <span>費用 {formatYenDisplay(rows.reduce((sum, row) => sum + row.amount, 0n))} 円</span>
+            <span>
+              振替 {formatYenDisplay(rows.reduce((sum, row) => sum + (row.move ?? 0n), 0n))} 円
+            </span>
+          </div>
+        )}
         <ul className="divide-y divide-border">
           {rows.map((row, index) => (
             <li key={index} className="py-2 break-words">
               <strong>{row.name}</strong> {row.months > 1 && `${row.months} か月分`}
               <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 text-[13px]">
-                <dt>今月の額</dt>
+                <dt>{row.move === undefined ? "今月の額" : "費用"}</dt>
                 <dd className="num text-right font-bold">{formatYenDisplay(row.amount)} 円</dd>
+                {!!row.move && (
+                  <>
+                    <dt>振替</dt>
+                    <dd className="num text-right font-bold">{formatYenDisplay(row.move)} 円</dd>
+                  </>
+                )}
                 <dt>累計</dt>
                 <dd className="num text-right">{formatYenDisplay(row.cumulative)} 円</dd>
                 {row.annual !== undefined && (
@@ -102,6 +126,8 @@ export function MonthlyAdjustments({
 }) {
   const { depreciation, inventory, enabled } = data;
   const { rows, total, posted, later } = depreciation;
+  const blocked =
+    rows.find((row) => row.disposalReason)?.disposalReason ?? depreciation.cancelReason;
   const stockPosted = inventory !== null && inventory.ending !== null;
   const rowStyle = "flex flex-wrap items-center justify-between gap-2 py-3 text-sm break-words";
   return (
@@ -123,20 +149,28 @@ export function MonthlyAdjustments({
                 <span className="num ml-2">{formatYenDisplay(total)} 円</span>
               )}
             </div>
+            {blocked && (
+              <Link href="/closing/assets" className="block underline">
+                {blocked}
+              </Link>
+            )}
             {posted && later && <span>後の月の償却を先に取り消してください</span>}
           </div>
-          {canRecord && posted && !later && (
+          {canRecord && posted && !later && !blocked && (
             <ReasonAction
               label="取り消す"
+              triggerClassName="max-md:min-h-11"
               title="今月の減価償却を取り消します"
               confirmLabel="取り消す"
               reasonRequired
               variant="danger"
               run={(reason) => voidMonthlyAdjustmentAction(month, "depreciation", reason)}
               doneMessage={() => "減価償却を取り消しました"}
-            />
+            >
+              {depreciation.count} 件 {formatYenDisplay(total)} 円
+            </ReasonAction>
           )}
-          {canRecord && rows.length > 0 && (
+          {canRecord && rows.length > 0 && !blocked && (
             <RegisterAdjustment
               title="減価償却"
               rows={rows}
@@ -199,7 +233,7 @@ function CancelSchedule({
   const [partnerId, setPartner] = useState(row.partnerId ?? "");
   const [selected, setMonth] = useState(month);
   const balance =
-    selected && selected >= row.startMonth && selected <= month
+    selected && selected >= row.paymentMonth && selected <= month
       ? row.total -
         expenseAllocation(
           {
@@ -215,6 +249,7 @@ function CancelSchedule({
     <>
       <Button
         size="sm"
+        className="max-md:min-h-11"
         variant="ghost"
         onClick={() => {
           setOpen(true);
@@ -230,6 +265,7 @@ function CancelSchedule({
         error={error}
         onCancel={() => setOpen(false)}
         confirmLabel="解約を登録"
+        buttonClassName="max-md:min-h-11"
         confirmDisabled={!balance || (kind === "refund" && !partnerId)}
         onConfirm={() => {
           startTransition(async () => {
@@ -247,10 +283,10 @@ function CancelSchedule({
         <FormField label="解約月" htmlFor="cancel-month">
           <Input
             type="month"
-            className="min-w-0 max-w-full"
+            className="min-w-0 max-w-full max-md:min-h-11"
             id="cancel-month"
             value={selected}
-            min={row.startMonth}
+            min={row.paymentMonth}
             max={month}
             disabled={!!yearId}
             onChange={(event) => setMonth(event.currentTarget.value)}
@@ -258,6 +294,7 @@ function CancelSchedule({
         </FormField>
         <FormField label="残額の処理" htmlFor="cancel-kind">
           <Select
+            className="min-w-0 max-w-full max-md:min-h-11"
             id="cancel-kind"
             value={kind}
             onChange={(event) =>
@@ -271,6 +308,7 @@ function CancelSchedule({
         {kind === "refund" && !row.partnerId && (
           <FormField label="取引先" htmlFor="refund-partner">
             <Select
+              className="min-w-0 max-w-full max-md:min-h-11"
               id="refund-partner"
               value={partnerId}
               onChange={(event) => setPartner(event.currentTarget.value)}
@@ -291,40 +329,61 @@ function CancelSchedule({
 }
 
 export function PrepaidExpenses({ data, month, yearId, canRecord }: Props) {
-  const { rows, proposals, posted, later, total, move, transfer } = data;
-  const canPost = canRecord && !later;
-  const title = transfer ? "前払費用振替" : "前払費用";
+  const { rows, eligible, posted, later, transfer, refund, missingMonth, registered } = data;
+  const expenses = registered.reduce((sum, row) => sum + row.current, 0n);
+  const pending = eligible.reduce((sum, row) => sum + row.amount, 0n);
+  const pendingMove = eligible.reduce((sum, row) => sum + row.move, 0n);
+  const canPost = canRecord && !missingMonth;
+  const title = "前払費用";
   return (
     <div className="min-w-0 space-y-2 py-3 text-sm break-words">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <strong>前払費用</strong>
-          <div>
-            {proposals.length
-              ? `未登録 ${proposals.length} 件`
-              : posted
-                ? "登録済み"
-                : "登録対象なし"}{" "}
-            <span className="num">{formatYenDisplay(total)} 円</span>
-          </div>
-          {later && <span>後の月の前払費用を先に取り消してください</span>}
+          {posted && (
+            <div>
+              登録済み <span className="num">{formatYenDisplay(expenses)} 円</span>
+            </div>
+          )}
+          {refund > 0n && <div>返金 {formatYenDisplay(refund)} 円</div>}
+          {transfer > 0n && <div>振替済み {formatYenDisplay(transfer)} 円</div>}
+          {eligible.length > 0 && (
+            <div>
+              未登録 {eligible.length} 件{" "}
+              <span className="num">{formatYenDisplay(pending)} 円</span>
+            </div>
+          )}
+          {pendingMove > 0n && <div>振替 {formatYenDisplay(pendingMove)} 円</div>}
+          {!posted && !eligible.length && !missingMonth && <div>登録対象なし</div>}
+          {missingMonth && (
+            <Link className="block underline" href={`/closing?tab=review&month=${missingMonth}`}>
+              {missingMonth} の前払費用を先に登録してください
+            </Link>
+          )}
+          {(later || data.proposals.some((row) => row.later)) && (
+            <span>後の月の前払費用を先に取り消してください</span>
+          )}
+          {data.proposals.some((row) => row.transfer) && (
+            <span>前払費用振替を先に取り消してください</span>
+          )}
         </div>
-        {canPost && proposals.length > 0 && (
+        {canPost && eligible.length > 0 && (
           <RegisterAdjustment
             title="前払費用"
-            rows={proposals}
+            rows={eligible}
             run={() =>
               postExpensesAction(
                 month,
-                proposals.map(({ scheduleId, amount }) => ({ scheduleId, amount })),
+                eligible.map(({ scheduleId, amount, move }) => ({ scheduleId, amount, move })),
                 yearId,
               )
             }
           />
         )}
-        {canPost && (posted || transfer > 0n) && (
+        {canRecord && !later && posted && (
           <ReasonAction
             label="取り消す"
+            triggerClassName="max-md:min-h-11"
             title={title + "を取り消します"}
             confirmLabel="取り消す"
             reasonRequired
@@ -335,30 +394,18 @@ export function PrepaidExpenses({ data, month, yearId, canRecord }: Props) {
                 : voidMonthlyAdjustmentAction(month, "prepaid", reason)
             }
             doneMessage={() => title + "を取り消しました"}
-          />
+          >
+            <div>{registered.length} 件</div>
+            <div>費用 {formatYenDisplay(expenses)} 円</div>
+            {refund > 0n && <div>返金 {formatYenDisplay(refund)} 円</div>}
+            {transfer > 0n && <div>振替 {formatYenDisplay(transfer)} 円</div>}
+          </ReasonAction>
         )}
       </div>
-      {yearId && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>
-            長期前払費用から前払費用への振替{" "}
-            {proposals.length
-              ? "按分後に確認"
-              : `${formatYenDisplay(transfer || move)} 円${transfer ? " 登録済み" : ""}`}
-          </span>
-          {canPost && move > 0n && (
-            <RegisterAdjustment
-              title="前払費用振替"
-              rows={[
-                { name: "長期前払費用から前払費用", months: 0, amount: move, cumulative: move },
-              ]}
-              run={() => postExpensesAction(month, move, yearId)}
-            />
-          )}
-        </div>
-      )}
       <details>
-        <summary className="cursor-pointer font-bold">前払費用の一覧 {rows.length} 件</summary>
+        <summary className="cursor-pointer font-bold max-md:min-h-11">
+          前払費用の一覧 {rows.length} 件
+        </summary>
         <ul className="divide-y divide-border">
           {data.balances.map((item) => (
             <li key={item.code} className="py-2">
@@ -379,9 +426,19 @@ export function PrepaidExpenses({ data, month, yearId, canRecord }: Props) {
                 <span>残額 {formatYenDisplay(row.remaining)} 円</span>
                 <span>終了月 {row.endMonth}</span>
               </div>
-              {canPost && !transfer && row.remaining > row.amount && row.startMonth <= month && (
-                <CancelSchedule row={row} month={month} yearId={yearId} partners={data.partners} />
-              )}
+              {canRecord &&
+                !row.later &&
+                !row.missingMonth &&
+                !row.transfer &&
+                row.remaining > row.amount &&
+                row.paymentMonth <= month && (
+                  <CancelSchedule
+                    row={row}
+                    month={month}
+                    yearId={yearId}
+                    partners={data.partners}
+                  />
+                )}
             </li>
           ))}
         </ul>

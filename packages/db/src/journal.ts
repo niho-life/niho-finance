@@ -255,6 +255,18 @@ export async function voidJournalEntryInTransaction(
     reason,
   });
   const fiscalYear = await lockFiscalYear(tx, { date: reversalInput.entryDate });
+  if (original.sourceKind === "fixed_asset" && original.kind === "adjusting" && original.sourceId) {
+    await tx.$queryRaw`SELECT id FROM fixed_asset WHERE id = ${original.sourceId} FOR UPDATE`;
+    const asset = await tx.fixedAsset.findFirst({
+      where: {
+        id: original.sourceId,
+        disposedAt: { gt: fiscalYear.endDate },
+        OR: [{ disposalEntryId: null }, { disposalEntry: { status: "posted" } }],
+      },
+      select: { name: true },
+    });
+    if (asset) throw new SettingsError(`${asset.name} の除却・売却を先に取り消してください`);
+  }
   if (schedules.length) {
     await tx.$queryRaw`SELECT id FROM expense_schedule WHERE payment_line_id IN (SELECT id FROM journal_line WHERE journal_entry_id = ${entryId}) ORDER BY id FOR UPDATE`;
     if (

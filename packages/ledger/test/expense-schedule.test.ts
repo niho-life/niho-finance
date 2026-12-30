@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   addMonthsClamped,
   expenseAllocation,
+  expenseTaxGroups,
+  STANDARD_TAX_RATE_RULES,
   prepaidAssetCode,
   prepaidTransfer,
   splitTaxInclusive,
@@ -9,6 +11,66 @@ import {
 } from "../src";
 
 describe("期間按分", () => {
+  it("控除割合の境で仕訳日を分け、月ごとの控除を保つ", () => {
+    const period: ExpensePeriod = { startMonth: "2026-09-01", amount: 2200n, months: 2 };
+    const tax = { accountingMethod: "tax_exclusive" as const, taxRules: STANDARD_TAX_RATE_RULES };
+    const groups = expenseTaxGroups(period, "2026-10-31", 0, "purchase_10_ni", tax);
+    expect(groups).toEqual([
+      { date: "2026-09-30", splits: [{ amount: 1020n, taxAmount: 100n, taxLineAmount: 80n }] },
+      { date: "2026-10-31", splits: [{ amount: 1030n, taxAmount: 100n, taxLineAmount: 70n }] },
+    ]);
+    expect(
+      groups.flatMap((group) => group.splits).reduce((sum, split) => sum + split.taxLineAmount, 0n),
+    ).toBe(150n);
+    expect(expenseTaxGroups(period, "2026-10-31", 1, "purchase_10_ni", tax)).toEqual([groups[1]]);
+    const inclusive = { ...tax, accountingMethod: "tax_inclusive" as const };
+    expect(
+      expenseTaxGroups(period, "2026-10-31", 0, "purchase_10_ni", inclusive).map(
+        ({ date }) => date,
+      ),
+    ).toEqual(["2026-09-30", "2026-10-31"]);
+    expect(
+      expenseTaxGroups(period, "2026-10-31", 0, "purchase_10_ni", { ...inclusive, exempt: true }),
+    ).toHaveLength(1);
+    expect(expenseTaxGroups(period, "2026-10-31", 0, "na", tax)).toHaveLength(1);
+  });
+
+  it("同じ税率でまとめても月別の端数を保つ", () => {
+    const period: ExpensePeriod = { startMonth: "2022-04-01", amount: 22n, months: 2 };
+    const tax = { accountingMethod: "tax_exclusive" as const, taxRules: STANDARD_TAX_RATE_RULES };
+    const groups = expenseTaxGroups(period, "2022-06-30", 0, "purchase_10", tax);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.date).toBe("2022-06-30");
+    expect(groups[0]?.splits.map((split) => split.taxLineAmount)).toEqual([1n, 1n]);
+    expect(
+      expenseTaxGroups(
+        { ...period, amount: 21n },
+        "2022-05-31",
+        0,
+        "purchase_10",
+        tax,
+      )[0]?.splits.map((split) => split.taxLineAmount),
+    ).toEqual([0n, 1n]);
+  });
+
+  it("控除割合が同じでも税率が変われば仕訳日を分ける", () => {
+    const rule = { taxCategoryCode: "purchase_10", deductiblePercent: 100, enabled: true };
+    const groups = expenseTaxGroups(
+      { startMonth: "2022-04-01", amount: 2200n, months: 2 },
+      "2022-05-31",
+      0,
+      "purchase_10",
+      {
+        accountingMethod: "tax_exclusive",
+        taxRules: [
+          { ...rule, ratePercent: 8, effectiveFrom: "2022-04-01", effectiveTo: "2022-04-30" },
+          { ...rule, ratePercent: 10, effectiveFrom: "2022-05-01", effectiveTo: null },
+        ],
+      },
+    );
+    expect(groups.map((group) => group.date)).toEqual(["2022-04-30", "2022-05-31"]);
+  });
+
   it.each([2, 12, 13, 120])("端数と最終月 %i", (months) => {
     const period: ExpensePeriod = { amount: 2n ** 53n + 1n, startMonth: "2022-04-01", months };
     let posted = 0n;

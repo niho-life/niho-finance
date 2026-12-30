@@ -1,7 +1,13 @@
-import { addMonthsClamped, dateParts, type CalendarDate } from "./date";
+import { addMonthsClamped, dateParts, lastDayOfMonth, type CalendarDate } from "./date";
 import type { Money } from "./money";
 import { getTaxCategory } from "./tax-categories";
-import type { SimpleEntryContext } from "./simple-entry";
+import { resolveTaxRule } from "./tax";
+import {
+  splitTaxInclusive,
+  type SplitTaxOptions,
+  type TaxSplit,
+  type SimpleEntryContext,
+} from "./simple-entry";
 import { LedgerValidationError } from "./errors";
 import type { RecurringMonth } from "./recurring";
 
@@ -70,6 +76,42 @@ export function expenseAllocation(period: ExpensePeriod, date: CalendarDate, pos
     cumulative,
     amount: cumulative - posted,
   };
+}
+
+/**
+ * Keeps each month's rounding when several months share an entry. The consumption tax is summed with
+ * the rate and the creditable share of the entry's date, so months under another rule get their own.
+ */
+export function expenseTaxGroups(
+  period: ExpensePeriod,
+  date: CalendarDate,
+  previous: number,
+  code: string,
+  options: SplitTaxOptions & { exempt?: boolean },
+) {
+  const { elapsed } = expenseAllocation(period, date, 0n);
+  const groups: { date: CalendarDate; splits: TaxSplit[] }[] = [];
+  const rules = [...options.taxRules];
+  const taxable = !options.exempt && getTaxCategory(code)?.kind === "taxable";
+  let lastRule = "";
+  for (let month = previous; month < elapsed; month++) {
+    const { year, month: monthNumber } = dateParts(addMonthsClamped(period.startMonth, month));
+    const end = lastDayOfMonth(year, monthNumber);
+    const amount =
+      (period.amount * BigInt(month + 1)) / BigInt(period.months) -
+      (period.amount * BigInt(month)) / BigInt(period.months);
+    const split = splitTaxInclusive(amount, code, end, { ...options, taxRules: rules });
+    const rule = taxable ? resolveTaxRule(code, end, rules) : undefined;
+    const key = rule ? `${rule.ratePercent}/${rule.deductiblePercent ?? 100}` : "";
+    if (key !== lastRule || !groups.length) groups.push({ date: end, splits: [] });
+    const group = groups.at(-1)!;
+    group.date = end;
+    if (amount > 0n) group.splits.push(split);
+    lastRule = key;
+  }
+  const payable = groups.filter((group) => group.splits.length);
+  if (payable.length) payable.at(-1)!.date = date;
+  return payable;
 }
 
 export function prepaidAssetCode(

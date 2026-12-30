@@ -57,6 +57,7 @@ export function InventorySheet({
     if (month)
       return canPost ? (
         <ReasonAction
+          triggerClassName="max-md:min-h-11"
           label="取り消す"
           title="月末の棚卸を取り消します"
           confirmLabel="取り消す"
@@ -69,6 +70,7 @@ export function InventorySheet({
     if (zero && canPost)
       return (
         <ReasonAction
+          triggerClassName="max-md:min-h-11"
           label="取り消す"
           title="棚卸の確認を取り消します"
           confirmLabel="取り消す"
@@ -84,7 +86,7 @@ export function InventorySheet({
   if (!canPost) return <span className="text-sm text-muted">決算整理を始めると計上できます</span>;
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}>
+      <Button size="sm" className="max-md:min-h-11" onClick={() => setOpen(true)}>
         棚卸の仕訳を登録
       </Button>
       {open ? (
@@ -98,7 +100,13 @@ export function InventorySheet({
               <Button variant="ghost" onClick={() => setOpen(false)}>
                 キャンセル
               </Button>
-              <Button type="submit" form={`${id}-form`} variant="primary" disabled={pending}>
+              <Button
+                className="max-md:min-h-11"
+                type="submit"
+                form={`${id}-form`}
+                variant="primary"
+                disabled={pending}
+              >
                 {pending ? "登録中…" : "棚卸の仕訳を登録"}
               </Button>
             </>

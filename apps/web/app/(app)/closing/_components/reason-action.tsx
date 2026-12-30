@@ -98,6 +98,7 @@ export function ReasonAction<T>({
         open={open}
         title={title}
         confirmLabel={confirmLabel}
+        buttonClassName={triggerClassName}
         variant={variant}
         pending={pending}
         error={dialogError}

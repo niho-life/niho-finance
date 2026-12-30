@@ -26,6 +26,7 @@ export function ExpenseScheduleFields({
   return (
     <div className="min-w-0 space-y-2">
       <Checkbox
+        className="max-md:min-h-11"
         label="期間で按分する"
         checked={!!value}
         onChange={(event) =>
@@ -42,7 +43,7 @@ export function ExpenseScheduleFields({
             <Input
               id={id + "-start"}
               type="month"
-              className="min-w-0 max-w-full"
+              className="min-w-0 max-w-full max-md:min-h-11"
               min={date.slice(0, 7)}
               value={value.startMonth}
               onChange={(event) =>
@@ -53,6 +54,7 @@ export function ExpenseScheduleFields({
           <FormField label="月数" htmlFor={id + "-months"}>
             <Input
               id={id + "-months"}
+              className="min-w-0 max-w-full max-md:min-h-11"
               type="number"
               min={2}
               max={120}
@@ -65,6 +67,7 @@ export function ExpenseScheduleFields({
           {taxable && (
             <FormField label="消費税の計上時期" htmlFor={id + "-tax"} className="sm:col-span-2">
               <Select
+                className="min-w-0 max-w-full max-md:min-h-11"
                 id={id + "-tax"}
                 value={value.taxTiming ?? "monthly"}
                 onChange={(event) =>
@@ -110,6 +113,7 @@ export function AttachExpenseSchedule({
     <>
       <Button
         size="sm"
+        className="max-md:min-h-11"
         onClick={() => {
           setOpen(true);
           setError(null);
@@ -121,6 +125,7 @@ export function AttachExpenseSchedule({
         open={open}
         title="期間按分"
         confirmLabel="訂正して登録"
+        buttonClassName="max-md:min-h-11"
         confirmDisabled={!selected.length}
         pending={pending}
         error={error}

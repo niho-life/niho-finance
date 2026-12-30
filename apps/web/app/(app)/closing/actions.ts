@@ -559,7 +559,7 @@ export async function recordInterimFilingAction(id: string, completed: boolean) 
 
 export async function postExpensesAction(
   month: string,
-  confirmed: { scheduleId: string; amount: bigint }[] | bigint,
+  confirmed: { scheduleId: string; amount: bigint; move: bigint }[],
   yearId?: string,
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
@@ -572,7 +572,9 @@ export async function postExpensesAction(
         prisma(),
         monthSchema.parse(month),
         options,
-        z.array(z.object({ scheduleId: z.string(), amount: z.bigint() })).parse(confirmed),
+        z
+          .array(z.object({ scheduleId: z.string(), amount: z.bigint(), move: z.bigint() }))
+          .parse(confirmed),
       );
     },
     () => null,
