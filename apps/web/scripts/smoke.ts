@@ -128,6 +128,7 @@ function shouldRefuse(role: Role, pattern: string) {
   if (role === "accountant")
     return (
       pattern === "/settings/audit-log" ||
+      pattern === "/settings/chat" ||
       pattern === "/payables/transfers" ||
       pattern === "/payroll" ||
       pattern.startsWith("/payroll/")

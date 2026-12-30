@@ -20,8 +20,18 @@ type Kind = Exclude<Category, "deadline"> | "today" | "overdue";
 
 const day = 24 * 60 * 60 * 1000;
 const pending = { status: "pending" };
-const cleared = { candidate: null, candidateCategories: [], candidateAttempts: 0 };
+const cleared = {
+  candidate: null,
+  candidateCategories: [],
+  candidateAttempts: 0,
+  candidateNextAt: null,
+};
 const MAX_ATTEMPTS = 5;
+
+/** 5, 10, 20 and 40 minutes after the failed attempt. */
+function nextAttempt(from: Date, attempts: number) {
+  return new Date(from.getTime() + 300_000 * 2 ** (attempts - 1));
+}
 
 function categories(value: unknown) {
   return CHAT_CATEGORIES.filter((key) => Array.isArray(value) && value.includes(key));
@@ -49,7 +59,7 @@ export async function getChatSettings(db: Db) {
         ? categories(settings.categories)
         : [...CHAT_CATEGORIES],
     stopped: Boolean(settings?.stoppedAt || (settings?.destination && !destination)),
-    testResult: settings?.testResult,
+    testResult: settings?.candidateAttempts ? "retrying" : settings?.testResult,
     lastSentAt: settings?.lastSentAt ?? null,
   };
 }
@@ -72,7 +82,7 @@ export function requestChatTest(db: Db, form: FormData, actor: string) {
     const candidateCategories = categories(form.getAll("category"));
     if (!candidateCategories.length) throw new SettingsError("通知の種類を選んでください");
     const candidate = sealChatDestination(row.id, form, row.chatSettings?.destination);
-    const data = { candidate, candidateCategories, candidateAttempts: 0, testResult: "pending" };
+    const data = { ...cleared, candidate, candidateCategories, testResult: "pending" };
     await tx.chatSettings.upsert({
       where: { companyId: row.id },
       create: { companyId: row.id, ...data },
@@ -267,12 +277,16 @@ async function deliver(tx: Tx, appUrl: string, fetcher: ChatFetch, kind?: Catego
       fetcher,
     );
   if (!kind) {
-    if (!candidate) return;
+    if (!candidate || (settings.candidateNextAt && settings.candidateNextAt > new Date())) return;
     const result = await send(candidate, "チャットへの通知の確認", "/settings/chat");
     if (result === "limited") return;
     const candidateAttempts = settings.candidateAttempts + 1;
     if (result === "retry" && candidateAttempts < MAX_ATTEMPTS) {
-      await tx.chatSettings.update({ where: { companyId }, data: { candidateAttempts } });
+      const candidateNextAt = nextAttempt(new Date(), candidateAttempts);
+      await tx.chatSettings.update({
+        where: { companyId },
+        data: { candidateAttempts, candidateNextAt },
+      });
     } else if (result === "sent") {
       await activate(
         tx,
@@ -321,7 +335,7 @@ async function deliver(tx: Tx, appUrl: string, fetcher: ChatFetch, kind?: Catego
     data: {
       attempts,
       status: retry ? "pending" : result === "sent" ? "sent" : "failed",
-      nextAttemptAt: new Date(at.getTime() + 300_000 * 2 ** (attempts - 1)),
+      nextAttemptAt: nextAttempt(at, attempts),
     },
   });
   if (result === "sent")

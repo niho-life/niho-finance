@@ -3159,6 +3159,7 @@ model ChatSettings {
   candidate           String?
   candidateCategories Json        @default("[]") @map("candidate_categories")
   candidateAttempts   Int         @default(0) @map("candidate_attempts")
+  candidateNextAt     DateTime?   @map("candidate_next_at") @db.Timestamptz(6)
   testResult          String?     @map("test_result")
   stoppedAt           DateTime?   @map("stopped_at") @db.Timestamptz(6)
   lastSentAt          DateTime?   @map("last_sent_at") @db.Timestamptz(6)

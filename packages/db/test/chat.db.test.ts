@@ -158,16 +158,28 @@ describe.skipIf(!hasTestDatabase)("chat notifications", () => {
         await requestChatTest(tx, form("deposit"), actor);
         await deliverChatNotifications(tx, app, fetcher);
         expect(await getChatSettings(tx)).toMatchObject({
-          testResult: "pending",
+          testResult: "retrying",
           destination: null,
           categories: ["deposit"],
         });
+        const retry = () => tx.chatSettings.updateMany({ data: { candidateNextAt: new Date(0) } });
+        await deliverChatNotifications(tx, app, fetcher);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        await retry();
         await deliverChatNotifications(tx, app, fetcher);
         expect((await getChatSettings(tx)).testResult).toBe("sent");
 
         await requestChatTest(tx, form("approval", "deposit"), actor);
+        let delay = 0;
         for (let attempt = 1; attempt <= 6; attempt++) {
+          const now = Date.now();
           await deliverChatNotifications(tx, app, fetcher);
+          const { candidateNextAt } = await tx.chatSettings.findFirstOrThrow();
+          if (attempt < 5) {
+            expect(candidateNextAt!.getTime() - now).toBeGreaterThan(delay);
+            delay = candidateNextAt!.getTime() - now;
+            await retry();
+          } else expect(candidateNextAt).toBeNull();
         }
         expect(fetcher).toHaveBeenCalledTimes(7);
         // The saved destination and its kinds stay in use.

@@ -475,6 +475,7 @@ function readSnapshotTables(
           data.candidate = null;
           data.candidateCategories = [];
           data.candidateAttempts = 0;
+          data.candidateNextAt = null;
           data.testResult = null;
           if (data.destination) data.stoppedAt = new Date();
         }

@@ -13,6 +13,7 @@ import { CHAT_SERVICES } from "./services";
 const labels = { approval: "承認の依頼", deadline: "期限", deposit: "入金", failure: "処理の失敗" };
 const results = {
   pending: "試しの送信を待っています（5 分以内）",
+  retrying: "届きませんでした。間隔を空けて自動で送り直します",
   sent: "試しの送信が届き、保存しました",
   failed: "試しの送信に失敗しました。送り先を確認してください",
 };
@@ -151,7 +152,7 @@ export function ChatForm({ settings }: { settings: Awaited<ReturnType<typeof get
         <Button type="submit" variant="primary" disabled={pending || waiting}>
           試しに送って保存
         </Button>
-        {(destination || stopped || waiting) && (
+        {(destination || stopped || waiting || testResult === "retrying") && (
           <Button
             disabled={pending}
             onClick={() => {
