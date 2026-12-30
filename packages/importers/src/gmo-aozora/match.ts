@@ -18,31 +18,43 @@ function dayAmount(txnDate: CalendarDate, amount: Money): string {
 }
 
 /**
- * Ties API lines to the wallet's lines from elsewhere (19-bank-api §3.3): for each (date, amount),
- * with `c` existing lines that did not come from the API, the first `min(c, n)` of the `n` API
- * lines in `itemKey` order are the same transactions (`matched`, not imported); the rest are new
- * (`insert`, in the order of `drafts`). `drafts` are the lines no stored `itemKey` matched;
- * counted afresh on every sync, the answer is the same each time without storing the ties.
+ * Ties new lines to the wallet's lines from the other source (19-bank-api §3.3): for each (date,
+ * amount), with `c` existing lines, `min(c, n)` of the `n` drafts are the same transactions
+ * (`matched`, not imported); the rest are new (`insert`, in the order of `drafts`). A draft whose
+ * balance is also the same is tied first, then the drafts in `externalId` order. `drafts` are the
+ * lines no stored ID matched; counted afresh every time, the answer is the same without storing
+ * the ties.
  */
 export function matchExistingLines(
   drafts: readonly WalletTransactionDraft[],
-  existing: readonly { txnDate: CalendarDate; amount: Money }[],
+  existing: readonly {
+    txnDate: CalendarDate;
+    amount: Money;
+    balanceAfter?: Money | null | undefined;
+  }[],
 ): { insert: WalletTransactionDraft[]; matched: WalletTransactionDraft[] } {
-  const remaining = new Map<string, number>();
+  const remaining = new Map<string, (Money | null)[]>();
   for (const line of existing) {
     const key = dayAmount(line.txnDate, line.amount);
-    remaining.set(key, (remaining.get(key) ?? 0) + 1);
+    remaining.set(key, [...(remaining.get(key) ?? []), line.balanceAfter ?? null]);
   }
-  const matched: WalletTransactionDraft[] = [];
   const tied = new Set<WalletTransactionDraft>();
-  const byItemKey = [...drafts].sort((a, b) => compareItemKeys(a.externalId, b.externalId));
-  for (const draft of byItemKey) {
-    const key = dayAmount(draft.txnDate, draft.amount);
-    const count = remaining.get(key) ?? 0;
-    if (count === 0) continue;
-    remaining.set(key, count - 1);
-    matched.push(draft);
-    tied.add(draft);
-  }
-  return { insert: drafts.filter((draft) => !tied.has(draft)), matched };
+  const byId = [...drafts].sort((a, b) => compareItemKeys(a.externalId, b.externalId));
+  const tie = (sameBalance: boolean) => {
+    for (const draft of byId) {
+      const balances = remaining.get(dayAmount(draft.txnDate, draft.amount));
+      if (tied.has(draft) || !balances?.length) continue;
+      const balance = draft.balanceAfter ?? null;
+      const at = sameBalance ? (balance === null ? -1 : balances.indexOf(balance)) : 0;
+      if (at < 0) continue;
+      balances.splice(at, 1);
+      tied.add(draft);
+    }
+  };
+  tie(true);
+  tie(false);
+  return {
+    insert: drafts.filter((draft) => !tied.has(draft)),
+    matched: byId.filter((draft) => tied.has(draft)),
+  };
 }

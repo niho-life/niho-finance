@@ -535,6 +535,21 @@ describe("matchExistingLines (19-bank-api §3.3)", () => {
     ];
     expect(matchExistingLines([ten, nine], existing)).toEqual({ insert: [], matched: [nine, ten] });
   });
+
+  it("ties the line with the same balance before any other", () => {
+    const line = (externalId: string, balanceAfter: bigint) =>
+      draft("2026-11-02", 500n, { externalId, balanceAfter });
+    const [first, second] = [line("1", 1_000n), line("2", 1_500n)];
+    const existing = (balanceAfter: bigint | null) => [
+      { txnDate: "2026-11-02" as const, amount: 500n, balanceAfter },
+    ];
+    expect(matchExistingLines([first, second], existing(1_500n))).toEqual({
+      insert: [first],
+      matched: [second],
+    });
+    for (const balance of [null, 9_999n])
+      expect(matchExistingLines([first, second], existing(balance)).matched).toEqual([first]);
+  });
 });
 
 describe("accounts (19-bank-api §1.1)", () => {

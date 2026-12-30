@@ -17,6 +17,7 @@ import {
   guessGenericColumns,
   guessGenericConfig,
   knownDirectionValues,
+  matchExistingLines,
   rowNumberOf,
   parseCsvTable,
   parseStatement,
@@ -568,6 +569,40 @@ export async function storedExternalIds(
   return new Set(rows.map((row) => row.externalId));
 }
 
+/**
+ * The external IDs among `rows` that name a line the wallet already has: stored under the same ID,
+ * or fetched by the bank API and tied by date and amount (19-bank-api §3.3), whose wording differs
+ * from the file's.
+ */
+async function knownStatementLines(
+  db: Db,
+  walletId: string,
+  rows: readonly WalletTransactionDraft[],
+): Promise<Set<string>> {
+  const known = await storedExternalIds(
+    db,
+    walletId,
+    rows.map((row) => row.externalId),
+  );
+  const unseen = rows.filter((row) => !known.has(row.externalId));
+  if (unseen.length === 0) return known;
+  const fetched = await db.walletTransaction.findMany({
+    where: {
+      cancelledAt: null,
+      walletId,
+      txnDate: { in: [...new Set(unseen.map((row) => row.txnDate))].map(toDbDate) },
+      importBatch: { source: "api" },
+    },
+    select: { txnDate: true, amount: true, balanceAfter: true },
+  });
+  const { matched } = matchExistingLines(
+    unseen,
+    fetched.map((row) => ({ ...row, txnDate: fromDbDate(row.txnDate) })),
+  );
+  for (const row of matched) known.add(row.externalId);
+  return known;
+}
+
 function slashDate(date: CalendarDate): string {
   return date.replaceAll("-", "/");
 }
@@ -604,22 +639,18 @@ async function balanceReference(
 /**
  * Whether the file follows on from what the wallet has (12-imports §3.4): the first line's balance
  * against the balance before it. A warning, never a refusal. When the first line is already
- * stored (a file overlapping the last one), the junction lies inside the file, whose own
+ * `known` (a file overlapping the last one), the junction lies inside the file, whose own
  * continuity `parseStatement` checks. Runs before the lines are inserted.
  */
 async function crossBatchWarnings(
   db: Db,
   wallet: Pick<Wallet, "id" | "openingBalance" | "openingBalanceDate">,
   rows: readonly WalletTransactionDraft[],
+  known: ReadonlySet<string>,
 ): Promise<string[]> {
   const first = rows[0];
   const firstBalance = first?.balanceAfter ?? null;
-  if (first === undefined || firstBalance === null) return [];
-  const stored = await db.walletTransaction.findFirst({
-    where: { cancelledAt: null, walletId: wallet.id, externalId: first.externalId },
-    select: { id: true },
-  });
-  if (stored) return [];
+  if (first === undefined || firstBalance === null || known.has(first.externalId)) return [];
   const reference = await balanceReference(db, wallet, first.txnDate);
   if (reference === null || reference.balance + first.amount === firstBalance) return [];
   const where = `${slashDate(reference.date)} の残高 ${formatYen(reference.balance)}`;
@@ -630,7 +661,7 @@ async function crossBatchWarnings(
   ];
 }
 
-function toPreviewRow(row: WalletTransactionDraft, stored: ReadonlySet<string>): PreviewRow {
+function toPreviewRow(row: WalletTransactionDraft, known: ReadonlySet<string>): PreviewRow {
   return {
     externalId: row.externalId,
     txnDate: row.txnDate,
@@ -640,7 +671,7 @@ function toPreviewRow(row: WalletTransactionDraft, stored: ReadonlySet<string>):
     counterpartyRaw: row.counterpartyRaw ?? null,
     balanceAfter: row.balanceAfter ?? null,
     category: row.category ?? null,
-    duplicate: stored.has(row.externalId),
+    duplicate: known.has(row.externalId),
   };
 }
 
@@ -659,13 +690,9 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
     statement?.rows ?? [],
   );
 
-  const stored = await storedExternalIds(
-    db,
-    wallet.id,
-    rows.map((row) => row.externalId),
-  );
+  const known = await knownStatementLines(db, wallet.id, rows);
   const warnings = statement
-    ? [...statement.warnings, ...(await crossBatchWarnings(db, wallet, rows))]
+    ? [...statement.warnings, ...(await crossBatchWarnings(db, wallet, rows, known))]
     : [];
   const imported = await db.importBatch.findFirst({
     where: { cancelledAt: null, fileSha256: reading.fileSha256 },
@@ -717,11 +744,11 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
     config: reading.config,
     table: reading.table.slice(0, PREVIEW_ROWS),
     columnCount: reading.table.reduce((count, row) => Math.max(count, row.length), 0),
-    rows: rows.slice(0, PREVIEW_ROWS).map((row) => toPreviewRow(row, stored)),
+    rows: rows.slice(0, PREVIEW_ROWS).map((row) => toPreviewRow(row, known)),
     rowCount: rows.length,
     carriedCount,
     carriedMessage,
-    duplicateCount: rows.filter((row) => stored.has(row.externalId)).length,
+    duplicateCount: rows.filter((row) => known.has(row.externalId)).length,
     failures: statement?.failures ?? [],
     warnings,
     period: statement?.period ?? null,
@@ -768,9 +795,14 @@ export async function importCsv(
       select: { id: true },
     });
     if (imported) throw new SettingsError(ALREADY_IMPORTED, { field: "bytes" });
+    const { rows, carriedCount, carriedMessage } = await filterCarriedStatements(
+      tx,
+      statement.rows,
+    );
+    const known = await knownStatementLines(tx, wallet.id, rows);
     const warnings = [
       ...statement.warnings,
-      ...(await crossBatchWarnings(tx, wallet, statement.rows)),
+      ...(await crossBatchWarnings(tx, wallet, rows, known)),
     ];
 
     const batchId = newId();
@@ -798,17 +830,16 @@ export async function importCsv(
       if (isUniqueViolation(error)) throw new SettingsError(ALREADY_IMPORTED, { field: "bytes" });
       throw error;
     }
-    const { created, duplicateCount, carriedCount, carriedMessage } =
-      await insertWalletTransactions(tx, {
-        walletId: wallet.id,
-        importBatchId: batchId,
-        drafts: statement.rows,
-      });
+    const { created } = await insertWalletTransactions(tx, {
+      walletId: wallet.id,
+      importBatchId: batchId,
+      drafts: rows.filter((row) => !known.has(row.externalId)),
+    });
     const batch = await tx.importBatch.update({
       where: { id: batchId },
       data: {
         importedCount: created.length,
-        duplicateCount,
+        duplicateCount: rows.length - created.length,
         warnings: carriedMessage ? [...warnings, carriedMessage] : warnings,
       },
       omit: { fileBytes: true },
