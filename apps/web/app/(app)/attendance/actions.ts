@@ -2,6 +2,7 @@
 
 import {
   enterWorkday,
+  setAttendanceCredit,
   closeAttendance,
   reopenAttendance,
   setDayTypes,
@@ -78,19 +79,35 @@ export async function saveDayAction(
     if (type !== null && type !== "" && !attendanceDayTypes.includes(type as AttendanceDayType))
       throw new SettingsError("日の区分を確認してください");
     await runInTransaction(getPrismaClient(), async (tx) => {
-      await enterWorkday(tx, {
-        actor,
-        employeeId: id,
-        ...readChange(workDate, expectedRevision, form, true),
-      });
-      if (type !== null)
-        await setDayTypes(
+      const change = readChange(workDate, expectedRevision, form, true);
+      const setType = () =>
+        setDayTypes(
           tx,
           {
             employeeId: id,
             days: [{ workDate, type: (type || null) as AttendanceDayType | null }],
           },
           actor,
+        );
+      if (type === "workday" || type === "") await setType();
+      await enterWorkday(tx, {
+        actor,
+        employeeId: id,
+        ...change,
+      });
+      if (type && type !== "workday") await setType();
+      const credit = form.get("credit");
+      if (
+        change.after.leave === "absence" &&
+        credit !== null &&
+        (await getCompanyFeatures(tx)).paidLeave
+      )
+        await setAttendanceCredit(
+          tx,
+          actor,
+          id,
+          workDate,
+          (credit || null) as "injury" | "shutdown" | null,
         );
     });
     revalidatePath("/", "layout");

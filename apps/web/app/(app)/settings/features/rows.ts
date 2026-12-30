@@ -18,6 +18,7 @@ export const FEATURE_TEXT: Readonly<
   },
   expenseRequests: { label: "経費の申請", contents: "従業員の立替精算・支払依頼と承認" },
   preapproval: { label: "事前申請", contents: "購入の前の承認" },
+  paidLeave: { label: "有給休暇", contents: "付与・取得・残日数・管理簿" },
   attendance: { label: "勤怠", contents: "出勤・退勤の打刻、勤務の修正と承認" },
   payroll: { label: "給与", contents: "給与計算・明細の公開・年末調整・労働保険" },
   planning: { label: "資金計画・予算", contents: "資金繰りの計画、予算と実績の差" },

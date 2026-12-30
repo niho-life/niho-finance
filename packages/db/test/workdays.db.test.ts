@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  registerLeaveGrants,
+  registerLeaveUse,
+  cancelLeaveGrant,
+  loadPaidLeave,
   countOpenFeatureWork,
   setCompanyFeature,
   loadOwnAttendance,
@@ -83,6 +87,78 @@ async function withFixture(run: (tx: Tx, users: Fixture) => Promise<void>) {
 }
 
 describe.skipIf(!hasTestDatabase)("勤怠", () => {
+  it("有給休暇の権限、勤怠対象外、休日、締めと取消", () =>
+    withFixture(async (tx, { owner, actor, employeeId }) => {
+      await setCompanyFeature(tx, "attendance", false, { actor: owner.email });
+      await setCompanyFeature(tx, "paidLeave", false, { actor: owner.email });
+      await expect(loadPaidLeave(tx, owner)).rejects.toThrow("有効");
+      await setCompanyFeature(tx, "paidLeave", true, { actor: owner.email });
+      await expect(loadPaidLeave(tx, actor)).rejects.toThrow("権限");
+      await tx.employeeWorkTerms.create({ data: { employeeId, recordsAttendance: false } });
+      await setDayTypes(
+        tx,
+        {
+          employeeId,
+          days: [
+            { workDate, type: "workday" },
+            { workDate: "2026-12-02", type: "day_off" },
+          ],
+        },
+        owner,
+      );
+      const grant = {
+        employeeId,
+        baseOn: "2026-11-01",
+        source: "manual",
+        days: 1,
+        statutoryDays: 1,
+      };
+      await registerLeaveGrants(tx, owner, [grant]);
+      await expect(registerLeaveGrants(tx, owner, [grant])).rejects.toThrow("基準日");
+      await expect(
+        registerLeaveUse(tx, owner, employeeId, "2026-12-02", "paid_leave"),
+      ).rejects.toThrow("労働日");
+      await registerLeaveUse(tx, owner, employeeId, workDate, "half_paid_leave");
+      await tx.employeeWorkTerms.update({
+        where: { employeeId },
+        data: { recordsAttendance: true },
+      });
+      await setDayTypes(
+        tx,
+        { employeeId, days: [{ workDate: "2026-12-03", type: "workday" }] },
+        owner,
+      );
+      await expect(
+        requestCorrection(tx, {
+          employeeId,
+          workDate: "2026-12-03",
+          actor,
+          after: { ...noWork, leave: "paid_leave" },
+          reason: "取得",
+          expectedRevision: 0,
+        }),
+      ).rejects.toThrow("不足");
+      const row = (await loadPaidLeave(tx, owner, employeeId)).rows[0]!;
+      expect(row.remaining).toBe(0.5);
+      await expect(cancelLeaveGrant(tx, owner, row.grants[0]!.id, "訂正")).rejects.toThrow("不足");
+      await tx.attendanceClosing.create({
+        data: {
+          employeeId,
+          month: "2026-12",
+          payMonth: "2027-01",
+          closedBy: owner.id,
+          startsOn: new Date("2026-12-01"),
+          endsOn: new Date("2026-12-31"),
+          applied: false,
+          overtimeExempt: false,
+          summary: {},
+          days: [],
+        },
+      });
+      await expect(
+        registerLeaveUse(tx, owner, employeeId, "2026-12-03", "paid_leave"),
+      ).rejects.toThrow("締め");
+    }));
   it("未記録・承認待ち・古い版と権限を確認し、締めた日の変更を止める", () =>
     withFixture(async (tx, { owner, actor, employeeId, other }) => {
       const month = "2026-11";

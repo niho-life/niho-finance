@@ -50,7 +50,9 @@ export function AttendanceImport({
   const averageWorkMinutes = /^\d+:[0-5]\d$/.test(average.trim())
     ? attendanceMinutes(average)
     : null;
+  const [usePaidLeave, setUsePaidLeave] = useState(false);
   const options = {
+    usePaidLeave,
     choices,
     mapping: preview?.mapping,
     scheduledDays: scheduledDays ?? undefined,
@@ -78,6 +80,7 @@ export function AttendanceImport({
     : 0;
 
   function reset() {
+    setUsePaidLeave(false);
     setFile(null);
     setChoices({});
     setPreview(null);
@@ -235,25 +238,51 @@ export function AttendanceImport({
             (mapping ? (
               <AttendanceColumns preview={preview} mapping={mapping} onChange={setMapping} />
             ) : (
-              <AttendanceReview
-                preview={preview}
-                days={days}
-                average={average}
-                choices={choices}
-                onDays={(value) => {
-                  setDays(value);
-                  setChecked(false);
-                }}
-                onAverage={(value) => {
-                  setAverage(value);
-                  setChecked(false);
-                }}
-                choose={(i, value) => {
-                  const next = { ...choices, [i]: value };
-                  setChoices(next);
-                  if (file) calculate(file, { ...options, choices: next });
-                }}
-              />
+              <>
+                {preview.rows.some((r) => r.registeredLeave > 0) && (
+                  <div className="grid gap-2">
+                    {preview.rows.map(
+                      (r) =>
+                        r.registeredLeave > 0 && (
+                          <p key={r.i}>
+                            {r.employeeName}・有給休暇 {r.registeredLeave} 日
+                          </p>
+                        ),
+                    )}
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={usePaidLeave}
+                        onChange={(e) => {
+                          const next = e.currentTarget.checked;
+                          setUsePaidLeave(next);
+                          if (file) calculate(file, { ...options, usePaidLeave: next });
+                        }}
+                      />{" "}
+                      登録済みの有休日数を使う
+                    </label>
+                  </div>
+                )}
+                <AttendanceReview
+                  preview={preview}
+                  days={days}
+                  average={average}
+                  choices={choices}
+                  onDays={(value) => {
+                    setDays(value);
+                    setChecked(false);
+                  }}
+                  onAverage={(value) => {
+                    setAverage(value);
+                    setChecked(false);
+                  }}
+                  choose={(i, value) => {
+                    const next = { ...choices, [i]: value };
+                    setChoices(next);
+                    if (file) calculate(file, { ...options, choices: next });
+                  }}
+                />
+              </>
             ))}
         </fieldset>
       </Sheet>

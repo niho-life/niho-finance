@@ -1,5 +1,6 @@
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import {
+  paidDays,
   applyPunch,
   attendanceLeaves,
   attendanceDayTypes,
@@ -26,6 +27,7 @@ import { SettingsError } from "./errors";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { expenseReportHistory } from "./expense-report-history";
 import type { ExpenseReportActor } from "./expense-reports";
+import { assertLeaveAvailable, leaveCompany } from "./paid-leave-records";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
 import type { AttendanceDay, AttendanceDaySource } from "./prisma";
@@ -77,7 +79,7 @@ export async function authorize(
   if (scope === "self" && (!row.employeeId || row.employeeId !== employeeId)) throw forbidden();
 }
 
-const employeeSelect = {
+export const employeeSelect = {
   id: true,
   name: true,
   kind: true,
@@ -98,7 +100,7 @@ function records(employee: Employee) {
   return employee.workTerms?.recordsAttendance ?? employee.kind === "employee";
 }
 
-function employedOn(employee: Employee, date: CalendarDate) {
+export function employedOn(employee: Employee, date: CalendarDate) {
   const day = toDbDate(date);
   return (
     (employee.isActive || employee.leftOn !== null) &&
@@ -115,13 +117,52 @@ export async function recordsAttendanceToday(db: Db, employeeId: string) {
   return !!employee && records(employee) && employedOn(employee, todayInJapan());
 }
 
+function scheduledType(
+  date: CalendarDate,
+  terms: ReturnType<typeof effectiveTerms>,
+  holidays: CalendarDate[],
+) {
+  return new Date(date).getUTCDay() === terms.legalHoliday
+    ? "legal_holiday"
+    : isScheduledDay(date, terms, holidays)
+      ? "workday"
+      : "day_off";
+}
+
+async function checkPaidDay(
+  db: Db,
+  employee: Employee,
+  date: CalendarDate,
+  override?: AttendanceDayType | null,
+) {
+  const workDate = toDbDate(date);
+  const [settings, holiday, change, prior] = await Promise.all([
+    settingsOf(db),
+    db.companyHoliday.findFirst({ where: { date: workDate, isActive: true } }),
+    override === undefined
+      ? db.attendanceDayOverride.findUnique({
+          where: { employeeId_workDate: { employeeId: employee.id, workDate } },
+        })
+      : null,
+    db.attendanceClosing.findFirst({
+      where: { employeeId: employee.id, endsOn: toDbDate(addDays(date, -1)), reopenedAt: null },
+    }),
+  ]);
+  const type =
+    prior?.nextDayType ??
+    change?.type ??
+    override ??
+    scheduledType(date, effectiveTerms(settings, employee.workTerms), holiday ? [date] : []);
+  if (type !== "workday") throw new SettingsError("有給休暇は労働日に登録してください");
+}
+
 function checkDate(employee: Employee, date: CalendarDate) {
   if (!records(employee) || !employedOn(employee, date)) {
     throw new SettingsError("この日は勤怠の記録対象外です");
   }
 }
 
-async function assertMonthOpen(tx: Tx, employeeId: string, workDate: CalendarDate) {
+export async function assertMonthOpen(tx: Tx, employeeId: string, workDate: CalendarDate) {
   const date = toDbDate(workDate);
   if (
     await tx.attendanceClosing.findFirst({
@@ -143,7 +184,7 @@ export function setDayTypes(
   return runInTransaction(db, async (tx) => {
     await authorize(tx, actor, "company");
     const { employeeId } = input;
-    await lockEmployee(tx, employeeId);
+    const employee = await lockEmployee(tx, employeeId);
     const days = z
       .array(
         z.object({
@@ -181,6 +222,8 @@ export function setDayTypes(
           "前の月の締めに、この日へ続く勤務があります。締めを解除してから変更してください",
         );
       await assertMonthOpen(tx, employeeId, workDate);
+      if (paidDays((await getDay(tx, employeeId, workDate))?.leave ?? null))
+        await checkPaidDay(tx, employee, workDate, type);
     }
     for (const { workDate, type } of changed) {
       const key = { employeeId, workDate: toDbDate(workDate) };
@@ -253,7 +296,7 @@ const termsSchema = z.object({
 });
 export type EmployeeTerms = z.input<typeof termsSchema>;
 
-function effectiveTerms(settings: WorkSettings, terms: EmployeeTerms | null) {
+export function effectiveTerms(settings: WorkSettings, terms: EmployeeTerms | null) {
   const startMinutes = terms?.startMinutes ?? settings.workStartMinutes;
   const endMinutes = terms?.endMinutes ?? settings.workEndMinutes;
   const breakMinutes = terms?.breakMinutes ?? settings.breakMinutes;
@@ -422,7 +465,7 @@ const workdaySchema = z.object({
   breaks: z.array(z.object({ start: timestamp, end: timestamp.nullable() })),
 });
 
-function valueOf(row: AttendanceDay | null): Workday {
+export function valueOf(row: AttendanceDay | null): Workday {
   return {
     ...(row?.leave ? { leave: row.leave } : {}),
     start: row?.startAt?.toISOString() ?? null,
@@ -431,7 +474,7 @@ function valueOf(row: AttendanceDay | null): Workday {
   };
 }
 
-function getDay(db: Db, employeeId: string, workDate: CalendarDate) {
+export function getDay(db: Db, employeeId: string, workDate: CalendarDate) {
   return db.attendanceDay.findUnique({
     where: { employeeId_workDate: { employeeId, workDate: toDbDate(workDate) } },
   });
@@ -448,6 +491,7 @@ async function writeDay(
   const key = { employeeId, workDate: toDbDate(workDate) };
   const data = {
     leave: day.leave ?? null,
+    ...(day.leave !== "absence" ? { attendanceCredit: null } : {}),
     startAt: day.start ? new Date(day.start) : null,
     endAt: day.end ? new Date(day.end) : null,
     breaks: day.breaks,
@@ -616,14 +660,35 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
   const { employeeId, workDate, actor } = input;
   await authorize(tx, actor, scope, employeeId);
   const employee = await lockEmployee(tx, employeeId);
-  checkDate(employee, workDate);
+  const onlyLeave =
+    scope === "company" &&
+    paidDays(input.after.leave ?? null) &&
+    !input.after.start &&
+    !input.after.end &&
+    !input.after.breaks.length;
+  if (onlyLeave && employee.kind === "employee" && employedOn(employee, workDate)) {
+    if (!records(employee)) await leaveCompany(tx);
+  } else checkDate(employee, workDate);
   await assertMonthOpen(tx, employeeId, workDate);
   const current = await getDay(tx, employeeId, workDate);
   const dayRevision = current?.revision ?? 0;
   if (dayRevision !== input.expectedRevision) throw stale();
+  if (onlyLeave && current?.startAt && !records(employee))
+    throw new SettingsError("勤務の記録があります");
   const working = workDate === todayInJapan() && !!current?.startAt && !current.endAt;
   if (scope === "self" && working) throw new SettingsError("退勤してから修正を申請してください");
   const after = await validateDay(tx, employeeId, workDate, input.after, working);
+  if (paidDays(after.leave ?? null)) {
+    await checkPaidDay(tx, employee, workDate);
+    if (
+      scope === "self" &&
+      (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
+    )
+      await assertLeaveAvailable(tx, employeeId, {
+        date: workDate,
+        days: paidDays(after.leave ?? null),
+      });
+  }
   return {
     before: valueOf(current),
     after,
@@ -744,6 +809,14 @@ async function finishCorrection(
       const current = await getDay(tx, employeeId, workDate);
       if ((current?.revision ?? 0) !== row.dayRevision) throw stale();
       const after = await validateDay(tx, employeeId, workDate, workdaySchema.parse(row.after));
+      if (paidDays(after.leave ?? null)) {
+        await checkPaidDay(tx, employee, workDate);
+        if ((await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled)
+          await assertLeaveAvailable(tx, employeeId, {
+            date: workDate,
+            days: paidDays(after.leave ?? null),
+          });
+      }
       await writeDay(tx, employeeId, workDate, after, "correction", actor);
     }
     const reason = status === "returned" ? requiredText("差戻しの理由", 500).parse(comment) : null;
@@ -1007,13 +1080,7 @@ export async function workMonths(
       const problems = dayProblems(day, { now });
       const employed = employedOn(employee, date);
       const type =
-        closedDays.get(date) ??
-        types.get(key) ??
-        (new Date(date).getUTCDay() === terms.legalHoliday
-          ? "legal_holiday"
-          : isScheduledDay(date, terms, companyHolidays)
-            ? "workday"
-            : "day_off");
+        closedDays.get(date) ?? types.get(key) ?? scheduledType(date, terms, companyHolidays);
       const scheduled = recordsAttendance && employed && type === "workday";
       problemCount += problems.length;
       dates.push({
@@ -1021,6 +1088,7 @@ export async function workMonths(
         scheduled,
         employed,
         type,
+        attendanceCredit: row?.attendanceCredit ?? null,
         override: types.get(key) ?? null,
         editable: employed && recordsAttendance && !closing,
         day,

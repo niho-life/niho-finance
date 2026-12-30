@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { decodeCsvBytes, parseCsvTable } from "@niho-finance/importers";
 import {
+  paidDays,
+  workPeriod,
   ATTENDANCE_COLUMNS,
   attendanceDays,
   wageTarget,
@@ -39,12 +41,14 @@ import {
 import { formatYen, type Money } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
-import { fromDbDateOrNull } from "./dates";
+import { toDbDate, fromDbDateOrNull } from "./dates";
 import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
 import { lockSettings, runInTransaction } from "./transaction";
 
 import type { AttendanceSummary } from "./generated/prisma/client";
+import { payMonthFor } from "./attendance-closing";
+import { settingsOf } from "./workdays";
 import { getPayrollSettings } from "./payroll-settings";
 import { toEmployeeRecord, calculatedAmounts } from "./payroll-employee";
 
@@ -95,6 +99,7 @@ const mappingSchema = z.strictObject({
   timeFormat: z.enum(["decimal", "clock", "minutes"]).nullable(),
 });
 const inputSchema = z.strictObject({
+  usePaidLeave: z.boolean().optional(),
   choices: z.record(z.string().regex(/^\d{1,2}$/), z.string().max(64)),
   mapping: mappingSchema.optional(),
   scheduledDays: z.number().min(0).max(31).multipleOf(0.5).optional(),
@@ -201,6 +206,7 @@ function readRow(
   input: ImportInput,
   needs: Set<Field>,
   payType: "monthly" | "hourly" | "daily" = "monthly",
+  registered = 0,
 ) {
   const errors: string[] = [];
   const empty = (key: Field) => cells(key).every((value) => !value.trim());
@@ -226,7 +232,7 @@ function readRow(
   const attendance: AttendanceInput = {
     attendedDays: sum("attendedDays"),
     absentDays: sum("absentDays"),
-    paidLeaveDays: sum("paidLeaveDays"),
+    paidLeaveDays: input.usePaidLeave && registered ? registered : sum("paidLeaveDays"),
     scheduledDays: 0,
     averageWorkMinutes: defaulted("averageWorkMinutes"),
     paidLeaveMinutes: sum("paidLeaveMinutes"),
@@ -309,6 +315,26 @@ export async function previewAttendance(
     options.mapping,
     settings?.attendanceMapping,
   );
+  const registered = new Map<string, number>();
+  if (!mapping.fields.paidLeaveDays.length) {
+    const company = await db.company.findFirst({
+      select: { paidLeaveEnabled: true, attendanceEnabled: true },
+    });
+    if (company?.paidLeaveEnabled && !company.attendanceEnabled) {
+      const workSettings = settings ?? (await settingsOf(db));
+      const { offset } = await payMonthFor(db, month, workSettings);
+      const period = workPeriod(shiftYearMonth(month, -offset), workSettings.wageClosingDay);
+      const days = await db.attendanceDay.findMany({
+        where: {
+          workDate: { gte: toDbDate(period.start), lte: toDbDate(period.end) },
+          leave: { in: ["paid_leave", "half_paid_leave"] },
+        },
+        select: { employeeId: true, leave: true },
+      });
+      for (const day of days)
+        registered.set(day.employeeId, (registered.get(day.employeeId) ?? 0) + paidDays(day.leave));
+    }
+  }
   const indices = new Map(headers.map((name, i) => [name, i]));
   const cells = (row: string[], key: Field) =>
     mapping.fields[key].map((name) => row[indices.get(name)!] ?? "");
@@ -370,6 +396,7 @@ export async function previewAttendance(
             { ...options, averageWorkMinutes },
             needs,
             employee?.payType,
+            registered.get(employee?.id ?? ""),
           );
           if (!name) result.errors.unshift("従業員の名前が空です");
           else if (!employee) result.errors.unshift("台帳の従業員を選んでください");
@@ -377,6 +404,7 @@ export async function previewAttendance(
           return {
             i,
             name,
+            registeredLeave: registered.get(employee?.id ?? "") ?? 0,
             employeeId: employee?.id ?? null,
             employeeName: employee?.name ?? null,
             ...result,
@@ -397,7 +425,10 @@ export async function previewAttendance(
     mapping,
     step,
     open,
-    zeroFields,
+    zeroFields:
+      options.usePaidLeave && rows.some((r) => r.registeredLeave)
+        ? zeroFields.filter((f) => f !== attendanceFields.paidLeaveDays)
+        : zeroFields,
     warnings,
     rows,
     skipped: data.length - active.length,
@@ -412,7 +443,9 @@ export async function previewAttendance(
       .update(
         JSON.stringify([
           month,
-          rows.map(({ name, employeeId, attendance, target }) => [
+          options.usePaidLeave ?? false,
+          rows.map(({ name, employeeId, attendance, target, registeredLeave }) => [
+            registeredLeave,
             target,
             wageKey(employees.find(({ id }) => id === employeeId)),
             name,

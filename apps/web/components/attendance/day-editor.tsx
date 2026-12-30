@@ -26,6 +26,7 @@ export function DayEditor({
   row,
   terms,
   employeeId,
+  paidLeave,
   approvalSkipped,
   active,
   onClose,
@@ -35,11 +36,13 @@ export function DayEditor({
   active: boolean;
   terms: AttendanceMonth["terms"];
   employeeId?: string;
+  paidLeave?: boolean;
   approvalSkipped?: boolean;
   onClose: () => void;
 }) {
   const prefix = useId();
   const { save, pending, error } = useSave();
+  const [leave, setLeave] = useState(row.day.leave ?? "");
   const [noWork, setNoWork] = useState(!!row.source && !row.day.start);
   const [start, setStart] = useState(
     row.day.start ? localTime(row.day.start) : inputTime(terms.startMinutes),
@@ -94,6 +97,7 @@ export function DayEditor({
             disabled={pending}
             required={noWork}
             defaultValue={row.day.leave ?? ""}
+            onChange={(e) => setLeave(e.currentTarget.value)}
           >
             <option value="">{noWork ? "選択" : "なし"}</option>
             {Object.entries(leaveLabels)
@@ -105,6 +109,15 @@ export function DayEditor({
               ))}
           </Select>
         </FormField>
+        {paidLeave && employeeId && noWork && leave === "absence" && (
+          <FormField label="出勤率の算定" htmlFor={prefix + "credit"}>
+            <Select id={prefix + "credit"} name="credit" defaultValue={row.attendanceCredit ?? ""}>
+              <option value="">通常</option>
+              <option value="injury">業務上の傷病</option>
+              <option value="shutdown">会社都合の休業</option>
+            </Select>
+          </FormField>
+        )}
         {employeeId && (
           <FormField label="日の区分" htmlFor={prefix + "type"}>
             <Select

@@ -1,3 +1,5 @@
+import { paidLeaveWork } from "./paid-leave";
+import { todayInJapan } from "./dates";
 import type { Db } from "./audit";
 import type { CompanyFeatureKey } from "./company-features";
 import { LABOR_INSURANCE_FILING_PREFIX } from "./labor-insurance";
@@ -13,6 +15,7 @@ export async function countOpenFeatureWork(db: Db): Promise<Record<CompanyFeatur
     reports,
     paymentRequests,
     preapprovals,
+    paidLeave,
     attendance,
     payroll,
   ] = await Promise.all([
@@ -24,6 +27,7 @@ export async function countOpenFeatureWork(db: Db): Promise<Record<CompanyFeatur
     db.expenseReport.count({ where: { status: { in: ["pending", "returned", "payable"] } } }),
     db.paymentRequest.count({ where: { status: { in: ["pending", "returned"] } } }),
     db.preapprovalRequest.count({ where: { status: { in: ["pending", "returned"] } } }),
+    paidLeaveWork(db, todayInJapan()),
     db.attendanceCorrection.count({ where: { status: "pending" } }),
     db.calendarItem.count({
       where: {
@@ -40,6 +44,7 @@ export async function countOpenFeatureWork(db: Db): Promise<Record<CompanyFeatur
     // 事前申請 goes with it: it needs 経費の申請.
     expenseRequests: reports + paymentRequests + preapprovals,
     preapproval: preapprovals,
+    paidLeave: paidLeave.waiting + paidLeave.urgent,
     attendance,
     payroll,
     planning: 0,

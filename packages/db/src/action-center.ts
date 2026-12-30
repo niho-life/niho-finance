@@ -1,3 +1,4 @@
+import { paidLeaveWork } from "./paid-leave";
 import { attendanceActions } from "./attendance-closing";
 import { yearMonthLabel } from "@niho-finance/payroll";
 import { listPendingCorrections } from "./workdays";
@@ -1305,6 +1306,31 @@ export async function loadActionCenter(
       label: "登録内容を確認",
       href: "/settings/recurring/due",
     });
+  }
+  if (options.commentRole === "owner" || options.commentRole === "accountant") {
+    const { waiting, urgent } = await paidLeaveWork(db, today);
+    if (waiting)
+      items.push({
+        key: "paid-leave-grants",
+        category: "record",
+        kind: "problem",
+        date: today,
+        title: "有給休暇の付与",
+        status: waiting + " 人",
+        label: "付与を確認する",
+        href: "/leave#grants",
+      });
+    if (urgent)
+      items.push({
+        key: "paid-leave-deadlines",
+        category: "record",
+        kind: "problem",
+        date: today,
+        title: "有給休暇の年 5 日",
+        status: urgent + " 人・期限まで 90 日以内",
+        label: "取得を確認する",
+        href: "/leave",
+      });
   }
   const attendanceEnabled =
     (options.expenseApprovalActorId ||

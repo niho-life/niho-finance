@@ -15,6 +15,7 @@ export * from "./run";
 export * from "./bonus";
 export * from "./year-end";
 export * from "./leave";
+export * from "./paid-leave";
 export * from "./onboarding";
 export * from "./officer-pay";
 export * from "./statements";

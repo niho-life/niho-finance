@@ -339,6 +339,8 @@ model Company {
   invoicingEnabled              Boolean   @default(true) @map("invoicing_enabled")
   payablesEnabled               Boolean   @default(true) @map("payables_enabled")
   expenseRequestsEnabled        Boolean   @default(true) @map("expense_requests_enabled")
+  paidLeaveEnabled Boolean @default(false) @map("paid_leave_enabled")
+  paidLeaveMonthDay String? @map("paid_leave_month_day")
   attendanceEnabled             Boolean   @default(false) @map("attendance_enabled")
   payrollEnabled                Boolean   @default(true) @map("payroll_enabled")
   planningEnabled               Boolean   @default(true) @map("planning_enabled")
@@ -2139,6 +2141,8 @@ model User {
   attendanceClosed      AttendanceClosing[]     @relation("AttendanceClosed")
   attendanceReopened    AttendanceClosing[]     @relation("AttendanceReopened")
   attendancePunches     AttendancePunch[]
+  leaveGrants LeaveGrant[] @relation("LeaveCreator")
+  cancellations LeaveGrant[] @relation("LeaveCanceller")
   attendanceDays        AttendanceDay[]
   requestedCorrections  AttendanceCorrection[]  @relation("AttendanceRequester")
   assignedCorrections   AttendanceCorrection[]  @relation("AttendanceApprover")
@@ -2254,6 +2258,7 @@ model Employee {
   attendancePunches     AttendancePunch[]
   attendanceCorrections AttendanceCorrection[]
   dayOverrides          AttendanceDayOverride[]
+  leaveGrants LeaveGrant[]
   attendanceClosings    AttendanceClosing[]
 
   @@map("employee")
@@ -3471,7 +3476,32 @@ model AttendanceClosing {
   @@map("attendance_closing")
 }
 
+model LeaveGrant {
+  id String @id
+  employeeId String @map("employee_id")
+  baseOn DateTime @map("base_on") @db.Date
+  days Float
+  statutoryDays Float? @map("statutory_days")
+  expiresOn DateTime @map("expires_on") @db.Date
+  source String
+  advance Boolean @default(false)
+  openingUsed Float @default(0) @map("opening_used")
+  memo String?
+  createdBy String @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy String? @map("cancelled_by")
+  cancelReason String? @map("cancel_reason")
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  creator User @relation("LeaveCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  canceller User? @relation("LeaveCanceller", fields: [cancelledBy], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, baseOn])
+  @@map("leave_grant")
+}
+
 model AttendanceDay {
+  attendanceCredit String? @map("attendance_credit")
   leave      AttendanceLeave?
   employeeId String              @map("employee_id")
   workDate   DateTime            @map("work_date") @db.Date

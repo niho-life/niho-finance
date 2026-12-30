@@ -1,0 +1,396 @@
+import { daysBetween, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
+import {
+  fiveDayPeriods,
+  leaveAttendance,
+  leaveBalance,
+  leaveExpiry,
+  paidDays,
+  proposeLeave,
+  statutoryLeave,
+  type InsuranceAbsence,
+  type AttendanceLeave,
+} from "@niho-finance/payroll";
+import { z } from "zod";
+import { appendAuditLog, type Db } from "./audit";
+import { fromDbDate, toDbDate, todayInJapan } from "./dates";
+import { SettingsError } from "./errors";
+import type { ExpenseReportActor as Actor } from "./expense-reports";
+import { newId } from "./ids";
+import { absencesByEmployee } from "./payroll-absences";
+import { assertNoNewShortage, leaveCompany, leaveRecords } from "./paid-leave-records";
+import { requiredText } from "./schemas";
+import { lockSettings, runInTransaction, type Tx } from "./transaction";
+import {
+  assertMonthOpen,
+  authorize,
+  effectiveTerms,
+  employeeSelect,
+  enterWorkday,
+  getDay,
+  lockEmployee,
+  settingsOf,
+  valueOf,
+} from "./workdays";
+
+async function writeAccess(tx: Tx, actor: Actor) {
+  await authorize(tx, actor, "company");
+  await lockSettings(tx, "company");
+  return leaveCompany(tx);
+}
+
+async function overview(
+  db: Db,
+  today: CalendarDate,
+  monthDay: string | null,
+  employeeId?: string,
+  includeAttendance = true,
+) {
+  const employees = await db.employee.findMany({
+    where: { kind: "employee", id: employeeId },
+    select: employeeSelect,
+    orderBy: { name: "asc" },
+  });
+  const [settings, absences] = await Promise.all([
+    settingsOf(db),
+    includeAttendance
+      ? absencesByEmployee(
+          db,
+          employees.map((e) => e.id),
+        )
+      : new Map<string, InsuranceAbsence[]>(),
+  ]);
+  const rows = await Promise.all(
+    employees.map(async (employee) => {
+      const { id, name, hiredOn, leftOn, isActive } = employee;
+      const active =
+        isActive &&
+        (!leftOn || fromDbDate(leftOn) >= today) &&
+        (!hiredOn || fromDbDate(hiredOn) <= today);
+      const { grants, uses } = await leaveRecords(db, id);
+      const balance = leaveBalance(grants, uses, today);
+      const periods = fiveDayPeriods(grants, uses, today);
+      const terms = effectiveTerms(settings, employee.workTerms);
+      const weekdays = terms.weekdays.filter((day) => day !== terms.legalHoliday).length;
+      const weeklyMinutes = weekdays * (terms.endMinutes - terms.startMinutes - terms.breakMinutes);
+      const proposal =
+        active && hiredOn
+          ? proposeLeave({
+              hiredOn: fromDbDate(hiredOn),
+              today,
+              monthDay,
+              weekdays,
+              weeklyMinutes,
+              granted: grants.map((g) => g.baseOn),
+            })
+          : null;
+      const due = !!proposal && proposal.baseOn <= today && proposal.days > 0;
+      const attendance =
+        includeAttendance && due && proposal
+          ? await attendanceRate(db, id, proposal.from, proposal.baseOn, absences.get(id) ?? [])
+          : null;
+      const urgent =
+        active &&
+        periods.some(
+          (p) => p.remaining > 0 && p.through >= today && daysBetween(today, p.through) <= 90,
+        );
+      return {
+        id,
+        name,
+        active,
+        missingHire: !hiredOn,
+        proposal,
+        due,
+        attendance,
+        urgent,
+        periods,
+        ...balance,
+      };
+    }),
+  );
+  return {
+    rows,
+    today,
+    monthDay,
+    waiting: rows.filter((r) => r.due).length,
+    urgent: rows.filter((r) => r.urgent).length,
+  };
+}
+
+async function attendanceRate(
+  db: Db,
+  employeeId: string,
+  from: CalendarDate,
+  until: CalendarDate,
+  absences: InsuranceAbsence[],
+) {
+  const range = { gte: toDbDate(from), lt: toDbDate(until) };
+  const [closed, credits] = await Promise.all([
+    db.attendanceClosing.findMany({
+      where: {
+        employeeId,
+        reopenedAt: null,
+        startsOn: { lt: range.lt },
+        endsOn: { gte: range.gte },
+      },
+      select: { days: true },
+    }),
+    db.attendanceDay.findMany({
+      where: { employeeId, workDate: range, attendanceCredit: { not: null } },
+      select: { workDate: true, attendanceCredit: true },
+    }),
+  ]);
+  const flags = new Map(credits.map((c) => [fromDbDate(c.workDate), c.attendanceCredit]));
+  const days = closed.flatMap((c) =>
+    (
+      c.days as {
+        date: CalendarDate;
+        type: string;
+        workedMinutes: number;
+        leave: AttendanceLeave | null;
+      }[]
+    ).map((d) => {
+      const credit = flags.get(d.date);
+      const absence = absences.some(
+        (a) => a.from <= d.date && a.through >= d.date && !a.workedOn.includes(d.date),
+      );
+      return {
+        date: d.date,
+        workday: d.type === "workday",
+        present: d.workedMinutes > 0 || paidDays(d.leave) > 0 || absence || credit === "injury",
+        excluded: credit === "shutdown",
+      };
+    }),
+  );
+  return leaveAttendance(from, until, days);
+}
+
+export async function loadPaidLeave(db: Db, actor: Actor, employeeId?: string) {
+  await authorize(db, actor, "company_read");
+  const company = await leaveCompany(db);
+  return overview(db, todayInJapan(), company.paidLeaveMonthDay, employeeId);
+}
+
+export async function paidLeaveWork(db: Db, today: CalendarDate) {
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { paidLeaveEnabled: true, paidLeaveMonthDay: true },
+  });
+  if (!company?.paidLeaveEnabled) return { waiting: 0, urgent: 0 };
+  return overview(db, today, company.paidLeaveMonthDay, undefined, false);
+}
+
+export function saveLeaveMonthDay(db: Db, actor: Actor, monthDay: string | null) {
+  return runInTransaction(db, async (tx) => {
+    const company = await writeAccess(tx, actor);
+    if (monthDay !== null && (typeof monthDay !== "string" || !isCalendarDate("2000-" + monthDay)))
+      throw new SettingsError("付与日を確認してください");
+    await tx.company.update({ where: { id: company.id }, data: { paidLeaveMonthDay: monthDay } });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "company",
+      entityId: company.id,
+      action: "company.paid_leave",
+      before: { monthDay: company.paidLeaveMonthDay },
+      after: { monthDay },
+    });
+  });
+}
+
+const half = z.number().min(0).max(366).multipleOf(0.5);
+const date = z.iso.date().transform((d) => d as CalendarDate);
+const grantSchema = z.object({
+  employeeId: z.string().min(1),
+  baseOn: date,
+  expiresOn: date.optional(),
+  days: half.positive(),
+  statutoryDays: half.max(20).nullable().default(null),
+  source: z.enum(["manual", "statutory", "opening"]),
+  openingUsed: half.default(0),
+  memo: z.string().trim().max(500).optional(),
+  advance: z.boolean().default(false),
+  annualDays: z.number().int().min(48).max(366).optional(),
+});
+
+export function registerLeaveGrants(db: Db, actor: Actor, input: unknown) {
+  return runInTransaction(db, async (tx) => {
+    const company = await writeAccess(tx, actor);
+    const grants = z.array(grantSchema).min(1).parse(input);
+    const today = todayInJapan();
+    const ids = [...new Set(grants.map((g) => g.employeeId))].sort();
+    for (const employeeId of ids) {
+      const employee = await lockEmployee(tx, employeeId);
+      if (employee.kind !== "employee") throw new SettingsError("従業員を確認してください");
+      const existing = await tx.leaveGrant.findMany({
+        where: { employeeId, cancelledAt: null },
+        select: { source: true, baseOn: true },
+      });
+      const entries = grants.filter((g) => g.employeeId === employeeId);
+      const opening = entries
+        .filter((g) => g.source === "opening")
+        .sort((a, b) => a.baseOn.localeCompare(b.baseOn));
+      if (opening.length === 2 && opening[0]!.openingUsed > 0)
+        throw new SettingsError("取得日数は今の基準日に入力してください");
+      if (
+        entries.filter((g) => g.source === "opening").length +
+          existing.filter((g) => g.source === "opening").length >
+        2
+      )
+        throw new SettingsError("導入時の残日数は 1 人 2 行までです");
+      const dates = new Set(existing.map((g) => fromDbDate(g.baseOn)));
+      for (const entry of entries) {
+        const { baseOn, source, days, openingUsed, advance, annualDays, memo } = entry;
+        if (dates.has(baseOn)) throw new SettingsError("同じ基準日の付与があります");
+        dates.add(baseOn);
+        const expiresOn = entry.expiresOn ?? leaveExpiry(baseOn);
+        if (
+          baseOn > today ||
+          expiresOn < leaveExpiry(baseOn) ||
+          openingUsed > days ||
+          (source !== "opening" && openingUsed)
+        )
+          throw new SettingsError("基準日・期限・取得日数を確認してください");
+        let statutoryDays = entry.statutoryDays;
+        if (source === "statutory") {
+          const row = (await overview(tx, today, company.paidLeaveMonthDay, employeeId, false))
+            .rows[0];
+          const p = row?.proposal;
+          if (!p || !row.due || p.baseOn !== baseOn)
+            throw new SettingsError("付与日が変わりました。もう一度確認してください");
+          statutoryDays = statutoryLeave(p.round, p.weekdays, p.weeklyMinutes, annualDays);
+          if (statutoryDays !== entry.statutoryDays)
+            throw new SettingsError("法定日数が変わりました。もう一度確認してください");
+        }
+        if (advance && (source !== "manual" || !statutoryDays || statutoryDays >= 10))
+          throw new SettingsError("前倒しの法定日数を確認してください");
+        const saved = await tx.leaveGrant.create({
+          data: {
+            id: newId(),
+            employeeId,
+            baseOn: toDbDate(baseOn),
+            expiresOn: toDbDate(expiresOn),
+            days,
+            source,
+            statutoryDays,
+            openingUsed,
+            advance,
+            memo: memo || null,
+            createdBy: actor.id,
+          },
+        });
+        await appendAuditLog(tx, {
+          actor: actor.email,
+          entity: "leave_grant",
+          entityId: saved.id,
+          action: "leave_grant.create",
+          after: saved,
+        });
+      }
+    }
+  });
+}
+
+export function cancelLeaveGrant(db: Db, actor: Actor, id: string, reason: string) {
+  return runInTransaction(db, async (tx) => {
+    await writeAccess(tx, actor);
+    const { employeeId } = await tx.leaveGrant.findUniqueOrThrow({
+      where: { id },
+      select: { employeeId: true },
+    });
+    await lockEmployee(tx, employeeId);
+    const { grants, uses } = await leaveRecords(tx, employeeId);
+    const before = grants.find((g) => g.id === id);
+    if (!before) throw new SettingsError("付与は取消済みです");
+    const today = todayInJapan();
+    if (before.openingUsed > 0)
+      throw new SettingsError("導入前の取得 " + before.openingUsed + " 日に対する付与が不足します");
+    assertNoNewShortage(
+      leaveBalance(grants, uses, today),
+      leaveBalance(
+        grants.filter((g) => g.id !== id),
+        uses,
+        today,
+      ),
+    );
+    const after = await tx.leaveGrant.update({
+      where: { id },
+      data: {
+        cancelledAt: new Date(),
+        cancelledBy: actor.id,
+        cancelReason: requiredText("取消理由", 500).parse(reason),
+      },
+    });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "leave_grant",
+      entityId: id,
+      action: "leave_grant.cancel",
+      before,
+      after,
+      reason: after.cancelReason,
+    });
+  });
+}
+
+export function registerLeaveUse(
+  db: Db,
+  actor: Actor,
+  employeeId: string,
+  workDate: CalendarDate,
+  leave: "paid_leave" | "half_paid_leave",
+) {
+  return runInTransaction(db, async (tx) => {
+    const company = await writeAccess(tx, actor);
+    const employee = await lockEmployee(tx, employeeId);
+    date.parse(workDate);
+    z.enum(["paid_leave", "half_paid_leave"]).parse(leave);
+    if (employee.kind !== "employee") throw new SettingsError("従業員を確認してください");
+    const current = await getDay(tx, employeeId, workDate);
+    if (
+      current?.leave ||
+      current?.attendanceCredit ||
+      (current?.startAt && (!company.attendanceEnabled || leave === "paid_leave"))
+    )
+      throw new SettingsError("この日は勤務または休暇の記録があります");
+    await enterWorkday(tx, {
+      actor,
+      employeeId,
+      workDate,
+      expectedRevision: current?.revision ?? 0,
+      after: { ...valueOf(current), leave },
+      reason: "有給休暇の取得",
+    });
+    const { grants, uses } = await leaveRecords(tx, employeeId);
+    return leaveBalance(grants, uses, todayInJapan()).shortages;
+  });
+}
+
+export function setAttendanceCredit(
+  db: Db,
+  actor: Actor,
+  employeeId: string,
+  workDate: CalendarDate,
+  credit: "injury" | "shutdown" | null,
+) {
+  return runInTransaction(db, async (tx) => {
+    const company = await writeAccess(tx, actor);
+    if (!company.attendanceEnabled) throw new SettingsError("勤怠を有効にしてください");
+    await lockEmployee(tx, employeeId);
+    await assertMonthOpen(tx, employeeId, date.parse(workDate));
+    const day = await getDay(tx, employeeId, workDate);
+    if (day?.attendanceCredit === credit) return;
+    if (!day || day.leave !== "absence") throw new SettingsError("欠勤日を選んでください");
+    const after = z.enum(["injury", "shutdown"]).nullable().parse(credit);
+    await tx.attendanceDay.update({
+      where: { employeeId_workDate: { employeeId, workDate: day.workDate } },
+      data: { attendanceCredit: after, revision: { increment: 1 }, updatedBy: actor.id },
+    });
+    await appendAuditLog(tx, {
+      actor: actor.email,
+      entity: "attendance_day",
+      entityId: employeeId,
+      action: "attendance_day.credit",
+      before: { workDate, credit: day.attendanceCredit },
+      after: { workDate, credit: after },
+    });
+  });
+}

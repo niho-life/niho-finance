@@ -30,6 +30,7 @@ export function DayList({
   today,
   terms,
   employeeId,
+  paidLeave,
   approvalSkipped,
 }: {
   days: AttendanceDay[];
@@ -37,6 +38,7 @@ export function DayList({
   today: CalendarDate;
   terms: AttendanceMonth["terms"];
   employeeId?: string;
+  paidLeave?: boolean;
   approvalSkipped?: boolean;
 }) {
   const [selected, setSelected] = useState<AttendanceDay | null>(null);
@@ -180,6 +182,7 @@ export function DayList({
           active={working(selected, today)}
           terms={terms}
           employeeId={employeeId}
+          paidLeave={paidLeave}
           approvalSkipped={approvalSkipped}
           onClose={() => setSelected(null)}
         />

@@ -85,7 +85,11 @@ function calculate(
   });
 }
 
-export async function payMonthFor(db: Db, month: YearMonth, settings: WorkSettings) {
+export async function payMonthFor(
+  db: Db,
+  month: YearMonth,
+  settings: Pick<WorkSettings, "attendancePayMonthOffset" | "wageClosingDay">,
+) {
   const automatic = settings.attendancePayMonthOffset === null;
   let offset = settings.attendancePayMonthOffset ?? (settings.wageClosingDay === 31 ? 1 : 0);
   if (automatic) {

@@ -143,6 +143,7 @@ export const BACKUP_TABLES = [
   { table: "company_holiday", model: "CompanyHoliday" },
   { table: "employee_work_terms", model: "EmployeeWorkTerms" },
   { table: "attendance_punch", model: "AttendancePunch" },
+  { table: "leave_grant", model: "LeaveGrant" },
   { table: "attendance_day", model: "AttendanceDay" },
   { table: "attendance_day_override", model: "AttendanceDayOverride" },
   { table: "attendance_closing", model: "AttendanceClosing" },

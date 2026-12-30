@@ -2,7 +2,9 @@ import type { NavIconName } from "./icons";
 
 /** Sections a company can leave out (設定 › 使う機能, 10 §4.9). */
 export type NavFeature = "invoicing" | "payroll";
-export type NavFeatures = Readonly<Record<NavFeature, boolean> & { attendance: boolean }>;
+export type NavFeatures = Readonly<
+  Record<NavFeature, boolean> & { attendance: boolean; paidLeave?: boolean }
+>;
 
 export interface NavItem {
   key: NavIconName;
@@ -152,6 +154,14 @@ export function itemsInUse<T extends NavItem | MoreGroup>(
   features: NavFeatures,
 ): readonly T[] {
   return items.flatMap((item) => {
+    if (item.feature === "payroll" && features.paidLeave) {
+      const leave = { label: "有給休暇", href: "/leave", summary: "付与・取得・残日数" };
+      const group = itemsInUse([item], { ...features, paidLeave: false })[0];
+      if ("items" in item) {
+        return [{ ...item, items: [...(group && "items" in group ? group.items : []), leave] }];
+      }
+      return [...(group ? [group] : []), { ...item, ...leave }];
+    }
     if (item.feature === "payroll" && features.attendance) {
       const label = features.payroll ? "勤怠・給与" : "勤怠";
       const href = "/attendance";
@@ -186,6 +196,7 @@ export const SELF_SERVICE_PATH = "/me";
 const MORE_PATHS: readonly string[] = [
   "/more",
   "/attendance",
+  "/leave",
   "/search",
   SELF_SERVICE_PATH,
   ...MORE_GROUPS.flatMap((group) => group.items.map((item) => item.href)),

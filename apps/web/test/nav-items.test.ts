@@ -265,6 +265,20 @@ it("shows the year-end tab only to a person with a request", () => {
 });
 
 describe("使う機能 (10 §4.9)", () => {
+  it("勤怠・給与の権限に依存せず有給休暇を表示する", () => {
+    const features = { invoicing: true, attendance: false, payroll: false, paidLeave: true };
+    expect(itemsInUse(NAV_ITEMS, features).some((item) => item.href === "/leave")).toBe(true);
+    expect(
+      itemsInUse(MORE_GROUPS, features)
+        .find((item) => item.key === "payroll")
+        ?.items.map((item) => item.href),
+    ).toEqual(["/leave"]);
+    expect(
+      itemsInUse(NAV_ITEMS, { ...features, paidLeave: false }).some(
+        (item) => item.href === "/leave",
+      ),
+    ).toBe(false);
+  });
   it("leaves out only the sections that are off, in the fixed order", () => {
     const nav = (invoicing: boolean, payroll: boolean) =>
       labels(itemsInUse(NAV_ITEMS, { invoicing, payroll, attendance: false }));
