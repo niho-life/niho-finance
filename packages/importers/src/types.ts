@@ -45,6 +45,10 @@ export interface ParsedStatement {
   /** Oldest first, with external IDs (from `parseStatement`; a format's own `parse` leaves them empty). */
   rows: WalletTransactionDraft[];
   failures: RowFailure[];
+  /** Rows explicitly excluded by the direction mapping. */
+  ignoredCount?: number;
+  /** First direction error that prevents committing the whole file. */
+  directionError?: string;
   warnings: string[];
   /** 取引前残高 of the header (全銀). */
   openingBalance: Money | null;
@@ -60,6 +64,9 @@ export interface GenericCsvConfig {
   /** 0-based column indices. */
   columns: {
     date: number;
+    month?: number;
+    day?: number;
+    direction?: number;
     description: number;
     /** Signed amount (deposits positive). Exclusive with `deposit` / `withdrawal`. */
     amount?: number;
@@ -68,6 +75,10 @@ export interface GenericCsvConfig {
     balance?: number;
     counterparty?: number;
   };
+  /** Unlisted values prevent importing the file. */
+  directionValues?: { deposit: string[]; withdrawal: string[]; ignore: string[] };
+  /** Direction candidates explicitly dismissed by the user. */
+  ignoredDirectionColumns?: number[];
   /** Treat a positive signed amount as money leaving the wallet (e.g. a card's 利用金額). */
   invertSign?: boolean;
   /** Row order of the file. Defaults to `auto`. */

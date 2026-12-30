@@ -1,5 +1,6 @@
 "use client";
 
+import { headerKey } from "@niho-finance/importers/csv/guess";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
@@ -13,6 +14,7 @@ import { columnsOfTable, MappingFields } from "../_components/mapping-fields";
 import { FailuresTable, WarningsList } from "../_components/results";
 import { formatBytes } from "../_lib/format";
 import {
+  changeAmountMode,
   emptyMappingDraft,
   MAPPING_COLUMNS,
   mappingDraftOf,
@@ -42,6 +44,7 @@ const MAPPING_FIELDS: ReadonlySet<string> = new Set([
   "config.headerRows",
   "config.order",
   "config.invertSign",
+  "config.directionValues",
 ]);
 
 interface PreviewRequest {
@@ -283,7 +286,6 @@ function Count({ label, children }: { label: string; children: ReactNode }) {
 function Counts({ preview }: { preview: CsvPreviewView }) {
   return (
     <dl className="flex flex-wrap gap-x-6 gap-y-3 border-y border-border py-3">
-      <Count label="明細">{preview.rowCount.toLocaleString("ja-JP")} 行</Count>
       <Count label="失敗">{preview.failures.length.toLocaleString("ja-JP")} 行</Count>
       <Count label="取込済み">{preview.duplicateCount.toLocaleString("ja-JP")} 行</Count>
       <Count label="期間">
@@ -362,10 +364,11 @@ export function CsvImportForm({
       }
       setPreviewError(null);
       setPreview(result.data);
-      if (result.data.config) {
-        const read = mappingDraftOf(result.data.config);
+      const config = result.data.config ?? result.data.suggestedColumns;
+      if (config) {
+        const read = mappingDraftOf(config);
         setDraft(read);
-        setMapping(mappingPayload(read));
+        setMapping(result.data.config ? mappingPayload(read) : null);
       }
     });
   }
@@ -404,11 +407,28 @@ export function CsvImportForm({
     runPreview({ walletId, file, format, config: format === "generic" ? mapping : null });
   }
 
-  function readMapping() {
+  function readMapping(next: MappingDraft) {
     if (!file) return;
-    const payload = mappingPayload(draft);
-    setMapping(payload);
+    const payload = mappingPayload(next);
+    setDraft(next);
     runPreview({ walletId, file, format: "generic", config: payload });
+  }
+
+  function resolveDirection(use: boolean) {
+    const candidate = preview?.unmappedDirection;
+    if (!candidate || !preview.config) return;
+    const current = mappingDraftOf(preview.config);
+    if (!use) {
+      readMapping({
+        ...current,
+        ignoredDirectionColumns: [...(current.ignoredDirectionColumns ?? []), candidate.column],
+      });
+      return;
+    }
+    const next = changeAmountMode(current, "direction");
+    next.columns.amount ||= current.columns.deposit || current.columns.withdrawal;
+    next.columns.direction = String(candidate.column);
+    readMapping(next);
   }
 
   function importFile() {
@@ -434,7 +454,7 @@ export function CsvImportForm({
     });
   }
 
-  const generic = preview?.format === "generic";
+  const generic = preview?.format === "generic" || !!preview?.suggestedColumns;
   const configError = (path: string) => previewError?.fieldErrors[`config.${path}`];
   const previewAlerts = formLevelErrors(
     previewError,
@@ -444,12 +464,24 @@ export function CsvImportForm({
   // The import reads the file with the mapping of the preview: an edited mapping is read first.
   const mappingEdited =
     generic &&
-    preview.config !== null &&
+    !!preview?.config &&
     JSON.stringify(mappingPayload(draft)) !==
       JSON.stringify(mappingPayload(mappingDraftOf(preview.config)));
+  const missingWord =
+    draft.mode === "direction" &&
+    preview?.directionValues.some(
+      (word) =>
+        !Object.values(draft.directionValues ?? {})
+          .flat()
+          .some((item) => headerKey(item) === word),
+    );
   const canImport =
     preview !== null &&
     preview.rowCount > 0 &&
+    !preview.unmappedDirection &&
+    !preview.directionError &&
+    !missingWord &&
+    !previewError &&
     preview.alreadyImported === null &&
     !mappingEdited &&
     !previewing &&
@@ -510,6 +542,33 @@ export function CsvImportForm({
           <h2 id={`${id}-preview`} className="text-[15px] font-extrabold">
             プレビュー
           </h2>
+          {preview.guessed && (
+            <p className="text-[14px]">
+              列の対応を見出しから推定しました。明細の日付と金額を確かめてください
+            </p>
+          )}
+          {preview.unmappedDirection && (
+            <div
+              role="alert"
+              className="flex flex-col gap-2 rounded-lg bg-warn-soft px-3.5 py-2.5 text-[14px] text-warn"
+            >
+              <p>
+                「
+                {preview.table[(preview.config?.headerRows ?? 0) - 1]?.[
+                  preview.unmappedDirection.column
+                ]?.trim() || `${preview.unmappedDirection.column + 1} 列目`}
+                」の列に入金と出金の区分があります。このまま取り込むと、出金が入金として記録されます
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={previewing || importing} onClick={() => resolveDirection(true)}>
+                  入出金の区分として使う
+                </Button>
+                <Button disabled={previewing || importing} onClick={() => resolveDirection(false)}>
+                  使わない
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="grid gap-4 md:grid-cols-2">
             <FormField
               label="取込形式"
@@ -524,7 +583,7 @@ export function CsvImportForm({
             >
               <Select
                 id={`${id}-format`}
-                value={preview.format ?? ""}
+                value={generic ? "generic" : (preview.format ?? "")}
                 disabled={previewing || importing}
                 onChange={(event) => changeFormat(event.currentTarget.value)}
               >
@@ -538,7 +597,7 @@ export function CsvImportForm({
               </Select>
             </FormField>
           </div>
-          {preview.format === null ? (
+          {preview.format === null && !generic ? (
             <p className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[14px] text-warn">
               形式を判別できません。汎用を選んで列を対応づける
             </p>
@@ -554,12 +613,21 @@ export function CsvImportForm({
           ) : null}
 
           {generic ? (
-            <fieldset className="flex min-w-0 flex-col gap-3 border-y border-border py-4">
+            <fieldset
+              disabled={previewing || importing}
+              className="flex min-w-0 flex-col gap-3 border-y border-border py-4"
+            >
               <legend className="sr-only">列の対応</legend>
               <h3 aria-hidden="true" className="text-[13px] font-bold text-muted">
                 列の対応
               </h3>
               <MappingFields
+                directionWords={
+                  preview.config?.columns.direction === Number(draft.columns.direction)
+                    ? preview.directionValues
+                    : []
+                }
+                onDirectionChange={readMapping}
                 idPrefix={`${id}-mapping`}
                 draft={draft}
                 onChange={setDraft}
@@ -567,7 +635,7 @@ export function CsvImportForm({
                 errorOf={configError}
               />
               <div>
-                <Button onClick={readMapping} disabled={previewing || importing}>
+                <Button onClick={() => readMapping(draft)} disabled={previewing || importing}>
                   この対応で読む
                 </Button>
               </div>
@@ -577,6 +645,18 @@ export function CsvImportForm({
             </fieldset>
           ) : null}
 
+          {preview.directionError && <Alerts messages={[preview.directionError]} />}
+          {preview.config || (!generic && preview.format) ? (
+            <p className="num text-[14px] font-bold">
+              {preview.summary.firstRow} 行目から {preview.rowCount.toLocaleString("ja-JP")}{" "}
+              件・入金 {preview.summary.depositCount.toLocaleString("ja-JP")} 件{" "}
+              {formatAmountDisplay(BigInt(preview.summary.deposit))} 円・出金{" "}
+              {preview.summary.withdrawalCount.toLocaleString("ja-JP")} 件{" "}
+              {formatAmountDisplay(BigInt(preview.summary.withdrawal))} 円
+              {preview.summary.ignoredCount > 0 &&
+                `・取り込まない ${preview.summary.ignoredCount.toLocaleString("ja-JP")} 件`}
+            </p>
+          ) : null}
           <Counts preview={preview} />
 
           {preview.alreadyImported ? (

@@ -8,6 +8,9 @@ import type { GenericCsvConfig } from "@niho-finance/importers";
 
 export const MAPPING_COLUMNS = [
   "date",
+  "month",
+  "day",
+  "direction",
   "description",
   "amount",
   "withdrawal",
@@ -19,8 +22,11 @@ export type MappingColumn = (typeof MAPPING_COLUMNS)[number];
 
 export const MAPPING_COLUMN_LABELS: Readonly<Record<MappingColumn, string>> = {
   date: "日付",
+  month: "月",
+  day: "日",
+  direction: "入出金の区分",
   description: "摘要",
-  amount: "金額（符号付き）",
+  amount: "金額",
   withdrawal: "出金",
   deposit: "入金",
   balance: "残高",
@@ -30,6 +36,9 @@ export const MAPPING_COLUMN_LABELS: Readonly<Record<MappingColumn, string>> = {
 export const REQUIRED_MAPPING_COLUMNS: ReadonlySet<MappingColumn> = new Set([
   "date",
   "description",
+  "month",
+  "day",
+  "direction",
 ]);
 
 export type MappingOrder = NonNullable<GenericCsvConfig["order"]>;
@@ -40,7 +49,13 @@ export const MAPPING_ORDER_LABELS: Readonly<Record<MappingOrder, string>> = {
   desc: "新しい順",
 };
 
+export type AmountMode = "signed" | "split" | "direction";
+export type DirectionValues = NonNullable<GenericCsvConfig["directionValues"]>;
 export interface MappingDraft {
+  mode: AmountMode;
+  splitDate: boolean;
+  directionValues?: DirectionValues;
+  ignoredDirectionColumns?: number[];
   headerRows: string;
   columns: Record<MappingColumn, string>;
   invertSign: boolean;
@@ -50,8 +65,13 @@ export interface MappingDraft {
 export function emptyMappingDraft(): MappingDraft {
   return {
     headerRows: "1",
+    mode: "signed",
+    splitDate: false,
     columns: {
       date: "",
+      month: "",
+      day: "",
+      direction: "",
       description: "",
       amount: "",
       withdrawal: "",
@@ -64,7 +84,10 @@ export function emptyMappingDraft(): MappingDraft {
   };
 }
 
-export function mappingDraftOf(config: GenericCsvConfig | null): MappingDraft {
+export function mappingDraftOf(
+  config:
+    (Omit<GenericCsvConfig, "columns"> & { columns: Partial<GenericCsvConfig["columns"]> }) | null,
+): MappingDraft {
   const draft = emptyMappingDraft();
   if (!config) return draft;
   for (const column of MAPPING_COLUMNS) {
@@ -73,6 +96,15 @@ export function mappingDraftOf(config: GenericCsvConfig | null): MappingDraft {
   }
   return {
     ...draft,
+    mode:
+      config.columns.direction !== undefined
+        ? "direction"
+        : config.columns.deposit !== undefined || config.columns.withdrawal !== undefined
+          ? "split"
+          : "signed",
+    splitDate: config.columns.month !== undefined,
+    directionValues: config.directionValues,
+    ignoredDirectionColumns: config.ignoredDirectionColumns,
     headerRows: String(config.headerRows),
     invertSign: config.invertSign ?? false,
     order: config.order ?? "auto",
@@ -84,6 +116,8 @@ export function mappingPayload(draft: MappingDraft) {
   return {
     headerRows: draft.headerRows,
     columns: { ...draft.columns },
+    directionValues: draft.directionValues,
+    ignoredDirectionColumns: draft.ignoredDirectionColumns,
     invertSign: draft.invertSign,
     order: draft.order,
   };
@@ -92,5 +126,26 @@ export function mappingPayload(draft: MappingDraft) {
 /** The highest 0-based column a saved mapping names, or -1. */
 export function highestMappedColumn(config: GenericCsvConfig | null): number {
   if (!config) return -1;
-  return Math.max(-1, ...Object.values(config.columns).filter((value) => value !== undefined));
+  return Math.max(
+    -1,
+    ...(config.ignoredDirectionColumns ?? []),
+    ...Object.values(config.columns).filter((value) => value !== undefined),
+  );
+}
+
+export function changeAmountMode(draft: MappingDraft, mode: AmountMode): MappingDraft {
+  return {
+    ...draft,
+    mode,
+    invertSign: mode === "signed" && draft.invertSign,
+    directionValues: undefined,
+    ignoredDirectionColumns: undefined,
+    columns: {
+      ...draft.columns,
+      amount: mode === "split" ? "" : draft.columns.amount,
+      deposit: "",
+      withdrawal: "",
+      direction: "",
+    },
+  };
 }

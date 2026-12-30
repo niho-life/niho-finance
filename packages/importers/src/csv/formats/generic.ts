@@ -6,8 +6,9 @@ import type {
   RowFailure,
   WalletTransactionDraft,
 } from "../../types";
-import { cellAt, readAmountCell } from "../cells";
-import { normalizeText, parseStatementDate } from "../fields";
+import { cellAt, headerKey, readAmountCell, statementDateOf } from "../cells";
+import { normalizeText } from "../fields";
+import { directionMappingError } from "../guess";
 import { csvDraft, rowFailure } from "../rows";
 import { isBlankRow } from "../table";
 import type { StatementOrder } from "../order";
@@ -16,6 +17,9 @@ import type { StatementOrder } from "../order";
 
 interface GenericColumns {
   date: number;
+  month: number | null;
+  day: number | null;
+  direction: number | null;
   description: number;
   amount: number | null;
   deposit: number | null;
@@ -64,6 +68,9 @@ function validateConfig(config: GenericCsvConfig | null): {
   }
   const { columns } = config;
   const mapped: GenericColumns = {
+    month: optionalColumn(columns.month),
+    day: optionalColumn(columns.day),
+    direction: optionalColumn(columns.direction),
     date: requiredColumn(columns.date, "日付の列を選んでください"),
     description: requiredColumn(columns.description, "摘要の列を選んでください"),
     amount: optionalColumn(columns.amount),
@@ -78,6 +85,20 @@ function validateConfig(config: GenericCsvConfig | null): {
   }
   if (mapped.amount === null && !split) {
     throw new RangeError("金額（符号付き）か、出金・入金の列を選んでください");
+  }
+  if ((mapped.month === null) !== (mapped.day === null)) {
+    throw new RangeError("月と日の列を両方選んでください");
+  }
+  if (
+    mapped.direction !== null &&
+    (mapped.amount === null || config.invertSign || mapped.direction === mapped.amount)
+  ) {
+    throw new RangeError("入出金の区分は金額の列と組み合わせてください");
+  }
+  config.ignoredDirectionColumns?.forEach(optionalColumn);
+  if (config.directionValues) {
+    const error = directionMappingError(config.directionValues);
+    if (error) throw new RangeError(error);
   }
   return { headerRows, columns: mapped, invertSign: config.invertSign === true };
 }
@@ -127,19 +148,56 @@ function parse(table: string[][], config: GenericCsvConfig | null): ParsedStatem
     Math.max(...Object.values(columns).filter((column): column is number => column !== null)) + 1;
   const rows: WalletTransactionDraft[] = [];
   const failures: RowFailure[] = [];
+  const values = config?.directionValues;
+  const deposit = new Set(values?.deposit.map(headerKey));
+  const withdrawal = new Set(values?.withdrawal.map(headerKey));
+  const ignore = new Set(values?.ignore.map(headerKey));
+  let ignoredCount = 0;
+  let directionError: string | undefined;
 
   for (const [index, cells] of table.entries()) {
     const rowNumber = index + 1;
     if (index < headerRows || isBlankRow(cells)) continue;
-    if (cells.length < requiredLength) {
-      failures.push(
-        rowFailure(rowNumber, `列が足りません（${requiredLength} 列が要ります）`, cells),
-      );
+    const word = columns.direction === null ? "" : cellAt(cells, columns.direction).trim();
+    const key = headerKey(word);
+    if (columns.direction !== null && ignore.has(key)) {
+      ignoredCount++;
       continue;
     }
-    const txnDate = parseStatementDate(cellAt(cells, columns.date));
+    const short = cells.length < requiredLength;
+    const shortReason = `列が足りません（${requiredLength} 列が要ります）`;
+    const txnDate = statementDateOf(cells, {
+      date: columns.date,
+      ...(columns.month === null || columns.day === null
+        ? {}
+        : { month: columns.month, day: columns.day }),
+    });
+    // Only a dated row is a statement line: a total row at the end does not stop the file.
     if (txnDate === null) {
-      failures.push(rowFailure(rowNumber, "日付が読めません", cells));
+      failures.push(rowFailure(rowNumber, short ? shortReason : "日付が読めません", cells));
+      continue;
+    }
+    let outgoing = false;
+    if (columns.direction !== null) {
+      outgoing = withdrawal.has(key);
+      const amount = readAmountCell(cellAt(cells, columns.amount!));
+      let problem: string | null = null;
+      if (!outgoing && !deposit.has(key)) {
+        problem = key ? `区分「${word}」が入金か出金か分かりません` : "区分がありません";
+        directionError ??= key
+          ? `区分「${word}」を入金・出金・取り込まない から選んでください`
+          : `区分が空の行があります。${rowNumber} 行目を確かめてください`;
+      } else if (!outgoing && amount.kind === "amount" && amount.value < 0n) {
+        problem = "区分と金額の符号が合いません";
+        directionError ??= problem;
+      }
+      if (problem) {
+        failures.push(rowFailure(rowNumber, problem, cells));
+        continue;
+      }
+    }
+    if (short) {
+      failures.push(rowFailure(rowNumber, shortReason, cells));
       continue;
     }
     const amount = readSignedAmount(cells, columns, invertSign);
@@ -158,7 +216,7 @@ function parse(table: string[][], config: GenericCsvConfig | null): ParsedStatem
       csvDraft(
         {
           txnDate,
-          amount: amount.value,
+          amount: outgoing && amount.value > 0n ? -amount.value : amount.value,
           descriptionRaw: normalizeText(cellAt(cells, columns.description)),
           counterpartyRaw: counterparty || null,
           balanceAfter: balance.value,
@@ -173,6 +231,8 @@ function parse(table: string[][], config: GenericCsvConfig | null): ParsedStatem
     format: "generic",
     rows,
     failures,
+    ...(columns.direction !== null ? { ignoredCount } : {}),
+    ...(directionError ? { directionError } : {}),
     warnings: [],
     openingBalance: null,
     closingBalance: null,
