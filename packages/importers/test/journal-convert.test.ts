@@ -243,3 +243,21 @@ it("税額を再計算せず、逆側の税額は相殺しない", () => {
     result.entries[0]?.entry.lines.filter((l) => l.accountId === cost).map((l) => l.taxAmount),
   ).toEqual([100n, 50n]);
 });
+it("負額の行は、税区分・税額を科目と一緒に反対側へ移す", () => {
+  const text = [
+    header,
+    "2026/4/1,1,消耗品費,-1100,課対仕入内10%,-100,現金,-1100,対象外,0,返品",
+  ].join("\n");
+  const result = convert(text);
+  expect(result.failures).toEqual([]);
+  expect(result.entries[0]?.entry.lines).toMatchObject([
+    { side: "debit", accountId: cash, amount: 1100n, taxCategoryCode: "na" },
+    {
+      side: "credit",
+      accountId: cost,
+      amount: 1100n,
+      taxCategoryCode: "purchase_10",
+      taxAmount: 100n,
+    },
+  ]);
+});

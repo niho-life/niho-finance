@@ -65,8 +65,12 @@ export function parseTrialBalanceFile(
   const index = findHeaderRow(
     table,
     (keys) => {
-      const columns = guess(keys);
+      const columns = { ...guess(keys), ...options.columns };
       return (
+        // A title row may be as wide as the table, but it has no names over the columns.
+        [columns.account, ...amounts.map((key) => columns[key])].every(
+          (at) => at < 0 || keys[at],
+        ) &&
         columns.account >= 0 &&
         (columns.debit >= 0 || columns.credit >= 0 || columns.opening >= 0 || columns.closing >= 0)
       );

@@ -214,3 +214,34 @@ it("列が足りない行は失敗、見出しだけの短い行は飛ばす", (
     { rowNumber: 4, reason: "列数が不足しています" },
   ]);
 });
+it("見出しを推定できない表は、指定した列で読む", () => {
+  const text = "試算表,,,,\n名称,開始,借入額,貸出額,終了\n現金,2000,0,1099,901";
+  expect(parseTrialBalanceFile(text).failures).toHaveLength(1);
+  const parsed = parseTrialBalanceFile(text, {
+    columns: { account: 0, opening: 1, debit: 2, credit: 3, closing: 4 },
+  });
+  expect(parsed.failures).toEqual([]);
+  expect(parsed.headerRow).toBe(2);
+  expect(parsed.rows).toMatchObject([
+    { account: "現金", opening: 2000n, debit: 0n, credit: 1099n, closing: 901n },
+  ]);
+});
+it("税区分別の集計は、返品を差し引く", () => {
+  const { entries } = convertSourceEntries(
+    parseJournalFile(
+      [
+        header,
+        "2026/4/1,1,消耗品費,1100,課対仕入内10%,100,現金,1100,,,購入",
+        "2026/4/2,2,現金,550,,,消耗品費,550,課対仕入内10%,50,返品",
+      ].join("\n"),
+    ).entries,
+    mapping,
+    context(),
+  );
+  expect(
+    reconcile(entries, [], [], mapping, context().accounts).taxTotals.get("purchase_10"),
+  ).toEqual({
+    amount: 550n,
+    taxAmount: 50n,
+  });
+});

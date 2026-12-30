@@ -1,4 +1,4 @@
-import { normalSide, type AccountRef, type Money } from "@niho-finance/ledger";
+import { getTaxCategory, normalSide, type AccountRef, type Money } from "@niho-finance/ledger";
 import type { ConvertedEntry } from "./convert";
 import { accountKey, type JournalMapping } from "./mapping";
 import type { SourceTrialBalanceRow } from "./trial-balance";
@@ -91,9 +91,13 @@ export function reconcile(
       total.inJournal = true;
       total[line.side] += line.amount;
       total.accountIds.add(line.accountId);
+      // Net of returns: 売上 is a credit, 仕入 a debit.
       const tax = taxTotals.get(line.taxCategoryCode) ?? { amount: 0n, taxAmount: 0n };
-      tax.amount += line.amount;
-      tax.taxAmount += line.taxAmount;
+      const normal =
+        getTaxCategory(line.taxCategoryCode)?.direction === "sales" ? "credit" : "debit";
+      const sign = line.side === normal ? 1n : -1n;
+      tax.amount += sign * line.amount;
+      tax.taxAmount += sign * line.taxAmount;
       taxTotals.set(line.taxCategoryCode, tax);
     });
   }

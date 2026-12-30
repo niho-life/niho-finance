@@ -136,8 +136,9 @@ function addLine(entry: SourceEntry, row: number, side: Side, cell: (key: Field)
   if (!account) return (value ?? 0n) !== 0n || (taxAmount ?? 0n) !== 0n ? "科目がありません" : null;
   if (value === null) return "金額がありません";
   if (value === 0n) return "金額が0円です";
-  if (value < 0n) side = oppositeSide(side);
-  const target = side === "debit" ? entry.debits : entry.credits;
+  // A negative amount goes to the other side with its own 科目・部門・税区分.
+  const target =
+    (value < 0n ? oppositeSide(side) : side) === "debit" ? entry.debits : entry.credits;
   target.push({
     row,
     account,
