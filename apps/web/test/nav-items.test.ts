@@ -265,6 +265,20 @@ it("shows the year-end tab only to a person with a request", () => {
 });
 
 describe("使う機能 (10 §4.9)", () => {
+  it("勤怠・給与の権限に依存せず有給休暇を表示する", () => {
+    const features = { invoicing: true, attendance: false, payroll: false, paidLeave: true };
+    expect(itemsInUse(NAV_ITEMS, features).some((item) => item.href === "/leave")).toBe(true);
+    expect(
+      itemsInUse(MORE_GROUPS, features)
+        .find((item) => item.key === "payroll")
+        ?.items.map((item) => item.href),
+    ).toEqual(["/leave"]);
+    expect(
+      itemsInUse(NAV_ITEMS, { ...features, paidLeave: false }).some(
+        (item) => item.href === "/leave",
+      ),
+    ).toBe(false);
+  });
   it("leaves out only the sections that are off, in the fixed order", () => {
     const nav = (invoicing: boolean, payroll: boolean) =>
       labels(itemsInUse(NAV_ITEMS, { invoicing, payroll, attendance: false }));
@@ -296,14 +310,18 @@ describe("使う機能 (10 §4.9)", () => {
 });
 
 it.each([
-  [true, true, "勤怠・給与", "/attendance"],
-  [false, true, "給与", "/payroll"],
-  [true, false, "勤怠", "/attendance"],
-  [false, false, undefined, undefined],
+  [true, true, false, "勤怠・給与", "/attendance"],
+  [false, true, false, "給与", "/payroll"],
+  [true, false, false, "勤怠", "/attendance"],
+  [false, false, false, undefined, undefined],
+  [true, true, true, "勤怠・給与", "/attendance"],
+  [true, false, true, "勤怠", "/attendance"],
+  [false, true, true, "給与・休暇", "/payroll"],
+  [false, false, true, "休暇", "/leave"],
 ] as const)(
-  "勤怠 %s 給与 %s の入口を PC とスマホでそろえる",
-  (attendance, payroll, label, href) => {
-    const features = { invoicing: true, attendance, payroll };
+  "勤怠 %s 給与 %s 休暇 %s の入口を PC とスマホでそろえる",
+  (attendance, payroll, paidLeave, label, href) => {
+    const features = { invoicing: true, attendance, payroll, paidLeave };
     const nav = itemsInUse(NAV_ITEMS, features).find((item) => item.key === "payroll");
     const mobile = itemsInUse(MORE_GROUPS, features).find((item) => item.key === "payroll");
     expect(nav?.label).toBe(label);
@@ -313,6 +331,9 @@ it.each([
     if (nav) {
       expect(isActiveItem("/attendance/settings", nav)).toBe(attendance);
       expect(isActiveItem("/payroll/annual", nav)).toBe(payroll);
+      expect(isActiveItem("/leave/person", nav)).toBe(paidLeave);
+      expect(mobile?.items).toHaveLength(1);
+      if (paidLeave) expect(mobile?.items[0]?.summary).toContain("休暇");
     }
   },
 );
@@ -327,6 +348,15 @@ it("本人の勤怠は対象者の先頭にだけ出す", () => {
     attendance: true,
   };
   expect(selfServiceItems(access)[0]?.href).toBe("/me/attendance");
+  expect(labels(selfServiceItems({ ...access, paidLeave: true })).slice(0, 2)).toEqual([
+    "勤怠",
+    "休暇",
+  ]);
+  expect(
+    selfServiceItems({ ...access, attendance: false, paidLeave: true, hasEmployee: false })[0]
+      ?.href,
+  ).toBe("/me/leave");
+  expect(labels(selfServiceItems({ ...access, paidLeave: false }))).not.toContain("休暇");
   // 従業員に紐づかない承認者も、承認する申請があるあいだは開ける。
   expect(selfServiceItems({ ...access, hasEmployee: false })[0]?.href).toBe("/me/attendance");
   for (const change of [{ attendance: false }, { payrollOnly: true }]) {

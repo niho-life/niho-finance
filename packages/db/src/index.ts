@@ -1411,6 +1411,8 @@ export {
   type EmployeeTerms,
 } from "./workdays";
 export * from "./attendance-closing";
+export * from "./paid-leave";
+export * from "./leave-requests";
 
 export * from "./entry-templates";
 export * from "./entry-template-body";

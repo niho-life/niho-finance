@@ -1,3 +1,5 @@
+import { listPendingLeaveRequests } from "./leave-requests";
+import { paidLeaveWork } from "./paid-leave";
 import { attendanceActions } from "./attendance-closing";
 import { yearMonthLabel } from "@niho-finance/payroll";
 import { listPendingCorrections } from "./workdays";
@@ -1396,6 +1398,31 @@ export async function loadActionCenter(
       href: "/settings/recurring/due",
     });
   }
+  if (options.commentRole === "owner" || options.commentRole === "accountant") {
+    const { waiting, urgent } = await paidLeaveWork(db, today);
+    if (waiting)
+      items.push({
+        key: "paid-leave-grants",
+        category: "record",
+        kind: "problem",
+        date: today,
+        title: "有給休暇の付与",
+        status: waiting + " 人",
+        label: "付与を確認する",
+        href: "/leave?grant=1",
+      });
+    if (urgent)
+      items.push({
+        key: "paid-leave-deadlines",
+        category: "record",
+        kind: "problem",
+        date: today,
+        title: "有給休暇の年 5 日",
+        status: urgent + " 人・期限まで 90 日以内",
+        label: "取得を確認する",
+        href: "/leave",
+      });
+  }
   const attendanceEnabled =
     (options.expenseApprovalActorId ||
       options.commentRole === "owner" ||
@@ -1454,6 +1481,22 @@ export async function loadActionCenter(
         label: "申請を確認",
         href: `/me/issue-requests/${row.id}`,
       });
+    if ((await db.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled) {
+      for (const row of await listPendingLeaveRequests(db, options.expenseApprovalActorId)) {
+        const title = row.cancelOf ? "休暇取消" : "休暇申請";
+        items.push({
+          key: "leave-request:" + row.id,
+          category: "record",
+          kind: "waiting",
+          date: fromDbDate(row.startsOn),
+          title,
+          partner: row.employee.name,
+          status: title + "の承認待ち",
+          label: "申請を確認",
+          href: "/me/leave/" + row.id,
+        });
+      }
+    }
     const corrections = attendanceEnabled
       ? await listPendingCorrections(db, options.expenseApprovalActorId)
       : [];

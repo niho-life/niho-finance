@@ -38,6 +38,14 @@ const slip: Payslip = {
     adjustmentNote: null,
   },
 };
+it("勤怠がなくても確定時の有休残日数を画面と PDF に渡す", async () => {
+  const data = payslipData({ ...slip, leaveRemaining: 0 });
+  expect(data.attendance).toEqual([{ label: "有休残日数", value: "0 日" }]);
+  expect(renderToStaticMarkup(<PayslipSheet data={data} />)).toContain("有休残日数");
+  expect(renderToStaticMarkup(<AttendanceSummary lines={data.attendance} />)).toContain("0 日");
+  const bytes = await renderPdf(<PayslipDocument payslip={data} />);
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+});
 it("勤怠のない明細では欄を省く", () => {
   const data = payslipData({ ...slip, breakdown });
   expect(renderToStaticMarkup(<PayslipSheet data={data} />)).not.toContain("勤怠");
@@ -128,4 +136,9 @@ it.each([
   expect(data.pay).toContainEqual({ label: "有給休暇", amount: "12,600" });
   const bytes = await renderPdf(<PayslipDocument payslip={data} />);
   expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+});
+
+it("時間が残る人の控えを日と時間で表示する", () => {
+  const data = payslipData({ ...slip, leaveRemaining: { days: 3, minutes: 240 } });
+  expect(data.attendance).toEqual([{ label: "有休残日数", value: "3 日と 4 時間" }]);
 });

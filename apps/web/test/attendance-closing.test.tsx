@@ -164,6 +164,7 @@ it("本人の締め済みの勤務には修正を出さない", () => {
     type: "workday",
     revision: 1,
     minutes: null,
+    attendanceCredit: null,
     override: "workday",
     source: "entry",
     editable: false,

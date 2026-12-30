@@ -120,3 +120,13 @@ export function workdayFromForm(date: CalendarDate, form: FormData, working = fa
     }),
   };
 }
+
+export function readHours(form: FormData) {
+  const selected = form.getAll("weekday").map(Number);
+  return {
+    startMinutes: timeMinutes(fieldText(form.get("start"))),
+    endMinutes: timeMinutes(fieldText(form.get("end"))),
+    breakMinutes: Number(form.get("break")),
+    weekdays: selected,
+  };
+}

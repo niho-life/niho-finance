@@ -30,6 +30,7 @@ export function DayList({
   today,
   terms,
   employeeId,
+  paidLeave,
   approvalSkipped,
 }: {
   days: AttendanceDay[];
@@ -37,6 +38,7 @@ export function DayList({
   today: CalendarDate;
   terms: AttendanceMonth["terms"];
   employeeId?: string;
+  paidLeave?: boolean;
   approvalSkipped?: boolean;
 }) {
   const [selected, setSelected] = useState<AttendanceDay | null>(null);
@@ -68,8 +70,10 @@ export function DayList({
             : row.problems.map((item) => problems[item]);
           if (missing) status.push("未記録");
           if (carry) status.push("前日から続く勤務だけです");
-          if (day.leave) status.push(leaveLabels[day.leave]);
-          else if (!carry && source && !day.start) status.push("勤務なし");
+          if (day.leaveMinutes) status.push("有給休暇・" + day.leaveMinutes / 60 + " 時間");
+          if (day.leave)
+            status.push(leaveLabels[day.leave] + (day.specialLeavePaid === false ? "・無給" : ""));
+          else if (!carry && source && !day.start && !day.leaveMinutes) status.push("勤務なし");
           if (row.override) status.push("振替・" + dayLabels[row.override]);
           if (pending && !source && row.scheduled && workDate === today) status.push("未出勤");
           return (
@@ -180,6 +184,7 @@ export function DayList({
           active={working(selected, today)}
           terms={terms}
           employeeId={employeeId}
+          paidLeave={paidLeave}
           approvalSkipped={approvalSkipped}
           onClose={() => setSelected(null)}
         />

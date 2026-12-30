@@ -89,14 +89,19 @@ export function SideNav({
       {viewer ? (
         <ul className="flex flex-col gap-0.5">
           {VIEWER_NAV_ITEMS.map((item) => (
-            <NavLink key={item.key} item={item} pathname={pathname} pendingCount={pendingCount} />
+            <NavLink key={item.href} item={item} pathname={pathname} pendingCount={pendingCount} />
           ))}
         </ul>
       ) : (
         <>
           <ul className="flex grow flex-col gap-0.5">
             {itemsInUse(NAV_ITEMS, features).map((item) => (
-              <NavLink key={item.key} item={item} pathname={pathname} pendingCount={pendingCount} />
+              <NavLink
+                key={item.href}
+                item={item}
+                pathname={pathname}
+                pendingCount={pendingCount}
+              />
             ))}
           </ul>
           <ul className="mt-3 border-t border-border pt-2">

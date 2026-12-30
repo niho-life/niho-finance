@@ -57,7 +57,8 @@ function Approvals({ rows }: { rows: Awaited<ReturnType<typeof listPendingCorrec
 }
 
 export default async function AttendancePage({ searchParams }: MonthQuery) {
-  if (!(await loadCompanyFeatures()).attendance) redirect("/me");
+  const features = await loadCompanyFeatures();
+  if (!features.attendance) redirect("/me");
   const actor = await selfServiceIdentity();
   const employeeId = actor.employeeId;
   const prisma = await db();
@@ -93,6 +94,7 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
       />
       {row.closed && <p className="mb-3 text-sm font-bold">締め済みのため修正を申請できません</p>}
       <DayList
+        paidLeave={features.paidLeave}
         details={row.days}
         days={days}
         today={today}

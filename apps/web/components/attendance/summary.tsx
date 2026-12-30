@@ -1,10 +1,17 @@
+import { leaveAmount } from "@niho-finance/payroll";
 import { duration } from "./time";
 import type { ClosingRow, Overtime } from "./month";
 import { overtimeDetail } from "./month";
 
-export function Metrics({ values }: { values: [string, string][] }) {
+export function Metrics({ values, wide }: { values: [string, string][]; wide?: boolean }) {
   return (
-    <dl className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-x-3 gap-y-2 text-sm">
+    <dl
+      className={`grid gap-x-3 gap-y-2 text-sm ${
+        wide
+          ? "grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]"
+          : "grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))]"
+      }`}
+    >
       {values.map(([label, value]) => (
         <div key={label}>
           <dt className="text-xs text-muted">{label}</dt>
@@ -21,7 +28,7 @@ export function Summary({ summary }: { summary: ClosingRow["summary"] }) {
       values={[
         ["出勤", summary.attendedDays + " 日"],
         ["欠勤", summary.absentDays + " 日"],
-        ["有休", summary.paidLeaveDays + " 日"],
+        ["有休", leaveAmount(summary.paidLeaveDays, summary.paidLeaveMinutes)],
         ["労働", duration(summary.workedMinutes)],
         ["法定内", duration(summary.withinMinutes)],
         ["時間外", duration(summary.overtimeMinutes)],

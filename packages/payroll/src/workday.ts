@@ -15,6 +15,10 @@ export const attendanceDayTypes = ["workday", "day_off", "legal_holiday"] as con
 export type AttendanceDayType = (typeof attendanceDayTypes)[number];
 
 export interface Workday {
+  leaveMinutes?: number;
+  leaveDayMinutes?: number;
+  specialLeaveTypeId?: string;
+  specialLeavePaid?: boolean;
   leave?: AttendanceLeave | null;
   start: string | null;
   end: string | null;

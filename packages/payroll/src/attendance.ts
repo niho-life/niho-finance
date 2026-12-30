@@ -22,6 +22,7 @@ export interface AttendanceInput {
   workedDays?: number | null;
   paidLeaveDays: number;
   paidLeaveMinutes: number;
+  workedLeaveMinutes?: number;
   withinMinutes: number;
   scheduledDays: number;
   attendedDays: number;
@@ -138,6 +139,7 @@ export function attendanceProblems(input: AttendanceInput): string[] {
       nightMinutes,
       input.latenessMinutes,
       input.paidLeaveMinutes,
+      input.workedLeaveMinutes ?? 0,
       input.over60Minutes,
       averageWorkMinutes,
     ].some((n) => !Number.isInteger(n) || n < 0 || n > limit * 1440)
@@ -148,6 +150,8 @@ export function attendanceProblems(input: AttendanceInput): string[] {
     errors.push("総労働時間が、残業と法定休日の合計より短くなっています");
   if (workedMinutes !== null && nightMinutes > workedMinutes)
     errors.push("深夜の時間を総労働時間以下にしてください");
+  if ((input.workedLeaveMinutes ?? 0) > input.paidLeaveMinutes)
+    errors.push("出勤日の有休時間を確認してください");
   if ((input.scheduledOvertimeMinutes ?? 0) > overtimeMinutes)
     errors.push("所定内の時間外を時間外の合計以下にしてください");
   if (input.over60Minutes !== Math.max(overtimeMinutes - OVERTIME_LIMIT, 0))

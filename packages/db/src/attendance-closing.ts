@@ -19,6 +19,7 @@ import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import type { ExpenseReportActor as Actor } from "./expense-reports";
+import { getCompanyFeatures } from "./company-features";
 import { absencesByEmployee } from "./payroll-absences";
 import { requiredText } from "./schemas";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
@@ -85,7 +86,11 @@ function calculate(
   });
 }
 
-export async function payMonthFor(db: Db, month: YearMonth, settings: WorkSettings) {
+export async function payMonthFor(
+  db: Db,
+  month: YearMonth,
+  settings: Pick<WorkSettings, "attendancePayMonthOffset" | "wageClosingDay">,
+) {
   const automatic = settings.attendancePayMonthOffset === null;
   let offset = settings.attendancePayMonthOffset ?? (settings.wageClosingDay === 31 ? 1 : 0);
   if (automatic) {
@@ -108,7 +113,15 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
   const rows = await workMonths(db, settings, [month], ids, true);
   const employeeIds = rows.map((row) => row.employeeId);
   const { payMonth } = payment;
-  const [absences, company, run, summaries, earlier] = await Promise.all([
+  const [pendingLeaves, absences, company, run, summaries, earlier] = await Promise.all([
+    getCompanyFeatures(db).then(({ paidLeave }) =>
+      paidLeave
+        ? db.leaveRequest.findMany({
+            where: { employeeId: { in: employeeIds }, status: "pending" },
+            select: { employeeId: true, dates: true },
+          })
+        : [],
+    ),
     absencesByEmployee(db, employeeIds),
     db.payrollSettings.findUnique({ where: { id: 1 }, select: { averageWorkMinutes: true } }),
     db.payrollRun.findUnique({ where: { payMonth }, select: { id: true } }),
@@ -163,6 +176,15 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
         !history.some((c) => c.startsOn <= d.workDate && d.workDate <= c.endsOn),
     );
     if (closing) reasons.push("締め済みです");
+    if (
+      !closing &&
+      pendingLeaves.some(
+        (r) =>
+          r.employeeId === id &&
+          r.dates.some((d) => fromDbDate(d) >= period.start && fromDbDate(d) <= period.end),
+      )
+    )
+      reasons.push("承認待ちの休暇申請があります");
     if (
       !row.recordsAttendance ||
       !row.days.some((d) => d.employed && d.workDate >= period.start && d.workDate <= period.end)

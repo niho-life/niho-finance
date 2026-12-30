@@ -135,6 +135,29 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       averageWorkMinutes: 9600,
     };
     const owner = await source.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+    await source.attendanceDay.create({
+      data: {
+        employeeId: attendanceEmployee,
+        workDate: new Date("2026-11-02"),
+        leave: "half_paid_leave",
+        breaks: [],
+        source: "entry",
+        updatedBy: owner.id,
+      },
+    });
+    await source.leaveGrant.create({
+      data: {
+        id: "leave-backup",
+        employeeId: attendanceEmployee,
+        baseOn: new Date("2026-04-01"),
+        days: 10.5,
+        statutoryDays: 10,
+        openingUsed: 0.5,
+        expiresOn: new Date("2028-03-31"),
+        source: "opening",
+        createdBy: owner.id,
+      },
+    });
     await source.attendanceClosing.create({
       data: {
         employeeId: attendanceEmployee,
@@ -210,6 +233,8 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       });
     }
     await source?.importBatch.deleteMany({ where: { id: BYTES_BATCH_ID } });
+    await source.attendanceDay.deleteMany({ where: { employeeId: attendanceEmployee } });
+    await source.leaveGrant.deleteMany({ where: { employeeId: attendanceEmployee } });
     await source.attendanceClosing.deleteMany({ where: { employeeId: attendanceEmployee } });
     await source.attendanceSummary.deleteMany({ where: { employeeId: attendanceEmployee } });
     await source.employee.update({ where: { id: attendanceEmployee }, data: { isActive: false } });
@@ -284,6 +309,12 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
         orderBy: { id: "asc" },
       }),
     );
+    expect(
+      await target.attendanceDay.findFirstOrThrow({ where: { employeeId: attendanceEmployee } }),
+    ).toMatchObject({ leave: "half_paid_leave" });
+    expect(
+      await target.leaveGrant.findUniqueOrThrow({ where: { id: "leave-backup" } }),
+    ).toMatchObject({ days: 10.5, openingUsed: 0.5, statutoryDays: 10 });
     expect(
       await target.employee.findUniqueOrThrow({ where: { id: attendanceEmployee } }),
     ).toMatchObject({

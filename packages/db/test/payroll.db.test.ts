@@ -29,6 +29,9 @@ import { Prisma, type FiscalYear, type PrismaClient } from "../src/prisma";
 import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import {
+  registerLeaveGrants,
+  registerLeaveUse,
+  cancelLeaveUse,
   activePayrollNoticeIds,
   applyOutgoingMatch,
   cancelPayrollPayment,
@@ -897,6 +900,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
           tx.payrollRun.create({
             data: {
               ...source,
+              leaveBalances: (source.leaveBalances as Prisma.InputJsonValue) ?? Prisma.DbNull,
               id: `test-${month}`,
               payMonth: month,
               premiumMonth: month,
@@ -1204,6 +1208,27 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     await expect(
       saveAttendance(prisma, run1.payMonth, csv, { choices: {} }, { actor }),
     ).rejects.toThrow("確定した支給");
+  });
+
+  it("支給の締め日時点の有休残日数を確定し、取得の取消後も明細に残す", async () => {
+    const rollback = new Error("rollback leave balance");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+        await tx.company.updateMany({ data: { paidLeaveEnabled: true, attendanceEnabled: false } });
+        await registerLeaveGrants(tx, owner, [
+          { employeeId, baseOn: "2026-04-01", source: "manual", days: 4 },
+        ]);
+        await registerLeaveUse(tx, owner, employeeId, "2026-04-15", "half_paid_leave");
+        await registerLeaveUse(tx, owner, employeeId, "2026-07-01", "paid_leave");
+        const { input } = await loadPayrollDraft(tx, "2026-06");
+        const run = await confirmPayrollRun(tx, input, { actor });
+        expect(await loadPayslip(tx, run.id, employeeId)).toMatchObject({ leaveRemaining: 3.5 });
+        await cancelLeaveUse(tx, owner, employeeId, "2026-04-15", "訂正");
+        expect(await loadPayslip(tx, run.id, employeeId)).toMatchObject({ leaveRemaining: 3.5 });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("switches to June's notice and reconciles the municipality with the posted resident-tax credit", async () => {

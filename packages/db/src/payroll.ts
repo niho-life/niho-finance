@@ -52,6 +52,8 @@ import {
   hireFilingSlots,
   isTableEffective,
   leaveFilingSlots,
+  leaveBalance,
+  leaveDayMinutes,
   parseBonusRunItems,
   parsePayrollRunItems,
   parsePayrollTableIds,
@@ -110,6 +112,7 @@ import {
   type InsuranceAbsence,
 } from "@niho-finance/payroll";
 import type { CalendarItem, FiscalYear, PayrollRun, Prisma } from "./prisma";
+import { leaveRecordsByEmployee } from "./paid-leave-records";
 import { attendanceInput } from "./attendance";
 import { payrollClosings } from "./attendance-closing";
 import { payForRow } from "./payroll-wage";
@@ -173,6 +176,7 @@ import {
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import { setUserEmployeeLink } from "./users";
+import { effectiveTerms, settingsOf } from "./workdays";
 
 export interface PayrollWriteOptions extends ActorOptions {
   standardRemunerationMonth?: string;
@@ -536,6 +540,39 @@ export async function updateEmployee(
       };
     }
     const leftOnChanged = before.leftOn !== data.leftOn;
+    // Leave after the last day as an employee is settled first; the leave taken until then stays.
+    const kindChanged = next.kind !== before.kind;
+    if (
+      ((leftOnChanged && next.leftOn) || kindChanged) &&
+      (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
+    ) {
+      await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
+      const last = toDbDate(next.kind === "employee" && next.leftOn ? next.leftOn : todayInJapan());
+      const [requests, taken] = await Promise.all([
+        tx.leaveRequest.findMany({
+          where: { employeeId: id, cancelOf: null, status: { in: ["approved", "pending"] } },
+          select: { dates: true },
+        }),
+        tx.attendanceDay.count({
+          where: {
+            employeeId: id,
+            workDate: { gt: last },
+            OR: [
+              {
+                leave: {
+                  in: ["paid_leave", "half_paid_leave", "special_leave", "compensatory_leave"],
+                },
+              },
+              { leaveMinutes: { gt: 0 } },
+            ],
+          },
+        }),
+      ]);
+      if (taken || requests.some((row) => row.dates.some((day) => day > last)))
+        throw new SettingsError(
+          displayDate(fromDbDate(last)) + " より後の休暇があります。先に取り消してください",
+        );
+    }
     const runs = leftOnChanged ? await assertLeaveAfterRuns(tx, id, data.leftOn) : [];
     const row = await tx.employee.update({ where: { id }, data: employeeData(data) });
     if (current.healthSmr !== row.healthSmr || current.pensionSmr !== row.pensionSmr) {
@@ -599,6 +636,11 @@ export async function setEmployeeActive(
     const current = await tx.employee.findUnique({ where: { id: data.id } });
     if (!current) throw new SettingsError("従業員が見つかりません。画面を読み込み直してください");
     if (current.isActive === data.isActive) return toEmployeeRecord(current);
+    if (!data.isActive) {
+      await tx.$queryRaw`SELECT id FROM employee WHERE id = ${data.id} FOR UPDATE`;
+      if (await tx.leaveRequest.findFirst({ where: { employeeId: data.id, status: "pending" } }))
+        throw new SettingsError("承認待ちの休暇申請を確認してください");
+    }
     const row = await tx.employee.update({
       where: { id: current.id },
       data: { isActive: data.isActive },
@@ -2081,13 +2123,43 @@ export async function confirmPayrollRun(
       throw error;
     }
 
+    const cutoff = data.wageCutoffDate ?? data.paymentDate;
+    const company = await tx.company.findFirst({ select: { paidLeaveEnabled: true } });
+    const leaveBalances: Record<string, number | { days: number; minutes: number }> = {};
+    if (company?.paidLeaveEnabled) {
+      const ids = plan.items
+        .filter((item) => item.kind === "employee")
+        .map((item) => item.employeeId)
+        .sort();
+      for (const id of ids) await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
+      const settings = await settingsOf(tx);
+      const employees = await tx.employee.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, workTerms: true },
+      });
+      const records = await leaveRecordsByEmployee(tx, ids);
+      for (const { id, workTerms } of employees) {
+        const { grants, uses } = records.get(id)!;
+        const { remaining, remainingMinutes } = leaveBalance(
+          grants,
+          uses,
+          cutoff,
+          cutoff,
+          leaveDayMinutes(effectiveTerms(settings, workTerms)),
+        );
+        leaveBalances[id] = remainingMinutes
+          ? { days: remaining, minutes: remainingMinutes }
+          : remaining;
+      }
+    }
     await tx.payrollRun
       .create({
         data: {
           id: runId,
           payMonth: data.payMonth,
           paymentDate: toDbDate(data.paymentDate),
-          wageCutoffDate: toDbDate(data.wageCutoffDate ?? data.paymentDate),
+          wageCutoffDate: toDbDate(cutoff),
+          ...(company?.paidLeaveEnabled ? { leaveBalances } : {}),
           attendanceTableId: findAttendancePremiumTable(data.payMonth).id,
           premiumTiming: data.premiumTiming,
           premiumMonth: plan.premiumMonth,
@@ -2433,6 +2505,7 @@ export async function getPayrollRun(db: Db, id: string): Promise<PayrollRunDetai
 
 /** 給与明細 (§6.5): A4 一枚の項目. */
 export interface Payslip {
+  leaveRemaining?: number | { days: number; minutes: number };
   runId: string;
   companyName: string;
   payMonth: YearMonth;
@@ -2481,9 +2554,13 @@ export async function loadPayslip(
   const company = await db.company.findFirst({ select: { name: true } });
   const { input, result } = item;
   const delta = await postedYearEndDelta(db, "monthly", runId, employeeId);
+  const leaveRemaining = (
+    row.leaveBalances as Record<string, number | { days: number; minutes: number }> | null
+  )?.[employeeId];
   return {
     runId: row.id,
     companyName: company?.name ?? "",
+    ...(leaveRemaining !== undefined ? { leaveRemaining } : {}),
     payMonth: run.payMonth,
     paymentDate: run.paymentDate,
     employee: { id: item.employeeId, name: item.name, kind: item.kind },
