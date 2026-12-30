@@ -310,6 +310,19 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           expenseRequests: before.expenseRequests + 1,
           preapproval: before.preapproval + 1,
         });
+        // 労働保険の届出 belongs to 給与 as its own rule key, not `payroll.`.
+        for (const completedAt of [null, new Date()])
+          await tx.calendarItem.create({
+            data: {
+              id: newId(),
+              title: "架空の労働保険の届出",
+              dueDate: new Date("2026-12-20"),
+              kind: "filing",
+              ruleKey: `labor-insurance.initial.fictional-${completedAt ? "done" : "open"}`,
+              completedAt,
+            },
+          });
+        expect((await countOpenFeatureWork(tx)).payroll).toBe(before.payroll + 1);
         throw rollback;
       }),
     ).rejects.toBe(rollback);

@@ -1,5 +1,6 @@
 import type { Db } from "./audit";
 import type { CompanyFeatureKey } from "./company-features";
+import { LABOR_INSURANCE_FILING_PREFIX } from "./labor-insurance";
 import { listManualOpenTrades } from "./manual-trades";
 import { listPayablesForCashflow } from "./payables";
 
@@ -15,7 +16,14 @@ export async function countOpenFeatureWork(db: Db): Promise<Record<CompanyFeatur
       db.expenseReport.count({ where: { status: { in: ["pending", "returned", "payable"] } } }),
       db.paymentRequest.count({ where: { status: { in: ["pending", "returned"] } } }),
       db.preapprovalRequest.count({ where: { status: { in: ["pending", "returned"] } } }),
-      db.calendarItem.count({ where: { ruleKey: { startsWith: "payroll." }, completedAt: null } }),
+      db.calendarItem.count({
+        where: {
+          completedAt: null,
+          OR: ["payroll.", LABOR_INSURANCE_FILING_PREFIX].map((startsWith) => ({
+            ruleKey: { startsWith },
+          })),
+        },
+      }),
     ]);
   return {
     invoicing: invoices,
