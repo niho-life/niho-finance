@@ -106,30 +106,30 @@ describe("buildFreeeJournalExport", () => {
   });
 
   it.each([
-    ["purchase_10_ni", "課対仕入（控除80%）10%"],
-    ["purchase_8r_ni", "課対仕入（控除80%）8%（軽減）"],
-  ])("switches %s from an import name to a warning on 2026-10-01", (taxCategoryCode, name) => {
+    ["purchase_10_ni", "10%"],
+    ["purchase_8r_ni", "8%（軽）"],
+  ])("names %s after the ratio of its date, and warns when there is none", (code, rate) => {
     const entry = ENTRIES.find((candidate) => candidate.no === 3)!;
     const lines = entry.lines.map((line) =>
-      line.side === "debit" ? { ...line, taxCategoryCode } : line,
+      line.side === "debit" ? { ...line, taxCategoryCode: code } : line,
     );
-    const entries = [
-      { ...entry, lines, entryDate: "2026-09-30" as const },
-      { ...entry, lines, id: "next", no: 40, entryDate: "2026-10-01" as const },
-    ];
+    const dates = ["2026-09-30", "2026-10-01", "2028-10-01", "2030-10-01", "2031-10-01"] as const;
+    const entries = dates.map((entryDate, i) => ({
+      ...entry,
+      lines,
+      entryDate,
+      id: `ratio-${i}`,
+      no: 40 + i,
+    }));
     const exported = buildFreeeJournalExport(
       { ...BOOK, entries },
-      { from: "2026-09-30", to: "2026-10-01" },
+      { from: dates[0], to: dates[4] },
     );
-    expect(exported.rows).toHaveLength(2);
-    expect(exported.rows[1]![16]).toBe(name);
-    expect(exported.warnings[1]?.slice(0, 6)).toEqual([
-      "40",
-      "2026/10/01",
-      "1",
-      "借方",
-      "通信費",
-      "70%",
+    expect(exported.rows.slice(1).map((row) => row[16])).toEqual(
+      [80, 70, 50, 30].map((percent) => `課対仕入（控${percent}）${rate}`),
+    );
+    expect(exported.warnings.slice(1).map((row) => row.slice(0, 6))).toEqual([
+      ["44", "2031/10/01", "1", "借方", "通信費", "0%"],
     ]);
   });
 

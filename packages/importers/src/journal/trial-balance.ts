@@ -3,6 +3,7 @@ import { cellAt, findHeaderRow, headerKey, readAmountCell } from "../csv/cells";
 import { rowFailure } from "../csv/rows";
 import { isBlankRow } from "../csv/table";
 import { readFile } from "./file";
+import { SUSPENSE_ACCOUNTS } from "./mapping";
 
 export interface SourceTrialBalanceRow {
   row: number;
@@ -15,7 +16,11 @@ export interface SourceTrialBalanceRow {
   isTotal: boolean;
 }
 const amounts = ["opening", "debit", "credit", "closing"] as const;
-const opening = /前期繰越|期首残高|繰越残高|開始残高|^期首$/;
+// freee: 「2026年-期首」 and 「2027年-03月31日」.
+const opening = /前期繰越|期首残高|繰越残高|開始残高|^(\d{4}年-)?期首$/;
+/** The title of the file, not a company whose name happens to hold the word. */
+const incomeStatement = /^(?:(?:残高)?試算表[:(])?損益計算書(?=$|[^\p{L}])/u;
+const closingDate = /^\d{4}年-\d{1,2}月\d{1,2}日$/;
 const previous = /前月繰越/;
 /**
  * Computed rows among the accounts: 合計・小計, a group's 計 and the profit of each stage. A bare 計
@@ -35,9 +40,13 @@ function guess(keys: string[]) {
     );
     return found.length === 1 ? found[0]! : -1;
   };
-  const closing = index(/期末残高|当期残高|^期末$/);
+  // Two dates are two periods side by side (比較): the user chooses.
+  const dates = keys.flatMap((key, i) => (closingDate.test(key) ? [i] : []));
+  const closing = dates.length === 1 ? dates[0]! : index(/期末残高|当期残高|^期末$/);
+  const account = keys.findIndex((key) => key.includes("科目") && !/補助|コード|番号/.test(key));
   return {
-    account: keys.findIndex((key) => key.includes("科目") && !/補助|コード|番号/.test(key)),
+    // freee leaves the name over its accounts empty.
+    account: account < 0 && dates.length ? keys.indexOf("") : account,
     subAccount: index(/補助科目/),
     opening: keys.findIndex((key) => opening.test(key) && !previous.test(key)),
     debit: movement("借方"),
@@ -67,11 +76,12 @@ export function parseTrialBalanceFile(
     table,
     (keys) => {
       const columns = { ...guess(keys), ...options.columns };
+      const over = amounts.map((key) => readAmountCell(keys[columns[key]] ?? "").kind);
       return (
-        // A title row may be as wide as the table, but it has no names over the columns.
-        [columns.account, ...amounts.map((key) => columns[key])].every(
-          (at) => at < 0 || keys[at],
-        ) &&
+        // A title row may be as wide as the table, but it has no names over the amounts; a row of
+        // the table has amounts there. One of the names may be empty when the columns were chosen.
+        over.includes("invalid") &&
+        !over.includes("amount") &&
         columns.account >= 0 &&
         (columns.debit >= 0 || columns.credit >= 0 || columns.opening >= 0 || columns.closing >= 0)
       );
@@ -80,6 +90,12 @@ export function parseTrialBalanceFile(
   );
   const columns = { ...guess((table[index] ?? []).map(headerKey)), ...options.columns };
   const lastColumn = Math.max(...amounts.map((key) => columns[key]));
+  // 損益計算書 starts every period at 0 and may have no column that says so.
+  const needed = table
+    .slice(0, Math.max(index, 0))
+    .some((row) => incomeStatement.test(headerKey(row.find((cell) => cell.trim()) ?? "")))
+    ? amounts.filter((key) => key !== "opening")
+    : amounts;
   const result = {
     rows,
     failures,
@@ -90,7 +106,7 @@ export function parseTrialBalanceFile(
     headers: table[index] ?? table.find((row) => !isBlankRow(row)) ?? [],
   };
   if (failures.length) return result;
-  if (index < 0 || columns.account < 0 || amounts.some((key) => columns[key] < 0)) {
+  if (index < 0 || columns.account < 0 || needed.some((key) => columns[key] < 0)) {
     failures.push(
       rowFailure(
         Math.max(1, index + 1),
@@ -100,11 +116,17 @@ export function parseTrialBalanceFile(
     );
     return result;
   }
+  // freee: a heading 「有価証券」 is closed by 「有価証券 計」.
+  const grouped = !result.headers[columns.account]?.trim();
+  const headings = new Set<string>();
   for (let i = index + 1; i < table.length; i++) {
     const cells = table[i]!;
+    if (isBlankRow(cells)) continue;
     // A heading (資産の部) may be shorter than the table; an account's row may not.
-    if (isBlankRow(cells) || cells.every((cell, at) => at === columns.account || !cell.trim()))
+    if (cells.every((cell, at) => at === columns.account || !cell.trim())) {
+      headings.add(cellAt(cells, columns.account).trim());
       continue;
+    }
     if (options.excludedRows?.includes(i + 1)) {
       excluded.push({ row: i + 1, name: cellAt(cells, columns.account).trim() });
       continue;
@@ -117,8 +139,11 @@ export function parseTrialBalanceFile(
     const name = (key: "account" | "subAccount") => cell(key).replace(/^[[［\s]+|[\]］\s]+$/gu, "");
     const account = name("account");
     const subAccount = name("subAccount") || null;
+    const accountName = headerKey(account);
     const isTotal =
-      computed.test(headerKey(account)) || computedTypes.includes(headerKey(cell("rowType")));
+      computed.test(accountName) ||
+      computedTypes.includes(headerKey(cell("rowType"))) ||
+      (grouped && account.endsWith(" 計") && headings.delete(account.slice(0, -2)));
     const row: SourceTrialBalanceRow = {
       row: i + 1,
       account,
@@ -135,6 +160,8 @@ export function parseTrialBalanceFile(
       if (amount.kind === "amount") row[key] = amount.value;
       if (amount.kind === "invalid") invalid = true;
     }
+    if (SUSPENSE_ACCOUNTS.includes(accountName))
+      row.isTotal ||= !row.opening && !row.closing && row.debit === row.credit;
     if (invalid) failures.push(rowFailure(i + 1, "科目または金額が正しくありません", cells));
     else rows.push(row);
   }

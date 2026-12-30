@@ -20,6 +20,9 @@ export interface JournalMapping {
 export const accountKey = ({ account, subAccount }: SourceAccount) =>
   JSON.stringify([account, subAccount ?? null]);
 
+/** Accounts that hold nothing: they stand for 「several accounts」 on the other side of a row. */
+export const SUSPENSE_ACCOUNTS: readonly string[] = ["諸口", "複合"];
+
 const aliases = [
   ["給料手当", "給与手当", "給料", "給与"],
   ["交際費", "接待交際費"],
@@ -30,6 +33,9 @@ const aliases = [
   ["売上高", "売上"],
   ["仮払消費税", "仮払消費税等"],
   ["仮受消費税", "仮受消費税等"],
+  ["前払金", "前渡金"],
+  ["敷金・保証金", "敷金", "差入保証金", "保証金"],
+  ["法人税、住民税及び事業税", "法人税・住民税及び事業税", "法人税等"],
 ];
 
 interface Named {
