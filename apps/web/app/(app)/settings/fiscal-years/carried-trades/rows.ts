@@ -39,9 +39,19 @@ export function readRows(form: FormData, accounts: Account[], bulk: boolean) {
     throw new Error("引用符の閉じ忘れを確認してください");
   }
   const columns = table.shift()?.map(normalize) ?? [];
-  const indexes = fields.map((key) =>
-    columns.findIndex((col) => (bulk ? headers[key].includes(col) : col === key)),
-  );
+  const used = new Set<number>();
+  const indexes = fields.map((key) => {
+    const found = columns.flatMap((col, i) =>
+      (bulk ? headers[key].includes(col) : col === key) ? [i] : [],
+    );
+    // 金額 and 残高 in one table are the invoiced and the remaining amount: never guess which.
+    if (found.length > 1)
+      throw new Error(
+        `「${found.map((i) => columns[i]).join("」「")}」は同じ項目として読みます。1 列だけにしてください`,
+      );
+    found.forEach((i) => used.add(i));
+    return found[0] ?? -1;
+  });
   if (!table.length) throw new Error("取引を入力してください");
   const missing = fields.filter(
     (key, i) => indexes[i] === -1 && key !== "direction" && key !== "sourceNumber",
@@ -83,5 +93,5 @@ export function readRows(form: FormData, accounts: Account[], bulk: boolean) {
     });
   });
   if (!rows.length) throw new Error("取引を入力してください");
-  return { rows, errors, lines };
+  return { rows, errors, lines, ignored: columns.filter((col, i) => col && !used.has(i)) };
 }

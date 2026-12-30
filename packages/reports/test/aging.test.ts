@@ -121,6 +121,7 @@ describe("切替時の未決済取引", () => {
       partnerId,
       date: "2026-05-01",
       cutoff: "2026-06-30",
+      from: "2026-06-30",
       amount: 600n,
     },
     payments: [{ entryId: "deposit", amount: 300n }],
@@ -152,6 +153,44 @@ describe("切替時の未決済取引", () => {
     expect(report.rows[0]?.unresolved).toMatchObject([
       { accountId: debt.lines[0]!.accountId, amount: -350n, href: trade.href },
     ]);
+  });
+  it("期首の開始残高は基準日の翌日でも充当し、同じ日の新しい取引は充当しない", () => {
+    const opening = { ...unassigned, kind: "opening" as const };
+    const carried = {
+      ...trade.carried!,
+      cutoff: "2026-05-31" as const,
+      from: "2026-06-01" as const,
+    };
+    const sale = {
+      ...unassigned,
+      id: "sale",
+      lines: unassigned.lines.map((line) => ({ ...line })),
+    };
+    const book = { ...source, entries: [opening, sale, deposit] };
+    const before = buildAgingReport(book, "receivable", "2026-05-31", [{ ...trade, carried }]);
+    expect(before.rows).toEqual([]);
+    const report = buildAgingReport(book, "receivable", "2026-06-30", [{ ...trade, carried }]);
+    expect(report.rows.find((row) => row.id === partnerId)).toMatchObject({
+      total: 600n,
+      unknown: 0n,
+      unresolved: [],
+    });
+    expect(report.rows.find((row) => row.id === null)).toMatchObject({
+      total: 1000n,
+      unresolved: [{ amount: 200n }, { amount: 800n }],
+    });
+  });
+  it("取引先に付いた逆向きの残高を、取引先なしの残高と合わせて充当する", () => {
+    const credit = posting("credit", "2026-05-01", 200n, "credit");
+    const report = buildAgingReport(
+      { ...source, entries: [credit, unassigned] },
+      "receivable",
+      "2026-06-30",
+      [trade],
+    );
+    expect(report).toMatchObject({ total: 600n, unknown: 0n });
+    expect(report.rows).toHaveLength(1);
+    expect(report.rows[0]).toMatchObject({ id: partnerId, total: 600n, unresolved: [] });
   });
   it("消込の取消で元の残高に戻る", () => {
     const reversal = {

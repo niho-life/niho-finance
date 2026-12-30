@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox, FormField, Input, Select, Textarea } from "@/components/ui/form";
+import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { previewCarriedTradesAction, registerCarriedTradesAction } from "./actions";
 import { readRows } from "./rows";
@@ -13,6 +15,14 @@ type View = Awaited<ReturnType<typeof loadCarriedTrades>>;
 type Review = Awaited<ReturnType<typeof previewCarriedTrades>> & ReturnType<typeof readRows>;
 const money = (amount: bigint) => formatYenDisplay(amount) + " 円";
 const cell = "px-3 py-2 text-right num whitespace-nowrap";
+const REVIEW_COLUMNS = {
+  columns: "minmax(9rem,1.2fr) minmax(10rem,2fr) 6rem 6.5rem 6.5rem 8rem",
+  mobileColumns: "minmax(0,1fr) auto",
+};
+const TRADE_COLUMNS = {
+  columns: "minmax(10rem,2fr) minmax(9rem,1.2fr) 6.5rem 8rem 8rem",
+  mobileColumns: "minmax(0,1fr) auto",
+};
 function Balances({ view, summary }: { view: View; summary: View["summary"] }) {
   return (
     <div className="overflow-x-auto">
@@ -218,15 +228,21 @@ export function CarriedTrades({ view, readOnly }: { view: View; readOnly: boolea
               {error}
             </p>
           )}
+          {review && review.ignored.length > 0 && (
+            <p className="text-sm">読み取らない列: {review.ignored.join("、")}</p>
+          )}
           {review && review.errors.length > 0 && (
             <div role="alert" className="text-danger">
-              <p className="font-bold">
-                {new Set(review.errors.map((e) => e.row)).size} 行を直すと引き継げます
-              </p>
+              {mode === "bulk" && (
+                <p className="font-bold">
+                  {new Set(review.errors.map((e) => e.row)).size} 行を直すと引き継げます
+                </p>
+              )}
               <ul>
                 {review.errors.map((e, i) => (
                   <li key={i}>
-                    {e.row} 行目 {e.reason}
+                    {mode === "bulk" && `${e.row} 行目 `}
+                    {e.reason}
                   </li>
                 ))}
               </ul>
@@ -236,20 +252,32 @@ export function CarriedTrades({ view, readOnly }: { view: View; readOnly: boolea
             <>
               <h2 className="font-bold">登録内容の確認</h2>
               <p>
-                {review.count} 件 合計 {money(review.total)} 新しい取引先 {review.newPartnerCount}{" "}
-                件
+                {review.count} 件・合計 {money(review.total)}
+                {review.newPartnerCount > 0 && `・新しい取引先 ${review.newPartnerCount} 件`}
+                {review.missingNumbers > 0 && `・請求番号なし ${review.missingNumbers} 件`}
               </p>
-              {review.missingNumbers > 0 && <p>請求番号が空の取引 {review.missingNumbers} 件</p>}
-              <ul className="divide-y divide-border">
+              <Table label="引き継ぐ取引" minWidth={760}>
+                <TableHead {...REVIEW_COLUMNS}>
+                  <Th>取引先</Th>
+                  <Th>内容</Th>
+                  <Th>科目</Th>
+                  <Th>発生日</Th>
+                  <Th>期日</Th>
+                  <Th align="right">金額（円）</Th>
+                </TableHead>
                 {review.rows.map((row, i) => (
-                  <li key={i} className="py-2 text-sm">
-                    {row.partnerName} {row.sourceNumber} {row.title}
-                    {view.summary.find((a) => a.id === row.accountId)?.name}
-                    {formatDate(row.occurredOn)} 期日 {formatDate(row.dueDate)}
-                    {money(row.amount)}
-                  </li>
+                  <TableRow key={i} {...REVIEW_COLUMNS}>
+                    <Td className="break-words">{row.partnerName}</Td>
+                    <Td className="break-words">
+                      {[row.sourceNumber, row.title].filter(Boolean).join(" ")}
+                    </Td>
+                    <Td>{view.summary.find((a) => a.id === row.accountId)?.name}</Td>
+                    <Td label="発生日">{formatDate(row.occurredOn)}</Td>
+                    <Td label="期日">{formatDate(row.dueDate)}</Td>
+                    <Td align="right">{formatYenDisplay(row.amount)}</Td>
+                  </TableRow>
                 ))}
-              </ul>
+              </Table>
               <h3 className="font-bold">登録後の差額</h3>
               <Balances view={view} summary={review.summary} />
               {review.splitReason ? (
@@ -283,26 +311,36 @@ export function CarriedTrades({ view, readOnly }: { view: View; readOnly: boolea
         </section>
       )}
       <h2 className="font-bold">引き継いだ取引</h2>
-      <ul className="divide-y divide-border">
-        {view.trades.map((row) => (
-          <li
-            key={row.id}
-            className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
-          >
-            <div>
-              <Link href={row.href} className="font-bold underline">
-                {row.title}
-              </Link>
-              <p>
-                {row.partnerName} 期日 {formatDate(row.dueDate)}
-              </p>
-            </div>
-            <span className="num">
-              金額 {money(row.amount)} 残り {money(row.balance)}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {view.trades.length === 0 ? (
+        <EmptyState title="引き継いだ取引がありません" />
+      ) : (
+        <Table label="引き継いだ取引" minWidth={680}>
+          <TableHead {...TRADE_COLUMNS}>
+            <Th>内容</Th>
+            <Th>取引先</Th>
+            <Th>期日</Th>
+            <Th align="right">金額（円）</Th>
+            <Th align="right">残り（円）</Th>
+          </TableHead>
+          {view.trades.map((row) => (
+            <TableRow key={row.id} {...TRADE_COLUMNS}>
+              <Td className="break-words">
+                <Link href={row.href} className="font-bold underline underline-offset-4">
+                  {row.title}
+                </Link>
+              </Td>
+              <Td className="break-words">{row.partnerName}</Td>
+              <Td label="期日">{formatDate(row.dueDate)}</Td>
+              <Td align="right" label="金額">
+                {formatYenDisplay(row.amount)}
+              </Td>
+              <Td align="right" label="残り">
+                {formatYenDisplay(row.balance)}
+              </Td>
+            </TableRow>
+          ))}
+        </Table>
+      )}
     </div>
   );
 }

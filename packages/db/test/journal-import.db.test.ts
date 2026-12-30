@@ -50,8 +50,29 @@ import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 import { balanceTransaction, FakeBalanceTransactionSource, jst } from "./support/stripe-source";
 import type { PrismaClient } from "../src/prisma";
-const actor = { actor: "tester@example.com" };
 import { fixture, header, throughDate } from "./support/journal-import";
+const actor = { actor: "tester@example.com" };
+/** Restores into an empty migrated database, as in the backup restore test. */
+async function restored(
+  db: PrismaClient,
+  snapshot: Awaited<ReturnType<typeof exportBackupSnapshot>>,
+  check: (target: PrismaClient) => Promise<void>,
+) {
+  const url = new URL(process.env.DATABASE_URL!);
+  const base = describeDatabaseUrl(url.toString()).database;
+  const name = base + "_journal_restore";
+  if (!/^[a-z0-9_]+$/.test(name)) throw new Error("invalid test database");
+  await db.$executeRawUnsafe(`CREATE DATABASE "${name}" TEMPLATE "${base}_journal_template"`);
+  url.pathname = "/" + name;
+  const target = createPrismaClient({ databaseUrl: url.toString() });
+  try {
+    await restoreBackupSnapshot(target, snapshot);
+    await check(target);
+  } finally {
+    await target.$disconnect();
+    await db.$executeRawUnsafe(`DROP DATABASE "${name}" WITH (FORCE)`);
+  }
+}
 async function book(
   exclusive: boolean,
   check: (db: PrismaClient, other: PrismaClient) => Promise<void>,
@@ -246,25 +267,13 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
     });
     await book(false, async (db) => {
       if (!snapshot) throw new Error("missing snapshot");
-      // Use an empty migrated target, as in the backup restore test.
-      const url = new URL(process.env.DATABASE_URL!);
-      const base = describeDatabaseUrl(url.toString()).database;
-      const name = base + "_journal_restore";
-      if (!/^[a-z0-9_]+$/.test(name)) throw new Error("invalid test database");
-      await db.$executeRawUnsafe(`CREATE DATABASE "${name}" TEMPLATE "${base}_journal_template"`);
-      url.pathname = "/" + name;
-      const target = createPrismaClient({ databaseUrl: url.toString() });
-      try {
-        await restoreBackupSnapshot(target, snapshot);
+      await restored(db, snapshot, async (target) => {
         const current = await target.journalImport.findFirstOrThrow();
         expect(await target.journalImportItem.count()).toBe(40);
         expect(await target.walletTransaction.count({ where: { status: "ignored" } })).toBe(1);
         await voidJournalImport(target, { id: current.id, reason: "復元確認" }, actor);
         expect(await balances(target)).toEqual({ "1000": 100000n, "3000": 100000n });
-      } finally {
-        await target.$disconnect();
-        await db.$executeRawUnsafe(`DROP DATABASE "${name}" WITH (FORCE)`);
-      }
+      });
     });
   });
   it("照合後の変更を検出する", async () =>
@@ -615,7 +624,12 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
           .filter((l) => l.accountId === receivable)
           .reduce((s, l) => s + l.amount, 0n),
       ).toBe(10000n);
-      expect((await checkAging(db, today)).unknown).toBe(4000n);
+      const opened = await checkAging(db, today);
+      expect(opened.unknown).toBe(4000n);
+      expect(opened.rows.map((group) => [group.name, group.total, group.unknown])).toEqual([
+        ["架空商店", 6000n, 0n],
+        ["取引先なし", 4000n, 4000n],
+      ]);
       const before = await balances(db);
       await db.walletTransaction.create({
         data: {
@@ -644,6 +658,7 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
       const aging = await checkAging(db, today);
       expect(aging.total).toBe(4000n);
       expect(aging.unknown).toBe(4000n);
+      expect(aging.rows.map((group) => [group.name, group.total])).toEqual([["取引先なし", 4000n]]);
       const source = await loadReportSource(db);
       const ledger = buildSubsidiaryLedger(
         source,
@@ -672,6 +687,104 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
       );
     }),
   );
+  it("取引先に付いた逆向きの残高と、統合した取引先のある開始残高を分ける", () =>
+    book(false, async (db) => {
+      const { receivable, opening, wallet } = await setup(db);
+      const [shop, old, next] = await Promise.all(
+        ["架空商店", "架空旧社", "架空新社"].map((name, i) =>
+          db.partner.create({ data: { id: `partner${i}`, name, kind: "both" } }),
+        ),
+      );
+      const view = await loadOpeningBalance(db);
+      await correctOpeningBalance(
+        db,
+        [
+          ...view.lines.filter((line) => line.accountId !== receivable),
+          { accountId: receivable, side: "debit", amount: 8000n },
+          { accountId: receivable, partnerId: shop!.id, side: "credit", amount: 2000n },
+          { accountId: receivable, partnerId: old!.id, side: "debit", amount: 3000n },
+          { accountId: receivable, partnerId: next!.id, side: "debit", amount: 1000n },
+        ],
+        { ...actor, entryId: opening.id, reason: "取引先ごとの残高" },
+      );
+      await db.partner.update({
+        where: { id: old!.id },
+        data: { mergedIntoId: next!.id, isActive: false },
+      });
+      const [trade] = await registerCarriedTrades(db, [row(receivable)], {
+        ...actor,
+        splitOpening: true,
+      });
+      const amounts = async () =>
+        Object.fromEntries(
+          (await loadOpeningBalance(db)).lines
+            .filter((line) => line.accountId === receivable)
+            .map((line) => [line.partnerId, line.side === "debit" ? line.amount : -line.amount]),
+        );
+      expect(await amounts()).toEqual({ [shop!.id]: 6000n, [next!.id]: 4000n });
+      await postManualTradeSettlement(
+        db,
+        { tradeId: trade!.id, walletId: wallet.id, paidOn: today, amount: 6000n },
+        actor,
+      );
+      expect((await checkAging(db, today)).rows.map((group) => [group.name, group.total])).toEqual([
+        ["架空新社", 4000n],
+      ]);
+    }));
+  it("無効な取引先のある開始残高は分けずに登録する", () =>
+    book(false, async (db) => {
+      const { receivable, opening } = await setup(db);
+      const closed = await db.partner.create({
+        data: { id: "closed", name: "架空休業", kind: "both" },
+      });
+      const view = await loadOpeningBalance(db);
+      await correctOpeningBalance(
+        db,
+        view.lines.flatMap((line) =>
+          line.accountId === receivable
+            ? [
+                { ...line, amount: 9000n },
+                { ...line, partnerId: closed.id, amount: 1000n },
+              ]
+            : [line],
+        ),
+        { ...actor, entryId: opening.id, reason: "取引先ごとの残高" },
+      );
+      await db.partner.update({ where: { id: closed.id }, data: { isActive: false } });
+      expect((await previewCarriedTrades(db, [row(receivable)])).splitReason).toBe(
+        "開始残高を分けられません。取引先を選び直してください",
+      );
+      await registerCarriedTrades(db, [row(receivable)], actor);
+      expect((await checkAging(db, today)).unknown).toBe(4000n);
+    }));
+  it("消し込んだ引き継ぎと取り消した引き継ぎを、バックアップから同じ状態に戻す", () =>
+    book(false, async (db) => {
+      const { receivable, wallet } = await setup(db);
+      const [paid, cancelled] = await registerCarriedTrades(
+        db,
+        [row(receivable), row(receivable, { amount: 2000n, sourceNumber: "請求乙" })],
+        actor,
+      );
+      await postManualTradeSettlement(
+        db,
+        { tradeId: paid!.id, walletId: wallet.id, paidOn: today, amount: 6000n },
+        actor,
+      );
+      await cancelCarriedTrade(db, cancelled!.id, "訂正", actor);
+      const rows = (book: PrismaClient) =>
+        Promise.all([
+          book.manualOpenTrade.findMany({ orderBy: { id: "asc" } }),
+          book.manualOpenTradeSettlement.findMany({ orderBy: { id: "asc" } }),
+        ]);
+      const before = await rows(db);
+      await restored(db, await exportBackupSnapshot(db), async (target) => {
+        expect(await rows(target)).toEqual(before);
+        expect((await checkAging(target, today)).total).toBe(4000n);
+        expect((await loadCarriedTrades(target)).trades).toMatchObject([
+          { id: paid!.id, balance: 0n },
+        ]);
+      });
+    }));
   it("一部入金、手数料、複数の取引の割当と取消", () =>
     book(false, async (db) => {
       const { receivable, wallet } = await setup(db);
@@ -791,7 +904,7 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
       });
       await expect(
         registerCarriedTrades(db, [{ ...may, occurredOn: today }], actor),
-      ).rejects.toThrow("2026-06-30");
+      ).rejects.toThrow("発生日は 2026/06/30 以前");
       const preview = await previewCarriedTrades(db, [may]);
       expect(preview.splitReason).toBe("仕訳を引き継いだ帳簿では、開始残高を分けられません");
       const [trade] = await registerCarriedTrades(db, [may], actor);

@@ -16,12 +16,11 @@ import type {
 } from "./expenses";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
+import { carriedTradeCutoff } from "./carried-trades";
+import { tradeOrigin } from "./trade-origin";
 import { runInTransaction, type Tx } from "./transaction";
 
 export type { ManualOpenTradeDirection };
-
-import { tradeOrigin } from "./trade-origin";
-import { carriedTradeCutoff } from "./carried-trades";
 
 export const journalSummary = {
   id: true,

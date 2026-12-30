@@ -52,6 +52,7 @@ export async function loadAgingReport(
   asOf: CalendarDate,
 ) {
   const cutoff = await carriedTradeCutoff(db);
+  const from = cutoff.imported ? cutoff.date : cutoff.start;
   const [manual, invoices, payableTrades] = await Promise.all([
     db.manualOpenTrade.findMany({
       where: {
@@ -59,7 +60,7 @@ export async function loadAgingReport(
         voidedAt: null,
         OR: [
           { journalEntry: { entryDate: { lte: toDbDate(asOf) } } },
-          ...(asOf >= cutoff.date ? [{ journalEntryId: null }] : []),
+          ...(asOf >= from ? [{ journalEntryId: null }] : []),
         ],
       },
       include: {
@@ -96,6 +97,7 @@ export async function loadAgingReport(
               partnerId: row.partner.mergedIntoId ?? row.partnerId,
               date: origin.date,
               cutoff: cutoff.date,
+              from,
               amount: row.amount,
             },
           }

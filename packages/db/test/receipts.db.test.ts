@@ -647,7 +647,7 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
     );
     const tradeId = entry.openTradeId!;
     expect(await getSaleReceiptCandidate(prisma, entry.id, TODAY)).toBeNull();
-    await postManualTradeSettlement(
+    const earlier = await postManualTradeSettlement(
       prisma,
       { tradeId, walletId: bankWalletId, paidOn: "2067-06-24", amount: 700n },
       options,
@@ -669,9 +669,10 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
       amount: 1100n,
       recipientName: "架空受領株式会社",
     });
-    await expect(cancelManualTradeSettlement(prisma, payment.id, "訂正", options)).rejects.toThrow(
-      receipt.number,
-    );
+    for (const { id } of [payment, earlier])
+      await expect(cancelManualTradeSettlement(prisma, id, "訂正", options)).rejects.toThrow(
+        receipt.number,
+      );
     await voidReceipt(prisma, receipt.id, { reason: "訂正" }, options);
     await cancelManualTradeSettlement(prisma, payment.id, "訂正", options);
     expect(await getSaleReceiptCandidate(prisma, entry.id, TODAY)).toBeNull();

@@ -24,7 +24,10 @@ export interface AgingTrade {
     accountId: string;
     partnerId: string;
     date: CalendarDate;
+    /** The last day whose balance includes the trade. The opening entry itself always counts. */
     cutoff: CalendarDate;
+    /** The first day of the books that shows the trade. */
+    from: CalendarDate;
     amount: Money;
   };
   payments: readonly { entryId: string; amount?: Money }[];
@@ -78,7 +81,7 @@ export function buildAgingReport(
           ["2000", "2100"].includes(code) || ["買掛金", "未払金"].includes(name);
   const carriedAccounts = new Set(
     trades.flatMap((trade) =>
-      trade.carried && trade.carried.cutoff <= asOf ? [trade.carried.accountId] : [],
+      trade.carried && trade.carried.from <= asOf ? [trade.carried.accountId] : [],
     ),
   );
   const accounts = source.accounts.filter(
@@ -133,7 +136,7 @@ export function buildAgingReport(
   const carriedTrades: AgingTrade[] = [];
   for (const trade of trades) {
     if (trade.carried) {
-      if (trade.carried.cutoff > asOf) continue;
+      if (trade.carried.from > asOf) continue;
       carriedTrades.push(trade);
     }
     if (reconciled.has(trade.entryId)) continue;
@@ -183,6 +186,13 @@ export function buildAgingReport(
     if (reconciled.has(id)) continue;
     for (const row of rows) groupOf(row.partnerId).unresolved.push(row);
   }
+  const isOpening = (id: string) => {
+    const entry = entries.get(id);
+    return (
+      entry?.kind === "opening" ||
+      (!!entry?.reversalOfId && entries.get(entry.reversalOfId)?.kind === "opening")
+    );
+  };
   // Only the net unexplained balance at the cutoff can fund a carried trade.
   // Keep each movement linked to its original journal and transfer the partner total too.
   for (const trade of carriedTrades) {
@@ -191,9 +201,16 @@ export function buildAgingReport(
     let needed = carried.amount;
     for (const group of [target, groupOf(null)]) {
       const matching = group.unresolved.filter(
-        (row) => row.accountId === carried.accountId && row.date <= carried.cutoff,
+        (row) =>
+          row.accountId === carried.accountId &&
+          (row.date <= carried.cutoff || isOpening(row.entryId)),
       );
       const available = matching.reduce((sum, row) => sum + row.amount, 0n);
+      if (group === target && available < 0n) {
+        // A credit already assigned to the partner is part of the amount left to explain.
+        needed -= available;
+        for (const row of matching) row.amount = 0n;
+      }
       if (available <= 0n) continue;
       const applied = available < needed ? available : needed;
       let left = applied;
@@ -219,7 +236,7 @@ export function buildAgingReport(
         href: trade.href,
         accountId: carried.accountId,
         partnerId: carried.partnerId,
-        date: carried.cutoff,
+        date: carried.from,
         description: trade.title,
         amount: -needed,
       });

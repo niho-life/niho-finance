@@ -1,5 +1,6 @@
 import {
   addDays,
+  displayDate,
   formatYen,
   isCalendarDate,
   partnerNameKey,
@@ -14,6 +15,7 @@ import { lockCarriedPeriod } from "./imports";
 import { type ActorOptions } from "./journal";
 import { lockTrade } from "./manual-trades";
 import {
+  buildOpeningLines,
   currentOpening,
   openingYear,
   correctOpeningBalance,
@@ -102,14 +104,22 @@ async function loadBook(db: Db) {
       return { ...account, balance, carried, difference: balance - carried };
     })
     .filter((row) => row.balance !== 0n || row.carried !== 0n);
+  const canonical = new Map(partners.map((row) => [row.id, row.mergedIntoId ?? row.id]));
+  const openingLines = mergeOpeningLines(opening.lines, canonical);
   const splitReason = cutoff.imported
     ? "仕訳を引き継いだ帳簿では、開始残高を分けられません"
     : year.lockedThrough
       ? "締めた月があるため、開始残高を分けられません"
       : year.status !== "open"
         ? "決算を進めているため、開始残高を分けられません"
-        : null;
-  return { cutoff, opening, summary, trades, partners, splitReason };
+        : await buildOpeningLines(db, openingLines).then(
+            () => null,
+            (error: unknown) => {
+              if (!(error instanceof SettingsError)) throw error;
+              return `開始残高を分けられません。${error.message}`;
+            },
+          );
+  return { cutoff, opening, openingLines, summary, trades, partners, canonical, splitReason };
 }
 
 export async function loadCarriedTrades(db: Db) {
@@ -142,7 +152,7 @@ function checkRows(book: Book, inputs: readonly CarriedTradeInput[]) {
     ids.add(partner.mergedIntoId ?? partner.id);
     names.set(key, ids);
   }
-  const canonical = new Map(book.partners.map((p) => [p.id, p.mergedIntoId ?? p.id]));
+  const { canonical } = book;
   const numbers = new Set<string>();
   const numberKey = (id: string, no: string, amount: Money) =>
     JSON.stringify([id, no, amount.toString()]);
@@ -179,7 +189,7 @@ function checkRows(book: Book, inputs: readonly CarriedTradeInput[]) {
     )
       reasons.push("向きと残高のある科目を確認してください");
     if (!isCalendarDate(input.occurredOn) || input.occurredOn > book.cutoff.date)
-      reasons.push(`発生日は ${book.cutoff.date} 以前にしてください`);
+      reasons.push(`発生日は ${displayDate(book.cutoff.date)} 以前にしてください`);
     if (!isCalendarDate(input.dueDate) || input.dueDate < input.occurredOn)
       reasons.push("期日は発生日以後にしてください");
     if (
@@ -207,7 +217,7 @@ function checkRows(book: Book, inputs: readonly CarriedTradeInput[]) {
     if (account.difference >= 0n) continue;
     const affected = rows.filter((row) => row.accountId === account.id);
     if (!affected.length) continue;
-    const label = book.cutoff.imported ? `${book.cutoff.date} の残高` : "開始残高";
+    const label = book.cutoff.imported ? `${displayDate(book.cutoff.date)} の残高` : "開始残高";
     errors.push({
       row: affected[affected.length - 1]!.row,
       reason: `「${account.name}」の引き継ぎの合計が、${label}より ${formatYen(-account.difference)} 円多くなります。金額か${label}を確かめてください`,
@@ -215,7 +225,7 @@ function checkRows(book: Book, inputs: readonly CarriedTradeInput[]) {
   }
   const canSplit =
     !book.splitReason &&
-    book.opening.lines.some(
+    book.openingLines.some(
       (line) => !line.partnerId && rows.some((row) => row.accountId === line.accountId),
     );
   return { rows, errors, summary, newPartners, canSplit };
@@ -236,6 +246,33 @@ export async function previewCarriedTrades(db: Db, inputs: readonly CarriedTrade
   };
 }
 
+/** The opening rows with merged partners replaced by the partner in use, one row per key. */
+function mergeOpeningLines(
+  lines: readonly OpeningBalanceLine[],
+  canonical: ReadonlyMap<string, string>,
+): OpeningBalanceLine[] {
+  const merged = new Map<string, OpeningBalanceLine>();
+  for (const line of lines) {
+    const partnerId = line.partnerId ? (canonical.get(line.partnerId) ?? line.partnerId) : null;
+    const { accountId, subAccountId, side, amount } = line;
+    const key = JSON.stringify([accountId, subAccountId ?? null, partnerId]);
+    const row = merged.get(key);
+    if (row) row.amount += row.side === side ? amount : -amount;
+    else merged.set(key, { accountId, subAccountId, partnerId, side, amount });
+  }
+  return signedLines([...merged.values()]);
+}
+
+function signedLines(lines: readonly OpeningBalanceLine[]): OpeningBalanceLine[] {
+  return lines
+    .filter((row) => row.amount !== 0n)
+    .map((row) =>
+      row.amount < 0n
+        ? { ...row, side: row.side === "debit" ? "credit" : "debit", amount: -row.amount }
+        : row,
+    );
+}
+
 // Preserve each subaccount and use already assigned amounts before splitting the remainder.
 function splitOpening(
   lines: readonly OpeningBalanceLine[],
@@ -246,13 +283,7 @@ function splitOpening(
     direction: ManualOpenTradeDirection;
   }[],
 ) {
-  const result = lines.map(({ accountId, partnerId, subAccountId, amount, side }) => ({
-    accountId,
-    partnerId,
-    subAccountId,
-    amount,
-    side,
-  }));
+  const result = lines.map((line) => ({ ...line }));
   let changed = false;
   const assigned = new Map<string, Money>();
   for (const trade of trades) {
@@ -268,7 +299,8 @@ function splitOpening(
           .reduce((sum, line) => sum + (line.side === side ? line.amount : -line.amount), 0n),
       );
     const existing = assigned.get(key)!;
-    let needed = trade.amount - (existing > 0n ? existing : 0n);
+    // A balance already assigned the other way round is carried over with the trade.
+    let needed = trade.amount - existing;
     assigned.set(key, existing > trade.amount ? existing - trade.amount : 0n);
     for (const line of result) {
       if (needed <= 0n) break;
@@ -293,19 +325,7 @@ function splitOpening(
       changed = true;
     }
   }
-  return changed
-    ? result
-        .filter((row) => row.amount !== 0n)
-        .map((row) =>
-          row.amount < 0n
-            ? {
-                ...row,
-                side: row.side === "debit" ? ("credit" as const) : ("debit" as const),
-                amount: -row.amount,
-              }
-            : row,
-        )
-    : null;
+  return changed ? signedLines(result) : null;
 }
 
 export function registerCarriedTrades(
@@ -357,8 +377,12 @@ export function registerCarriedTrades(
     }
     if (options.splitOpening && canSplit) {
       const lines = splitOpening(
-        book.opening.lines,
-        [...book.trades, ...trades].map((row) => ({ ...row, accountId: row.accountId! })),
+        book.openingLines,
+        [...book.trades, ...trades].map((row) => ({
+          ...row,
+          accountId: row.accountId!,
+          partnerId: book.canonical.get(row.partnerId) ?? row.partnerId,
+        })),
       );
       if (lines)
         await correctOpeningBalance(tx, lines, {
