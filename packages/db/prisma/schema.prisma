@@ -2114,6 +2114,10 @@ model User {
 
   documentIssueRequests DocumentIssueApproval[] @relation("RequestedDocumentIssue")
   documentIssueReviews  DocumentIssueApproval[] @relation("AssignedDocumentIssue")
+  attendancePunches     AttendancePunch[]
+  attendanceDays        AttendanceDay[]
+  requestedCorrections  AttendanceCorrection[]  @relation("AttendanceRequester")
+  assignedCorrections   AttendanceCorrection[]  @relation("AttendanceApprover")
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -2220,6 +2224,11 @@ model Employee {
   laborNotices         LaborNotice[]
   laborNoticeConsentAt DateTime?           @map("labor_notice_consent_at") @db.Timestamptz(6)
   residentTaxYears     ResidentTaxYear[]
+
+  workTerms             EmployeeWorkTerms?
+  attendanceDays        AttendanceDay[]
+  attendancePunches     AttendancePunch[]
+  attendanceCorrections AttendanceCorrection[]
 
   @@map("employee")
 }
@@ -2651,6 +2660,15 @@ model PayrollSettings {
   residentTaxSpecialDue Boolean? @map("resident_tax_special_due")
   retiredPaperOnly      Boolean  @default(false) @map("retired_paper_only")
 
+  /// 31 = 月末
+  wageClosingDay    Int     @default(31) @map("wage_closing_day")
+  workStartMinutes  Int     @default(540) @map("work_start_minutes")
+  workEndMinutes    Int     @default(1080) @map("work_end_minutes")
+  breakMinutes      Int     @default(60) @map("break_minutes")
+  legalHoliday      Int     @default(0) @map("legal_holiday")
+  weekStart         Int     @default(0) @map("week_start")
+  publicHolidaysOff Boolean @default(true) @map("public_holidays_off")
+
   @@map("payroll_settings")
 }
 
@@ -3040,6 +3058,10 @@ enum NotificationKind {
   preapproval_returned
   preapproval_rejected
 
+  attendance_correction_requested
+  attendance_correction_approved
+  attendance_correction_returned
+
   @@map("notification_kind")
 }
 
@@ -3294,4 +3316,113 @@ model PreapprovalAttachment {
   request   PreapprovalRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
 
   @@map("preapproval_attachment")
+}
+
+// 勤怠 (docs/design/26-attendance.md)
+model EmployeeWorkTerms {
+  employeeId        String   @id @map("employee_id")
+  startMinutes      Int?     @map("start_minutes")
+  endMinutes        Int?     @map("end_minutes")
+  breakMinutes      Int?     @map("break_minutes")
+  /// 空配列は会社の曜日を使う
+  weekdays          Int[]    @default([])
+  recordsAttendance Boolean  @map("records_attendance")
+  employee          Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@map("employee_work_terms")
+}
+
+model CompanyHoliday {
+  isActive Boolean  @default(true) @map("is_active")
+  date     DateTime @id @db.Date
+  name     String
+
+  @@map("company_holiday")
+}
+
+enum AttendancePunchKind {
+  clock_in
+  break_start
+  break_end
+  clock_out
+
+  @@map("attendance_punch_kind")
+}
+
+model AttendancePunch {
+  id         String              @id
+  employeeId String              @map("employee_id")
+  kind       AttendancePunchKind
+  punchedAt  DateTime            @map("punched_at") @db.Timestamptz(6)
+  workDate   DateTime            @map("work_date") @db.Date
+  createdBy  String              @map("created_by")
+  employee   Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  /// 60 秒以内の再送に返す打刻直後の勤務
+  result     Json
+  creator    User                @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, punchedAt])
+  @@map("attendance_punch")
+}
+
+enum AttendanceDaySource {
+  punch
+  correction
+  entry
+
+  @@map("attendance_day_source")
+}
+
+model AttendanceDay {
+  employeeId String              @map("employee_id")
+  workDate   DateTime            @map("work_date") @db.Date
+  startAt    DateTime?           @map("start_at") @db.Timestamptz(6)
+  endAt      DateTime?           @map("end_at") @db.Timestamptz(6)
+  /// [{start, end}] ISO timestamps, end is null during a break
+  breaks     Json
+  source     AttendanceDaySource
+  revision   Int                 @default(1)
+  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String              @map("updated_by")
+  employee   Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  updater    User                @relation(fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, workDate])
+  @@index([workDate])
+  @@map("attendance_day")
+}
+
+enum AttendanceCorrectionStatus {
+  pending
+  approved
+  returned
+  withdrawn
+
+  @@map("attendance_correction_status")
+}
+
+model AttendanceCorrection {
+  id              String                     @id
+  employeeId      String                     @map("employee_id")
+  workDate        DateTime                   @map("work_date") @db.Date
+  requestedBy     String                     @map("requested_by")
+  before          Json
+  after           Json
+  /// 申請時の勤務の版。未記録は 0
+  dayRevision     Int                        @map("day_revision")
+  reason          String
+  status          AttendanceCorrectionStatus @default(pending)
+  approverId      String?                    @map("approver_id")
+  approvalSkipped Boolean                    @default(false) @map("approval_skipped")
+  history         Json
+  revision        Int                        @default(0)
+  createdAt       DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee        Employee                   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  requester       User                       @relation("AttendanceRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  approver        User?                      @relation("AttendanceApprover", fields: [approverId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, workDate])
+  @@index([approverId, status])
+  @@map("attendance_correction")
 }
