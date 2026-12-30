@@ -1947,6 +1947,8 @@ export interface EntryFormAccount {
   defaultSegmentId: string | null;
   isCashLike: boolean;
   isActive: boolean;
+  /** Made from the current standard chart (its codes mean what the chart says). */
+  standardChart?: boolean;
   /** Practical guidance for choosing this account; never an internal code. */
   note?: string | null;
 }
@@ -2077,6 +2079,7 @@ export async function loadEntryFormOptions(
       defaultSegmentId: account.defaultSegmentId,
       isCashLike: account.isCashLike,
       isActive: account.isActive,
+      standardChart: account.standardChart,
       note: account.note,
     })),
     subAccounts,

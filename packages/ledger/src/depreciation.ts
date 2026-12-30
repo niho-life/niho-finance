@@ -230,8 +230,20 @@ export function isSpecialSmallAsset(asset: { method: DepreciationMethod; cost: M
 
 /** 固定資産 accounts that are not depreciated: 減価償却累計額・敷金・保証金・長期前払費用. */
 export const NON_DEPRECIABLE_FIXED_ASSET_CODES: readonly string[] = ["1590", "1600", "1800"];
-/** 建物, 建物附属設備 and ソフトウェア can only use the straight-line method. */
-export const STRAIGHT_LINE_ONLY_ACCOUNT_CODES: readonly string[] = ["1490", "1500", "1520"];
+/**
+ * 建物, 建物附属設備 and ソフトウェア can only use the straight-line method. 1490 is 建物 only on the
+ * standard chart: an earlier book may have given the code to an account of its own.
+ */
+export function isStraightLineOnly(account: {
+  accountCode: string;
+  standardChart?: boolean;
+}): boolean {
+  return (
+    account.accountCode === "1500" ||
+    account.accountCode === "1520" ||
+    (account.accountCode === "1490" && account.standardChart === true)
+  );
+}
 /** Intangible assets: not subject to 償却資産税. */
 export const INTANGIBLE_ASSET_ACCOUNT_CODES: readonly string[] = ["1520"];
 
@@ -243,8 +255,11 @@ export function isDepreciableAccount(account: { code: string; group: AccountGrou
 }
 
 /** Methods an asset on the account may use (no 定率法 for 建物・建物附属設備・ソフトウェア). */
-export function allowedDepreciationMethods(accountCode: string): DepreciationMethod[] {
-  const straightLineOnly = STRAIGHT_LINE_ONLY_ACCOUNT_CODES.includes(accountCode);
+export function allowedDepreciationMethods(account: {
+  accountCode: string;
+  standardChart?: boolean;
+}): DepreciationMethod[] {
+  const straightLineOnly = isStraightLineOnly(account);
   return DEPRECIATION_METHODS.filter(
     (method) => !(straightLineOnly && method === "declining_balance"),
   );
@@ -259,14 +274,13 @@ export function suggestDepreciationMethod(input: {
   cost: Money;
   acquisitionDate: CalendarDate;
   accountCode: string;
+  standardChart?: boolean;
 }): DepreciationMethod {
   if (input.cost < SMALL_ASSET_LIMIT) return "immediate";
   if (input.cost < LUMP_SUM_LIMIT) return "lump_sum_3y";
   const limit = specialSmallAssetLimit(input.acquisitionDate);
   if (limit !== null && input.cost < limit) return "immediate";
-  return STRAIGHT_LINE_ONLY_ACCOUNT_CODES.includes(input.accountCode)
-    ? "straight_line"
-    : "declining_balance";
+  return isStraightLineOnly(input) ? "straight_line" : "declining_balance";
 }
 
 /**
@@ -299,6 +313,7 @@ export interface DepreciationChoice {
   cost: Money;
   acquisitionDate: CalendarDate;
   accountCode: string;
+  standardChart?: boolean;
   usefulLifeYears: number | null;
 }
 
@@ -357,10 +372,7 @@ export function checkDepreciationChoice(choice: DepreciationChoice): Depreciatio
           message: `耐用年数は ${MIN_USEFUL_LIFE}〜${MAX_USEFUL_LIFE} 年で入力してください`,
         });
       }
-      if (
-        choice.method === "declining_balance" &&
-        STRAIGHT_LINE_ONLY_ACCOUNT_CODES.includes(choice.accountCode)
-      ) {
+      if (choice.method === "declining_balance" && isStraightLineOnly(choice)) {
         problems.push({
           code: "STRAIGHT_LINE_ONLY",
           field: "method",
@@ -417,14 +429,12 @@ export function depreciationWarnings(input: {
   method: DepreciationMethod;
   cost: Money;
   accountCode: string;
+  standardChart?: boolean;
   /** The fiscal year of the acquisition, for the filing deadline. */
   fiscalYear?: { no: number; endDate: CalendarDate } | null;
 }): DepreciationNote[] {
   const notes: DepreciationNote[] = [];
-  if (
-    input.method === "straight_line" &&
-    !STRAIGHT_LINE_ONLY_ACCOUNT_CODES.includes(input.accountCode)
-  ) {
+  if (input.method === "straight_line" && !isStraightLineOnly(input)) {
     // 令51②: by the return deadline of the year (法人税法74: 2 months after the year end).
     const deadline = input.fiscalYear
       ? `第 ${input.fiscalYear.no} 期は申告期限の ${displayDate(monthPeriodEnd(addDays(input.fiscalYear.endDate, 1), 2))} まで`
