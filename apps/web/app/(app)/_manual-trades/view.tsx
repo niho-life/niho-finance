@@ -221,7 +221,7 @@ export async function ManualTradePage({
           <p className="text-sm text-muted">
             {origin.entry
               ? `取引を取り消すには、先に登録した${label}を取り消してください。`
-              : "登録した入出金があります。先に入出金を取り消してください"}
+              : `引き継ぎを取り消すには、先に登録した${label}を取り消してください。`}
           </p>
         ) : (
           <div className="flex justify-end">

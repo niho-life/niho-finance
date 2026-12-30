@@ -16,13 +16,17 @@ type Review = Awaited<ReturnType<typeof previewCarriedTrades>> & ReturnType<type
 const money = (amount: bigint) => formatYenDisplay(amount) + " 円";
 const cell = "px-3 py-2 text-right num whitespace-nowrap";
 const REVIEW_COLUMNS = {
-  columns: "minmax(9rem,1.2fr) minmax(10rem,2fr) 6rem 6.5rem 6.5rem 8rem",
+  columns: "minmax(8rem,1.2fr) minmax(8rem,2fr) 5rem 6rem 6rem 6.5rem",
   mobileColumns: "minmax(0,1fr) auto",
 };
 const TRADE_COLUMNS = {
   columns: "minmax(10rem,2fr) minmax(9rem,1.2fr) 6.5rem 8rem 8rem",
   mobileColumns: "minmax(0,1fr) auto",
 };
+/** The table leaves out loans, stock and the like, unless a trade is carried on them. */
+const TRADE_ACCOUNTS = ["売掛金", "未収金", "未収入金", "買掛金", "未払金"];
+const isTradeAccount = (row: View["summary"][number]) =>
+  row.carried !== 0n || TRADE_ACCOUNTS.includes(row.name);
 function Balances({ view, summary }: { view: View; summary: View["summary"] }) {
   return (
     <div className="overflow-x-auto">
@@ -38,7 +42,7 @@ function Balances({ view, summary }: { view: View; summary: View["summary"] }) {
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
-          {summary.map((row) => (
+          {summary.filter(isTradeAccount).map((row) => (
             <tr key={row.id}>
               <th className="p-2 text-left">{row.name}</th>
               <td className={cell}>{money(row.balance)}</td>
@@ -178,9 +182,12 @@ export function CarriedTrades({ view, readOnly }: { view: View; readOnly: boolea
         setError(result.error);
         return;
       }
-      reset();
-      setNotice(`${result.data} 件を引き継ぎました`);
-      router.refresh();
+      // One transition, so the notice appears together with the refreshed list.
+      start(() => {
+        reset();
+        setNotice(`${result.data} 件を引き継ぎました`);
+        router.refresh();
+      });
     });
   }
   return (
@@ -256,7 +263,7 @@ export function CarriedTrades({ view, readOnly }: { view: View; readOnly: boolea
                 {review.newPartnerCount > 0 && `・新しい取引先 ${review.newPartnerCount} 件`}
                 {review.missingNumbers > 0 && `・請求番号なし ${review.missingNumbers} 件`}
               </p>
-              <Table label="引き継ぐ取引" minWidth={760}>
+              <Table label="引き継ぐ取引" minWidth={700}>
                 <TableHead {...REVIEW_COLUMNS}>
                   <Th>取引先</Th>
                   <Th>内容</Th>

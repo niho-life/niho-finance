@@ -64,7 +64,7 @@ async function loadBook(db: Db) {
   const cutoff = await carriedTradeCutoff(db);
   const [accounts, trades, partners, lines] = await Promise.all([
     db.account.findMany({
-      where: { kind: { in: ["asset", "liability"] } },
+      where: { kind: { in: ["asset", "liability"] }, isCashLike: false },
       orderBy: { code: "asc" },
       select: { id: true, name: true, code: true, kind: true, isActive: true },
     }),

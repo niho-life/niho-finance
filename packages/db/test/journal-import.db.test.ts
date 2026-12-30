@@ -715,13 +715,17 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
         ...actor,
         splitOpening: true,
       });
-      const amounts = async () =>
-        Object.fromEntries(
-          (await loadOpeningBalance(db)).lines
-            .filter((line) => line.accountId === receivable)
-            .map((line) => [line.partnerId, line.side === "debit" ? line.amount : -line.amount]),
-        );
-      expect(await amounts()).toEqual({ [shop!.id]: 6000n, [next!.id]: 4000n });
+      const amounts = new Map(
+        (await loadOpeningBalance(db)).lines
+          .filter((line) => line.accountId === receivable)
+          .map((line) => [line.partnerId, line.side === "debit" ? line.amount : -line.amount]),
+      );
+      expect(amounts).toEqual(
+        new Map([
+          [shop!.id, 6000n],
+          [next!.id, 4000n],
+        ]),
+      );
       await postManualTradeSettlement(
         db,
         { tradeId: trade!.id, walletId: wallet.id, paidOn: today, amount: 6000n },
