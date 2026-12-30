@@ -17,44 +17,60 @@ function dayAmount(txnDate: CalendarDate, amount: Money): string {
   return `${txnDate}|${amount}`;
 }
 
+/** A line the wallet already has, with what tells apart lines of the same day and amount. */
+export interface ExistingLine {
+  txnDate: CalendarDate;
+  amount: Money;
+  balanceAfter?: Money | null | undefined;
+  descriptionRaw?: string | undefined;
+}
+
+/** Wording compared without spaces and without full-width / half-width differences. */
+function wording(text: string): string {
+  return text.normalize("NFKC").replace(/\s/gu, "");
+}
+
 /**
  * Ties new lines to the wallet's lines from the other source (19-bank-api §3.3): for each (date,
  * amount), with `c` existing lines, `min(c, n)` of the `n` drafts are the same transactions
- * (`matched`, not imported); the rest are new (`insert`, in the order of `drafts`). A draft whose
- * balance is also the same is tied first, then the drafts in `externalId` order. `drafts` are the
- * lines no stored ID matched; counted afresh every time, the answer is the same without storing
- * the ties.
+ * (`matched` with their line, not imported); the rest are new (`insert`, in the order of
+ * `drafts`). A draft whose balance is also the same is tied first, then one with the same wording,
+ * then the drafts in `externalId` order. `drafts` are the lines no stored ID or tie matched.
  */
-export function matchExistingLines(
+export function matchExistingLines<T extends ExistingLine>(
   drafts: readonly WalletTransactionDraft[],
-  existing: readonly {
-    txnDate: CalendarDate;
-    amount: Money;
-    balanceAfter?: Money | null | undefined;
-  }[],
-): { insert: WalletTransactionDraft[]; matched: WalletTransactionDraft[] } {
-  const remaining = new Map<string, (Money | null)[]>();
+  existing: readonly T[],
+): { insert: WalletTransactionDraft[]; matched: { draft: WalletTransactionDraft; line: T }[] } {
+  const remaining = new Map<string, T[]>();
   for (const line of existing) {
     const key = dayAmount(line.txnDate, line.amount);
-    remaining.set(key, [...(remaining.get(key) ?? []), line.balanceAfter ?? null]);
+    remaining.set(key, [...(remaining.get(key) ?? []), line]);
   }
-  const tied = new Set<WalletTransactionDraft>();
+  const tied = new Map<WalletTransactionDraft, T>();
   const byId = [...drafts].sort((a, b) => compareItemKeys(a.externalId, b.externalId));
-  const tie = (sameBalance: boolean) => {
+  const tie = (same: (draft: WalletTransactionDraft, line: T) => boolean) => {
     for (const draft of byId) {
-      const balances = remaining.get(dayAmount(draft.txnDate, draft.amount));
-      if (tied.has(draft) || !balances?.length) continue;
-      const balance = draft.balanceAfter ?? null;
-      const at = sameBalance ? (balance === null ? -1 : balances.indexOf(balance)) : 0;
-      if (at < 0) continue;
-      balances.splice(at, 1);
-      tied.add(draft);
+      if (tied.has(draft)) continue;
+      const lines = remaining.get(dayAmount(draft.txnDate, draft.amount)) ?? [];
+      const at = lines.findIndex((line) => same(draft, line));
+      if (at >= 0) tied.set(draft, lines.splice(at, 1)[0]!);
     }
   };
-  tie(true);
-  tie(false);
+  tie(
+    (draft, line) =>
+      (draft.balanceAfter ?? null) !== null && draft.balanceAfter === line.balanceAfter,
+  );
+  tie(
+    (draft, line) =>
+      line.descriptionRaw !== undefined &&
+      wording(draft.descriptionRaw) === wording(line.descriptionRaw),
+  );
+  tie(() => true);
   return {
     insert: drafts.filter((draft) => !tied.has(draft)),
-    matched: byId.filter((draft) => tied.has(draft)),
+    matched: byId.flatMap((draft) => {
+      const line = tied.get(draft);
+      return line ? [{ draft, line }] : [];
+    }),
   };
 }

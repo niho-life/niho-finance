@@ -11,6 +11,7 @@ import type { PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   authorizeBankToken,
+  cancelImportBatch,
   loadActionCenter,
   connectBankAccount,
   createWallet,
@@ -530,6 +531,55 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
       warnings: [],
     });
     expect(await lines()).toEqual(expected);
+  });
+
+  it("keeps a CSV row tied to its API line when a later file has more of the same day and amount", async () => {
+    const walletId = await connectedWallet("架空銀行 CSV 残高なし");
+    const api = new FakeBankApi({
+      transactions: [bankLine("2026111009000000000021", "2026-11-10", -500n, 9_500n, "API の摘要")],
+      balance: 9_500n,
+    });
+    await syncBankWallet(prisma, { walletId, now: jstMorning("2026-11-12") }, { actor, api });
+    const file = (name: string, descriptions: string[]) => ({
+      walletId,
+      fileName: name,
+      bytes: new TextEncoder().encode(
+        ["日付,摘要,金額", ...descriptions.map((text) => `2026/11/10,${text},-500`), ""].join("\n"),
+      ),
+      format: "generic",
+      config: {
+        headerRows: "1",
+        columns: { date: "0", description: "1", amount: "2" },
+        order: "asc",
+      },
+      rememberFormat: false,
+    });
+    const stored = async () =>
+      (
+        await prisma.walletTransaction.findMany({
+          where: { walletId, cancelledAt: null },
+          select: { descriptionRaw: true },
+        })
+      ).map((line) => line.descriptionRaw);
+
+    const early = ["架空の行 A", "架空の行 B"];
+    const first = await importCsv(prisma, file("ties-1.csv", early), { actor });
+    expect(first).toMatchObject({ importedCount: 1, duplicateCount: 1 });
+    const before = await stored();
+    const tied = early.find((text) => !before.includes(text));
+
+    // Six more lines of that day, some with an ID before the tied row's: only those six are new.
+    const more = ["C", "D", "E", "F", "G", "H"].map((name) => `架空の行 ${name}`);
+    const later = file("ties-2.csv", [...early, ...more]);
+    expect(await previewCsvImport(prisma, later)).toMatchObject({ duplicateCount: 2 });
+    const second = await importCsv(prisma, later, { actor });
+    expect(second).toMatchObject({ importedCount: 6, duplicateCount: 2 });
+    expect((await stored()).sort()).toEqual([...before, ...more].sort());
+    expect(await stored()).not.toContain(tied);
+
+    // The tie is on each batch that had the row; without any of them the row is new again.
+    await cancelImportBatch(prisma, second.batchId!, "", { actor });
+    expect(await previewCsvImport(prisma, later)).toMatchObject({ duplicateCount: 2 });
   });
 
   it("counts a line that cannot be read once, not again in the overlap", async () => {

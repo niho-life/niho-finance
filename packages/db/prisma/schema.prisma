@@ -1186,6 +1186,8 @@ model ImportBatch {
   warnings       Json?
   /// Why the sync itself failed (no key, a Stripe API error); null when it completed
   error          String?
+  /// CSV rows that are a line of the bank API: row `externalId` → `WalletTransaction.id`
+  apiLineTies    Json?        @map("api_line_ties")
   executedBy     String       @map("executed_by")
   executedAt     DateTime     @default(now()) @map("executed_at") @db.Timestamptz(6)
 

@@ -569,23 +569,27 @@ export async function storedExternalIds(
   return new Set(rows.map((row) => row.externalId));
 }
 
+const apiLineTiesSchema = z.record(z.string(), z.string());
+
 /**
  * The external IDs among `rows` that name a line the wallet already has: stored under the same ID,
  * or fetched by the bank API and tied by date and amount (19-bank-api §3.3), whose wording differs
- * from the file's.
+ * from the file's. `ties` (row → line of the API) are kept on the batch, so that a later file with
+ * more lines of the same day and amount ties the same row to the same line.
  */
 async function knownStatementLines(
   db: Db,
   walletId: string,
   rows: readonly WalletTransactionDraft[],
-): Promise<Set<string>> {
+): Promise<{ known: Set<string>; ties: Record<string, string> }> {
   const known = await storedExternalIds(
     db,
     walletId,
     rows.map((row) => row.externalId),
   );
+  const ties: Record<string, string> = {};
   const unseen = rows.filter((row) => !known.has(row.externalId));
-  if (unseen.length === 0) return known;
+  if (unseen.length === 0) return { known, ties };
   const fetched = await db.walletTransaction.findMany({
     where: {
       cancelledAt: null,
@@ -593,14 +597,32 @@ async function knownStatementLines(
       txnDate: { in: [...new Set(unseen.map((row) => row.txnDate))].map(toDbDate) },
       importBatch: { source: "api" },
     },
-    select: { txnDate: true, amount: true, balanceAfter: true },
+    select: { id: true, txnDate: true, amount: true, balanceAfter: true, descriptionRaw: true },
   });
-  const { matched } = matchExistingLines(
-    unseen,
-    fetched.map((row) => ({ ...row, txnDate: fromDbDate(row.txnDate) })),
+  if (fetched.length === 0) return { known, ties };
+  const lines = new Map(
+    fetched.map((row) => [row.id, { ...row, txnDate: fromDbDate(row.txnDate) }]),
   );
-  for (const row of matched) known.add(row.externalId);
-  return known;
+  const tie = (externalId: string, lineId: string) => {
+    if (!lines.delete(lineId)) return;
+    known.add(externalId);
+    ties[externalId] = lineId;
+  };
+  const batches = await db.importBatch.findMany({
+    where: { walletId, cancelledAt: null, apiLineTies: { not: Prisma.DbNull } },
+    orderBy: [{ executedAt: "asc" }, { id: "asc" }],
+    select: { apiLineTies: true },
+  });
+  const unseenIds = new Set(unseen.map((row) => row.externalId));
+  for (const { apiLineTies } of batches)
+    for (const [externalId, lineId] of Object.entries(apiLineTiesSchema.parse(apiLineTies)))
+      if (unseenIds.has(externalId) && !known.has(externalId)) tie(externalId, lineId);
+  const { matched } = matchExistingLines(
+    unseen.filter((row) => !known.has(row.externalId)),
+    [...lines.values()],
+  );
+  for (const { draft, line } of matched) tie(draft.externalId, line.id);
+  return { known, ties };
 }
 
 function slashDate(date: CalendarDate): string {
@@ -690,7 +712,7 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
     statement?.rows ?? [],
   );
 
-  const known = await knownStatementLines(db, wallet.id, rows);
+  const { known } = await knownStatementLines(db, wallet.id, rows);
   const warnings = statement
     ? [...statement.warnings, ...(await crossBatchWarnings(db, wallet, rows, known))]
     : [];
@@ -799,7 +821,7 @@ export async function importCsv(
       tx,
       statement.rows,
     );
-    const known = await knownStatementLines(tx, wallet.id, rows);
+    const { known, ties } = await knownStatementLines(tx, wallet.id, rows);
     const warnings = [
       ...statement.warnings,
       ...(await crossBatchWarnings(tx, wallet, rows, known)),
@@ -822,6 +844,7 @@ export async function importCsv(
           failedCount: statement.failures.length,
           failures: toAuditJson(statement.failures),
           warnings,
+          ...(Object.keys(ties).length ? { apiLineTies: ties } : {}),
           executedBy: options.actor,
         },
         select: { id: true },
