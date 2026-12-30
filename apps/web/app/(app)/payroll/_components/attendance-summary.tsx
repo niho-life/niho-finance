@@ -17,6 +17,9 @@ export function attendanceLines(value?: AttendanceInput, wage?: WageSnapshot) {
     { label: "出勤", value: days(value.attendedDays) },
     { label: "欠勤", value: days(value.absentDays) },
     { label: "有休", value: days(value.paidLeaveDays) },
+    ...(value.paidLeaveMinutes
+      ? [{ label: "有休（時間）", value: attendanceClock(value.paidLeaveMinutes) }]
+      : []),
     {
       label: "総労働時間",
       value: value.workedMinutes === null ? "—" : attendanceClock(value.workedMinutes),

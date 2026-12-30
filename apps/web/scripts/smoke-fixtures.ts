@@ -22,6 +22,7 @@ import {
   registerDocument,
   registerPayable,
   requestCorrection,
+  requestLeave,
   saveExpenseReport,
   savePayrollSettings,
   setCompanyFeature,
@@ -380,6 +381,12 @@ export async function prepareSmokeFixtures(storage: string) {
       after: { start: null, end: null, breaks: [] },
       reason: "架空の修正",
     });
+    await setCompanyFeature(db, "paidLeave", true, options);
+    const leave = await requestLeave(db, staffActor, employee.id, {
+      kind: "swap",
+      startsOn: "2026-12-08",
+      workOn: "2026-12-13",
+    });
     const preapproval = await savePreapprovalRequest(
       db,
       null,
@@ -432,6 +439,7 @@ export async function prepareSmokeFixtures(storage: string) {
       entry: receivable.id,
       expense,
       invoice: invoice.id,
+      leave: leave.id,
       officer: officer.id,
       order: order.id,
       partner: customer.id,

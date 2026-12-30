@@ -34,9 +34,15 @@ function detailFor(input: AttendanceMonthDay) {
     date,
     type,
     leave: day.leave ?? null,
+    ...(day.leaveMinutes ? { leaveMinutes: day.leaveMinutes } : {}),
+    ...(day.specialLeavePaid === false ? { specialLeavePaid: false } : {}),
     scheduledMinutes:
       type === "workday"
-        ? Math.trunc(scheduledMinutes / (day.leave === "half_paid_leave" ? 2 : 1))
+        ? Math.max(
+            0,
+            Math.trunc(scheduledMinutes / (day.leave === "half_paid_leave" ? 2 : 1)) -
+              (day.leaveMinutes ?? 0),
+          )
         : 0,
     workedMinutes: 0,
     holidayMinutes: 0,
@@ -82,15 +88,20 @@ function countDays(
   if (input.type !== "workday") return;
   summary.scheduledDays++;
   if (!employed) return;
+  // Hours are taken in whole hours, which can exceed the scheduled day.
+  const leaveMinutes = Math.min(day.leaveMinutes ?? 0, input.scheduledMinutes);
+  summary.paidLeaveMinutes += leaveMinutes;
   const half = day.leave === "half_paid_leave";
   if (half) summary.paidLeaveDays += 0.5;
   if (worked) {
+    summary.workedLeaveMinutes = (summary.workedLeaveMinutes ?? 0) + leaveMinutes;
     summary.attendedDays += half ? 0.5 : 1;
     detail.latenessMinutes = Math.max(
       0,
       detail.scheduledMinutes - (detail.workedMinutes - detail.holidayMinutes),
     );
   } else if (half) summary.absentDays += 0.5;
+  else if (day.specialLeavePaid === false) summary.absentDays++;
   else if (day.leave === "paid_leave" || day.leave === "special_leave") summary.paidLeaveDays++;
   else if (day.leave === "absence" || day.leave === "compensatory_leave" || (onLeave && !recorded))
     summary.absentDays++;
@@ -123,6 +134,7 @@ export function calculateAttendanceMonth(input: AttendanceMonthInput) {
     absentDays: 0,
     paidLeaveDays: 0,
     paidLeaveMinutes: 0,
+    workedLeaveMinutes: 0,
     withinMinutes: 0,
     latenessMinutes: 0,
     overtimeMinutes: 0,
@@ -145,12 +157,19 @@ export function calculateAttendanceMonth(input: AttendanceMonthInput) {
     for (const problem of problems)
       (problem === "insufficient_break" ? warnings : reasons).push(`${date} ${labels[problem]}`);
     if (row.pending) reasons.push(`${date} 承認待ちの修正があります`);
-    if (type !== "workday" && day.leave) warnings.push(`${date} 労働日以外に休暇があります`);
+    if (type !== "workday" && (day.leave || day.leaveMinutes))
+      warnings.push(`${date} 労働日以外に休暇があります`);
     if (type === "workday" && !day.start && details.get(date)!.workedMinutes > 0) {
       warnings.push(`${date} 前日から続く勤務だけです`);
       if (day.leave && day.leave !== "half_paid_leave")
         reasons.push(`${date} 前日から続く勤務と休暇が重なっています`);
-    } else if (type === "workday" && employed && !day.start && !day.leave) {
+    } else if (
+      type === "workday" &&
+      employed &&
+      !day.start &&
+      !day.leave &&
+      !(day.leaveMinutes && !details.get(date)!.scheduledMinutes)
+    ) {
       if (row.recorded) reasons.push(`${date} 休暇・欠勤の区分がありません`);
       else if (!onLeave && date < today) reasons.push(`${date} 勤務の記録がありません`);
     }

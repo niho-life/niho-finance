@@ -23,6 +23,7 @@ export async function queueNotification(db: Db, event: NotificationEvent): Promi
     "approval_requested",
     "document_approval_requested",
     "attendance_correction_requested",
+    "leave_request_requested",
     "preapproval_requested",
   ].includes(event.kind);
   await runInTransaction(db, async (tx) => {

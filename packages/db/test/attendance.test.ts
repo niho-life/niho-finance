@@ -31,6 +31,7 @@ function fixture(
         },
       ]),
     },
+    company: { findFirst: vi.fn().mockResolvedValue(null) },
     attendanceAlias: {
       findMany: vi.fn().mockResolvedValue([{ name: "A7", employeeId: "worker" }]),
       upsert,
@@ -50,6 +51,70 @@ function fixture(
   } as unknown as Db;
   return { db, upsert, audit };
 }
+
+it("有休列がないときに登録日数を選び、CSV の有休列を優先する", async () => {
+  const findMany = vi.fn().mockResolvedValue([{ employeeId: "worker", leave: "half_paid_leave" }]);
+  const setup = (payType: string) => ({
+    ...fixture(null, 9600, payType).db,
+    company: {
+      findFirst: vi.fn().mockResolvedValue({ paidLeaveEnabled: true, attendanceEnabled: false }),
+    },
+    payrollSettings: {
+      findUnique: vi.fn().mockResolvedValue({
+        weekdays: [1, 2, 3, 4, 5],
+        wageClosingDay: 31,
+        attendancePayMonthOffset: 0,
+        averageWorkMinutes: 9600,
+        weeklyLimitMinutes: 2400,
+        workStartMinutes: 540,
+        workEndMinutes: 1050,
+        breakMinutes: 60,
+      }),
+    },
+    attendanceDay: {
+      findMany,
+    },
+  });
+  const db = setup("monthly") as unknown as Db;
+  const options = { choices, scheduledDays: 20 };
+  const csv = encode("氏名,出勤日数,法定外残業\n架空花子,19,0");
+  const first = await previewAttendance(db, month, csv, options);
+  expect(first.rows[0]).toMatchObject({ registeredLeave: 0.5, attendance: { paidLeaveDays: 0 } });
+  const selected = await previewAttendance(db, month, csv, { ...options, usePaidLeave: true });
+  expect(selected.rows[0]?.attendance.paidLeaveDays).toBe(0.5);
+  expect(selected.version).not.toBe(first.version);
+  const mapped = await previewAttendance(
+    db,
+    month,
+    encode("氏名,出勤日数,法定外残業,有休日数\n架空花子,19,0,1"),
+    { ...options, usePaidLeave: true },
+  );
+  expect(mapped.rows[0]?.attendance.paidLeaveDays).toBe(1);
+  findMany.mockResolvedValueOnce([
+    { employeeId: "worker", leave: null, leaveMinutes: 120, employee: { workTerms: null } },
+    { employeeId: "worker", leave: "special_leave", specialLeavePaid: true },
+  ]);
+  const hours = await previewAttendance(db, month, csv, { ...options, usePaidLeave: true });
+  expect(hours.rows[0]?.attendance).toMatchObject({ paidLeaveDays: 1, paidLeaveMinutes: 120 });
+  // 所定 7:30: the whole day taken as 8 hours is paid as 7:30 and does not come off the days worked.
+  findMany.mockResolvedValueOnce(
+    [480, 120].map((leaveMinutes) => ({
+      employeeId: "worker",
+      leave: null,
+      leaveMinutes,
+      employee: { workTerms: null },
+    })),
+  );
+  const daily = await previewAttendance(setup("daily") as unknown as Db, month, csv, {
+    ...options,
+    usePaidLeave: true,
+  });
+  expect(daily.rows[0]?.attendance).toMatchObject({
+    paidLeaveMinutes: 570,
+    workedLeaveMinutes: 120,
+  });
+  expect(daily.rows[0]?.notices.join()).toContain("二重に引く");
+});
 
 it("新しい深夜列を聞き、使う列と使わない列を記憶する", async () => {
   const mapping = suggestMapping(["氏名", "労働日数", "深夜勤務時間"]);

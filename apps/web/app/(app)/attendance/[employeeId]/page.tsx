@@ -5,6 +5,7 @@ import { Summary, OvertimeSummary } from "@/components/attendance/summary";
 import { totals, monthSummary, type MonthQuery } from "@/components/attendance/month";
 import { MonthHeader } from "@/components/attendance/month-header";
 import { shortDate } from "@/components/attendance/time";
+import { loadCompanyFeatures } from "@/lib/data";
 import { requirePageRole } from "@/lib/authz";
 import { PayrollHeader } from "../../payroll/_components/payroll-header";
 import { attendanceMonth } from "../data";
@@ -53,6 +54,7 @@ export default async function EmployeeAttendancePage({
       <Summary summary={{ ...detail.summary, ...totals(detail.days) }} />
       {overtime && <OvertimeSummary row={overtime} />}
       <DayList
+        paidLeave={(await loadCompanyFeatures()).paidLeave}
         details={detail.days}
         days={days}
         terms={detail.terms}

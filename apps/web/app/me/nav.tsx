@@ -44,11 +44,11 @@ export function SelfServiceNav({
         {items.map(({ href, label }) => {
           const current = href === active;
           return (
-            <li key={href} className="flex-1 md:flex-none">
+            <li key={href} className="min-w-0 flex-1 md:flex-none">
               <Link
                 href={href}
                 aria-current={current ? "page" : undefined}
-                className={`block min-h-11 border-b-2 px-1 py-3 text-center text-[13px] md:px-3 md:text-sm ${current ? "border-text font-bold text-text" : "border-transparent text-muted"}`}
+                className={`block min-h-11 border-b-2 px-1 py-3 text-center text-[12px] md:px-3 md:text-sm ${current ? "border-text font-bold text-text" : "border-transparent text-muted"}`}
               >
                 {label}
               </Link>

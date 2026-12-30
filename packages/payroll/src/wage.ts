@@ -28,9 +28,11 @@ export function calculateWage(terms: WageTerms, input: AttendanceInput) {
   if (!target) return null;
   const { unitPay, dailyWorkMinutes, payType } = terms;
   const divisor = BigInt(payType === "hourly" ? 60 : dailyWorkMinutes);
+  const baseTwice =
+    BigInt(input.attendedDays * 2) * divisor - BigInt(input.workedLeaveMinutes ?? 0) * 2n;
   const basePay =
     target.targetMinutes === null
-      ? ceilToYen(ratio(unitPay * BigInt(input.attendedDays * 2), 2n))
+      ? ceilToYen(ratio(unitPay * baseTwice, divisor * 2n))
       : ceilToYen(ratio(unitPay * BigInt(target.targetMinutes), divisor));
   const leaveTwice =
     BigInt(input.paidLeaveDays * 2) * BigInt(dailyWorkMinutes) +

@@ -249,7 +249,7 @@ export function attendanceOf(value: unknown, path: string): AttendanceInput {
     value,
     path,
     fields.filter((key) => key !== "employee"),
-    ["workedDays", "scheduledOvertimeMinutes"],
+    ["workedDays", "scheduledOvertimeMinutes", "workedLeaveMinutes"],
   );
   for (const [key, amount] of Object.entries(data)) {
     if (

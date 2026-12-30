@@ -3,7 +3,7 @@
 import type { previewAttendance } from "@niho-finance/db";
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { FormField, Input } from "@/components/ui/form";
+import { Checkbox, FormField, Input } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import {
   attendanceTemplateAction,
@@ -12,6 +12,7 @@ import {
 } from "./attendance-actions";
 
 import {
+  leaveAmount,
   attendanceDays,
   attendanceMinutes,
   openItems,
@@ -50,7 +51,9 @@ export function AttendanceImport({
   const averageWorkMinutes = /^\d+:[0-5]\d$/.test(average.trim())
     ? attendanceMinutes(average)
     : null;
+  const [usePaidLeave, setUsePaidLeave] = useState(false);
   const options = {
+    usePaidLeave,
     choices,
     mapping: preview?.mapping,
     scheduledDays: scheduledDays ?? undefined,
@@ -78,6 +81,7 @@ export function AttendanceImport({
     : 0;
 
   function reset() {
+    setUsePaidLeave(false);
     setFile(null);
     setChoices({});
     setPreview(null);
@@ -235,25 +239,57 @@ export function AttendanceImport({
             (mapping ? (
               <AttendanceColumns preview={preview} mapping={mapping} onChange={setMapping} />
             ) : (
-              <AttendanceReview
-                preview={preview}
-                days={days}
-                average={average}
-                choices={choices}
-                onDays={(value) => {
-                  setDays(value);
-                  setChecked(false);
-                }}
-                onAverage={(value) => {
-                  setAverage(value);
-                  setChecked(false);
-                }}
-                choose={(i, value) => {
-                  const next = { ...choices, [i]: value };
-                  setChoices(next);
-                  if (file) calculate(file, { ...options, choices: next });
-                }}
-              />
+              <>
+                {preview.rows.some((r) => r.registeredLeave > 0 || r.registeredMinutes > 0) && (
+                  <section className="grid gap-2">
+                    <h3 className="font-bold">有給休暇</h3>
+                    <ul className="divide-y divide-border rounded-card border border-border">
+                      {preview.rows
+                        .filter((r) => r.registeredLeave > 0 || r.registeredMinutes > 0)
+                        .map((r) => (
+                          <li
+                            key={r.i}
+                            className="flex flex-wrap justify-between gap-x-3 p-3 text-sm"
+                          >
+                            <span className="break-all font-bold">{r.employeeName}</span>
+                            <span className="num">
+                              {leaveAmount(r.registeredLeave, r.registeredMinutes)}
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                    <Checkbox
+                      className="min-h-11"
+                      label="登録済みの有休を使う"
+                      checked={usePaidLeave}
+                      onChange={(e) => {
+                        const next = e.currentTarget.checked;
+                        setUsePaidLeave(next);
+                        if (file) calculate(file, { ...options, usePaidLeave: next });
+                      }}
+                    />
+                  </section>
+                )}
+                <AttendanceReview
+                  preview={preview}
+                  days={days}
+                  average={average}
+                  choices={choices}
+                  onDays={(value) => {
+                    setDays(value);
+                    setChecked(false);
+                  }}
+                  onAverage={(value) => {
+                    setAverage(value);
+                    setChecked(false);
+                  }}
+                  choose={(i, value) => {
+                    const next = { ...choices, [i]: value };
+                    setChoices(next);
+                    if (file) calculate(file, { ...options, choices: next });
+                  }}
+                />
+              </>
             ))}
         </fieldset>
       </Sheet>

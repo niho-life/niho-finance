@@ -288,3 +288,51 @@ it("管理監督者の日給では休日と所定外を通常賃金で払う", (
     }).premium,
   ).toBe(17000n);
 });
+
+it("時間単位は所定だけを減らし、実労働と有給分を分ける", () => {
+  const row = shift(0, 360);
+  row.day.leaveMinutes = 120;
+  const result = calculate([row]);
+  expect(result.days[0]?.scheduledMinutes).toBe(360);
+  expect(
+    calculateWage(
+      { payType: "daily", unitPay: 9600n, dailyWorkMinutes: 480, commuteDaily: false },
+      result.summary,
+    ),
+  ).toMatchObject({ basePay: 7200n, paidLeave: 2400n });
+  expect(result.summary).toMatchObject({
+    workedMinutes: 360,
+    paidLeaveMinutes: 120,
+    paidLeaveDays: 0,
+    latenessMinutes: 0,
+    attendedDays: 1,
+  });
+  expect(result.reasons).toEqual([]);
+});
+
+it("所定を超えて切り上げた時間単位は、所定分までを有給分にする", () => {
+  const row = shift(0, 60);
+  row.scheduledMinutes = 450;
+  row.day.leaveMinutes = 480;
+  const { summary } = calculate([row]);
+  expect(summary).toMatchObject({ paidLeaveMinutes: 450, workedLeaveMinutes: 450 });
+  expect(
+    calculateWage(
+      { payType: "daily", unitPay: 15000n, dailyWorkMinutes: 450, commuteDaily: false },
+      summary,
+    ),
+  ).toMatchObject({ basePay: 0n, paidLeave: 15000n });
+});
+
+it("特別休暇の賃金区分と代休の控除を分け、休日割増を残す", () => {
+  const days = [shift(0), shift(1), shift(2), shift(6)];
+  days[0]!.day = { ...empty, leave: "special_leave", specialLeavePaid: true };
+  days[1]!.day = { ...empty, leave: "special_leave", specialLeavePaid: false };
+  days[2]!.day = { ...empty, leave: "compensatory_leave" };
+  expect(calculate(days).summary).toMatchObject({
+    paidLeaveDays: 1,
+    absentDays: 2,
+    holidayMinutes: 480,
+    workedDays: 1,
+  });
+});

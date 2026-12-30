@@ -61,6 +61,8 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
   } = data;
   return {
     "/attendance/[employeeId]": `/attendance/${employee}`,
+    "/leave/[employeeId]": `/leave/${employee}`,
+    "/me/leave/[id]": `/me/leave/${data.leave}`,
     "/me/attendance/corrections/[id]": `/me/attendance/corrections/${data.correction}`,
     "/closing/assets/[id]": `/closing/assets/${asset}`,
     "/documents/[id]": `/documents/${document}`,
