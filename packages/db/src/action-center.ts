@@ -46,6 +46,7 @@ import { listOpenPayables } from "./payables";
 import { loadOutgoingMatches } from "./reconcile-outgoing";
 import { yearEndReviewActionItems } from "./year-end-self-service";
 import { payrollUnconfirmedActions } from "./payroll-edit-draft";
+import { getPayrollSettings } from "./payroll-settings";
 import { payrollTableActionItems } from "./payroll-table-actions";
 import { payrollRevisionActionItems } from "./payroll-filings";
 import { residentTaxActionItems } from "./resident-tax";
@@ -627,14 +628,19 @@ export async function loadActionCenter(
         : [];
     }),
   );
-  const work = await Promise.all([
+  const [settings, employeeCount, ...work] = await Promise.all([
+    getPayrollSettings(db),
+    db.employee.count(),
     onboardingActionItems(db),
     payrollDeliveryActionItems(db),
     residentTaxActionItems(db),
     payrollRevisionActionItems(db, today),
     yearEndReviewActionItems(db),
   ]);
-  const items: ActionItem[] = [...work.flat(), ...payrollTableActionItems(today)];
+  const items: ActionItem[] = [
+    ...work.flat(),
+    ...payrollTableActionItems(today, settings, employeeCount > 0),
+  ];
   const sendFailures = await db.documentMailSchedule.findMany({
     where: {
       status: "failed",

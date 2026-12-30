@@ -51,7 +51,7 @@ const rows = lines.map((line) => {
 const yen = (text: string): bigint | null => (text === "" ? null : BigInt(text));
 const decimal = (text: string): Rational => fromDecimalString(text);
 
-const kenpo = findKenpoTable("2026-11");
+const kenpo = findKenpoTable("2026-11", "14");
 const pension = findPensionTable("2026-11");
 
 describe("協会けんぽ 神奈川支部 令和 8 年度: the CSV snapshot and the JSON", () => {

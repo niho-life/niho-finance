@@ -17,6 +17,7 @@ import {
 } from "@niho-finance/reports";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { getPayrollSettings, requireInsuranceSettings } from "./payroll-settings";
 import { cashPlanPayroll, estimateCashPlanHiringCost } from "./cash-plan-payroll";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
@@ -242,16 +243,21 @@ export async function loadCashPlan(
   existingSource?: ReportSource,
   monthCount = 12,
 ) {
-  const [source, plan] = await Promise.all([
+  const [settings, source, plan] = await Promise.all([
+    getPayrollSettings(db),
     existingSource ?? loadReportSource(db),
     planRecord(db),
   ]);
   const savedStart = plan ? fromDbDate(plan.startedOn) : today;
   const start = today > cashPlanEnd(savedStart) ? today : savedStart;
   const end = cashPlanEnd(start, monthCount);
+  const insurance =
+    settings.kenpoPrefecture && settings.employmentInsuranceBusiness
+      ? requireInsuranceSettings(settings)
+      : null;
   const [inputs, payroll] = await Promise.all([
     loadCashflowInputs(db, { start: today, days: Math.max(0, daysBetween(today, end)) }),
-    cashPlanPayroll(db, source, start, today, monthCount),
+    insurance ? cashPlanPayroll(db, source, start, today, settings, monthCount) : [],
   ]);
   const forecast = buildCashflowForecast(source, inputs, {
     start: today,
@@ -383,7 +389,9 @@ export async function loadCashPlan(
     lines,
     { from: start.slice(0, 7), to: end.slice(0, 7) },
     (line, salary) =>
-      estimateCashPlanHiringCost(line.startMonth as YearMonth, salary, line.insured),
+      insurance
+        ? estimateCashPlanHiringCost(line.startMonth as YearMonth, salary, line.insured, insurance)
+        : 0n,
     source.accounts.find(
       (account) => account.isActive && account.planningRole === "employer_insurance",
     )?.id ?? null,
@@ -404,6 +412,9 @@ export async function loadCashPlan(
     end,
     today,
     opening: forecast.opening.total,
+    // Asked only when a payroll or a planned hire is left out of the plan.
+    insuranceSettingsMissing:
+      !insurance && (lines.some((line) => line.kind === "hire") || (await db.employee.count()) > 0),
     suppressed: suppressed?.names ?? [],
     contractOverlap: overlappingContracts?.names ?? [],
     planId: plan?.id ?? null,
@@ -424,6 +435,8 @@ export async function captureCashPlanMonthStart(db: Db, now: Date = new Date()) 
     if (!plan || plan.versions.some((version) => version.key === key)) return false;
     // Include the next month when it is just beyond the saved plan's 12-month window.
     const forecast = await loadCashPlan(tx, today, undefined, 13);
+    // A forecast without the payroll would be kept as the plan of the month.
+    if (forecast.insuranceSettingsMissing) return false;
     const closing = forecast.view.columns.find((column) => column.key === key)?.closing;
     if (closing === null || closing === undefined) return false;
     const saved = await tx.cashPlanVersion.create({

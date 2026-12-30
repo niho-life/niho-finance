@@ -100,6 +100,7 @@ export interface Grade {
 
 /** 協会けんぽ (one prefecture branch): health, care and child-support rates and health grades. */
 export interface KenpoTable extends TableHeader<"kyokai-kenpo", YearMonth> {
+  prefecture: string;
   rates: { health: Rational; care: Rational; childSupport: Rational };
   /** First premium month of 子ども・子育て支援金; earlier months (or `null`) have none. */
   childSupportFrom: YearMonth | null;
@@ -113,9 +114,28 @@ export interface PensionTable extends TableHeader<"pension", YearMonth> {
   grades: readonly Grade[];
 }
 
-/** 雇用保険 rates of 一般の事業. */
+export const EMPLOYMENT_INSURANCE_BUSINESSES = [
+  "general",
+  "agriculture_sake",
+  "construction",
+] as const;
+export type EmploymentInsuranceBusiness = (typeof EMPLOYMENT_INSURANCE_BUSINESSES)[number];
+export const EMPLOYMENT_INSURANCE_LABELS: Record<EmploymentInsuranceBusiness, string> = {
+  general: "一般の事業",
+  agriculture_sake: "農林水産・清酒製造の事業",
+  construction: "建設の事業",
+};
+
+export interface InsuranceSettings {
+  kenpoPrefecture: string;
+  employmentInsuranceBusiness: EmploymentInsuranceBusiness;
+}
+
+export const INSURANCE_SETTINGS_REQUIRED = "健康保険の支部と雇用保険の業種を選んでください";
+
+/** 雇用保険 rates by business type. */
 export interface EmploymentInsuranceTable extends TableHeader<"employment-insurance", YearMonth> {
-  businessType: "general";
+  businessType: EmploymentInsuranceBusiness;
   rates: { employee: Rational; employer: Rational; total: Rational };
 }
 
@@ -715,12 +735,17 @@ function readGrades(context: Context, value: unknown, path: string): readonly Gr
 }
 
 export function parseKenpoTable(json: unknown): KenpoTable {
+  // The original Kanagawa JSON predates the prefecture field.
+  const legacy = isJsonObject(json) && json.id === "kyokai-kenpo-kanagawa-2026";
   const { context, object, header } = readHeader(
     json,
     "kyokai-kenpo",
-    ["ratesPercent", "childSupportFrom", "grades"],
+    ["ratesPercent", "childSupportFrom", "grades", ...(legacy ? [] : ["prefecture"])],
     readYearMonth,
   );
+  const prefecture = legacy ? "14" : readText(context, object.prefecture, "prefecture");
+  if (!/^(0[1-9]|[1-3][0-9]|4[0-7])$/.test(prefecture))
+    fail(context, "prefecture", "must be a JIS prefecture code");
   const rates = readObject(context, object.ratesPercent, "ratesPercent", [
     "health",
     "care",
@@ -728,6 +753,7 @@ export function parseKenpoTable(json: unknown): KenpoTable {
   ]);
   return {
     ...header,
+    prefecture,
     rates: {
       health: readRate(context, rates.health, "ratesPercent.health", 100n),
       care: readRate(context, rates.care, "ratesPercent.care", 100n),
@@ -768,7 +794,8 @@ export function parseEmploymentInsuranceTable(json: unknown): EmploymentInsuranc
     ["businessType", "ratesPerMille"],
     readYearMonth,
   );
-  if (object.businessType !== "general") fail(context, "businessType", 'must be "general"');
+  const businessType = EMPLOYMENT_INSURANCE_BUSINESSES.find((type) => type === object.businessType);
+  if (!businessType) fail(context, "businessType", "unknown business type");
   const rates = readObject(context, object.ratesPerMille, "ratesPerMille", [
     "employee",
     "employer",
@@ -780,7 +807,7 @@ export function parseEmploymentInsuranceTable(json: unknown): EmploymentInsuranc
   if (compare(add(employee, employer), total) !== 0) {
     fail(context, "ratesPerMille.total", "must equal employee + employer");
   }
-  return { ...header, businessType: "general", rates: { employee, employer, total } };
+  return { ...header, businessType, rates: { employee, employer, total } };
 }
 
 // ---------------------------------------------------------------------------------------------

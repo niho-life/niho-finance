@@ -32,6 +32,7 @@ export default async function PayrollSettingsPage() {
   ]);
   const today = todayInJapan();
   const firstMonth = yearMonthOf(today);
+  const { kenpoPrefecture, employmentInsuranceBusiness } = settings;
   const tableStatus = (check: (month: YearMonth) => unknown, month: YearMonth) => {
     try {
       check(month);
@@ -64,15 +65,24 @@ export default async function PayrollSettingsPage() {
             <li key={month} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
               <strong>{yearMonthLabel(month)}分</strong>
               <span>
-                健康保険 {tableStatus(findKenpoTable, month)} · 厚生年金{" "}
-                {tableStatus(findPensionTable, month)} · 雇用保険{" "}
-                {tableStatus(findEmploymentInsuranceTable, month)}
+                健康保険{" "}
+                {kenpoPrefecture
+                  ? tableStatus((period) => findKenpoTable(period, kenpoPrefecture), month)
+                  : "未設定"}{" "}
+                · 厚生年金 {tableStatus(findPensionTable, month)} · 雇用保険{" "}
+                {employmentInsuranceBusiness
+                  ? tableStatus(
+                      (period) => findEmploymentInsuranceTable(period, employmentInsuranceBusiness),
+                      month,
+                    )
+                  : "未設定"}
               </span>
             </li>
           ))}
         </ul>
       </section>
       <PayrollSettingsForm
+        month={firstMonth}
         settings={{
           ...settings,
           residentTaxSpecialDue:

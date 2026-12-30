@@ -1,7 +1,14 @@
 import { requirePageRole } from "@/lib/authz";
 import { loadPayrollFilings, todayInJapan } from "@niho-finance/db";
 import { formatYen } from "@niho-finance/ledger";
-import { filingGrade, yearMonthLabel } from "@niho-finance/payroll";
+import {
+  KENPO_BRANCHES,
+  EMPLOYMENT_INSURANCE_LABELS,
+  formatRational,
+  mul,
+  ratio,
+  yearMonthLabel,
+} from "@niho-finance/payroll";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { PayrollHeader } from "../../_components/payroll-header";
@@ -27,6 +34,10 @@ export default async function FilingsPage({
     loadCompanyFeatures(),
     loadPayrollFilings(await db(), year),
   ]);
+  const branch = KENPO_BRANCHES.find(
+    (branch) => branch.prefecture === data.settings.kenpoPrefecture,
+  );
+  const business = data.settings.employmentInsuranceBusiness;
   const wages = data.labor.reduce((sum, { pay }) => sum + pay, 0n);
   const employment = data.labor.reduce((sum, row) => sum + row.employment, 0n);
   function download(kind: "assessment" | "labor", label: string) {
@@ -76,6 +87,13 @@ export default async function FilingsPage({
             <h2 className="font-bold">算定基礎届</h2>
             {download("assessment", "算定基礎届の CSV を書き出す")}
           </div>
+          {branch ? (
+            <p className="text-sm text-muted">協会けんぽ {branch.name}支部</p>
+          ) : (
+            <a className="underline" href="/payroll/settings">
+              給与の設定を開く
+            </a>
+          )}
           <ul className="divide-y divide-border rounded-card border border-border bg-surface">
             {data.review.length === 0 ? (
               <li className="p-3 text-sm text-muted">対象の確定支給なし</li>
@@ -145,7 +163,15 @@ export default async function FilingsPage({
                   </strong>
                   <ul className="space-y-1">
                     {candidates.map(
-                      ({ employeeId, name, effective, average, baseDaysMissing, applied }) => (
+                      ({
+                        employeeId,
+                        name,
+                        effective,
+                        average,
+                        baseDaysMissing,
+                        applied,
+                        computed,
+                      }) => (
                         <li key={employeeId} className="flex flex-wrap gap-x-2">
                           <a
                             href={`/payroll/employees?employee=${employeeId}`}
@@ -157,20 +183,13 @@ export default async function FilingsPage({
                             {yearMonthLabel(effective)}の候補 · 平均 {formatYen(average)} 円
                             {baseDaysMissing ? " · 日数を確認" : ""}
                           </span>
-                          {filingGrade(effective, average)
-                            ? (() => {
-                                const grade = filingGrade(effective, average)!;
-                                return (
-                                  <ApplyStandard
-                                    employeeId={employeeId}
-                                    month={effective}
-                                    health={grade.health.smr.toString()}
-                                    pension={grade.pension.smr.toString()}
-                                    applied={applied}
-                                  />
-                                );
-                              })()
-                            : null}
+                          <ApplyStandard
+                            employeeId={employeeId}
+                            month={effective}
+                            health={computed.health.smr.toString()}
+                            pension={computed.pension.smr.toString()}
+                            applied={applied}
+                          />
                         </li>
                       ),
                     )}
@@ -196,6 +215,20 @@ export default async function FilingsPage({
               </div>
               <div>
                 <dt>雇用保険の対象賃金</dt>
+                <dd>
+                  {business ? (
+                    EMPLOYMENT_INSURANCE_LABELS[business]
+                  ) : (
+                    <a className="underline" href="/payroll/settings">
+                      給与の設定を開く
+                    </a>
+                  )}
+                  {data.employmentTable
+                    ? `・${formatRational(mul(data.employmentTable.rates.total, ratio(100n)), 2)}%`
+                    : business
+                      ? "・料率未登録"
+                      : null}
+                </dd>
                 <dd className="num font-bold">{formatYen(employment)} 円</dd>
               </div>
             </dl>

@@ -247,6 +247,9 @@ async function outputOf(
           name: `cash-plan-${params.cashPlanMode}`,
           csv: () => [
             ["資金計画", params.cashPlanMode === "cash" ? "資金" : "損益"],
+            ...(plan.insuranceSettingsMissing
+              ? [["給与と採用時の会社負担保険料は、給与の設定が済むまで含みません"]]
+              : []),
             ["項目（円）", ...plan.view.columns.map((month) => month.label)],
             ...cashPlanViewRows(plan.view, params.cashPlanMode, readOnly).map((row) => [
               row.label,

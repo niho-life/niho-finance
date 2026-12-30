@@ -1,6 +1,8 @@
 import { dateParts, lastDayOfMonth, type Money } from "@niho-finance/ledger";
 import {
   filingGrade,
+  findEmploymentInsuranceTable,
+  PayrollTableMissingError,
   payRevisionCandidate,
   shiftYearMonth,
   yearMonthParts,
@@ -12,6 +14,7 @@ import type { ActionItem } from "./action-center";
 import type { Db } from "./audit";
 import { fromDbDate, todayInJapan } from "./dates";
 import { employeeCoverage, loadRuns, toEmployeeRecord, type StoredRun } from "./payroll";
+import { getPayrollSettings } from "./payroll-settings";
 import { toStoredBonusRun } from "./payroll-yearend";
 
 type Basis = { month: YearMonth; employeeId: string; input: MonthlyRemuneration };
@@ -81,6 +84,7 @@ export async function payrollRevisionCandidates(
   runs: readonly StoredRun[],
   draft?: PayrollRunItem[],
 ) {
+  const { kenpoPrefecture } = await getPayrollSettings(db);
   const posted = await activeRuns(
     db,
     runs.filter(({ payMonth }) => payMonth >= shiftYearMonth(month, -3) && payMonth <= month),
@@ -98,12 +102,14 @@ export async function payrollRevisionCandidates(
     const found = payRevisionCandidate(
       month,
       basis.filter((row) => row.employeeId === employeeId).map(({ input }) => input),
+      kenpoPrefecture,
     );
     return found ? [{ employeeId, name, ...found }] : [];
   });
 }
 
 export async function loadPayrollFilings(db: Db, year: number) {
+  const settings = await getPayrollSettings(db);
   const all = await activeRuns(db, await loadRuns(db));
   const april = `${year}-04`;
   const june = `${year}-06`;
@@ -148,7 +154,7 @@ export async function loadPayrollFilings(db: Db, year: number) {
         months,
         currentHealth: current?.health ?? employee.healthSmr,
         currentPension: current?.pension ?? employee.pensionSmr,
-        grade: average === null ? null : filingGrade(september, average),
+        grade: average === null ? null : filingGrade(september, average, settings.kenpoPrefecture),
         baseDaysMissing: months.some(({ baseDays }) => baseDays === null),
       };
     });
@@ -193,7 +199,7 @@ export async function loadPayrollFilings(db: Db, year: number) {
   const revisionRowsWithApplied = revisionRows.map(({ payMonth, candidates }) => ({
     payMonth,
     candidates: candidates.map((candidate) => {
-      const grade = filingGrade(candidate.effective, candidate.average);
+      const grade = candidate.computed;
       const applied = appliedRevisionByKey.get(`${candidate.employeeId}:${candidate.effective}`);
       return {
         ...candidate,
@@ -236,7 +242,20 @@ export async function loadPayrollFilings(db: Db, year: number) {
       if (kind === "employee") include(employeeId, name, input.bonus, input.coverage.employment);
     }
   }
+  let employmentTable = null;
+  if (settings.employmentInsuranceBusiness) {
+    try {
+      employmentTable = findEmploymentInsuranceTable(
+        start as YearMonth,
+        settings.employmentInsuranceBusiness,
+      );
+    } catch (error) {
+      if (!(error instanceof PayrollTableMissingError)) throw error;
+    }
+  }
   return {
+    settings,
+    employmentTable,
     juneReady: target.some(({ payMonth }) => payMonth === june),
     review,
     appliedById,

@@ -14,11 +14,12 @@ export interface MonthlyRemuneration {
   prorated: boolean;
 }
 
-export function filingGrade(effective: YearMonth, amount: Money) {
+export function filingGrade(effective: YearMonth, amount: Money, prefecture: string | null) {
+  if (!prefecture) return null;
   try {
     return determineStandardRemuneration(
       {
-        kenpo: findKenpoTable(effective),
+        kenpo: findKenpoTable(effective, prefecture),
         pension: findPensionTable(effective),
       },
       amount,
@@ -40,7 +41,11 @@ function gradeMovement(
   );
 }
 
-export function payRevisionCandidate(month: YearMonth, rows: readonly MonthlyRemuneration[]) {
+export function payRevisionCandidate(
+  month: YearMonth,
+  rows: readonly MonthlyRemuneration[],
+  prefecture: string | null,
+) {
   const [prior, first, middle, last] = [-3, -2, -1, 0].map((offset) =>
     rows.find((row) => row.month === shiftYearMonth(month, offset)),
   );
@@ -64,9 +69,9 @@ export function payRevisionCandidate(month: YearMonth, rows: readonly MonthlyRem
     return null;
   const average = (first.total + middle.total + last.total) / 3n;
   const effective = shiftYearMonth(month, 1);
-  const computed = filingGrade(effective, average);
-  const health = filingGrade(effective, first.health);
-  const pension = filingGrade(effective, first.pension);
+  const computed = filingGrade(effective, average, prefecture);
+  const health = filingGrade(effective, first.health, prefecture);
+  const pension = filingGrade(effective, first.pension, prefecture);
   if (!computed || !health || !pension || (first.health === 0n && first.pension === 0n))
     return null;
   const before = {
