@@ -207,7 +207,7 @@ it("過去の未記録、理由なし、承認待ちと未退勤を止め、休�
   ]);
   expect(result.reasons).toEqual([
     expect.stringContaining("記録がありません"),
-    expect.stringContaining("理由"),
+    expect.stringContaining("区分"),
     expect.stringContaining("退勤"),
     expect.stringContaining("24 時間"),
     expect.stringContaining("承認待ち"),
