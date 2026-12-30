@@ -92,6 +92,14 @@ export async function CashPlanPage({
         </>
       }
     >
+      {data.insuranceSettingsMissing ? (
+        <p className="text-sm" role="alert">
+          給与と採用時の会社負担保険料の予測には設定が必要です。
+          <Link className="underline" href="/payroll/settings">
+            給与の設定を開く
+          </Link>
+        </p>
+      ) : null}
       {mode === "cash" ? (
         <dl className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-10">
           {[

@@ -38,6 +38,8 @@ import {
   type PayrollEntryLine,
 } from "../src";
 
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
+
 const BONUS_2026 = findBonusWithholdingTable("2026-12-10");
 const MONTHLY_2026 = findWithholdingTable("2026-12-10");
 
@@ -211,7 +213,7 @@ const EMPLOYEE: BonusInput = {
 
 describe("calculateBonus", () => {
   it("an officer: 標準賞与額 1,000,000 円, 健保 50,750・厚年 91,500, 4.084% → 35,030 円", () => {
-    const result = calculateBonus(OFFICER);
+    const result = calculateBonus(OFFICER, insurance);
     expect(result).toMatchObject({
       bonus: 1_000_000n,
       standardBonus: { amount: 1_000_000n, health: 1_000_000n, pension: 1_000_000n },
@@ -234,7 +236,7 @@ describe("calculateBonus", () => {
   });
 
   it("an employee with care: 50 銭 rounds down, 2.042% of the 対象額", () => {
-    const result = calculateBonus(EMPLOYEE);
+    const result = calculateBonus(EMPLOYEE, insurance);
     // 健保 500,000 × 11.77% ÷ 2 = 29,425; 厚年 45,750; 雇用 500,500 × 5/1000 = 2,502.5 → 2,502.
     expect(result.socialInsurance.health.employee).toBe(29_425n);
     expect(result.socialInsurance.pension.employee).toBe(45_750n);
@@ -248,19 +250,22 @@ describe("calculateBonus", () => {
   });
 
   it("keeps the standard bonus in the annual cap when premiums are exempt", () => {
-    const ordinary = calculateBonus(EMPLOYEE);
-    const exempt = calculateBonus({ ...EMPLOYEE, socialInsuranceExempt: true });
+    const ordinary = calculateBonus(EMPLOYEE, insurance);
+    const exempt = calculateBonus({ ...EMPLOYEE, socialInsuranceExempt: true }, insurance);
     expect(exempt.standardBonus.health).toBe(ordinary.standardBonus.health);
     expect(exempt.socialInsurance.employeeTotal).toBe(0n);
     expect(exempt.employmentInsurance).toEqual(ordinary.employmentInsurance);
   });
 
   it("applies the caps to the premiums and the 10-times exception to a large bonus", () => {
-    const capped = calculateBonus({
-      ...OFFICER,
-      bonus: 3_000_000n,
-      priorHealthStandardBonus: 5_000_000n,
-    });
+    const capped = calculateBonus(
+      {
+        ...OFFICER,
+        bonus: 3_000_000n,
+        priorHealthStandardBonus: 5_000_000n,
+      },
+      insurance,
+    );
     expect(capped.standardBonus).toEqual({
       amount: 3_000_000n,
       health: 730_000n,
@@ -275,11 +280,12 @@ describe("calculateBonus", () => {
 
   it("uses the 令和 9 年分 tables for a 2027 payment and stops when a table is missing", () => {
     expect(
-      calculateBonus({ ...OFFICER, paymentDate: "2027-01-15" }).tables.bonusWithholding.id,
+      calculateBonus({ ...OFFICER, paymentDate: "2027-01-15" }, insurance).tables.bonusWithholding
+        .id,
     ).toBe("withholding-bonus-2027");
     let error: unknown;
     try {
-      calculateBonus({ ...OFFICER, paymentDate: "2028-01-15" });
+      calculateBonus({ ...OFFICER, paymentDate: "2028-01-15" }, insurance);
     } catch (caught) {
       error = caught;
     }
@@ -290,7 +296,7 @@ describe("calculateBonus", () => {
   it("rejects 雇用保険 for an officer and invalid amounts", () => {
     const codes = (input: BonusInput) => {
       try {
-        calculateBonus(input);
+        calculateBonus(input, insurance);
       } catch (error) {
         expect(error).toBeInstanceOf(PayrollInputError);
         return (error as PayrollInputError).codes;
@@ -367,8 +373,8 @@ const target = (line: PayrollEntryLine) =>
       : line.target.accountCode;
 
 describe("the bonus entries and the schedule", () => {
-  const officer = calculateBonus(OFFICER);
-  const employee = calculateBonus(EMPLOYEE);
+  const officer = calculateBonus(OFFICER, insurance);
+  const employee = calculateBonus(EMPLOYEE, insurance);
   const items = [
     { kind: "officer" as const, result: officer },
     { kind: "employee" as const, result: employee },
@@ -442,17 +448,20 @@ describe("the bonus entries and the schedule", () => {
       residentTaxSpecialDue: false,
       items: [
         {
-          result: calculatePayroll({
-            paymentDate: "2027-01-25",
-            premiumMonth: "2026-12",
-            worker: "officer",
-            taxablePay: 300_000n,
-            nonTaxablePay: 0n,
-            standardRemuneration: { health: 300_000n, pension: 300_000n },
-            coverage: OFFICER.coverage,
-            taxColumn: { column: "kou", dependents: 0 },
-            residentTax: 0n,
-          }),
+          result: calculatePayroll(
+            {
+              paymentDate: "2027-01-25",
+              premiumMonth: "2026-12",
+              worker: "officer",
+              taxablePay: 300_000n,
+              nonTaxablePay: 0n,
+              standardRemuneration: { health: 300_000n, pension: 300_000n },
+              coverage: OFFICER.coverage,
+              taxColumn: { column: "kou", dependents: 0 },
+              residentTax: 0n,
+            },
+            insurance,
+          ),
         },
       ],
     });
@@ -503,7 +512,7 @@ describe("the bonus snapshot", () => {
         ...rest,
         filing: worker === "officer" ? { date: "2026-12-10", amount: 1_000_000n } : null,
       },
-      result: calculateBonus(input),
+      result: calculateBonus(input, insurance),
     };
   });
 
@@ -523,7 +532,7 @@ describe("the bonus snapshot", () => {
     const tables = pinnedBonusTables(ids);
     const again = parseBonusRunItems(stored).map((item) => ({
       ...item,
-      result: calculateBonus(bonusInputOf(run, item, tables)),
+      result: calculateBonus(bonusInputOf(run, item, tables), insurance),
     }));
     expect(serializeBonusRunItems(again)).toEqual(stored);
   });

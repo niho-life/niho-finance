@@ -33,6 +33,8 @@ import {
   type WorkerKind,
 } from "../src";
 
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
+
 // ---------------------------------------------------------------------------------------------
 // Fixtures: the two people of §8.4 (fictional)
 // ---------------------------------------------------------------------------------------------
@@ -72,7 +74,7 @@ function item(
     kind,
     input: full,
     adjustmentNote: overrides.adjustments ? "前月の誤りの訂正" : null,
-    result: calculatePayroll(payrollInputOf(run, { kind, input: full })),
+    result: calculatePayroll(payrollInputOf(run, { kind, input: full }), insurance),
   };
 }
 
@@ -528,7 +530,7 @@ describe("run snapshot", () => {
     const tables = pinnedTables(readIds);
     const again = parsePayrollRunItems(stored()).map((row) => ({
       ...row,
-      result: calculatePayroll(payrollInputOf(RUN, row, tables)),
+      result: calculatePayroll(payrollInputOf(RUN, row, tables), insurance),
     }));
     expect(serializePayrollRunItems(again)).toEqual(serializePayrollRunItems(items));
     expect(tableIdsOf([officer().result]).employment).toBeNull();

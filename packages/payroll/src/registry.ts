@@ -2,6 +2,9 @@ import { dateParts, isCalendarDate, type CalendarDate } from "@niho-finance/ledg
 import pension2020 from "../data/2020/pension.json";
 import attendance2023 from "../data/2026/attendance-premiums.json";
 import employment2026 from "../data/2026/employment-insurance.json";
+import agriculture2026 from "../data/2026/employment-insurance-agriculture-sake.json";
+import construction2026 from "../data/2026/employment-insurance-construction.json";
+import kenpoRates2026 from "../data/2026/kyokai-kenpo-rates.json";
 import kenpo2026 from "../data/2026/kyokai-kenpo-kanagawa.json";
 import bonusWithholding2026 from "../data/2026/withholding-bonus.json";
 import withholding2026 from "../data/2026/withholding-monthly.json";
@@ -21,6 +24,8 @@ import {
   parseYearEndTable,
   type BonusWithholdingTable,
   type EmploymentInsuranceTable,
+  type EmploymentInsuranceBusiness,
+  EMPLOYMENT_INSURANCE_LABELS,
   type KenpoTable,
   type PayrollTable,
   type PensionTable,
@@ -59,9 +64,65 @@ const WITHHOLDING_TABLES = versions([
   parseWithholdingTable(withholding2026),
   parseWithholdingTable(withholding2027),
 ]);
-const KENPO_TABLES = versions([parseKenpoTable(kenpo2026)]);
+function versionsBy<T extends PayrollTable>(tables: readonly T[], key: (table: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const table of tables) {
+    const group = groups.get(key(table)) ?? [];
+    group.push(table);
+    groups.set(key(table), group);
+  }
+  return new Map([...groups].map(([code, group]) => [code, versions(group)]));
+}
+
+export const KENPO_BRANCHES = kenpoRates2026.branches.map(({ prefecture, name }) => ({
+  prefecture,
+  name,
+}));
+
+function kenpoTables2026(): KenpoTable[] {
+  const { branches, ratesPercent, ...common } = kenpoRates2026;
+  const kanagawa = parseKenpoTable(kenpo2026);
+  if (
+    branches.length !== 47 ||
+    branches.some((branch, index) => branch.prefecture !== String(index + 1).padStart(2, "0"))
+  ) {
+    throw new RangeError("Expected all 47 JIS prefecture codes in order");
+  }
+  return branches.map(({ prefecture, slug, name, healthPercent }) => {
+    const rates = { ...ratesPercent, health: healthPercent };
+    if (prefecture === kanagawa.prefecture) {
+      if (
+        rates.health !== kenpo2026.ratesPercent.health ||
+        rates.care !== kenpo2026.ratesPercent.care ||
+        rates.childSupport !== kenpo2026.ratesPercent.childSupport ||
+        common.childSupportFrom !== kanagawa.childSupportFrom ||
+        common.effectiveFrom !== kanagawa.effectiveFrom ||
+        common.effectiveTo !== kanagawa.effectiveTo
+      ) {
+        throw new RangeError("Kanagawa rates differ from the national list");
+      }
+      return kanagawa;
+    }
+    const table = parseKenpoTable({
+      ...common,
+      kind: "kyokai-kenpo",
+      id: `kyokai-kenpo-${slug}-2026`,
+      title: `協会けんぽ ${name}支部 保険料率（令和8年3月分から）`,
+      legalBasis: kenpo2026.legalBasis,
+      prefecture,
+      ratesPercent: rates,
+      grades: kenpo2026.grades,
+    });
+    return { ...table, grades: kanagawa.grades };
+  });
+}
+
+const KENPO_TABLES = versionsBy(kenpoTables2026(), (table) => table.prefecture);
 const PENSION_TABLES = versions([parsePensionTable(pension2020), parsePensionTable(pension2027)]);
-const EMPLOYMENT_INSURANCE_TABLES = versions([parseEmploymentInsuranceTable(employment2026)]);
+const EMPLOYMENT_INSURANCE_TABLES = versionsBy(
+  [employment2026, agriculture2026, construction2026].map(parseEmploymentInsuranceTable),
+  (table) => table.businessType,
+);
 const BONUS_WITHHOLDING_TABLES = versions([
   parseBonusWithholdingTable(bonusWithholding2026),
   parseBonusWithholdingTable(bonusWithholding2027),
@@ -82,9 +143,9 @@ function uniqueIds(tables: readonly PayrollTable[]): readonly PayrollTable[] {
 /** Every registered version of every table kind. */
 export const REGISTERED_TABLES: readonly PayrollTable[] = uniqueIds([
   ...WITHHOLDING_TABLES,
-  ...KENPO_TABLES,
+  ...[...KENPO_TABLES.values()].flat(),
   ...PENSION_TABLES,
-  ...EMPLOYMENT_INSURANCE_TABLES,
+  ...[...EMPLOYMENT_INSURANCE_TABLES.values()].flat(),
   ...BONUS_WITHHOLDING_TABLES,
   ...YEAR_END_TABLES,
   ...ATTENDANCE_TABLES,
@@ -174,16 +235,18 @@ export function findYearEndTable(year: number): YearEndTable {
   );
 }
 
-/** 協会けんぽ（神奈川支部）の料率と健康保険の等級表 of the premium month (年度: 3 月分〜翌年 2 月分). */
-export function findKenpoTable(premiumMonth: YearMonth): KenpoTable {
+/** 協会けんぽの支部別料率と健康保険の等級表 of the premium month (年度: 3 月分〜翌年 2 月分). */
+export function findKenpoTable(premiumMonth: YearMonth, prefecture: string): KenpoTable {
   const { year, month } = checkMonth(premiumMonth);
-  const table = select(KENPO_TABLES, premiumMonth);
+  const table = select(KENPO_TABLES.get(prefecture) ?? [], premiumMonth);
   if (table) return table;
+  const name =
+    KENPO_BRANCHES.find((branch) => branch.prefecture === prefecture)?.name ?? prefecture;
   const fiscalYear = month >= 3 ? year : year - 1;
   throw new PayrollTableMissingError(
     "kyokai-kenpo",
     premiumMonth,
-    `対象月 ${year} 年 ${month} 月分の協会けんぽ（神奈川支部）の保険料率・等級表（${fiscalYear} 年度）が登録されていません。${fiscalYear} 年度の保険料額表を取り込んでください`,
+    `対象月 ${year} 年 ${month} 月分の協会けんぽ（${name}支部）の保険料率・等級表（${fiscalYear} 年度）が登録されていません。${fiscalYear} 年度の保険料額表を取り込んでください`,
   );
 }
 
@@ -199,16 +262,19 @@ export function findPensionTable(premiumMonth: YearMonth): PensionTable {
   );
 }
 
-/** 雇用保険料率（一般の事業）of the wage cutoff month (年度: 4 月〜翌年 3 月). */
-export function findEmploymentInsuranceTable(premiumMonth: YearMonth): EmploymentInsuranceTable {
+/** 雇用保険料率 by business type of the wage cutoff month (年度: 4 月〜翌年 3 月). */
+export function findEmploymentInsuranceTable(
+  premiumMonth: YearMonth,
+  businessType: EmploymentInsuranceBusiness,
+): EmploymentInsuranceTable {
   const { year, month } = checkMonth(premiumMonth);
-  const table = select(EMPLOYMENT_INSURANCE_TABLES, premiumMonth);
+  const table = select(EMPLOYMENT_INSURANCE_TABLES.get(businessType) ?? [], premiumMonth);
   if (table) return table;
   const fiscalYear = month >= 4 ? year : year - 1;
   throw new PayrollTableMissingError(
     "employment-insurance",
     premiumMonth,
-    `対象月 ${year} 年 ${month} 月分の雇用保険料率（${fiscalYear} 年度）が登録されていません。${fiscalYear} 年度の雇用保険料率を取り込んでください`,
+    `対象月 ${year} 年 ${month} 月分の雇用保険料率（${EMPLOYMENT_INSURANCE_LABELS[businessType]}・${fiscalYear} 年度）が登録されていません。${fiscalYear} 年度の雇用保険料率を取り込んでください`,
   );
 }
 

@@ -57,6 +57,8 @@ import {
   newId,
   toDbDate,
   savePayrollAllowance,
+  savePayrollSettings,
+  getPayrollSettings,
   previewAttendance,
   saveAttendance,
   setEmployeeActive,
@@ -73,6 +75,8 @@ import { hasTestDatabase } from "./support/database";
 import { rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear, seededRefs, type SeededRefs } from "./support/refs";
+
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
 
 const actor = "tester@example.com";
 
@@ -771,6 +775,54 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     await expectBalancesMatchSchedule();
   });
 
+  it("keeps confirmed results and payslips after changing the branch and business", async () => {
+    const rollback = new Error("restore insurance settings");
+    const input = await draftInput("2026-07", { paymentDate: "2026-07-24" });
+    const shown = await previewPayrollRun(prisma, input);
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const before = await getPayrollRun(tx, run2.id);
+        const slip = await loadPayslip(tx, run2.id, employeeId);
+        const settings = await getPayrollSettings(tx);
+        const changed = {
+          kenpoPrefecture: "13",
+          employmentInsuranceBusiness: "construction",
+        } as const;
+        await savePayrollSettings(
+          tx,
+          {
+            ...settings,
+            ...changed,
+            residentTaxSpecialDue: settings.residentTaxSpecialDue ?? undefined,
+            withholdingSpecialDue: settings.withholdingSpecialDue ?? undefined,
+          },
+          { actor },
+        );
+        expect(await getPayrollSettings(tx)).toMatchObject(changed);
+        const audit = await tx.auditLog.findFirstOrThrow({
+          where: { action: "payroll_settings.update", actor },
+          orderBy: { at: "desc" },
+        });
+        expect(audit.after).toMatchObject(changed);
+        expect(await getPayrollRun(tx, run2.id)).toEqual(before);
+        expect(await loadPayslip(tx, run2.id, employeeId)).toEqual(slip);
+        const preview = await previewPayrollRun(tx, input);
+        expect(preview.tableIds).toMatchObject({
+          kenpo: "kyokai-kenpo-tokyo-2026",
+          employment: "employment-insurance-construction-2026",
+        });
+        await expect(previewPayrollRun(tx, { ...input, tableIds: shown.tableIds })).rejects.toThrow(
+          /保険料率の設定が変わりました/,
+        );
+        await tx.payrollSettings.delete({ where: { id: 1 } });
+        await expect(previewPayrollRun(tx, input)).rejects.toThrow(
+          "健康保険の支部と雇用保険の業種を選んでください",
+        );
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("recalculates every stored run identically with its stored table ids", async () => {
     const rows = await prisma.payrollRun.findMany();
     expect(rows.length).toBeGreaterThanOrEqual(2);
@@ -782,7 +834,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
       };
       const again = parsePayrollRunItems(row.items).map((item) => ({
         ...item,
-        result: calculatePayroll(payrollInputOf(run, item, tables)),
+        result: calculatePayroll(payrollInputOf(run, item, tables), insurance),
       }));
       expect(serializePayrollRunItems(again)).toEqual(row.items);
     }

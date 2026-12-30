@@ -1,6 +1,8 @@
 import { addDays, dateParts, type CalendarDate } from "@niho-finance/ledger";
 import {
   findEmploymentInsuranceTable,
+  INSURANCE_SETTINGS_REQUIRED,
+  type YearMonth,
   findKenpoTable,
   findYearEndTable,
   PayrollTableMissingError,
@@ -10,7 +12,18 @@ import {
 } from "@niho-finance/payroll";
 import type { ActionItem } from "./action-center";
 
-export function payrollTableActionItems(today: CalendarDate): ActionItem[] {
+import type { getPayrollSettings } from "./payroll-settings";
+
+export function payrollTableActionItems(
+  today: CalendarDate,
+  settings: Pick<
+    Awaited<ReturnType<typeof getPayrollSettings>>,
+    "kenpoPrefecture" | "employmentInsuranceBusiness"
+  >,
+  /** A company without employees is not asked for the payroll settings. */
+  hasEmployees: boolean,
+): ActionItem[] {
+  const { kenpoPrefecture, employmentInsuranceBusiness } = settings;
   const through = addDays(today, 30);
   const month = yearMonthOf(today);
   const months = [month, shiftYearMonth(month, 1), shiftYearMonth(month, 2)].filter(
@@ -18,15 +31,34 @@ export function payrollTableActionItems(today: CalendarDate): ActionItem[] {
   );
   const year = dateParts(today).year;
   const options = [
-    { key: "health", name: "健康保険料率", href: "/payroll/settings", check: findKenpoTable },
+    {
+      key: "health",
+      name: "健康保険料率",
+      href: "/payroll/settings",
+      check: (month: YearMonth) => kenpoPrefecture && findKenpoTable(month, kenpoPrefecture),
+    },
     {
       key: "employment",
       name: "雇用保険料率",
       href: "/payroll/settings",
-      check: findEmploymentInsuranceTable,
+      check: (month: YearMonth) =>
+        employmentInsuranceBusiness &&
+        findEmploymentInsuranceTable(month, employmentInsuranceBusiness),
     },
   ] as const;
   const items: ActionItem[] = [];
+  if (hasEmployees && (!kenpoPrefecture || !employmentInsuranceBusiness)) {
+    items.push({
+      key: "payroll_table:settings",
+      category: "payment",
+      kind: "problem",
+      date: today,
+      title: INSURANCE_SETTINGS_REQUIRED,
+      status: "未設定",
+      label: "給与の設定を開く",
+      href: "/payroll/settings",
+    });
+  }
   for (const { key, name, href, check } of options) {
     for (const period of months) {
       try {

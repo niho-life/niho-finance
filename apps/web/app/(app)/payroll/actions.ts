@@ -6,6 +6,7 @@ import {
   confirmYearEnd,
   createEmployee,
   getPrismaClient,
+  getPayrollSettings,
   savePayrollEditDraft,
   saveStandardRemuneration,
   cancelPayrollPayment,
@@ -30,6 +31,7 @@ import {
   determineStandardRemuneration,
   findKenpoTable,
   findPensionTable,
+  INSURANCE_SETTINGS_REQUIRED,
   yearMonthLabel,
   yearMonthOf,
 } from "@niho-finance/payroll";
@@ -165,7 +167,9 @@ export interface StandardRemunerationView {
   basis: string;
 }
 
-function standardRemunerationOf(remuneration: unknown): StandardRemunerationView {
+async function standardRemunerationOf(remuneration: unknown): Promise<StandardRemunerationView> {
+  const { kenpoPrefecture } = await getPayrollSettings(prisma());
+  if (!kenpoPrefecture) throw new SettingsError(INSURANCE_SETTINGS_REQUIRED);
   const amount = parseYenInput(z.string().max(30).parse(remuneration));
   if (amount === null) {
     throw new SettingsError("報酬月額は 0 円以上の円の整数で入力してください", {
@@ -174,7 +178,7 @@ function standardRemunerationOf(remuneration: unknown): StandardRemunerationView
   }
   const month = yearMonthOf(todayInJapan());
   const result = determineStandardRemuneration(
-    { kenpo: findKenpoTable(month), pension: findPensionTable(month) },
+    { kenpo: findKenpoTable(month, kenpoPrefecture), pension: findPensionTable(month) },
     amount,
   );
   return {
@@ -190,7 +194,7 @@ export async function standardRemunerationAction(
 ): Promise<ActionResult<StandardRemunerationView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return attemptPayroll(() => Promise.resolve(standardRemunerationOf(remuneration)));
+  return attemptPayroll(() => standardRemunerationOf(remuneration));
 }
 
 // 支給の計算と確定 (§6.3) --------------------------------------------------------

@@ -25,6 +25,8 @@ import {
   type TaxColumn,
 } from "../src";
 
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
+
 const R8 = findWithholdingTable("2026-12-25");
 const R9 = findWithholdingTable("2027-01-25");
 const kou = (dependents: number): TaxColumn => ({ column: "kou", dependents });
@@ -131,7 +133,7 @@ describe("§8.1 源泉徴収税額表 月額表", () => {
 });
 
 describe("§8.2 協会けんぽ 神奈川 令和 8 年度（対象月 2026-11）", () => {
-  const kenpo = findKenpoTable("2026-11");
+  const kenpo = findKenpoTable("2026-11", "14");
   const pension = findPensionTable("2026-11");
   const noCare = { health: true, care: false, pension: true };
   const withCare = { health: true, care: true, pension: true };
@@ -233,7 +235,7 @@ describe("§8.2 協会けんぽ 神奈川 令和 8 年度（対象月 2026-11）
   });
 
   it("対象月 2026-03 (before 子ども・子育て支援金): 300,000 → 14,880 and 27,450", () => {
-    const march = findKenpoTable("2026-03");
+    const march = findKenpoTable("2026-03", "14");
     expect(march.id).toBe(kenpo.id);
     const premiums = socialInsurancePremiums(
       march,
@@ -305,7 +307,7 @@ describe("§8.2 協会けんぽ 神奈川 令和 8 年度（対象月 2026-11）
 });
 
 describe("§8.3 雇用保険 令和 8 年度（一般の事業）", () => {
-  const table = findEmploymentInsuranceTable("2026-11");
+  const table = findEmploymentInsuranceTable("2026-11", "general");
 
   it("250,000 → employee 1,250, employer 2,125", () => {
     expect(table.id).toBe("employment-insurance-2026");
@@ -322,9 +324,9 @@ describe("§8.3 雇用保険 令和 8 年度（一般の事業）", () => {
     const input = officer({
       coverage: { health: true, care: false, pension: true, employment: true },
     });
-    expect(() => calculatePayroll(input)).toThrow(PayrollInputError);
+    expect(() => calculatePayroll(input, insurance)).toThrow(PayrollInputError);
     try {
-      calculatePayroll(input);
+      calculatePayroll(input, insurance);
     } catch (error) {
       expect(error instanceof PayrollInputError && error.has("OFFICER_EMPLOYMENT_INSURANCE")).toBe(
         true,
@@ -363,12 +365,46 @@ function employee(overrides: Partial<PayrollInput> = {}): PayrollInput {
   };
 }
 
+describe("給与の保険料率", () => {
+  const input = employee({
+    taxablePay: 300_000n,
+    nonTaxablePay: 0n,
+    standardRemuneration: { health: 300_000n, pension: 300_000n },
+  });
+  it("東京・40歳以上", () => {
+    const result = calculatePayroll(
+      { ...input, coverage: { ...input.coverage, care: true } },
+      { ...insurance, kenpoPrefecture: "13" },
+    );
+    // 300,000 × (9.85 + 1.62 + 0.23) / 100 ÷ 2 = 17,550 円ずつ
+    expect(result.socialInsurance.health.employee).toBe(17_550n);
+    expect(result.socialInsurance.health.employer).toEqual(ratio(17_550n));
+    expect(result.tables.kenpo.id).toBe("kyokai-kenpo-tokyo-2026");
+  });
+  it("大阪・40歳未満", () => {
+    const result = calculatePayroll(input, { ...insurance, kenpoPrefecture: "27" });
+    // 300,000 × (10.13 + 0.23) / 100 ÷ 2 = 15,540 円ずつ
+    expect(result.socialInsurance.health.employee).toBe(15_540n);
+    expect(result.socialInsurance.health.employer).toEqual(ratio(15_540n));
+    expect(result.tables.kenpo.id).toBe("kyokai-kenpo-osaka-2026");
+  });
+  it("建設の事業", () => {
+    const result = calculatePayroll(input, {
+      ...insurance,
+      employmentInsuranceBusiness: "construction",
+    });
+    // 300,000 × 6 / 1,000 = 1,800 円、300,000 × 10.5 / 1,000 = 3,150 円
+    expect(result.employmentInsurance?.employee).toBe(1_800n);
+    expect(result.employmentInsurance?.employer).toEqual(ratio(3_150n));
+  });
+});
+
 describe("§8.4 calculatePayroll", () => {
   it.each([
     [0, 6_430n, 250_895n],
     [1, 4_810n, 252_515n],
   ])("役員報酬 300,000 円・扶養 %i 人", (dependents, incomeTax, netPay) => {
-    const result = calculatePayroll(officer({ taxColumn: kou(dependents) }));
+    const result = calculatePayroll(officer({ taxColumn: kou(dependents) }), insurance);
     expect(result.grossPay).toBe(300_000n);
     expect(result.socialInsurance.health.employee).toBe(15_225n);
     expect(result.socialInsurance.pension.employee).toBe(27_450n);
@@ -398,7 +434,7 @@ describe("§8.4 calculatePayroll", () => {
     [0, 4_770n, 206_945n],
     [1, 3_150n, 208_565n],
   ])("給与 250,000 円 + 通勤手当 10,000 円・扶養 %i 人", (dependents, incomeTax, netPay) => {
-    const result = calculatePayroll(employee({ taxColumn: kou(dependents) }));
+    const result = calculatePayroll(employee({ taxColumn: kou(dependents) }), insurance);
     expect(result.grossPay).toBe(260_000n);
     expect(result.socialInsurance.health.employee).toBe(13_195n);
     expect(result.socialInsurance.pension.employee).toBe(23_790n);
@@ -424,6 +460,7 @@ describe("§8.4 calculatePayroll", () => {
   it("役員・介護あり（40〜64 歳）: 45,105 円控除、源泉 6,320 円、差引 248,575 円", () => {
     const result = calculatePayroll(
       officer({ coverage: { health: true, care: true, pension: true, employment: false } }),
+      insurance,
     );
     expect(result.socialInsurance.health.employee).toBe(17_655n);
     expect(result.socialInsurance.employeeTotal).toBe(45_105n);
@@ -433,32 +470,36 @@ describe("§8.4 calculatePayroll", () => {
   });
 
   it("支払日 2027-01-25・対象月 2026-12 uses the 令和 9 年分 table", () => {
-    const zero = calculatePayroll(officer({ paymentDate: "2027-01-25", premiumMonth: "2026-12" }));
+    const zero = calculatePayroll(
+      officer({ paymentDate: "2027-01-25", premiumMonth: "2026-12" }),
+      insurance,
+    );
     expect(zero.tables.withholding.id).toBe("withholding-monthly-2027");
     expect(zero.tables.kenpo.id).toBe("kyokai-kenpo-kanagawa-2026");
     expect(zero.incomeTax).toBe(6_260n);
     expect(zero.netPay).toBe(251_065n);
     const one = calculatePayroll(
       officer({ paymentDate: "2027-01-25", premiumMonth: "2026-12", taxColumn: kou(1) }),
+      insurance,
     );
     expect(one.incomeTax).toBe(4_650n);
   });
 
   it("selects employment insurance using the wage cutoff across April", () => {
     const input = employee({ paymentDate: "2027-04-20", premiumMonth: "2027-02" });
-    const march = calculatePayroll({ ...input, wageCutoffDate: "2027-03-31" });
+    const march = calculatePayroll({ ...input, wageCutoffDate: "2027-03-31" }, insurance);
     expect(march.tables.employment?.id).toBe("employment-insurance-2026");
-    expect(() => calculatePayroll({ ...input, wageCutoffDate: "2027-04-01" })).toThrow(
+    expect(() => calculatePayroll({ ...input, wageCutoffDate: "2027-04-01" }, insurance)).toThrow(
       /雇用保険料率.*2027 年度/,
     );
-    expect(() => calculatePayroll(input)).toThrow(/雇用保険料率.*2027 年度/);
+    expect(() => calculatePayroll(input, insurance)).toThrow(/雇用保険料率.*2027 年度/);
   });
 
   it("対象月 2027-03 has no 協会けんぽ table yet", () => {
     const input = officer({ paymentDate: "2027-04-24", premiumMonth: "2027-03" });
-    expect(() => calculatePayroll(input)).toThrow(PayrollTableMissingError);
+    expect(() => calculatePayroll(input, insurance)).toThrow(PayrollTableMissingError);
     try {
-      calculatePayroll(input);
+      calculatePayroll(input, insurance);
     } catch (error) {
       expect(error).toBeInstanceOf(PayrollTableMissingError);
       if (!(error instanceof PayrollTableMissingError)) return;
@@ -471,9 +512,9 @@ describe("§8.4 calculatePayroll", () => {
 
   it("支払日 2028-01-01 has no withholding table yet", () => {
     const input = officer({ paymentDate: "2028-01-01", premiumMonth: "2026-12" });
-    expect(() => calculatePayroll(input)).toThrow(PayrollTableMissingError);
+    expect(() => calculatePayroll(input, insurance)).toThrow(PayrollTableMissingError);
     try {
-      calculatePayroll(input);
+      calculatePayroll(input, insurance);
     } catch (error) {
       if (!(error instanceof PayrollTableMissingError)) throw error;
       expect(error.tableKind).toBe("withholding-monthly");
@@ -484,7 +525,10 @@ describe("§8.4 calculatePayroll", () => {
 
   it("a standard remuneration that is not a grade amount is an input error", () => {
     expect(() =>
-      calculatePayroll(officer({ standardRemuneration: { health: 305_000n, pension: 300_000n } })),
+      calculatePayroll(
+        officer({ standardRemuneration: { health: 305_000n, pension: 300_000n } }),
+        insurance,
+      ),
     ).toThrow(PayrollInputError);
   });
 });

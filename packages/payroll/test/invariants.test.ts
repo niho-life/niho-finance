@@ -30,6 +30,8 @@ import {
   type WithholdingTable,
 } from "../src";
 
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
+
 const AMOUNTS = [
   0n,
   1n,
@@ -85,7 +87,10 @@ const PAYMENTS = [
 function* inputs(): Generator<PayrollInput> {
   let index = 0;
   for (const { paymentDate, premiumMonth } of PAYMENTS) {
-    const tables = { kenpo: findKenpoTable(premiumMonth), pension: findPensionTable(premiumMonth) };
+    const tables = {
+      kenpo: findKenpoTable(premiumMonth, "14"),
+      pension: findPensionTable(premiumMonth),
+    };
     for (const taxablePay of AMOUNTS) {
       const nonTaxablePay = index % 3 === 0 ? 15_000n : 0n;
       const smr = determineStandardRemuneration(tables, taxablePay + nonTaxablePay);
@@ -129,7 +134,7 @@ function pinned(result: PayrollResult): Partial<PayrollTables> {
 
 describe("§8.5 invariants of calculatePayroll", () => {
   const cases = [...inputs()];
-  const results = cases.map((input) => calculatePayroll(input));
+  const results = cases.map((input) => calculatePayroll(input, insurance));
 
   it(`net pay + deductions = gross pay over ${cases.length} inputs`, () => {
     cases.forEach((input, index) => {
@@ -169,9 +174,9 @@ describe("§8.5 invariants of calculatePayroll", () => {
   it("pinning the versions a result names reproduces it exactly", () => {
     cases.forEach((input, index) => {
       if (index % 5 !== 0) return;
-      expect(calculatePayroll({ ...input, tables: pinned(results[index]!) })).toStrictEqual(
-        results[index],
-      );
+      expect(
+        calculatePayroll({ ...input, tables: pinned(results[index]!) }, insurance),
+      ).toStrictEqual(results[index]);
     });
   });
 
@@ -183,17 +188,20 @@ describe("§8.5 invariants of calculatePayroll", () => {
       bands: original.bands.map((band) => ({ ...band, kou: band.kou.map((tax) => tax + 10n) })),
     };
     const input = cases[0]!;
-    const before = calculatePayroll({ ...input, taxablePay: 300_000n });
-    const withCorrection = calculatePayroll({
-      ...input,
-      taxablePay: 300_000n,
-      tables: { withholding: corrected },
-    });
+    const before = calculatePayroll({ ...input, taxablePay: 300_000n }, insurance);
+    const withCorrection = calculatePayroll(
+      {
+        ...input,
+        taxablePay: 300_000n,
+        tables: { withholding: corrected },
+      },
+      insurance,
+    );
     expect(withCorrection.tables.withholding.id).toBe(corrected.id);
     expect(withCorrection.incomeTax).toBe(before.incomeTax + 10n);
-    expect(calculatePayroll({ ...input, taxablePay: 300_000n })).toStrictEqual(before);
+    expect(calculatePayroll({ ...input, taxablePay: 300_000n }, insurance)).toStrictEqual(before);
     expect(
-      calculatePayroll({ ...input, taxablePay: 300_000n, tables: pinned(before) }),
+      calculatePayroll({ ...input, taxablePay: 300_000n, tables: pinned(before) }, insurance),
     ).toStrictEqual(before);
   });
 
