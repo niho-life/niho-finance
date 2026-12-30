@@ -1,6 +1,8 @@
 "use server";
 
 import {
+  addPartnerPayerName,
+  removePartnerPayerName,
   decidePartnerDuplicate,
   getPrismaClient,
   importPartnerCsv,
@@ -197,5 +199,19 @@ export async function importPartnerCsvAction(source: string, token: string) {
     ),
   );
   if (result.ok) revalidatePath("/settings/partners");
+  return result;
+}
+
+export async function savePayerNameAction(id: string, form: FormData) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  const result = await attempt(async () => {
+    const who = await actor();
+    const key = text(form, "remove");
+    if (key) await removePartnerPayerName(getPrismaClient(), id, key, who);
+    else await addPartnerPayerName(getPrismaClient(), id, z.string().parse(form.get("name")), who);
+    return null;
+  });
+  if (result.ok) revalidatePath("/", "layout");
   return result;
 }

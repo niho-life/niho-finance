@@ -125,6 +125,15 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           expect(saved).toMatchObject({ status: "payable", approverId: null });
           expect(saved?.registrationEntryId).toBeTypeOf("string");
           expect(
+            await tx.journalLine.count({
+              where: {
+                journalEntryId: saved!.registrationEntryId!,
+                side: "debit",
+                account: { code: { not: "1400" } },
+              },
+            }),
+          ).toBe(1);
+          expect(
             await tx.auditLog.findFirst({
               where: { entityId: skipped, action: "payment_request.submit" },
             }),

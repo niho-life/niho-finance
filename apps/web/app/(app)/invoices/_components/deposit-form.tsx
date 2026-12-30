@@ -1,11 +1,13 @@
 "use client";
 
-import { type CalendarDate, parseYenInput } from "@niho-finance/ledger";
+import { type CalendarDate, formatYenInput, parseYenInput } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField, Input } from "@/components/ui/form";
+import { MoneyInput } from "@/components/ui/money-input";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { reconcileDepositAction } from "../actions";
 import { suggestAllocations } from "./suggest-allocations";
@@ -41,7 +43,9 @@ export function DepositForm({
   const inlineReview = fromActions && suggested.length > 0;
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      choices.filter((row) => suggested.includes(row.id)).map((row) => [row.id, row.balance]),
+      choices
+        .filter((row) => suggested.includes(row.id))
+        .map((row) => [row.id, formatYenInput(BigInt(row.balance))]),
     ),
   );
   const [feeText, setFeeText] = useState("");
@@ -87,6 +91,8 @@ export function DepositForm({
         router.refresh();
         return;
       }
+      if (result.data.remembered)
+        toast(`入金を登録しました。振込名義「${result.data.remembered}」を覚えました`);
       const path = new URL(resultUrl, window.location.origin);
       path.searchParams.set("result", result.data.groupId);
       router.replace(path.pathname + path.search);
@@ -97,6 +103,7 @@ export function DepositForm({
     });
   }
 
+  const toast = useToast();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const search = query.normalize("NFKC").trim().toLowerCase();
@@ -128,15 +135,14 @@ export function DepositForm({
           <p className="num text-[13px]">未入金 {yen(BigInt(choice.balance))}</p>
         </div>
         <FormField label="配分額（円）" htmlFor={field}>
-          <Input
+          <MoneyInput
             id={field}
             aria-label={`${choice.title}への配分額`}
-            inputMode="numeric"
             value={values[choice.id] ?? ""}
             placeholder="0"
-            onChange={(event) => {
+            onValueChange={(text) => {
               setError(undefined);
-              setValues((current) => ({ ...current, [choice.id]: event.target.value }));
+              setValues((current) => ({ ...current, [choice.id]: text }));
             }}
           />
         </FormField>
@@ -160,7 +166,7 @@ export function DepositForm({
     >
       <section className="min-w-0 rounded-xl border border-border p-3">
         <h2 className="mb-2 font-bold">入金先と配分額</h2>
-        {suggested.length ? (
+        {matching.some((row) => row.matchesPartner && suggested.includes(row.id)) ? (
           <p className="mb-2 rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
             取引先と金額が一致した候補を入力しました。変更できます
           </p>
@@ -186,13 +192,12 @@ export function DepositForm({
           <summary className="cursor-pointer text-[13px] font-bold">振込手数料を入力</summary>
           <div className="mt-2">
             <FormField label="振込手数料（円）" htmlFor="deposit-fee">
-              <Input
+              <MoneyInput
                 id="deposit-fee"
                 className="max-w-44"
                 value={feeText}
-                inputMode="numeric"
-                onChange={(event) => {
-                  setFeeText(event.target.value);
+                onValueChange={(text) => {
+                  setFeeText(text);
                   setError(undefined);
                 }}
               />

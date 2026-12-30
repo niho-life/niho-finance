@@ -347,6 +347,7 @@ function collect<T>(errors: LedgerError[], fn: () => T): T | undefined {
 
 /** A line of 計上: one per expense account and tax category (税込). */
 export interface PayableEntryLineInput {
+  description?: string | null;
   /** An expense or a non-cash asset account. */
   accountId: string;
   /** Tax-inclusive, 1 or more. */
@@ -438,7 +439,7 @@ export function buildPayableEntry(
       taxAmount: split.taxAmount,
       segmentId: line.segmentId,
       partnerId: input.partnerId,
-      description: input.description,
+      description: line.description ?? input.description,
     });
   }
   if (inputTaxAccount) lines.push(plain("debit", inputTaxAccount.id, inputTax));

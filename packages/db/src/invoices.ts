@@ -10,6 +10,7 @@
  * the number's advisory lock → the statement line's row → the fiscal year's row (taken by
  * `lockFiscalYearOn` and `postJournalEntryInTransaction`).
  */
+import { rememberPayerName, statementPayerName } from "./partner-payer-names";
 import { createHash } from "node:crypto";
 import {
   buildInvoiceIssueEntry,
@@ -516,6 +517,7 @@ export interface InvoiceRef {
 
 /** What the writes return. */
 export interface InvoiceRecord extends InvoiceRef {
+  remembered?: string | null;
   partnerId: string;
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
@@ -3226,6 +3228,8 @@ export async function recordInvoicePayment(
 ): Promise<InvoiceRecord> {
   const data = invoicePaymentSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    // The payer name is saved after posting; take its lock first, in the order carried trades use.
+    if (data.walletTransactionId) await lockSettings(tx, "partners");
     const current = await lockInvoice(tx, id);
     await assertInvoicePayable(tx, current);
     let { paidOn, walletId, amount } = data;
@@ -3271,6 +3275,20 @@ export async function recordInvoicePayment(
     );
     if (statementLineId) {
       await settleWalletTransactionWithEntry(tx, statementLineId, result.journalEntryId, options);
+      const line = await tx.walletTransaction.findUniqueOrThrow({
+        where: { id: statementLineId },
+        select: { counterpartyRaw: true, descriptionRaw: true },
+      });
+      const remembered = await rememberPayerName(
+        tx,
+        current.partnerId,
+        statementPayerName({
+          counterparty: line.counterpartyRaw,
+          description: line.descriptionRaw,
+        }),
+        options.actor,
+      );
+      return { ...result.invoice, remembered };
     }
     return result.invoice;
   });

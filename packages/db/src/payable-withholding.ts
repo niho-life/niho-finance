@@ -12,7 +12,7 @@ import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { getPayrollSettings } from "./payroll-settings";
-import { lockSettings, type Tx } from "./transaction";
+import type { Tx } from "./transaction";
 
 export function feeKind(value: string | null | undefined): FeeWithholdingKind | null {
   return FEE_WITHHOLDING_KINDS.find((kind) => kind === value) ?? null;
@@ -31,6 +31,7 @@ export function payableFeePlan(
   partner: { isIndividual: boolean | null; withholdingKind: string | null },
   input: FeeWithholdingInput | undefined,
   companyApproved: boolean,
+  defaultBase = gross,
 ) {
   if (partner.isIndividual !== true) {
     if (input && input.kind !== "none")
@@ -46,7 +47,7 @@ export function payableFeePlan(
       field: "withholding.reason",
     });
   }
-  const baseAmount = input?.baseAmount ?? gross;
+  const baseAmount = input?.baseAmount ?? defaultBase;
   if (baseAmount > gross) {
     throw new SettingsError("源泉徴収の対象額は請求額以下にしてください", {
       field: "withholding.baseAmount",
@@ -84,7 +85,7 @@ export async function feePayeeHeadcount(db: Db, on: CalendarDate): Promise<numbe
 }
 
 export function feeWithheldForPayment(
-  plan: PayableFeePlan,
+  plan: { kind: string; baseAmount: Money; overrideTax: Money | null },
   total: Money,
   remaining: Money,
   gross: Money,
@@ -117,10 +118,7 @@ export async function payableFeePreview(
   ]);
   const specialDue =
     kind !== null && kind !== "creative" && (settings.withholdingSpecialDue ?? plan.specialDue);
-  const tax =
-    remaining > 0n
-      ? feeWithheldForPayment(plan as PayableFeePlan, total, remaining, remaining)
-      : 0n;
+  const tax = remaining > 0n ? feeWithheldForPayment(plan, total, remaining, remaining) : 0n;
   return {
     kind: plan.kind,
     baseAmount: plan.baseAmount,
@@ -133,7 +131,6 @@ export async function payableFeePreview(
 }
 
 export async function feeWithholdingAccount(tx: Tx, actor: string) {
-  await lockSettings(tx, "payroll");
   const { accountCode, name } = PAYROLL_SUB_ACCOUNTS.withholdingTax;
   const account = await tx.account.findUnique({
     where: { code: accountCode },

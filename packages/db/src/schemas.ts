@@ -1259,7 +1259,18 @@ export const payableFeeSettingsSchema = z.object({
 });
 export type PayableFeeSettingsInput = z.input<typeof payableFeeSettingsSchema>;
 
-export const payableRegisterSchema = z.object({
+const payableLineFields = {
+  accountId: idField("科目"),
+  taxCategoryCode: taxCategoryCodeField("税区分"),
+  segmentId: optionalIdField("セグメント"),
+};
+const payableLineSchema = z.object({
+  ...payableLineFields,
+  amount: positiveYen("金額"),
+  description: optionalText("摘要", 200),
+  withholding: z.boolean().default(false),
+});
+const payableHeaderSchema = z.object({
   externalNumber: optionalText("先方番号", 100).optional(),
   externalIssuer: optionalText("採番者", 200).optional(),
   duplicateReason: optionalText("別取引として記録する理由", 300).optional(),
@@ -1268,14 +1279,26 @@ export const payableRegisterSchema = z.object({
   invoiceDate: requiredDate("請求書の日付"),
   dueDate: optionalDate("支払期日"),
   amount: positiveYen("金額"),
-  accountId: idField("科目"),
-  taxCategoryCode: taxCategoryCodeField("税区分"),
-  segmentId: optionalIdField("セグメント"),
   description: optionalText("摘要", 200),
   /** 支払元の予定 */
   walletId: optionalIdField("支払元の予定"),
   withholding: payableFeeSettingsSchema.optional(),
 });
+export const payableRegisterSchema = z
+  .union([
+    payableHeaderSchema.extend({ ...payableLineFields, lines: z.never().optional() }),
+    payableHeaderSchema.extend({ lines: z.array(payableLineSchema).min(1).max(20) }),
+  ])
+  .superRefine((data, ctx) => {
+    if (!data.lines) return;
+    const difference = data.amount - data.lines.reduce((sum, line) => sum + line.amount, 0n);
+    if (difference !== 0n)
+      ctx.addIssue({
+        code: "custom",
+        path: ["amount"],
+        message: `請求額と内訳の差額は ${difference.toLocaleString("ja-JP")} 円です。金額を合わせてください`,
+      });
+  });
 export type PayableRegisterInput = z.input<typeof payableRegisterSchema>;
 
 /** 期日・支払元を変える (25 §4.3). A missing key is left as it is; empty clears it. */

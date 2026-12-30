@@ -1,3 +1,6 @@
+import { groupedTransfers, lockSources } from "./transfer-batches";
+import { recordDepositAllocations } from "./statement-deposits";
+import { newId } from "./ids";
 import { carriedTradeCutoff } from "./carried-trades";
 import { tradeOrigin } from "./trade-origin";
 import { statementNamesPartner, type CalendarDate } from "@niho-finance/ledger";
@@ -7,8 +10,8 @@ import { SettingsError } from "./errors";
 import { payExpenseClaims } from "./expenses";
 import type { ActorOptions } from "./journal";
 import { listManualOpenTrades, postManualTradeSettlementInTransaction } from "./manual-trades";
-import { listOpenPaymentMatches, payPayable } from "./payables";
-import { payableFeePreview } from "./payable-withholding";
+import { listOpenPaymentMatches, payPayable, postPayablePayment } from "./payables";
+import { feeWithheldForPayment, payableFeePreview } from "./payable-withholding";
 import { settleWalletTransactionWithEntry } from "./statements";
 import { todayInJapan } from "./dates";
 import {
@@ -17,10 +20,11 @@ import {
   payPayrollFromStatement,
   payPayrollTaxFromStatement,
 } from "./payroll";
-import { runInTransaction } from "./transaction";
+import { lockSettings, runInTransaction } from "./transaction";
 
 export interface OutgoingMatch {
-  kind: "payable" | "trade" | "expense" | "payroll" | "payroll_tax";
+  parts?: { ref: string; label: string; amount: string; registrationId?: string; gross?: string }[];
+  kind: "group" | "payable" | "trade" | "expense" | "payroll" | "payroll_tax";
   id: string;
   claimIds?: string[];
   name: string;
@@ -70,6 +74,23 @@ export async function loadOutgoingMatches(
     listPayrollSchedule(db),
     carriedTradeCutoff(db),
   ]);
+  const transfers = await groupedTransfers(
+    db,
+    lines.map((line) => line.walletId),
+  );
+  const openPayables = new Map(payables.map((row) => [row.id, row]));
+  const openTrades = new Map(trades.map((row) => [row.id, row]));
+  const groupRegistrations = new Set(
+    [...transfers.values()].flatMap((groups) =>
+      groups.flatMap((group) => group.parts.flatMap((part) => part.registrationId ?? [])),
+    ),
+  );
+  const plans = groupRegistrations.size
+    ? await db.payableWithholding.findMany({
+        where: { registrationEntryId: { in: [...groupRegistrations] } },
+      })
+    : [];
+  const planByEntry = new Map(plans.map((plan) => [plan.registrationEntryId, plan]));
   const matches = await Promise.all(
     lines.map(async (line) => {
       const amount = -line.amount;
@@ -96,6 +117,42 @@ export async function loadOutgoingMatches(
           }),
       );
       const choices: OutgoingMatch[] = [
+        ...(transfers.get(line.walletId) ?? [])
+          .filter(
+            (group) =>
+              group.amount === amount &&
+              group.parts.every((part) => {
+                const id = part.ref.slice(part.ref.indexOf(":") + 1);
+                if (part.ref.startsWith("payable:")) {
+                  const row = openPayables.get(id);
+                  if (
+                    !row ||
+                    row.invoiceDate > date ||
+                    row.registrationEntryId !== part.registrationId ||
+                    String(row.remaining) !== part.gross
+                  )
+                    return false;
+                  const plan = planByEntry.get(row.registrationEntryId);
+                  if (plan?.kind === "unknown") return false;
+                  const withheld = plan
+                    ? feeWithheldForPayment(plan, row.gross, row.remaining, row.remaining)
+                    : 0n;
+                  return String(row.remaining - withheld) === part.amount;
+                }
+                const trade = openTrades.get(id);
+                return (
+                  trade &&
+                  tradeOrigin(trade).active &&
+                  tradeOrigin(trade).date <= date &&
+                  String(trade.balance) === part.amount
+                );
+              }),
+          )
+          .map((group) => ({
+            ...group,
+            kind: "group" as const,
+            name: `まとめた振込（${group.parts.length} 件）`,
+          })),
         ...payroll
           .filter(
             (row) =>
@@ -201,7 +258,10 @@ export async function applyOutgoingMatch(
 ) {
   if ((selection.kind === "payroll" || selection.kind === "payroll_tax") && !options.payrollDetail)
     throw new SettingsError("給与を扱う権限がありません。管理者に確認してください");
-  const matches = await loadOutgoingMatches(db, todayInJapan(), options);
+  const matches = await loadOutgoingMatches(db, todayInJapan(), {
+    ...options,
+    statementIds: [statementId],
+  });
   const candidates = (matches.get(statementId) ?? []).filter(
     (row) => row.kind === selection.kind && row.id === selection.id,
   );
@@ -221,6 +281,10 @@ export async function applyOutgoingMatch(
       : candidates.length === 1
         ? candidates[0]
         : undefined;
+  if (!choice && selection.kind === "group")
+    throw new SettingsError(
+      "支払済み・取消・残額の変更、または振込ファイルの再作成がありました。支払を確認してください",
+    );
   if (!choice) throw new SettingsError("照合の候補が変わりました。明細を確認してください");
   const line = await db.walletTransaction.findUnique({
     where: { cancelledAt: null, id: statementId },
@@ -229,7 +293,75 @@ export async function applyOutgoingMatch(
     throw new SettingsError("明細が変わりました。画面を読み込み直してください");
   }
   const paidOn = fromDbDate(line.txnDate);
-  if (choice.kind === "payable") {
+  if (choice.kind === "group" && choice.parts) {
+    const parts = choice.parts;
+    await runInTransaction(db, async (tx) => {
+      await lockSources(tx, new Set(parts.map((part) => part.ref)));
+      const latest = await groupedTransfers(tx, [line.walletId]);
+      if (!latest.get(line.walletId)?.some((group) => group.id === choice.id))
+        throw new SettingsError("振込ファイルが変わりました。画面を読み込み直してください");
+      if (
+        await tx.payableWithholding.count({
+          where: {
+            registrationEntryId: { in: parts.flatMap((part) => part.registrationId ?? []) },
+            kind: { notIn: ["none", "unknown"] },
+          },
+        })
+      )
+        await lockSettings(tx, "payroll");
+      await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${statementId} FOR UPDATE`;
+      const current = await tx.walletTransaction.findUnique({
+        where: { id: statementId, cancelledAt: null },
+        include: { wallet: true },
+      });
+      if (
+        !current ||
+        current.status !== "pending" ||
+        current.amount !== -choice.amount ||
+        current.walletId !== line.walletId ||
+        !current.wallet.isActive ||
+        current.autoPosted ||
+        fromDbDate(current.txnDate) !== paidOn
+      )
+        throw new SettingsError("明細が変わりました。画面を読み込み直してください");
+      const posted = [];
+      for (const part of parts) {
+        const amount = BigInt(part.amount);
+        const id = part.ref.slice(part.ref.indexOf(":") + 1);
+        const journalEntryId = part.ref.startsWith("payable:")
+          ? (
+              await postPayablePayment(
+                tx,
+                id,
+                {
+                  paidOn,
+                  walletId: line.walletId,
+                  amount: part.amount,
+                  walletTransactionId: statementId,
+                },
+                options,
+                part,
+              )
+            ).entry.id
+          : (
+              await postManualTradeSettlementInTransaction(
+                tx,
+                {
+                  tradeId: id,
+                  paidOn,
+                  walletId: line.walletId,
+                  amount,
+                  statementLineId: statementId,
+                  allocateStatement: true,
+                },
+                options,
+              )
+            ).journalEntryId;
+        posted.push({ journalEntryId, amount, fee: 0n });
+      }
+      await recordDepositAllocations(tx, statementId, newId(), posted, options);
+    });
+  } else if (choice.kind === "payable") {
     await payPayable(
       db,
       choice.id,
@@ -268,6 +400,7 @@ export async function applyOutgoingMatch(
     );
   } else {
     await runInTransaction(db, async (tx) => {
+      await lockSources(tx, new Set(["manual:" + choice.id]));
       await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${statementId} FOR UPDATE`;
       const current = await tx.walletTransaction.findUnique({
         where: { cancelledAt: null, id: statementId },
