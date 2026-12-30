@@ -409,11 +409,20 @@ export function AdjustingEntries({
                 <Td sm="hide" />
               ) : (
                 <Td sm="full" className="text-right">
-                  <VoidYearEndEntryButton
-                    entryId={entry.id}
-                    no={entry.no}
-                    inventory={entry.purpose === "inventory"}
-                  />
+                  {entry.purpose === "prepaid" || entry.purpose === "prepaid_transfer" ? (
+                    <Link
+                      href="#accruals"
+                      className="inline-flex items-center underline max-md:min-h-11"
+                    >
+                      前払・未払で取り消す
+                    </Link>
+                  ) : (
+                    <VoidYearEndEntryButton
+                      entryId={entry.id}
+                      no={entry.no}
+                      inventory={entry.purpose === "inventory"}
+                    />
+                  )}
                 </Td>
               )}
             </TableRow>

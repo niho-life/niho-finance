@@ -30,6 +30,7 @@ export const COMPANY_FEATURES = [
   { key: "attendance", column: "attendanceEnabled" },
   { key: "payroll", column: "payrollEnabled" },
   { key: "planning", column: "planningEnabled" },
+  { key: "monthlyAdjustments", column: "monthlyAdjustmentsEnabled" },
 ] as const satisfies readonly { key: string; column: string; requires?: string }[];
 export type CompanyFeatureKey = (typeof COMPANY_FEATURES)[number]["key"];
 
@@ -41,6 +42,7 @@ const featureColumns = {
   attendanceEnabled: true,
   payrollEnabled: true,
   planningEnabled: true,
+  monthlyAdjustmentsEnabled: true,
 } as const satisfies Record<(typeof COMPANY_FEATURES)[number]["column"], true>;
 
 export function isCompanyFeatureKey(value: unknown): value is CompanyFeatureKey {
@@ -81,6 +83,7 @@ export async function getCompanyFeatures(db: Db) {
     attendance: company?.attendanceEnabled ?? false,
     payroll: company?.payrollEnabled ?? true,
     planning: company?.planningEnabled ?? true,
+    monthlyAdjustments: company?.monthlyAdjustmentsEnabled ?? false,
     employeeSelfService: employee !== null,
     yearEndSelfService: employee !== null || linkedAccounting !== null,
     laborRegisters: employee !== null,

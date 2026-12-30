@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { FilingPanel } from "./_filing/panel";
 import {
   listBookComments,
@@ -46,6 +47,7 @@ import {
   type StepMode,
 } from "./_components/depreciation-step";
 import { Band, Facts, Note } from "./_components/parts";
+import { PrepaidExpenses } from "./_components/monthly-adjustments";
 import { MonthlyReview } from "./_components/monthly-review";
 import {
   AccrualsDetails,
@@ -282,12 +284,21 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
   const endDate = displayDate(year.endDate);
   const openKey = checklist.steps.find((step) => step.state === "todo")?.key ?? null;
 
+  const showMonthly = checklist.depreciation.some((item) => item.monthlyPosted > 0n);
   const assets: DepreciationAssetView[] = checklist.depreciation.map((row) => ({
     assetId: row.assetId,
     name: row.name,
     methodLabel: DEPRECIATION_METHOD_LABELS[row.method],
     accumulatedBefore: formatYenDisplay(row.accumulatedBefore),
     amount: formatYenDisplay(row.amount),
+    monthly: showMonthly
+      ? {
+          posted: formatYenDisplay(row.monthlyPosted),
+          remaining: formatYenDisplay(row.remaining),
+          complete: row.remaining === 0n,
+        }
+      : null,
+    disposalReason: row.disposalReason,
     entries: row.entries.map((entry) => ({ id: entry.id, no: entry.no })),
   }));
   const deferred: DeferredView[] = checklist.deferred.map((row) => ({
@@ -303,9 +314,11 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     posted: row.posted ? { id: row.posted.id, no: row.posted.no } : null,
     finished: !row.posted && row.cost - row.amortizedBefore <= 0n,
   }));
-  const unposted = checklist.depreciation.filter(
-    (row) => row.amount > 0n && row.entries.length === 0,
+  const unposted = checklist.depreciation.filter((row) => row.remaining > 0n);
+  const blockedAssets = checklist.depreciation.filter(
+    (row) => row.disposalReason && (row.remaining > 0n || row.entries.length),
   );
+  const excess = checklist.depreciation.some((row) => row.remaining < 0n);
 
   const accrualAccounts: AccrualAccountOption[] = (formOptions?.accounts ?? [])
     .filter(
@@ -356,12 +369,27 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
           ),
           actions: (
             <>
-              {mode === "closing" && unposted.length > 0 ? (
+              {blockedAssets.map((row) => (
+                <Link
+                  key={row.assetId}
+                  href={`/closing/assets/${row.assetId}`}
+                  className="min-w-0 break-words text-sm underline"
+                >
+                  {row.disposalReason}
+                </Link>
+              ))}
+              {mode === "closing" && excess ? (
+                <span className="text-sm text-danger">
+                  月次で登録した額が当期の額を超えています。月次の償却を取り消してください
+                </span>
+              ) : mode === "closing" &&
+                unposted.length > 0 &&
+                !blockedAssets.some((row) => row.remaining > 0n) ? (
                 <PostDepreciationButton
                   fiscalYearId={year.id}
                   endDate={endDate}
                   count={unposted.length}
-                  total={formatYenDisplay(unposted.reduce((sum, row) => sum + row.amount, 0n))}
+                  total={formatYenDisplay(unposted.reduce((sum, row) => sum + row.remaining, 0n))}
                 />
               ) : null}
               <ButtonLink href="/closing/assets" variant="secondary" size="sm">
@@ -392,7 +420,19 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
       }
       case "accruals":
         return {
-          details: <AccrualsDetails rows={checklist.accruals.entries} readOnly={readOnly} />,
+          details: (
+            <>
+              {checklist.prepaid && (
+                <PrepaidExpenses
+                  data={checklist.prepaid}
+                  month={year.endDate.slice(0, 7)}
+                  yearId={year.id}
+                  canRecord={mode === "closing" && !viewer}
+                />
+              )}
+              <AccrualsDetails rows={checklist.accruals.entries} readOnly={readOnly} />
+            </>
+          ),
           actions: (
             <>
               {mode === "closing" ? (

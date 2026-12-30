@@ -1,4 +1,9 @@
-import type { EntryFormOptions, StatementRow, UsableEntryTemplate } from "@niho-finance/db";
+import type {
+  EntryFormOptions,
+  ExpenseScheduleInput,
+  StatementRow,
+  UsableEntryTemplate,
+} from "@niho-finance/db";
 import {
   addDays,
   allowedStatementAccount,
@@ -55,6 +60,7 @@ export type DraftMode = "register" | "transfer" | "ignore";
  * the browser until the row is settled (15 §4).
  */
 export interface RowDraft {
+  schedule?: ExpenseScheduleInput | undefined;
   mode: DraftMode;
   subAccountId?: string;
   accountId: string;
@@ -188,7 +194,7 @@ export function withAccount(
   },
 ): RowDraft {
   const account = context.accounts.get(accountId);
-  const next: RowDraft = { ...draft, accountId };
+  const next: RowDraft = { ...draft, accountId, schedule: undefined };
   if (
     !draft.touched.taxCategoryCode &&
     taxFits(account?.defaultTaxCategoryCode, context.direction)
@@ -268,6 +274,7 @@ export function registerInput(row: ClientStatementRow, draft: RowDraft, bulk = f
     lines: [
       {
         accountId: draft.accountId,
+        schedule: bulk ? undefined : draft.schedule,
         subAccountId: draft.subAccountId ?? "",
         amount: "",
         taxCategoryCode: draft.taxCategoryCode,

@@ -20,6 +20,7 @@ export const FEATURE_TEXT: Readonly<
   preapproval: { label: "事前申請", contents: "購入の前の承認" },
   attendance: { label: "勤怠", contents: "出勤・退勤の打刻、勤務の修正と承認" },
   payroll: { label: "給与", contents: "給与計算・明細の公開・年末調整・労働保険" },
+  monthlyAdjustments: { label: "月次の決算整理", contents: "月次確認の減価償却・棚卸" },
   planning: { label: "資金計画・予算", contents: "資金繰りの計画、予算と実績の差" },
 };
 

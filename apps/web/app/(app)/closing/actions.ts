@@ -12,6 +12,13 @@ import {
   SettingsError,
   postAccrual,
   postInventory,
+  postMonthlyDepreciation,
+  postMonthlyExpenses,
+  postYearEndExpenses,
+  voidYearEndExpenses,
+  cancelExpenseSchedule,
+  postMonthlyInventory,
+  voidMonthlyAdjustment,
   voidZeroInventory,
   type InventoryEntryInput,
   postConsumptionTaxSettlement,
@@ -103,7 +110,8 @@ export async function previewMonthlyCloseAction(
       review.originals +
       review.balances.length +
       review.deadlines +
-      bookChecks.count;
+      bookChecks.count +
+      (review.adjustments?.pending ?? 0);
     return { ...preview, pendingChecks };
   });
 }
@@ -287,6 +295,52 @@ export async function postDeferredAmortizationAction(
 }
 
 /** 前払・未払・前受・貯蔵品, with the reversal on the next year's first day when chosen. */
+export async function postMonthlyDepreciationAction(
+  month: string,
+  confirmed: { assetId: string; amount: bigint }[],
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const rows = z.array(z.object({ assetId: z.string(), amount: z.bigint() })).parse(confirmed);
+      return postMonthlyDepreciation(prisma(), monthSchema.parse(month), await by(), rows);
+    },
+    () => null,
+  );
+}
+
+export async function postMonthlyInventoryAction(
+  month: string,
+  ending: unknown,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      postMonthlyInventory(
+        prisma(),
+        monthSchema.parse(month),
+        { ending: z.string().parse(ending) },
+        await by(),
+      ),
+    () => null,
+  );
+}
+
+export async function voidMonthlyAdjustmentAction(
+  month: string,
+  kind: "depreciation" | "inventory" | "prepaid",
+  reason: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => voidMonthlyAdjustment(prisma(), monthSchema.parse(month), kind, reason, await by()),
+    () => null,
+  );
+}
+
 export async function postInventoryAction(
   fiscalYearId: string,
   input: InventoryEntryInput,
@@ -501,4 +555,60 @@ export async function recordInterimFilingAction(id: string, completed: boolean) 
     await markFilingDeadline(prisma(), item.id, completed === true, await by());
     revalidatePath("/", "layout");
   });
+}
+
+export async function postExpensesAction(
+  month: string,
+  confirmed: { scheduleId: string; amount: bigint; move: bigint }[],
+  yearId?: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const options = await by();
+      if (yearId) return postYearEndExpenses(prisma(), parseId(yearId), options, confirmed);
+      return postMonthlyExpenses(
+        prisma(),
+        monthSchema.parse(month),
+        options,
+        z
+          .array(z.object({ scheduleId: z.string(), amount: z.bigint(), move: z.bigint() }))
+          .parse(confirmed),
+      );
+    },
+    () => null,
+  );
+}
+
+export async function cancelExpenseAction(
+  month: string,
+  input: { scheduleId: string; kind: "expense" | "refund"; partnerId?: string },
+  yearId?: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      cancelExpenseSchedule(
+        prisma(),
+        monthSchema.parse(month),
+        input,
+        await by(),
+        yearId ? parseId(yearId) : undefined,
+      ),
+    () => null,
+  );
+}
+
+export async function voidYearEndExpensesAction(
+  yearId: string,
+  reason: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => voidYearEndExpenses(prisma(), parseId(yearId), reason, await by()),
+    () => null,
+  );
 }
