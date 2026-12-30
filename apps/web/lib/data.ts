@@ -3,6 +3,7 @@ import {
   getCompanyFeatures,
   countNotificationFailures,
   getPrismaClient,
+  recordsAttendanceToday,
   getSetupProgress,
   loadActionCenter,
   loadCurrentFiscalYear,
@@ -60,6 +61,11 @@ export const loadSelfServiceAccess = cache(
     return {
       payrollOnly,
       hasEmployee: Boolean(employeeId),
+      attendance:
+        features.attendance &&
+        !payrollOnly &&
+        !!employeeId &&
+        (await recordsAttendanceToday(await db(), employeeId)),
       hasYearEndRequest,
       expenseRequests: features.expenseRequests,
       payslips,

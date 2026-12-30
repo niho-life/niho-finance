@@ -1,3 +1,5 @@
+ALTER TABLE "company" ADD COLUMN "attendance_enabled" BOOLEAN NOT NULL DEFAULT false;
+
 ALTER TYPE "notification_kind" ADD VALUE 'attendance_correction_requested';
 ALTER TYPE "notification_kind" ADD VALUE 'attendance_correction_approved';
 ALTER TYPE "notification_kind" ADD VALUE 'attendance_correction_returned';

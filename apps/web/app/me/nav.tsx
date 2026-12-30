@@ -48,7 +48,7 @@ export function SelfServiceNav({
               <Link
                 href={href}
                 aria-current={current ? "page" : undefined}
-                className={`block border-b-2 px-1 py-3 text-center text-[13px] md:px-3 md:text-sm ${current ? "border-text font-bold text-text" : "border-transparent text-muted"}`}
+                className={`block min-h-11 border-b-2 px-1 py-3 text-center text-[13px] md:px-3 md:text-sm ${current ? "border-text font-bold text-text" : "border-transparent text-muted"}`}
               >
                 {label}
               </Link>

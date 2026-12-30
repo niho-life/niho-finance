@@ -45,6 +45,7 @@ import {
   findTableById,
   findAttendancePremiumTable,
   nextWageCutoffDate,
+  wageCutoffForPayment,
   hireFilingSlots,
   isTableEffective,
   leaveFilingSlots,
@@ -2077,13 +2078,22 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
   const previousDay = previous ? dateParts(fromDbDate(previous.paymentDate)).day : 25;
   const day = previousDay > lastDay ? lastDay : previousDay;
   const paymentDate = dateOf(year, monthNumber, day);
-  const wageCutoffDate = previous
-    ? nextWageCutoffDate(
-        fromDbDateOrNull(previous.wageCutoffDate),
-        fromDbDate(previous.paymentDate),
-        paymentDate,
-      )
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { attendanceEnabled: true },
+  });
+  const closing = company?.attendanceEnabled
+    ? await db.payrollSettings.findUnique({ where: { id: 1 }, select: { wageClosingDay: true } })
     : null;
+  const wageCutoffDate = company?.attendanceEnabled
+    ? wageCutoffForPayment(paymentDate, closing?.wageClosingDay ?? 31)
+    : previous
+      ? nextWageCutoffDate(
+          fromDbDateOrNull(previous.wageCutoffDate),
+          fromDbDate(previous.paymentDate),
+          paymentDate,
+        )
+      : null;
 
   const wallets = await db.wallet.findMany({
     where: { isActive: true },

@@ -8,6 +8,7 @@ import {
   monthOfWorkDate,
   nextPunches,
   punchState,
+  wageCutoffForPayment,
   workDateOf,
   workedMinutes,
   workPeriod,
@@ -61,6 +62,39 @@ describe("勤怠", () => {
     expect(
       workDateOf(new Date(start.getTime() + 1000), { ...open, end: start.toISOString() }),
     ).toBe("2026-12-02");
+  });
+
+  it("退勤忘れの翌朝は新しい出勤を優先し、夜勤の退勤は前日に続ける", () => {
+    const previous = {
+      ...applyPunch(empty, "clock_in", at("09:00:00")),
+      workDate: "2026-12-01" as const,
+    };
+    const morning = new Date("2026-12-02T08:55:00+09:00");
+    expect(workDateOf(morning, previous, empty, "clock_in")).toBe("2026-12-02");
+    const today = applyPunch(empty, "clock_in", morning);
+    expect(workDateOf(new Date("2026-12-02T08:58:00+09:00"), previous, today, "break_start")).toBe(
+      "2026-12-02",
+    );
+    expect(dayProblems(previous, { now: morning })).toContain("missing_clock_out");
+    const night = { ...previous, start: at("22:00:00").toISOString() };
+    expect(workDateOf(new Date("2026-12-02T05:00:00+09:00"), night, empty, "clock_out")).toBe(
+      "2026-12-01",
+    );
+  });
+
+  it("支払日以前の締め日を選び、同日は空欄にする", () => {
+    expect(wageCutoffForPayment("2027-01-25", 31)).toBe("2026-12-31");
+    expect(wageCutoffForPayment("2027-01-31", 20)).toBe("2027-01-20");
+    expect(wageCutoffForPayment("2027-03-25", 31)).toBe("2027-02-28");
+    expect(wageCutoffForPayment("2028-03-25", 31)).toBe("2028-02-29");
+    expect(wageCutoffForPayment("2027-02-20", 20)).toBeNull();
+    expect(wageCutoffForPayment("2027-02-28", 31)).toBeNull();
+  });
+
+  it("表の範囲外の祝日も計算する", () => {
+    expect(isPublicHoliday("2029-01-08")).toBe(true);
+    expect(isPublicHoliday("2025-05-06")).toBe(true);
+    expect(isPublicHoliday("2100-01-01")).toBe(true);
   });
 
   it.each([

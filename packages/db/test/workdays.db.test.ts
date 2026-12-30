@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  countOpenFeatureWork,
+  loadPunchClock,
   decideCorrection,
   enterWorkday,
   getAttendanceCorrection,
@@ -71,6 +73,85 @@ async function withFixture(run: (tx: Tx, users: Fixture) => Promise<void>) {
 }
 
 describe.skipIf(!hasTestDatabase)("勤怠", () => {
+  it("退勤忘れの翌朝の出勤と休憩を今日に記録する", async () => {
+    await withFixture(async (tx, { employeeId, actor, other }) => {
+      const input = { employeeId, actor };
+      const now = new Date("2026-12-02T08:55:00+09:00");
+      await punch(tx, { ...input, kind: "clock_in", now: new Date(start) });
+      await expect(loadPunchClock(tx, { ...input, now, actor: other })).rejects.toThrow("権限");
+      expect(await loadPunchClock(tx, { ...input, now })).toMatchObject({
+        workDate,
+        previousOpen: true,
+        state: "working",
+        recordsAttendance: true,
+        next: ["break_start", "clock_out", "clock_in"],
+      });
+      const today = await punch(tx, { ...input, kind: "clock_in", now });
+      expect(today.workDate).toBe("2026-12-02");
+      const rest = await punch(tx, {
+        ...input,
+        kind: "break_start",
+        now: new Date("2026-12-02T08:58:00+09:00"),
+      });
+      expect(rest.workDate).toBe(today.workDate);
+      expect(
+        await loadPunchClock(tx, { ...input, now: new Date("2026-12-02T08:59:00+09:00") }),
+      ).toMatchObject({
+        workDate: today.workDate,
+        previousOpen: false,
+        state: "on_break",
+        day: rest.day,
+        next: ["break_end"],
+      });
+      const own = await listOwnMonth(tx, { ...input, month: "2026-12" });
+      expect(own.days.find((day) => day.workDate === workDate)?.problems).toContain(
+        "missing_clock_out",
+      );
+    });
+  });
+
+  it("締め期間に在籍する記録対象者だけを一覧に出す", async () => {
+    await withFixture(async (tx, { employeeId, owner, actor }) => {
+      await saveWorkSettings(
+        tx,
+        { ...(await getWorkSettings(tx, owner)), wageClosingDay: 20 },
+        owner,
+      );
+      const listed = async () =>
+        (await listAttendanceMonth(tx, { actor: owner, month: "2026-12" })).some(
+          (row) => row.employeeId === employeeId,
+        );
+      const update = (data: { hiredOn?: Date; leftOn?: Date }) =>
+        tx.employee.update({ where: { id: employeeId }, data });
+      await update({ hiredOn: new Date("2026-12-21") });
+      expect(await listed()).toBe(false);
+      await update({ hiredOn: new Date("2026-12-20") });
+      expect(await listed()).toBe(true);
+      await update({ hiredOn: new Date("2026-11-01"), leftOn: new Date("2026-11-20") });
+      expect(await listed()).toBe(false);
+      await update({ leftOn: new Date("2026-11-21") });
+      expect(await listed()).toBe(true);
+      await update({ leftOn: new Date("2099-01-01") });
+      await saveEmployeeWorkTerms(
+        tx,
+        employeeId,
+        {
+          startMinutes: null,
+          endMinutes: null,
+          breakMinutes: null,
+          weekdays: [],
+          recordsAttendance: false,
+        },
+        owner,
+      );
+      expect(await listed()).toBe(false);
+      expect(await loadPunchClock(tx, { employeeId, actor, now: new Date(start) })).toMatchObject({
+        recordsAttendance: false,
+        next: [],
+      });
+    });
+  });
+
   it("日付をまたぐ打刻、再送、退職後の拒否と追記専用の制約", async () => {
     await withFixture(async (tx, { employeeId, actor, other }) => {
       const input = {
@@ -102,7 +183,9 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
   it("担当の申請と対象日のみを開き、承認時の版を確認する", async () => {
     await withFixture(async (tx, { employeeId, actor, owner, other }) => {
       const input = { employeeId, workDate, actor, after, reason: "打刻漏れ", expectedRevision: 0 };
+      const count = (await countOpenFeatureWork(tx)).attendance;
       const row = await requestCorrection(tx, input);
+      expect((await countOpenFeatureWork(tx)).attendance).toBe(count + 1);
       const review = {
         id: row.id,
         expectedRevision: row.revision,

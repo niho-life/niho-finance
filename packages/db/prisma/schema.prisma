@@ -339,6 +339,7 @@ model Company {
   invoicingEnabled              Boolean   @default(true) @map("invoicing_enabled")
   payablesEnabled               Boolean   @default(true) @map("payables_enabled")
   expenseRequestsEnabled        Boolean   @default(true) @map("expense_requests_enabled")
+  attendanceEnabled             Boolean   @default(false) @map("attendance_enabled")
   payrollEnabled                Boolean   @default(true) @map("payroll_enabled")
   planningEnabled               Boolean   @default(true) @map("planning_enabled")
   preapprovalEnabled            Boolean   @default(false) @map("preapproval_enabled")

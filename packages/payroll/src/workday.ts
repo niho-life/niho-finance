@@ -61,8 +61,11 @@ const DAY_MS = 24 * 60 * 60_000;
 export function workDateOf(
   at: Date,
   openDay?: (Workday & { workDate: CalendarDate }) | null,
+  today?: Workday,
+  kind?: PunchKind,
 ): CalendarDate {
   const date = new Date(at.getTime() + 9 * 60 * 60_000).toISOString().slice(0, 10) as CalendarDate;
+  if (kind === "clock_in" || today?.start) return date;
   if (openDay?.start && !openDay.end && openDay.workDate === addDays(date, -1)) {
     const elapsed = at.getTime() - Date.parse(openDay.start);
     if (elapsed >= 0 && elapsed <= DAY_MS) return openDay.workDate;
@@ -146,71 +149,76 @@ export function monthOfWorkDate(date: CalendarDate, closingDay: number): YearMon
   return dateParts(date).day > closingDay ? shiftYearMonth(month, 1) : month;
 }
 
-// 内閣府「国民の祝日について」の暦。振替休日・祝日に挟まれた休日も含む。
-const holidaysByYear: Record<string, readonly string[]> = {
-  "2026": [
-    "01-01",
-    "01-12",
-    "02-11",
-    "02-23",
-    "03-20",
-    "04-29",
-    "05-03",
-    "05-04",
-    "05-05",
-    "05-06",
-    "07-20",
-    "08-11",
-    "09-21",
-    "09-22",
-    "09-23",
-    "10-12",
-    "11-03",
-    "11-23",
-  ],
-  "2027": [
-    "01-01",
-    "01-11",
-    "02-11",
-    "02-23",
-    "03-21",
-    "03-22",
-    "04-29",
-    "05-03",
-    "05-04",
-    "05-05",
-    "07-19",
-    "08-11",
-    "09-20",
-    "09-23",
-    "10-11",
-    "11-03",
-    "11-23",
-  ],
-  "2028": [
-    "01-01",
-    "01-10",
-    "02-11",
-    "02-23",
-    "03-20",
-    "04-29",
-    "05-03",
-    "05-04",
-    "05-05",
-    "07-17",
-    "08-11",
-    "09-18",
-    "09-22",
-    "10-09",
-    "11-03",
-    "11-23",
-  ],
-};
+/** 現行の祝日規則を各年に適用する。春分・秋分は 1980〜2099 年の略算。 */
+function holidaysFor(year: number) {
+  const date = (month: number, day: number) =>
+    `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` as CalendarDate;
+  const monday = (month: number, week: number) =>
+    date(month, 1 + ((8 - new Date(date(month, 1)).getUTCDay()) % 7) + 7 * (week - 1));
+  const holidays = new Set([
+    date(1, 1),
+    monday(1, 2),
+    date(2, 11),
+    date(2, 23),
+    date(4, 29),
+    date(5, 3),
+    date(5, 4),
+    date(5, 5),
+    monday(7, 3),
+    date(8, 11),
+    monday(9, 3),
+    monday(10, 2),
+    date(11, 3),
+    date(11, 23),
+  ]);
+  if (year >= 1980 && year <= 2099) {
+    // 1 日を 100 万単位に換算し、端数を切り捨てる。
+    const years = year - 1980;
+    const offset = 242194 * years - 1000000 * Math.trunc(years / 4);
+    holidays.add(date(3, Math.trunc((20843100 + offset) / 1000000)));
+    holidays.add(date(9, Math.trunc((23248800 + offset) / 1000000)));
+  }
+  const daysOff = new Set(holidays);
+  for (const holiday of holidays) {
+    const next = addDays(holiday, 1);
+    if (holidays.has(addDays(holiday, 2))) daysOff.add(next);
+    if (new Date(holiday).getUTCDay() === 0) {
+      let substitute = next;
+      while (holidays.has(substitute)) substitute = addDays(substitute, 1);
+      daysOff.add(substitute);
+    }
+  }
+  return daysOff;
+}
 
+const holidayCache = new Map<number, Set<CalendarDate>>();
 export function isPublicHoliday(date: CalendarDate): boolean {
-  const dates = holidaysByYear[date.slice(0, 4)];
-  if (!dates) throw new RangeError("祝日の暦を更新してください");
-  return dates.includes(date.slice(5));
+  const year = Number(date.slice(0, 4));
+  if (!year) return false;
+  let holidays = holidayCache.get(year);
+  if (!holidays) {
+    holidays = holidaysFor(year);
+    holidayCache.set(year, holidays);
+  }
+  return holidays.has(date);
+}
+
+/** 支払日と同日の締切は支払日を使うため空欄にする。 */
+export function wageCutoffForPayment(
+  payment: CalendarDate,
+  closingDay: number,
+): CalendarDate | null {
+  const month = yearMonthOf(payment);
+  const cutoff = (period: YearMonth) => {
+    const { year, month } = yearMonthParts(period);
+    const last = lastDayOfMonth(year, month);
+    return closingDay >= dateParts(last).day
+      ? last
+      : (`${period}-${String(closingDay).padStart(2, "0")}` as CalendarDate);
+  };
+  const current = cutoff(month);
+  if (current === payment) return null;
+  return current < payment ? current : cutoff(shiftYearMonth(month, -1));
 }
 
 export function isScheduledDay(

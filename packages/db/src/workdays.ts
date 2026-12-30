@@ -3,6 +3,9 @@ import {
   applyPunch,
   dayProblems,
   isScheduledDay,
+  monthOfWorkDate,
+  nextPunches,
+  punchState,
   workDateOf,
   workPeriod,
   workedMinutes,
@@ -51,12 +54,20 @@ async function user(db: Db, id: string) {
 async function authorize(
   db: Db,
   actor: Actor,
-  scope: "company" | "self" | "review",
+  scope: "company" | "company_read" | "self" | "review",
   employeeId?: string,
 ) {
+  // 初回の管理者は最初の書き込みで登録される。
+  if (scope === "company_read" && actor.role === "owner" && !actor.id && !(await db.user.count()))
+    return;
   const row = await user(db, actor.id);
   if (row.email !== actor.email || row.role !== actor.role) throw forbidden();
-  if (scope === "company" && row.role !== "owner" && row.role !== "accountant") throw forbidden();
+  if (
+    (scope === "company" || scope === "company_read") &&
+    row.role !== "owner" &&
+    row.role !== "accountant"
+  )
+    throw forbidden();
   if (scope === "self" && (!row.employeeId || row.employeeId !== employeeId)) throw forbidden();
 }
 
@@ -80,14 +91,25 @@ function records(employee: Employee) {
   return employee.workTerms?.recordsAttendance ?? employee.kind === "employee";
 }
 
-function checkDate(employee: Employee, date: CalendarDate) {
+function employedOn(employee: Employee, date: CalendarDate) {
   const day = toDbDate(date);
-  if (
-    !records(employee) ||
-    (employee.hiredOn && day < employee.hiredOn) ||
-    (employee.leftOn && day > employee.leftOn) ||
-    (!employee.isActive && !employee.leftOn)
-  ) {
+  return (
+    (employee.isActive || employee.leftOn !== null) &&
+    (!employee.hiredOn || day >= employee.hiredOn) &&
+    (!employee.leftOn || day <= employee.leftOn)
+  );
+}
+
+export async function recordsAttendanceToday(db: Db, employeeId: string) {
+  const employee = await db.employee.findUnique({
+    where: { id: employeeId },
+    select: employeeSelect,
+  });
+  return !!employee && records(employee) && employedOn(employee, todayInJapan());
+}
+
+function checkDate(employee: Employee, date: CalendarDate) {
+  if (!records(employee) || !employedOn(employee, date)) {
     throw new SettingsError("この日は勤怠の記録対象外です");
   }
 }
@@ -164,12 +186,12 @@ async function settingsOf(db: Db) {
 }
 
 export async function getWorkSettings(db: Db, actor: Actor) {
-  await authorize(db, actor, "company");
+  await authorize(db, actor, "company_read");
   return settingsOf(db);
 }
 
 export async function listCompanyHolidays(db: Db, actor: Actor) {
-  await authorize(db, actor, "company");
+  await authorize(db, actor, "company_read");
   const holidays = await db.companyHoliday.findMany({
     where: { isActive: true },
     select: { date: true, name: true },
@@ -352,6 +374,39 @@ const resultSchema = z.object({
   kind: z.enum(["clock_in", "break_start", "break_end", "clock_out"]),
 });
 
+async function clockDay(db: Db, employeeId: string, now: Date, kind?: PunchKind) {
+  const today = todayInJapan(now);
+  const yesterday = addDays(today, -1);
+  const days = await db.attendanceDay.findMany({
+    where: { employeeId, workDate: { in: [toDbDate(today), toDbDate(yesterday)] } },
+  });
+  const current = days.find((row) => fromDbDate(row.workDate) === today) ?? null;
+  const previous = days.find((row) => fromDbDate(row.workDate) === yesterday) ?? null;
+  const todayValue = valueOf(current);
+  const prior = valueOf(previous);
+  const workDate = workDateOf(now, { ...prior, workDate: yesterday }, todayValue, kind);
+  const previousOpen = workDate === yesterday;
+  return { workDate, day: previousOpen ? prior : todayValue, previousOpen };
+}
+
+export async function loadPunchClock(
+  db: Db,
+  input: { employeeId: string; now: Date; actor: Actor },
+) {
+  const { employeeId, now, actor } = input;
+  await authorize(db, actor, "self", employeeId);
+  const employee = await db.employee.findUniqueOrThrow({
+    where: { id: employeeId },
+    select: employeeSelect,
+  });
+  const clock = await clockDay(db, employeeId, now);
+  const state = punchState(clock.day);
+  const recordsAttendance = records(employee) && employedOn(employee, todayInJapan(now));
+  const next = recordsAttendance ? [...nextPunches(state)] : [];
+  if (recordsAttendance && clock.previousOpen) next.push("clock_in");
+  return { ...clock, state, next, recordsAttendance };
+}
+
 export function punch(
   db: Db,
   input: { employeeId: string; kind: PunchKind; now: Date; actor: Actor },
@@ -372,12 +427,8 @@ export function punch(
       if (elapsed < 0) throw new SettingsError("前の打刻より早い時刻です");
       if (elapsed <= 60_000) return resultSchema.parse(last.result);
     }
-    const yesterday = addDays(today, -1);
-    const previous = await getDay(tx, employeeId, yesterday);
-    const workDate = workDateOf(now, previous && { ...valueOf(previous), workDate: yesterday });
+    const { workDate, day: before } = await clockDay(tx, employeeId, now, kind);
     await assertMonthOpen(tx, employeeId, workDate);
-    const current = workDate === yesterday ? previous : await getDay(tx, employeeId, workDate);
-    const before = valueOf(current);
     const day = applyPunch(before, kind, now);
     if (dayProblems(day, { now }).includes("over_24_hours"))
       throw new SettingsError("出勤から24時間を超えています。修正を申請してください");
@@ -430,6 +481,8 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
   const current = await getDay(tx, employeeId, workDate);
   const dayRevision = current?.revision ?? 0;
   if (dayRevision !== input.expectedRevision) throw stale();
+  if (scope === "self" && workDate === todayInJapan() && current?.startAt && !current.endAt)
+    throw new SettingsError("退勤してから修正を申請してください");
   const after = await validateDay(tx, employeeId, workDate, input.after);
   return {
     before: valueOf(current),
@@ -652,12 +705,25 @@ export async function getAttendanceCorrection(db: Db, id: string, actor: Actor) 
   });
   if (!row) throw forbidden();
   const current = await getDay(db, row.employeeId, fromDbDate(row.workDate));
-  return { ...row, current: valueOf(current), currentRevision: current?.revision ?? 0 };
+  return {
+    ...row,
+    before: workdaySchema.parse(row.before),
+    after: workdaySchema.parse(row.after),
+    current: valueOf(current),
+    currentRevision: current?.revision ?? 0,
+  };
 }
 
-async function monthRows(db: Db, month: YearMonth, employeeId?: string) {
+async function monthRows(
+  db: Db,
+  month: YearMonth | undefined,
+  employeeId?: string,
+  today?: CalendarDate,
+) {
   const settings = await settingsOf(db);
-  const period = workPeriod(month, settings.wageClosingDay);
+  const current = monthOfWorkDate(today ?? todayInJapan(), settings.wageClosingDay);
+  const selected = month && (!today || month <= current) ? month : current;
+  const period = workPeriod(selected, settings.wageClosingDay);
   const range = { gte: toDbDate(period.start), lte: toDbDate(period.end) };
   const [employees, holidays, days, corrections] = await Promise.all([
     db.employee.findMany({
@@ -687,57 +753,95 @@ async function monthRows(db: Db, month: YearMonth, employeeId?: string) {
   }
   const companyHolidays = holidays.map((item) => fromDbDate(item.date));
   const now = new Date();
-  return employees.map((employee) => {
-    const terms = effectiveTerms(settings, employee.workTerms);
-    const recordsAttendance = records(employee);
-    const dates = [];
-    let problemCount = 0;
-    for (let date = period.start; date <= period.end; date = addDays(date, 1)) {
-      const key = `${employee.id}:${date}`;
-      const row = daysByDate.get(key);
-      const day = valueOf(row ?? null);
-      const problems = dayProblems(day, { now });
-      const employed =
-        (employee.isActive || employee.leftOn !== null) &&
-        (!employee.hiredOn || fromDbDate(employee.hiredOn) <= date) &&
-        (!employee.leftOn || fromDbDate(employee.leftOn) >= date);
-      const scheduled =
-        recordsAttendance && employed && isScheduledDay(date, terms, companyHolidays);
-      problemCount += problems.length;
-      dates.push({
-        workDate: date,
-        scheduled,
-        day,
-        revision: row?.revision ?? 0,
-        source: row?.source ?? null,
-        problems,
-        minutes: day.end ? workedMinutes(day) : null,
-        corrections: correctionsByDate.get(key) ?? [],
-      });
-    }
-    return {
-      employeeId: employee.id,
-      name: employee.name,
-      period,
-      terms,
-      recordsAttendance,
-      problemCount,
-      days: dates,
-    };
-  });
+  return employees
+    .filter(
+      (employee) =>
+        employeeId ||
+        (records(employee) &&
+          (employee.isActive || employee.leftOn !== null) &&
+          (!employee.hiredOn || employee.hiredOn <= range.lte) &&
+          (!employee.leftOn || employee.leftOn >= range.gte)),
+    )
+    .map((employee) => {
+      const terms = effectiveTerms(settings, employee.workTerms);
+      const recordsAttendance = records(employee);
+      const dates = [];
+      let problemCount = 0;
+      for (let date = period.start; date <= period.end; date = addDays(date, 1)) {
+        const key = `${employee.id}:${date}`;
+        const row = daysByDate.get(key);
+        const day = valueOf(row ?? null);
+        const problems = dayProblems(day, { now });
+        const employed = employedOn(employee, date);
+        const scheduled =
+          recordsAttendance && employed && isScheduledDay(date, terms, companyHolidays);
+        problemCount += problems.length;
+        dates.push({
+          workDate: date,
+          scheduled,
+          editable: employed && recordsAttendance,
+          day,
+          revision: row?.revision ?? 0,
+          source: row?.source ?? null,
+          problems,
+          minutes: day.end ? workedMinutes(day) : null,
+          corrections: correctionsByDate.get(key) ?? [],
+        });
+      }
+      return {
+        employeeId: employee.id,
+        name: employee.name,
+        period,
+        month: selected,
+        terms,
+        recordsAttendance,
+        individual: Boolean(
+          employee.workTerms &&
+          (employee.workTerms.startMinutes !== null ||
+            employee.workTerms.endMinutes !== null ||
+            employee.workTerms.breakMinutes !== null ||
+            employee.workTerms.weekdays.length),
+        ),
+        problemCount,
+        days: dates,
+      };
+    });
 }
 
 export async function listOwnMonth(
   db: Db,
-  input: { employeeId: string; month: YearMonth; actor: Actor },
+  input: { employeeId: string; month?: YearMonth; actor: Actor; today?: CalendarDate },
 ) {
   await authorize(db, input.actor, "self", input.employeeId);
-  const [own] = await monthRows(db, input.month, input.employeeId);
+  const [own] = await monthRows(db, input.month, input.employeeId, input.today);
   if (!own) throw forbidden();
   return own;
 }
 
 export async function listAttendanceMonth(db: Db, input: { month: YearMonth; actor: Actor }) {
-  await authorize(db, input.actor, "company");
+  await authorize(db, input.actor, "company_read");
   return monthRows(db, input.month);
+}
+
+export async function loadEmployeeAttendance(
+  db: Db,
+  input: { employeeId: string; month: YearMonth; actor: Actor },
+) {
+  await authorize(db, input.actor, "company_read");
+  const [row] = await monthRows(db, input.month, input.employeeId);
+  return row ?? null;
+}
+
+export async function listAttendanceEmployees(db: Db, actor: Actor) {
+  await authorize(db, actor, "company_read");
+  const employees = await db.employee.findMany({
+    select: employeeSelect,
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    where: { isActive: true },
+  });
+  return employees.map((employee) => ({
+    id: employee.id,
+    name: employee.name,
+    recordsAttendance: records(employee),
+  }));
 }
