@@ -4,6 +4,7 @@ import {
   carriedTradeCutoff,
   getSaleReceiptCandidate,
   getManualOpenTrade,
+  listStatementDeposits,
   loadEntryFormOptions,
   todayInJapan,
   type ManualOpenTradeDirection,
@@ -11,6 +12,7 @@ import {
 } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
@@ -111,7 +113,33 @@ export async function ManualTradePage({
     incoming && !item.balance && anchor && !origin.entry
       ? await getSaleReceiptCandidate(prisma, anchor.journalEntryId)
       : null;
+  const open = item.balance > 0n && !item.cancelEntry;
+  // An untouched statement line of the same amount is almost always this deposit: recording it by
+  // hand as well would leave the line to be booked twice.
+  const deposits =
+    incoming && open
+      ? (await listStatementDeposits(prisma, { from: earliest }))
+          .filter((deposit) => deposit.remaining === item.balance)
+          .slice(0, 3)
+      : [];
   const paymentDate = defaultEntryDate(today < earliest ? earliest : today, options.fiscalYears);
+  const settlementForm = (
+    <ManualTradeSettlementForm
+      key={item.balance.toString()}
+      tradeId={item.id}
+      incoming={incoming}
+      wallets={options.wallets
+        .filter(
+          (wallet) =>
+            wallet.isActive &&
+            (wallet.accountKind === "asset" || (!incoming && wallet.accountKind === "liability")),
+        )
+        .map((wallet) => ({ id: wallet.id, label: walletLabel(wallet) }))}
+      date={paymentDate < entryDate ? entryDate : paymentDate}
+      earliest={entryDate}
+      amount={formatYenDisplay(item.balance)}
+    />
+  );
   return (
     <>
       <PageHeader
@@ -144,24 +172,44 @@ export async function ManualTradePage({
             </>
           ) : null}
         </dl>
-        {item.balance > 0n && !item.cancelEntry ? (
-          <ManualTradeSettlementForm
-            key={item.balance.toString()}
-            tradeId={item.id}
-            incoming={incoming}
-            wallets={options.wallets
-              .filter(
-                (wallet) =>
-                  wallet.isActive &&
-                  (wallet.accountKind === "asset" ||
-                    (!incoming && wallet.accountKind === "liability")),
-              )
-              .map((wallet) => ({ id: wallet.id, label: walletLabel(wallet) }))}
-            date={paymentDate < entryDate ? entryDate : paymentDate}
-            earliest={entryDate}
-            amount={formatYenDisplay(item.balance)}
-          />
+        {deposits.length ? (
+          <section className="rounded-card border border-border p-4">
+            <h2 className="mb-2 font-bold">一致する入金明細</h2>
+            <ul className="divide-y divide-border">
+              {deposits.map((deposit) => (
+                <li
+                  key={deposit.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+                >
+                  <span className="min-w-0 break-words">
+                    {formatDate(deposit.date)} · {deposit.walletName} · {deposit.description}
+                  </span>
+                  <span className="ml-auto flex items-center gap-3">
+                    <span className="num font-bold">{formatYenDisplay(deposit.remaining)} 円</span>
+                    <ButtonLink
+                      href={`/invoices/apply?statement=${deposit.id}&from=receivables&target=${item.id}`}
+                      size="sm"
+                      variant="primary"
+                      className="max-md:min-h-11"
+                    >
+                      入金に充てる
+                    </ButtonLink>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
+        {!open ? null : deposits.length ? (
+          <details>
+            <summary className="cursor-pointer py-2 text-sm font-bold">
+              明細を使わずに入金を登録
+            </summary>
+            {settlementForm}
+          </details>
+        ) : (
+          settlementForm
+        )}
         {item.settlements.length ? (
           <section className="rounded-card border border-border p-4">
             <h2 className="mb-2 font-bold">{label}履歴</h2>
@@ -180,7 +228,8 @@ export async function ManualTradePage({
                     <span>
                       取消済み · <JournalLink journal={settlement.reversalEntry} />
                     </span>
-                  ) : settlement.statementLineId ? (
+                  ) : settlement.statementLineId &&
+                    !(item.direction === "payable" && settlement.journalEntry.depositAllocation) ? (
                     <Link
                       href={
                         item.direction === "receivable"
@@ -193,6 +242,7 @@ export async function ManualTradePage({
                     </Link>
                   ) : (
                     <CancelManualTradeButton
+                      withdrawalPayments={settlement.withdrawalPayments}
                       id={settlement.id}
                       kind="settlement"
                       label={`${label}を取り消す`}

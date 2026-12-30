@@ -18,6 +18,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import type { ActionError, ActionResult } from "@/lib/action-types";
+import { withdrawalCancellation } from "@/app/(app)/payables/_components/withdrawal-cancellation";
 import { entryNo, formatYenDisplay } from "@/lib/format";
 import { RuleSheet } from "../../settings/rules/rule-sheet";
 import { emptyRuleValues, type RuleFormValues } from "../../settings/rules/rule-values";
@@ -630,6 +631,7 @@ export function StatementsList({
       (wallet) => wallet.kind === "owner" && wallet.isActive && wallet.id !== dialogRow.walletId,
     );
   const reopenRow = dialog?.kind === "reopen" ? dialogRow : null;
+  const group = withdrawalCancellation(reopenRow?.withdrawalPayments);
   const voids = Boolean(
     reopenRow &&
     reopenRow.status !== "ignored" &&
@@ -1034,7 +1036,7 @@ export function StatementsList({
       <ConfirmDialog
         open={dialog?.kind === "reopen" && reopenRow !== null}
         title="未処理に戻します"
-        confirmLabel="未処理に戻す"
+        confirmLabel={group?.confirmLabel ?? "未処理に戻す"}
         pending={dialogPending}
         error={voids ? null : dialogError}
         onCancel={() => closeDialog(reopenRow?.id)}
@@ -1042,7 +1044,9 @@ export function StatementsList({
       >
         {reopenRow ? (
           <>
-            {reopenRow.status === "ignored" ? (
+            {group ? (
+              group.content
+            ) : reopenRow.status === "ignored" ? (
               <p>この明細を無視から未処理に戻します。</p>
             ) : voids && reopenRow.entry ? (
               <p>

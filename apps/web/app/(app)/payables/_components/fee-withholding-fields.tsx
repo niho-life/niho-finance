@@ -23,6 +23,7 @@ export function FeeWithholdingFields({
   change,
   defaultKind,
   gross,
+  defaultBase = gross,
   date,
   headcount,
   specialDueApproved,
@@ -31,13 +32,14 @@ export function FeeWithholdingFields({
   change: (value: FeeDraft) => void;
   defaultKind?: FeeWithholdingKind | null;
   gross: bigint | null;
+  defaultBase?: bigint | null;
   date: string;
   headcount: number;
   specialDueApproved: boolean;
 }) {
   const id = useId();
   const kind = FEE_WITHHOLDING_KINDS.find((kind) => kind === value.kind);
-  const base = value.baseAmount ? parseYenInput(value.baseAmount) : gross;
+  const base = value.baseAmount ? parseYenInput(value.baseAmount) : defaultBase;
   const calculated =
     kind && base !== null && base >= 0n && gross !== null && base <= gross
       ? calculateFeeWithholding(kind, base)
@@ -89,7 +91,7 @@ export function FeeWithholdingFields({
                 id={`${id}-base`}
                 inputMode="numeric"
                 value={value.baseAmount}
-                placeholder="請求額"
+                placeholder={defaultBase === gross ? "請求額" : defaultBase?.toString()}
                 onChange={(event) => patch({ baseAmount: event.currentTarget.value })}
               />
             </FormField>

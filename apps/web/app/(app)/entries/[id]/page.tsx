@@ -119,7 +119,7 @@ function Bands({
   }
   // Reasons the bands above do not already tell (決算済み, 決算整理中, no open day left).
   const told = detail.status === "voided" || detail.kind === "reversal";
-  if (detail.blockedReason && (blocked || !told)) {
+  if (detail.blockedReason && (blocked || (!told && !detail.withdrawalPayments))) {
     bands.push(
       <Band key="blocked" tone="warn">
         {blocked ? `訂正できません。${detail.blockedReason}` : detail.blockedReason}
@@ -199,10 +199,10 @@ export default async function EntryDetailPage({
   const canChange =
     !sale?.currentReceiptId &&
     canWrite &&
-    detail.blockedReason === null &&
+    (detail.blockedReason === null || detail.withdrawalPayments) &&
     detail.reversalDate !== null;
   const expenses =
-    (canChange ||
+    ((canChange && !detail.withdrawalPayments) ||
       (canWrite &&
         detail.manualTrade?.direction === "payable" &&
         detail.status === "posted" &&
@@ -212,7 +212,8 @@ export default async function EntryDetailPage({
     ["manual", "wallet_txn"].includes(detail.sourceKind)
       ? detail.lines.filter((line) => line.side === "debit" && line.accountKind === "expense")
       : [];
-  const evidence = canChange ? (await checkEntryEvidence(prisma, id)).target : null;
+  const evidence =
+    canChange && !detail.withdrawalPayments ? (await checkEntryEvidence(prisma, id)).target : null;
   const meta = [
     formatDate(detail.entryDate),
     ENTRY_KIND_LABELS[detail.kind],
@@ -272,10 +273,13 @@ export default async function EntryDetailPage({
               ) : null}
               {canChange && detail.reversalDate ? (
                 <>
-                  <ButtonLink href={entryCorrectionHref(detail.id, reportReturn)} size="sm">
-                    訂正
-                  </ButtonLink>
+                  {!detail.withdrawalPayments && (
+                    <ButtonLink href={entryCorrectionHref(detail.id, reportReturn)} size="sm">
+                      訂正
+                    </ButtonLink>
+                  )}
                   <VoidEntryButton
+                    withdrawalPayments={detail.withdrawalPayments}
                     entryId={detail.id}
                     no={detail.no}
                     reversalDate={detail.reversalDate}

@@ -1,5 +1,6 @@
 "use client";
 
+import { withdrawalCancellation } from "@/app/(app)/payables/_components/withdrawal-cancellation";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -114,12 +115,15 @@ export function CancelManualTradeButton({
   id,
   kind,
   label,
+  withdrawalPayments,
 }: {
+  withdrawalPayments?: Parameters<typeof withdrawalCancellation>[0];
   id: string;
   kind: "trade" | "settlement" | "carried";
   label: string;
 }) {
   const reasonId = useId();
+  const group = withdrawalCancellation(withdrawalPayments);
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -143,7 +147,7 @@ export function CancelManualTradeButton({
       <ConfirmDialog
         open={open}
         title={label}
-        confirmLabel="取り消す"
+        confirmLabel={group?.confirmLabel ?? "取り消す"}
         variant="danger"
         pending={pending}
         error={error}
@@ -161,6 +165,7 @@ export function CancelManualTradeButton({
           })
         }
       >
+        {group?.content}
         <FormField label="理由" htmlFor={reasonId} required>
           <Textarea
             id={reasonId}

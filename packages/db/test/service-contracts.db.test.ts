@@ -161,6 +161,11 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
               include: { payableEntry: { include: { lines: { include: { account: true } } } } },
             });
             expect(
+              doc.payableEntry?.lines.filter(
+                (line) => line.side === "debit" && line.account.code !== "1400",
+              ),
+            ).toHaveLength(1);
+            expect(
               doc.payableEntry?.lines.find((line) => line.account.name === "仮払消費税")?.amount ??
                 0n,
             ).toBe(expectedCredit);

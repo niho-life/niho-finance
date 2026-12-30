@@ -1,5 +1,6 @@
 "use client";
 
+import { withdrawalCancellation } from "@/app/(app)/payables/_components/withdrawal-cancellation";
 import { displayDate, type CalendarDate } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
@@ -25,7 +26,9 @@ export function VoidEntryButton({
   reversalDate,
   lockedThrough,
   evidenceId = null,
+  withdrawalPayments,
 }: {
+  withdrawalPayments?: Parameters<typeof withdrawalCancellation>[0];
   entryId: string;
   no: number;
   reversalDate: CalendarDate;
@@ -35,6 +38,7 @@ export function VoidEntryButton({
   evidenceId?: string | null;
 }) {
   const id = useId();
+  const group = withdrawalCancellation(withdrawalPayments);
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -105,24 +109,30 @@ export function VoidEntryButton({
       <ConfirmDialog
         open={open}
         title={`${entryNo(no)} を取り消します`}
-        confirmLabel="取消"
+        confirmLabel={group?.confirmLabel ?? "取消"}
         variant="danger"
         pending={pending}
         error={dialogError}
         onCancel={close}
         onConfirm={confirm}
       >
-        <p>
-          借方と貸方を入れ替えた反対仕訳を{" "}
-          <span className="num font-bold">{displayDate(reversalDate)}</span> 付で登録し、
-          {entryNo(no)} を取消済みにします。どちらも台帳に残ります。
-        </p>
-        {lockedThrough ? (
-          <p className="mt-2 text-[13px] text-muted">
-            {displayDate(lockedThrough)}{" "}
-            までは締めているため、反対仕訳の日付は開いている最初の日付です。
-          </p>
-        ) : null}
+        {group ? (
+          group.content
+        ) : (
+          <>
+            <p>
+              借方と貸方を入れ替えた反対仕訳を{" "}
+              <span className="num font-bold">{displayDate(reversalDate)}</span> 付で登録し、
+              {entryNo(no)} を取消済みにします。どちらも台帳に残ります。
+            </p>
+            {lockedThrough ? (
+              <p className="mt-2 text-[13px] text-muted">
+                {displayDate(lockedThrough)}{" "}
+                までは締めているため、反対仕訳の日付は開いている最初の日付です。
+              </p>
+            ) : null}
+          </>
+        )}
         <div className="mt-3">
           <FormField
             label="理由"
