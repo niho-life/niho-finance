@@ -7,6 +7,7 @@ import {
   ACCUMULATED_DEPRECIATION_CODE,
   isDepreciableAccount,
   isFoundingYear,
+  PAYABLE_ACCOUNT_CODE,
   RECEIVABLE_ACCOUNT_CODE,
   type CalendarDate,
   type Money,
@@ -32,20 +33,20 @@ export function isHandoverStepKey(value: unknown): value is HandoverStepKey {
   return (HANDOVER_STEP_KEYS as readonly unknown[]).includes(value);
 }
 
-/** 買掛金. 未払金 also holds cards, which are carried as 口座. */
-const TRADE_ACCOUNT_CODES = [RECEIVABLE_ACCOUNT_CODE, "2000"];
+/** 売掛金・未収入金・買掛金・未払金: what 売掛金・買掛金の引き継ぎ registers trades for. */
+const TRADE_ACCOUNT_CODES = [RECEIVABLE_ACCOUNT_CODE, "1250", "2000", PAYABLE_ACCOUNT_CODE];
 
 export interface HandoverFacts {
   /** The books start in the founding year: only 仕訳 can come from other software. */
   founding: boolean;
   journal: { throughDate: CalendarDate; entryCount: number } | null;
   hasOpening: boolean;
-  /** 売掛金・買掛金 in the balance, and what no carried trade explains yet. */
-  trades: { balance: Money; remaining: Money };
-  /** 固定資産 in the opening balance, and whether 固定資産台帳 agrees with it. */
-  assets: { hasBalance: boolean; matched: boolean };
-  /** Years before the book exist, and whether they are saved. */
-  preBook: { exists: boolean; saved: boolean };
+  /** `any`: a balance or a carried trade exists. `remaining`: what no carried trade explains. */
+  trades: { any: boolean; remaining: Money };
+  /** `any`: 固定資産 in the opening balance or carried into 固定資産台帳. */
+  assets: { any: boolean; matched: boolean };
+  /** The years before the book that 消費税の判定 reads, those without sales yet, and 繰越欠損金. */
+  preBook: { years: number[]; missing: number[]; losses: number };
 }
 
 /** `waiting`: 開始残高 comes first. `unneeded`: the book has nothing to bring over. `skipped`: 不要 by hand. */
@@ -94,15 +95,15 @@ function derivedStatus(key: HandoverStepKey, facts: HandoverFacts): HandoverStat
       return facts.hasOpening ? "done" : "open";
     case "handover-trades":
       if (!facts.hasOpening) return "waiting";
-      if (facts.trades.balance === 0n) return "unneeded";
+      if (!facts.trades.any) return "unneeded";
       return facts.trades.remaining === 0n ? "done" : "open";
     case "handover-assets":
       if (!facts.hasOpening) return "waiting";
-      if (!facts.assets.hasBalance) return "unneeded";
+      if (!facts.assets.any) return "unneeded";
       return facts.assets.matched ? "done" : "open";
     case "handover-pre-book":
-      if (!facts.preBook.exists) return "unneeded";
-      return facts.preBook.saved ? "done" : "open";
+      if (facts.preBook.years.length === 0) return "unneeded";
+      return facts.preBook.missing.length === 0 ? "done" : "open";
   }
 }
 
@@ -123,7 +124,10 @@ export function buildHandover(
   };
 }
 
-/** 売掛金・買掛金 on the day the old software ends, and what the carried trades explain of it. */
+/**
+ * The trade accounts on the day the old software ends, and what the carried trades explain of them.
+ * A card's 未払金 is a 口座, not a trade.
+ */
 async function loadTradeBalances(
   db: Db,
   openingLines: Awaited<ReturnType<typeof loadOpeningBalance>>["lines"],
@@ -134,10 +138,10 @@ async function loadTradeBalances(
   });
   const ids = accounts.map((account) => account.id);
   const cutoff = await carriedTradeCutoff(db);
-  const [posted, carried] = await Promise.all([
+  const [posted, carried, wallets] = await Promise.all([
     cutoff.imported
       ? db.journalLine.groupBy({
-          by: ["accountId", "side"],
+          by: ["accountId", "subAccountId", "side"],
           where: {
             accountId: { in: ids },
             journalEntry: {
@@ -157,11 +161,18 @@ async function loadTradeBalances(
       },
       _sum: { amount: true },
     }),
+    db.wallet.findMany({
+      where: { accountId: { in: ids } },
+      select: { accountId: true, subAccountId: true },
+    }),
   ]);
-  const lines = posted
-    ? posted.map((row) => ({ ...row, amount: row._sum.amount ?? 0n }))
-    : openingLines;
-  let balance = 0n;
+  const key = (row: { accountId: string; subAccountId?: string | null }) =>
+    `${row.accountId}:${row.subAccountId ?? ""}`;
+  const walletKeys = new Set(wallets.map(key));
+  const lines = (
+    posted ? posted.map((row) => ({ ...row, amount: row._sum.amount ?? 0n })) : openingLines
+  ).filter((line) => !walletKeys.has(key(line)));
+  let any = false;
   let remaining = 0n;
   for (const account of accounts) {
     const side = account.kind === "asset" ? "debit" : "credit";
@@ -170,10 +181,10 @@ async function loadTradeBalances(
       .reduce((sum, line) => sum + (line.side === side ? line.amount : -line.amount), 0n);
     const explained = carried.find((row) => row.accountId === account.id)?._sum.amount ?? 0n;
     const difference = amount - explained;
-    balance += amount < 0n ? -amount : amount;
+    any ||= amount !== 0n || explained !== 0n;
     remaining += difference < 0n ? -difference : difference;
   }
-  return { balance, remaining };
+  return { any, remaining };
 }
 
 async function loadAssetState(
@@ -184,9 +195,10 @@ async function loadAssetState(
     (account) => isDepreciableAccount(account) || account.code === ACCUMULATED_DEPRECIATION_CODE,
   );
   const ids = new Set(accounts.map((account) => account.id));
-  if (!openingLines.some((line) => ids.has(line.accountId)))
-    return { hasBalance: false, matched: true };
-  return { hasBalance: true, matched: (await loadAssetReconciliation(db))?.matched ?? false };
+  // `null`: nothing carried into the ledger yet.
+  const reconciliation = await loadAssetReconciliation(db);
+  const any = reconciliation !== null || openingLines.some((line) => ids.has(line.accountId));
+  return { any, matched: reconciliation?.matched ?? !any };
 }
 
 /** The facts of the hand-over, or `null` before the first fiscal year. */
@@ -198,6 +210,9 @@ export async function loadHandoverFacts(db: Db): Promise<HandoverFacts | null> {
   ]);
   if (!first) return null;
   const startDate = fromDbDate(first.startDate);
+  const { years: saved, losses } = readPreBookTax(company.preBookTax);
+  // 基準期間 is two years back, 特定期間 the year before (10 §4.2).
+  const years = [first.no - 2, first.no - 1].filter((no) => no >= 1);
   const facts: HandoverFacts = {
     founding: isFoundingYear({ no: first.no, startDate }, fromDbDate(company.foundedOn)),
     journal: journal && {
@@ -205,9 +220,13 @@ export async function loadHandoverFacts(db: Db): Promise<HandoverFacts | null> {
       entryCount: journal.entryCount,
     },
     hasOpening: false,
-    trades: { balance: 0n, remaining: 0n },
-    assets: { hasBalance: false, matched: true },
-    preBook: { exists: first.no > 1, saved: readPreBookTax(company.preBookTax).years.length > 0 },
+    trades: { any: false, remaining: 0n },
+    assets: { any: false, matched: true },
+    preBook: {
+      years,
+      missing: years.filter((no) => !saved.some((year) => year.no === no)),
+      losses: losses.length,
+    },
   };
   if (facts.founding) return facts;
   const opening = await loadOpeningBalance(db);

@@ -6,9 +6,9 @@ const facts: HandoverFacts = {
   founding: false,
   journal: { throughDate: "2026-11-30", entryCount: 1320 },
   hasOpening: true,
-  trades: { balance: 1_500_000n, remaining: 1_200_000n },
-  assets: { hasBalance: true, matched: false },
-  preBook: { exists: false, saved: false },
+  trades: { any: true, remaining: 1_200_000n },
+  assets: { any: true, matched: false },
+  preBook: { years: [], missing: [], losses: 0 },
 };
 
 describe("引き継ぎの一覧 (10 §3.2)", () => {
@@ -28,6 +28,16 @@ describe("引き継ぎの一覧 (10 §3.2)", () => {
       ["登録する", false],
       null,
     ]);
+  });
+
+  it("導入前の期は、売上の無い期と繰越欠損金を示す", () => {
+    const state = (preBook: HandoverFacts["preBook"]) =>
+      handoverRows(buildHandover({ ...facts, preBook }, {}), true)[4]!.state;
+    expect(state({ years: [6, 7], missing: [6, 7], losses: 1 })).toBe(
+      "第 6 期・第 7 期の売上が未登録",
+    );
+    expect(state({ years: [6, 7], missing: [], losses: 2 })).toBe("済み · 繰越欠損金 2 件");
+    expect(state({ years: [6, 7], missing: [], losses: 0 })).toBe("済み · 繰越欠損金なし");
   });
 
   it("経理には、管理者だけが登録する項目を「見る」で出す", () => {

@@ -732,14 +732,20 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
         return [view?.left, view?.facts.trades.remaining, view?.steps.map((step) => step.status)];
       };
       expect(await state()).toEqual([5, 0n, ["open", "open", "waiting", "waiting", "open"]]);
-      const { receivable, payable } = await setup(db);
-      // 未払金 is not counted: it also holds cards.
-      expect(await state()).toEqual([3, 12000n, ["open", "done", "open", "unneeded", "open"]]);
+      const { receivable, payable, unpaid, opening } = await setup(db);
+      expect(await state()).toEqual([3, 13000n, ["open", "done", "open", "unneeded", "open"]]);
+      // A card's 未払金 is a 口座: no trade is carried for it.
+      const card = await db.wallet.create({
+        data: { id: "card", kind: "card", name: "架空カード", accountId: unpaid },
+      });
+      expect((await state())[1]).toBe(12000n);
+      await db.wallet.delete({ where: { id: card.id } });
       await registerCarriedTrades(
         db,
         [
           row(receivable, { amount: 10000n }),
           row(payable, { direction: "payable", sourceNumber: "請求乙", amount: 2000n }),
+          row(unpaid, { direction: "payable", sourceNumber: "請求丙", amount: 1000n }),
         ],
         { ...actor, splitOpening: false },
       );
@@ -757,6 +763,55 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
       await expect(skipHandoverStep(db, { key: "account" }, actor)).rejects.toThrow(
         "見つかりません",
       );
+      // 売上 of one of the two years is still missing.
+      await db.company.updateMany({
+        data: {
+          preBookTax: {
+            years: [
+              {
+                no: 7,
+                startDate: "2025-04-01",
+                endDate: "2026-03-31",
+                sales: "1000",
+                specificSales: "500",
+                payroll: null,
+              },
+            ],
+            losses: [],
+          },
+        },
+      });
+      expect((await loadHandover(db))?.facts.preBook).toEqual({
+        years: [6, 7],
+        missing: [6],
+        losses: 0,
+      });
+      // Carried trades stay to be looked at after the opening balance loses the account.
+      const { lines } = await loadOpeningBalance(db);
+      const without = lines.filter(
+        (line) => ![receivable, payable, unpaid].includes(line.accountId),
+      );
+      const bank = await account(db, "1000");
+      await correctOpeningBalance(
+        db,
+        [...without, { accountId: bank, side: "debit", amount: 7000n }],
+        { ...actor, entryId: opening.id, reason: "架空の訂正" },
+      );
+      expect((await state())[1]).toBe(13000n);
+      expect((await state())[2]).toEqual(["open", "done", "open", "unneeded", "skipped"]);
+      // An asset carried into the ledger with nothing in the opening balance is a difference.
+      await db.fixedAsset.create({
+        data: {
+          id: "asset",
+          name: "架空の車両",
+          accountId: await account(db, "1510"),
+          acquisitionDate: toDbDate("2025-04-01"),
+          cost: 500000n,
+          method: "straight_line",
+          carriedAccumulated: 100000n,
+        },
+      });
+      expect((await state())[2]).toEqual(["open", "done", "open", "open", "skipped"]);
     }));
   it("取引先に付いた逆向きの残高と、統合した取引先のある開始残高を分ける", () =>
     book(false, async (db) => {

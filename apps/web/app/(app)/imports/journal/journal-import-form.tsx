@@ -345,20 +345,20 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
   const [throughDate, setThroughDate] = useState("");
-  const chosen = useRef<{ file: File | null; offered: string }>({ file: null, offered: "" });
+  const chosenFile = useRef<File | null>(null);
+  const typedDate = useRef(false);
   /** 切替日 starts at the last entry of the file; a date typed in stays. */
   async function offerThroughDate(file: File | null) {
-    chosen.current.file = file;
+    chosenFile.current = file;
+    if (typedDate.current) return;
+    setThroughDate("");
     if (!file) return;
     const data = new FormData();
     data.set("file", file);
     const result = await journalFileLastDateAction(data).catch(() => null);
-    if (!result?.ok || !result.data || chosen.current.file !== file) return;
+    if (!result?.ok || !result.data || chosenFile.current !== file || typedDate.current) return;
     const last = result.data > end ? end : result.data;
-    if (last < start) return;
-    const { offered } = chosen.current;
-    chosen.current.offered = last;
-    setThroughDate((current) => (current && current !== offered ? current : last));
+    if (last >= start) setThroughDate(last);
   }
   /** Another file: what was chosen for a name stays, and is offered when the name comes up again. */
   function reset() {
@@ -487,6 +487,7 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
             required
             value={throughDate}
             onChange={(e) => {
+              typedDate.current = e.target.value !== "";
               setThroughDate(e.target.value);
               setDirty(true);
             }}

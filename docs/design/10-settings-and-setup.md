@@ -149,9 +149,9 @@
 | --- | --- | --- | --- | --- | --- |
 | 1 | `handover-journal` | 仕訳と残高試算表 | 有効な仕訳の引き継ぎがある | — | `/imports/journal` |
 | 2 | `handover-opening` | 開始残高 | 開始残高の仕訳がある（試算表と一緒に登録した場合も） | — | `/settings/fiscal-years/opening` |
-| 3 | `handover-trades` | 売掛金・買掛金 | 基準日の残高と、引き継いだ取引の合計が一致 | 残高なし | `/settings/fiscal-years/carried-trades` |
-| 4 | `handover-assets` | 固定資産 | 開始残高と固定資産台帳が一致 | 残高なし | `/closing/assets` |
-| 5 | `handover-pre-book` | 導入前の期の売上と繰越欠損金 | 導入前の期を保存済み | 導入前の期なし | `/settings/fiscal-years/pre-book` |
+| 3 | `handover-trades` | 売掛金・買掛金 | 基準日の売掛金・未収入金・買掛金・未払金（カードの口座を除く）と、引き継いだ取引の合計が一致 | 残高も取引も無ければ「残高なし」 | `/settings/fiscal-years/carried-trades` |
+| 4 | `handover-assets` | 固定資産 | 開始残高と固定資産台帳が一致 | 残高も引き継いだ資産も無ければ「残高なし」 | `/closing/assets` |
+| 5 | `handover-pre-book` | 導入前の期の売上と繰越欠損金 | 消費税の判定に使う直前 2 期の売上がそろう。足りない期と、繰越欠損金の件数を状態に出す | 導入前の期なし | `/settings/fiscal-years/pre-book` |
 
 - 状態は帳簿から導き、保存しない。3 と 4 は開始残高が先に要る。登録前は「開始残高の登録が先」と示し、行き先を出さない。
 - 期首に切り替える会社の仕訳のように、要らない項目は「不要にする」で外し、「戻す」で戻す。`Company.setupGuide` の `checked` に §3.1 と同じ形で保存する（監査ログ `setup.handover_skip` / `setup.handover_unskip`）。

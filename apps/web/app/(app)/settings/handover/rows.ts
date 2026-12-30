@@ -14,7 +14,17 @@ export interface HandoverRow {
 function openText(key: HandoverStepKey, facts: Handover["facts"]): string {
   if (key === "handover-trades") return `残り ${formatYenDisplay(facts.trades.remaining)} 円`;
   if (key === "handover-assets") return "台帳と開始残高に差額";
+  if (key === "handover-pre-book")
+    return `${facts.preBook.missing.map((no) => `第 ${no} 期`).join("・")}の売上が未登録`;
   return "未登録";
+}
+
+function doneText(key: HandoverStepKey, facts: Handover["facts"]): string {
+  if (key === "handover-journal" && facts.journal)
+    return `${formatDate(facts.journal.throughDate)} まで · ${facts.journal.entryCount.toLocaleString("ja-JP")} 件`;
+  if (key === "handover-pre-book")
+    return `済み · 繰越欠損金${facts.preBook.losses ? ` ${facts.preBook.losses} 件` : "なし"}`;
+  return "済み";
 }
 
 function stateText({ key, status }: HandoverStep, facts: Handover["facts"]): string {
@@ -28,9 +38,7 @@ function stateText({ key, status }: HandoverStep, facts: Handover["facts"]): str
     case "skipped":
       return "不要";
     case "done":
-      return key === "handover-journal" && facts.journal
-        ? `${formatDate(facts.journal.throughDate)} まで · ${facts.journal.entryCount.toLocaleString("ja-JP")} 件`
-        : "済み";
+      return doneText(key, facts);
   }
 }
 

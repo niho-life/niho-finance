@@ -6,9 +6,9 @@ const MOVED: HandoverFacts = {
   founding: false,
   journal: null,
   hasOpening: false,
-  trades: { balance: 0n, remaining: 0n },
-  assets: { hasBalance: false, matched: true },
-  preBook: { exists: true, saved: false },
+  trades: { any: false, remaining: 0n },
+  assets: { any: false, matched: true },
+  preBook: { years: [6, 7], missing: [6, 7], losses: 0 },
 };
 
 function statuses(facts: Partial<HandoverFacts>, skipped = {}) {
@@ -29,7 +29,7 @@ describe("buildHandover (10 §3.2)", () => {
       statuses({
         journal: { throughDate: "2026-11-30", entryCount: 320 },
         hasOpening: true,
-        trades: { balance: 12_000n, remaining: 2_000n },
+        trades: { any: true, remaining: 2_000n },
       }),
     ).toEqual({ left: 2, status: ["done", "done", "open", "unneeded", "open"] });
   });
@@ -38,20 +38,26 @@ describe("buildHandover (10 §3.2)", () => {
     expect(
       statuses({
         hasOpening: true,
-        trades: { balance: 12_000n, remaining: 0n },
-        assets: { hasBalance: true, matched: true },
-        preBook: { exists: true, saved: true },
+        trades: { any: true, remaining: 0n },
+        assets: { any: true, matched: true },
+        preBook: { years: [6, 7], missing: [], losses: 0 },
       }),
     ).toEqual({ left: 1, status: ["open", "done", "done", "done", "done"] });
-    expect(
-      statuses({ hasOpening: true, assets: { hasBalance: true, matched: false } }).status[3],
-    ).toBe("open");
+    expect(statuses({ hasOpening: true, assets: { any: true, matched: false } }).status[3]).toBe(
+      "open",
+    );
+  });
+
+  it("1 期でも売上が無ければ、導入前の期を残す", () => {
+    expect(statuses({ preBook: { years: [6, 7], missing: [6], losses: 2 } }).status[4]).toBe(
+      "open",
+    );
   });
 
   it("不要は残りに数えず、済んだ後は帳簿の状態を示す", () => {
     const skipped = { "handover-journal": { at: "2026-12-01T00:00:00.000Z", by: "owner" } };
     expect(
-      statuses({ hasOpening: true, preBook: { exists: false, saved: false } }, skipped),
+      statuses({ hasOpening: true, preBook: { years: [], missing: [], losses: 0 } }, skipped),
     ).toEqual({
       left: 0,
       status: ["skipped", "done", "unneeded", "unneeded", "unneeded"],
