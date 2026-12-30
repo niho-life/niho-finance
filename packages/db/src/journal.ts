@@ -398,6 +398,7 @@ async function loadBookOnlyContext(tx: Tx, year: FiscalYear, inputs: readonly Jo
   return {
     taxable,
     smallEligible: assessment !== undefined && allowsSmallPurchaseException(assessment),
+    missingBefore: !!assessment?.missingBefore,
     taxRules:
       exceptions.length && year.accountingMethod === "tax_exclusive" ? await loadTaxRules(tx) : [],
   };
@@ -414,7 +415,7 @@ function assertBookOnlyPurchases(
     return category ? [{ line, lineIndex, category }] : [];
   });
   if (!exceptions.length) return;
-  const { taxable, smallEligible, taxRules } = context;
+  const { taxable, smallEligible, missingBefore, taxRules } = context;
   const grossByPurchase = new Map<string, bigint>();
   const purchaseKey = (line: JournalLineInput) =>
     JSON.stringify([line.side, line.partnerId ?? null]);
@@ -441,7 +442,7 @@ function assertBookOnlyPurchases(
       gross: grossByPurchase.get(purchaseKey(line)) ?? line.amount,
       taxable,
       smallEligible,
-      missingBefore: !!assessment?.missingBefore,
+      missingBefore,
     });
     if (message) errors.push({ code: "BOOK_ONLY_PURCHASE_INELIGIBLE", message, lineIndex });
   }

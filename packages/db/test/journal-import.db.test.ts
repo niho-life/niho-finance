@@ -330,6 +330,21 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
         "NIHO アプリと接続した口座",
       );
     }));
+  it("NIHOアプリとの接続と引き継ぎを同時に行っても、片方だけが成功する", async () =>
+    book(false, async (db, other) => {
+      const cash = await db.account.findUniqueOrThrow({ where: { code: "1000" } });
+      const wallet = await db.wallet.create({
+        data: { id: "till", kind: "cash", name: "架空現金", accountId: cash.id },
+      });
+      const input = fixture(false);
+      const { basis } = await previewJournalImport(db, input);
+      const attempts = await Promise.allSettled([
+        registerJournalImport(db, { ...input, basis }, actor),
+        saveNihoAppWalletLink(other, { walletId: wallet.id, spotId: "fictional-spot" }, actor),
+      ]);
+      expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+      expect((await db.journalImport.count()) + (await db.nihoAppWalletLink.count())).toBe(1);
+    }));
   it("同じ旧科目の補助科目を別の科目に分けられない", async () =>
     book(false, async (db) => {
       const input = fixture(false);

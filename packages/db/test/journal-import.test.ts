@@ -62,6 +62,16 @@ it.each([true, false])("第8期の40本を照合する 税抜 %s", async (exclus
     "差額が残る理由を入力してください",
   );
 });
+it("税抜経理の会社に、内税で書かれた行を税額で分けて取り込む", async () => {
+  const input = fixture(false);
+  input.file.bytes = String(input.file.bytes).replaceAll("課対仕入", "課対仕入内");
+  input.trialBalances = fixture(true).trialBalances;
+  const preview = await previewJournalImport(book("tax_exclusive"), input);
+  expect(preview.reasons).toEqual([]);
+  expect(preview.reconciliation.matched).toBe(true);
+  const separate = await previewJournalImport(book("tax_inclusive"), fixture(true));
+  expect(separate.reasons.join()).toContain("ファイルは税抜経理");
+});
 it("試算表だけの科目と除外行を区別する", async () => {
   const input = fixture(false);
   const file = input.trialBalances![0]!;

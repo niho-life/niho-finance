@@ -5,7 +5,7 @@ import { toDbDate, todayInJapan } from "./dates";
 import { linkDocument } from "./documents";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import type { ImportOutcome } from "./imports";
+import { lockCarriedPeriod, type ImportOutcome } from "./imports";
 import type { ActorOptions } from "./journal";
 import {
   isNihoAppMatchMovement,
@@ -64,6 +64,8 @@ export async function saveNihoAppWalletLink(
   if (!input.success) throw new SettingsError("拠点 ID を確認してください", { field: "spotId" });
 
   await runInTransaction(db, async (tx) => {
+    // Shared with the journal import, which refuses a book with a connected wallet.
+    await lockCarriedPeriod(tx, "shared");
     await lockSettings(tx, "nihoApp");
     const wallet = await tx.wallet.findUnique({ where: { id: walletId } });
     const method = wallet?.isActive

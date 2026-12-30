@@ -400,25 +400,25 @@ function signedOpening(rows: readonly OpeningBalanceLine[], accounts: Map<string
   }));
 }
 
-function fileMethod(
+/**
+ * Whether the file books the consumption tax on lines of its own (税抜経理). Amounts written with the
+ * tax (「内10%」) say nothing: 税抜経理 books are entered that way too, and the recorded tax splits them.
+ */
+function booksTaxApart(
   lines: SourceLine[],
   mapping: JournalMapping,
   context: { inputTaxAccountId: string; outputTaxAccountId: string },
 ) {
   const ids = new Map(mapping.accounts.map((a) => [accountKey(a), a.accountId]));
-  let inclusive = false;
-  for (const line of lines) {
+  return lines.some((line) => {
     const id = ids.get(accountKey(line));
     const tax = parseSourceTaxName(line.taxName, "debit");
-    if (
+    return (
       id === context.inputTaxAccountId ||
       id === context.outputTaxAccountId ||
       ("input" in tax && tax.input === "separate")
-    )
-      return "tax_exclusive";
-    if ("input" in tax && tax.input === "included") inclusive = true;
-  }
-  return inclusive ? "tax_inclusive" : null;
+    );
+  });
 }
 
 type Totals = { opening: bigint; debit: bigint; credit: bigint; closing: bigint };
@@ -611,15 +611,16 @@ async function plan(
     inputTaxAccountId: masters.accounts.find((a) => a.code === INPUT_TAX_ACCOUNT_CODE)?.id ?? "",
     outputTaxAccountId: masters.accounts.find((a) => a.code === OUTPUT_TAX_ACCOUNT_CODE)?.id ?? "",
   };
-  const method = fileMethod(
-    file.entries.flatMap((e) => [...e.debits, ...e.credits]),
-    mapping,
-    context,
-  );
-  if (method && method !== year.accountingMethod) {
-    const exclusive = method === "tax_exclusive";
+  if (
+    year.accountingMethod !== "tax_exclusive" &&
+    booksTaxApart(
+      file.entries.flatMap((e) => [...e.debits, ...e.credits]),
+      mapping,
+      context,
+    )
+  ) {
     reasons.push(
-      `ファイルは${exclusive ? "税抜" : "税込"}経理、この会社は${exclusive ? "税込" : "税抜"}経理です。設定 › 事業所 の経理方式をそろえてください`,
+      "ファイルは税抜経理、この会社は税込経理です。設定 › 事業所 の経理方式をそろえてください",
     );
   }
   const converted = convertSourceEntries(file.entries, mapping, context);
