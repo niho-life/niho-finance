@@ -1,3 +1,4 @@
+import { FREEE_HEADER } from "@niho-finance/reports";
 import { describe, expect, it } from "vitest";
 import { convertSourceEntries, parseJournalFile, parseSourceTaxName } from "../src";
 import { sourceDeductiblePercent, wholeTaxAmount } from "../src/journal/tax";
@@ -197,6 +198,30 @@ describe("経過措置の税額", () => {
       貸方金額: "55",
     };
     expect(taxes(freeeJournal([row]), "tax_inclusive")).toEqual([5n]);
+  });
+  it("このアプリの freee 形式の書き出しを、少額でも同じ税額で読み直す", () => {
+    const row: Partial<Record<(typeof FREEE_HEADER)[number], string>> = {
+      "[表題行]": "[明細行]",
+      日付: "2026/11/20",
+      伝票番号: "1",
+      借方勘定科目: "消耗品費",
+      借方金額: "55",
+      借方税区分: "課対仕入（控70）10%",
+      借方税額: "3",
+      貸方勘定科目: "現金",
+      貸方金額: "55",
+      貸方税区分: "対象外",
+      貸方税額: "0",
+      摘要: "文具",
+    };
+    const text = (rows: (typeof row)[]) =>
+      [FREEE_HEADER, ...rows.map((cells) => FREEE_HEADER.map((name) => cells[name] ?? ""))]
+        .map((cells) => cells.join(","))
+        .join("\n");
+    expect(taxes(text([row]), "tax_inclusive")).toEqual([5n]);
+    // Until 2026-12 the export wrote the whole tax: a line that tells still decides.
+    const large = { ...row, 伝票番号: "2", 借方金額: "2200", 借方税額: "200", 貸方金額: "2200" };
+    expect(taxes(text([{ ...row, 借方税額: "5" }, large]), "tax_inclusive")).toEqual([5n, 200n]);
   });
 });
 

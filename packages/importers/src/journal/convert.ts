@@ -198,12 +198,13 @@ const TELLING_GAP = 5n;
 
 /**
  * Whether the taxes written under 経過措置 are the creditable share only (控70: 140 of 200). Software has
- * one habit for a whole file, so the lines that tell the two apart decide for all; without any, the
- * taxes are taken as whole.
+ * one habit for a whole file, so the lines that tell the two apart decide for all; without any, it is
+ * the `usual` one of the format.
  */
 function looksCreditable(
   entries: readonly { source: SourceEntry; mapped: readonly MappedLine[] }[],
   context: JournalContext,
+  usual: boolean,
 ) {
   const taxAccounts = [context.inputTaxAccountId, context.outputTaxAccountId];
   let votes = 0;
@@ -219,7 +220,7 @@ function looksCreditable(
       votes += abs(original.taxAmount - share) < abs(original.taxAmount - whole) ? 1 : -1;
     }
   }
-  return votes > 0;
+  return votes === 0 ? usual : votes > 0;
 }
 
 function missingNames() {
@@ -294,7 +295,7 @@ export function convertSourceEntries(
     read.push({ source, mapped });
   }
   const own = { ...context, taxRules };
-  const creditableTax = writesCreditableTax || looksCreditable(read, own);
+  const creditableTax = looksCreditable(read, own, writesCreditableTax);
   for (const { source, mapped } of read) {
     if (mapped.length !== source.debits.length + source.credits.length) {
       failures.push({ rowNumber: source.firstRow, reason: "対応が決まっていません" });

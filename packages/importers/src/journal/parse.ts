@@ -131,6 +131,8 @@ const freeeHeader: Readonly<Partial<Record<Field, string>>> = {
 };
 const isFreee = (keys: readonly string[]) =>
   keys.includes("借方決算書表示名") && keys.includes("仕訳ID");
+/** freee's import template, which is also what this app exports for freee. */
+const isFreeeTemplate = (keys: readonly string[]) => keys.includes(headerKey("[表題行]"));
 /** マネーフォワード クラウド会計 and Plus › 仕訳帳. */
 const isMoneyForward = (keys: readonly string[]) => keys.includes("MF仕訳タイプ");
 /** 「（新）CSV」 has every column of 「freee汎用形式」 but the 補助科目. */
@@ -265,8 +267,8 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
     missingColumns,
     /** The file may not tell a purchase without a qualified invoice from an ordinary one. */
     lacksTransitionalTax: !yayoi && isFreeeNewCsv(keys),
-    /** The tax of a purchase under 経過措置 is known to be its creditable share only. */
-    writesCreditableTax: !yayoi && isFreee(keys),
+    /** The usual tax of a purchase under 経過措置 in this format is its creditable share only. */
+    writesCreditableTax: !yayoi && (isFreee(keys) || isFreeeTemplate(keys)),
   };
   if (failures.length) return result;
   if (first < 0 || missingColumns.length) {
