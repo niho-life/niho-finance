@@ -240,7 +240,6 @@ function BalanceForm({ view, readOnly }: { view: OpeningBalanceView; readOnly: b
                     <Td align="right">
                       {editable ? (
                         <MoneyInput
-                          variant="cell"
                           aria-label={name + "の金額"}
                           allowNegative
                           value={row.amount}

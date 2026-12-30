@@ -35,7 +35,13 @@ import {
   syncInitialLaborFilings,
 } from "./labor-insurance";
 import { newId } from "./ids";
-import { getCompany, listFiscalYears, proposeNextFiscalYear, type WriteOptions } from "./settings";
+import {
+  getCompany,
+  listFiscalYears,
+  proposeNextFiscalYear,
+  requireCompanyRow,
+  type WriteOptions,
+} from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 /*
@@ -538,6 +544,12 @@ export async function syncCalendarItems(
       firstSocialInsuredOn: fromDbDateOrNull(firstSocialInsured?.insuredFrom ?? null),
     };
     const fiscalYears = await listFiscalYears(tx);
+    const first = firstFiscalYear(fiscalYears);
+    const startsAtFounding = !first || isFoundingYear(first, company.foundedOn);
+    // A company that moved here in the middle of its life: what was due before the day it registered
+    // was filed elsewhere, and is not reported as overdue.
+    const { createdAt } = await requireCompanyRow(tx);
+    const movedOn = startsAtFounding ? null : todayInJapan(createdAt);
     const statementSettings = await tx.fiscalYear.findMany({
       where: { id: { in: fiscalYears.map((year) => year.id) } },
       select: { id: true, statementSettings: true },
@@ -641,6 +653,7 @@ export async function syncCalendarItems(
       }
       for (const item of items) {
         if (item.ruleKey === SOCIAL_INSURANCE_APPLICATION_KEY) continue;
+        if (movedOn !== null && item.dueDate < movedOn) continue;
         given.add(itemKey(fiscalYear.id, item.ruleKey));
         const row = existing.get(itemKey(fiscalYear.id, item.ruleKey));
         if (!row) {
@@ -731,7 +744,7 @@ export async function syncCalendarItems(
       tx,
       calendarCompany,
       options.actor,
-      !fiscalYears.length || isFoundingYear(firstFiscalYear(fiscalYears)!, company.foundedOn),
+      startsAtFounding,
     );
     await syncInitialLaborFilings(tx, options.actor);
     return {

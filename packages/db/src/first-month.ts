@@ -103,6 +103,8 @@ function toStoredState(state: SetupGuideState): Prisma.InputJsonObject {
 
 /** What the lanes' reads say about the book (10 §3.1's 「済み（自動の判定）」). */
 export interface FirstMonthFacts {
+  /** The books start in the founding year. A company moving from other software has filed already. */
+  startsAtFounding: boolean;
   /** An active bank or card wallet is available. */
   hasBankOrCardWallet: boolean;
   /** Both of the standard cash and owner wallets are active. */
@@ -332,7 +334,8 @@ export function buildFirstMonthGuide(
   state: SetupGuideState,
   today: CalendarDate,
 ): FirstMonthGuide {
-  const steps = FIRST_MONTH_STEP_KEYS.map((key): FirstMonthStep => {
+  const keys = FIRST_MONTH_STEP_KEYS.filter((key) => key !== "filings" || facts.startsAtFounding);
+  const steps = keys.map((key): FirstMonthStep => {
     const auto = doneAutomatically(key, facts);
     const check = state.checked[key] ?? null;
     const doneBy = auto ? "auto" : check ? "manual" : null;
@@ -412,11 +415,18 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
   const activeWalletKinds = new Set(activeWallets.map((wallet) => wallet.kind));
   const foundingIds = new Set(foundingRows.map((row) => row.id));
   const company = await requireCompanyRow(db);
+  const foundedOn = fromDbDate(company.foundedOn);
+  const first = await db.fiscalYear.findFirst({
+    orderBy: { no: "asc" },
+    select: { no: true, startDate: true },
+  });
   const foundingYear = calendar.find(
-    (group) => group.fiscalYear && isFoundingYear(group.fiscalYear, fromDbDate(company.foundedOn)),
+    (group) => group.fiscalYear && isFoundingYear(group.fiscalYear, foundedOn),
   );
   const foundingItems = foundingYear ? [...foundingYear.open, ...foundingYear.completed] : [];
   return {
+    startsAtFounding:
+      !first || isFoundingYear({ no: first.no, startDate: fromDbDate(first.startDate) }, foundedOn),
     hasBankOrCardWallet: activeWalletKinds.has("bank") || activeWalletKinds.has("card"),
     hasDefaultWallets: activeWalletKinds.has("cash") && activeWalletKinds.has("owner"),
     hasEvidence: activeDocuments > 0,
@@ -447,18 +457,9 @@ export async function loadFirstMonthGuide(
 ): Promise<FirstMonthGuide | null> {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
-    select: { setupGuide: true, foundedOn: true },
+    select: { setupGuide: true },
   });
   if (!company) return null;
-  const first = await db.fiscalYear.findFirst({ orderBy: { no: "asc" } });
-  if (
-    first &&
-    !isFoundingYear(
-      { ...first, startDate: fromDbDate(first.startDate) },
-      fromDbDate(company.foundedOn),
-    )
-  )
-    return null;
   return buildFirstMonthGuide(
     await loadFirstMonthFacts(db),
     readSetupGuideState(company.setupGuide),

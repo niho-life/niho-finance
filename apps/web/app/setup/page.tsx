@@ -117,11 +117,13 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
             {progress.done.opening ? (
               <NextLink step="complete" />
             ) : (
-              <ActionButton action={skipOpeningAction} label="あとで" variant="secondary" />
+              <div className="mt-3">
+                <ActionButton action={skipOpeningAction} label="あとで" variant="secondary" />
+              </div>
             )}
           </div>
         ) : (
-          <StepContent step={step} prisma={prisma} progress={progress} />
+          <StepContent step={step} prisma={prisma} progress={progress} moving={moving} />
         )}
       </section>
     </>
@@ -132,10 +134,13 @@ function StepContent({
   step,
   prisma,
   progress,
+  moving,
 }: {
   step: WizardStep;
   prisma: PrismaClient;
   progress: SetupProgress;
+  /** The books start in the middle of the company's life (開始残高 instead of 開始仕訳). */
+  moving: boolean;
 }): ReactNode {
   switch (step) {
     case "company":
@@ -145,11 +150,11 @@ function StepContent({
     case "accounts":
       return <AccountsStep prisma={prisma} done={progress.done.accounts} />;
     case "wallets":
-      return <WalletsStepContent prisma={prisma} />;
+      return <WalletsStepContent prisma={prisma} moving={moving} />;
     case "opening":
       return <OpeningStepContent prisma={prisma} />;
     case "complete":
-      return <DoneStep prisma={prisma} />;
+      return <DoneStep prisma={prisma} moving={moving} />;
   }
 }
 
@@ -253,7 +258,7 @@ async function AccountsStep({ prisma, done }: { prisma: PrismaClient; done: bool
   );
 }
 
-async function WalletsStepContent({ prisma }: { prisma: PrismaClient }) {
+async function WalletsStepContent({ prisma, moving }: { prisma: PrismaClient; moving: boolean }) {
   const wallets = await listWallets(prisma);
   if (wallets.length > 0) {
     const columns = {
@@ -292,7 +297,13 @@ async function WalletsStepContent({ prisma }: { prisma: PrismaClient }) {
     const account = code ? accounts.find((item) => item.code === code) : undefined;
     if (code && account) accountNames[code] = account.name;
   }
-  return <WalletsStep segments={await listSegmentOptions(prisma)} accountNames={accountNames} />;
+  return (
+    <WalletsStep
+      segments={await listSegmentOptions(prisma)}
+      accountNames={accountNames}
+      moving={moving}
+    />
+  );
 }
 
 async function OpeningStepContent({ prisma }: { prisma: PrismaClient }) {
@@ -366,7 +377,7 @@ async function OpeningStepContent({ prisma }: { prisma: PrismaClient }) {
   );
 }
 
-async function DoneStep({ prisma }: { prisma: PrismaClient }) {
+async function DoneStep({ prisma, moving }: { prisma: PrismaClient; moving: boolean }) {
   const [first] = await listFiscalYears(prisma);
   if (!first) redirect(stepHref("fiscal_year"));
   const tb = await loadTrialBalance(prisma, first.id);
@@ -399,7 +410,7 @@ async function DoneStep({ prisma }: { prisma: PrismaClient }) {
       <p className={`mt-3 text-[13px] font-bold ${balanced ? "text-primary-ink" : "text-danger"}`}>
         {balanced
           ? "資産 = 負債 + 純資産 + 当期純利益 で一致しています"
-          : "資産と負債・純資産が一致しません。開始仕訳を確かめてください"}
+          : `資産と負債・純資産が一致しません。${moving ? "開始残高" : "開始仕訳"}を確かめてください`}
       </p>
       {rows.length > 0 ? (
         <div className="mt-4">
@@ -428,7 +439,8 @@ async function DoneStep({ prisma }: { prisma: PrismaClient }) {
         </div>
       ) : (
         <p className="mt-4 text-[13px] text-muted">
-          まだ仕訳がありません。開始仕訳はホームの「はじめの手順」から登録できます。
+          まだ仕訳がありません。{moving ? "開始残高" : "開始仕訳"}
+          はホームの「はじめの手順」から登録できます。
         </p>
       )}
       <div className="mt-6 flex justify-end">

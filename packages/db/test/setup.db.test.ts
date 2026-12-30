@@ -156,8 +156,18 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
           );
           expect(wallet.openingBalanceDate).toBe(year.startDate);
           await skipSetupStep(tx, "opening", { actor });
+          const guide = await loadFirstMonthGuide(tx, year.startDate);
+          expect(guide?.visible).toBe(true);
+          expect(guide?.steps.map((step) => step.key)).not.toContain("filings");
+          // Registered in December: what was due before then was filed elsewhere.
+          await tx.company.updateMany({ data: { createdAt: new Date("2026-12-10T03:00:00Z") } });
           await syncCalendarItems(tx, { actor });
-          expect(await loadFirstMonthGuide(tx, year.startDate)).toBeNull();
+          expect(await tx.calendarItem.count({ where: { ruleKey: "annual.interim-return" } })).toBe(
+            0,
+          );
+          expect(await tx.calendarItem.count({ where: { ruleKey: "annual.tax-return" } })).toBe(1);
+          await tx.company.updateMany({ data: { createdAt: new Date("2026-04-10T03:00:00Z") } });
+          await syncCalendarItems(tx, { actor });
           expect(
             await tx.calendarItem.count({ where: { ruleKey: { startsWith: "founding." } } }),
           ).toBe(0);
