@@ -18,8 +18,14 @@ export function InventorySheet({
   posted,
   zero,
   entries,
+  opening,
+  endDate,
 }: {
   fiscalYearId: string;
+  /** 期首の商品, formatted. */
+  opening: string;
+  /** Formatted. */
+  endDate: string;
   canPost: boolean;
   posted: boolean;
   zero: boolean;
@@ -61,18 +67,34 @@ export function InventorySheet({
         棚卸の仕訳を登録
       </Button>
       {open ? (
-        <Sheet open title="棚卸" onClose={() => setOpen(false)}>
-          <form onSubmit={onSubmit} className="flex flex-col gap-4">
-            <FormField label="期末の商品" htmlFor={id} required>
+        <Sheet
+          open
+          title="棚卸"
+          description={`期末日 ${endDate} 付の決算整理仕訳`}
+          onClose={() => setOpen(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setOpen(false)}>
+                キャンセル
+              </Button>
+              <Button type="submit" form={`${id}-form`} variant="primary" disabled={pending}>
+                {pending ? "登録中…" : "棚卸の仕訳を登録"}
+              </Button>
+            </>
+          }
+        >
+          <form id={`${id}-form`} onSubmit={onSubmit} className="flex flex-col gap-4">
+            <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[14px]">
+              <dt className="text-muted">期首の商品（円）</dt>
+              <dd className="num text-right">{opening}</dd>
+            </dl>
+            <FormField label="期末の商品（円）" htmlFor={id} required>
               <MoneyInput id={id} name="ending" required />
             </FormField>
             <FormField label="棚卸表の保管場所" htmlFor={`${id}-memo`}>
               <Input id={`${id}-memo`} name="memo" maxLength={160} />
             </FormField>
             <FormError error={error} />
-            <Button type="submit" disabled={pending}>
-              棚卸の仕訳を登録
-            </Button>
           </form>
         </Sheet>
       ) : null}

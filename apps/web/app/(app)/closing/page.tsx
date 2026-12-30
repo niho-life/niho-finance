@@ -376,6 +376,8 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
             <InventorySheet
               fiscalYearId={year.id}
               canPost={mode === "closing"}
+              opening={formatYenInput(inventory.opening)}
+              endDate={endDate}
               posted={inventory.posted}
               zero={inventory.zeroMemo !== null}
               entries={checklist.adjustingEntries

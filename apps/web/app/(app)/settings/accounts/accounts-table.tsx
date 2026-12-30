@@ -46,7 +46,8 @@ import {
 } from "../actions";
 
 const COLUMNS = {
-  columns: "52px minmax(0,1.4fr) 150px minmax(128px,1fr) 180px 60px 96px 104px minmax(72px,130px)",
+  columns:
+    "52px minmax(140px,1.4fr) 150px minmax(128px,1fr) 180px 60px 96px 104px minmax(72px,130px)",
   mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
 };
 
@@ -493,12 +494,12 @@ function StandardAccountsSheet({
   const choices = standardAccountChoices(accounts);
   const { onSubmit, pending, error } = useFormSubmit(addStandardAccountsAction, {
     onSuccess: () => {
-      toast(`${count} 科目を足しました`);
+      toast(`${count} 科目を追加しました`);
       onClose();
     },
   });
   return (
-    <Sheet open title="標準の科目を足す" onClose={onClose}>
+    <Sheet open title="標準の科目を追加" onClose={onClose}>
       <form
         onSubmit={onSubmit}
         className="flex flex-col gap-3"
@@ -524,9 +525,11 @@ function StandardAccountsSheet({
           ))
         )}
         <FormError error={error} />
-        <Button type="submit" disabled={pending || count === 0}>
-          {count} 科目を足す
-        </Button>
+        {choices.length > 0 ? (
+          <Button type="submit" variant="primary" disabled={pending || count === 0}>
+            {count} 科目を追加
+          </Button>
+        ) : null}
       </form>
     </Sheet>
   );
@@ -553,7 +556,7 @@ export function AccountsTable({
   return (
     <>
       <div className="mb-3 flex justify-end">
-        <Button onClick={() => setShowStandard(true)}>標準の科目を足す</Button>
+        <Button onClick={() => setShowStandard(true)}>標準の科目を追加</Button>
       </div>
       {showStandard ? (
         <StandardAccountsSheet accounts={accounts} onClose={() => setShowStandard(false)} />
