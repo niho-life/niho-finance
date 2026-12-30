@@ -106,12 +106,30 @@ async function employeesOf(db: Db, month: YearMonth) {
     await db.employee.findMany({
       where: { kind: "employee", isActive: true },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, hiredOn: true, leftOn: true, payType: true },
+      select: {
+        id: true,
+        name: true,
+        hiredOn: true,
+        leftOn: true,
+        payType: true,
+        unitPay: true,
+        dailyWorkMinutes: true,
+        commuteDaily: true,
+        commuteAllowance: true,
+      },
     })
   ).filter(({ hiredOn, leftOn }) =>
     employedInPayMonth(fromDbDateOrNull(leftOn), month, fromDbDateOrNull(hiredOn)),
   );
 }
+
+/** What a person's hours are multiplied by; monthly pay does not depend on the import. */
+const wageKey = (row: Awaited<ReturnType<typeof employeesOf>>[number] | undefined) =>
+  row && row.payType !== "monthly"
+    ? [row.payType, row.unitPay, row.dailyWorkMinutes, row.commuteDaily, row.commuteAllowance].map(
+        String,
+      )
+    : null;
 
 const nameKey = (name: string) => name.normalize("NFKC").trim().replace(/\s+/g, " ");
 const TOTAL_ROW = /^(?:総?合計|総計|小計|平均|計$)/;
@@ -148,21 +166,20 @@ function mappingFor(
   return { mapping, template };
 }
 
-/** A day counted twice is paid twice: 出勤日数 must leave out 法定休日 and 有休 for a daily wage. */
+/** 有休 and 法定休日 are paid apart from 日給: a day also counted in 出勤日数 is paid twice. */
 function dailyNotices(payType: string, attendance: AttendanceInput, scheduled: boolean) {
   if (payType !== "daily") return [];
   const { attendedDays, absentDays, paidLeaveDays, scheduledDays, holidayMinutes } = attendance;
   const extra = attendedDays + absentDays + paidLeaveDays - scheduledDays;
+  const apart = [paidLeaveDays > 0 ? "有休" : "", holidayMinutes > 0 ? "法定休日" : ""]
+    .filter(Boolean)
+    .join("・");
   return [
-    ...(holidayMinutes > 0
-      ? [
-          "法定休日の労働は日給と別に払います。出勤日数に法定休日の日が入っていないか確かめてください",
-        ]
-      : []),
     ...(scheduled && extra > 0
-      ? [
-          `出勤・欠勤・有休の合計が、所定労働日数より ${extra} 日多くなっています。出勤日数に有休の日が入っていないか確かめてください`,
-        ]
+      ? [`出勤・欠勤・有休の合計が、所定労働日数より ${extra} 日多くなっています`]
+      : []),
+    ...(apart
+      ? [`${apart}の分は日給と別に払います。出勤日数に${apart}の日が入っていないか確かめてください`]
       : []),
   ];
 }
@@ -386,6 +403,7 @@ export async function previewAttendance(
           month,
           rows.map(({ name, employeeId, attendance, target }) => [
             target,
+            wageKey(employees.find(({ id }) => id === employeeId)),
             name,
             employeeId,
             fields.map((key) => (key === "employee" ? null : attendance[key])),
@@ -556,7 +574,12 @@ export function attendanceAdjustments(
           `${wage.payType === "hourly" ? "時給" : "日給"} ${yen(wage.unitPay)} × 基本給の対象 ${calculation.target.targetMinutes === null ? calculation.target.targetDays + " 日" : hours(calculation.target.targetMinutes)} = ${yen(calculation.basePay)}`,
           ...(calculation.paidLeave
             ? [
-                `有給休暇 ${attendance.paidLeaveDays} 日 ＋ ${hours(attendance.paidLeaveMinutes)} = ${yen(calculation.paidLeave)}`,
+                `有給休暇 ${[
+                  attendance.paidLeaveDays ? `${attendance.paidLeaveDays} 日` : "",
+                  attendance.paidLeaveMinutes ? hours(attendance.paidLeaveMinutes) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ＋ ")} = ${yen(calculation.paidLeave)}`,
               ]
             : []),
           `割増の基礎 ${yen(wage.unitPay)} ÷ ${hours(wage.payType === "hourly" ? 60 : wage.dailyWorkMinutes)} ＋ ${yen(basis)} ÷ 月平均所定労働 ${hours(attendance.averageWorkMinutes)}`,

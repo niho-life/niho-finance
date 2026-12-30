@@ -11,6 +11,7 @@ function fixture(
   attendanceMapping: unknown = null,
   averageWorkMinutes = 9600,
   payType = "monthly",
+  unitPay = 1200n,
 ) {
   const upsert = vi.fn();
   const audit = vi.fn();
@@ -25,6 +26,7 @@ function fixture(
           hiredOn: null,
           leftOn: null,
           payType,
+          unitPay,
         },
       ]),
     },
@@ -196,7 +198,7 @@ it("時給と日給で所定日数の空欄を補い、対象の変更を再確�
   const daily = fixture(null, 9600, "daily");
   expect((await previewAttendance(daily.db, month, bytes, { choices })).rows[0]).toMatchObject({
     target: { targetDays: 19.5 },
-    notices: [expect.stringContaining("法定休日の日が入っていないか")],
+    notices: [expect.stringContaining("有休・法定休日の日が入っていないか")],
     errors: [],
   });
   const counted = await previewAttendance(
@@ -205,7 +207,21 @@ it("時給と日給で所定日数の空欄を補い、対象の変更を再確�
     encode("氏名,出勤日数,有休日数,所定労働日数\n架空 花子,20,1,20"),
     { choices },
   );
-  expect(counted.rows[0]?.notices).toEqual([expect.stringContaining("所定労働日数より 1 日多く")]);
+  expect(counted.rows[0]?.notices).toEqual([
+    expect.stringContaining("所定労働日数より 1 日多く"),
+    expect.stringContaining("有休の日が入っていないか"),
+  ]);
+  const blank = await previewAttendance(
+    fixture(null, 9600, "daily").db,
+    month,
+    encode("氏名,出勤日数,有休日数\n架空 花子,20,1"),
+    { choices },
+  );
+  expect(blank.rows[0]?.notices).toEqual([expect.stringContaining("有休の日が入っていないか")]);
+  const raised = fixture(null, 9600, "hourly", 1500n);
+  await expect(
+    saveAttendance(raised.db, month, bytes, { choices, confirmed: hourly.version }, { actor }),
+  ).rejects.toThrow("もう一度確認");
   await expect(
     saveAttendance(daily.db, month, bytes, { choices, confirmed: hourly.version }, { actor }),
   ).rejects.toThrow("もう一度確認");

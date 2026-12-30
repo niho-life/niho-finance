@@ -131,7 +131,7 @@ export default async function OnboardingManagementPage({
                     <dt>通勤</dt>
                     <dd>
                       {form.commuteRoute || "未入力"}{" "}
-                      {form.commuteAllowance ? `· ${form.commuteAllowance} 円` : ""}
+                      {form.commuteAllowance ? `· 月額 ${form.commuteAllowance} 円` : ""}
                     </dd>
                   </div>
                   {form.residentStart ? (
@@ -167,7 +167,10 @@ export default async function OnboardingManagementPage({
                   showSegments={features.segments}
                   defaults={{
                     ...wageDefaults(staff ?? undefined),
-                    commuteAllowance: form.commuteAllowance,
+                    // The person states a monthly amount: a daily one stays as registered.
+                    commuteAllowance: staff?.commuteDaily
+                      ? formatYenInput(staff.commuteAllowance)
+                      : form.commuteAllowance,
                     basePay: staff ? formatYenInput(staff.basePay) : "",
                     defaultSegmentId: profile?.defaultSegmentId ?? "",
                     socialInsured: staff?.socialInsured ?? false,

@@ -760,6 +760,9 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
     const existingEmployee = row.employeeId
       ? await tx.employee.findUniqueOrThrow({ where: { id: row.employeeId } })
       : null;
+    // The person states a monthly amount, which must never become the amount of one day.
+    if (input.payroll.commuteDaily === true && input.payroll.commuteAllowance === undefined)
+      throw new SettingsError("通勤手当の日額を入力してください");
     const payroll = employeeCreateSchema.parse({
       ...input.payroll,
       name: profile.legalName,

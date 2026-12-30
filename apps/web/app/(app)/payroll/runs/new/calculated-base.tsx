@@ -8,12 +8,12 @@ export function CalculatedBase({
   value: string;
   result: RunItemResultView | null;
 }) {
-  const amount = value ? formatYen(BigInt(value)) : result?.basePay;
+  // `value` is from when the screen opened: the rate may have changed since.
+  const amount = result?.calculatedBase ?? (value ? formatYen(BigInt(value)) : null);
   return (
     <details className="text-sm">
-      <summary className="num cursor-pointer underline underline-offset-4">
+      <summary className="num cursor-pointer text-right underline underline-offset-4">
         {amount ?? "計算中"}
-        {amount && " 円"}
       </summary>
       {result?.attendanceNotes.length ? (
         <ul className="mt-2 space-y-1 text-muted">

@@ -393,6 +393,8 @@ export function RunForm({
     if (timer.current) clearTimeout(timer.current);
     const request = ++sequence.current;
     setSubmitted(null);
+    // The input is unchanged, but the shown result is not of this attendance any more.
+    setPreview((current) => ({ ...current, key: "" }));
     const result = await previewPayrollRunAction(toInput(payMonth, next));
     if (request !== sequence.current) return;
     setPreview({ key: previewKey(payMonth, next), result });
@@ -467,6 +469,11 @@ export function RunForm({
             htmlFor={itemField("taxable")}
             required={item.autoBase === undefined}
             error={itemError(index, "taxablePay")}
+            help={
+              item.autoBase === undefined && item.payType && item.payType !== "monthly"
+                ? "入力した額には、有給休暇と割増賃金を加えません"
+                : undefined
+            }
           >
             {item.autoBase !== undefined ? (
               <CalculatedBase value={item.autoBase} result={result} />
@@ -491,8 +498,8 @@ export function RunForm({
             error={itemError(index, "commuteAllowance")}
           >
             {item.autoCommute !== undefined ? (
-              <output className="num">
-                {result?.commutePay ?? formatYen(BigInt(item.autoCommute))} 円
+              <output className="num block text-right text-sm">
+                {result?.commutePay ?? formatYen(BigInt(item.autoCommute))}
               </output>
             ) : (
               <MoneyInput
@@ -523,7 +530,13 @@ export function RunForm({
         {result?.attendanceNotes.length ? (
           <details className="rounded-lg border border-border p-3 text-sm">
             <summary className="cursor-pointer font-bold">
-              時間外等 {formatYen(BigInt(result.overtimePay))} 円
+              {result.allowances
+                .filter(
+                  ({ id, nonzero }) =>
+                    id === "attendance-overtime" || (nonzero && id.startsWith("attendance-")),
+                )
+                .map(({ name, amount }) => `${name} ${amount} 円`)
+                .join(" · ")}
             </summary>
             <ul className="mt-2 space-y-1 text-muted">
               {result.attendanceNotes.map((note) => (

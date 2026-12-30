@@ -83,6 +83,17 @@ it("勤怠の有無で手入力を排他にし、空欄と 0 円を区別する"
   expect(() => pay(input, 0n)).toThrow("基本給は勤怠から計算しています");
   expect(() => pay(undefined, 0n, 0n, null)).toThrow("当月の通勤手当を入力してください");
   expect(() => pay(input, null, 0n, 0n)).toThrow("通勤手当は勤怠から計算しています");
+  const typed = (commuteAllowance: unknown) =>
+    payrollRunItemSchema.parse({
+      employeeId: "worker",
+      taxablePay: null,
+      commuteAllowance,
+      residentTax: "",
+      incomeTaxAdjustment: "",
+      socialInsuranceAdjustment: "",
+      adjustmentNote: "",
+    }).commuteAllowance;
+  expect([typed(""), typed(null), typed("0"), typed("500")]).toEqual([null, null, 0n, 500n]);
   const manual = pay(undefined, 0n);
   expect(manual.basePay).toBe(0n);
   expect(manual.allowances.map((x) => x.name)).toEqual(["固定手当"]);

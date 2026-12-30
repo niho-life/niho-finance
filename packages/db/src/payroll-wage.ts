@@ -49,7 +49,7 @@ export function payForRow(
     throw new SettingsError("通勤手当は勤怠から計算しています。画面を読み込み直してください", {
       field: `items.${index}.commuteAllowance`,
     });
-  const commute = counted ?? row.commuteAllowance;
+  const commute = counted ?? row.commuteAllowance ?? (terms?.commuteDaily ? null : 0n);
   if (commute === null)
     throw new SettingsError("勤怠を取り込むか、当月の通勤手当を入力してください", {
       field: `items.${index}.commuteAllowance`,

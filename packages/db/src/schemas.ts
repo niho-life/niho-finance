@@ -2050,8 +2050,8 @@ export type RecordsPolicyInput = z.input<typeof recordsPolicySchema>;
 // ---------------------------------------------------------------------------
 
 /** Whole yen, 0 or more. Empty → `emptyAs` when given, otherwise 「…を入力してください」. */
-export function nonNegativeYen(label: string, options: { emptyAs?: Money } = {}) {
-  return fromText(label, (text): Conversion<Money> => {
+export function nonNegativeYen<Empty = Money>(label: string, options: { emptyAs?: Empty } = {}) {
+  return fromText(label, (text): Conversion<Money | Empty> => {
     if (text === "") {
       return options.emptyAs === undefined
         ? problem(`${label}を入力してください`)
@@ -2214,7 +2214,8 @@ export const payrollRunItemSchema = z
       .default([]),
     taxablePay: nonNegativeYen("課税支給").nullable(),
     salaryCorrection: signedYenOrZero("課税支給の訂正").default(0n),
-    commuteAllowance: nonNegativeYen("通勤手当", { emptyAs: 0n }).nullable(),
+    /** Empty is not 0: a daily allowance without attendance has to be typed in. */
+    commuteAllowance: nonNegativeYen("通勤手当", { emptyAs: null }),
     residentTax: nonNegativeYen("住民税", { emptyAs: 0n }),
     incomeTaxAdjustment: signedYenOrZero("源泉所得税の調整"),
     socialInsuranceAdjustment: signedYenOrZero("社会保険料の調整"),

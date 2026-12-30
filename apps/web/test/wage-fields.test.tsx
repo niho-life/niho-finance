@@ -6,6 +6,7 @@ import { it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { WageFields } from "@/app/(app)/payroll/employees/wage-fields";
 import { wageDefaults, wageInput } from "@/app/(app)/payroll/employees/wage-values";
+import type { RunItemResultView } from "@/app/(app)/payroll/_lib/views";
 import { CalculatedBase } from "@/app/(app)/payroll/runs/new/calculated-base";
 import {
   restorePayrollRunDraft,
@@ -57,8 +58,15 @@ it("給与形態の変更で単価・所定時間・通勤単位を切り替え�
 
 it("基本給は読み取り専用、空欄と明示した 0 円を区別して復元する", () => {
   const html = renderToStaticMarkup(<CalculatedBase value="183000" result={null} />);
-  expect(html).toContain("183,000 円");
+  expect(html).toContain("183,000");
   expect(html).not.toContain("input");
+  // The rate changed after the screen opened: the amount to be confirmed is the previewed one.
+  const recomputed = { calculatedBase: "228,750", attendanceNotes: [] } as unknown;
+  const changed = renderToStaticMarkup(
+    <CalculatedBase value="183000" result={recomputed as RunItemResultView} />,
+  );
+  expect(changed).toContain("228,750");
+  expect(changed).not.toContain("183,000");
   const draft: RunDraft = {
     paymentDate: "2026-12-25",
     wageCutoffDate: "",
