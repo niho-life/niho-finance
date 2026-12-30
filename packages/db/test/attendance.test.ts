@@ -65,6 +65,7 @@ it("有休列がないときに登録日数を選び、CSV の有休列を優先
         wageClosingDay: 31,
         attendancePayMonthOffset: 0,
         averageWorkMinutes: 9600,
+        weeklyLimitMinutes: 2400,
         workStartMinutes: 540,
         workEndMinutes: 1050,
         breakMinutes: 60,
