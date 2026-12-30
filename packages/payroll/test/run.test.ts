@@ -546,6 +546,40 @@ describe("run snapshot", () => {
     expect(() => parsePayrollRunItems(bad)).toThrow(PayrollSnapshotError);
   });
 
+  it("締め日の変更で 31 日を超える集計と勤務日数を保存できる", () => {
+    const breakdown = payrollBreakdown(250000n, 10000n, [], { mode: "none", days: 1, total: 1 });
+    breakdown.attendance = {
+      scheduledDays: 42,
+      attendedDays: 41.5,
+      paidLeaveDays: 0.5,
+      absentDays: 0,
+      paidLeaveMinutes: 0,
+      workedDays: 43,
+      workedMinutes: 20400,
+      withinMinutes: 480,
+      overtimeMinutes: 0,
+      over60Minutes: 0,
+      holidayMinutes: 0,
+      nightMinutes: 0,
+      averageWorkMinutes: 9600,
+      latenessMinutes: 0,
+    };
+    breakdown.wage = {
+      payType: "daily",
+      unitPay: 9600n,
+      commuteDaily: true,
+      dailyWorkMinutes: 480,
+      targetMinutes: null,
+      targetDays: 41.5,
+    };
+    const row = employee({ breakdown });
+    expect(parsePayrollRunItems(serializePayrollRunItems([row]))).toEqual([row]);
+    delete breakdown.attendance.workedDays;
+    expect(() => parsePayrollRunItems(serializePayrollRunItems([row]))).toThrow(
+      PayrollSnapshotError,
+    );
+  });
+
   it("recalculates identically with the stored table ids", () => {
     const ids = tableIdsOf(items.map((row) => row.result));
     expect(ids).toEqual({

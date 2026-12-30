@@ -43,7 +43,7 @@ function fixture(
       upsert,
     },
     payrollRun: { findUnique: vi.fn().mockResolvedValue(null) },
-    attendanceSummary: { upsert },
+    attendanceSummary: { upsert, findFirst: vi.fn().mockResolvedValue(null) },
     auditLog: { create: audit },
     $queryRaw: vi.fn(),
   } as unknown as Db;

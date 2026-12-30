@@ -22,7 +22,7 @@ export const attendanceFields = {
   nightMinutes: "深夜",
   scheduledDays: "所定労働日数",
   averageWorkMinutes: "月平均所定労働時間",
-} satisfies Record<keyof AttendanceInput | "employee", string>;
+} satisfies Record<Exclude<keyof AttendanceInput, "workedDays"> | "employee", string>;
 export type Field = keyof typeof attendanceFields;
 export const fields = Object.keys(attendanceFields) as Field[];
 export const requiredFields: Field[] = ["employee", "attendedDays"];

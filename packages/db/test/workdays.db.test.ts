@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   countOpenFeatureWork,
+  closeAttendance,
+  previewAttendanceClosing,
+  reopenAttendance,
+  loadOvertimeLimits,
+  setDayTypes,
+  previewAttendance,
+  saveAttendance,
   loadPunchClock,
   decideCorrection,
   enterWorkday,
@@ -73,6 +80,292 @@ async function withFixture(run: (tx: Tx, users: Fixture) => Promise<void>) {
 }
 
 describe.skipIf(!hasTestDatabase)("勤怠", () => {
+  it("未記録・承認待ち・古い版と権限を確認し、締めた日の変更を止める", () =>
+    withFixture(async (tx, { owner, actor, employeeId, other }) => {
+      const month = "2026-11";
+      const workDate = "2026-11-30" as const;
+      const day = {
+        start: "2026-11-30T09:00:00+09:00",
+        end: "2026-11-30T18:00:00+09:00",
+        breaks: [{ start: "2026-11-30T12:00:00+09:00", end: "2026-11-30T13:00:00+09:00" }],
+      };
+      await tx.employee.update({
+        where: { id: employeeId },
+        data: { hiredOn: new Date(workDate) },
+      });
+      await saveWorkSettings(
+        tx,
+        {
+          ...(await getWorkSettings(tx, owner)),
+          wageClosingDay: 31,
+          attendancePayMonthOffset: 1,
+          weekdays: [1, 2, 3, 4, 5],
+          legalHoliday: 0,
+          publicHolidaysOff: false,
+        },
+        owner,
+      );
+      await saveCompanyHolidays(tx, [], owner);
+      const viewer = await tx.user.update({ where: { id: other.id }, data: { role: "viewer" } });
+      const preview = async () =>
+        (await previewAttendanceClosing(tx, { month, actor: owner })).employees.find(
+          (e) => e.id === employeeId,
+        )!;
+      const close = (row: { id: string; version: string }) =>
+        closeAttendance(tx, { month, employees: [row] }, owner);
+      const first = await preview();
+      await expect(close(first)).rejects.toThrow("勤務の記録がありません");
+      const input = {
+        employeeId,
+        workDate,
+        after: day,
+        reason: "記録漏れ",
+        expectedRevision: 0,
+        actor,
+      };
+      const pending = await requestCorrection(tx, input);
+      await expect(close(first)).rejects.toThrow("内容が変わりました");
+      await expect(close(await preview())).rejects.toThrow("承認待ち");
+      const review = {
+        id: pending.id,
+        expectedRevision: 0,
+        actor: owner,
+        decision: "approve" as const,
+      };
+      await decideCorrection(tx, review);
+      const ready = await preview();
+      const another = await fixture(tx);
+      const batch = await previewAttendanceClosing(tx, { month, actor: owner });
+      const blocked = batch.employees.find((row) => row.id === another.employeeId)!;
+      await expect(
+        closeAttendance(tx, { month, employees: [ready, blocked] }, owner),
+      ).rejects.toThrow("勤務の記録がありません");
+      expect(await tx.attendanceClosing.count({ where: { employeeId } })).toBe(0);
+      for (const user of [actor, viewer]) {
+        await expect(previewAttendanceClosing(tx, { month, actor: user })).rejects.toThrow("権限");
+        await expect(closeAttendance(tx, { month, employees: [ready] }, user)).rejects.toThrow(
+          "権限",
+        );
+        await expect(
+          setDayTypes(tx, { employeeId, days: [{ workDate, type: "day_off" }] }, user),
+        ).rejects.toThrow("権限");
+        await expect(loadOvertimeLimits(tx, { month, actor: user })).rejects.toThrow("権限");
+        await expect(
+          reopenAttendance(tx, { month, employeeIds: [employeeId], reason: "確認" }, user),
+        ).rejects.toThrow("権限");
+      }
+      await close(ready);
+      const message = "締めた勤怠は変更できません";
+      await expect(
+        punch(tx, { employeeId, actor, kind: "clock_in", now: new Date(day.start) }),
+      ).rejects.toThrow(message);
+      await expect(
+        enterWorkday(tx, { ...input, actor: owner, expectedRevision: 1 }),
+      ).rejects.toThrow(message);
+      await expect(requestCorrection(tx, { ...input, expectedRevision: 1 })).rejects.toThrow(
+        message,
+      );
+      await expect(
+        setDayTypes(tx, { employeeId, days: [{ workDate, type: "day_off" }] }, owner),
+      ).rejects.toThrow(message);
+      // Simulate a pending request left by a legacy writer.
+      await tx.attendanceCorrection.update({
+        where: { id: pending.id },
+        data: { status: "pending" },
+      });
+      await expect(decideCorrection(tx, { ...review, expectedRevision: 1 })).rejects.toThrow(
+        message,
+      );
+      expect(
+        await tx.auditLog.findFirstOrThrow({
+          where: { action: "attendance_closing.close", entityId: month },
+          orderBy: { at: "desc" },
+        }),
+      ).toMatchObject({ after: { month, count: 1 } });
+      await reopenAttendance(tx, { month, employeeIds: [employeeId], reason: "修正" }, owner);
+      expect(await tx.attendanceSummary.count({ where: { employeeId } })).toBe(0);
+      expect(await tx.attendanceClosing.findFirstOrThrow({ where: { employeeId } })).toMatchObject({
+        reopenReason: "修正",
+        summary: { workedMinutes: 480 },
+      });
+    }));
+
+  it("CSV の置換を明示し、締め日変更の後も期間をつなぎ、新しい月から解除する", () =>
+    withFixture(async (tx, { owner, employeeId }) => {
+      const month = "2026-10";
+      await tx.employee.update({
+        where: { id: employeeId },
+        data: { hiredOn: new Date("2026-10-30") },
+      });
+      await saveCompanyHolidays(tx, [], owner);
+      const settings = {
+        ...(await getWorkSettings(tx, owner)),
+        wageClosingDay: 31,
+        attendancePayMonthOffset: 1,
+        weekdays: [1, 2, 3, 4, 5],
+        legalHoliday: 0,
+        publicHolidaysOff: false,
+      };
+      await saveWorkSettings(tx, settings, owner);
+      const days = [
+        { workDate: "2026-10-30", type: "day_off" },
+        { workDate: "2026-10-31", type: "workday" },
+      ] as const;
+      await setDayTypes(tx, { employeeId, days }, owner);
+      await enterWorkday(tx, {
+        employeeId,
+        workDate: "2026-10-31",
+        actor: owner,
+        expectedRevision: 0,
+        reason: "代休",
+        after: { ...noWork, leave: "compensatory_leave" },
+      });
+      const csv = new TextEncoder().encode(
+        "氏名,出勤日数,所定労働日数,月平均所定労働時間\n架空の従業員,20,22,160:00",
+      );
+      const options = { choices: { "0": employeeId } };
+      const imported = await previewAttendance(tx, "2026-11", csv, options);
+      const save = () =>
+        saveAttendance(
+          tx,
+          "2026-11",
+          csv,
+          { ...options, confirmed: imported.version },
+          { actor: owner.email },
+        );
+      await save();
+      const preview = async (month: "2026-10" | "2026-11") =>
+        (await previewAttendanceClosing(tx, { month, actor: owner })).employees.find(
+          (row) => row.id === employeeId,
+        )!;
+      const first = await preview(month);
+      expect(first.summary).toMatchObject({ absentDays: 1, scheduledDays: 22 });
+      await expect(closeAttendance(tx, { month, employees: [first] }, owner)).rejects.toThrow(
+        "取込済み",
+      );
+      await closeAttendance(tx, { month, employees: [first], replaceImported: true }, owner);
+      await expect(save()).rejects.toThrow("締めた勤怠があります");
+      await saveWorkSettings(tx, { ...settings, wageClosingDay: 20 }, owner);
+      const next = "2026-11";
+      const period = { start: "2026-11-01", end: "2026-11-20" };
+      expect(
+        (await listAttendanceMonth(tx, { month: next, actor: owner })).find(
+          (row) => row.employeeId === employeeId,
+        )?.period,
+      ).toEqual(period);
+      await tx.employee.update({
+        where: { id: employeeId },
+        data: { leftOn: new Date("2026-11-01") },
+      });
+      await saveWorkSettings(
+        tx,
+        { ...settings, wageClosingDay: 20, attendancePayMonthOffset: 0 },
+        owner,
+      );
+      expect((await preview(next)).reasons).toContain("同じ支給月に別の締めがあります");
+      await saveWorkSettings(tx, { ...settings, wageClosingDay: 20 }, owner);
+      const second = await preview(next);
+      expect(second.period).toEqual(period);
+      await closeAttendance(tx, { month: next, employees: [second] }, owner);
+      const reopen = (month: "2026-10" | "2026-11") =>
+        reopenAttendance(tx, { month, employeeIds: [employeeId], reason: "再集計" }, owner);
+      await expect(reopen(month)).rejects.toThrow("いちばん新しい");
+      await reopen(next);
+      await reopen(month);
+      await saveWorkSettings(tx, settings, owner);
+      expect((await preview(next)).reasons).toContain("前の月に未締めの勤務記録があります");
+    }));
+
+  it("上限は未締めの実績と締めた控えを使い、管理監督者を除く", () =>
+    withFixture(async (tx, { owner, employeeId, actor }) => {
+      const month = "2026-11";
+      const workDate = "2026-11-30" as const;
+      await tx.employee.update({
+        where: { id: employeeId },
+        data: { hiredOn: new Date(workDate) },
+      });
+      const settings = {
+        ...(await getWorkSettings(tx, owner)),
+        wageClosingDay: 31,
+        attendancePayMonthOffset: 2,
+        weekdays: [1, 2, 3, 4, 5],
+        legalHoliday: 0,
+        publicHolidaysOff: false,
+        weeklyLimitMinutes: 2640 as const,
+        overtimeSpecialClause: false,
+        overtimeMonthlyLimitMinutes: 60,
+        overtimeYearlyLimitMinutes: 21600,
+      };
+      await saveWorkSettings(tx, settings, owner);
+      await expect(
+        saveWorkSettings(tx, { ...settings, overtimeMonthlyLimitMinutes: 2701 }, owner),
+      ).rejects.toThrow("特別条項");
+      await saveCompanyHolidays(tx, [], owner);
+      const input = {
+        employeeId,
+        workDate,
+        expectedRevision: 0,
+        reason: "半日休暇",
+        actor,
+        after: {
+          start: "2026-11-30T09:00:00+09:00",
+          end: "2026-11-30T19:00:00+09:00",
+          breaks: [{ start: "2026-11-30T12:00:00+09:00", end: "2026-11-30T13:00:00+09:00" }],
+          leave: "half_paid_leave" as const,
+        },
+      };
+      await expect(
+        requestCorrection(tx, { ...input, after: { ...input.after, leave: "paid_leave" } }),
+      ).rejects.toThrow();
+      const request = await requestCorrection(tx, input);
+      expect(request.after).toMatchObject({ leave: "half_paid_leave" });
+      await decideCorrection(tx, {
+        id: request.id,
+        actor: owner,
+        expectedRevision: 0,
+        decision: "approve",
+      });
+      const limits = async () =>
+        (await loadOvertimeLimits(tx, { month, actor: owner })).find(
+          (row) => row.employeeId === employeeId,
+        )?.limits;
+      expect(await limits()).toContainEqual({
+        kind: "monthly",
+        state: "near",
+        minutes: 60,
+        limit: 60,
+      });
+      const preview = await previewAttendanceClosing(tx, { month, actor: owner });
+      const row = preview.employees.find((row) => row.id === employeeId)!;
+      expect(row).toMatchObject({
+        payMonth: "2027-01",
+        automatic: false,
+        summary: { attendedDays: 0.5, workedDays: 1, paidLeaveDays: 0.5 },
+      });
+      await closeAttendance(tx, { month, employees: [row] }, owner);
+      await saveWorkSettings(tx, { ...settings, overtimeMonthlyLimitMinutes: 59 }, owner);
+      expect(await limits()).toContainEqual({
+        kind: "monthly",
+        state: "over",
+        minutes: 60,
+        limit: 59,
+      });
+      await saveEmployeeWorkTerms(
+        tx,
+        employeeId,
+        {
+          startMinutes: null,
+          endMinutes: null,
+          breakMinutes: null,
+          weekdays: [],
+          recordsAttendance: true,
+          overtimeExempt: true,
+        },
+        owner,
+      );
+      expect(await limits()).toBeUndefined();
+    }));
+
   it("退勤忘れの翌朝の出勤と休憩を今日に記録する", async () => {
     await withFixture(async (tx, { employeeId, actor, other }) => {
       const input = { employeeId, actor };

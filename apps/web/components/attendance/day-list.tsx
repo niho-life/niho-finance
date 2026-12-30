@@ -16,6 +16,7 @@ const problems: Record<DayProblem, string> = {
   overlap: "時刻の重複",
   over_24_hours: "24時間超",
   future: "未来の時刻",
+  leave_with_work: "勤務と休暇の重複",
 };
 const columns = { columns: "1fr 1.4fr 1fr 1.6fr", mobileColumns: "minmax(0,1fr) auto" };
 

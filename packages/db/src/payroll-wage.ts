@@ -43,7 +43,7 @@ export function payForRow(
   };
   const counted =
     terms?.commuteDaily && summary
-      ? dailyCommute(employee.commuteAllowance, summary.attendedDays)
+      ? dailyCommute(employee.commuteAllowance, summary.workedDays ?? summary.attendedDays)
       : null;
   if (counted !== null && row.commuteAllowance !== null)
     throw new SettingsError("通勤手当は勤怠から計算しています。画面を読み込み直してください", {

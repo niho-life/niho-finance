@@ -67,6 +67,7 @@ export function attendanceInput(row: AttendanceSummary): AttendanceInput {
     averageWorkMinutes,
   } = row;
   return {
+    workedDays: row.workedDays,
     scheduledDays: Number(scheduledDays),
     attendedDays: Number(attendedDays),
     absentDays: Number(absentDays),
@@ -449,6 +450,17 @@ export async function saveAttendance(
       (needs.averageWorkMinutes && !options.averageWorkMinutes)
     )
       throw new SettingsError("列の対応と不足している項目を確認してください");
+    if (
+      await tx.attendanceSummary.findFirst({
+        where: {
+          payMonth: month,
+          source: "closing",
+          employeeId: { in: rows.flatMap((row) => (row.employeeId ? [row.employeeId] : [])) },
+        },
+        select: { employeeId: true },
+      })
+    )
+      throw new SettingsError("締めた勤怠があります。締めを解除してから取り込んでください");
     if (await tx.payrollRun.findUnique({ where: { payMonth: month }, select: { id: true } })) {
       throw new SettingsError("確定した支給の勤怠は変更できません");
     }

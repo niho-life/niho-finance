@@ -3,6 +3,13 @@ import { Prisma } from "../src/prisma";
 import { describe, expect, it } from "vitest";
 import {
   createEmployee,
+  closeAttendance,
+  previewAttendanceClosing,
+  reopenAttendance,
+  saveWorkSettings,
+  getWorkSettings,
+  enterWorkday,
+  saveEmployeeAbsence,
   updateEmployee,
   loadPayrollDraft,
   listEmployees,
@@ -84,6 +91,146 @@ async function isolated(fn: (tx: Tx) => Promise<void>) {
 }
 
 describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
+  it("締めから月給・時給・日給を計算し、確定した支給の締めを保護する", () =>
+    isolated(async (tx) => {
+      const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+      const payMonth = "2026-11";
+      const month = "2026-10";
+      if (
+        !(await tx.fiscalYear.count({
+          where: {
+            startDate: { lte: new Date("2026-11-01") },
+            endDate: { gte: new Date("2026-11-01") },
+          },
+        }))
+      )
+        await createFiscalYear(tx, { no: 502, startDate: "2026-04-01", endDate: "2026-11-01" });
+      await saveWorkSettings(
+        tx,
+        {
+          ...(await getWorkSettings(tx, owner)),
+          wageClosingDay: 31,
+          publicHolidaysOff: false,
+          attendancePayMonthOffset: 1,
+          legalHoliday: 0,
+          weekStart: 0,
+          workStartMinutes: 540,
+          workEndMinutes: 1080,
+          breakMinutes: 60,
+        },
+        owner,
+      );
+      await tx.companyHoliday.updateMany({ data: { isActive: false } });
+      const hiredOn = "2026-10-29";
+      const m = (
+        await createEmployee(
+          tx,
+          { ...common, basePay: 264000n, name: "架空 月給", hiredOn },
+          { actor },
+        )
+      ).employee;
+      const h = (await createEmployee(tx, { ...hourly, hiredOn }, { actor })).employee;
+      const d = (await createEmployee(tx, { ...daily, hiredOn }, { actor })).employee;
+      const employees = [m, h, d];
+      const work = async (
+        employeeId: string,
+        workDate: "2026-10-29" | "2026-10-30" | "2026-10-31",
+        hours: number,
+      ) => {
+        const timestamp = (hour: number) =>
+          `${workDate}T${String(hour).padStart(2, "0")}:00:00+09:00`;
+        await enterWorkday(tx, {
+          employeeId,
+          workDate,
+          actor: owner,
+          expectedRevision: 0,
+          reason: "勤務の確認",
+          after: {
+            start: timestamp(9),
+            end: timestamp(10 + hours),
+            breaks: [{ start: timestamp(12), end: timestamp(13) }],
+          },
+        });
+      };
+      for (const employee of employees) await work(employee.id, "2026-10-29", 8);
+      await saveEmployeeAbsence(
+        tx,
+        m.id,
+        null,
+        { kind: "childcare", startsOn: "2026-10-30", plannedThrough: "2026-10-30" },
+        actor,
+      );
+      await work(h.id, "2026-10-30", 9);
+      await work(h.id, "2026-10-31", 4);
+      await enterWorkday(tx, {
+        employeeId: d.id,
+        workDate: "2026-10-30",
+        actor: owner,
+        expectedRevision: 0,
+        reason: "有給休暇",
+        after: { start: null, end: null, breaks: [], leave: "paid_leave" },
+      });
+      const preview = await previewAttendanceClosing(tx, { month, actor: owner });
+      const selected = preview.employees.filter((row) => employees.some((e) => e.id === row.id));
+      expect(selected).toHaveLength(3);
+      expect(selected.map((row) => row.reasons)).toEqual([[], [], []]);
+      await closeAttendance(tx, { month, employees: selected }, owner);
+      const summaries = await tx.attendanceSummary.findMany({
+        where: { payMonth, employeeId: { in: employees.map((e) => e.id) } },
+      });
+      expect(summaries.find((row) => row.employeeId === m.id)).toMatchObject({
+        source: "closing",
+        scheduledDays: new Prisma.Decimal(22),
+        absentDays: new Prisma.Decimal(1),
+      });
+      expect(summaries.find((row) => row.employeeId === h.id)).toMatchObject({
+        workedDays: 3,
+        workedMinutes: 1260,
+        withinMinutes: 240,
+        overtimeMinutes: 60,
+      });
+      const input = {
+        ...(await loadPayrollDraft(tx, payMonth)).input,
+        paymentDate: "2026-11-01" as const,
+        payFromWalletId: null,
+        withholdingSpecialDue: false,
+        residentTaxSpecialDue: false,
+      };
+      const shown = await previewPayrollRun(tx, input);
+      const breakdown = (id: string) =>
+        shown.items.find((row) => row.employeeId === id)!.input.breakdown!;
+      expect(breakdown(m.id).taxablePay).toBe(252000n);
+      expect(breakdown(h.id)).toMatchObject({
+        basePay: 24000n,
+        commutePay: 1500n,
+        taxablePay: 25500n,
+      });
+      expect(breakdown(d.id)).toMatchObject({ basePay: 9600n, taxablePay: 19200n });
+      await confirmPayrollRun(
+        tx,
+        { ...input, expected: shown.expected, tableIds: shown.tableIds },
+        { actor },
+      );
+      await expect(
+        reopenAttendance(tx, { month, employeeIds: [m.id], reason: "再確認" }, owner),
+      ).rejects.toThrow("支給が確定");
+      const late = (
+        await createEmployee(tx, { ...common, name: "架空 後日", hiredOn: "2026-10-30" }, { actor })
+      ).employee;
+      await work(late.id, "2026-10-30", 8);
+      await saveWorkSettings(
+        tx,
+        { ...(await getWorkSettings(tx, owner)), attendancePayMonthOffset: null },
+        owner,
+      );
+      const after = await previewAttendanceClosing(tx, { month, actor: owner });
+      expect(after).toMatchObject({ automatic: true, offset: 1, payMonth });
+      const row = after.employees.find((e) => e.id === late.id)!;
+      expect(row.applied).toBe(false);
+      await closeAttendance(tx, { month, employees: [row] }, owner);
+      expect(await tx.attendanceSummary.count({ where: { employeeId: late.id } })).toBe(0);
+      await reopenAttendance(tx, { month, employeeIds: [late.id], reason: "再確認" }, owner);
+    }));
   it("勤怠から確定し、入退社月と単価変更後の明細を検証する", () =>
     isolated(async (tx) => {
       const h = (await createEmployee(tx, hourly, { actor })).employee;
