@@ -16,9 +16,10 @@ import { seededRefs } from "./refs";
 export async function withdrawalFixture(
   db: Db,
   actor: string,
-  date: "2072-12-20" | "2026-10-15",
+  date: "2440-12-20" | "2026-10-15",
   first: "manual" | "payable",
   total: bigint,
+  withheld = true,
 ) {
   const refs = await seededRefs(db);
   const wallet = await createWallet(
@@ -84,7 +85,7 @@ export async function withdrawalFixture(
     );
     return document.id;
   };
-  const firstAmount = total - 8979n;
+  const firstAmount = total - (withheld ? 8979n : 10000n);
   let firstRef: string;
   if (first === "manual") {
     const entry = await postSimpleEntry(
@@ -110,7 +111,7 @@ export async function withdrawalFixture(
   } else {
     firstRef = "payable:" + (await payable(firstAmount, false));
   }
-  const documentId = await payable(10000n, true);
+  const documentId = await payable(10000n, withheld);
   await createTransferBatch(
     db,
     {
