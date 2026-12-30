@@ -35,6 +35,7 @@ import { isPayrollCalendarItem } from "./payroll-privacy";
 import { loadCommentActions } from "./comments";
 import type { UserRole } from "./prisma";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
+import { loadCardReceiptDefaults } from "./card-receipts";
 import { expenseEvidenceDetails } from "./document-expenses";
 import {
   listTimestampAttention,
@@ -504,6 +505,10 @@ export async function loadActionCenter(
     db,
     documents.map((document) => document.id),
   );
+  const cards = await loadCardReceiptDefaults(
+    db,
+    documents.map((row) => row.id),
+  );
   const evidence = new Map(
     documents.map((document) => {
       const proposal = proposals.get(document.id) ?? null;
@@ -520,15 +525,17 @@ export async function loadActionCenter(
           note: document.note,
         },
         proposal,
+        cards.get(document.id),
       );
       return [
         document.id,
         {
           draft,
-          foreignAmount: proposal?.foreignAmount ?? null,
+          foreignAmount: cards.has(document.id) ? null : (proposal?.foreignAmount ?? null),
           estimated: {
-            date: savedDate === null && draft.date !== undefined,
-            amount: document.amount === null && draft.amount !== undefined,
+            date: !cards.has(document.id) && savedDate === null && draft.date !== undefined,
+            amount:
+              !cards.has(document.id) && document.amount === null && draft.amount !== undefined,
             partner: savedPartner === null && draft.partner.kind !== "none",
           },
         },
@@ -595,7 +602,8 @@ export async function loadActionCenter(
 
   const splitSuggestions = new Map(
     documents.flatMap((document) => {
-      if (document.status !== "inbox" || document.splitDismissedAt) return [];
+      if (cards.has(document.id) || document.status !== "inbox" || document.splitDismissedAt)
+        return [];
       const parsed = documentSplitSchema.safeParse(document.splitSuggestion);
       return parsed.success ? [[document.id, parsed.data] as const] : [];
     }),
@@ -623,9 +631,10 @@ export async function loadActionCenter(
           doc.kind !== "invoice_in" &&
           doc.payableEntry?.status !== "posted" &&
           !expenseEvidenceProblem(doc) &&
-          !["needs_review", "awaiting_original", "queued", "reading", "failed"].includes(
-            states.get(doc.id) ?? "",
-          ),
+          (cards.has(doc.id) ||
+            !["needs_review", "awaiting_original", "queued", "reading", "failed"].includes(
+              states.get(doc.id) ?? "",
+            )),
       )
       .map((doc) => {
         const read = evidence.get(doc.id);
@@ -843,6 +852,7 @@ export async function loadActionCenter(
     );
     const waitsForLine = waitingLines.get(line.id) ?? [];
     const wait = waitsForLine.length === 1 ? waitsForLine[0] : undefined;
+    const submitter = wait?.submitter ?? (pair ? cards.get(pair.id)?.submitter : undefined);
     items.push({
       key: `statement:${line.id}`,
       kind: "statement",
@@ -850,7 +860,7 @@ export async function loadActionCenter(
       date: fromDbDate(line.txnDate),
       title: line.descriptionRaw,
       partner: line.counterpartyRaw,
-      detail: line.wallet.name,
+      detail: submitter ? `${line.wallet.name} · ${submitter}が提出` : line.wallet.name,
       amount: line.amount,
       status: waitsForLine.length
         ? "待機中の経費に一致する明細"
@@ -904,7 +914,8 @@ export async function loadActionCenter(
       continue;
     }
     if (pairedDocuments.has(document.id)) continue;
-    const state = states.get(document.id);
+    const card = cards.get(document.id);
+    const state = card ? undefined : states.get(document.id);
     const reading = evidence.get(document.id);
     const date = reading?.draft.date ?? fromDbDateOrNull(document.txnDate);
     const amount = reading?.draft.amount ?? document.amount;
@@ -926,6 +937,7 @@ export async function loadActionCenter(
       receive &&
       !mailGroup?.paid &&
       !mailReview &&
+      !card &&
       !reading?.foreignAmount &&
       document.status === "inbox" &&
       !expenseProblem &&
@@ -943,14 +955,16 @@ export async function loadActionCenter(
       category: "record",
       date: date ?? todayInJapan(document.uploadedAt),
       title:
+        card?.description ||
         document.note ||
         document.emailReception?.subject ||
         document.originalName ||
         mailGroup?.email.subject ||
         DOCUMENT_KIND_LABELS[document.kind],
       partner,
-      detail:
-        document.emailReception || mailGroup
+      detail: card
+        ? `${card.submitter}が提出`
+        : document.emailReception || mailGroup
           ? ["メールで受信", otherAttachments > 0 ? `ほかの添付 ${otherAttachments} 件` : null]
               .filter(Boolean)
               .join(" · ")
@@ -997,6 +1011,7 @@ export async function loadActionCenter(
         : `/books/evidence/${document.id}?origin=actions`,
       documentId: document.id,
       canRecordReceipt:
+        !card &&
         document.kind === "receipt" &&
         !reading?.foreignAmount &&
         !expenseProblem &&
@@ -1596,7 +1611,7 @@ export async function loadActionCenter(
     date: wait.spentOn,
     title: wait.description,
     partner: wait.partnerName,
-    detail: wait.walletName,
+    detail: wait.submitter ? `${wait.walletName} · ${wait.submitter}が提出` : wait.walletName,
     amount: -BigInt(wait.amount),
     status: wait.candidates.length ? "照合候補あり" : "明細待ち",
     label: "今すぐ記録",

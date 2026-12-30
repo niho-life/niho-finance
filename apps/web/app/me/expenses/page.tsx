@@ -1,5 +1,8 @@
 import { PaymentRequestSheet, PaymentInvoiceUpload } from "../payment-requests/forms";
 import {
+  cardWallets,
+  listCardReceipts,
+  expenseLineDetails,
   EXPENSE_REPORT_LABELS,
   getExpenseReport,
   listExpenseReports,
@@ -14,9 +17,10 @@ import { ButtonLink } from "@/components/ui/button";
 import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
-import { formatAmountDisplay, formatDateTime } from "@/lib/format";
+import { formatAmountDisplay, formatDate, formatDateTime } from "@/lib/format";
 import { PreapprovalSummary } from "../preapprovals/reference";
-import { approvalRows, paymentRow, reportRow } from "./application-rows";
+import { approvalRows, cardRow, paymentRow, reportRow } from "./application-rows";
+import { ReceiptControl } from "./receipt-control";
 import { ApplicationSheet } from "./application-sheet";
 import { selfExpenseClaimAction } from "@/lib/expense-claim-action";
 import { NewExpenseReportForm } from "./new-report";
@@ -83,6 +87,24 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
   )
     notFound();
 
+  const [cards, wallets, staged] = features.expenseRequests
+    ? await Promise.all([
+        listCardReceipts(prisma, user),
+        cardWallets(prisma),
+        prisma.document.findMany({
+          where: {
+            expenseUploaderId: user.id,
+            uploadedBy: user.email,
+            staging: "staged",
+            status: "inbox",
+          },
+          select: { id: true, originalName: true },
+          orderBy: { uploadedAt: "desc" },
+        }),
+      ])
+    : [[], [], []];
+  const card = cards.find((row) => row.id === query.card);
+  if (query.card && !card) notFound();
   const preapprovalRows = preapprovals.map((row) => ({
     id: row.id,
     title: row.title,
@@ -104,10 +126,15 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
     ...own.map(reportRow),
     ...requests.filter((row) => row.claimantId === user.id).map(paymentRow),
   ].map((row) => ({ ...row, label: EXPENSE_REPORT_LABELS[row.status] }));
-  const applications = [...rows, ...preapprovalRows.filter((row) => row.own)].sort(
-    (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime(),
-  );
+  const applications = [
+    ...cards.map(cardRow),
+    ...rows,
+    ...preapprovalRows.filter((row) => row.own),
+  ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
+  // Someone whose own claims are recorded elsewhere still hands in card receipts here.
+  const separateCard =
+    features.expenseRequests && wallets.length > 0 && claimAction?.href !== "/me/expenses?new=1";
   const header = (
     <SelfServiceHeader
       title="申請"
@@ -117,8 +144,17 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
             <ButtonLink href="/me/preapprovals/new">事前申請を作る</ButtonLink>
           ) : null}
           <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
-          {claimAction ? (
-            <ButtonLink href={claimAction.href} scroll={false} variant="primary">
+          {separateCard ? (
+            <ButtonLink href="/me/expenses?new=1" scroll={false} variant="primary">
+              経費を申請
+            </ButtonLink>
+          ) : null}
+          {claimAction && features.expenseRequests ? (
+            <ButtonLink
+              href={claimAction.href}
+              scroll={false}
+              variant={separateCard ? "secondary" : "primary"}
+            >
               {claimAction.label}
             </ButtonLink>
           ) : null}
@@ -207,6 +243,63 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           ) : null}
         </tbody>
       </table>
+      {staged.length ? (
+        <details className="mt-4">
+          <summary className="min-h-11 cursor-pointer font-semibold">
+            申請に使っていない写真 {staged.length} 件
+          </summary>
+          {staged.map((row) => (
+            <div key={row.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 break-all">{row.originalName}</span>
+              <ReceiptControl id={row.id} discard />
+            </div>
+          ))}
+        </details>
+      ) : null}
+      {card ? (
+        <ApplicationSheet title="会社のカード">
+          <div className="min-w-0 space-y-4">
+            <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <span className="rounded border border-border bg-surface-2 px-2 py-0.5 font-medium text-text">
+                {card.label}
+              </span>
+              提出 {formatDateTime(card.submittedAt)}
+            </p>
+            <div className="flex items-start justify-between gap-3 border-y border-border py-2 text-sm">
+              <div className="min-w-0 break-words">
+                <p>
+                  {formatDate(card.spentOn.toISOString().slice(0, 10))} · {card.itemName}
+                </p>
+                <p className="text-xs text-muted">
+                  {card.description} ·{" "}
+                  {expenseLineDetails({
+                    taxRate: card.taxRate === "8" ? "8" : card.taxRate === "10" ? "10" : "none",
+                    registration:
+                      card.registration === "registered"
+                        ? "registered"
+                        : card.registration === "none"
+                          ? "none"
+                          : "unknown",
+                    registrationNumber: card.registrationNumber,
+                  })}
+                </p>
+              </div>
+              <span className="num shrink-0">{formatAmountDisplay(card.amount)} 円</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {card.label !== "対象外" ? (
+                <ButtonLink
+                  className="min-h-11"
+                  href={`/me/expenses/${card.id}/receipt/${card.documentId}`}
+                >
+                  領収書を開く
+                </ButtonLink>
+              ) : null}
+              {card.canWithdraw ? <ReceiptControl id={card.id} /> : null}
+            </div>
+          </div>
+        </ApplicationSheet>
+      ) : null}
       {query.new === "1" ? (
         <NewExpenseReportForm
           copy={copy?.claimantId === user.id ? copy : null}

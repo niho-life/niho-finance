@@ -976,6 +976,7 @@ export {
   getDocumentReading,
   listUnreadInboxDocuments,
   loadReadingStates,
+  loadExpenseReadings,
   matchReadingPartner,
   parseDocumentExtraction,
   DISCARDED_READING,
@@ -1112,6 +1113,7 @@ export {
   expenseEvidenceDetails,
   postSimpleEntryWithDocument,
   postStatementWithDocument,
+  needsEntryForm,
 } from "./document-expenses";
 export {
   attachEmailDocument,
@@ -1198,6 +1200,7 @@ export {
   resolveExpenseApprover,
   resolveRequestApproval,
   APPROVAL_SKIPPED_LABEL,
+  requireExpenseUser,
   setDefaultExpenseApprover,
 } from "./expense-approver";
 
@@ -1235,6 +1238,7 @@ export {
 } from "./transfer-batches";
 export { type ExpenseDistance, type ExpenseTransport, transportAmount } from "./expense-transport";
 
+export * from "./card-receipts";
 export {
   expenseSettlementCsv,
   exportExpenseReportCsv,

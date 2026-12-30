@@ -1524,6 +1524,7 @@ model Document {
   mime                      String
   byteSize                  Int                  @map("byte_size")
   originalName              String?              @map("original_name")
+  expenseUploaderId         String?              @map("expense_uploader_id")
   uploadedBy                String               @map("uploaded_by")
   uploadedAt                DateTime             @default(now()) @map("uploaded_at") @db.Timestamptz(6)
   source                    DocumentSource
@@ -1597,6 +1598,7 @@ model Document {
 
   mailAttachments DocumentMailAttachment[]
   expenseDrafts   ExpenseDraftEvidence[]
+  cardReceipts    CardReceipt[]
 
   @@index([txnDate, amount, partnerId])
   @@index([sha256])
@@ -2229,6 +2231,7 @@ model User {
   notifications      Notification[]
   comments           Comment[]
   employeeOnboarding EmployeeOnboarding?
+  cardReceipts       CardReceipt[]
   expenseReports     ExpenseReport[]     @relation("ExpenseReportClaimant")
   expenseApprovals   ExpenseReport[]     @relation("ExpenseReportApprover")
 
@@ -3298,10 +3301,43 @@ model ExpenseItem {
   unitPriceTenths  Int?    @map("unit_price_tenths")
   bookOnlyReason   String? @map("book_only_reason")
 
-  account     Account     @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  taxCategory TaxCategory @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict)
+  cardReceipts CardReceipt[]
+  account      Account       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  taxCategory  TaxCategory   @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict)
 
   @@map("expense_item")
+}
+
+enum CardReceiptStatus {
+  submitted
+  withdrawn
+
+  @@map("card_receipt_status")
+}
+
+model CardReceipt {
+  id                 String            @id
+  documentId         String            @map("document_id")
+  submitterId        String            @map("submitter_id")
+  itemId             String            @map("item_id")
+  itemName           String            @map("item_name")
+  spentOn            DateTime          @map("spent_on") @db.Date
+  amount             BigInt
+  description        String
+  taxRate            String            @map("tax_rate")
+  registration       String
+  registrationNumber String?           @map("registration_number")
+  status             CardReceiptStatus @default(submitted)
+  submittedAt        DateTime          @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  withdrawnAt        DateTime?         @map("withdrawn_at") @db.Timestamptz(6)
+
+  document  Document    @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  submitter User        @relation(fields: [submitterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  item      ExpenseItem @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([submitterId, submittedAt])
+  @@index([documentId])
+  @@map("card_receipt")
 }
 
 enum ExpenseReportStatus {

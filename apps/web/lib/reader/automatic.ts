@@ -78,11 +78,15 @@ export async function automaticRead(documentId: string): Promise<AutomaticReadRe
   }
 }
 
+export function automaticReadingEnabled() {
+  return Boolean(appEnv().NIHO_FINANCE_AUTO_READ_BUDGET_CENTS && readerStatus().enabled);
+}
+
 /** Record the intent before returning the saved file. Only provider work runs after the response. */
 export async function scheduleAutomaticReading(documentId: string, mime: string): Promise<boolean> {
   if (!isReadableMime(mime) && mime !== EVIDENCE_MAIL_MIME) return false;
+  if (!automaticReadingEnabled()) return false;
   const env = appEnv();
-  if (!env.NIHO_FINANCE_AUTO_READ_BUDGET_CENTS || !readerStatus().enabled) return false;
   const db = getPrismaClient();
   try {
     if (!(await queueDocumentReading(db, documentId))) return false;

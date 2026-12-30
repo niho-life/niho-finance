@@ -162,6 +162,7 @@ export const BACKUP_TABLES = [
   { table: "chat_event", model: "ChatEvent" },
   { table: "chat_attempt", model: "ChatAttempt" },
   { table: "expense_item", model: "ExpenseItem" },
+  { table: "card_receipt", model: "CardReceipt" },
   { table: "expense_payment", model: "ExpensePayment" },
   { table: "expense_report", model: "ExpenseReport" },
   { table: "expense_draft_evidence", model: "ExpenseDraftEvidence" },
@@ -433,7 +434,7 @@ function fromBackupValue(table: string, column: BackupColumn, value: BackupJson)
 }
 
 /** Snapshot rows as Prisma create data (field names, bigint and Date restored). */
-function readSnapshotTables(
+export function readSnapshotTables(
   snapshot: BackupSnapshot,
   specs: BackupTableSpec[],
 ): Map<string, Row[]> {

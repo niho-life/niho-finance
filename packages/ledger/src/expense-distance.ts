@@ -38,7 +38,7 @@ export function expenseLineDetails(line: {
     const label =
       line.registration === "registered" ? "あり" : line.registration === "none" ? "なし" : "不明";
     details.push(
-      "登録番号 " + label + (line.registrationNumber ? " " + line.registrationNumber : ""),
+      "登録番号 " + ((line.registration === "registered" && line.registrationNumber) || label),
     );
   }
   if (line.distance) {

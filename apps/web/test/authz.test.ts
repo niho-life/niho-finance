@@ -175,6 +175,13 @@ describe("proxyDecision", () => {
 
 it("blocks employee reading jobs and retired employees at expense entry points", () => {
   const employee = user("employee");
+  expect(proxyDecision(page("/me/expenses/readings"), employee)).toMatchObject({ kind: "next" });
+  expect(
+    proxyDecision(page("/me/expenses/readings"), { ...employee, payrollOnly: true }),
+  ).toMatchObject({ status: 403 });
+  expect(proxyDecision(page("/me/expenses/readings"), user("viewer"))).toMatchObject({
+    status: 403,
+  });
   expect(proxyDecision(page("/api/documents/readings"), employee)).toMatchObject({ status: 403 });
   expect(proxyDecision(action("/me/expenses"), { ...employee, payrollOnly: true })).toMatchObject({
     status: 403,

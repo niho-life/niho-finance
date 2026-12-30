@@ -69,6 +69,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "me/expenses/settlements/[paymentId]/pdf/route.ts": '"employee"',
   "me/issue-requests/[id]/pdf/route.ts": '"employee"',
   "me/payment-requests/[id]/evidence/route.ts": '"employee"',
+  "me/expenses/readings/route.ts": '"employee", { json: true }',
   "me/expenses/[id]/receipt/[documentId]/route.ts": '"employee"',
   "(app)/settings/partners/csv/route.ts": '"accountant"',
   "(app)/closing/filing-export/route.ts": '"accountant"',
@@ -223,6 +224,9 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
   "me/expenses/actions.ts": [
     "saveExpenseReportAction",
     "uploadExpenseReceiptAction",
+    "submitCardReceiptAction",
+    "withdrawCardReceiptAction",
+    "discardExpenseReceiptAction",
     "expenseReportAction",
   ],
   "me/profile/actions.ts": [

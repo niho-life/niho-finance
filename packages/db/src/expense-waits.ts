@@ -45,7 +45,16 @@ const waitSelect = {
   createdAt: true,
   updatedAt: true,
   wallet: { select: { name: true } },
-  document: { select: { originalName: true } },
+  document: {
+    select: {
+      originalName: true,
+      cardReceipts: {
+        where: { status: "submitted" },
+        select: { submitter: { select: { name: true } } },
+        take: 1,
+      },
+    },
+  },
 } satisfies Prisma.ExpenseWaitSelect;
 
 type WaitRow = Prisma.ExpenseWaitGetPayload<{ select: typeof waitSelect }>;
@@ -69,6 +78,7 @@ export interface ExpenseWaitListRow {
   description: string;
   documentId: string | null;
   documentName: string | null;
+  submitter?: string;
   candidates: ExpenseWaitCandidate[];
 }
 
@@ -439,6 +449,9 @@ export async function listExpenseWaits(
       description: row.description,
       documentId: row.documentId,
       documentName: row.document?.originalName ?? null,
+      ...(row.document?.cardReceipts[0]
+        ? { submitter: row.document.cardReceipts[0].submitter.name ?? "名前未登録" }
+        : {}),
       candidates: await candidatesFor(db, row),
     })),
   );

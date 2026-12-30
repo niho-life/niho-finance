@@ -13,6 +13,8 @@ import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { newEntrySegmentOverride } from "./company-features";
 import { assertExpenseReceiptSplitAmount, lockAvailableEvidence } from "./entries";
+import { updateDocument } from "./documents";
+import { loadExpenseReadings } from "./reading";
 import { SettingsError } from "./errors";
 import { lockExternalDocumentNumbers } from "./external-document-numbers";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
@@ -49,7 +51,7 @@ export const EXPENSE_REPORT_LABELS: Record<ExpenseReportStatus, string> = {
 };
 
 const id = z.string().min(1).max(64);
-const lineSchema = z
+export const lineSchema = z
   .object({
     itemId: id,
     spentOn: z.string().refine(isCalendarDate, "利用日を選んでください"),
@@ -292,7 +294,11 @@ export async function expensePostingTaxes(db: Db, lines: ExpenseReportLine[]) {
   });
 }
 
-async function checkReceiptAmounts(tx: Prisma.TransactionClient, lines: ExpenseReportLine[]) {
+async function checkReceiptAmounts(
+  tx: Prisma.TransactionClient,
+  lines: ExpenseReportLine[],
+  actor?: ExpenseReportActor,
+) {
   const amountsById = new Map<string, bigint[]>();
   for (const { documentId, amount } of lines) {
     if (!documentId) continue;
@@ -303,16 +309,38 @@ async function checkReceiptAmounts(tx: Prisma.TransactionClient, lines: ExpenseR
   // Lock every receipt before posting any line, in the same order across reports.
   const receipts = [...amountsById].sort(([left], [right]) => left.localeCompare(right));
   for (const [documentId, amounts] of receipts) {
-    await lockAvailableEvidence(tx, documentId);
+    await lockAvailableEvidence(tx, documentId, true, undefined, true);
     if (amounts.length > 1) {
       const receipt = await tx.document.findUniqueOrThrow({
         where: { id: documentId },
         select: { amount: true },
       });
-      assertExpenseReceiptSplitAmount(
-        receipt.amount,
-        amounts.reduce((sum, amount) => sum + amount, 0n),
-      );
+      const total = amounts.reduce((sum, amount) => sum + amount, 0n);
+      if (receipt.amount === null && actor && amounts.length === 2) {
+        const [reading] = await loadExpenseReadings(tx, [documentId], actor);
+        const parts = lines.filter((line) => line.documentId === documentId);
+        if (
+          reading &&
+          "amount" in reading &&
+          reading.amount === total.toString() &&
+          reading.rates?.length === 2 &&
+          [8, 10].every((rate) =>
+            reading.rates?.some(
+              (part) =>
+                part.rate === rate &&
+                parts.some((line) => line.taxRate === String(rate) && line.amount === part.amount),
+            ),
+          )
+        ) {
+          await updateDocument(
+            tx,
+            { id: documentId, amount: total.toString() },
+            { actor: actor.email },
+          );
+          continue;
+        }
+      }
+      assertExpenseReceiptSplitAmount(receipt.amount, total);
     }
   }
 }
@@ -343,7 +371,15 @@ async function checkReceipts(
     },
   });
   if (allowed !== ids.length) throw new SettingsError("申請に使える証憑を選んでください");
-  await checkReceiptAmounts(tx, lines);
+  await checkReceiptAmounts(tx, lines, actor);
+  await checkReportUse(tx, ids, reportId);
+}
+
+export async function checkReportUse(
+  tx: Prisma.TransactionClient,
+  ids: string[],
+  reportId: string | null,
+) {
   const uses = await tx.$queryRaw<{ found: number }[]>`
     SELECT 1 AS found FROM expense_report r
     WHERE r.id IS DISTINCT FROM ${reportId}::text

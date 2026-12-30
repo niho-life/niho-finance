@@ -404,6 +404,7 @@ export async function lockAvailableEvidence(
   documentId: string,
   expense = true,
   report?: { id: string; amount: bigint },
+  reimbursement = false,
 ): Promise<string[] | undefined> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "document" WHERE "id" = ${documentId} FOR UPDATE`;
@@ -431,6 +432,7 @@ export async function lockAvailableEvidence(
             take: 1,
           },
           payableEntry: { select: { status: true } },
+          cardReceipts: { where: { status: "submitted" }, select: { id: true }, take: 1 },
           expenseClaims: {
             where: {
               journalEntry: { status: "posted" },
@@ -456,6 +458,8 @@ export async function lockAvailableEvidence(
   if (!evidence || evidence.status === "voided") {
     throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
   }
+  if (reimbursement && evidence.cardReceipts.length)
+    throw new SettingsError("会社のカードの領収書は立替に使えません");
   if (evidence.splitChildren.length) {
     throw new SettingsError("元の証憑を分けたため、分けた証憑から記録してください", {
       field: "documentId",

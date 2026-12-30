@@ -1,5 +1,7 @@
 import { bookOnlyPurchase, expenseTaxRate } from "@niho-finance/ledger";
 import {
+  cardWallets,
+  getCompanyFeatures,
   expenseClosedPeriods,
   getPreapprovalSettings,
   expenseReportLines,
@@ -14,6 +16,7 @@ import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import type { PreapprovalReference } from "../preapprovals/reference";
 import { ReportEditor } from "./report-editor";
+import { automaticReadingEnabled } from "@/lib/reader/automatic";
 import { notFound } from "next/navigation";
 
 export async function NewExpenseReportForm({
@@ -30,12 +33,17 @@ export async function NewExpenseReportForm({
 }) {
   const user = await selfServiceIdentity();
   const prisma = await db();
+  const features = await getCompanyFeatures(prisma);
+  if (!features.expenseRequests) notFound();
+  const cardAvailable = !source && !copy && (await cardWallets(prisma)).length > 0;
+  let cardOnly = false;
   if (user.employeeId) {
     const linkedEmployee = await prisma.employee.findUnique({
       where: { id: user.employeeId },
       select: { kind: true },
     });
-    if (linkedEmployee?.kind === "officer") notFound();
+    cardOnly = linkedEmployee?.kind === "officer";
+    if (cardOnly && !cardAvailable) notFound();
   }
   const [items, settings, claimants, recent, approverId, lastReport] = await Promise.all([
     listExpenseItems(prisma),
@@ -71,6 +79,9 @@ export async function NewExpenseReportForm({
   const approvalContext = approver ? `承認者 ${approver.name ?? "設定済み"}` : "";
   return (
     <ReportEditor
+      cardAvailable={cardAvailable}
+      cardOnly={cardOnly}
+      autoRead={automaticReadingEnabled()}
       copy={
         copy
           ? {

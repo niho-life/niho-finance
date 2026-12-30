@@ -1,3 +1,4 @@
+import { automaticReadingEnabled } from "@/lib/reader/automatic";
 import { actorNames } from "@/lib/actor-names";
 import { APPROVAL_SKIPPED_LABEL } from "@niho-finance/db";
 import { bookOnlyPurchase, expenseTaxRate } from "@niho-finance/ledger";
@@ -50,6 +51,25 @@ export async function ReportDetail({
     canEdit ? recentExpenseTransport(prisma, user.id) : [],
     canEdit && draft ? getPreapprovalSettings(prisma) : null,
   ]);
+  const photos = canEdit
+    ? await prisma.document.findMany({
+        where: {
+          id: { in: lines.flatMap((line) => (line.documentId ? [line.documentId] : [])) },
+          mime: {
+            in: [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/heic",
+              "image/heif",
+              "application/pdf",
+            ],
+          },
+          status: { not: "voided" },
+        },
+        select: { id: true, mime: true, originalName: true },
+      })
+    : [];
   const settlementId = report.status === "paid" ? report.claims[0]?.paymentId : null;
   const history = expenseReportHistory(report.history);
   const latestPaymentEvent = [...history]
@@ -130,10 +150,10 @@ export async function ReportDetail({
                       <>
                         {" · "}
                         <Link
-                          className="underline"
+                          className="whitespace-nowrap underline"
                           href={`/me/expenses/${report.id}/receipt/${line.documentId}`}
                         >
-                          証憑を開く
+                          領収書を開く
                         </Link>
                       </>
                     ) : approval ? (
@@ -223,6 +243,15 @@ export async function ReportDetail({
         <details className="border-t border-border pt-3" open={draft || undefined}>
           <summary className="mb-3 cursor-pointer text-sm font-semibold">明細を編集</summary>
           <ReportEditor
+            autoRead={automaticReadingEnabled()}
+            savedNames={Object.fromEntries(
+              photos.map((row) => [row.id, row.originalName ?? "領収書"]),
+            )}
+            savedPhotos={Object.fromEntries(
+              photos
+                .filter((row) => row.mime !== "application/pdf")
+                .map(({ id }) => [id, `/me/expenses/${report.id}/receipt/${id}`]),
+            )}
             key={report.updatedAt.toISOString()}
             today={todayInJapan()}
             closedPeriods={await expenseClosedPeriods(prisma)}
