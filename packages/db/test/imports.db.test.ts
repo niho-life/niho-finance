@@ -226,9 +226,15 @@ describe.skipIf(!hasTestDatabase)("imports repository", () => {
   });
 
   it("同期の取消を拒否する", async () => {
+    // 口座は共有しない（ほかのテストは Stripe の口座に取込がない状態から始まる）。
+    const wallet = await createWallet(
+      prisma,
+      { name: "同期の取消の銀行", kind: "bank" },
+      { actor },
+    );
     for (const source of ["api", "stripe"] as const) {
       const batch = await prisma.importBatch.create({
-        data: { id: newId(), walletId: stripeId, source, executedBy: actor },
+        data: { id: newId(), walletId: wallet.id, source, executedBy: actor },
       });
       await expect(cancelImportBatch(prisma, batch.id, "", { actor })).rejects.toThrow(
         "取り消せません",
