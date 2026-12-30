@@ -8,6 +8,7 @@ import {
   manualAnnualNotice,
   type CalendarDate,
   depreciationWarnings,
+  displayDate,
   getTaxCategory,
   isCalendarDate,
   isReservedAccount,
@@ -377,7 +378,11 @@ export function FixedAssetForm({
           label="供用日"
           htmlFor={id + "-service"}
           error={fieldError("inServiceDate")}
-          help="空欄の場合は取得日を使います"
+          help={
+            carried
+              ? "帳簿の開始日より前のため、期首の償却累計額を引き継ぎます"
+              : `空欄の場合は取得日を使います。${displayDate(before)} より前の日付にすると、償却の途中から引き継げます`
+          }
         >
           <Input
             type="date"

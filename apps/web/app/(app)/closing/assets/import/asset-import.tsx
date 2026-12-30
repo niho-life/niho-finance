@@ -127,7 +127,7 @@ export function AssetImport({ header }: { header: string[] }) {
                       )}
                     </td>
                     {row.cells.map((cell, i) => (
-                      <td key={i} className="whitespace-nowrap p-2">
+                      <td key={i} className="whitespace-nowrap p-2 tabular-nums">
                         {cell}
                       </td>
                     ))}

@@ -2,9 +2,12 @@ import { detectDelimiter, parseCsvTable } from "@niho-finance/importers";
 import {
   checkDepreciationChoice,
   DEPRECIATION_METHOD_LABELS,
+  displayDate,
+  formatYen,
   isDepreciableAccount,
   isDepreciableAssetTaxed,
   type DepreciationMethod,
+  type Money,
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
@@ -45,6 +48,8 @@ function dateOf(value: string) {
       [y, m.padStart(2, "0"), d.padStart(2, "0")].join("-"),
     );
 }
+const yen = (value: Money | null | undefined) =>
+  value === null || value === undefined ? "" : formatYen(value);
 /** `600,00` would be read as 60,000: a misplaced separator is refused rather than guessed. */
 function checkAmount(value = "") {
   const digits = value.normalize("NFKC").replace(/[\s¥\\円]/gu, "");
@@ -166,15 +171,15 @@ async function inspectImport(db: Db, text: string) {
       result.cells = [
         input.name,
         account.name,
-        input.acquisitionDate,
-        used,
-        input.cost.toString(),
+        displayDate(input.acquisitionDate),
+        displayDate(used),
+        formatYen(input.cost),
         DEPRECIATION_METHOD_LABELS[input.method],
         String(input.usefulLifeYears ?? ""),
-        String(input.carriedAccumulated ?? ""),
-        String(carry.carriedRevisedBase ?? ""),
+        yen(input.carriedAccumulated),
+        yen(carry.carriedRevisedBase),
         String(carry.monthsBefore ?? ""),
-        String(input.annualAmount ?? ""),
+        yen(input.annualAmount),
         tax || (taxable ? "対象" : "対象外"),
       ];
       return { result, input };
