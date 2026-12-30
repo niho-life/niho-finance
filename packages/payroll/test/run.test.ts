@@ -627,3 +627,22 @@ describe("run snapshot", () => {
     );
   });
 });
+
+it("半日の日給を確定時の単価と対象日数で往復する", () => {
+  const breakdown = payrollBreakdown(250000n, 10000n, [], { mode: "none", days: 1, total: 1 });
+  breakdown.wage = {
+    payType: "daily",
+    unitPay: 10000n,
+    dailyWorkMinutes: 480,
+    commuteDaily: true,
+    targetDays: 19.5,
+    targetMinutes: null,
+  };
+  const saved = serializePayrollRunItems([item("employee", EMPLOYEE_INPUT, { breakdown })]);
+  expect(parsePayrollRunItems(saved)[0]?.input.breakdown?.wage).toEqual(breakdown.wage);
+  const invalid = structuredClone(saved) as {
+    input: { breakdown: { wage: { unitPay: string } } };
+  }[];
+  invalid[0]!.input.breakdown.wage.unitPay = "0";
+  expect(() => parsePayrollRunItems(invalid)).toThrow(PayrollSnapshotError);
+});

@@ -1,7 +1,8 @@
 import type { Money } from "@niho-finance/ledger";
 import { findAttendancePremiumTable } from "./registry";
 import type { YearMonth } from "./month";
-import { add, floorToYen, fromDecimalString, ratio } from "./rational";
+import type { WageTerms } from "./wage";
+import { add, mul, floorToYen, fromDecimalString, ratio } from "./rational";
 
 export const ATTENDANCE_COLUMNS = [
   "従業員",
@@ -141,6 +142,7 @@ export function calculateAttendance(
   input: AttendanceInput,
   monthlyWage: Money,
   fixedOvertime: Money,
+  wage?: WageTerms,
 ) {
   const problems = attendanceProblems(input);
   if (problems.length) throw new RangeError(problems.join("。"));
@@ -148,11 +150,16 @@ export function calculateAttendance(
     throw new RangeError("割増の基礎と固定残業代は 0 円以上にしてください");
   const rates = findAttendancePremiumTable(payMonth);
   const average = BigInt(input.averageWorkMinutes);
+  const perMinute = ratio(monthlyWage, average);
+  const unit = wage
+    ? ratio(wage.unitPay, BigInt(wage.payType === "hourly" ? 60 : wage.dailyWorkMinutes))
+    : ratio(0n);
+  const basis = add(perMinute, unit);
   const amount = (minutesAtRates: bigint) => {
-    const cost = ratio(monthlyWage * minutesAtRates, average * 100n);
+    const cost = mul(basis, ratio(minutesAtRates, 100n));
     return floorToYen(add(cost, ratio(1n, 2n)));
   };
-  const within = amount(BigInt(input.withinMinutes) * 100n);
+  const within = wage?.payType === "hourly" ? 0n : amount(BigInt(input.withinMinutes) * 100n);
   const overtime = amount(
     BigInt(input.overtimeMinutes - input.over60Minutes) * BigInt(rates.overtime) +
       BigInt(input.over60Minutes) * BigInt(rates.over60),
@@ -175,6 +182,10 @@ export function calculateAttendance(
     holiday,
     night,
     premium: within + overtimeDifference + holiday + night,
-    deduction: floorToYen(add(absence, late)),
+    deduction: wage
+      ? wage.payType === "daily"
+        ? floorToYen(mul(unit, ratio(BigInt(input.latenessMinutes))))
+        : 0n
+      : floorToYen(add(absence, late)),
   };
 }

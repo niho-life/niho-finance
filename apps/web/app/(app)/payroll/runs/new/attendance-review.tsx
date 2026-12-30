@@ -4,10 +4,19 @@ import { attendanceClock, type AttendanceInput } from "@niho-finance/payroll";
 import type { Preview } from "./attendance-import";
 
 /** Every value that decides the pay, so that the columns can be checked against the source. */
-function reviewLines(value: AttendanceInput) {
+function reviewLines(value: AttendanceInput, target: Preview["rows"][number]["target"]) {
   const days = (n: number) => (n < 0 ? "要確認" : `${n} 日`);
   const time = attendanceClock;
   return [
+    ...(target
+      ? [
+          {
+            label: "基本給の対象",
+            value:
+              target.targetDays === null ? time(target.targetMinutes) : days(target.targetDays),
+          },
+        ]
+      : []),
     { label: "所定", value: value.scheduledDays ? days(value.scheduledDays) : "—" },
     { label: "出勤", value: days(value.attendedDays) },
     { label: "欠勤", value: days(value.absentDays) },
@@ -93,46 +102,48 @@ export function AttendanceReview({
         </p>
       ))}
       <ul className="divide-y divide-border rounded-card border border-border">
-        {preview.rows.map(({ i, name, employeeId, employeeName, attendance, errors, notices }) => (
-          <li key={i} className="space-y-2 p-3 text-sm">
-            <p className="break-all font-bold">
-              {name || `見出しの下 ${i + 1} 行目`}
-              {employeeName && employeeName !== name ? ` → ${employeeName}` : ""}
-            </p>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
-              {reviewLines(attendance).map(({ label, value }) => (
-                <div className="flex flex-wrap justify-between gap-x-1" key={label}>
-                  <dt className="text-muted">{label}</dt>
-                  <dd className="num">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            {errors.map((error) => (
-              <p className="text-danger" key={error}>
-                {error}
+        {preview.rows.map(
+          ({ i, name, employeeId, employeeName, attendance, target, errors, notices }) => (
+            <li key={i} className="space-y-2 p-3 text-sm">
+              <p className="break-all font-bold">
+                {name || `見出しの下 ${i + 1} 行目`}
+                {employeeName && employeeName !== name ? ` → ${employeeName}` : ""}
               </p>
-            ))}
-            {notices.map((notice) => (
-              <p key={notice}>{notice}</p>
-            ))}
-            {name && (!employeeId || Object.hasOwn(choices, i)) && (
-              <FormField label="台帳の従業員" htmlFor={`${id}-${i}`}>
-                <Select
-                  id={`${id}-${i}`}
-                  value={choices[i] ?? ""}
-                  onChange={(event) => choose(i, event.currentTarget.value)}
-                >
-                  <option value="">選択</option>
-                  {preview.employees.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name} として取り込む
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-            )}
-          </li>
-        ))}
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
+                {reviewLines(attendance, target).map(({ label, value }) => (
+                  <div className="flex flex-wrap justify-between gap-x-1" key={label}>
+                    <dt className="text-muted">{label}</dt>
+                    <dd className="num">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {errors.map((error) => (
+                <p className="text-danger" key={error}>
+                  {error}
+                </p>
+              ))}
+              {notices.map((notice) => (
+                <p key={notice}>{notice}</p>
+              ))}
+              {name && (!employeeId || Object.hasOwn(choices, i)) && (
+                <FormField label="台帳の従業員" htmlFor={`${id}-${i}`}>
+                  <Select
+                    id={`${id}-${i}`}
+                    value={choices[i] ?? ""}
+                    onChange={(event) => choose(i, event.currentTarget.value)}
+                  >
+                    <option value="">選択</option>
+                    {preview.employees.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name} として取り込む
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+              )}
+            </li>
+          ),
+        )}
       </ul>
     </div>
   );

@@ -1,3 +1,4 @@
+import { wageDefaults } from "../wage-values";
 import {
   EMPLOYEE_FILING_LABELS,
   getOnboardingReview,
@@ -130,7 +131,7 @@ export default async function OnboardingManagementPage({
                     <dt>通勤</dt>
                     <dd>
                       {form.commuteRoute || "未入力"}{" "}
-                      {form.commuteAllowance ? `· ${form.commuteAllowance} 円` : ""}
+                      {form.commuteAllowance ? `· 月額 ${form.commuteAllowance} 円` : ""}
                     </dd>
                   </div>
                   {form.residentStart ? (
@@ -165,6 +166,11 @@ export default async function OnboardingManagementPage({
                     .map(({ id, name }) => ({ id, name }))}
                   showSegments={features.segments}
                   defaults={{
+                    ...wageDefaults(staff ?? undefined),
+                    // The person states a monthly amount: a daily one stays as registered.
+                    commuteAllowance: staff?.commuteDaily
+                      ? formatYenInput(staff.commuteAllowance)
+                      : form.commuteAllowance,
                     basePay: staff ? formatYenInput(staff.basePay) : "",
                     defaultSegmentId: profile?.defaultSegmentId ?? "",
                     socialInsured: staff?.socialInsured ?? false,

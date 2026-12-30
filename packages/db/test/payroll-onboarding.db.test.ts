@@ -168,6 +168,18 @@ describe.skipIf(!hasTestDatabase)("入社の本人入力と台帳への取込", 
       expect(await loadOnboardingAttachment(db, id, "previous", owner)).toMatchObject({
         mediaType: "application/pdf",
       });
+      await expect(
+        importOnboardingRequest(
+          db,
+          {
+            id,
+            revision: submitted.revision,
+            payroll: { ...payroll, commuteDaily: true, commuteAllowance: undefined },
+            defaultSegmentId: null,
+          },
+          owner,
+        ),
+      ).rejects.toThrow("通勤手当の日額を入力してください");
       employeeId = (
         await importOnboardingRequest(
           db,

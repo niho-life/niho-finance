@@ -175,7 +175,7 @@ export async function cashPlanPayroll(
       });
       const pay = payrollBreakdown(
         employee.basePay,
-        employee.commuteAllowance,
+        employee.commuteAllowance * (employee.commuteDaily ? 20n : 1n),
         components,
         proration,
       );

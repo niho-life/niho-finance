@@ -1,3 +1,4 @@
+import { wageDefaults } from "./wage-values";
 import {
   listEmployeeProfileSummaries,
   listEmployees,
@@ -82,6 +83,7 @@ export default async function EmployeesPage({
     birthDate: employee.birthDate,
     hiredOn: employee.hiredOn ?? "",
     segment: employeeSegments.get(employee.id) ?? "",
+    ...wageDefaults(employee),
     basePay: formatYenInput(employee.basePay),
     commuteAllowance: formatYenInput(employee.commuteAllowance),
     socialInsured: employee.socialInsured,

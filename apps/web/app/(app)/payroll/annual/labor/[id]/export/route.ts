@@ -7,6 +7,7 @@ import {
   workerRosterFields,
   workerWageLedger,
 } from "@niho-finance/db";
+import type { YearMonth } from "@niho-finance/payroll";
 import { addDays } from "@niho-finance/ledger";
 import { actor } from "@/lib/actor";
 import { authorizeRoute } from "@/lib/authz";
@@ -145,6 +146,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           : null;
     if (!cutoff) return new Response("退職日または休業を選び直してください", { status: 404 });
     const certificate = await wageCertificateFor(prisma, id, cutoff);
+    const showWages = kind === "separation" && certificate.details.size > 0;
+    const details = (month: YearMonth) => {
+      if (!showWages) return [];
+      const row = certificate.details.get(month);
+      return row
+        ? [row.base, row.allowances, row.commute, row.workMinutes].map(text)
+        : ["", "", "", ""];
+    };
     const headers = [
       "支給月",
       "支払日",
@@ -153,6 +162,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       "賃金支払基礎日数",
       "賃金支払基礎時間（分）",
       "賃金額",
+      ...(showWages ? ["基本給", "手当", "通勤手当", "総労働時間（分）"] : []),
     ];
     data = {
       title: kind === "separation" ? "離職証明書の賃金欄" : "休業開始時賃金月額証明書の賃金欄",
@@ -169,6 +179,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             period.basisDays,
             period.basisMinutes,
             period.wages,
+            ...details(period.payMonth),
           ].map(text),
         ),
         ...certificate.unconfirmed.map(({ run, item }) => [
@@ -179,6 +190,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           "要確認",
           "要確認",
           String(item.input.breakdown?.employmentWages ?? item.result.grossPay),
+          ...details(run.payMonth),
         ]),
       ],
     };

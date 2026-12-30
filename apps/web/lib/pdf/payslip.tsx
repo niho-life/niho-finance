@@ -142,7 +142,7 @@ export function PayslipDocument({
       {payslip.attendance ? (
         <View wrap={false}>
           <Text style={pdfStyles.heading}>勤怠</Text>
-          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
             {payslip.attendance.map(({ label, value }) => (
               <Text key={label} style={pdfStyles.muted}>
                 {label} {value}

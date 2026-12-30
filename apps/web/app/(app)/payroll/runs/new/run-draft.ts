@@ -1,3 +1,4 @@
+import { amountKey } from "../../_lib/preview-key";
 import type { PremiumTiming } from "@niho-finance/payroll";
 import { parseYenInput } from "@niho-finance/ledger";
 
@@ -5,6 +6,10 @@ import { parseYenInput } from "@niho-finance/ledger";
 export interface RunItemDraft {
   employeeId: string;
   allowances: { id: string; amount: string }[];
+  payType?: "monthly" | "daily" | "hourly";
+  autoBase?: string | undefined;
+  autoCommute?: string | undefined;
+  commuteDaily?: boolean;
   taxablePay: string;
   commuteAllowance: string;
   residentTax: string;
@@ -55,6 +60,17 @@ export function restorePayrollRunDraft(
       return {
         ...item,
         ...savedItem,
+        ...(item.payType ? { payType: item.payType } : {}),
+        ...(item.commuteDaily !== undefined ? { commuteDaily: item.commuteDaily } : {}),
+        taxablePay:
+          item.autoBase !== undefined ||
+          (item.payType ?? "monthly") !== (savedItem.payType ?? "monthly")
+            ? item.taxablePay
+            : savedItem.taxablePay,
+        commuteAllowance:
+          item.autoCommute !== undefined || !!item.commuteDaily !== !!savedItem.commuteDaily
+            ? item.commuteAllowance
+            : savedItem.commuteAllowance,
         salaryCorrection: savedItem.salaryCorrection ?? item.salaryCorrection,
         allowances: allowances
           .filter(({ fixed }) => !fixed)
@@ -125,6 +141,31 @@ export function toInput(payMonth: string, draft: RunDraft) {
     payFromWalletId: draft.payFromWalletId,
     withholdingSpecialDue: draft.withholdingSpecialDue,
     residentTaxSpecialDue: draft.residentTaxSpecialDue,
-    items: draft.items.map((item) => ({ ...item })),
+    items: draft.items.map(({ autoBase, autoCommute, commuteDaily, payType, ...item }) => ({
+      ...item,
+      taxablePay:
+        payType && payType !== "monthly" && !item.taxablePay.trim() ? null : item.taxablePay,
+      commuteAllowance:
+        commuteDaily && !item.commuteAllowance.trim() ? null : item.commuteAllowance,
+    })),
   };
+}
+
+/** What the preview was computed for: amounts by value (the fields reformat themselves on blur). */
+export function previewKey(payMonth: string, draft: RunDraft): string {
+  const input = toInput(payMonth, draft);
+  return JSON.stringify({
+    ...input,
+    items: input.items.map((item) => ({
+      ...item,
+      taxablePay: item.taxablePay === null ? null : amountKey(item.taxablePay),
+      allowances: item.allowances.map(({ id, amount }) => ({ id, amount: amountKey(amount) })),
+      commuteAllowance: item.commuteAllowance === null ? null : amountKey(item.commuteAllowance),
+      residentTax: amountKey(item.residentTax),
+      salaryCorrection: amountKey(item.salaryCorrection),
+      incomeTaxAdjustment: amountKey(item.incomeTaxAdjustment),
+      socialInsuranceAdjustment: amountKey(item.socialInsuranceAdjustment),
+      adjustmentNote: item.adjustmentNote.trim(),
+    })),
+  });
 }

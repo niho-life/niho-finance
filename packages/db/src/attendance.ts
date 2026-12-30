@@ -3,6 +3,9 @@ import { decodeCsvBytes, parseCsvTable } from "@niho-finance/importers";
 import {
   ATTENDANCE_COLUMNS,
   attendanceDays,
+  wageTarget,
+  type WageTerms,
+  type calculateWage,
   attendanceNotices,
   attendanceFields,
   attendanceHeaders,
@@ -43,6 +46,7 @@ import { lockSettings, runInTransaction } from "./transaction";
 
 import type { AttendanceSummary } from "./generated/prisma/client";
 import { getPayrollSettings } from "./payroll-settings";
+import { toEmployeeRecord, calculatedAmounts } from "./payroll-employee";
 
 const monthField = z.custom<YearMonth>(isYearMonth, "支給月を確認してください");
 
@@ -102,12 +106,30 @@ async function employeesOf(db: Db, month: YearMonth) {
     await db.employee.findMany({
       where: { kind: "employee", isActive: true },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, hiredOn: true, leftOn: true },
+      select: {
+        id: true,
+        name: true,
+        hiredOn: true,
+        leftOn: true,
+        payType: true,
+        unitPay: true,
+        dailyWorkMinutes: true,
+        commuteDaily: true,
+        commuteAllowance: true,
+      },
     })
   ).filter(({ hiredOn, leftOn }) =>
     employedInPayMonth(fromDbDateOrNull(leftOn), month, fromDbDateOrNull(hiredOn)),
   );
 }
+
+/** What a person's hours are multiplied by; monthly pay does not depend on the import. */
+const wageKey = (row: Awaited<ReturnType<typeof employeesOf>>[number] | undefined) =>
+  row && row.payType !== "monthly"
+    ? [row.payType, row.unitPay, row.dailyWorkMinutes, row.commuteDaily, row.commuteAllowance].map(
+        String,
+      )
+    : null;
 
 const nameKey = (name: string) => name.normalize("NFKC").trim().replace(/\s+/g, " ");
 const TOTAL_ROW = /^(?:総?合計|総計|小計|平均|計$)/;
@@ -144,12 +166,39 @@ function mappingFor(
   return { mapping, template };
 }
 
+/**
+ * 有休 and 法定休日 are paid apart from 日給: a day also counted in 出勤日数 is paid twice. The day of an
+ * hourly 有休 does count, so its hours must come off as 遅刻早退.
+ */
+function dailyNotices(payType: string, attendance: AttendanceInput, scheduled: boolean) {
+  if (payType !== "daily") return [];
+  const { attendedDays, absentDays, paidLeaveDays, scheduledDays, holidayMinutes } = attendance;
+  const extra = attendedDays + absentDays + paidLeaveDays - scheduledDays;
+  const apart = [paidLeaveDays > 0 ? "有休" : "", holidayMinutes > 0 ? "法定休日" : ""]
+    .filter(Boolean)
+    .join("・");
+  return [
+    ...(scheduled && extra > 0
+      ? [`出勤・欠勤・有休の合計が、所定労働日数より ${extra} 日多くなっています`]
+      : []),
+    ...(apart
+      ? [`${apart}の分は日給と別に払います。出勤日数に${apart}の日が入っていないか確かめてください`]
+      : []),
+    ...(attendance.paidLeaveMinutes > 0
+      ? [
+          "時間単位の有休は日給と別に払います。休んだ時間が遅刻早退に入っていないと二重に払うので、確かめてください",
+        ]
+      : []),
+  ];
+}
+
 type ImportInput = z.infer<typeof inputSchema>;
 function readRow(
   cells: (key: Field) => string[],
   format: AttendanceMapping["timeFormat"],
   input: ImportInput,
   needs: Set<Field>,
+  payType: "monthly" | "hourly" | "daily" = "monthly",
 ) {
   const errors: string[] = [];
   const empty = (key: Field) => cells(key).every((value) => !value.trim());
@@ -176,7 +225,7 @@ function readRow(
     attendedDays: sum("attendedDays"),
     absentDays: sum("absentDays"),
     paidLeaveDays: sum("paidLeaveDays"),
-    scheduledDays: defaulted("scheduledDays"),
+    scheduledDays: 0,
     averageWorkMinutes: defaulted("averageWorkMinutes"),
     paidLeaveMinutes: sum("paidLeaveMinutes"),
     latenessMinutes: sum("latenessMinutes"),
@@ -189,9 +238,16 @@ function readRow(
     holidayMinutes: sum("holidayMinutes"),
     nightMinutes: sum("nightMinutes"),
   };
+  const variable = payType !== "monthly";
+  attendance.scheduledDays =
+    variable && empty("scheduledDays")
+      ? attendance.attendedDays + attendance.absentDays + attendance.paidLeaveDays
+      : defaulted("scheduledDays");
+  if (payType === "hourly" && attendance.workedMinutes === null)
+    errors.push("時給の計算に、総労働時間の列が要ります");
   if (!errors.length) {
     // Validate independent fields even while the shared values are missing.
-    const pendingDays = empty("scheduledDays") && input.scheduledDays === undefined;
+    const pendingDays = !variable && empty("scheduledDays") && input.scheduledDays === undefined;
     const pendingAverage = empty("averageWorkMinutes") && input.averageWorkMinutes === undefined;
     errors.push(
       ...attendanceProblems({
@@ -201,7 +257,11 @@ function readRow(
       }),
     );
   }
-  return { attendance, errors, notices: errors.length ? [] : attendanceNotices(attendance) };
+  const target = payType === "monthly" ? null : wageTarget(payType, attendance);
+  const notices = variable
+    ? dailyNotices(payType, attendance, !empty("scheduledDays"))
+    : attendanceNotices(attendance);
+  return { attendance, target, errors, notices: errors.length ? [] : notices };
 }
 
 function workdays(month: YearMonth, weekdays: number[]) {
@@ -306,6 +366,7 @@ export async function previewAttendance(
             mapping.timeFormat,
             { ...options, averageWorkMinutes },
             needs,
+            employee?.payType,
           );
           if (!name) result.errors.unshift("従業員の名前が空です");
           else if (!employee) result.errors.unshift("台帳の従業員を選んでください");
@@ -348,7 +409,9 @@ export async function previewAttendance(
       .update(
         JSON.stringify([
           month,
-          rows.map(({ name, employeeId, attendance }) => [
+          rows.map(({ name, employeeId, attendance, target }) => [
+            target,
+            wageKey(employees.find(({ id }) => id === employeeId)),
             name,
             employeeId,
             fields.map((key) => (key === "employee" ? null : attendance[key])),
@@ -429,7 +492,22 @@ export async function saveAttendance(
       entityId: month,
       after: { count: rows.length, mappingChanged },
     });
-    return { count: rows.length, ids: rows.map(({ employeeId }) => employeeId) };
+    const ids = rows.map(({ employeeId }) => employeeId);
+    const employees = await tx.employee.findMany({
+      where: { id: { in: ids.filter((id) => id !== null) } },
+    });
+    const amounts = employees.map((row) => {
+      const { calculatedBase, calculatedCommute } = calculatedAmounts(
+        toEmployeeRecord(row),
+        rows.find((item) => item.employeeId === row.id)?.attendance,
+      );
+      return {
+        id: row.id,
+        base: calculatedBase?.toString(),
+        commute: calculatedCommute?.toString(),
+      };
+    });
+    return { count: rows.length, ids, amounts };
   });
 }
 
@@ -455,14 +533,16 @@ export function attendanceAdjustments(
   attendance: AttendanceInput,
   allowances: readonly (AllowanceAmount & { attendanceTreatment: string })[],
   proration: Proration,
+  wage?: WageTerms,
+  calculation?: ReturnType<typeof calculateWage>,
 ) {
   const basis = allowances
     .filter(({ attendanceTreatment }) => attendanceTreatment === "basis")
-    .reduce((total, { amount }) => total + amount, basePay);
+    .reduce((total, { amount }) => total + amount, wage ? 0n : basePay);
   const fixed = allowances
     .filter(({ attendanceTreatment }) => attendanceTreatment === "fixed_overtime")
     .reduce((total, { amount }) => total + prorate(amount, proration), 0n);
-  const result = calculateAttendance(month, attendance, basis, fixed);
+  const result = calculateAttendance(month, attendance, basis, fixed, wage);
   const line = (
     id: string,
     name: string,
@@ -479,21 +559,52 @@ export function attendanceAdjustments(
     employmentInsurance: true,
   });
   const adjustments = [
+    ...(calculation?.paidLeave
+      ? [line("attendance-leave", "有給休暇", calculation.paidLeave, "payment")]
+      : []),
     line("attendance-overtime", "時間外等", result.premium, "payment"),
-    line("attendance-absence", "欠勤・遅刻早退", result.deduction, "deduction"),
+    ...(wage?.payType === "hourly"
+      ? []
+      : [
+          line(
+            "attendance-absence",
+            wage ? "遅刻早退" : "欠勤・遅刻早退",
+            result.deduction,
+            "deduction",
+          ),
+        ]),
   ];
   const yen = (amount: Money) => `${formatYen(amount)} 円`;
   const hours = (minutes: number) => `${Math.trunc(minutes / 60)} 時間 ${minutes % 60} 分`;
   const detail = [
-    `割増の基礎 ${yen(basis)} ÷ 月平均所定労働 ${hours(attendance.averageWorkMinutes)}`,
-    ...(attendance.withinMinutes
+    ...(wage && calculation
+      ? [
+          `${wage.payType === "hourly" ? "時給" : "日給"} ${yen(wage.unitPay)} × 基本給の対象 ${calculation.target.targetMinutes === null ? calculation.target.targetDays + " 日" : hours(calculation.target.targetMinutes)} = ${yen(calculation.basePay)}`,
+          ...(calculation.paidLeave
+            ? [
+                `有給休暇 ${[
+                  attendance.paidLeaveDays ? `${attendance.paidLeaveDays} 日` : "",
+                  attendance.paidLeaveMinutes ? hours(attendance.paidLeaveMinutes) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ＋ ")} = ${yen(calculation.paidLeave)}`,
+              ]
+            : []),
+          `割増の基礎 ${yen(wage.unitPay)} ÷ ${hours(wage.payType === "hourly" ? 60 : wage.dailyWorkMinutes)} ＋ ${yen(basis)} ÷ 月平均所定労働 ${hours(attendance.averageWorkMinutes)}`,
+        ]
+      : [`割増の基礎 ${yen(basis)} ÷ 月平均所定労働 ${hours(attendance.averageWorkMinutes)}`]),
+    ...(attendance.withinMinutes && wage?.payType !== "hourly"
       ? [`法定内残業 ${hours(attendance.withinMinutes)}（100%） ${yen(result.within)}`]
       : []),
     `時間外 ${hours(attendance.overtimeMinutes)}（${result.rates.overtime}%・60 時間超 ${result.rates.over60}%） ${yen(result.overtime)}`,
     `固定残業代 ${yen(fixed)} · 追加 ${yen(result.overtimeDifference)}`,
     `法定休日 ${hours(attendance.holidayMinutes)}（${result.rates.holiday}%） ${yen(result.holiday)}`,
     `深夜 ${hours(attendance.nightMinutes)}（${result.rates.night}%） ${yen(result.night)}`,
-    `欠勤 ${attendance.absentDays} 日・遅刻早退 ${hours(attendance.latenessMinutes)} · 控除 ${yen(result.deduction)}`,
+    ...(wage?.payType === "hourly"
+      ? []
+      : [
+          `${wage ? "" : "欠勤 " + attendance.absentDays + " 日・"}遅刻早退 ${hours(attendance.latenessMinutes)} · 控除 ${yen(result.deduction)}`,
+        ]),
   ];
   return { adjustments, detail };
 }

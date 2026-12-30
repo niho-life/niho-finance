@@ -12,6 +12,7 @@ import {
 } from "@niho-finance/db";
 import { displayDate, getTaxCategory, type Money } from "@niho-finance/ledger";
 import {
+  calculateWage,
   compareYearMonths,
   lossMonthOf,
   premiumDueForMonth,
@@ -147,9 +148,12 @@ export interface RunItemResultView {
   netPay: string;
   coverageNotes: string[];
   basePay: string;
+  commutePay: string;
   proration: string | null;
   allowances: { id: string; name: string; amount: string; nonzero: boolean }[];
   attendanceNotes: string[];
+  /** 基本給 computed from the attendance, before 課税支給の訂正; `null` when it was typed in. */
+  calculatedBase: string | null;
   overtimePay: string;
   yearEndDelta?: Money;
 }
@@ -170,6 +174,10 @@ export function toItemResultView(
   const taxAdjustment = result.adjustments.incomeTax;
   const breakdown = item.input.breakdown;
   const proration = breakdown?.proration;
+  const wage =
+    breakdown?.wage && breakdown.attendance
+      ? calculateWage(breakdown.wage, breakdown.attendance)
+      : null;
   return {
     employeeId: item.employeeId,
     name: item.name,
@@ -200,12 +208,14 @@ export function toItemResultView(
     netPay: formatYenDisplay(result.netPay - yearEndDelta),
     ...(yearEndDelta !== 0n ? { yearEndDelta } : {}),
     coverageNotes: notes,
+    commutePay: formatYenDisplay(breakdown?.commutePay ?? item.input.nonTaxablePay),
     basePay: formatYenDisplay(breakdown?.basePay ?? item.input.taxablePay),
     proration:
       proration && proration.days !== proration.total
         ? `日割り ${proration.days}/${proration.total} 日`
         : null,
     attendanceNotes: breakdown?.attendanceNotes ?? [],
+    calculatedBase: wage && formatYenDisplay(wage.basePay),
     overtimePay: (
       breakdown?.allowances.find(({ id }) => id === "attendance-overtime")?.amount ?? 0n
     ).toString(),
@@ -312,13 +322,13 @@ export function runDifferences(current: PayrollRunItem[], previous: PayrollRunIt
           "基本給",
           item.input.breakdown?.basePay ?? item.input.taxablePay,
           old.input.breakdown?.basePay ?? old.input.taxablePay,
-          prorated ? "日割り" : "支給額の変更",
+          prorated && !item.input.breakdown?.wage ? "日割り" : "支給額の変更",
         ),
         ...difference(
           "通勤手当",
           item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
           old.input.breakdown?.commutePay ?? old.input.nonTaxablePay,
-          prorated ? "日割り" : "支給額の変更",
+          prorated && !item.input.breakdown?.wage?.commuteDaily ? "日割り" : "支給額の変更",
         ),
         ...[...items].flatMap(([id, { name, fixed }]) =>
           difference(

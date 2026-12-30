@@ -47,6 +47,7 @@ async function hires(db: Db) {
       leftOn: true,
       basePay: true,
       commuteAllowance: true,
+      commuteDaily: true,
       employmentInsured: true,
     },
   });
@@ -75,7 +76,7 @@ export async function loadInitialLaborFilings(db: Db) {
   for (const employee of planned) {
     const end = employee.leftOn && employee.leftOn < yearEnd! ? employee.leftOn : yearEnd!;
     const wages = projectLaborWages(
-      employee.basePay + employee.commuteAllowance,
+      employee.basePay + employee.commuteAllowance * (employee.commuteDaily ? 20n : 1n),
       employee.hiredOn,
       end,
     );

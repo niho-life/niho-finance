@@ -62,7 +62,29 @@ describe.skipIf(!hasTestDatabase)("初めて従業員を雇った場合の届出
         });
         await tx.employee.update({
           where: { id: hired.employee.id },
-          data: { employmentInsured: false },
+          data: {
+            payType: "daily",
+            unitPay: 9600n,
+            dailyWorkMinutes: 480,
+            commuteDaily: true,
+            commuteAllowance: 500n,
+          },
+        });
+        // (200000 + 500 × 20) × 5 か月
+        expect(await loadInitialLaborFilings(tx)).toMatchObject({
+          laborWages: 1050000n,
+          employmentWages: 1050000n,
+        });
+        await tx.employee.update({
+          where: { id: hired.employee.id },
+          data: {
+            payType: "monthly",
+            unitPay: null,
+            dailyWorkMinutes: null,
+            commuteDaily: false,
+            commuteAllowance: 0n,
+            employmentInsured: false,
+          },
         });
         await syncInitialLaborFilings(tx, actor);
         expect((await filings())[0]?.completedAt).not.toBeNull();

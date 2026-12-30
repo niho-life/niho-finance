@@ -85,164 +85,42 @@ import {
 import { z } from "zod";
 import { PLANNING_ROLE_LABELS } from "@niho-finance/reports";
 
-type Conversion<T> = { ok: true; value: T } | { ok: false; message: string };
-
-/** Strings are trimmed; `null` / `undefined` (a missing form field) become "". */
-function asText(value: unknown): unknown {
-  if (typeof value === "string") return value.trim();
-  if (typeof value === "number" || typeof value === "bigint") return String(value);
-  if (value === null || value === undefined) return "";
-  return value;
-}
-
-/** A form field converted from its text; the conversion reports the owner-facing problem. */
-function fromText<T>(label: string, convert: (text: string) => Conversion<T>) {
-  return z
-    .preprocess(asText, z.string({ error: `${label}の形式が正しくありません` }))
-    .transform((text, ctx): T => {
-      const result = convert(text);
-      if (result.ok) return result.value;
-      ctx.addIssue({ code: "custom", message: result.message });
-      return z.NEVER;
-    });
-}
-
-const ok = <T>(value: T): Conversion<T> => ({ ok: true, value });
-
-/**
- * An optional field: a missing key, `null` or "" all become `null`, and the key is optional in the
- * input type. In update schemas add `.optional()` again so that a missing key leaves the column as is.
- */
-function orNull<T>(schema: z.ZodType<T | null>) {
-  return schema.optional().transform((value): T | null => value ?? null);
-}
-const problem = (message: string): Conversion<never> => ({ ok: false, message });
-
-export function requiredText(label: string, max = 200) {
-  return fromText(label, (text) => {
-    if (text === "") return problem(`${label}を入力してください`);
-    if (text.length > max) return problem(`${label}は ${max} 文字以内にしてください`);
-    return ok(text);
-  });
-}
-
-/** Empty → `null`. */
-export function optionalText(label: string, max = 500) {
-  return orNull(
-    fromText(label, (text): Conversion<string | null> => {
-      if (text.length > max) return problem(`${label}は ${max} 文字以内にしてください`);
-      return ok(text === "" ? null : text);
-    }),
-  );
-}
-
-export function requiredDate(label: string) {
-  return fromText(label, (text): Conversion<CalendarDate> => {
-    if (text === "") return problem(`${label}を入力してください`);
-    if (!isCalendarDate(text)) return problem(`${label}は 2026-11-02 の形の日付にしてください`);
-    return ok(text);
-  });
-}
-
-/** Empty → `null`. */
-export function optionalDate(label: string) {
-  return orNull(
-    fromText(label, (text): Conversion<CalendarDate | null> => {
-      if (text === "") return ok(null);
-      if (!isCalendarDate(text)) return problem(`${label}は 2026-11-02 の形の日付にしてください`);
-      return ok(text);
-    }),
-  );
-}
-
-/** Whole yen, 1 or more. Accepts `50000`, `50,000`, full-width digits and bigint. */
-export function positiveYen(label: string) {
-  return fromText(label, (text): Conversion<Money> => {
-    if (text === "") return problem(`${label}を入力してください`);
-    const amount = parseYenInput(text);
-    if (amount === null) return problem(`${label}は円の整数で入力してください`);
-    if (amount <= 0n) return problem(`${label}は 1 円以上にしてください`);
-    return ok(amount);
-  });
-}
-
-/** Whole yen, negative allowed; empty → `null`. */
-export function optionalSignedYen(label: string) {
-  return orNull(
-    fromText(label, (text): Conversion<Money | null> => {
-      if (text === "") return ok(null);
-      const amount = parseYenInput(text, { allowNegative: true });
-      if (amount === null) return problem(`${label}は円の整数で入力してください`);
-      return ok(amount);
-    }),
-  );
-}
-
-function toHalfWidthDigits(text: string): string {
-  return text.replace(/[０-９]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0));
-}
-
-function convertInteger(label: string, text: string, min: number, max: number): Conversion<number> {
-  const normalized = toHalfWidthDigits(text);
-  if (!/^\d+$/.test(normalized)) return problem(`${label}は整数で入力してください`);
-  const value = Number(normalized);
-  if (value < min || value > max) return problem(`${label}は ${min}〜${max} にしてください`);
-  return ok(value);
-}
-
-export function integerInRange(label: string, min: number, max: number) {
-  return fromText(label, (text) => {
-    if (text === "") return problem(`${label}を入力してください`);
-    return convertInteger(label, text, min, max);
-  });
-}
-
-/** Empty → `null`. */
-export function optionalIntegerInRange(label: string, min: number, max: number) {
-  return orNull(
-    fromText(label, (text): Conversion<number | null> =>
-      text === "" ? ok(null) : convertInteger(label, text, min, max),
-    ),
-  );
-}
-
-export function idField(label: string) {
-  return fromText(label, (text) => {
-    if (text === "") return problem(`${label}を選んでください`);
-    if (text.length > 64) return problem(`${label}が正しくありません`);
-    return ok(text);
-  });
-}
-
-/** Empty → `null` (e.g. 「なし」 in a select). */
-export function optionalIdField(label: string) {
-  return orNull(
-    fromText(label, (text): Conversion<string | null> => {
-      if (text.length > 64) return problem(`${label}が正しくありません`);
-      return ok(text === "" ? null : text);
-    }),
-  );
-}
-
-/** `true` / `false`, a checkbox's `on`, or the strings `"true"` / `"false"`. */
-export function booleanField(label: string) {
-  return z.preprocess(
-    (value) => {
-      if (typeof value === "boolean") return value;
-      if (value === "on" || value === "true") return true;
-      if (value === "" || value === "false" || value === null || value === undefined) return false;
-      return value;
-    },
-    z.boolean({ error: `${label}の形式が正しくありません` }),
-  );
-}
-
-export function enumField<const T extends readonly [string, ...string[]]>(
-  label: string,
-  values: T,
-) {
-  return z.preprocess(asText, z.enum(values, { error: `${label}を選んでください` }));
-}
+import {
+  requiredText,
+  optionalText,
+  requiredDate,
+  optionalDate,
+  positiveYen,
+  optionalSignedYen,
+  integerInRange,
+  optionalIntegerInRange,
+  idField,
+  optionalIdField,
+  booleanField,
+  enumField,
+  type Conversion,
+  asText,
+  fromText,
+  ok,
+  orNull,
+  problem,
+  toHalfWidthDigits,
+  convertInteger,
+} from "./schema-fields";
+export {
+  requiredText,
+  optionalText,
+  requiredDate,
+  optionalDate,
+  positiveYen,
+  optionalSignedYen,
+  integerInRange,
+  optionalIntegerInRange,
+  idField,
+  optionalIdField,
+  booleanField,
+  enumField,
+} from "./schema-fields";
 
 export function taxCategoryCodeField(label = "税区分") {
   return fromText(label, (text) => {
@@ -2172,8 +2050,8 @@ export type RecordsPolicyInput = z.input<typeof recordsPolicySchema>;
 // ---------------------------------------------------------------------------
 
 /** Whole yen, 0 or more. Empty → `emptyAs` when given, otherwise 「…を入力してください」. */
-export function nonNegativeYen(label: string, options: { emptyAs?: Money } = {}) {
-  return fromText(label, (text): Conversion<Money> => {
+export function nonNegativeYen<Empty = Money>(label: string, options: { emptyAs?: Empty } = {}) {
+  return fromText(label, (text): Conversion<Money | Empty> => {
     if (text === "") {
       return options.emptyAs === undefined
         ? problem(`${label}を入力してください`)
@@ -2209,6 +2087,10 @@ export const EMPLOYEE_KINDS = ["officer", "employee"] as const;
 export const EMPLOYEE_TAX_COLUMNS = ["kou", "otsu"] as const;
 
 const employeeFields = {
+  payType: z.enum(["monthly", "daily", "hourly"]).default("monthly"),
+  unitPay: optionalPositiveYen("単価").default(null),
+  dailyWorkMinutes: optionalIntegerInRange("1 日の所定労働時間", 1, 1440).default(null),
+  commuteDaily: booleanField("通勤手当の単位").default(false),
   name: requiredText("名前", 100),
   kind: enumField("区分", EMPLOYEE_KINDS),
   birthDate: requiredDate("生年月日"),
@@ -2231,6 +2113,25 @@ type EmployeeFieldsOutput = z.output<z.ZodObject<typeof employeeFields>>;
 
 /** 役員は雇用保険なし; 社会保険ありなら資格取得日と標準報酬月額 2 つが要る (22-payroll §5.1). */
 function refineEmployee(value: EmployeeFieldsOutput, ctx: z.RefinementCtx): void {
+  if (value.payType === "monthly") {
+    if (value.unitPay !== null || value.dailyWorkMinutes !== null || value.commuteDaily)
+      ctx.addIssue({
+        code: "custom",
+        path: ["payType"],
+        message: "月給では単価と所定時間を空にし、通勤手当を月額にしてください",
+      });
+  } else {
+    if (value.kind === "officer")
+      ctx.addIssue({ code: "custom", path: ["payType"], message: "役員は月給にしてください" });
+    if (!value.unitPay)
+      ctx.addIssue({ code: "custom", path: ["unitPay"], message: "単価は 1 円以上にしてください" });
+    if (!value.dailyWorkMinutes)
+      ctx.addIssue({
+        code: "custom",
+        path: ["dailyWorkMinutes"],
+        message: "1 日の所定労働時間を入力してください",
+      });
+  }
   if (
     value.hiredOn &&
     (value.hiredOn <= value.birthDate || (value.leftOn && value.hiredOn > value.leftOn))
@@ -2311,9 +2212,10 @@ export const payrollRunItemSchema = z
       )
       .max(100)
       .default([]),
-    taxablePay: nonNegativeYen("課税支給"),
+    taxablePay: nonNegativeYen("課税支給").nullable(),
     salaryCorrection: signedYenOrZero("課税支給の訂正").default(0n),
-    commuteAllowance: nonNegativeYen("通勤手当", { emptyAs: 0n }),
+    /** Empty is not 0: a daily allowance without attendance has to be typed in. */
+    commuteAllowance: nonNegativeYen("通勤手当", { emptyAs: null }),
     residentTax: nonNegativeYen("住民税", { emptyAs: 0n }),
     incomeTaxAdjustment: signedYenOrZero("源泉所得税の調整"),
     socialInsuranceAdjustment: signedYenOrZero("社会保険料の調整"),

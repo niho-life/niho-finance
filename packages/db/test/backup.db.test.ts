@@ -70,6 +70,10 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
           kind: "employee",
           birthDate: "1990-09-05",
           basePay: "260000",
+          payType: "hourly",
+          unitPay: 1200n,
+          dailyWorkMinutes: 480,
+          commuteDaily: true,
           commuteAllowance: "0",
           socialInsured: false,
           employmentInsured: false,
@@ -80,6 +84,19 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
         { actor: "tester@example.com", today: "2026-12-01" },
       )
     ).employee.id;
+    await source.employee.create({
+      data: {
+        id: "legacy-monthly",
+        name: "架空 月給",
+        kind: "employee",
+        birthDate: new Date("1990-01-01"),
+        basePay: 200000n,
+        socialInsured: false,
+        employmentInsured: false,
+        taxColumn: "kou",
+        isActive: false,
+      },
+    });
     const attendance = {
       employeeId: attendanceEmployee,
       scheduledDays: 20,
@@ -204,7 +221,26 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       old[key] = Number(old[key]);
     for (const key of ["paid_leave_days", "paid_leave_minutes", "within_minutes", "worked_minutes"])
       delete old[key];
+    const monthly = legacy.tables.employee!.find((row) => row.id === "legacy-monthly")!;
+    for (const key of ["pay_type", "unit_pay", "daily_work_minutes", "commute_daily"])
+      delete monthly[key];
     const result = await restoreBackupSnapshot(target, legacy);
+    expect(
+      await target.employee.findUniqueOrThrow({ where: { id: attendanceEmployee } }),
+    ).toMatchObject({
+      payType: "hourly",
+      unitPay: 1200n,
+      dailyWorkMinutes: 480,
+      commuteDaily: true,
+    });
+    expect(
+      await target.employee.findUniqueOrThrow({ where: { id: "legacy-monthly" } }),
+    ).toMatchObject({
+      payType: "monthly",
+      unitPay: null,
+      dailyWorkMinutes: null,
+      commuteDaily: false,
+    });
     expect(
       (
         await target.attendanceSummary.findUniqueOrThrow({

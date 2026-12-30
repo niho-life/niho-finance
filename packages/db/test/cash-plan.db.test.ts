@@ -124,6 +124,21 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
                 key === "payroll:salary" && profitMonth === "2027-10" && segmentId === segment.id,
             )?.profit;
           expect(plannedSalary(first)).toBeDefined();
+          await tx.employee.update({
+            where: { id: employee.id },
+            data: {
+              payType: "hourly",
+              unitPay: 1200n,
+              dailyWorkMinutes: 480,
+              commuteAllowance: 500n,
+              commuteDaily: true,
+            },
+          });
+          const estimate = await loadCashPlan(tx, undefined, undefined, 12, {
+            payrollDetail: true,
+          });
+          // 300000 円の見込みと 500 円 × 20 日を使う。
+          expect(plannedSalary(estimate)).toBe(plannedSalary(updated));
           expect(plannedSalary(updated)).toBe((plannedSalary(first) ?? 0n) - 20_000n);
           const copied = [[...CASH_PLAN_TRANSFER_COLUMNS], ...cashPlanTransferRows(first)]
             .map((line) => line.join("\t"))

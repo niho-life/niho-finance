@@ -35,7 +35,9 @@ export function payslipData(payslip: Payslip): PayslipData {
       ? reference.taxColumn.dependents
       : (reference.taxColumn.secondaryDependents ?? 0);
   return {
-    ...(breakdown?.attendance ? { attendance: attendanceLines(breakdown.attendance) } : {}),
+    ...(breakdown?.attendance || breakdown?.wage
+      ? { attendance: attendanceLines(breakdown.attendance, breakdown.wage) }
+      : {}),
     companyName: payslip.companyName,
     payMonthLabel: `${yearMonthLabel(payslip.payMonth)}支給`,
     paymentDate: displayDate(payslip.paymentDate),

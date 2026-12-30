@@ -214,10 +214,36 @@ async function wageRows(db: Db, employeeId: string, from: YearMonth, to: YearMon
   });
 }
 
+function wageAllowances(item: Awaited<ReturnType<typeof wageRows>>[number]["item"]) {
+  return (
+    item.input.breakdown?.allowances
+      .filter(({ kind }) => kind === "payment")
+      .map(({ name, amount }) => `${name} ${amount}`)
+      .join(" / ") ?? ""
+  );
+}
+
 export async function wageCertificateFor(db: Db, employeeId: string, cutoff: CalendarDate) {
   const from = parseYearMonth(addMonthsClamped(cutoff, -24).slice(0, 7));
   const to = parseYearMonth(addMonthsClamped(cutoff, 1).slice(0, 7));
   const raw = await wageRows(db, employeeId, from, to);
+  const details = new Map(
+    raw.flatMap(({ run, item, detail, period }) => {
+      const breakdown = item.input.breakdown;
+      if (!breakdown?.wage) return [];
+      return [
+        [
+          run.payMonth,
+          {
+            base: breakdown.basePay,
+            allowances: wageAllowances(item),
+            commute: breakdown.commutePay,
+            workMinutes: period?.workMinutes ?? detail?.workedMinutes ?? null,
+          },
+        ] as const,
+      ];
+    }),
+  );
   const confirmed = raw.flatMap(({ run, item, period }) =>
     period
       ? [
@@ -237,7 +263,7 @@ export async function wageCertificateFor(db: Db, employeeId: string, cutoff: Cal
   const unconfirmed = raw.filter(
     ({ period, run }) => !period && run.payMonth <= cutoff.slice(0, 7),
   );
-  return { ...selected, unconfirmed };
+  return { ...selected, unconfirmed, details };
 }
 
 export async function workerWageLedger(db: Db, employeeId: string, year: number) {
@@ -261,17 +287,15 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
         basisDays: period?.basisDays ?? null,
         basisMinutes: period?.basisMinutes ?? null,
         workDays: detail?.attendedDays ?? null,
-        workMinutes: period?.workMinutes ?? null,
+        workMinutes:
+          period?.workMinutes ??
+          (item.input.breakdown?.wage ? (detail?.workedMinutes ?? null) : null),
         suggestedWorkMinutes: detail?.workedMinutes ?? null,
         overtime: detail ? detail.overtimeMinutes + detail.withinMinutes : null,
         holiday: detail?.holidayMinutes ?? null,
         night: detail?.nightMinutes ?? null,
         base: item.input.breakdown?.basePay ?? item.input.taxablePay,
-        allowances:
-          item.input.breakdown?.allowances
-            .filter(({ kind }) => kind === "payment")
-            .map(({ name, amount }) => `${name} ${amount}`)
-            .join(" / ") ?? "",
+        allowances: wageAllowances(item),
         deductionItems:
           item.input.breakdown?.allowances
             .filter(({ kind }) => kind === "deduction")

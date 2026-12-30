@@ -5,6 +5,7 @@ import {
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
+import type { WageSnapshot } from "./wage";
 import type { AttendanceInput } from "./attendance";
 import { yearMonthParts, type YearMonth } from "./month";
 
@@ -81,6 +82,7 @@ export interface PayrollBreakdown {
   allowances: AllowanceAmount[];
   attendanceNotes?: string[];
   attendance?: AttendanceInput;
+  wage?: WageSnapshot;
 }
 
 export function payrollBreakdown(
@@ -88,9 +90,10 @@ export function payrollBreakdown(
   commute: Money,
   allowances: readonly AllowanceAmount[],
   proration: Proration,
+  wage?: WageSnapshot & { comparable: Money; comparableCommute: Money },
 ): PayrollBreakdown {
-  const basePay = prorate(base, proration);
-  const commutePay = prorate(commute, proration);
+  const basePay = wage ? base : prorate(base, proration);
+  const commutePay = wage?.commuteDaily ? commute : prorate(commute, proration);
   const items = allowances.map((item) => ({
     ...item,
     amount: item.fixed ? prorate(item.amount, proration) : item.amount,
@@ -101,7 +104,7 @@ export function payrollBreakdown(
   let employmentWages = basePay + commutePay;
   let socialRemuneration = basePay + commutePay;
   // The contracted monthly amounts identify fixed wage changes independently of proration.
-  let fixedRemuneration = base + commute;
+  let fixedRemuneration = wage ? wage.comparable + wage.comparableCommute : base + commute;
   for (const [index, item] of items.entries()) {
     const direction = item.kind === "deduction" ? -1n : 1n;
     const amount = item.amount * direction;
