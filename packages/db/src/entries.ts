@@ -23,6 +23,7 @@ import {
   buildSimpleEntry,
   buildVoucherEntry,
   assertValidEntry,
+  entryTemplateOn,
   voucherLineTaxAmount,
   CORPORATE_SEGMENT_CODE,
   displayDate,
@@ -78,6 +79,7 @@ import { linkEvidenceGroup } from "./evidence-correspondence";
 import { SettingsError } from "./errors";
 import { applyNewEntrySegment, newEntrySegmentOverride, usesSegments } from "./company-features";
 import { newId } from "./ids";
+import { parseEntryTemplateBody } from "./entry-template-body";
 import {
   CARRIED_OPENING_CORRECTION,
   loadValidationContext,
@@ -693,18 +695,68 @@ export function isInventoryEntry(entry: {
   );
 }
 
+/** The taxes saved with a template, for the rows posted with the saved amounts (11 §6.3). */
+async function templateRows(
+  tx: Tx,
+  templateId: string,
+  date: CalendarDate,
+): Promise<OriginalRows | undefined> {
+  const row = await tx.entryTemplate.findUnique({
+    where: { id: templateId },
+    select: { body: true },
+  });
+  const body = row && parseEntryTemplateBody(row.body);
+  if (!body) return undefined;
+  const years = await tx.fiscalYear.findMany({
+    select: { startDate: true, endDate: true, accountingMethod: true },
+  });
+  const { lines } = entryTemplateOn(
+    body,
+    {
+      fiscalYears: years.map((year) => ({
+        ...year,
+        startDate: fromDbDate(year.startDate),
+        endDate: fromDbDate(year.endDate),
+      })),
+      accounts: [],
+      taxRules: await loadTaxRules(tx),
+    },
+    date,
+  );
+  return {
+    accountingMethod: body.accountingMethod,
+    lines: lines.flatMap((line) =>
+      line.amount === null || line.taxAmount === null
+        ? []
+        : [{ ...line, amount: BigInt(line.amount), taxAmount: BigInt(line.taxAmount) }],
+    ),
+  };
+}
+
 /** Posts a 伝票 (11 §4.4). An unbalanced one is rejected with `UNBALANCED`. */
 export async function postVoucherEntry(
   db: Db,
   input: VoucherEntryFormInput,
-  options: ActorOptions & { copyFrom?: string; copyPreviewDate?: CalendarDate },
+  options: ActorOptions & {
+    copyFrom?: string;
+    copyPreviewDate?: CalendarDate;
+    templateId?: string;
+  },
 ): Promise<StoredJournalEntry> {
   const data = options.copyFrom
     ? copiedVoucherSchema.parse(input)
     : voucherEntrySchema.parse(input);
   return runInTransaction(db, async (tx) => {
     try {
-      if (!options.copyFrom) return await postVoucherInTransaction(tx, data, options);
+      if (!options.copyFrom)
+        return await postVoucherInTransaction(
+          tx,
+          data,
+          options,
+          options.templateId
+            ? await templateRows(tx, options.templateId, data.entryDate)
+            : undefined,
+        );
       const original = await loadStoredEntry(tx, options.copyFrom);
       if (await isCarriedOpening(tx, original, original.entryDate))
         throw new SettingsError(CARRIED_OPENING_CORRECTION);

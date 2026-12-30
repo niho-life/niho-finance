@@ -135,6 +135,7 @@ export async function postVoucherEntryAction(
   values: unknown,
   copyFrom?: string,
   copyPreviewDate?: string,
+  templateId?: string,
 ): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -144,6 +145,7 @@ export async function postVoucherEntryAction(
         ...(await by()),
         ...(copyFrom ? { copyFrom: parseId(copyFrom) } : {}),
         ...(copyPreviewDate && isCalendarDate(copyPreviewDate) ? { copyPreviewDate } : {}),
+        ...(templateId ? { templateId: parseId(templateId) } : {}),
       }),
     (entry) => ({ id: entry.id, no: entry.no }),
   );

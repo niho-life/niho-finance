@@ -1361,3 +1361,4 @@ export {
 export * from "./workdays";
 
 export * from "./entry-templates";
+export * from "./entry-template-body";

@@ -8,11 +8,13 @@ import {
   formatYen,
   getTaxCategory,
   isCalendarDate,
+  moveTemplateRows,
   parseYenInput,
   voucherLineTaxAmount,
   type AccountingMethod,
   type CalendarDate,
   type EntryKind,
+  type EntryTemplateBody,
   type Side,
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
@@ -38,6 +40,7 @@ import {
 } from "../actions";
 import { defaultEntryDate } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
+import { templateTaxes, templateVoucherDraft } from "./voucher-draft";
 import {
   accountLabel,
   ChoiceOptions,
@@ -112,10 +115,9 @@ export type VoucherMode =
  */
 function keptTaxes(
   lines: readonly VoucherLineDraft[],
-  mode: VoucherMode,
+  original: OriginalTax | undefined,
   accountingMethod: AccountingMethod,
 ): (bigint | null)[] {
-  const original = mode.kind === "correct" ? mode.original : mode.copy?.original;
   if (!original || original.accountingMethod !== accountingMethod) {
     return lines.map(() => null);
   }
@@ -211,6 +213,7 @@ export function VoucherForm({
   today,
   entryDate,
   initial,
+  template: openedTemplate,
   focusAmount,
   kinds,
   mode,
@@ -224,6 +227,8 @@ export function VoucherForm({
   entryDate?: CalendarDate;
   /** The rows to start from (訂正); a blank 借方 / 貸方 pair otherwise. */
   initial?: VoucherDraft;
+  /** The 取引テンプレート `initial` came from: its amounts follow the date (11 §6.3). */
+  template?: { id: string; body: EntryTemplateBody } | undefined;
   focusAmount?: boolean;
   kinds: readonly EntryKind[];
   mode: VoucherMode;
@@ -258,6 +263,23 @@ export function VoucherForm({
         lines: [blankLine("line-1", "debit"), blankLine("line-2", "credit")],
       },
   );
+  /**
+   * The template in use; none once the form starts over. `shown` = the rows as of `date`, derived
+   * from `source`: while they are unchanged, another date starts from `source` again.
+   */
+  const [template, setTemplate] = useState(
+    openedTemplate && {
+      ...openedTemplate,
+      date: today,
+      shown: draft.lines,
+      source: {
+        accountingMethod: openedTemplate.body.accountingMethod,
+        entryDate: openedTemplate.body.entryDate,
+        lines: templateVoucherDraft(openedTemplate.body, options, openedTemplate.body.entryDate)
+          .lines,
+      },
+    },
+  );
   /** On a new 伝票 the date's problem is told once the date is changed (11 §4: none on opening). */
   const [dateChanged, setDateChanged] = useState(mode.kind === "correct" || Boolean(mode.copy));
   const [reason, setReason] = useState("");
@@ -274,11 +296,15 @@ export function VoucherForm({
   const previewReady = !copy || !dateChangedSincePreview;
   const kept = keptTaxes(
     draft.lines,
-    copy && copyPreview && previewReady
-      ? { kind: "new", copy: copyPreview }
-      : dateChangedSincePreview
-        ? { kind: "new" }
-        : mode,
+    mode.kind === "correct"
+      ? mode.original
+      : copy
+        ? previewReady
+          ? copyPreview?.original
+          : undefined
+        : template && isCalendarDate(draft.entryDate)
+          ? templateTaxes(template.body, draft.entryDate, options)
+          : undefined,
     method,
   );
 
@@ -347,6 +373,27 @@ export function VoucherForm({
   }
 
   const change = (patch: Partial<VoucherDraft>) => setDraft({ ...draft, ...patch });
+
+  function changeDate(entryDate: string) {
+    setDateChanged(true);
+    setPreviewError(null);
+    if (!template || !isCalendarDate(entryDate) || !fiscalYearOn(entryDate, options.fiscalYears)) {
+      change({ entryDate });
+      return;
+    }
+    const source =
+      draft.lines === template.shown
+        ? template.source
+        : {
+            accountingMethod:
+              fiscalYearOn(template.date, options.fiscalYears)?.accountingMethod ?? "tax_inclusive",
+            entryDate: template.date,
+            lines: draft.lines,
+          };
+    const lines = moveTemplateRows(source.lines, source, entryDate, options);
+    setTemplate({ ...template, date: entryDate, shown: lines, source });
+    change({ entryDate, lines });
+  }
 
   function changeLine(key: string, patch: Partial<VoucherLineDraft>) {
     setDraft({
@@ -456,6 +503,7 @@ export function VoucherForm({
         values(),
         mode.copy?.entryId,
         copyPreview?.previewDate,
+        template?.id,
       );
       if (!result.ok) {
         setError(result);
@@ -468,6 +516,7 @@ export function VoucherForm({
         });
         // The kind and the date stay; the rest starts over from a blank 借方 / 貸方 pair (11 §4.5).
         const lines = blankLines();
+        setTemplate(undefined);
         setDraft((current) => ({
           ...current,
           description: "",
@@ -561,11 +610,7 @@ export function VoucherForm({
         <DateField
           id={`${id}-date`}
           value={draft.entryDate}
-          onChange={(entryDate) => {
-            setDateChanged(true);
-            setPreviewError(null);
-            change({ entryDate });
-          }}
+          onChange={changeDate}
           fiscalYears={options.fiscalYears}
           error={fieldError("entryDate")}
           help={mode.kind === "correct" ? mode.dateHelp : null}

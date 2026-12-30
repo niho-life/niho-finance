@@ -12,8 +12,6 @@ import {
   listRecordableEvidenceIds,
   listRecurringEntryTemplates,
   listEntryTemplates,
-  entryTemplateOn,
-  resolveEntryTemplate,
   loadEntryCandidates,
   loadLastEvidencePayment,
   loadEntryFormOptions,
@@ -470,13 +468,8 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           key={savedTemplate ? selectedId : (dateParam ?? "voucher")}
           {...(savedTemplate?.body
             ? {
-                initial: templateVoucherDraft(
-                  resolveEntryTemplate(
-                    entryTemplateOn(savedTemplate.body, options, today),
-                    options,
-                  ),
-                  today,
-                ),
+                initial: templateVoucherDraft(savedTemplate.body, options, today),
+                template: { id: savedTemplate.id, body: savedTemplate.body },
                 focusAmount: true,
               }
             : {})}
