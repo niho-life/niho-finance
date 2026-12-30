@@ -39,6 +39,34 @@ export const hasSelfServiceYearEndRequest = cache(async (employeeId: string | nu
     : false,
 );
 
+/** What the person's own screens offer: their account, their documents and 使う機能 (10 §4.9). */
+export const loadSelfServiceAccess = cache(
+  async (employeeId: string | null | undefined, payrollOnly: boolean) => {
+    const [features, hasYearEndRequest] = await Promise.all([
+      loadCompanyFeatures(),
+      payrollOnly ? false : hasSelfServiceYearEndRequest(employeeId),
+    ]);
+    // Payslips already published stay readable after 給与 is turned off.
+    const payslips =
+      features.payroll ||
+      payrollOnly ||
+      (Boolean(employeeId) &&
+        (await (
+          await db()
+        ).payrollDelivery.findFirst({
+          where: { employeeId: employeeId!, electronic: true, revokedAt: null },
+          select: { id: true },
+        })) !== null);
+    return {
+      payrollOnly,
+      hasEmployee: Boolean(employeeId),
+      hasYearEndRequest,
+      expenseRequests: features.expenseRequests,
+      payslips,
+    };
+  },
+);
+
 export const loadSetupProgress = cache(async () => getSetupProgress(await db()));
 
 /** A request shares one action collection across the shell, home and action center. */

@@ -1,0 +1,25 @@
+import type { Db } from "./audit";
+import type { CompanyFeatureKey } from "./company-features";
+import { listPayablesForCashflow } from "./payables";
+
+/** Work left in each feature, shown before it is turned off. The work itself stays reachable. */
+export async function countOpenFeatureWork(db: Db): Promise<Record<CompanyFeatureKey, number>> {
+  const [invoices, payables, reports, paymentRequests, preapprovals, payroll] = await Promise.all([
+    db.invoice.count({
+      where: { docType: "invoice", status: { in: ["draft", "issued", "sent"] } },
+    }),
+    listPayablesForCashflow(db),
+    db.expenseReport.count({ where: { status: { in: ["pending", "returned", "payable"] } } }),
+    db.paymentRequest.count({ where: { status: { in: ["pending", "returned"] } } }),
+    db.preapprovalRequest.count({ where: { status: { in: ["pending", "returned"] } } }),
+    db.calendarItem.count({ where: { ruleKey: { startsWith: "payroll." }, completedAt: null } }),
+  ]);
+  return {
+    invoicing: invoices,
+    payables: payables.length,
+    expenseRequests: reports + paymentRequests,
+    preapproval: preapprovals,
+    payroll,
+    planning: 0,
+  };
+}

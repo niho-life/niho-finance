@@ -18,6 +18,33 @@ function activeSegments(db: Db) {
   });
 }
 
+/**
+ * 使う機能 (10 §4.9), in the order of the settings. `column` is on the company; `requires` must be on
+ * as well for the feature to count.
+ */
+export const COMPANY_FEATURES = [
+  { key: "invoicing", column: "invoicingEnabled" },
+  { key: "payables", column: "payablesEnabled" },
+  { key: "expenseRequests", column: "expenseRequestsEnabled" },
+  { key: "preapproval", column: "preapprovalEnabled", requires: "expenseRequests" },
+  { key: "payroll", column: "payrollEnabled" },
+  { key: "planning", column: "planningEnabled" },
+] as const satisfies readonly { key: string; column: string; requires?: string }[];
+export type CompanyFeatureKey = (typeof COMPANY_FEATURES)[number]["key"];
+
+const featureColumns = {
+  invoicingEnabled: true,
+  payablesEnabled: true,
+  expenseRequestsEnabled: true,
+  preapprovalEnabled: true,
+  payrollEnabled: true,
+  planningEnabled: true,
+} as const satisfies Record<(typeof COMPANY_FEATURES)[number]["column"], true>;
+
+export function isCompanyFeatureKey(value: unknown): value is CompanyFeatureKey {
+  return COMPANY_FEATURES.some(({ key }) => key === value);
+}
+
 export async function getCompanyFeatures(db: Db) {
   const today = toDbDate(todayInJapan());
   const activeEmployment = {
@@ -27,7 +54,7 @@ export async function getCompanyFeatures(db: Db) {
   const [company, segments, employee, linkedAccounting] = await Promise.all([
     db.company.findFirst({
       orderBy: { createdAt: "asc" },
-      select: { preapprovalEnabled: true, laborInsuranceNumber: true },
+      select: { ...featureColumns, laborInsuranceNumber: true },
     }),
     activeSegments(db),
     db.employee.findFirst({
@@ -45,7 +72,12 @@ export async function getCompanyFeatures(db: Db) {
   ]);
   return {
     segments: usesSegments(segments),
-    preapproval: company?.preapprovalEnabled ?? false,
+    invoicing: company?.invoicingEnabled ?? true,
+    payables: company?.payablesEnabled ?? true,
+    expenseRequests: company?.expenseRequestsEnabled ?? true,
+    preapproval: Boolean(company?.expenseRequestsEnabled && company.preapprovalEnabled),
+    payroll: company?.payrollEnabled ?? true,
+    planning: company?.planningEnabled ?? true,
     employeeSelfService: employee !== null,
     yearEndSelfService: employee !== null || linkedAccounting !== null,
     laborRegisters: employee !== null,
@@ -66,50 +98,78 @@ export function applyNewEntrySegment<T extends Partial<Pick<JournalLineInput, "s
   return segmentId ? lines.map((line) => ({ ...line, segmentId })) : lines;
 }
 
-export async function getPreapprovalSettings(db: Db) {
-  const company = await db.company.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { preapprovalEnabled: true, preapprovalThreshold: true },
-  });
-  return {
-    enabled: company?.preapprovalEnabled ?? false,
-    threshold: company?.preapprovalThreshold ?? null,
-  };
-}
-
-export function savePreapprovalEnabled(
+/** 使う機能: one switch (10 §4.9). Nothing but the company's own row changes. */
+export function setCompanyFeature(
   db: Db,
+  key: CompanyFeatureKey,
   enabled: boolean,
-  actor: string,
-  thresholdInput?: unknown,
+  options: { actor: string },
 ) {
-  const preapprovalEnabled = z.boolean().parse(enabled);
-  const threshold = optionalSignedYen("事前申請を求める金額")
-    .refine((amount) => amount === null || amount > 0n, "金額は 1 円以上にしてください")
-    .parse(thresholdInput);
+  const feature = COMPANY_FEATURES.find((item) => item.key === key);
+  if (!feature) throw new SettingsError("機能が見つかりません");
+  const value = z.boolean().parse(enabled);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "company");
     const before = await tx.company.findFirst({
       orderBy: { createdAt: "asc" },
-      select: { id: true, preapprovalEnabled: true, preapprovalThreshold: true },
+      select: { id: true, ...featureColumns },
     });
     if (!before) throw new SettingsError("会社の情報を登録してください");
-    const preapprovalThreshold =
-      thresholdInput === undefined ? before.preapprovalThreshold : threshold;
-    if (
-      before.preapprovalEnabled === enabled &&
-      before.preapprovalThreshold === preapprovalThreshold
-    )
-      return;
-    const data = { preapprovalEnabled, preapprovalThreshold };
-    await tx.company.update({ where: { id: before.id }, data });
+    const required =
+      "requires" in feature
+        ? COMPANY_FEATURES.find((item) => item.key === feature.requires)
+        : undefined;
+    if (value && required && !before[required.column]) {
+      throw new SettingsError("先に経費の申請をオンにしてください");
+    }
+    if (before[feature.column] === value) return;
+    await tx.company.update({ where: { id: before.id }, data: { [feature.column]: value } });
     await appendAuditLog(tx, {
-      actor,
+      actor: options.actor,
+      action: "company.feature",
+      entity: "company",
+      entityId: before.id,
+      before: { [feature.column]: before[feature.column] },
+      after: { [feature.column]: value },
+    });
+  });
+}
+
+/** 事前申請 (23 §10): the switch is in 使う機能, the amount in 設定 › 申請. */
+export async function getPreapprovalSettings(db: Db) {
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { expenseRequestsEnabled: true, preapprovalEnabled: true, preapprovalThreshold: true },
+  });
+  return {
+    enabled: Boolean(company?.expenseRequestsEnabled && company.preapprovalEnabled),
+    threshold: company?.preapprovalThreshold ?? null,
+  };
+}
+
+export function savePreapprovalThreshold(db: Db, input: unknown, options: { actor: string }) {
+  const threshold = optionalSignedYen("事前申請を求める金額")
+    .refine((amount) => amount === null || amount > 0n, "金額は 1 円以上にしてください")
+    .parse(input);
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    const before = await tx.company.findFirst({
+      orderBy: { createdAt: "asc" },
+      select: { id: true, preapprovalThreshold: true },
+    });
+    if (!before) throw new SettingsError("会社の情報を登録してください");
+    if (before.preapprovalThreshold === threshold) return;
+    await tx.company.update({
+      where: { id: before.id },
+      data: { preapprovalThreshold: threshold },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
       action: "company.preapproval",
       entity: "company",
       entityId: before.id,
-      before,
-      after: data,
+      before: { preapprovalThreshold: before.preapprovalThreshold },
+      after: { preapprovalThreshold: threshold },
     });
   });
 }

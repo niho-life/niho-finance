@@ -7,10 +7,19 @@ export interface SwitchProps {
   label: string;
   disabled?: boolean;
   id?: string;
+  /** Id of the text that says more about it. */
+  describedBy?: string;
 }
 
 /** On / off toggle (`role="switch"`), e.g. a tax rate rule's 有効. */
-export function Switch({ checked, onCheckedChange, label, disabled, id }: SwitchProps) {
+export function Switch({
+  checked,
+  onCheckedChange,
+  label,
+  disabled,
+  id,
+  describedBy,
+}: SwitchProps) {
   return (
     <button
       id={id}
@@ -18,6 +27,7 @@ export function Switch({ checked, onCheckedChange, label, disabled, id }: Switch
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${

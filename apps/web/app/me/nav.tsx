@@ -2,22 +2,23 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { isActiveItem, isActivePath, selfServiceItems } from "@/components/app-shell/nav-items";
+import {
+  isActiveItem,
+  isActivePath,
+  selfServiceItems,
+  type SelfServiceAccess,
+} from "@/components/app-shell/nav-items";
 import { SectionTabLinks } from "@/components/app-shell/section-tabs";
 
 export function SelfServiceNav({
-  payrollOnly,
-  hasEmployee,
-  hasYearEndRequest,
+  access,
   inline = false,
 }: {
-  payrollOnly: boolean;
-  hasEmployee: boolean;
-  hasYearEndRequest: boolean;
+  access: SelfServiceAccess;
   inline?: boolean;
 }) {
   const pathname = usePathname();
-  const items = selfServiceItems({ payrollOnly, hasEmployee, hasYearEndRequest });
+  const items = selfServiceItems(access);
   if (items.length === 0) return null;
   const selected =
     items.find(({ href }) => isActivePath(pathname, href)) ??

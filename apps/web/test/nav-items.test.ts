@@ -13,6 +13,7 @@ import {
   isActiveItem,
   isActivePath,
   isMorePath,
+  itemsInUse,
   MORE_GROUPS,
   MORE_SETTINGS_ITEM,
   NAV_ITEMS,
@@ -246,11 +247,46 @@ describe("navigation URL compatibility", () => {
 
 it("shows the year-end tab only to a person with a request", () => {
   const hasTab = (hasEmployee: boolean, hasYearEndRequest: boolean, payrollOnly = false) =>
-    selfServiceItems({ payrollOnly, hasEmployee, hasYearEndRequest }).some(
-      ({ href }) => href === "/me/year-end",
-    );
+    selfServiceItems({
+      payrollOnly,
+      hasEmployee,
+      hasYearEndRequest,
+      expenseRequests: true,
+      payslips: true,
+    }).some(({ href }) => href === "/me/year-end");
   expect(hasTab(true, false)).toBe(false);
   expect(hasTab(true, true)).toBe(true);
   expect(hasTab(false, true)).toBe(false);
   expect(hasTab(true, true, true)).toBe(false);
+});
+
+describe("使う機能 (10 §4.9)", () => {
+  it("leaves out only the sections that are off, in the fixed order", () => {
+    const nav = (invoicing: boolean, payroll: boolean) =>
+      labels(itemsInUse(NAV_ITEMS, { invoicing, payroll }));
+    expect(nav(true, true)).toEqual(labels(NAV_ITEMS));
+    expect(nav(false, true)).toEqual(labels(NAV_ITEMS).filter((label) => label !== "売上・請求"));
+    expect(nav(true, false)).toEqual(labels(NAV_ITEMS).filter((label) => label !== "給与"));
+    expect(labels(itemsInUse(MORE_GROUPS, { invoicing: false, payroll: false }))).toEqual([
+      "経費・支払",
+      "月次・決算",
+    ]);
+  });
+
+  it("keeps published payslips and hides 申請 on the person's own screens", () => {
+    const own = (expenseRequests: boolean, payslips: boolean, payrollOnly = false) =>
+      labels(
+        selfServiceItems({
+          payrollOnly,
+          hasEmployee: true,
+          hasYearEndRequest: false,
+          expenseRequests,
+          payslips,
+        }),
+      );
+    expect(own(true, true)).toEqual(["申請", "給与明細", "登録情報"]);
+    expect(own(false, true)).toEqual(["給与明細", "登録情報"]);
+    expect(own(true, false)).toEqual(["申請", "登録情報"]);
+    expect(own(false, true, true)).toEqual(["給与明細"]);
+  });
 });
