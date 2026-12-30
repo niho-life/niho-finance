@@ -17,8 +17,10 @@ import { STATUS } from "../onboarding/status";
 import { changeProfileAction, searchEmployeeBankAction } from "../profile-changes/actions";
 import { wageDefaults } from "../wage-values";
 
+export const metadata = { title: "従業員" };
+
 const columns = { columns: "repeat(3,minmax(0,1fr))", mobileColumns: "minmax(0,1fr) auto" };
-const fields = "grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3";
+const fields = "grid grid-cols-2 gap-3 text-sm lg:grid-cols-3";
 const link = "min-h-11";
 const joined = (value: boolean) => (value ? "加入" : "未加入");
 
@@ -40,9 +42,9 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   const employment = EMPLOYMENT_LABELS[profile?.employmentType as keyof typeof EMPLOYMENT_LABELS];
   const meta = [
     WORKER_KIND_LABELS[employee.kind],
-    employment ?? "—",
+    employment,
     `${officer ? "就任日" : "入社日"} ${formatDate(employee.hiredOn)}`,
-    `${officer ? "退任日" : "退職日"} ${formatDate(employee.leftOn)}`,
+    employee.leftOn ? `${officer ? "退任日" : "退職日"} ${formatDate(employee.leftOn)}` : "",
     employee.isActive ? "" : "無効",
   ]
     .filter(Boolean)

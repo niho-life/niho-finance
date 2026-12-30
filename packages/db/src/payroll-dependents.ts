@@ -1,4 +1,5 @@
 import {
+  dependentDeductions,
   findYearEndTable,
   PayrollTableMissingError,
   type YearEndDeclaration,
@@ -50,8 +51,11 @@ export function withholdingDependentCount(
   const { self, spouse, dependents, specificRelatives } = declaration;
   const disability = (kind: string) =>
     kind === "special_cohabiting" ? 2 : kind === "none" ? 0 : 1;
+  const own = dependentDeductions(table, declaration, totalIncome);
   let count =
-    disability(self.disability) + Number(self.widowStatus !== "none") + Number(self.workingStudent);
+    disability(self.disability) +
+    Number(own.widowOrSingleParent > 0n) +
+    Number(own.workingStudent > 0n);
   for (const dependent of dependents) {
     if (dependent.category !== "minor") count++;
     count += disability(dependent.disability);

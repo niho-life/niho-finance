@@ -1763,9 +1763,11 @@ export async function loadYearEnd(
         taxColumn: plan.input.taxColumn,
       },
       ledgerDependents: employee.dependents,
-      declaredDependents: comparison
-        ? withholdingDependentCount(comparison, context.table, income)
-        : null,
+      // 乙欄の人数は従たる給与の申告によるため、年末調整の申告とは比べない。
+      declaredDependents:
+        comparison && employee.taxColumn === "kou"
+          ? withholdingDependentCount(comparison, context.table, income)
+          : null,
       declaration: declaration?.declared
         ? { updatedAt: declaration.updatedAt, updatedBy: declaration.updatedBy }
         : null,

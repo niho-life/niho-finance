@@ -4,6 +4,7 @@ import { auditPersonalDataAccess } from "./crypto";
 import { todayInJapan } from "./dates";
 import { listEmployeeAbsences } from "./payroll-absences";
 import { toEmployeeRecord } from "./payroll-employee";
+import { postedYearEndDelta } from "./year-end-self-service";
 
 // A confirmed run stores all employees in one JSON array.
 async function employeePayments(db: Db, employeeId: string) {
@@ -15,10 +16,14 @@ async function employeePayments(db: Db, employeeId: string) {
     ORDER BY run.pay_month DESC
     LIMIT 12
   `;
-  return rows.map(({ id, month, item }) => {
-    const { result } = parsePayrollRunItems([item])[0]!;
-    return { id, month, grossPay: result.grossPay, netPay: result.netPay };
-  });
+  return Promise.all(
+    rows.map(async ({ id, month, item }) => {
+      const { result } = parsePayrollRunItems([item])[0]!;
+      // 年末調整の精算を含めて、明細と同じ差引支給にする。
+      const delta = await postedYearEndDelta(db, "monthly", id, employeeId);
+      return { id, month, grossPay: result.grossPay, netPay: result.netPay - delta };
+    }),
+  );
 }
 
 export async function loadEmployeeDetail(

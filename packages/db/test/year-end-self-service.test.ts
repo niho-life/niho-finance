@@ -39,6 +39,14 @@ it("compares the withholding count including disability additions and income lim
   declaration.specificRelatives = [{ totalIncome: 1_000_000n }, { totalIncome: 1_000_001n }];
   declaration.self.workingStudent = true;
   const table = findYearEndTable(2026);
-  expect(withholdingDependentCount(declaration, table, 900_000n)).toBe(6);
-  expect(withholdingDependentCount(declaration, table, 9_000_001n)).toBe(5);
+  expect(withholdingDependentCount(declaration, table, 900_000n)).toBe(5);
+  expect(withholdingDependentCount(declaration, table, 9_000_001n)).toBe(4);
+  const own = emptyYearEndDeclaration();
+  const { personal } = table;
+  own.self.workingStudent = true;
+  expect(withholdingDependentCount(own, table, personal.workingStudentIncomeLimit)).toBe(1);
+  expect(withholdingDependentCount(own, table, personal.workingStudentIncomeLimit + 1n)).toBe(0);
+  own.self = { ...own.self, workingStudent: false, widowStatus: "single_parent" };
+  expect(withholdingDependentCount(own, table, personal.singleParentIncomeLimit)).toBe(1);
+  expect(withholdingDependentCount(own, table, personal.singleParentIncomeLimit + 1n)).toBe(0);
 });

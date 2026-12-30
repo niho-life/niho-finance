@@ -46,6 +46,7 @@ import {
   getOwnYearEndSubmission,
   getYearEndDeclaration,
   loadBonusPayslip,
+  loadEmployeeDetail,
   loadPayslip,
   loadPayrollPayoutCandidates,
   loadWithholdingSlipValues,
@@ -715,6 +716,11 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
           ledgerDependents: 1,
           declaredDependents: 0,
         });
+        await tx.employee.update({ where: { id: employeeId }, data: { taxColumn: "otsu" } });
+        expect(
+          (await loadYearEnd(tx, 2026, actor)).rows.find((row) => row.employee.id === employeeId),
+        ).toMatchObject({ declaredDependents: null });
+        await tx.employee.update({ where: { id: employeeId }, data: { taxColumn: "kou" } });
         expect(await reviewYearEndSubmission(tx, 2026, employeeId, actor)).toMatchObject({
           files: [expect.anything()],
           selfReview: false,
@@ -909,9 +915,10 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       expect(settled.result).toEqual(shown.result);
       expect(settled.settledRun.id).toBe(january.id);
       expect(settled.settlementEntry?.entryDate).toBe("2027-01-25");
-      expect((await loadPayslip(tx, january.id, employeeId))?.yearEndDelta).toBe(
-        settled.result.difference,
-      );
+      const slip = await loadPayslip(tx, january.id, employeeId);
+      expect(slip?.yearEndDelta).toBe(settled.result.difference);
+      const detail = await loadEmployeeDetail(tx, employeeId, actor);
+      expect(detail?.payments.find(({ id }) => id === january.id)?.netPay).toBe(slip?.netPay);
     });
   }, 180_000);
 

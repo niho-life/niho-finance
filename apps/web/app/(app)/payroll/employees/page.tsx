@@ -13,6 +13,8 @@ import { gradeTool } from "./grade-tool";
 import type { Metadata } from "next";
 import { requirePageRole, currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
+import { ButtonLink } from "@/components/ui/button";
+import { PayrollHeader } from "../_components/payroll-header";
 import { EmployeesTable, type ListRow } from "./employees-table";
 
 export const metadata: Metadata = { title: "従業員" };
@@ -63,6 +65,20 @@ export default async function EmployeesPage({
   }));
   return (
     <>
+      <PayrollHeader
+        title="給与"
+        section="employees"
+        actions={
+          <ButtonLink
+            href="/payroll/employees/onboarding?request=1"
+            variant="primary"
+            size="sm"
+            className="min-h-11"
+          >
+            入社の依頼
+          </ButtonLink>
+        }
+      />
       <EmployeesTable
         showSegments={features.segments}
         employees={rows}

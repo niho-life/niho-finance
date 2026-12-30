@@ -7,7 +7,6 @@ import { InactiveToggle } from "@/components/settings/inline";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { WORKER_KIND_LABELS } from "../_lib/labels";
-import { PayrollHeader } from "../_components/payroll-header";
 import {
   EmployeeSheet,
   type EmployeeRow,
@@ -58,20 +57,6 @@ export function EmployeesTable({
 
   return (
     <>
-      <PayrollHeader
-        title="給与"
-        section="employees"
-        actions={
-          <ButtonLink
-            href="/payroll/employees/onboarding?request=1"
-            variant="primary"
-            size="sm"
-            className="min-h-11"
-          >
-            入社の依頼
-          </ButtonLink>
-        }
-      />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="従業員の絞り込み">
           {(

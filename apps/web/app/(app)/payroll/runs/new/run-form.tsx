@@ -64,6 +64,7 @@ const SETTING_FIELDS = new Set([
 /** Fields of a person drawn with an error line (`items.<n>` itself: under the name). */
 const ITEM_FIELD =
   /^items\.(\d+)(\.(taxablePay|commuteAllowance|residentTax|salaryCorrection|incomeTaxAdjustment|socialInsuranceAdjustment|adjustmentNote))?$/;
+const ROW_FIELD = /^(taxablePay|allowances\..+)$/;
 
 const PREVIEW_DELAY_MS = 300;
 
@@ -185,6 +186,7 @@ export function RunForm({
   const partial = result?.kind === "partial" ? result : null;
   const missingIds = new Set(partial?.issues.map(({ employeeId }) => employeeId));
   const settings = useRef<HTMLDetailsElement>(null);
+  const unchanged = useRef<HTMLDetailsElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   const stale = !upToDate;
   const shownError = submitted ?? (preview.result.ok ? null : preview.result);
@@ -222,6 +224,18 @@ export function RunForm({
       return "勤怠を取り込むか、当月の通勤手当を入力してください";
     return shownError?.fieldErrors[path];
   };
+  /** 表の行にない欄の誤り。基本給と手当は行で直せるため、内訳を開かない。 */
+  const detailErrors = (index: number) => {
+    const prefix = `items.${index}.`;
+    return [
+      ...Object.keys(shownError?.fieldErrors ?? {}),
+      ...(partial?.issues.map(({ field }) => field) ?? []),
+    ].some(
+      (key) =>
+        `${key}.` === prefix ||
+        (key.startsWith(prefix) && !ROW_FIELD.test(key.slice(prefix.length))),
+    );
+  };
   const alerts = formLevelErrors(shownError, (field) => {
     if (SETTING_FIELDS.has(field.split(".")[0]!)) return true;
     if (field.endsWith(".employeeId")) return false;
@@ -251,13 +265,16 @@ export function RunForm({
   );
   const changedIds = new Set(initialDifferences?.people.map(({ employeeId }) => employeeId));
   const mobileChanged = employees.flatMap((employee, index) =>
-    !initialDifferences || changedIds.has(employee.id) || missingIds.has(employee.id)
-      ? [index]
-      : [],
+    !initialDifferences || changedIds.has(employee.id) ? [index] : [],
   );
   const mobileUnchanged = employees
     .map((_, index) => index)
     .filter((index) => !mobileChanged.includes(index));
+  // 入力中の欄を移さないよう組分けは最初のままにし、足りない人がいる畳みを開く。
+  const unchangedMissing = mobileUnchanged.some((index) => missingIds.has(employees[index]!.id));
+  useEffect(() => {
+    if (unchangedMissing && unchanged.current) unchanged.current.open = true;
+  }, [unchangedMissing]);
 
   function change(next: RunDraft) {
     setDraft(next);
@@ -707,7 +724,9 @@ export function RunForm({
       <div className="grid gap-3">
         <PayrollStage current="計算中" />
         <div aria-live="polite" className="text-sm">
-          {view ? (
+          {view && stale ? (
+            <p>計算中…</p>
+          ) : view ? (
             <p>
               {view.totals.headcount} 人 · 総支給 <b className="num">{view.totals.grossPay}</b> 円 ·
               控除 <b className="num">{view.totals.totalDeductions}</b> 円 · 差引支給{" "}
@@ -717,8 +736,9 @@ export function RunForm({
           ) : partial ? (
             <div className="flex flex-wrap items-center gap-x-2">
               <span>
-                {employees.length} 人中 {partial.items.length} 人を計算済み · 入力が足りない人{" "}
-                {missingIds.size} 人
+                {stale
+                  ? "計算中…"
+                  : `${employees.length} 人中 ${partial.items.length} 人を計算済み · 入力が足りない人 ${missingIds.size} 人`}
               </span>
               {employees.map((employee, index) =>
                 missingIds.has(employee.id) ? (
@@ -1054,11 +1074,7 @@ export function RunForm({
                       <td className="num p-2 text-right">{result?.totalDeductions ?? "—"}</td>
                       <td className="num p-2 text-right font-bold">{result?.netPay ?? "—"}</td>
                     </tr>
-                    {expanded.has(employee.id) ||
-                    missingIds.has(employee.id) ||
-                    Object.keys(shownError?.fieldErrors ?? {}).some((key) =>
-                      key.startsWith(`items.${index}.`),
-                    ) ? (
+                    {expanded.has(employee.id) || detailErrors(index) ? (
                       <tr>
                         <td colSpan={columns.length + 5} className="py-2">
                           {renderDetails(index, true)}
@@ -1076,7 +1092,7 @@ export function RunForm({
             <Fragment key={employees[index]?.id}>{renderDetails(index)}</Fragment>
           ))}
           {mobileUnchanged.length ? (
-            <details className="min-w-0 space-y-3 text-sm">
+            <details ref={unchanged} className="min-w-0 space-y-3 text-sm">
               <summary className="min-h-11 cursor-pointer py-3 font-bold">
                 前月と同じ {mobileUnchanged.length} 人
               </summary>
