@@ -422,11 +422,11 @@ export function PrepaidExpenses({ data, month, yearId, canRecord }: Props) {
           {rows.map((row) => (
             <li key={row.scheduleId} className="py-2">
               <strong>{row.name}</strong> {row.partner}{" "}
-              {row.cancelled ? "中止" : row.remaining ? "按分中" : "終了"}
+              {row.cancelled ? "解約済み" : row.remaining ? "按分中" : "終了"}
               <div className="flex flex-wrap gap-x-3">
                 <span>総額 {formatYenDisplay(row.total)} 円</span>
                 <span>残額 {formatYenDisplay(row.remaining)} 円</span>
-                <span>終了月 {row.endMonth}</span>
+                {!row.cancelled && <span>終了月 {row.endMonth}</span>}
               </div>
               {canRecord &&
                 !row.later &&
