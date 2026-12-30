@@ -174,7 +174,7 @@ export default async function FilingsPage({
                       }) => (
                         <li key={employeeId} className="flex flex-wrap gap-x-2">
                           <a
-                            href={`/payroll/employees?employee=${employeeId}`}
+                            href={`/payroll/employees/${employeeId}`}
                             className="font-bold underline"
                           >
                             {name}

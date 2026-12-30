@@ -88,8 +88,7 @@ const employeeBank = z.object({
 });
 
 const transferTarget = (id: string) => ({ id, field: "transfer_batch" as const });
-const employeeSettingsHref = (id: string) =>
-  `/payroll/employees?employee=${encodeURIComponent(id)}`;
+const employeeSettingsHref = (id: string) => `/payroll/employees/${encodeURIComponent(id)}`;
 function withZenginBankNames<T extends ZenginAccount>(account: T): T {
   const bank = banks[account.bankCode];
   const branch = bank?.branches[account.branchCode];

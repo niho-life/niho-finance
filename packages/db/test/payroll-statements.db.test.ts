@@ -20,7 +20,7 @@ import {
   type YearEndDeclaration,
 } from "@niho-finance/payroll";
 import type { FiscalYear, Prisma, PrismaClient } from "../src/prisma";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   confirmBonusRun,
   confirmPayrollRun,
@@ -119,6 +119,7 @@ async function monthly(
     residentTaxSpecialDue: false,
   };
   const shown = await previewPayrollRun(tx, input);
+  assert(shown.kind === "complete");
   return confirmPayrollRun(
     tx,
     { ...input, tableIds: shown.tableIds, expected: shown.expected },
@@ -281,6 +282,7 @@ describe.skipIf(!hasTestDatabase)("法定調書・退職 (§12)", () => {
         residentTaxSpecialDue: false,
       };
       const shown = await previewPayrollRun(tx, input);
+      assert(shown.kind === "complete");
       const shownLeaver = shown.items.find((item) => item.employeeId === leaver.id)!;
       const shownStayer = shown.items.find((item) => item.employeeId === stayer.id)!;
       expect(shownLeaver.input.extraPremium).toEqual({

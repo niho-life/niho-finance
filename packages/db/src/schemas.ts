@@ -2287,6 +2287,13 @@ export const payrollExpectedSchema = z.object({
   employerTotal: signedYenOrZero("会社負担の合計"),
 });
 
+function payrollRunItems<T extends z.ZodType>(item: T) {
+  return z
+    .array(item, { error: "従業員ごとの入力の形式が正しくありません" })
+    .min(1, { error: "支給する従業員がいません。従業員を追加してください" })
+    .max(100, { error: "従業員は 100 人までです" });
+}
+
 /** 支給の計算 → 確定 (22-payroll §6.3). */
 export const payrollRunSchema = z.object({
   payMonth: yearMonthField("支給月"),
@@ -2303,13 +2310,22 @@ export const payrollRunSchema = z.object({
   payFromWalletId: optionalIdField("支払元"),
   withholdingSpecialDue: booleanField("源泉所得税の納期の特例"),
   residentTaxSpecialDue: booleanField("住民税の納期の特例"),
-  items: z
-    .array(payrollRunItemSchema, { error: "従業員ごとの入力の形式が正しくありません" })
-    .min(1, { error: "支給する従業員がいません。従業員を追加してください" })
-    .max(100, { error: "従業員は 100 人までです" }),
+  items: payrollRunItems(payrollRunItemSchema),
   tableIds: payrollTableIdsSchema.nullish().transform((value) => value ?? null),
   expected: payrollExpectedSchema.nullish().transform((value) => value ?? null),
 });
+// Match the roster even when a row's amounts fail validation.
+export const payrollRunPreviewSchema = payrollRunSchema.extend({
+  items: payrollRunItems(
+    z.looseObject({ employeeId: idField("従業員") }).transform((row) => {
+      const parsed = payrollRunItemSchema.safeParse(row);
+      return parsed.success
+        ? parsed.data
+        : { employeeId: row.employeeId, issues: parsed.error.issues };
+    }),
+  ),
+});
+export type ParsedPayrollPreview = z.output<typeof payrollRunPreviewSchema>;
 export type PayrollRunInput = z.input<typeof payrollRunSchema>;
 export type ParsedPayrollRun = z.output<typeof payrollRunSchema>;
 

@@ -15,6 +15,7 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
   variant?: "default" | "danger";
   pending?: boolean;
+  keepFocusWhilePending?: boolean;
   confirmDisabled?: boolean;
   /** An error from the last attempt, shown in the dialog. */
   error?: string | null;
@@ -35,6 +36,7 @@ export function ConfirmDialog({
   onCancel,
   variant = "default",
   pending = false,
+  keepFocusWhilePending = false,
   confirmDisabled = false,
   error,
 }: ConfirmDialogProps) {
@@ -75,8 +77,12 @@ export function ConfirmDialog({
             </Button>
             <Button
               variant={variant === "danger" ? "danger" : "primary"}
-              onClick={onConfirm}
-              disabled={pending || confirmDisabled}
+              onClick={() => {
+                if (pending) return;
+                onConfirm();
+              }}
+              aria-disabled={pending || confirmDisabled}
+              disabled={(pending && !keepFocusWhilePending) || confirmDisabled}
             >
               {pending ? "処理中…" : confirmLabel}
             </Button>

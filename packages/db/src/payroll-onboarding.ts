@@ -13,6 +13,7 @@ import { z } from "zod";
 import banks from "zengin-code";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, type Db } from "./audit";
+import { onboardingDependentCount } from "./payroll-dependents";
 import { wageCertificateFor } from "./labor-registers";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
 import { fromDbDate, toDbDate } from "./dates";
@@ -367,6 +368,10 @@ export async function getOnboardingReview(db: Db, id: string, { actor }: ActorOp
       employmentType: profile.employmentType,
       municipality: profile.municipality,
       dependents: profile.dependents.length,
+      withholdingCandidate: onboardingDependentCount(
+        dateParts(view.hiredOn).year,
+        profile.dependents,
+      ),
       commuteRoute: profile.commuteRoute,
       commuteAllowance: profile.commuteAllowance,
       bankMasked: bankSummary(profile),

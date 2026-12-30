@@ -67,6 +67,29 @@ describe("勤怠", () => {
     expect(() => workdayFromForm(workDate, form)).toThrow("休憩");
   });
 
+  it("勤務中の修正は退勤と最後の休憩の終わりを空にできる", () => {
+    const form = new FormData();
+    form.set("start", "09:00");
+    form.set("end", "");
+    form.append("breakStart", "10:00");
+    form.append("breakEnd", "10:15");
+    form.append("breakStart", "12:00");
+    form.append("breakEnd", "");
+    expect(() => workdayFromForm(workDate, form)).toThrow("時刻");
+    const day = workdayFromForm(workDate, form, true);
+    expect(day).toEqual({
+      start: "2027-01-06T00:00:00.000Z",
+      end: null,
+      breaks: [
+        { start: "2027-01-06T01:00:00.000Z", end: "2027-01-06T01:15:00.000Z" },
+        { start: "2027-01-06T03:00:00.000Z", end: null },
+      ],
+    });
+    expect(nextPunches(punchState(day))).toEqual(["break_end"]);
+    form.set("end", "18:00");
+    expect(() => workdayFromForm(workDate, form, true)).toThrow("時刻");
+  });
+
   it("締め月で未来の月を制限する", () => {
     expect(monthSelection("2027-02", "2027-01-20", 20).month).toBe("2027-01");
     expect(monthSelection(undefined, "2027-01-21", 20).month).toBe("2027-02");

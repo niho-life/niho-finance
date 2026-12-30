@@ -9,6 +9,7 @@ import {
   workDateOf,
   workPeriod,
   workedMinutes,
+  type DayProblem,
   type PunchKind,
   type Workday,
   type YearMonth,
@@ -42,12 +43,12 @@ async function user(db: Db, id: string) {
       employee: { select: { leftOn: true } },
     },
   });
-  if (
-    !row?.isActive ||
-    row.role === "viewer" ||
-    (row.employee?.leftOn && row.employee.leftOn < toDbDate(todayInJapan()))
-  )
-    throw forbidden();
+  // 退職後に失うのは従業員としての利用だけ。管理者・経理の権限は従業員の台帳に左右されない。
+  const left =
+    row?.role === "employee" &&
+    !!row.employee?.leftOn &&
+    row.employee.leftOn < toDbDate(todayInJapan());
+  if (!row?.isActive || row.role === "viewer" || left) throw forbidden();
   return row;
 }
 
@@ -339,21 +340,30 @@ async function writeDay(
   return { employeeId, workDate, day, source, revision: row.revision };
 }
 
-async function validateDay(db: Db, employeeId: string, workDate: CalendarDate, input: Workday) {
+/** `working`: 今日の勤務中。退勤と最後の休憩の終わりは空のまま保存できる。 */
+async function validateDay(
+  db: Db,
+  employeeId: string,
+  workDate: CalendarDate,
+  input: Workday,
+  working = false,
+) {
   const day = workdaySchema.parse(input);
   const now = new Date();
+  const allowed: DayProblem[] = ["insufficient_break"];
+  if (working && !day.end) allowed.push("missing_clock_out", "missing_break_end");
   if (
     workDate > todayInJapan(now) ||
     (day.start && todayInJapan(new Date(day.start)) !== workDate) ||
-    dayProblems(day, { now }).some((problem) => problem !== "insufficient_break")
+    dayProblems(day, { now }).some((problem) => !allowed.includes(problem))
   )
     throw new SettingsError("勤務日・始業・終業・休憩の時刻を確認してください");
-  if (day.start && day.end) {
+  if (day.start) {
     const overlap = await db.attendanceDay.findFirst({
       where: {
         employeeId,
         workDate: { not: toDbDate(workDate) },
-        startAt: { lt: new Date(day.end) },
+        startAt: { lt: day.end ? new Date(day.end) : now },
         // 退勤を忘れた日は終わりが分からないため、出勤の時刻だけを照合する。
         OR: [
           { endAt: null, startAt: { gte: new Date(day.start) } },
@@ -485,9 +495,9 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
   const current = await getDay(tx, employeeId, workDate);
   const dayRevision = current?.revision ?? 0;
   if (dayRevision !== input.expectedRevision) throw stale();
-  if (scope === "self" && workDate === todayInJapan() && current?.startAt && !current.endAt)
-    throw new SettingsError("退勤してから修正を申請してください");
-  const after = await validateDay(tx, employeeId, workDate, input.after);
+  const working = workDate === todayInJapan() && !!current?.startAt && !current.endAt;
+  if (scope === "self" && working) throw new SettingsError("退勤してから修正を申請してください");
+  const after = await validateDay(tx, employeeId, workDate, input.after, working);
   return {
     before: valueOf(current),
     after,

@@ -53,8 +53,9 @@ export default async function YearEndListPage({
   const prisma = await db();
   const priorPending = await pendingPriorYearEnd(prisma, current);
   const year = readYear(yearParam, priorPending ? current - 1 : current);
+  const reviewer = await actor();
   const [requests, settlement, { yearEndSelfService }] = await Promise.all([
-    actor().then((email) => listYearEndSubmissions(prisma, year, email)),
+    listYearEndSubmissions(prisma, year, reviewer),
     getYearEndSettlementSetting(prisma, year),
     loadCompanyFeatures(),
   ]);
@@ -80,7 +81,7 @@ export default async function YearEndListPage({
   let overview: YearEndOverview | null = null;
   let missing: string | null = null;
   try {
-    overview = await loadYearEnd(prisma, year);
+    overview = await loadYearEnd(prisma, year, reviewer);
   } catch (error) {
     if (!(error instanceof PayrollTableMissingError)) throw error;
     missing = `${error.message}。${TABLE_MISSING_HINT}`;
@@ -207,6 +208,7 @@ export default async function YearEndListPage({
                 {filteredRows.map((row) => {
                   const request = byEmployee.get(row.employee.id);
                   const selfStatus = request?.status;
+                  const declared = row.declaredDependents;
                   const href = `/payroll/year-end/${year}/${row.employee.id}`;
                   const state = row.confirmed
                     ? `確定済み · ${formatDateTime(row.confirmed.confirmedAt)}`
@@ -216,11 +218,17 @@ export default async function YearEndListPage({
                   return (
                     <TableRow key={row.employee.id} {...COLUMNS}>
                       <Td className="font-bold">
-                        <Link href={href} className="underline-offset-4 hover:underline">
+                        <Link
+                          href={href}
+                          className="inline-flex min-h-11 items-center break-words underline-offset-4 hover:underline"
+                        >
                           {row.employee.name}
                         </Link>
                         {selfStatus === "submitted" || request?.returnRequestedAt ? (
-                          <Link className="block text-xs underline" href={href}>
+                          <Link
+                            className="flex min-h-11 items-center text-xs underline"
+                            href={href}
+                          >
                             {request?.returnRequestedAt
                               ? "本人から差戻し依頼 · 内容を確かめる"
                               : "内容を確かめる"}
@@ -231,6 +239,11 @@ export default async function YearEndListPage({
                           {TAX_COLUMN_LABELS[row.employee.taxColumn]}
                           {row.employee.isActive ? "" : " · 無効"}
                         </span>
+                        {declared !== null && declared !== row.ledgerDependents ? (
+                          <span className="block break-words text-xs font-medium">
+                            扶養親族等 · 申告 {declared} 人 / 台帳 {row.ledgerDependents} 人
+                          </span>
+                        ) : null}
                         {request?.selfReview ? (
                           <span className="block text-xs font-medium text-muted">本人の申告</span>
                         ) : null}

@@ -79,6 +79,7 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     "/payables/manual/[id]": `/payables/manual/${payable}`,
     "/payroll/bonus/[id]": `/payroll/bonus/${bonus}`,
     "/payroll/bonus/[id]/payslips/[employeeId]": `/payroll/bonus/${bonus}/payslips/${employee}`,
+    "/payroll/employees/[id]": `/payroll/employees/${employee}`,
     "/payroll/employees/[id]/leave": `/payroll/employees/${employee}/leave`,
     "/payroll/employees/[id]/officer": `/payroll/employees/${officer}/officer`,
     "/payroll/employees/[id]/retirement": `/payroll/employees/${officer}/retirement`,

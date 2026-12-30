@@ -26,7 +26,7 @@ import {
 } from "@niho-finance/payroll";
 import { attendanceInput, attendanceAdjustments } from "../src/attendance";
 import { Prisma, type FiscalYear, type PrismaClient } from "../src/prisma";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
   activePayrollNoticeIds,
@@ -45,6 +45,7 @@ import {
   createEmployee,
   getPayrollRun,
   listEmployees,
+  loadEmployeeDetail,
   listPayrollRuns,
   listPayrollSchedule,
   loadOutgoingMatches,
@@ -321,9 +322,9 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
   let ownerWallet: string;
   let officerId: string;
   let employeeId: string;
-  let preview1: PayrollPreview;
+  let preview1: Extract<PayrollPreview, { kind: "complete" }>;
   let run1: PayrollRunDetail;
-  let preview2: PayrollPreview;
+  let preview2: typeof preview1;
   let run2: PayrollRunDetail;
 
   /** The draft of `payMonth` as the screen would send it. */
@@ -393,7 +394,9 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
 
     // 2026 年 9 月支給 (翌月控除: 8 月分の社会保険料), 未払金〔給与〕.
     const input1 = await draftInput("2026-09");
-    preview1 = await previewPayrollRun(prisma, input1);
+    const shown1 = await previewPayrollRun(prisma, input1);
+    assert(shown1.kind === "complete");
+    preview1 = shown1;
     run1 = await confirmPayrollRun(
       prisma,
       { ...input1, tableIds: preview1.tableIds, expected: preview1.expected },
@@ -416,7 +419,9 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
           }
         : item,
     );
-    preview2 = await previewPayrollRun(prisma, input2);
+    const shown2 = await previewPayrollRun(prisma, input2);
+    assert(shown2.kind === "complete");
+    preview2 = shown2;
     run2 = await confirmPayrollRun(
       prisma,
       { ...input2, tableIds: preview2.tableIds, expected: preview2.expected },
@@ -473,7 +478,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     expect(byRuleKey(run1.schedule).map((row) => [row.ruleKey, row.dueDate, row.amount])).toEqual(
       byRuleKey(preview1.schedule).map((row) => [row.ruleKey, row.dueDate, row.scheduledTotal]),
     );
-    const previewRows = (lines: PayrollPreview["entries"]["pay"]["lines"]): LineRow[] =>
+    const previewRows = (lines: (typeof preview1)["entries"]["pay"]["lines"]): LineRow[] =>
       lines.map((line) => [
         line.side,
         line.subAccountName && !line.walletName
@@ -786,6 +791,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     const rollback = new Error("restore insurance settings");
     const input = await draftInput("2026-07", { paymentDate: "2026-07-24" });
     const shown = await previewPayrollRun(prisma, input);
+    assert(shown.kind === "complete");
     await expect(
       prisma.$transaction(async (tx) => {
         const before = await getPayrollRun(tx, run2.id);
@@ -814,6 +820,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
         expect(await getPayrollRun(tx, run2.id)).toEqual(before);
         expect(await loadPayslip(tx, run2.id, employeeId)).toEqual(slip);
         const preview = await previewPayrollRun(tx, input);
+        assert(preview.kind === "complete");
         expect(preview.tableIds).toMatchObject({
           kenpo: "kyokai-kenpo-tokyo-2026",
           employment: "employment-insurance-construction-2026",
@@ -825,6 +832,64 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
         await expect(previewPayrollRun(tx, input)).rejects.toThrow(
           "健康保険の支部と雇用保険の業種を選んでください",
         );
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("reads only the selected employee's 12 latest payments, including inactive and retired staff", async () => {
+    const rollback = new Error("rollback");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        expect(await loadEmployeeDetail(tx, "missing", actor)).toBeNull();
+        const source = await tx.payrollRun.findUniqueOrThrow({ where: { id: run1.id } });
+        const items = parsePayrollRunItems(source.items);
+        const personal = items.find((item) => item.employeeId === employeeId)!;
+        const other = items.find((item) => item.employeeId === officerId)!;
+        const months = Array.from({ length: 13 }, (_, index) => `${2090 + index}-01`);
+        const addRun = (month: string, people: typeof items) =>
+          tx.payrollRun.create({
+            data: {
+              ...source,
+              id: `test-${month}`,
+              payMonth: month,
+              premiumMonth: month,
+              premiumTiming: "same_month",
+              paymentDate: new Date(`${month}-25T00:00:00Z`),
+              tableIds: source.tableIds as Prisma.InputJsonValue,
+              items: serializePayrollRunItems(people) as Prisma.InputJsonValue,
+            },
+          });
+        for (const month of months) await addRun(month, [other, personal]);
+        await addRun("2103-01", [other]);
+        const person = await loadEmployeeDetail(tx, employeeId, actor, "2026-12-01");
+        expect(person?.employee.kind).toBe("employee");
+        expect(person?.payments).toEqual(
+          months
+            .slice(1)
+            .reverse()
+            .map((month) => ({
+              id: `test-${month}`,
+              month,
+              grossPay: personal.result.grossPay,
+              netPay: personal.result.netPay,
+            })),
+        );
+        const officer = await loadEmployeeDetail(tx, officerId, actor);
+        expect(officer?.employee.kind).toBe("officer");
+        expect(officer?.payments[0]).toMatchObject({
+          id: "test-2103-01",
+          grossPay: other.result.grossPay,
+        });
+        await tx.employee.update({
+          where: { id: employeeId },
+          data: { leftOn: new Date("2103-01-31T00:00:00Z") },
+        });
+        expect((await loadEmployeeDetail(tx, employeeId, actor))?.employee.leftOn).toBe(
+          "2103-01-31",
+        );
+        await tx.employee.update({ where: { id: officerId }, data: { isActive: false } });
+        expect((await loadEmployeeDetail(tx, officerId, actor))?.employee.isActive).toBe(false);
         throw rollback;
       }),
     ).rejects.toBe(rollback);
@@ -1340,6 +1405,13 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
   it("rejects a closed date without writing anything", async () => {
     const before = await prisma.payrollRun.count();
     const input = await draftInput("2026-05", { paymentDate: "2026-05-25" });
+    const incomplete = {
+      ...input,
+      items: input.items.map((item) => ({ ...item, taxablePay: "" })),
+    };
+    expect(ledgerCodes(await rejectionOf(previewPayrollRun(prisma, incomplete)))).toEqual([
+      { code: "PERIOD_LOCKED", field: "paymentDate" },
+    ]);
     expect(ledgerCodes(await rejectionOf(previewPayrollRun(prisma, input)))).toEqual([
       { code: "PERIOD_LOCKED", field: "paymentDate" },
     ]);
@@ -1368,6 +1440,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
   it("rejects stale input: other totals, missing or unknown employees, a note-less adjustment", async () => {
     const input = await draftInput("2026-07", { paymentDate: "2026-07-24" });
     const shown = await previewPayrollRun(prisma, input);
+    assert(shown.kind === "complete");
     const stale = await rejectionOf(
       confirmPayrollRun(
         prisma,
@@ -1396,12 +1469,16 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     expect((unknown as SettingsError).field).toBe("items.2.employeeId");
 
     const payCorrectionNoNote = await rejectionOf(
-      previewPayrollRun(prisma, {
-        ...input,
-        items: input.items.map((item, index) =>
-          index === 0 ? { ...item, salaryCorrection: 1_000n } : item,
-        ),
-      }),
+      confirmPayrollRun(
+        prisma,
+        {
+          ...input,
+          items: input.items.map((item, index) =>
+            index === 0 ? { ...item, salaryCorrection: 1_000n } : item,
+          ),
+        },
+        { actor },
+      ),
     );
     expect(zodPaths(payCorrectionNoNote)).toEqual(["items.0.adjustmentNote"]);
 
@@ -1425,12 +1502,26 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     expect(correctedEmployee.adjustmentNote).toContain("2026-06 分の不足額を訂正");
 
     const noNote = await rejectionOf(
-      previewPayrollRun(prisma, {
-        ...input,
-        items: input.items.map((item) => ({ ...item, incomeTaxAdjustment: 100n })),
-      }),
+      confirmPayrollRun(
+        prisma,
+        {
+          ...input,
+          items: input.items.map((item) => ({ ...item, incomeTaxAdjustment: 100n })),
+        },
+        { actor },
+      ),
     );
     expect(zodPaths(noNote)).toEqual(["items.0.adjustmentNote", "items.1.adjustmentNote"]);
+    const partial = await previewPayrollRun(prisma, {
+      ...input,
+      items: input.items.map((item) => ({ ...item, incomeTaxAdjustment: 100n })),
+    });
+    assert(partial.kind === "partial");
+    expect(partial.items).toEqual([]);
+    expect(partial.issues.map((issue) => issue.field).sort()).toEqual([
+      "items.0.adjustmentNote",
+      "items.1.adjustmentNote",
+    ]);
 
     const wrongTable = await rejectionOf(
       previewPayrollRun(prisma, {
@@ -1485,6 +1576,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     await savePayrollAllowance(prisma, allowance, { actor });
     const input = await draftInput("2026-08");
     const shown = await previewPayrollRun(prisma, input);
+    assert(shown.kind === "complete");
     expect(shown.totals.headcount).toBe(10);
     expect(shown.items[0]?.input.breakdown).toMatchObject({
       basePay: 170_000n,
@@ -1513,6 +1605,8 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     ).rejects.toThrow(/確認した内容から計算結果が変わりました/);
 
     const latest = await previewPayrollRun(prisma, input);
+
+    assert(latest.kind === "complete");
     const confirmed = await confirmPayrollRun(
       prisma,
       {

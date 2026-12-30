@@ -610,6 +610,7 @@ export {
   type PayrollPaymentPreview,
   type PayrollPaymentResult,
   type PayrollPreview,
+  type PayrollRowIssue,
   type PayrollRunDetail,
   type PayrollRunItemValues,
   type PayrollRunListRow,
@@ -1227,6 +1228,7 @@ export {
 } from "./consumption-tax-assessment";
 
 export * from "./payroll-absences";
+export * from "./payroll-employee-detail";
 export * from "./labor-registers";
 export * from "./labor-notices";
 export * from "./retirement";

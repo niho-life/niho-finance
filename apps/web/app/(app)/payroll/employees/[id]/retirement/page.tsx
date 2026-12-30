@@ -43,7 +43,7 @@ export default async function RetirementPage({
         section="employees"
         title={title}
         meta={employee.name}
-        back={{ href: "/payroll/employees", label: "従業員" }}
+        back={{ href: `/payroll/employees/${id}`, label: employee.name }}
         actions={
           payment ? (
             <ButtonLink size="sm" href={`/payroll/employees/${id}/retirement/pdf`}>
