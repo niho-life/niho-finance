@@ -3,6 +3,7 @@ import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   canResolveInvoiceMailAttempt,
   getInvoiceDetail,
+  tradeOrigin,
   getInvoiceReceipts,
   loadDepositCandidates,
   loadInvoiceFormOptions,
@@ -677,18 +678,18 @@ export default async function InvoiceDetailPage({
             未登録の金額 <strong className="num">{formatYenDisplay(orderRemaining)} 円</strong>
           </p>
           <ul className="divide-y divide-border">
-            {orderPayments.map(({ id: paymentId, amount, journalEntry }) => (
+            {orderPayments.map((payment) => (
               <li
-                key={paymentId}
+                key={payment.id}
                 className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
               >
                 <Link
-                  href={`/expenses/payables/manual/${paymentId}`}
+                  href={`/expenses/payables/manual/${payment.id}`}
                   className="font-bold underline"
                 >
-                  {journalEntry.description}
+                  {tradeOrigin(payment).title}
                 </Link>
-                <span className="num">{formatYenDisplay(amount)} 円</span>
+                <span className="num">{formatYenDisplay(payment.amount)} 円</span>
               </li>
             ))}
           </ul>

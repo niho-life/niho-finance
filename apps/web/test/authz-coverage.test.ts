@@ -18,6 +18,7 @@ const componentsDir = path.join(webDir, "components");
 /** The 管理者-only operations of 23 §1 (締め・事業所・会計期間・証憑の規程・銀行 API の接続・利用者・初期設定). */
 const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/company/labor-insurance-action.ts": ["saveLaborInsuranceAction"],
+  "(app)/settings/fiscal-years/carried-trades/actions.ts": "all",
   "(app)/settings/requests/actions.ts": ["saveRequestSettingsAction"],
   "(app)/settings/actions.ts": [
     "saveCompanyAction",

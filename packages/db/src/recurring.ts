@@ -1,3 +1,5 @@
+import { listManualOpenTrades } from "./manual-trades";
+import { tradeOrigin } from "./trade-origin";
 /**
  * 定期取引 (21-cashflow §2, §8) and the inputs of the cash-flow forecast. A recurring item is the
  * entry 「口座の科目 ⇄ 科目」 that happens every month or year; it only feeds the forecast
@@ -560,12 +562,25 @@ export async function loadCashflowInputs(
     });
   }
 
+  const [sales, payments] = await Promise.all([
+    listManualOpenTrades(db, "receivable"),
+    listManualOpenTrades(db, "payable"),
+  ]);
+  const scheduled = (rows: typeof sales) =>
+    rows
+      .filter((row) => tradeOrigin(row).active)
+      .map((row) => ({
+        date: fromDbDate(row.dueDate),
+        amount: row.balance,
+        label: `${row.partner.name} ${tradeOrigin(row).title}`,
+      }));
+  receivables.push(...scheduled(sales));
   // 未払の請求: what received invoices still wait for (支払, 25-payables §8.3).
   return {
     recurring,
     deadlines,
     receivables,
-    payables: await listPayablesForCashflow(db),
+    payables: [...(await listPayablesForCashflow(db)), ...scheduled(payments)],
     contractPayments,
   };
 }

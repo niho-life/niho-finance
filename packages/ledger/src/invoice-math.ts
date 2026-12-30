@@ -893,7 +893,7 @@ export function buildInvoicePaymentEntry(
 /** Post against 売掛金, including fees deducted from the received amount. */
 export function buildReceivablePaymentEntry(
   input: Omit<InvoicePaymentEntryInput, "invoiceId" | "number" | "partnerName"> &
-    Pick<JournalEntryInput, "description" | "sourceKind" | "sourceId">,
+    Pick<JournalEntryInput, "description" | "sourceKind" | "sourceId"> & { accountId?: string },
   context: SimpleEntryContext,
 ): JournalEntryInput {
   const errors: LedgerError[] = [];
@@ -922,7 +922,15 @@ export function buildReceivablePaymentEntry(
       field: "walletId",
     });
   }
-  const receivable = standardAccount(RECEIVABLE_ACCOUNT_CODE, context, errors);
+  const receivable = input.accountId
+    ? context.accounts.get(input.accountId)
+    : standardAccount(RECEIVABLE_ACCOUNT_CODE, context, errors);
+  if (input.accountId && receivable?.kind !== "asset")
+    errors.push({
+      code: "UNKNOWN_ACCOUNT",
+      message: "消込の科目を確認してください",
+      field: "accountId",
+    });
   const fee = input.fee > 0n ? input.fee : 0n;
   const feeAccount =
     fee > 0n ? standardAccount(PAYMENT_FEE_ACCOUNT_CODE, context, errors, "fee") : null;

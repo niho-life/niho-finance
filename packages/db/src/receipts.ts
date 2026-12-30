@@ -53,6 +53,7 @@ import {
   type StoredInvoicePayment,
 } from "./invoices";
 import type { ActorOptions } from "./journal";
+import { tradeOrigin } from "./trade-origin";
 import { postManualTradeSettlement } from "./manual-trades";
 import {
   receiptIssueSchema,
@@ -219,6 +220,25 @@ const saleSource = {
       taxAmount: true,
     },
   },
+  manualTradeSettlement: {
+    select: {
+      trade: {
+        include: {
+          journalEntry: true,
+          partner: { select: salePartnerSelect },
+          settlements: {
+            where: { reversalEntryId: null, journalEntry: { status: "posted" } },
+            orderBy: { id: "asc" },
+            select: {
+              amount: true,
+              journalEntryId: true,
+              journalEntry: { select: { entryDate: true } },
+            },
+          },
+        },
+      },
+    },
+  },
   manualOpenTrade: {
     select: {
       balance: true,
@@ -241,14 +261,41 @@ const eligibleSales = {
   reversalOfId: null,
   invoices: { none: {} },
   sourceKind: { in: ["manual", "wallet_txn", "stripe", "import"] },
-  lines: { some: { side: "credit", account: { kind: "revenue" } } },
   OR: [
-    { manualOpenTrade: { direction: "receivable", balance: 0n, cancelEntryId: null } },
-    { manualOpenTrade: null, lines: { some: { side: "debit", account: { isCashLike: true } } } },
+    {
+      manualTradeSettlement: {
+        reversalEntryId: null,
+        trade: {
+          journalEntryId: null,
+          direction: "receivable",
+          balance: 0n,
+          voidedAt: null,
+          cancelEntryId: null,
+        },
+      },
+    },
+    {
+      lines: { some: { side: "credit", account: { kind: "revenue" } } },
+      OR: [
+        {
+          manualOpenTrade: {
+            direction: "receivable",
+            balance: 0n,
+            cancelEntryId: null,
+            voidedAt: null,
+          },
+        },
+        {
+          manualOpenTrade: null,
+          lines: { some: { side: "debit", account: { isCashLike: true } } },
+        },
+      ],
+    },
   ],
 } satisfies Prisma.JournalEntryWhereInput;
 
 function salePartner(row: SaleSource): SaleReceiptPartner | null {
+  if (row.manualTradeSettlement) return row.manualTradeSettlement.trade.partner;
   if (row.manualOpenTrade) return row.manualOpenTrade.partner;
   const partners = new Map(
     row.lines.flatMap(({ partner }) => (partner ? [[partner.id, partner]] : [])),
@@ -257,7 +304,17 @@ function salePartner(row: SaleSource): SaleReceiptPartner | null {
 }
 
 function paidSale(row: SaleSource, today: CalendarDate) {
-  const soldOn = fromDbDate(row.entryDate);
+  const carried = row.manualTradeSettlement?.trade;
+  const origin = carried ? tradeOrigin(carried) : null;
+  if (
+    carried &&
+    (!origin?.active ||
+      origin.entry ||
+      carried.balance !== 0n ||
+      carried.settlements[0]?.journalEntryId !== row.id)
+  )
+    return null;
+  const soldOn = origin?.date ?? fromDbDate(row.entryDate);
   const saleAmounts = new Map<SalesTaxCategoryCode, { gross: Money; count: number }>();
   for (const line of row.lines) {
     if (line.account.kind !== "revenue") continue;
@@ -272,7 +329,7 @@ function paidSale(row: SaleSource, today: CalendarDate) {
   const groups = [...saleAmounts.values()];
   if (groups.some((group) => group.gross < 0n)) return null;
   const total = groups.reduce((sum, group) => sum + group.gross, 0n);
-  const trade = row.manualOpenTrade;
+  const trade = carried ?? row.manualOpenTrade;
   const amount = trade
     ? trade.settlements.reduce((sum, settlement) => sum + settlement.amount, 0n)
     : row.lines.reduce(
@@ -288,13 +345,15 @@ function paidSale(row: SaleSource, today: CalendarDate) {
         return date > latest ? date : latest;
       }, soldOn)
     : soldOn;
-  if (amount <= 0n || total !== amount || receivedOn > today) return null;
+  if (amount <= 0n || (carried ? carried.amount : total) !== amount || receivedOn > today)
+    return null;
 
   const partner = salePartner(row);
   return {
     id: row.id,
     no: row.no,
-    description: row.description,
+    description: origin?.title ?? row.description,
+    carried: !!carried,
     soldOn,
     receivedOn,
     amount,
@@ -369,7 +428,7 @@ export async function listSaleReceiptCandidates(db: Db, today = todayInJapan()) 
 
 async function lockSaleSource(tx: Tx, entryId: string): Promise<void> {
   // Settlement corrections take the trade lock before they change any of its entries.
-  await tx.$queryRaw`SELECT "id" FROM "manual_open_trade" WHERE "journal_entry_id" = ${entryId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "manual_open_trade" WHERE "journal_entry_id" = ${entryId} OR id IN (SELECT trade_id FROM manual_open_trade_settlement WHERE journal_entry_id=${entryId}) FOR UPDATE`;
   await tx.$queryRaw`SELECT "id" FROM "journal_entry" WHERE "id" = ${entryId} FOR UPDATE`;
 }
 
@@ -401,7 +460,7 @@ export async function issueSaleReceipt(
     if (!settings.issuer) {
       throw new SettingsError("書類の設定で発行者を登録してください");
     }
-    const qualified = isQualifiedInvoice(settings.issuer, sale.soldOn);
+    const qualified = !sale.carried && isQualifiedInvoice(settings.issuer, sale.soldOn);
     const issuer: InvoiceIssuerSnapshot = {
       ...settings.issuer,
       qualified,
@@ -922,8 +981,13 @@ async function linkReceiptEvidence(
   );
   if (receipt.journalEntryId) {
     entryIds.add(receipt.journalEntryId);
-    const trade = await tx.manualOpenTrade.findUnique({
-      where: { journalEntryId: receipt.journalEntryId },
+    const trade = await tx.manualOpenTrade.findFirst({
+      where: {
+        OR: [
+          { journalEntryId: receipt.journalEntryId },
+          { settlements: { some: { journalEntryId: receipt.journalEntryId } } },
+        ],
+      },
       select: {
         settlements: { where: { reversalEntryId: null }, select: { journalEntryId: true } },
       },
