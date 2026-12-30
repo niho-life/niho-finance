@@ -212,7 +212,7 @@ function times(base: Money, bp: number): Money {
 function authorityLabel(key: CorporateTaxLineKey, authority: LocalTaxAuthority): string {
   const label = CORPORATE_TAX_LINE_LABELS[key];
   const name = authority.name.trim();
-  if (name === "") return label;
+  if (name === "") return label.replace("（県）", "（都道府県）").replace("（市）", "（市区町村）");
   return label.replace(/（[県市]）$/, `（${name}）`);
 }
 
@@ -227,7 +227,7 @@ export function estimateCorporateTax(input: {
   local?: LocalTaxSetting;
 }): CorporateTaxEstimate {
   const { startDate, endDate } = input.period;
-  const local = input.local ?? DEFAULT_LOCAL_TAX;
+  const local = input.local ?? STANDARD_LOCAL_TAX;
   const tokyo = isTokyoWard(local);
   const rates = corporateTaxRates(startDate);
   const months = countMonths(startDate, endDate);

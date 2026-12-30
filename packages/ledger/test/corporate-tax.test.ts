@@ -48,10 +48,10 @@ describe("estimateCorporateTax", () => {
       "法人税",
       "地方法人税",
       "防衛特別法人税",
-      "法人住民税 法人税割（神奈川県）",
-      "法人住民税 法人税割（鎌倉市）",
-      "均等割（神奈川県）",
-      "均等割（鎌倉市）",
+      "法人住民税 法人税割（都道府県）",
+      "法人住民税 法人税割（市区町村）",
+      "均等割（都道府県）",
+      "均等割（市区町村）",
       "事業税（所得割）",
       "特別法人事業税",
     ]);
@@ -193,7 +193,7 @@ describe("estimateCorporateTax", () => {
     expect(amounts.municipal_per_capita).toBe(60_000n);
     const labels = estimate.lines.map((line) => line.label);
     expect(labels).toContain("均等割（架空県）");
-    expect(labels).toContain("均等割（市）");
+    expect(labels).toContain("均等割（市区町村）");
     expect(DEFAULT_LOCAL_TAX.municipality.perCapitaAnnual).toBe(50_000n);
   });
 });
@@ -262,8 +262,8 @@ describe("corporateTaxDueDate", () => {
 it("標準の県・市と特別区の都民税を月割で計算する", () => {
   const input = { period: FIRST_YEAR, pretaxIncome: 1_000_000n, lossCarryforward: 0n };
   const standard = estimateCorporateTax({ ...input, local: STANDARD_LOCAL_TAX });
-  expect(standard.lines.map((line) => line.label)).toContain("均等割（県）");
-  expect(standard.lines.map((line) => line.label)).toContain("均等割（市）");
+  expect(standard.lines.map((line) => line.label)).toContain("均等割（都道府県）");
+  expect(standard.lines.map((line) => line.label)).toContain("均等割（市区町村）");
   const tokyo = estimateCorporateTax({
     ...input,
     local: {

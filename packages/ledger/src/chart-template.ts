@@ -219,17 +219,54 @@ export const LEGACY_CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
 
 const additions = [
   ...rows("asset", [
+    ["1210", "受取手形", "current_assets", "na"],
+    ["1260", "有価証券", "current_assets", "na"],
     ["1270", "商品", "current_assets", "na"],
     ["1280", "貯蔵品", "current_assets", "na"],
+    ["1320", "短期貸付金", "current_assets", "na"],
+    ["1480", "土地", "fixed_assets", "purchase_exempt", { note: "償却しない" }],
     ["1490", "建物", "fixed_assets", "purchase_10"],
+    ["1495", "構築物", "fixed_assets", "purchase_10"],
     ["1503", "機械装置", "fixed_assets", "purchase_10"],
     ["1506", "車両運搬具", "fixed_assets", "purchase_10"],
+    ["1610", "出資金", "fixed_assets", "na"],
+    ["1650", "長期貸付金", "fixed_assets", "na"],
   ]),
-  ...rows("revenue", [["4000", "売上高", "sales", "sales_10"]]),
+  ...rows("liability", [
+    ["2010", "支払手形", "current_liabilities", "na"],
+    ["2350", "仮受金", "current_liabilities", "na", { note: "内容不明の入金の一時置き" }],
+  ]),
+  ...rows("revenue", [
+    ["4000", "売上高", "sales", "sales_10"],
+    [
+      "4505",
+      "受取配当金",
+      "non_operating_income",
+      "sales_out",
+      { defaultSegmentCode: "corporate" },
+    ],
+    ["4520", "為替差益", "non_operating_income", "na", { defaultSegmentCode: "corporate" }],
+  ]),
   ...rows("expense", [
     ["5000", "仕入高", "cost_of_sales", "purchase_10"],
     ["5010", "期首商品棚卸高", "cost_of_sales", "na"],
     ["5020", "期末商品棚卸高", "cost_of_sales", "na"],
+    ["5120", "荷造運賃", "sga", "purchase_10"],
+    ["5215", "雑給", "sga", "na", { note: "アルバイト給与を分ける場合のみ。給与計算は給料手当" }],
+    ["5305", "リース料", "sga", "purchase_10"],
+    [
+      "5345",
+      "車両費",
+      "sga",
+      "purchase_10",
+      { note: "ガソリン・車検・駐車場。軽油引取税・自賠責は税区分を変更" },
+    ],
+    ["5425", "研修費", "sga", "purchase_10"],
+    ["5435", "採用費", "sga", "purchase_10"],
+    ["5455", "寄附金", "sga", "purchase_out"],
+    ["5465", "貸倒損失", "sga", "na", { note: "課税売上の売掛金なら消費税の控除あり" }],
+    ["5510", "為替差損", "non_operating_expenses", "na"],
+    ["5610", "固定資産除却損", "extraordinary_losses", "na"],
   ]),
 ];
 
@@ -245,6 +282,10 @@ export const CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
   }),
   ...additions,
 ].sort((a, b) => a.code.localeCompare(b.code));
+
+export const INITIAL_CHART_TEMPLATE: readonly ChartTemplateAccount[] = CHART_TEMPLATE.filter(
+  ({ code }) => code !== "1150",
+);
 
 export function standardAccountChoices(existing: readonly { code: string; name: string }[]) {
   return CHART_TEMPLATE.flatMap(({ code, name }) => {

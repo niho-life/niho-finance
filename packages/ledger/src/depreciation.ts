@@ -241,29 +241,37 @@ export function isSpecialSmallAsset(asset: { method: DepreciationMethod; cost: M
 /** 固定資産 accounts that are not depreciated: 減価償却累計額・敷金・保証金・長期前払費用. */
 export const NON_DEPRECIABLE_FIXED_ASSET_CODES: readonly string[] = ["1590", "1600", "1800"];
 /**
- * 建物, 建物附属設備 and ソフトウェア can only use the straight-line method. 1490 is 建物 only on the
- * standard chart: an earlier book may have given the code to an account of its own. 建物附属設備
- * acquired through 2016-03-31 could still use 定率法, which carried assets keep (令48の2①).
+ * 建物, 建物附属設備, 構築物 and ソフトウェア can only use the straight-line method. 1490 is 建物 and
+ * 1495 構築物 only on the standard chart: an earlier book may have given the codes to accounts of
+ * its own. 建物附属設備 and 構築物 acquired through 2016-03-31 could still use 定率法, which carried
+ * assets keep (令48の2①).
  */
 export function isStraightLineOnly(account: {
   accountCode: string;
   standardChart?: boolean;
   acquisitionDate?: CalendarDate;
 }): boolean {
+  const throughMarch2016 = !!account.acquisitionDate && account.acquisitionDate <= "2016-03-31";
   return (
-    (account.accountCode === "1500" &&
-      !(account.acquisitionDate && account.acquisitionDate <= "2016-03-31")) ||
+    (account.accountCode === "1500" && !throughMarch2016) ||
     account.accountCode === "1520" ||
-    (account.accountCode === "1490" && account.standardChart === true)
+    (account.accountCode === "1490" && account.standardChart === true) ||
+    (account.accountCode === "1495" && account.standardChart === true && !throughMarch2016)
   );
 }
 /** Intangible assets: not subject to 償却資産税. */
 export const INTANGIBLE_ASSET_ACCOUNT_CODES: readonly string[] = ["1520"];
 
 /** An account fixed assets can be registered on: 固定資産 except the non-depreciable ones. */
-export function isDepreciableAccount(account: { code: string; group: AccountGroup }): boolean {
+export function isDepreciableAccount(account: {
+  code: string;
+  group: AccountGroup;
+  standardChart?: boolean;
+}): boolean {
   return (
-    account.group === "fixed_assets" && !NON_DEPRECIABLE_FIXED_ASSET_CODES.includes(account.code)
+    account.group === "fixed_assets" &&
+    !(account.standardChart !== false && ["1480", "1610", "1650"].includes(account.code)) &&
+    !NON_DEPRECIABLE_FIXED_ASSET_CODES.includes(account.code)
   );
 }
 
@@ -286,7 +294,7 @@ export function allowedDepreciationMethods(account: {
 /**
  * The method the registration form proposes (§5.1): under 100,000 → 即時 (少額), under 200,000 →
  * 一括, under the special limit while the measure applies → 即時 (特例), otherwise 定率法
- * (定額法 for 建物・建物附属設備・ソフトウェア).
+ * (定額法 for 建物・建物附属設備・構築物・ソフトウェア).
  */
 export function suggestDepreciationMethod(input: {
   cost: Money;
@@ -431,7 +439,7 @@ export function checkDepreciationChoice(choice: DepreciationChoice): Depreciatio
         problems.push({
           code: "STRAIGHT_LINE_ONLY",
           field: "method",
-          message: "建物・建物附属設備・ソフトウェアは定額法だけです",
+          message: "建物・建物附属設備・構築物・ソフトウェアは定額法だけです",
         });
       }
       break;
@@ -939,7 +947,10 @@ export const EXPENSE_ASSET_REASONS = {
   other: "その他",
 } as const;
 
-export function suggestsFixedAsset(account: { code: string; group: AccountGroup }, cost: Money) {
+export function suggestsFixedAsset(
+  account: { code: string; group: AccountGroup; standardChart?: boolean },
+  cost: Money,
+) {
   return (
     isDepreciableAccount(account) ||
     (account.code === SUPPLIES_EXPENSE_CODE && cost >= SMALL_ASSET_LIMIT)
