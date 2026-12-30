@@ -1,6 +1,7 @@
 "use server";
 import {
   getPrismaClient,
+  journalFileLastDate,
   MAX_CSV_FILE_BYTES,
   previewJournalImport,
   registerJournalImport,
@@ -85,6 +86,16 @@ async function input(data: FormData) {
     createPartners: values.createPartners,
     trialBalances: balances.map((f, i) => ({ ...f, ...values.trialBalances[i] })),
   };
+}
+/** The date the 切替日 field starts with once the file is chosen (12 §1.1.1). */
+export async function journalFileLastDateAction(data: FormData) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    const file = data.get("file");
+    if (!(file instanceof File) || file.size > MAX_CSV_FILE_BYTES) return null;
+    return journalFileLastDate(new Uint8Array(await file.arrayBuffer()));
+  });
 }
 export async function previewJournalImportAction(data: FormData) {
   const denied = await authorizeAction("accountant");

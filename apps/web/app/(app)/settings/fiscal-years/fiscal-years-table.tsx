@@ -431,38 +431,6 @@ function FiscalYearRow({
         <span className="num block text-xs text-muted">
           {formatPeriod(year.startDate, year.endDate)}
         </span>
-        {first && (
-          <Link
-            className="mt-2 block text-sm font-bold underline underline-offset-4"
-            href="/imports/journal"
-          >
-            仕訳の引き継ぎ
-          </Link>
-        )}
-        {first && !founding && (
-          <Link
-            className="mt-2 block text-sm font-bold underline underline-offset-4"
-            href="/settings/fiscal-years/opening"
-          >
-            開始残高
-          </Link>
-        )}
-        {first && !founding && (
-          <Link
-            className="mt-2 block text-sm font-bold underline underline-offset-4"
-            href="/settings/fiscal-years/carried-trades"
-          >
-            売掛金・買掛金の引き継ぎ
-          </Link>
-        )}
-        {first && !founding && (
-          <Link
-            className="mt-2 block text-sm font-bold underline underline-offset-4"
-            href="/settings/fiscal-years/pre-book"
-          >
-            導入前の期
-          </Link>
-        )}
         {canManage ? (
           <details className="mt-2 text-sm">
             <summary className="cursor-pointer text-xs text-muted">会計期間の設定</summary>
