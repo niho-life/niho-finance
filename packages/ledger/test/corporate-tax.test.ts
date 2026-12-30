@@ -6,6 +6,8 @@ import {
   corporateTaxDueDate,
   corporateTaxRates,
   DEFAULT_LOCAL_TAX,
+  STANDARD_LOCAL_TAX,
+  TOKYO_WARD_TAX,
   estimateCorporateTax,
   lossCarryforward,
   type CorporateTaxEstimate,
@@ -221,6 +223,15 @@ describe("lossCarryforward", () => {
     expect(lossCarryforward(twelveMonths, "2038-04-01")).toBe(0n);
   });
 
+  it.each([
+    ["2017-04-01", "2018-03-31", "2026-04-01", "2027-04-01"],
+    ["2018-04-01", "2019-03-31", "2028-04-01", "2029-04-01"],
+  ] as const)("the loss of the year started on %s", (startDate, endDate, usable, expired) => {
+    const prior = [{ startDate, endDate, pretaxIncome: -500_000n }];
+    expect(lossCarryforward(prior, usable)).toBe(500_000n);
+    expect(lossCarryforward(prior, expired)).toBe(0n);
+  });
+
   it("an expired loss is not used by a later profit", () => {
     const prior = [
       { startDate: "2010-04-01", endDate: "2011-03-31", pretaxIncome: -400_000n },
@@ -229,7 +240,9 @@ describe("lossCarryforward", () => {
     ] as const;
     // 2021-04-01 開始の期では 2010 年の欠損は期限切れ。2015 年の 300,000 だけを使う。
     expect(lossCarryforward(prior, "2022-04-01")).toBe(0n);
-    expect(lossCarryforward(prior.slice(0, 2), "2020-04-01")).toBe(700_000n);
+    // 2018-04-01 より前に開始した期の欠損は 9 年。
+    expect(lossCarryforward(prior.slice(0, 2), "2019-04-01")).toBe(700_000n);
+    expect(lossCarryforward(prior.slice(0, 2), "2020-04-01")).toBe(300_000n);
     expect(lossCarryforward(prior.slice(0, 2), "2021-04-01")).toBe(300_000n);
   });
 });
@@ -244,4 +257,26 @@ describe("corporateTaxDueDate", () => {
   ] as const)("%s → %s", (endDate, due) => {
     expect(corporateTaxDueDate(endDate)).toBe(due);
   });
+});
+
+it("標準の県・市と特別区の都民税を月割で計算する", () => {
+  const input = { period: FIRST_YEAR, pretaxIncome: 1_000_000n, lossCarryforward: 0n };
+  const standard = estimateCorporateTax({ ...input, local: STANDARD_LOCAL_TAX });
+  expect(standard.lines.map((line) => line.label)).toContain("均等割（県）");
+  expect(standard.lines.map((line) => line.label)).toContain("均等割（市）");
+  const tokyo = estimateCorporateTax({
+    ...input,
+    local: {
+      prefecture: { ...TOKYO_WARD_TAX, name: "東京都" },
+      municipality: { ...STANDARD_LOCAL_TAX.municipality, name: "中央区" },
+    },
+  });
+  expect(amountsOf(tokyo)).toMatchObject({
+    prefecture_tax: 10_500n,
+    prefecture_per_capita: 23_300n,
+  });
+  expect(
+    tokyo.lines.filter((line) => line.label.includes("都民税")).map((line) => line.label),
+  ).toEqual(["都民税 法人税割", "都民税 均等割"]);
+  expect(tokyo.lines.some((line) => line.key.startsWith("municipal_"))).toBe(false);
 });

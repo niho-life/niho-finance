@@ -2,6 +2,7 @@ import {
   assertSequence,
   assertTrialBalanceIdentity,
   CHART_TEMPLATE,
+  CORPORATE_SEGMENT_CODE,
   STANDARD_SEGMENTS,
   STANDARD_TAX_RATE_RULES,
   TAX_CATEGORIES,
@@ -11,6 +12,11 @@ import type { PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
+  savePreBookTax,
+  saveLocalTax,
+  loadCorporateTaxEstimate,
+  loadEntryFormOptions,
+  loadConsumptionTaxAssessments,
   bootstrapStandardData,
   registerFixedAsset,
   voidFixedAsset,
@@ -326,6 +332,223 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       ),
     ).rejects.toBe(rollback);
   }, 90000);
+
+  it("導入前の売上と欠損金を保存し、帳簿の損益と合わせる", async () => {
+    const rollback = new Error("rollback tax settings");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const options = { actor };
+        const company = await createCompany(tx, { ...COMPANY, foundedOn: "2010-04-01" }, options);
+        const first = await createFirstFiscalYear(
+          tx,
+          {
+            carryOver: { no: 17, startDate: "2026-04-01" },
+            endDate: "2027-03-31",
+            consumptionTax: "general",
+            accountingMethod: "tax_inclusive",
+          },
+          options,
+        );
+        const load = async () =>
+          (await loadConsumptionTaxAssessments(tx, await listFiscalYears(tx), null)).years[
+            first.id
+          ];
+        expect(await load()).toMatchObject({ taxable: null, missingBefore: 17 });
+        const small = async () => (await loadEntryFormOptions(tx)).fiscalYears[0];
+        expect(await small()).toMatchObject({
+          bookOnlySmallEligible: false,
+          bookOnlyMissingBefore: true,
+        });
+        expect((await loadCorporateTaxEstimate(tx, first.id)).missingBefore).toBe(17);
+        const years = [
+          {
+            no: 16,
+            startDate: "2025-04-01",
+            endDate: "2026-03-31",
+            sales: "12000000",
+            specificSales: "11000000",
+            payroll: "9000000",
+          },
+          {
+            no: 15,
+            startDate: "2024-04-01",
+            endDate: "2025-03-31",
+            sales: "10000000",
+            specificSales: "1000000",
+            payroll: null,
+          },
+        ];
+        const losses = [
+          { startDate: "2017-04-01", endDate: "2018-03-31", amount: "500000" },
+          { startDate: "2025-04-01", endDate: "2026-03-31", amount: "300000" },
+        ];
+        // 直前期だけ: 課税の判定はできなくても、少額特例の対象とは決まる。
+        await savePreBookTax(tx, { years: years.slice(0, 1), losses: [] }, options);
+        expect(await load()).toMatchObject({ taxable: null, missingBefore: 17 });
+        expect(await small()).toMatchObject({
+          bookOnlySmallEligible: true,
+          bookOnlyMissingBefore: false,
+        });
+        await savePreBookTax(tx, { years, losses }, options);
+        await savePreBookTax(tx, { years, losses }, options);
+        await expect(
+          savePreBookTax(
+            tx,
+            { years, losses: [{ ...losses[1]!, startDate: "2025-10-01" }] },
+            options,
+          ),
+        ).rejects.toThrow("第 16 期の期間とそろえてください");
+        expect(await small()).toMatchObject({
+          bookOnlySmallEligible: true,
+          bookOnlyMissingBefore: false,
+        });
+        expect(await load()).toMatchObject({
+          taxable: false,
+          basis: { sales: 10000000n },
+          specific: { sales: 11000000n, payroll: 9000000n },
+        });
+        expect(await loadCorporateTaxEstimate(tx, first.id)).toMatchObject({
+          lossCarryforward: 800000n,
+          missingBefore: null,
+        });
+        await saveLocalTax(
+          tx,
+          {
+            prefecture: { name: "架空県", perCapitaAnnual: "30000", corporateTaxRateBp: 120 },
+            municipality: { name: "架空市", perCapitaAnnual: "60000", corporateTaxRateBp: 610 },
+          },
+          options,
+        );
+        for (const [action, saves] of [
+          ["company.local_tax", 1],
+          ["company.pre_book_tax", 2],
+        ] as const) {
+          expect(await tx.auditLog.count({ where: { action, entityId: company.id } })).toBe(saves);
+        }
+        await bootstrapStandardData(tx, options);
+        const account = async (code: string) =>
+          (await tx.account.findUniqueOrThrow({ where: { code } })).id;
+        const segment = await tx.segment.findUniqueOrThrow({
+          where: { code: CORPORATE_SEGMENT_CODE },
+        });
+        await postJournalEntryInTransaction(
+          tx,
+          {
+            fiscalYearId: first.id,
+            entryDate: "2026-07-01",
+            kind: "normal",
+            sourceKind: "manual",
+            description: "架空売上",
+            lines: [
+              {
+                accountId: await account("1000"),
+                side: "debit",
+                amount: 100000n,
+                taxCategoryCode: "na",
+                taxAmount: 0n,
+              },
+              {
+                accountId: await account("4000"),
+                side: "credit",
+                amount: 100000n,
+                taxCategoryCode: "sales_10",
+                taxAmount: 9090n,
+                segmentId: segment.id,
+              },
+            ],
+          },
+          options,
+        );
+        const next = await createNextFiscalYear(tx, { consumptionTax: "general" }, options);
+        expect(await loadCorporateTaxEstimate(tx, next.id)).toMatchObject({
+          lossCarryforward: 300000n,
+          missingBefore: null,
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("開始日までの資本金だけを第 1・2 期の判定に使う", async () => {
+    const rollback = new Error("rollback capital");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const options = { actor };
+        await createCompany(tx, COMPANY, options);
+        const first = await createFirstFiscalYear(
+          tx,
+          { endDate: "2027-03-31", consumptionTax: "exempt" },
+          options,
+        );
+        const second = await createNextFiscalYear(tx, { consumptionTax: "exempt" }, options);
+        const third = await createNextFiscalYear(tx, { consumptionTax: "exempt" }, options);
+        const load = async () =>
+          (await loadConsumptionTaxAssessments(tx, await listFiscalYears(tx), await getCompany(tx)))
+            .years;
+        const before = await load();
+        expect(before[first.id]).toMatchObject({ taxable: null, missingCapital: true });
+        expect(before[second.id]).toMatchObject({ taxable: null, missingCapital: true });
+        expect(before[third.id]?.taxable).toBe(false);
+        await bootstrapStandardData(tx, options);
+        const wallet = await createWallet(tx, { kind: "bank", name: "架空銀行 普通" }, options);
+        await postOpeningEntries(
+          tx,
+          {
+            capital: { date: first.startDate, amount: "9990000", walletId: wallet.id },
+            formationCosts: [],
+            startupCosts: [],
+          },
+          options,
+        );
+        await postJournalEntryInTransaction(
+          tx,
+          {
+            fiscalYearId: second.id,
+            entryDate: "2027-05-01",
+            kind: "normal",
+            sourceKind: "manual",
+            description: "架空増資",
+            lines: [
+              {
+                accountId: wallet.accountId,
+                subAccountId: wallet.subAccountId,
+                side: "debit",
+                amount: 10000n,
+                taxCategoryCode: "na",
+                taxAmount: 0n,
+              },
+              {
+                accountId: (await tx.account.findUniqueOrThrow({ where: { code: "3000" } })).id,
+                side: "credit",
+                amount: 10000n,
+                taxCategoryCode: "na",
+                taxAmount: 0n,
+              },
+            ],
+          },
+          options,
+        );
+        const after = await load();
+        expect(after[first.id]).toMatchObject({ taxable: false, capital: 9990000n });
+        expect(after[second.id]).toMatchObject({ taxable: false, capital: 9990000n });
+        expect(after[third.id]?.taxable).toBe(false);
+        expect(after[third.id]?.capital).toBeUndefined();
+        // 反対仕訳は計上した日から効く。開始日の残高は帳簿どおりに残る。
+        const opening = await tx.journalEntry.findFirstOrThrow({
+          where: { fiscalYearId: first.id, kind: "opening" },
+        });
+        await voidJournalEntryInTransaction(tx, opening.id, {
+          actor,
+          reason: "摘要の訂正",
+          date: "2026-12-01",
+        });
+        const corrected = await load();
+        expect(corrected[first.id]).toMatchObject({ taxable: false, capital: 9990000n });
+        expect(corrected[second.id]?.missingCapital).toBe(true);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
 
   it("starts in year 8, corrects the opening on its first day and carries the close forward", async () => {
     const rollback = new Error("rollback carried opening");

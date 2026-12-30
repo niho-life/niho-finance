@@ -7,6 +7,7 @@ import {
   loadFilingWorkflow,
   saveCorporateFilingInputs,
   saveFilingWorkflow,
+  saveLocalTax,
   saveStatementSettings,
   startYearEnd,
 } from "../src";
@@ -42,10 +43,14 @@ describe.skipIf(!hasTestDatabase)("申告の済みと受信通知", () => {
       testPrisma().$transaction(
         async (tx) => {
           const year = await tx.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
-          await tx.company.update({
-            where: { id: year.companyId },
-            data: { address: "神奈川県鎌倉市 架空町" },
-          });
+          await saveLocalTax(
+            tx,
+            {
+              prefecture: { name: "架空県", perCapitaAnnual: "20000", corporateTaxRateBp: 100 },
+              municipality: { name: "見本市", perCapitaAnnual: "50000", corporateTaxRateBp: 600 },
+            },
+            options,
+          );
           await expect(
             saveFilingWorkflow(
               tx,

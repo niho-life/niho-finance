@@ -5,7 +5,7 @@
  * each fiscal year's statement settings and the tax rate rules. Every type extends the S7 one, so a
  * `FinancialStatementsSource` is also a `ReportSource` (the trial balance runs on it unchanged).
  */
-import type { CalendarDate, TaxRateRule } from "@niho-finance/ledger";
+import type { CalendarDate, LocalTaxSetting, TaxRateRule } from "@niho-finance/ledger";
 import {
   closingEntryIdsOf,
   openingEntryIdsOf,
@@ -20,6 +20,7 @@ import {
 import { normalizeStatementSettings, type StatementSettings } from "./settings";
 
 export interface FinancialStatementsCompany extends ReportCompany {
+  localTax?: LocalTaxSetting;
   /** 本店所在地 (決算公告). */
   address: string | null;
   /** 代表取締役の氏名 (事業報告・決算公告). */
@@ -59,7 +60,10 @@ export interface FinancialStatementsSource extends ReportSource {
 
 /** What the db layer reads on top of `loadReportSource` (keys are ids). */
 export interface FinancialStatementsExtras {
-  company: Pick<FinancialStatementsCompany, "address" | "representative" | "invoiceRegisteredOn">;
+  company: Pick<
+    FinancialStatementsCompany,
+    "localTax" | "address" | "representative" | "invoiceRegisteredOn"
+  >;
   /** `Account.eTaxCode` by account id (missing = no override). */
   accountETaxCodes?: Readonly<Record<string, string | null>>;
   /** `Partner.address` by partner id. */
@@ -95,6 +99,7 @@ export function toFinancialStatementsSource(
     ...base,
     company: {
       ...base.company,
+      localTax: extras.company.localTax,
       address: blankToNull(extras.company.address),
       representative: representativeName(extras.company.representative),
       invoiceRegisteredOn: extras.company.invoiceRegisteredOn,
