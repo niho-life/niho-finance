@@ -63,6 +63,11 @@ export function timeMinutes(value: string) {
   return Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 }
 
+/** 出勤と同じ時刻の退勤は、24 時間の勤務として翌日にする。 */
+export function endsNextDay(start: string, end: string) {
+  return end !== "" && end <= start;
+}
+
 export function workdayFromForm(date: CalendarDate, form: FormData): Workday {
   if (!isCalendarDate(date)) throw new RangeError("勤務日を確認してください");
   if (form.has("noWork")) return { start: null, end: null, breaks: [] };
@@ -71,14 +76,14 @@ export function workdayFromForm(date: CalendarDate, form: FormData): Workday {
   const starts = form.getAll("breakStart");
   const ends = form.getAll("breakEnd");
   if (starts.length !== ends.length) throw new RangeError("休憩の時刻を確認してください");
-  const time = (value: string) => {
+  const time = (value: string, next = value < start) => {
     timeMinutes(value);
-    const day = value < start ? addDays(date, 1) : date;
+    const day = next ? addDays(date, 1) : date;
     return new Date(`${day}T${value}:00+09:00`).toISOString();
   };
   return {
     start: time(start),
-    end: time(end),
+    end: time(end, endsNextDay(start, end)),
     breaks: starts.map((from, index) => ({
       start: time(fieldText(from)),
       end: time(fieldText(ends[index])),

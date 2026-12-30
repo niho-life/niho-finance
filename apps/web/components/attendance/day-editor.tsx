@@ -6,7 +6,7 @@ import { Checkbox, FormField, Input, Textarea } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { saveDayAction } from "@/app/(app)/attendance/actions";
 import { requestCorrectionAction } from "@/app/me/attendance/actions";
-import { inputTime, localTime, shortDate } from "./time";
+import { endsNextDay, inputTime, localTime, shortDate } from "./time";
 import type { AttendanceDay, AttendanceMonth } from "./month";
 import { useSave } from "./use-save";
 
@@ -27,9 +27,12 @@ export function DayEditor({
   terms,
   employeeId,
   approvalSkipped,
+  active,
   onClose,
 }: {
   row: AttendanceDay;
+  /** 今日の勤務中。退勤の時刻は決めずに入力を待つ。 */
+  active: boolean;
   terms: AttendanceMonth["terms"];
   employeeId?: string;
   approvalSkipped?: boolean;
@@ -42,7 +45,7 @@ export function DayEditor({
     row.day.start ? localTime(row.day.start) : inputTime(terms.startMinutes),
   );
   const [end, setEnd] = useState(
-    row.day.end ? localTime(row.day.end) : inputTime(terms.endMinutes),
+    row.day.end ? localTime(row.day.end) : active ? "" : inputTime(terms.endMinutes),
   );
   const [breaks, setBreaks] = useState(() => initialBreaks(row, terms));
   const label = employeeId ? "保存する" : approvalSkipped ? "記録する" : "申請する";
@@ -94,7 +97,7 @@ export function DayEditor({
               label="退勤"
               htmlFor={prefix + "end"}
               required
-              help={end && end < start ? "翌 " + end.replace(/^0/, "") : undefined}
+              help={endsNextDay(start, end) ? "翌 " + end.replace(/^0/, "") : undefined}
             >
               <Input
                 className="min-h-11 min-w-0"

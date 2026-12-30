@@ -19,6 +19,10 @@ const problems: Record<DayProblem, string> = {
 };
 const columns = { columns: "1fr 1.4fr 1fr 1.6fr", mobileColumns: "minmax(0,1fr) auto" };
 
+function working({ workDate, day }: AttendanceDay, today: CalendarDate) {
+  return today === workDate && !!day.start && !day.end;
+}
+
 export function DayList({
   days,
   today,
@@ -46,8 +50,9 @@ export function DayList({
           const { workDate, day, minutes, source } = row;
           const pending = row.corrections.find((item) => item.status === "pending");
           const href = pending && `/me/attendance/corrections/${pending.id}`;
-          const active = today === workDate && day.start && !day.end;
-          const editable = row.editable && !active;
+          const active = working(row, today);
+          // 本人は退勤してから申請する。会社は誤った出勤をその場で直せる。
+          const editable = row.editable && (!active || !!employeeId);
           const missing = !source && row.scheduled && workDate < today;
           const quiet = !source && !missing && !pending;
           const date = shortDate(workDate, true);
@@ -122,6 +127,7 @@ export function DayList({
       {selected && (
         <DayEditor
           row={selected}
+          active={working(selected, today)}
           terms={terms}
           employeeId={employeeId}
           approvalSkipped={approvalSkipped}

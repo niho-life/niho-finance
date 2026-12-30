@@ -44,6 +44,16 @@ describe("勤怠", () => {
     form.set("noWork", "on");
     expect(workdayFromForm(workDate, form)).toEqual(empty);
   });
+  it("出勤と同じ時刻の退勤は翌日にする", () => {
+    const form = new FormData();
+    form.set("start", "09:00");
+    form.set("end", "09:00");
+    expect(workdayFromForm(workDate, form)).toEqual({
+      start: new Date(`${workDate}T09:00:00+09:00`).toISOString(),
+      end: new Date(Date.parse(`${workDate}T09:00:00+09:00`) + 86_400_000).toISOString(),
+      breaks: [],
+    });
+  });
 
   it("欠けた時刻や不正な入力は受け付けない", () => {
     const form = new FormData();

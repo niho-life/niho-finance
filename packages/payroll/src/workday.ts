@@ -73,12 +73,13 @@ export function workDateOf(
   return date;
 }
 
+const minuteOf = (time: string) => new Date(time).setUTCSeconds(0, 0) / 60_000;
+
 /** 拘束・各休憩の両端を分の境界まで切り下げてから差を取る。経過秒数の切り捨てや日別の丸めはしない。 */
 export function workedMinutes(day: Workday) {
-  const minute = (time: string) => new Date(time).setUTCSeconds(0, 0) / 60_000;
-  const total = day.start && day.end ? minute(day.end) - minute(day.start) : 0;
+  const total = day.start && day.end ? minuteOf(day.end) - minuteOf(day.start) : 0;
   const rest = day.breaks.reduce(
-    (sum, item) => sum + (item.end ? minute(item.end) - minute(item.start) : 0),
+    (sum, item) => sum + (item.end ? minuteOf(item.end) - minuteOf(item.start) : 0),
     0,
   );
   return { total, break: rest, worked: total - rest };
@@ -120,7 +121,13 @@ export function dayProblems(day: Workday, context: { now: Date }): DayProblem[] 
   if (end !== null && !problems.has("overlap")) {
     const minutes = workedMinutes(day);
     const required = minutes.worked > 480 ? 60 : minutes.worked > 360 ? 45 : 0;
-    if (minutes.break < required) problems.add("insufficient_break");
+    // 休憩は労働時間の途中に与える（労働基準法 34 条）。始業・終業に接するものは数えない。
+    const between = day.breaks.filter(
+      (item) =>
+        minuteOf(item.start) > minuteOf(day.start!) && minuteOf(item.end!) < minuteOf(day.end!),
+    );
+    if (workedMinutes({ ...day, breaks: between }).break < required)
+      problems.add("insufficient_break");
   }
   return [...problems];
 }

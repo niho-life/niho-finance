@@ -354,7 +354,11 @@ async function validateDay(db: Db, employeeId: string, workDate: CalendarDate, i
         employeeId,
         workDate: { not: toDbDate(workDate) },
         startAt: { lt: new Date(day.end) },
-        OR: [{ endAt: null }, { endAt: { gt: new Date(day.start) } }],
+        // 退勤を忘れた日は終わりが分からないため、出勤の時刻だけを照合する。
+        OR: [
+          { endAt: null, startAt: { gte: new Date(day.start) } },
+          { endAt: { gt: new Date(day.start) } },
+        ],
       },
       select: { workDate: true },
     });
@@ -418,14 +422,14 @@ export function punch(
     const today = todayInJapan(now);
     checkDate(employee, today);
     const last = await tx.attendancePunch.findFirst({
-      where: { employeeId, kind },
+      where: { employeeId },
       orderBy: [{ punchedAt: "desc" }, { id: "desc" }],
-      select: { punchedAt: true, result: true },
+      select: { kind: true, punchedAt: true, result: true },
     });
     if (last) {
       const elapsed = now.getTime() - last.punchedAt.getTime();
       if (elapsed < 0) throw new SettingsError("前の打刻より早い時刻です");
-      if (elapsed <= 60_000) return resultSchema.parse(last.result);
+      if (last.kind === kind && elapsed <= 60_000) return resultSchema.parse(last.result);
     }
     const { workDate, day: before } = await clockDay(tx, employeeId, now, kind);
     await assertMonthOpen(tx, employeeId, workDate);

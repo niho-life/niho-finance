@@ -115,6 +115,22 @@ describe("勤怠", () => {
     expect(dayProblems(day, { now })).toEqual(short ? ["insufficient_break"] : []);
   });
 
+  it("始業・終業に接する休憩は法定の休憩に数えない", () => {
+    const later = new Date("2026-12-02T00:00:00Z");
+    const day = (from: string, to: string) => ({
+      start: at("09:00:00").toISOString(),
+      end: at("18:01:00").toISOString(),
+      breaks: [{ start: at(from).toISOString(), end: at(to).toISOString() }],
+    });
+    expect(dayProblems(day("12:00:00", "13:00:00"), { now: later })).toEqual([]);
+    expect(dayProblems(day("17:01:00", "18:01:00"), { now: later })).toEqual([
+      "insufficient_break",
+    ]);
+    expect(dayProblems(day("09:00:00", "10:00:00"), { now: later })).toEqual([
+      "insufficient_break",
+    ]);
+  });
+
   it("未終了、重なり、未来、24時間超を検出する", () => {
     const start = at("09:00:00").toISOString();
     const rest = { start: at("12:00:00").toISOString(), end: at("13:00:00").toISOString() };

@@ -152,6 +152,67 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
     });
   });
 
+  it("60 秒以内でも、間に別の打刻があれば新しく記録する", async () => {
+    await withFixture(async (tx, { employeeId, actor }) => {
+      const at = (time: string) => new Date(`2026-12-01T${time}+09:00`);
+      const input = { employeeId, actor };
+      await punch(tx, { ...input, kind: "clock_in", now: at("09:00:00") });
+      await punch(tx, { ...input, kind: "break_start", now: at("12:00:00") });
+      await punch(tx, { ...input, kind: "break_end", now: at("12:00:20") });
+      const again = await punch(tx, { ...input, kind: "break_start", now: at("12:00:40") });
+      expect(again.day.breaks).toHaveLength(2);
+      expect(await punch(tx, { ...input, kind: "break_start", now: at("12:00:50") })).toEqual(
+        again,
+      );
+      expect(await tx.attendancePunch.count({ where: { employeeId } })).toBe(4);
+    });
+  });
+
+  it("退勤を忘れた日があっても、翌日の勤務を直せる", async () => {
+    await withFixture(async (tx, { employeeId, actor, owner }) => {
+      const at = (day: string, time: string) => new Date(`${day}T${time}:00+09:00`);
+      const input = { employeeId, actor };
+      await punch(tx, { ...input, kind: "clock_in", now: at(workDate, "09:00") });
+      const next = "2026-12-02";
+      await punch(tx, { ...input, kind: "clock_in", now: at(next, "09:00") });
+      const done = await punch(tx, { ...input, kind: "clock_out", now: at(next, "14:00") });
+      const change = {
+        employeeId,
+        actor: owner,
+        workDate: next,
+        expectedRevision: done.revision,
+        reason: "退勤の訂正",
+        after: { ...done.day, end: at(next, "14:10").toISOString() },
+      } as const;
+      expect((await enterWorkday(tx, change)).day.end).toBe(change.after.end);
+      // 前日の退勤を翌日の出勤より後にはできない。
+      await expect(
+        enterWorkday(tx, {
+          ...change,
+          workDate,
+          expectedRevision: 1,
+          after: {
+            start: at(workDate, "09:00").toISOString(),
+            end: at(next, "09:00").toISOString(),
+            breaks: [],
+          },
+        }),
+      ).resolves.toMatchObject({ workDate });
+      await expect(
+        enterWorkday(tx, {
+          ...change,
+          workDate,
+          expectedRevision: 2,
+          after: {
+            start: at(workDate, "10:00").toISOString(),
+            end: at(next, "09:30").toISOString(),
+            breaks: [],
+          },
+        }),
+      ).rejects.toThrow("重なっています");
+    });
+  });
+
   it("日付をまたぐ打刻、再送、退職後の拒否と追記専用の制約", async () => {
     await withFixture(async (tx, { employeeId, actor, other }) => {
       const input = {

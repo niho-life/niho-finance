@@ -86,7 +86,7 @@ export default async function CorrectionPage({ params }: { params: Promise<{ id:
           own
             ? { href: "/me/attendance", label: "勤怠" }
             : actor.role === "employee"
-              ? { href: "/me/expenses", label: "申請" }
+              ? { href: "/me/attendance", label: "勤怠" }
               : { href: "/actions", label: "要対応" }
         }
       />
