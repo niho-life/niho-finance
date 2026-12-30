@@ -252,6 +252,16 @@ export interface ProxyRequest {
 /** `ActorError`'s own message (`lib/actor.ts`). */
 const UNVERIFIED_MESSAGE = new ActorError().message;
 
+/** The screens of 給与, and the one that makes the 給与振込 file (its download checks the batch). */
+function isPayrollScreen(pathname: string): boolean {
+  return (
+    pathname === "/payroll" ||
+    pathname.startsWith("/payroll/") ||
+    pathname === "/payables/transfers" ||
+    pathname === "/expenses/payables/transfers"
+  );
+}
+
 /** A request that only wants a status and a message, not a page. */
 function wantsNoPage(request: ProxyRequest): boolean {
   return request.serverAction || request.pathname.startsWith("/api/");
@@ -292,11 +302,7 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
       ? { kind: "refuse", status: 403, message: EMPLOYEE_CANNOT_OPEN_MESSAGE }
       : { kind: "forbidden_page", reason: "employee", status: 403 };
   }
-  if (
-    user.role === "accountant" &&
-    !canHandlePayroll(user) &&
-    (request.pathname === "/payroll" || request.pathname.startsWith("/payroll/"))
-  ) {
+  if (user.role === "accountant" && !canHandlePayroll(user) && isPayrollScreen(request.pathname)) {
     return wantsNoPage(request)
       ? { kind: "refuse", status: 403, message: FORBIDDEN_MESSAGES.payroll }
       : { kind: "forbidden_page", reason: "payroll", status: 403 };
