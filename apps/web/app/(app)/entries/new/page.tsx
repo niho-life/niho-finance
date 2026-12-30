@@ -11,6 +11,7 @@ import {
   expenseEvidenceProblem,
   listRecordableEvidenceIds,
   listRecurringEntryTemplates,
+  listEntryTemplates,
   loadEntryCandidates,
   loadLastEvidencePayment,
   loadEntryFormOptions,
@@ -46,9 +47,12 @@ import { ExpenseRecordFlow } from "../_components/expense-record-flow";
 import { SimpleEntryForm, type SimpleEntryInitial } from "../_components/simple-entry-form";
 import { TransferForm, type TransferInitial } from "../_components/transfer-form";
 import { canCopyEntry } from "../_components/record-copy";
-import { voucherDraft } from "../_components/voucher-draft";
+import { templateVoucherDraft, voucherDraft } from "../_components/voucher-draft";
 import { VoucherForm } from "../_components/voucher-form";
 
+const loadSaved = cache(async () =>
+  (await listEntryTemplates(await db())).filter((item) => item.body),
+);
 const loadTemplates = cache(async () => listRecurringEntryTemplates(await db()));
 
 async function recordTemplate(value: string | string[] | undefined) {
@@ -61,6 +65,7 @@ export async function generateMetadata({
 }: PageProps<"/entries/new">): Promise<Metadata> {
   const { template, type, copy } = await searchParams;
   if (copy !== undefined) return { title: "コピーして記録" };
+  if (queryText(template, 80)?.startsWith("entry:")) return { title: RECORD_TYPES.voucher.title };
   const selected = await recordTemplate(template);
   return { title: RECORD_TYPES[selected?.type ?? recordType(type)].title };
 }
@@ -72,32 +77,50 @@ function queryText(value: string | string[] | undefined, max: number): string | 
 }
 
 /**
- * 「テンプレートから」 (21-cashflow §10.7): the active recurring items whose entry can be built, by
- * name. A GET form: without JS the select and 「開く」 open `/record?template=<id>`.
+ * The prefix keeps saved vouchers distinct from existing recurring links.
  */
 function TemplatePicker({
   templates,
+  saved,
   current,
   context,
 }: {
   context: URLSearchParams;
   templates: readonly RecurringEntryTemplate[];
+  saved: readonly { id: string; name: string }[];
   current: string | null;
 }) {
   return (
-    <Form action="/record" className="flex items-center gap-2">
+    <Form action="/record" className="flex min-w-0 max-w-full items-center gap-2">
       {[...context].map(([key, value]) => (
         <input key={key} type="hidden" name={key} value={value} />
       ))}
       <label className="min-w-0">
         <span className="sr-only">テンプレートから</span>
-        <AutoSubmitSelect name="template" defaultValue={current ?? ""} className="min-w-44">
+        <AutoSubmitSelect
+          name="template"
+          defaultValue={current ?? ""}
+          className="max-w-full sm:w-52"
+        >
           <option value="">テンプレートから</option>
-          {templates.map((template) => (
-            <option key={template.recurringItemId} value={template.recurringItemId}>
-              {template.name}
-            </option>
-          ))}
+          {saved.length > 0 && (
+            <optgroup label="取引テンプレート">
+              {saved.map((item) => (
+                <option key={item.id} value={`entry:${item.id}`}>
+                  {item.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {templates.length > 0 && (
+            <optgroup label="定期取引">
+              {templates.map((template) => (
+                <option key={template.recurringItemId} value={template.recurringItemId}>
+                  {template.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </AutoSubmitSelect>
       </label>
       <Button type="submit" size="sm">
@@ -221,8 +244,15 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
       </>
     );
   }
-  const [templates, template] = await Promise.all([loadTemplates(), recordTemplate(templateParam)]);
-  const entryType = template?.type ?? recordType(type);
+  const [templates, template, saved] = await Promise.all([
+    loadTemplates(),
+    recordTemplate(templateParam),
+    loadSaved(),
+  ]);
+  const selectedId = queryText(templateParam, 80);
+  const savedTemplate = saved.find((item) => `entry:${item.id}` === selectedId);
+  if (selectedId?.startsWith("entry:") && !savedTemplate?.body) notFound();
+  const entryType = savedTemplate ? "voucher" : (template?.type ?? recordType(type));
   const [expenseOptions, assetLimits] =
     entryType === "expense"
       ? await Promise.all([loadExpenseFormOptions(prisma), loadExpenseAssetLimits(prisma)])
@@ -414,10 +444,11 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           current={entryType}
           context={recordContext.toString()}
           aside={
-            templates.length > 0 ? (
+            templates.length > 0 || saved.length > 0 ? (
               <TemplatePicker
                 templates={templates}
-                current={template?.recurringItemId ?? null}
+                saved={saved}
+                current={savedTemplate ? selectedId : (template?.recurringItemId ?? null)}
                 context={recordContext}
               />
             ) : undefined
@@ -434,7 +465,14 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
       ) : null}
       {entryType === "voucher" ? (
         <VoucherForm
-          key={dateParam ?? "voucher"}
+          key={savedTemplate ? selectedId : (dateParam ?? "voucher")}
+          {...(savedTemplate?.body
+            ? {
+                initial: templateVoucherDraft(savedTemplate.body, options, today),
+                template: { id: savedTemplate.id, body: savedTemplate.body },
+                focusAmount: true,
+              }
+            : {})}
           options={options}
           candidates={candidates}
           today={today}

@@ -1377,3 +1377,6 @@ export {
   type EmployeeTerms,
 } from "./workdays";
 export * from "./attendance-closing";
+
+export * from "./entry-templates";
+export * from "./entry-template-body";

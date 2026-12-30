@@ -31,6 +31,7 @@ import {
   loadOutgoingMatches,
   applyOutgoingMatch,
   postJournalEntryInTransaction,
+  saveEntryTemplate,
   voidJournalEntryInTransaction,
   listJournalEntries,
   getJournalEntryDetail,
@@ -232,6 +233,15 @@ async function makeEntries(tx: Tx) {
     );
   // Legacy descriptions are posted directly so the new writer cannot make this test pass by itself.
   const payout = await post("payout:" + newId(), candidate.amount);
+  await expect(
+    saveEntryTemplate(
+      tx,
+      payout.id,
+      { name: "架空の給与", amounts: [true, true] },
+      { actor },
+      { payrollDetail: true },
+    ),
+  ).rejects.toThrow("テンプレートに保存できません");
   const yearEnd = await post(settlement, 31_219n);
   await tx.payrollYearEnd.create({
     data: {
