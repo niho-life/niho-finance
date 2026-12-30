@@ -48,7 +48,7 @@ import { lockSettings, runInTransaction } from "./transaction";
 
 import type { AttendanceSummary } from "./generated/prisma/client";
 import { payMonthFor } from "./attendance-closing";
-import { settingsOf } from "./workdays";
+import { effectiveTerms, settingsOf } from "./workdays";
 import { getPayrollSettings } from "./payroll-settings";
 import { toEmployeeRecord, calculatedAmounts } from "./payroll-employee";
 
@@ -176,7 +176,8 @@ function mappingFor(
 
 /**
  * 有休 and 法定休日 are paid apart from 日給: a day also counted in 出勤日数 is paid twice. The day of an
- * hourly 有休 does count, so its hours must come off as 遅刻早退.
+ * hourly 有休 does count, so its hours must come off once: as 遅刻早退 in the file, or here when they
+ * come from the leave records.
  */
 function dailyNotices(payType: string, attendance: AttendanceInput, scheduled: boolean) {
   if (payType !== "daily") return [];
@@ -194,7 +195,9 @@ function dailyNotices(payType: string, attendance: AttendanceInput, scheduled: b
       : []),
     ...(attendance.paidLeaveMinutes > 0
       ? [
-          "時間単位の有休は日給と別に払います。休んだ時間が遅刻早退に入っていないと二重に払うので、確かめてください",
+          attendance.workedLeaveMinutes
+            ? "時間単位の有休は日給の基本給から引いて払います。休んだ時間が遅刻早退に入っていると二重に引くので、確かめてください"
+            : "時間単位の有休は日給と別に払います。休んだ時間が遅刻早退に入っていないと二重に払うので、確かめてください",
         ]
       : []),
   ];
@@ -208,7 +211,7 @@ function readRow(
   needs: Set<Field>,
   payType: "monthly" | "hourly" | "daily" = "monthly",
   registered = 0,
-  registeredMinutes = 0,
+  registeredMinutes = { paid: 0, worked: 0 },
 ) {
   const errors: string[] = [];
   const empty = (key: Field) => cells(key).every((value) => !value.trim());
@@ -238,13 +241,14 @@ function readRow(
     scheduledDays: 0,
     averageWorkMinutes: defaulted("averageWorkMinutes"),
     paidLeaveMinutes:
-      input.usePaidLeave && registeredMinutes ? registeredMinutes : sum("paidLeaveMinutes"),
+      input.usePaidLeave && registeredMinutes.paid
+        ? registeredMinutes.paid
+        : sum("paidLeaveMinutes"),
     latenessMinutes: sum("latenessMinutes"),
     workedMinutes: empty("workedMinutes") ? null : sum("workedMinutes"),
     withinMinutes: sum("withinMinutes"),
     scheduledOvertimeMinutes: 0,
-    workedLeaveMinutes:
-      input.usePaidLeave && registeredMinutes && payType === "daily" ? registeredMinutes : 0,
+    workedLeaveMinutes: input.usePaidLeave && payType === "daily" ? registeredMinutes.worked : 0,
     overtimeMinutes,
     over60Minutes: cells("over60Minutes").length
       ? sum("over60Minutes")
@@ -321,13 +325,13 @@ export async function previewAttendance(
     settings?.attendanceMapping,
   );
   const registered = new Map<string, number>();
-  const registeredMinutes = new Map<string, number>();
+  const registeredMinutes = new Map<string, { paid: number; worked: number }>();
   if (!mapping.fields.paidLeaveDays.length || !mapping.fields.paidLeaveMinutes.length) {
     const company = await db.company.findFirst({
       select: { paidLeaveEnabled: true, attendanceEnabled: true },
     });
     if (company?.paidLeaveEnabled && !company.attendanceEnabled) {
-      const workSettings = settings ?? (await settingsOf(db));
+      const workSettings = await settingsOf(db);
       const { offset } = await payMonthFor(db, month, workSettings);
       const period = workPeriod(shiftYearMonth(month, -offset), workSettings.wageClosingDay);
       const today = todayInJapan();
@@ -343,18 +347,29 @@ export async function previewAttendance(
             { leave: "special_leave", specialLeavePaid: true },
           ],
         },
-        select: { employeeId: true, leave: true, leaveMinutes: true },
+        select: {
+          employeeId: true,
+          leave: true,
+          leaveMinutes: true,
+          employee: { select: { workTerms: true } },
+        },
       });
       for (const day of days) {
         if (!mapping.fields.paidLeaveDays.length) {
           const amount = day.leave === "special_leave" ? 1 : paidDays(day.leave);
           registered.set(day.employeeId, (registered.get(day.employeeId) ?? 0) + amount);
         }
-        if (!mapping.fields.paidLeaveMinutes.length)
-          registeredMinutes.set(
-            day.employeeId,
-            (registeredMinutes.get(day.employeeId) ?? 0) + (day.leaveMinutes ?? 0),
-          );
+        if (!mapping.fields.paidLeaveMinutes.length && day.leaveMinutes) {
+          const terms = effectiveTerms(workSettings, day.employee.workTerms);
+          const scheduled = terms.endMinutes - terms.startMinutes - terms.breakMinutes;
+          const minutes = Math.min(day.leaveMinutes, scheduled);
+          const total = registeredMinutes.get(day.employeeId) ?? { paid: 0, worked: 0 };
+          registeredMinutes.set(day.employeeId, {
+            paid: total.paid + minutes,
+            // Hours that fill the whole day leave nothing worked, so 出勤日数 does not hold the day.
+            worked: total.worked + (minutes < scheduled ? minutes : 0),
+          });
+        }
       }
     }
   }
@@ -429,7 +444,7 @@ export async function previewAttendance(
             i,
             name,
             registeredLeave: registered.get(employee?.id ?? "") ?? 0,
-            registeredMinutes: registeredMinutes.get(employee?.id ?? "") ?? 0,
+            registeredMinutes: registeredMinutes.get(employee?.id ?? "")?.paid ?? 0,
             employeeId: employee?.id ?? null,
             employeeName: employee?.name ?? null,
             ...result,

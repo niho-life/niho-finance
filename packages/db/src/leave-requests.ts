@@ -212,7 +212,7 @@ async function check(db: Db, employee: Employee, input: Request, exclude?: strin
       current?.leave ||
       current?.leaveMinutes ||
       current?.attendanceCredit ||
-      (unit !== "hour" &&
+      (unit === "day" &&
         (overlap || current?.startAt) &&
         !(kind === "compensatory" && day === workOn))
     )

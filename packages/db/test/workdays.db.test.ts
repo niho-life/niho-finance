@@ -587,9 +587,17 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
         expectedRevision: 0,
         reason: "勤務",
       });
-      await expect(
-        requestLeave(tx, actor, employeeId, { ...input, startsOn: workDate, endsOn: workDate }),
-      ).rejects.toThrow("勤務");
+      const worked = { ...input, startsOn: workDate, endsOn: workDate };
+      await expect(requestLeave(tx, actor, employeeId, worked)).rejects.toThrow("勤務");
+      const beside = await requestLeave(tx, actor, employeeId, { ...worked, unit: "half" });
+      const review = { actor: owner, decision: "approve" as const, expectedRevision: 0 };
+      await reviewLeaveRequest(tx, { ...review, id: beside.id });
+      expect(
+        await tx.attendanceDay.findFirstOrThrow({
+          where: { employeeId, workDate: new Date(workDate) },
+        }),
+      ).toMatchObject({ leave: "half_paid_leave", startAt: new Date(start) });
+      await cancelLeaveRequest(tx, { actor: owner, id: beside.id, expectedRevision: 1 }, "取消");
       await expect(
         enterWorkday(tx, {
           actor: owner,
