@@ -23,7 +23,7 @@ Issue は 1 セッションで終わる粒度に切ります。依存は上か�
 | # | Issue | 内容 | 依存 |
 | --- | --- | --- | --- |
 | S1 [#2](https://github.com/niho-life/niho-finance/issues/2) | 基盤 | モノレポ、`packages/ledger` の骨格と不変条件テスト、Prisma schema（01 の全エンティティ）、ローカル起動、CI | — |
-| S2 [#3](https://github.com/niho-life/niho-finance/issues/3) | 設定と初期化 | 事業所・会計期間・勘定科目（標準テンプレート）・税区分・セグメント・口座・取引先の設定画面。設立時の開始仕訳ウィザード | S1 |
+| S2 [#3](https://github.com/niho-life/niho-finance/issues/3) | 設定と初期化 | 事業所・会計期間・勘定科目（標準テンプレート）・税区分・セグメント・口座・取引先の設定画面。設立時の開始仕訳ウィザード、移行時の期番号・開始残高の引き継ぎ（#483） | S1 |
 | S3 [#4](https://github.com/niho-life/niho-finance/issues/4) | 台帳の操作 | 仕訳の登録・取消・訂正、連番、締め（月次ロック）、監査ログ、取引画面（収入・支出・振替・伝票） | S1, S2 |
 | S4 [#5](https://github.com/niho-life/niho-finance/issues/5) | 明細の取込 | CSV パーサ（銀行 2〜3 形式・カード 1〜2 形式、ゴールデンテスト）、取込画面、重複排除、Stripe 同期（2 アカウント、balance transaction → 明細） | S2 |
 | S5 [#6](https://github.com/niho-life/niho-finance/issues/6) | 明細の片付け | 明細画面（登録・振替・無視・一括・キーボード）、推定とルール、口座間振替の候補、Stripe 入金と銀行入金の照合 | S3, S4 |

@@ -1,5 +1,7 @@
 import {
   getCompany,
+  todayInJapan,
+  loadOpeningBalance,
   listAccounts,
   listFiscalYears,
   listSegmentOptions,
@@ -14,6 +16,8 @@ import {
 } from "@niho-finance/db";
 import {
   ACCOUNT_KIND_LABELS,
+  proposeFiscalYear,
+  isFoundingYear,
   ACCOUNTING_METHOD_LABELS,
   CHART_TEMPLATE,
   CONSUMPTION_TAX_METHOD_LABELS,
@@ -39,6 +43,7 @@ import { toCompanyFormValues } from "@/lib/form-values";
 import { toOpeningPreviewView, type OpeningPreviewView } from "@/lib/opening-view";
 import { ChartPreview } from "./_components/chart-preview";
 import { FiscalYearStep } from "./_components/fiscal-year-step";
+import { OpeningBalanceTable } from "./_components/opening-balance-table";
 import { OpeningStep } from "./_components/opening-step";
 import { OpeningEntriesTable } from "./_components/opening-table";
 import { SetupProgressBar } from "./_components/progress";
@@ -53,7 +58,7 @@ const HEADINGS: Record<WizardStep, { title: string; lead: string }> = {
   },
   fiscal_year: {
     title: "会計期間",
-    lead: "設立日と決算月から第 1 期を作ります。",
+    lead: "帳簿を始める期を選びます。",
   },
   accounts: {
     title: "勘定科目",
@@ -92,14 +97,32 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
   }
 
   const prisma = await db();
-  const heading = HEADINGS[step];
+  const first = progress.done.fiscal_year ? (await listFiscalYears(prisma))[0] : undefined;
+  const company = first ? await getCompany(prisma) : null;
+  const moving = !!first && !!company && !isFoundingYear(first, company.foundedOn);
+  const heading = step === "opening" && moving ? { title: "開始残高", lead: "" } : HEADINGS[step];
   return (
     <>
-      <SetupProgressBar current={step} progress={progress} />
+      <SetupProgressBar current={step} progress={progress} moving={moving} />
       <section className="rounded-card border border-border bg-surface px-5 py-6 md:px-7">
         <h1 className="text-[20px] font-extrabold">{heading.title}</h1>
-        <p className="mt-1 mb-6 text-[14px] text-muted">{heading.lead}</p>
-        <StepContent step={step} prisma={prisma} progress={progress} />
+        {heading.lead && (
+          <p className="mt-1 mb-6 text-[14px] text-muted">
+            {moving ? heading.lead.replace("開始仕訳", "開始残高") : heading.lead}
+          </p>
+        )}
+        {moving && step === "opening" ? (
+          <div className="mt-4">
+            <OpeningBalanceTable view={await loadOpeningBalance(prisma)} />
+            {progress.done.opening ? (
+              <NextLink step="complete" />
+            ) : (
+              <ActionButton action={skipOpeningAction} label="あとで" variant="secondary" />
+            )}
+          </div>
+        ) : (
+          <StepContent step={step} prisma={prisma} progress={progress} />
+        )}
       </section>
     </>
   );
@@ -148,6 +171,9 @@ async function CompanyStep({ prisma }: { prisma: PrismaClient }) {
       action={saveCompanyStepAction}
       initial={toCompanyFormValues(company)}
       locked={fiscalYears.length > 0}
+      allowFoundingEdit={
+        !!company && !!fiscalYears[0] && !isFoundingYear(fiscalYears[0], company.foundedOn)
+      }
       submitLabel="次へ"
       showRegisteredOn={false}
     />
@@ -163,7 +189,7 @@ async function FiscalYearStepContent({ prisma }: { prisma: PrismaClient }) {
       <>
         <dl className="grid gap-4 md:grid-cols-3">
           <div>
-            <dt className="text-[12px] font-bold text-muted">第 1 期</dt>
+            <dt className="text-[12px] font-bold text-muted">第 {first.no} 期</dt>
             <dd className="num mt-1 font-bold">{formatPeriod(first.startDate, first.endDate)}</dd>
           </div>
           <div>
@@ -178,8 +204,7 @@ async function FiscalYearStepContent({ prisma }: { prisma: PrismaClient }) {
           </div>
         </dl>
         <p className="mt-4 text-[13px] text-muted">
-          作成済みです。期間は変えられません。消費税の区分と経理方式は 設定 › 会計期間
-          で変えられます。
+          作成済みです。期間・消費税の区分・経理方式は 設定 › 会計期間 で変えられます。
         </p>
         <NextLink step="accounts" />
       </>
@@ -189,6 +214,7 @@ async function FiscalYearStepContent({ prisma }: { prisma: PrismaClient }) {
     <FiscalYearStep
       startDate={company.foundedOn}
       proposedEndDate={proposeFirstFiscalYear(company).endDate}
+      proposal={proposeFiscalYear(company.foundedOn, company.fiscalYearEndMonth, todayInJapan())}
       fiscalYearEndMonth={company.fiscalYearEndMonth}
     />
   );

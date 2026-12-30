@@ -6,6 +6,8 @@ import {
 import { withholdingSlipValueFromRuleKey } from "./withholding-slip";
 import {
   addDays,
+  isFoundingYear,
+  firstFiscalYear,
   addMonthsClamped as addMonths,
   compareDates,
   corporateTaxDueDate,
@@ -115,10 +117,13 @@ function endOfFiscalMonth(fiscalYear: CalendarRuleInput["fiscalYear"], n: number
 }
 
 /** Founding filings exist in 第 1 期 only; `due` gets the founding date. */
-function firstYearOnly(
+function foundingYearOnly(
   due: (foundedOn: CalendarDate, input: CalendarRuleInput) => CalendarDate,
 ): CalendarRule["due"] {
-  return (input) => (input.fiscalYear.no === 1 ? due(input.company.foundedOn, input) : null);
+  return (input) =>
+    isFoundingYear(input.fiscalYear, input.company.foundedOn)
+      ? due(input.company.foundedOn, input)
+      : null;
 }
 
 /** The rules, in the order of 07-operations §4. Keys never change once released (stored rows). */
@@ -143,7 +148,7 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     key: "founding.establishment-notice-tax-office",
     kind: "filing",
     title: "法人設立届出書（税務署）",
-    due: firstYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
+    due: foundingYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
   },
   {
     key: "founding.blue-return-application",
@@ -151,7 +156,7 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     title: "青色申告承認申請書（税務署）",
     note: "少額減価償却資産の特例の前提。最優先",
     // The day before the earlier of "3 months after founding" and the end of 第 1 期.
-    due: firstYearOnly((foundedOn, input) =>
+    due: foundingYearOnly((foundedOn, input) =>
       addDays(earlier(addMonths(foundedOn, 3), input.fiscalYear.endDate), -1),
     ),
   },
@@ -159,14 +164,14 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     key: "founding.salary-office-notice",
     kind: "filing",
     title: "給与支払事務所等の開設届出書（税務署）",
-    due: firstYearOnly((foundedOn) => addMonths(foundedOn, 1)),
+    due: foundingYearOnly((foundedOn) => addMonths(foundedOn, 1)),
   },
   {
     key: "founding.withholding-special-application",
     kind: "filing",
     title: "源泉所得税の納期の特例の承認申請（税務署）",
     note: "提出翌月から適用",
-    due: firstYearOnly((foundedOn) => addMonths(foundedOn, 1)),
+    due: foundingYearOnly((foundedOn) => addMonths(foundedOn, 1)),
   },
   {
     key: SOCIAL_INSURANCE_APPLICATION_KEY,
@@ -180,54 +185,54 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
           ? addDays(firstInsuredOn, 5)
           : null;
       }
-      return fiscalYear.no === 1 ? addDays(company.foundedOn, 5) : null;
+      return isFoundingYear(fiscalYear, company.foundedOn) ? addDays(company.foundedOn, 5) : null;
     },
   },
   {
     key: "founding.local-notice-city",
     kind: "filing",
     title: "法人設立・開設届出書（市役所）",
-    due: firstYearOnly((foundedOn) => addDays(foundedOn, 30)),
+    due: foundingYearOnly((foundedOn) => addDays(foundedOn, 30)),
   },
   {
     key: "founding.local-notice-prefecture",
     kind: "filing",
     title: "法人設立・開設届出書（県税事務所）",
-    due: firstYearOnly((foundedOn) => addMonths(foundedOn, 2)),
+    due: foundingYearOnly((foundedOn) => addMonths(foundedOn, 2)),
   },
   {
     key: "founding.prescheduled-salary-notice",
     kind: "filing",
     title: "事前確定届出給与に関する届出書（税務署）",
     note: "役員に賞与を出す場合",
-    due: firstYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
+    due: foundingYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
   },
   {
     key: "founding.invoice-registration",
     kind: "filing",
     title: "適格請求書発行事業者の登録申請（税務署）",
     note: "設立日に遡って登録する場合",
-    due: firstYearOnly((_foundedOn, input) => input.fiscalYear.endDate),
+    due: foundingYearOnly((_foundedOn, input) => input.fiscalYear.endDate),
   },
   {
     key: "founding.simplified-tax-election",
     kind: "filing",
     title: "簡易課税制度選択届出書（税務署）",
-    due: firstYearOnly((_foundedOn, input) => input.fiscalYear.endDate),
+    due: foundingYearOnly((_foundedOn, input) => input.fiscalYear.endDate),
   },
   {
     key: "founding.depreciation-method-notice",
     kind: "filing",
     title: "減価償却資産の償却方法の届出書（税務署）",
     note: "定額法にしたい資産がある場合",
-    due: firstYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
+    due: foundingYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
   },
 
   ...FILING_PREPARATION.map(({ key, label }): CalendarRule => ({
     key,
     title: label,
     kind: "filing",
-    due: firstYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
+    due: foundingYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
   })),
 
   // Every fiscal year.
@@ -361,6 +366,7 @@ function consumptionTaxFilings(
     });
   }
   if (
+    previous?.taxable !== null &&
     !previous?.taxable &&
     previousMethod !== "simplified" &&
     (assessment.basis?.annualized ?? 0n) <= SIMPLIFIED_TAX_SALES_LIMIT
@@ -411,6 +417,7 @@ async function syncSocialInsuranceApplication(
   tx: Tx,
   company: CalendarRuleInput["company"],
   actor: string,
+  includeFounding: boolean,
 ): Promise<SyncCalendarItemsResult> {
   const dueDate = addDays(company.firstSocialInsuredOn ?? company.foundedOn, 5);
   const rows = await tx.calendarItem.findMany({
@@ -422,7 +429,7 @@ async function syncSocialInsuranceApplication(
   let removed = 0;
 
   // Once filed (or marked not applicable), keep the completed record and remove open duplicates.
-  if (completed.length > 0) {
+  if (completed.length > 0 || (!includeFounding && !company.firstSocialInsuredOn)) {
     for (const row of open) {
       await tx.calendarItem.delete({ where: { id: row.id } });
       await appendAuditLog(tx, {
@@ -724,6 +731,7 @@ export async function syncCalendarItems(
       tx,
       calendarCompany,
       options.actor,
+      !fiscalYears.length || isFoundingYear(firstFiscalYear(fiscalYears)!, company.foundedOn),
     );
     await syncInitialLaborFilings(tx, options.actor);
     return {

@@ -15,6 +15,7 @@ import {
   type ConsumptionTaxAssessment,
   type FiscalYearPeriod,
 } from "@niho-finance/ledger";
+import Link from "next/link";
 import { useId, useRef, useState, useTransition } from "react";
 import { SaveStatus, type SaveState } from "@/components/settings/inline";
 import { Button } from "@/components/ui/button";
@@ -277,7 +278,9 @@ function TaxAssessmentDetails({
   return (
     <section className="grid gap-2 border-t border-border py-3 text-sm">
       <h3 className="font-semibold">第 {year.no} 期</h3>
-      {assessment.basis ? (
+      {assessment.taxable === null ? (
+        <p>{missingAssessment(assessment.missingBefore)}</p>
+      ) : assessment.basis ? (
         <div>
           <p>基準期間 · {amount(assessment.basis.sales)}</p>
           {assessment.basis.ranges.map((range) => (
@@ -292,7 +295,7 @@ function TaxAssessmentDetails({
       ) : (
         <p>基準期間なし</p>
       )}
-      {assessment.specific ? (
+      {assessment.taxable === null ? null : assessment.specific ? (
         <div>
           <p>特定期間 · {amount(assessment.specific.sales)}</p>
           <p>
@@ -327,8 +330,14 @@ function TaxAssessmentDetails({
   );
 }
 
+function missingAssessment(no: number) {
+  return `第 ${no} 期より前の売上が帳簿に無いため、判定できません。前の期の申告書で確かめてください`;
+}
+
 function FiscalYearRow({
   year,
+  first,
+  founding,
   closeOptions,
   canEditPeriod,
   canManage,
@@ -336,6 +345,8 @@ function FiscalYearRow({
   today,
 }: {
   year: FiscalYearSettings;
+  first: boolean;
+  founding: boolean;
   today: CalendarDate;
   assessment?: ConsumptionTaxAssessment;
   closeOptions: readonly CalendarDate[];
@@ -381,6 +392,14 @@ function FiscalYearRow({
         <span className="num block text-xs text-muted">
           {formatPeriod(year.startDate, year.endDate)}
         </span>
+        {first && !founding && (
+          <Link
+            className="mt-2 block text-sm font-bold underline underline-offset-4"
+            href="/settings/fiscal-years/opening"
+          >
+            開始残高
+          </Link>
+        )}
         {canManage ? (
           <details className="mt-2 text-sm">
             <summary className="cursor-pointer text-xs text-muted">会計期間の設定</summary>
@@ -412,7 +431,12 @@ function FiscalYearRow({
                     期間を編集
                   </Button>
                   {editingPeriod ? (
-                    <FiscalYearPeriodSheet year={year} onClose={() => setEditingPeriod(false)} />
+                    <FiscalYearPeriodSheet
+                      year={year}
+                      founding={founding}
+                      editableStart={first && !founding && year.entryCount === 0}
+                      onClose={() => setEditingPeriod(false)}
+                    />
                   ) : null}
                 </div>
               ) : null}
@@ -448,7 +472,9 @@ function FiscalYearRow({
         )}
         {assessment ? (
           <span className="mt-1 block text-xs text-muted">
-            判定 · {assessment.taxable ? "課税" : "免税"}（概算）
+            {assessment.taxable === null
+              ? missingAssessment(assessment.missingBefore)
+              : `判定 · ${assessment.taxable ? "課税" : "免税"}（概算）`}
           </span>
         ) : null}
         <SaveStatus asCell={false} status={pending ? { state: "saving" } : status} />
@@ -629,6 +655,8 @@ function NextFiscalYearSheet({
 
 export function FiscalYearsTable({
   fiscalYears,
+  founding,
+  nextMissing,
   next,
   fiscalYearEndMonth,
   closeOptions,
@@ -642,6 +670,8 @@ export function FiscalYearsTable({
   canManage: boolean;
   openNext: boolean;
   fiscalYears: FiscalYearSettings[];
+  founding: boolean;
+  nextMissing?: number;
   next: FiscalYearPeriod | null;
   assessments: Readonly<Record<string, ConsumptionTaxAssessment>>;
   nextTaxable: boolean | null;
@@ -687,6 +717,8 @@ export function FiscalYearsTable({
           <FiscalYearRow
             key={year.id}
             year={year}
+            first={year.id === fiscalYears[0]?.id}
+            founding={founding && year.id === fiscalYears[0]?.id}
             today={today}
             assessment={assessments[year.id]}
             closeOptions={closeOptions[year.id] ?? []}
@@ -709,6 +741,9 @@ export function FiscalYearsTable({
 
       {canManage && next && last ? (
         <div id="create-next-year" className="mt-4">
+          {nextMissing && (
+            <p className="mb-2 text-sm text-muted">{missingAssessment(nextMissing)}</p>
+          )}
           <Button onClick={() => setCreating(true)}>次の期を作る</Button>
           <NextFiscalYearSheet
             key={last.id}

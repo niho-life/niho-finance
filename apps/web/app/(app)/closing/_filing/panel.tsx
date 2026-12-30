@@ -19,7 +19,7 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
   ]);
   if (!workflow) return null;
   const { corporate: filing, inputs, consumption: tax, consumptionInputs, overview } = workflow;
-  const hasPreviousPeriod = Boolean(workflow.statements.previousFiscalYear);
+  const hasInterim = no >= 2;
   const controls = (
     <div className="grid gap-3">
       <FilingWorkflow workflow={workflow} anchor={workflow.progress.method === "self"} />
@@ -55,7 +55,7 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
         fiscalYearId={fiscalYearId}
         inputs={inputs}
         mealEntries={filing.mealEntries}
-        hasPreviousPeriod={hasPreviousPeriod}
+        hasInterim={hasInterim}
       />
       <FilingValues sections={[...filing.sections, overview]} />
       <a
@@ -138,7 +138,7 @@ export async function FilingPanel({ fiscalYearId, no }: { fiscalYearId: string; 
       ) : (
         controls
       )}
-      {hasPreviousPeriod ? (
+      {hasInterim ? (
         <section id="filing-interim" className="grid gap-2">
           <h3 className="font-bold">予定申告</h3>
           {interim ? (

@@ -60,6 +60,7 @@ function WalletSheet({
   segments,
   showSegments,
   foundedOn,
+  carried,
   onClose,
   onCreated,
 }: {
@@ -69,6 +70,7 @@ function WalletSheet({
   segments: readonly SelectOption[];
   showSegments: boolean;
   foundedOn: string | null;
+  carried?: boolean;
   onClose: () => void;
   onCreated?: (() => void) | undefined;
 }) {
@@ -206,7 +208,11 @@ function WalletSheet({
           <FormField
             label="明細の残高の日付"
             htmlFor={`${id}-opening-date`}
-            help={foundedOn ? `空欄は設立日（${formatDate(foundedOn)}）` : undefined}
+            help={
+              foundedOn
+                ? `空欄は${carried ? "最初の期の開始日" : "設立日"}（${formatDate(foundedOn)}）`
+                : undefined
+            }
             error={fieldError("openingBalanceDate")}
           >
             <Input
@@ -275,6 +281,7 @@ export function WalletsTable({
   segments,
   showSegments,
   foundedOn,
+  carried,
   fromImports = false,
 }: {
   wallets: WalletRow[];
@@ -282,6 +289,7 @@ export function WalletsTable({
   segments: SelectOption[];
   showSegments: boolean;
   foundedOn: string | null;
+  carried?: boolean;
   fromImports?: boolean;
 }) {
   const router = useRouter();
@@ -404,6 +412,7 @@ export function WalletsTable({
           segments={segments}
           showSegments={showSegments}
           foundedOn={foundedOn}
+          carried={carried}
           onClose={() => setEditing(null)}
           onCreated={fromImports ? () => router.push("/imports") : undefined}
         />

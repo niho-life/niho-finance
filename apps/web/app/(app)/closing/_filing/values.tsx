@@ -31,7 +31,9 @@ export function FilingValues({ sections }: { sections: readonly FilingSection[] 
                     <span className="block text-[11px] text-muted">{row.source}</span>
                   </dt>
                   <dd className="text-right text-sm">
-                    {row.value === null ? (
+                    {row.value === "資料なし" ? (
+                      <span>資料なし</span>
+                    ) : row.value === null ? (
                       <span className="text-warn">入力待ち</span>
                     ) : (
                       <CopyFilingValue

@@ -10,6 +10,7 @@ import {
   checkFiscalYearPeriod,
   dateParts,
   deriveFirstFiscalYear,
+  isFoundingYear,
   deriveNextFiscalYear,
   fiscalYearEndMonthFromStartMonth,
   fiscalYearStartMonthFromEndMonth,
@@ -221,8 +222,7 @@ export async function createCompany(
 }
 
 /**
- * Updates the company. Once a fiscal year exists the founding date and 決算月 change only with its
- * period (`updateFiscalYearPeriod`): the periods were derived from them.
+ * A company starting with a carried balance can correct its founding date independently.
  */
 export async function updateCompany(
   db: Db,
@@ -232,18 +232,32 @@ export async function updateCompany(
   const data = companyData(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "company");
+    await lockSettings(tx, "fiscalYears");
     const current = await requireCompanyRow(tx);
-    if ((await tx.fiscalYear.count()) > 0) {
+    const first = await tx.fiscalYear.findFirst({ orderBy: { no: "asc" } });
+    const foundingChanged = data.foundedOn.getTime() !== current.foundedOn.getTime();
+    if (first) {
       if (data.fiscalYearStartMonth !== current.fiscalYearStartMonth) {
         throw new SettingsError("決算月は 設定 › 会計期間 の「期間を編集」で変えます", {
           field: "fiscalYearEndMonth",
         });
       }
-      if (data.foundedOn.getTime() !== current.foundedOn.getTime()) {
+      if (
+        foundingChanged &&
+        isFoundingYear(
+          { ...first, startDate: fromDbDate(first.startDate) },
+          fromDbDate(current.foundedOn),
+        )
+      ) {
         throw new SettingsError("設立日は 設定 › 会計期間 の「期間を編集」で変えます", {
           field: "foundedOn",
         });
       }
+    }
+    if (first && foundingChanged && data.foundedOn >= first.startDate) {
+      throw new SettingsError("設立日は最初の期の開始日より前にしてください", {
+        field: "foundedOn",
+      });
     }
     if (!hasChanges(current, data)) return toCompanySettings(current);
     const row = await tx.company.update({ where: { id: current.id }, data });
@@ -324,7 +338,7 @@ export function proposeFirstFiscalYear(company: CompanySettings): FiscalYearPeri
   return deriveFirstFiscalYear(company.foundedOn, company.fiscalYearEndMonth);
 }
 
-/** Creates 第 1 期 from the founding date (Step 2 of the setup). Only the end date is chosen. */
+/** Creates the first year of the book, including a carried period when supplied. */
 export async function createFirstFiscalYear(
   db: Db,
   input: FirstFiscalYearInput,
@@ -332,18 +346,24 @@ export async function createFirstFiscalYear(
 ): Promise<FiscalYearSettings> {
   const data = firstFiscalYearSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
     await lockSettings(tx, "fiscalYears");
     const company = toCompanySettings(await requireCompanyRow(tx));
     if ((await tx.fiscalYear.count()) > 0) {
-      throw new SettingsError("第 1 期はすでに作っています。設定 › 会計期間 で確かめてください");
+      throw new SettingsError("最初の期はすでに作っています。設定 › 会計期間 で確かめてください");
     }
-    const period = { startDate: company.foundedOn, endDate: data.endDate };
+    if (data.carryOver && data.carryOver.startDate <= company.foundedOn)
+      throw new SettingsError("開始日は設立日より後にしてください", { field: "startDate" });
+    const period = {
+      startDate: data.carryOver?.startDate ?? company.foundedOn,
+      endDate: data.endDate,
+    };
     assertFiscalYearPeriod(period, company.fiscalYearEndMonth, " 設定 › 事業所 で変えます");
     const row = await tx.fiscalYear.create({
       data: {
         id: newId(),
         companyId: company.id,
-        no: 1,
+        no: data.carryOver?.no ?? 1,
         startDate: toDbDate(period.startDate),
         endDate: toDbDate(period.endDate),
         status: "open",
@@ -376,11 +396,12 @@ export async function createNextFiscalYear(
 ): Promise<FiscalYearSettings> {
   const data = nextFiscalYearSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
     await lockSettings(tx, "fiscalYears");
     const company = toCompanySettings(await requireCompanyRow(tx));
     const last = await tx.fiscalYear.findFirst({ orderBy: { no: "desc" } });
     if (!last) {
-      throw new SettingsError("第 1 期がまだありません。初期設定から作ってください");
+      throw new SettingsError("最初の期がまだありません。初期設定から作ってください");
     }
     const derived = deriveNextFiscalYear(fromDbDate(last.endDate));
     const period = { startDate: derived.startDate, endDate: data.endDate ?? derived.endDate };
@@ -1048,6 +1069,11 @@ export async function setTaxRateRuleEnabled(
 // Wallets (口座)
 // ---------------------------------------------------------------------------
 
+async function defaultOpeningBalanceDate(db: Db) {
+  const first = await db.fiscalYear.findFirst({ orderBy: { no: "asc" } });
+  return first?.startDate ?? (await requireCompanyRow(db)).foundedOn;
+}
+
 export interface WalletSettings {
   id: string;
   name: string;
@@ -1197,7 +1223,7 @@ async function createWalletInTransaction(
       ? null
       : data.openingBalanceDate
         ? toDbDate(data.openingBalanceDate)
-        : (await requireCompanyRow(tx)).foundedOn;
+        : await defaultOpeningBalanceDate(tx);
 
   const subAccount = await tx.subAccount.create({
     data: { id: newId(), accountId: account.id, name: data.name },
@@ -1340,7 +1366,7 @@ export async function updateWallet(
       if (data.openingBalanceDate) openingBalanceDate = toDbDate(data.openingBalanceDate);
       else if (data.openingBalanceDate === undefined && current.openingBalanceDate) {
         openingBalanceDate = current.openingBalanceDate;
-      } else openingBalanceDate = (await requireCompanyRow(tx)).foundedOn;
+      } else openingBalanceDate = await defaultOpeningBalanceDate(tx);
     }
 
     const patch: Prisma.WalletUncheckedUpdateInput = {

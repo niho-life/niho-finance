@@ -40,6 +40,7 @@ export function CompanyForm({
   action,
   initial,
   locked,
+  allowFoundingEdit,
   submitLabel,
   showRegisteredOn,
   savedMessage,
@@ -47,6 +48,7 @@ export function CompanyForm({
   action: (previous: ActionResult | null, formData: FormData) => Promise<ActionResult>;
   initial: CompanyFormValues;
   locked: boolean;
+  allowFoundingEdit?: boolean;
   submitLabel: string;
   /** 登録日 is a settings field; the setup keeps the stored value. */
   showRegisteredOn: boolean;
@@ -109,23 +111,39 @@ export function CompanyForm({
 
         {locked ? (
           <>
-            <FormField
-              label="設立日"
-              htmlFor={field("foundedOn")}
-              help={PERIOD_HELP}
-              error={fieldError("foundedOn")}
-            >
-              <Input
-                id={field("foundedOn")}
-                value={formatDate(initial.foundedOn)}
-                readOnly
-                {...describedBy(field("foundedOn"), {
-                  help: true,
-                  error: fieldError("foundedOn"),
-                })}
-              />
-              <input type="hidden" name="foundedOn" value={initial.foundedOn} />
-            </FormField>
+            {allowFoundingEdit ? (
+              <FormField
+                label="設立日"
+                htmlFor={field("foundedOn")}
+                error={fieldError("foundedOn")}
+              >
+                <Input
+                  id={field("foundedOn")}
+                  type="date"
+                  name="foundedOn"
+                  defaultValue={initial.foundedOn}
+                  required
+                />
+              </FormField>
+            ) : (
+              <FormField
+                label="設立日"
+                htmlFor={field("foundedOn")}
+                help={PERIOD_HELP}
+                error={fieldError("foundedOn")}
+              >
+                <Input
+                  id={field("foundedOn")}
+                  value={formatDate(initial.foundedOn)}
+                  readOnly
+                  {...describedBy(field("foundedOn"), {
+                    help: true,
+                    error: fieldError("foundedOn"),
+                  })}
+                />
+                <input type="hidden" name="foundedOn" value={initial.foundedOn} />
+              </FormField>
+            )}
             <FormField
               label="決算月"
               htmlFor={field("fiscalYearEndMonth")}

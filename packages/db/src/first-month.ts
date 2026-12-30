@@ -4,7 +4,8 @@
  * derived on every render from the lanes' own reads (nothing derived is stored); only the steps
  * checked by hand and 「ホームに表示する」 are stored, on `Company.setupGuide`.
  */
-import type { CalendarDate } from "@niho-finance/ledger";
+import { isFoundingYear, type CalendarDate } from "@niho-finance/ledger";
+import { fromDbDate } from "./dates";
 import type { Prisma } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
@@ -410,8 +411,11 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
   const stripeWallets = wallets.filter((wallet) => wallet.kind === "stripe");
   const activeWalletKinds = new Set(activeWallets.map((wallet) => wallet.kind));
   const foundingIds = new Set(foundingRows.map((row) => row.id));
-  const firstYear = calendar.find((group) => group.fiscalYear?.no === 1);
-  const firstYearItems = firstYear ? [...firstYear.open, ...firstYear.completed] : [];
+  const company = await requireCompanyRow(db);
+  const foundingYear = calendar.find(
+    (group) => group.fiscalYear && isFoundingYear(group.fiscalYear, fromDbDate(company.foundedOn)),
+  );
+  const foundingItems = foundingYear ? [...foundingYear.open, ...foundingYear.completed] : [];
   return {
     hasBankOrCardWallet: activeWalletKinds.has("bank") || activeWalletKinds.has("card"),
     hasDefaultWallets: activeWalletKinds.has("cash") && activeWalletKinds.has("owner"),
@@ -425,7 +429,7 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
     activeRecurringCount,
     policyEffectiveOn: policy.effectiveOn,
     activePartnerCount: partners.filter((partner) => partner.isActive).length,
-    foundingDeadlines: firstYearItems
+    foundingDeadlines: foundingItems
       .filter((item) => foundingIds.has(item.id))
       .map((item) => ({
         id: item.id,
@@ -443,9 +447,18 @@ export async function loadFirstMonthGuide(
 ): Promise<FirstMonthGuide | null> {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
-    select: { setupGuide: true },
+    select: { setupGuide: true, foundedOn: true },
   });
   if (!company) return null;
+  const first = await db.fiscalYear.findFirst({ orderBy: { no: "asc" } });
+  if (
+    first &&
+    !isFoundingYear(
+      { ...first, startDate: fromDbDate(first.startDate) },
+      fromDbDate(company.foundedOn),
+    )
+  )
+    return null;
   return buildFirstMonthGuide(
     await loadFirstMonthFacts(db),
     readSetupGuideState(company.setupGuide),

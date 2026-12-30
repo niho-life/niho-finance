@@ -6,6 +6,7 @@
  */
 import {
   CORPORATE_SEGMENT_CODE,
+  isFoundingYear,
   INPUT_TAX_ACCOUNT_CODE,
   LedgerValidationError,
   splitTaxInclusive,
@@ -23,6 +24,7 @@ import { fromDbDate, fromDbDateOrNull } from "./dates";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type StoredJournalEntry } from "./journal";
 import { openingInputSchema, type OpeningInput, type ParsedOpeningInput } from "./schemas";
+import { requireCompanyRow } from "./settings";
 import { runInTransaction } from "./transaction";
 
 /** Accounts of the opening entries in the standard chart (02 §2). */
@@ -209,10 +211,18 @@ export function buildOpeningEntries(
 
 /** Loads the accounts, wallets, segment and tax rules the opening entries use. */
 export async function loadOpeningContext(db: Db): Promise<OpeningContext> {
-  const fiscalYear = await db.fiscalYear.findFirst({ where: { no: 1 } });
+  const fiscalYear = await db.fiscalYear.findFirst({ orderBy: { no: "asc" } });
   if (!fiscalYear)
-    throw new SettingsError("第 1 期がまだありません。初期設定の 2 会計期間から作ってください");
+    throw new SettingsError("最初の期がまだありません。初期設定の 2 会計期間から作ってください");
 
+  const company = await requireCompanyRow(db);
+  if (
+    !isFoundingYear(
+      { ...fiscalYear, startDate: fromDbDate(fiscalYear.startDate) },
+      fromDbDate(company.foundedOn),
+    )
+  )
+    throw new SettingsError("設定 › 会計期間 の開始残高から登録してください");
   const codes = [...Object.values(OPENING_ACCOUNT_CODES), INPUT_TAX_ACCOUNT_CODE];
   const accountRows = await db.account.findMany({ where: { code: { in: codes } } });
   const byCode = new Map(accountRows.map((account) => [account.code, account]));
@@ -365,8 +375,10 @@ export async function previewOpeningEntries(db: Db, input: OpeningInput): Promis
  * corrected one shows as its replacement: the voided original is left out.
  */
 export async function loadOpeningEntries(db: Db): Promise<OpeningPreview> {
+  const first = await db.fiscalYear.findFirst({ orderBy: { no: "asc" } });
+  if (!first) return summarize([]);
   const rows = await db.journalEntry.findMany({
-    where: { kind: "opening", status: "posted", fiscalYear: { no: 1 } },
+    where: { kind: "opening", status: "posted", fiscalYearId: first.id },
     orderBy: { no: "asc" },
     include: {
       lines: {
@@ -407,9 +419,12 @@ export async function postOpeningEntries(
 ): Promise<StoredJournalEntry[]> {
   const data = openingInputSchema.parse(input);
   return runInTransaction(db, async (tx) => {
-    const fiscalYear = await tx.fiscalYear.findFirst({ where: { no: 1 }, select: { id: true } });
+    const fiscalYear = await tx.fiscalYear.findFirst({
+      orderBy: { no: "asc" },
+      select: { id: true },
+    });
     if (!fiscalYear) {
-      throw new SettingsError("第 1 期がまだありません。初期設定の 2 会計期間から作ってください");
+      throw new SettingsError("最初の期がまだありません。初期設定の 2 会計期間から作ってください");
     }
     // Same lock as the posting: a second submit waits here, then sees the first one's entries.
     await tx.$queryRaw`SELECT "id" FROM "fiscal_year" WHERE "id" = ${fiscalYear.id} FOR UPDATE`;

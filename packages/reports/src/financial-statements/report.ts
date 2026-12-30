@@ -3,11 +3,12 @@
  * statement, 株主資本等変動計算書, 個別注記表, 事業報告 and 附属明細書, derived from the posted
  * entries on every request. On top of the trial balance's aggregation, the year's own closing
  * entries (決算振替) are left out — the profit they move is added to 繰越利益剰余金 anyway, so the
- * statements are the same before and after the close — and the first year opens with the balance
- * sheet of 成立の日 (the opening entries on the founding date).
+ * statements are the same before and after the close. The first year opens with either the
+ * balance sheet of 成立の日 or the carried opening balance.
  */
 import {
   ACCUMULATED_DEPRECIATION_CODE,
+  isFoundingYear as isFoundingFiscalYear,
   formatYen,
   INPUT_TAX_ACCOUNT_CODE,
   OUTPUT_TAX_ACCOUNT_CODE,
@@ -222,7 +223,7 @@ export function buildFinancialStatements(
   const codes = resolveAccountEtaxCodes(accounts, edition);
   const parts = yearEntries(source, fiscalYear);
   const isFirst = isFirstFiscalYear(source, fiscalYear);
-  const isFoundingYear = isFirst && fiscalYear.startDate === source.company.foundedOn;
+  const isFoundingYear = isFoundingFiscalYear(fiscalYear, source.company.foundedOn);
   const beforeNet = netByAccount(parts.before);
   const yearNet = netByAccount(parts.year);
   const endNet = addNet(beforeNet, yearNet);

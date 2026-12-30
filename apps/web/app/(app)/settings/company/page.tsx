@@ -1,3 +1,4 @@
+import { isFoundingYear } from "@niho-finance/ledger";
 import { FilingShareholdersForm } from "../../closing/_filing/filing-form";
 import { WORKERS_COMPENSATION_INDUSTRIES } from "@niho-finance/payroll";
 import { LaborInsuranceForm } from "./labor-insurance-form";
@@ -39,6 +40,9 @@ export default async function CompanySettingsPage() {
           action={saveCompanyAction}
           initial={initial}
           locked={fiscalYears.length > 0}
+          allowFoundingEdit={
+            !!company && !!fiscalYears[0] && !isFoundingYear(fiscalYears[0], company.foundedOn)
+          }
           submitLabel="保存"
           showRegisteredOn
           savedMessage="事業所を保存しました"

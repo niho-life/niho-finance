@@ -115,6 +115,11 @@ export async function loadConsumptionFiling(
     await getCompany(db),
   );
   const assessment = assessments.years[id];
-  const basis = assessment && !assessment.basis ? 0n : (assessment?.basis?.annualized ?? null);
+  const basis =
+    assessment?.taxable === null
+      ? null
+      : assessment && !assessment.basis
+        ? 0n
+        : (assessment?.basis?.annualized ?? null);
   return { filing: buildConsumptionFiling(source, id, inputs, prior, basis), inputs };
 }
