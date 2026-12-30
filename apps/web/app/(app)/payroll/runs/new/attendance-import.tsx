@@ -24,7 +24,9 @@ export type Preview = Awaited<ReturnType<typeof previewAttendance>>;
 export function AttendanceImport({
   month,
   onImported,
+  csvOnly = false,
 }: {
+  csvOnly?: boolean;
   month: string;
   onImported: (
     ids: (string | null)[],
@@ -151,7 +153,7 @@ export function AttendanceImport({
   return (
     <>
       <Button className="min-h-11" onClick={() => setOpen(true)}>
-        勤怠を取り込む
+        {csvOnly ? "CSVを取り込む" : "勤怠を取り込む"}
       </Button>
       <Sheet
         wide

@@ -12,6 +12,7 @@ function fixture(
   averageWorkMinutes = 9600,
   payType = "monthly",
   unitPay = 1200n,
+  leftOn: Date | null = null,
 ) {
   const upsert = vi.fn();
   const audit = vi.fn();
@@ -24,7 +25,7 @@ function fixture(
           birthDate: new Date("1990-04-01"),
           insuredFrom: null,
           hiredOn: null,
-          leftOn: null,
+          leftOn,
           payType,
           unitPay,
         },
@@ -43,7 +44,7 @@ function fixture(
       upsert,
     },
     payrollRun: { findUnique: vi.fn().mockResolvedValue(null) },
-    attendanceSummary: { upsert },
+    attendanceSummary: { upsert, findFirst: vi.fn().mockResolvedValue(null) },
     auditLog: { create: audit },
     $queryRaw: vi.fn(),
   } as unknown as Db;
@@ -239,4 +240,18 @@ it("時給と日給で所定日数の空欄を補い、対象の変更を再確�
     { choices },
   );
   expect(missing.rows[0]?.errors).toContain("時給の計算に、総労働時間の列が要ります");
+});
+
+it("退職の翌々月までCSVで取り込み、所定内の時間外は0分とする", async () => {
+  const bytes = encode("氏名,出勤日数,法定外残業\n架空 花子,20,2:00");
+  const preview = (date: string) =>
+    previewAttendance(fixture(null, 9600, "monthly", 1200n, new Date(date)).db, month, bytes, {
+      choices,
+      scheduledDays: 20,
+    });
+  expect((await preview("2026-10-01")).rows[0]).toMatchObject({
+    employeeId: "worker",
+    attendance: { overtimeMinutes: 120, scheduledOvertimeMinutes: 0 },
+  });
+  expect((await preview("2026-09-30")).rows[0]?.employeeId).toBeNull();
 });

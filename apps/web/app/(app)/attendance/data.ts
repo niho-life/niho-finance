@@ -1,10 +1,11 @@
 import { getWorkSettings, todayInJapan } from "@niho-finance/db";
 import { monthSelection, type MonthQuery } from "@/components/attendance/month";
 import { currentUser } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { redirect } from "next/navigation";
 
 export async function attendanceData() {
+  if (!(await loadCompanyFeatures()).attendance) redirect("/");
   const user = await currentUser();
   if (user.state === "unregistered") redirect("/forbidden?reason=unregistered");
   const actor = { id: user.id ?? "", role: user.role, email: user.email };

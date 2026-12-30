@@ -39,6 +39,7 @@ import {
   postVoucherEntry,
   previewBonusRun,
   previewPayrollRun,
+  payrollAttendanceStatus,
   previewYearEnd,
   recordExport,
   saveStatementFields,
@@ -327,6 +328,92 @@ describe.skipIf(!hasTestDatabase)("法定調書・退職 (§12)", () => {
       // The leaver is not in March; a 退職日 before the confirmed February run is refused.
       const march = await loadPayrollDraft(tx, "2027-03");
       expect(march.employees.map((row) => row.employee.id)).toEqual([stayer.id]);
+      await tx.attendanceSummary.create({
+        data: {
+          employeeId: leaver.id,
+          payMonth: "2027-03",
+          source: "closing",
+          workedDays: 20,
+          scheduledDays: 20,
+          attendedDays: 20,
+          absentDays: 0,
+          paidLeaveDays: 0,
+          paidLeaveMinutes: 0,
+          workedMinutes: 9600,
+          withinMinutes: 0,
+          latenessMinutes: 0,
+          overtimeMinutes: 120,
+          scheduledOvertimeMinutes: 120,
+          over60Minutes: 0,
+          holidayMinutes: 0,
+          nightMinutes: 0,
+          averageWorkMinutes: 9600,
+        },
+      });
+      const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+      await tx.attendanceClosing.create({
+        data: {
+          employeeId: leaver.id,
+          month: "2027-02",
+          startsOn: new Date("2027-02-01"),
+          endsOn: new Date("2027-02-28"),
+          payMonth: "2027-03",
+          applied: true,
+          overtimeExempt: false,
+          closedBy: owner.id,
+          days: [],
+          summary: { scheduledOvertimeMinutes: 120 },
+        },
+      });
+      const last = await loadPayrollDraft(tx, "2027-03");
+      expect(last.input.wageCutoffDate).toBe("2027-02-28");
+      const lastRow = last.input.items.find((i) => i.employeeId === leaver.id)!;
+      expect(lastRow).toMatchObject({ taxablePay: null, residentTax: 0n });
+      expect(last.employees.find((e) => e.employee.id === leaver.id)?.coverage).toEqual({
+        health: false,
+        care: false,
+        pension: false,
+        employment: true,
+      });
+      const status = await payrollAttendanceStatus(tx, "2027-03", [leaver.id]);
+      expect(status).toMatchObject({
+        month: "2027-02",
+        unclosed: [],
+        periods: [{ start: "2027-02-01", end: "2027-02-28" }],
+      });
+      const lastInput = {
+        ...last.input,
+        payFromWalletId: null,
+        withholdingSpecialDue: false,
+        residentTaxSpecialDue: false,
+      };
+      const missing = await previewPayrollRun(tx, lastInput);
+      expect(missing).toMatchObject({
+        kind: "partial",
+        issues: [
+          {
+            employeeId: leaver.id,
+            message: "退職後の支給です。未払いの基本給を入力してください（無ければ 0）",
+          },
+        ],
+      });
+      lastRow.taxablePay = 0n;
+      const final = await previewPayrollRun(tx, lastInput);
+      assert(final.kind === "complete");
+      const paid = final.items.find((i) => i.employeeId === leaver.id)!;
+      expect(paid.result.socialInsuranceEmployeeTotal).toBe(0n);
+      expect(paid.input.taxablePay).toBe(875n);
+      expect(paid.input.breakdown?.attendance?.scheduledOvertimeMinutes).toBe(120);
+      await confirmPayrollRun(
+        tx,
+        { ...lastInput, tableIds: final.tableIds, expected: final.expected },
+        { actor },
+      );
+      await updateEmployee(
+        tx,
+        { id: leaver.id, ...person({ name: "退職 二子", leftOn: "2027-02-27" }) },
+        { actor, today: TODAY },
+      );
       const refused = await rejectionOf(
         updateEmployee(
           tx,

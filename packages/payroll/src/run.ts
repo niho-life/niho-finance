@@ -1,3 +1,4 @@
+import { attendanceDayLimit } from "./attendance";
 import { PRORATION_MODES, type PayrollBreakdown } from "./components";
 import {
   dateParts,
@@ -1118,12 +1119,18 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     } satisfies PayrollBreakdown["allowances"][number];
   });
   const read = (key: (typeof amounts)[number]) => nonNegativeMoney(data[key], child(path, key));
+  const attendance =
+    data.attendance === undefined
+      ? undefined
+      : attendanceOf(data.attendance, child(path, "attendance"));
   const attendanceNotes = data.attendanceNotes;
   if (attendanceNotes !== undefined && !Array.isArray(attendanceNotes))
     fail(child(path, "attendanceNotes"), "is not an array");
 
   return {
-    ...(data.wage === undefined ? {} : { wage: readWage(data.wage, child(path, "wage")) }),
+    ...(data.wage === undefined
+      ? {}
+      : { wage: readWage(data.wage, child(path, "wage"), attendanceDayLimit(attendance)) }),
     basePay: read("basePay"),
     commutePay: read("commutePay"),
     taxablePay: read("taxablePay"),
@@ -1134,9 +1141,7 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     fixedRemuneration: read("fixedRemuneration"),
     proration: { mode, days, total },
     allowances,
-    ...(data.attendance === undefined
-      ? {}
-      : { attendance: attendanceOf(data.attendance, child(path, "attendance")) }),
+    ...(attendance ? { attendance } : {}),
     ...(attendanceNotes
       ? {
           attendanceNotes: attendanceNotes.map((value, index) =>

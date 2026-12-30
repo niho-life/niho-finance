@@ -2152,6 +2152,9 @@ model User {
 
   documentIssueRequests DocumentIssueApproval[] @relation("RequestedDocumentIssue")
   documentIssueReviews  DocumentIssueApproval[] @relation("AssignedDocumentIssue")
+  dayOverrides          AttendanceDayOverride[]
+  attendanceClosed      AttendanceClosing[]     @relation("AttendanceClosed")
+  attendanceReopened    AttendanceClosing[]     @relation("AttendanceReopened")
   attendancePunches     AttendancePunch[]
   attendanceDays        AttendanceDay[]
   requestedCorrections  AttendanceCorrection[]  @relation("AttendanceRequester")
@@ -2267,6 +2270,8 @@ model Employee {
   attendanceDays        AttendanceDay[]
   attendancePunches     AttendancePunch[]
   attendanceCorrections AttendanceCorrection[]
+  dayOverrides          AttendanceDayOverride[]
+  attendanceClosings    AttendanceClosing[]
 
   @@map("employee")
 }
@@ -2566,22 +2571,32 @@ enum PayrollProrationMode {
   @@map("payroll_proration_mode")
 }
 
+enum AttendanceSummarySource {
+  csv
+  closing
+
+  @@map("attendance_summary_source")
+}
+
 model AttendanceSummary {
-  paidLeaveDays      Decimal @default(0) @map("paid_leave_days") @db.Decimal(4, 1)
-  paidLeaveMinutes   Int     @default(0) @map("paid_leave_minutes")
-  withinMinutes      Int     @default(0) @map("within_minutes")
-  workedMinutes      Int?    @map("worked_minutes")
-  employeeId         String  @map("employee_id")
-  payMonth           String  @map("pay_month")
-  scheduledDays      Decimal @map("scheduled_days") @db.Decimal(4, 1)
-  attendedDays       Decimal @map("attended_days") @db.Decimal(4, 1)
-  absentDays         Decimal @map("absent_days") @db.Decimal(4, 1)
-  latenessMinutes    Int     @map("lateness_minutes")
-  overtimeMinutes    Int     @map("overtime_minutes")
-  holidayMinutes     Int     @map("holiday_minutes")
-  nightMinutes       Int     @map("night_minutes")
-  over60Minutes      Int     @map("over60_minutes")
-  averageWorkMinutes Int     @map("average_work_minutes")
+  source                   AttendanceSummarySource @default(csv)
+  workedDays               Int?                    @map("worked_days")
+  paidLeaveDays            Decimal                 @default(0) @map("paid_leave_days") @db.Decimal(4, 1)
+  paidLeaveMinutes         Int                     @default(0) @map("paid_leave_minutes")
+  withinMinutes            Int                     @default(0) @map("within_minutes")
+  workedMinutes            Int?                    @map("worked_minutes")
+  employeeId               String                  @map("employee_id")
+  payMonth                 String                  @map("pay_month")
+  scheduledDays            Decimal                 @map("scheduled_days") @db.Decimal(4, 1)
+  attendedDays             Decimal                 @map("attended_days") @db.Decimal(4, 1)
+  absentDays               Decimal                 @map("absent_days") @db.Decimal(4, 1)
+  latenessMinutes          Int                     @map("lateness_minutes")
+  overtimeMinutes          Int                     @map("overtime_minutes")
+  scheduledOvertimeMinutes Int                     @default(0) @map("scheduled_overtime_minutes")
+  holidayMinutes           Int                     @map("holiday_minutes")
+  nightMinutes             Int                     @map("night_minutes")
+  over60Minutes            Int                     @map("over60_minutes")
+  averageWorkMinutes       Int                     @map("average_work_minutes")
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
@@ -2698,14 +2713,20 @@ model PayrollSettings {
   residentTaxSpecialDue Boolean? @map("resident_tax_special_due")
   retiredPaperOnly      Boolean  @default(false) @map("retired_paper_only")
 
+  weeklyLimitMinutes          Int     @default(2400) @map("weekly_limit_minutes")
+  attendancePayMonthOffset    Int?    @map("attendance_pay_month_offset")
+  overtimeStartMonth          Int     @default(4) @map("overtime_start_month")
+  overtimeSpecialClause       Boolean @default(false) @map("overtime_special_clause")
+  overtimeMonthlyLimitMinutes Int     @default(2700) @map("overtime_monthly_limit_minutes")
+  overtimeYearlyLimitMinutes  Int     @default(21600) @map("overtime_yearly_limit_minutes")
   /// 31 = 月末
-  wageClosingDay    Int     @default(31) @map("wage_closing_day")
-  workStartMinutes  Int     @default(540) @map("work_start_minutes")
-  workEndMinutes    Int     @default(1080) @map("work_end_minutes")
-  breakMinutes      Int     @default(60) @map("break_minutes")
-  legalHoliday      Int     @default(0) @map("legal_holiday")
-  weekStart         Int     @default(0) @map("week_start")
-  publicHolidaysOff Boolean @default(true) @map("public_holidays_off")
+  wageClosingDay              Int     @default(31) @map("wage_closing_day")
+  workStartMinutes            Int     @default(540) @map("work_start_minutes")
+  workEndMinutes              Int     @default(1080) @map("work_end_minutes")
+  breakMinutes                Int     @default(60) @map("break_minutes")
+  legalHoliday                Int     @default(0) @map("legal_holiday")
+  weekStart                   Int     @default(0) @map("week_start")
+  publicHolidaysOff           Boolean @default(true) @map("public_holidays_off")
 
   @@map("payroll_settings")
 }
@@ -3364,6 +3385,7 @@ model EmployeeWorkTerms {
   breakMinutes      Int?     @map("break_minutes")
   /// 空配列は会社の曜日を使う
   weekdays          Int[]    @default([])
+  overtimeExempt    Boolean  @default(false) @map("overtime_exempt")
   recordsAttendance Boolean  @map("records_attendance")
   employee          Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
@@ -3411,7 +3433,63 @@ enum AttendanceDaySource {
   @@map("attendance_day_source")
 }
 
+enum AttendanceLeave {
+  absence
+  paid_leave
+  half_paid_leave
+  special_leave
+  compensatory_leave
+
+  @@map("attendance_leave")
+}
+
+enum AttendanceDayType {
+  workday
+  day_off
+  legal_holiday
+
+  @@map("attendance_day_type")
+}
+
+model AttendanceDayOverride {
+  employeeId String             @map("employee_id")
+  workDate   DateTime           @map("work_date") @db.Date
+  type       AttendanceDayType?
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String             @map("updated_by")
+  employee   Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  updater    User               @relation(fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, workDate])
+  @@map("attendance_day_override")
+}
+
+model AttendanceClosing {
+  employeeId     String             @map("employee_id")
+  month          String
+  startsOn       DateTime           @map("starts_on") @db.Date
+  endsOn         DateTime           @map("ends_on") @db.Date
+  payMonth       String             @map("pay_month")
+  applied        Boolean
+  nextDayType    AttendanceDayType? @map("next_day_type")
+  overtimeExempt Boolean            @map("overtime_exempt")
+  summary        Json
+  days           Json
+  closedBy       String             @map("closed_by")
+  closedAt       DateTime           @default(now()) @map("closed_at") @db.Timestamptz(6)
+  reopenedBy     String?            @map("reopened_by")
+  reopenedAt     DateTime?          @map("reopened_at") @db.Timestamptz(6)
+  reopenReason   String?            @map("reopen_reason")
+  employee       Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  closer         User               @relation("AttendanceClosed", fields: [closedBy], references: [id], onDelete: Restrict)
+  reopener       User?              @relation("AttendanceReopened", fields: [reopenedBy], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, month])
+  @@map("attendance_closing")
+}
+
 model AttendanceDay {
+  leave      AttendanceLeave?
   employeeId String              @map("employee_id")
   workDate   DateTime            @map("work_date") @db.Date
   startAt    DateTime?           @map("start_at") @db.Timestamptz(6)

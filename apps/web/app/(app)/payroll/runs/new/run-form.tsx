@@ -5,7 +5,7 @@ import { formatYen, parseYenInput } from "@niho-finance/ledger";
 import { INSURANCE_SETTINGS_REQUIRED, PREMIUM_TIMING_LABELS } from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Checkbox, describedBy, FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -182,6 +182,8 @@ export function RunForm({
   const key = previewKey(payMonth, draft);
   const upToDate = preview.key === key && !previewing;
   const result = preview.result.ok ? preview.result.data : null;
+  const attendance = result?.attendance;
+  const mismatches = attendance?.periods?.filter((p) => p.end !== draft.wageCutoffDate).length ?? 0;
   const view = result?.kind === "complete" ? result : null;
   const partial = result?.kind === "partial" ? result : null;
   const missingIds = new Set(partial?.issues.map(({ employeeId }) => employeeId));
@@ -214,14 +216,18 @@ export function RunForm({
       item.autoBase === undefined &&
       !item.taxablePay.trim()
     )
-      return "勤怠を取り込むか、基本給を入力してください";
+      return attendance
+        ? "勤怠を締めるか、CSVの取込または基本給の入力をしてください"
+        : "勤怠を取り込むか、基本給を入力してください";
     if (
       field === "commuteAllowance" &&
       item?.commuteDaily &&
       item.autoCommute === undefined &&
       !item.commuteAllowance.trim()
     )
-      return "勤怠を取り込むか、当月の通勤手当を入力してください";
+      return attendance
+        ? "勤怠を締めるか、CSVの取込または当月の通勤手当の入力をしてください"
+        : "勤怠を取り込むか、当月の通勤手当を入力してください";
     return shownError?.fieldErrors[path];
   };
   /** 表の行にない欄の誤り。基本給と手当は行で直せるため、内訳を開かない。 */
@@ -472,6 +478,8 @@ export function RunForm({
     const item = draft.items[index];
     if (!employee || !item) return null;
     const result = rowResults.get(employee.id) ?? null;
+    const period = attendance?.periods?.find((p) => p.employeeId === employee.id);
+    const source = attendance?.sources.find((s) => s.employeeId === employee.id)?.source;
     const notes = result?.coverageNotes ?? employee.coverageNotes;
     const adjusted = isAdjusted(item);
     const adjustmentError =
@@ -584,9 +592,15 @@ export function RunForm({
             />
           </FormField>
         </div>
+        {attendance?.unclosed.includes(employee.id) && (
+          <p className="text-sm text-muted">勤怠が未締め</p>
+        )}
         {result?.attendanceNotes.length ? (
-          <details className="rounded-lg border border-border p-3 text-sm">
-            <summary className="cursor-pointer font-bold">
+          <details className="min-w-0 break-words rounded-lg border border-border p-3 text-sm">
+            <summary className="min-h-11 cursor-pointer font-bold">
+              {source && (source === "closing" ? "締め" : "取込") + " · "}
+              {period &&
+                `${period.start.slice(5).replace("-", "/")}〜${period.end.slice(5).replace("-", "/")} · `}
               {result.allowances
                 .filter(
                   ({ id, nonzero }) =>
@@ -601,6 +615,8 @@ export function RunForm({
               ))}
             </ul>
           </details>
+        ) : source ? (
+          <p className="text-sm">勤怠 · {source === "closing" ? "締め" : "取込"}</p>
         ) : null}
         {allowances.length ? (
           <div className="grid min-w-0 gap-3 sm:grid-cols-3">
@@ -757,7 +773,22 @@ export function RunForm({
         </div>
         <div className="flex flex-wrap items-start gap-3">
           {employees.some(({ kind }) => kind === "employee") ? (
-            <AttendanceImport month={payMonth} onImported={refreshAttendance} />
+            <>
+              {attendance?.unclosed.length ? (
+                <ButtonLink
+                  href={`/attendance?month=${attendance.month}`}
+                  variant="primary"
+                  className="min-h-11"
+                >
+                  勤怠を締める
+                </ButtonLink>
+              ) : null}
+              <AttendanceImport
+                month={payMonth}
+                onImported={refreshAttendance}
+                csvOnly={!!attendance}
+              />
+            </>
           ) : null}
           {allowances.some(({ fixed }) => !fixed) ? (
             <Button className="min-h-11" onClick={() => setVariationOpen(true)}>
@@ -1197,6 +1228,23 @@ export function RunForm({
         {view ? (
           <div className="flex flex-col gap-2">
             <p className="text-sm font-bold">
+              {attendance?.unclosed.length ? (
+                <span className="block text-danger">
+                  勤怠が未締めの人 {attendance.unclosed.length} 人
+                </span>
+              ) : null}
+              {mismatches > 0 && (
+                <span className="block text-danger">
+                  締切日と勤怠の期間が違う人 {mismatches} 人
+                </span>
+              )}
+              {view.officerWarnings
+                .filter((w) => w.endsWith("登録した手当は含めていません"))
+                .map((w) => (
+                  <span className="block break-all text-danger" key={w}>
+                    {w}
+                  </span>
+                ))}
               {view.totals.headcount} 人 · 総支給 {view.totals.grossPay} 円 · 控除{" "}
               {view.totals.totalDeductions} 円 · 差引支給 {view.totals.netPay} 円 · 明細{" "}
               {view.totals.headcount} 件

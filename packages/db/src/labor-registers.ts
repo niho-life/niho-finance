@@ -286,7 +286,7 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
         through: period ? fromDbDate(period.endsOn) : null,
         basisDays: period?.basisDays ?? null,
         basisMinutes: period?.basisMinutes ?? null,
-        workDays: detail?.attendedDays ?? null,
+        workDays: detail?.workedDays ?? detail?.attendedDays ?? null,
         workMinutes:
           period?.workMinutes ??
           (item.input.breakdown?.wage ? (detail?.workedMinutes ?? null) : null),

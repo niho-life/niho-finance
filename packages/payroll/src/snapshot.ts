@@ -1,4 +1,4 @@
-import { attendanceProblems, type AttendanceInput } from "./attendance";
+import { attendanceProblems, MAX_CLOSING_DAYS, type AttendanceInput } from "./attendance";
 import { fields } from "./attendance-mapping";
 import type { WageSnapshot } from "./wage";
 import { isCalendarDate, type Money } from "@niho-finance/ledger";
@@ -29,7 +29,7 @@ export function toSnapshotJson(value: unknown, path: string): SnapshotJson {
         path,
       ) &&
       value >= 0 &&
-      value <= 31 &&
+      value <= MAX_CLOSING_DAYS &&
       Number.isInteger(value * 2)
     )
       return value;
@@ -206,7 +206,7 @@ export function readEmploymentInsurance(
   };
 }
 
-export function readWage(value: unknown, path: string): WageSnapshot {
+export function readWage(value: unknown, path: string, dayLimit: number): WageSnapshot {
   const data = record(value, path, [
     "payType",
     "unitPay",
@@ -225,11 +225,14 @@ export function readWage(value: unknown, path: string): WageSnapshot {
     (payType !== "daily" ||
       typeof targetDays !== "number" ||
       targetDays < 0 ||
-      targetDays > 31 ||
+      targetDays > dayLimit ||
       !Number.isInteger(targetDays * 2))
   )
     fail(path, "is not a valid day count");
-  if (targetMinutes !== null && (payType !== "hourly" || count(targetMinutes, path) > 31 * 1440))
+  if (
+    targetMinutes !== null &&
+    (payType !== "hourly" || count(targetMinutes, path) > dayLimit * 1440)
+  )
     fail(path, "is not a valid minute count");
   return {
     payType,
@@ -246,12 +249,16 @@ export function attendanceOf(value: unknown, path: string): AttendanceInput {
     value,
     path,
     fields.filter((key) => key !== "employee"),
+    ["workedDays", "scheduledOvertimeMinutes"],
   );
   for (const [key, amount] of Object.entries(data)) {
-    if (typeof amount !== "number" && !(key === "workedMinutes" && amount === null))
+    if (
+      typeof amount !== "number" &&
+      !((key === "workedMinutes" || key === "workedDays") && amount === null)
+    )
       fail(child(path, key), "is not a valid attendance value");
   }
-  const attendance = data as unknown as AttendanceInput;
+  const attendance = { scheduledOvertimeMinutes: 0, ...data } as unknown as AttendanceInput;
   if (attendanceProblems(attendance).length) fail(path, "is not valid attendance");
   return attendance;
 }

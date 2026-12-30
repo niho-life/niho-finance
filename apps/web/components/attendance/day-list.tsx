@@ -6,8 +6,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { DayEditor } from "./day-editor";
-import type { AttendanceDay, AttendanceMonth } from "./month";
-import { duration, shortDate, timeLabel } from "./time";
+import type { Detail, AttendanceDay, AttendanceMonth } from "./month";
+import { dayLabels, leaveLabels, duration, shortDate, timeLabel } from "./time";
 
 const problems: Record<DayProblem, string> = {
   missing_clock_out: "退勤なし",
@@ -16,8 +16,9 @@ const problems: Record<DayProblem, string> = {
   overlap: "時刻の重複",
   over_24_hours: "24時間超",
   future: "未来の時刻",
+  leave_with_work: "勤務と休暇の重複",
 };
-const columns = { columns: "1fr 1.4fr 1fr 1.6fr", mobileColumns: "minmax(0,1fr) auto" };
+const columns = { columns: "1fr 1.4fr 1fr 1.6fr", mobileColumns: "minmax(0,1fr) minmax(0,1.4fr)" };
 
 function working({ workDate, day }: AttendanceDay, today: CalendarDate) {
   return today === workDate && !!day.start && !day.end;
@@ -25,12 +26,14 @@ function working({ workDate, day }: AttendanceDay, today: CalendarDate) {
 
 export function DayList({
   days,
+  details,
   today,
   terms,
   employeeId,
   approvalSkipped,
 }: {
   days: AttendanceDay[];
+  details: Detail[];
   today: CalendarDate;
   terms: AttendanceMonth["terms"];
   employeeId?: string;
@@ -48,13 +51,15 @@ export function DayList({
         </TableHead>
         {days.map((row) => {
           const { workDate, day, minutes, source } = row;
+          const detail = details.find((d) => d.date === workDate);
           const pending = row.corrections.find((item) => item.status === "pending");
           const href = pending && `/me/attendance/corrections/${pending.id}`;
           const active = working(row, today);
           // 本人は退勤してから申請する。会社は誤った出勤をその場で直せる。
-          const editable = row.editable && (!active || !!employeeId);
-          const missing = !source && row.scheduled && workDate < today;
-          const quiet = !source && !missing && !pending;
+          const editable = row.editable && (!active || !!employeeId) && (!href || !!employeeId);
+          const carry = row.type === "workday" && !day.start && !!detail?.workedMinutes;
+          const missing = !carry && !source && row.scheduled && workDate < today;
+          const quiet = !source && !missing && !pending && !row.override && !detail?.workedMinutes;
           const date = shortDate(workDate, true);
           const trigger =
             "flex min-h-11 items-center text-left font-bold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary";
@@ -62,17 +67,31 @@ export function DayList({
             ? [day.breaks.at(-1)?.end === null ? "休憩中" : "勤務中"]
             : row.problems.map((item) => problems[item]);
           if (missing) status.push("未記録");
-          if (source && !day.start) status.push("勤務なし");
+          if (carry) status.push("前日から続く勤務だけです");
+          if (day.leave) status.push(leaveLabels[day.leave]);
+          else if (!carry && source && !day.start) status.push("勤務なし");
+          if (row.override) status.push("振替・" + dayLabels[row.override]);
           if (pending && !source && row.scheduled && workDate === today) status.push("未出勤");
           return (
-            <TableRow key={workDate} {...columns} muted={quiet} className="relative min-h-11">
+            <TableRow
+              id={"day-" + workDate}
+              key={workDate}
+              {...columns}
+              muted={quiet}
+              className="relative min-h-11"
+            >
               <Td>
                 {href && !employeeId ? (
                   <Link href={href} className={trigger}>
                     {date}
                   </Link>
                 ) : editable ? (
-                  <button type="button" onClick={() => setSelected(row)} className={trigger}>
+                  <button
+                    type="button"
+                    aria-label={date + (employeeId ? "の勤務を修正する" : "の修正を申請する")}
+                    onClick={() => setSelected(row)}
+                    className={trigger}
+                  >
                     {date}
                   </button>
                 ) : (
@@ -80,10 +99,20 @@ export function DayList({
                 )}
               </Td>
               {quiet ? (
-                <Td className="text-muted">{row.scheduled ? "未出勤" : "休み"}</Td>
+                <Td className="text-muted">
+                  {row.scheduled ? "未出勤" : "休み"}
+                  {editable && (
+                    <span className="block text-xs underline">
+                      {employeeId ? "修正する" : "修正を申請する"}
+                    </span>
+                  )}
+                </Td>
               ) : (
                 <>
-                  <Td sm={day.start ? undefined : "hide"} className="num text-right md:text-left">
+                  <Td
+                    sm={day.start ? undefined : "hide"}
+                    className="num whitespace-normal text-right md:text-left"
+                  >
                     {day.start && (
                       <>
                         {timeLabel(day.start, workDate)} – {timeLabel(day.end, workDate)}
@@ -92,20 +121,41 @@ export function DayList({
                   </Td>
                   <Td
                     align="right"
-                    sm={minutes ? undefined : "hide"}
+                    sm={minutes || detail?.workedMinutes ? undefined : "hide"}
                     className="max-md:order-last max-md:col-start-2 md:pr-3"
                   >
-                    {minutes && (
+                    {(minutes || !!detail?.workedMinutes) && (
                       <>
-                        {duration(minutes.worked)}
+                        {duration(detail?.workedMinutes ?? 0)}
                         <span className="ml-2 text-xs text-muted md:ml-0 md:block">
-                          休憩 {duration(minutes.break)}
+                          {minutes && "休憩 " + duration(minutes.break)}
                         </span>
                       </>
                     )}
                   </Td>
                   <Td className={`text-sm md:text-left ${day.start ? "" : "text-right"}`}>
                     {status.join("・")}
+                    {detail && (
+                      <span className="block text-xs text-muted">
+                        {(
+                          [
+                            ["法定内", detail.withinMinutes],
+                            ["時間外", detail.overtimeMinutes],
+                            ["法定休日", detail.holidayMinutes],
+                            ["深夜", detail.nightMinutes],
+                            ["遅刻早退", detail.latenessMinutes],
+                          ] as const
+                        )
+                          .filter(([, value]) => value > 0)
+                          .map(([label, value]) => label + " " + duration(value))
+                          .join("・")}
+                      </span>
+                    )}
+                    {editable && (
+                      <span className="block text-xs underline">
+                        {employeeId ? "修正する" : "修正を申請する"}
+                      </span>
+                    )}
                     {href &&
                       (employeeId ? (
                         <Link
