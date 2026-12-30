@@ -2535,7 +2535,18 @@ model ResidentTaxMunicipality {
   @@map("resident_tax_municipality")
 }
 
+enum EmploymentInsuranceBusiness {
+  general
+  agriculture_sake
+  construction
+
+  @@map("employment_insurance_business")
+}
+
 model PayrollSettings {
+  kenpoPrefecture String? @map("kenpo_prefecture")
+  employmentInsuranceBusiness EmploymentInsuranceBusiness? @map("employment_insurance_business")
+
   id        Int                  @id
   proration PayrollProrationMode @default(calendar)
   weekdays  Int[]                @default([1, 2, 3, 4, 5])

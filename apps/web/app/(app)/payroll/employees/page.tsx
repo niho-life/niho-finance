@@ -1,6 +1,7 @@
 import {
   listEmployeeProfileSummaries,
   listEmployees,
+  getPayrollSettings,
   listOnboardingRequests,
   listSegments,
   todayInJapan,
@@ -10,6 +11,7 @@ import {
 import { formatYenInput } from "@niho-finance/ledger";
 import {
   findKenpoTable,
+  INSURANCE_SETTINGS_REQUIRED,
   findPensionTable,
   PayrollTableMissingError,
   yearMonthOf,
@@ -23,10 +25,11 @@ import { EmployeesTable, type EmployeeRow, type GradeTool } from "./employees-ta
 export const metadata: Metadata = { title: "従業員" };
 
 /** Whether 「報酬月額から求める」 works this month (the kenpo and pension tables in force). */
-function gradeTool(): GradeTool {
+function gradeTool(prefecture: string | null): GradeTool {
+  if (!prefecture) return { available: false, reason: INSURANCE_SETTINGS_REQUIRED };
   const month = yearMonthOf(todayInJapan());
   try {
-    const tables = [findKenpoTable(month), findPensionTable(month)];
+    const tables = [findKenpoTable(month, prefecture), findPensionTable(month)];
     return { available: true, basis: tables.map((table) => table.title).join(" / ") };
   } catch (error) {
     if (!(error instanceof PayrollTableMissingError)) throw error;
@@ -48,7 +51,8 @@ export default async function EmployeesPage({
   const prisma = await db();
   const user = await currentUser();
   const features = await loadCompanyFeatures();
-  const [employees, profiles, requests, segments, unlinkedUsers] = await Promise.all([
+  const [settings, employees, profiles, requests, segments, unlinkedUsers] = await Promise.all([
+    getPayrollSettings(prisma),
     listEmployees(prisma),
     listEmployeeProfileSummaries(prisma),
     listOnboardingRequests(prisma),
@@ -105,7 +109,7 @@ export default async function EmployeesPage({
             label: `${userDisplayName(user)}（${USER_ROLE_LABELS[user.role]}）`,
           })) ?? null
         }
-        gradeTool={gradeTool()}
+        gradeTool={gradeTool(settings.kenpoPrefecture)}
         startAdding={add === "1"}
         openEmployeeId={
           typeof employeeParam === "string" && employees.some(({ id }) => id === employeeParam)

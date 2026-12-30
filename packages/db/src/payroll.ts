@@ -127,7 +127,12 @@ import { toStoredBonusRun } from "./payroll-yearend";
 import { payrollRevisionCandidates } from "./payroll-filings";
 import { absencesByEmployee } from "./payroll-absences";
 import { syncSeparationReminder } from "./labor-registers";
-import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
+import {
+  getPayrollSettings,
+  listPayrollAllowances,
+  requireInsuranceSettings,
+  checkPreviewInsurance,
+} from "./payroll-settings";
 import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
 import { toFiscalYearContext } from "./queries";
 import {
@@ -272,15 +277,16 @@ export async function listEmployees(db: Db): Promise<EmployeeRecord[]> {
  * The 標準報酬月額 must be a grade amount of the kenpo / pension table in force this month, when
  * such a table is registered (the run checks again against the premium month's table).
  */
-function assertGradeAmounts(data: ParsedEmployeeInput, today: CalendarDate): void {
+async function assertGradeAmounts(db: Db, data: ParsedEmployeeInput, today: CalendarDate) {
   if (!data.socialInsured) return;
   const month = yearMonthOf(today);
+  const { kenpoPrefecture } = await getPayrollSettings(db);
   const checks = [
     {
       field: "healthSmr",
       label: "健康保険",
       amount: data.healthSmr,
-      grades: () => findKenpoTable(month).grades,
+      grades: () => (kenpoPrefecture ? findKenpoTable(month, kenpoPrefecture).grades : null),
     },
     {
       field: "pensionSmr",
@@ -293,7 +299,9 @@ function assertGradeAmounts(data: ParsedEmployeeInput, today: CalendarDate): voi
     if (check.amount === null) continue;
     let grades: readonly { smr: Money }[];
     try {
-      grades = check.grades();
+      const available = check.grades();
+      if (!available) continue;
+      grades = available;
     } catch (error) {
       if (error instanceof PayrollTableMissingError) continue;
       throw error;
@@ -481,9 +489,9 @@ export async function createEmployee(
 ): Promise<EmployeeWriteResult> {
   const data = employeeCreateSchema.parse(input);
   const today = options.today ?? todayInJapan();
-  assertGradeAmounts(data, today);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await assertGradeAmounts(tx, data, today);
     const row = await tx.employee.create({ data: { id: newId(), ...employeeData(data) } });
     const employee = toEmployeeRecord(row);
     if (row.healthSmr !== null || row.pensionSmr !== null) {
@@ -541,9 +549,9 @@ export async function updateEmployee(
 ): Promise<EmployeeWriteResult> {
   const { id, ...data } = employeeUpdateSchema.parse(input);
   const today = options.today ?? todayInJapan();
-  assertGradeAmounts(data, today);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await assertGradeAmounts(tx, data, today);
     const current = await tx.employee.findUnique({ where: { id } });
     if (!current) throw new SettingsError("従業員が見つかりません。画面を読み込み直してください");
     const before = toEmployeeRecord(current);
@@ -1463,6 +1471,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       db.attendanceSummary.findMany({ where: { payMonth: entered.payMonth } }),
       residentTaxDefaults(db, entered.payMonth),
     ]);
+  const insurance = requireInsuranceSettings(settings);
   const attendanceById = new Map(attendance.map((row) => [row.employeeId, row]));
   const data = { ...entered };
   const allowanceDefaults = new Map(
@@ -1538,6 +1547,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
 
   const run = { paymentDate: data.paymentDate, premiumMonth, wageCutoffDate: data.wageCutoffDate };
   const tables = requestedTables(data.tableIds, run);
+  checkPreviewInsurance(tables, insurance);
   const officerWarnings: string[] = [];
   const items = employees.map((employee): PayrollRunItem => {
     const row = rows.get(employee.id);
@@ -1673,7 +1683,10 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       ...(extraPremium ? { extraPremium } : {}),
     };
     try {
-      const result = calculatePayroll(payrollInputOf(run, { kind: employee.kind, input }, tables));
+      const result = calculatePayroll(
+        payrollInputOf(run, { kind: employee.kind, input }, tables),
+        insurance,
+      );
       if (breakdown.postTaxDeductions > 0n && result.netPay < 0n) {
         throw new SettingsError(`${employee.name}: 控除が差引支給額を超えています`, {
           field: `items.${index}`,
@@ -2747,12 +2760,15 @@ export async function saveStandardRemuneration(
   const month = input.effectiveMonth as YearMonth;
   const health = input.health === null ? null : BigInt(input.health);
   const pension = input.pension === null ? null : BigInt(input.pension);
-  if (health !== null && !findKenpoTable(month).grades.some((grade) => grade.smr === health))
-    throw new SettingsError("健康保険の標準報酬月額を確かめてください");
   if (pension !== null && !findPensionTable(month).grades.some((grade) => grade.smr === pension))
     throw new SettingsError("厚生年金の標準報酬月額を確かめてください");
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    if (health !== null) {
+      const { kenpoPrefecture } = requireInsuranceSettings(await getPayrollSettings(tx));
+      if (!findKenpoTable(month, kenpoPrefecture).grades.some((grade) => grade.smr === health))
+        throw new SettingsError("健康保険の標準報酬月額を確かめてください");
+    }
     const employee = await tx.employee.findUnique({ where: { id: input.employeeId } });
     if (!employee || !employee.socialInsured)
       throw new SettingsError("社会保険の対象者を確認してください");

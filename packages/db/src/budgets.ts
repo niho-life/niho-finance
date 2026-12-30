@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { INSURANCE_SETTINGS_REQUIRED } from "@niho-finance/payroll";
 import { freezeBudgetAmounts, type FrozenBudgetLine } from "@niho-finance/reports";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
@@ -22,6 +23,8 @@ const frozenLines = z.array(
 
 async function budgetContents(db: Db, yearNo: number) {
   const plan = await loadCashPlan(db);
+  if (plan.insuranceSettingsMissing)
+    throw new SettingsError(`給与の設定で${INSURANCE_SETTINGS_REQUIRED}`);
   const fiscalYear = plan.source.fiscalYears.find((year) => year.no === yearNo);
   if (!fiscalYear) throw new SettingsError("会計期間を選び直してください");
   if (fiscalYear.status === "closed") throw new SettingsError("決算済みの期の予算は固められません");

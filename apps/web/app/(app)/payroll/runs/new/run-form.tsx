@@ -2,6 +2,7 @@
 
 import type { PremiumTiming, ProrationMode } from "@niho-finance/payroll";
 import { formatYen, parseYenInput } from "@niho-finance/ledger";
+import { INSURANCE_SETTINGS_REQUIRED } from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
 import { Fragment, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -749,6 +750,11 @@ export function RunForm({
 
       {alerts.length > 0 ? (
         <div role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
+          {alerts.includes(INSURANCE_SETTINGS_REQUIRED) ? (
+            <a className="underline" href="/payroll/settings">
+              給与の設定を開く
+            </a>
+          ) : null}
           {alerts.map((message) => (
             <p key={message}>{message}</p>
           ))}

@@ -614,6 +614,7 @@ export {
 } from "./payroll";
 export {
   getPayrollSettings,
+  requireInsuranceSettings,
   listPayrollAllowances,
   savePayrollSettings,
   savePayrollAllowance,

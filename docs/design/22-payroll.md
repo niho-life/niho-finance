@@ -9,7 +9,7 @@
 | 第 1 段（この文書 §1〜§4・§8。#23 で完了） | `packages/payroll`: 純粋計算と年度データ。I/O なし | 今すぐ |
 | 第 2 段（§5〜§7） | `packages/db/src/payroll.ts`（従業員・支給の記録・仕訳の生成・納付）、画面 `/payroll`、給与明細（PDF は S7 の基盤の後）、納付の暦 | S3（#4）の merge 後（済） |
 
-賞与・年末調整・法定調書（源泉徴収票・給与支払報告書）・退職は後続の Issue。兼務役員（雇用保険の例外）、二以上事業所勤務、厚生年金基金、健康保険組合は扱わない（協会けんぽの一般の事業所だけ）。
+賞与・年末調整・法定調書（源泉徴収票・給与支払報告書）・退職は後続の Issue。兼務役員（雇用保険の例外）、二以上事業所勤務、厚生年金基金、健康保険組合は扱わない（協会けんぽの全支部と雇用保険の 3 業種を扱う）。
 
 ## 1. 用語と前提
 
@@ -47,10 +47,10 @@
 - 厚生年金: 1〜32 級（88,000〜650,000 円）。1 級は「93,000 円未満」、32 級は「635,000 円以上」。2027 年 9 月分から 33 級（680,000 円 = 665,000 円以上）、2028 年 9 月・2029 年 9 月にも上限が上がる（年金制度改正法）。
 - `determineStandardRemuneration(tables, 報酬月額)` が両方の等級と標準報酬月額を返す。
 
-### 2.3 健康保険・介護保険・子ども・子育て支援金（協会けんぽ 神奈川支部）
+### 2.3 健康保険・介護保険・子ども・子育て支援金（協会けんぽ）
 
-- 全額 = 標準報酬月額（健保）× 料率。料率は健康保険 9.92%、介護保険 1.62%（介護保険第 2 号被保険者だけ）、子ども・子育て支援金 0.23%（2026 年 4 月分から。それ以前の対象月は 0）。
-- 本人負担（給与から控除する額）= **合算した率**（健保 + 介護〔該当者〕+ 支援金）× 標準報酬月額 ÷ 2 を、50 銭以下切り捨て・50 銭超切り上げで 1 円に丸める。協会けんぽの保険料額表が介護該当者を合算率（11.54%）の 1 列で示すこと、支援金の事務取扱い Q&A が「合算した率を乗じて折半し端数処理」としていることに合わせる。内訳（健保・介護・支援金）は丸める前の有理数で保持し、明細の表示は第 2 段で決める（別行にすると合計が 1 円ずれ得る）。
+- 全額 = 標準報酬月額（健保）× 料率。料率は健康保険が支部別（神奈川は 9.92%）、介護保険 1.62%（介護保険第 2 号被保険者だけ）、子ども・子育て支援金 0.23%（2026 年 4 月分から。それ以前の対象月は 0）。
+- 本人負担（給与から控除する額）= **合算した率**（健保 + 介護〔該当者〕+ 支援金）× 標準報酬月額 ÷ 2 を、50 銭以下切り捨て・50 銭超切り上げで 1 円に丸める。協会けんぽの保険料額表が介護該当者を合算率（神奈川は 11.54%）の 1 列で示すこと、支援金の事務取扱い Q&A が「合算した率を乗じて折半し端数処理」としていることに合わせる。内訳（健保・介護・支援金）は丸める前の有理数で保持し、明細の表示は第 2 段で決める（別行にすると合計が 1 円ずれ得る）。
 - 会社負担 = 全額 − 本人負担（有理数）。納入告知額は事業所の全被保険者の全額を合算して円未満を切り捨てた額なので、仕訳の法定福利費は支給の集計（`aggregateSocialInsurance`）で「切り捨てた合算 − 本人負担の合計」として出す。1 人なら「全額の切り捨て − 本人負担」と同じ。
 
 ### 2.4 厚生年金・子ども・子育て拠出金
@@ -61,7 +61,7 @@
 ### 2.5 雇用保険
 
 - 役員は対象外（`worker: "officer"` で雇用保険を有効にしたら入力エラー）。
-- 賃金総額（課税 + 非課税）× 労働者負担率（一般の事業 2026 年度: 5/1,000）を 50 銭以下切り捨て・50 銭超切り上げで丸めて控除する。会社負担は 8.5/1,000（有理数で返し、仕訳は年度更新で扱うか月次で未払計上するかを第 2 段で決める）。
+- 賃金総額（課税 + 非課税）× 労働者負担率（一般の事業 2026 年度: 5/1,000）を 50 銭以下切り捨て・50 銭超切り上げで丸めて控除する。一般の事業の会社負担は 8.5/1,000（有理数で返し、仕訳は年度更新で扱うか月次で未払計上するかを第 2 段で決める）。
 
 ### 2.6 源泉所得税（月額表 甲欄・乙欄）
 
@@ -114,9 +114,12 @@
 | ファイル | 内容 | 適用の単位 |
 | --- | --- | --- |
 | `withholding-monthly.json` | 源泉徴収税額表 月額表（甲欄 0〜7 人・乙欄） | 支払日の属する年分（1/1〜12/31） |
+| `kyokai-kenpo-rates.json` | 協会けんぽ 47 支部の健康保険料率と共通の介護・支援金率、支援金開始月 | 対象月（3 月分〜翌年 2 月分） |
 | `kyokai-kenpo-kanagawa.json` | 協会けんぽ 神奈川支部の料率（健保・介護・支援金）と健康保険の等級表 | 対象月（年度。3 月分〜翌年 2 月分） |
 | `pension.json` | 厚生年金の料率・拠出金率・等級表 | 対象月（改定月から次の改定の前月まで） |
 | `employment-insurance.json` | 雇用保険の料率（一般の事業） | 対象月（4 月〜翌年 3 月） |
+| `employment-insurance-agriculture-sake.json` | 雇用保険の料率（農林水産・清酒製造の事業） | 対象月（4 月〜翌年 3 月） |
+| `employment-insurance-construction.json` | 雇用保険の料率（建設の事業） | 対象月（4 月〜翌年 3 月） |
 
 共通のヘッダ: `kind`、`id`（例 `withholding-monthly-2026`）、`title`（公表物の名称）、`effectiveFrom` / `effectiveTo`（支払日なら `YYYY-MM-DD`、対象月なら `YYYY-MM`。`effectiveTo` は `null` で「次の版まで」）、`legalBasis`、`source`（`url`・`fetchedAt`・`sha256`・`note`）。数値は JSON の整数、率は `"9.92"` のような 10 進の文字列（パース時に有理数にする。浮動小数を経由しない）。
 
@@ -141,7 +144,10 @@
 
 ### 3.2 版の選び方
 
-- `findWithholdingTable(paymentDate)`、`findKenpoTable(premiumMonth)`、`findPensionTable(premiumMonth)`、`findEmploymentInsuranceTable(premiumMonth)` が `data/` に登録された版から日付で 1 つ選ぶ。該当がなければ `PayrollTableMissingError`（どの表のどの年度が要るかをメッセージに含める）。黙って古い版で代用しない。改定が法律で決まっている版は `effectiveTo` を改定の前月にして、次の版を取り込むまで止まるようにする（厚生年金の 2027 年 9 月分の版は 2028 年 8 月分まで）。
+- `findWithholdingTable(paymentDate)`、`findKenpoTable(premiumMonth, prefecture)`、`findPensionTable(premiumMonth)`、`findEmploymentInsuranceTable(premiumMonth, businessType)` が `data/` に登録された版から日付で 1 つ選ぶ。該当がなければ `PayrollTableMissingError`（どの表のどの年度が要るかをメッセージに含める）。黙って古い版で代用しない。改定が法律で決まっている版は `effectiveTo` を改定の前月にして、次の版を取り込むまで止まるようにする（厚生年金の 2027 年 9 月分の版は 2028 年 8 月分まで）。
+- 協会けんぽは都道府県コード（JIS 2 桁）ごと、雇用保険は業種（`general`、`agriculture_sake`、`construction`）ごとに期間の重複を検査する。令和 8 年度は神奈川の等級表を全支部で共有し、支部別の表を `kyokai-kenpo-<ローマ字>-2026` で登録する。出典のハッシュが取得できない場合は `sha256: null` とする。
+- `PayrollSettings` に `kenpoPrefecture` と `employmentInsuranceBusiness` を保存し、変更を監査ログに記録する。移行時に会社がある場合は 14 と general を設定する。新規会社では両方の選択が必要。未設定の給与・賞与の計算は「健康保険の支部と雇用保険の業種を選んでください」と「給与の設定を開く」を表示して止める。
+- 給与・賞与の計算は会社の設定を使い、確定時にプレビューの表と照合する。確定済みの再計算は保存した表の ID を優先する。標準報酬の算定・労働保険の年度更新・資金計画も同じ設定を使う。資金計画の将来月の推計には同じ支部・業種の最新の表を使う。
 - 登録済みの版の数値は変えない。誤りや改定は新しい版（`effectiveFrom` を改定月にする）で上書きする。
 - 第 2 段の支給の記録（`PayrollRun`）は使った版の `id` を保存し、年度のデータを足しても過去の支給の計算結果が変わらないことをテストで守る。
 
@@ -167,6 +173,12 @@ type YearMonth = `${number}-${number}`; // "2026-11"
 type WorkerKind = "officer" | "employee";
 type TaxColumn = { column: "kou"; dependents: number } | { column: "otsu"; secondaryDependents?: number };
 
+// calculatePayroll(input, insurance) と calculateBonus(input, insurance) の第 2 引数
+interface InsuranceSettings {
+  kenpoPrefecture: string;
+  employmentInsuranceBusiness: "general" | "agriculture_sake" | "construction";
+}
+
 interface PayrollInput {
   paymentDate: CalendarDate;
   premiumMonth: YearMonth;
@@ -178,7 +190,7 @@ interface PayrollInput {
   taxColumn: TaxColumn;
   residentTax: Money;
   adjustments?: { incomeTax: Money; socialInsurance: Money }; // 正負の円。前回までの誤りを直す（第 2 段）
-  tables?: Partial<PayrollTables>; // 省略時は registry が日付で選ぶ
+  tables?: Partial<PayrollTables>; // 省略時は registry が日付と会社の設定で選ぶ
 }
 
 interface PayrollResult {
@@ -199,7 +211,7 @@ interface PayrollResult {
 }
 ```
 
-主な関数: `calculatePayroll(input)`、`withholdingTax(table, column, amount)`、`socialInsurancePremiums(kenpo, pension, premiumMonth, smr, coverage)`、`employmentInsurancePremium(table, wages)`、`determineStandardRemuneration(tables, remuneration)`、`coverageByAge(birthDate, premiumMonth)`、`aggregateSocialInsurance(results)`（事業所の合算と切り捨て）、`findXxxTable(...)`、有理数と丸めの `ratio` / `roundHalfDownToYen` / `roundHalfUpToYen` / `floorToYen` / `formatRational`。
+主な関数: `calculatePayroll(input, insurance)`、`withholdingTax(table, column, amount)`、`socialInsurancePremiums(kenpo, pension, premiumMonth, smr, coverage)`、`employmentInsurancePremium(table, wages)`、`determineStandardRemuneration(tables, remuneration)`、`coverageByAge(birthDate, premiumMonth)`、`aggregateSocialInsurance(results)`（事業所の合算と切り捨て）、`findXxxTable(...)`、有理数と丸めの `ratio` / `roundHalfDownToYen` / `roundHalfUpToYen` / `floorToYen` / `formatRational`。
 
 調整（第 2 段で追加）: `adjustments.socialInsurance` は社会保険料の本人負担に足し（源泉の対象額からも引く）、`adjustments.incomeTax` は表の税額に足す。どちらも負にでき、控除の合計が負になれば差引支給額が総支給額を超える。結果は `adjustments` と、調整後の `incomeTaxTotal`・`socialInsuranceEmployeeTotal` を持つ（`incomeTax` は表の値のまま）。
 
