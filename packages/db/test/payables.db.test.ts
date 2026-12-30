@@ -681,6 +681,7 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
         amount: 100_000n,
         applied: 100_000n,
         fee: 0n,
+        withheld: 0n,
         walletTransactionId: first,
       },
     ]);
