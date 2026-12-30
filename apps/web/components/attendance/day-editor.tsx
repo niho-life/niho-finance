@@ -31,7 +31,7 @@ export function DayEditor({
   onClose,
 }: {
   row: AttendanceDay;
-  /** 今日の勤務中。退勤の時刻は決めずに入力を待つ。 */
+  /** 今日の勤務中。退勤と、最後の休憩の終わりは空のまま保存できる。 */
   active: boolean;
   terms: AttendanceMonth["terms"];
   employeeId?: string;
@@ -48,6 +48,7 @@ export function DayEditor({
     row.day.end ? localTime(row.day.end) : active ? "" : inputTime(terms.endMinutes),
   );
   const [breaks, setBreaks] = useState(() => initialBreaks(row, terms));
+  const open = active && !end;
   const label = employeeId ? "保存する" : approvalSkipped ? "記録する" : "申請する";
   const title = shortDate(row.workDate) + "の修正";
   return (
@@ -96,13 +97,13 @@ export function DayEditor({
             <FormField
               label="退勤"
               htmlFor={prefix + "end"}
-              required
+              required={!active}
               help={endsNextDay(start, end) ? "翌 " + end.replace(/^0/, "") : undefined}
             >
               <Input
                 className="min-h-11 min-w-0"
                 type="time"
-                required
+                required={!active}
                 id={prefix + "end"}
                 name="end"
                 value={end}
@@ -125,14 +126,18 @@ export function DayEditor({
                   required
                 />
               </FormField>
-              <FormField label="休憩終了" htmlFor={prefix + "to" + item.id} required>
+              <FormField
+                label="休憩終了"
+                htmlFor={prefix + "to" + item.id}
+                required={!open || index < breaks.length - 1}
+              >
                 <Input
                   className="min-h-11 min-w-0 px-1"
                   type="time"
                   id={prefix + "to" + item.id}
                   name="breakEnd"
                   defaultValue={item.end}
-                  required
+                  required={!open || index < breaks.length - 1}
                 />
               </FormField>
               <Button
