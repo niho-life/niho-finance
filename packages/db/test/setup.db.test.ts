@@ -1,7 +1,7 @@
 import {
   assertSequence,
   assertTrialBalanceIdentity,
-  CHART_TEMPLATE,
+  INITIAL_CHART_TEMPLATE,
   CORPORATE_SEGMENT_CODE,
   STANDARD_SEGMENTS,
   STANDARD_TAX_RATE_RULES,
@@ -1142,11 +1142,11 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       taxCategories: TAX_CATEGORIES.length,
       taxRateRules: STANDARD_TAX_RATE_RULES.length,
       segments: STANDARD_SEGMENTS.length,
-      accounts: CHART_TEMPLATE.length,
+      accounts: INITIAL_CHART_TEMPLATE.length,
     });
     const second = await bootstrapStandardData(prisma, { actor });
     expect(second).toEqual({ taxCategories: 0, taxRateRules: 0, segments: 0, accounts: 0 });
-    expect(await prisma.account.count()).toBe(CHART_TEMPLATE.length);
+    expect(await prisma.account.count()).toBe(INITIAL_CHART_TEMPLATE.length);
     expect(await prisma.subAccount.count()).toBe(0);
     expect(await auditCount("standard_data.bootstrap")).toBe(1);
 
@@ -1164,6 +1164,44 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       standardChart: true,
     });
     expect((await getSetupProgress(prisma)).current).toBe("wallets");
+  });
+
+  it("Stripe 口座の作成時だけ残高科目を追加する", async () => {
+    const options = { actor };
+    await bootstrapStandardData(prisma, options);
+    const where = { code: "1150" };
+    expect(await prisma.account.count({ where })).toBe(0);
+    await expect(
+      createWallets(
+        prisma,
+        [
+          { kind: "stripe", name: "決済一" },
+          { kind: "other", name: "預け金" },
+        ],
+        options,
+      ),
+    ).rejects.toThrow();
+    expect(await prisma.account.count({ where })).toBe(0);
+    // 後の手順は口座がない状態から始めるため、作成した分は戻す。
+    const rollback = new Error("rollback stripe wallets");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const first = await createWallet(tx, { kind: "stripe", name: "決済一" }, options);
+        const account = await tx.account.findUniqueOrThrow({ where });
+        expect(account).toMatchObject({
+          name: "Stripe 残高",
+          standardChart: true,
+          isCashLike: true,
+        });
+        expect(first.accountId).toBe(account.id);
+        const second = await createWallet(tx, { kind: "stripe", name: "決済二" }, options);
+        expect(second.accountId).toBe(account.id);
+        expect(await tx.account.count()).toBe(INITIAL_CHART_TEMPLATE.length + 1);
+        expect(await tx.auditLog.count({ where: { action: "account.create" } })).toBe(1);
+        expect((await bootstrapStandardData(tx, options)).accounts).toBe(0);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("Step 4 can be postponed and resumed", async () => {
@@ -1455,7 +1493,7 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
         consumptionTax: "exempt",
       },
       counts: {
-        accounts: CHART_TEMPLATE.length,
+        accounts: INITIAL_CHART_TEMPLATE.length,
         taxCategories: TAX_CATEGORIES.length,
         wallets: 3,
         partners: 0,

@@ -737,7 +737,7 @@ export function FiscalYearsTable({
   next: FiscalYearPeriod | null;
   assessments: Readonly<Record<string, ConsumptionTaxAssessment>>;
 
-  fiscalYearEndMonth: number;
+  fiscalYearEndMonth: number | null;
   /** The month ends each year can be closed through, by fiscal year id (`listCloseOptions`). */
   closeOptions: Readonly<Record<string, readonly CalendarDate[]>>;
 }) {
@@ -801,7 +801,7 @@ export function FiscalYearsTable({
         </details>
       ) : null}
 
-      {canManage && next && last ? (
+      {canManage && next && last && fiscalYearEndMonth !== null ? (
         <div id="create-next-year" className="mt-4">
           {nextAssessment?.taxable === null && (
             <p className="mb-2 text-sm text-muted">{missingAssessment(nextAssessment)}</p>

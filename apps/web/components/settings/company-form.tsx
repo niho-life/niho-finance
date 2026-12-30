@@ -185,18 +185,21 @@ export function CompanyForm({
             <FormField
               label="決算月"
               htmlFor={field("fiscalYearEndMonth")}
+              required
               help="定款の決算月"
               error={fieldError("fiscalYearEndMonth")}
             >
               <Select
                 id={field("fiscalYearEndMonth")}
                 name="fiscalYearEndMonth"
+                required
                 defaultValue={initial.fiscalYearEndMonth}
                 {...describedBy(field("fiscalYearEndMonth"), {
                   help: true,
                   error: fieldError("fiscalYearEndMonth"),
                 })}
               >
+                <option value="">選んでください</option>
                 {MONTHS.map((month) => (
                   <option key={month} value={month}>
                     {month} 月

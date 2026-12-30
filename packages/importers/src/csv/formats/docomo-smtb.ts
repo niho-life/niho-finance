@@ -1,6 +1,13 @@
 import type { Money } from "@niho-finance/ledger";
 import type { CsvFormat, ParsedStatement, RowFailure, WalletTransactionDraft } from "../../types";
-import { cellAt, findHeaderRow, headerKey, missingHeaderFailures, readAmountCell } from "../cells";
+import {
+  statementEnd,
+  cellAt,
+  findHeaderRow,
+  headerKey,
+  missingHeaderFailures,
+  readAmountCell,
+} from "../cells";
 import { normalizeText, parseStatementDate } from "../fields";
 import { csvDraft, rowFailure } from "../rows";
 import { isBlankRow } from "../table";
@@ -49,7 +56,9 @@ function parse(table: string[][]): ParsedStatement {
   if (headerIndex < 0) {
     failures.push(...missingHeaderFailures(table, HEADER));
   } else {
+    const end = statementEnd(table, headerIndex + 1, [COLUMNS.date]);
     for (const [index, cells] of table.entries()) {
+      if (index >= end) break;
       const rowNumber = index + 1;
       if (index <= headerIndex || isBlankRow(cells)) continue;
       if (cells.length < REQUIRED_LENGTH) {

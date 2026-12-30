@@ -17,6 +17,32 @@ const parse = (config: GenericCsvConfig, ...rows: string[]) =>
     table: parseCsvTable(["日付,摘要,金額,区分", ...rows].join("\n")),
   });
 
+it("日付列を金額・残高と区別する", () => {
+  for (const date of ["261102", "08/11/02", "26.11.02", "26-11-02"]) {
+    expect(
+      guessGenericConfig(parseCsvTable("金額,摘要,残高,記録\n261102,売上,261103," + date))?.columns,
+    ).toEqual({ amount: 0, description: 1, balance: 2, date: 3 });
+  }
+  expect(guessGenericConfig(parseCsvTable("金額,摘要,残高\n261102,売上,261103"))).toBeNull();
+  expect(
+    guessGenericConfig(parseCsvTable("金額,摘要,番号,記録\n261102,売上,261103,2026/11/02"))?.columns
+      .date,
+  ).toBe(3);
+});
+it("末尾の集計行だけを除く", () => {
+  const statement = parse(
+    signed,
+    ",合計,10",
+    "261102,計,10",
+    ",合 計,10",
+    ",計,10",
+    ",小計,10",
+    ",総合計,10",
+    ",総計,10",
+  );
+  expect(statement.rows).toHaveLength(1);
+  expect(statement.failures.map((row) => row.rowNumber)).toEqual([2]);
+});
 describe("汎用の区分", () => {
   it("出金 3,000 円を負にし、負の出金はそのまま読む", () => {
     const statement = parse(
@@ -25,7 +51,7 @@ describe("汎用の区分", () => {
       "2026/1/2,b,-3000,２",
       "2026/1/3,c,100,入　金",
       "2026/1/4,d,200,1",
-      "合計,,,合計",
+      "2026/1/5,,,合計",
     );
     expect(statement.rows.map((row) => row.amount)).toEqual([-3000n, -3000n, 100n, 200n]);
     expect(statement.ignoredCount).toBe(1);
@@ -53,7 +79,7 @@ describe("汎用の区分", () => {
   it("日付のない合計行は、区分が空でもファイルを止めない", () => {
     const statement = parse(config, "2026/1/1,a,3000,出金", "合計,,3000,");
     expect(statement.rows.map((row) => row.amount)).toEqual([-3000n]);
-    expect(statement.failures.map((row) => row.reason)).toEqual(["日付が読めません"]);
+    expect(statement.failures).toEqual([]);
     expect(statement.directionError).toBeUndefined();
   });
   it.each([

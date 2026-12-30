@@ -11,7 +11,7 @@ export interface FilingSection {
   id: string;
   title: string;
   edition: string;
-  url?: string;
+  url?: string | null;
   rows: FilingRow[];
 }
 

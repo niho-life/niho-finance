@@ -563,6 +563,15 @@ describe("償却方法の提案と検査 (§5.1, §5.4)", () => {
   });
 
   it("償却できる科目は 固定資産 のうち 累計額・敷金・長期前払費用 を除くもの", () => {
+    expect(isDepreciableAccount({ code: "1480", group: "fixed_assets", standardChart: true })).toBe(
+      false,
+    );
+    expect(
+      isDepreciableAccount({ code: "1480", group: "fixed_assets", standardChart: false }),
+    ).toBe(true);
+    expect(isDepreciableAccount({ code: "1495", group: "fixed_assets", standardChart: true })).toBe(
+      true,
+    );
     expect(isDepreciableAccount({ code: "1510", group: "fixed_assets" })).toBe(true);
     expect(isDepreciableAccount({ code: "1530", group: "fixed_assets" })).toBe(true);
     expect(isDepreciableAccount({ code: "1590", group: "fixed_assets" })).toBe(false);

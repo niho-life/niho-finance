@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CHART_TEMPLATE,
+  INITIAL_CHART_TEMPLATE,
   LEGACY_SEGMENTS,
   LEGACY_CHART_TEMPLATE,
   standardAccountChoices,
@@ -21,6 +22,11 @@ const KIND_BY_PREFIX = {
 } as const;
 
 describe("standard chart of accounts", () => {
+  it("初期化は Stripe 残高を除く標準科目を作る", () => {
+    expect(INITIAL_CHART_TEMPLATE).toHaveLength(CHART_TEMPLATE.length - 1);
+    expect(INITIAL_CHART_TEMPLATE.some(({ code }) => code === "1150")).toBe(false);
+  });
+
   it("has unique 4-digit codes in ascending order", () => {
     const codes = CHART_TEMPLATE.map((account) => account.code);
     expect(new Set(codes).size).toBe(codes.length);

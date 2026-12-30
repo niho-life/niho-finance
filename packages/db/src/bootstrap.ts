@@ -4,7 +4,7 @@
  * part of it: they come with the wallets. The seed uses this too, so the data is defined once.
  */
 import {
-  CHART_TEMPLATE,
+  INITIAL_CHART_TEMPLATE,
   LEGACY_CHART_TEMPLATE,
   LEGACY_SEGMENTS,
   STANDARD_SEGMENTS,
@@ -38,7 +38,7 @@ export async function bootstrapStandardData(
   options: BootstrapOptions,
 ): Promise<BootstrapResult> {
   return runInTransaction(db, (tx) =>
-    bootstrapInTransaction(tx, options, CHART_TEMPLATE, STANDARD_SEGMENTS),
+    bootstrapInTransaction(tx, options, INITIAL_CHART_TEMPLATE, STANDARD_SEGMENTS),
   );
 }
 
@@ -51,7 +51,7 @@ export async function bootstrapSampleData(db: Db, options: BootstrapOptions) {
 async function bootstrapInTransaction(
   tx: Tx,
   options: BootstrapOptions,
-  chart: typeof CHART_TEMPLATE,
+  chart: typeof INITIAL_CHART_TEMPLATE,
   definitions: typeof STANDARD_SEGMENTS,
 ): Promise<BootstrapResult> {
   await lockSettings(tx, "standardData");
@@ -102,7 +102,7 @@ async function bootstrapInTransaction(
   const accounts = await tx.account.createMany({
     data: chart.map((account) => ({
       id: newId(),
-      standardChart: chart === CHART_TEMPLATE,
+      standardChart: chart === INITIAL_CHART_TEMPLATE,
       code: account.code,
       name: account.name,
       kind: account.kind,

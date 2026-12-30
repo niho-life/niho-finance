@@ -1,5 +1,13 @@
+import { parseStatementDate } from "./fields";
 import type { GenericCsvConfig } from "../types";
-import { cellAt, findHeaderRow, headerKey, readAmountCell, statementDateOf } from "./cells";
+import {
+  statementEnd,
+  cellAt,
+  findHeaderRow,
+  headerKey,
+  readAmountCell,
+  statementDateOf,
+} from "./cells";
 
 export { headerKey } from "./cells";
 
@@ -165,23 +173,47 @@ export function findUnmappedDirection(
 
 /** Keep partial guesses for the editor when a required column still needs a choice. */
 export function guessGenericColumns(table: string[][]) {
+  const hasAmountHeader = (keys: string[]) =>
+    keys.some(
+      (key) =>
+        matches(key, "amount") ||
+        matches(key, "deposit") ||
+        matches(key, "withdrawal") ||
+        matches(key, "balance"),
+    );
   const index = findHeaderRow(
     table,
-    (keys) =>
-      dateColumns(keys) !== null &&
-      keys.some(
-        (key) =>
-          matches(key, "amount") ||
-          matches(key, "deposit") ||
-          matches(key, "withdrawal") ||
-          matches(key, "balance"),
-      ),
+    (keys) => dateColumns(keys) !== null && hasAmountHeader(keys),
     20,
   );
-  if (index < 0) return null;
-  const headerRows = index + 1;
-  const keys = table[index]!.map(headerKey);
+  const header = index >= 0 ? index : findHeaderRow(table, hasAmountHeader, 20);
+  if (header < 0) return null;
+  const headerRows = header + 1;
+  const keys = table[header]!.map(headerKey);
   const columns: Partial<Columns> = { ...dateColumns(keys) };
+  if (columns.date === undefined) {
+    const candidates = keys.flatMap((key, column) => {
+      if (
+        hasAmountHeader([key]) ||
+        matches(key, "description") ||
+        matches(key, "counterparty") ||
+        matches(key, "direction")
+      )
+        return [];
+      const values = table
+        .slice(headerRows, statementEnd(table, headerRows, [column]))
+        .map((row) => cellAt(row, column).trim())
+        .filter(Boolean);
+      if (!values.length || !values.every((value) => parseStatementDate(value))) return [];
+      return [
+        { column, compact: values.every((value) => /^\d{6}$/.test(value.normalize("NFKC"))) },
+      ];
+    });
+    const clear = candidates.filter((candidate) => !candidate.compact);
+    const choices = clear.length ? clear : candidates;
+    if (choices.length !== 1) return null;
+    columns.date = choices[0]!.column;
+  }
   /** `null` for a column with other text, else whether it has an amount. */
   const hasAmount = (column: number): boolean | null => {
     let found = false;

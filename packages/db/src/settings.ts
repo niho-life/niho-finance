@@ -1393,6 +1393,13 @@ async function createWalletInTransaction(
   options: WriteOptions,
 ): Promise<WalletSettings> {
   const data = walletCreateSchema.parse(input);
+  if (data.kind === "stripe") {
+    await lockSettings(tx, "standardData");
+    const code = WALLET_DEFAULT_ACCOUNT_CODES.stripe!;
+    if (!(await tx.account.findUnique({ where: { code } }))) {
+      await addStandardAccounts(tx, [code], options);
+    }
+  }
   const account = await resolveWalletAccount(tx, data.kind, data.accountId);
   if (data.defaultSegmentId)
     await assertSegmentExists(tx, data.defaultSegmentId, "defaultSegmentId");

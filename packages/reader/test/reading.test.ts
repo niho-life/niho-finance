@@ -290,6 +290,14 @@ describe("StoredReading", () => {
 });
 
 describe("expenseCategory (20-reader §10.5)", () => {
+  it.each(["purchase", "outsourcing", "vehicle", "shipping", "lease", "training"])(
+    "保存済みの分類 %s を読み戻す",
+    (expenseCategory) => {
+      const stored = toStoredReading(parseReading(raw({ expenseCategory })));
+      expect(fromStoredReading(stored)?.expenseCategory).toBe(expenseCategory);
+    },
+  );
+
   it("keeps a known category and reads anything else as null", () => {
     expect(parseReading(raw({ expenseCategory: "books" })).expenseCategory).toBe("books");
     expect(parseReading(raw()).expenseCategory).toBeNull();

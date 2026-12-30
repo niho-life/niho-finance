@@ -261,9 +261,15 @@ export function isStraightLineOnly(account: {
 export const INTANGIBLE_ASSET_ACCOUNT_CODES: readonly string[] = ["1520"];
 
 /** An account fixed assets can be registered on: 固定資産 except the non-depreciable ones. */
-export function isDepreciableAccount(account: { code: string; group: AccountGroup }): boolean {
+export function isDepreciableAccount(account: {
+  code: string;
+  group: AccountGroup;
+  standardChart?: boolean;
+}): boolean {
   return (
-    account.group === "fixed_assets" && !NON_DEPRECIABLE_FIXED_ASSET_CODES.includes(account.code)
+    account.group === "fixed_assets" &&
+    !(account.standardChart !== false && ["1480", "1610", "1650"].includes(account.code)) &&
+    !NON_DEPRECIABLE_FIXED_ASSET_CODES.includes(account.code)
   );
 }
 
@@ -939,7 +945,10 @@ export const EXPENSE_ASSET_REASONS = {
   other: "その他",
 } as const;
 
-export function suggestsFixedAsset(account: { code: string; group: AccountGroup }, cost: Money) {
+export function suggestsFixedAsset(
+  account: { code: string; group: AccountGroup; standardChart?: boolean },
+  cost: Money,
+) {
   return (
     isDepreciableAccount(account) ||
     (account.code === SUPPLIES_EXPENSE_CODE && cost >= SMALL_ASSET_LIMIT)

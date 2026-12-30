@@ -1,3 +1,4 @@
+import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
 import {
   listImportableWallets,
   listImportBatches,
@@ -180,7 +181,18 @@ function BatchStatus({ batch }: { batch: ImportBatchSummary }) {
   );
 }
 
-function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
+function HistoryTable({
+  batches,
+  enabled,
+  wallets,
+}: {
+  batches: readonly ImportBatchSummary[];
+  enabled: boolean;
+  wallets: readonly ImportableWallet[];
+}) {
+  const connected = new Set(wallets.filter((wallet) => wallet.nihoApp).map((wallet) => wallet.id));
+  const sourceLabel = (batch: ImportBatchSummary) =>
+    importSourceLabel(batch, enabled || connected.has(batch.walletId));
   return (
     <Table label="取込の履歴" minWidth={760}>
       <TableHead {...HISTORY_COLUMNS}>
@@ -210,7 +222,7 @@ function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
               </Link>
             </Td>
             <Td sm="hide" className="text-muted">
-              {importSourceLabel(batch)}
+              {sourceLabel(batch)}
             </Td>
             <Td sm="hide" className="truncate text-[13px]">
               <span title={batchSubject(batch)}>{batchSubject(batch)}</span>
@@ -226,7 +238,7 @@ function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
               data-sm="full"
               className="num min-w-0 truncate text-[12px] text-muted md:hidden"
             >
-              {importSourceLabel(batch)} · {batchSubject(batch)} · 新規 {batch.importedCount}・重複{" "}
+              {sourceLabel(batch)} · {batchSubject(batch)} · 新規 {batch.importedCount}・重複{" "}
               {batch.duplicateCount}・失敗 {batch.failedCount}
             </span>
           </TableRow>
@@ -239,7 +251,10 @@ function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
 /** 明細の取込 (12-imports §1.1): the importable wallets and the latest 20 imports. */
 export default async function ImportsPage() {
   const prisma = await db();
-  const wallets = await listImportableWallets(prisma, { includeCash: true });
+  const enabled = isNihoAppEnabled();
+  const wallets = (await listImportableWallets(prisma, { includeCash: true })).filter(
+    (wallet) => enabled || wallet.kind !== "cash" || wallet.nihoApp,
+  );
   const batches = await listImportBatches(prisma, { limit: 20 });
 
   return (
@@ -282,7 +297,7 @@ export default async function ImportsPage() {
           取込の履歴
         </h2>
         {batches.length > 0 ? (
-          <HistoryTable batches={batches} />
+          <HistoryTable batches={batches} enabled={enabled} wallets={wallets} />
         ) : (
           <EmptyState title="まだ取込がありません" />
         )}
