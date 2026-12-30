@@ -127,6 +127,7 @@ export function freeeBook(apart: boolean) {
   const journal = freeeJournal([
     {
       取引日: "2026/04/10",
+      決算整理仕訳: "0",
       仕訳番号: "1",
       仕訳ID: "9001",
       借方勘定科目: "売掛金",
@@ -149,7 +150,7 @@ export function freeeBook(apart: boolean) {
       借方勘定科目: "消耗品費",
       借方金額: "2200",
       借方税区分: "課対仕入（控70）10%",
-      借方税金額: "200",
+      借方税金額: "140",
       借方取引先名: "架空商会",
       ...cash(3280),
     },
@@ -159,7 +160,7 @@ export function freeeBook(apart: boolean) {
       借方勘定科目: "会議費",
       借方金額: "1080",
       借方税区分: "課対仕入（控70）8%（軽）",
-      借方税金額: "80",
+      借方税金額: "56",
       借方取引先名: "架空商会",
     },
     {
@@ -175,7 +176,7 @@ export function freeeBook(apart: boolean) {
       取引日: "2027/03/31",
       仕訳番号: "4",
       仕訳ID: "9004",
-      決算整理仕訳: "決算整理仕訳",
+      決算整理仕訳: "1",
       借方勘定科目: "売上高",
       借方金額: "1100",
       借方税区分: "課税売返10%",
@@ -187,7 +188,7 @@ export function freeeBook(apart: boolean) {
       貸方税金額: "0",
     },
   ]);
-  // 70% of the tax without an invoice is credited: 140 of 200 and 56 of 80.
+  // freee writes the credited 70% of the tax without an invoice: 140 of 200 and 56 of 80.
   const [supplies, meeting, phone] = apart ? [2060, 1024, 1000] : [2200, 1080, 1100];
   const [sales, returned] = apart ? [10000, 1000] : [11000, 1100];
   const expenses = supplies + meeting + phone;

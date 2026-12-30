@@ -49,10 +49,11 @@ const FREEE_TRANSITIONAL_RATES: Readonly<Record<string, string>> = {
 export function freeeTaxName(
   code: string,
   date: CalendarDate,
-): { name: string } | { deductiblePercent: number | null } {
+): { name?: string; deductiblePercent: number | null } {
   if (!isTransitionalPurchase(code)) {
     return {
       name: FREEE_TAX_NAMES[bookOnlyPurchase(code)?.ordinaryCode ?? code] ?? TAX_NAME_OUT_OF_SCOPE,
+      deductiblePercent: 100,
     };
   }
   const rule = resolveTaxRule(code, date, STANDARD_TAX_RATE_RULES);
@@ -60,7 +61,7 @@ export function freeeTaxName(
   const { deductiblePercent, ratePercent } = rule;
   const rate = FREEE_TRANSITIONAL_RATES[`${code}:${ratePercent}`];
   return rate && FREEE_TRANSITIONAL_PERCENTS.includes(deductiblePercent)
-    ? { name: `課対仕入（控${deductiblePercent}）${rate}` }
+    ? { name: `課対仕入（控${deductiblePercent}）${rate}`, deductiblePercent }
     : { deductiblePercent };
 }
 

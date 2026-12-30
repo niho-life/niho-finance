@@ -128,9 +128,40 @@ describe("buildFreeeJournalExport", () => {
     expect(exported.rows.slice(1).map((row) => row[16])).toEqual(
       [80, 70, 50, 30].map((percent) => `課対仕入（控${percent}）${rate}`),
     );
+    // freee writes the creditable share as the tax.
+    const tax = Number(lines.find((line) => line.side === "debit")!.taxAmount);
+    expect(exported.rows.slice(1).map((row) => row[17])).toEqual(
+      [80, 70, 50, 30].map((percent) => String(Math.floor((tax * percent) / 100))),
+    );
     expect(exported.warnings.slice(1).map((row) => row.slice(0, 6))).toEqual([
       ["44", "2031/10/01", "1", "借方", "通信費", "0%"],
     ]);
+  });
+
+  it("keeps the ratio of the original entry in its reversal", () => {
+    const entry = ENTRIES.find((candidate) => candidate.no === 3)!;
+    const lines = entry.lines.map((line) =>
+      line.side === "debit"
+        ? { ...line, taxCategoryCode: "purchase_10_ni", taxAmount: 200n }
+        : line,
+    );
+    const original = { ...entry, id: "original", no: 40, entryDate: "2026-09-30", lines } as const;
+    const reversal = {
+      ...original,
+      id: "reversal",
+      no: 41,
+      entryDate: "2026-10-01",
+      reversalOfId: "original",
+      lines: lines.map((line) => ({
+        ...line,
+        side: line.side === "debit" ? ("credit" as const) : ("debit" as const),
+      })),
+    } as const;
+    const { rows } = buildFreeeJournalExport(
+      { ...BOOK, entries: [original, reversal] },
+      { from: "2026-10-01", to: "2026-10-01" },
+    );
+    expect(rows.slice(1).map((row) => row.slice(30, 32))).toEqual([["課対仕入（控80）10%", "160"]]);
   });
 
   it("matches the golden file", () => {

@@ -656,9 +656,9 @@ async function plan(
   // Only 一般課税 counts the credit purchase by purchase.
   if (file.lacksTransitionalTax && year.consumptionTax === "general")
     reasons.push(
-      "このファイルでは、インボイスのない仕入を区別できません。freee の「CSVテンプレートでエクスポート」で「freee汎用形式」を選んで書き出してください",
+      "この形式は経過措置の税区分が欠けることがあり、インボイスのない仕入の有無を確かめられません。freee の「CSVテンプレートでエクスポート」で「freee汎用形式」を選んで書き出してください",
     );
-  const converted = convertSourceEntries(file.entries, mapping, context);
+  const converted = convertSourceEntries(file.entries, mapping, context, file);
   if (!file.entries.length && !file.failures.length) reasons.push("仕訳がありません");
   if (resultHasAmbiguousMapping(mapping)) reasons.push("同じ旧科目の対応先を確認してください");
   failures.push(

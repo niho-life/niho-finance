@@ -1,4 +1,4 @@
-import { TAX_CATEGORIES, type Side, type TaxCategoryCode } from "@niho-finance/ledger";
+import { TAX_CATEGORIES, type Money, type Side, type TaxCategoryCode } from "@niho-finance/ledger";
 import { FREEE_TAX_NAMES, YAYOI_TAX_NAMES } from "@niho-finance/reports";
 import { headerKey } from "../csv/cells";
 
@@ -23,12 +23,27 @@ names.set("対外仕入", "purchase_out");
 
 /** 返 is a return of the same sale or purchase: it stands on the opposite side. */
 const taxable =
-  /^(課税売上|課税売返|課対仕入|課対仕返|課税仕入)(\(控(?:80|70|50|30|除(?:80|70|50|30)%)\))?([内込外別]?)(軽減)?(10|8)%(\(軽(?:減)?\))?(適格|区分(?:80|70|50|30)%)?$/;
+  /^(課税売上|課税売返|課対仕入|課対仕返|課税仕入)(\(控(?:80|70|50|30|除(?:80|70|50|30)%)\))?([内込外別]?)(軽減|\(軽\))?(10|8)%(\(軽(?:減)?\))?(適格|区分(?:80|70|50|30)%|(?:80|70|50|30)%控除|控除なし)?$/;
 
-/** The creditable share a name of 経過措置 states: 「区分80%」 (弥生), 「（控80）」 (freee). */
+/**
+ * The creditable share a name of 経過措置 states: 「区分80%」 (弥生), 「（控80）」 (freee), 「80%控除」 and
+ * 「控除なし」 (マネーフォワード).
+ */
 export function sourceDeductiblePercent(name: string): number | null {
-  const ratio = /(?:区分|控除?)(80|70|50|30)(?=[%)])/.exec(headerKey(name));
-  return ratio ? Number(ratio[1]) : null;
+  const key = headerKey(name);
+  if (key.endsWith("控除なし")) return 0;
+  const ratio = /(?:区分|控除?)(80|70|50|30)(?=[%)])|(80|70|50|30)%控除$/.exec(key);
+  return ratio ? Number(ratio[1] ?? ratio[2]) : null;
+}
+
+/**
+ * The whole tax of which `written` is the creditable share (経過措置, 控70: 200 for 140). The ledger
+ * keeps the whole one (02-accounting-rules §3). `expected` is worked out from the amount; when the
+ * source rounded in another way, it is the smallest tax whose share is the written one.
+ */
+export function wholeTaxAmount(written: Money, expected: Money, percent: number): Money {
+  if (percent === 0 || (expected * BigInt(percent)) / 100n === written) return expected;
+  return (written * 100n + BigInt(percent - 1)) / BigInt(percent);
 }
 
 export function sourceTaxInput(name: string): TaxInput {
@@ -53,7 +68,7 @@ export function parseSourceTaxName(name: string, _side: Side): SourceTax {
     if (share || (invoice && invoice !== "適格")) return { unknown: name };
     return { code: reduced ? "sales_8r" : "sales_10", input };
   }
-  const transitional = Boolean(share) || invoice?.startsWith("区分");
+  const transitional = Boolean(share) || (invoice !== undefined && invoice !== "適格");
   return {
     code: reduced
       ? transitional

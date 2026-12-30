@@ -98,7 +98,7 @@ describe("freee汎用形式", () => {
     );
     expect(entries[0]!.debits.map((line) => line.account)).toEqual(["現金", "複合"]);
   });
-  it("（新）CSV は経過措置を区別できない", () => {
+  it("（新）CSV は、経過措置の税区分が1件も無いときだけ、区別できないとみなす", () => {
     const bytes = encodeCsv(
       freeeJournal([{ ...both, 借方勘定科目: "現金", 貸方勘定科目: "売上高" }], freeeNewCsvHeader),
       "sjis",
@@ -107,6 +107,15 @@ describe("freee汎用形式", () => {
     expect(result.failures).toEqual([]);
     expect(result.entries).toHaveLength(1);
     expect(result.lacksTransitionalTax).toBe(true);
+    const row = { ...both, 借方勘定科目: "消耗品費", 貸方勘定科目: "現金" };
+    const text = freeeJournal(
+      [{ ...row, 借方税区分: "課対仕入（控70）10%", 借方税金額: "6" }],
+      freeeNewCsvHeader,
+    );
+    expect(parseJournalFile(text).lacksTransitionalTax).toBe(false);
+    // A name nobody knows says nothing.
+    const unknown = text.replace("課対仕入（控70）10%", "独自仕入（控70）10%");
+    expect(parseJournalFile(unknown).lacksTransitionalTax).toBe(true);
   });
 });
 
@@ -142,9 +151,7 @@ describe("税区分", () => {
     for (const date of ["2026-09-30", "2026-10-01", "2028-10-01", "2030-10-01"] as const)
       for (const code of ["purchase_10_ni", "purchase_8r_ni"]) {
         const exported = freeeTaxName(code, date);
-        expect("name" in exported && parseSourceTaxName(exported.name, "debit")).toMatchObject({
-          code,
-        });
+        expect(parseSourceTaxName(exported.name ?? "", "debit")).toMatchObject({ code });
       }
   });
 });
@@ -229,9 +236,14 @@ it.each([false, true])("仕訳と2つの試算表が一致する 税抜 %s", (ap
     accounts: [...mapping.accounts, { account: "売上高", accountId: id("売上高") }],
     departments: mapping.departments,
   };
-  const converted = convertSourceEntries(parseJournalFile(book.journal).entries, names, ctx);
+  const file = parseJournalFile(book.journal);
+  const converted = convertSourceEntries(file.entries, names, ctx, file);
   expect(converted.failures).toEqual([]);
   expect(converted.filledTaxCount).toBe(0);
+  // The book keeps the whole tax, of which 70% is credited.
+  expect(converted.entries[1]!.entry.lines.map((line) => line.taxAmount)).toEqual(
+    apart ? [200n, 0n, 80n, 0n, 0n] : [200n, 80n, 0n],
+  );
   expect(converted.entries.map(({ entry }) => entry.description)).toEqual([
     "4月分の制作",
     "架空商会",

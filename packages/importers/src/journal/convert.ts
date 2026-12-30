@@ -1,6 +1,5 @@
 import {
   abs,
-  exclusiveTaxAmount,
   getTaxCategory,
   inclusiveTaxAmount,
   resolveTaxRule,
@@ -9,6 +8,7 @@ import {
   validateEntry,
   type JournalEntryInput,
   type JournalLineInput,
+  type Money,
   type Side,
   type TaxRateRule,
   type ValidationContext,
@@ -16,7 +16,13 @@ import {
 import type { RowFailure } from "../types";
 import { accountKey, type JournalMapping } from "./mapping";
 import type { SourceEntry, SourceLine } from "./parse";
-import { parseSourceTaxName, sourceDeductiblePercent, sourceTaxInput, type TaxInput } from "./tax";
+import {
+  parseSourceTaxName,
+  sourceDeductiblePercent,
+  sourceTaxInput,
+  wholeTaxAmount,
+  type TaxInput,
+} from "./tax";
 
 export interface JournalContext extends ValidationContext {
   taxRules: Iterable<TaxRateRule>;
@@ -42,8 +48,8 @@ interface Body {
   rate: number;
   /** The creditable share of the tax (経過措置), 100 otherwise. */
   percent: number;
-  /** The source wrote this line's tax: it is kept as it is. */
-  recorded: boolean;
+  /** The whole tax by what the source wrote on this line, if anything. */
+  written: Money | null;
 }
 interface Allocation {
   bodies: Body[];
@@ -51,21 +57,29 @@ interface Allocation {
 }
 
 /**
+ * The whole tax of an amount. `apart`: the tax is on a line of its own; under 経過措置 the amount then
+ * still holds the share that is not creditable.
+ */
+function expectedTax(amount: Money, rate: number, percent: number, apart: boolean) {
+  return apart
+    ? (amount * BigInt(rate) * 100n) / BigInt(10_000 + rate * (100 - percent))
+    : inclusiveTaxAmount(amount, rate);
+}
+const isApart = (input: TaxInput, hasTax: boolean) =>
+  input === "separate" || (input === "unspecified" && hasTax);
+
+/**
  * The tax of the lines whose tax is on its own line. What the source wrote stays; an empty one is
- * worked out from the rate. Under 経過措置 the body holds the share that is not creditable, so the
- * tax is body × rate ÷ (100 + rate × the share left in the body), and only the creditable part is
- * compared with the tax line. The rounding left goes to the largest line that had no tax.
+ * worked out from the rate. Only the creditable part is compared with the tax line. The rounding left
+ * goes to the largest line that had no tax.
  */
 function allocate({ bodies, tax }: Allocation) {
   if (!bodies.length) return;
   let largest: JournalLineInput | undefined;
-  for (const { line, rate, percent, recorded } of bodies) {
-    if (recorded) continue;
-    line.taxAmount =
-      percent === 100
-        ? exclusiveTaxAmount(line.amount, rate)
-        : (line.amount * BigInt(rate) * 100n) / BigInt(10_000 + rate * (100 - percent));
-    if (percent === 100 && (!largest || line.amount > largest.amount)) largest = line;
+  for (const { line, rate, percent, written } of bodies) {
+    line.taxAmount = written ?? expectedTax(line.amount, rate, percent, true);
+    if (written === null && percent === 100 && (!largest || line.amount > largest.amount))
+      largest = line;
   }
   const creditable = bodies.map(({ line, percent }) => (line.taxAmount * BigInt(percent)) / 100n);
   const difference = tax - sum(creditable);
@@ -87,6 +101,7 @@ function convert(
   mapped: MappedLine[],
   context: JournalContext,
   taxAccountNames: { input: string; output: string },
+  creditableTax: boolean,
 ) {
   const { fiscalYear, inputTaxAccountId, outputTaxAccountId, commonSegmentId } = context;
   const inclusive =
@@ -125,33 +140,34 @@ function convert(
     const stated = sourceDeductiblePercent(original.taxName);
     if (stated !== null && stated !== rule.deductiblePercent)
       throw new Error("控除割合が取引日の規則と一致しません");
+    const percent = rule.deductiblePercent ?? 100;
+    const apart = !inclusive && isApart(input, hasTax);
+    const expected = expectedTax(line.amount, rule.ratePercent, percent, apart);
+    const written =
+      creditableTax && percent < 100 && original.taxAmount !== null
+        ? wholeTaxAmount(original.taxAmount, expected, percent)
+        : original.taxAmount;
     if (inclusive) {
-      if (original.taxAmount === null) {
-        line.taxAmount = inclusiveTaxAmount(line.amount, rule.ratePercent);
-        filledTaxCount++;
-      }
+      if (written === null) filledTaxCount++;
+      line.taxAmount = written ?? expected;
       continue;
     }
     const purchase = category.direction === "purchase";
     const accountId = purchase ? inputTaxAccountId : outputTaxAccountId;
-    if (input === "separate" || (input === "unspecified" && hasTax)) {
+    if (apart) {
       group(accountId, line.side).bodies.push({
         line,
         rate: rule.ratePercent,
-        percent: rule.deductiblePercent ?? 100,
+        percent,
         // 弥生 writes 0 when the tax is on its own line.
-        recorded: original.taxAmount !== null && original.taxAmount !== 0n,
+        written: original.taxAmount ? written : null,
       });
       continue;
     }
-    if (original.taxAmount === null) throw new Error("税込の行に税額がありません");
-    const split = splitRecordedTax(
-      line.amount,
-      original.taxAmount,
-      "tax_exclusive",
-      rule.deductiblePercent,
-    );
+    if (written === null && expected) throw new Error("税込の行に税額がありません");
+    const split = splitRecordedTax(line.amount, written ?? 0n, "tax_exclusive", percent);
     line.amount = split.amount;
+    line.taxAmount = split.taxAmount;
     if (split.taxLineAmount > 0n) {
       lines.push({
         accountId,
@@ -177,6 +193,36 @@ function convert(
   return { converted: { entry, sourceAccounts, source }, filledTaxCount };
 }
 
+/** Below this the whole tax and its creditable share are too close to tell one from the other. */
+const TELLING_GAP = 5n;
+
+/**
+ * Whether the taxes written under 経過措置 are the creditable share only (控70: 140 of 200). Software has
+ * one habit for a whole file, so the lines that tell the two apart decide for all; without any, it is
+ * the `usual` one of the format.
+ */
+function looksCreditable(
+  entries: readonly { source: SourceEntry; mapped: readonly MappedLine[] }[],
+  context: JournalContext,
+  usual: boolean,
+) {
+  const taxAccounts = [context.inputTaxAccountId, context.outputTaxAccountId];
+  let votes = 0;
+  for (const { source, mapped } of entries) {
+    const hasTax = mapped.some(({ line }) => taxAccounts.includes(line.accountId));
+    for (const { source: original, line, input } of mapped) {
+      const rule = resolveTaxRule(line.taxCategoryCode, source.date, context.taxRules);
+      const percent = rule?.deductiblePercent ?? 100;
+      if (!rule || percent === 100 || !original.taxAmount) continue;
+      const whole = expectedTax(line.amount, rule.ratePercent, percent, isApart(input, hasTax));
+      const share = (whole * BigInt(percent)) / 100n;
+      if (whole - share < TELLING_GAP) continue;
+      votes += abs(original.taxAmount - share) < abs(original.taxAmount - whole) ? 1 : -1;
+    }
+  }
+  return votes === 0 ? usual : votes > 0;
+}
+
 function missingNames() {
   const counts = new Map<string, number>();
   return {
@@ -193,6 +239,7 @@ export function convertSourceEntries(
   entries: readonly SourceEntry[],
   mapping: JournalMapping,
   context: JournalContext,
+  { writesCreditableTax = false }: { writesCreditableTax?: boolean } = {},
 ) {
   const accounts = new Map(mapping.accounts.map((item) => [accountKey(item), item]));
   const taxRules = [...context.taxRules];
@@ -209,6 +256,7 @@ export function convertSourceEntries(
   const missingDepartments = missingNames();
   const unknownTaxes = missingNames();
   let filledTaxCount = 0;
+  const read: { source: SourceEntry; mapped: MappedLine[] }[] = [];
   for (const source of entries) {
     const mapped: MappedLine[] = [];
     for (const side of ["debit", "credit"] as const) {
@@ -244,12 +292,17 @@ export function convertSourceEntries(
         });
       }
     }
+    read.push({ source, mapped });
+  }
+  const own = { ...context, taxRules };
+  const creditableTax = looksCreditable(read, own, writesCreditableTax);
+  for (const { source, mapped } of read) {
     if (mapped.length !== source.debits.length + source.credits.length) {
       failures.push({ rowNumber: source.firstRow, reason: "対応が決まっていません" });
       continue;
     }
     try {
-      const result = convert(source, mapped, { ...context, taxRules }, taxAccountNames);
+      const result = convert(source, mapped, own, taxAccountNames, creditableTax);
       converted.push(result.converted);
       filledTaxCount += result.filledTaxCount;
     } catch (error) {
