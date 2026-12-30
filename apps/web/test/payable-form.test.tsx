@@ -98,12 +98,13 @@ it("edits a split, fills the remaining amount and returns to one line", () => {
       );
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(host.textContent).toContain("残り 1,200 円");
-    expect(button("支払予定を登録").disabled).toBe(true);
+    expect(rows()[1]?.value).toBe("1,200");
+    expect(host.textContent).toContain("残り 0 円");
+    expect(button("支払予定を登録").disabled).toBe(false);
     click("行を追加");
-    expect(rows()[2]?.value).toBe("1200");
-    click("行を削除");
-    click("行を削除");
+    expect(button("支払予定を登録").disabled).toBe(true);
+    click("削除");
+    click("削除");
     expect(button("行を分ける")).toBeDefined();
     expect(rows()).toHaveLength(0);
   } finally {

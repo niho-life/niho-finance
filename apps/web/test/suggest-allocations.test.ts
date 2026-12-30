@@ -27,4 +27,11 @@ describe("deposit allocation suggestions", () => {
     expect(suggestAllocations([row("a", "1000"), row("b", "1000")], 1000n)).toEqual([]);
     expect(suggestAllocations([row("a", "1000"), row("b", "800")], 1000n, "b")).toEqual([]);
   });
+
+  it("prefills the receivable the person opened even when the payer name is unknown", () => {
+    const rows = [row("a", "1000", false), row("b", "1000", false), row("c", "800", false)];
+    expect(suggestAllocations(rows, 1000n)).toEqual([]);
+    expect(suggestAllocations(rows, 1000n, "b")).toEqual(["b"]);
+    expect(suggestAllocations(rows, 1000n, "c")).toEqual([]);
+  });
 });

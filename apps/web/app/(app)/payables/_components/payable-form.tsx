@@ -36,6 +36,7 @@ import {
   feeDraftInput,
   payableLineTotals,
   addPayableLine,
+  fillPayableRest,
   removePayableLine,
   type PayableLineDraft,
 } from "../_lib/fee-draft";
@@ -369,7 +370,7 @@ export function PayableForm({
       walletId: draft.walletId,
       ...(split
         ? {
-            lines: lines.map((line) => ({
+            lines: lines.map(({ rest: _rest, ...line }) => ({
               ...line,
               withholding: !!partner?.isIndividual && line.withholding,
             })),
@@ -404,8 +405,15 @@ export function PayableForm({
   function fields(line: PayableLineDraft, index: number, part: "account" | "tax") {
     const prefix = split ? `lines.${index}.` : "";
     const update = (patch: Partial<PayableLineDraft>, by: keyof Edited) => {
-      if (split) setLines(lines.map((item, i) => (i === index ? { ...item, ...patch } : item)));
-      else change(patch, by);
+      if (split) {
+        const typed = patch.amount === undefined ? {} : { rest: false };
+        setLines(
+          fillPayableRest(
+            draft.amount,
+            lines.map((item, i) => (i === index ? { ...item, ...patch, ...typed } : item)),
+          ),
+        );
+      } else change(patch, by);
     };
     const name = (key: string) => field(prefix + key);
     return part === "account" ? (
@@ -574,7 +582,10 @@ export function PayableForm({
             id={field("amount")}
             value={draft.amount}
             aria-invalid={invalid("amount")}
-            onValueChange={(text) => change({ amount: text })}
+            onValueChange={(text) => {
+              change({ amount: text });
+              setLines(fillPayableRest(text, lines));
+            }}
           />
         </FormField>
         <div className="flex min-w-0 flex-col gap-1">
@@ -598,14 +609,23 @@ export function PayableForm({
             {lines.map((line, index) => (
               <fieldset
                 key={index}
+                aria-label={`${index + 1} 行目`}
                 className="grid min-w-0 gap-3 rounded-card border border-border p-3 sm:grid-cols-2"
               >
-                <legend className="px-1 font-bold">{index + 1} 行目</legend>
+                <div className="col-span-full flex items-center justify-between gap-3">
+                  <span className="text-[13px] font-bold">{index + 1} 行目</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="max-md:min-h-11"
+                    aria-label={`${index + 1} 行目を削除`}
+                    onClick={() => removeLine(index)}
+                  >
+                    削除
+                  </Button>
+                </div>
                 {fields(line, index, "account")}
                 {fields(line, index, "tax")}
-                <Button size="sm" className="max-md:min-h-11" onClick={() => removeLine(index)}>
-                  行を削除
-                </Button>
               </fieldset>
             ))}
             <div className="flex flex-wrap items-center gap-3">
@@ -618,11 +638,8 @@ export function PayableForm({
               <output className={remaining === 0n ? "num" : "num text-danger"}>
                 残り {remaining === null ? "—" : formatYenDisplay(remaining)} 円
               </output>
-              {remaining !== 0n && (
-                <span className="text-xs text-danger">請求額と内訳を合わせてください</span>
-              )}
-              {!valid && (
-                <span className="text-xs text-danger">各行に 1 円以上を入力してください</span>
+              {remaining === 0n && !valid && (
+                <span className="text-xs text-muted">金額が空の行があります</span>
               )}
             </div>
           </div>

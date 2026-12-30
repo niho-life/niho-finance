@@ -1,4 +1,4 @@
-import { parseYenInput, type FeeWithholdingKind } from "@niho-finance/ledger";
+import { formatYen, parseYenInput, type FeeWithholdingKind } from "@niho-finance/ledger";
 
 export type FeeDraft = {
   kind: FeeWithholdingKind | "unknown" | "none";
@@ -37,6 +37,8 @@ export type PayableLineDraft = {
   segmentId: string;
   description: string;
   withholding: boolean;
+  /** The added line keeps taking the rest until its own amount is typed. */
+  rest?: boolean;
 };
 
 export function payableLineTotals(amount: string, lines: PayableLineDraft[]) {
@@ -56,14 +58,25 @@ export function payableLineTotals(amount: string, lines: PayableLineDraft[]) {
 export function addPayableLine(lines: PayableLineDraft[], remaining: bigint | null) {
   const first = lines[0]!;
   return [
-    ...lines,
+    ...lines.map((line) => ({ ...line, rest: false })),
     {
       ...first,
-      amount: remaining && remaining > 0n ? String(remaining) : "",
+      rest: true,
+      amount: remaining && remaining > 0n ? formatYen(remaining) : "",
       description: "",
       withholding: false,
     },
   ];
+}
+
+/** Puts what the other lines leave of the invoice into the line that takes the rest. */
+export function fillPayableRest(amount: string, lines: PayableLineDraft[]) {
+  const { remaining } = payableLineTotals(
+    amount,
+    lines.filter((line) => !line.rest),
+  );
+  const rest = remaining !== null && remaining > 0n ? formatYen(remaining) : "";
+  return lines.map((line) => (line.rest ? { ...line, amount: rest } : line));
 }
 
 export function removePayableLine(lines: PayableLineDraft[], index: number) {

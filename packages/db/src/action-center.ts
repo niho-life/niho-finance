@@ -799,7 +799,9 @@ export async function loadActionCenter(
         amount: line.amount,
         statementId: line.id,
         walletId: line.walletId,
-        status: `${match.name} と一致する支払予定`,
+        status: match.parts
+          ? `${match.parts.length} 件の支払予定と一致`
+          : `${match.name} と一致する支払予定`,
         label:
           match.kind === "payroll_tax"
             ? "納付に充てる"

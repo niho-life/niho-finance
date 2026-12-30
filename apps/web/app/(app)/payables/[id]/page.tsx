@@ -115,8 +115,9 @@ function Bands({ detail }: { detail: PayableDetail }) {
   if (detail.actions.cancelBlocked) {
     bands.push(
       <Band key="cancel-blocked">
-        {detail.actions.cancelBlocked}
-        {detail.payments.length > 0 ? "（登録を取り消すには、支払の表の「取消」から）" : ""}
+        {detail.payments.length > 0
+          ? "登録を取り消すには、先に支払を取り消してください"
+          : detail.actions.cancelBlocked}
       </Band>,
     );
   }
@@ -136,6 +137,12 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /** 事実の表 (25 §7.2). */
 function Facts({ detail }: { detail: PayableDetail }) {
   const terms = detail.partner?.paymentTerms ?? null;
+  // The registration's own description fills every line left empty: it tells the lines nothing.
+  const described = new Set(detail.expenses.map((line) => line.description)).size > 1;
+  const fee =
+    detail.remaining > 0n && detail.withholding && detail.withholding.withheld > 0n
+      ? detail.withholding
+      : null;
   return (
     <dl className="grid grid-cols-1 gap-x-6 gap-y-1.5 rounded-card border border-border bg-surface px-4 py-4 text-[14px] md:grid-cols-[136px_minmax(0,1fr)] md:gap-y-2.5">
       <Fact label="取引先">
@@ -159,6 +166,21 @@ function Facts({ detail }: { detail: PayableDetail }) {
         </span>{" "}
         円
       </Fact>
+      {fee ? (
+        <>
+          <Fact label="源泉所得税（予定）">
+            <span className="num">{formatYenDisplay(fee.withheld)} 円</span>
+            {fee.dueDate ? (
+              <span className="ml-2 text-[12px] text-muted">
+                納付期限 {formatDate(fee.dueDate)}
+              </span>
+            ) : null}
+          </Fact>
+          <Fact label="差引支払額">
+            <span className="num">{formatYenDisplay(fee.net)} 円</span>
+          </Fact>
+        </>
+      ) : null}
       {detail.expenses.length > 1 ? (
         <Fact label="内訳">
           <table className="w-full table-fixed text-left text-sm break-words">
@@ -176,7 +198,7 @@ function Facts({ detail }: { detail: PayableDetail }) {
                     <div className="text-xs text-muted">
                       {line.taxCategoryName} {line.segmentName}
                     </div>
-                    {line.description}
+                    {described ? line.description : null}
                   </td>
                   <td className="num text-right">
                     {line.gross === null ? "—" : formatYenDisplay(line.gross) + " 円"}
@@ -232,15 +254,19 @@ function Facts({ detail }: { detail: PayableDetail }) {
   );
 }
 
-const PAYMENT_COLUMNS = {
-  columns: "96px minmax(0,1fr) 104px 104px 88px 80px 88px",
-  mobileColumns: "minmax(0,1fr) auto",
-};
+function paymentColumns(withholding: boolean) {
+  return {
+    columns: `96px minmax(0,1fr) 104px ${withholding ? "120px " : ""}104px 88px 80px 88px`,
+    mobileColumns: "minmax(0,1fr) auto",
+  };
+}
 
 /** 支払の表 (25 §7.2): the payments in force (cancelled ones no longer count, so they leave). */
 function Payments({ detail }: { detail: PayableDetail }) {
   // A replacement carries the payable now: its payments are cancelled there.
   const cancellable = detail.document.replacedById === null;
+  const withholding = detail.payments.some((payment) => payment.withheld > 0n);
+  const columns = paymentColumns(withholding);
   return (
     <section aria-labelledby="payable-payments" className="mt-8">
       <h2 id="payable-payments" className="mb-3 text-[15px] font-extrabold">
@@ -250,17 +276,18 @@ function Payments({ detail }: { detail: PayableDetail }) {
         <p className="text-[13px] text-muted">支払の記録はありません</p>
       ) : (
         <Table label="支払" minWidth={680}>
-          <TableHead {...PAYMENT_COLUMNS}>
+          <TableHead {...columns}>
             <Th>日付</Th>
             <Th>口座</Th>
             <Th align="right">出金額（円）</Th>
+            {withholding ? <Th align="right">源泉所得税（円）</Th> : null}
             <Th align="right">充当額（円）</Th>
             <Th align="right">手数料（円）</Th>
             <Th>仕訳</Th>
             <Th>操作</Th>
           </TableHead>
           {detail.payments.map((payment) => (
-            <TableRow key={payment.entryId} {...PAYMENT_COLUMNS}>
+            <TableRow key={payment.entryId} {...columns}>
               <Td sm="full">
                 <span className="num">{formatDate(payment.paidOn)}</span>
                 <span className="ml-2 md:hidden">{payment.wallet?.name ?? "—"}</span>
@@ -276,10 +303,18 @@ function Payments({ detail }: { detail: PayableDetail }) {
               </Td>
               <span role="cell" className="min-w-0 text-[12px] md:hidden">
                 <EntryLink entry={{ id: payment.entryId, no: payment.no }} />
+                {payment.withheld > 0n ? (
+                  <span className="ml-2 text-muted">源泉 {formatYenDisplay(payment.withheld)}</span>
+                ) : null}
                 {payment.fee > 0n ? (
                   <span className="ml-2 text-muted">手数料 {formatYenDisplay(payment.fee)}</span>
                 ) : null}
               </span>
+              {withholding ? (
+                <Td sm="hide" align="right">
+                  {payment.withheld === 0n ? "—" : formatYenDisplay(payment.withheld)}
+                </Td>
+              ) : null}
               <Td align="right" className="font-bold">
                 {formatYenDisplay(payment.applied)}
               </Td>
@@ -417,22 +452,6 @@ export default async function PayableDetailPage({
       />
       <Bands detail={detail} />
       <Facts detail={detail} />
-      {withholding && feeKind && detail.remaining > 0n ? (
-        <dl className="mt-4 grid gap-1 text-sm">
-          <div className="flex flex-wrap gap-3">
-            <dt>源泉所得税（予定）</dt>
-            <dd>{formatYenDisplay(withholding.withheld)} 円</dd>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <dt>差し引いて支払う額</dt>
-            <dd>{formatYenDisplay(withholding.net)} 円</dd>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <dt>納付の期限（予定）</dt>
-            <dd>{withholding.dueDate ? formatDate(withholding.dueDate) : "支払日から算出"}</dd>
-          </div>
-        </dl>
-      ) : null}
       {actions.pay &&
       detail.remaining === detail.amount &&
       detail.hasWithholdingTarget &&

@@ -277,8 +277,10 @@ export interface PayablePaymentRow {
   amount: Money;
   /** 充当額: its 未払金 debit. */
   applied: Money;
-  /** 手数料 = 出金額 − 充当額. */
+  /** 手数料 = 出金額 + 源泉所得税 − 充当額. */
   fee: Money;
+  /** 源泉所得税 held back from this payment. */
+  withheld: Money;
   /** The statement line it was paid from (取消 then puts the line back to 未処理). */
   walletTransactionId: string | null;
   withdrawalPayments?: WithdrawalPayment[];
@@ -1190,6 +1192,7 @@ export async function getPayableDetail(
       amount,
       applied: payment.applied,
       fee: amount + withheld - payment.applied,
+      withheld,
       withdrawalPayments: groups.get(payment.sourceId ?? ""),
       walletTransactionId: payment.sourceKind === "wallet_txn" ? payment.sourceId : null,
     };

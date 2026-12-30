@@ -1,6 +1,7 @@
 import { transferGroups } from "../app/(app)/payables/_lib/transfer-groups";
 import {
   addPayableLine,
+  fillPayableRest,
   removePayableLine,
   payableLineTotals,
 } from "../app/(app)/payables/_lib/fee-draft";
@@ -104,13 +105,17 @@ it("splits the draft, fills the remainder and restores the surviving line", () =
     withholding: true,
   };
   const lines = addPayableLine([first], 0n);
-  expect(lines[0]).toEqual(first);
+  expect(lines[0]).toEqual({ ...first, rest: false });
   lines[0]!.amount = "1100";
   const totals = payableLineTotals("2300", lines);
   expect(totals).toEqual({ remaining: 1200n, base: 1100n, valid: false });
   const filled = addPayableLine([lines[0]!], totals.remaining);
   expect(payableLineTotals("2300", filled)).toEqual({ remaining: 0n, base: 1100n, valid: true });
   expect(removePayableLine(filled, 0)).toEqual({ lines: [], single: filled[1] });
+  expect(fillPayableRest("2300", lines).map((line) => line.amount)).toEqual(["1100", "1,200"]);
+  expect(fillPayableRest("1100", lines)[1]!.amount).toBe("");
+  const typed = lines.map((line) => ({ ...line, rest: false }));
+  expect(fillPayableRest("2300", typed)).toEqual(typed);
 });
 
 it("counts combined transfers without changing claim grouping", () => {

@@ -337,9 +337,8 @@ async function collectTransferCandidates(
       .filter((row) => has(`manual:${row.id}`))
       .map(async (row) => ({
         ref: `manual:${row.id}`,
-        label: row.journalEntryId
-          ? row.partner.name
-          : `${row.partner.name} ${tradeOrigin(row).title}`,
+        label: row.partner.name,
+        title: tradeOrigin(row).title,
         dueOn: fromDbDate(row.dueDate),
         amount: row.balance,
         recipient: await partnerAccount(db, row.partnerId),

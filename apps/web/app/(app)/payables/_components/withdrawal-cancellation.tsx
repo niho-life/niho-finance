@@ -14,8 +14,11 @@ export function withdrawalCancellation(
         </p>
         <ul>
           {payments.map((payment) => (
-            <li key={payment.no}>
-              {payment.partner} · {entryNo(payment.no)}
+            <li key={payment.no} className="flex justify-between gap-3">
+              <span className="min-w-0">
+                {payment.partner} · {entryNo(payment.no)}
+              </span>
+              <span className="num shrink-0">{formatYenDisplay(BigInt(payment.amount))} 円</span>
             </li>
           ))}
         </ul>

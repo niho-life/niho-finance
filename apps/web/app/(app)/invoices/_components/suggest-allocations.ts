@@ -10,6 +10,11 @@ export function suggestAllocations<T extends SuggestedAllocation>(
   remaining: bigint,
   targetId?: string,
 ): string[] {
+  // Opened from this receivable's own page: the person chose it, whatever name the bank shows.
+  const chosen = candidates.find(({ id }) => id === targetId);
+  if (chosen && !chosen.matchesPartner) {
+    return BigInt(chosen.balance) === remaining ? [chosen.id] : [];
+  }
   const samePartner = candidates.filter(({ matchesPartner }) => matchesPartner);
   const exact = samePartner.filter(({ balance }) => BigInt(balance) === remaining);
   if (new Set(samePartner.map((row) => row.partnerId)).size > 1) return [];

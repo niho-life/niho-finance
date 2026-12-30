@@ -693,6 +693,17 @@ export function ActionList({
                     <RowMenu
                       label={`${item.title}のその他`}
                       items={[
+                        ...(BigInt(row.amount) > 0n
+                          ? [
+                              {
+                                label: "入金を照合する",
+                                href: workLink(
+                                  item,
+                                  `/invoices/apply?statement=${row.id}&from=actions`,
+                                ),
+                              },
+                            ]
+                          : []),
                         {
                           label: "振替にする",
                           onSelect: () => setDialog({ kind: "transfer", item, row }),
