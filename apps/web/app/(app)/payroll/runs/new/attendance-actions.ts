@@ -35,7 +35,6 @@ export async function saveAttendanceAction(month: string, form: FormData, input:
   return attemptPayroll(async () =>
     saveAttendance(getPrismaClient(), month, new Uint8Array(await file.arrayBuffer()), input, {
       actor: await actor(),
-      payrollDetail: true,
     }),
   );
 }

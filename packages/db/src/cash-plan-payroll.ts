@@ -110,7 +110,7 @@ export async function cashPlanPayroll(
   monthCount = 12,
 ): Promise<CashPlanMovement[]> {
   const [employees, allowances, runs, users] = await Promise.all([
-    listEmployees(db, { payrollDetail: true }),
+    listEmployees(db),
 
     listPayrollAllowances(db),
     db.payrollRun.findMany({

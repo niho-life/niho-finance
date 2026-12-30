@@ -68,6 +68,8 @@ async function isolated(fn: (tx: Tx) => Promise<void>) {
           },
           { actor },
         );
+        // Other files share this book: one may have paid the half-year taxes or closed a month.
+        await tx.fiscalYear.updateMany({ data: { lockedThrough: null } });
         await tx.payrollSettings.update({
           where: { id: 1 },
           data: { attendanceMapping: Prisma.DbNull },
@@ -86,14 +88,15 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
       const h = (await createEmployee(tx, hourly, { actor })).employee;
       const d = (await createEmployee(tx, daily, { actor })).employee;
       expect((await listEmployees(tx)).find((row) => row.id === h.id)).toMatchObject({
-        unitPay: null,
-        basePay: 0n,
+        unitPay: 1200n,
+        basePay: 250000n,
       });
-      expect(
-        (await listEmployees(tx, { payrollDetail: true })).find((row) => row.id === h.id),
-      ).toMatchObject({ unitPay: 1200n, basePay: 250000n });
       const m = (await createEmployee(tx, { ...common, name: "架空 月給" }, { actor })).employee;
-      const draft = (await loadPayrollDraft(tx, month, { payrollDetail: true })).input;
+      const draft = {
+        ...(await loadPayrollDraft(tx, month)).input,
+        withholdingSpecialDue: false,
+        residentTaxSpecialDue: false,
+      };
       expect(draft.items.find((row) => row.employeeId === h.id)?.taxablePay).toBeNull();
       await expect(confirmPayrollRun(tx, draft, { actor })).rejects.toThrow(
         "勤怠を取り込むか、基本給を入力してください",
@@ -101,13 +104,23 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
       const manual = {
         ...draft,
         items: draft.items.map((row) =>
-          row.employeeId === m.id ? row : { ...row, taxablePay: 0n },
+          row.employeeId === m.id
+            ? row
+            : { ...row, taxablePay: 0n, commuteAllowance: row.commuteAllowance ?? 3000n },
         ),
       };
       expect(
         (await previewPayrollRun(tx, manual)).items.find((row) => row.employeeId === h.id)?.input
           .breakdown?.basePay,
       ).toBe(0n);
+      await expect(
+        previewPayrollRun(tx, {
+          ...manual,
+          items: manual.items.map((row) =>
+            row.employeeId === h.id ? { ...row, commuteAllowance: null } : row,
+          ),
+        }),
+      ).rejects.toThrow("当月の通勤手当を入力してください");
       const csv = new TextEncoder().encode(
         [
           "氏名,出勤日数,総労働時間,有休日数,法定外残業,法定内残業,遅刻早退",
@@ -207,7 +220,7 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
             averageWorkMinutes: 9600,
           },
         });
-        const { input } = await loadPayrollDraft(tx, payMonth, { payrollDetail: true });
+        const { input } = await loadPayrollDraft(tx, payMonth);
         const preview = await previewPayrollRun(tx, input);
         rows.push({ payMonth, items: preview.items });
       }
@@ -223,10 +236,7 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
       ).toBeNull();
       await tx.employee.update({ where: { id: employee.id }, data: { unitPay: 2400n } });
       for (const payMonth of months.slice(1)) {
-        const preview = await previewPayrollRun(
-          tx,
-          (await loadPayrollDraft(tx, payMonth, { payrollDetail: true })).input,
-        );
+        const preview = await previewPayrollRun(tx, (await loadPayrollDraft(tx, payMonth)).input);
         rows[months.indexOf(payMonth)] = { payMonth, items: preview.items };
       }
       const changed = await filingRemuneration(tx, rows);
@@ -237,10 +247,7 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
           "14",
         ),
       ).toMatchObject({ baseDaysMissing: true });
-      const revised = await previewPayrollRun(
-        tx,
-        (await loadPayrollDraft(tx, "2026-07", { payrollDetail: true })).input,
-      );
+      const revised = await previewPayrollRun(tx, (await loadPayrollDraft(tx, "2026-07")).input);
       expect(revised.items[0]?.input.breakdown?.fixedRemuneration).toBe(394000n);
     }));
 });

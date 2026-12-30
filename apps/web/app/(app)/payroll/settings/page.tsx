@@ -24,7 +24,7 @@ export default async function PayrollSettingsPage() {
   const [settings, allowances, employees, latestRun] = await Promise.all([
     getPayrollSettings(prisma),
     listPayrollAllowances(prisma, true),
-    listEmployees(prisma, { payrollDetail: true }),
+    listEmployees(prisma),
     prisma.payrollRun.findFirst({
       orderBy: { payMonth: "desc" },
       select: { residentTaxSpecialDue: true },

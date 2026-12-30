@@ -16,11 +16,16 @@ function fixture(
   const audit = vi.fn();
   const db = {
     employee: {
-      findMany: vi
-        .fn()
-        .mockResolvedValue([
-          { id: "worker", name: "架空 花子", hiredOn: null, leftOn: null, payType },
-        ]),
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: "worker",
+          name: "架空 花子",
+          birthDate: new Date("1990-04-01"),
+          hiredOn: null,
+          leftOn: null,
+          payType,
+        },
+      ]),
     },
     attendanceAlias: {
       findMany: vi.fn().mockResolvedValue([{ name: "A7", employeeId: "worker" }]),
@@ -188,9 +193,18 @@ it("時給と日給で所定日数の空欄を補い、対象の変更を再確�
     errors: [],
   });
   const daily = fixture(null, 9600, "daily");
-  expect(
-    (await previewAttendance(daily.db, month, bytes, { choices })).rows[0]?.target?.targetDays,
-  ).toBe(19.5);
+  expect((await previewAttendance(daily.db, month, bytes, { choices })).rows[0]).toMatchObject({
+    target: { targetDays: 19.5 },
+    notices: [expect.stringContaining("法定休日の日が入っていないか")],
+    errors: [],
+  });
+  const counted = await previewAttendance(
+    fixture(null, 9600, "daily").db,
+    month,
+    encode("氏名,出勤日数,有休日数,所定労働日数\n架空 花子,20,1,20"),
+    { choices },
+  );
+  expect(counted.rows[0]?.notices).toEqual([expect.stringContaining("所定労働日数より 1 日多く")]);
   await expect(
     saveAttendance(daily.db, month, bytes, { choices, confirmed: hourly.version }, { actor }),
   ).rejects.toThrow("もう一度確認");

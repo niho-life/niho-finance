@@ -90,4 +90,10 @@ it("基本給は読み取り専用、空欄と明示した 0 円を区別して�
   expect(value(restorePayrollRunDraft(draft, manual, [], false))).toBe("0");
   expect(value(restorePayrollRunDraft(automatic, manual, [], false))).toBeNull();
   expect(value(restorePayrollRunDraft(draft, automatic, [], false))).toBeNull();
+  const commute = (commuteDaily: boolean, commuteAllowance: string) =>
+    toInput("2026-12", {
+      ...draft,
+      items: [{ ...draft.items[0]!, commuteDaily, commuteAllowance }],
+    }).items[0]?.commuteAllowance;
+  expect([commute(true, ""), commute(true, "0"), commute(false, "")]).toEqual([null, "0", ""]);
 });

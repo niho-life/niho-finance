@@ -2214,7 +2214,7 @@ export const payrollRunItemSchema = z
       .default([]),
     taxablePay: nonNegativeYen("課税支給").nullable(),
     salaryCorrection: signedYenOrZero("課税支給の訂正").default(0n),
-    commuteAllowance: nonNegativeYen("通勤手当", { emptyAs: 0n }),
+    commuteAllowance: nonNegativeYen("通勤手当", { emptyAs: 0n }).nullable(),
     residentTax: nonNegativeYen("住民税", { emptyAs: 0n }),
     incomeTaxAdjustment: signedYenOrZero("源泉所得税の調整"),
     socialInsuranceAdjustment: signedYenOrZero("社会保険料の調整"),

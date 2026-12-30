@@ -41,7 +41,7 @@ export default async function OnboardingManagementPage({
   const startRequest = params.request === "1";
   const prisma = await db();
   const [employees, requests, profiles, segments, labor, features] = await Promise.all([
-    listEmployees(prisma, { payrollDetail: true }),
+    listEmployees(prisma),
     listOnboardingRequests(prisma),
     listEmployeeProfileSummaries(prisma),
     listSegments(prisma),

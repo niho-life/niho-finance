@@ -2010,7 +2010,8 @@ export interface PayrollRunItemValues {
   /** 誤りを翌月以降の給与に加算・減算する額。 */
   salaryCorrection?: Money;
   allowances?: { id: string; amount: Money }[];
-  commuteAllowance: Money;
+  /** `null`: counted from the attendance (a daily commuting allowance). */
+  commuteAllowance: Money | null;
   residentTax: Money;
   incomeTaxAdjustment: Money;
   socialInsuranceAdjustment: Money;
@@ -2061,11 +2062,7 @@ export interface PayrollDraft {
  * The defaults of 支給の計算 for `payMonth`: the active employees with their monthly amounts, and
  * the previous run's settings (支払日 on the previous run's day of the month, 25 on the first run).
  */
-export async function loadPayrollDraft(
-  db: Db,
-  payMonth: string,
-  options: { payrollDetail?: boolean } = {},
-): Promise<PayrollDraft> {
+export async function loadPayrollDraft(db: Db, payMonth: string): Promise<PayrollDraft> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(payMonth)) {
     throw new SettingsError("支給月は 2026-12 の形にしてください", { field: "payMonth" });
   }
@@ -2158,10 +2155,7 @@ export async function loadPayrollDraft(
             id,
             amount: employeeAllowances.find((row) => row.employeeId === employee.id)?.amount ?? 0n,
           })),
-        commuteAllowance:
-          employee.commuteDaily || (!options.payrollDetail && employee.payType !== "monthly")
-            ? 0n
-            : employee.commuteAllowance,
+        commuteAllowance: employee.commuteDaily ? null : employee.commuteAllowance,
         residentTax: residentTax.amounts.get(employee.id) ?? employee.residentTax,
         incomeTaxAdjustment: 0n,
         salaryCorrection: 0n,
@@ -2172,14 +2166,8 @@ export async function loadPayrollDraft(
     premiumMonth,
     premiumTimingLocked: runs.length > 0,
     employees: employees.map((employee) => ({
-      employee:
-        options.payrollDetail || employee.payType === "monthly"
-          ? employee
-          : { ...employee, unitPay: null, basePay: 0n, commuteAllowance: 0n },
-      ...calculatedAmounts(
-        employee,
-        options.payrollDetail ? summaryById.get(employee.id) : undefined,
-      ),
+      employee,
+      ...calculatedAmounts(employee, summaryById.get(employee.id)),
       coverage: coverageAfterLeave(
         employeeCoverage(employee, premiumMonth),
         monthlyLeaveExemption(absences.get(employee.id) ?? [], premiumMonth),

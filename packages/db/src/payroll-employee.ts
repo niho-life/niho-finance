@@ -11,7 +11,6 @@ import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import type { Employee } from "./prisma";
 import type { ParsedEmployeeInput } from "./schemas";
-import type { PayrollVisibility } from "./payroll-privacy";
 
 export interface EmployeeRecord {
   id: string;
@@ -98,24 +97,9 @@ export function employeeOrder(a: Employee, b: Employee): number {
 }
 
 /** Every employee, active ones first (the screen folds the inactive ones). */
-export async function listEmployees(
-  db: Db,
-  options: PayrollVisibility = {},
-): Promise<EmployeeRecord[]> {
+export async function listEmployees(db: Db): Promise<EmployeeRecord[]> {
   const rows = await db.employee.findMany();
-  return rows.sort(employeeOrder).map((row) => {
-    const employee = toEmployeeRecord(row);
-    if (options.payrollDetail) return employee;
-    return {
-      ...employee,
-      unitPay: null,
-      basePay: 0n,
-      commuteAllowance: 0n,
-      healthSmr: null,
-      pensionSmr: null,
-      residentTax: 0n,
-    };
-  });
+  return rows.sort(employeeOrder).map(toEmployeeRecord);
 }
 
 export function wageTerms(employee: EmployeeRecord): WageTerms | undefined {

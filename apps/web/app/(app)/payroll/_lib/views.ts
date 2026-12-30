@@ -384,7 +384,7 @@ export async function loadRunPreview(
 ): Promise<RunPreviewView> {
   const preview = await previewPayrollRun(db, input);
   const employees = new Map(
-    (await listEmployees(db, { payrollDetail: true })).map((employee) => [employee.id, employee]),
+    (await listEmployees(db)).map((employee) => [employee.id, employee]),
   );
   return {
     premiumMonthLabel: `${yearMonthLabel(preview.premiumMonth)}分`,

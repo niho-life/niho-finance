@@ -192,6 +192,13 @@ export function RunForm({
       !item.taxablePay.trim()
     )
       return "勤怠を取り込むか、基本給を入力してください";
+    if (
+      field === "commuteAllowance" &&
+      item?.commuteDaily &&
+      item.autoCommute === undefined &&
+      !item.commuteAllowance.trim()
+    )
+      return "勤怠を取り込むか、当月の通勤手当を入力してください";
     return shownError?.fieldErrors[field ? `items.${index}.${field}` : `items.${index}`];
   };
   const alerts = formLevelErrors(shownError, (field) => {
@@ -203,7 +210,11 @@ export function RunForm({
     view !== null &&
     upToDate &&
     !confirming &&
-    draft.items.every((item) => item.autoBase !== undefined || item.taxablePay.trim());
+    draft.items.every(
+      (item) =>
+        (item.autoBase !== undefined || item.taxablePay.trim()) &&
+        (!item.commuteDaily || item.autoCommute !== undefined || item.commuteAllowance.trim()),
+    );
   const rowResults = new Map(view?.items.map((item) => [item.employeeId, item]));
   const columns = allowances.filter(
     ({ id }) =>

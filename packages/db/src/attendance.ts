@@ -47,7 +47,6 @@ import { lockSettings, runInTransaction } from "./transaction";
 import type { AttendanceSummary } from "./generated/prisma/client";
 import { getPayrollSettings } from "./payroll-settings";
 import { toEmployeeRecord, calculatedAmounts } from "./payroll-employee";
-import type { PayrollVisibility } from "./payroll-privacy";
 
 const monthField = z.custom<YearMonth>(isYearMonth, "支給月を確認してください");
 
@@ -149,6 +148,25 @@ function mappingFor(
   return { mapping, template };
 }
 
+/** A day counted twice is paid twice: 出勤日数 must leave out 法定休日 and 有休 for a daily wage. */
+function dailyNotices(payType: string, attendance: AttendanceInput, scheduled: boolean) {
+  if (payType !== "daily") return [];
+  const { attendedDays, absentDays, paidLeaveDays, scheduledDays, holidayMinutes } = attendance;
+  const extra = attendedDays + absentDays + paidLeaveDays - scheduledDays;
+  return [
+    ...(holidayMinutes > 0
+      ? [
+          "法定休日の労働は日給と別に払います。出勤日数に法定休日の日が入っていないか確かめてください",
+        ]
+      : []),
+    ...(scheduled && extra > 0
+      ? [
+          `出勤・欠勤・有休の合計が、所定労働日数より ${extra} 日多くなっています。出勤日数に有休の日が入っていないか確かめてください`,
+        ]
+      : []),
+  ];
+}
+
 type ImportInput = z.infer<typeof inputSchema>;
 function readRow(
   cells: (key: Field) => string[],
@@ -215,12 +233,10 @@ function readRow(
     );
   }
   const target = payType === "monthly" ? null : wageTarget(payType, attendance);
-  return {
-    attendance,
-    target,
-    errors,
-    notices: errors.length || variable ? [] : attendanceNotices(attendance),
-  };
+  const notices = variable
+    ? dailyNotices(payType, attendance, !empty("scheduledDays"))
+    : attendanceNotices(attendance);
+  return { attendance, target, errors, notices: errors.length ? [] : notices };
 }
 
 function workdays(month: YearMonth, weekdays: number[]) {
@@ -390,7 +406,7 @@ export async function saveAttendance(
   monthInput: unknown,
   bytes: Uint8Array,
   input: unknown,
-  { actor, payrollDetail }: ActorOptions & PayrollVisibility,
+  { actor }: ActorOptions,
 ) {
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
@@ -451,9 +467,9 @@ export async function saveAttendance(
       after: { count: rows.length, mappingChanged },
     });
     const ids = rows.map(({ employeeId }) => employeeId);
-    const employees = payrollDetail
-      ? await tx.employee.findMany({ where: { id: { in: ids.filter((id) => id !== null) } } })
-      : [];
+    const employees = await tx.employee.findMany({
+      where: { id: { in: ids.filter((id) => id !== null) } },
+    });
     const amounts = employees.map((row) => {
       const { calculatedBase, calculatedCommute } = calculatedAmounts(
         toEmployeeRecord(row),

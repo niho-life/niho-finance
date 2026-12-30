@@ -41,10 +41,19 @@ export function payForRow(
     ...terms,
     ...(calculation?.target ?? { targetMinutes: null, targetDays: null }),
   };
-  const commute =
+  const counted =
     terms?.commuteDaily && summary
       ? dailyCommute(employee.commuteAllowance, summary.attendedDays)
-      : row.commuteAllowance;
+      : null;
+  if (counted !== null && row.commuteAllowance !== null)
+    throw new SettingsError("通勤手当は勤怠から計算しています。画面を読み込み直してください", {
+      field: `items.${index}.commuteAllowance`,
+    });
+  const commute = counted ?? row.commuteAllowance;
+  if (commute === null)
+    throw new SettingsError("勤怠を取り込むか、当月の通勤手当を入力してください", {
+      field: `items.${index}.commuteAllowance`,
+    });
   let computed;
   try {
     computed =

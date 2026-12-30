@@ -145,6 +145,8 @@ export function toInput(payMonth: string, draft: RunDraft) {
       ...item,
       taxablePay:
         payType && payType !== "monthly" && !item.taxablePay.trim() ? null : item.taxablePay,
+      commuteAllowance:
+        commuteDaily && !item.commuteAllowance.trim() ? null : item.commuteAllowance,
     })),
   };
 }
@@ -158,7 +160,7 @@ export function previewKey(payMonth: string, draft: RunDraft): string {
       ...item,
       taxablePay: item.taxablePay === null ? null : amountKey(item.taxablePay),
       allowances: item.allowances.map(({ id, amount }) => ({ id, amount: amountKey(amount) })),
-      commuteAllowance: amountKey(item.commuteAllowance),
+      commuteAllowance: item.commuteAllowance === null ? null : amountKey(item.commuteAllowance),
       residentTax: amountKey(item.residentTax),
       salaryCorrection: amountKey(item.salaryCorrection),
       incomeTaxAdjustment: amountKey(item.incomeTaxAdjustment),

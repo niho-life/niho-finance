@@ -54,7 +54,7 @@ export default async function EmployeesPage({
   const features = await loadCompanyFeatures();
   const [settings, employees, profiles, requests, segments, unlinkedUsers] = await Promise.all([
     getPayrollSettings(prisma),
-    listEmployees(prisma, { payrollDetail: true }),
+    listEmployees(prisma),
     listEmployeeProfileSummaries(prisma),
     listOnboardingRequests(prisma),
     listSegments(prisma),

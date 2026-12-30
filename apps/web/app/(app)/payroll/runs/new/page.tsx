@@ -38,7 +38,7 @@ export default async function NewPayrollRunPage({
   const payMonth =
     typeof month === "string" && isYearMonth(month) ? month : yearMonthOf(todayInJapan());
   const prisma = await db();
-  const draft = await loadPayrollDraft(prisma, payMonth, { payrollDetail: true });
+  const draft = await loadPayrollDraft(prisma, payMonth);
   if (draft.confirmedRunId) redirect(`/payroll/runs/${draft.confirmedRunId}`);
   const header = (
     <>
@@ -111,9 +111,7 @@ export default async function NewPayrollRunPage({
         amount: formatYenInput(amount),
       })),
       taxablePay: item.taxablePay === null ? "" : formatYenInput(item.taxablePay),
-      commuteAllowance: draft.employees[index]!.employee.commuteDaily
-        ? ""
-        : formatYenInput(item.commuteAllowance),
+      commuteAllowance: item.commuteAllowance === null ? "" : formatYenInput(item.commuteAllowance),
       residentTax: formatYenInput(item.residentTax),
       salaryCorrection: "",
       incomeTaxAdjustment: "",
