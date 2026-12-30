@@ -30,7 +30,8 @@ export async function saveDayAction(
     await enterWorkday(getPrismaClient(), {
       actor,
       employeeId: parseId(employeeId),
-      ...readChange(workDate, expectedRevision, form),
+      // 退勤を空にできるのは今日の勤務中だけで、enterWorkday が確かめる。
+      ...readChange(workDate, expectedRevision, form, true),
     });
     revalidatePath("/", "layout");
     return "保存しました";

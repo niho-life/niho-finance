@@ -1,3 +1,4 @@
+import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
 import {
   getStripeAccountLink,
   listImportableWallets,
@@ -126,7 +127,11 @@ export default async function WalletImportSettingsPage({
   const back = { href: "/imports", label: "明細の取込" };
   const meta = `${wallet.name}（${WALLET_KIND_LABELS[wallet.kind]}）`;
 
-  if (wallet.kind !== "stripe" && wallet.kind !== "cash" && !csvWallet) {
+  const importable = (await listImportableWallets(prisma, { includeCash: true })).find(
+    (item) => item.id === wallet.id,
+  );
+  const showNihoApp = Boolean(importable?.nihoApp) || isNihoAppEnabled();
+  if (wallet.kind !== "stripe" && !(wallet.kind === "cash" && showNihoApp) && !csvWallet) {
     return (
       <>
         <PageHeader title="取込の設定" meta={meta} back={back} />
@@ -186,9 +191,6 @@ export default async function WalletImportSettingsPage({
     );
   }
 
-  const importable = (await listImportableWallets(prisma, { includeCash: true })).find(
-    (item) => item.id === wallet.id,
-  );
   const saved = importable?.importer ?? null;
   const importer = isCsvFormatKey(saved) ? saved : null;
   const formats = csvFormatOptions()
@@ -218,7 +220,7 @@ export default async function WalletImportSettingsPage({
           />
         </Section>
       )}
-      {(wallet.kind === "cash" || wallet.kind === "other") && (
+      {showNihoApp && (wallet.kind === "cash" || wallet.kind === "other") && (
         <Section id="niho-app-link" title="NIHO アプリの接続">
           <NihoAppLinkForm
             walletId={wallet.id}

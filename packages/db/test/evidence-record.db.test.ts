@@ -20,6 +20,7 @@ import {
   type SimpleEntryFormInput,
 } from "../src";
 import { hasTestDatabase } from "./support/database";
+import { loadExpenseCategoryAccounts } from "../src/expense-category";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear, seededRefs, type SeededRefs } from "./support/refs";
 
@@ -236,6 +237,22 @@ describe.skipIf(!hasTestDatabase)("recording from evidence (撮影から記録�
       expect(await suggestion()).toBeUndefined();
     } finally {
       await prisma.account.update({ where: account, data: { isActive: true, code } });
+    }
+  });
+
+  it("後から足した分類は、番号を独自の科目に使う会社では提案しない", async () => {
+    const account = { id: refs.account(EXPENSE_CATEGORY_ACCOUNT_CODES.outsourcing) };
+    const before = await prisma.account.findUniqueOrThrow({
+      where: account,
+      select: { name: true, standardChart: true },
+    });
+    try {
+      await prisma.account.update({ where: account, data: { standardChart: false } });
+      expect((await loadExpenseCategoryAccounts(prisma)).get("outsourcing")).toBe(account.id);
+      await prisma.account.update({ where: account, data: { name: "材料費" } });
+      expect((await loadExpenseCategoryAccounts(prisma)).has("outsourcing")).toBe(false);
+    } finally {
+      await prisma.account.update({ where: account, data: before });
     }
   });
 });

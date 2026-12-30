@@ -1,3 +1,4 @@
+import { findTemplateAccount } from "@niho-finance/ledger";
 import type { ExpenseCategory } from "@niho-finance/reader";
 import type { Db } from "./audit";
 
@@ -16,7 +17,23 @@ export const EXPENSE_CATEGORY_ACCOUNT_CODES: Readonly<Record<ExpenseCategory, st
   advertising: "5350",
   fee: "5400",
   membership: "5430",
+  purchase: "5000",
+  outsourcing: "5100",
+  vehicle: "5345",
+  shipping: "5120",
+  lease: "5305",
+  training: "5425",
 };
+
+/** 後から足した分類。番号を独自の科目に使っている会社があるため、名称と区分も照合する。 */
+const NAMED_CATEGORIES: readonly ExpenseCategory[] = [
+  "purchase",
+  "outsourcing",
+  "vehicle",
+  "shipping",
+  "lease",
+  "training",
+];
 
 /** Category → account id, for the categories whose account exists and is active. */
 export async function loadExpenseCategoryAccounts(db: Db): Promise<Map<ExpenseCategory, string>> {
@@ -26,14 +43,19 @@ export async function loadExpenseCategoryAccounts(db: Db): Promise<Map<ExpenseCa
       kind: "expense",
       isActive: true,
     },
-    select: { id: true, code: true },
+    select: { id: true, code: true, name: true, group: true, standardChart: true },
   });
-  const ids = new Map(accounts.map((account) => [account.code, account.id]));
+  const byCode = new Map(accounts.map((account) => [account.code, account]));
   return new Map(
     (Object.entries(EXPENSE_CATEGORY_ACCOUNT_CODES) as [ExpenseCategory, string][]).flatMap(
       ([category, code]) => {
-        const id = ids.get(code);
-        return id ? [[category, id] as const] : [];
+        const account = byCode.get(code);
+        if (!account) return [];
+        if (NAMED_CATEGORIES.includes(category) && !account.standardChart) {
+          const template = findTemplateAccount(code);
+          if (template?.name !== account.name || template.group !== account.group) return [];
+        }
+        return [[category, account.id] as const];
       },
     ),
   );

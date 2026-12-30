@@ -552,6 +552,22 @@ describe("償却方法の提案と検査 (§5.1, §5.4)", () => {
     expect(suggestDepreciationMethod({ cost, acquisitionDate, accountCode })).toBe(expected);
   });
 
+  it.each([
+    ["2026-12-10", true, "straight_line"],
+    ["2016-04-01", true, "straight_line"],
+    ["2016-03-31", true, "declining_balance"],
+    ["2026-12-10", false, "declining_balance"],
+  ] as const)(
+    "構築物 1495: 取得 %s・標準の科目 %s → %s",
+    (acquisitionDate, standardChart, expected) => {
+      const structure = { accountCode: "1495", acquisitionDate, standardChart };
+      expect(suggestDepreciationMethod({ ...structure, cost: 1_000_000n })).toBe(expected);
+      expect(allowedDepreciationMethods(structure).includes("declining_balance")).toBe(
+        expected === "declining_balance",
+      );
+    },
+  );
+
   it("特例の上限は取得日で決まる", () => {
     expect(specialSmallAssetLimit("2026-03-31")).toBe(300_000n);
     expect(specialSmallAssetLimit("2026-04-01")).toBe(400_000n);
@@ -563,6 +579,15 @@ describe("償却方法の提案と検査 (§5.1, §5.4)", () => {
   });
 
   it("償却できる科目は 固定資産 のうち 累計額・敷金・長期前払費用 を除くもの", () => {
+    expect(isDepreciableAccount({ code: "1480", group: "fixed_assets", standardChart: true })).toBe(
+      false,
+    );
+    expect(
+      isDepreciableAccount({ code: "1480", group: "fixed_assets", standardChart: false }),
+    ).toBe(true);
+    expect(isDepreciableAccount({ code: "1495", group: "fixed_assets", standardChart: true })).toBe(
+      true,
+    );
     expect(isDepreciableAccount({ code: "1510", group: "fixed_assets" })).toBe(true);
     expect(isDepreciableAccount({ code: "1530", group: "fixed_assets" })).toBe(true);
     expect(isDepreciableAccount({ code: "1590", group: "fixed_assets" })).toBe(false);
@@ -648,7 +673,7 @@ describe("償却方法の提案と検査 (§5.1, §5.4)", () => {
       method: "declining_balance",
       accountCode: "1500",
     });
-    expect(lineProblem?.message).toBe("建物・建物附属設備・ソフトウェアは定額法だけです");
+    expect(lineProblem?.message).toBe("建物・建物附属設備・構築物・ソフトウェアは定額法だけです");
     const [limitProblem] = checkDepreciationChoice({ ...base, method: "immediate" });
     expect(limitProblem?.message).toBe("即時償却は 400,000 円未満の資産だけです");
   });

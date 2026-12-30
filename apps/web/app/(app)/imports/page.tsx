@@ -1,3 +1,4 @@
+import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
 import {
   listImportableWallets,
   listImportBatches,
@@ -239,7 +240,10 @@ function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
 /** 明細の取込 (12-imports §1.1): the importable wallets and the latest 20 imports. */
 export default async function ImportsPage() {
   const prisma = await db();
-  const wallets = await listImportableWallets(prisma, { includeCash: true });
+  const enabled = isNihoAppEnabled();
+  const wallets = (await listImportableWallets(prisma, { includeCash: true })).filter(
+    (wallet) => enabled || wallet.kind !== "cash" || wallet.nihoApp,
+  );
   const batches = await listImportBatches(prisma, { limit: 20 });
 
   return (

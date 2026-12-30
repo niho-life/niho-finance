@@ -68,7 +68,8 @@ export function endsNextDay(start: string, end: string) {
   return end !== "" && end <= start;
 }
 
-export function workdayFromForm(date: CalendarDate, form: FormData): Workday {
+/** `working`: 勤務中の修正。退勤を空のままにでき、そのとき最後の休憩も終わりを空にできる。 */
+export function workdayFromForm(date: CalendarDate, form: FormData, working = false): Workday {
   if (!isCalendarDate(date)) throw new RangeError("勤務日を確認してください");
   if (form.has("noWork")) return { start: null, end: null, breaks: [] };
   const start = fieldText(form.get("start"));
@@ -81,12 +82,16 @@ export function workdayFromForm(date: CalendarDate, form: FormData): Workday {
     const day = next ? addDays(date, 1) : date;
     return new Date(`${day}T${value}:00+09:00`).toISOString();
   };
+  const open = working && end === "";
   return {
     start: time(start),
-    end: time(end, endsNextDay(start, end)),
-    breaks: starts.map((from, index) => ({
-      start: time(fieldText(from)),
-      end: time(fieldText(ends[index])),
-    })),
+    end: open ? null : time(end, endsNextDay(start, end)),
+    breaks: starts.map((from, index) => {
+      const to = fieldText(ends[index]);
+      return {
+        start: time(fieldText(from)),
+        end: open && to === "" && index === ends.length - 1 ? null : time(to),
+      };
+    }),
   };
 }

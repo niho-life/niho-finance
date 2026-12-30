@@ -151,7 +151,7 @@ function WalletSheet({
               const next = event.currentTarget.value as WalletKind;
               setKind(next);
               const account = accountForKind(next, accounts);
-              if (account) setAccountId(account);
+              if (account || next === "stripe") setAccountId(account);
             }}
           >
             {WALLET_KINDS.map((value) => (
@@ -174,7 +174,11 @@ function WalletSheet({
             onChange={(event) => setAccountId(event.currentTarget.value)}
             {...describedBy(`${id}-account`, { help: true, error: fieldError("accountId") })}
           >
-            <option value="">選んでください</option>
+            <option value="">
+              {kind === "stripe" && !accountForKind(kind, accounts)
+                ? "Stripe 残高"
+                : "選んでください"}
+            </option>
             {accounts.map((account) => (
               <option key={account.value} value={account.value}>
                 {account.label}
