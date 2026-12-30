@@ -1,7 +1,8 @@
+import { maskedDestination, sealChatDestination } from "../src/chat-transport";
 import { randomBytes } from "node:crypto";
 import { sealTokens } from "@niho-finance/importers";
 import type { PrismaClient } from "../src/prisma";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Wallet } from "../src/prisma";
 import {
   BACKUP_TABLES,
@@ -48,6 +49,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
   let source: PrismaClient;
   let target: PrismaClient;
   let snapshot: BackupSnapshot;
+  let chatCompany: string;
   let createdPayrollSettings = false;
   let attendanceEmployee: string;
   /** A bank wallet of the seeded book, connected to the bank API for these tests. */
@@ -56,6 +58,25 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
   beforeAll(async () => {
     source = testPrisma();
     target = restoreTestPrisma();
+    vi.stubEnv(
+      "NIHO_FINANCE_PERSONAL_DATA_KEYS",
+      JSON.stringify({
+        active: "test",
+        keys: { test: randomBytes(32).toString("base64url") },
+      }),
+    );
+    chatCompany = (await source.company.findFirstOrThrow()).id;
+    const form = new FormData();
+    form.set("service", "chatwork");
+    form.set("destination", "fictional-secret-token");
+    form.set("room", "17");
+    await source.chatSettings.create({
+      data: {
+        companyId: chatCompany,
+        destination: sealChatDestination(chatCompany, form),
+        categories: ["failure"],
+      },
+    });
     if (!(await source.payrollSettings.findUnique({ where: { id: 1 } }))) {
       await source.payrollSettings.create({
         data: { id: 1, proration: "workdays", weekdays: [1, 3, 5] },
@@ -178,6 +199,8 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
 
   // The test database is shared by the files: take the batch and the connection out again.
   afterAll(async () => {
+    vi.unstubAllEnvs();
+    await source.chatSettings.delete({ where: { companyId: chatCompany } });
     if (bankWallet) {
       const { bankApiEnv, bankApiStatus, bankApiAccountId, bankApiAccountLabel, bankApiTokens } =
         bankWallet;
@@ -224,6 +247,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       bank_api_account_label: ACCOUNT_LABEL,
     });
     const text = JSON.stringify(snapshot);
+    expect(text).not.toContain("fictional-secret-token");
     expect(text).not.toContain(SEALED_TOKENS);
     expect(text).not.toContain(BANK_ACCOUNT_ID);
   });
@@ -317,8 +341,21 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
           ? row
           : { ...row, bank_api_status: "", bank_api_error: "", updated_at: "" },
       );
+    const restored = await target.chatSettings.findUniqueOrThrow({
+      where: { companyId: chatCompany },
+    });
+    expect(restored.stoppedAt).toBeInstanceOf(Date);
+    expect(maskedDestination(chatCompany, restored.destination!)).toEqual({
+      service: "chatwork",
+      suffix: "oken",
+      room: "17",
+    });
     expect({ ...again.tables, wallet: wallets(again.tables) }).toEqual({
       ...snapshot.tables,
+      chat_settings: snapshot.tables.chat_settings?.map((row) => ({
+        ...row,
+        stopped_at: restored.stoppedAt?.toISOString(),
+      })),
       wallet: wallets(snapshot.tables),
     });
   });

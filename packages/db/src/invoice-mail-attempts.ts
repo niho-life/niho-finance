@@ -1,3 +1,4 @@
+import { queueChatEvent } from "./chat";
 import { appendAuditLog, type Db } from "./audit";
 import { canReserveScheduledDelivery } from "./document-mail-schedules";
 import { matchDocumentMailAttachments } from "./document-mail-attachments";
@@ -157,6 +158,7 @@ export function finishInvoiceMail(
         { ...options, completeMailAttempt: true },
       );
     } else {
+      await queueChatEvent(tx, "failure", "mail:" + key);
       await updateAttempt(
         tx,
         row,

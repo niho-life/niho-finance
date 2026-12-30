@@ -4,6 +4,7 @@
  * statement lines. The key itself is never stored, logged, audited or returned. Expected failures
  * (no key, a Stripe API error) are recorded as a batch with `error` and returned, never thrown.
  */
+import { queueChatEvent, queueChatFailure } from "./chat";
 import {
   convertBalanceTransaction,
   createStripeBalanceTransactionSource,
@@ -342,6 +343,7 @@ async function recordFailedSync(
       },
       select: { id: true },
     });
+    await queueChatEvent(tx, "failure", "stripe:" + batchId);
     const outcome: ImportOutcome = {
       batchId,
       walletId,
@@ -495,6 +497,7 @@ export async function syncStripeWallet(
         lastSyncedAt: now,
       },
     });
+    if (batchId && failures.length) await queueChatEvent(tx, "failure", "stripe:" + batchId);
     const outcome: ImportOutcome = {
       batchId,
       walletId: wallet.id,
@@ -570,6 +573,7 @@ export async function syncAllStripeWallets(
         ),
       );
     } catch (error) {
+      await queueChatFailure(db, "stripe:" + newId());
       outcomes.push(unsyncedOutcome(id, error));
     }
   }

@@ -10,6 +10,7 @@
  * the number's advisory lock → the statement line's row → the fiscal year's row (taken by
  * `lockFiscalYearOn` and `postJournalEntryInTransaction`).
  */
+import { queueChatEvent } from "./chat";
 import { createHash } from "node:crypto";
 import {
   buildInvoiceIssueEntry,
@@ -3379,6 +3380,7 @@ export async function postInvoicePaymentInTransaction(
     cancelReason: null,
     reversalEntryId: null,
   };
+  await queueChatEvent(tx, "deposit", payment.id);
   const next = [...payments, payment];
   const remaining = invoiceBalance(current.total, next.map(paymentAmounts));
   const row = await tx.invoice.update({

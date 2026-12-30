@@ -1,3 +1,4 @@
+import { queueChatEvent } from "./chat";
 import { appendAuditLog, type Db } from "./audit";
 import {
   assertNoDocumentMailSchedule,
@@ -96,6 +97,7 @@ export async function finishReceiptMail(
         ...(successful ? { sentAt: new Date(), sentTo: result.to } : {}),
       },
     });
+    if (!successful) await queueChatEvent(tx, "failure", "mail:" + key);
     if (!updated.count) return false;
     await appendAuditLog(tx, {
       actor,

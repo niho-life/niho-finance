@@ -1,5 +1,6 @@
 import type { NotificationKind, NotificationStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
+import { queueChatEvent } from "./chat";
 import { newId } from "./ids";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -18,7 +19,22 @@ interface NotificationEvent {
 }
 
 export async function queueNotification(db: Db, event: NotificationEvent): Promise<void> {
-  await db.notification.createMany({ data: { id: newId(), ...event }, skipDuplicates: true });
+  const approval = [
+    "approval_requested",
+    "document_approval_requested",
+    "attendance_correction_requested",
+    "preapproval_requested",
+  ].includes(event.kind);
+  await runInTransaction(db, async (tx) => {
+    const id = newId();
+    const created = await tx.notification.createMany({
+      data: { id, ...event },
+      skipDuplicates: true,
+    });
+    if (created.count && approval && !event.eventKey.startsWith("expense_reminder:")) {
+      await queueChatEvent(tx, "approval", id);
+    }
+  });
 }
 
 async function auditDelivery(
@@ -104,6 +120,9 @@ export async function finishNotificationDelivery(
     const rows = await tx.notification.findMany({ where });
     const first = rows[0];
     if (!first) return;
+    if (outcome === "retry" || outcome === "uncertain") {
+      await queueChatEvent(tx, "failure", "mail:" + id);
+    }
     const nextAttemptAt = new Date(now.getTime() + RETRY_DELAY);
     if (outcome === "retry") {
       const retry = await tx.notification.updateMany({
