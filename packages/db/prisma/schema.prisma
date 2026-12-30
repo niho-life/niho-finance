@@ -2544,7 +2544,7 @@ enum EmploymentInsuranceBusiness {
 }
 
 model PayrollSettings {
-  kenpoPrefecture String? @map("kenpo_prefecture")
+  kenpoPrefecture             String?                      @map("kenpo_prefecture")
   employmentInsuranceBusiness EmploymentInsuranceBusiness? @map("employment_insurance_business")
 
   id        Int                  @id
