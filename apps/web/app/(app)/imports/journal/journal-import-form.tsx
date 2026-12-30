@@ -183,7 +183,8 @@ function Mapping({
   choice: Choice;
   change: (choice: Choice) => void;
 }) {
-  const { accounts, subs, segments, partners, taxes } = preview.choices;
+  const { subs, segments, partners, taxes } = preview.choices;
+  const accounts = preview.choices.accounts.filter((a) => a.kind !== "internal");
   const list =
     item.type === "department"
       ? segments
@@ -198,25 +199,27 @@ function Mapping({
       <Select
         aria-label={item.name}
         value={choice.id}
-        onChange={(e) => change({ id: e.target.value })}
+        onChange={(e) =>
+          change({
+            id: e.target.value,
+            parent: accounts.find((a) => a.name === item.suggestion)?.id,
+          })
+        }
       >
         <option value="">選択してください</option>
+        {item.source?.subAccount && <option value="sub">補助科目を作る</option>}
+        {item.type === "account" && <option value="create">科目を作る</option>}
         {list.map((a) => (
           <option key={a.id} value={a.id}>
             {a.name}
           </option>
         ))}
-        {item.type === "account" && (
-          <>
-            {subs.map((s) => (
-              <option key={s.id} value={`sub:${s.id}`}>
-                {accounts.find((a) => a.id === s.accountId)?.name} / {s.name}
-              </option>
-            ))}
-            <option value="create">科目を作る</option>
-            {item.source?.subAccount && <option value="sub">補助科目を作る</option>}
-          </>
-        )}
+        {item.type === "account" &&
+          subs.map((s) => (
+            <option key={s.id} value={`sub:${s.id}`}>
+              {accounts.find((a) => a.id === s.accountId)?.name} / {s.name}
+            </option>
+          ))}
       </Select>
       {choice.id === "create" && (
         <>
@@ -319,10 +322,10 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
+  /** Another file: what was chosen for a name stays, and is offered when the name comes up again. */
   function reset() {
     setPreview(null);
     setNames([]);
-    setChoices({});
     setBalances([]);
     setReason("");
     setError("");
@@ -367,6 +370,17 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
           setError(result.error);
           return;
         }
+        const known = new Set(names.map(key));
+        const { accounts } = result.data.choices;
+        const offered: Choices = {};
+        for (const item of result.data.missing) {
+          const parent = accounts.find((a) => a.name === item.suggestion)?.id;
+          const choice =
+            choices[key(item)] ??
+            (item.source?.subAccount && parent ? { id: "sub", parent } : undefined);
+          if (choice?.id && !known.has(key(item))) offered[key(item)] = choice;
+        }
+        setChoices({ ...choices, ...offered });
         setPreview(result.data);
         setNames([...new Map([...names, ...result.data.missing].map((n) => [key(n), n])).values()]);
         setBalances(
@@ -375,7 +389,7 @@ export function JournalImportForm({ start, end }: { start: string; end: string }
               balances[i] ?? { excludedRows: [], columns: b.needsColumns ? b.columns : undefined },
           ),
         );
-        setDirty(false);
+        setDirty(Object.keys(offered).length > 0);
       }
     });
   }
