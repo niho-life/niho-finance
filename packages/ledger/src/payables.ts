@@ -494,6 +494,7 @@ export function splitPayablePayment(amount: Money, remaining: Money): PayablePay
 }
 
 export interface PayablePaymentEntryInput {
+  accountId?: string;
   /** 支払日 */
   paidOn: CalendarDate;
   /** The paying wallet (bank, cash, a card …): its account and sub-account are credited. */
@@ -554,7 +555,15 @@ export function buildPayablePaymentEntry(
       field: "walletId",
     });
   }
-  const payable = findByCode(PAYABLE_ACCOUNT_CODE, context, errors);
+  const payable = input.accountId
+    ? context.accounts.get(input.accountId)
+    : findByCode(PAYABLE_ACCOUNT_CODE, context, errors);
+  if (input.accountId && payable?.kind !== "liability")
+    errors.push({
+      code: "UNKNOWN_ACCOUNT",
+      message: "消込の科目を確認してください",
+      field: "accountId",
+    });
   const fee = input.fee > 0n ? input.fee : 0n;
   const feeAccount =
     fee > 0n ? findByCode(PAYABLE_FEE_ACCOUNT_CODE, context, errors, "amount") : null;

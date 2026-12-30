@@ -31,6 +31,7 @@ import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
+import { assertNoCarriedTrades } from "./carried-trades";
 import { lockCarriedPeriod } from "./imports";
 import {
   insertChunks,
@@ -737,6 +738,7 @@ export async function registerJournalImport(
 ) {
   return transaction(db, async (tx) => {
     await lockCarriedPeriod(tx, "exclusive");
+    await assertNoCarriedTrades(tx);
     const [locked] = await tx.$queryRaw<
       { id: string }[]
     >`SELECT id FROM fiscal_year ORDER BY no LIMIT 1 FOR UPDATE`;
@@ -827,6 +829,8 @@ export async function voidJournalImport(
 ) {
   const reason = requiredText("取消の理由", 1000).parse(input.reason);
   return transaction(db, async (tx) => {
+    await lockCarriedPeriod(tx, "exclusive");
+    await assertNoCarriedTrades(tx);
     const before = await tx.journalImport.findUnique({
       where: { id: input.id },
       include: { items: { select: { id: true } } },

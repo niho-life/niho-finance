@@ -1,3 +1,5 @@
+import { carriedTradeCutoff } from "./carried-trades";
+import { tradeOrigin } from "./trade-origin";
 import { type CalendarDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import type { Db } from "./audit";
@@ -7,7 +9,7 @@ import {
   matchesDepositPartner,
   recordDepositAllocations,
 } from "./statement-deposits";
-import { fromDbDate, toDbDate } from "./dates";
+import { fromDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
@@ -22,6 +24,7 @@ import {
 import {
   cancelManualTradeSettlementInTransaction,
   getManualOpenTrade,
+  listManualOpenTrades,
   postManualTradeSettlementInTransaction,
 } from "./manual-trades";
 import { cancelDepositAllocation } from "./statement-deposits";
@@ -53,23 +56,12 @@ export async function loadDepositReview(db: Db, statementId: string, today: Cale
   const view = await getStatementDeposit(db, statementId);
   if (!view) return null;
   const { deposit, problem } = view;
-  const [invoices, manual] = problem
-    ? [[], []]
+  const [invoices, manual, cutoff] = problem
+    ? [[], [], null]
     : await Promise.all([
         listReceivableInvoiceTargets(db, deposit.date, today),
-        db.manualOpenTrade.findMany({
-          where: {
-            direction: "receivable",
-            balance: { gt: 0n },
-            cancelEntryId: null,
-            journalEntry: { status: "posted", entryDate: { lte: toDbDate(deposit.date) } },
-          },
-          include: {
-            journalEntry: { select: { description: true } },
-            partner: { select: { name: true, nameKana: true } },
-          },
-          orderBy: [{ dueDate: "asc" }, { id: "asc" }],
-        }),
+        listManualOpenTrades(db, "receivable"),
+        carriedTradeCutoff(db),
       ]);
   const choices = [
     ...invoices.map((item) => ({
@@ -77,16 +69,25 @@ export async function loadDepositReview(db: Db, statementId: string, today: Cale
       title: item.title ?? item.number,
       kind: "invoice" as const,
     })),
-    ...manual.map((item) => ({
-      id: item.id,
-      partnerId: item.partnerId,
-      partnerName: item.partner.name,
-      partnerKana: item.partner.nameKana,
-      title: item.journalEntry.description,
-      balance: item.balance,
-      dueDate: fromDbDate(item.dueDate),
-      kind: "trade" as const,
-    })),
+    ...manual
+      .filter((item) => {
+        const origin = tradeOrigin(item);
+        return (
+          origin.active &&
+          origin.date <= deposit.date &&
+          (origin.entry || (cutoff && cutoff.date < deposit.date))
+        );
+      })
+      .map((item) => ({
+        id: item.id,
+        partnerId: item.partnerId,
+        partnerName: item.partner.name,
+        partnerKana: item.partner.nameKana,
+        title: tradeOrigin(item).title,
+        balance: item.balance,
+        dueDate: fromDbDate(item.dueDate),
+        kind: "trade" as const,
+      })),
   ];
   return {
     deposit,
@@ -147,7 +148,7 @@ export async function reconcileIncomingDeposit(
           !trade ||
           trade.direction !== "receivable" ||
           trade.cancelEntryId ||
-          trade.journalEntry.status !== "posted"
+          !tradeOrigin(trade).active
         ) {
           throw new SettingsError("配分できる入金予定が見つかりません");
         }

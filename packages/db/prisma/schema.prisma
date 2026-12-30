@@ -538,6 +538,7 @@ model Account {
   partnerDefaults      Partner[]
   fixedAssets          FixedAsset[]
   carriedDeferredAsset CarriedDeferredAsset?
+  manualOpenTrades     ManualOpenTrade[]
   recurringItems       RecurringItem[]
   invoices             Invoice[]
   recurringInvoices    RecurringInvoice[]
@@ -1321,7 +1322,14 @@ enum ManualOpenTradeDirection {
 model ManualOpenTrade {
   id                      String                   @id
   direction               ManualOpenTradeDirection
-  journalEntryId          String                   @unique @map("journal_entry_id")
+  journalEntryId          String?                  @unique @map("journal_entry_id")
+  accountId               String?                  @map("account_id")
+  occurredOn              DateTime?                @map("occurred_on") @db.Date
+  title                   String?
+  sourceNumber            String?                  @map("source_number")
+  importedAt              DateTime?                @map("imported_at") @db.Timestamptz(6)
+  voidedAt                DateTime?                @map("voided_at") @db.Timestamptz(6)
+  voidReason              String?                  @map("void_reason")
   partnerId               String                   @map("partner_id")
   dueDate                 DateTime                 @map("due_date") @db.Date
   amount                  BigInt
@@ -1330,7 +1338,8 @@ model ManualOpenTrade {
   purchaseOrderRequestKey String?                  @unique @map("purchase_order_request_key")
   cancelEntryId           String?                  @unique @map("cancel_entry_id")
 
-  journalEntry  JournalEntry                @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account       Account?                    @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journalEntry  JournalEntry?               @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   partner       Partner                     @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   cancelEntry   JournalEntry?               @relation("ManualOpenTradeCancel", fields: [cancelEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   purchaseOrder Invoice?                    @relation("PurchaseOrderPayments", fields: [purchaseOrderId], references: [id], onDelete: Restrict)

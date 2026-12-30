@@ -5,6 +5,7 @@ import {
   listRecurringInvoices,
   listSales,
   listSaleReceiptCandidates,
+  tradeOrigin,
   loadCurrentFiscalYear,
   todayInJapan,
 } from "@niho-finance/db";
@@ -116,7 +117,9 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           })
         : null,
       type === "recurring" ? listRecurringInvoices(prisma, { today }) : null,
-      query.registered ? getManualOpenTrade(prisma, query.registered) : null,
+      query.registered
+        ? getManualOpenTrade(prisma, query.registered).then((row) => (row?.voidedAt ? null : row))
+        : null,
       type === "receipt"
         ? prisma.invoice.findMany({
             where: {
@@ -249,7 +252,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             className="font-bold underline"
             href={`/receivables/manual/${registered.id}?list=${encodeURIComponent(list)}`}
           >
-            {registered.journalEntry.description}
+            {tradeOrigin(registered).title}
           </Link>
         </p>
       ) : null}

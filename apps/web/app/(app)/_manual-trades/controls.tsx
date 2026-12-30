@@ -116,7 +116,7 @@ export function CancelManualTradeButton({
   label,
 }: {
   id: string;
-  kind: "trade" | "settlement";
+  kind: "trade" | "settlement" | "carried";
   label: string;
 }) {
   const reasonId = useId();

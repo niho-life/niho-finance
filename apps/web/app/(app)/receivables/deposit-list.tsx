@@ -1,10 +1,14 @@
 import {
   fromDbDate,
+  tradeOrigin,
+  getManualOpenTrade,
+  carriedTradeCutoff,
   getInvoiceDetail,
   listStatementDeposits,
   todayInJapan,
   type Db,
 } from "@niho-finance/db";
+import { addDays } from "@niho-finance/ledger";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
@@ -25,13 +29,7 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
             partner: { select: { name: true, nameKana: true } },
           },
         }),
-        prisma.manualOpenTrade.findUnique({
-          where: { id: target },
-          select: {
-            partner: { select: { name: true, nameKana: true } },
-            journalEntry: { select: { description: true, entryDate: true } },
-          },
-        }),
+        getManualOpenTrade(prisma, target),
       ])
     : [null, null];
   const item = invoice
@@ -41,12 +39,14 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
         date: fromDbDate(invoice.issueDate),
         title: invoice.title,
       }
-    : trade
+    : trade && tradeOrigin(trade).active
       ? {
           name: trade.partner.name,
           kana: trade.partner.nameKana,
-          date: fromDbDate(trade.journalEntry.entryDate),
-          title: trade.journalEntry.description,
+          date: trade.journalEntryId
+            ? tradeOrigin(trade).date
+            : addDays((await carriedTradeCutoff(prisma)).date, 1),
+          title: tradeOrigin(trade).title,
         }
       : null;
   const deposits = await listStatementDeposits(prisma, {

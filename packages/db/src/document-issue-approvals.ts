@@ -99,6 +99,7 @@ async function listOwnPayables(db: Db, applicant: Applicant) {
     db.manualOpenTrade.findMany({
       where: {
         direction: "payable",
+        voidedAt: null,
         journalEntry: {
           OR: [
             { createdBy: applicant.email },

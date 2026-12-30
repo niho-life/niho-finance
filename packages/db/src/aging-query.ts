@@ -1,3 +1,6 @@
+import { carriedTradeCutoff } from "./carried-trades";
+import { journalSummary } from "./manual-trades";
+import { tradeOrigin } from "./trade-origin";
 import { defaultPayableDueDate, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import {
   buildAgingReport,
@@ -48,14 +51,21 @@ export async function loadAgingReport(
   side: AgingSide,
   asOf: CalendarDate,
 ) {
+  const cutoff = await carriedTradeCutoff(db);
+  const from = cutoff.imported ? cutoff.date : cutoff.start;
   const [manual, invoices, payableTrades] = await Promise.all([
     db.manualOpenTrade.findMany({
-      where: { direction: side, journalEntry: { entryDate: { lte: toDbDate(asOf) } } },
-      select: {
-        id: true,
-        journalEntryId: true,
-        dueDate: true,
-        journalEntry: { select: { description: true } },
+      where: {
+        direction: side,
+        voidedAt: null,
+        OR: [
+          { journalEntry: { entryDate: { lte: toDbDate(asOf) } } },
+          ...(asOf >= from ? [{ journalEntryId: null }] : []),
+        ],
+      },
+      include: {
+        journalEntry: { select: journalSummary },
+        partner: { select: { mergedIntoId: true } },
         settlements: { select: { journalEntryId: true, amount: true } },
       },
     }),
@@ -76,16 +86,31 @@ export async function loadAgingReport(
       : [],
     side === "payable" ? loadPayableTrades(db, source, asOf) : [],
   ]);
-  const debts: AgingTrade[] = manual.map((row) => ({
-    entryId: row.journalEntryId,
-    title: row.journalEntry.description,
-    dueDate: fromDbDate(row.dueDate),
-    href: `/entries/${row.journalEntryId}`,
-    payments: row.settlements.map(({ journalEntryId, amount }) => ({
-      entryId: journalEntryId,
-      amount,
-    })),
-  }));
+  const debts: AgingTrade[] = manual.map((row) => {
+    const origin = tradeOrigin(row);
+    return {
+      entryId: row.journalEntryId ?? row.id,
+      ...(!origin.entry && origin.accountId
+        ? {
+            carried: {
+              accountId: origin.accountId,
+              partnerId: row.partner.mergedIntoId ?? row.partnerId,
+              date: origin.date,
+              cutoff: cutoff.date,
+              from,
+              amount: row.amount,
+            },
+          }
+        : {}),
+      title: origin.title,
+      dueDate: fromDbDate(row.dueDate),
+      href: origin.href,
+      payments: row.settlements.map(({ journalEntryId, amount }) => ({
+        entryId: journalEntryId,
+        amount,
+      })),
+    };
+  });
   for (const row of invoices) {
     if (!row.journalEntryId) continue;
     debts.push({
