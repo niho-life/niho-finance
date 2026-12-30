@@ -1,6 +1,17 @@
+import { buildConsumptionTaxSummary } from "@niho-finance/reports";
 import { describe, expect, it } from "vitest";
 import {
   addStandardAccounts,
+  attachExpenseSchedule,
+  cancelExpenseSchedule,
+  postMonthlyExpenses,
+  postYearEndExpenses,
+  voidYearEndExpenses,
+  loadFinancialStatementsSource,
+  loadExpenseSchedules,
+  postSimpleEntry,
+  registerWalletTransaction,
+  type SimpleEntryFormInput,
   closeFiscalYearThrough,
   closeYear,
   correctJournalEntry,
@@ -352,6 +363,254 @@ describe.skipIf(!hasTestDatabase)("月次の決算整理", () => {
         posted: true,
         changed: false,
       });
+    });
+  });
+});
+
+async function prepaid(tx: Tx, overrides: Partial<SimpleEntryFormInput> = {}) {
+  const refs = await seededRefs(tx);
+  const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "bank" } });
+  const partner = await tx.partner.findFirstOrThrow({ where: { isActive: true } });
+  return postSimpleEntry(
+    tx,
+    {
+      type: "expense",
+      entryDate: "2022-04-12",
+      description: "年間利用料",
+      accountId: refs.account("5320"),
+      counterpart: `wallet:${wallet.id}`,
+      amount: "13200",
+      taxCategoryCode: "purchase_10",
+      segmentId: refs.segment("corporate"),
+      partnerId: partner.id,
+      schedule: { startMonth: first, months: 12 },
+      ...overrides,
+    } as SimpleEntryFormInput,
+    options,
+  );
+}
+
+describe.skipIf(!hasTestDatabase)("前払費用", () => {
+  it.each(["exempt", "tax_inclusive", "tax_exclusive"] as const)(
+    "計上日と仕入税額 %s",
+    async (method) => {
+      await fixture(async (tx, yearId) => {
+        const exclusive = method === "tax_exclusive";
+        await tx.fiscalYear.update({
+          where: { id: yearId },
+          data: {
+            accountingMethod: exclusive ? "tax_exclusive" : "tax_inclusive",
+            consumptionTax: method === "exempt" ? "exempt" : "general",
+          },
+        });
+        const monthly = await prepaid(tx);
+        const payment = await prepaid(tx, {
+          schedule: { startMonth: first, months: 12, taxTiming: "at_payment" },
+        });
+        expect(monthly.lines[0]).toMatchObject({
+          amount: 13200n,
+          taxCategoryCode: "na",
+          taxAmount: 0n,
+        });
+        expect(payment.lines[0]).toMatchObject({
+          amount: exclusive ? 12000n : 13200n,
+          taxCategoryCode: "purchase_10",
+          taxAmount: 1200n,
+        });
+        const report = async () =>
+          buildConsumptionTaxSummary(await loadFinancialStatementsSource(tx), yearId);
+        expect((await report()).purchases.taxAmount).toBe(1200n);
+        const preview = await loadMonthlyAdjustments(tx, first);
+        expect(preview?.enabled).toBe(false);
+        expect(preview?.prepaid?.total).toBe(exclusive ? 2100n : 2200n);
+        const entries = await postMonthlyExpenses(tx, first, options);
+        expect(
+          entries
+            .flatMap((entry) => entry.lines)
+            .filter((line) => line.taxCategoryCode === "purchase_10"),
+        ).toMatchObject([{ taxAmount: 100n, amount: exclusive ? 1000n : 1100n }]);
+        expect((await report()).purchases.taxAmount).toBe(1300n);
+        await expect(postMonthlyExpenses(tx, first, options)).rejects.toThrow("登録済み");
+        await postMonthlyExpenses(tx, "2022-07", options);
+        await expect(voidMonthlyAdjustment(tx, first, "prepaid", "取消", options)).rejects.toThrow(
+          "後の月",
+        );
+        await expect(
+          voidMonthlyAdjustment(tx, "2022-07", "prepaid", "", options),
+        ).rejects.toThrow();
+        await voidMonthlyAdjustment(tx, "2022-07", "prepaid", "再計算", options);
+        expect((await report()).purchases.taxAmount).toBe(1300n);
+        await closeFiscalYearThrough(
+          tx,
+          yearId,
+          { lockedThrough: "2022-04-30", reason: "" },
+          options,
+        );
+        await expect(
+          voidMonthlyAdjustment(tx, first, "prepaid", "取消", options),
+        ).rejects.toThrow();
+      });
+    },
+  );
+  it("期末の振替と翌期の取り崩し", async () => {
+    await fixture(async (tx, yearId) => {
+      await prepaid(tx, { amount: "36001", schedule: { startMonth: first, months: 36 } });
+      await startYearEnd(tx, yearId, {}, options);
+      const date = "2023-03-31";
+      const preview = await loadExpenseSchedules(tx, date);
+      await postYearEndExpenses(tx, yearId, options, preview!.proposals);
+      expect((await loadExpenseSchedules(tx, date))?.move).toBe(12000n);
+      await postYearEndExpenses(tx, yearId, options, 12000n);
+      await expect(postYearEndExpenses(tx, yearId, options, 12000n)).rejects.toThrow();
+      await voidYearEndExpenses(tx, yearId, "再計算", options);
+      await postYearEndExpenses(tx, yearId, options, 12000n);
+      await closeYear(tx, yearId, {}, options);
+      await postMonthlyExpenses(tx, "2023-04", options);
+      expect((await loadExpenseSchedules(tx, "2023-04-30"))?.rows[0]).toMatchObject({
+        short: 11000n,
+        long: 12001n,
+        remaining: 23001n,
+      });
+    });
+  });
+  it.each(["expense", "refund"] as const)("解約と取消 %s", async (kind) => {
+    await fixture(async (tx) => {
+      await prepaid(tx);
+      const row = (await loadMonthlyAdjustments(tx, first))!.prepaid!.rows[0]!;
+      await cancelExpenseSchedule(tx, second, { scheduleId: row.scheduleId, kind }, options);
+      expect((await loadMonthlyAdjustments(tx, second))?.prepaid?.rows[0]).toMatchObject({
+        remaining: 0n,
+        cancelled: true,
+      });
+      const trade = await tx.manualOpenTrade.findFirst({
+        where: { journalEntry: { expensePostings: { some: { scheduleId: row.scheduleId } } } },
+      });
+      if (kind === "refund")
+        expect(trade).toMatchObject({ amount: 11000n, balance: 11000n, direction: "receivable" });
+      else expect(trade).toBeNull();
+      await voidMonthlyAdjustment(tx, second, "prepaid", "訂正", options);
+      expect((await loadMonthlyAdjustments(tx, second))?.prepaid?.rows[0]).toMatchObject({
+        remaining: 13200n,
+        cancelled: false,
+      });
+    });
+  });
+  it("明細の分割と訂正で元の行・取引先・明細を引き継ぐ", async () => {
+    await fixture(async (tx) => {
+      const refs = await seededRefs(tx);
+      const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "bank" } });
+      const partner = await tx.partner.findFirstOrThrow({ where: { isActive: true } });
+      const line = await tx.walletTransaction.create({
+        data: {
+          id: newId(),
+          externalId: newId(),
+          walletId: wallet.id,
+          amount: -3300n,
+          txnDate: toDbDate("2022-04-12"),
+          descriptionRaw: "利用料",
+        },
+      });
+      const detail = {
+        accountId: refs.account("5320"),
+        amount: "1100",
+        taxCategoryCode: "purchase_10",
+        segmentId: refs.segment("corporate"),
+        description: "利用料",
+        partnerId: partner.id,
+      };
+      const schedule = { startMonth: first, months: 2 };
+      const result = await registerWalletTransaction(
+        tx,
+        line.id,
+        {
+          description: "利用料",
+          partnerId: partner.id,
+          lines: [detail, { ...detail, amount: "2200" }],
+        },
+        options,
+      );
+      const corrected = await attachExpenseSchedule(
+        tx,
+        result.entry.id,
+        { lineNo: 2, schedule },
+        options,
+      );
+      expect(
+        await tx.walletTransaction.findUniqueOrThrow({ where: { id: line.id } }),
+      ).toMatchObject({ journalEntryId: corrected.replacement.id });
+      expect(corrected.replacement.lines[1]).toMatchObject({
+        accountId: refs.account("1300"),
+        partnerId: partner.id,
+        amount: 2200n,
+      });
+      expect(corrected.replacement.lines[0]).toMatchObject({
+        accountId: refs.account("5320"),
+        amount: 1100n,
+      });
+      const next = await tx.walletTransaction.create({
+        data: {
+          id: newId(),
+          externalId: newId(),
+          walletId: wallet.id,
+          amount: -3300n,
+          txnDate: toDbDate("2022-04-15"),
+          descriptionRaw: "利用料",
+        },
+      });
+      await registerWalletTransaction(
+        tx,
+        next.id,
+        {
+          description: "利用料",
+          partnerId: partner.id,
+          lines: [
+            { ...detail, schedule },
+            { ...detail, amount: "2200", schedule },
+          ],
+        },
+        options,
+      );
+      expect((await loadMonthlyAdjustments(tx, first))?.prepaid?.proposals).toHaveLength(3);
+      await postMonthlyExpenses(tx, first, options);
+      await expect(
+        voidJournalEntryWithOpenDate(tx, corrected.replacement.id, { reason: "訂正" }, options),
+      ).rejects.toThrow();
+    });
+  });
+  it("税率の未設定は支払時でなく月次の登録を止める", async () => {
+    await fixture(async (tx) => {
+      await prepaid(tx, { taxCategoryCode: "purchase_10_ni" });
+      await expect(postMonthlyExpenses(tx, first, options)).rejects.toThrow();
+      expect(await tx.expenseSchedulePosting.count()).toBe(0);
+    });
+  });
+  it("反対仕訳による訂正と手入力の差額", async () => {
+    await fixture(async (tx) => {
+      const entry = await prepaid(tx, { schedule: undefined });
+      const input = { lineNo: 1, schedule: { startMonth: first, months: 12 } };
+      const corrected = await attachExpenseSchedule(tx, entry.id, input, options);
+      expect(corrected.reversal.reversalOfId).toBe(entry.id);
+      expect(corrected.replacement.lines[0]).toMatchObject({
+        partnerId: entry.lines[0]?.partnerId,
+        amount: 13200n,
+      });
+      await expect(attachExpenseSchedule(tx, entry.id, input, options)).rejects.toThrow();
+      const refs = await seededRefs(tx);
+      await prepaid(tx, {
+        accountId: refs.account("1300"),
+        taxCategoryCode: "na",
+        schedule: undefined,
+        amount: "500",
+      });
+      expect(
+        (await loadMonthlyAdjustments(tx, first))?.prepaid?.balances.find(
+          (row) => row.code === "1300",
+        )?.difference,
+      ).toBe(500n);
+      await expect(
+        postMonthlyExpenses(tx, first, options, [{ scheduleId: "invalid", amount: 1n }]),
+      ).rejects.toThrow();
+      await expect(prepaid(tx, { schedule: { startMonth: first, months: 1 } })).rejects.toThrow();
     });
   });
 });

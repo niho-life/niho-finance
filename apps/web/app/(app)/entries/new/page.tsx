@@ -301,6 +301,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     initial.partnerNameCandidate = waitDraft.partnerName ?? undefined;
     initial.memoTagIds = waitDraft.form.memoTagIds;
     initial.detailLines = waitDraft.form.detailLines;
+    initial.schedule = waitDraft.form.schedule;
     initial.documentId = waitDraft.documentId ?? undefined;
     initial.documentName = waitDraft.documentName ?? undefined;
   }

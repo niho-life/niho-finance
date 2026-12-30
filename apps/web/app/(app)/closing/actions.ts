@@ -13,6 +13,10 @@ import {
   postAccrual,
   postInventory,
   postMonthlyDepreciation,
+  postMonthlyExpenses,
+  postYearEndExpenses,
+  voidYearEndExpenses,
+  cancelExpenseSchedule,
   postMonthlyInventory,
   voidMonthlyAdjustment,
   voidZeroInventory,
@@ -326,7 +330,7 @@ export async function postMonthlyInventoryAction(
 
 export async function voidMonthlyAdjustmentAction(
   month: string,
-  kind: "depreciation" | "inventory",
+  kind: "depreciation" | "inventory" | "prepaid",
   reason: string,
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
@@ -551,4 +555,58 @@ export async function recordInterimFilingAction(id: string, completed: boolean) 
     await markFilingDeadline(prisma(), item.id, completed === true, await by());
     revalidatePath("/", "layout");
   });
+}
+
+export async function postExpensesAction(
+  month: string,
+  confirmed: { scheduleId: string; amount: bigint }[] | bigint,
+  yearId?: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const options = await by();
+      if (yearId) return postYearEndExpenses(prisma(), parseId(yearId), options, confirmed);
+      return postMonthlyExpenses(
+        prisma(),
+        monthSchema.parse(month),
+        options,
+        z.array(z.object({ scheduleId: z.string(), amount: z.bigint() })).parse(confirmed),
+      );
+    },
+    () => null,
+  );
+}
+
+export async function cancelExpenseAction(
+  month: string,
+  input: { scheduleId: string; kind: "expense" | "refund"; partnerId?: string },
+  yearId?: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      cancelExpenseSchedule(
+        prisma(),
+        monthSchema.parse(month),
+        input,
+        await by(),
+        yearId ? parseId(yearId) : undefined,
+      ),
+    () => null,
+  );
+}
+
+export async function voidYearEndExpensesAction(
+  yearId: string,
+  reason: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => voidYearEndExpenses(prisma(), parseId(yearId), reason, await by()),
+    () => null,
+  );
 }

@@ -56,6 +56,8 @@ export const TAXES_AND_DUES_CODE = "5440";
 export const YEAR_END_SOURCE_PURPOSES = [
   "deferred",
   "inventory",
+  "prepaid",
+  "prepaid_transfer",
   "accrual",
   "consumption_tax",
   "corporate_tax",

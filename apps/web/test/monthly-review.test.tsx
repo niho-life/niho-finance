@@ -92,6 +92,7 @@ it.each([true, false])(
           ],
         },
         inventory: { opening: 30000n, ending: null },
+        prepaid: null,
       },
     });
     const html = renderToStaticMarkup(

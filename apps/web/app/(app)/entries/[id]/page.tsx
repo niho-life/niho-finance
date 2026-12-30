@@ -1,3 +1,4 @@
+import { AttachExpenseSchedule } from "../_components/expense-schedule-fields";
 import { payrollVisibility } from "@/lib/authz";
 import {
   chainedEntryIds,
@@ -199,6 +200,17 @@ export default async function EntryDetailPage({
     canWrite &&
     detail.blockedReason === null &&
     detail.reversalDate !== null;
+  const expenses =
+    (canChange ||
+      (canWrite &&
+        detail.manualTrade?.direction === "payable" &&
+        detail.status === "posted" &&
+        detail.fiscalYear.status === "open")) &&
+    !detail.isLocked &&
+    detail.kind === "normal" &&
+    ["manual", "wallet_txn"].includes(detail.sourceKind)
+      ? detail.lines.filter((line) => line.side === "debit" && line.accountKind === "expense")
+      : [];
   const evidence = canChange ? (await checkEntryEvidence(prisma, id)).target : null;
   const meta = [
     formatDate(detail.entryDate),
@@ -235,6 +247,9 @@ export default async function EntryDetailPage({
                   {sale.currentReceiptId ? "領収書を開く" : "領収書を作る"}
                 </ButtonLink>
               ) : null}
+              {expenses.length > 0 && (
+                <AttachExpenseSchedule entryId={id} date={detail.entryDate} lines={expenses} />
+              )}
               {canCopyEntry(detail.kind) &&
               !isInventoryEntry(detail) &&
               !isMonthlyDepreciationDetail(detail) ? (

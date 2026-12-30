@@ -37,6 +37,7 @@ export async function postExpenseWithAssetDecision(
     if (input.type !== "expense")
       throw new SettingsError("支出の記録から固定資産を登録してください");
     const expense = expenseEntrySchema.parse(input);
+    if (expense.schedule) throw new SettingsError("固定資産と期間按分は同時に登録できません");
     const account = await tx.account.findUniqueOrThrow({ where: { id: expense.accountId } });
     if (decision.kind === "keep" && isDepreciableAccount(account)) {
       throw new SettingsError("固定資産の科目では償却方法を選んでください");

@@ -37,6 +37,7 @@ import {
   isMonthlyInventorySource,
   DEPRECIATION_EXPENSE_CODE,
   splitTaxInclusive,
+  prepaidPaymentDetail,
   isLocked,
   LedgerValidationError,
   sum,
@@ -68,6 +69,7 @@ import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { loadTaxRules } from "./tax-rules";
+import { postExpensePayment } from "./expense-schedules";
 export { loadTaxRules } from "./tax-rules";
 import { ACTIVE_SPLIT_CHILD } from "./document-split-scope";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
@@ -520,28 +522,38 @@ export async function postSimpleEntry(
       const fiscalYear = await lockFiscalYearOn(tx, data.entryDate);
       const context = await loadSimpleEntryContext(tx, fiscalYear);
       const commonSegment = await newEntrySegmentOverride(tx);
+      const details = flow ? [flow, ...flow.detailLines] : [];
+      if (data.type === "income" && details.some((line) => line.schedule))
+        throw new SettingsError("支出の費用を選んでください");
+      const payment = flow && prepaidPaymentDetail(flow, flow.entryDate, context);
       journal =
         data.type === "transfer"
           ? buildSimpleEntry(data, context)
           : buildDetailedSimpleEntry(
               {
                 ...data,
+                ...payment,
                 segmentId: commonSegment ?? data.segmentId,
-                detailLines: applyNewEntrySegment(data.detailLines, commonSegment),
+                detailLines: applyNewEntrySegment(
+                  data.detailLines.map((line) =>
+                    prepaidPaymentDetail(line, data.entryDate, context),
+                  ),
+                  commonSegment,
+                ),
               },
               context,
             );
       const lines = applyNewEntrySegment(journal.lines, commonSegment);
-      const entry = await postJournalEntryInTransaction(
-        tx,
-        {
-          ...journal,
-          lines,
-          fiscalYearId: fiscalYear.id,
-          ...(tradeId ? { sourceId: tradeId } : {}),
-        },
-        options,
-      );
+
+      const input = {
+        ...journal,
+        lines,
+        fiscalYearId: fiscalYear.id,
+        ...(tradeId ? { sourceId: tradeId } : {}),
+      };
+      const entry = details.some((line) => line.schedule)
+        ? await postExpensePayment(tx, fiscalYear, input, details, options)
+        : await postJournalEntryInTransaction(tx, input, options);
       if (!flow) return entry;
       await saveExternalDocumentNumber(tx, numberPlan, entry.id, options.actor);
       if (flow.documentId) {
@@ -722,6 +734,7 @@ export async function postVoucherEntry(
       if (await isCarriedOpening(tx, original, original.entryDate))
         throw new SettingsError(CARRIED_OPENING_CORRECTION);
       if (
+        (await tx.expenseSchedulePosting.count({ where: { journalEntryId: original.id } })) ||
         isMonthlyInventorySource(original.sourceId) ||
         (await isMonthlyDepreciationEntry(tx, original))
       )
@@ -825,6 +838,17 @@ async function ownedEntryProblem(
 ): Promise<string | null> {
   if (await isCarriedOpening(db, entry, fromDbDate(entry.entryDate)))
     return CARRIED_OPENING_CORRECTION;
+  if (
+    await db.expenseSchedule.count({
+      where: {
+        paymentLine: { journalEntryId: entry.id },
+        postings: { some: { journalEntry: { status: "posted" } } },
+      },
+    })
+  )
+    return "前払費用の計上を先に取り消してください";
+  if (await db.expenseSchedulePosting.count({ where: { journalEntryId: entry.id } }))
+    return MONTHLY_CORRECTION;
   const acquisition = await db.fixedAsset.findFirst({
     where: { acquisitionEntryId: entry.id, voidedAt: null },
     select: { id: true },
@@ -879,7 +903,7 @@ async function ownedEntryProblem(
  * that corrections across two years in opposite directions cannot deadlock. The later locks of
  * `voidJournalEntry` and `postJournalEntry` are re-entrant. Throws when the entry cannot be voided.
  */
-async function lockForReversal(
+export async function lockForReversal(
   tx: Tx,
   entryId: string,
   alsoDate?: CalendarDate,
@@ -988,6 +1012,8 @@ export async function correctJournalEntry(
   const data = correctEntrySchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const target = await lockForReversal(tx, entryId, data.replacement.entryDate);
+    if (await tx.expenseSchedule.count({ where: { paymentLine: { journalEntryId: entryId } } }))
+      throw new SettingsError("期間按分の取引は取り消してから登録し直してください");
     assertCorrectionKind(data.replacement.kind, target.kind);
     return replaceJournalEntry(tx, entryId, target.date, data.reason, options, async (original) => {
       try {
@@ -1102,7 +1128,7 @@ function taxAccountFor(direction: TaxDirection): TaxAccountCode | null {
   return null;
 }
 
-function storedTaxShare(line: BulkTaxLine, date: CalendarDate, rules: TaxRateRule[]): Money {
+export function storedTaxShare(line: BulkTaxLine, date: CalendarDate, rules: TaxRateRule[]): Money {
   if (line.taxAmount === 0n || !taxAccountFor(line.taxCategory.direction)) return 0n;
   const rule = resolveTaxRule(line.taxCategoryCode, date, rules);
   if (!rule) {
@@ -1326,6 +1352,7 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
       lines: {
         orderBy: { lineNo: "asc" },
         include: {
+          expenseSchedule: { select: { id: true } },
           account: {
             select: {
               id: true,
@@ -1684,6 +1711,7 @@ async function entriesWhere(
 }
 
 const bulkEligibilityInclude = {
+  expensePostings: { select: { scheduleId: true }, take: 1 },
   acquiredAssets: { where: { voidedAt: null }, select: { id: true }, take: 1 },
   manualOpenTrade: { select: { id: true } },
   manualTradeSettlement: { select: { id: true } },
@@ -1700,6 +1728,7 @@ const listInclude = {
       side: true,
       accountId: true,
       amount: true,
+      expenseSchedule: { select: { id: true } },
       account: { select: { name: true, kind: true, code: true } },
       subAccount: { select: { name: true } },
       segment: { select: { name: true } },
@@ -1737,13 +1766,15 @@ function segmentSummary(lines: ListLine[]): JournalEntryListRow["segment"] {
 
 function bulkBlockedReason(
   row: Pick<ListRow, "status" | "kind" | "fiscalYear" | "sourceKind"> & {
-    lines: { account: { code: string } }[];
+    lines: { account: { code: string }; expenseSchedule: { id: string } | null }[];
   } & Prisma.JournalEntryGetPayload<{ include: typeof bulkEligibilityInclude }>,
   date: CalendarDate,
 ): string | null {
   if (isLocked(date, toFiscalYearContext(row.fiscalYear))) return "締めた期間";
   const plan = reversalPlan({ ...row, entryDate: date }, row.fiscalYear);
   if (plan.blocked) return plan.blocked.message;
+  if (row.lines.some((line) => line.expenseSchedule)) return "前払費用の取引は一括訂正できません";
+  if (row.expensePostings.length) return MONTHLY_CORRECTION;
   if (row.acquiredAssets.length > 0) return FIXED_ASSET_CORRECTION;
   if (row.manualOpenTrade || row.manualTradeSettlement) return OPEN_TRADE_CORRECTION;
   if (row.sourceKind === "expense") return EXPENSE_CLAIM_CORRECTION;

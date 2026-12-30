@@ -556,6 +556,9 @@ model Account {
 
   paymentRequests PaymentRequest[]
 
+  expenseSchedules ExpenseSchedule[] @relation("ExpenseAccount")
+  prepaidSchedules ExpenseSchedule[] @relation("PrepaidAccount")
+
   @@map("account")
 }
 
@@ -575,6 +578,8 @@ model SubAccount {
   partner      Partner?      @relation(fields: [partnerId], references: [id])
   journalLines JournalLine[]
   wallets      Wallet[]
+
+  expenseSchedules ExpenseSchedule[]
 
   @@unique([accountId, name])
   @@map("sub_account")
@@ -599,6 +604,8 @@ model TaxCategory {
   expenseClaims   ExpenseClaim[]
 
   expenseItems ExpenseItem[]
+
+  expenseSchedules ExpenseSchedule[]
 
   @@map("tax_category")
 }
@@ -647,6 +654,8 @@ model Segment {
   employeeProfiles EmployeeProfile[]
 
   paymentRequests PaymentRequest[]
+
+  expenseSchedules ExpenseSchedule[]
 
   @@map("segment")
 }
@@ -718,6 +727,8 @@ model Partner {
   serviceContracts ServiceContract[]
 
   paymentRequests PaymentRequest[]
+
+  expenseSchedules ExpenseSchedule[]
 
   @@index([mergedIntoId])
   @@map("partner")
@@ -1251,6 +1262,8 @@ model JournalEntry {
 
   receiptApprovalSources DocumentIssueApproval[] @relation("ReceiptApprovalJournal")
 
+  expensePostings ExpenseSchedulePosting[]
+
   @@unique([fiscalYearId, no])
   @@index([fiscalYearId, entryDate])
   @@index([sourceKind, sourceId])
@@ -1301,6 +1314,9 @@ model JournalLine {
   segment      Segment?             @relation(fields: [segmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   partner      Partner?             @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   memoTags     JournalLineMemoTag[]
+
+  expenseSchedule ExpenseSchedule? @relation("SchedulePayment")
+  originalSchedule ExpenseSchedule? @relation("ScheduleOriginal")
 
   @@unique([journalEntryId, lineNo])
   @@index([accountId])
@@ -3436,4 +3452,48 @@ model AttendanceCorrection {
   @@index([employeeId, workDate])
   @@index([approverId, status])
   @@map("attendance_correction")
+}
+
+model ExpenseSchedule {
+  id String @id
+  paymentLineId String @unique @map("payment_line_id")
+  originalLineId String? @unique @map("original_line_id")
+  startMonth DateTime @map("start_month") @db.Date
+  months Int
+  accountId String @map("account_id")
+  subAccountId String? @map("sub_account_id")
+  assetAccountId String @map("asset_account_id")
+  taxCategoryCode String @map("tax_category_code")
+  segmentId String @map("segment_id")
+  partnerId String? @map("partner_id")
+  amount BigInt
+  taxTiming String @map("tax_timing")
+  status String @default("active")
+
+  paymentLine JournalLine @relation("SchedulePayment", fields: [paymentLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originalLine JournalLine? @relation("ScheduleOriginal", fields: [originalLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account Account @relation("ExpenseAccount", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subAccount SubAccount? @relation(fields: [subAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assetAccount Account @relation("PrepaidAccount", fields: [assetAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  taxCategory TaxCategory @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  segment Segment @relation(fields: [segmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  partner Partner? @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  postings ExpenseSchedulePosting[]
+
+  @@map("expense_schedule")
+}
+
+model ExpenseSchedulePosting {
+  scheduleId String @map("schedule_id")
+  journalEntryId String @map("journal_entry_id")
+  kind String
+  amount BigInt
+  longAmount BigInt @map("long_amount")
+
+  schedule ExpenseSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([scheduleId, journalEntryId])
+  @@index([journalEntryId])
+  @@map("expense_schedule_posting")
 }

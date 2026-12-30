@@ -25,6 +25,7 @@ import { waitForOriginalWhere } from "./evidence-correspondence";
 import { countOpenReceivableInvoices } from "./invoices";
 import { listOpenExpenseReports } from "./expense-reports";
 import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
+import { loadExpenseSchedules } from "./expense-schedules";
 import { loadMonthlyAdjustments } from "./monthly-adjustments";
 import { listWalletBalanceRows } from "./year-end";
 import { PAYROLL_SUB_ACCOUNTS, yearMonthOf } from "@niho-finance/payroll";
@@ -124,6 +125,7 @@ export async function loadMonthlyReview(
     },
     payroll,
     adjustments,
+    prepaid: adjustments ? null : await loadExpenseSchedules(db, to),
   };
 }
 

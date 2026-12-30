@@ -228,6 +228,17 @@ export async function voidJournalEntryInTransaction(
   }
 
   const original = await loadStoredEntry(tx, entryId);
+  const schedules = await tx.expenseSchedule.findMany({
+    where: { paymentLine: { journalEntryId: entryId } },
+  });
+
+  if (schedules.length && options.date && options.date !== original.entryDate)
+    throw new SettingsError("締めた月の前払費用は取り消せません");
+  if (
+    !options.monthlyAdjustment &&
+    (await tx.expenseSchedulePosting.count({ where: { journalEntryId: entryId } }))
+  )
+    throw new SettingsError("前払費用の登録から取り消してください");
   if (
     !options.monthlyAdjustment &&
     original.kind === "normal" &&
@@ -244,6 +255,18 @@ export async function voidJournalEntryInTransaction(
     reason,
   });
   const fiscalYear = await lockFiscalYear(tx, { date: reversalInput.entryDate });
+  if (schedules.length) {
+    await tx.$queryRaw`SELECT id FROM expense_schedule WHERE payment_line_id IN (SELECT id FROM journal_line WHERE journal_entry_id = ${entryId}) ORDER BY id FOR UPDATE`;
+    if (
+      await tx.expenseSchedulePosting.count({
+        where: {
+          scheduleId: { in: schedules.map((row) => row.id) },
+          journalEntry: { status: "posted" },
+        },
+      })
+    )
+      throw new SettingsError("前払費用の計上を先に取り消してください");
+  }
   const reversal = await insertEntry(tx, fiscalYear, reversalInput, options.actor);
 
   await tx.journalEntry.update({
@@ -254,6 +277,21 @@ export async function voidJournalEntryInTransaction(
     where: { entryId, voidedAt: null },
     data: { voidedAt: new Date() },
   });
+  for (const schedule of schedules) {
+    const after = await tx.expenseSchedule.update({
+      where: { id: schedule.id },
+      data: { status: "cancelled" },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "expense_schedule.void",
+      entity: "expense_schedule",
+      entityId: schedule.id,
+      before: { status: schedule.status },
+      after: { status: after.status },
+      reason,
+    });
+  }
   const voided = await loadStoredEntry(tx, entryId);
 
   await appendAuditLog(tx, {

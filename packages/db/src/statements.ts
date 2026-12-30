@@ -56,6 +56,8 @@ import {
 import { voidJournalEntryWithOpenDate } from "./entries";
 import { applyNewEntrySegment, newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
+import { prepaidPaymentDetail } from "@niho-finance/ledger";
+import { postExpensePayment } from "./expense-schedules";
 import type { AfterImportHook } from "./imports";
 import {
   postJournalEntryInTransaction,
@@ -591,6 +593,7 @@ async function registerInTransaction(
       }
     }
     const commonSegment = await newEntrySegmentOverride(tx);
+    const context = await loadSimpleEntryContext(tx, fiscalYear);
     const entry: JournalEntryInput = buildStatementEntry(
       {
         walletId: row.walletId,
@@ -600,19 +603,21 @@ async function registerInTransaction(
         salesRefund: hint?.salesRefund,
         description: data.description ?? (cut(row.descriptionRaw) || "明細"),
         partnerId: data.partnerId,
-        lines: applyNewEntrySegment(lines, commonSegment),
+        lines: applyNewEntrySegment(
+          lines.map((line) => prepaidPaymentDetail(line, txnDate, context)),
+          commonSegment,
+        ),
       },
-      await loadSimpleEntryContext(tx, fiscalYear),
+      context,
     );
-    posted = await postJournalEntryInTransaction(
-      tx,
-      {
-        ...entry,
-        lines: applyNewEntrySegment(entry.lines, commonSegment),
-        fiscalYearId: fiscalYear.id,
-      },
-      { actor: options.actor },
-    );
+    const input = {
+      ...entry,
+      lines: applyNewEntrySegment(entry.lines, commonSegment),
+      fiscalYearId: fiscalYear.id,
+    };
+    posted = lines.some((line) => line.schedule)
+      ? await postExpensePayment(tx, fiscalYear, input, lines, options)
+      : await postJournalEntryInTransaction(tx, input, options);
   } catch (error) {
     if (error instanceof LedgerValidationError) {
       throw withFields(error, registerField(row.amount, lines.length));

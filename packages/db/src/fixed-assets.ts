@@ -1635,7 +1635,7 @@ async function loadTaxRules(db: Db): Promise<TaxRateRule[]> {
 }
 
 /** Σ(debit − credit) on an account through a date (all segments and sub-accounts). */
-async function accountBalanceThrough(db: Db, accountId: string, date: CalendarDate) {
+export async function accountBalanceThrough(db: Db, accountId: string, date: CalendarDate) {
   const groups = await db.journalLine.groupBy({
     by: ["side"],
     where: { accountId, journalEntry: { entryDate: { lte: toDbDate(date) } } },

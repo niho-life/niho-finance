@@ -74,6 +74,7 @@ import { loadConsumptionFiling } from "./consumption-filing";
 import { countPendingWalletTransactions } from "./statements";
 import { voidJournalEntryWithOpenDate, type EntryRef } from "./entries";
 import { SettingsError } from "./errors";
+import { loadExpenseSchedules } from "./expense-schedules";
 import {
   assetSchedule,
   schedulable,
@@ -134,7 +135,7 @@ async function findYear(db: Db, fiscalYearId: string): Promise<FiscalYear> {
 }
 
 /** Locks the year (and the other given years, ascending `no`) and requires it to be `closing`. */
-async function lockClosingYear(
+export async function lockClosingYear(
   tx: Tx,
   fiscalYearId: string,
   alsoLock: readonly (string | null | undefined)[] = [],
@@ -799,6 +800,8 @@ export type YearEndPurpose =
   | "depreciation"
   | "deferred"
   | "inventory"
+  | "prepaid"
+  | "prepaid_transfer"
   | "accrual"
   | "accrual_reversal"
   | "consumption_tax"
@@ -809,6 +812,8 @@ export const YEAR_END_PURPOSE_LABELS: Readonly<Record<YearEndPurpose, string>> =
   depreciation: "減価償却",
   deferred: "繰延資産の償却",
   inventory: "棚卸",
+  prepaid: "前払費用",
+  prepaid_transfer: "前払費用振替",
   accrual: "前払・未払",
   accrual_reversal: "振り戻し",
   consumption_tax: "消費税",
@@ -968,6 +973,7 @@ export interface YearEndChecklist {
     zeroMemo: string | null;
   } | null;
   accruals: YearEndAccruals;
+  prepaid: Awaited<ReturnType<typeof loadExpenseSchedules>>;
   consumptionTax: YearEndConsumptionTax;
   corporateTax: CorporateTaxSummary;
   closing: {
@@ -1020,6 +1026,7 @@ export async function loadYearEndChecklist(
   const deferred = await loadDeferredRows(db, year);
   const inventory = await loadInventory(db, year);
   const accruals = await loadAccruals(db, year, next);
+  const prepaid = await loadExpenseSchedules(db, period.endDate);
   const consumptionTax = await loadConsumptionTax(db, year);
   const corporateTax = await corporateTaxSummary(db, year);
   const plRows = await profitAndLossRows(db, year.id, { excludeClosing: true });
@@ -1089,7 +1096,7 @@ export async function loadYearEndChecklist(
       key: "accruals",
       no: 5,
       label: YEAR_END_STEP_LABELS.accruals,
-      state: checks.accruals ? "done" : "todo",
+      state: checks.accruals && !prepaid?.move && !prepaid?.proposals.length ? "done" : "todo",
       summary: checks.accruals
         ? `確認しました（登録 ${accruals.entries.length} 件）`
         : `登録 ${accruals.entries.length} 件 · 未確認`,
@@ -1206,6 +1213,7 @@ export async function loadYearEndChecklist(
       zeroMemo: inventory.zeroMemo,
     },
     accruals,
+    prepaid,
     consumptionTax,
     corporateTax,
     closing: {
@@ -1868,6 +1876,11 @@ export async function setYearEndCheck(
     }
     const checks = readChecks(year.yearEndChecks);
     const before = checks[data.key];
+    if (data.checked && data.key === "accruals") {
+      const prepaid = await loadExpenseSchedules(tx, fromDbDate(year.endDate));
+      if (prepaid?.move || prepaid?.proposals.length)
+        throw new SettingsError("前払費用の計上と振替を先に登録してください");
+    }
     if (data.key === "corporate_tax") {
       const summary = await corporateTaxSummary(tx, year);
       if (data.checked && !summary.posted && summary.estimate.total !== 0n) {

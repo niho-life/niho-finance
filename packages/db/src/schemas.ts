@@ -598,7 +598,14 @@ const memoTagIdsField = z
 
 const entryDateField = requiredDate("日付");
 const entryDescriptionField = requiredText("摘要", 200);
+export const expenseScheduleSchema = z.object({
+  startMonth: z.string().refine(isRecurringMonth, "開始月を確認してください"),
+  months: z.number().int().min(2).max(120),
+  taxTiming: z.enum(["monthly", "at_payment"]).default("monthly"),
+});
+export type { ExpenseScheduleInput } from "@niho-finance/ledger";
 const simpleEntryDetailSchema = z.object({
+  schedule: expenseScheduleSchema.optional(),
   accountId: idField("科目"),
   amount: signedYen("金額"),
   taxCategoryCode: taxCategoryCodeField(),
@@ -639,6 +646,7 @@ function checkSimpleEntryTiming(
 
 /** 収入 (11 §4.1). The amount is tax-inclusive. */
 const incomeEntryFields = z.object({
+  schedule: expenseScheduleSchema.optional(),
   externalNumber: optionalText("先方番号", 100).optional(),
   externalIssuer: optionalText("採番者", 200).optional(),
   duplicateReason: optionalText("別取引として記録する理由", 300).optional(),
@@ -1616,6 +1624,7 @@ export type StatementsFilter = z.output<typeof statementsFilterSchema>;
 
 /** A line of 登録 (one, or several for 分割, 15 §9). The amount is tax-inclusive. */
 export const statementLineSchema = z.object({
+  schedule: expenseScheduleSchema.optional(),
   subAccountId: optionalIdField("補助科目"),
   accountId: idField("科目"),
   /** Empty → the whole amount of the statement line (only with one line). */

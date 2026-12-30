@@ -1,4 +1,5 @@
 "use client";
+import { ExpenseScheduleFields } from "../../entries/_components/expense-schedule-fields";
 
 import {
   ACCOUNT_KIND_LABELS,
@@ -248,6 +249,14 @@ export function EditDialog({
             />
           </Select>
         </FormField>
+        {direction === "out" && lookups.accounts.get(draft.accountId)?.kind === "expense" && (
+          <ExpenseScheduleFields
+            date={row.txnDate}
+            tax={draft.taxCategoryCode}
+            value={draft.schedule}
+            onChange={(schedule) => setDraft({ ...draft, schedule, edited: true })}
+          />
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField label="取引先" htmlFor={`${id}-partner`} error={fieldError("partnerId")}>
             <Select

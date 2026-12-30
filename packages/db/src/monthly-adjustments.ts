@@ -6,7 +6,7 @@ import {
   type Money,
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
-import { getMonthlyCloseAvailability, lockFiscalYears } from "./closing";
+import { getMonthlyCloseAvailability, lockFiscalYears, voidEntryInYearEnd } from "./closing";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { type ActorOptions, voidJournalEntryInTransaction } from "./journal";
@@ -15,13 +15,22 @@ import { inventoryEntrySchema, yearEndVoidSchema, type InventoryEntryInput } fro
 import { runInTransaction, type Tx } from "./transaction";
 import { resolveUserAccess, roleAtLeast } from "./users";
 import {
+  lockClosingYear,
   loadDepreciationRows,
   loadInventory,
   postAssetDepreciation,
   registerInventory,
 } from "./year-end";
 
-type Adjustment = "depreciation" | "inventory";
+import { z } from "zod";
+import {
+  loadExpenseSchedules,
+  postExpenseAllocations,
+  voidExpenseAllocations,
+  postPrepaidTransfer,
+} from "./expense-schedules";
+
+type Adjustment = "depreciation" | "inventory" | "prepaid";
 
 async function target(db: Db, month: string, today: CalendarDate, write = false) {
   const availability = await getMonthlyCloseAvailability(db, month, today);
@@ -50,12 +59,20 @@ async function target(db: Db, month: string, today: CalendarDate, write = false)
       },
       select: { id: true },
     });
-    if (!saved) return null;
+    if (
+      !saved &&
+      !(await db.expenseSchedule.count({
+        where: {
+          paymentLine: { journalEntry: { status: "posted", entryDate: { lte: toDbDate(date) } } },
+        },
+      }))
+    )
+      return null;
   }
   return { year, date, enabled };
 }
 
-async function lockTarget(tx: Tx, month: string, options: ActorOptions, posting: boolean) {
+async function requireAccountant(tx: Tx, options: ActorOptions) {
   const access = await resolveUserAccess(tx, options.actor);
   if (
     access.state === "unregistered" ||
@@ -63,6 +80,10 @@ async function lockTarget(tx: Tx, month: string, options: ActorOptions, posting:
       (access.payrollOnly || !roleAtLeast(access.user.role, "accountant")))
   )
     throw new SettingsError("経理以上の権限が必要です");
+}
+
+async function lockTarget(tx: Tx, month: string, options: ActorOptions, posting: boolean) {
+  await requireAccountant(tx, options);
   const today = todayInJapan();
   const before = await getMonthlyCloseAvailability(tx, month, today);
   if (before.state !== "available") throw new SettingsError("登録できる月を選んでください");
@@ -128,10 +149,11 @@ export async function loadMonthlyAdjustments(db: Db, month: string, today = toda
   const current = await target(db, month, today);
   if (!current) return null;
   const { year, date, enabled } = current;
-  const [assets, inventory, group] = await Promise.all([
+  const [assets, inventory, group, prepaid] = await Promise.all([
     depreciation(db, year, date),
     loadInventory(db, year),
     inventoryGroup(db, year, month),
+    loadExpenseSchedules(db, date),
   ]);
   const rows = enabled
     ? assets.proposals.map(({ row, amount, cumulative, months }) => ({
@@ -166,7 +188,11 @@ export async function loadMonthlyAdjustments(db: Db, month: string, today = toda
       total: assets.total + rows.reduce((sum, row) => sum + row.amount, 0n),
     },
     inventory: stock,
-    pending: Number(rows.length > 0) + Number(stock?.ending === null),
+    prepaid,
+    pending:
+      Number(rows.length > 0) +
+      Number(stock?.ending === null) +
+      Number(!!prepaid?.proposals.length),
   };
 }
 
@@ -235,6 +261,8 @@ export async function voidMonthlyAdjustment(
       if (assets.later) throw new SettingsError("後の月の償却を先に取り消してください");
       ids = assets.posted;
       if (assets.disposed) throw new SettingsError("除却・売却を先に取り消してください");
+    } else if (kind === "prepaid") {
+      return voidExpenseAllocations(tx, date, data.reason, options);
     } else if (kind === "inventory") {
       ids = (await inventoryGroup(tx, year, month)).map((entry) => entry.id);
     } else throw new SettingsError("月次の決算整理の種類を確認してください");
@@ -246,5 +274,83 @@ export async function voidMonthlyAdjustment(
         monthlyAdjustment: true,
       });
     }
+  });
+}
+
+type Confirmed = { scheduleId: string; amount: Money }[];
+
+export async function postMonthlyExpenses(
+  db: Db,
+  month: string,
+  options: ActorOptions,
+  confirmed?: Confirmed,
+) {
+  return runInTransaction(db, async (tx) => {
+    const { year, date } = await lockTarget(tx, month, options, false);
+    return postExpenseAllocations(tx, year, date, options, confirmed);
+  });
+}
+
+const cancellation = z.object({
+  scheduleId: z.string().min(1),
+  kind: z.enum(["refund", "expense"]),
+  partnerId: z.string().min(1).optional(),
+});
+export async function cancelExpenseSchedule(
+  db: Db,
+  month: string,
+  input: z.input<typeof cancellation>,
+  options: ActorOptions,
+  yearId?: string,
+) {
+  const data = cancellation.parse(input);
+  return runInTransaction(db, async (tx) => {
+    if (yearId) {
+      await requireAccountant(tx, options);
+      const year = await lockClosingYear(tx, yearId);
+      const date = fromDbDate(year.endDate);
+      if (date.slice(0, 7) !== month) throw new SettingsError("解約月を確認してください");
+      return postExpenseAllocations(tx, year, date, options, undefined, data);
+    }
+    const { year, date } = await lockTarget(tx, month, options, false);
+    return postExpenseAllocations(tx, year, date, options, undefined, data);
+  });
+}
+
+export async function postYearEndExpenses(
+  db: Db,
+  yearId: string,
+  options: ActorOptions,
+  confirmed: Confirmed | Money,
+) {
+  return runInTransaction(db, async (tx) => {
+    await requireAccountant(tx, options);
+    const year = await lockClosingYear(tx, yearId);
+    const date = fromDbDate(year.endDate);
+    if (date.slice(0, 7) > todayInJapan().slice(0, 7))
+      throw new SettingsError("未来の月には登録できません");
+    if (typeof confirmed === "bigint")
+      return postPrepaidTransfer(tx, year, date, options, confirmed);
+    return postExpenseAllocations(tx, year, date, options, confirmed);
+  });
+}
+
+export async function voidYearEndExpenses(
+  db: Db,
+  yearId: string,
+  reason: string,
+  options: ActorOptions,
+) {
+  const data = yearEndVoidSchema.parse({ reason });
+  return runInTransaction(db, async (tx) => {
+    await requireAccountant(tx, options);
+    const year = await lockClosingYear(tx, yearId);
+    return voidExpenseAllocations(
+      tx,
+      fromDbDate(year.endDate),
+      data.reason,
+      options,
+      voidEntryInYearEnd,
+    );
   });
 }

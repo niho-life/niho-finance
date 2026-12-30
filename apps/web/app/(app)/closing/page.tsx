@@ -46,6 +46,7 @@ import {
   type StepMode,
 } from "./_components/depreciation-step";
 import { Band, Facts, Note } from "./_components/parts";
+import { PrepaidExpenses } from "./_components/monthly-adjustments";
 import { MonthlyReview } from "./_components/monthly-review";
 import {
   AccrualsDetails,
@@ -403,7 +404,19 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
       }
       case "accruals":
         return {
-          details: <AccrualsDetails rows={checklist.accruals.entries} readOnly={readOnly} />,
+          details: (
+            <>
+              {checklist.prepaid && (
+                <PrepaidExpenses
+                  data={checklist.prepaid}
+                  month={year.endDate.slice(0, 7)}
+                  yearId={year.id}
+                  canRecord={mode === "closing" && !viewer}
+                />
+              )}
+              <AccrualsDetails rows={checklist.accruals.entries} readOnly={readOnly} />
+            </>
+          ),
           actions: (
             <>
               {mode === "closing" ? (

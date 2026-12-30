@@ -4,6 +4,8 @@ import { payrollVisibility } from "@/lib/authz";
 
 import {
   correctJournalEntry,
+  attachExpenseSchedule,
+  type ExpenseScheduleInput,
   correctJournalEntries,
   previewBulkCorrection,
   type BulkCorrectionPreview,
@@ -84,6 +86,18 @@ export async function postSimpleEntryAction(
       no: entry.no,
       ...(entry.openTradeId ? { openTradeId: entry.openTradeId } : {}),
     }),
+  );
+}
+
+export async function attachExpenseScheduleAction(
+  id: string,
+  lines: { lineNo: number; schedule: ExpenseScheduleInput }[],
+) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => attachExpenseSchedule(prisma(), parseId(id), lines, await by()),
+    (result) => ({ id: result.replacement.id }),
   );
 }
 
