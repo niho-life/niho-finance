@@ -107,7 +107,14 @@ async function makeEntries(tx: Tx) {
   const salary = await loadPayrollDraft(tx, "2026-12");
   const run = await confirmPayrollRun(
     tx,
-    { ...salary.input, paymentDate: today, payFromWalletId: null },
+    {
+      ...salary.input,
+      paymentDate: today,
+      payFromWalletId: null,
+      // Its own monthly deadlines: another file may have paid the half-year one already.
+      withholdingSpecialDue: false,
+      residentTaxSpecialDue: false,
+    },
     { actor },
   );
   const bonus = await loadBonusDraft(tx, "2026-12");
@@ -118,6 +125,7 @@ async function makeEntries(tx: Tx) {
       paymentDate: "2026-12-10",
       title: "冬季賞与",
       payFromWalletId: null,
+      withholdingSpecialDue: false,
       items: bonus.input.items.map((item) => ({ ...item, bonus: 417_653n })),
     },
     { actor },

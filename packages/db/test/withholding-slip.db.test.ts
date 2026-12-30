@@ -61,7 +61,7 @@ describe.skipIf(!hasTestDatabase)("源泉所得税の納付書", () => {
             gross: confirmed.totals.grossPay,
             tax: confirmed.totals.incomeTax,
           });
-          const groups = await listCalendarItems(tx);
+          const groups = await listCalendarItems(tx, { payrollDetail: true });
           expect(
             groups.flatMap(({ open }) => open).find((row) => row.withholdingPeriod === "2026-12"),
           ).toMatchObject({ dueDate: "2027-01-10" });
