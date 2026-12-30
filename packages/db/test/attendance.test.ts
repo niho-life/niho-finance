@@ -21,6 +21,7 @@ function fixture(
           id: "worker",
           name: "架空 花子",
           birthDate: new Date("1990-04-01"),
+          insuredFrom: null,
           hiredOn: null,
           leftOn: null,
           payType,

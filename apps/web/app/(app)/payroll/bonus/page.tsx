@@ -34,10 +34,7 @@ export default async function BonusRunsPage() {
   await requirePageRole("payroll");
   const prisma = await db();
   const month = yearMonthOf(todayInJapan());
-  const [employees, runs] = await Promise.all([
-    listEmployees(prisma),
-    listBonusRuns(prisma),
-  ]);
+  const [employees, runs] = await Promise.all([listEmployees(prisma), listBonusRuns(prisma)]);
   const activeCount = employees.filter((employee) => employee.isActive).length;
   const thisMonth = runs.find((run) => run.payMonth === month) ?? null;
 

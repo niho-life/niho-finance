@@ -50,10 +50,15 @@ const row = payrollRunItemSchema.parse({
   socialInsuranceAdjustment: 0n,
   adjustmentNote: null,
 });
-const pay = (summary: typeof input | undefined, taxablePay: bigint | null, correction = 0n) =>
+const pay = (
+  summary: typeof input | undefined,
+  taxablePay: bigint | null,
+  correction = 0n,
+  commuteAllowance: bigint | null = summary ? null : 0n,
+) =>
   payForRow(
     employee,
-    { ...row, taxablePay, salaryCorrection: correction },
+    { ...row, taxablePay, commuteAllowance, salaryCorrection: correction },
     0,
     "2026-12",
     summary,
@@ -76,6 +81,8 @@ const pay = (summary: typeof input | undefined, taxablePay: bigint | null, corre
 it("勤怠の有無で手入力を排他にし、空欄と 0 円を区別する", () => {
   expect(() => pay(undefined, null)).toThrow("勤怠を取り込むか、基本給を入力してください");
   expect(() => pay(input, 0n)).toThrow("基本給は勤怠から計算しています");
+  expect(() => pay(undefined, 0n, 0n, null)).toThrow("当月の通勤手当を入力してください");
+  expect(() => pay(input, null, 0n, 0n)).toThrow("通勤手当は勤怠から計算しています");
   const manual = pay(undefined, 0n);
   expect(manual.basePay).toBe(0n);
   expect(manual.allowances.map((x) => x.name)).toEqual(["固定手当"]);
