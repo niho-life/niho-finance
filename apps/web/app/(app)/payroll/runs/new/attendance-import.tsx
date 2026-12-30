@@ -3,7 +3,7 @@
 import type { previewAttendance } from "@niho-finance/db";
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { FormField, Input, Select } from "@/components/ui/form";
+import { FormField, Input } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import {
   attendanceTemplateAction,
@@ -11,9 +11,11 @@ import {
   saveAttendanceAction,
 } from "./attendance-actions";
 
-const hours = (minutes: number) =>
-  minutes < 0 ? "要確認" : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+import { attendanceDays, attendanceMinutes, type AttendanceMapping } from "@niho-finance/payroll";
+import { AttendanceColumns } from "./attendance-columns";
+import { AttendanceReview } from "./attendance-review";
 
+export type Preview = Awaited<ReturnType<typeof previewAttendance>>;
 export function AttendanceImport({
   month,
   onImported,
@@ -30,7 +32,39 @@ export function AttendanceImport({
   );
   const [choices, setChoices] = useState<Record<string, string>>({});
   const id = useId();
-  const issueCount = preview?.rows.filter(({ errors }) => errors.length > 0).length ?? 0;
+  const [mapping, setMapping] = useState<AttendanceMapping | null>(null);
+  const [days, setDays] = useState("");
+  const [average, setAverage] = useState("");
+  const scheduledDays = days.trim() ? attendanceDays(days) : null;
+  const averageWorkMinutes = /^\d+:[0-5]\d$/.test(average.trim())
+    ? attendanceMinutes(average)
+    : null;
+  const options = {
+    choices,
+    mapping: preview?.mapping,
+    scheduledDays: scheduledDays ?? undefined,
+    averageWorkMinutes: averageWorkMinutes || undefined,
+  };
+  const ready =
+    preview &&
+    (!preview.needs.scheduledDays || scheduledDays !== null) &&
+    (!preview.needs.averageWorkMinutes || !!averageWorkMinutes);
+  const [checked, setChecked] = useState(false);
+
+  function reset() {
+    setFile(null);
+    setChoices({});
+    setPreview(null);
+    setMapping(null);
+    setDays("");
+    setAverage("");
+    setError(null);
+    setChecked(false);
+  }
+  function close() {
+    reset();
+    setOpen(false);
+  }
 
   function formOf(upload: File) {
     const form = new FormData();
@@ -38,11 +72,20 @@ export function AttendanceImport({
     return form;
   }
 
-  function calculate(upload: File, next: Record<string, string>) {
+  function calculate(upload: File, next: Partial<typeof options>) {
     start(async () => {
       const result = await previewAttendanceAction(month, formOf(upload), next);
       setError(result.ok ? null : result.error);
-      setPreview(result.ok ? result.data : null);
+      if (!result.ok) {
+        setChecked(false);
+        return;
+      }
+      setPreview(result.data);
+      setMapping(result.data.step === "mapping" ? result.data.mapping : null);
+      setChecked(
+        (!result.data.needs.scheduledDays || next.scheduledDays !== undefined) &&
+          (!result.data.needs.averageWorkMinutes || !!next.averageWorkMinutes),
+      );
     });
   }
 
@@ -65,16 +108,13 @@ export function AttendanceImport({
   function save() {
     if (!file) return;
     start(async () => {
-      const result = await saveAttendanceAction(month, formOf(file), choices);
+      const result = await saveAttendanceAction(month, formOf(file), options);
       if (!result.ok) {
         setError(result.error);
         return;
       }
       await onImported(result.data.ids);
-      setOpen(false);
-      setFile(null);
-      setChoices({});
-      setPreview(null);
+      close();
     });
   }
 
@@ -84,91 +124,98 @@ export function AttendanceImport({
         勤怠の集計
       </Button>
       <Sheet
+        wide
         open={open}
         onClose={() => {
-          if (!pending) setOpen(false);
+          if (!pending) close();
         }}
         title="勤怠の集計を取り込む"
         footer={
-          <Button variant="primary" disabled={!preview || issueCount > 0 || pending} onClick={save}>
-            {preview ? `${preview.rows.length} 人分を取り込む` : "取り込む"}
-          </Button>
+          mapping && file ? (
+            <Button
+              variant="primary"
+              disabled={pending}
+              onClick={() => calculate(file, { ...options, mapping })}
+            >
+              この対応で確認する
+            </Button>
+          ) : preview && file ? (
+            <>
+              <Button
+                disabled={pending}
+                onClick={() => {
+                  setChoices({});
+                  setMapping(preview.mapping);
+                  setError(null);
+                }}
+              >
+                列の対応を直す
+              </Button>
+              {!checked && ready ? (
+                <Button disabled={pending} onClick={() => calculate(file, options)}>
+                  入力を反映する
+                </Button>
+              ) : null}
+              <Button
+                variant="primary"
+                disabled={
+                  pending || !ready || !checked || preview.rows.some((row) => row.errors.length > 0)
+                }
+                onClick={save}
+              >
+                {preview.rows.length} 人分を取り込む
+              </Button>
+            </>
+          ) : null
         }
       >
-        <div className="space-y-4">
-          <Button size="sm" disabled={pending} onClick={download}>
+        <fieldset className="min-w-0 space-y-4" disabled={pending}>
+          <Button size="sm" onClick={download}>
             ひな形を書き出す
           </Button>
-          <FormField label="勤怠集計の CSV" htmlFor={id} help="時間の形式例 6:30・6h">
+          <FormField label="勤怠集計の CSV" htmlFor={id}>
             <Input
               id={id}
               type="file"
               accept=".csv,text/csv"
-              disabled={pending}
               onChange={(event) => {
                 const selected = event.currentTarget.files?.[0] ?? null;
+                reset();
                 setFile(selected);
-                setChoices({});
-                setPreview(null);
-                if (selected) calculate(selected, {});
+                if (selected) calculate(selected, { choices: {} });
               }}
             />
           </FormField>
-          {error ? (
+          {error && (
             <p role="alert" className="text-sm text-danger">
               {error}
             </p>
-          ) : null}
-          {issueCount ? (
-            <p role="status" className="text-sm text-danger">
-              要修正 {issueCount} 行
-            </p>
-          ) : null}
-          {preview ? (
-            <ul className="divide-y divide-border rounded-card border border-border">
-              {preview.rows.map(({ i, name, employeeId, employeeName, attendance, errors }) => (
-                <li key={i} className="space-y-1 p-3 text-sm">
-                  <p className="break-words font-bold">
-                    {name || `${i + 2} 行目`}
-                    {employeeName && employeeName !== name ? ` → ${employeeName}` : ""}
-                  </p>
-                  <p className="text-muted">
-                    出勤 {attendance.attendedDays >= 0 ? attendance.attendedDays : "要確認"} 日 ·
-                    時間外 {hours(attendance.overtimeMinutes)}
-                    {attendance.over60Minutes > 0 ? " · 60 時間超" : ""}
-                  </p>
-                  {errors.length > 0 || Object.hasOwn(choices, String(i)) ? (
-                    <>
-                      {errors.length > 0 ? (
-                        <p className="break-words text-danger">{errors.join("。")}</p>
-                      ) : null}
-                      <FormField label="台帳の従業員" htmlFor={`${id}-${i}`}>
-                        <Select
-                          id={`${id}-${i}`}
-                          value={choices[i] ?? employeeId ?? ""}
-                          aria-disabled={pending}
-                          onChange={(event) => {
-                            if (pending) return;
-                            const next = { ...choices, [i]: event.currentTarget.value };
-                            setChoices(next);
-                            if (file) calculate(file, next);
-                          }}
-                        >
-                          <option value="">選択</option>
-                          {preview.employees.map(({ id, name }) => (
-                            <option key={id} value={id}>
-                              {name} として取り込む
-                            </option>
-                          ))}
-                        </Select>
-                      </FormField>
-                    </>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
+          )}
+          {preview &&
+            (mapping ? (
+              <AttendanceColumns preview={preview} mapping={mapping} onChange={setMapping} />
+            ) : (
+              <AttendanceReview
+                preview={preview}
+                days={days}
+                average={average}
+                choices={choices}
+                onDays={(value) => {
+                  setDays(value);
+                  setChecked(false);
+                }}
+                onAverage={(value) => {
+                  setAverage(value);
+                  setChecked(false);
+                }}
+                choose={(i, value) => {
+                  const next = { ...choices, [i]: value };
+                  setChoices(next);
+                  if (file) calculate(file, { ...options, choices: next });
+                }}
+              />
+            ))}
+        </fieldset>
       </Sheet>
     </>
   );

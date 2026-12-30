@@ -1,0 +1,174 @@
+import {
+  attendanceFields,
+  attendanceMinutes,
+  attendanceClock,
+  fields,
+  timeFields,
+  needsTimeFormat,
+  requiredFields,
+  type Field,
+  type AttendanceMapping,
+  type TimeFormat,
+} from "@niho-finance/payroll";
+import { useId } from "react";
+import { Button } from "@/components/ui/button";
+import { FormField, Select } from "@/components/ui/form";
+import type { Preview } from "./attendance-import";
+
+const formats: Record<TimeFormat, string> = {
+  decimal: "160.5 は 160 時間 30 分",
+  clock: "160.30 は 160 時間 30 分",
+  minutes: "9630 は 160 時間 30 分",
+};
+
+export function AttendanceColumns({
+  preview,
+  mapping,
+  onChange,
+}: {
+  preview: Preview;
+  mapping: AttendanceMapping;
+  onChange: (next: AttendanceMapping) => void;
+}) {
+  const id = useId();
+  const selected = Object.values(mapping.fields).flat();
+  const add = (key: Field, name: string) =>
+    onChange({
+      ...mapping,
+      ignored: mapping.ignored.filter((value) => value !== name),
+      fields: { ...mapping.fields, [key]: [...mapping.fields[key], name] },
+    });
+  const remove = (key: Field, name: string) =>
+    onChange({
+      ...mapping,
+      fields: { ...mapping.fields, [key]: mapping.fields[key].filter((value) => value !== name) },
+    });
+  const unresolved = preview.ambiguousHeaders.filter((name) => !selected.includes(name));
+  const timeColumns = timeFields
+    .flatMap((key) => mapping.fields[key])
+    .map((name) => preview.columns.find((column) => column.name === name));
+  const needsFormat = timeColumns.some((column) => column?.numeric);
+  const sample = timeColumns.map((column) => column?.first ?? "").find(needsTimeFormat);
+  return (
+    <div className="space-y-4">
+      <h3 className="font-bold">列の対応</h3>
+      <div className="divide-y divide-border">
+        {fields.map((key) => (
+          <div
+            key={key}
+            className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2 py-2 text-sm"
+          >
+            <label htmlFor={`${id}-${key}`} className="pt-2 font-bold">
+              {attendanceFields[key]}
+              {requiredFields.includes(key) && (
+                <span className="ml-1 text-xs font-normal text-muted">必須</span>
+              )}
+              {preview.open.missing.includes(key) && (
+                <span className="block text-xs text-muted">列が変わりました</span>
+              )}
+            </label>
+            <div className="min-w-0 space-y-1">
+              {mapping.fields[key].map((name) => (
+                <div
+                  key={name}
+                  className="flex items-center justify-between gap-1 rounded-lg border border-border px-2"
+                >
+                  <span className="break-all">{name}</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`${attendanceFields[key]}から${name}を外す`}
+                    onClick={() => remove(key, name)}
+                  >
+                    ×
+                  </Button>
+                </div>
+              ))}
+              <Select
+                id={`${id}-${key}`}
+                value=""
+                onChange={(event) => add(key, event.currentTarget.value)}
+              >
+                <option value="" disabled>
+                  列を足す
+                </option>
+                {preview.columns
+                  .filter(({ name }) => !mapping.fields[key].includes(name))
+                  .map(({ name, values }) => (
+                    <option key={name} value={name}>
+                      {name} · {values.join(" / ")}
+                    </option>
+                  ))}
+              </Select>
+            </div>
+          </div>
+        ))}
+      </div>
+      {unresolved.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="font-bold">使い方を決める列</h3>
+          <p className="text-sm">
+            残業や深夜の数え方はサービスで違います。給与規程に合う項目を選んでください
+          </p>
+          {unresolved.map((name, i) => (
+            <FormField
+              key={name}
+              label={name}
+              help={preview.columns.find((column) => column.name === name)?.values.join(" / ")}
+              htmlFor={`${id}-ambiguous-${i}`}
+            >
+              <Select
+                id={`${id}-ambiguous-${i}`}
+                value={mapping.ignored.includes(name) ? "ignore" : ""}
+                onChange={(event) => {
+                  const key = event.currentTarget.value;
+                  if (key === "ignore")
+                    onChange({ ...mapping, ignored: [...mapping.ignored, name] });
+                  else if (key) add(key as Field, name);
+                  else
+                    onChange({
+                      ...mapping,
+                      ignored: mapping.ignored.filter((value) => value !== name),
+                    });
+                }}
+              >
+                <option value="">選択</option>
+                <option value="ignore">使わない</option>
+                {fields.map((key) => (
+                  <option key={key} value={key}>
+                    {attendanceFields[key]}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ))}
+        </section>
+      )}
+      {needsFormat && (
+        <FormField label="時間の読み方" htmlFor={`${id}-format`} required>
+          <Select
+            id={`${id}-format`}
+            value={mapping.timeFormat ?? ""}
+            onChange={(event) =>
+              onChange({ ...mapping, timeFormat: event.currentTarget.value as TimeFormat })
+            }
+          >
+            <option disabled value="">
+              選択
+            </option>
+            {Object.entries(formats).map(([key, label]) => (
+              <option value={key} key={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+          {sample && mapping.timeFormat && (
+            <p className="text-sm">
+              {sample} → {attendanceClock(attendanceMinutes(sample, mapping.timeFormat))}
+            </p>
+          )}
+        </FormField>
+      )}
+    </div>
+  );
+}

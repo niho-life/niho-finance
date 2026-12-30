@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Wallet } from "../src/prisma";
 import {
   BACKUP_TABLES,
+  createEmployee,
   connectBankAccount,
   exportBackup,
   exportBackupSnapshot,
@@ -48,6 +49,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
   let target: PrismaClient;
   let snapshot: BackupSnapshot;
   let createdPayrollSettings = false;
+  let attendanceEmployee: string;
   /** A bank wallet of the seeded book, connected to the bank API for these tests. */
   let bankWallet: Wallet;
 
@@ -60,6 +62,54 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       });
       createdPayrollSettings = true;
     }
+    attendanceEmployee = (
+      await createEmployee(
+        source,
+        {
+          name: "架空 勤怠",
+          kind: "employee",
+          birthDate: "1990-09-05",
+          basePay: "260000",
+          commuteAllowance: "0",
+          socialInsured: false,
+          employmentInsured: false,
+          taxColumn: "kou",
+          dependents: "0",
+          residentTax: "0",
+        },
+        { actor: "tester@example.com", today: "2026-12-01" },
+      )
+    ).employee.id;
+    const attendance = {
+      employeeId: attendanceEmployee,
+      scheduledDays: 20,
+      attendedDays: 19.5,
+      absentDays: 0,
+      paidLeaveDays: 0.5,
+      paidLeaveMinutes: 30,
+      workedMinutes: 9600,
+      withinMinutes: 30,
+      nightMinutes: 0,
+      holidayMinutes: 0,
+      over60Minutes: 0,
+      overtimeMinutes: 0,
+      latenessMinutes: 0,
+      averageWorkMinutes: 9600,
+    };
+    await source.attendanceSummary.createMany({
+      data: [
+        { ...attendance, payMonth: "2026-11" },
+        {
+          ...attendance,
+          payMonth: "2026-12",
+          attendedDays: 20,
+          paidLeaveDays: 0,
+          paidLeaveMinutes: 0,
+          workedMinutes: null,
+          withinMinutes: 0,
+        },
+      ],
+    });
     const wallet = await source.wallet.findFirstOrThrow({ orderBy: { id: "asc" } });
     await source.importBatch.create({
       data: {
@@ -98,6 +148,8 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       });
     }
     await source?.importBatch.deleteMany({ where: { id: BYTES_BATCH_ID } });
+    await source.attendanceSummary.deleteMany({ where: { employeeId: attendanceEmployee } });
+    await source.employee.update({ where: { id: attendanceEmployee }, data: { isActive: false } });
     if (createdPayrollSettings) await source.payrollSettings.delete({ where: { id: 1 } });
   });
 
@@ -144,7 +196,22 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
   });
 
   it("restores into an empty database with the same rows and trial balances", async () => {
-    const result = await restoreBackupSnapshot(target, snapshot);
+    const legacy = roundTrip(snapshot);
+    const old = legacy.tables.attendance_summary!.find(
+      (row) => row.employee_id === attendanceEmployee && row.pay_month === "2026-12",
+    )!;
+    for (const key of ["scheduled_days", "attended_days", "absent_days"])
+      old[key] = Number(old[key]);
+    for (const key of ["paid_leave_days", "paid_leave_minutes", "within_minutes", "worked_minutes"])
+      delete old[key];
+    const result = await restoreBackupSnapshot(target, legacy);
+    expect(
+      (
+        await target.attendanceSummary.findUniqueOrThrow({
+          where: { payMonth_employeeId: { employeeId: attendanceEmployee, payMonth: "2026-11" } },
+        })
+      ).attendedDays.toString(),
+    ).toBe("19.5");
     for (const { table, model } of BACKUP_TABLES) {
       const delegate = (target as unknown as Record<string, { count(): Promise<number> }>)[
         `${model.charAt(0).toLowerCase()}${model.slice(1)}`

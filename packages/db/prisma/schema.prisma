@@ -2498,17 +2498,21 @@ enum PayrollProrationMode {
 }
 
 model AttendanceSummary {
-  employeeId         String @map("employee_id")
-  payMonth           String @map("pay_month")
-  scheduledDays      Int    @map("scheduled_days")
-  attendedDays       Int    @map("attended_days")
-  absentDays         Int    @map("absent_days")
-  latenessMinutes    Int    @map("lateness_minutes")
-  overtimeMinutes    Int    @map("overtime_minutes")
-  holidayMinutes     Int    @map("holiday_minutes")
-  nightMinutes       Int    @map("night_minutes")
-  over60Minutes      Int    @map("over60_minutes")
-  averageWorkMinutes Int    @map("average_work_minutes")
+  paidLeaveDays      Decimal @default(0) @map("paid_leave_days") @db.Decimal(4, 1)
+  paidLeaveMinutes   Int     @default(0) @map("paid_leave_minutes")
+  withinMinutes      Int     @default(0) @map("within_minutes")
+  workedMinutes      Int?    @map("worked_minutes")
+  employeeId         String  @map("employee_id")
+  payMonth           String  @map("pay_month")
+  scheduledDays      Decimal @map("scheduled_days") @db.Decimal(4, 1)
+  attendedDays       Decimal @map("attended_days") @db.Decimal(4, 1)
+  absentDays         Decimal @map("absent_days") @db.Decimal(4, 1)
+  latenessMinutes    Int     @map("lateness_minutes")
+  overtimeMinutes    Int     @map("overtime_minutes")
+  holidayMinutes     Int     @map("holiday_minutes")
+  nightMinutes       Int     @map("night_minutes")
+  over60Minutes      Int     @map("over60_minutes")
+  averageWorkMinutes Int     @map("average_work_minutes")
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
@@ -2612,6 +2616,8 @@ enum EmploymentInsuranceBusiness {
 }
 
 model PayrollSettings {
+  averageWorkMinutes          Int?                         @map("average_work_minutes")
+  attendanceMapping           Json?                        @map("attendance_mapping")
   kenpoPrefecture             String?                      @map("kenpo_prefecture")
   employmentInsuranceBusiness EmploymentInsuranceBusiness? @map("employment_insurance_business")
 

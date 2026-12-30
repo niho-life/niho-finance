@@ -200,6 +200,7 @@ const UNSUPPORTED_TYPES = new Set<string>();
 
 /** A column value before the JSON conversion: bytes (e.g. an imported file) become base64 text. */
 function columnValue(column: BackupColumn, value: unknown): unknown {
+  if (column.type === "Decimal" && value instanceof Prisma.Decimal) return value.toString();
   if (column.type === "Bytes" && value instanceof Uint8Array) {
     return Buffer.from(value).toString("base64");
   }
@@ -390,6 +391,12 @@ function fromBackupValue(table: string, column: BackupColumn, value: BackupJson)
   if (column.type === "Json") return value === null ? Prisma.DbNull : value;
   if (value === null) return null;
   switch (column.type) {
+    case "Decimal":
+      if (typeof value === "number" && Number.isSafeInteger(value))
+        return new Prisma.Decimal(value);
+      if (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value))
+        return new Prisma.Decimal(value);
+      break;
     case "BigInt":
       if (typeof value === "string" && /^-?\d+$/.test(value)) return BigInt(value);
       if (typeof value === "number" && Number.isSafeInteger(value)) return BigInt(value);

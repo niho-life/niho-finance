@@ -1,3 +1,4 @@
+import { attendanceLines } from "../_components/attendance-summary";
 import type { BonusPayslip, Payslip } from "@niho-finance/db";
 import { displayDate, formatYen, type Money } from "@niho-finance/ledger";
 import {
@@ -34,6 +35,7 @@ export function payslipData(payslip: Payslip): PayslipData {
       ? reference.taxColumn.dependents
       : (reference.taxColumn.secondaryDependents ?? 0);
   return {
+    ...(breakdown?.attendance ? { attendance: attendanceLines(breakdown.attendance) } : {}),
     companyName: payslip.companyName,
     payMonthLabel: `${yearMonthLabel(payslip.payMonth)}支給`,
     paymentDate: displayDate(payslip.paymentDate),
