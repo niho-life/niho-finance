@@ -92,7 +92,7 @@ export function workdayFromForm(date: CalendarDate, form: FormData, working = fa
   if (!isCalendarDate(date)) throw new RangeError("勤務日を確認してください");
   const leave = fieldText(form.get("leave")) as AttendanceLeave;
   if (leave && !attendanceLeaves.includes(leave))
-    throw new RangeError("勤務なしの理由を確認してください");
+    throw new RangeError("休暇・欠勤を選んでください");
   if (form.has("noWork"))
     return { start: null, end: null, breaks: [], ...(leave ? { leave } : {}) };
   if (leave && leave !== "half_paid_leave") throw new RangeError("勤務と休暇を確認してください");

@@ -30,6 +30,11 @@ function replaces(row: Candidate) {
   return row.imported && !row.confirmed;
 }
 
+/** The problems start with the date they are about. */
+function problemText(text: string) {
+  return text.replace(/^\d{4}-\d{2}-\d{2}/, (date) => shortDate(date as CalendarDate));
+}
+
 function Review({
   rows,
   month,
@@ -109,18 +114,18 @@ function Review({
                   className="flex min-h-11 items-center text-danger underline"
                   href={`/attendance/${row.id}?month=${prior?.month ?? month}#day-${date}`}
                 >
-                  {prior && prior.date + " "}
-                  {reason}
+                  {prior && shortDate(prior.date) + " "}
+                  {problemText(reason)}
                 </Link>
               ) : (
                 <p key={reason} className="text-danger">
-                  {reason}
+                  {problemText(reason)}
                 </p>
               );
             })}
             {row.warnings.map((warning) => (
               <p className="text-muted" key={warning}>
-                {warning}
+                {problemText(warning)}
               </p>
             ))}
           </li>

@@ -81,6 +81,7 @@ const employeeSelect = {
   id: true,
   name: true,
   kind: true,
+  payType: true,
   hiredOn: true,
   leftOn: true,
   isActive: true,
@@ -154,7 +155,23 @@ export function setDayTypes(
       .parse(input.days);
     if (new Set(days.map((row) => row.workDate)).size !== days.length)
       throw new SettingsError("同じ日付の区分が重複しています");
-    for (const { workDate } of days) await assertMonthOpen(tx, employeeId, workDate);
+    const boundaries = await tx.attendanceClosing.findMany({
+      where: {
+        employeeId,
+        reopenedAt: null,
+        nextDayType: { not: null },
+        endsOn: { in: days.map(({ workDate }) => toDbDate(addDays(workDate, -1))) },
+      },
+      select: { endsOn: true, nextDayType: true },
+    });
+    for (const { workDate, type } of days) {
+      const prior = boundaries.find((c) => addDays(fromDbDate(c.endsOn), 1) === workDate);
+      if (prior && prior.nextDayType !== type)
+        throw new SettingsError(
+          "前の月の締めに、この日へ続く勤務があります。締めを解除してから変更してください",
+        );
+      await assertMonthOpen(tx, employeeId, workDate);
+    }
     const before = await tx.attendanceDayOverride.findMany({
       where: { employeeId, workDate: { in: days.map((row) => toDbDate(row.workDate)) } },
       select: { workDate: true, type: true },
@@ -843,6 +860,14 @@ export function periodFor(month: YearMonth, closingDay: number, closings: Closin
   return period;
 }
 
+export function periodMonth(date: CalendarDate, closingDay: number, history: Closing[]) {
+  const month = monthOfWorkDate(date, closingDay);
+  const period = periodFor(month, closingDay, history);
+  if (date < period.start) return shiftYearMonth(month, -1);
+  if (date > period.end) return shiftYearMonth(month, 1);
+  return month;
+}
+
 function dayKey(row: { employeeId: string; workDate: Date }) {
   return `${row.employeeId}:${fromDbDate(row.workDate)}`;
 }
@@ -853,6 +878,7 @@ export async function workMonths(
   months: readonly YearMonth[],
   employeeIds?: string[],
   includeContext = false,
+  limitsOnly = false,
 ) {
   const filter = employeeIds ? { employeeId: { in: employeeIds } } : {};
   const [employees, closings] = await Promise.all([
@@ -864,6 +890,18 @@ export async function workMonths(
     db.attendanceClosing.findMany({
       where: { ...filter, reopenedAt: null },
       orderBy: { month: "asc" },
+      select: {
+        employeeId: true,
+        month: true,
+        startsOn: true,
+        endsOn: true,
+        payMonth: true,
+        applied: true,
+        closedAt: true,
+        closedBy: true,
+        nextDayType: true,
+        overtimeExempt: true,
+      },
     }),
   ]);
   const periods = employees.flatMap((employee) => {
@@ -876,8 +914,9 @@ export async function workMonths(
     }));
   });
   const relevant = periods.filter(
-    ({ employee, period }) =>
+    ({ employee, period, history, month }) =>
       employeeIds ||
+      history.some((c) => c.month === month) ||
       (records(employee) &&
         (employee.isActive || employee.leftOn !== null) &&
         (!employee.hiredOn || employee.hiredOn <= toDbDate(period.end)) &&
@@ -893,9 +932,18 @@ export async function workMonths(
     gte: toDbDate(includeContext ? addDays(weekBeginning(first, settings.weekStart), -1) : first),
     lte: toDbDate(includeContext ? addDays(weekBeginning(last, settings.weekStart), 7) : last),
   };
-  const [holidays, days, corrections, overrides] = await Promise.all([
+  const [savedDetails, holidays, days, corrections, overrides] = await Promise.all([
+    db.attendanceClosing.findMany({
+      where: {
+        ...filter,
+        reopenedAt: null,
+        startsOn: { lte: range.lte },
+        endsOn: { gte: range.gte },
+      },
+      select: { employeeId: true, month: true, days: true, summary: true },
+    }),
     db.companyHoliday.findMany({
-      where: { isActive: true, ...(includeContext ? {} : { date: range }) },
+      where: { isActive: true, ...(includeContext && !limitsOnly ? {} : { date: range }) },
       select: { date: true },
       orderBy: { date: "asc" },
     }),
@@ -907,6 +955,7 @@ export async function workMonths(
     }),
     db.attendanceDayOverride.findMany({ where: { ...filter, workDate: range } }),
   ]);
+  const details = new Map(savedDetails.map((c) => [`${c.employeeId}:${c.month}`, c]));
   const daysByDate = new Map(days.map((day) => [dayKey(day), day]));
   const types = new Map(overrides.map((row) => [dayKey(row), row.type]));
   const correctionsByDate = new Map<string, typeof corrections>();
@@ -919,25 +968,33 @@ export async function workMonths(
   const companyHolidays = holidays.map((item) => fromDbDate(item.date));
   const now = new Date();
   return relevant.map(({ employee, history, period, month }) => {
+    const saved = history.find((row) => row.month === month);
+    const closing = saved && { ...saved, ...details.get(`${employee.id}:${month}`)! };
     const terms = effectiveTerms(settings, employee.workTerms);
-    const recordsAttendance = records(employee);
+    if (closing) terms.overtimeExempt = closing.overtimeExempt;
+    const recordsAttendance = !!closing || records(employee);
     const start = includeContext
       ? addDays(weekBeginning(period.start, settings.weekStart), -1)
       : period.start;
     const end = includeContext
       ? addDays(weekBeginning(period.end, settings.weekStart), 7)
       : period.end;
-    const closing = history.find((row) => row.month === month);
     // Keep the preceding week's holiday allocation when the company calendar changes.
+    const needsDays = !limitsOnly || (!closing && !terms.overtimeExempt);
     const closedDays = new Map<CalendarDate, AttendanceDayType>();
-    for (const saved of history) {
-      if (fromDbDate(saved.endsOn) < start || fromDbDate(saved.startsOn) > end) continue;
-      for (const detail of saved.days as { date: CalendarDate; type: AttendanceDayType }[])
+    for (const saved of needsDays ? history : []) {
+      const next = addDays(fromDbDate(saved.endsOn), 1);
+      if (saved.nextDayType && next >= start && next <= end)
+        closedDays.set(next, saved.nextDayType);
+      const payload = details.get(`${employee.id}:${saved.month}`);
+      if (!payload || fromDbDate(saved.endsOn) < start || fromDbDate(saved.startsOn) > end)
+        continue;
+      for (const detail of payload.days as { date: CalendarDate; type: AttendanceDayType }[])
         closedDays.set(detail.date, detail.type);
     }
     const dates = [];
     let problemCount = 0;
-    for (let date = start; date <= end; date = addDays(date, 1)) {
+    for (let date = start; needsDays && date <= end; date = addDays(date, 1)) {
       const key = `${employee.id}:${date}`;
       const row = daysByDate.get(key);
       const day = valueOf(row ?? null);
@@ -971,6 +1028,7 @@ export async function workMonths(
     return {
       employeeId: employee.id,
       name: employee.name,
+      payType: employee.payType,
       period,
       month,
       terms,

@@ -113,9 +113,31 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       latenessMinutes: 0,
       averageWorkMinutes: 9600,
     };
+    const owner = await source.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+    await source.attendanceClosing.create({
+      data: {
+        employeeId: attendanceEmployee,
+        month: "2026-10",
+        payMonth: "2026-11",
+        startsOn: new Date("2026-10-01"),
+        endsOn: new Date("2026-10-31"),
+        closedBy: owner.id,
+        applied: true,
+        nextDayType: "legal_holiday",
+        overtimeExempt: false,
+        summary: { scheduledOvertimeMinutes: 60 },
+        days: [],
+      },
+    });
     await source.attendanceSummary.createMany({
       data: [
-        { ...attendance, payMonth: "2026-11" },
+        {
+          ...attendance,
+          payMonth: "2026-11",
+          source: "closing",
+          overtimeMinutes: 120,
+          scheduledOvertimeMinutes: 60,
+        },
         {
           ...attendance,
           payMonth: "2026-12",
@@ -165,6 +187,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       });
     }
     await source?.importBatch.deleteMany({ where: { id: BYTES_BATCH_ID } });
+    await source.attendanceClosing.deleteMany({ where: { employeeId: attendanceEmployee } });
     await source.attendanceSummary.deleteMany({ where: { employeeId: attendanceEmployee } });
     await source.employee.update({ where: { id: attendanceEmployee }, data: { isActive: false } });
     if (createdPayrollSettings) await source.payrollSettings.delete({ where: { id: 1 } });
@@ -217,6 +240,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     const old = legacy.tables.attendance_summary!.find(
       (row) => row.employee_id === attendanceEmployee && row.pay_month === "2026-12",
     )!;
+    delete old.scheduled_overtime_minutes;
     for (const key of ["scheduled_days", "attended_days", "absent_days"])
       old[key] = Number(old[key]);
     for (const key of ["paid_leave_days", "paid_leave_minutes", "within_minutes", "worked_minutes"])
@@ -248,6 +272,25 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
         })
       ).attendedDays.toString(),
     ).toBe("19.5");
+    expect(
+      await target.attendanceSummary.findUniqueOrThrow({
+        where: { payMonth_employeeId: { employeeId: attendanceEmployee, payMonth: "2026-11" } },
+      }),
+    ).toMatchObject({ scheduledOvertimeMinutes: 60 });
+    expect(
+      await target.attendanceSummary.findUniqueOrThrow({
+        where: { payMonth_employeeId: { employeeId: attendanceEmployee, payMonth: "2026-12" } },
+      }),
+    ).toMatchObject({ scheduledOvertimeMinutes: 0 });
+    expect(
+      await target.attendanceClosing.findFirstOrThrow({
+        where: { employeeId: attendanceEmployee },
+      }),
+    ).toMatchObject({
+      nextDayType: "legal_holiday",
+      overtimeExempt: false,
+      summary: { scheduledOvertimeMinutes: 60 },
+    });
     for (const { table, model } of BACKUP_TABLES) {
       const delegate = (target as unknown as Record<string, { count(): Promise<number> }>)[
         `${model.charAt(0).toLowerCase()}${model.slice(1)}`

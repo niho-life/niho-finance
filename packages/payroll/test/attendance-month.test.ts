@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { addDays } from "@niho-finance/ledger";
 import {
   calculateAttendanceMonth,
+  calculateAttendance,
+  calculateWage,
   attendanceProblems,
   type AttendanceMonthDay,
   type AttendanceMonthInput,
@@ -80,7 +82,8 @@ it("日曜起点と月曜起点は振替後の週を分ける", () => {
   expect(calculate(days, { weekStart: 1 }).summary).toMatchObject({
     holidayMinutes: 480,
     overtimeMinutes: 480,
-    withinMinutes: 0,
+    withinMinutes: 480,
+    scheduledOvertimeMinutes: 480,
   });
 });
 
@@ -214,4 +217,74 @@ it("過去の未記録、理由なし、承認待ちと未退勤を止め、休�
     expect.stringContaining("休暇"),
     expect.stringContaining("法定休日"),
   ]);
+});
+
+it.each([
+  { scheduled: 360, within: 300, scheduledOvertime: 60, premium: 7800n },
+  { scheduled: 420, within: 0, scheduledOvertime: 120, premium: 600n },
+])(
+  "所定 $scheduled 分の週6日勤務で法定内と所定内の時間外を日別に分ける",
+  ({ scheduled, within, scheduledOvertime, premium }) => {
+    const days = Array.from({ length: 6 }, (_, i) => ({
+      ...shift(i, 420),
+      type: "workday" as const,
+      scheduledMinutes: scheduled,
+    }));
+    const { summary } = calculate(days);
+    expect(summary).toMatchObject({
+      withinMinutes: within,
+      overtimeMinutes: 120,
+      scheduledOvertimeMinutes: scheduledOvertime,
+    });
+    const daily = {
+      payType: "daily",
+      unitPay: BigInt(scheduled) * 20n,
+      dailyWorkMinutes: scheduled,
+      commuteDaily: false,
+    } as const;
+    expect(calculateAttendance("2026-06", summary, 192000n, 0n).premium).toBe(premium);
+    expect(calculateAttendance("2026-06", summary, 0n, 0n, daily).premium).toBe(premium);
+    const hourly = { ...daily, payType: "hourly" as const, unitPay: 1200n };
+    expect(calculateWage(hourly, summary)?.basePay).toBe(48000n);
+    expect(calculateAttendance("2026-06", summary, 0n, 0n, hourly).premium).toBe(3000n);
+  },
+);
+
+it("法定休日からの勤務だけで出勤とし、終日の休暇を止める", () => {
+  const carry = shift(6, 240, 1320);
+  const next = { ...shift(7), day: empty, recorded: true };
+  const result = calculate([carry, next]);
+  expect(result.summary).toMatchObject({ workedDays: 1, attendedDays: 1, latenessMinutes: 360 });
+  expect(result.reasons).toEqual([]);
+  expect(result.warnings).toContain("2026-06-08 前日から続く勤務だけです");
+  for (const leave of ["absence", "paid_leave", "special_leave", "compensatory_leave"] as const)
+    expect(calculate([carry, { ...next, day: { ...empty, leave } }]).reasons).toContain(
+      "2026-06-08 前日から続く勤務と休暇が重なっています",
+    );
+  const half = calculate([carry, { ...next, day: { ...empty, leave: "half_paid_leave" } }]);
+  expect(half.reasons).toEqual([]);
+  expect(half.summary).toMatchObject({
+    attendedDays: 0.5,
+    paidLeaveDays: 0.5,
+    latenessMinutes: 120,
+  });
+});
+
+it("管理監督者の日給では休日と所定外を通常賃金で払う", () => {
+  const days = [shift(4, 540), shift(5), shift(6)];
+  const { summary } = calculate(days, { overtimeExempt: true, payType: "daily" });
+  expect(summary).toMatchObject({
+    withinMinutes: 1020,
+    overtimeMinutes: 0,
+    holidayMinutes: 0,
+    scheduledOvertimeMinutes: 0,
+  });
+  expect(
+    calculateAttendance("2026-06", summary, 0n, 0n, {
+      payType: "daily",
+      unitPay: 8000n,
+      dailyWorkMinutes: 480,
+      commuteDaily: false,
+    }).premium,
+  ).toBe(17000n);
 });

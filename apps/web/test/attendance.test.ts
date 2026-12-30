@@ -44,7 +44,7 @@ describe("勤怠", () => {
     form.set("noWork", "on");
     expect(workdayFromForm(workDate, form)).toEqual(empty);
   });
-  it("勤務なしの理由と半日休暇を保持する", () => {
+  it("休暇・欠勤の区分と半日休暇を保持する", () => {
     const form = new FormData();
     form.set("noWork", "on");
     form.set("leave", "paid_leave");

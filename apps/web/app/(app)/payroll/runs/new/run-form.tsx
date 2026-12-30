@@ -183,6 +183,7 @@ export function RunForm({
   const upToDate = preview.key === key && !previewing;
   const result = preview.result.ok ? preview.result.data : null;
   const attendance = result?.attendance;
+  const mismatches = attendance?.periods?.filter((p) => p.end !== draft.wageCutoffDate).length ?? 0;
   const view = result?.kind === "complete" ? result : null;
   const partial = result?.kind === "partial" ? result : null;
   const missingIds = new Set(partial?.issues.map(({ employeeId }) => employeeId));
@@ -477,6 +478,7 @@ export function RunForm({
     const item = draft.items[index];
     if (!employee || !item) return null;
     const result = rowResults.get(employee.id) ?? null;
+    const period = attendance?.periods?.find((p) => p.employeeId === employee.id);
     const source = attendance?.sources.find((s) => s.employeeId === employee.id)?.source;
     const notes = result?.coverageNotes ?? employee.coverageNotes;
     const adjusted = isAdjusted(item);
@@ -594,9 +596,11 @@ export function RunForm({
           <p className="text-sm text-muted">勤怠が未締め</p>
         )}
         {result?.attendanceNotes.length ? (
-          <details className="rounded-lg border border-border p-3 text-sm">
+          <details className="min-w-0 break-words rounded-lg border border-border p-3 text-sm">
             <summary className="min-h-11 cursor-pointer font-bold">
               {source && (source === "closing" ? "締め" : "取込") + " · "}
+              {period &&
+                `${period.start.slice(5).replace("-", "/")}〜${period.end.slice(5).replace("-", "/")} · `}
               {result.allowances
                 .filter(
                   ({ id, nonzero }) =>
@@ -1229,6 +1233,18 @@ export function RunForm({
                   勤怠が未締めの人 {attendance.unclosed.length} 人
                 </span>
               ) : null}
+              {mismatches > 0 && (
+                <span className="block text-danger">
+                  締切日と勤怠の期間が違う人 {mismatches} 人
+                </span>
+              )}
+              {view.officerWarnings
+                .filter((w) => w.endsWith("登録した手当は含めていません"))
+                .map((w) => (
+                  <span className="block break-all text-danger" key={w}>
+                    {w}
+                  </span>
+                ))}
               {view.totals.headcount} 人 · 総支給 {view.totals.grossPay} 円 · 控除{" "}
               {view.totals.totalDeductions} 円 · 差引支給 {view.totals.netPay} 円 · 明細{" "}
               {view.totals.headcount} 件

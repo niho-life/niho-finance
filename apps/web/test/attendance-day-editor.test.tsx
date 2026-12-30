@@ -66,7 +66,7 @@ describe("勤務の修正", () => {
     vi.unstubAllGlobals();
   });
 
-  it("本人は勤務なしの理由だけを選び、会社は日の区分も選ぶ", () => {
+  it("本人は休暇・欠勤だけを選び、会社は日の区分も選ぶ", () => {
     act(() => root.render(<DayEditor row={row} terms={terms} active={false} onClose={vi.fn()} />));
     act(() => field("noWork").click());
     expect(host.querySelector("select[name=leave]")?.textContent).toContain("有給休暇");

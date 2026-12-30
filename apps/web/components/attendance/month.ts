@@ -26,18 +26,25 @@ export function monthSelection(value: unknown, today: CalendarDate, closingDay: 
   return { current, month, period: workPeriod(month, closingDay), closingDay };
 }
 
-export function monthSummary(row: { days: AttendanceDay[] }, today: CalendarDate) {
+export function monthSummary(
+  row: { days: AttendanceDay[]; details?: Detail[] },
+  today: CalendarDate,
+) {
   const days = row.days.filter((day) => day.workDate <= today).reverse();
   const summary = { days, attendance: 0, missing: 0, check: 0, pending: 0 };
   for (const day of days) {
-    if (day.day.start) summary.attendance++;
-    if (day.scheduled && !day.source && day.workDate < today) summary.missing++;
+    const carry =
+      day.type === "workday" &&
+      !day.day.start &&
+      row.details?.some((d) => d.date === day.workDate && d.workedMinutes > 0);
+    if (day.day.start || carry) summary.attendance++;
+    if (!carry && day.scheduled && !day.source && day.workDate < today) summary.missing++;
     const checking = day.problems.some(
       (problem) =>
         day.workDate < today ||
         (problem !== "missing_clock_out" && problem !== "missing_break_end"),
     );
-    if (checking || (day.source && !day.day.start && !day.day.leave && day.scheduled))
+    if (checking || (!carry && day.source && !day.day.start && !day.day.leave && day.scheduled))
       summary.check++;
     if (day.corrections.some((item) => item.status === "pending")) summary.pending++;
   }
@@ -63,6 +70,23 @@ export function totals(days: Detail[]) {
       latenessMinutes: 0,
     },
   );
+}
+
+export function overtimeDetail(warning: Overtime["limits"][number]) {
+  const { kind, minutes, months, state } = warning;
+  const period = {
+    monthly: "今月の時間外",
+    yearly: "年の累計",
+    combined: "今月の法定休日込み",
+    average: `直近${months}か月の平均`,
+    monthsOver45: "年の45時間超",
+  }[kind];
+  const total = Math.ceil(minutes);
+  const value =
+    kind === "monthsOver45"
+      ? `${total}回`
+      : `${Math.floor(total / 60)}時間${total % 60 ? (total % 60) + "分" : ""}`;
+  return `${period} ${value} · ${state === "over" ? "超過" : "上限に近い"}`;
 }
 
 export function overtimeLabel(limits: Overtime["limits"]) {

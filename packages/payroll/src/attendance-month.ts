@@ -19,6 +19,7 @@ export interface AttendanceMonthInput {
   weekStart: number;
   weeklyLimitMinutes: number;
   overtimeExempt: boolean;
+  payType?: "monthly" | "daily" | "hourly";
   averageWorkMinutes: number;
   now: Date;
 }
@@ -76,8 +77,8 @@ function countDays(
   detail: Detail,
 ) {
   const { day, employed, onLeave, recorded } = input;
-  const worked = !!day.start;
-  if (worked) summary.workedDays++;
+  const worked = !!day.start || detail.workedMinutes > 0;
+  if (day.start) summary.workedDays++;
   if (input.type !== "workday") return;
   summary.scheduledDays++;
   if (!employed) return;
@@ -127,6 +128,7 @@ export function calculateAttendanceMonth(input: AttendanceMonthInput) {
     overtimeMinutes: 0,
     holidayMinutes: 0,
     nightMinutes: 0,
+    scheduledOvertimeMinutes: 0,
     over60Minutes: 0,
     averageWorkMinutes: input.averageWorkMinutes,
   };
@@ -144,8 +146,12 @@ export function calculateAttendanceMonth(input: AttendanceMonthInput) {
       (problem === "insufficient_break" ? warnings : reasons).push(`${date} ${labels[problem]}`);
     if (row.pending) reasons.push(`${date} 承認待ちの修正があります`);
     if (type !== "workday" && day.leave) warnings.push(`${date} 労働日以外に休暇があります`);
-    if (type === "workday" && employed && !day.start && !day.leave) {
-      if (row.recorded) reasons.push(`${date} 勤務なしの理由がありません`);
+    if (type === "workday" && !day.start && details.get(date)!.workedMinutes > 0) {
+      warnings.push(`${date} 前日から続く勤務だけです`);
+      if (day.leave && day.leave !== "half_paid_leave")
+        reasons.push(`${date} 前日から続く勤務と休暇が重なっています`);
+    } else if (type === "workday" && employed && !day.start && !day.leave) {
+      if (row.recorded) reasons.push(`${date} 休暇・欠勤の区分がありません`);
       else if (!onLeave && date < today) reasons.push(`${date} 勤務の記録がありません`);
     }
   }
@@ -154,7 +160,7 @@ export function calculateAttendanceMonth(input: AttendanceMonthInput) {
 
   const days: Detail[] = [];
   let weekly = 0;
-  let excess = 0;
+
   for (const row of ordered) {
     const { date } = row;
     if (date === weekBeginning(date, weekStart)) weekly = 0;
@@ -169,27 +175,23 @@ export function calculateAttendanceMonth(input: AttendanceMonthInput) {
     countDays(summary, row, detail);
     detail.overtimeMinutes = normal - regular + weeklyExtra;
     const extra = Math.max(0, normal - detail.scheduledMinutes);
-    excess += extra;
     detail.withinMinutes = Math.max(0, extra - detail.overtimeMinutes);
+    if (input.overtimeExempt && input.payType === "daily")
+      summary.withinMinutes += extra + detail.holidayMinutes;
+    else if (!input.overtimeExempt) {
+      summary.withinMinutes += detail.withinMinutes;
+      summary.scheduledOvertimeMinutes += Math.max(0, detail.overtimeMinutes - extra);
+    }
     summary.workedMinutes += detail.workedMinutes;
     summary.holidayMinutes += detail.holidayMinutes;
     summary.nightMinutes += detail.nightMinutes;
     summary.overtimeMinutes += detail.overtimeMinutes;
     summary.latenessMinutes += detail.latenessMinutes;
   }
-  summary.withinMinutes = Math.max(0, excess - summary.overtimeMinutes);
-  // Weekly overtime can consume excess earned on earlier days.
-  let remaining = summary.withinMinutes;
-  for (const detail of days) {
-    detail.withinMinutes = Math.min(remaining, detail.withinMinutes);
-    remaining -= detail.withinMinutes;
-  }
   if (input.overtimeExempt) {
-    summary.overtimeMinutes =
-      summary.withinMinutes =
-      summary.holidayMinutes =
-      summary.latenessMinutes =
-        0;
+    summary.overtimeMinutes = 0;
+    summary.holidayMinutes = 0;
+    summary.latenessMinutes = 0;
   }
   summary.over60Minutes = Math.max(0, summary.overtimeMinutes - 3600);
   reasons.push(...attendanceProblems(summary));

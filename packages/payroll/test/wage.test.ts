@@ -1,3 +1,4 @@
+import { attendanceOf } from "../src/snapshot";
 import { expect, it } from "vitest";
 import {
   calculateAttendance,
@@ -135,4 +136,20 @@ it("改定の比較額は実績に依存せず単価に比例する", () => {
     average: 380000n,
     baseDaysMissing: true,
   });
+});
+
+it("60時間超を含む所定内の時間外は100%だけ引いて丸め、固定残業代を充当する", () => {
+  const input = {
+    ...regular,
+    workedMinutes: 13201,
+    overtimeMinutes: 3601,
+    over60Minutes: 1,
+    scheduledOvertimeMinutes: 1,
+  };
+  expect(
+    calculateAttendance("2026-12", input, 0n, 90000n, { ...daily, unitPay: 9601n }),
+  ).toMatchObject({ overtime: 90019n, overtimeDifference: 19n });
+  expect(attendanceOf(input, "attendance").scheduledOvertimeMinutes).toBe(1);
+  expect(attendanceOf(regular, "attendance").scheduledOvertimeMinutes).toBe(0);
+  expect(() => attendanceOf({ ...input, scheduledOvertimeMinutes: 3602 }, "attendance")).toThrow();
 });

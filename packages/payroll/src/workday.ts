@@ -59,7 +59,7 @@ export function applyPunch(day: Workday, kind: PunchKind, at: Date): Workday {
   switch (kind) {
     case "clock_in":
       if (day.leave && day.leave !== "half_paid_leave")
-        throw new RangeError("勤務なしの理由を修正してから出勤してください");
+        throw new RangeError("休暇・欠勤の記録を修正してから出勤してください");
       return { ...day, start: time, end: null, breaks: [] };
     case "clock_out":
       return { ...day, end: time };

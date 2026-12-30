@@ -92,6 +92,69 @@ async function isolated(fn: (tx: Tx) => Promise<void>) {
 }
 
 describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
+  it("退職月の確定支給がなければ保険料を控除し、固定手当を支給しない", () =>
+    isolated(async (tx) => {
+      const person = (
+        await createEmployee(
+          tx,
+          {
+            ...common,
+            name: "架空 最終",
+            leftOn: "2026-11-30",
+            socialInsured: true,
+            insuredFrom: "2026-04-01",
+            healthSmr: 260000n,
+            pensionSmr: 260000n,
+            employmentInsured: true,
+            residentTax: 10000n,
+          },
+          { actor },
+        )
+      ).employee;
+      await savePayrollAllowance(
+        tx,
+        {
+          name: "架空固定",
+          kind: "payment",
+          fixed: true,
+          attendanceTreatment: "fixed_overtime",
+          taxable: true,
+          socialInsurance: true,
+          employmentInsurance: true,
+          isActive: true,
+          employeeAllowances: [{ employeeId: person.id, amount: 20000n }],
+        },
+        { actor },
+      );
+      const bytes = new TextEncoder().encode("氏名,出勤日数,法定外残業\n架空 最終,20,2:00");
+      const options = { choices: { "0": person.id }, scheduledDays: 20 };
+      const preview = await previewAttendance(tx, month, bytes, options);
+      await saveAttendance(tx, month, bytes, { ...options, confirmed: preview.version }, { actor });
+      const { input } = await loadPayrollDraft(tx, month);
+      const item = input.items.find((i) => i.employeeId === person.id)!;
+      expect(item).toMatchObject({ taxablePay: null, residentTax: 0n });
+      item.taxablePay = 250000n;
+      item.residentTax = 1000n;
+      const result = await previewPayrollRun(tx, {
+        ...input,
+        withholdingSpecialDue: false,
+        residentTaxSpecialDue: false,
+      });
+      assert(result.kind === "complete");
+      const paid = result.items.find((i) => i.employeeId === person.id)!;
+      expect(paid.input.coverage).toMatchObject({ health: true, pension: true, employment: true });
+      expect(paid.result.socialInsuranceEmployeeTotal).toBeGreaterThan(0n);
+      expect(paid.input.residentTax).toBe(1000n);
+      expect(paid.input.breakdown?.basePay).toBe(250000n);
+      expect(paid.input.breakdown?.allowances).toContainEqual(
+        expect.objectContaining({ name: "架空固定", amount: 0n }),
+      );
+      expect(paid.input.breakdown?.allowances).toContainEqual(
+        expect.objectContaining({ id: "attendance-overtime", amount: 3906n }),
+      );
+      expect(result.officerWarnings).toContain("架空 最終 · 登録した手当は含めていません");
+    }));
+
   it("締めから月給・時給・日給を計算し、確定した支給の締めを保護する", () =>
     isolated(async (tx) => {
       const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });

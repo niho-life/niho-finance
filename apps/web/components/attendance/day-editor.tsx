@@ -82,7 +82,7 @@ export function DayEditor({
           disabled={pending}
         />
         <FormField
-          label={noWork ? "勤務なしの理由" : "半日休暇"}
+          label={noWork ? "休暇・欠勤" : "半日休暇"}
           htmlFor={prefix + "leave"}
           required={noWork}
         >
@@ -123,7 +123,10 @@ export function DayEditor({
             </Select>
           </FormField>
         )}
-        <fieldset disabled={noWork || pending} className="grid min-w-0 gap-3 disabled:opacity-60">
+        <fieldset
+          disabled={noWork || pending}
+          className={noWork ? "hidden" : "grid min-w-0 gap-3 disabled:opacity-60"}
+        >
           <div className="grid grid-cols-2 gap-3">
             <FormField label="出勤" htmlFor={prefix + "start"} required>
               <Input
@@ -201,7 +204,7 @@ export function DayEditor({
             休憩を足す
           </Button>
         </fieldset>
-        <FormField label="理由" htmlFor={prefix + "reason"} required>
+        <FormField label="修正の理由" htmlFor={prefix + "reason"} required>
           <Textarea
             id={prefix + "reason"}
             name="reason"

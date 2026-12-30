@@ -7,7 +7,7 @@ import {
   type Money,
 } from "@niho-finance/ledger";
 import { type PayrollFilingSlot } from "./bonus";
-import { yearMonthOf, type YearMonth } from "./month";
+import { shiftYearMonth, yearMonthOf, type YearMonth } from "./month";
 import { PAYROLL_RULE_KEY_PREFIX, type PremiumTiming } from "./run";
 
 /**
@@ -57,10 +57,28 @@ export function employedInPayMonth(
   );
 }
 
+/** Monthly pay only. CSV can supply the missing summary up to two months after leaving. */
+export function monthlyPayStatus(
+  leftOn: CalendarDate | null,
+  payMonth: YearMonth,
+  hiredOn: CalendarDate | null,
+  attendance: "summary" | "csv" | null,
+) {
+  if (employedInPayMonth(leftOn, payMonth, hiredOn)) return "employed";
+  if (!leftOn || yearMonthOf(leftOn) >= payMonth || (hiredOn && yearMonthOf(hiredOn) > payMonth))
+    return null;
+  if (
+    attendance === "summary" ||
+    (attendance === "csv" && yearMonthOf(leftOn) >= shiftYearMonth(payMonth, -2))
+  )
+    return "after_leave";
+  return null;
+}
+
 /**
  * The second premium month of a final pay (§12.3): with 翌月控除 the pay of `payMonth` deducts the
  * previous month's premium; when the person leaves in `payMonth` and the 資格喪失月 is the next month
- * (a month-end leaver), the leaving month's premium is due too and no later run includes the person,
+ * (a month-end leaver), the leaving month's premium is due too,
  * so this pay deducts it as well. `null` otherwise (当月控除, a mid-month leaver, not leaving).
  */
 export function finalPayExtraPremiumMonth(input: {

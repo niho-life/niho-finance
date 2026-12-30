@@ -79,7 +79,7 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
   ]);
   const selection = monthSelection(row.month, today, row.terms.wageClosingDay);
 
-  const { days, attendance } = monthSummary({ days: row.records }, today);
+  const { days, attendance } = monthSummary({ days: row.records, details: row.days }, today);
   const { workedMinutes, overtimeMinutes } = totals(row.days);
   return (
     <div className="max-w-2xl">

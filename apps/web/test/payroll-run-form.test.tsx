@@ -82,7 +82,7 @@ const props: ComponentProps<typeof RunForm> = {
           commutePay: "0",
           proration: null,
           allowances: [],
-          attendanceNotes: [],
+          attendanceNotes: ["時間外 1 時間"],
           calculatedBase: null,
           overtimePay: "0",
         },
@@ -134,6 +134,15 @@ it("計算済みの金額を残し、不足のある入力欄に移動できる"
               attendance: {
                 month: "2026-11",
                 unclosed: ["1"],
+                periods: [
+                  {
+                    employeeId: "0",
+                    month: "2026-11",
+                    start: "2026-11-01",
+                    end: "2026-11-30",
+                    applied: true,
+                  },
+                ],
                 sources: [{ employeeId: "0", source: "closing" }],
               },
             },
@@ -146,6 +155,7 @@ it("計算済みの金額を残し、不足のある入力欄に移動できる"
     );
     expect(button("CSVを取り込む")).toBeDefined();
     expect(host.textContent).toContain("勤怠が未締め");
+    expect(host.textContent).toContain("11/01〜11/30");
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
     };
@@ -170,6 +180,15 @@ it("計算済みの金額を残し、不足のある入力欄に移動できる"
               attendance: {
                 month: "2026-11",
                 unclosed: ["0"],
+                periods: [
+                  {
+                    employeeId: "0",
+                    month: "2026-11",
+                    start: "2026-10-21",
+                    end: "2026-11-20",
+                    applied: true,
+                  },
+                ],
                 sources: [{ employeeId: "0", source: "csv" }],
               },
               totals: { ...totals, headcount: 1, totalDeductions: "5,000" },
@@ -177,7 +196,7 @@ it("計算済みの金額を残し、不足のある入力欄に移動できる"
               digest: "test",
               premiumMonthLabel: "2026 年 11 月分",
               differences: null,
-              officerWarnings: [],
+              officerWarnings: ["架空 一郎 · 登録した手当は含めていません"],
               revisionCount: 0,
               revisionPeople: [],
               tableTitles: [],
@@ -201,6 +220,12 @@ it("計算済みの金額を残し、不足のある入力欄に移動できる"
     expect(button("確定する")?.disabled).toBe(false);
     await act(() => user.click(button("確定する")!));
     expect(host.querySelector("dialog[open]")?.textContent).toContain("勤怠が未締めの人 1 人");
+    expect(host.querySelector("dialog[open]")?.textContent).toContain(
+      "締切日と勤怠の期間が違う人 1 人",
+    );
+    expect(host.querySelector("dialog[open]")?.textContent).toContain(
+      "登録した手当は含めていません",
+    );
     act(() => root.render(<RunForm key="variation" {...props} />));
     act(() =>
       root.render(

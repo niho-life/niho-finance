@@ -1,14 +1,14 @@
 import { duration } from "./time";
 import type { ClosingRow, Overtime } from "./month";
-import { overtimeLabel } from "./month";
+import { overtimeDetail } from "./month";
 
 export function Metrics({ values }: { values: [string, string][] }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm sm:grid-cols-3">
+    <dl className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-x-3 gap-y-2 text-sm">
       {values.map(([label, value]) => (
-        <div className="flex flex-wrap justify-between gap-x-1" key={label}>
-          <dt className="text-muted">{label}</dt>
-          <dd className="num">{value}</dd>
+        <div key={label}>
+          <dt className="text-xs text-muted">{label}</dt>
+          <dd className="num text-left">{value}</dd>
         </div>
       ))}
     </dl>
@@ -36,14 +36,19 @@ export function Summary({ summary }: { summary: ClosingRow["summary"] }) {
 export function OvertimeSummary({ row }: { row: Overtime }) {
   return (
     <section className="my-4 grid gap-2">
-      <h2 className="font-bold">
-        残業の上限 <span className="text-sm text-danger">{overtimeLabel(row.limits)}</span>
-      </h2>
+      <h2 className="font-bold">残業の上限</h2>
+      {row.limits.length > 0 && (
+        <ul className="grid gap-1 text-sm text-danger">
+          {row.limits.map((w) => (
+            <li key={overtimeDetail(w)}>{overtimeDetail(w)}</li>
+          ))}
+        </ul>
+      )}
       <Metrics
         values={[
           ["時間外", duration(row.overtimeMinutes)],
           ["法定休日込み", duration(row.combinedMinutes)],
-          ["直近6か月平均", duration(Math.round(row.averageMinutes))],
+          ["直近6か月平均", duration(Math.ceil(row.averageMinutes))],
           ["年の累計", duration(row.yearlyMinutes)],
           ["45時間超", row.monthsOver45 + " 回"],
         ]}

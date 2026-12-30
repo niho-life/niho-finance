@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import AttendancePage from "@/app/(app)/attendance/page";
 
 import { monthSelection, overtimeLabel, type ClosingRow } from "@/components/attendance/month";
+import { OvertimeSummary } from "@/components/attendance/summary";
 import { DayList } from "@/components/attendance/day-list";
 import { CompanySettings } from "@/app/(app)/attendance/settings/company-settings";
 
@@ -175,6 +176,32 @@ it("本人の締め済みの勤務には修正を出さない", () => {
   expect(host.textContent).toContain("有給休暇");
   expect(host.textContent).toContain("振替・労働日");
   expect(host.querySelector("button")).toBeNull();
+});
+
+it("月の詳細は該当期間をすべて示し、平均の端数を切り上げる", () => {
+  act(() =>
+    root.render(
+      <OvertimeSummary
+        row={{
+          employeeId: "one",
+          name: "架空 一郎",
+          overtimeMinutes: 2701,
+          combinedMinutes: 4801,
+          averageMinutes: 4800.5,
+          yearlyMinutes: 21601,
+          monthsOver45: 1,
+          limits: [
+            { kind: "monthly", state: "over", limit: 2700, minutes: 2701 },
+            { kind: "yearly", state: "over", limit: 21600, minutes: 21601 },
+            { kind: "average", state: "over", limit: 4800, minutes: 4800.5, months: 2 },
+          ],
+        }}
+      />,
+    ),
+  );
+  expect(host.textContent).toContain("今月の時間外 45時間1分");
+  expect(host.textContent).toContain("年の累計 360時間1分");
+  expect(host.textContent).toContain("直近2か月の平均 80時間1分");
 });
 
 it("残業の超過を接近より優先する", () => {

@@ -20,7 +20,7 @@ import { attendanceMonth } from "./data";
 export const metadata = { title: "勤怠" };
 
 const columns = {
-  columns: "minmax(0,2fr) repeat(6,minmax(0,1fr)) minmax(0,1.5fr)",
+  columns: "minmax(0,2fr) repeat(6,minmax(0,1fr)) minmax(11.5rem,1.5fr)",
   mobileColumns: "repeat(3,minmax(0,1fr))",
 };
 const labels = ["出勤日数", "労働時間", "時間外", "未記録", "確認が必要", "申請中"];
@@ -81,11 +81,13 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
                 {label}
               </Th>
             ))}
-            <Th>状態</Th>
+            <Th>
+              <span className="pl-4">状態</span>
+            </Th>
           </TableHead>
           {rows.map((row) => {
             const { attendance, missing, check, pending } = monthSummary(
-              { days: row.records },
+              { days: row.records, details: row.days },
               today,
             );
             const actual = totals(row.days);
@@ -117,7 +119,7 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
                     {value}
                   </Td>
                 ))}
-                <Td className="col-span-3 flex flex-wrap items-center justify-between gap-1 md:col-span-1">
+                <Td className="col-span-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 md:col-span-1 md:pl-4">
                   {row.closed ? "締め済み" : "未締め"}
                   {row.closed && row.payMonth !== payment && (
                     <span className="text-xs">{Number(row.payMonth.slice(5))}月支給</span>

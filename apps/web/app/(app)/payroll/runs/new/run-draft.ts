@@ -6,6 +6,7 @@ import { parseYenInput } from "@niho-finance/ledger";
 export interface RunItemDraft {
   employeeId: string;
   allowances: { id: string; amount: string }[];
+  afterLeave?: boolean;
   payType?: "monthly" | "daily" | "hourly";
   autoBase?: string | undefined;
   autoCommute?: string | undefined;
@@ -54,7 +55,7 @@ export function restorePayrollRunDraft(
     premiumTiming: premiumTimingLocked ? defaults.premiumTiming : saved.premiumTiming,
     items: defaults.items.map((item) => {
       const savedItem = saved.items.find((row) => row.employeeId === item.employeeId);
-      if (!savedItem) return item;
+      if (!savedItem || !!item.afterLeave !== !!savedItem.afterLeave) return item;
       const savedAmounts = new Map(savedItem.allowances.map(({ id, amount }) => [id, amount]));
       const defaultAmounts = new Map(item.allowances.map(({ id, amount }) => [id, amount]));
       return {
@@ -141,13 +142,17 @@ export function toInput(payMonth: string, draft: RunDraft) {
     payFromWalletId: draft.payFromWalletId,
     withholdingSpecialDue: draft.withholdingSpecialDue,
     residentTaxSpecialDue: draft.residentTaxSpecialDue,
-    items: draft.items.map(({ autoBase, autoCommute, commuteDaily, payType, ...item }) => ({
-      ...item,
-      taxablePay:
-        payType && payType !== "monthly" && !item.taxablePay.trim() ? null : item.taxablePay,
-      commuteAllowance:
-        commuteDaily && !item.commuteAllowance.trim() ? null : item.commuteAllowance,
-    })),
+    items: draft.items.map(
+      ({ autoBase, autoCommute, commuteDaily, payType, afterLeave, ...item }) => ({
+        ...item,
+        taxablePay:
+          (afterLeave || (payType && payType !== "monthly")) && !item.taxablePay.trim()
+            ? null
+            : item.taxablePay,
+        commuteAllowance:
+          commuteDaily && !item.commuteAllowance.trim() ? null : item.commuteAllowance,
+      }),
+    ),
   };
 }
 

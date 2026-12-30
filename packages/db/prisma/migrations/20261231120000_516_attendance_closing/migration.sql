@@ -9,7 +9,10 @@ ALTER TABLE "attendance_day"
 ALTER TABLE "employee_work_terms" ADD COLUMN "overtime_exempt" BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE "attendance_summary"
   ADD COLUMN "source" "attendance_summary_source" NOT NULL DEFAULT 'csv',
-  ADD COLUMN "worked_days" INTEGER;
+  ADD COLUMN "worked_days" INTEGER,
+  ADD COLUMN "scheduled_overtime_minutes" INTEGER NOT NULL DEFAULT 0,
+  ADD CONSTRAINT "attendance_summary_scheduled_overtime_check"
+    CHECK ("scheduled_overtime_minutes" BETWEEN 0 AND "overtime_minutes");
 
 ALTER TABLE "payroll_settings"
   ADD COLUMN "weekly_limit_minutes" INTEGER NOT NULL DEFAULT 2400,
@@ -42,6 +45,8 @@ CREATE TABLE "attendance_closing" (
   "ends_on" DATE NOT NULL,
   "pay_month" TEXT NOT NULL,
   "applied" BOOLEAN NOT NULL,
+  "next_day_type" "attendance_day_type",
+  "overtime_exempt" BOOLEAN NOT NULL,
   "summary" JSONB NOT NULL,
   "days" JSONB NOT NULL,
   "closed_by" TEXT NOT NULL REFERENCES "app_user"("id") ON DELETE RESTRICT ON UPDATE CASCADE,

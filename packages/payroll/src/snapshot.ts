@@ -249,7 +249,7 @@ export function attendanceOf(value: unknown, path: string): AttendanceInput {
     value,
     path,
     fields.filter((key) => key !== "employee"),
-    ["workedDays"],
+    ["workedDays", "scheduledOvertimeMinutes"],
   );
   for (const [key, amount] of Object.entries(data)) {
     if (
@@ -258,7 +258,7 @@ export function attendanceOf(value: unknown, path: string): AttendanceInput {
     )
       fail(child(path, key), "is not a valid attendance value");
   }
-  const attendance = data as unknown as AttendanceInput;
+  const attendance = { scheduledOvertimeMinutes: 0, ...data } as unknown as AttendanceInput;
   if (attendanceProblems(attendance).length) fail(path, "is not valid attendance");
   return attendance;
 }

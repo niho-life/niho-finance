@@ -57,7 +57,8 @@ export function DayList({
           const active = working(row, today);
           // 本人は退勤してから申請する。会社は誤った出勤をその場で直せる。
           const editable = row.editable && (!active || !!employeeId) && (!href || !!employeeId);
-          const missing = !source && row.scheduled && workDate < today;
+          const carry = row.type === "workday" && !day.start && !!detail?.workedMinutes;
+          const missing = !carry && !source && row.scheduled && workDate < today;
           const quiet = !source && !missing && !pending && !row.override && !detail?.workedMinutes;
           const date = shortDate(workDate, true);
           const trigger =
@@ -66,8 +67,9 @@ export function DayList({
             ? [day.breaks.at(-1)?.end === null ? "休憩中" : "勤務中"]
             : row.problems.map((item) => problems[item]);
           if (missing) status.push("未記録");
+          if (carry) status.push("前日から続く勤務だけです");
           if (day.leave) status.push(leaveLabels[day.leave]);
-          else if (source && !day.start) status.push("勤務なし");
+          else if (!carry && source && !day.start) status.push("勤務なし");
           if (row.override) status.push("振替・" + dayLabels[row.override]);
           if (pending && !source && row.scheduled && workDate === today) status.push("未出勤");
           return (
@@ -122,7 +124,7 @@ export function DayList({
                     sm={minutes || detail?.workedMinutes ? undefined : "hide"}
                     className="max-md:order-last max-md:col-start-2 md:pr-3"
                   >
-                    {(minutes || detail?.workedMinutes) && (
+                    {(minutes || !!detail?.workedMinutes) && (
                       <>
                         {duration(detail?.workedMinutes ?? 0)}
                         <span className="ml-2 text-xs text-muted md:ml-0 md:block">

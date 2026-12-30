@@ -423,12 +423,20 @@ export async function loadRunPreview(
     orderBy: { createdAt: "asc" },
     select: { attendanceEnabled: true },
   });
-  const attendance = company?.attendanceEnabled
-    ? await payrollAttendanceStatus(db, parseYearMonth(String(input.payMonth)), [
-        ...items.map((i) => i.employeeId),
-        ...(preview.kind === "partial" ? preview.issues.map((i) => i.employeeId) : []),
-      ])
-    : undefined;
+  const enabled = company?.attendanceEnabled ?? false;
+  const status =
+    enabled || preview.items.some((i) => i.input.breakdown?.attendance)
+      ? await payrollAttendanceStatus(
+          db,
+          parseYearMonth(String(input.payMonth)),
+          [
+            ...items.map((i) => i.employeeId),
+            ...(preview.kind === "partial" ? preview.issues.map((i) => i.employeeId) : []),
+          ],
+          enabled,
+        )
+      : undefined;
+  const attendance = enabled || status?.periods.length ? status : undefined;
   if (preview.kind === "partial")
     return { kind: "partial", items, issues: preview.issues, attendance };
   return {
