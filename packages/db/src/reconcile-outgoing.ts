@@ -1,3 +1,5 @@
+import { carriedTradeCutoff } from "./carried-trades";
+import { tradeOrigin } from "./trade-origin";
 import { statementNamesPartner, type CalendarDate } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
@@ -33,7 +35,7 @@ export async function loadOutgoingMatches(
   today: CalendarDate,
   options: { payrollDetail?: boolean } = {},
 ) {
-  const [lines, payables, trades, claims, payroll, taxSchedule] = await Promise.all([
+  const [lines, payables, trades, claims, payroll, taxSchedule, cutoff] = await Promise.all([
     db.walletTransaction.findMany({
       where: {
         status: "pending",
@@ -64,6 +66,7 @@ export async function loadOutgoingMatches(
     }),
     loadPayrollPayoutCandidates(db),
     listPayrollSchedule(db),
+    carriedTradeCutoff(db),
   ]);
   const matches = await Promise.all(
     lines.map(async (line) => {
@@ -128,15 +131,16 @@ export async function loadOutgoingMatches(
         ...trades
           .filter(
             (row) =>
-              row.journalEntry.status === "posted" &&
-              fromDbDate(row.journalEntry.entryDate) <= date &&
+              tradeOrigin(row).active &&
+              (row.journalEntryId || date > cutoff.date) &&
+              tradeOrigin(row).date <= date &&
               row.balance === amount &&
               named(row.partner.name),
           )
           .map((row) => ({
             kind: "trade" as const,
             id: row.id,
-            name: row.journalEntry.description,
+            name: tradeOrigin(row).title,
             amount,
           })),
       ];

@@ -1,3 +1,4 @@
+import { tradeOrigin } from "./trade-origin";
 import {
   expenseClosedPeriods,
   expenseReportHistory,
@@ -1103,15 +1104,16 @@ export async function loadActionCenter(
     for (const trade of trades) {
       if (category === "payment" && outgoingTargets.has(`trade:${trade.id}`)) continue;
       const dueDate = fromDbDate(trade.dueDate);
-      if (trade.journalEntry.status !== "posted") continue;
+      const origin = tradeOrigin(trade);
+      if (!origin.active) continue;
       const sale = category === "sales";
       items.push({
         key: `trade:${trade.id}`,
         kind: sale ? "invoice" : "payment",
         category,
-        date: fromDbDate(trade.journalEntry.entryDate),
+        date: origin.date,
         dueDate,
-        title: trade.journalEntry.description,
+        title: origin.title,
         partner: trade.partner.name,
         amount: sale ? trade.balance : -trade.balance,
         status: sale ? "入金期限超過" : "支払予定",

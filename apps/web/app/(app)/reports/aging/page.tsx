@@ -144,7 +144,10 @@ export default async function AgingPage({ searchParams }: PageProps<"/reports/ag
                 : row.unresolved.map((item) => (
                     <li key={item.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
                       <span>{formatDate(item.date)}</span>
-                      <Link className="mr-auto underline" href={`/entries/${item.entryId}`}>
+                      <Link
+                        className="mr-auto underline"
+                        href={item.href ?? `/entries/${item.entryId}`}
+                      >
                         {item.description}
                       </Link>
                       <Link className="underline" href={ledger(item.accountId, row.id)}>

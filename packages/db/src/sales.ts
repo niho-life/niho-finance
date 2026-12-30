@@ -1,3 +1,4 @@
+import { tradeOrigin } from "./trade-origin";
 import { loadBillingCapacity } from "./invoice-billing";
 import {
   isDraftInvoiceNumber,
@@ -300,18 +301,19 @@ export async function listSales(db: Db, filters: SalesFilters) {
     });
   }
   for (const trade of trades) {
-    const issueDate = fromDbDate(trade.journalEntry.entryDate);
+    const origin = tradeOrigin(trade);
+    const issueDate = origin.date;
     if ((from && issueDate < from) || (to && issueDate > to)) continue;
-    const title = trade.journalEntry.description;
+    const title = origin.title;
     if (!matches(trade.partner.name, title)) continue;
     const dueDate = fromDbDate(trade.dueDate);
-    const active = !trade.cancelEntryId && trade.journalEntry.status === "posted";
+    const active = origin.active;
     if (active && trade.balance > 0n) outstanding += trade.balance;
     if (type === "invoice" && !active) continue;
     rows.push({
       id: trade.id,
       type: "manual",
-      number: null,
+      number: trade.journalEntryId ? null : "引き継ぎ",
       title,
       partnerName: trade.partner.name,
       partnerId: trade.partnerId,

@@ -1,3 +1,4 @@
+import { tradeOrigin } from "./trade-origin";
 import { listDocumentPresets } from "./document-presets";
 import { formatYenInput, type CalendarDate, type Money } from "@niho-finance/ledger";
 import type { Db } from "./audit";
@@ -6,7 +7,7 @@ import { postSimpleEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { getInvoiceDetail, insertInvoiceDraft, lockInvoice } from "./invoices";
 import type { ActorOptions } from "./journal";
-import { getManualOpenTrade, listManualOpenTrades } from "./manual-trades";
+import { getManualOpenTrade, listManualOpenTrades, journalSummary } from "./manual-trades";
 import { getPayableDetail, listPayables } from "./payables";
 import { invoiceDraftSchema, simpleEntrySchema, type SimpleEntryFormInput } from "./schemas";
 import { runInTransaction } from "./transaction";
@@ -39,7 +40,7 @@ export async function listPaymentNoticeSources(db: Db, today = todayInJapan()) {
       id: row.id,
       partnerId: row.partnerId,
       partnerName: row.partner.name,
-      title: row.journalEntry.description,
+      title: tradeOrigin(row).title,
       due: fromDbDate(row.dueDate),
       amount: row.balance,
     })),
@@ -64,12 +65,12 @@ export async function noticeValues(
     if (
       trade?.direction === "payable" &&
       !trade.cancelEntryId &&
-      trade.journalEntry.status === "posted" &&
+      tradeOrigin(trade).active &&
       trade.balance > 0n
     ) {
       return {
         partnerId: trade.partnerId,
-        title: trade.journalEntry.description,
+        title: tradeOrigin(trade).title,
         due: fromDbDate(trade.dueDate),
         gross: trade.balance,
         withheld: 0n,
@@ -165,13 +166,15 @@ export async function copyPaymentNoticeDraft(
 
 export async function listOrderPayments(db: Db, id: string) {
   return db.manualOpenTrade.findMany({
-    where: { purchaseOrderId: id, cancelEntryId: null, journalEntry: { status: "posted" } },
+    where: {
+      purchaseOrderId: id,
+      cancelEntryId: null,
+      voidedAt: null,
+      journalEntry: { status: "posted" },
+    },
     orderBy: [{ dueDate: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      amount: true,
-      dueDate: true,
-      journalEntry: { select: { description: true } },
+    include: {
+      journalEntry: { select: journalSummary },
     },
   });
 }

@@ -450,6 +450,14 @@ function FiscalYearRow({
         {first && !founding && (
           <Link
             className="mt-2 block text-sm font-bold underline underline-offset-4"
+            href="/settings/fiscal-years/carried-trades"
+          >
+            売掛金・買掛金の引き継ぎ
+          </Link>
+        )}
+        {first && !founding && (
+          <Link
+            className="mt-2 block text-sm font-bold underline underline-offset-4"
             href="/settings/fiscal-years/pre-book"
           >
             導入前の期
