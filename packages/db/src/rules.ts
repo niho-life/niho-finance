@@ -429,6 +429,7 @@ export interface RuleMatchCount {
 async function pendingLinesOfActiveWallets(db: Db, walletId: string | null) {
   return db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       status: "pending",
       wallet: { isActive: true },
       ...(walletId ? { walletId } : {}),
@@ -565,7 +566,7 @@ async function findRuleSuggestions(db: Db, options: RuleSuggestionOptions) {
   const today = todayInJapan(now);
   const reference = options.statementId
     ? await db.walletTransaction.findUnique({
-        where: { id: options.statementId },
+        where: { cancelledAt: null, id: options.statementId },
         select: { walletId: true, descriptionRaw: true, amount: true, settledAt: true },
       })
     : null;
@@ -575,6 +576,7 @@ async function findRuleSuggestions(db: Db, options: RuleSuggestionOptions) {
   const [rows, rules, wallets] = await Promise.all([
     db.walletTransaction.findMany({
       where: {
+        cancelledAt: null,
         wallet: { isActive: true },
         ...(walletId ? { walletId } : {}),
         settledAt: { not: null, ...(toastCutoff ? { lte: toastCutoff } : {}) },

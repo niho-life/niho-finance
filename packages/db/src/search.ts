@@ -273,19 +273,19 @@ function statementSql(query: ParsedSearchQuery, pattern: string | null): KindSql
   const arms: Prisma.Sql[] = [];
   if (pattern !== null) {
     arms.push(
-      Prisma.sql`SELECT "id" FROM "wallet_transaction" WHERE ${like(`"description_raw"`, pattern)}`,
+      Prisma.sql`SELECT "id" FROM "wallet_transaction" WHERE "cancelled_at" IS NULL AND ${like(`"description_raw"`, pattern)}`,
     );
     arms.push(
-      Prisma.sql`SELECT "id" FROM "wallet_transaction" WHERE ${like(`"counterparty_raw"`, pattern)}`,
+      Prisma.sql`SELECT "id" FROM "wallet_transaction" WHERE "cancelled_at" IS NULL AND ${like(`"counterparty_raw"`, pattern)}`,
     );
     arms.push(Prisma.sql`SELECT t."id" FROM "wallet_transaction" t
       JOIN "journal_line" l ON l."journal_entry_id" = t."journal_entry_id"
       JOIN "partner" p ON p."id" = l."partner_id"
-      WHERE ${like('p."name"', pattern)} OR ${like('p."name_kana"', pattern)}`);
+      WHERE t."cancelled_at" IS NULL AND (${like('p."name"', pattern)} OR ${like('p."name_kana"', pattern)})`);
   }
   if (query.amount !== null) {
     arms.push(Prisma.sql`SELECT "id" FROM "wallet_transaction"
-      WHERE "amount" IN (${query.amount}, ${-query.amount})`);
+      WHERE "cancelled_at" IS NULL AND "amount" IN (${query.amount}, ${-query.amount})`);
   }
   return {
     arms,

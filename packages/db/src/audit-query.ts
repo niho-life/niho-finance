@@ -243,7 +243,7 @@ export async function describeAuditTargets(
   }
   if (ids.has("wallet_transaction")) {
     const lines = await db.walletTransaction.findMany({
-      where: { id: of("wallet_transaction") },
+      where: { cancelledAt: null, id: of("wallet_transaction") },
       select: { id: true, txnDate: true, amount: true },
     });
     for (const line of lines) {

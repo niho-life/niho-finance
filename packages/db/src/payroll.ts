@@ -2750,7 +2750,7 @@ export async function cancelPayrollPayment(db: Db, id: string, options: ActorOpt
         { ...options, owner: "payroll" },
       );
       const statements = await tx.walletTransaction.findMany({
-        where: { journalEntryId: entry.id },
+        where: { cancelledAt: null, journalEntryId: entry.id },
         select: { id: true },
         orderBy: { id: "asc" },
       });
@@ -2957,7 +2957,7 @@ export async function payPayrollFromStatement(
     await lockSettings(tx, "payroll");
     await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${input.statementId} FOR UPDATE`;
     const line = await tx.walletTransaction.findUnique({
-      where: { id: input.statementId },
+      where: { cancelledAt: null, id: input.statementId },
       include: { wallet: true },
     });
     if (!line || line.status !== "pending" || line.amount >= 0n || !line.wallet.isActive)
@@ -3083,7 +3083,9 @@ export async function payPayrollTaxFromStatement(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${input.statementId} FOR UPDATE`;
-    const line = await tx.walletTransaction.findUnique({ where: { id: input.statementId } });
+    const line = await tx.walletTransaction.findUnique({
+      where: { cancelledAt: null, id: input.statementId },
+    });
     if (!line || line.status !== "pending" || line.amount >= 0n)
       throw new SettingsError("未処理の出金明細を選んでください");
     const item = (await listPayrollSchedule(tx)).find(

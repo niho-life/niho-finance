@@ -181,7 +181,7 @@ async function lockRows(tx: Tx, ids: readonly string[]): Promise<Map<string, Loc
     await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${id} FOR UPDATE`;
   }
   const rows = await tx.walletTransaction.findMany({
-    where: { id: { in: sorted } },
+    where: { cancelledAt: null, id: { in: sorted } },
     include: rowInclude,
   });
   return new Map(rows.map((row) => [row.id, row]));
@@ -509,19 +509,12 @@ function cut(text: string): string {
 // Writes: 登録
 // ---------------------------------------------------------------------------
 
-async function registerInTransaction(
-  tx: Tx,
-  id: string,
-  data: ParsedRegisterStatement,
-  options: StatementWriteOptions,
-  entryDate?: CalendarDate,
-): Promise<StatementSettleResult> {
-  const row = requireRow(await lockRows(tx, [id]), id);
-  assertPending(row);
-  assertWalletActive(row);
-  assertNonZero(row);
+async function expenseWaitMatch(
+  db: Db,
+  row: Pick<LockedRow, "txnDate" | "amount" | "walletId" | "counterpartyRaw">,
+) {
   const date = fromDbDate(row.txnDate);
-  const possibleWaits = await tx.expenseWait.findMany({
+  const possibleWaits = await db.expenseWait.findMany({
     where: {
       status: "waiting",
       walletId: row.walletId,
@@ -533,11 +526,30 @@ async function registerInTransaction(
     },
     select: { id: true, partnerName: true },
   });
-  const matchingWait = possibleWaits.find((wait) => {
+  return possibleWaits.find((wait) => {
     const waitPartner = normalizedExpensePartner(wait.partnerName);
     const statementPartner = normalizedExpensePartner(row.counterpartyRaw);
     return !waitPartner || !statementPartner || waitPartner === statementPartner;
   });
+}
+
+async function hasIncomingMatch(db: Db, id: string) {
+  const { loadIncomingMatchIds } = await import("./reconcile-incoming");
+  return (await loadIncomingMatchIds(db, [id], todayInJapan())).length > 0;
+}
+
+async function registerInTransaction(
+  tx: Tx,
+  id: string,
+  data: ParsedRegisterStatement,
+  options: StatementWriteOptions,
+  entryDate?: CalendarDate,
+): Promise<StatementSettleResult> {
+  const row = requireRow(await lockRows(tx, [id]), id);
+  assertPending(row);
+  assertWalletActive(row);
+  assertNonZero(row);
+  const matchingWait = await expenseWaitMatch(tx, row);
   if (matchingWait) {
     throw new StatementError(
       "EXPENSE_WAIT",
@@ -710,6 +722,7 @@ export async function applyNihoAppCorrection(
           lines: [
             {
               accountId: suggestion.accountId,
+              subAccountId: null,
               taxCategoryCode: suggestion.taxCategoryCode,
               amount: null,
               partnerId: null,
@@ -751,7 +764,7 @@ export async function applyNihoAppCorrection(
 
 export async function loadNihoAppSalesStatement(db: Db, id: string) {
   const row = await db.walletTransaction.findUnique({
-    where: { id },
+    where: { cancelledAt: null, id },
     include: {
       nihoAppSalesDraft: true,
       nihoAppSalesPosted: true,
@@ -928,21 +941,39 @@ export async function registerWalletTransaction(
   db: Db,
   id: string,
   input: RegisterStatementInput,
-  options: ActorOptions,
+  options: ActorOptions & { bulkDirection?: "in" | "out" | undefined },
   approvedEntryDate?: CalendarDate,
 ): Promise<StatementSettleResult> {
   const data = registerStatementSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const { loadOutgoingMatches } = await import("./reconcile-outgoing");
-    if ((await loadOutgoingMatches(tx, todayInJapan())).has(id)) {
+    if ((await loadOutgoingMatches(tx, todayInJapan(), { statementIds: [id] })).has(id)) {
       throw new SettingsError(
         "支払予定と給与の候補が明細にあります。要対応の『支払に充てる』から照合してください",
       );
     }
-    const source = await tx.walletTransaction.findUnique({
-      where: { id },
-      select: { category: true },
-    });
+    if (options.bulkDirection) {
+      const row = requireRow(await lockRows(tx, [id]), id);
+      assertPending(row);
+      const matches = await loadNihoAppBankCandidates(tx, [row]);
+      const transfers = await candidatesFor(tx, [{ ...row, txnDate: fromDbDate(row.txnDate) }]);
+      if (
+        data.lines.length !== 1 ||
+        (row.amount > 0n ? "in" : "out") !== options.bulkDirection ||
+        row.category === NIHO_APP_SALES_FEE_CATEGORY ||
+        matches.get(id)?.length ||
+        transfers.get(id)?.length ||
+        (row.amount > 0n && (await hasIncomingMatch(tx, id)))
+      ) {
+        throw new SettingsError("明細の方向・照合候補を確認してください");
+      }
+    }
+    const source = options.bulkDirection
+      ? null
+      : await tx.walletTransaction.findUnique({
+          where: { cancelledAt: null, id },
+          select: { category: true },
+        });
     if (source?.category === NIHO_APP_SALES_FEE_CATEGORY) await lockSettings(tx, "nihoApp");
     return registerInTransaction(tx, id, data, { actor: options.actor }, approvedEntryDate);
   });
@@ -1128,7 +1159,7 @@ async function linkToEntry(
       kind: true,
       entryDate: true,
       lines: { select: { side: true, accountId: true, subAccountId: true, amount: true } },
-      walletTransactions: { select: { walletId: true } },
+      walletTransactions: { where: { cancelledAt: null }, select: { walletId: true } },
     },
   });
   const side = walletSide(row.amount);
@@ -1237,6 +1268,8 @@ export async function ignoreWalletTransaction(
 }
 
 export interface ReopenResult {
+  /** A stale undo leaves the current settlement in place. */
+  skippedCount?: number;
   /** The lines back to pending (both lines of a transfer pair). */
   reopenedIds: string[];
   /** The reversal that cancelled the entry; `null` when nothing was voided. */
@@ -1260,19 +1293,25 @@ export async function reopenWalletTransaction(
     // The lines of the entry are locked together, in id order, before the entry: two reopens of a
     // transfer pair cannot deadlock.
     const peek = await tx.walletTransaction.findUnique({
-      where: { id },
+      where: { cancelledAt: null, id },
       select: { journalEntryId: true },
     });
     if (!peek) throw new StatementError("STATEMENT_NOT_FOUND", NOT_FOUND);
     const entryId = peek.journalEntryId;
     const siblings = entryId
       ? await tx.walletTransaction.findMany({
-          where: { journalEntryId: entryId },
+          where: { cancelledAt: null, journalEntryId: entryId },
           select: { id: true },
         })
       : [];
     const rows = await lockRows(tx, [id, ...siblings.map((sibling) => sibling.id)]);
     const row = requireRow(rows, id);
+    if (
+      data.expectedJournalEntryId !== undefined &&
+      row.journalEntryId !== data.expectedJournalEntryId
+    ) {
+      return { reopenedIds: [], reversal: null, skippedCount: 1 };
+    }
     if (row.category === NIHO_APP_SALES_CATEGORY) {
       throw new SettingsError("売上集計の訂正は、NIHO アプリの元の記録を修正して同期してください");
     }
@@ -1398,7 +1437,7 @@ export async function reopenWalletTransaction(
     }
     // A line linked meanwhile (照合 before this transaction locked the entry) goes back too.
     const linked = await tx.walletTransaction.findMany({
-      where: { journalEntryId: entryId },
+      where: { cancelledAt: null, journalEntryId: entryId },
       select: { id: true },
     });
     const late = linked.map((item) => item.id).filter((item) => !rows.has(item));
@@ -1495,6 +1534,7 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
   });
   const settled = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       status: { in: ["registered", "transfer"] },
       journalEntry: { is: { status: "posted" } },
     },
@@ -1626,6 +1666,7 @@ async function candidatesFor(
   const opposite = [...new Set(live.map((target) => -target.amount))];
   const lines = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       status: "pending",
       amount: { in: opposite },
       OR: [
@@ -1660,7 +1701,7 @@ async function candidatesFor(
       entryDate: true,
       description: true,
       lines: { select: { side: true, accountId: true, subAccountId: true, amount: true } },
-      walletTransactions: { select: { walletId: true } },
+      walletTransactions: { where: { cancelledAt: null }, select: { walletId: true } },
     },
   });
 
@@ -1747,7 +1788,7 @@ export async function findTransferCandidates(
   const ids = targets.filter((target): target is string => typeof target === "string");
   if (ids.length > 0) {
     const rows = await db.walletTransaction.findMany({
-      where: { id: { in: ids } },
+      where: { cancelledAt: null, id: { in: ids } },
       select: { id: true, walletId: true, txnDate: true, amount: true },
     });
     for (const row of rows) list.push({ ...row, txnDate: fromDbDate(row.txnDate) });
@@ -1800,6 +1841,7 @@ export interface StatementRow {
   hasDocument: boolean;
   entry: StatementEntrySummary | null;
   hasDepositAllocation?: boolean;
+  bulkMatch?: boolean;
   /** The chips of a pending line (computed on every read); `null` for settled lines. */
   suggestion: Suggestion | null;
   /** The recurring item the suggestion came from (「定期取引 家賃」, 21-cashflow §10.6). */
@@ -2041,13 +2083,53 @@ async function searchIds(db: Db, q: string): Promise<string[]> {
   const pattern = `%${escapeLike(normalizeText(q))}%`;
   const rows = await db.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "wallet_transaction"
-     WHERE lower(normalize("description_raw", NFKC)) LIKE ${pattern}
-        OR lower(normalize(coalesce("counterparty_raw", ''), NFKC)) LIKE ${pattern}`;
+     WHERE "cancelled_at" IS NULL AND (lower(normalize("description_raw", NFKC)) LIKE ${pattern}
+        OR lower(normalize(coalesce("counterparty_raw", ''), NFKC)) LIKE ${pattern})`;
   return rows.map((row) => row.id);
 }
 
 /** The filters of the list; left out = not narrowed (`status` defaults to 未処理). */
 export type StatementFilters = Partial<StatementsFilter>;
+
+async function bulkMatchIds(db: Db, rows: ListRow[]) {
+  const pending = rows.filter((row) => row.status === "pending");
+  const matches = new Set<string>();
+  const outgoing = pending.filter((row) => row.amount < 0n);
+  const incoming = pending.filter((row) => row.amount > 0n);
+  if (outgoing.length) {
+    const { loadOutgoingMatches } = await import("./reconcile-outgoing");
+    const [payments, waits] = await Promise.all([
+      loadOutgoingMatches(db, todayInJapan(), { statementIds: outgoing.map((row) => row.id) }),
+      db.expenseWait.findMany({
+        where: {
+          status: "waiting",
+          walletId: { in: outgoing.map((row) => row.walletId) },
+          amount: { in: outgoing.map((row) => -row.amount) },
+        },
+        select: { walletId: true, spentOn: true, amount: true, partnerName: true },
+      }),
+    ]);
+    const { candidateMatches } = await import("./expense-waits");
+    for (const row of outgoing) {
+      if (
+        row.category === NIHO_APP_SALES_FEE_CATEGORY ||
+        payments.has(row.id) ||
+        waits.some((wait) => candidateMatches(wait, row))
+      )
+        matches.add(row.id);
+    }
+  }
+  if (incoming.length) {
+    const { loadIncomingMatchIds } = await import("./reconcile-incoming");
+    for (const id of await loadIncomingMatchIds(
+      db,
+      incoming.map((row) => row.id),
+      todayInJapan(),
+    ))
+      matches.add(id);
+  }
+  return matches;
+}
 
 /**
  * The statement list (15 §3): one state at a time; rows are newest first; `pageSize` (50) per page,
@@ -2061,7 +2143,15 @@ export async function listWalletTransactions(
 ): Promise<StatementPage> {
   const pageSize = options.pageSize ?? STATEMENT_PAGE_SIZE;
   const status = filters.status ?? "pending";
-  const and: Prisma.WalletTransactionWhereInput[] = [{ status }];
+  const and: Prisma.WalletTransactionWhereInput[] = [{ status, cancelledAt: null }];
+  if (filters.batch) and.push({ importBatchId: filters.batch });
+  if (filters.from || filters.to)
+    and.push({
+      txnDate: {
+        ...(filters.from ? { gte: toDbDate(filters.from) } : {}),
+        ...(filters.to ? { lte: toDbDate(filters.to) } : {}),
+      },
+    });
   if (filters.wallet) and.push({ walletId: filters.wallet });
   if (filters.item) and.push({ id: filters.item });
   if (filters.by === "rule" && status !== "pending") and.push({ autoPosted: true });
@@ -2082,13 +2172,17 @@ export async function listWalletTransactions(
     include: listInclude,
   });
 
-  const counts = await countPendingByWallet(db);
-  const wallets = await db.wallet.findMany({
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, name: true, kind: true, isActive: true },
-  });
+  const [matches, counts, details, wallets] = await Promise.all([
+    bulkMatchIds(db, rows),
+    countPendingByWallet(db, filters),
+    toRows(db, rows),
+    db.wallet.findMany({
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, name: true, kind: true, isActive: true },
+    }),
+  ]);
   return {
-    rows: await toRows(db, rows),
+    rows: details.map((row) => ({ ...row, bulkMatch: matches.has(row.id) })),
     total,
     page: current,
     pageCount,
@@ -2102,6 +2196,7 @@ export async function listWalletTransactions(
 
 /** Shared scope for actionable pending imports and closing checklist step 1. */
 export const PENDING_STATEMENT_WORK_WHERE = {
+  cancelledAt: null,
   status: "pending",
   autoPosted: false,
 } satisfies Prisma.WalletTransactionWhereInput;
@@ -2121,7 +2216,10 @@ export async function loadPendingStatementDetails(
 
 /** One statement line as a row of the list (with its suggestion when pending), or `null`. */
 export async function getWalletTransaction(db: Db, id: string): Promise<StatementRow | null> {
-  const row = await db.walletTransaction.findUnique({ where: { id }, include: listInclude });
+  const row = await db.walletTransaction.findUnique({
+    where: { cancelledAt: null, id },
+    include: listInclude,
+  });
   if (!row) return null;
   const [result] = await toRows(db, [row]);
   return result ?? null;
@@ -2138,11 +2236,17 @@ export function countPendingWalletTransactions(db: Db, through?: CalendarDate): 
 }
 
 /** Pending lines per wallet id (wallets without any are left out). */
-export async function countPendingByWallet(db: Db): Promise<Record<string, number>> {
+export async function countPendingByWallet(
+  db: Db,
+  filters: StatementFilters = {},
+): Promise<Record<string, number>> {
   const rows = await db.$queryRaw<{ walletId: string; count: number }[]>`
     SELECT "wallet_id" AS "walletId", count(*)::int AS "count"
       FROM "wallet_transaction"
-     WHERE "status" = 'pending'
+     WHERE "cancelled_at" IS NULL AND "status" = 'pending'
+     ${filters.from ? Prisma.sql`AND "txn_date" >= ${filters.from}::date` : Prisma.empty}
+     ${filters.to ? Prisma.sql`AND "txn_date" <= ${filters.to}::date` : Prisma.empty}
+     ${filters.batch ? Prisma.sql`AND "import_batch_id" = ${filters.batch}` : Prisma.empty}
      GROUP BY "wallet_id"`;
   return Object.fromEntries(rows.map((row) => [row.walletId, row.count]));
 }
@@ -2189,6 +2293,7 @@ async function settleBySuggestion(
           lines: [
             {
               accountId: suggestion.accountId,
+              subAccountId: null,
               amount: null,
               taxCategoryCode,
               segmentId: suggestion.segmentId,
@@ -2265,7 +2370,7 @@ export async function settlePendingLines(
     const suggestion = suggest(lineOf(row, hints.get(row.id)), { ...base, candidates: own });
     if (options.storeSuggestion) {
       await db.walletTransaction.updateMany({
-        where: { id: row.id, status: "pending" },
+        where: { cancelledAt: null, id: row.id, status: "pending" },
         data: { suggestion: toAuditJson({ ...suggestion, error: null }) },
       });
     }
@@ -2293,7 +2398,7 @@ export async function settlePendingLines(
       const message = failureMessage(error);
       result.failed.push({ id: row.id, message });
       await db.walletTransaction.updateMany({
-        where: { id: row.id, status: "pending" },
+        where: { cancelledAt: null, id: row.id, status: "pending" },
         data: { suggestion: toAuditJson({ ...suggestion, error: message }) },
       });
     }
@@ -2313,7 +2418,7 @@ export async function settleImportedWalletTransactions(
   options: ActorOptions,
 ): Promise<AutoSettleResult> {
   const rows = await db.walletTransaction.findMany({
-    where: { id: { in: [...new Set(ids)] }, status: "pending" },
+    where: { cancelledAt: null, id: { in: [...new Set(ids)] }, status: "pending" },
     orderBy: [{ txnDate: "asc" }, { id: "asc" }],
   });
   return settlePendingLines(db, rows, { actor: options.actor, storeSuggestion: true });
@@ -2346,7 +2451,7 @@ export interface StatementDocuments {
 /** 証憑 of a statement line (15 §5): what is linked, and the inbox to link from. Reads only. */
 export async function loadStatementDocuments(db: Db, id: string): Promise<StatementDocuments> {
   const line = await db.walletTransaction.findUnique({
-    where: { id },
+    where: { cancelledAt: null, id },
     select: { id: true, txnDate: true, amount: true },
   });
   if (!line) throw new StatementError("STATEMENT_NOT_FOUND", NOT_FOUND);

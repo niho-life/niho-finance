@@ -3,6 +3,15 @@ import type { PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   createWallet,
+  cancelImportBatch,
+  ignoreWalletTransaction,
+  listWalletTransactions,
+  getWalletTransaction,
+  countPendingByWallet,
+  searchKind,
+  loadWalletStatus,
+  loadActionCenter,
+  loadRuleSuggestions,
   getImportBatch,
   importCsv,
   listImportableWallets,
@@ -95,6 +104,142 @@ describe.skipIf(!hasTestDatabase)("imports repository", () => {
     cardId = idOf("架空カード");
     cashId = idOf("現金");
     stripeId = idOf("Stripe platform");
+  });
+
+  it("取消中の再取込は確定まで待ち、同じ明細 ID を一度だけ登録する", async () => {
+    const wallet = await createWallet(
+      prisma,
+      { name: "取消と再取込の銀行", kind: "bank" },
+      { actor },
+    );
+    const input = {
+      walletId: wallet.id,
+      fileName: "a.csv",
+      format: "docomo_smtb" as const,
+      rememberFormat: false,
+    };
+    const shared = '"2026/11/29","取消と再取込","100","","900",""';
+    const first = await importCsv(prisma, { ...input, bytes: smtbFile(shared) }, { actor });
+    const original = await prisma.walletTransaction.findFirstOrThrow({
+      where: { importBatchId: first.batchId },
+    });
+    const second = {
+      ...input,
+      fileName: "b.csv",
+      bytes: smtbFile('"2026/11/30","追加","100","","800",""', shared),
+    };
+    let importing!: ReturnType<typeof importCsv>;
+    await prisma.$transaction(
+      async (tx) => {
+        await cancelImportBatch(tx, first.batchId!, "", { actor });
+        importing = importCsv(prisma, second, { actor });
+        importing.catch(() => undefined);
+        await expect
+          .poll(
+            async () => {
+              const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+          ) AS waiting`;
+              return row?.waiting;
+            },
+            { timeout: 5000 },
+          )
+          .toBe(true);
+      },
+      { timeout: 10000 },
+    );
+    const result = await importing;
+    expect(result).toMatchObject({ importedCount: 2, duplicateCount: 0 });
+    const active = await prisma.walletTransaction.findMany({
+      where: { walletId: wallet.id, externalId: original.externalId, cancelledAt: null },
+      select: { importBatchId: true },
+    });
+    expect(active).toEqual([{ importBatchId: result.batchId }]);
+  });
+
+  it("取消は未処理・無視を履歴に残し、件数・残高・要対応・学習・重複判定から外す", async () => {
+    const wallet = await createWallet(prisma, { name: "取消テスト銀行", kind: "bank" }, { actor });
+    const input = {
+      walletId: wallet.id,
+      fileName: "cancel.csv",
+      format: "docomo_smtb" as const,
+      rememberFormat: false,
+      bytes: smtbFile(
+        '"2026/11/28","架空の支払","100","","900",""',
+        '"2026/11/27","架空の入金","","1000","1000",""',
+      ),
+    };
+    const { batchId } = await importCsv(prisma, input, { actor });
+    const lines = await prisma.walletTransaction.findMany({
+      where: { importBatchId: batchId },
+      orderBy: { txnDate: "asc" },
+    });
+    await ignoreWalletTransaction(prisma, lines[0]!.id, {}, { actor });
+    expect(await cancelImportBatch(prisma, batchId!, "取込誤り", { actor })).toBe(2);
+    const cancelled = await getImportBatch(prisma, batchId!);
+    expect(cancelled?.cancelledAt).toBeInstanceOf(Date);
+    expect(cancelled?.importedCount).toBe(2);
+    expect(
+      await prisma.auditLog.findFirst({
+        where: { entityId: batchId!, action: "import_batch.cancel" },
+      }),
+    ).toMatchObject({ reason: "取込誤り", actor });
+    expect(await getWalletTransaction(prisma, lines[1]!.id)).toBeNull();
+    expect(
+      (await searchKind(prisma, "架空の支払", "statement")).group.hits.some(
+        (row) => row.id === lines[1]!.id,
+      ),
+    ).toBe(false);
+    expect(await loadRuleSuggestions(prisma, { statementId: lines[0]!.id })).toEqual([]);
+    expect((await countPendingByWallet(prisma))[wallet.id]).toBeUndefined();
+    expect(
+      (await loadWalletStatus(prisma, { through: "2026-11-30" })).find(
+        (row) => row.walletId === wallet.id,
+      ),
+    ).toMatchObject({ pendingCount: 0, lastStatement: null, lastImportedAt: null });
+    expect(
+      (await loadActionCenter(prisma, "2026-11-30")).items.some(
+        (item) => item.statementId === lines[1]!.id,
+      ),
+    ).toBe(false);
+    for (const status of ["pending", "ignored"] as const)
+      expect((await listWalletTransactions(prisma, { wallet: wallet.id, status })).total).toBe(0);
+    expect(await previewCsvImport(prisma, input)).toMatchObject({ duplicateCount: 0 });
+    const again = await importCsv(prisma, input, { actor });
+    expect(again).toMatchObject({ importedCount: 2, duplicateCount: 0 });
+    expect(again.batchId).not.toBe(batchId);
+    expect(
+      (
+        await listWalletTransactions(prisma, {
+          wallet: wallet.id,
+          from: "2026-11-28",
+          to: "2026-11-28",
+        })
+      ).total,
+    ).toBe(1);
+    await expect(cancelImportBatch(prisma, batchId!, "", { actor })).rejects.toThrow(
+      "取り消せません",
+    );
+  });
+
+  it("同期の取消を拒否する", async () => {
+    // 口座は共有しない（ほかのテストは Stripe の口座に取込がない状態から始まる）。
+    const wallet = await createWallet(
+      prisma,
+      { name: "同期の取消の銀行", kind: "bank" },
+      { actor },
+    );
+    for (const source of ["api", "stripe"] as const) {
+      const batch = await prisma.importBatch.create({
+        data: { id: newId(), walletId: wallet.id, source, executedBy: actor },
+      });
+      await expect(cancelImportBatch(prisma, batch.id, "", { actor })).rejects.toThrow(
+        "取り消せません",
+      );
+    }
   });
 
   describe("a bank statement (ドコモ SMTB)", () => {
@@ -283,7 +428,9 @@ describe.skipIf(!hasTestDatabase)("imports repository", () => {
         ),
       ).rejects.toThrow("rule failed");
       expect(
-        await prisma.importBatch.findUnique({ where: { fileSha256: sha256Hex(FILE_B) } }),
+        await prisma.importBatch.findFirst({
+          where: { cancelledAt: null, fileSha256: sha256Hex(FILE_B) },
+        }),
       ).toBeNull();
       expect(await prisma.walletTransaction.count({ where: { walletId: bankId } })).toBe(lines);
     });

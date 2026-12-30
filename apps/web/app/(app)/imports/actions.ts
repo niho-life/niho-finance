@@ -5,6 +5,7 @@ import {
   removeNihoAppWalletLink,
   saveNihoAppWalletLink,
   importCsv,
+  cancelImportBatch,
   settleAfterImport,
   MAX_CSV_FILE_BYTES,
   previewCsvImport,
@@ -157,6 +158,18 @@ export async function previewCsvImportAction(
 }
 
 /** 取り込む: the same fields as the preview, plus `rememberFormat`. */
+export async function cancelImportBatchAction(
+  id: string,
+  reason: string,
+): Promise<ActionResult<number>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => cancelImportBatch(prisma(), parseId(id), reason, await by()),
+    (count) => count,
+  );
+}
+
 export async function importCsvAction(formData: FormData): Promise<ActionResult<CsvImported>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;

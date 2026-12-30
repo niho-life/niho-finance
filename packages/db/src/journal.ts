@@ -350,7 +350,7 @@ async function lockFiscalYear(
   return tx.fiscalYear.findUniqueOrThrow({ where: { id: fiscalYearId } });
 }
 
-async function loadValidationContext(
+export async function loadValidationContext(
   tx: Tx,
   fiscalYear: FiscalYear,
   inputs: readonly JournalEntryInput[],
@@ -391,7 +391,11 @@ async function allocateEntryNo(tx: Tx, fiscalYearId: string, count: number): Pro
   return row.no;
 }
 
-async function loadBookOnlyContext(tx: Tx, year: FiscalYear, inputs: readonly JournalEntryInput[]) {
+export async function loadBookOnlyContext(
+  tx: Tx,
+  year: FiscalYear,
+  inputs: readonly JournalEntryInput[],
+) {
   const exceptions = inputs.flatMap((input) =>
     input.kind === "reversal"
       ? []
@@ -411,7 +415,7 @@ async function loadBookOnlyContext(tx: Tx, year: FiscalYear, inputs: readonly Jo
   };
 }
 
-function assertBookOnlyPurchases(
+export function assertBookOnlyPurchases(
   year: FiscalYear,
   input: JournalEntryInput,
   context: Awaited<ReturnType<typeof loadBookOnlyContext>>,

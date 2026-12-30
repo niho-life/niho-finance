@@ -2,6 +2,7 @@ import { buildSubsidiaryLedger } from "@niho-finance/reports";
 import type { CalendarDate } from "@niho-finance/ledger";
 import {
   cancelCarriedTrade,
+  cancelImportBatch,
   registerCarriedTrades,
   loadFirstMonthGuide,
   loadHandover,
@@ -245,6 +246,30 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
       expect(await db.journalEntry.count()).toBe(0);
       expect(await db.journalImport.count()).toBe(0);
     }));
+  it("取り消した取込の明細を切替日の判定から除く", () =>
+    book(false, async (db) => {
+      const account = await db.account.findUniqueOrThrow({ where: { code: "1100" } });
+      await db.wallet.create({
+        data: { id: "bank", kind: "bank", name: "架空口座", accountId: account.id },
+      });
+      await db.importBatch.create({
+        data: { id: "batch", walletId: "bank", source: "csv", executedBy: actor.actor },
+      });
+      await db.walletTransaction.create({
+        data: {
+          id: "line",
+          walletId: "bank",
+          externalId: "line",
+          amount: 100n,
+          txnDate: toDbDate(throughDate),
+          descriptionRaw: "引き継ぎ前",
+          importBatchId: "batch",
+        },
+      });
+      await cancelImportBatch(db, "batch", "", actor);
+      expect((await previewJournalImport(db, fixture(false))).reasons).toEqual([]);
+    }));
+
   it("引き継ぎと明細を復元して取消できる", async () => {
     let snapshot: Awaited<ReturnType<typeof exportBackupSnapshot>> | undefined;
     await book(false, async (db) => {

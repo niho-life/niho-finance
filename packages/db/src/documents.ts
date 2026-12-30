@@ -517,7 +517,7 @@ async function loadLinkTarget(
     }
     case "wallet_transaction": {
       const row = await db.walletTransaction.findUnique({
-        where: { id },
+        where: { cancelledAt: null, id },
         select: { ...walletTransactionSummarySelect, counterpartyRaw: true },
       });
       if (!row) return null;
@@ -1096,6 +1096,9 @@ export async function linkDocument(
       throw new SettingsError("無効にした証憑は紐づけられません。有効な証憑を選んでください");
     }
     const label = DOCUMENT_LINK_KIND_LABELS[data.kind];
+    if (data.kind === "wallet_transaction") {
+      await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${data.id} FOR UPDATE`;
+    }
     const target = await loadLinkTarget(tx, data.kind, data.id);
     if (!target) {
       throw new SettingsError(
@@ -1728,6 +1731,7 @@ export async function findLinkCandidates(
     const to = txnDate ? addDays(txnDate, DOCUMENT_CANDIDATE_WINDOW_DAYS) : addDays(center, 1);
     const lines = await db.walletTransaction.findMany({
       where: {
+        cancelledAt: null,
         txnDate: { gte: toDbDate(from), lte: toDbDate(to) },
         status: "pending",
         id: { notIn: linkedLines },
@@ -1755,6 +1759,7 @@ export async function findLinkCandidates(
 
   const lines = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       txnDate: { gte: toDbDate(from), lte: toDbDate(to) },
       amount: { in: [amount, -amount] },
       status: { in: ["pending", "registered"] },
@@ -1842,7 +1847,7 @@ export async function findRecordedPayments(
          SELECT 1
            FROM "document_link" AS dl
            JOIN "document" AS d ON d."id" = dl."document_id" AND d."status" <> 'voided'
-           LEFT JOIN "wallet_transaction" AS wt ON wt."id" = dl."wallet_transaction_id"
+           LEFT JOIN "wallet_transaction" AS wt ON wt."id" = dl."wallet_transaction_id" AND wt."cancelled_at" IS NULL
           WHERE dl."journal_entry_id" = je."id" OR wt."journal_entry_id" = je."id")
        AND EXISTS (
          SELECT 1

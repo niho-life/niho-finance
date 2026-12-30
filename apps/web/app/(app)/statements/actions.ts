@@ -81,6 +81,7 @@ const settled = (result: StatementSettleResult): SettledStatement => ({
 export async function registerStatementAction(
   id: string,
   values: unknown,
+  bulkDirection?: "in" | "out",
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -90,7 +91,7 @@ export async function registerStatementAction(
         prisma(),
         parseId(id),
         valuesSchema.parse(values) as RegisterStatementInput,
-        await by(),
+        { ...(await by()), bulkDirection: z.enum(["in", "out"]).optional().parse(bulkDirection) },
       ),
     settled,
   );
@@ -154,6 +155,7 @@ export async function ignoreStatementAction(
 
 export interface ReopenedStatement {
   reopenedIds: string[];
+  skippedCount: number;
   /** The reversal that cancelled the entry; `null` when nothing was voided (無視・照合). */
   reversal: { no: number; entryDate: CalendarDate } | null;
 }
@@ -175,6 +177,7 @@ export async function reopenStatementAction(
       ),
     (result) => ({
       reopenedIds: result.reopenedIds,
+      skippedCount: result.skippedCount ?? 0,
       reversal: result.reversal
         ? { no: result.reversal.no, entryDate: result.reversal.entryDate }
         : null,

@@ -185,7 +185,7 @@ async function assertCurrentLinks(tx: Tx, spotId: string, snapshot: NihoAppWalle
 async function lockMovement(tx: Tx, id: string | null): Promise<WalletTransaction | null> {
   if (!id) return null;
   await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${id} FOR UPDATE`;
-  return tx.walletTransaction.findUniqueOrThrow({ where: { id } });
+  return tx.walletTransaction.findUniqueOrThrow({ where: { cancelledAt: null, id } });
 }
 
 export function nihoAppMovementData(item: NihoAppMovement) {

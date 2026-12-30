@@ -23,6 +23,7 @@ import type { JournalEntryInput, JournalLineInput, Side } from "./types";
  */
 
 export interface StatementEntryLineInput {
+  subAccountId?: string | null;
   accountId: string;
   /** Tax-inclusive, > 0. */
   amount: Money;
@@ -232,7 +233,7 @@ export function buildStatementEntry(
     accountLines.push({
       side,
       accountId: account.id,
-      subAccountId: null,
+      subAccountId: line.subAccountId ?? null,
       amount: split.amount,
       taxCategoryCode: line.taxCategoryCode,
       taxAmount: split.taxAmount,

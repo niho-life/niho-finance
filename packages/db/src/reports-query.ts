@@ -287,7 +287,7 @@ export async function loadWalletStatus(
   });
   const pending = await db.walletTransaction.groupBy({
     by: ["walletId"],
-    where: { status: "pending" },
+    where: { cancelledAt: null, status: "pending" },
     _count: { _all: true },
   });
   const pendingByWallet = new Map(pending.map((row) => [row.walletId, row._count._all]));
@@ -295,14 +295,19 @@ export async function loadWalletStatus(
   const rows: WalletStatus[] = [];
   for (const wallet of wallets) {
     const lastStatement = await db.walletTransaction.findFirst({
-      where: { walletId: wallet.id, balanceAfter: { not: null }, txnDate: { lte: through } },
+      where: {
+        cancelledAt: null,
+        walletId: wallet.id,
+        balanceAfter: { not: null },
+        txnDate: { lte: through },
+      },
       orderBy: [{ txnDate: "desc" }, { createdAt: "desc" }],
       select: { txnDate: true, balanceAfter: true },
     });
     // A batch with an error is a sync that failed (429, a network error, …): it imported nothing,
     // so it is not the last import (the card would show the failure as the last sync).
     const lastImport = await db.importBatch.findFirst({
-      where: { walletId: wallet.id, error: null },
+      where: { walletId: wallet.id, error: null, cancelledAt: null },
       orderBy: { executedAt: "desc" },
       select: { executedAt: true },
     });
@@ -494,6 +499,7 @@ export async function loadBackupSource(db: Db): Promise<BackupSource> {
   const partners = await db.partner.findMany({ orderBy: { name: "asc" } });
   const wallets = await db.wallet.findMany({ orderBy: { createdAt: "asc" } });
   const transactions = await db.walletTransaction.findMany({
+    where: { cancelledAt: null },
     orderBy: [{ walletId: "asc" }, { txnDate: "asc" }, { createdAt: "asc" }],
   });
   const documents = await db.document.findMany({
