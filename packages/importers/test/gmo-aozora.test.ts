@@ -502,6 +502,10 @@ describe("convertGmoTransaction (19-bank-api §3.2)", () => {
 });
 
 describe("matchExistingLines (19-bank-api §3.3)", () => {
+  const match = (...args: Parameters<typeof matchExistingLines>) => {
+    const { insert, matched } = matchExistingLines(...args);
+    return { insert, matched: matched.map((tie) => tie.draft) };
+  };
   const api = (itemKey: string, txnDate: `${number}-${number}-${number}`, amount: bigint) =>
     draft(txnDate, amount, { externalId: itemKey });
 
@@ -511,29 +515,61 @@ describe("matchExistingLines (19-bank-api §3.3)", () => {
     const second = api("202611051000000000010", "2026-11-05", -55_000n);
     const other = api("202611051000000000003", "2026-11-05", -145n);
     const existing = [{ txnDate: "2026-11-05" as const, amount: -55_000n }];
-    expect(matchExistingLines([second, other, first], existing)).toEqual({
+    expect(match([second, other, first], existing)).toEqual({
       insert: [second, other],
       matched: [first],
     });
     // The next sync: the second is stored (found by itemKey), the first still ties to the CSV line.
-    expect(matchExistingLines([first], existing)).toEqual({ insert: [], matched: [first] });
+    expect(match([first], existing)).toEqual({ insert: [], matched: [first] });
   });
 
   it("orders item keys as numbers and leaves lines of other days alone", () => {
     const nine = api("9", "2026-11-02", 500n);
     const ten = api("10", "2026-11-02", 500n);
     const later = api("8", "2026-11-03", 500n);
-    expect(
-      matchExistingLines([ten, nine, later], [{ txnDate: "2026-11-02", amount: 500n }]),
-    ).toEqual({ insert: [ten, later], matched: [nine] });
-    expect(matchExistingLines([ten, nine], [])).toEqual({ insert: [ten, nine], matched: [] });
+    expect(match([ten, nine, later], [{ txnDate: "2026-11-02", amount: 500n }])).toEqual({
+      insert: [ten, later],
+      matched: [nine],
+    });
+    expect(match([ten, nine], [])).toEqual({ insert: [ten, nine], matched: [] });
     // More existing lines than API lines: every API line ties.
     const existing = [
       { txnDate: "2026-11-02" as const, amount: 500n },
       { txnDate: "2026-11-02" as const, amount: 500n },
       { txnDate: "2026-11-02" as const, amount: 500n },
     ];
-    expect(matchExistingLines([ten, nine], existing)).toEqual({ insert: [], matched: [nine, ten] });
+    expect(match([ten, nine], existing)).toEqual({ insert: [], matched: [nine, ten] });
+  });
+
+  it("ties the line with the same balance before any other", () => {
+    const line = (externalId: string, balanceAfter: bigint) =>
+      draft("2026-11-02", 500n, { externalId, balanceAfter });
+    const [first, second] = [line("1", 1_000n), line("2", 1_500n)];
+    const existing = (balanceAfter: bigint | null) => [
+      { txnDate: "2026-11-02" as const, amount: 500n, balanceAfter },
+    ];
+    expect(match([first, second], existing(1_500n))).toEqual({
+      insert: [first],
+      matched: [second],
+    });
+    for (const balance of [null, 9_999n])
+      expect(match([first, second], existing(balance)).matched).toEqual([first]);
+  });
+
+  it("ties the line with the same wording before the order of the IDs", () => {
+    const line = (externalId: string, descriptionRaw: string) =>
+      draft("2026-11-02", 500n, { externalId, descriptionRaw });
+    const [first, second] = [line("1", "架空商事"), line("2", "ﾌﾘｺﾐ ｶｸｳ")];
+    const existing = { txnDate: "2026-11-02" as const, amount: 500n };
+    expect(
+      matchExistingLines([first, second], [{ ...existing, descriptionRaw: "フリコミ　カクウ" }]),
+    ).toEqual({
+      insert: [first],
+      matched: [{ draft: second, line: { ...existing, descriptionRaw: "フリコミ　カクウ" } }],
+    });
+    expect(match([first, second], [{ ...existing, descriptionRaw: "別の摘要" }]).matched).toEqual([
+      first,
+    ]);
   });
 });
 

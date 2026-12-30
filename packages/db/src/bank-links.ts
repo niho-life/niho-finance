@@ -1166,11 +1166,11 @@ export async function syncBankWallet(
               txnDate: { in: [...new Set(unseen.map((line) => line.txnDate))].map(toDbDate) },
               OR: [{ importBatchId: null }, { importBatch: { source: { not: "api" } } }],
             },
-            select: { txnDate: true, amount: true },
+            select: { txnDate: true, amount: true, balanceAfter: true },
           });
     const { insert, matched } = matchExistingLines(
       unseen,
-      existing.map((row) => ({ txnDate: fromDbDate(row.txnDate), amount: row.amount })),
+      existing.map((row) => ({ ...row, txnDate: fromDbDate(row.txnDate) })),
     );
     const knownDuplicates = drafts.length - unseen.length + matched.length;
 
