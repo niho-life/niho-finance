@@ -242,6 +242,7 @@ export default async function EntryDetailPage({
                   </ButtonLink>
                   {detail.sourceKind === "payroll" ? null : (
                     <SaveTemplateMenu
+                      description={detail.description}
                       entryId={detail.id}
                       lines={detail.lines.map((line) => ({
                         label: `${line.side === "debit" ? "借方" : "貸方"} ${line.accountName}`,

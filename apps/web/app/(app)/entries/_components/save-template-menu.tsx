@@ -11,9 +11,11 @@ import { saveEntryTemplateAction } from "../actions";
 
 export function SaveTemplateMenu({
   entryId,
+  description,
   lines,
 }: {
   entryId: string;
+  description: string;
   lines: { label: string; amount: string }[];
 }) {
   const [open, setOpen] = useState(false);
@@ -71,7 +73,13 @@ export function SaveTemplateMenu({
           }}
         >
           <FormField label="名前" htmlFor={`${id}-name`} required error={error}>
-            <Input id={`${id}-name`} name="name" required maxLength={60} />
+            <Input
+              id={`${id}-name`}
+              name="name"
+              defaultValue={description.slice(0, 60)}
+              required
+              maxLength={60}
+            />
           </FormField>
           {lines.map((line, index) => (
             <div key={index} className="grid min-w-0 gap-1 border-b border-border pb-2">

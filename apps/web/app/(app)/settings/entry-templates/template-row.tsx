@@ -67,20 +67,31 @@ export function TemplateRow({
             </div>
           </form>
         ) : (
-          <button
-            type="button"
-            className="max-w-full text-left font-bold underline underline-offset-4"
-            onClick={() => setEditing(true)}
-          >
-            {name}
-          </button>
+          <p className="font-bold">{name}</p>
         )}
         <p className="text-sm text-muted">{summary}</p>
       </div>
       {!editing && (
-        <Button size="sm" variant="ghost" onClick={() => setStopping(true)}>
-          使用停止
-        </Button>
+        <div className="-ml-3 flex flex-wrap gap-2 sm:ml-0">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-11"
+            aria-label={`${name}の名前を変更`}
+            onClick={() => setEditing(true)}
+          >
+            名前を変更
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-11"
+            aria-label={`${name}を使用停止`}
+            onClick={() => setStopping(true)}
+          >
+            使用停止
+          </Button>
+        </div>
       )}
       <ConfirmDialog
         open={stopping}

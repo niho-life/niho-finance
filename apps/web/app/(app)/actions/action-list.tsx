@@ -460,7 +460,7 @@ export function ActionList({
       {visible.length ? (
         <ul
           aria-label="要対応の一覧"
-          className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface"
+          className="divide-y divide-border rounded-card [&>li:first-child]:rounded-t-card [&>li:last-child]:rounded-b-card border border-border bg-surface"
         >
           {visible.map((item) => {
             const row = item.statementId ? statementById.get(item.statementId) : undefined;

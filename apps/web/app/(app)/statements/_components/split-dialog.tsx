@@ -155,9 +155,18 @@ export function SplitDialog({
   const size = amount < 0n ? -amount : amount;
   const year = fiscalYearOn(row.txnDate, options.fiscalYears);
   const { total, difference, complete } = splitTotals(lines, amount);
+  const linePartners = templates
+    .find((item) => item.id === templateId)
+    ?.lines.some((line) => line.partnerId || line.unavailable?.includes("partnerId"));
+  const deductionSide = amount < 0n ? "credit" : "debit";
   function lineDirection(line: SplitLine) {
-    if (!line.side || line.side === (amount < 0n ? "debit" : "credit")) return direction;
+    if (line.side !== deductionSide) return direction;
     return amount < 0n ? "in" : "out";
+  }
+  function addLine(deduction: boolean) {
+    const line = emptyLine(nextKey, walletSegmentId ?? "");
+    setLines([...lines, deduction ? { ...line, side: deductionSide } : line]);
+    setNextKey(nextKey + 1);
   }
 
   function change(index: number, patch: Partial<SplitLine>) {
@@ -328,12 +337,12 @@ export function SplitDialog({
               role="row"
               className={`grid grid-cols-2 gap-2 border-b border-border pb-2 md:border-0 md:pb-0 ${options.showSegments ? "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_minmax(0,1fr)_32px]" : "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_32px]"}`}
             >
+              {line.side === deductionSide && (
+                <span role="cell" className="col-span-full -mb-1 text-xs text-muted">
+                  控除
+                </span>
+              )}
               <span role="cell" className="col-span-2 min-w-0 md:col-span-1">
-                {line.side && (
-                  <span className="text-xs text-muted">
-                    {line.side === "debit" ? "借方" : "貸方"}
-                  </span>
-                )}
                 <select
                   aria-label={label("科目")}
                   aria-invalid={invalid("accountId")}
@@ -368,7 +377,7 @@ export function SplitDialog({
                   </Select>
                 )}
                 <CellError message={cellError(index, "subAccountId")} />
-                {templateId && (
+                {linePartners && (
                   <Select
                     aria-label={label("取引先")}
                     value={line.partnerId}
@@ -487,17 +496,22 @@ export function SplitDialog({
           );
         })}
       </div>
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
           variant="ghost"
           disabled={lines.length >= 30}
-          onClick={() => {
-            setLines([...lines, emptyLine(nextKey, walletSegmentId ?? "")]);
-            setNextKey(nextKey + 1);
-          }}
+          onClick={() => addLine(false)}
         >
           ＋ 行を追加
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={lines.length >= 30}
+          onClick={() => addLine(true)}
+        >
+          ＋ 控除を追加
         </Button>
       </div>
       <dl className="num ml-auto grid w-full max-w-72 grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-[14px]">
