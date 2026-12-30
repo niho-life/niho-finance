@@ -45,6 +45,7 @@ import {
   loadReportSource,
   loadCashPlan,
   saveCashPlanLine,
+  setCashPlanLineDeleted,
   loadTransferOptions,
   createTransferBatch,
   recordHandoverRequest,
@@ -64,6 +65,45 @@ import { seededRefs } from "./support/refs";
 const name = "架空 花子";
 const actor = "privacy@example.com";
 const today = "2026-12-25";
+
+const plannedHire = (kind: "hire" | "once") => ({
+  kind,
+  name,
+  direction: "out" as const,
+  amount: "324159",
+  startMonth: "2027-01",
+  endMonth: "2027-01",
+  growthYen: "0",
+  growthBps: 0,
+  timing: 0,
+  accountId: null,
+  partnerId: null,
+  segmentId: null,
+  counterparty: null,
+  insured: true,
+});
+
+/** 入金・出金 and 売上・費用 of each month, never offset against each other. */
+function signedTotals(
+  movements: readonly {
+    cashMonth: string | null;
+    profitMonth: string | null;
+    amount: bigint;
+    profit: bigint;
+  }[],
+) {
+  const totals: Record<string, bigint> = {};
+  const add = (kind: string, month: string | null, amount: bigint) => {
+    if (!month || amount === 0n) return;
+    const key = `${kind} ${month} ${amount > 0n ? "in" : "out"}`;
+    totals[key] = (totals[key] ?? 0n) + amount;
+  };
+  for (const row of movements) {
+    add("cash", row.cashMonth, row.amount);
+    add("profit", row.profitMonth, row.profit);
+  }
+  return totals;
+}
 const rollback = new Error("rollback");
 const json = (value: unknown) =>
   JSON.stringify(value, (_, item: unknown) => (typeof item === "bigint" ? item.toString() : item));
@@ -232,27 +272,7 @@ async function makeEntries(tx: Tx) {
     });
     ids.push(entry.id, reversal.id);
   }
-  await saveCashPlanLine(
-    tx,
-    null,
-    {
-      kind: "hire",
-      name,
-      direction: "out",
-      amount: "324159",
-      startMonth: "2027-01",
-      endMonth: "2027-01",
-      growthYen: "0",
-      growthBps: 0,
-      timing: 0,
-      accountId: null,
-      partnerId: null,
-      segmentId: null,
-      counterparty: null,
-      insured: true,
-    },
-    { actor },
-  );
+  await saveCashPlanLine(tx, null, plannedHire("hire"), { actor, payrollDetail: true });
   const viewer = await createUser(
     tx,
     { role: "viewer", email: "privacy-viewer@example.com" },
@@ -397,6 +417,10 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
           expect(json(await findLinkCandidates(tx, { documentId }))).not.toContain(name);
 
           expect(json(full)).toContain(name);
+          const fullPlan = signedTotals(
+            (await loadCashPlan(tx, today, full, 12, { payrollDetail: true })).view.movements,
+          );
+          expect(fullPlan["profit 2026-12 in"]).toBeGreaterThan(0n);
           for (const role of ["accountant", "viewer"] as const) {
             const options = { payrollDetail: canHandlePayroll({ role, payrollAccess: false }) };
             const source = await loadFinancialStatementsSource(tx, options);
@@ -459,6 +483,8 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
               expect(json(value), role + " " + surface).not.toContain(name);
             }
             expect(json(checks.plan)).not.toContain("324159");
+            // Summed without mixing signs, so the rows still add up to the totals of each month.
+            expect(signedTotals(checks.plan.view.movements)).toEqual(fullPlan);
             expect(checks.search.some((group) => group.kind === "entry")).toBe(false);
             expect(checks.searchList.rows.every((row) => !ids.includes(row.id))).toBe(true);
             expect(checks.searchByNumber.group.hits).toContainEqual(
@@ -474,6 +500,14 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
                 .every((row) => row.before === null && row.after === null && row.reason === null),
             ).toBe(true);
           }
+          const hire = await tx.cashPlanLine.findFirstOrThrow({ where: { kind: "hire", name } });
+          await expect(setCashPlanLineDeleted(tx, hire.id, true, { actor })).rejects.toThrow(
+            "予定の採用は、給与を扱う権限",
+          );
+          for (const id of [null, hire.id])
+            await expect(
+              saveCashPlanLine(tx, id, plannedHire(id ? "once" : "hire"), { actor }),
+            ).rejects.toThrow("予定の採用は、給与を扱う権限");
           await expect(loadTransferOptions(tx, "payroll")).rejects.toThrow("給与を扱う権限");
           await expect(loadTransferOptions(tx, "bonus")).rejects.toThrow("給与を扱う権限");
           await expect(loadTransferOptions(tx, "general")).resolves.toHaveProperty("rows");
