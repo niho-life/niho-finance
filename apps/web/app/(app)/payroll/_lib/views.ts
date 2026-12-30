@@ -2,6 +2,7 @@ import {
   listEmployees,
   previewPayrollPayment,
   previewPayrollRun,
+  payrollAttendanceStatus,
   withholdingSlipValueFromRuleKey,
   type EmployeeRecord,
   type PayrollEntryPreview,
@@ -14,6 +15,7 @@ import {
 import { displayDate, getTaxCategory, type Money } from "@niho-finance/ledger";
 import {
   calculateWage,
+  parseYearMonth,
   compareYearMonths,
   lossMonthOf,
   premiumDueForMonth,
@@ -248,13 +250,16 @@ export interface RunTotalsView {
 }
 
 /** 支給の計算 (§6.3): everything below the inputs, and what 確定 sends back. */
-export type RunPreviewView =
+export type RunPreviewView = {
+  attendance?: Awaited<ReturnType<typeof payrollAttendanceStatus>>;
+} & (
   | CompleteRunPreviewView
   | {
       kind: "partial";
       items: RunItemResultView[];
       issues: PayrollRowIssue[];
-    };
+    }
+);
 
 interface CompleteRunPreviewView {
   kind: "complete";
@@ -414,9 +419,21 @@ export async function loadRunPreview(
       ),
     ),
   );
-  if (preview.kind === "partial") return { kind: "partial", items, issues: preview.issues };
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { attendanceEnabled: true },
+  });
+  const attendance = company?.attendanceEnabled
+    ? await payrollAttendanceStatus(db, parseYearMonth(String(input.payMonth)), [
+        ...items.map((i) => i.employeeId),
+        ...(preview.kind === "partial" ? preview.issues.map((i) => i.employeeId) : []),
+      ])
+    : undefined;
+  if (preview.kind === "partial")
+    return { kind: "partial", items, issues: preview.issues, attendance };
   return {
     kind: "complete",
+    attendance,
     premiumMonthLabel: `${yearMonthLabel(preview.premiumMonth)}分`,
     differences: runDifferences(preview.items, preview.previous),
     digest: preview.digest,

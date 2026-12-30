@@ -1,3 +1,5 @@
+import { attendanceActions } from "./attendance-closing";
+import { yearMonthLabel } from "@niho-finance/payroll";
 import { listPendingCorrections } from "./workdays";
 import { tradeOrigin } from "./trade-origin";
 import {
@@ -1304,6 +1306,47 @@ export async function loadActionCenter(
       href: "/settings/recurring/due",
     });
   }
+  const attendanceEnabled =
+    (options.expenseApprovalActorId ||
+      options.commentRole === "owner" ||
+      options.commentRole === "accountant") &&
+    (
+      await db.company.findFirst({
+        orderBy: { createdAt: "asc" },
+        select: { attendanceEnabled: true },
+      })
+    )?.attendanceEnabled;
+  if (
+    attendanceEnabled &&
+    (options.commentRole === "owner" || options.commentRole === "accountant")
+  ) {
+    for (const { month, date, open, warnings, over } of await attendanceActions(db, today)) {
+      const href = "/attendance?month=" + month;
+      if (open)
+        items.push({
+          key: "attendance-close:" + month,
+          category: "record",
+          kind: "problem",
+          date,
+          title: yearMonthLabel(month) + "の勤怠",
+          status: "未締め " + open + " 人",
+          label: "勤怠を締める",
+          href,
+        });
+      if (warnings)
+        items.push({
+          key: "attendance-overtime:" + month,
+          category: "record",
+          kind: "problem",
+          date: date > today ? today : date,
+          title: yearMonthLabel(month) + "の時間外",
+          status: (over ? "上限超過・接近" : "上限接近") + " " + warnings + " 人",
+          tone: over ? "danger" : "warn",
+          label: "勤怠を確認",
+          href,
+        });
+    }
+  }
   if (options.expenseApprovalActorId) {
     const pendingIssues = await db.documentIssueApproval.findMany({
       where: { approverId: options.expenseApprovalActorId, status: "pending" },
@@ -1321,7 +1364,9 @@ export async function loadActionCenter(
         label: "申請を確認",
         href: `/me/issue-requests/${row.id}`,
       });
-    const corrections = await listPendingCorrections(db, options.expenseApprovalActorId);
+    const corrections = attendanceEnabled
+      ? await listPendingCorrections(db, options.expenseApprovalActorId)
+      : [];
     for (const request of corrections)
       items.push({
         key: `attendance-correction:${request.id}`,

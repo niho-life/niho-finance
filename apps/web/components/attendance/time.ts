@@ -1,6 +1,25 @@
 import { addDays, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
-import { type Workday, type PunchState, type PunchKind } from "@niho-finance/payroll";
+import {
+  attendanceLeaves,
+  type AttendanceLeave,
+  type AttendanceDayType,
+  type Workday,
+  type PunchState,
+  type PunchKind,
+} from "@niho-finance/payroll";
 
+export const leaveLabels: Record<AttendanceLeave, string> = {
+  absence: "欠勤",
+  paid_leave: "有給休暇",
+  half_paid_leave: "半日有給休暇",
+  special_leave: "特別休暇",
+  compensatory_leave: "代休",
+};
+export const dayLabels: Record<AttendanceDayType, string> = {
+  workday: "労働日",
+  day_off: "休日",
+  legal_holiday: "法定休日",
+};
 export const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
 export function shortDate(date: CalendarDate, weekday = false) {
   const label = `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
@@ -71,7 +90,12 @@ export function endsNextDay(start: string, end: string) {
 /** `working`: 勤務中の修正。退勤を空のままにでき、そのとき最後の休憩も終わりを空にできる。 */
 export function workdayFromForm(date: CalendarDate, form: FormData, working = false): Workday {
   if (!isCalendarDate(date)) throw new RangeError("勤務日を確認してください");
-  if (form.has("noWork")) return { start: null, end: null, breaks: [] };
+  const leave = fieldText(form.get("leave")) as AttendanceLeave;
+  if (leave && !attendanceLeaves.includes(leave))
+    throw new RangeError("勤務なしの理由を確認してください");
+  if (form.has("noWork"))
+    return { start: null, end: null, breaks: [], ...(leave ? { leave } : {}) };
+  if (leave && leave !== "half_paid_leave") throw new RangeError("勤務と休暇を確認してください");
   const start = fieldText(form.get("start"));
   const end = fieldText(form.get("end"));
   const starts = form.getAll("breakStart");
@@ -84,6 +108,7 @@ export function workdayFromForm(date: CalendarDate, form: FormData, working = fa
   };
   const open = working && end === "";
   return {
+    ...(leave ? { leave } : {}),
     start: time(start),
     end: open ? null : time(end, endsNextDay(start, end)),
     breaks: starts.map((from, index) => {

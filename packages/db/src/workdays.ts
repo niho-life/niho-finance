@@ -832,7 +832,7 @@ export async function getAttendanceCorrection(db: Db, id: string, actor: Actor) 
 }
 
 type Closing = { month: string; startsOn: Date; endsOn: Date };
-function periodFor(month: YearMonth, closingDay: number, closings: Closing[]) {
+export function periodFor(month: YearMonth, closingDay: number, closings: Closing[]) {
   const closed = closings.find((row) => row.month === month);
   if (closed) return { start: fromDbDate(closed.startsOn), end: fromDbDate(closed.endsOn) };
   const period = workPeriod(month, closingDay);
@@ -958,6 +958,7 @@ export async function workMonths(
         scheduled,
         employed,
         type,
+        override: types.get(key) ?? null,
         editable: employed && recordsAttendance && !closing,
         day,
         revision: row?.revision ?? 0,

@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoButton } from "@/components/ui/info-button";
 import { useId } from "react";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { fieldText, inputTime, timeMinutes, weekdays } from "@/components/attendance/time";
@@ -84,7 +85,15 @@ export function WeekdaySelect({
 }) {
   const id = useId();
   return (
-    <FormField label={label} htmlFor={id}>
+    <FormField
+      label={label}
+      htmlFor={id}
+      info={
+        name === "legalHoliday" ? (
+          <InfoButton label={label}>休日労働を判定する週の休日です。</InfoButton>
+        ) : undefined
+      }
+    >
       <Select className="min-h-11" id={id} name={name} defaultValue={value}>
         {weekdays.map((day, i) => (
           <option key={day} value={i}>

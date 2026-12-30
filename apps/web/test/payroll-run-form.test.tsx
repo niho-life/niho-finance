@@ -120,6 +120,88 @@ it("計算済みの金額を残し、不足のある入力欄に移動できる"
     expect(document.activeElement?.getAttribute("aria-label")).toBe("架空 二郎 基本給・報酬（円）");
     expect(button("勤怠を取り込む")).toBeDefined();
     expect(button("変動の額を取り込む")).toBeUndefined();
+    if (!props.initialPreview.ok) throw Error();
+    const data = props.initialPreview.data;
+    act(() =>
+      root.render(
+        <RunForm
+          key="attendance"
+          {...props}
+          initialPreview={{
+            ok: true,
+            data: {
+              ...data,
+              attendance: {
+                month: "2026-11",
+                unclosed: ["1"],
+                sources: [{ employeeId: "0", source: "closing" }],
+              },
+            },
+          }}
+        />,
+      ),
+    );
+    expect(host.querySelector("a[href='/attendance?month=2026-11']")?.textContent).toBe(
+      "勤怠を締める",
+    );
+    expect(button("CSVを取り込む")).toBeDefined();
+    expect(host.textContent).toContain("勤怠が未締め");
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+    const totals = { grossPay: "250,000", netPay: "245,000", employerTotal: "0" };
+    const completeDraft = { ...draft, items: [draft.items[0]!] };
+    act(() =>
+      root.render(
+        <RunForm
+          key="complete"
+          {...props}
+          employees={[employees[0]!]}
+          initialDraft={completeDraft}
+          defaultDraft={completeDraft}
+          initialPreview={{
+            ok: true,
+            data: {
+              kind: "complete",
+              items: data.items,
+              attendance: {
+                month: "2026-11",
+                unclosed: ["0"],
+                sources: [{ employeeId: "0", source: "csv" }],
+              },
+              totals: { ...totals, headcount: 1, totalDeductions: "5,000" },
+              expected: totals,
+              digest: "test",
+              premiumMonthLabel: "2026 年 11 月分",
+              differences: null,
+              officerWarnings: [],
+              revisionCount: 0,
+              revisionPeople: [],
+              tableTitles: [],
+              schedule: [],
+              tableIds: { withholding: "a", kenpo: "b", pension: "c", employment: null },
+              entries: {
+                employer: null,
+                pay: {
+                  description: "給与",
+                  entryDate: "2026-12-25",
+                  lines: [],
+                  debitTotal: "250,000",
+                  creditTotal: "250,000",
+                },
+              },
+            },
+          }}
+        />,
+      ),
+    );
+    expect(button("確定する")?.disabled).toBe(false);
+    await act(() => user.click(button("確定する")!));
+    expect(host.querySelector("dialog[open]")?.textContent).toContain("勤怠が未締めの人 1 人");
+    act(() => root.render(<RunForm key="variation" {...props} />));
     act(() =>
       root.render(
         <RunForm
@@ -129,12 +211,6 @@ it("計算済みの金額を残し、不足のある入力欄に移動できる"
       ),
     );
     expect(button("変動の額を取り込む")).toBeDefined();
-    HTMLDialogElement.prototype.showModal = function () {
-      this.open = true;
-    };
-    HTMLDialogElement.prototype.close = function () {
-      this.open = false;
-    };
     await act(() => user.click(button("変動の額を取り込む")!));
     expect(host.querySelector("dialog[open]")?.textContent).toContain("変動の額を取り込む");
     act(() =>

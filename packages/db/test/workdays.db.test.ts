@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   countOpenFeatureWork,
+  setCompanyFeature,
+  loadOwnAttendance,
   closeAttendance,
   previewAttendanceClosing,
   reopenAttendance,
@@ -155,6 +157,10 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
         ).rejects.toThrow("権限");
       }
       await close(ready);
+      expect(
+        await loadOwnAttendance(tx, { month, actor, employeeId, today: "2026-12-01" }),
+      ).toMatchObject({ closed: true, days: ready.days });
+      expect((await preview()).canReopen).toBe(true);
       const message = "締めた勤怠は変更できません";
       await expect(
         punch(tx, { employeeId, actor, kind: "clock_in", now: new Date(day.start) }),
@@ -243,6 +249,13 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
       await expect(closeAttendance(tx, { month, employees: [first] }, owner)).rejects.toThrow(
         "取込済み",
       );
+      await expect(
+        closeAttendance(
+          tx,
+          { month, employees: [first], replaceImported: true, replacements: [] },
+          owner,
+        ),
+      ).rejects.toThrow("取込済み");
       await closeAttendance(tx, { month, employees: [first], replaceImported: true }, owner);
       await expect(save()).rejects.toThrow("締めた勤怠があります");
       await saveWorkSettings(tx, { ...settings, wageClosingDay: 20 }, owner);
@@ -325,6 +338,23 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
         expectedRevision: 0,
         decision: "approve",
       });
+      await setCompanyFeature(tx, "attendance", true, { actor: owner.email });
+      const inbox = async (
+        commentRole: "owner" | "employee" = "owner",
+        today: "2026-11-30" | "2026-12-01" = "2026-12-01",
+      ) => (await loadActionCenter(tx, today, { commentRole })).items;
+      const open = "attendance-close:" + month;
+      const overtime = "attendance-overtime:" + month;
+      expect((await inbox("owner", "2026-11-30")).some((i) => i.key === open)).toBe(false);
+      const earlier = await inbox("owner", "2026-11-30");
+      expect(earlier.some((i) => i.key === "attendance-close:2026-10")).toBe(false);
+      expect((await inbox()).filter((i) => i.key === open)).toHaveLength(1);
+      expect((await inbox()).filter((i) => i.key === overtime)).toHaveLength(1);
+      expect((await inbox("employee")).some((i) => i.key === open || i.key === overtime)).toBe(
+        false,
+      );
+      await setCompanyFeature(tx, "attendance", false, { actor: owner.email });
+      expect((await inbox()).some((i) => i.key === open || i.key === overtime)).toBe(false);
       const limits = async () =>
         (await loadOvertimeLimits(tx, { month, actor: owner })).find(
           (row) => row.employeeId === employeeId,
@@ -645,6 +675,7 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
       expect(await listPendingCorrections(tx, owner.id)).toContainEqual(
         expect.objectContaining({ id: row.id }),
       );
+      await setCompanyFeature(tx, "attendance", true, { actor: owner.email });
       const inbox = await loadActionCenter(tx, workDate, { expenseApprovalActorId: owner.id });
       expect(inbox.items.some((item) => item.href === `/me/attendance/corrections/${row.id}`)).toBe(
         true,

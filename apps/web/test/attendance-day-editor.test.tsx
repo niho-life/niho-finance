@@ -66,6 +66,15 @@ describe("勤務の修正", () => {
     vi.unstubAllGlobals();
   });
 
+  it("本人は勤務なしの理由だけを選び、会社は日の区分も選ぶ", () => {
+    act(() => root.render(<DayEditor row={row} terms={terms} active={false} onClose={vi.fn()} />));
+    act(() => field("noWork").click());
+    expect(host.querySelector("select[name=leave]")?.textContent).toContain("有給休暇");
+    expect(host.querySelector("select[name=dayType]")).toBeNull();
+    open(false);
+    expect(host.querySelector("select[name=dayType]")?.textContent).toContain("所定どおり");
+  });
+
   it("勤務中は退勤と最後の休憩の終わりを空のまま保存できる", () => {
     open(true);
     expect(field("start").required).toBe(true);

@@ -44,6 +44,19 @@ describe("勤怠", () => {
     form.set("noWork", "on");
     expect(workdayFromForm(workDate, form)).toEqual(empty);
   });
+  it("勤務なしの理由と半日休暇を保持する", () => {
+    const form = new FormData();
+    form.set("noWork", "on");
+    form.set("leave", "paid_leave");
+    expect(workdayFromForm(workDate, form)).toEqual({ ...empty, leave: "paid_leave" });
+    form.delete("noWork");
+    form.set("start", "09:00");
+    form.set("end", "12:00");
+    expect(() => workdayFromForm(workDate, form)).toThrow();
+    form.set("leave", "half_paid_leave");
+    expect(workdayFromForm(workDate, form).leave).toBe("half_paid_leave");
+  });
+
   it("出勤と同じ時刻の退勤は翌日にする", () => {
     const form = new FormData();
     form.set("start", "09:00");

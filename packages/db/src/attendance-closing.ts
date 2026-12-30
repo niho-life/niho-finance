@@ -3,6 +3,8 @@ import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import {
   calculateAttendanceMonth,
   isScheduledDay,
+  monthOfWorkDate,
+  workPeriod,
   overtimeLimits,
   overtimeYearStart,
   parseYearMonth,
@@ -19,7 +21,14 @@ import type { ExpenseReportActor as Actor } from "./expense-reports";
 import { absencesByEmployee } from "./payroll-absences";
 import { requiredText } from "./schemas";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
-import { authorize, lockEmployee, settingsOf, workMonths, type WorkSettings } from "./workdays";
+import {
+  authorize,
+  periodFor,
+  lockEmployee,
+  settingsOf,
+  workMonths,
+  type WorkSettings,
+} from "./workdays";
 
 type MonthRow = Awaited<ReturnType<typeof workMonths>>[number];
 type Query = { month: YearMonth; actor: Actor };
@@ -65,7 +74,7 @@ function calculate(row: MonthRow, absences: InsuranceAbsence[], average: number 
   });
 }
 
-async function payMonthFor(db: Db, month: YearMonth, settings: WorkSettings) {
+export async function payMonthFor(db: Db, month: YearMonth, settings: WorkSettings) {
   const automatic = settings.attendancePayMonthOffset === null;
   let offset = settings.attendancePayMonthOffset ?? (settings.wageClosingDay === 31 ? 1 : 0);
   if (automatic) {
@@ -101,6 +110,17 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
       select: { employeeId: true, workDate: true },
     }),
   ]);
+  const closed = rows.flatMap(({ closing }) => (closing ? [closing] : []));
+  const [paid, closers] = await Promise.all([
+    db.payrollRun.findMany({
+      where: { payMonth: { in: closed.map((c) => c.payMonth) } },
+      select: { payMonth: true },
+    }),
+    db.user.findMany({
+      where: { id: { in: closed.map((c) => c.closedBy) } },
+      select: { id: true, name: true },
+    }),
+  ]);
   const employees = rows.map((row) => {
     const { employeeId: id, name, period, history, closing, now } = row;
     const leave = absences.get(id) ?? [];
@@ -113,6 +133,12 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
         }
       : calculate(row, leave, company?.averageWorkMinutes ?? null);
     const { reasons } = result;
+    const prior = earlier.find(
+      (d) =>
+        d.employeeId === id &&
+        d.workDate < toDbDate(period.start) &&
+        !history.some((c) => c.startsOn <= d.workDate && d.workDate <= c.endsOn),
+    );
     if (closing) reasons.push("締め済みです");
     if (
       !row.recordsAttendance ||
@@ -121,15 +147,7 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
       reasons.push("勤怠の記録対象外です");
     if (period.end >= todayInJapan(now)) reasons.push("締め期間が終わっていません");
     if (history.some((c) => c.month > month)) reasons.push("後の月に締め済みの勤怠があります");
-    if (
-      earlier.some(
-        (d) =>
-          d.employeeId === id &&
-          d.workDate < toDbDate(period.start) &&
-          !history.some((c) => c.startsOn <= d.workDate && d.workDate <= c.endsOn),
-      )
-    )
-      reasons.push("前の月に未締めの勤務記録があります");
+    if (prior) reasons.push("前の月に未締めの勤務記録があります");
     const existing = summaries.find((s) => s.employeeId === id);
     const source = existing?.source;
     const imported = source === "csv";
@@ -166,6 +184,23 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
       applied,
       imported,
       closed: !!closing,
+      confirmed: closing ? paid.some((r) => r.payMonth === closing.payMonth) : !!run,
+      canReopen:
+        !!closing &&
+        history.at(-1)?.month === month &&
+        !paid.some((r) => r.payMonth === closing.payMonth),
+      closedOn: closing ? todayInJapan(closing.closedAt) : null,
+      closer: closing ? closers.find((u) => u.id === closing.closedBy)?.name : null,
+      prior: prior
+        ? {
+            date: fromDbDate(prior.workDate),
+            month: monthOfWorkDate(fromDbDate(prior.workDate), settings.wageClosingDay),
+          }
+        : null,
+      records: periodDays(row),
+      terms: row.terms,
+      individual: row.individual,
+      recordsAttendance: row.recordsAttendance,
       ...result,
       version,
     };
@@ -173,9 +208,42 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
   return { month, ...payment, employees };
 }
 
-export async function previewAttendanceClosing(db: Db, { month, actor }: Query) {
-  await authorize(db, actor, "company");
-  return preview(db, parseYearMonth(month));
+function periodDays(row: MonthRow) {
+  return row.days.filter((d) => d.workDate >= row.period.start && d.workDate <= row.period.end);
+}
+
+export async function loadOwnAttendance(
+  db: Db,
+  input: { actor: Actor; month?: YearMonth; employeeId: string; today: CalendarDate },
+) {
+  await authorize(db, input.actor, "self", input.employeeId);
+  const settings = await settingsOf(db);
+  const current = monthOfWorkDate(input.today, settings.wageClosingDay);
+  const month = input.month && input.month <= current ? parseYearMonth(input.month) : current;
+  const [row] = await workMonths(db, settings, [month], [input.employeeId], true);
+  if (!row) throw new SettingsError("従業員を確認してください");
+  const absences = row.closing
+    ? new Map<string, InsuranceAbsence[]>()
+    : await absencesByEmployee(db, [input.employeeId]);
+  const days = row.closing
+    ? (row.closing.days as ReturnType<typeof calculate>["days"])
+    : calculate(row, absences.get(input.employeeId) ?? [], null).days;
+  return {
+    month,
+    period: row.period,
+    terms: row.terms,
+    records: periodDays(row),
+    days,
+    closed: !!row.closing,
+  };
+}
+
+export async function previewAttendanceClosing(
+  db: Db,
+  { month, actor, employeeId }: Query & { employeeId?: string },
+) {
+  await authorize(db, actor, "company_read");
+  return preview(db, parseYearMonth(month), employeeId ? [employeeId] : undefined);
 }
 
 async function lockEmployees(tx: Tx, actor: Actor, ids: string[]) {
@@ -208,6 +276,7 @@ export function closeAttendance(
     month: YearMonth;
     employees: readonly { id: string; version: string }[];
     replaceImported?: boolean;
+    replacements?: string[];
   },
   actor: Actor,
 ) {
@@ -222,7 +291,11 @@ export function closeAttendance(
       throw new SettingsError("内容が変わりました。もう一度確認してください");
     const errors = employees.flatMap((row) => {
       const reasons = [...row.reasons];
-      if (row.applied && row.imported && !input.replaceImported)
+      if (
+        row.applied &&
+        row.imported &&
+        (!input.replaceImported || (input.replacements && !input.replacements.includes(row.id)))
+      )
         reasons.push("取込済みの勤怠があります。置き換えを確認してください");
       return reasons.length ? [`${row.name} ${reasons.join("、")}`] : [];
     });
@@ -296,35 +369,132 @@ export function reopenAttendance(
 }
 
 export async function loadOvertimeLimits(db: Db, input: Query) {
-  await authorize(db, input.actor, "company");
+  await authorize(db, input.actor, "company_read");
   const month = parseYearMonth(input.month);
   const settings = await settingsOf(db);
-  const start = overtimeYearStart(month, settings.overtimeStartMonth);
-  const first = shiftYearMonth(month, -5);
+  return (await overtimeByMonth(db, settings, [month])).limits.get(month) ?? [];
+}
+
+async function overtimeByMonth(db: Db, settings: Required<WorkSettings>, targets: YearMonth[]) {
+  const month = targets.at(-1)!;
+  const start = overtimeYearStart(targets[0]!, settings.overtimeStartMonth);
+  const first = shiftYearMonth(targets[0]!, -5);
   const months: YearMonth[] = [];
   for (let m = first < start ? first : start; m <= month; m = shiftYearMonth(m, 1)) months.push(m);
   const rows = await workMonths(db, settings, months, undefined, true);
-  const targets = rows.filter((row) => row.month === month && !row.terms.overtimeExempt);
-  return targets.map(({ employeeId, name }) => {
-    const history = rows
-      .filter((row) => row.employeeId === employeeId)
-      .map((row) => {
-        if (row.closing) {
-          const { overtimeMinutes, holidayMinutes } = row.closing.summary as {
-            overtimeMinutes: number;
-            holidayMinutes: number;
+  const histories = new Map<
+    string,
+    { month: YearMonth; overtimeMinutes: number; holidayMinutes: number }[]
+  >();
+  for (const row of rows) {
+    if (row.terms.overtimeExempt) continue;
+    const today = todayInJapan(row.now);
+    const period = { ...row.period, end: row.period.end > today ? today : row.period.end };
+    const { overtimeMinutes, holidayMinutes } = row.closing
+      ? (row.closing.summary as ReturnType<typeof calculate>["summary"])
+      : calculate({ ...row, period }, [], null).summary;
+    const history = histories.get(row.employeeId) ?? [];
+    history.push({ month: row.month, overtimeMinutes, holidayMinutes });
+    histories.set(row.employeeId, history);
+  }
+  const limits = new Map(
+    targets.map((month) => {
+      const start = overtimeYearStart(month, settings.overtimeStartMonth);
+      const results = rows
+        .filter((row) => row.month === month && !row.terms.overtimeExempt)
+        .map(({ employeeId, name }) => {
+          const history = histories.get(employeeId)!;
+          const year = history.filter((r) => r.month >= start && r.month <= month);
+          const combined = (r: (typeof history)[number]) => r.overtimeMinutes + r.holidayMinutes;
+          const current = history.find((r) => r.month === month)!;
+          return {
+            employeeId,
+            name,
+            limits: overtimeLimits(month, history, settings),
+            overtimeMinutes: current.overtimeMinutes,
+            combinedMinutes: combined(current),
+            averageMinutes:
+              history
+                .filter((r) => r.month >= shiftYearMonth(month, -5) && r.month <= month)
+                .reduce((sum, r) => sum + combined(r), 0) / 6,
+            yearlyMinutes: year.reduce((sum, r) => sum + r.overtimeMinutes, 0),
+            monthsOver45: year.filter((r) => r.overtimeMinutes > 2700).length,
           };
-          return { month: row.month, overtimeMinutes, holidayMinutes };
-        }
-        const today = todayInJapan(row.now);
-        const period = { ...row.period, end: row.period.end > today ? today : row.period.end };
-        const { summary } = calculate({ ...row, period }, [], null);
-        return {
-          month: row.month,
-          overtimeMinutes: summary.overtimeMinutes,
-          holidayMinutes: summary.holidayMinutes,
-        };
-      });
-    return { employeeId, name, limits: overtimeLimits(month, history, settings) };
+        });
+      return [month, results] as const;
+    }),
+  );
+  return { rows, limits };
+}
+
+export async function payrollAttendanceStatus(db: Db, payMonth: YearMonth, employeeIds: string[]) {
+  const settings = await settingsOf(db);
+  const { offset } = await payMonthFor(db, payMonth, settings);
+  const month = shiftYearMonth(payMonth, -offset);
+  const [rows, sources] = await Promise.all([
+    workMonths(db, settings, [month]),
+    db.attendanceSummary.findMany({
+      where: { payMonth, employeeId: { in: employeeIds } },
+      select: { employeeId: true, source: true },
+    }),
+  ]);
+  return {
+    month,
+    unclosed: rows
+      .filter((r) => !r.closing && employeeIds.includes(r.employeeId))
+      .map((r) => r.employeeId),
+    sources,
+  };
+}
+
+export async function attendanceActions(db: Db, today: CalendarDate) {
+  const settings = await settingsOf(db);
+  const current = monthOfWorkDate(today, settings.wageClosingDay);
+  const previous = shiftYearMonth(current, -1);
+  const [records, closings] = await Promise.all([
+    // Only the days no closing covers: this runs whenever the 要対応 count is shown.
+    db.$queryRaw<{ employeeId: string; workDate: Date }[]>`
+      SELECT d.employee_id AS "employeeId", d.work_date AS "workDate"
+      FROM attendance_day d
+      WHERE d.work_date < ${toDbDate(today)}::date AND NOT EXISTS (
+        SELECT 1 FROM attendance_closing c
+        WHERE c.employee_id = d.employee_id AND c.reopened_at IS NULL
+          AND d.work_date BETWEEN c.starts_on AND c.ends_on)`,
+    db.attendanceClosing.findMany({
+      where: { reopenedAt: null },
+      select: { employeeId: true, month: true, startsOn: true, endsOn: true },
+    }),
+  ]);
+  const months = new Set([previous, current]);
+  const byEmployee = new Map<string, typeof closings>();
+  for (const closing of closings) {
+    const history = byEmployee.get(closing.employeeId) ?? [];
+    history.push(closing);
+    byEmployee.set(closing.employeeId, history);
+  }
+  for (const record of records) {
+    const date = fromDbDate(record.workDate);
+    const history = byEmployee.get(record.employeeId) ?? [];
+    const month = monthOfWorkDate(date, settings.wageClosingDay);
+    if (periodFor(month, settings.wageClosingDay, history).end < today) months.add(month);
+  }
+  const targets = [...months].sort();
+  const { rows, limits } = await overtimeByMonth(db, settings, targets);
+  return targets.map((month) => {
+    const period = workPeriod(month, settings.wageClosingDay);
+    const inMonth = rows.filter((r) => r.month === month);
+    // The month before the company began to record is not waiting to be closed.
+    const started =
+      inMonth.some((r) => periodDays(r).length > 0) ||
+      closings.some((c) => c.endsOn < toDbDate(period.start));
+    const open = started ? inMonth.filter((r) => !r.closing && r.period.end < today) : [];
+    const warnings = limits.get(month)!.filter((r) => r.limits.length);
+    return {
+      month,
+      date: open[0]?.period.end ?? period.end,
+      open: open.length,
+      warnings: warnings.length,
+      over: warnings.some((r) => r.limits.some((l) => l.state === "over")),
+    };
   });
 }

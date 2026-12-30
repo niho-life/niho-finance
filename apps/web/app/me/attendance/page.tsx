@@ -1,6 +1,6 @@
 import {
   fromDbDate,
-  listOwnMonth,
+  loadOwnAttendance,
   listPendingCorrections,
   loadPunchClock,
   resolveRequestApproval,
@@ -10,6 +10,7 @@ import { DayList } from "@/components/attendance/day-list";
 import {
   monthSelection,
   monthSummary,
+  totals,
   requestedMonth,
   type MonthQuery,
 } from "@/components/attendance/month";
@@ -18,7 +19,8 @@ import { duration, shortDate } from "@/components/attendance/time";
 import { ButtonLink } from "@/components/ui/button";
 import { SelfServiceHeader } from "../header";
 import { selfServiceIdentity } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { redirect } from "next/navigation";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { Clock } from "./clock";
 
 export const metadata = { title: "勤怠" };
@@ -55,6 +57,7 @@ function Approvals({ rows }: { rows: Awaited<ReturnType<typeof listPendingCorrec
 }
 
 export default async function AttendancePage({ searchParams }: MonthQuery) {
+  if (!(await loadCompanyFeatures()).attendance) redirect("/me");
   const actor = await selfServiceIdentity();
   const employeeId = actor.employeeId;
   const prisma = await db();
@@ -71,22 +74,26 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
   const month = requestedMonth((await searchParams).month);
   const [clock, row, approval] = await Promise.all([
     loadPunchClock(prisma, { employeeId, actor, now }),
-    listOwnMonth(prisma, { employeeId, actor, month, today }),
+    loadOwnAttendance(prisma, { employeeId, actor, month, today }),
     actor.role !== "employee" ? resolveRequestApproval(prisma, actor.id) : null,
   ]);
   const selection = monthSelection(row.month, today, row.terms.wageClosingDay);
-  const { days, attendance, worked } = monthSummary(row, today);
+
+  const { days, attendance } = monthSummary({ days: row.records }, today);
+  const { workedMinutes, overtimeMinutes } = totals(row.days);
   return (
     <div className="max-w-2xl">
       <SelfServiceHeader title="勤怠" />
       <Clock clock={clock} today={today} />
       <Approvals rows={waiting} />
       <MonthHeader
-        selection={selection}
+        selection={{ ...selection, period: row.period }}
         href="/me/attendance"
-        meta={`出勤 ${attendance} 日・労働 ${duration(worked)}`}
+        meta={`出勤 ${attendance} 日・労働 ${duration(workedMinutes)}・時間外 ${duration(overtimeMinutes)}`}
       />
+      {row.closed && <p className="mb-3 text-sm font-bold">締め済みのため修正を申請できません</p>}
       <DayList
+        details={row.days}
         days={days}
         today={today}
         terms={row.terms}

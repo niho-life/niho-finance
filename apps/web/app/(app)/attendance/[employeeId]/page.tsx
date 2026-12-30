@@ -1,9 +1,10 @@
-import { loadEmployeeAttendance } from "@niho-finance/db";
+import { previewAttendanceClosing, loadOvertimeLimits } from "@niho-finance/db";
 import { notFound } from "next/navigation";
 import { DayList } from "@/components/attendance/day-list";
-import { monthSummary, type MonthQuery } from "@/components/attendance/month";
+import { Summary, OvertimeSummary } from "@/components/attendance/summary";
+import { totals, monthSummary, type MonthQuery } from "@/components/attendance/month";
 import { MonthHeader } from "@/components/attendance/month-header";
-import { duration } from "@/components/attendance/time";
+import { shortDate } from "@/components/attendance/time";
 import { requirePageRole } from "@/lib/authz";
 import { PayrollHeader } from "../../payroll/_components/payroll-header";
 import { attendanceMonth } from "../data";
@@ -18,29 +19,46 @@ export default async function EmployeeAttendancePage({
   await requirePageRole("accountant");
   const { employeeId } = await params;
   const { prisma, actor, today, selection } = await attendanceMonth(searchParams);
-  const row = await loadEmployeeAttendance(prisma, { actor, employeeId, month: selection.month });
-  if (!row) notFound();
-  const { days, attendance, worked } = monthSummary(row, today);
+  const input = { actor, employeeId, month: selection.month };
+  const [preview, limits] = await Promise.all([
+    previewAttendanceClosing(prisma, input),
+    loadOvertimeLimits(prisma, input),
+  ]);
+  const detail = preview.employees[0];
+  if (!detail) notFound();
+  const { days } = monthSummary({ days: detail.records }, today);
+  const overtime = limits.find((r) => r.employeeId === employeeId);
   return (
     <>
       <PayrollHeader
         title="勤怠"
-        meta={row.name}
+        meta={detail.name}
         section="attendance"
         back={{ href: `/attendance?month=${selection.month}`, label: "勤怠一覧" }}
       />
       <EmployeeSettings
         employeeId={employeeId}
-        terms={row.terms}
-        individual={row.individual}
-        recordsAttendance={row.recordsAttendance}
+        terms={detail.terms}
+        individual={detail.individual}
+        recordsAttendance={detail.recordsAttendance}
       />
       <MonthHeader
-        selection={selection}
+        selection={{ ...selection, period: detail.period }}
         href={`/attendance/${employeeId}`}
-        meta={`出勤 ${attendance} 日・労働 ${duration(worked)}`}
+        meta={
+          detail.closedOn &&
+          "締め済み・" + shortDate(detail.closedOn) + "・" + (detail.closer ?? "")
+        }
       />
-      <DayList days={days} terms={row.terms} employeeId={employeeId} today={today} />
+      <Summary summary={{ ...detail.summary, ...totals(detail.days) }} />
+      {overtime && <OvertimeSummary row={overtime} />}
+      <DayList
+        details={detail.days}
+        days={days}
+        terms={detail.terms}
+        employeeId={employeeId}
+        today={today}
+      />
     </>
   );
 }
