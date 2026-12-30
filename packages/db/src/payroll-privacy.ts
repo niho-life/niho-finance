@@ -1,5 +1,8 @@
+// Other modules spread `payrollEntrySelect` while they load, so this one imports none of them:
+// an import cycle would leave it undefined and stop the app from starting.
+import { paymentCategoryOfRuleKey } from "@niho-finance/payroll";
 import type { Db } from "./audit";
-import { isPayrollCalendarItem } from "./calendar";
+import type { CalendarItem } from "./prisma";
 
 export interface PayrollVisibility {
   payrollDetail?: boolean;
@@ -12,6 +15,16 @@ export const payrollEntrySelect = {
   reversalOfId: true,
   reversalOf: { select: { no: true } },
 } as const;
+
+/**
+ * A payment deadline a pay run added (22 §7.1): no fiscal year, a `payroll.` rule key of a payment.
+ * The 賞与支払届 a bonus run adds (`payroll.bonus_report.*`, §10.4) is a filing: completed here.
+ */
+export function isPayrollCalendarItem(
+  row: Pick<CalendarItem, "fiscalYearId" | "ruleKey">,
+): boolean {
+  return row.fiscalYearId === null && paymentCategoryOfRuleKey(row.ruleKey ?? "") !== null;
+}
 
 type Entry = {
   id: string;

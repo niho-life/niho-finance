@@ -25,10 +25,10 @@ import {
   feeCalendarVisible,
   filingCalendarSection,
   FILING_PREPARATION_KEYS,
-  isPayrollCalendarItem,
   visibleDeadline,
   laborNoticeCalendarHref,
 } from "./calendar";
+import { isPayrollCalendarItem } from "./payroll-privacy";
 import { loadCommentActions } from "./comments";
 import type { UserRole } from "./prisma";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";

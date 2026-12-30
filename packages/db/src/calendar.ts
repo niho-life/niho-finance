@@ -23,7 +23,6 @@ import {
   type ConsumptionTaxAssessment,
   type CalendarDate,
 } from "@niho-finance/ledger";
-import { paymentCategoryOfRuleKey } from "@niho-finance/payroll";
 import type { CalendarItem, CalendarItemKind, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
@@ -35,6 +34,7 @@ import {
   syncInitialLaborFilings,
 } from "./labor-insurance";
 import { newId } from "./ids";
+import { isPayrollCalendarItem } from "./payroll-privacy";
 import {
   getCompany,
   listFiscalYears,
@@ -920,16 +920,6 @@ export interface CalendarGroup {
   open: CalendarListItem[];
   /** Completed, by due date (then title). */
   completed: CalendarListItem[];
-}
-
-/**
- * A payment deadline a pay run added (22 §7.1): no fiscal year, a `payroll.` rule key of a payment.
- * The 賞与支払届 a bonus run adds (`payroll.bonus_report.*`, §10.4) is a filing: completed here.
- */
-export function isPayrollCalendarItem(
-  row: Pick<CalendarItem, "fiscalYearId" | "ruleKey">,
-): boolean {
-  return row.fiscalYearId === null && paymentCategoryOfRuleKey(row.ruleKey ?? "") !== null;
 }
 
 /** The employee's current notice is where a fixed-term renewal is recorded. */
