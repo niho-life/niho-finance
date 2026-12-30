@@ -53,6 +53,7 @@ export const BACKUP_TABLES = [
   { table: "segment", model: "Segment" },
   { table: "account", model: "Account" },
   { table: "partner", model: "Partner" },
+  { table: "partner_payer_name", model: "PartnerPayerName" },
   { table: "partner_bank_account", model: "PartnerBankAccount" },
   { table: "employee", model: "Employee" },
   { table: "employee_profile_change_request", model: "EmployeeProfileChangeRequest" },

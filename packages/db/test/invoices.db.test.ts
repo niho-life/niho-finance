@@ -53,6 +53,8 @@ import {
   cancelIncomingDeposit,
   getDepositAllocationResult,
   reconcileIncomingDeposit,
+  loadDepositReview,
+  addPartnerPayerName,
   registerDocument,
   SettingsError,
   toDbDate,
@@ -1860,6 +1862,10 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     const a = await issued({ issueDate: "2052-06-01", dueDate: "2052-07-31" });
     const b = await issued({ issueDate: "2052-06-02", dueDate: "2052-07-31" });
     const bank = await statementLine(150_000n, "2052-06-25");
+    await prisma.walletTransaction.update({
+      where: { id: bank.id },
+      data: { counterpartyRaw: "ｶ)ｶｸｳﾀﾞｲﾘ" },
+    });
     const entries = await prisma.journalEntry.count();
     const lines = [
       { kind: "invoice", id: a.id, applied: "100000", expectedBalance: String(a.total) },
@@ -1888,6 +1894,16 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     if (!success || success.status !== "fulfilled") throw new Error("missing result");
     expect(success.value.remaining).toBe(5_440n);
+    expect(success.value.remembered).toBe("ｶ)ｶｸｳﾀﾞｲﾘ");
+    const other = await createPartner(prisma, { name: "架空の別顧客", kind: "customer" }, options);
+    await addPartnerPayerName(prisma, other.id, "架空代理", actor);
+    await addPartnerPayerName(prisma, other.id, "カクウダイリ", actor);
+    const c = await issued({ partnerId: other.id, issueDate: "2052-06-03", dueDate: "2052-07-31" });
+    const review = await loadDepositReview(prisma, bank.id, "2052-06-25");
+    expect(review?.choices.filter((row) => row.matchesPartner).map((row) => row.id)).toEqual(
+      expect.arrayContaining([a.id, b.id, c.id]),
+    );
+    await voidInvoice(prisma, c.id, { reason: "試験の取消" }, options);
     const result = await getDepositAllocationResult(prisma, bank.id, success.value.groupId);
     expect(result?.rows).toHaveLength(2);
     expect(result?.rows.reduce((sum, row) => sum + row.fee, 0n)).toBe(440n);

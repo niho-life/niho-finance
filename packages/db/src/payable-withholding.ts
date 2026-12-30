@@ -31,6 +31,7 @@ export function payableFeePlan(
   partner: { isIndividual: boolean | null; withholdingKind: string | null },
   input: FeeWithholdingInput | undefined,
   companyApproved: boolean,
+  defaultBase = gross,
 ) {
   if (partner.isIndividual !== true) {
     if (input && input.kind !== "none")
@@ -46,7 +47,7 @@ export function payableFeePlan(
       field: "withholding.reason",
     });
   }
-  const baseAmount = input?.baseAmount ?? gross;
+  const baseAmount = input?.baseAmount ?? defaultBase;
   if (baseAmount > gross) {
     throw new SettingsError("源泉徴収の対象額は請求額以下にしてください", {
       field: "withholding.baseAmount",

@@ -87,6 +87,7 @@ export interface SavedInvoice {
   /** Raw number (`invoiceNumberLabel` shows a draft's as 下書き). */
   number: string;
   status: InvoiceStatus;
+  remembered?: string | null;
   /** 残高 as decimal text (請求書 only). */
   balance: string | null;
 }
@@ -121,6 +122,7 @@ function saved(record: InvoiceRecord): SavedInvoice {
     number: record.number,
     status: record.status,
     balance: record.balance === null ? null : record.balance.toString(),
+    ...(record.remembered ? { remembered: record.remembered } : {}),
   };
 }
 
@@ -513,12 +515,12 @@ export async function cancelInvoicePaymentAction(
 export async function reconcileDepositAction(
   id: string,
   values: unknown,
-): Promise<ActionResult<{ groupId: string }>> {
+): Promise<ActionResult<{ groupId: string; remembered: string | null }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(
     async () => reconcileIncomingDeposit(prisma(), parseId(id), values, await by()),
-    ({ groupId }) => ({ groupId }),
+    ({ groupId, remembered }) => ({ groupId, remembered }),
   );
 }
 

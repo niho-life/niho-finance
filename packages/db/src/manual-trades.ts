@@ -227,7 +227,9 @@ export async function getManualOpenTrade(db: Db, id: string) {
       settlements: {
         orderBy: { id: "asc" },
         include: {
-          journalEntry: { select: journalSummary },
+          journalEntry: {
+            select: { ...journalSummary, depositAllocation: { select: { cancelledAt: true } } },
+          },
           reversalEntry: { select: journalSummary },
         },
       },
@@ -270,6 +272,8 @@ export async function postManualTradeSettlementInTransaction(
   const origin = tradeOrigin(trade);
   if (!origin.active) throw new SettingsError("取り消した取引には入出金を登録できません");
   const incoming = trade.direction === "receivable";
+  if (input.allocateStatement && !incoming && input.amount !== trade.balance)
+    throw new SettingsError("支払の残額が変わりました。振込を確認してください");
   const fee = input.fee ?? 0n;
   const applied = incoming ? input.amount + fee : input.amount - fee;
   if (input.amount <= 0n || fee < 0n || applied <= 0n || applied > trade.balance) {
@@ -421,9 +425,34 @@ export function cancelManualTradeSettlement(
   reason: string,
   options: ActorOptions,
 ) {
-  return runInTransaction(db, (tx) =>
-    cancelManualTradeSettlementInTransaction(tx, id, reason, options),
-  );
+  return runInTransaction(db, async (tx) => {
+    const settlement = await tx.manualOpenTradeSettlement.findUnique({
+      where: { id },
+      select: { tradeId: true, journalEntryId: true, statementLineId: true },
+    });
+    if (!settlement?.statementLineId)
+      return cancelManualTradeSettlementInTransaction(tx, id, reason, options);
+    await lockTrade(tx, settlement.tradeId);
+    const statementId = settlement.statementLineId;
+    await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${statementId} FOR UPDATE`;
+    const allocation = await tx.depositAllocation.findFirst({
+      where: {
+        journalEntryId: settlement.journalEntryId,
+        statementId,
+        cancelledAt: null,
+        statement: { amount: { lt: 0n } },
+      },
+    });
+    if (!allocation)
+      throw new SettingsError("明細と結び付いた入出金です。明細の画面で未処理に戻してください");
+    const cancelled = await cancelManualTradeSettlementInTransaction(tx, id, reason, {
+      ...options,
+      statementLineId: statementId,
+    });
+    const { cancelDepositAllocation } = await import("./statement-deposits");
+    await cancelDepositAllocation(tx, settlement.journalEntryId, options);
+    return cancelled;
+  });
 }
 
 export async function cancelManualOpenTrade(

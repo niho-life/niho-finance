@@ -778,7 +778,7 @@ const OWNED_SOURCE_KINDS: ReadonlySet<SourceKind> = new Set(["invoice", "expense
 
 export interface VoidOwnerOptions {
   /** The module voiding its own entry (e.g. `invoice` from `invoices.ts`); screens leave it out. */
-  owner?: SourceKind | "manual_open_trade" | "payroll";
+  owner?: SourceKind | "manual_open_trade" | "payroll" | "outgoing_allocation";
 }
 
 /** Why an entry posted by the invoices cannot be voided or corrected on the transaction screen. */
@@ -805,6 +805,15 @@ async function ownedEntryProblem(
   },
   owner: VoidOwnerOptions["owner"],
 ): Promise<string | null> {
+  if (
+    entry.sourceKind === "wallet_txn" &&
+    owner !== "outgoing_allocation" &&
+    owner !== "manual_open_trade" &&
+    (await db.depositAllocation.count({
+      where: { journalEntryId: entry.id, statement: { amount: { lt: 0n } }, cancelledAt: null },
+    }))
+  )
+    return "まとめた振込です。支払の画面で取り消すか、明細を未処理に戻してください";
   if (await isCarriedOpening(db, entry, fromDbDate(entry.entryDate)))
     return CARRIED_OPENING_CORRECTION;
   const acquisition = await db.fixedAsset.findFirst({

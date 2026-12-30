@@ -210,6 +210,53 @@ describe.skipIf(!hasTestDatabase)("payables (支払)", () => {
     return detail;
   }
 
+  it("checks the line total, keeps the gross amounts and allows cancellation and re-registration", async () => {
+    const doc = await received();
+    const input = registration(doc.id, {
+      invoiceDate: "2057-10-01",
+      amount: "12080",
+      lines: [
+        {
+          accountId: refs.account("5100"),
+          taxCategoryCode: "purchase_10",
+          amount: "11000",
+          description: "外注",
+          withholding: true,
+        },
+        { accountId: refs.account("5100"), taxCategoryCode: "purchase_8r", amount: "1080" },
+      ],
+    });
+    await expect(registerPayable(prisma, { ...input, amount: "12081" }, options)).rejects.toThrow(
+      /差額は 1 円/,
+    );
+    await expect(
+      registerPayable(prisma, { ...input, invoiceDate: "2058-06-01" }, options),
+    ).rejects.toBeInstanceOf(LedgerValidationError);
+    const posted = await registerPayable(prisma, input, options);
+    const detail = await getPayableDetail(prisma, doc.id, { today: "2057-10-01" });
+    expect(detail?.expenses).toMatchObject([
+      { gross: 11000n, description: "外注" },
+      { gross: 1080n },
+    ]);
+    const payment = await payPayable(
+      prisma,
+      doc.id,
+      { paidOn: "2057-10-02", walletId: bank.id, amount: "1000" },
+      options,
+    );
+    expect(payment.remaining).toBe(11080n);
+    await cancelPayablePayment(
+      prisma,
+      doc.id,
+      { entryId: payment.entry.id, reason: "訂正" },
+      options,
+    );
+    await cancelPayable(prisma, doc.id, { reason: "訂正" }, options);
+    const again = await registerPayable(prisma, input, options);
+    expect(again.entry.id).not.toBe(posted.entry.id);
+    await cancelPayable(prisma, doc.id, { reason: "訂正" }, options);
+  });
+
   it("saves a partner's payment terms (all three or none) and defaults the due date by them", async () => {
     expect(
       await updatePartnerPaymentTerms(

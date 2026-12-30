@@ -159,19 +159,48 @@ function Facts({ detail }: { detail: PayableDetail }) {
         </span>{" "}
         円
       </Fact>
-      <Fact label="科目">
-        {detail.expenses.length === 0
-          ? "—"
-          : detail.expenses.map((line) => (
-              <span key={`${line.accountId}-${line.taxCategoryCode}`} className="block">
-                {line.accountCode} {line.accountName}
-                <span className="ml-2 text-[12px] text-muted">
-                  {line.taxCategoryName}
-                  {line.segmentName ? ` · ${line.segmentName}` : ""}
+      {detail.expenses.length > 1 ? (
+        <Fact label="内訳">
+          <table className="w-full table-fixed text-left text-sm break-words">
+            <thead>
+              <tr>
+                <th>科目・税区分</th>
+                <th className="text-right">金額（税込）</th>
+              </tr>
+            </thead>
+            <tbody>
+              {detail.expenses.map((line, index) => (
+                <tr key={index} className="border-t border-border">
+                  <td className="py-2">
+                    {line.accountName}
+                    <div className="text-xs text-muted">
+                      {line.taxCategoryName} {line.segmentName}
+                    </div>
+                    {line.description}
+                  </td>
+                  <td className="num text-right">
+                    {line.gross === null ? "—" : formatYenDisplay(line.gross) + " 円"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Fact>
+      ) : (
+        <Fact label="科目">
+          {detail.expenses.length === 0
+            ? "—"
+            : detail.expenses.map((line) => (
+                <span key={`${line.accountId}-${line.taxCategoryCode}`} className="block">
+                  {line.accountCode} {line.accountName}
+                  <span className="ml-2 text-[12px] text-muted">
+                    {line.taxCategoryName}
+                    {line.segmentName ? ` · ${line.segmentName}` : ""}
+                  </span>
                 </span>
-              </span>
-            ))}
-      </Fact>
+              ))}
+        </Fact>
+      )}
       <Fact label="支払元の予定">{detail.plannedWallet?.name ?? "—"}</Fact>
       <Fact label="計上の仕訳">
         <EntryLink entry={detail.registration} />
@@ -405,6 +434,7 @@ export default async function PayableDetailPage({
       ) : null}
       {actions.pay &&
       detail.remaining === detail.amount &&
+      detail.hasWithholdingTarget &&
       (detail.partner?.isIndividual === true || withholding) ? (
         <EditFeeWithholding
           documentId={id}

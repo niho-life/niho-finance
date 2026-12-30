@@ -19,6 +19,9 @@ describe("deposit allocation suggestions", () => {
     expect(suggestAllocations([rows[0]!, { ...rows[1]!, partnerId: "another" }], 1000n)).toEqual(
       [],
     );
+    expect(
+      suggestAllocations([row("a", "1000"), { ...row("b", "600"), partnerId: "other" }], 1000n),
+    ).toEqual([]);
     expect(suggestAllocations(rows, 1000n)).toEqual(["a", "b"]);
     expect(suggestAllocations([...rows, row("c", "400")], 1000n)).toEqual([]);
     expect(suggestAllocations([row("a", "1000"), row("b", "1000")], 1000n)).toEqual([]);

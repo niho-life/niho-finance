@@ -1,3 +1,4 @@
+import { cancelOutgoingAllocation } from "./statement-deposits";
 import {
   prepareExternalDocumentNumber,
   saveExternalDocumentNumber,
@@ -282,6 +283,8 @@ export interface PayableExpenseLine {
   accountId: string;
   accountCode: string;
   accountName: string;
+  description: string | null;
+  gross: Money | null;
   taxCategoryCode: string;
   taxCategoryName: string;
   segmentId: string | null;
@@ -331,6 +334,7 @@ export interface PayableDetail extends PayableListRow {
   } | null;
   registration: PayableEntryRef & { status: EntryStatus; voidReason: string | null };
   expenses: PayableExpenseLine[];
+  hasWithholdingTarget: boolean;
   /** The payments in force, oldest first (cancelled ones are not shown: they no longer count). */
   payments: PayablePaymentRow[];
   actions: PayableActions;
@@ -351,6 +355,7 @@ export interface PayableFormDocument {
   note: string | null;
   evidenceNumber: string | null;
   evidenceDueDate: CalendarDate | null;
+  rates: { ratePercent: number; amount: string }[];
   /** Why it cannot be registered (owner-facing); `null` when it can. */
   problem: string | null;
   /** It is registered (in force): the screen offers 「支払を開く」 instead. */
@@ -1109,6 +1114,22 @@ export async function getPayableDetail(
       segment: { select: { name: true } },
     },
   });
+  const registration = await db.auditLog.findFirst({
+    where: {
+      action: "payable.register",
+      after: { path: ["entryId"], equals: payable.registration.id },
+    },
+    select: { after: true },
+  });
+  const snapshot = jsonRecord(registration?.after ?? null);
+  const recorded = snapshot?.lines;
+  const grossAmounts =
+    Array.isArray(recorded) && recorded.length === expenseLines.length
+      ? recorded.map((line) => {
+          const value = jsonString(line, "amount");
+          return value && /^\d+$/.test(value) ? BigInt(value) : null;
+        })
+      : null;
   const paymentEntries = await db.journalEntry.findMany({
     where: { id: { in: payable.payments.map((payment) => payment.entryId) } },
     select: {
@@ -1200,7 +1221,11 @@ export async function getPayableDetail(
         }
       : null,
     registration: payable.registration,
-    expenses: expenseLines.map((line) => ({
+    hasWithholdingTarget:
+      !Array.isArray(recorded) || recorded.some((line) => jsonRecord(line)?.withholding === true),
+    expenses: expenseLines.map((line, index) => ({
+      description: line.description,
+      gross: grossAmounts?.[index] ?? null,
       accountId: line.accountId,
       accountCode: line.account.code,
       accountName: line.account.name,
@@ -1606,7 +1631,8 @@ export async function loadPayableFormOptions(
   let document: PayableFormDocument | null = null;
   let values: PayableFormValues | null = null;
   if (chosen) {
-    const evidenceDueDate = parseDocumentExtraction(chosen.extraction)?.reading?.dueDate ?? null;
+    const reading = parseDocumentExtraction(chosen.extraction)?.reading;
+    const evidenceDueDate = reading?.dueDate ?? null;
     const { problem, registered } = await registrationProblem(db, chosen);
     const proposal = await buildReadingProposal(db, chosen.id);
     const draft = expenseEvidenceDetails(
@@ -1641,6 +1667,16 @@ export async function loadPayableFormOptions(
       note: draft.note ?? null,
       evidenceNumber: chosen.evidenceNumber,
       evidenceDueDate,
+      rates:
+        reading?.currency === "JPY" &&
+        reading.rates.length > 1 &&
+        reading.rates.length <= 20 &&
+        reading.rates.every((rate) => BigInt(rate.inclusiveAmount) > 0n)
+          ? reading.rates.map((rate) => ({
+              ratePercent: rate.ratePercent,
+              amount: String(rate.inclusiveAmount),
+            }))
+          : [],
       problem,
       registered,
     };
@@ -2067,18 +2103,40 @@ export async function registerPayable(
     const dueDate = data.dueDate ?? defaultPayableDueDate(data.invoiceDate, termsOf(partner));
     const dueProblem = payableDueDateProblem(data.invoiceDate, dueDate);
     if (dueProblem) throw new SettingsError(dueProblem, { field: "dueDate" });
-    const segmentId =
-      (await newEntrySegmentOverride(tx)) ??
-      data.segmentId ??
-      (await defaultSegmentId(tx, partner, data.accountId));
+    const override = await newEntrySegmentOverride(tx);
+    const inputs = data.lines ?? [
+      {
+        accountId: data.accountId,
+        taxCategoryCode: data.taxCategoryCode,
+        segmentId: data.segmentId,
+        amount: data.amount,
+        description: null,
+        withholding: true,
+      },
+    ];
+    const lines = await Promise.all(
+      inputs.map(async (line) => ({
+        ...line,
+        segmentId:
+          override ?? line.segmentId ?? (await defaultSegmentId(tx, partner, line.accountId)),
+      })),
+    );
+    const base = lines.reduce((sum, line) => sum + (line.withholding ? line.amount : 0n), 0n);
+    if (base === 0n && data.withholding && data.withholding.kind !== "none") {
+      throw new SettingsError("源泉徴収の対象行を選んでください");
+    }
     const description = data.description ?? payableDescription(partner.name);
     const settings = await getPayrollSettings(tx);
-    const feePlan = payableFeePlan(
-      data.amount,
-      partner,
-      data.withholding,
-      settings.withholdingSpecialDue === true,
-    );
+    const feePlan =
+      base === 0n
+        ? null
+        : payableFeePlan(
+            data.amount,
+            partner,
+            data.withholding,
+            settings.withholdingSpecialDue === true,
+            base,
+          );
 
     const fiscalYear = await lockFiscalYearFor(tx, data.invoiceDate, "invoiceDate");
     let posted: { id: string; no: number };
@@ -2091,14 +2149,7 @@ export async function registerPayable(
             partner.invoiceRegistrationNumber || document.invoiceRegistrationNumber,
           ),
           description,
-          lines: [
-            {
-              accountId: data.accountId,
-              amount: data.amount,
-              taxCategoryCode: data.taxCategoryCode,
-              segmentId,
-            },
-          ],
+          lines,
         },
         await loadSimpleEntryContext(tx, fiscalYear),
       );
@@ -2160,9 +2211,13 @@ export async function registerPayable(
         partnerId: partner.id,
         invoiceDate: data.invoiceDate,
         amount: data.amount,
-        accountId: data.accountId,
-        taxCategoryCode: data.taxCategoryCode,
-        segmentId,
+        ...(data.lines
+          ? { lines }
+          : {
+              accountId: data.accountId,
+              taxCategoryCode: data.taxCategoryCode,
+              segmentId: lines[0]!.segmentId,
+            }),
         ...(feePlan
           ? { withholding: feePlan, withholdingReason: data.withholding?.reason ?? null }
           : {}),
@@ -2319,6 +2374,7 @@ export async function updatePayableWithholding(
       effectivePartner,
       data,
       settings.withholdingSpecialDue ?? existing?.specialDue ?? false,
+      existing?.baseAmount ?? payable.amount,
     ) ?? {
       kind: "none",
       baseAmount: payable.amount,
@@ -2365,6 +2421,16 @@ export async function payPayable(
   documentId: string,
   input: PayablePaymentInput,
   options: ActorOptions,
+) {
+  return postPayablePayment(db, documentId, input, options);
+}
+
+export async function postPayablePayment(
+  db: Db,
+  documentId: string,
+  input: PayablePaymentInput,
+  options: ActorOptions,
+  part?: { registrationId?: string; gross?: string },
 ): Promise<PayablePaymentResult> {
   const data = payablePaymentSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -2404,7 +2470,13 @@ export async function payPayable(
       }
       paidOn = fromDbDate(line.txnDate);
       walletId = line.walletId;
-      amount = -line.amount;
+      if (part) {
+        if (
+          part.registrationId !== payable.registration.id ||
+          part.gross !== String(payable.remaining)
+        )
+          throw new SettingsError("支払の登録または残額が変わりました。振込を確認してください");
+      } else amount = -line.amount;
       lineId = line.id;
     }
     if (paidOn < payable.invoiceDate) {
@@ -2426,6 +2498,8 @@ export async function payPayable(
       }
       withheld = feeWithheldForPayment(feePlan, payable.amount, payable.remaining, gross);
       const net = gross - withheld;
+      if (part && amount !== net)
+        throw new SettingsError("源泉徴収後の金額が変わりました。振込を確認してください");
       if (amount < net || (gross < payable.remaining && amount !== net)) {
         throw new SettingsError(
           "一部支払では差し引く前の支払額を指定し、差引額と出金額を一致させてください",
@@ -2433,6 +2507,8 @@ export async function payPayable(
         );
       }
     }
+    if (part && amount + withheld !== payable.remaining)
+      throw new SettingsError("源泉徴収後の金額が変わりました。振込を確認してください");
     const split = splitPayablePayment(amount + withheld, payable.remaining);
     if (split.problem) throw new SettingsError(split.problem, { field: "amount" });
 
@@ -2441,7 +2517,7 @@ export async function payPayable(
         ? { amount: withheld, ...(await feeWithholdingAccount(tx, options.actor)) }
         : undefined;
     const fiscalYear = await lockFiscalYearFor(tx, paidOn, "paidOn");
-    const expense = await tx.journalLine.findFirst({
+    const expenses = await tx.journalLine.findMany({
       where: { journalEntryId: payable.registration.id, side: "debit", segmentId: { not: null } },
       orderBy: { lineNo: "asc" },
       select: { segmentId: true },
@@ -2457,7 +2533,9 @@ export async function payPayable(
           fee: split.fee,
           partnerId: payable.partnerId,
           description: payablePaymentDescription(payable.partnerName, payable.title),
-          segmentId: expense?.segmentId ?? null,
+          segmentId: expenses.every((item) => item.segmentId === expenses[0]?.segmentId)
+            ? (expenses[0]?.segmentId ?? null)
+            : null,
           walletTransactionId: lineId,
           ...(withholding ? { withholding } : {}),
         },
@@ -2475,7 +2553,7 @@ export async function payPayable(
       throw error;
     }
 
-    if (lineId) await settleWalletTransactionWithEntry(tx, lineId, posted.id, options);
+    if (lineId && !part) await settleWalletTransactionWithEntry(tx, lineId, posted.id, options);
     if (feePlan && feeKind(feePlan.kind))
       await recordFeeWithholding(
         tx,
@@ -2564,7 +2642,22 @@ export async function cancelPayablePayment(
           })
         : null;
     let result: PayableReversalResult;
-    if (line && line.journalEntryId === payment.entryId) {
+    const allocation =
+      line &&
+      (await tx.depositAllocation.findUnique({ where: { journalEntryId: payment.entryId } }));
+    if (line && allocation && !allocation.cancelledAt) {
+      await lockStatementLine(tx, line.id);
+      const reversal = await cancelOutgoingAllocation(tx, payment.entryId, data.reason, options);
+      result = {
+        documentId,
+        reversal,
+        reopenedIds: (await tx.depositAllocation.count({
+          where: { statementId: line.id, cancelledAt: null },
+        }))
+          ? []
+          : [line.id],
+      };
+    } else if (line && line.journalEntryId === payment.entryId) {
       const reopened = await reopenWalletTransaction(tx, line.id, { reason: data.reason }, options);
       if (!reopened.reversal) throw new SettingsError(NOT_FOUND);
       result = { documentId, reversal: reopened.reversal, reopenedIds: reopened.reopenedIds };

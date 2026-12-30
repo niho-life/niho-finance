@@ -65,6 +65,7 @@ import {
 import { canResolveReceiptMail } from "./receipt-delivery";
 import { listDueRecurringInvoices } from "./recurring-invoices";
 import { listDueRecurringOccurrences } from "./recurring-post";
+import { payerDirectory } from "./partner-payer-names";
 import { listStatementDeposits, matchesDepositPartner } from "./statement-deposits";
 
 import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
@@ -537,24 +538,36 @@ export async function loadActionCenter(
   const outgoingTargets = new Set(
     [...matchedWithdrawals.values()].flatMap((items) =>
       items
-        .map((item) =>
-          item.kind === "expense"
-            ? `expense:${item.id}`
-            : item.kind === "payroll_tax"
-              ? `payroll_tax:${item.id}`
-              : item.kind === "payroll"
-                ? ""
-                : `${item.kind}:${item.id}`,
+        .flatMap((item) =>
+          item.parts
+            ? item.parts.map((part) => part.ref.replace(/^manual:/, "trade:"))
+            : [
+                item.kind === "expense"
+                  ? `expense:${item.id}`
+                  : item.kind === "payroll_tax"
+                    ? `payroll_tax:${item.id}`
+                    : item.kind === "payroll"
+                      ? ""
+                      : `${item.kind}:${item.id}`,
+              ],
         )
         .filter(Boolean),
     ),
   );
+  const directory = deposits.length
+    ? await payerDirectory(db)
+    : new Map<string, { id: string; names: string[] }>();
   const matchedDeposits = new Map(
     deposits.flatMap((deposit) => {
       // The existing deposit review makes the final choice of receivables and revalidates the balance.
-      const target =
-        invoiceTargets.find((invoice) => matchesDepositPartner(deposit, invoice.partnerName)) ??
-        manualSales.find((trade) => matchesDepositPartner(deposit, trade.partner.name));
+      const targets = [...invoiceTargets, ...manualSales].filter(
+        (item) =>
+          directory
+            .get(item.partnerId)
+            ?.names.some((name) => matchesDepositPartner(deposit, name)) ||
+          ("partnerName" in item && matchesDepositPartner(deposit, item.partnerName)),
+      );
+      const target = targets[0];
       const partial = deposit.remaining < deposit.amount;
       return target || partial
         ? [
@@ -563,7 +576,10 @@ export async function loadActionCenter(
               {
                 ...deposit,
                 partial,
-                target: target?.id,
+                target:
+                  new Set(targets.map((item) => directory.get(item.partnerId)?.id)).size === 1
+                    ? target?.id
+                    : undefined,
               },
             ] as const,
           ]

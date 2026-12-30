@@ -12,6 +12,7 @@ export function suggestAllocations<T extends SuggestedAllocation>(
 ): string[] {
   const samePartner = candidates.filter(({ matchesPartner }) => matchesPartner);
   const exact = samePartner.filter(({ balance }) => BigInt(balance) === remaining);
+  if (new Set(samePartner.map((row) => row.partnerId)).size > 1) return [];
   if (targetId) {
     return exact.some(({ id }) => id === targetId) ? [targetId] : [];
   }

@@ -1,3 +1,4 @@
+import { normalizePayerName, statementPayerName } from "./partner-payer-names";
 import { type CalendarDate, type Money } from "@niho-finance/ledger";
 import { type Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
@@ -116,14 +117,15 @@ export function matchesDepositPartner(
   deposit: Pick<StatementDeposit, "counterparty" | "description">,
   partnerName: string,
 ) {
-  const normalized = (value: string) =>
-    value.normalize("NFKC").replace(/\s/g, "").toLocaleLowerCase("ja");
+  const normalized = normalizePayerName;
   const partner = normalized(partnerName);
   if (!partner) return false;
   const description = deposit.description
     .normalize("NFKC")
     .replace(/^(振込入金|振込|入金)[：:\s]+/, "");
-  return normalized(deposit.counterparty ?? "") === partner || normalized(description) === partner;
+  return (
+    normalized(statementPayerName(deposit) ?? "") === partner || normalized(description) === partner
+  );
 }
 
 export interface PostedDepositAllocation {
@@ -153,7 +155,10 @@ export async function recordDepositAllocations(
   }
   await appendAuditLog(tx, {
     actor: options.actor,
-    action: "wallet_transaction.allocate_deposit",
+    action:
+      line.amount < 0n
+        ? "wallet_transaction.allocate_withdrawal"
+        : "wallet_transaction.allocate_deposit",
     entity: "wallet_transaction",
     entityId: statementId,
     after: { groupId, posted },
@@ -180,7 +185,7 @@ export async function cancelDepositAllocation(
   });
   const line = await tx.walletTransaction.findUniqueOrThrow({
     where: { cancelledAt: null, id: statementId },
-    select: { status: true, journalEntryId: true },
+    select: { status: true, journalEntryId: true, amount: true },
   });
   await tx.walletTransaction.update({
     where: { id: statementId },
@@ -190,7 +195,10 @@ export async function cancelDepositAllocation(
   });
   await appendAuditLog(tx, {
     actor: options.actor,
-    action: "wallet_transaction.cancel_deposit_allocation",
+    action:
+      line.amount < 0n
+        ? "wallet_transaction.cancel_withdrawal_allocation"
+        : "wallet_transaction.cancel_deposit_allocation",
     entity: "wallet_transaction",
     entityId: statementId,
     before: line,
@@ -224,7 +232,7 @@ export async function getDepositAllocationResult(db: Db, statementId: string, gr
       },
     }),
   ]);
-  if (!view || !rows.length) return null;
+  if (!view || view.deposit.amount <= 0n || !rows.length) return null;
   const invoiceIds = rows.flatMap(({ journal }) =>
     journal.sourceKind === "invoice" && journal.sourceId ? [journal.sourceId] : [],
   );
@@ -244,4 +252,49 @@ export async function getDepositAllocationResult(db: Db, statementId: string, gr
         : statusByInvoice.get(row.journal.sourceId ?? "") === "paid",
     })),
   };
+}
+
+export async function cancelOutgoingAllocation(
+  tx: Tx,
+  journalEntryId: string,
+  reason: string,
+  options: ActorOptions,
+) {
+  const allocation = await tx.depositAllocation.findUniqueOrThrow({
+    where: { journalEntryId },
+    include: {
+      statement: { select: { amount: true } },
+      journal: { select: { manualTradeSettlement: { select: { id: true } } } },
+    },
+  });
+  if (allocation.cancelledAt || allocation.statement.amount >= 0n)
+    throw new SettingsError("振込の照合が変わりました。明細を確認してください");
+  const manual = allocation.journal.manualTradeSettlement;
+  let reversal;
+  if (manual) {
+    const { cancelManualTradeSettlementInTransaction } = await import("./manual-trades");
+    const cancelled = await cancelManualTradeSettlementInTransaction(tx, manual.id, reason, {
+      ...options,
+      statementLineId: allocation.statementId,
+    });
+    const entry = await tx.journalEntry.findUniqueOrThrow({
+      where: { id: cancelled.reversalEntryId! },
+    });
+    reversal = { id: entry.id, no: entry.no, entryDate: fromDbDate(entry.entryDate) };
+  } else {
+    const { voidJournalEntryWithOpenDate } = await import("./entries");
+    const result = await voidJournalEntryWithOpenDate(
+      tx,
+      journalEntryId,
+      { reason },
+      { ...options, owner: "outgoing_allocation" },
+    );
+    reversal = {
+      id: result.reversal.id,
+      no: result.reversal.no,
+      entryDate: result.reversal.entryDate,
+    };
+  }
+  await cancelDepositAllocation(tx, journalEntryId, options);
+  return reversal;
 }

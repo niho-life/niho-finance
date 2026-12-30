@@ -714,12 +714,26 @@ model Partner {
   mergedInto       Partner?            @relation("PartnerAliases", fields: [mergedIntoId], references: [id], onDelete: Restrict)
   aliases          Partner[]           @relation("PartnerAliases")
   bankAccount      PartnerBankAccount?
+  payerNames       PartnerPayerName[]
   serviceContracts ServiceContract[]
 
   paymentRequests PaymentRequest[]
 
   @@index([mergedIntoId])
   @@map("partner")
+}
+
+model PartnerPayerName {
+  partnerId  String   @map("partner_id")
+  name       String
+  matchKey   String   @map("match_key")
+  lastUsedAt DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([partnerId, matchKey])
+  @@index([matchKey])
+  @@map("partner_payer_name")
 }
 
 model PartnerBankAccount {

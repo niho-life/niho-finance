@@ -736,6 +736,11 @@ export * from "./schemas";
 export * from "./settings";
 export * from "./fiscal-year-period";
 export * from "./partner-directory";
+export {
+  addPartnerPayerName,
+  removePartnerPayerName,
+  normalizePayerName,
+} from "./partner-payer-names";
 export * from "./partner-csv";
 export * from "./monthly-review";
 export {

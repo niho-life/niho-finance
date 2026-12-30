@@ -45,7 +45,18 @@ const senderSchema = z.object({
   accountNumber: z.string().regex(/^\d{7}$/, "口座番号は半角数字 7 桁です"),
   holderKana: holder(40),
 });
-const storedPayload = z.object({ file: z.string(), sender: senderSchema });
+const transferPart = z.object({
+  ref: z.string(),
+  amount: z.string().regex(/^\d+$/),
+  label: z.string(),
+  registrationId: z.string().optional(),
+  gross: z.string().optional(),
+});
+const storedPayload = z.object({
+  file: z.string(),
+  sender: senderSchema,
+  transfers: z.array(z.array(transferPart)).optional(),
+});
 const batchInput = z.object({
   kind: z.enum(ZENGIN_TRANSFER_KINDS),
   runId: optionalIdField("支給"),
@@ -54,6 +65,8 @@ const batchInput = z.object({
   walletId: idField("振込元"),
   transferDate: requiredDate("振込指定日"),
   expectedTotal: positiveYen("選択した振込額"),
+  combine: z.boolean().default(true),
+  expectedCount: z.number().int().positive().optional(),
   repeat: z.boolean().default(false),
   sender: senderSchema.optional(),
 });
@@ -62,11 +75,14 @@ export type TransferBatchInput = z.input<typeof batchInput>;
 interface TransferCandidate {
   ref: string;
   label: string;
+  title?: string;
   dueOn: CalendarDate;
   amount: bigint;
   withholding?: bigint;
   recipient: ZenginAccount | null;
   claimantId?: string;
+  registrationId?: string;
+  gross?: bigint;
   problem: string | null;
   settingsHref: string;
 }
@@ -301,6 +317,9 @@ async function collectTransferCandidates(
         return {
           ref: `payable:${row.documentId}`,
           label: row.partnerName,
+          title: row.title,
+          registrationId: row.registration.id,
+          gross: row.remaining,
           dueOn,
           amount: fee?.net ?? row.remaining,
           withholding: fee?.withheld ?? 0n,
@@ -362,6 +381,32 @@ function issue(row: TransferCandidate) {
   );
 }
 
+export function transferGroups(
+  rows: TransferCandidate[],
+  kind: ZenginTransferKind,
+  combine: boolean,
+) {
+  const groups = new Map<string, TransferCandidate[]>();
+  for (const row of rows) {
+    const account = row.recipient;
+    const key = row.claimantId
+      ? `claim:${row.claimantId}`
+      : kind === "general" && combine && account
+        ? JSON.stringify([
+            account.bankCode,
+            account.branchCode,
+            account.accountType,
+            account.accountNumber,
+            account.holderKana,
+          ])
+        : row.ref;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 export async function loadTransferOptions(
   db: Db,
   kind: ZenginTransferKind,
@@ -396,10 +441,17 @@ export async function loadTransferOptions(
       if (!previous.has(ref))
         previous.set(ref, { id: batch.id, date: fromDbDate(batch.transferDate) });
     }
+  const destinations = new Map<string, string>();
+  for (const group of transferGroups(rows, kind, true)) {
+    for (const row of group) destinations.set(row.ref, group[0]!.ref);
+  }
   return {
     rows: rows.map((row) => ({
+      destination: destinations.get(row.ref)!,
+      claimantId: row.claimantId,
       ref: row.ref,
       label: row.label,
+      title: row.title,
       dueOn: row.dueOn,
       amount: row.amount,
       withholding: row.withholding ?? 0n,
@@ -424,7 +476,7 @@ function payload(batch: { id: string; encrypted: string }) {
   );
 }
 
-async function lockSources(tx: Tx, refs: ReadonlySet<string>) {
+export async function lockSources(tx: Tx, refs: ReadonlySet<string>) {
   const within = (prefix: string) =>
     [...refs].filter((ref) => ref.startsWith(prefix)).map((ref) => ref.slice(prefix.length));
   const payables = within("payable:");
@@ -485,18 +537,17 @@ export async function createTransferBatch(
     const amount = rows.reduce((sum, row) => sum + row.amount, 0n);
     if (amount !== data.expectedTotal)
       throw new SettingsError("支払額が変わりました。選び直してください");
-    const grouped = new Map<string, { recipient: ZenginAccount; amount: bigint }>();
     for (const row of rows) {
       if (issue(row) || !row.recipient)
         throw new SettingsError(`${row.label} の振込先・振込額を確かめてください`);
-      const group = row.claimantId ?? row.ref;
-      const previous = grouped.get(group);
-      grouped.set(group, {
-        recipient: row.recipient,
-        amount: (previous?.amount ?? 0n) + row.amount,
-      });
     }
-    const transfers = [...grouped.values()];
+    const groups = transferGroups(rows, data.kind, data.combine);
+    if (data.expectedCount !== undefined && groups.length !== data.expectedCount)
+      throw new SettingsError("振込先が変わりました。選び直してください");
+    const transfers = groups.map((group) => ({
+      recipient: group[0]!.recipient!,
+      amount: group.reduce((sum, row) => sum + row.amount, 0n),
+    }));
     const last = data.sender
       ? null
       : await tx.transferBatch.findFirst({
@@ -524,7 +575,19 @@ export async function createTransferBatch(
     }
     const id = newId();
     const encrypted = personalDataCipher().encrypt(
-      JSON.stringify({ file: file.toString("base64"), sender }),
+      JSON.stringify({
+        file: file.toString("base64"),
+        sender,
+        transfers: groups.map((group) =>
+          group.map((row) => ({
+            ref: row.ref,
+            amount: String(row.amount),
+            label: row.title ? `${row.label} · ${row.title}` : row.label,
+            registrationId: row.registrationId,
+            gross: row.gross?.toString(),
+          })),
+        ),
+      }),
       transferTarget(id),
     );
     await tx.transferBatch.create({
@@ -582,4 +645,46 @@ export async function downloadTransferBatch(
     });
     return { bytes, fileName };
   });
+}
+
+export async function groupedTransfers(db: Db, walletIds: string[]) {
+  const result = new Map<
+    string,
+    { id: string; amount: bigint; parts: z.infer<typeof transferPart>[] }[]
+  >();
+  for (const walletId of new Set(walletIds)) {
+    const batches = await db.transferBatch.findMany({
+      where: { kind: "general", walletId, count: { gt: 0 } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 30,
+      select: { id: true, encrypted: true, sourceRefs: true },
+    });
+    const seen = new Set<string>();
+    const choices = [];
+    for (const batch of batches) {
+      if (batch.sourceRefs.length > 1 && batch.sourceRefs.some((ref) => !seen.has(ref))) {
+        const groups = payload(batch).transfers ?? [];
+        for (const [index, parts] of groups.entries()) {
+          if (
+            parts.length < 2 ||
+            parts.some(
+              (part) =>
+                seen.has(part.ref) ||
+                !batch.sourceRefs.includes(part.ref) ||
+                !/^(payable|manual):/.test(part.ref),
+            )
+          )
+            continue;
+          choices.push({
+            id: `${batch.id}:${index}`,
+            amount: parts.reduce((sum, part) => sum + BigInt(part.amount), 0n),
+            parts,
+          });
+        }
+      }
+      for (const ref of batch.sourceRefs) seen.add(ref);
+    }
+    result.set(walletId, choices);
+  }
+  return result;
 }

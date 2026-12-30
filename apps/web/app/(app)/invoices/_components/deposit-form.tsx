@@ -3,6 +3,7 @@
 import { type CalendarDate, parseYenInput } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField, Input } from "@/components/ui/form";
@@ -87,6 +88,8 @@ export function DepositForm({
         router.refresh();
         return;
       }
+      if (result.data.remembered)
+        toast(`入金を登録しました。振込名義「${result.data.remembered}」を覚えました`);
       const path = new URL(resultUrl, window.location.origin);
       path.searchParams.set("result", result.data.groupId);
       router.replace(path.pathname + path.search);
@@ -97,6 +100,7 @@ export function DepositForm({
     });
   }
 
+  const toast = useToast();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const search = query.normalize("NFKC").trim().toLowerCase();

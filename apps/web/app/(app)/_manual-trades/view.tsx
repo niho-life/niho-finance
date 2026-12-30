@@ -180,7 +180,8 @@ export async function ManualTradePage({
                     <span>
                       取消済み · <JournalLink journal={settlement.reversalEntry} />
                     </span>
-                  ) : settlement.statementLineId ? (
+                  ) : settlement.statementLineId &&
+                    !(item.direction === "payable" && settlement.journalEntry.depositAllocation) ? (
                     <Link
                       href={
                         item.direction === "receivable"

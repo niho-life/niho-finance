@@ -1323,7 +1323,25 @@ export async function reopenWalletTransaction(
         "この明細は未処理です。画面を読み込み直してください",
       );
     }
-    if (await tx.depositAllocation.count({ where: { statementId: row.id, cancelledAt: null } })) {
+    const allocations = await tx.depositAllocation.findMany({
+      where: { statementId: row.id, cancelledAt: null },
+      select: { journalEntryId: true },
+    });
+    if (allocations.length && row.amount < 0n) {
+      if (!data.reason) throw new SettingsError("理由を入力してください", { field: "reason" });
+      const { cancelOutgoingAllocation } = await import("./statement-deposits");
+      let reversal: ReopenResult["reversal"] = null;
+      for (const allocation of allocations) {
+        reversal = await cancelOutgoingAllocation(
+          tx,
+          allocation.journalEntryId,
+          data.reason,
+          options,
+        );
+      }
+      return { reopenedIds: [row.id], reversal };
+    }
+    if (allocations.length) {
       throw new StatementError(
         "INVOICE_PAYMENT",
         "この明細は入金照合の画面で配分を取り消してください",
@@ -2137,7 +2155,7 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
           }
         : null,
       hasDocument: row._count.documentLinks > 0,
-      hasDepositAllocation: row._count.depositAllocations > 0,
+      hasDepositAllocation: row.amount > 0n && row._count.depositAllocations > 0,
       entry: entrySummary(row, wallets),
       suggestion,
       recurring: recurringId

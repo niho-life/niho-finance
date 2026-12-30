@@ -1,3 +1,9 @@
+import { transferGroups } from "../app/(app)/payables/_lib/transfer-groups";
+import {
+  addPayableLine,
+  removePayableLine,
+  payableLineTotals,
+} from "../app/(app)/payables/_lib/fee-draft";
 import { payablesFilterSchema } from "@niho-finance/db";
 import { describe, expect, it } from "vitest";
 import {
@@ -86,4 +92,35 @@ describe("payables view", () => {
     );
     expect(paymentTermsHelp(null)).toMatch("取引先の支払条件を入れると既定になります");
   });
+});
+
+it("splits the draft, fills the remainder and restores the surviving line", () => {
+  const first = {
+    accountId: "a",
+    taxCategoryCode: "purchase_10",
+    segmentId: "s",
+    amount: "2,300",
+    description: "",
+    withholding: true,
+  };
+  const lines = addPayableLine([first], 0n);
+  expect(lines[0]).toEqual(first);
+  lines[0]!.amount = "1100";
+  const totals = payableLineTotals("2300", lines);
+  expect(totals).toEqual({ remaining: 1200n, base: 1100n, valid: false });
+  const filled = addPayableLine([lines[0]!], totals.remaining);
+  expect(payableLineTotals("2300", filled)).toEqual({ remaining: 0n, base: 1100n, valid: true });
+  expect(removePayableLine(filled, 0)).toEqual({ lines: [], single: filled[1] });
+});
+
+it("counts combined transfers without changing claim grouping", () => {
+  const rows = [
+    { ref: "a", destination: "a" },
+    { ref: "b", destination: "a" },
+    { ref: "c", destination: "c" },
+    { ref: "d", destination: "d", claimantId: "x" },
+    { ref: "e", destination: "d", claimantId: "x" },
+  ];
+  expect(transferGroups(rows, true).map((group) => group.length)).toEqual([2, 1, 2]);
+  expect(transferGroups(rows, false).map((group) => group.length)).toEqual([1, 1, 1, 2]);
 });
