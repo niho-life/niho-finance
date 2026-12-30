@@ -7,7 +7,7 @@ const encode = (text: string) => new TextEncoder().encode(text);
 const month = "2026-12";
 const actor = "fixture@example.com";
 const choices = {};
-function fixture(attendanceMapping: unknown = null) {
+function fixture(attendanceMapping: unknown = null, averageWorkMinutes = 9600) {
   const upsert = vi.fn();
   const audit = vi.fn();
   const db = {
@@ -24,7 +24,7 @@ function fixture(attendanceMapping: unknown = null) {
       findUnique: vi.fn().mockResolvedValue({
         weekdays: [1, 2, 3, 4, 5],
         attendanceMapping,
-        averageWorkMinutes: 9600,
+        averageWorkMinutes,
       }),
       upsert,
     },
@@ -155,17 +155,14 @@ it("足し合わせた列の片方が無くなったら、残りの列を保っ�
 });
 
 it("確認した後に給与の設定が変わったら保存しない", async () => {
-  const { db, upsert } = fixture();
+  const { db } = fixture();
   const bytes = encode("氏名,出勤日数,法定外残業,総労働時間\n架空 花子,20,2:00,");
   const input = { choices, scheduledDays: 20 };
   const { version, rows } = await previewAttendance(db, month, bytes, input);
   expect(rows[0]?.attendance).toMatchObject({ averageWorkMinutes: 9600, workedMinutes: null });
-  vi.mocked(db.payrollSettings.findUnique).mockResolvedValue({
-    weekdays: [1, 2, 3, 4, 5],
-    averageWorkMinutes: 10_800,
-  } as never);
+  const changed = fixture(null, 10_800);
   await expect(
-    saveAttendance(db, month, bytes, { ...input, confirmed: version }, { actor }),
+    saveAttendance(changed.db, month, bytes, { ...input, confirmed: version }, { actor }),
   ).rejects.toThrow("もう一度確認");
-  expect(upsert).not.toHaveBeenCalled();
+  expect(changed.upsert).not.toHaveBeenCalled();
 });
