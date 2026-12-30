@@ -10,9 +10,11 @@ import type { Prisma } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { calendarItemStatus, listCalendarItems } from "./calendar";
+import { getCompanyFeatures } from "./company-features";
 import { getRecordsPolicy } from "./documents";
 import { SettingsError } from "./errors";
 import { listImportableWallets } from "./imports";
+import { readBankAccount } from "./invoices";
 import { countActiveRecurringItems } from "./recurring";
 import { listPartners, requireCompanyRow, type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
@@ -33,6 +35,8 @@ export const FIRST_MONTH_STEP_KEYS = [
   "recurring",
   "records-policy",
   "partners",
+  "invoice-account",
+  "payroll-settings",
 ] as const;
 export type FirstMonthStepKey = (typeof FIRST_MONTH_STEP_KEYS)[number];
 
@@ -122,6 +126,14 @@ export interface FirstMonthFacts {
   /** 証憑の規程's 施行日 (13 §5); `null` while not in force. */
   policyEffectiveOn: CalendarDate | null;
   activePartnerCount: number;
+  /** 使う機能 (10 §4.9): a feature that is off has no step. */
+  features: { invoicing: boolean; payroll: boolean };
+  /** The viewer may open 給与 (23 §2). */
+  canHandlePayroll: boolean;
+  /** 請求書に印字する振込先 is set. */
+  hasInvoiceAccount: boolean;
+  /** 給与の設定 was saved (健康保険の支部 is required there). */
+  hasPayrollSettings: boolean;
   /** 第 1 期's deadlines of the rules `founding.*` (24-calendar). */
   foundingDeadlines: readonly {
     id: string;
@@ -242,8 +254,11 @@ function stepText(key: FirstMonthStepKey, facts: FirstMonthFacts): StepText {
           };
     case "recurring":
       return {
-        title: "定期取引の登録（家賃・役員報酬）",
-        description: "家賃や役員報酬など毎月の支払いを登録すると、予定日に「要対応」の記録に出ます",
+        // With 給与 on, 役員報酬 is a pay run: a recurring entry as well would record it twice.
+        title: facts.features.payroll
+          ? "定期取引の登録（家賃など）"
+          : "定期取引の登録（家賃・役員報酬）",
+        description: `${facts.features.payroll ? "家賃" : "家賃や役員報酬"}など毎月の支払いを登録すると、予定日に「要対応」の記録に出ます`,
         href: "/settings/recurring",
         cta: "登録する",
       };
@@ -260,6 +275,20 @@ function stepText(key: FirstMonthStepKey, facts: FirstMonthFacts): StepText {
         description: "よく使う取引先を登録すると、取引と証憑で選べます",
         href: "/settings/partners",
         cta: "登録する",
+      };
+    case "invoice-account":
+      return {
+        title: "請求書の振込先",
+        description: "請求書に印字する振込先の口座を登録します",
+        href: "/invoices/settings",
+        cta: "登録する",
+      };
+    case "payroll-settings":
+      return {
+        title: "給与の設定",
+        description: "支払日と社会保険・労働保険の料率を決めます",
+        href: "/payroll/settings",
+        cta: "決める",
       };
   }
 }
@@ -290,7 +319,19 @@ function doneAutomatically(key: FirstMonthStepKey, facts: FirstMonthFacts): bool
       return facts.policyEffectiveOn !== null;
     case "partners":
       return facts.activePartnerCount > 0;
+    case "invoice-account":
+      return facts.hasInvoiceAccount;
+    case "payroll-settings":
+      return facts.hasPayrollSettings;
   }
+}
+
+/** A step that is not for every company. */
+function hasStep(key: FirstMonthStepKey, facts: FirstMonthFacts): boolean {
+  if (key === "filings") return facts.startsAtFounding;
+  if (key === "invoice-account") return facts.features.invoicing;
+  if (key === "payroll-settings") return facts.features.payroll && facts.canHandlePayroll;
+  return true;
 }
 
 /** The state text of an open deadline on `today` (24 §1). */
@@ -334,7 +375,7 @@ export function buildFirstMonthGuide(
   state: SetupGuideState,
   today: CalendarDate,
 ): FirstMonthGuide {
-  const keys = FIRST_MONTH_STEP_KEYS.filter((key) => key !== "filings" || facts.startsAtFounding);
+  const keys = FIRST_MONTH_STEP_KEYS.filter((key) => hasStep(key, facts));
   const steps = keys.map((key): FirstMonthStep => {
     const auto = doneAutomatically(key, facts);
     const check = state.checked[key] ?? null;
@@ -375,8 +416,16 @@ export function buildFirstMonthGuide(
 // Reads
 // ---------------------------------------------------------------------------
 
+/** Who opens the guide: 給与の設定 is a step only for a person who may handle 給与. */
+export interface FirstMonthViewer {
+  payroll: boolean;
+}
+
 /** The facts from each lane's own reads (10 §3.1). The company must exist. */
-export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
+export async function loadFirstMonthFacts(
+  db: Db,
+  viewer: FirstMonthViewer = { payroll: true },
+): Promise<FirstMonthFacts> {
   const [
     importedBatches,
     wallets,
@@ -388,6 +437,8 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
     activeWallets,
     activeDocuments,
     postedExpenseEntries,
+    payrollSettings,
+    features,
   ] = await Promise.all([
     // The import history (`listImportBatches`) has every source and failed syncs: count the
     // bank and card statements that came in.
@@ -410,6 +461,8 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
         lines: { some: { account: { kind: "expense" } } },
       },
     }),
+    db.payrollSettings.count({ where: { kenpoPrefecture: { not: null } } }),
+    getCompanyFeatures(db),
   ]);
   const stripeWallets = wallets.filter((wallet) => wallet.kind === "stripe");
   const activeWalletKinds = new Set(activeWallets.map((wallet) => wallet.kind));
@@ -439,6 +492,10 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
     activeRecurringCount,
     policyEffectiveOn: policy.effectiveOn,
     activePartnerCount: partners.filter((partner) => partner.isActive).length,
+    features: { invoicing: features.invoicing, payroll: features.payroll },
+    canHandlePayroll: viewer.payroll,
+    hasInvoiceAccount: readBankAccount(company.bankAccountForInvoice) !== null,
+    hasPayrollSettings: payrollSettings > 0,
     foundingDeadlines: foundingItems
       .filter((item) => foundingIds.has(item.id))
       .map((item) => ({
@@ -454,6 +511,7 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
 export async function loadFirstMonthGuide(
   db: Db,
   today: CalendarDate,
+  viewer?: FirstMonthViewer,
 ): Promise<FirstMonthGuide | null> {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
@@ -461,7 +519,7 @@ export async function loadFirstMonthGuide(
   });
   if (!company) return null;
   return buildFirstMonthGuide(
-    await loadFirstMonthFacts(db),
+    await loadFirstMonthFacts(db, viewer),
     readSetupGuideState(company.setupGuide),
     today,
   );

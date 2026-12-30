@@ -4,10 +4,16 @@ import Form from "next/form";
 import Link from "next/link";
 import { AccountNavLink } from "@/components/app-shell/account-nav";
 import { companyAccount } from "@/components/app-shell/company-shell";
-import { MORE_GROUPS, MORE_SETTINGS_ITEM, type MoreItem } from "@/components/app-shell/nav-items";
+import {
+  itemsInUse,
+  MORE_GROUPS,
+  MORE_SETTINGS_ITEM,
+  type MoreItem,
+} from "@/components/app-shell/nav-items";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
+import { loadCompanyFeatures } from "@/lib/data";
 
 export const metadata: Metadata = { title: "その他" };
 
@@ -37,7 +43,11 @@ function MoreRow({ item }: { item: MoreItem }) {
  * the side navigation (`MORE_GROUPS`), with 設定 last.
  */
 export default async function MorePage() {
-  const { payrollDetail } = await payrollVisibility();
+  const [{ payrollDetail }, { invoicing, payroll }] = await Promise.all([
+    payrollVisibility(),
+    loadCompanyFeatures(),
+  ]);
+  const groups = itemsInUse(MORE_GROUPS, { invoicing, payroll: payroll && payrollDetail });
   const account = companyAccount(await currentUser());
   return (
     <>
@@ -58,7 +68,7 @@ export default async function MorePage() {
         <Button type="submit">検索</Button>
       </Form>
       <div className="flex flex-col gap-5">
-        {MORE_GROUPS.filter((group) => payrollDetail || group.key !== "payroll").map((group) => {
+        {groups.map((group) => {
           const headingId = `more-group-${group.key}`;
           return (
             <div key={group.key}>

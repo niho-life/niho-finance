@@ -99,6 +99,7 @@ function EditUserSheet({
   organizationFields,
   isSelf,
   canEdit,
+  showPayroll,
   onClose,
 }: {
   user: UserRowView;
@@ -107,6 +108,7 @@ function EditUserSheet({
   organizationFields: (typeof ORGANIZATION_FIELDS)[number][];
   isSelf: boolean;
   canEdit: boolean;
+  showPayroll: boolean;
   onClose: () => void;
 }) {
   const id = useId();
@@ -129,7 +131,8 @@ function EditUserSheet({
       return updateUserAction(user.id, {
         name: text("name"),
         role,
-        payrollAccess: data.get("payrollAccess") === "on",
+        // Left as it is while 給与 is not in use (10 §4.9): the box is not on the form.
+        ...(showPayroll ? { payrollAccess: data.get("payrollAccess") === "on" } : {}),
         ...(data.has("defaultSegmentId") ? { defaultSegmentId: text("defaultSegmentId") } : {}),
         managerId: text("managerId", user.managerId ?? ""),
       });
@@ -196,7 +199,7 @@ function EditUserSheet({
                 ))}
               </Select>
             </FormField>
-            <PayrollAccess role={role} checked={initialAccess} />
+            {showPayroll ? <PayrollAccess role={role} checked={initialAccess} /> : null}
             {isSelf && user.role === "owner" ? (
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" name="confirmRole" />
@@ -247,7 +250,7 @@ function EditUserSheet({
             <div>
               <dt className="text-muted">役割</dt>
               <dd>
-                {user.role === "accountant" && user.payrollAccess
+                {showPayroll && user.role === "accountant" && user.payrollAccess
                   ? "経理・給与"
                   : roleOptions.find((option) => option.value === user.role)?.label}
               </dd>
@@ -288,12 +291,14 @@ function AddUserSheet({
   roleOptions,
   mailMode,
   appUrl,
+  showPayroll,
   onClose,
   onAdded,
 }: {
   roleOptions: readonly RoleOption[];
   mailMode: "log" | "smtp";
   appUrl: string;
+  showPayroll: boolean;
   onClose: () => void;
   onAdded: (email: string) => void;
 }) {
@@ -402,7 +407,7 @@ function AddUserSheet({
             ))}
           </Select>
         </FormField>
-        <PayrollAccess role={role} checked={false} />
+        {showPayroll ? <PayrollAccess role={role} checked={false} /> : null}
         {error && Object.keys(error.fieldErrors).length === 0 ? <FormError error={error} /> : null}
       </form>
     </Sheet>
@@ -417,6 +422,7 @@ export function UsersTable({
   users,
   segments,
   showSegments,
+  showPayroll,
   employees,
   defaultApprover,
   effectiveApprover,
@@ -429,6 +435,7 @@ export function UsersTable({
   users: UserRowView[];
   segments: OrganizationChoice[];
   showSegments: boolean;
+  showPayroll: boolean;
   employees: EmployeeLinkChoice[];
   defaultApprover: { id: string; name: string } | null;
   effectiveApprover: { id: string; name: string } | null;
@@ -575,7 +582,7 @@ export function UsersTable({
                 )}
               </Td>
               <Td>
-                {user.role === "accountant" && user.payrollAccess
+                {showPayroll && user.role === "accountant" && user.payrollAccess
                   ? "経理・給与"
                   : roleOptions.find((option) => option.value === user.role)?.label}
               </Td>
@@ -615,6 +622,7 @@ export function UsersTable({
           organizationFields={organizationFields}
           roleOptions={roleOptions}
           isSelf={selected.email === currentEmail}
+          showPayroll={showPayroll}
           canEdit={canEdit}
           onClose={() => setEditing(null)}
         />
@@ -637,6 +645,7 @@ export function UsersTable({
           )}
           mailMode={mailMode}
           appUrl={appUrl}
+          showPayroll={showPayroll}
           onClose={() => setAdding(false)}
           onAdded={(email) => {
             setAdding(false);

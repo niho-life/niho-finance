@@ -81,6 +81,7 @@ export default async function UsersPage() {
       }))}
       segments={segments}
       showSegments={features.segments}
+      showPayroll={features.payroll}
       employees={employees}
       defaultApprover={defaultApprover}
       effectiveApprover={effectiveApprover}

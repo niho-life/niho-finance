@@ -1,8 +1,10 @@
 import {
+  COMPANY_FEATURES,
   countActiveRecurringItems,
   countActiveRules,
   countUsers,
   getDefaultExpenseApprover,
+  getPreapprovalSettings,
   getRecordsPolicy,
   getSettingsSummary,
   todayInJapan,
@@ -12,7 +14,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
-import { formatDate, formatPeriod } from "@/lib/format";
+import { formatAmountDisplay, formatDate, formatPeriod } from "@/lib/format";
+import { FEATURE_TEXT } from "./features/rows";
 
 export const metadata: Metadata = { title: "設定" };
 
@@ -26,19 +29,37 @@ interface Section {
 /** The index of the settings: one row per section with its summary (10 §4). */
 export default async function SettingsPage() {
   const prisma = await db();
-  const [summary, activeRules, policy, users, recurringCount, expenseTypes, approver, features] =
-    await Promise.all([
-      getSettingsSummary(prisma, { today: todayInJapan() }),
-      countActiveRules(prisma),
-      getRecordsPolicy(prisma),
-      countUsers(prisma),
-      countActiveRecurringItems(prisma),
-      prisma.expenseItem.count({ where: { isActive: true } }),
-      getDefaultExpenseApprover(prisma),
-      loadCompanyFeatures(),
-    ]);
+  const [
+    summary,
+    activeRules,
+    policy,
+    users,
+    recurringCount,
+    expenseTypes,
+    approver,
+    features,
+    preapproval,
+  ] = await Promise.all([
+    getSettingsSummary(prisma, { today: todayInJapan() }),
+    countActiveRules(prisma),
+    getRecordsPolicy(prisma),
+    countUsers(prisma),
+    countActiveRecurringItems(prisma),
+    prisma.expenseItem.count({ where: { isActive: true } }),
+    getDefaultExpenseApprover(prisma),
+    loadCompanyFeatures(),
+    getPreapprovalSettings(prisma),
+  ]);
   const { counts, fiscalYear } = summary;
+  const off = COMPANY_FEATURES.filter(({ key }) => !features[key]);
   const sections: Section[] = [
+    {
+      label: "使う機能",
+      href: "/settings/features",
+      summary: off.length
+        ? `オフ: ${off.map(({ key }) => FEATURE_TEXT[key].label).join("、")}`
+        : "すべてオン",
+    },
     { label: "会社の情報", href: "/settings/company", summary: "名前・住所・登録番号" },
     {
       label: "会計期間",
@@ -49,12 +70,27 @@ export default async function SettingsPage() {
     },
     { label: "勘定科目", href: "/settings/accounts", summary: String(counts.accounts) },
     { label: "税区分", href: "/settings/tax-categories", summary: String(counts.taxCategories) },
-    {
-      label: "申請",
-      href: "/settings/requests",
-      summary: features.preapproval ? "事前申請を使用中" : "事前申請は無効",
-    },
-    { label: "経費の種類", href: "/settings/expense-items", summary: `${expenseTypes} 種類` },
+    ...(features.preapproval
+      ? [
+          {
+            label: "申請",
+            href: "/settings/requests",
+            summary:
+              preapproval.threshold === null
+                ? "事前申請を求める金額は未設定"
+                : `${formatAmountDisplay(preapproval.threshold)} 円以上は事前申請`,
+          },
+        ]
+      : []),
+    ...(features.expenseRequests
+      ? [
+          {
+            label: "経費の種類",
+            href: "/settings/expense-items",
+            summary: `${expenseTypes} 種類`,
+          },
+        ]
+      : []),
     { label: "口座", href: "/settings/wallets", summary: String(counts.wallets) },
     { label: "取引先", href: "/settings/partners", summary: String(counts.partners) },
     { label: "セグメント", href: "/settings/segments", summary: String(counts.segments) },
@@ -86,7 +122,7 @@ export default async function SettingsPage() {
   const groups = [
     {
       label: "会社と会計",
-      sections: ["会社の情報", "会計期間", "勘定科目", "税区分", "セグメント"],
+      sections: ["使う機能", "会社の情報", "会計期間", "勘定科目", "税区分", "セグメント"],
     },
     { label: "取引先と支払", sections: ["取引先", "経費の種類", "申請", "口座", "定期取引"] },
     { label: "人と権限", sections: ["利用者"] },

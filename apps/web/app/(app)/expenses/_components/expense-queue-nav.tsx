@@ -14,17 +14,25 @@ export function ExpenseQueueNav({
   filters,
   counts,
   contractCount,
+  features,
 }: {
   filters: ExpenseQueueFilters;
   counts: ExpenseQueueCounts;
   contractCount: number | null;
+  /** 使う機能 (10 §4.9): a queue of a feature that is off stays while something is left in it. */
+  features: { payables: boolean; expenseRequests: boolean };
 }) {
   const countFor = (key: (typeof EXPENSE_QUEUES)[number]["key"]): number =>
     key === "missing-evidence" ? counts.missingEvidence : counts[key];
+  const shown = EXPENSE_QUEUES.filter(({ key }) => {
+    if (key === filters.queue || countFor(key) > 0) return true;
+    if (key === "due" || key === "overdue") return features.payables;
+    return key !== "claims" || features.expenseRequests;
+  });
 
   return (
     <nav aria-label="経費・支払の状態" className="mb-4 flex flex-wrap items-center gap-2">
-      {EXPENSE_QUEUES.map(({ key, label }) => {
+      {shown.map(({ key, label }) => {
         const active = filters.queue === key;
         return (
           <Link
@@ -44,7 +52,7 @@ export function ExpenseQueueNav({
           </Link>
         );
       })}
-      {contractCount === null ? null : (
+      {contractCount === null || !features.payables ? null : (
         <Link
           href="/payables/contracts"
           className="inline-flex min-h-9 items-center gap-1.5 px-2 text-sm font-semibold underline-offset-4 hover:underline"

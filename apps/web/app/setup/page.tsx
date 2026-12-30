@@ -30,6 +30,8 @@ import {
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { FeatureList } from "@/app/(app)/settings/features/feature-list";
+import { loadFeatureRows } from "@/app/(app)/settings/features/rows";
 import { ActionButton } from "@/components/settings/action-button";
 import { CompanyForm } from "@/components/settings/company-form";
 import { ButtonLink } from "@/components/ui/button";
@@ -37,6 +39,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { attempt } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
+import { currentUser } from "@/lib/authz";
 import { db, loadSetupProgress } from "@/lib/data";
 import { formatPeriod, formatYenDisplay } from "@/lib/format";
 import { toCompanyFormValues } from "@/lib/form-values";
@@ -381,7 +384,11 @@ async function OpeningStepContent({ prisma }: { prisma: PrismaClient }) {
 async function DoneStep({ prisma, moving }: { prisma: PrismaClient; moving: boolean }) {
   const [first] = await listFiscalYears(prisma);
   if (!first) redirect(stepHref("fiscal_year"));
-  const tb = await loadTrialBalance(prisma, first.id);
+  const [tb, features, user] = await Promise.all([
+    loadTrialBalance(prisma, first.id),
+    loadFeatureRows(prisma),
+    currentUser(),
+  ]);
   const names = new Map((await listAccounts(prisma)).map((account) => [account.id, account]));
   const { totals } = tb;
   const balanced = totals.assets === totals.liabilities + totals.equity + totals.netIncome;
@@ -395,6 +402,15 @@ async function DoneStep({ prisma, moving }: { prisma: PrismaClient; moving: bool
   const columns = { columns: "56px minmax(0,1fr) 72px 120px", mobileColumns: "minmax(0,1fr) auto" };
   return (
     <>
+      <section aria-labelledby="setup-features" className="mb-6">
+        <h2 id="setup-features" className="mb-2 text-[13px] font-bold text-muted">
+          使う機能
+        </h2>
+        <FeatureList
+          features={features}
+          canEdit={user.state !== "unregistered" && user.role === "owner"}
+        />
+      </section>
       <h2 className="mb-2 text-[13px] font-bold text-muted">
         試算表 · 第 {first.no} 期 {formatPeriod(first.startDate, first.endDate)}
       </h2>

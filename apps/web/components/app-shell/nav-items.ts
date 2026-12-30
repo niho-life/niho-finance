@@ -1,5 +1,9 @@
 import type { NavIconName } from "./icons";
 
+/** Sections a company can leave out (設定 › 使う機能, 10 §4.9). */
+export type NavFeature = "invoicing" | "payroll";
+export type NavFeatures = Readonly<Record<NavFeature, boolean>>;
+
 export interface NavItem {
   key: NavIconName;
   label: string;
@@ -10,6 +14,8 @@ export interface NavItem {
   showCount?: boolean;
   /** A thin separator before this item on the narrow PC rail. */
   railSeparator?: boolean;
+  /** Shown only while the company uses the feature (and, for 給与, the user handles it). */
+  feature?: NavFeature;
 }
 
 export type NavGroupKey = "sales" | "expenses" | "payroll" | "closing";
@@ -25,6 +31,7 @@ export interface MoreGroup {
   key: NavGroupKey;
   label: string;
   items: readonly MoreItem[];
+  feature?: NavFeature;
 }
 
 const HOME: NavItem = { key: "home", label: "ホーム", href: "/" };
@@ -41,6 +48,7 @@ const SALES: NavItem = {
   href: "/sales",
   match: ["/invoices", "/receivables"],
   railSeparator: true,
+  feature: "invoicing",
 };
 const EXPENSES: NavItem = {
   key: "expenses",
@@ -48,7 +56,7 @@ const EXPENSES: NavItem = {
   href: "/expenses",
   match: ["/payables"],
 };
-const PAYROLL: NavItem = { key: "payroll", label: "給与", href: "/payroll" };
+const PAYROLL: NavItem = { key: "payroll", label: "給与", href: "/payroll", feature: "payroll" };
 export const BOOKS: NavItem = {
   key: "reports",
   label: "帳簿",
@@ -106,6 +114,7 @@ export const BOTTOM_TAB_ITEMS = [HOME, ACTIONS, BOOKS] as const;
 export const MORE_GROUPS: readonly MoreGroup[] = [
   {
     key: "sales",
+    feature: "invoicing",
     label: "売上・請求",
     items: [
       { label: "請求書・見積書", href: "/sales?queue=all", summary: "書類の作成と送付" },
@@ -115,12 +124,11 @@ export const MORE_GROUPS: readonly MoreGroup[] = [
   {
     key: "expenses",
     label: "経費・支払",
-    items: [
-      { label: "経費・支払", href: "/expenses", summary: "記録済み経費・支払予定・立替精算" },
-    ],
+    items: [{ label: "経費・支払", href: "/expenses", summary: "経費の記録と支払" }],
   },
   {
     key: "payroll",
+    feature: "payroll",
     label: "給与",
     items: [{ label: "給与", href: "/payroll", summary: "給与の記録と支払" }],
   },
@@ -137,6 +145,14 @@ export const MORE_SETTINGS_ITEM: MoreItem = {
   href: SETTINGS_NAV_ITEM.href,
   summary: "事業所・会計期間・口座・取引先など",
 };
+
+/** The items of what is in use, in their fixed order. */
+export function itemsInUse<T extends { feature?: NavFeature }>(
+  items: readonly T[],
+  features: NavFeatures,
+): readonly T[] {
+  return items.filter((item) => !item.feature || features[item.feature]);
+}
 
 export function isActivePath(pathname: string, href: string): boolean {
   const path = href.split("?", 1)[0];
@@ -190,19 +206,29 @@ export const SELF_SERVICE_ITEMS: readonly {
   { href: "/me/profile", label: "登録情報", enabled: true },
 ] as const;
 
+export interface SelfServiceAccess {
+  payrollOnly: boolean;
+  hasEmployee: boolean;
+  hasYearEndRequest: boolean;
+  /** 経費の申請 is in use (10 §4.9). */
+  expenseRequests: boolean;
+  /** 給与 is in use, or a payslip has been published to this person. */
+  payslips: boolean;
+}
+
 export function selfServiceItems({
   payrollOnly,
   hasEmployee,
   hasYearEndRequest,
-}: {
-  payrollOnly: boolean;
-  hasEmployee: boolean;
-  hasYearEndRequest: boolean;
-}) {
+  expenseRequests,
+  payslips,
+}: SelfServiceAccess) {
   return SELF_SERVICE_ITEMS.filter(
     ({ href, enabled, requiresEmployee, requiresYearEndRequest }) =>
       enabled &&
       (payrollOnly ? href === "/me/payslips" : hasEmployee || !requiresEmployee) &&
-      (!requiresYearEndRequest || hasYearEndRequest),
+      (!requiresYearEndRequest || hasYearEndRequest) &&
+      (href !== "/me/expenses" || expenseRequests) &&
+      (href !== "/me/payslips" || payslips),
   );
 }
