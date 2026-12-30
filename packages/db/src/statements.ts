@@ -675,7 +675,6 @@ export async function applyNihoAppCorrection(
       ) {
         throw new SettingsError("訂正先の口座を接続してください");
       }
-      await assertStatementDate(tx, nihoAppMovementData(revision).txnDate);
       const revised = await tx.walletTransaction.update({
         where: { id },
         data: {
@@ -893,7 +892,6 @@ export async function registerNihoAppSalesStatement(
         data: { replacedById: posted.id },
       });
     }
-    await assertStatementDate(tx, toDbDate(date));
     const revised = await tx.walletTransaction.update({
       where: { id },
       data: { amount: projection.amount, txnDate: toDbDate(date), raw },

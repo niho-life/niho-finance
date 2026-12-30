@@ -860,12 +860,17 @@ function toTransactionRow(
   };
 }
 
-/** Lock the affected periods before reading the cutoff so posting and statement writes serialize. */
-export async function carriedPeriod(db: Db, dates: CalendarDate[], lock: boolean) {
-  if (lock && dates.length) {
-    dates.sort();
-    await db.$queryRaw`SELECT id FROM fiscal_year WHERE start_date<=${toDbDate(dates.at(-1)!)} AND end_date>=${toDbDate(dates[0]!)} ORDER BY start_date,id FOR UPDATE`;
-  }
+/**
+ * Writers of statement lines share this lock and the journal import takes it alone, both before the
+ * fiscal year: a line saved while the entries are registered cannot slip into the carried period.
+ */
+export async function lockCarriedPeriod(tx: Tx, mode: "shared" | "exclusive") {
+  await (mode === "shared"
+    ? tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtext('journal_import'))::text`
+    : tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('journal_import'))::text`);
+}
+
+async function carriedPeriod(db: Db) {
   const active = await db.journalImport.findFirst({
     where: { status: "registered" },
     select: { throughDate: true, fiscalYear: { select: { startDate: true } } },
@@ -883,20 +888,13 @@ export async function carriedPeriod(db: Db, dates: CalendarDate[], lock: boolean
 
 export async function assertStatementDate(tx: Tx, date: Date) {
   const day = fromDbDate(date);
-  const period = await carriedPeriod(tx, [day], true);
+  await lockCarriedPeriod(tx, "shared");
+  const period = await carriedPeriod(tx);
   if (period?.includes(day)) throw new SettingsError(period.notice);
 }
 
-export async function filterCarriedStatements(
-  db: Db,
-  drafts: readonly WalletTransactionDraft[],
-  lock = false,
-) {
-  const period = await carriedPeriod(
-    db,
-    drafts.map((row) => row.txnDate),
-    lock,
-  );
+async function filterCarriedStatements(db: Db, drafts: readonly WalletTransactionDraft[]) {
+  const period = await carriedPeriod(db);
   const rows = drafts.filter((row) => !period?.includes(row.txnDate));
   const carriedCount = drafts.length - rows.length;
   const carriedMessage = period && carriedCount ? period.message(carriedCount) : null;
@@ -913,11 +911,12 @@ export async function insertWalletTransactions(
   tx: Tx,
   params: { walletId: string; importBatchId: string; drafts: readonly WalletTransactionDraft[] },
 ) {
+  await lockCarriedPeriod(tx, "shared");
   const {
     rows: drafts,
     carriedCount,
     carriedMessage,
-  } = await filterCarriedStatements(tx, params.drafts, true);
+  } = await filterCarriedStatements(tx, params.drafts);
   const { walletId, importBatchId } = params;
   const firsts = new Map<string, WalletTransactionDraft>();
   for (const draft of drafts) {

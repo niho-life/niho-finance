@@ -1,4 +1,3 @@
-import { assertStatementDate } from "./imports";
 import { getTaxCategory, type CalendarDate } from "@niho-finance/ledger";
 import type { NihoAppSalesGroup, Prisma, WalletTransaction } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
@@ -238,7 +237,6 @@ export async function prepareNihoAppSalesFee(
       ignoredReason: null,
       settledAt: null,
     } as const;
-    await assertStatementDate(tx, data.txnDate);
     await tx.walletTransaction.upsert({
       where: { id: feeId },
       update: data,

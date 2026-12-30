@@ -25,6 +25,8 @@ function book(accountingMethod: AccountingMethod) {
         accountingMethod,
       }),
     },
+    company: { findFirst: () => ({ foundedOn: toDbDate("2019-04-01") }) },
+    nihoAppWalletLink: { count: () => 0 },
     journalEntry: { ...empty, count: () => 0 },
     walletTransaction: empty,
     journalImport: { findFirst: () => null },

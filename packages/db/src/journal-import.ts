@@ -19,6 +19,7 @@ import {
   INPUT_TAX_ACCOUNT_CODE,
   OUTPUT_TAX_ACCOUNT_CODE,
   displayDate,
+  isFoundingYear,
   normalSide,
   type AccountKind,
   type AccountGroup,
@@ -30,6 +31,7 @@ import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
+import { lockCarriedPeriod } from "./imports";
 import {
   insertChunks,
   postJournalEntriesInTransaction,
@@ -47,7 +49,7 @@ import {
 import type { FiscalYear, JournalImport } from "./prisma";
 import { toFiscalYearContext } from "./queries";
 import { accountCreateSchema, requiredDate, requiredText, subAccountCreateSchema } from "./schemas";
-import { createAccount, createSubAccount } from "./settings";
+import { createAccount, createSubAccount, requireCompanyRow } from "./settings";
 import { loadTaxRules } from "./tax-rules";
 import type { Tx } from "./transaction";
 
@@ -96,8 +98,13 @@ type Masters = {
 };
 
 async function loadBook(db: Db, year: FiscalYear, date: Date) {
+  // The entries of a founding year (資本金の払込 …) are movements, not balances carried from before.
+  const founding = isFoundingYear(
+    { no: year.no, startDate: fromDbDate(year.startDate) },
+    fromDbDate((await requireCompanyRow(db)).foundedOn),
+  );
+  const opening = founding ? null : await currentOpening(db, year);
   const [
-    opening,
     entryCount,
     existing,
     overlapping,
@@ -108,15 +115,16 @@ async function loadBook(db: Db, year: FiscalYear, date: Date) {
     partners,
     taxes,
     taxRules,
+    nihoAppLinks,
   ] = await Promise.all([
-    currentOpening(db, year),
     db.journalEntry.count({ where: { fiscalYearId: year.id } }),
     db.journalEntry.count({
       where: {
         fiscalYearId: year.id,
         entryDate: { lte: date },
         status: "posted",
-        kind: { notIn: ["opening", "reversal"] },
+        kind: { not: "reversal" },
+        ...(opening ? { id: { not: opening.id } } : {}),
       },
     }),
     db.walletTransaction.findMany({
@@ -156,6 +164,7 @@ async function loadBook(db: Db, year: FiscalYear, date: Date) {
       select: { code: true, name: true },
     }),
     loadTaxRules(db),
+    db.nihoAppWalletLink.count(),
   ]);
   // Tax rules have no updatedAt. Include their effective values, including enabled.
   const basis = sha256Hex(
@@ -175,7 +184,9 @@ async function loadBook(db: Db, year: FiscalYear, date: Date) {
   ).slice(0, 24);
   return {
     basis,
+    founding,
     opening,
+    nihoAppLinks,
     existing,
     overlapping,
     registered,
@@ -319,6 +330,10 @@ async function prepareAccounts(
   }
   for (const source of input.createSubAccounts ?? []) {
     const accountId = created.get(source.account) ?? source.accountId;
+    if (source.accountId && source.accountId !== accountId)
+      throw new SettingsError(
+        `「${source.account}」の補助科目は、同じ勘定科目に対応させてください`,
+      );
     const data = subAccountCreateSchema.parse({ accountId, name: source.subAccount });
     if (
       !accounts.some((a) => a.id === data.accountId && a.isActive) ||
@@ -379,6 +394,8 @@ function openingRows(
 function signedOpening(rows: readonly OpeningBalanceLine[], accounts: Map<string, Account>) {
   return rows.map((row) => ({
     accountId: row.accountId,
+    subAccountId: row.subAccountId,
+    partnerId: row.partnerId,
     amount: normalSide(accounts.get(row.accountId)!.kind) === row.side ? row.amount : -row.amount,
   }));
 }
@@ -405,8 +422,42 @@ function fileMethod(
 }
 
 type Totals = { opening: bigint; debit: bigint; credit: bigint; closing: bigint };
+type ComparisonRow = {
+  account: string;
+  old: Totals;
+  book: Totals;
+  difference: Totals;
+  different: boolean;
+  /** Below the row of its account; the amounts that say something. */
+  detail?: (keyof Totals)[];
+};
 function totals() {
   return { opening: 0n, debit: 0n, credit: 0n, closing: 0n };
+}
+function sourceRow(
+  { account, ...change }: { account: string; debit: bigint; credit: bigint; closing: bigint },
+  tables: SourceTrialBalanceRow[][],
+): ComparisonRow {
+  const old = totals();
+  for (const row of tables.flat()) {
+    if (row.isTotal || row.account !== account) continue;
+    old.debit += row.debit;
+    old.credit += row.credit;
+    old.closing += row.closing;
+  }
+  return {
+    account: `旧ソフトの「${account}」`,
+    old,
+    book: {
+      ...totals(),
+      debit: old.debit + change.debit,
+      credit: old.credit + change.credit,
+      closing: old.closing + change.closing,
+    },
+    difference: { ...totals(), ...change },
+    different: true,
+    detail: ["debit", "credit", "closing"],
+  };
 }
 function compare(
   tables: SourceTrialBalanceRow[][],
@@ -414,6 +465,7 @@ function compare(
   opening: ReturnType<typeof signedOpening>,
   mapping: JournalMapping,
   accounts: Map<string, Account>,
+  names: Map<string, string>,
 ) {
   const result = reconcile(entries, tables, opening, mapping, accounts);
   const differentNames = new Set([
@@ -443,7 +495,8 @@ function compare(
   const differentIds = new Set(
     mapping.accounts.filter((a) => differentNames.has(a.account)).map((a) => a.accountId),
   );
-  const rows = Array.from(byId, ([id, { old, book }]) => {
+  for (const row of result.openingDetails) differentIds.add(row.accountId);
+  const rows = Array.from(byId, ([id, { old, book }]): ComparisonRow[] => {
     const account = accounts.get(id)!;
     const change = book.debit - book.credit;
     book.closing = book.opening + (normalSide(account.kind) === "debit" ? change : -change);
@@ -453,14 +506,33 @@ function compare(
       credit: book.credit - old.credit,
       closing: book.closing - old.closing,
     };
-    return {
-      account: account.name,
-      old,
-      book,
-      difference,
-      different: differentIds.has(id) || Object.values(difference).some((n) => n !== 0n),
-    };
-  });
+    const sources = new Set(
+      mapping.accounts.filter((a) => a.accountId === id).map((a) => a.account),
+    );
+    return [
+      {
+        account: account.name,
+        old,
+        book,
+        difference,
+        different: differentIds.has(id) || Object.values(difference).some((n) => n !== 0n),
+      },
+      // Accounts of the old software sharing this one can cancel each other out.
+      ...(sources.size > 1 ? result.differences : [])
+        .filter((d) => sources.has(d.account))
+        .map((d) => sourceRow(d, tables)),
+      ...result.openingDetails
+        .filter((d) => d.accountId === id)
+        .map((d) => ({
+          account: `${account.name} / ${names.get(d.subAccountId ?? d.partnerId ?? "") ?? "補助科目なし"}`,
+          old: { ...totals(), opening: d.table },
+          book: { ...totals(), opening: d.book },
+          difference: { ...totals(), opening: d.book - d.table },
+          different: true,
+          detail: ["opening" as const],
+        })),
+    ];
+  }).flat();
   return {
     ...result,
     rows,
@@ -499,7 +571,11 @@ async function plan(
     reasons.push("切替日は帳簿の最初の期から選んでください");
   if (year.status !== "open" || year.lockedThrough)
     reasons.push("締めを戻してから登録してください");
-  if (book.existing) reasons.push(`この期間には、すでに ${book.existing} 件の仕訳があります`);
+  if (book.existing)
+    reasons.push(
+      `この期間には、すでに ${book.existing} 件の仕訳があります。取り消してから登録してください`,
+    );
+  if (book.nihoAppLinks) reasons.push("NIHO アプリと接続した口座があるため、仕訳を引き継げません");
   if (book.overlapping.length)
     reasons.push(
       `切替日までの口座の明細が ${book.overlapping.length} 件あります。無視にしてから登録してください`,
@@ -563,6 +639,7 @@ async function plan(
     signedOpening(book.opening?.lines ?? opening, accounts),
     mapping,
     accounts,
+    new Map([...masters.subs, ...masters.partners].map((item) => [item.id, item.name])),
   );
   const excluded = balances.flatMap((b) =>
     b.excluded.map((row) => ({ ...row, fileName: b.fileName })),
@@ -573,9 +650,15 @@ async function plan(
     excluded,
     excludedCount: excluded.length,
     hasTrialBalance,
+    // The totals of the accounts agree, but the balances below them were not in the file.
+    withoutSubAccounts:
+      hasTrialBalance &&
+      mapping.accounts.some((a) => a.subAccountId) &&
+      !tables.some((rows) => rows.some((row) => row.subAccount)),
     matched: result.matched && !missing.length && !failures.length,
   };
-  if (!book.opening && opening.length && !missing.length) {
+  if (book.founding && opening.length) reasons.push("設立の期には期首残高を登録できません");
+  else if (!book.opening && opening.length && !missing.length) {
     const net = opening.reduce(
       (sum, line) => sum + (line.side === "debit" ? line.amount : -line.amount),
       0n,
@@ -652,6 +735,7 @@ export async function registerJournalImport(
   actor: ActorOptions,
 ) {
   return transaction(db, async (tx) => {
+    await lockCarriedPeriod(tx, "exclusive");
     const [locked] = await tx.$queryRaw<
       { id: string }[]
     >`SELECT id FROM fiscal_year ORDER BY no LIMIT 1 FOR UPDATE`;

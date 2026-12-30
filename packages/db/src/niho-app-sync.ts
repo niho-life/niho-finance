@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { Prisma, type NihoAppWalletLink, type WalletTransaction } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
-import { fromDbDate, toDbDate, todayInJapan } from "./dates";
+import { toDbDate, todayInJapan } from "./dates";
 import { linkDocument } from "./documents";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { carriedPeriod, type ImportOutcome } from "./imports";
+import type { ImportOutcome } from "./imports";
 import type { ActorOptions } from "./journal";
 import {
   isNihoAppMatchMovement,
@@ -74,6 +74,8 @@ export async function saveNihoAppWalletLink(
     if (!method) throw new SettingsError("有効な現金または PayPay の口座を選んでください");
     const current = await tx.nihoAppWalletLink.findUnique({ where: { walletId } });
     if (current?.spotId === input.data && current.method === method) return;
+    if (await tx.journalImport.count({ where: { status: "registered" } }))
+      throw new SettingsError("仕訳を引き継いだ帳簿は、NIHO アプリと接続できません");
     const clash = await tx.nihoAppWalletLink.findUnique({
       where: { spotId_method: { spotId: input.data, method } },
     });
@@ -335,21 +337,6 @@ async function syncChange(
         match !== null ||
         item.kind === "stripe" ||
         stored !== null);
-    if (changed && movement) {
-      const date = fromDbDate(nihoAppMovementData(movement).txnDate);
-      const period = await carriedPeriod(tx, [date], true);
-      if (period?.includes(date)) {
-        const carriedCount = (outcome.carriedCount ?? 0) + 1;
-        const carriedMessage = period.message(carriedCount);
-        return {
-          ...outcome,
-          carriedCount,
-          carriedMessage,
-          warnings: [carriedMessage],
-          rowCount: outcome.rowCount + 1,
-        };
-      }
-    }
     const next = {
       ...outcome,
       rowCount: outcome.rowCount + Number(visibleChange || !changed),
@@ -483,7 +470,7 @@ async function finish(
     for (const before of byWallet.values()) {
       const outcome = {
         ...before,
-        batchId: before.batchId ?? (error || before.carriedCount ? newId() : null),
+        batchId: before.batchId ?? (error ? newId() : null),
         rowCount: before.rowCount + Number(error !== null),
         failedCount: Number(error !== null),
         error,
@@ -493,7 +480,6 @@ async function finish(
           rowCount: outcome.rowCount,
           duplicateCount: outcome.duplicateCount,
           failedCount: outcome.failedCount,
-          warnings: outcome.warnings,
           error,
         };
         await tx.importBatch.upsert({
@@ -615,12 +601,8 @@ export async function syncNihoAppWallet(
   const outcomes = await syncSpot(db, link.spotId, links, options);
   const selected =
     outcomes.find((outcome) => outcome.walletId === walletId) ?? emptyOutcome(walletId);
-  const carriedCount = outcomes.reduce((sum, o) => sum + (o.carriedCount ?? 0), 0);
   return {
     ...selected,
-    ...(carriedCount
-      ? { carriedCount, carriedMessage: outcomes.map((o) => o.carriedMessage ?? "").join("") }
-      : {}),
     importedCount: outcomes.reduce((sum, outcome) => sum + outcome.importedCount, 0),
     duplicateCount: outcomes.reduce((sum, outcome) => sum + outcome.duplicateCount, 0),
   };

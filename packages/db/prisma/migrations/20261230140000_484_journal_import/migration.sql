@@ -63,15 +63,16 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
--- Direct writes (additions, changes of date and reopened lines) share the same period lock.
--- A line settled as 無視 is not in the books, so it may stay in the period.
+-- Every writer of statement lines, direct ones included. The import takes the lock alone and before
+-- the fiscal year, so it is taken here only where no fiscal year is held yet: a line settled with an
+-- entry already waits for the fiscal year. A line settled as 無視 is not in the books and may stay.
 CREATE FUNCTION guard_carried_statement() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-  year_id text;
 BEGIN
-  SELECT id INTO year_id FROM fiscal_year WHERE NEW.txn_date BETWEEN start_date AND end_date FOR UPDATE;
-  IF EXISTS (SELECT 1 FROM journal_import WHERE fiscal_year_id=year_id AND status='registered'
-    AND through_date>=NEW.txn_date) THEN
+  IF TG_OP = 'INSERT' OR NEW.txn_date <> OLD.txn_date OR OLD.status = 'ignored' THEN
+    PERFORM pg_advisory_xact_lock_shared(hashtext('journal_import'));
+  END IF;
+  IF EXISTS (SELECT 1 FROM journal_import i JOIN fiscal_year y ON y.id = i.fiscal_year_id
+    WHERE i.status = 'registered' AND NEW.txn_date BETWEEN y.start_date AND i.through_date) THEN
     RAISE EXCEPTION '引き継ぎ済みの期間です';
   END IF;
   RETURN NEW;

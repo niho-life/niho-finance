@@ -30,6 +30,7 @@ type Choice = { id: string; code?: string; kind?: AccountKind; group?: string; p
 type Choices = Record<string, Choice>;
 const key = (name: Name) => JSON.stringify([name.type, name.name, name.source]);
 const fields = { opening: "期首", debit: "借方", credit: "貸方", closing: "期末" } as const;
+type Field = keyof typeof fields;
 const columns = {
   account: "科目",
   subAccount: "補助科目",
@@ -42,6 +43,7 @@ function Reconciliation({ result }: { result: Comparison }) {
   const [all, setAll] = useState(false);
   const differences = result.rows.filter((row) => row.different);
   const rows = all ? result.rows : differences;
+  const accounts = differences.filter((row) => !row.detail).length;
   return (
     <section className="grid gap-3">
       <h2 className="font-bold">照合</h2>
@@ -50,8 +52,13 @@ function Reconciliation({ result }: { result: Comparison }) {
           ? "残高試算表を入れると、旧ソフトの残高と一致するか確かめられます"
           : result.matched
             ? "すべての科目が旧ソフトの残高試算表と一致しました"
-            : `${differences.length} 科目に差額があります`}
+            : `${accounts} 科目に差額があります`}
       </p>
+      {result.withoutSubAccounts && (
+        <p className="text-sm text-muted">
+          補助科目ごとの残高は、この試算表に無いため比べていません
+        </p>
+      )}
       {result.hasTrialBalance && (
         <>
           <div className="overflow-x-auto">
@@ -67,10 +74,13 @@ function Reconciliation({ result }: { result: Comparison }) {
               </thead>
               {rows.map((row, index) => (
                 <tbody key={index} className="border-t border-border">
-                  {(Object.keys(fields) as (keyof typeof fields)[]).map((field, i) => (
+                  {(row.detail ?? (Object.keys(fields) as Field[])).map((field, i, shown) => (
                     <tr key={field}>
                       {i === 0 && (
-                        <th className="text-left align-top py-2" rowSpan={4}>
+                        <th
+                          className={`text-left align-top py-2 ${row.detail ? "pl-4 font-normal" : ""}`}
+                          rowSpan={shown.length}
+                        >
                           {row.account}
                         </th>
                       )}

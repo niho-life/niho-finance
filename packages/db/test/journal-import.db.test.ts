@@ -5,6 +5,7 @@ import {
   exportBackupSnapshot,
   ignoreWalletTransaction,
   reopenWalletTransaction,
+  saveNihoAppWalletLink,
   restoreBackupSnapshot,
   importCsv,
   loadTrialBalance,
@@ -288,6 +289,59 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
       );
     }));
 
+  it("設立の期の開始仕訳と、NIHOアプリとの接続があると登録できない", async () =>
+    book(false, async (db) => {
+      await db.fiscalYear.update({ where: { id: "year8" }, data: { no: 1 } });
+      await db.company.updateMany({ data: { foundedOn: toDbDate("2026-04-01") } });
+      const [cash, capital] = await Promise.all(
+        ["1000", "3000"].map((code) => db.account.findUniqueOrThrow({ where: { code } })),
+      );
+      const segment = await db.segment.findFirstOrThrow();
+      const line = { amount: 100000n, taxCategoryCode: "na", taxAmount: 0n, segmentId: segment.id };
+      const entry = await postJournalEntry(
+        db,
+        {
+          entryDate: "2026-04-01",
+          description: "資本金の払込",
+          kind: "opening",
+          sourceKind: "system",
+          lines: [
+            { ...line, side: "debit", accountId: cash!.id },
+            { ...line, side: "credit", accountId: capital!.id },
+          ],
+        },
+        actor,
+      );
+      expect((await previewJournalImport(db, fixture(false))).reasons).toEqual(
+        expect.arrayContaining([
+          "この期間には、すでに 1 件の仕訳があります。取り消してから登録してください",
+          "設立の期には期首残高を登録できません",
+        ]),
+      );
+      await voidJournalEntry(db, entry.id, { ...actor, reason: "引き継ぎのため" });
+      expect((await previewJournalImport(db, fixture(false))).reasons.join()).not.toContain(
+        "すでに",
+      );
+      const wallet = await db.wallet.create({
+        data: { id: "till", kind: "cash", name: "架空現金", accountId: cash!.id },
+      });
+      await saveNihoAppWalletLink(db, { walletId: wallet.id, spotId: "fictional-spot" }, actor);
+      expect((await previewJournalImport(db, fixture(false))).reasons.join()).toContain(
+        "NIHO アプリと接続した口座",
+      );
+    }));
+  it("同じ旧科目の補助科目を別の科目に分けられない", async () =>
+    book(false, async (db) => {
+      const input = fixture(false);
+      const other = await db.account.findUniqueOrThrow({ where: { code: "5330" } });
+      await expect(
+        previewJournalImport(db, {
+          ...input,
+          createAccounts: [{ account: "消耗品費", code: "5899", kind: "expense", group: "sga" }],
+          createSubAccounts: [{ account: "消耗品費", subAccount: "B", accountId: other.id }],
+        }),
+      ).rejects.toThrow("同じ勘定科目に対応させてください");
+    }));
   it("CSVと同期は翌日の明細だけを保存する", async () =>
     book(false, async (db) => {
       await registerJournalImport(db, await prepare(db, fixture(false)), actor);
