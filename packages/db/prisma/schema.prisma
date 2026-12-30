@@ -301,6 +301,8 @@ model Company {
   electronicBooksNoticeOptedOut Boolean   @default(false) @map("electronic_books_notice_opted_out")
   address                       String?
   representative                String?
+  localTax                      Json?     @map("local_tax")
+  preBookTax                    Json?     @map("pre_book_tax")
   filingShareholders            Json?     @map("filing_shareholders")
   /// 設立日: the first fiscal year starts on this date
   foundedOn                     DateTime  @map("founded_on") @db.Date

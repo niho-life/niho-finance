@@ -19,6 +19,8 @@ import {
   previewFiscalYearPeriod,
   setAccountActive,
   saveFiscalYearInvoiceRegistration,
+  savePreBookTax,
+  saveLocalTax,
   setMemoTagActive,
   setPartnerActive,
   setSegmentActive,
@@ -89,6 +91,32 @@ export async function saveCompanyAction(
   return write(async () => updateCompany(prisma(), formInput(formData), await by()), nothing);
 }
 
+export async function saveLocalTaxAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  const fields = formInput(formData);
+  function authority(key: string) {
+    const rate = /^(\d+)(?:\.(\d))?$/.exec((fields[key + "Rate"] ?? "").trim());
+    return {
+      name: fields[key + "Name"],
+      perCapitaAnnual: fields[key + "Annual"],
+      corporateTaxRateBp: rate ? Number(rate[1] + (rate[2] ?? "0")) * 10 : undefined,
+    };
+  }
+  return write(
+    async () =>
+      saveLocalTax(
+        prisma(),
+        {
+          prefecture: authority("prefecture"),
+          municipality: authority("municipality"),
+        },
+        await by(),
+      ),
+    nothing,
+  );
+}
+
 export async function saveElectronicBooksNoticeAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
@@ -108,6 +136,36 @@ export async function saveInvoiceBuildingNameAction(formData: FormData): Promise
 }
 
 // 会計期間 -------------------------------------------------------------------
+
+export async function savePreBookTaxAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  const fields = formInput(formData);
+  const years = formData
+    .getAll("year")
+    .filter((value) => typeof value === "string")
+    .map((no) => ({
+      no: Number(no),
+      startDate: fields[no + "Start"],
+      endDate: fields[no + "End"],
+      sales: fields[no + "Sales"],
+      specificSales: fields[no + "SpecificSales"],
+      payroll: fields[no + "Payroll"]?.trim() || null,
+    }))
+    .filter(
+      (year) => year.startDate || year.endDate || year.sales || year.specificSales || year.payroll,
+    );
+  const losses = formData
+    .getAll("loss")
+    .filter((value) => typeof value === "string")
+    .map((key) => ({
+      startDate: fields[key + "Start"],
+      endDate: fields[key + "End"],
+      amount: fields[key + "Amount"],
+    }))
+    .filter((loss) => loss.startDate || loss.endDate || loss.amount);
+  return write(async () => savePreBookTax(prisma(), { years, losses }, await by()), nothing);
+}
 
 export async function saveFiscalYearInvoiceRegistrationAction(
   id: string,

@@ -97,6 +97,7 @@ import {
   type YearEndCheckKey,
   type YearEndVoidInput,
 } from "./schemas";
+import { readLocalTax, readPreBookTax } from "./settings";
 import { runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
@@ -610,7 +611,16 @@ async function corporateTaxSummary(db: Db, year: FiscalYear): Promise<CorporateT
     where: { companyId: year.companyId, startDate: { lt: year.startDate } },
     orderBy: { startDate: "asc" },
   });
-  const prior = [];
+  const company = await db.company.findUniqueOrThrow({
+    where: { id: year.companyId },
+    select: { preBookTax: true, localTax: true },
+  });
+  const { losses } = readPreBookTax(company.preBookTax);
+  const prior = losses.map((loss) => ({
+    startDate: loss.startDate,
+    endDate: loss.endDate,
+    pretaxIncome: -BigInt(loss.amount),
+  }));
   for (const other of earlier) {
     prior.push({
       startDate: fromDbDate(other.startDate),
@@ -624,6 +634,7 @@ async function corporateTaxSummary(db: Db, year: FiscalYear): Promise<CorporateT
     period,
     pretaxIncome,
     lossCarryforward: carryforward,
+    local: readLocalTax(company.localTax),
   });
   const confirmation = await db.auditLog.findFirst({
     where: {
@@ -647,7 +658,7 @@ async function corporateTaxSummary(db: Db, year: FiscalYear): Promise<CorporateT
     pretaxIncome,
     reviewedIncome,
     lossCarryforward: carryforward,
-    missingBefore: firstNo > 1 ? firstNo : null,
+    missingBefore: firstNo > 1 && !losses.length ? firstNo : null,
     estimate,
     booked,
     suggested: suggested > 0n ? suggested : 0n,

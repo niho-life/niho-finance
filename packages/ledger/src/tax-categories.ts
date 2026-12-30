@@ -39,7 +39,7 @@ export function bookOnlyPurchase(code: string) {
 }
 
 export function allowsSmallPurchaseException(assessment: ConsumptionTaxAssessment): boolean {
-  if (assessment.taxable === null) return false;
+  if (assessment.missingBefore) return false;
   return (
     assessment.basis === null ||
     assessment.basis.annualized <= 100_000_000n ||
@@ -47,9 +47,18 @@ export function allowsSmallPurchaseException(assessment: ConsumptionTaxAssessmen
   );
 }
 
+export const SMALL_PURCHASE_MISSING_BEFORE =
+  "少額特例の対象か判定できません。設定 › 会計期間 の導入前の期を入力してください";
+
 export function bookOnlyPurchaseProblem(
   code: string,
-  input: { date: CalendarDate; gross: bigint; taxable: boolean; smallEligible: boolean },
+  input: {
+    date: CalendarDate;
+    gross: bigint;
+    taxable: boolean;
+    smallEligible: boolean;
+    missingBefore?: boolean;
+  },
 ): string | null {
   const purchase = bookOnlyPurchase(code);
   if (!purchase) return null;
@@ -59,6 +68,7 @@ export function bookOnlyPurchaseProblem(
     purchase.reason.key === "small" &&
     (input.date > SMALL_EXCEPTION_END || !input.smallEligible)
   ) {
+    if (input.missingBefore) return SMALL_PURCHASE_MISSING_BEFORE;
     return "少額特例の対象となる会計期間・取引日を確認してください";
   }
   const limit = purchase.reason.limit;

@@ -1,3 +1,4 @@
+import { DEFAULT_LOCAL_TAX } from "@niho-finance/ledger";
 import { describe, expect, it } from "vitest";
 import {
   buildCorporateFiling,
@@ -30,7 +31,7 @@ function fromLedger(sales: bigint, expense: bigint, { next = false } = {}) {
   const year = next ? FY2 : FY1;
   const date = next ? "2027-06-02" : "2026-12-02";
   const source = withSource({
-    company: { ...BOOK.company, address: "神奈川県鎌倉市 架空町" },
+    company: { ...BOOK.company, address: "架空町", localTax: DEFAULT_LOCAL_TAX },
     entries: [
       entry({
         id: "sale",
@@ -180,4 +181,35 @@ describe("法人税・地方税の転記", () => {
       buildCorporateFiling(source, statements, [], changes, null, [])?.figures.corporateTax,
     ).toBe(0n);
   });
+});
+
+it("uses the configured authorities independently of the address and combines Tokyo wards", () => {
+  const { source, statements } = fromLedger(1_050_000n, 50_000n);
+  const filing = (localTax?: typeof DEFAULT_LOCAL_TAX) =>
+    buildCorporateFiling(
+      { ...source, company: { ...source.company, localTax } },
+      statements,
+      [],
+      changes,
+      null,
+      [],
+    )!;
+  const flat = (localTax?: typeof DEFAULT_LOCAL_TAX) =>
+    filing(localTax).local[0]!.rows.find((row) => row.field === "⑱")?.value;
+  expect(flat()).toBeNull();
+  expect(
+    flat({
+      ...DEFAULT_LOCAL_TAX,
+      prefecture: { ...DEFAULT_LOCAL_TAX.prefecture, name: "架空県", perCapitaAnnual: 30_000n },
+    }),
+  ).toBe(10_000n);
+  const tokyo = filing({
+    prefecture: { name: "東京都", perCapitaAnnual: 70_000n, corporateTaxRateBp: 700 },
+    municipality: { ...DEFAULT_LOCAL_TAX.municipality, name: "中央区" },
+  });
+  expect(tokyo.local.map((section) => section.id)).toEqual(["prefecture"]);
+  expect(tokyo.intermediate.map((section) => section.id)).toEqual([
+    "interim-corporate",
+    "interim-prefecture",
+  ]);
 });

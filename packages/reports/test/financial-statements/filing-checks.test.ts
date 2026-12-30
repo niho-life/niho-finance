@@ -1,3 +1,4 @@
+import { DEFAULT_LOCAL_TAX } from "@niho-finance/ledger";
 import { describe, expect, it } from "vitest";
 import {
   buildCorporateFiling,
@@ -12,7 +13,7 @@ describe("申告前の検算", () => {
   it("matches all sources in a closed-out fictional period and flags a moved amount", () => {
     const source = withSource({
       entries: [],
-      company: { ...BOOK.company, address: "神奈川県鎌倉市 架空町" },
+      company: { ...BOOK.company, address: "架空町", localTax: DEFAULT_LOCAL_TAX },
     });
     const statements = buildFinancialStatements(source, FY1.id);
     const inputs: CorporateFilingInputs = {

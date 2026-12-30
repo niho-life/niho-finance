@@ -21,7 +21,7 @@ import { SettingsError } from "./errors";
 import { loadFixedAssetLedger } from "./fixed-assets";
 import { EXPORT_AUDIT_ACTION, loadReportSource } from "./reports-query";
 import { statementSettingsSchema, type StatementSettingsInput } from "./schemas";
-import { requireCompanyRow, type WriteOptions } from "./settings";
+import { readLocalTax, requireCompanyRow, type WriteOptions } from "./settings";
 import { syncCalendarItems } from "./calendar";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -94,6 +94,7 @@ export async function loadFinancialStatementsSource(db: Db): Promise<FinancialSt
   });
   return toFinancialStatementsSource(base, {
     company: {
+      localTax: readLocalTax(company.localTax),
       address: company.address,
       representative: company.representative,
       invoiceRegisteredOn: fromDbDateOrNull(company.invoiceRegisteredOn),

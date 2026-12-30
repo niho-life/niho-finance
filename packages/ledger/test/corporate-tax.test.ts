@@ -6,6 +6,8 @@ import {
   corporateTaxDueDate,
   corporateTaxRates,
   DEFAULT_LOCAL_TAX,
+  STANDARD_LOCAL_TAX,
+  TOKYO_WARD_TAX,
   estimateCorporateTax,
   lossCarryforward,
   type CorporateTaxEstimate,
@@ -244,4 +246,26 @@ describe("corporateTaxDueDate", () => {
   ] as const)("%s → %s", (endDate, due) => {
     expect(corporateTaxDueDate(endDate)).toBe(due);
   });
+});
+
+it("標準の県・市と特別区の都民税を月割で計算する", () => {
+  const input = { period: FIRST_YEAR, pretaxIncome: 1_000_000n, lossCarryforward: 0n };
+  const standard = estimateCorporateTax({ ...input, local: STANDARD_LOCAL_TAX });
+  expect(standard.lines.map((line) => line.label)).toContain("均等割（県）");
+  expect(standard.lines.map((line) => line.label)).toContain("均等割（市）");
+  const tokyo = estimateCorporateTax({
+    ...input,
+    local: {
+      prefecture: { ...TOKYO_WARD_TAX, name: "東京都" },
+      municipality: { ...STANDARD_LOCAL_TAX.municipality, name: "中央区" },
+    },
+  });
+  expect(amountsOf(tokyo)).toMatchObject({
+    prefecture_tax: 10_500n,
+    prefecture_per_capita: 23_300n,
+  });
+  expect(
+    tokyo.lines.filter((line) => line.label.includes("都民税")).map((line) => line.label),
+  ).toEqual(["都民税 法人税割", "都民税 均等割"]);
+  expect(tokyo.lines.some((line) => line.key.startsWith("municipal_"))).toBe(false);
 });

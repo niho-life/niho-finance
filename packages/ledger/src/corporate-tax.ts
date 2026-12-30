@@ -96,9 +96,49 @@ export interface LocalTaxSetting {
  * Values from docs/design/03-compliance.md §4.1 (均等割) and docs/research/jp-requirements.md §2-2
  * (法人税割). 県の法人税割 1.0% is 【要確認】.
  */
+export const STANDARD_LOCAL_TAX: LocalTaxSetting = {
+  prefecture: { name: "", perCapitaAnnual: 20_000n, corporateTaxRateBp: 100 },
+  municipality: { name: "", perCapitaAnnual: 50_000n, corporateTaxRateBp: 600 },
+};
+
+export const TOKYO_WARD_TAX = { perCapitaAnnual: 70_000n, corporateTaxRateBp: 700 };
+
+export const TOKYO_WARDS = [
+  "千代田区",
+  "中央区",
+  "港区",
+  "新宿区",
+  "文京区",
+  "台東区",
+  "墨田区",
+  "江東区",
+  "品川区",
+  "目黒区",
+  "大田区",
+  "世田谷区",
+  "渋谷区",
+  "中野区",
+  "杉並区",
+  "豊島区",
+  "北区",
+  "荒川区",
+  "板橋区",
+  "練馬区",
+  "足立区",
+  "葛飾区",
+  "江戸川区",
+];
+
+export function isTokyoWard(local: {
+  prefecture: { name: string };
+  municipality: { name: string };
+}) {
+  return local.prefecture.name === "東京都" && TOKYO_WARDS.includes(local.municipality.name);
+}
+
 export const DEFAULT_LOCAL_TAX: LocalTaxSetting = {
-  prefecture: { name: "神奈川県", perCapitaAnnual: 20_000n, corporateTaxRateBp: 100 },
-  municipality: { name: "鎌倉市", perCapitaAnnual: 50_000n, corporateTaxRateBp: 600 },
+  prefecture: { ...STANDARD_LOCAL_TAX.prefecture, name: "神奈川県" },
+  municipality: { ...STANDARD_LOCAL_TAX.municipality, name: "鎌倉市" },
 };
 
 // ---------------------------------------------------------------------------
@@ -188,6 +228,7 @@ export function estimateCorporateTax(input: {
 }): CorporateTaxEstimate {
   const { startDate, endDate } = input.period;
   const local = input.local ?? DEFAULT_LOCAL_TAX;
+  const tokyo = isTokyoWard(local);
   const rates = corporateTaxRates(startDate);
   const months = countMonths(startDate, endDate);
   const localMonths = countLocalTaxMonths(startDate, endDate);
@@ -232,32 +273,34 @@ export function estimateCorporateTax(input: {
     });
   }
 
-  lines.push(
-    {
-      key: "prefecture_tax",
-      label: authorityLabel("prefecture_tax", local.prefecture),
-      base: corporateTaxBase,
-      amount: floor100(times(corporateTaxBase, local.prefecture.corporateTaxRateBp)),
-    },
-    {
+  lines.push({
+    key: "prefecture_tax",
+    label: tokyo ? "都民税 法人税割" : authorityLabel("prefecture_tax", local.prefecture),
+    base: corporateTaxBase,
+    amount: floor100(times(corporateTaxBase, local.prefecture.corporateTaxRateBp)),
+  });
+  if (!tokyo) {
+    lines.push({
       key: "municipal_tax",
       label: authorityLabel("municipal_tax", local.municipality),
       base: corporateTaxBase,
       amount: floor100(times(corporateTaxBase, local.municipality.corporateTaxRateBp)),
-    },
-    {
-      key: "prefecture_per_capita",
-      label: authorityLabel("prefecture_per_capita", local.prefecture),
-      base: local.prefecture.perCapitaAnnual,
-      amount: floor100((local.prefecture.perCapitaAnnual * BigInt(localMonths)) / 12n),
-    },
-    {
+    });
+  }
+  lines.push({
+    key: "prefecture_per_capita",
+    label: tokyo ? "都民税 均等割" : authorityLabel("prefecture_per_capita", local.prefecture),
+    base: local.prefecture.perCapitaAnnual,
+    amount: floor100((local.prefecture.perCapitaAnnual * BigInt(localMonths)) / 12n),
+  });
+  if (!tokyo) {
+    lines.push({
       key: "municipal_per_capita",
       label: authorityLabel("municipal_per_capita", local.municipality),
       base: local.municipality.perCapitaAnnual,
       amount: floor100((local.municipality.perCapitaAnnual * BigInt(localMonths)) / 12n),
-    },
-  );
+    });
+  }
 
   // 事業税 所得割: 3 brackets of the income, prorated like the 法人税 bracket.
   const lowLimit = proratedBracket(ENTERPRISE_TAX_BRACKETS[0], months);

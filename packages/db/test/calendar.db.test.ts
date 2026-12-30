@@ -34,6 +34,15 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
 
   beforeAll(async () => {
     prisma = testPrisma();
+    // Another file may have run the sync first (the files' order is vitest's): start from the
+    // seed's items.
+    await prisma.calendarItem.deleteMany({
+      where: {
+        fiscalYearId: { not: null },
+        ruleKey: { not: null },
+        NOT: { ruleKey: "annual.tax-return", fiscalYear: { no: 1 } },
+      },
+    });
     seeded = await prisma.calendarItem.findMany();
   });
 

@@ -1895,6 +1895,7 @@ export async function loadEntryHistory(
 
 export interface EntryFormFiscalYear {
   bookOnlySmallEligible?: boolean;
+  bookOnlyMissingBefore?: boolean;
   id: string;
   no: number;
   startDate: CalendarDate;
@@ -1977,6 +1978,7 @@ export async function loadEntryFormFiscalYears(db: Db): Promise<EntryFormFiscalY
       status: year.status,
       consumptionTax: year.consumptionTax,
       accountingMethod: year.accountingMethod,
+      bookOnlyMissingBefore: !!assessment?.missingBefore,
       bookOnlySmallEligible: Boolean(assessment && allowsSmallPurchaseException(assessment)),
     };
   });

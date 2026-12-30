@@ -19,7 +19,7 @@ import {
   monthsAfterInclusive,
   parseCalendarDate,
   SIMPLIFIED_TAX_SALES_LIMIT,
-  TAXABLE_SALES_LIMIT,
+  exceedsSpecificLimit,
   type ConsumptionTaxAssessment,
   type CalendarDate,
 } from "@niho-finance/ledger";
@@ -357,11 +357,11 @@ function consumptionTaxFilings(
   const items: BuiltCalendarItem[] = [];
   const filing = assessment.basis?.exceedsLimit
     ? { key: "basis", label: "基準期間用", end: assessment.basis.ranges.at(-1)!.endDate }
-    : assessment.specific && assessment.specific.sales > TAXABLE_SALES_LIMIT
+    : assessment.specific && exceedsSpecificLimit(assessment.specific)
       ? { key: "specific", label: "特定期間用", end: assessment.specific.range.endDate }
       : null;
   const priorSalesThreshold =
-    previous?.basis?.exceedsLimit || (previous?.specific?.sales ?? 0n) > TAXABLE_SALES_LIMIT;
+    previous?.basis?.exceedsLimit || exceedsSpecificLimit(previous?.specific);
   if (filing && !priorSalesThreshold) {
     items.push({
       ruleKey: `consumption-tax.${filing.key}-notice`,
