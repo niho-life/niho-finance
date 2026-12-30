@@ -114,6 +114,10 @@ describe("有給休暇", () => {
     ];
     expect(fiveDayPeriods(grants, [], today)).toMatchObject([{ start: "2026-01-01", check: true }]);
     expect(leaveBalance(grants, [], today).remaining).toBe(22);
+    const future = "2027-01-01" as const;
+    const uses = [{ date: future, days: 0.5 }];
+    expect(leaveBalance(grants, uses, today).remaining).toBe(22);
+    expect(leaveBalance(grants, uses, today, future).remaining).toBe(21.5);
   });
   it("古い付与、期限当日、半日と不足", () => {
     const older = grant("2024-01-01", 1.5);

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { PayrollHeader } from "../payroll/_components/payroll-header";
@@ -33,6 +34,9 @@ export default async function LeavePage({
         section="leave"
         actions={
           <>
+            {data.pending > 0 && (
+              <ButtonLink href="/leave/requests">承認待ち {data.pending} 件</ButtonLink>
+            )}
             {waiting.length > 0 && (
               <Batch
                 key={query.grant}

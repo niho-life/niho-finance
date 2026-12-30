@@ -119,17 +119,27 @@ export interface PaidUse {
 export function paidDays(leave: string | null) {
   return leave === "paid_leave" ? 1 : leave === "half_paid_leave" ? 0.5 : 0;
 }
+export function increasedLeaveShortage(
+  before: { shortages: PaidUse[] },
+  after: { shortages: PaidUse[] },
+) {
+  return after.shortages.find(
+    (s) => s.days > (before.shortages.find((b) => b.date === s.date)?.days ?? 0),
+  );
+}
+
 export function leaveBalance<T extends PaidGrant>(
   grants: readonly T[],
   uses: readonly PaidUse[],
   today: CalendarDate,
+  through: CalendarDate = today,
 ) {
   const rows = grants
     .filter((g) => g.baseOn <= today)
     .sort((a, b) => a.baseOn.localeCompare(b.baseOn))
     .map((g) => ({ ...g, remaining: g.days - g.openingUsed }));
   const history = uses
-    .filter((u) => u.date <= today)
+    .filter((u) => u.date <= through)
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((use) => {
       let shortage = use.days;

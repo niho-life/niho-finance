@@ -2161,6 +2161,8 @@ model User {
   leaveGrants LeaveGrant[] @relation("LeaveCreator")
   cancellations LeaveGrant[] @relation("LeaveCanceller")
   attendanceDays        AttendanceDay[]
+  requestedLeaves       LeaveRequest[] @relation("LeaveRequester")
+  assignedLeaves        LeaveRequest[] @relation("LeaveApprover")
   requestedCorrections  AttendanceCorrection[]  @relation("AttendanceRequester")
   assignedCorrections   AttendanceCorrection[]  @relation("AttendanceApprover")
 
@@ -2274,6 +2276,7 @@ model Employee {
   attendanceDays        AttendanceDay[]
   attendancePunches     AttendancePunch[]
   attendanceCorrections AttendanceCorrection[]
+  leaveRequests         LeaveRequest[]
   dayOverrides          AttendanceDayOverride[]
   leaveGrants LeaveGrant[]
   attendanceClosings    AttendanceClosing[]
@@ -2532,6 +2535,7 @@ model PayrollRun {
   /// 支払日: the date of the entries and the year of the withholding table
   paymentDate           DateTime      @map("payment_date") @db.Date
   wageCutoffDate        DateTime?     @map("wage_cutoff_date") @db.Date
+  leaveBalances         Json?         @map("leave_balances")
   attendanceTableId     String?       @map("attendance_table_id")
   trackDelivery         Boolean       @default(true) @map("track_delivery")
   /// Fixed by the first run
@@ -3122,6 +3126,9 @@ enum NotificationKind {
   preapproval_returned
   preapproval_rejected
 
+  leave_request_requested
+  leave_request_approved
+  leave_request_returned
   attendance_correction_requested
   attendance_correction_approved
   attendance_correction_returned
@@ -3545,6 +3552,44 @@ enum AttendanceCorrectionStatus {
   withdrawn
 
   @@map("attendance_correction_status")
+}
+
+enum LeaveRequestStatus {
+  pending
+  approved
+  returned
+  withdrawn
+  cancelled
+  @@map("leave_request_status")
+}
+
+model LeaveRequest {
+  id               String              @id
+  employeeId       String              @map("employee_id")
+  kind             String
+  unit             String
+  startsOn         DateTime            @map("starts_on") @db.Date
+  endsOn           DateTime            @map("ends_on") @db.Date
+  dates            DateTime[]          @db.Date
+  reason           String?
+  cancelOf         String?             @map("cancel_of")
+  status           LeaveRequestStatus  @default(pending)
+  requestedBy      String              @map("requested_by")
+  approverId       String?             @map("approver_id")
+  approvalSkipped  Boolean             @default(false) @map("approval_skipped")
+  history          Json
+  revision         Int                 @default(0)
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee         Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  requester        User                @relation("LeaveRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  approver         User?               @relation("LeaveApprover", fields: [approverId], references: [id], onDelete: Restrict)
+  original         LeaveRequest?       @relation("LeaveCancellation", fields: [cancelOf], references: [id], onDelete: Restrict)
+  cancellations    LeaveRequest[]      @relation("LeaveCancellation")
+  @@index([employeeId, status])
+  @@index([approverId, status])
+  @@index([cancelOf])
+  @@map("leave_request")
 }
 
 model AttendanceCorrection {

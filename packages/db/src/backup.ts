@@ -149,6 +149,7 @@ export const BACKUP_TABLES = [
   { table: "attendance_day", model: "AttendanceDay" },
   { table: "attendance_day_override", model: "AttendanceDayOverride" },
   { table: "attendance_closing", model: "AttendanceClosing" },
+  { table: "leave_request", model: "LeaveRequest" },
   { table: "attendance_correction", model: "AttendanceCorrection" },
   { table: "preapproval_request", model: "PreapprovalRequest" },
   { table: "preapproval_attachment", model: "PreapprovalAttachment" },
@@ -413,6 +414,7 @@ function fromBackupValue(table: string, column: BackupColumn, value: BackupJson)
       if (typeof value === "number" && Number.isSafeInteger(value)) return BigInt(value);
       break;
     case "DateTime":
+      if (Array.isArray(value)) return value.map((item) => fromBackupValue(table, column, item));
       if (typeof value === "string" && !Number.isNaN(Date.parse(value))) return new Date(value);
       break;
     case "Bytes":

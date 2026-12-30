@@ -35,8 +35,15 @@ export function payslipData(payslip: Payslip): PayslipData {
       ? reference.taxColumn.dependents
       : (reference.taxColumn.secondaryDependents ?? 0);
   return {
-    ...(breakdown?.attendance || breakdown?.wage
-      ? { attendance: attendanceLines(breakdown.attendance, breakdown.wage) }
+    ...(breakdown?.attendance || breakdown?.wage || payslip.leaveRemaining !== undefined
+      ? {
+          attendance: [
+            ...attendanceLines(breakdown?.attendance, breakdown?.wage),
+            ...(payslip.leaveRemaining === undefined
+              ? []
+              : [{ label: "有休残日数", value: payslip.leaveRemaining + " 日" }]),
+          ],
+        }
       : {}),
     companyName: payslip.companyName,
     payMonthLabel: `${yearMonthLabel(payslip.payMonth)}支給`,

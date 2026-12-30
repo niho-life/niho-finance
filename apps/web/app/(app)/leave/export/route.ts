@@ -29,7 +29,10 @@ export async function GET(request: Request) {
   if (!(await getCompanyFeatures(db)).paidLeave) return new Response(null, { status: 404 });
   const actor = await selfServiceIdentity();
   const data = await loadPaidLeave(db, actor);
-  const rows = registerRows(data.rows, year);
+  const rows = registerRows(
+    data.rows.map((row) => ({ ...row, history: row.history.filter((h) => h.date <= data.today) })),
+    year,
+  );
   const file = "paid-leave_" + year + "." + format;
   const response =
     format === "csv"

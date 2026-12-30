@@ -12,11 +12,13 @@ export function Controls({
   revision,
   review,
   stale,
+  submit = reviewCorrectionAction,
 }: {
   id: string;
   revision: number;
   review: boolean;
   stale: boolean;
+  submit?: typeof reviewCorrectionAction;
 }) {
   const reasonId = useId();
   const { pending, save, error } = useSave();
@@ -33,7 +35,7 @@ export function Controls({
             variant="primary"
             className="min-h-11"
             disabled={pending || stale}
-            onClick={() => save(() => reviewCorrectionAction(id, revision, "approve", ""))}
+            onClick={() => save(() => submit(id, revision, "approve", ""))}
           >
             承認する
           </Button>
@@ -42,7 +44,7 @@ export function Controls({
             onSubmit={(event) => {
               event.preventDefault();
               const reason = new FormData(event.currentTarget).get("reason");
-              save(() => reviewCorrectionAction(id, revision, "return", fieldText(reason)));
+              save(() => submit(id, revision, "return", fieldText(reason)));
             }}
           >
             <FormField htmlFor={reasonId} label="差戻しの理由" required>
@@ -57,7 +59,7 @@ export function Controls({
         <Button
           className="min-h-11"
           disabled={pending}
-          onClick={() => save(() => reviewCorrectionAction(id, revision, "withdraw", ""))}
+          onClick={() => save(() => submit(id, revision, "withdraw", ""))}
         >
           取り下げる
         </Button>

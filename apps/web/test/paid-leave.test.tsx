@@ -51,12 +51,16 @@ it("管理簿の権限と機能、BOM、式の無害化、監査", async () => {
   expect((await GET(request)).status).toBe(404);
   expect(mocks.load).not.toHaveBeenCalled();
   mocks.feature.mockReturnValueOnce({ paidLeave: true });
-  mocks.load.mockReturnValue({ rows: [person] });
+  mocks.load.mockReturnValue({
+    today: "2026-12-15",
+    rows: [{ ...person, history: [...person.history, { date: "2026-12-30", days: 1 }] }],
+  });
   const bytes = new Uint8Array(await (await GET(request)).arrayBuffer());
   expect([...bytes.slice(0, 3)]).toEqual([239, 187, 191]);
   expect(new TextDecoder().decode(bytes)).toContain(
     '"\'=1+1",2025-04-01・2026-04-01,1.5,2026-06-01（半日）、2026-06-02',
   );
+  expect(new TextDecoder().decode(bytes)).not.toContain("2026-12-30");
   expect(mocks.audit).toHaveBeenCalledOnce();
 });
 it("管理簿の PDF に基準日と取得日を載せる", () => {

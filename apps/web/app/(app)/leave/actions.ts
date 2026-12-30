@@ -68,6 +68,7 @@ export async function saveLeave(
           parseId(get("employee")),
           date,
           get("leave") === "half" ? "half_paid_leave" : "paid_leave",
+          get("advance") === "1",
         );
         revalidatePath("/", "layout");
         const shortage = shortages.find((s) => s.date === date);

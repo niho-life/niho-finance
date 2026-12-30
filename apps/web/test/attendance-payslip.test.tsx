@@ -38,6 +38,14 @@ const slip: Payslip = {
     adjustmentNote: null,
   },
 };
+it("勤怠がなくても確定時の有休残日数を画面と PDF に渡す", async () => {
+  const data = payslipData({ ...slip, leaveRemaining: 0 });
+  expect(data.attendance).toEqual([{ label: "有休残日数", value: "0 日" }]);
+  expect(renderToStaticMarkup(<PayslipSheet data={data} />)).toContain("有休残日数");
+  expect(renderToStaticMarkup(<AttendanceSummary lines={data.attendance} />)).toContain("0 日");
+  const bytes = await renderPdf(<PayslipDocument payslip={data} />);
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+});
 it("勤怠のない明細では欄を省く", () => {
   const data = payslipData({ ...slip, breakdown });
   expect(renderToStaticMarkup(<PayslipSheet data={data} />)).not.toContain("勤怠");

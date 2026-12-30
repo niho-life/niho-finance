@@ -4,6 +4,7 @@ import {
   countNotificationFailures,
   getPrismaClient,
   listPendingCorrections,
+  listPendingLeaveRequests,
   recordsAttendanceToday,
   getSetupProgress,
   loadActionCenter,
@@ -62,6 +63,8 @@ export const loadSelfServiceAccess = cache(
     return {
       payrollOnly,
       hasEmployee: Boolean(employeeId),
+      paidLeave:
+        features.paidLeave && !payrollOnly && (!!employeeId || (await hasLeaveApprovals())),
       attendance:
         features.attendance &&
         !payrollOnly &&
@@ -81,6 +84,15 @@ const hasAttendanceApprovals = cache(async () => {
     user.state === "registered" &&
     !!user.id &&
     (await listPendingCorrections(await db(), user.id)).length > 0
+  );
+});
+
+const hasLeaveApprovals = cache(async () => {
+  const user = await currentUser();
+  return (
+    user.state === "registered" &&
+    !!user.id &&
+    (await listPendingLeaveRequests(await db(), user.id)).length > 0
   );
 });
 

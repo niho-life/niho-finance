@@ -4,10 +4,13 @@ import { Button } from "@/components/ui/button";
 import { FormField, Input } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useSave } from "@/components/attendance/use-save";
+import type { ActionResult } from "@/lib/action-types";
 import { saveLeave } from "./actions";
 
 export function Editor({
   kind,
+  onSave,
+  onOpenChange,
   label,
   children,
   primary,
@@ -16,17 +19,24 @@ export function Editor({
   disabled,
   description,
 }: {
-  kind: Parameters<typeof saveLeave>[0];
   label: string;
   children: ReactNode;
   primary?: boolean;
   initialOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
   submit: string;
   disabled?: boolean;
   description?: string;
-}) {
+} & (
+  | { kind: Parameters<typeof saveLeave>[0]; onSave?: never }
+  | { kind?: never; onSave: (form: FormData) => Promise<ActionResult<string>> }
+)) {
   const id = useId();
   const [open, setOpen] = useState(!!initialOpen);
+  function changeOpen(value: boolean) {
+    setOpen(value);
+    onOpenChange?.(value);
+  }
   const { save, pending, error } = useSave();
   const cancel = kind === "cancel" || kind === "cancelUse";
   return (
@@ -34,7 +44,7 @@ export function Editor({
       <Button
         className="min-h-11"
         variant={primary ? "primary" : "secondary"}
-        onClick={() => setOpen(true)}
+        onClick={() => changeOpen(true)}
       >
         {label}
       </Button>
@@ -43,7 +53,7 @@ export function Editor({
         description={description}
         open={open}
         onClose={() => {
-          if (!pending) setOpen(false);
+          if (!pending) changeOpen(false);
         }}
         wide={kind === "batch" || kind === "opening"}
         footer={
@@ -63,10 +73,11 @@ export function Editor({
           className="grid min-w-0 gap-4 break-words"
           onSubmit={(event) => {
             event.preventDefault();
+            if (disabled || pending) return;
             const form = new FormData(event.currentTarget);
             save(
-              () => saveLeave(kind, form),
-              () => setOpen(false),
+              () => (onSave ? onSave(form) : saveLeave(kind, form)),
+              () => changeOpen(false),
             );
           }}
         >

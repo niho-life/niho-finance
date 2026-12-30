@@ -1,13 +1,14 @@
 "use client";
 import { useId, useState } from "react";
 import { isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
-import { leaveBalance, leaveExpiry } from "@niho-finance/payroll";
+import { increasedLeaveShortage, leaveBalance, leaveExpiry } from "@niho-finance/payroll";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { InfoButton } from "@/components/ui/info-button";
 import { formatDate } from "@/lib/format";
 import type { Person } from "./data";
 import { Days, Editor } from "./editor";
 import { Opening } from "./opening";
+import { balanceMetrics } from "./summary";
 
 type Props = { person: Person; today: CalendarDate };
 
@@ -15,28 +16,46 @@ function Use({ person, today }: Props) {
   const id = useId();
   const [date, setDate] = useState<string>(today);
   const [half, setHalf] = useState(false);
-  const uses = person.history.filter((h) => h.date !== date);
+  const uses = [...person.history, ...person.pending].filter((h) => h.date !== date);
   const shortage = isCalendarDate(date)
-    ? leaveBalance(person.grants, [...uses, { date, days: half ? 0.5 : 1 }], today).shortages.find(
-        (s) => s.date === date,
-      )?.days
+    ? increasedLeaveShortage(
+        person,
+        leaveBalance(
+          person.grants,
+          [...uses, { date, days: half ? 0.5 : 1 }],
+          today,
+          [date, ...uses.map((u) => u.date)].sort().at(-1),
+        ),
+      )
     : undefined;
+  const blocked =
+    shortage &&
+    (person.next && date >= person.next
+      ? "次の付与の後に申請してください"
+      : person.pending.some((p) => p.date === shortage.date)
+        ? formatDate(shortage.date) + " の有給休暇が不足します"
+        : null);
   return (
     <Editor
       kind="use"
       label="取得を登録"
       primary
+      disabled={!!blocked}
       submit={shortage ? "前借りで登録する" : "登録する"}
     >
       <input type="hidden" name="employee" value={person.id} />
-      <p className="text-sm">残日数 {person.remaining} 日</p>
+      <p className="text-sm">
+        {balanceMetrics(person)
+          .map((metric) => metric.join(" "))
+          .join("・")}
+      </p>
       <FormField label="日付" htmlFor={id} required>
         <Input
           className="min-h-11 min-w-0"
           id={id}
           type="date"
           name="date"
-          max={today}
+          max={person.limit}
           required
           value={date}
           onChange={(e) => setDate(e.currentTarget.value)}
@@ -54,7 +73,18 @@ function Use({ person, today }: Props) {
           <option value="half">半日</option>
         </Select>
       </FormField>
-      {shortage && <p className="text-sm text-danger">{shortage} 日の前借りになります</p>}
+      {blocked ? (
+        <p className="text-sm text-danger">{blocked}</p>
+      ) : (
+        shortage && (
+          <>
+            <input type="hidden" name="advance" value="1" />
+            <p className="text-sm text-danger">
+              {formatDate(shortage.date)}・{shortage.days} 日の前借りになります
+            </p>
+          </>
+        )
+      )}
     </Editor>
   );
 }

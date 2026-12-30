@@ -44,7 +44,10 @@ export async function countOpenFeatureWork(db: Db): Promise<Record<CompanyFeatur
     // 事前申請 goes with it: it needs 経費の申請.
     expenseRequests: reports + paymentRequests + preapprovals,
     preapproval: preapprovals,
-    paidLeave: paidLeave.waiting + paidLeave.urgent,
+    paidLeave:
+      paidLeave.waiting +
+      paidLeave.urgent +
+      (await db.leaveRequest.count({ where: { status: "pending" } })),
     attendance,
     payroll,
     planning: 0,

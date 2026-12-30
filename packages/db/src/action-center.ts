@@ -1,3 +1,4 @@
+import { listPendingLeaveRequests } from "./leave-requests";
 import { paidLeaveWork } from "./paid-leave";
 import { attendanceActions } from "./attendance-closing";
 import { yearMonthLabel } from "@niho-finance/payroll";
@@ -1390,6 +1391,22 @@ export async function loadActionCenter(
         label: "申請を確認",
         href: `/me/issue-requests/${row.id}`,
       });
+    if ((await db.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled) {
+      for (const row of await listPendingLeaveRequests(db, options.expenseApprovalActorId)) {
+        const title = row.cancelOf ? "休暇取消" : "休暇申請";
+        items.push({
+          key: "leave-request:" + row.id,
+          category: "record",
+          kind: "waiting",
+          date: fromDbDate(row.startsOn),
+          title,
+          partner: row.employee.name,
+          status: title + "の承認待ち",
+          label: "申請を確認",
+          href: "/me/leave/" + row.id,
+        });
+      }
+    }
     const corrections = attendanceEnabled
       ? await listPendingCorrections(db, options.expenseApprovalActorId)
       : [];

@@ -348,6 +348,15 @@ it("本人の勤怠は対象者の先頭にだけ出す", () => {
     attendance: true,
   };
   expect(selfServiceItems(access)[0]?.href).toBe("/me/attendance");
+  expect(labels(selfServiceItems({ ...access, paidLeave: true })).slice(0, 2)).toEqual([
+    "勤怠",
+    "休暇",
+  ]);
+  expect(
+    selfServiceItems({ ...access, attendance: false, paidLeave: true, hasEmployee: false })[0]
+      ?.href,
+  ).toBe("/me/leave");
+  expect(labels(selfServiceItems({ ...access, paidLeave: false }))).not.toContain("休暇");
   // 従業員に紐づかない承認者も、承認する申請があるあいだは開ける。
   expect(selfServiceItems({ ...access, hasEmployee: false })[0]?.href).toBe("/me/attendance");
   for (const change of [{ attendance: false }, { payrollOnly: true }]) {

@@ -37,6 +37,7 @@ it("要対応では付与・取得を全員分まとめて読み、出勤率を�
     employee: { findMany: vi.fn().mockResolvedValue(employees) },
     payrollSettings: { findUnique: vi.fn().mockResolvedValue(null) },
     leaveGrant: { findMany: grants },
+    leaveRequest: { findMany: vi.fn().mockResolvedValue([]) },
     attendanceDay: { findMany: uses },
   } as unknown as Db;
   const result = await paidLeaveWork(db, "2026-12-31");

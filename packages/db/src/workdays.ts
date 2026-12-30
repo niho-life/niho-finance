@@ -24,12 +24,18 @@ import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
-import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
-import { expenseReportHistory } from "./expense-report-history";
+import {
+  startReview,
+  recordReview,
+  finishReview,
+  pendingReview,
+  type ReviewInput,
+} from "./attendance-review";
+
 import type { ExpenseReportActor } from "./expense-reports";
-import { assertLeaveAvailable, leaveCompany } from "./paid-leave-records";
+import { assertLeaveAvailable, leaveCompany, leaveLimit, leaveRecords } from "./paid-leave-records";
 import { newId } from "./ids";
-import { queueNotification } from "./notifications";
+
 import type { AttendanceDay, AttendanceDaySource } from "./prisma";
 import { requiredText } from "./schemas";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
@@ -117,7 +123,7 @@ export async function recordsAttendanceToday(db: Db, employeeId: string) {
   return !!employee && records(employee) && employedOn(employee, todayInJapan());
 }
 
-function scheduledType(
+export function scheduledType(
   date: CalendarDate,
   terms: ReturnType<typeof effectiveTerms>,
   holidays: CalendarDate[],
@@ -531,7 +537,7 @@ export async function writeDay(
 }
 
 /** `working`: 今日の勤務中。退勤と最後の休憩の終わりは空のまま保存できる。 */
-async function validateDay(
+export async function validateDay(
   db: Db,
   employeeId: string,
   workDate: CalendarDate,
@@ -543,7 +549,8 @@ async function validateDay(
   const allowed: DayProblem[] = ["insufficient_break"];
   if (working && !day.end) allowed.push("missing_clock_out", "missing_break_end");
   if (
-    workDate > todayInJapan(now) ||
+    (workDate > todayInJapan(now) &&
+      (!paidDays(day.leave ?? null) || day.start || day.end || day.breaks.length)) ||
     (day.start && todayInJapan(new Date(day.start)) !== workDate) ||
     dayProblems(day, { now }).some((problem) => !allowed.includes(problem))
   )
@@ -680,6 +687,27 @@ interface DayInput {
   expectedRevision: number;
 }
 
+async function assertLeaveChange(
+  tx: Tx,
+  employeeId: string,
+  workDate: CalendarDate,
+  current: AttendanceDay | null,
+  after: Workday,
+) {
+  if ((current?.leave ?? null) === (after.leave ?? null)) return;
+  if (
+    await tx.leaveRequest.findFirst({
+      where: {
+        employeeId,
+        dates: { has: toDbDate(workDate) },
+        cancelOf: null,
+        status: { in: ["pending", "approved"] },
+      },
+    })
+  )
+    throw new SettingsError("休暇申請を確認してください");
+}
+
 async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self") {
   const { employeeId, workDate, actor } = input;
   await authorize(tx, actor, scope, employeeId);
@@ -697,6 +725,7 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
   const current = await getDay(tx, employeeId, workDate);
   const dayRevision = current?.revision ?? 0;
   if (dayRevision !== input.expectedRevision) throw stale();
+  await assertLeaveChange(tx, employeeId, workDate, current, input.after);
   if (onlyLeave && current?.startAt && !records(employee))
     throw new SettingsError("勤務の記録があります");
   const working = workDate === todayInJapan() && !!current?.startAt && !current.endAt;
@@ -706,6 +735,19 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
     const company = await tx.company.findFirst({
       select: { paidLeaveEnabled: true, attendanceEnabled: true },
     });
+    if (workDate > todayInJapan()) {
+      if (scope !== "company") throw new SettingsError("勤務日を確認してください");
+      const config = await leaveCompany(tx);
+      const { grants } = await leaveRecords(tx, employeeId);
+      const { limit } = leaveLimit(
+        employee,
+        effectiveTerms(await settingsOf(tx), employee.workTerms),
+        config.paidLeaveMonthDay,
+        grants,
+        todayInJapan(),
+      );
+      if (workDate > limit) throw new SettingsError("次の付与の期限までの日付を選んでください");
+    }
     if (scope === "self" || company?.attendanceEnabled) await checkPaidDay(tx, employee, workDate);
     if (scope === "self" && company?.paidLeaveEnabled)
       await assertLeaveAvailable(tx, employeeId, {
@@ -751,18 +793,7 @@ export function requestCorrection(db: Db, input: DayInput) {
       })
     )
       throw new SettingsError("この日は承認待ちの修正申請があります");
-    await lockSettings(tx, "users");
-    const { approverId } = await resolveRequestApproval(tx, actor.id);
-    const approvalSkipped = approverId === null;
-    const status = approvalSkipped ? "approved" : "pending";
-    const history = [
-      {
-        action: "申請",
-        at: new Date().toISOString(),
-        by: actor.email,
-        reason: approvalSkipped ? APPROVAL_SKIPPED_LABEL : change.reason,
-      },
-    ];
+    const review = await startReview(tx, actor, change.reason);
     const row = await tx.attendanceCorrection.create({
       data: {
         id: newId(),
@@ -770,39 +801,14 @@ export function requestCorrection(db: Db, input: DayInput) {
         ...change,
         before: toAuditJson(change.before),
         after: toAuditJson(change.after),
-        requestedBy: actor.id,
-        approverId,
-        approvalSkipped,
-        status,
-        history,
+        ...review,
       },
     });
-    if (approverId) {
-      await queueNotification(tx, {
-        kind: "attendance_correction_requested",
-        recipientId: approverId,
-        resourceId: row.id,
-        eventKey: `${row.id}:${row.revision}`,
-      });
-    } else {
+    if (row.approvalSkipped)
       await writeDay(tx, employeeId, workDate, change.after, "correction", actor);
-    }
-    await appendAuditLog(tx, {
-      actor: actor.email,
-      entity: "attendance_correction",
-      entityId: row.id,
-      action: "attendance_correction.request",
-      after: row,
-      reason: approvalSkipped ? APPROVAL_SKIPPED_LABEL : change.reason,
-    });
+    await recordReview(tx, "attendance_correction", actor, row);
     return row;
   });
-}
-
-interface ReviewInput {
-  id: string;
-  expectedRevision: number;
-  actor: Actor;
 }
 
 async function finishCorrection(
@@ -811,78 +817,42 @@ async function finishCorrection(
   status: "approved" | "returned" | "withdrawn",
   comment?: string,
 ) {
-  const { id, actor, expectedRevision } = input;
+  const { id, actor } = input;
   return runInTransaction(db, async (tx) => {
     await authorize(tx, actor, "review");
     await tx.$queryRaw`SELECT id FROM attendance_correction WHERE id = ${id} FOR UPDATE`;
     const row = await tx.attendanceCorrection.findUniqueOrThrow({ where: { id } });
-    const withdrawing = status === "withdrawn";
-    if (
-      withdrawing
-        ? row.requestedBy !== actor.id
-        : row.approverId !== actor.id || row.requestedBy === actor.id
-    )
-      throw forbidden();
-    if (row.status !== "pending" || row.revision !== expectedRevision) throw stale();
-    const { employeeId } = row;
+    const employee = await lockEmployee(tx, row.employeeId);
     const workDate = fromDbDate(row.workDate);
-    const employee = await lockEmployee(tx, employeeId);
-    await assertMonthOpen(tx, employeeId, workDate);
-    if (status === "approved") {
-      checkDate(employee, workDate);
-      const current = await getDay(tx, employeeId, workDate);
-      if ((current?.revision ?? 0) !== row.dayRevision) throw stale();
-      const after = await validateDay(tx, employeeId, workDate, workdaySchema.parse(row.after));
-      if (paidDays(after.leave ?? null)) {
-        await checkPaidDay(tx, employee, workDate);
-        if ((await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled)
-          await assertLeaveAvailable(tx, employeeId, {
-            date: workDate,
-            days: paidDays(after.leave ?? null),
-          });
-      }
-      await writeDay(tx, employeeId, workDate, after, "correction", actor);
-    }
-    const reason = status === "returned" ? requiredText("差戻しの理由", 500).parse(comment) : null;
-    const action = { approved: "承認", returned: "差戻し", withdrawn: "取下げ" }[status];
-    const history = [
-      ...expenseReportHistory(row.history),
-      {
-        action,
-        by: actor.email,
-        at: new Date().toISOString(),
-        ...(reason ? { reason } : {}),
+    await assertMonthOpen(tx, row.employeeId, workDate);
+    return finishReview(
+      tx,
+      "attendance_correction",
+      input,
+      row,
+      status,
+      comment,
+      async () => {
+        const { employeeId } = row;
+        checkDate(employee, workDate);
+        const current = await getDay(tx, employeeId, workDate);
+        if ((current?.revision ?? 0) !== row.dayRevision) throw stale();
+        const after = await validateDay(tx, employeeId, workDate, workdaySchema.parse(row.after));
+        await assertLeaveChange(tx, employeeId, workDate, current, after);
+        if (paidDays(after.leave ?? null)) {
+          await checkPaidDay(tx, employee, workDate);
+          if (
+            (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
+          )
+            await assertLeaveAvailable(tx, employeeId, {
+              date: workDate,
+              days: paidDays(after.leave ?? null),
+            });
+        }
+        await writeDay(tx, employeeId, workDate, after, "correction", actor);
       },
-    ];
-    const updated = await tx.attendanceCorrection.update({
-      where: { id },
-      data: { status, revision: { increment: 1 }, history: toAuditJson(history) },
-    });
-    await tx.notification.updateMany({
-      where: { kind: "attendance_correction_requested", resourceId: id, status: "pending" },
-      data: { status: "skipped" },
-    });
-    if (!withdrawing) {
-      await queueNotification(tx, {
-        kind:
-          status === "approved"
-            ? "attendance_correction_approved"
-            : "attendance_correction_returned",
-        recipientId: row.requestedBy,
-        resourceId: id,
-        eventKey: `${id}:${updated.revision}`,
-      });
-    }
-    await appendAuditLog(tx, {
-      actor: actor.email,
-      entity: "attendance_correction",
-      entityId: id,
-      action: `attendance_correction.${status}`,
-      before: { status: row.status, revision: row.revision },
-      after: { status, revision: updated.revision },
-      reason,
-    });
-    return updated;
+      (data) => tx.attendanceCorrection.update({ where: { id }, data }),
+    );
   });
 }
 
@@ -901,19 +871,7 @@ export function decideCorrection(
 
 export async function listPendingCorrections(db: Db, userId: string) {
   return db.attendanceCorrection.findMany({
-    where: {
-      approverId: userId,
-      status: "pending",
-      approver: {
-        isActive: true,
-        role: { not: "viewer" },
-        OR: [
-          { employee: null },
-          { employee: { leftOn: null } },
-          { employee: { leftOn: { gte: toDbDate(todayInJapan()) } } },
-        ],
-      },
-    },
+    where: pendingReview(userId),
     orderBy: [{ workDate: "asc" }, { id: "asc" }],
     select: {
       id: true,
@@ -1070,6 +1028,7 @@ export async function workMonths(
   }
   const companyHolidays = holidays.map((item) => fromDbDate(item.date));
   const now = new Date();
+  const today = todayInJapan(now);
   return relevant.map(({ employee, history, period, month }) => {
     const saved = history.find((row) => row.month === month);
     const closing = saved && { ...saved, ...details.get(`${employee.id}:${month}`)! };
@@ -1099,7 +1058,7 @@ export async function workMonths(
     let problemCount = 0;
     for (let date = start; needsDays && date <= end; date = addDays(date, 1)) {
       const key = `${employee.id}:${date}`;
-      const row = daysByDate.get(key);
+      const row = date > today ? undefined : daysByDate.get(key);
       const day = valueOf(row ?? null);
       const problems = dayProblems(day, { now });
       const employed = employedOn(employee, date);

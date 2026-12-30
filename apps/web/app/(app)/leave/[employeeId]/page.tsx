@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Metrics } from "@/components/attendance/summary";
 import { shortDate } from "@/components/attendance/time";
@@ -8,7 +9,7 @@ import { EmployeeSettings } from "../../attendance/settings/employee-settings";
 import { PayrollHeader } from "../../payroll/_components/payroll-header";
 import { leaveData, type Person } from "../data";
 import { PersonActions, Cancel } from "../person-actions";
-import { nextGrant } from "../summary";
+import { balanceMetrics, nextGrant } from "../summary";
 
 export const metadata = { title: "有給休暇" };
 const columns = {
@@ -107,7 +108,10 @@ function Grants({ person }: { person: Person }) {
   );
 }
 
-function Uses({ person }: { person: Person }) {
+function Uses({ person, today }: { person: Person; today: string }) {
+  const approved = new Map(
+    person.approved.flatMap((row) => row.dates.map((date) => [date, row.id] as const)),
+  );
   return (
     <section className="grid gap-2">
       <h2 className="font-bold">取得</h2>
@@ -123,6 +127,7 @@ function Uses({ person }: { person: Person }) {
             <TableRow key={h.date} {...uses} className="min-h-11">
               <Td className="max-md:col-span-2">
                 {shortDate(h.date, true)}
+                {h.date > today && <span className="ml-1 text-xs text-muted">予定</span>}
                 <span className="ml-1 text-xs text-muted">{h.date.slice(0, 4)}年</span>
               </Td>
               <Td>{h.days === 1 ? "1 日" : "半日"}</Td>
@@ -137,7 +142,16 @@ function Uses({ person }: { person: Person }) {
                 )}
               </Td>
               <Td className="text-right">
-                <Cancel employeeId={person.id} date={h.date} />
+                {approved.has(h.date) ? (
+                  <Link
+                    className="inline-flex min-h-11 items-center"
+                    href={"/me/leave/" + approved.get(h.date)}
+                  >
+                    申請
+                  </Link>
+                ) : (
+                  <Cancel employeeId={person.id} date={h.date} />
+                )}
               </Td>
             </TableRow>
           ))}
@@ -164,14 +178,7 @@ export default async function LeaveDetail({ params }: { params: Promise<{ employ
         actions={<PersonActions person={person} today={today} />}
       />
       <div className="grid min-w-0 gap-5 break-words">
-        <Metrics
-          wide
-          values={[
-            ["残日数", person.remaining + " 日"],
-            ["90 日以内に期限", person.expiring ? person.expiring + " 日" : "—"],
-            ["次の付与", nextGrant(person)],
-          ]}
-        />
+        <Metrics wide values={[...balanceMetrics(person), ["次の付与", nextGrant(person)]]} />
         {!attendanceEnabled && (
           <section className="grid gap-2">
             <h2 className="font-bold">所定労働</h2>
@@ -186,7 +193,7 @@ export default async function LeaveDetail({ params }: { params: Promise<{ employ
         )}
         <Periods person={person} />
         <Grants person={person} />
-        <Uses person={person} />
+        <Uses person={person} today={today} />
       </div>
     </>
   );

@@ -215,6 +215,7 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
     "savePaymentRequestAction",
     "decidePaymentRequestAction",
   ],
+  "me/leave/actions.ts": ["previewLeave", "submitLeave", "reviewLeave", "requestCancellation"],
   "me/attendance/actions.ts": ["punchAction", "requestCorrectionAction", "reviewCorrectionAction"],
   "me/preapprovals/actions.ts": ["savePreapprovalAction", "changePreapprovalAction"],
   "me/payslips/actions.ts": ["setConsentAction"],

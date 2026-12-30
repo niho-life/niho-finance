@@ -41,7 +41,7 @@ import {
 import { formatYen, type Money } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
-import { toDbDate, fromDbDateOrNull } from "./dates";
+import { toDbDate, fromDbDateOrNull, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
 import { lockSettings, runInTransaction } from "./transaction";
@@ -324,9 +324,13 @@ export async function previewAttendance(
       const workSettings = settings ?? (await settingsOf(db));
       const { offset } = await payMonthFor(db, month, workSettings);
       const period = workPeriod(shiftYearMonth(month, -offset), workSettings.wageClosingDay);
+      const today = todayInJapan();
       const days = await db.attendanceDay.findMany({
         where: {
-          workDate: { gte: toDbDate(period.start), lte: toDbDate(period.end) },
+          workDate: {
+            gte: toDbDate(period.start),
+            lte: toDbDate(period.end > today ? today : period.end),
+          },
           leave: { in: ["paid_leave", "half_paid_leave"] },
         },
         select: { employeeId: true, leave: true },

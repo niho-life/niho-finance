@@ -229,6 +229,7 @@ export const SELF_SERVICE_ITEMS: readonly {
   requiresYearEndRequest?: boolean;
 }[] = [
   { href: "/me/attendance", label: "勤怠", enabled: true },
+  { href: "/me/leave", label: "休暇", enabled: true },
   {
     href: "/me/expenses",
     label: "申請",
@@ -251,6 +252,7 @@ export interface SelfServiceAccess {
   hasEmployee: boolean;
   /** 打刻の対象か、承認する修正の申請がある。 */
   attendance: boolean;
+  paidLeave?: boolean;
   hasYearEndRequest: boolean;
   /** 経費の申請 is in use (10 §4.9). */
   expenseRequests: boolean;
@@ -262,6 +264,7 @@ export function selfServiceItems({
   payrollOnly,
   hasEmployee,
   attendance,
+  paidLeave,
   hasYearEndRequest,
   expenseRequests,
   payslips,
@@ -272,6 +275,7 @@ export function selfServiceItems({
       (payrollOnly ? href === "/me/payslips" : hasEmployee || !requiresEmployee) &&
       (!requiresYearEndRequest || hasYearEndRequest) &&
       (href !== "/me/attendance" || attendance) &&
+      (href !== "/me/leave" || paidLeave) &&
       (href !== "/me/expenses" || expenseRequests) &&
       (href !== "/me/payslips" || payslips),
   );
