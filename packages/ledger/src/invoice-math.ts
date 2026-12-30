@@ -404,6 +404,11 @@ export function invoiceAmountProblems(totals: Pick<InvoiceTotals, "rates" | "tot
   for (const rate of totals.rates) {
     if (rate.amountInclusive < 0n) {
       problems.push(`値引きが ${invoiceRateLabel(rate)} の対価の額を超えています`);
+    } else if (rate.amountInclusive > 0n && rate.amountExclusive === 0n) {
+      // 1 yen including tax, rounded up: the whole amount becomes tax and no sale can be posted.
+      problems.push(
+        `${invoiceRateLabel(rate)} の税抜の額が 0 円になります。行の金額か端数処理を確かめてください`,
+      );
     }
   }
   if (totals.total <= 0n) problems.push("合計が 0 円以下です。行の金額を確かめてください");
