@@ -18,6 +18,7 @@ import {
 import { filingRemuneration } from "../src/payroll-filings";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
+import { createFiscalYear } from "./support/refs";
 
 const actor = "wage-fixture@example.com";
 const month = "2026-12";
@@ -188,7 +189,22 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
     }
   });
   it("実績の変動だけでは候補を出さず、単価変更のときは日数要確認で候補を出す", () =>
-    isolated(async (tx) => {
+    isolated(async (shared) => {
+      // The payroll tests keep their year and their confirmed runs in this book, or have not run yet.
+      const covered = await shared.fiscalYear.count({
+        where: {
+          startDate: { lte: new Date("2026-04-01") },
+          endDate: { gte: new Date("2026-07-31") },
+        },
+      });
+      if (!covered) {
+        await createFiscalYear(shared, { no: 501, startDate: "2026-04-01", endDate: "2026-11-01" });
+      }
+      const noRuns = { findMany: () => Promise.resolve([]) };
+      const tx = new Proxy(shared, {
+        get: (target, key) =>
+          key === "payrollRun" ? noRuns : (Reflect.get(target, key) as unknown),
+      });
       const { employee } = await createEmployee(
         tx,
         {
