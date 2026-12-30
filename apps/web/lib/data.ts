@@ -3,6 +3,8 @@ import {
   getCompanyFeatures,
   countNotificationFailures,
   getPrismaClient,
+  listPendingCorrections,
+  recordsAttendanceToday,
   getSetupProgress,
   loadActionCenter,
   loadCurrentFiscalYear,
@@ -60,12 +62,27 @@ export const loadSelfServiceAccess = cache(
     return {
       payrollOnly,
       hasEmployee: Boolean(employeeId),
+      attendance:
+        features.attendance &&
+        !payrollOnly &&
+        ((!!employeeId && (await recordsAttendanceToday(await db(), employeeId))) ||
+          (await hasAttendanceApprovals())),
       hasYearEndRequest,
       expenseRequests: features.expenseRequests,
       payslips,
     };
   },
 );
+
+/** 勤怠の修正の承認を待たせている人には、記録の対象外でも勤怠の入口を出す。 */
+const hasAttendanceApprovals = cache(async () => {
+  const user = await currentUser();
+  return (
+    user.state === "registered" &&
+    !!user.id &&
+    (await listPendingCorrections(await db(), user.id)).length > 0
+  );
+});
 
 export const loadSetupProgress = cache(async () => getSetupProgress(await db()));
 

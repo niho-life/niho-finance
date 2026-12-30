@@ -2,7 +2,7 @@ import type { NavIconName } from "./icons";
 
 /** Sections a company can leave out (設定 › 使う機能, 10 §4.9). */
 export type NavFeature = "invoicing" | "payroll";
-export type NavFeatures = Readonly<Record<NavFeature, boolean>>;
+export type NavFeatures = Readonly<Record<NavFeature, boolean> & { attendance: boolean }>;
 
 export interface NavItem {
   key: NavIconName;
@@ -147,11 +147,27 @@ export const MORE_SETTINGS_ITEM: MoreItem = {
 };
 
 /** The items of what is in use, in their fixed order. */
-export function itemsInUse<T extends { feature?: NavFeature }>(
+export function itemsInUse<T extends NavItem | MoreGroup>(
   items: readonly T[],
   features: NavFeatures,
 ): readonly T[] {
-  return items.filter((item) => !item.feature || features[item.feature]);
+  return items.flatMap((item) => {
+    if (item.feature === "payroll" && features.attendance) {
+      const label = features.payroll ? "勤怠・給与" : "勤怠";
+      const href = "/attendance";
+      const summary = features.payroll ? "勤務の確認、給与の記録と支払" : "勤務の確認と修正";
+      return [
+        {
+          ...item,
+          label,
+          ...("items" in item
+            ? { items: [{ label, href, summary }] }
+            : { href, match: features.payroll ? ["/payroll"] : [] }),
+        },
+      ];
+    }
+    return !item.feature || features[item.feature] ? [item] : [];
+  });
 }
 
 export function isActivePath(pathname: string, href: string): boolean {
@@ -169,6 +185,7 @@ export const SELF_SERVICE_PATH = "/me";
 
 const MORE_PATHS: readonly string[] = [
   "/more",
+  "/attendance",
   "/search",
   SELF_SERVICE_PATH,
   ...MORE_GROUPS.flatMap((group) => group.items.map((item) => item.href)),
@@ -189,6 +206,7 @@ export const SELF_SERVICE_ITEMS: readonly {
   requiresEmployee?: boolean;
   requiresYearEndRequest?: boolean;
 }[] = [
+  { href: "/me/attendance", label: "勤怠", enabled: true },
   {
     href: "/me/expenses",
     label: "申請",
@@ -209,6 +227,8 @@ export const SELF_SERVICE_ITEMS: readonly {
 export interface SelfServiceAccess {
   payrollOnly: boolean;
   hasEmployee: boolean;
+  /** 打刻の対象か、承認する修正の申請がある。 */
+  attendance: boolean;
   hasYearEndRequest: boolean;
   /** 経費の申請 is in use (10 §4.9). */
   expenseRequests: boolean;
@@ -219,6 +239,7 @@ export interface SelfServiceAccess {
 export function selfServiceItems({
   payrollOnly,
   hasEmployee,
+  attendance,
   hasYearEndRequest,
   expenseRequests,
   payslips,
@@ -228,6 +249,7 @@ export function selfServiceItems({
       enabled &&
       (payrollOnly ? href === "/me/payslips" : hasEmployee || !requiresEmployee) &&
       (!requiresYearEndRequest || hasYearEndRequest) &&
+      (href !== "/me/attendance" || attendance) &&
       (href !== "/me/expenses" || expenseRequests) &&
       (href !== "/me/payslips" || payslips),
   );

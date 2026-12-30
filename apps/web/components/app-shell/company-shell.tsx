@@ -20,7 +20,7 @@ export async function CompanyShell({
   user: CurrentUser | undefined;
 }) {
   const { companyName, fiscalYearNo, today } = await loadShell();
-  const { invoicing, payroll } = await loadCompanyFeatures();
+  const { invoicing, payroll, attendance } = await loadCompanyFeatures();
   const viewer = !user || user.state === "unregistered" || user.role === "viewer";
   const pendingCount = user && user.state !== "unregistered" ? (await loadActions(today)).total : 0;
   return (
@@ -30,6 +30,7 @@ export async function CompanyShell({
       pendingCount={pendingCount}
       features={{
         invoicing,
+        attendance: attendance && !viewer,
         payroll: payroll && !!user && user.state !== "unregistered" && canHandlePayroll(user),
       }}
       viewer={viewer}

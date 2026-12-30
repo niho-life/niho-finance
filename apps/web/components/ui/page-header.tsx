@@ -18,7 +18,7 @@ export function PageHeader({ title, meta, back, actions }: PageHeaderProps) {
         {back ? (
           <Link
             href={back.href}
-            className="inline-flex w-fit max-w-full items-center gap-1 break-words text-[12px] max-md:min-h-11 font-bold text-muted hover:text-text"
+            className="inline-flex w-fit max-w-full items-center gap-1 break-words text-[12px] max-md:min-h-11 max-md:min-w-11 font-bold text-muted hover:text-text"
           >
             <span aria-hidden="true">‹</span>
             {back.label}
