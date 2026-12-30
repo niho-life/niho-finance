@@ -294,6 +294,7 @@ function Payments({ detail }: { detail: PayableDetail }) {
                   <CancelPayablePaymentButton
                     documentId={detail.documentId}
                     entryId={payment.entryId}
+                    withdrawalPayments={payment.withdrawalPayments}
                     entryNoValue={payment.no}
                     fromStatement={payment.walletTransactionId !== null}
                     remainingAfter={formatYenDisplay(

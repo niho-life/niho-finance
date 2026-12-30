@@ -1,5 +1,6 @@
 "use client";
 
+import { withdrawalCancellation } from "@/app/(app)/payables/_components/withdrawal-cancellation";
 import {
   displayDate,
   feeWithholdingForPayment,
@@ -376,7 +377,9 @@ export function CancelPayablePaymentButton({
   entryNoValue,
   fromStatement,
   remainingAfter,
+  withdrawalPayments,
 }: {
+  withdrawalPayments?: Parameters<typeof withdrawalCancellation>[0];
   documentId: string;
   entryId: string;
   entryNoValue: number;
@@ -386,6 +389,7 @@ export function CancelPayablePaymentButton({
   remainingAfter: string;
 }) {
   const id = useId();
+  const group = withdrawalCancellation(withdrawalPayments);
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -439,18 +443,22 @@ export function CancelPayablePaymentButton({
       <ConfirmDialog
         open={open}
         title="支払を取り消します"
-        confirmLabel="取消"
+        confirmLabel={group?.confirmLabel ?? "取消"}
         variant="danger"
         pending={pending}
         error={formLevelErrors(error, (field) => field === "reason").join(" / ") || null}
         onCancel={close}
         onConfirm={confirm}
       >
-        <p>
-          仕訳 {entryNo(entryNoValue)} を反対仕訳で取り消し、残りを{" "}
-          <span className="num font-bold">{remainingAfter}</span> 円に戻します。
-          {fromStatement ? "明細は未処理に戻ります。" : ""}
-        </p>
+        {group ? (
+          group.content
+        ) : (
+          <p>
+            仕訳 {entryNo(entryNoValue)} を反対仕訳で取り消し、残りを{" "}
+            <span className="num font-bold">{remainingAfter}</span> 円に戻します。
+            {fromStatement ? "明細は未処理に戻ります。" : ""}
+          </p>
+        )}
         <div className="mt-3">
           <FormField
             label="理由"

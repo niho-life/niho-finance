@@ -512,7 +512,7 @@ export function PayableForm({
           </FormField>
         )}
         {split && partner?.isIndividual && (
-          <label className="flex items-center gap-2">
+          <label className="flex items-center gap-2 max-md:min-h-11">
             <input
               type="checkbox"
               checked={line.withholding}
@@ -603,7 +603,7 @@ export function PayableForm({
                 <legend className="px-1 font-bold">{index + 1} 行目</legend>
                 {fields(line, index, "account")}
                 {fields(line, index, "tax")}
-                <Button size="sm" onClick={() => removeLine(index)}>
+                <Button size="sm" className="max-md:min-h-11" onClick={() => removeLine(index)}>
                   行を削除
                 </Button>
               </fieldset>
@@ -630,7 +630,11 @@ export function PayableForm({
           <>
             {fields(first, 0, "account")}
             <div className="col-span-full flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => setLines(addPayableLine([first], 0n))}>
+              <Button
+                size="sm"
+                className="max-md:min-h-11"
+                onClick={() => setLines(addPayableLine([first], 0n))}
+              >
                 行を分ける
               </Button>
               {model.rates.length > 1 && (

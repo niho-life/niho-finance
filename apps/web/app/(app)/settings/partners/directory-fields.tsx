@@ -399,7 +399,7 @@ function PayerNames({ id, data }: { id: string; data: Directory }) {
         >
           <span className="min-w-0 break-words">{row.name}</span>
           <input type="hidden" name="remove" value={row.matchKey} />
-          <Button size="sm" type="submit" disabled={form.pending}>
+          <Button size="sm" className="max-md:min-h-11" type="submit" disabled={form.pending}>
             削除
           </Button>
         </form>

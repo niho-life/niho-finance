@@ -27,12 +27,26 @@ export function normalizePayerName(name: string) {
   return [...key].length > 1 ? key : "";
 }
 
+function validLengthAndDigits(name: string) {
+  const value = name.normalize("NFKC");
+  return [...value].length <= 48 && !/\p{Nd}{4}/u.test(value);
+}
+
+export function statementPayerText(line: { counterparty: string | null; description: string }) {
+  if (line.counterparty?.trim()) return line.counterparty;
+  return (
+    line.description.match(/^\s*(?:振込入金|振込|入金|[フﾌ][リﾘ][コｺ][ミﾐ])[：:\s]+(.+)$/u)?.[1] ??
+    null
+  );
+}
+
 export function statementPayerName(line: { counterparty: string | null; description: string }) {
-  return line.counterparty?.trim()
-    ? line.counterparty
-    : (line.description.match(
-        /^\s*(?:振込入金|振込|入金|[フﾌ][リﾘ][コｺ][ミﾐ])[：:\s]+(.+)$/u,
-      )?.[1] ?? null);
+  const name = statementPayerText(line);
+  if (!name || !validLengthAndDigits(name)) return null;
+  if (line.counterparty?.trim()) return name;
+  return /^(?:[ァ-ヺー・A-Z0-9 ()./,「」&-]|\u3099|\u309A)+$/u.test(name.normalize("NFKC"))
+    ? name
+    : null;
 }
 
 export async function payerDirectory(db: Db) {
@@ -72,6 +86,11 @@ export async function rememberPayerName(
   actor: string,
   manual = false,
 ) {
+  if (name && !validLengthAndDigits(name)) {
+    if (manual)
+      throw new SettingsError("振込名義は 48 文字以内で、4 桁以上続く数字を除いて入力してください");
+    return null;
+  }
   const key = normalizePayerName(name ?? "");
   if (!name || !key) {
     if (manual) throw new SettingsError("振込名義を 2 文字以上で入力してください");

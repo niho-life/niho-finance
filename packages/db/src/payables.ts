@@ -1,4 +1,9 @@
-import { cancelOutgoingAllocation } from "./statement-deposits";
+import {
+  cancelOutgoingAllocations,
+  lockOutgoingAllocations,
+  withdrawalPayments,
+  type WithdrawalPayment,
+} from "./statement-deposits";
 import {
   prepareExternalDocumentNumber,
   saveExternalDocumentNumber,
@@ -276,6 +281,7 @@ export interface PayablePaymentRow {
   fee: Money;
   /** The statement line it was paid from (取消 then puts the line back to 未処理). */
   walletTransactionId: string | null;
+  withdrawalPayments?: WithdrawalPayment[];
 }
 
 /** An expense line of the registration (科目・税区分・セグメント of the detail). */
@@ -1076,6 +1082,18 @@ export async function listPayablesForCashflow(db: Db): Promise<CashflowInvoice[]
 // Reads: the detail (25 §7.2)
 // ---------------------------------------------------------------------------
 
+async function registeredLines(db: Db, entryId: string) {
+  const registration = await db.auditLog.findFirst({
+    where: {
+      action: "payable.register",
+      after: { path: ["entryId"], equals: entryId },
+    },
+    select: { after: true },
+  });
+  const snapshot = jsonRecord(registration?.after ?? null);
+  return snapshot?.lines;
+}
+
 /** The rows of the detail: `null` when the document does not exist or was never registered. */
 export async function getPayableDetail(
   db: Db,
@@ -1114,15 +1132,7 @@ export async function getPayableDetail(
       segment: { select: { name: true } },
     },
   });
-  const registration = await db.auditLog.findFirst({
-    where: {
-      action: "payable.register",
-      after: { path: ["entryId"], equals: payable.registration.id },
-    },
-    select: { after: true },
-  });
-  const snapshot = jsonRecord(registration?.after ?? null);
-  const recorded = snapshot?.lines;
+  const recorded = await registeredLines(db, payable.registration.id);
   const grossAmounts =
     Array.isArray(recorded) && recorded.length === expenseLines.length
       ? recorded.map((line) => {
@@ -1147,6 +1157,12 @@ export async function getPayableDetail(
   );
   const withheldOf = new Map(
     paymentEntries.map((entry) => [entry.id, entry.feeWithholdingPayment?.amount ?? 0n]),
+  );
+  const groups = await withdrawalPayments(
+    db,
+    payable.payments.flatMap((payment) =>
+      payment.sourceKind === "wallet_txn" && payment.sourceId ? [payment.sourceId] : [],
+    ),
   );
   const payments = payable.payments.map((payment): PayablePaymentRow => {
     const credits = creditsOf.get(payment.entryId) ?? [];
@@ -1174,6 +1190,7 @@ export async function getPayableDetail(
       amount,
       applied: payment.applied,
       fee: amount + withheld - payment.applied,
+      withdrawalPayments: groups.get(payment.sourceId ?? ""),
       walletTransactionId: payment.sourceKind === "wallet_txn" ? payment.sourceId : null,
     };
   });
@@ -1324,8 +1341,7 @@ export async function loadPayableHistory(db: Db, documentId: string): Promise<Pa
       entityId: { in: elsewhere.map((entry) => entry.id) },
     },
   });
-  // A payment from a statement line put back on the statement screen: the line's 「未処理に戻す」
-  // row says which entry it left.
+  // A grouped withdrawal records each cancelled entry, including non-representative payments.
   const lineIds = elsewhere.flatMap((entry) =>
     entry.sourceKind === "wallet_txn" && entry.sourceId ? [entry.sourceId] : [],
   );
@@ -1334,12 +1350,19 @@ export async function loadPayableHistory(db: Db, documentId: string): Promise<Pa
       await db.auditLog.findMany({
         where: {
           entity: "wallet_transaction",
-          action: "wallet_transaction.reopen",
+          action: {
+            in: ["wallet_transaction.reopen", "wallet_transaction.cancel_withdrawal_allocation"],
+          },
           entityId: { in: lineIds },
         },
-        select: { before: true },
+        select: { action: true, before: true, after: true },
       })
-    ).flatMap((row) => jsonString(row.before, "journalEntryId") ?? []),
+    ).flatMap(
+      (row) =>
+        (row.action === "wallet_transaction.reopen"
+          ? jsonString(row.before, "journalEntryId")
+          : jsonString(row.after, "cancelledJournalEntryId")) ?? [],
+    ),
   );
   const entries = new Map(elsewhere.map((entry) => [entry.id, entry]));
   const rows: PayableHistoryRow[] = own.map((row) => ({
@@ -1347,7 +1370,10 @@ export async function loadPayableHistory(db: Db, documentId: string): Promise<Pa
     at: row.at,
     actor: row.actor,
     action: row.action,
-    via: null,
+    via:
+      row.action === "payable.cancel_payment" && jsonRecord(row.after)?.withdrawalGroup === true
+        ? "statement"
+        : null,
     before: row.before,
     after: row.after,
     reason: row.reason,
@@ -2336,7 +2362,7 @@ export async function updatePartnerPaymentTerms(
 }
 
 // ---------------------------------------------------------------------------
-// Writes: 支払 (25 §4.2)
+// Writes: 源泉徴収の変更・支払 (25 §4.2)
 // ---------------------------------------------------------------------------
 
 export async function updatePayableWithholding(
@@ -2364,6 +2390,20 @@ export async function updatePayableWithholding(
     const existing = await tx.payableWithholding.findUnique({
       where: { registrationEntryId: payable.registration.id },
     });
+    const lines = await registeredLines(tx, payable.registration.id);
+    let base = payable.amount;
+    if (Array.isArray(lines)) {
+      base = 0n;
+      for (const line of lines) {
+        if (jsonRecord(line)?.withholding !== true) continue;
+        const amount = jsonString(line, "amount");
+        if (!amount || !/^\d+$/.test(amount))
+          throw new SettingsError("登録時の源泉徴収の対象額を確認してください");
+        base += BigInt(amount);
+      }
+    }
+    if (base === 0n && data.kind !== "none")
+      throw new SettingsError("源泉徴収の対象行を選んでください");
     const effectivePartner =
       existing && existing.kind !== "unknown" && existing.kind !== "none"
         ? { ...selected, withholdingKind: existing.kind }
@@ -2374,10 +2414,10 @@ export async function updatePayableWithholding(
       effectivePartner,
       data,
       settings.withholdingSpecialDue ?? existing?.specialDue ?? false,
-      existing?.baseAmount ?? payable.amount,
+      existing?.baseAmount ?? base,
     ) ?? {
       kind: "none",
-      baseAmount: payable.amount,
+      baseAmount: existing?.baseAmount ?? base,
       overrideTax: null,
       specialDue: false,
     };
@@ -2446,6 +2486,13 @@ export async function postPayablePayment(
       throw new SettingsError("支払済みのため残りはありません。画面を読み込み直してください");
     }
 
+    const feePlan = (await tx.payableWithholding.findUnique({
+      where: { registrationEntryId: payable.registration.id },
+    })) as PayableFeePlan | null;
+    if (feePlan?.kind === "unknown") {
+      throw new SettingsError("支払を記録する前に報酬の種類を選んでください");
+    }
+    if (!part && feePlan && feeKind(feePlan.kind)) await lockSettings(tx, "payroll");
     let { paidOn, walletId, amount } = data;
     let lineId: string | null = null;
     if (data.walletTransactionId) {
@@ -2481,12 +2528,6 @@ export async function postPayablePayment(
     }
     if (paidOn < payable.invoiceDate) {
       throw new SettingsError("支払日は請求書の日付以後にしてください", { field: "paidOn" });
-    }
-    const feePlan = (await tx.payableWithholding.findUnique({
-      where: { registrationEntryId: payable.registration.id },
-    })) as PayableFeePlan | null;
-    if (feePlan?.kind === "unknown") {
-      throw new SettingsError("支払を記録する前に報酬の種類を選んでください");
     }
     let withheld = 0n;
     if (feePlan && feeKind(feePlan.kind)) {
@@ -2624,6 +2665,12 @@ export async function cancelPayablePayment(
 ): Promise<PayableReversalResult> {
   const data = cancelPayablePaymentSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    const allocation = await tx.depositAllocation.findUnique({
+      where: { journalEntryId: data.entryId },
+    });
+    const targets = allocation
+      ? await lockOutgoingAllocations(tx, allocation.statementId, data.entryId)
+      : null;
     const document = await lockDocumentRow(tx, documentId);
     await assertNotMoved(tx, document);
     const payable = await requirePayable(tx, document);
@@ -2642,20 +2689,12 @@ export async function cancelPayablePayment(
           })
         : null;
     let result: PayableReversalResult;
-    const allocation =
-      line &&
-      (await tx.depositAllocation.findUnique({ where: { journalEntryId: payment.entryId } }));
-    if (line && allocation && !allocation.cancelledAt) {
-      await lockStatementLine(tx, line.id);
-      const reversal = await cancelOutgoingAllocation(tx, payment.entryId, data.reason, options);
+    if (targets) {
+      const reversals = await cancelOutgoingAllocations(tx, targets, data.reason, options);
       result = {
         documentId,
-        reversal,
-        reopenedIds: (await tx.depositAllocation.count({
-          where: { statementId: line.id, cancelledAt: null },
-        }))
-          ? []
-          : [line.id],
+        reversal: reversals.get(payment.entryId)!,
+        reopenedIds: [targets[0]!.statementId],
       };
     } else if (line && line.journalEntryId === payment.entryId) {
       const reopened = await reopenWalletTransaction(tx, line.id, { reason: data.reason }, options);
@@ -2690,6 +2729,7 @@ export async function cancelPayablePayment(
         reversalEntryId: result.reversal.id,
         reversalNo: result.reversal.no,
         reopenedIds: result.reopenedIds,
+        ...(targets && targets.length > 1 ? { withdrawalGroup: true } : {}),
         remaining: payable.remaining + payment.applied,
       },
       reason: data.reason,

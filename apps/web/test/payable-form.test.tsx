@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { CancelPayablePaymentButton } from "@/app/(app)/payables/_components/payment-controls";
 import { PayableForm, type PayableFormModel } from "@/app/(app)/payables/_components/payable-form";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
@@ -10,6 +11,48 @@ vi.mock("@/app/(app)/payables/actions", () => ({
   registerPayableAction: vi.fn(),
   savePaymentTermsAction: vi.fn(),
 }));
+
+it("shows every payment and the net withdrawal total in the cancellation dialog", () => {
+  const payments = [
+    { no: 1, partner: "架空商店", amount: "11000" },
+    { no: 2, partner: "架空工房", amount: "9979" },
+  ];
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    act(() =>
+      root.render(
+        <CancelPayablePaymentButton
+          documentId="doc"
+          entryId="entry"
+          entryNoValue={1}
+          fromStatement
+          remainingAfter="11,000"
+          withdrawalPayments={payments}
+        />,
+      ),
+    );
+    act(() => host.querySelector("button")!.click());
+    const dialog = host.querySelector("dialog")!;
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector("button:last-child")?.textContent).toBe("2 件の支払を取り消す");
+    expect(host.textContent).toContain("2 件 · 20,979 円");
+    expect(host.textContent).toContain("架空商店 · No. 1");
+    expect(host.textContent).toContain("架空工房 · No. 2");
+  } finally {
+    act(() => root.unmount());
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+    vi.unstubAllGlobals();
+  }
+});
 
 it("edits a split, fills the remaining amount and returns to one line", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

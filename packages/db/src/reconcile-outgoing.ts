@@ -11,7 +11,7 @@ import { payExpenseClaims } from "./expenses";
 import type { ActorOptions } from "./journal";
 import { listManualOpenTrades, postManualTradeSettlementInTransaction } from "./manual-trades";
 import { listOpenPaymentMatches, payPayable, postPayablePayment } from "./payables";
-import { payableFeePreview } from "./payable-withholding";
+import { feeWithheldForPayment, payableFeePreview } from "./payable-withholding";
 import { settleWalletTransactionWithEntry } from "./statements";
 import { todayInJapan } from "./dates";
 import {
@@ -20,7 +20,7 @@ import {
   payPayrollFromStatement,
   payPayrollTaxFromStatement,
 } from "./payroll";
-import { runInTransaction } from "./transaction";
+import { lockSettings, runInTransaction } from "./transaction";
 
 export interface OutgoingMatch {
   parts?: { ref: string; label: string; amount: string; registrationId?: string; gross?: string }[];
@@ -80,6 +80,17 @@ export async function loadOutgoingMatches(
   );
   const openPayables = new Map(payables.map((row) => [row.id, row]));
   const openTrades = new Map(trades.map((row) => [row.id, row]));
+  const groupRegistrations = new Set(
+    [...transfers.values()].flatMap((groups) =>
+      groups.flatMap((group) => group.parts.flatMap((part) => part.registrationId ?? [])),
+    ),
+  );
+  const plans = groupRegistrations.size
+    ? await db.payableWithholding.findMany({
+        where: { registrationEntryId: { in: [...groupRegistrations] } },
+      })
+    : [];
+  const planByEntry = new Map(plans.map((plan) => [plan.registrationEntryId, plan]));
   const matches = await Promise.all(
     lines.map(async (line) => {
       const amount = -line.amount;
@@ -114,12 +125,19 @@ export async function loadOutgoingMatches(
                 const id = part.ref.slice(part.ref.indexOf(":") + 1);
                 if (part.ref.startsWith("payable:")) {
                   const row = openPayables.get(id);
-                  return (
-                    row &&
-                    row.invoiceDate <= date &&
-                    row.registrationEntryId === part.registrationId &&
-                    String(row.remaining) === part.gross
-                  );
+                  if (
+                    !row ||
+                    row.invoiceDate > date ||
+                    row.registrationEntryId !== part.registrationId ||
+                    String(row.remaining) !== part.gross
+                  )
+                    return false;
+                  const plan = planByEntry.get(row.registrationEntryId);
+                  if (plan?.kind === "unknown") return false;
+                  const withheld = plan
+                    ? feeWithheldForPayment(plan, row.gross, row.remaining, row.remaining)
+                    : 0n;
+                  return String(row.remaining - withheld) === part.amount;
                 }
                 const trade = openTrades.get(id);
                 return (
@@ -282,6 +300,15 @@ export async function applyOutgoingMatch(
       const latest = await groupedTransfers(tx, [line.walletId]);
       if (!latest.get(line.walletId)?.some((group) => group.id === choice.id))
         throw new SettingsError("振込ファイルが変わりました。画面を読み込み直してください");
+      if (
+        await tx.payableWithholding.count({
+          where: {
+            registrationEntryId: { in: parts.flatMap((part) => part.registrationId ?? []) },
+            kind: { notIn: ["none", "unknown"] },
+          },
+        })
+      )
+        await lockSettings(tx, "payroll");
       await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${statementId} FOR UPDATE`;
       const current = await tx.walletTransaction.findUnique({
         where: { id: statementId, cancelledAt: null },
@@ -373,6 +400,7 @@ export async function applyOutgoingMatch(
     );
   } else {
     await runInTransaction(db, async (tx) => {
+      await lockSources(tx, new Set(["manual:" + choice.id]));
       await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${statementId} FOR UPDATE`;
       const current = await tx.walletTransaction.findUnique({
         where: { cancelledAt: null, id: statementId },

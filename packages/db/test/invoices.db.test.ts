@@ -1858,6 +1858,48 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       "void",
     );
   });
+  it("saves only eligible payer names from a statement and applies the same limits to manual names", async () => {
+    const partner = await createPartner(
+      prisma,
+      { name: "架空の入金先", kind: "customer" },
+      options,
+    );
+    for (const [descriptionRaw, counterpartyRaw, expected] of [
+      ["振込入金：架空太郎 普通 1234567", null, null],
+      ["振込：架空代理", null, null],
+      ["振込：カクウダイリ", "架空１２３４", null],
+      ["入金：ｶｸｳﾀﾞｲﾘ", null, "ｶｸｳﾀﾞｲﾘ"],
+      ["自由記述", "架空総務", "架空総務"],
+    ] as const) {
+      const invoice = await issued({
+        partnerId: partner.id,
+        issueDate: "2052-06-01",
+        dueDate: "2052-07-31",
+      });
+      const bank = await statementLine(invoice.total, "2052-06-25");
+      await prisma.walletTransaction.update({
+        where: { id: bank.id },
+        data: { descriptionRaw, counterpartyRaw },
+      });
+      const result = await recordInvoicePayment(
+        prisma,
+        invoice.id,
+        payment({ walletTransactionId: bank.id }),
+        options,
+      );
+      expect(result).toMatchObject({ remembered: expected });
+    }
+    for (const name of ["架空１２３４", "カ".repeat(49)])
+      await expect(addPartnerPayerName(prisma, partner.id, name, actor)).rejects.toThrow("48");
+    await addPartnerPayerName(prisma, partner.id, "架空経理", actor);
+    expect(
+      (await prisma.partnerPayerName.findMany({ where: { partnerId: partner.id } })).map(
+        (row) => row.name,
+      ),
+    ).toEqual(expect.arrayContaining(["ｶｸｳﾀﾞｲﾘ", "架空総務", "架空経理"]));
+    expect(await prisma.partnerPayerName.count({ where: { partnerId: partner.id } })).toBe(3);
+  });
+
   it("reconciles multiple invoices atomically, preserves the remaining deposit, and reverses one allocation", async () => {
     const a = await issued({ issueDate: "2052-06-01", dueDate: "2052-07-31" });
     const b = await issued({ issueDate: "2052-06-02", dueDate: "2052-07-31" });

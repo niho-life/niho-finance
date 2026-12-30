@@ -476,16 +476,25 @@ function payload(batch: { id: string; encrypted: string }) {
   );
 }
 
+/** A file that cannot be decrypted offers no match; the 要対応 screens load these files too. */
+function readableTransfers(batch: { id: string; encrypted: string }) {
+  try {
+    return payload(batch).transfers ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export async function lockSources(tx: Tx, refs: ReadonlySet<string>) {
   const within = (prefix: string) =>
     [...refs].filter((ref) => ref.startsWith(prefix)).map((ref) => ref.slice(prefix.length));
   const payables = within("payable:");
   const manual = within("manual:");
   const claims = within("claim:");
-  if (payables.length)
-    await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(payables)}) ORDER BY id FOR UPDATE`;
   if (manual.length)
     await tx.$queryRaw`SELECT id FROM manual_open_trade WHERE id IN (${Prisma.join(manual)}) ORDER BY id FOR UPDATE`;
+  if (payables.length)
+    await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(payables)}) ORDER BY id FOR UPDATE`;
   if (claims.length)
     await tx.$queryRaw`SELECT id FROM expense_claim WHERE id IN (${Prisma.join(claims)}) ORDER BY id FOR UPDATE`;
 }
@@ -663,7 +672,7 @@ export async function groupedTransfers(db: Db, walletIds: string[]) {
     const choices = [];
     for (const batch of batches) {
       if (batch.sourceRefs.length > 1 && batch.sourceRefs.some((ref) => !seen.has(ref))) {
-        const groups = payload(batch).transfers ?? [];
+        const groups = readableTransfers(batch);
         for (const [index, parts] of groups.entries()) {
           if (
             parts.length < 2 ||

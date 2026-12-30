@@ -12,7 +12,7 @@ import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { getPayrollSettings } from "./payroll-settings";
-import { lockSettings, type Tx } from "./transaction";
+import type { Tx } from "./transaction";
 
 export function feeKind(value: string | null | undefined): FeeWithholdingKind | null {
   return FEE_WITHHOLDING_KINDS.find((kind) => kind === value) ?? null;
@@ -85,7 +85,7 @@ export async function feePayeeHeadcount(db: Db, on: CalendarDate): Promise<numbe
 }
 
 export function feeWithheldForPayment(
-  plan: PayableFeePlan,
+  plan: { kind: string; baseAmount: Money; overrideTax: Money | null },
   total: Money,
   remaining: Money,
   gross: Money,
@@ -118,10 +118,7 @@ export async function payableFeePreview(
   ]);
   const specialDue =
     kind !== null && kind !== "creative" && (settings.withholdingSpecialDue ?? plan.specialDue);
-  const tax =
-    remaining > 0n
-      ? feeWithheldForPayment(plan as PayableFeePlan, total, remaining, remaining)
-      : 0n;
+  const tax = remaining > 0n ? feeWithheldForPayment(plan, total, remaining, remaining) : 0n;
   return {
     kind: plan.kind,
     baseAmount: plan.baseAmount,
@@ -134,7 +131,6 @@ export async function payableFeePreview(
 }
 
 export async function feeWithholdingAccount(tx: Tx, actor: string) {
-  await lockSettings(tx, "payroll");
   const { accountCode, name } = PAYROLL_SUB_ACCOUNTS.withholdingTax;
   const account = await tx.account.findUnique({
     where: { code: accountCode },

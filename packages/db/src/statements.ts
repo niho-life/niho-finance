@@ -1,3 +1,4 @@
+import type { WithdrawalPayment } from "./statement-deposits";
 import { assertStatementDate } from "./imports";
 /**
  * 明細 (15-statements §1, §3, §4, §8, §11): the statement lines imported from the wallets, settled as
@@ -1296,9 +1297,19 @@ export async function reopenWalletTransaction(
     // transfer pair cannot deadlock.
     const peek = await tx.walletTransaction.findUnique({
       where: { cancelledAt: null, id },
-      select: { journalEntryId: true },
+      select: {
+        journalEntryId: true,
+        amount: true,
+        depositAllocations: { where: { cancelledAt: null }, select: { journalEntryId: true } },
+      },
     });
     if (!peek) throw new StatementError("STATEMENT_NOT_FOUND", NOT_FOUND);
+    const { lockOutgoingAllocations, cancelOutgoingAllocations } =
+      await import("./statement-deposits");
+    const outgoing =
+      peek.amount < 0n && peek.depositAllocations.length
+        ? await lockOutgoingAllocations(tx, id, peek.depositAllocations[0]!.journalEntryId)
+        : null;
     const entryId = peek.journalEntryId;
     const siblings = entryId
       ? await tx.walletTransaction.findMany({
@@ -1328,18 +1339,10 @@ export async function reopenWalletTransaction(
       select: { journalEntryId: true },
     });
     if (allocations.length && row.amount < 0n) {
+      if (!outgoing) throw new SettingsError("明細が変わりました。画面を読み込み直してください");
       if (!data.reason) throw new SettingsError("理由を入力してください", { field: "reason" });
-      const { cancelOutgoingAllocation } = await import("./statement-deposits");
-      let reversal: ReopenResult["reversal"] = null;
-      for (const allocation of allocations) {
-        reversal = await cancelOutgoingAllocation(
-          tx,
-          allocation.journalEntryId,
-          data.reason,
-          options,
-        );
-      }
-      return { reopenedIds: [row.id], reversal };
+      const reversals = await cancelOutgoingAllocations(tx, outgoing, data.reason, options);
+      return { reopenedIds: [row.id], reversal: reversals.get(row.journalEntryId!)! };
     }
     if (allocations.length) {
       throw new StatementError(
@@ -1948,6 +1951,7 @@ export interface StatementRow {
   hasDocument: boolean;
   entry: StatementEntrySummary | null;
   hasDepositAllocation?: boolean;
+  withdrawalPayments?: WithdrawalPayment[];
   bulkMatch?: boolean;
   /** The chips of a pending line (computed on every read); `null` for settled lines. */
   suggestion: Suggestion | null;
@@ -2105,6 +2109,12 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
           pending.map((row) => ({ ...row, txnDate: fromDbDate(row.txnDate) })),
         )
       : new Map<string, TransferCandidate[]>();
+  const groups = await (
+    await import("./statement-deposits")
+  ).withdrawalPayments(
+    db,
+    rows.filter((row) => row.amount < 0n && row._count.depositAllocations > 0).map((row) => row.id),
+  );
   return rows.map((row): StatementRow => {
     const isPending = row.status === "pending";
     const own = candidates.get(row.id) ?? [];
@@ -2155,6 +2165,7 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
           }
         : null,
       hasDocument: row._count.documentLinks > 0,
+      withdrawalPayments: groups.get(row.id),
       hasDepositAllocation: row.amount > 0n && row._count.depositAllocations > 0,
       entry: entrySummary(row, wallets),
       suggestion,

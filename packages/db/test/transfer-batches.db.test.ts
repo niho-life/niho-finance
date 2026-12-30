@@ -2,6 +2,14 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   applyOutgoingMatch,
+  updatePayableWithholding,
+  loadActionCenter,
+  loadPayableHistory,
+  voidJournalEntryWithOpenDate,
+  cancelManualTradeSettlement,
+  cancelManualOpenTrade,
+  cancelPayable,
+  SettingsError,
   loadOutgoingMatches,
   payPayable,
   cancelPayablePayment,
@@ -17,11 +25,73 @@ import {
   registerPayable,
   savePartnerPaymentSettings,
 } from "../src";
+import { withdrawalFixture } from "./support/withdrawal";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 import { seededRefs } from "./support/refs";
 
 describe.skipIf(!hasTestDatabase)("bank transfer batches", () => {
+  it("restores a manual trade and a payable together, including concurrent cancellation", async () => {
+    vi.stubEnv(
+      "NIHO_FINANCE_PERSONAL_DATA_KEYS",
+      JSON.stringify({ active: "t", keys: { t: Buffer.alloc(32, 17).toString("base64url") } }),
+    );
+    try {
+      const db = testPrisma();
+      const actor = "fictional-transfer@example.com";
+      const date = "2026-12-20";
+      const { line, choice, documentId, firstId } = await db.$transaction(
+        (tx) => withdrawalFixture(tx, actor, date, "manual", 19979n),
+        { timeout: 15000 },
+      );
+      const groups = async () =>
+        ((await loadOutgoingMatches(db, date, { statementIds: [line.id] })).get(line.id) ?? [])
+          .filter((row) => row.kind === "group")
+          .map((row) => row.id);
+      expect(await groups()).toEqual([choice.id]);
+      vi.stubEnv("NIHO_FINANCE_PERSONAL_DATA_KEYS", "");
+      expect(await groups()).toEqual([]);
+      vi.stubEnv(
+        "NIHO_FINANCE_PERSONAL_DATA_KEYS",
+        JSON.stringify({ active: "t", keys: { t: Buffer.alloc(32, 17).toString("base64url") } }),
+      );
+      for (const race of [false, true]) {
+        await applyOutgoingMatch(db, line.id, choice, { actor });
+        const settlement = await db.manualOpenTradeSettlement.findFirstOrThrow({
+          where: { tradeId: firstId, reversalEntryId: null },
+        });
+        const cancel = () => cancelManualTradeSettlement(db, settlement.id, "訂正", { actor });
+        if (race) {
+          const results = await Promise.allSettled([
+            cancel(),
+            reopenWalletTransaction(db, line.id, { reason: "訂正" }, { actor }),
+          ]);
+          expect(results.filter((row) => row.status === "fulfilled")).toHaveLength(1);
+          const rejected = results.find((row) => row.status === "rejected")!;
+          const error: unknown = rejected.reason;
+          expect(error).toBeInstanceOf(SettingsError);
+          expect((error as SettingsError).message).toContain("画面を読み込み直してください");
+        } else {
+          await cancel();
+        }
+        expect(
+          await db.manualOpenTrade.findUniqueOrThrow({ where: { id: firstId } }),
+        ).toMatchObject({ balance: 11000n });
+        expect((await getPayableDetail(db, documentId, { today: date }))?.remaining).toBe(10000n);
+        expect(
+          await db.walletTransaction.findUniqueOrThrow({ where: { id: line.id } }),
+        ).toMatchObject({ status: "pending", journalEntryId: null });
+        expect(
+          await db.depositAllocation.count({ where: { statementId: line.id, cancelledAt: null } }),
+        ).toBe(0);
+      }
+      await cancelManualOpenTrade(db, firstId, "試験の取消", { actor });
+      await cancelPayable(db, documentId, { reason: "試験の取消" }, { actor });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("uses live open amounts, blocks missing accounts and keeps immutable encrypted files", async () => {
     vi.stubEnv(
       "NIHO_FINANCE_PERSONAL_DATA_KEYS",
@@ -163,6 +233,7 @@ describe.skipIf(!hasTestDatabase)("bank transfer batches", () => {
                 invoiceDate: "2026-12-11",
                 dueDate: "2026-12-25",
                 walletId: "",
+                withholding: { kind: "none", reason: "試験" },
                 lines: [
                   {
                     accountId: refs.account("5100"),
@@ -177,6 +248,12 @@ describe.skipIf(!hasTestDatabase)("bank transfer batches", () => {
                   },
                 ],
               },
+              { actor },
+            );
+            await updatePayableWithholding(
+              tx,
+              second.document.id,
+              { kind: "creative", baseAmount: "" },
               { actor },
             );
             const inputs = {
@@ -222,27 +299,76 @@ describe.skipIf(!hasTestDatabase)("bank transfer batches", () => {
               (await getPayableDetail(tx, second.document.id, { today: "2026-12-20" }))?.withholding
                 ?.baseAmount,
             ).toBe(10000n);
-            await applyOutgoingMatch(tx, line.id, choice!, { actor });
-            expect(
-              await tx.auditLog.count({
-                where: { entityId: line.id, action: "wallet_transaction.allocate_withdrawal" },
-              }),
-            ).toBe(1);
-            const first = await getPayableDetail(tx, document.id, { today: "2026-12-20" });
-            expect(first?.remaining).toBe(0n);
-            await cancelPayablePayment(
+            const detail = (id: string) => getPayableDetail(tx, id, { today: "2026-12-20" });
+            for (const entrance of ["payable", "entry", "statement"]) {
+              await applyOutgoingMatch(tx, line.id, choice!, { actor });
+              const first = await detail(document.id);
+              const other = await detail(second.document.id);
+              expect(first?.remaining).toBe(0n);
+              expect(other?.remaining).toBe(0n);
+              const payment = first!.payments[0]!;
+              expect(payment.withdrawalPayments).toHaveLength(2);
+              const reason = "訂正";
+              if (entrance === "payable")
+                await cancelPayablePayment(
+                  tx,
+                  document.id,
+                  { entryId: payment.entryId, reason },
+                  { actor },
+                );
+              else if (entrance === "entry")
+                await voidJournalEntryWithOpenDate(
+                  tx,
+                  other!.payments[0]!.entryId,
+                  { reason },
+                  { actor },
+                );
+              else await reopenWalletTransaction(tx, line.id, { reason }, { actor });
+              expect(
+                await tx.walletTransaction.findUniqueOrThrow({ where: { id: line.id } }),
+              ).toMatchObject({
+                status: "pending",
+                journalEntryId: null,
+                settledAt: null,
+              });
+              expect(
+                await tx.depositAllocation.count({
+                  where: { statementId: line.id, cancelledAt: null },
+                }),
+              ).toBe(0);
+              expect(
+                await tx.journalEntry.count({
+                  where: { reversalOfId: { in: [payment.entryId, other!.payments[0]!.entryId] } },
+                }),
+              ).toBe(2);
+              expect((await detail(document.id))?.remaining).toBe(11000n);
+              expect((await detail(second.document.id))?.remaining).toBe(11000n);
+              for (const id of [document.id, second.document.id])
+                expect((await loadPayableHistory(tx, id)).at(-1)).toMatchObject({
+                  action: "payable.cancel_payment",
+                  via: "statement",
+                });
+            }
+            await updatePayableWithholding(
               tx,
-              document.id,
-              { entryId: first!.payments[0]!.entryId, reason: "訂正" },
+              second.document.id,
+              { kind: "creative", baseAmount: "9000" },
               { actor },
             );
             expect(
-              (await getPayableDetail(tx, second.document.id, { today: "2026-12-20" }))?.remaining,
-            ).toBe(0n);
-            await reopenWalletTransaction(tx, line.id, { reason: "訂正" }, { actor });
-            expect(
-              (await getPayableDetail(tx, second.document.id, { today: "2026-12-20" }))?.remaining,
-            ).toBe(11000n);
+              (await loadOutgoingMatches(tx, "2026-12-20", { statementIds: [line.id] }))
+                .get(line.id)
+                ?.some((row) => row.kind === "group"),
+            ).toBeFalsy();
+            expect((await loadActionCenter(tx, "2026-12-20")).items).toContainEqual(
+              expect.objectContaining({ key: "payable:" + second.document.id }),
+            );
+            await updatePayableWithholding(
+              tx,
+              second.document.id,
+              { kind: "creative", baseAmount: "10000" },
+              { actor },
+            );
             await payPayable(
               tx,
               document.id,

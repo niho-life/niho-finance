@@ -113,7 +113,7 @@ export default async function MatchOutgoingPage({ searchParams }: PageProps<"/pa
                   {item.employeeIds?.map((employeeId) => (
                     <input key={employeeId} type="hidden" name="employeeId" value={employeeId} />
                   ))}
-                  <Button type="submit" size="sm">
+                  <Button type="submit" size="sm" className="max-md:min-h-11">
                     {item.kind === "group"
                       ? "確認して登録"
                       : item.kind === "payroll_tax"

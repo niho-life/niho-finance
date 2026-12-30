@@ -194,6 +194,7 @@ export async function ManualTradePage({
                     </Link>
                   ) : (
                     <CancelManualTradeButton
+                      withdrawalPayments={settlement.withdrawalPayments}
                       id={settlement.id}
                       kind="settlement"
                       label={`${label}を取り消す`}
