@@ -380,7 +380,7 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
       const secretName = "NIHO_FINANCE_STRIPE_FIXTURE";
       vi.stubEnv(secretName, "fictional");
       await db.stripeAccountLink.create({
-        data: { id: "link", walletId: "stripe", stripeAccountId: "acct_FICTIONAL", secretName },
+        data: { id: "link", walletId: "stripe", stripeAccountId: "fictional", secretName },
       });
       const source = new FakeBalanceTransactionSource(
         ["2026-07-01", "2026-06-30"].map((day, i) =>
