@@ -20,6 +20,7 @@ import {
   closeFiscalYearThrough,
   closeYear,
   correctJournalEntry,
+  createWallet,
   disposeFixedAsset,
   getFixedAssetDetail,
   getJournalEntryDetail,
@@ -73,9 +74,18 @@ async function fixture(run: (tx: Tx, yearId: string) => Promise<void>) {
   ).rejects.toBe(rollback);
 }
 
+/** The shared book may hold inactive accounts left by other files. */
+async function bankWallet(tx: Tx) {
+  const name = "架空の決算整理口座";
+  return (
+    (await tx.wallet.findFirst({ where: { name } })) ??
+    (await createWallet(tx, { name, kind: "bank" }, options))
+  );
+}
+
 async function asset(tx: Tx, name: string) {
   const refs = await seededRefs(tx);
-  const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "bank" } });
+  const wallet = await bankWallet(tx);
   return registerFixedAsset(
     tx,
     {
@@ -180,7 +190,7 @@ describe.skipIf(!hasTestDatabase)("月次の決算整理", () => {
       const tool = await asset(tx, "備品");
       await setCompanyFeature(tx, "monthlyAdjustments", true, options);
       await postMonthlyDepreciation(tx, first, options);
-      const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "bank" } });
+      const wallet = await bankWallet(tx);
       const disposal = await disposeFixedAsset(
         tx,
         tool.id,
@@ -269,7 +279,7 @@ describe.skipIf(!hasTestDatabase)("月次の決算整理", () => {
         voidMonthlyAdjustment(tx, first, "depreciation", "取消", options),
       ).rejects.toThrow();
       await expect(postMonthlyInventory(tx, first, { ending: "100" }, options)).rejects.toThrow();
-      const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "bank" } });
+      const wallet = await bankWallet(tx);
       const removed = await disposeFixedAsset(tx, a.id, { date: "2022-05-15" }, options);
       const sold = await disposeFixedAsset(
         tx,
@@ -422,7 +432,7 @@ describe.skipIf(!hasTestDatabase)("月次の決算整理", () => {
 
 async function prepaid(tx: Tx, overrides: Partial<SimpleEntryFormInput> = {}) {
   const refs = await seededRefs(tx);
-  const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "bank" } });
+  const wallet = await bankWallet(tx);
   const partner = await tx.partner.findFirstOrThrow({ where: { isActive: true } });
   return postSimpleEntry(
     tx,
@@ -584,7 +594,7 @@ describe.skipIf(!hasTestDatabase)("前払費用", () => {
             data: { accountingMethod: "tax_exclusive", consumptionTax: "general" },
           });
         const refs = await seededRefs(tx);
-        const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "bank" } });
+        const wallet = await bankWallet(tx);
         const partner = await tx.partner.findFirstOrThrow({ where: { isActive: true } });
         const line = await tx.walletTransaction.create({
           data: {
@@ -763,7 +773,7 @@ describe.skipIf(!hasTestDatabase)("前払費用", () => {
       const trade = await tx.manualOpenTrade.findFirstOrThrow({
         where: { journalEntry: { expensePostings: { some: { scheduleId: row.scheduleId } } } },
       });
-      const wallet = await tx.wallet.findFirstOrThrow({ where: { kind: "bank" } });
+      const wallet = await bankWallet(tx);
       const payment = await postManualTradeSettlement(
         tx,
         {
