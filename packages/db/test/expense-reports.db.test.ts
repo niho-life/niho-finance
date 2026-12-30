@@ -22,6 +22,7 @@ import {
   saveExpenseReport,
   submitExpenseClaim,
   transitionExpenseReport,
+  updateDocument,
   type ExpenseReportActor,
 } from "../src";
 import { newId } from "../src/ids";
@@ -177,8 +178,15 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
             },
             owner.email,
           );
-          const small = { ...split, itemId: vending.id, amount: "29999", taxRate: "10" as const };
+          const small = {
+            ...split,
+            documentId: null,
+            itemId: vending.id,
+            amount: "29999",
+            taxRate: "10" as const,
+          };
           const over = { ...small, amount: "30000" };
+          const half = { ...over, documentId: receipt.id, amount: "15000", registration: "none" };
           expect(
             (
               await expensePostingTaxes(
@@ -187,10 +195,21 @@ describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
                   { ...small, registration: "none" },
                   { ...over, registration: "none" },
                   { ...over, registration: "registered" },
+                  // The parts of one receipt are one purchase of 30,000; another day is another.
+                  half,
+                  { ...half, taxRate: "8" },
+                  { ...half, spentOn: "2180-05-02" },
                 ]),
               )
             ).map((tax) => tax.selected?.code),
-          ).toEqual(["purchase_10_books_vending", "purchase_10_ni", "purchase_10"]);
+          ).toEqual([
+            "purchase_10_books_vending",
+            "purchase_10_ni",
+            "purchase_10",
+            "purchase_10_ni",
+            "purchase_8r_ni",
+            "purchase_10_books_vending",
+          ]);
           // Neither the price nor the calculation of a requested line follows a later setting.
           await saveExpenseItem(tx, { ...car, unitPriceTenths: null }, owner.email);
           await saveExpenseReport(
@@ -923,9 +942,18 @@ describe.skipIf(!hasTestDatabase)("expense report receipts", () => {
     const numbering = { evidenceNumber, evidenceIssuerKey: "name:架空商店" };
     await db.document.update({ where: { id: document.id }, data: numbering });
     const unknown = await receipt();
+    const recorded = async () =>
+      (await db.document.findUniqueOrThrow({ where: { id: unknown.id } })).amount;
+    const first = await saveExpenseReport(db, reportFor(unknown.id, ["700", "500"]), requester);
+    expect(await recorded()).toBe(1200n);
+    await saveExpenseReport(db, { ...reportFor(unknown.id, ["700", "600"]), id: first }, requester);
+    expect(await recorded()).toBe(1300n);
+    // Once 経理 has changed the receipt, its amount no longer follows the claimant.
+    await updateDocument(db, { id: unknown.id, note: "架空の確認" }, { actor: approver.email });
     await expect(
-      saveExpenseReport(db, reportFor(unknown.id, ["700", "500"]), requester),
-    ).rejects.toThrow("証憑の金額を記録してから");
+      saveExpenseReport(db, { ...reportFor(unknown.id, ["700", "601"]), id: first }, requester),
+    ).rejects.toThrow("明細の合計が証憑の金額を超えています");
+    expect(await recorded()).toBe(1300n);
     await expect(
       saveExpenseReport(db, reportFor(document.id, ["700", "501"]), requester),
     ).rejects.toThrow("明細の合計が証憑の金額を超えています");

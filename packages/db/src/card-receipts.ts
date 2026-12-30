@@ -13,8 +13,10 @@ import {
 } from "./expense-reports";
 import { requireExpenseUser } from "./expense-approver";
 import { newId } from "./ids";
-import type { Prisma } from "./prisma";
+import { Prisma } from "./prisma";
 import { runInTransaction } from "./transaction";
+
+const NOT_SUBMITTABLE = "提出できる領収書を選んでください";
 
 export async function cardWallets(db: Db) {
   return db.wallet.findMany({
@@ -34,14 +36,19 @@ export function submitCardReceipt(db: Db, input: unknown, actor: ExpenseReportAc
     const { documentId, spentOn, itemId, description } = line;
     if (!documentId || line.transport || line.distance || line.taxOverride)
       throw new SettingsError("領収書と明細を確認してください");
+    const own = {
+      id: documentId,
+      uploadedBy: actor.email,
+      OR: [{ expenseUploaderId: actor.id }, { expenseUploaderId: null }],
+    };
+    // Someone else's receipt answers like one that does not exist, whatever its state.
+    if (!(await tx.document.count({ where: own }))) throw new SettingsError(NOT_SUBMITTABLE);
     await lockAvailableEvidence(tx, documentId, true, undefined, true);
     const document = await tx.document.findFirst({
       where: {
-        id: documentId,
+        ...own,
         kind: "receipt",
         source: { in: ["upload", "camera"] },
-        uploadedBy: actor.email,
-        OR: [{ expenseUploaderId: actor.id }, { expenseUploaderId: null }],
         mailAttachmentOnly: false,
         splitParentId: null,
         links: {
@@ -58,7 +65,7 @@ export function submitCardReceipt(db: Db, input: unknown, actor: ExpenseReportAc
       },
       select: { id: true },
     });
-    if (!document) throw new SettingsError("提出できる領収書を選んでください");
+    if (!document) throw new SettingsError(NOT_SUBMITTABLE);
     await checkReportUse(tx, [documentId], null);
     if (await tx.expenseDraftEvidence.count({ where: { documentId, report: { status: "draft" } } }))
       throw new SettingsError("この証憑は立替の申請で使われています");
@@ -109,12 +116,37 @@ const evidence = {
   payableEntry: { select: { status: true } },
 } satisfies Prisma.DocumentSelect;
 
+/** Receipts an entry or 明細待ち used and let go of since: the audit log is all that remains of it. */
+async function releasedAfterUse(db: Db, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT r.id FROM card_receipt r
+    WHERE r.id IN (${Prisma.join(ids)})
+      AND (
+        EXISTS (
+          SELECT 1 FROM audit_log a
+          WHERE a.entity = 'document' AND a.entity_id = r.document_id
+            AND a.action = 'document.unlink' AND a.at >= r.submitted_at
+        )
+        OR EXISTS (
+          SELECT 1 FROM audit_log a
+          WHERE a.entity = 'expense_wait' AND a.before->>'documentId' = r.document_id
+            AND a.at >= r.submitted_at
+        )
+      )`;
+  return new Set(rows.map((row) => row.id));
+}
+
 export async function listCardReceipts(db: Db, actor: ExpenseReportActor) {
   const rows = await db.cardReceipt.findMany({
     where: { submitterId: actor.id },
     orderBy: { submittedAt: "desc" },
     include: { document: { select: evidence } },
   });
+  const released = await releasedAfterUse(
+    db,
+    rows.filter((row) => row.status === "submitted").map((row) => row.id),
+  );
   return rows.map(({ document, ...row }) => {
     const registered =
       document.links.some(
@@ -143,7 +175,8 @@ export async function listCardReceipts(db: Db, actor: ExpenseReportActor) {
         label === "提出済み" &&
         !document.links.length &&
         !document.expenseWaits.length &&
-        !document.payableEntry,
+        !document.payableEntry &&
+        !released.has(row.id),
     };
   });
 }
@@ -166,7 +199,8 @@ export function withdrawCardReceipt(db: Db, id: string, actor: ExpenseReportActo
         payableEntryId: null,
       },
     });
-    if (!available) throw new SettingsError("この領収書は取り下げられません");
+    if (!available || (await releasedAfterUse(tx, [id])).size)
+      throw new SettingsError("この領収書は取り下げられません");
     const after = await tx.cardReceipt.update({
       where: { id, status: "submitted" },
       data: { status: "withdrawn", withdrawnAt: new Date() },

@@ -215,7 +215,6 @@ export async function postSimpleEntryWithDocument(
               partnerName: draft.partner.kind === "candidate" ? draft.partner.name : null,
             }),
         note: parsedInput.description,
-        ...(card?.registrationNumber ? { invoiceRegistrationNumber: card.registrationNumber } : {}),
       },
       options,
     );
@@ -297,9 +296,6 @@ export async function postStatementWithDocument(
           amount: draft.amount.toString(),
           ...(partnerId ? { partnerId } : { partnerName: form.partner }),
           note: draft.note,
-          ...(card.registrationNumber
-            ? { invoiceRegistrationNumber: card.registrationNumber }
-            : {}),
         },
         options,
       );

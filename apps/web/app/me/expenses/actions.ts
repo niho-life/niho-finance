@@ -2,6 +2,7 @@
 
 import {
   discardStagedDocument,
+  requireExpenseUpload,
   requireExpenseUser,
   submitCardReceipt,
   withdrawCardReceipt,
@@ -64,7 +65,7 @@ export async function uploadExpenseReceiptAction(form: FormData) {
       throw new SettingsError("10 MB 以下の写真か PDF を選んでください");
     }
     const prisma = getPrismaClient();
-    await requireExpenseUser(prisma, user);
+    await requireExpenseUpload(prisma, user);
     const saved = await saveBytesAsDocument(
       prisma,
       {

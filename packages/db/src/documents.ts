@@ -814,7 +814,7 @@ export async function registerDocument(
 export async function updateDocument(
   db: Db,
   input: DocumentUpdateInput,
-  options: WriteOptions,
+  options: WriteOptions & { reason?: string },
 ): Promise<DocumentDetail> {
   const data = documentUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -867,6 +867,7 @@ export async function updateDocument(
       entityId: row.id,
       before: current,
       after: row,
+      ...(options.reason ? { reason: options.reason } : {}),
     });
     return requireDocumentDetail(tx, row.id);
   });
@@ -1142,14 +1143,27 @@ export async function linkDocument(
         ? target.fill
         : { ...target.fill, amount: options.transactionAmount },
     );
-    if (fill) {
-      const filled = await tx.document.update({ where: { id: row.id }, data: fill });
+    const submitted = row.invoiceRegistrationNumber
+      ? null
+      : await tx.cardReceipt.findFirst({
+          where: { documentId: row.id, status: "submitted", registrationNumber: { not: null } },
+          select: { registrationNumber: true },
+        });
+    if (fill || submitted) {
+      const filled = await tx.document.update({
+        where: { id: row.id },
+        data: {
+          ...fill,
+          ...(submitted ? { invoiceRegistrationNumber: submitted.registrationNumber } : {}),
+        },
+      });
+      const from = [fill && `紐づけた${label}`, submitted && "提出した内容"].filter(Boolean);
       await audit(tx, options, {
         action: "document.update",
         entityId: row.id,
         before: row,
         after: filled,
-        reason: `紐づけた${label}から補完`,
+        reason: `${from.join("と")}から補完`,
       });
     }
     return requireDocumentDetail(tx, current.id);

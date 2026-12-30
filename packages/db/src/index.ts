@@ -1217,6 +1217,7 @@ export {
   getExpenseReport,
   listExpenseReports,
   recentExpenseTransport,
+  requireExpenseUpload,
   saveExpenseReport,
   transitionExpenseReport,
   type ExpenseReportActor,

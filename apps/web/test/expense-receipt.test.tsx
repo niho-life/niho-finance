@@ -71,6 +71,23 @@ const render = () =>
             available: true,
             unitPriceTenths: null,
           },
+          {
+            id: "limited",
+            name: "架空の特例の費用",
+            description: null,
+            taxRate: "10",
+            available: true,
+            unitPriceTenths: null,
+            exception: "small",
+          },
+          {
+            id: "outside",
+            name: "架空の対象外",
+            description: null,
+            taxRate: "none",
+            available: true,
+            unitPriceTenths: null,
+          },
         ]}
       />,
     ),
@@ -165,6 +182,48 @@ it("does not offer a split for a receipt with a single rate", async () => {
   act(() => states.notify?.(single));
   render();
   expect(host.textContent).not.toContain("を分ける");
+});
+
+it("starts the rate over after a kind without one", async () => {
+  await user.selectOptions(field("kind"), "goods");
+  await user.selectOptions(field("rate"), "8");
+  await user.selectOptions(field("kind"), "outside");
+  await user.selectOptions(field("kind"), "goods");
+  expect(field("rate").value).toBe("10");
+  await user.type(field("amount"), "100");
+  await user.type(field("detail"), "架空の店");
+  await user.click(button("下書きに保存"));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(JSON.parse(save.mock.calls[0]![0].get("lines") as string)).toMatchObject([
+    { taxRate: "10", registration: "unknown" },
+  ]);
+});
+
+it("counts the parts of one receipt together for the limit and the registration number", async () => {
+  await user.upload(field("receipt"), photo("first"));
+  await user.selectOptions(field("kind"), "limited");
+  await user.type(field("amount"), "6000");
+  await user.type(field("detail"), "架空の店");
+  expect(field("registration")).toBeNull();
+  await user.click(button("8% の金額を分ける"));
+  await user.type(field("amount"), "3999");
+  expect(field("registration")).toBeNull();
+  await user.clear(field("amount"));
+  await user.type(field("amount"), "6000");
+  await user.selectOptions(field("registration"), "none");
+  await user.click(button("下書きに保存"));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(JSON.parse(save.mock.calls[0]![0].get("lines") as string)).toMatchObject([
+    { amount: "6000", taxRate: "10", registration: "none" },
+    { amount: "6000", taxRate: "8", registration: "none" },
+  ]);
+});
+
+it("keeps the title while the payment method is switched", async () => {
+  await user.type(field("title"), "架空の題");
+  await user.selectOptions(field("payment"), "card");
+  await user.selectOptions(field("payment"), "claim");
+  expect(field("title").value).toBe("架空の題");
 });
 
 it.each(["off", "manual", "timeout"])("saves a manual line with reading %s", async (mode) => {

@@ -72,14 +72,37 @@ interface Kind {
   exception?: string | null;
 }
 
-function needsRegistration(type: Kind, line: Pick<EditorLine, "transport" | "amount" | "taxRate">) {
+/** `parts`: the other lines of the same purchase, which count toward the limit of an exception. */
+function needsRegistration(
+  type: Kind,
+  line: Pick<EditorLine, "transport" | "amount" | "taxRate">,
+  parts: { amount: string }[] = [],
+) {
   return (
     !type.unitPriceTenths &&
     expenseNeedsRegistration({
       taxRate: line.taxRate ?? type.taxRate,
       exception: line.transport ? "public_transport" : type.exception,
-      amount: /^\d+$/.test(line.amount) ? BigInt(line.amount) : 0n,
+      amount: [line, ...parts].reduce(
+        (sum, { amount }) => sum + (/^\d+$/.test(amount) ? BigInt(amount) : 0n),
+        0n,
+      ),
     })
+  );
+}
+
+function sameReceipt(left: EditorLine, right: EditorLine) {
+  return left.upload
+    ? left.upload === right.upload
+    : Boolean(left.documentId) && left.documentId === right.documentId;
+}
+
+function samePurchase(left: EditorLine, right: EditorLine) {
+  return (
+    sameReceipt(left, right) &&
+    left.spentOn === right.spentOn &&
+    !left.transport &&
+    !right.transport
   );
 }
 
@@ -304,9 +327,15 @@ export function ReportEditor({
   }
 
   function withLine(current: EditorLine) {
-    return lines.some((row) => row.key === current.key)
-      ? lines.map((row) => (row.key === current.key ? current : row))
-      : [...lines, current];
+    // One receipt has one 登録番号: what is entered for a part answers the other parts too.
+    const rows = lines.map((row) => {
+      if (row.key === current.key) return current;
+      const { registration, registrationNumber } = current;
+      return row.registration === "unknown" && registration && samePurchase(row, current)
+        ? { ...row, registration, registrationNumber }
+        : row;
+    });
+    return rows.includes(current) ? rows : [...rows, current];
   }
 
   function update(patch: Partial<EditorLine>) {
@@ -405,15 +434,15 @@ export function ReportEditor({
   }
 
   /** Other lines of this report on the same receipt. */
-  const sharing = line
-    ? lines.filter(
-        (row) =>
-          row.key !== line.key &&
-          (row.upload
-            ? row.upload === line.upload
-            : Boolean(row.documentId) && row.documentId === line.documentId),
-      )
-    : [];
+  const sharing = line ? lines.filter((row) => row.key !== line.key && sameReceipt(row, line)) : [];
+  const asksRegistration =
+    line &&
+    kind &&
+    needsRegistration(
+      kind,
+      line,
+      sharing.filter((row) => samePurchase(row, line)),
+    );
 
   function suggestion(field: ReceiptField) {
     const value = values?.[field];
@@ -811,12 +840,20 @@ export function ReportEditor({
                     update({
                       itemId: e.target.value,
                       distance: initial.distance,
+                      // Coming back from a kind without a rate, the rate starts over.
                       taxRate:
                         next.taxRate === "none"
                           ? "none"
-                          : line.touched?.taxRate || values?.taxRate
-                            ? line.taxRate
-                            : next.taxRate,
+                          : line.taxRate === "none"
+                            ? values?.taxRate === "8"
+                              ? "8"
+                              : next.taxRate
+                            : line.touched?.taxRate || values?.taxRate
+                              ? line.taxRate
+                              : next.taxRate,
+                      ...(next.taxRate === "none"
+                        ? { touched: { ...line.touched, taxRate: false } }
+                        : {}),
                       registration:
                         next.taxRate !== "none" ? (line.registration ?? "unknown") : undefined,
                       registrationNumber:
@@ -940,7 +977,7 @@ export function ReportEditor({
                 : "8% の金額を分ける"}
             </Button>
           ) : null}
-          {kind && needsRegistration(kind, line) ? (
+          {asksRegistration ? (
             <FormField label="登録番号の有無" htmlFor={prefix + "-registration"}>
               <Select
                 id={prefix + "-registration"}
@@ -961,7 +998,7 @@ export function ReportEditor({
               </Select>
             </FormField>
           ) : null}
-          {kind && needsRegistration(kind, line) && line.registration === "registered" ? (
+          {asksRegistration && line.registration === "registered" ? (
             <FormField label="登録番号（任意）" htmlFor={prefix + "-number"}>
               <Input
                 id={prefix + "-number"}
@@ -973,7 +1010,7 @@ export function ReportEditor({
               />
             </FormField>
           ) : null}
-          {kind && needsRegistration(kind, line) ? suggestion("registrationNumber") : null}
+          {asksRegistration ? suggestion("registrationNumber") : null}
           {postingTaxes[line.key] ? (
             <FormField label="税区分" htmlFor={prefix + "-tax"}>
               <Select
@@ -1064,8 +1101,8 @@ export function ReportEditor({
       )}
       {!card && source && !report ? <PreapprovalSummary source={source} /> : null}
       {!card && !source ? <PreapprovalReminder amount={total} threshold={threshold} /> : null}
-      {!card ? (
-        <details open={report || source ? true : undefined}>
+      {!cardOnly ? (
+        <details hidden={card} open={report || source ? true : undefined}>
           <summary className="mb-2 cursor-pointer text-sm">題とコメント</summary>
           <div className="space-y-3">
             <FormField label="題" htmlFor={`${prefix}-title`}>

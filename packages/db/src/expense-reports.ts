@@ -11,13 +11,16 @@ import {
 } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
-import { newEntrySegmentOverride } from "./company-features";
+import { getCompanyFeatures, newEntrySegmentOverride } from "./company-features";
 import { assertExpenseReceiptSplitAmount, lockAvailableEvidence } from "./entries";
 import { updateDocument } from "./documents";
-import { loadExpenseReadings } from "./reading";
 import { SettingsError } from "./errors";
 import { lockExternalDocumentNumbers } from "./external-document-numbers";
-import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
+import {
+  APPROVAL_SKIPPED_LABEL,
+  requireExpenseUser,
+  resolveRequestApproval,
+} from "./expense-approver";
 import {
   distanceSchema,
   transportAmount,
@@ -248,6 +251,14 @@ export async function expensePostingTaxes(db: Db, lines: ExpenseReportLine[]) {
       (line) => line.taxOverride && bookOnlyPurchase(line.taxOverride)?.reason.key === "small",
     );
   const assessments = needsSmall ? await loadConsumptionTaxAssessments(db, years, null) : null;
+  // The limits of the exceptions are per purchase: the parts of one receipt count together.
+  const purchase = (line: ExpenseReportLine) =>
+    line.documentId && !line.transport ? `${line.documentId} ${line.spentOn}` : null;
+  const totals = new Map<string, bigint>();
+  for (const line of lines) {
+    const key = purchase(line);
+    if (key) totals.set(key, (totals.get(key) ?? 0n) + BigInt(line.amount));
+  }
   return lines.map((line) => {
     const item = items.find((row) => row.id === line.itemId);
     if (!item?.isActive || !item.canPost)
@@ -257,7 +268,7 @@ export async function expensePostingTaxes(db: Db, lines: ExpenseReportLine[]) {
     const assessment = year && assessments?.years[year.id];
     const base = item.taxCategoryCode;
     const exception = item.bookOnlyReason ?? bookOnlyPurchase(base)?.reason.key;
-    const gross = BigInt(line.amount);
+    const gross = totals.get(purchase(line) ?? "") ?? BigInt(line.amount);
     const publicTransport = line.transport && gross < 30_000n && expenseTaxRate(base) !== "none";
     const reason = publicTransport ? "public_transport" : exception;
     const special = reason && taxable && (line.taxRate || line.registration);
@@ -310,39 +321,40 @@ async function checkReceiptAmounts(
   const receipts = [...amountsById].sort(([left], [right]) => left.localeCompare(right));
   for (const [documentId, amounts] of receipts) {
     await lockAvailableEvidence(tx, documentId, true, undefined, true);
-    if (amounts.length > 1) {
-      const receipt = await tx.document.findUniqueOrThrow({
-        where: { id: documentId },
-        select: { amount: true },
-      });
-      const total = amounts.reduce((sum, amount) => sum + amount, 0n);
-      if (receipt.amount === null && actor && amounts.length === 2) {
-        const [reading] = await loadExpenseReadings(tx, [documentId], actor);
-        const parts = lines.filter((line) => line.documentId === documentId);
-        if (
-          reading &&
-          "amount" in reading &&
-          reading.amount === total.toString() &&
-          reading.rates?.length === 2 &&
-          [8, 10].every((rate) =>
-            reading.rates?.some(
-              (part) =>
-                part.rate === rate &&
-                parts.some((line) => line.taxRate === String(rate) && line.amount === part.amount),
-            ),
-          )
-        ) {
-          await updateDocument(
-            tx,
-            { id: documentId, amount: total.toString() },
-            { actor: actor.email },
-          );
-          continue;
-        }
-      }
+    const receipt = await tx.document.findUniqueOrThrow({
+      where: { id: documentId },
+      select: { amount: true },
+    });
+    const total = amounts.reduce((sum, amount) => sum + amount, 0n);
+    if (receipt.amount === total) continue;
+    if (
+      actor &&
+      (receipt.amount === null ? amounts.length > 1 : await followsLines(tx, documentId))
+    ) {
+      await updateDocument(
+        tx,
+        { id: documentId, amount: total.toString() },
+        { actor: actor.email, reason: AMOUNT_FROM_LINES },
+      );
+    } else if (amounts.length > 1) {
       assertExpenseReceiptSplitAmount(receipt.amount, total);
     }
   }
+}
+
+const AMOUNT_FROM_LINES = "立替の明細から記録";
+
+/**
+ * A split receipt without an amount takes the total of its lines, which the approver checks. That
+ * amount follows later corrections of the lines until the receipt itself is changed.
+ */
+async function followsLines(tx: Prisma.TransactionClient, documentId: string) {
+  const last = await tx.auditLog.findFirst({
+    where: { entity: "document", entityId: documentId, action: "document.update" },
+    orderBy: [{ at: "desc" }, { id: "desc" }],
+    select: { reason: true },
+  });
+  return last?.reason === AMOUNT_FROM_LINES;
 }
 
 async function checkReceipts(
@@ -396,6 +408,24 @@ export async function checkReportUse(
   }
 }
 
+const REQUESTS_OFF = "経費の申請を利用できません";
+
+async function requestsEnabled(db: Db) {
+  return (await getCompanyFeatures(db)).expenseRequests;
+}
+
+/** While 経費の申請 is off, receipts are added only to reports already under way (10 §4.9). */
+export async function requireExpenseUpload(db: Db, actor: ExpenseReportActor) {
+  await requireExpenseUser(db, actor);
+  if (await requestsEnabled(db)) return;
+  const underway = await db.expenseReport.count({
+    where: accounting(actor)
+      ? { status: { in: ["pending", "returned"] } }
+      : { status: "returned", claimantId: actor.id },
+  });
+  if (!underway) throw new SettingsError(REQUESTS_OFF);
+}
+
 export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportActor) {
   const draft = draftSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -404,6 +434,8 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
       ? await tx.expenseReport.findFirst({ where: { id: draft.id, ...allowedView(actor) } })
       : null;
     if (draft.id && !before) throw new SettingsError("申請が見つかりません");
+    if ((!before || before.status === "draft") && !(await requestsEnabled(tx)))
+      throw new SettingsError(REQUESTS_OFF);
     const isRequester =
       !before || before.claimantId === actor.id || before.createdBy === actor.email;
     const correction = Boolean(before && before.status === "pending" && accounting(actor));
@@ -437,6 +469,24 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
       lines: toAuditJson(lines),
     };
     const history = before ? expenseReportHistory(before.history) : [];
+    const overrides = correction
+      ? await tx.taxCategory.findMany({
+          where: {
+            code: { in: [...previous, ...lines].flatMap((line) => line.taxOverride ?? []) },
+          },
+          select: { code: true, name: true },
+        })
+      : [];
+    const describe = (line: ExpenseReportLine) =>
+      [
+        line.spentOn,
+        line.itemName ?? "",
+        `${line.amount}円`,
+        expenseLineDetails(line),
+        overrides.find((row) => row.code === line.taxOverride)?.name,
+      ]
+        .filter(Boolean)
+        .join(" ");
     const record = before
       ? await tx.expenseReport.update({
           where: { id: before.id },
@@ -450,14 +500,9 @@ export function saveExpenseReport(db: Db, input: unknown, actor: ExpenseReportAc
                       action: "訂正",
                       at: new Date().toISOString(),
                       by: actor.email,
-                      reason: `${expenseReportLines(before.lines)
-                        .map(
-                          (line) =>
-                            `${line.spentOn} ${line.itemName ?? ""} ${line.amount}円 ${expenseLineDetails(line)}`,
-                        )
-                        .join(
-                          " / ",
-                        )} → ${lines.map((line) => `${line.spentOn} ${line.itemName} ${line.amount}円 ${expenseLineDetails(line)}`).join(" / ")}`,
+                      reason: [previous, lines]
+                        .map((rows) => rows.map(describe).join(" / "))
+                        .join(" → "),
                     },
                   ]
                 : []),
@@ -597,6 +642,8 @@ export async function transitionExpenseReport(
     let approvalSkipped = false;
     let postingSegmentId = report.segmentId;
     if (action === "submit") {
+      if (report.status === "draft" && !(await requestsEnabled(tx)))
+        throw new SettingsError(REQUESTS_OFF);
       await requireClaimant(tx, report.claimantId, actor);
       if (!lines.length) throw new SettingsError("明細を 1 件以上追加してください");
       await checkReceipts(tx, lines, actor, lines, report.id);
