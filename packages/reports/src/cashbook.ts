@@ -122,7 +122,7 @@ export function buildSubsidiaryLedger(
         credit: 0n,
         closing: 0n,
       };
-      if (entry.entryDate < period.from)
+      if (entry.entryDate < period.from || index.carriedOpeningIds.has(entry.id))
         group.opening += (line.side === "debit" ? line.amount : -line.amount) * sign;
       else if (line.side === "debit") group.debit += line.amount;
       else group.credit += line.amount;

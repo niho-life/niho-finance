@@ -148,7 +148,8 @@ function collect(
       }
       const net = line.side === "debit" ? line.amount : -line.amount;
       bucket.closing += net;
-      if (entry.entryDate < period.from) bucket.opening += net;
+      if (entry.entryDate < period.from || index.carriedOpeningIds.has(entry.id))
+        bucket.opening += net;
       else {
         const day = daysBetween(period.from, entry.entryDate);
         bucket.deltas.set(day, (bucket.deltas.get(day) ?? 0n) + net);

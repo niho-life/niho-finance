@@ -1,4 +1,5 @@
 import {
+  firstFiscalYear,
   addDays,
   countMonths,
   monthPeriodEnd,
@@ -59,7 +60,7 @@ export interface ConsumptionFilingInputs {
   voluntaryInterim?: boolean;
 }
 
-type YearPeriod = Pick<FinancialStatementsFiscalYear, "startDate" | "endDate">;
+type YearPeriod = Pick<FinancialStatementsFiscalYear, "startDate" | "endDate"> & { no?: number };
 
 function section(id: string, title: string, edition: string, rows: FilingRow[]): FilingSection {
   return { id, title, edition, url: FORMS_URL, rows };
@@ -103,6 +104,7 @@ export function consumptionInterim(
   const prior = readFilingAmount(confirmed);
   const months = previous ? countMonths(previous.startDate, previous.endDate) : null;
   const result: ConsumptionInterim = { prior, months, required: null, periods: [] };
+  if (!previous && (year.no ?? 1) > 1) return result;
   if (!previous || countMonths(year.startDate, year.endDate) <= 1)
     return { ...result, required: 0 };
   if (prior === null || !months) return result;
@@ -193,6 +195,7 @@ export function buildConsumptionFiling(
   if (year.consumptionTax === "exempt") return null;
   const summary = buildConsumptionTaxSummary(source, fiscalYearId, data, inputs);
   const previous = previousFiscalYear(source, year);
+  const missingBasis = basisSales === null && (firstFiscalYear(source.fiscalYears)?.no ?? 1) > 1;
   const interim = consumptionInterim(
     year,
     previous,
@@ -347,7 +350,12 @@ export function buildConsumptionFiling(
           ]
         : [
             filingRow("⑮", "この課税期間の課税売上高", ratio.numerator, LEDGER),
-            filingRow("⑯", "基準期間の課税売上高", basisSales, "消費税の課税判定"),
+            filingRow(
+              "⑯",
+              "基準期間の課税売上高",
+              missingBasis ? "資料なし" : basisSales,
+              "消費税の課税判定",
+            ),
           ]),
       filingRow(
         "⑰",
@@ -476,20 +484,23 @@ export function buildConsumptionFiling(
           ],
         ),
   ];
+  const missing = !previous && year.no > 1;
   const interimSection = section(
     "consumption-interim",
     "消費税及び地方消費税の中間申告書",
     "予定申告",
     [
-      filingRow("G01", "前課税期間の確定消費税額", interim.prior, RECORDED),
+      filingRow("G01", "前課税期間の確定消費税額", missing ? "資料なし" : interim.prior, RECORDED),
       filingRow(
         "判定",
         "中間申告の回数",
-        interim.required === null
-          ? null
-          : interim.required === 0
-            ? "不要"
-            : `${interim.required}回`,
+        missing
+          ? "資料なし"
+          : interim.required === null
+            ? null
+            : interim.required === 0
+              ? "不要"
+              : `${interim.required}回`,
         CALCULATED,
       ),
       ...interim.periods.flatMap((period, index) => [

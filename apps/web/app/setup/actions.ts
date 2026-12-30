@@ -56,9 +56,10 @@ export async function saveCompanyStepAction(
   goTo("fiscal_year");
 }
 
-/** Step 2: creates 第 1 期 from the founding date. */
+/** Step 2: creates the first fiscal year of the book. */
 export async function createFirstFiscalYearAction(values: {
   endDate: string;
+  carryOver?: { no: number; startDate: string };
   consumptionTax: string;
   accountingMethod: string;
 }): Promise<ActionResult> {
@@ -69,6 +70,7 @@ export async function createFirstFiscalYearAction(values: {
       prisma(),
       {
         endDate: values.endDate,
+        carryOver: values.carryOver,
         consumptionTax: values.consumptionTax,
         accountingMethod: values.accountingMethod,
       },

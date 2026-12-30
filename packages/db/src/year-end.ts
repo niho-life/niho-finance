@@ -591,6 +591,7 @@ export interface CorporateTaxSummary {
   pretaxIncome: Money;
   /** 繰越欠損金 from the earlier years. */
   lossCarryforward: Money;
+  missingBefore: number | null;
   estimate: CorporateTaxEstimate;
   /** 法人税等 (income_taxes accounts) booked in the year, closing entry excluded. */
   booked: Money;
@@ -621,6 +622,7 @@ async function corporateTaxSummary(db: Db, year: FiscalYear): Promise<CorporateT
       pretaxIncome: await pretaxIncomeOf(db, other.id),
     });
   }
+  const firstNo = earlier[0]?.no ?? year.no;
   const carryforward = lossCarryforward(prior, period.startDate);
   const estimate = estimateCorporateTax({
     period,
@@ -649,6 +651,7 @@ async function corporateTaxSummary(db: Db, year: FiscalYear): Promise<CorporateT
     pretaxIncome,
     reviewedIncome,
     lossCarryforward: carryforward,
+    missingBefore: firstNo > 1 ? firstNo : null,
     estimate,
     booked,
     suggested: suggested > 0n ? suggested : 0n,

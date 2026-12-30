@@ -5,7 +5,7 @@
  * balance, the year's debits and credits and the closing balance; P&L accounts the year's amount.
  * The accounts of each 内訳書 are looked up by the standard chart code.
  */
-import { normalSide, type Money } from "@niho-finance/ledger";
+import { isFoundingYear, normalSide, type Money } from "@niho-finance/ledger";
 import { csvText, encodeCsv } from "../csv";
 import { reportFileName } from "../format";
 import {
@@ -165,7 +165,10 @@ export function buildAccountDetails(
     }
   };
   add(parts.before, false);
-  add(parts.year, true);
+  if (!isFoundingYear(fiscalYear, source.company.foundedOn)) {
+    add(parts.opening, false);
+    add(parts.during, true);
+  } else add(parts.year, true);
 
   const detail = (cell: Cell): AccountDetailRow => {
     const sign = normalSide(cell.account.kind) === "debit" ? 1n : -1n;

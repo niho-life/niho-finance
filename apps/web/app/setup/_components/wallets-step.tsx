@@ -54,10 +54,13 @@ const INITIAL_ROWS: WalletRow[] = [
 export function WalletsStep({
   segments,
   accountNames,
+  moving,
 }: {
   segments: readonly { value: string; label: string }[];
   /** `1100` → `普通預金`, for the account each kind posts to. */
   accountNames: Readonly<Record<string, string>>;
+  /** Moving from other software: the balances come from 開始残高, not the founding entries. */
+  moving: boolean;
 }) {
   const [rows, setRows] = useState<WalletRow[]>(INITIAL_ROWS);
   const [error, setError] = useState<ActionError | null>(null);
@@ -174,23 +177,25 @@ export function WalletsStep({
                     ))}
                   </Select>
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[12px] font-bold text-muted">既定セグメント</span>
-                  <Select
-                    value={row.defaultSegmentId}
-                    disabled={!row.include}
-                    onChange={(event) =>
-                      update(row.key, { defaultSegmentId: event.currentTarget.value })
-                    }
-                  >
-                    <option value="">なし</option>
-                    {segments.map((segment) => (
-                      <option key={segment.value} value={segment.value}>
-                        {segment.label}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
+                {segments.length > 1 ? (
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[12px] font-bold text-muted">既定セグメント</span>
+                    <Select
+                      value={row.defaultSegmentId}
+                      disabled={!row.include}
+                      onChange={(event) =>
+                        update(row.key, { defaultSegmentId: event.currentTarget.value })
+                      }
+                    >
+                      <option value="">なし</option>
+                      {segments.map((segment) => (
+                        <option key={segment.value} value={segment.value}>
+                          {segment.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
               </div>
               {message ? (
                 <p role="alert" className="mt-2 text-[12px] font-bold text-danger">
@@ -207,8 +212,10 @@ export function WalletsStep({
         </Button>
       </div>
       <p className="text-[12px] text-muted">
-        口座の残高は仕訳から導きます。資本金の払込は次の開始仕訳で登録します。Stripe
-        の接続と取込形式はあとで設定します。
+        {moving
+          ? "口座の残高は次の開始残高で登録します。"
+          : "口座の残高は仕訳から導きます。資本金の払込は次の開始仕訳で登録します。"}
+        Stripe の接続と取込形式はあとで設定します。
       </p>
       {error && !rowErrorShown ? (
         <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">

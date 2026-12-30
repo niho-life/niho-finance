@@ -48,12 +48,12 @@ export function CorporateFilingForm({
   fiscalYearId,
   inputs,
   mealEntries,
-  hasPreviousPeriod,
+  hasInterim,
 }: {
   fiscalYearId: string;
   inputs: CorporateFilingInputs;
   mealEntries: CorporateFilingReport["mealEntries"];
-  hasPreviousPeriod: boolean;
+  hasInterim: boolean;
 }) {
   const toast = useToast();
   const { onSubmit, pending, error } = useFormSubmit(
@@ -176,12 +176,12 @@ export function CorporateFilingForm({
         </fieldset>
         <fieldset className="space-y-2">
           <legend className="mb-2 font-bold">
-            {hasPreviousPeriod ? "当期の中間申告と確定税額" : "当期の確定税額"}
+            {hasInterim ? "当期の中間申告と確定税額" : "当期の確定税額"}
           </legend>
-          {hasPreviousPeriod ? <input type="hidden" name="editInterim" value="1" /> : null}
+          {hasInterim ? <input type="hidden" name="editInterim" value="1" /> : null}
           {FILING_TAXES.map(({ key, label }) => (
             <div key={key} className="grid gap-3 sm:grid-cols-2">
-              {hasPreviousPeriod ? (
+              {hasInterim ? (
                 <MoneyField
                   name={`interim.${key}`}
                   label={`${label} 中間申告額（円）`}

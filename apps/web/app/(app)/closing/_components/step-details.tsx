@@ -238,6 +238,11 @@ export function CorporateTaxDetails({
           <Td align="right">{formatYenDisplay(estimate.total)}</Td>
         </TableRow>
       </Table>
+      {summary.missingBefore && (
+        <p className="text-sm text-muted">
+          第 {summary.missingBefore} 期より前の繰越欠損金は含めていません
+        </p>
+      )}
       <div className="flex items-center gap-1 text-[13px] font-semibold">
         法人税等の計算のもと
         <InfoButton label="所得の概算">

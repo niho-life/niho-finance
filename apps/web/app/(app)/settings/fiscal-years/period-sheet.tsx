@@ -17,15 +17,18 @@ import { previewFiscalYearPeriodAction, updateFiscalYearPeriodAction } from "../
 
 export function FiscalYearPeriodSheet({
   year,
+  founding,
+  editableStart,
   onClose,
 }: {
   year: FiscalYearSettings;
+  founding: boolean;
+  editableStart: boolean;
   onClose: () => void;
 }) {
   const id = useId();
   const toast = useToast();
-  // 第 1 期 starts on the founding date; the later years start the day after the previous one.
-  const first = year.no === 1;
+  const [no, setNo] = useState(String(year.no));
   const [startDate, setStartDate] = useState<string>(year.startDate);
   const [endDate, setEndDate] = useState<string>(year.endDate);
   const [preview, setPreview] = useState<FiscalYearPeriodPreview | null>(null);
@@ -34,8 +37,13 @@ export function FiscalYearPeriodSheet({
   const validStart = isCalendarDate(startDate) ? startDate : year.startDate;
   const start = dateParts(validStart);
   const month = isCalendarDate(endDate) ? dateParts(endDate).month : dateParts(year.endDate).month;
-  const changed = startDate !== year.startDate || endDate !== year.endDate;
-  const values = first ? { foundedOn: startDate, endDate } : { endDate };
+  const changed =
+    Number(no) !== year.no || startDate !== year.startDate || endDate !== year.endDate;
+  const values = founding
+    ? { foundedOn: startDate, endDate }
+    : editableStart
+      ? { no: Number(no), startDate, endDate }
+      : { endDate };
 
   function change(set: (date: string) => void, next: string) {
     set(next);
@@ -54,7 +62,12 @@ export function FiscalYearPeriodSheet({
 
   function save() {
     if (!preview || preview.blockedReason) return;
-    if (preview.startDate !== startDate || preview.endDate !== endDate) return;
+    if (
+      (preview.no ?? year.no) !== Number(no) ||
+      preview.startDate !== startDate ||
+      preview.endDate !== endDate
+    )
+      return;
     setError("");
     startTransition(async () => {
       const result = await updateFiscalYearPeriodAction(year.id, values);
@@ -87,7 +100,12 @@ export function FiscalYearPeriodSheet({
             <Button
               variant="primary"
               disabled={
-                pending || !changed || !isCalendarDate(startDate) || !isCalendarDate(endDate)
+                pending ||
+                !changed ||
+                (editableStart &&
+                  (!Number.isInteger(Number(no)) || Number(no) < 2 || Number(no) > 200)) ||
+                !isCalendarDate(startDate) ||
+                !isCalendarDate(endDate)
               }
               onClick={showPreview}
             >
@@ -98,8 +116,25 @@ export function FiscalYearPeriodSheet({
       }
     >
       <div className="flex flex-col gap-4">
-        {first ? (
-          <FormField label="設立日" htmlFor={`${id}-founded`} help="第 1 期の開始日">
+        {editableStart && (
+          <FormField label="期の番号" htmlFor={id + "-no"}>
+            <Input
+              id={id + "-no"}
+              value={no}
+              type="number"
+              min={2}
+              max={200}
+              disabled={pending}
+              onChange={(event) => change(setNo, event.currentTarget.value)}
+            />
+          </FormField>
+        )}
+        {founding || editableStart ? (
+          <FormField
+            label={founding ? "設立日" : "開始日"}
+            htmlFor={`${id}-founded`}
+            help={founding ? "第 1 期の開始日" : undefined}
+          >
             <Input
               id={`${id}-founded`}
               type="date"
@@ -107,7 +142,7 @@ export function FiscalYearPeriodSheet({
               max={endDate}
               disabled={pending}
               onChange={(event) => change(setStartDate, event.currentTarget.value)}
-              {...describedBy(`${id}-founded`, { help: true })}
+              {...describedBy(`${id}-founded`, { help: founding })}
             />
           </FormField>
         ) : null}
@@ -151,9 +186,15 @@ export function FiscalYearPeriodSheet({
                 {formatPeriod(preview.startDate, preview.endDate)}
               </span>
             </p>
+            {preview.no !== preview.currentNo && (
+              <p>
+                第 {preview.currentNo} 期 → 第 {preview.no} 期
+              </p>
+            )}
             {preview.startDate !== preview.currentStartDate ? (
               <p>
-                設立日 {formatDate(preview.currentStartDate)} → {formatDate(preview.startDate)}
+                {founding ? "設立日" : "開始日"} {formatDate(preview.currentStartDate)} →{" "}
+                {formatDate(preview.startDate)}
               </p>
             ) : null}
             {preview.endMonth !== preview.currentEndMonth ? (

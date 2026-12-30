@@ -70,11 +70,14 @@ import { SettingsError } from "./errors";
 import { applyNewEntrySegment, newEntrySegmentOverride, usesSegments } from "./company-features";
 import { newId } from "./ids";
 import {
+  CARRIED_OPENING_CORRECTION,
+  isCarriedOpening,
   JournalEntryNotFoundError,
   loadStoredEntry,
   postJournalEntryInTransaction,
   voidJournalEntryInTransaction,
   type ActorOptions,
+  type CarriedOpeningOptions,
   type StoredJournalEntry,
   type VoidJournalEntryResult,
 } from "./journal";
@@ -678,6 +681,8 @@ export async function postVoucherEntry(
     try {
       if (!options.copyFrom) return await postVoucherInTransaction(tx, data, options);
       const original = await loadStoredEntry(tx, options.copyFrom);
+      if (await isCarriedOpening(tx, original, original.entryDate))
+        throw new SettingsError(CARRIED_OPENING_CORRECTION);
       if (
         original.kind === "reversal" ||
         original.kind === "opening" ||
@@ -763,9 +768,19 @@ const EXPENSE_CLAIM_CORRECTION =
 
 async function ownedEntryProblem(
   db: Db,
-  entry: { id: string; sourceKind: SourceKind; sourceId: string | null },
+  entry: {
+    id: string;
+    sourceKind: SourceKind;
+    sourceId: string | null;
+    kind: EntryKind;
+    fiscalYearId: string;
+    reversalOfId: string | null;
+    entryDate: Date;
+  },
   owner: VoidOwnerOptions["owner"],
 ): Promise<string | null> {
+  if (await isCarriedOpening(db, entry, fromDbDate(entry.entryDate)))
+    return CARRIED_OPENING_CORRECTION;
   const acquisition = await db.fixedAsset.findFirst({
     where: { acquisitionEntryId: entry.id, voidedAt: null },
     select: { id: true },
@@ -836,6 +851,7 @@ async function lockForReversal(
       id: true,
       status: true,
       kind: true,
+      reversalOfId: true,
       entryDate: true,
       fiscalYearId: true,
       sourceKind: true,
@@ -955,12 +971,12 @@ export async function correctJournalEntry(
   });
 }
 
-async function replaceJournalEntry(
+export async function replaceJournalEntry(
   tx: Tx,
   entryId: string,
   date: CalendarDate,
   reason: string,
-  options: ActorOptions,
+  options: ActorOptions & CarriedOpeningOptions,
   postReplacement: (voided: StoredJournalEntry) => Promise<StoredJournalEntry>,
 ): Promise<CorrectJournalEntryResult> {
   const previousNumber = await tx.externalDocumentNumber.findUnique({ where: { entryId } });
@@ -968,6 +984,7 @@ async function replaceJournalEntry(
     reason,
     date,
     actor: options.actor,
+    carriedOpening: options.carriedOpening,
   });
   const replacement = await postReplacement(voided);
   if (previousNumber) {
@@ -1240,6 +1257,10 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
     },
   });
   if (rows.length !== input.ids.length) throw new SettingsError("選んだ取引が見つかりません");
+  for (const row of rows) {
+    if (await isCarriedOpening(db, row, fromDbDate(row.entryDate)))
+      throw new SettingsError(CARRIED_OPENING_CORRECTION);
+  }
   const { change } = input;
   const [destination, taxRules, taxAccounts] = await Promise.all([
     change.kind === "account"
@@ -1635,7 +1656,14 @@ export async function listJournalEntries(
     take: pageSize,
     include: listInclude,
   });
-  return { rows: rows.map(toListRow), total, page: current, pageSize, pageCount };
+  const results = rows.map(toListRow);
+  const opening = rows.find((row) => row.kind === "opening");
+  if (opening && (await isCarriedOpening(db, opening, fromDbDate(opening.entryDate)))) {
+    for (const row of results)
+      if (row.kind === "opening" && row.entryDate === fromDbDate(opening.entryDate))
+        row.bulkBlockedReason = CARRIED_OPENING_CORRECTION;
+  }
+  return { rows: results, total, page: current, pageSize, pageCount };
 }
 
 // ---------------------------------------------------------------------------
