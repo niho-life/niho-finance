@@ -430,6 +430,14 @@ describe("勘定科目内訳の元データ", () => {
       accountDetailSchedule({ ...asset, code: "1490", name: "建物附属設備", group: "fixed_assets" })
         ?.key,
     ).toBe("outside");
+    for (const [name, group, key] of [
+      ["長期前払金", "fixed_assets", "outside"],
+      ["建物前払金", "fixed_assets", "outside"],
+      ["長期貸付金", "fixed_assets", "advances"],
+      ["駐車場用土地", "fixed_assets", "property"],
+      ["前払金（外注）", "current_assets", "advances"],
+    ] as const)
+      expect(accountDetailSchedule({ ...asset, code: "1394", name, group })?.key).toBe(key);
     expect(accountDetailSchedule({ ...asset, code: "1392", name: "仮払消費税等" })).toBeUndefined();
     expect(
       accountDetailSchedule({ ...asset, code: "1393", name: "減価償却累計額" }),

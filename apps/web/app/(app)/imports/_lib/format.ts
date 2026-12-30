@@ -8,16 +8,11 @@ const IMPORT_SOURCE_LABELS: Readonly<Record<ImportSource, string>> = {
   api: "銀行 API",
 };
 
-export function importSourceLabel(
-  batch: {
-    source: ImportSource;
-    importer: string | null;
-  },
-  showNihoApp = true,
-): string {
-  return showNihoApp && batch.importer === "niho_app"
-    ? "NIHO アプリ"
-    : IMPORT_SOURCE_LABELS[batch.source];
+export function importSourceLabel(batch: {
+  source: ImportSource;
+  importer: string | null;
+}): string {
+  return batch.importer === "niho_app" ? "NIHO アプリ" : IMPORT_SOURCE_LABELS[batch.source];
 }
 
 const JAPAN_DATE = new Intl.DateTimeFormat("en-CA", {

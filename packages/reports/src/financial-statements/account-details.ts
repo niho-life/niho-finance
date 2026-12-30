@@ -82,6 +82,33 @@ const customRules = [
   ["rent", "expense", /家賃|地代/],
 ] as const;
 
+function fits(
+  key: (typeof customRules)[number][0],
+  group: FinancialStatementsAccount["group"],
+  name: string,
+) {
+  switch (key) {
+    case "property":
+      return group === "fixed_assets";
+    case "advances":
+      return group === "current_assets" || /貸付/.test(name);
+    case "receivables":
+    case "notesReceivable":
+    case "inventory":
+      return group === "current_assets";
+    case "officers":
+    case "rent":
+      return group === "sga";
+    case "deposits":
+    case "securities":
+    case "notesPayable":
+    case "payables":
+    case "receipts":
+    case "borrowings":
+      return true;
+  }
+}
+
 export function accountDetailSchedule(account: FinancialStatementsAccount) {
   const { code, group, name, kind, isCashLike } = account;
   if (group === "deferred_assets" || /減価償却累計額|仮[払受]消費税/.test(name)) return undefined;
@@ -91,13 +118,12 @@ export function accountDetailSchedule(account: FinancialStatementsAccount) {
     const schedule = ACCOUNT_DETAIL_SCHEDULES.find((item) => item.accountCodes.includes(code));
     if (schedule) return schedule;
   }
-  const custom = standard
-    ? undefined
-    : customRules.find(
-        ([, type, words]) =>
-          type === kind && (type !== "expense" || group === "sga") && words.test(name),
-      );
-  const key = kind === "asset" && isCashLike ? "deposits" : custom?.[0];
+  const matched = standard
+    ? []
+    : customRules.filter(([, type, words]) => type === kind && words.test(name));
+  // 名称が複数の内訳書に当たるときや、決算書の区分と合わないときは決めずに「対象外」へ出し、確認してもらう。
+  const custom = matched.length === 1 && fits(matched[0]![0], group, name) ? matched[0]![0] : null;
+  const key = kind === "asset" && isCashLike ? "deposits" : custom;
   const fallback = kind === "asset" || kind === "liability" ? "outside" : undefined;
   return ACCOUNT_DETAIL_SCHEDULES.find((item) => item.key === (key ?? fallback));
 }

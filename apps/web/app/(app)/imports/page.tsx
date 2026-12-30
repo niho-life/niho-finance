@@ -181,18 +181,7 @@ function BatchStatus({ batch }: { batch: ImportBatchSummary }) {
   );
 }
 
-function HistoryTable({
-  batches,
-  enabled,
-  wallets,
-}: {
-  batches: readonly ImportBatchSummary[];
-  enabled: boolean;
-  wallets: readonly ImportableWallet[];
-}) {
-  const connected = new Set(wallets.filter((wallet) => wallet.nihoApp).map((wallet) => wallet.id));
-  const sourceLabel = (batch: ImportBatchSummary) =>
-    importSourceLabel(batch, enabled || connected.has(batch.walletId));
+function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
   return (
     <Table label="取込の履歴" minWidth={760}>
       <TableHead {...HISTORY_COLUMNS}>
@@ -222,7 +211,7 @@ function HistoryTable({
               </Link>
             </Td>
             <Td sm="hide" className="text-muted">
-              {sourceLabel(batch)}
+              {importSourceLabel(batch)}
             </Td>
             <Td sm="hide" className="truncate text-[13px]">
               <span title={batchSubject(batch)}>{batchSubject(batch)}</span>
@@ -238,7 +227,7 @@ function HistoryTable({
               data-sm="full"
               className="num min-w-0 truncate text-[12px] text-muted md:hidden"
             >
-              {sourceLabel(batch)} · {batchSubject(batch)} · 新規 {batch.importedCount}・重複{" "}
+              {importSourceLabel(batch)} · {batchSubject(batch)} · 新規 {batch.importedCount}・重複{" "}
               {batch.duplicateCount}・失敗 {batch.failedCount}
             </span>
           </TableRow>
@@ -294,7 +283,7 @@ export default async function ImportsPage() {
           取込の履歴
         </h2>
         {batches.length > 0 ? (
-          <HistoryTable batches={batches} enabled={enabled} wallets={wallets} />
+          <HistoryTable batches={batches} />
         ) : (
           <EmptyState title="まだ取込がありません" />
         )}

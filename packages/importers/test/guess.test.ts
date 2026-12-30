@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { guessGenericConfig, findUnmappedDirection, directionValuesOf } from "../src/csv/guess";
+import {
+  guessGenericColumns,
+  guessGenericConfig,
+  findUnmappedDirection,
+  directionValuesOf,
+} from "../src/csv/guess";
 import { parseCsvTable, detectDelimiter } from "../src/csv/table";
 import { parseStatement } from "../src/csv/registry";
 import type { GenericCsvConfig } from "../src/types";
@@ -229,6 +234,23 @@ describe("区分の見落としの再検査", () => {
   it("入出金額は区分ではなく金額の列とみなす", () => {
     const guess = guessGenericConfig(parseCsvTable("日付,摘要,入出金額\n2026/1/1,a,-100"));
     expect(guess?.columns).toEqual({ date: 0, description: 1, amount: 2 });
+  });
+  it("番号の列を日付と取り違えず、決まらないときは日付を選んでもらう", () => {
+    const row = "20260101,260302,振込,100";
+    expect(
+      guessGenericConfig(parseCsvTable(`取引番号,処理日,摘要,金額\n${row}`))?.columns.date,
+    ).toBe(1);
+    const unclear = parseCsvTable(`受付,起算,摘要,金額\n${row}`);
+    expect(guessGenericColumns(unclear)?.columns).toEqual({ description: 2, amount: 3 });
+    expect(guessGenericConfig(unclear)).toBeNull();
+    const separated = parseCsvTable("受付,起算,摘要,金額\n20260101,26/03/02,振込,100");
+    expect(guessGenericConfig(separated)?.columns.date).toBe(1);
+  });
+  it("末尾の合計行があっても、出金と入金の列を両方使う", () => {
+    const table = parseCsvTable(
+      "日付,出金,入金,摘要\n2026/1/1,100,,a\n2026/1/2,,200,b\n,合計,200,",
+    );
+    expect(guessGenericConfig(table)?.columns).toMatchObject({ withdrawal: 1, deposit: 2 });
   });
   it("摘要に記号があっても、カンマ区切りの専用形式を読む", () => {
     const text = [

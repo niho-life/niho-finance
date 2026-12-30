@@ -79,7 +79,7 @@ export function directionValuesOf(
 }
 
 const labels = {
-  date: ["日付", "取引日", "年月日", "利用日", "勘定日", "お取引日"],
+  date: ["日付", "取引日", "年月日", "利用日", "勘定日", "お取引日", "処理日", "取扱日", "記帳日"],
   description: ["摘要", "内容", "取引内容", "お取り扱い内容", "利用店名", "明細"],
   withdrawal: ["出金", "お支払金額", "支払金額", "支払い金額", "引出", "お引出し", "払出"],
   deposit: ["入金", "預入", "お預り金額", "預かり金額", "お預入れ"],
@@ -194,6 +194,7 @@ export function guessGenericColumns(table: string[][]) {
   if (columns.date === undefined) {
     const candidates = keys.flatMap((key, column) => {
       if (
+        /番号|コード|^(no\.?|id)$/i.test(key) ||
         hasAmountHeader([key]) ||
         matches(key, "description") ||
         matches(key, "counterparty") ||
@@ -205,19 +206,22 @@ export function guessGenericColumns(table: string[][]) {
         .map((row) => cellAt(row, column).trim())
         .filter(Boolean);
       if (!values.length || !values.every((value) => parseStatementDate(value))) return [];
-      return [
-        { column, compact: values.every((value) => /^\d{6}$/.test(value.normalize("NFKC"))) },
-      ];
+      return [{ column, digits: values.every((value) => /^\d+$/.test(value.normalize("NFKC"))) }];
     });
-    const clear = candidates.filter((candidate) => !candidate.compact);
+    // 数字だけの列は番号かもしれない。区切りのある日付を優先し、決まらなければ選んでもらう。
+    const clear = candidates.filter((candidate) => !candidate.digits);
     const choices = clear.length ? clear : candidates;
-    if (choices.length !== 1) return null;
-    columns.date = choices[0]!.column;
+    if (choices.length === 1) columns.date = choices[0]!.column;
   }
+  const end = statementEnd(table, headerRows, [
+    columns.date ?? null,
+    columns.month ?? null,
+    columns.day ?? null,
+  ]);
   /** `null` for a column with other text, else whether it has an amount. */
   const hasAmount = (column: number): boolean | null => {
     let found = false;
-    for (let row = headerRows; row < table.length; row++) {
+    for (let row = headerRows; row < end; row++) {
       const cell = readAmountCell(cellAt(table[row]!, column));
       if (cell.kind === "invalid") return null;
       if (cell.kind === "amount") found = true;
