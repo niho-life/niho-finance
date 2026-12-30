@@ -1,4 +1,6 @@
-import { loadCarriedTrades, SettingsError } from "@niho-finance/db";
+import { loadCarriedTrades, loadHandover, SettingsError } from "@niho-finance/db";
+import { ButtonLink } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -6,23 +8,35 @@ import { CarriedTrades } from "./form";
 
 export const metadata = { title: "売掛金・買掛金の引き継ぎ" };
 
-export default async function Page() {
+async function Content() {
   const [prisma, user] = await Promise.all([db(), currentUser()]);
-  const content = await loadCarriedTrades(prisma)
-    .then((view) => (
-      <CarriedTrades
-        view={view}
-        readOnly={user.state === "unregistered" || user.role !== "owner"}
+  const facts = (await loadHandover(prisma))?.facts;
+  if (facts && !facts.founding && !facts.hasOpening) {
+    return (
+      <EmptyState
+        title="先に開始残高を登録してください"
+        action={
+          <ButtonLink href="/settings/fiscal-years/opening" variant="primary">
+            開始残高を登録する
+          </ButtonLink>
+        }
       />
-    ))
-    .catch((error) => {
+    );
+  }
+  const readOnly = user.state === "unregistered" || user.role !== "owner";
+  return loadCarriedTrades(prisma)
+    .then((view) => <CarriedTrades view={view} readOnly={readOnly} />)
+    .catch((error: unknown) => {
       if (!(error instanceof SettingsError)) throw error;
       return <p role="alert">{error.message}</p>;
     });
+}
+
+export default async function Page() {
   return (
     <>
       <PageHeader title={metadata.title} back={{ href: "/settings/handover", label: "引き継ぎ" }} />
-      {content}
+      {await Content()}
     </>
   );
 }
