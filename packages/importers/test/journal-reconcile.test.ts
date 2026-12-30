@@ -147,13 +147,13 @@ it("補助科目の内訳がある科目を二重に数えない", () => {
   expect(reconcile(entries, [table.rows, tables[1]!], opening, mapping, ctx.accounts).matched).toBe(
     true,
   );
-  const partial = parseTrialBalanceFile(
-    balanceHeader + "\n現金,,1500,0,1099,401,\n現金,小口,500,0,0,500,",
+  // 1 円ずつ違う親と内訳は、足して合わせず失敗にする。
+  const differs = parseTrialBalanceFile(
+    balanceHeader + "\n現金,,2000,0,1098,902,\n現金,小口,0,0,1,-1,",
   );
-  expect(partial.rows.map((row) => row.isTotal)).toEqual([false, false]);
-  expect(
-    reconcile(entries, [partial.rows, tables[1]!], opening, mapping, ctx.accounts).matched,
-  ).toBe(true);
+  expect(differs.failures).toMatchObject([
+    { rowNumber: 2, reason: expect.stringContaining("内訳の合計が違います") },
+  ]);
 });
 it("税込の行から作る消費税行を、旧ソフトの科目名で照合する", () => {
   const exclusive = context("tax_exclusive");
@@ -174,4 +174,43 @@ it("税込の行から作る消費税行を、旧ソフトの科目名で照合�
   expect(
     reconcile(converted.entries, [table.rows], opening, renamed, exclusive.accounts).matched,
   ).toBe(true);
+});
+it.each(["会計,,0,1,0,1,", "普通預金,,0,1,0,1,集計対象"])(
+  "合計に似た名前・種類の行を捨てない %s",
+  (row) => {
+    const extra = parseTrialBalanceFile(balanceHeader + "\n" + row);
+    expect(extra.rows[0]?.isTotal).toBe(false);
+    expect(
+      reconcile(entries, [...tables, extra.rows], opening, mapping, ctx.accounts).matched,
+    ).toBe(false);
+  },
+);
+it.each(["流動資産計", "売上高計", "販売費及び一般管理費計", "資産の部合計"])(
+  "合計の行 %s",
+  (name) => {
+    expect(parseTrialBalanceFile(balanceHeader + `\n${name},,0,1,0,1,`).rows[0]?.isTotal).toBe(
+      true,
+    );
+  },
+);
+it("残高の列を当期の動きと取り違えず、候補が 2 つなら列の指定を求める", () => {
+  const both =
+    "勘定科目,前期繰越,借方残高,貸方残高,借方金額,貸方金額,期末残高\n現金,0,0,0,100,100,0";
+  expect(parseTrialBalanceFile(both).rows[0]).toMatchObject({ debit: 100n, credit: 100n });
+  const twice = "勘定科目,前期繰越,借方金額,借方合計,貸方金額,期末残高\n現金,0,100,100,100,0";
+  expect(parseTrialBalanceFile(twice).failures).toHaveLength(1);
+  expect(parseTrialBalanceFile(twice, { columns: { debit: 2 } }).rows[0]?.debit).toBe(100n);
+});
+it("表の中で相殺される動きも、片方だけの科目として返す", () => {
+  const extra = parseTrialBalanceFile(
+    balanceHeader + "\n普通預金,本店,0,1,0,1,\n普通預金,支店,0,-1,0,-1,",
+  );
+  const result = reconcile(entries, [...tables, extra.rows], opening, mapping, ctx.accounts);
+  expect(result).toMatchObject({ matched: false, onlyInTable: ["普通預金"] });
+});
+it("列が足りない行は失敗、見出しだけの短い行は飛ばす", () => {
+  const text = cashTable + "\n普通預金,,0,0,0\n費用の部";
+  expect(parseTrialBalanceFile(text).failures).toMatchObject([
+    { rowNumber: 4, reason: "列数が不足しています" },
+  ]);
 });

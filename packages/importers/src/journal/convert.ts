@@ -41,22 +41,38 @@ interface MappedLine {
 interface Body {
   line: JournalLineInput;
   rate: number;
+  /** The creditable share of the tax (経過措置), 100 otherwise. */
+  percent: number;
+  /** The source wrote this line's tax: it is kept as it is. */
+  recorded: boolean;
 }
 interface Allocation {
   bodies: Body[];
   tax: bigint;
 }
 
+/**
+ * The tax of the lines whose tax is on its own line. What the source wrote stays; an empty one is
+ * worked out from the rate. Under 経過措置 the body holds the share that is not creditable, so the
+ * tax is body × rate ÷ (100 + rate × the share left in the body), and only the creditable part is
+ * compared with the tax line. The rounding left goes to the largest line that had no tax.
+ */
 function allocate({ bodies, tax }: Allocation) {
   if (!bodies.length) return;
-  let largest = bodies[0]!.line;
-  for (const { line, rate } of bodies) {
-    line.taxAmount = exclusiveTaxAmount(line.amount, rate);
-    if (line.amount > largest.amount) largest = line;
+  let largest: JournalLineInput | undefined;
+  for (const { line, rate, percent, recorded } of bodies) {
+    if (recorded) continue;
+    line.taxAmount =
+      percent === 100
+        ? exclusiveTaxAmount(line.amount, rate)
+        : (line.amount * BigInt(rate) * 100n) / BigInt(10_000 + rate * (100 - percent));
+    if (percent === 100 && (!largest || line.amount > largest.amount)) largest = line;
   }
-  const difference = tax - sum(bodies.map(({ line }) => line.taxAmount));
-  if (abs(difference) > BigInt(bodies.length)) throw new Error("消費税額を配分できません");
-  largest.taxAmount += difference;
+  const creditable = bodies.map(({ line, percent }) => (line.taxAmount * BigInt(percent)) / 100n);
+  const difference = tax - sum(creditable);
+  if (abs(difference) > BigInt(bodies.length))
+    throw new Error("行の税額と、仮払消費税・仮受消費税の行の額が合いません");
+  if (largest) largest.taxAmount += difference;
 }
 
 function convert(
@@ -112,7 +128,13 @@ function convert(
     const purchase = category.direction === "purchase";
     const accountId = purchase ? inputTaxAccountId : outputTaxAccountId;
     if (input === "separate" || (input === "unspecified" && hasTax)) {
-      group(accountId, line.side).bodies.push({ line, rate: rule.ratePercent });
+      group(accountId, line.side).bodies.push({
+        line,
+        rate: rule.ratePercent,
+        percent: rule.deductiblePercent ?? 100,
+        // 弥生 writes 0 when the tax is on its own line.
+        recorded: original.taxAmount !== null && original.taxAmount !== 0n,
+      });
       continue;
     }
     if (original.taxAmount === null) throw new Error("税込の行に税額がありません");

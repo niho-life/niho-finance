@@ -58,14 +58,18 @@ describe("弥生形式の往復", () => {
       original.map(({ accountId, amount, taxAmount }) => ({ accountId, amount, taxAmount })),
     );
   });
-  it("経過措置と対象外は書き出し時に区別がなくなる", () => {
+  it("経過措置を含む伝票は通常の仕入にせず失敗にし、対象外は na にする", () => {
     const original = [
       line("debit", cost, 1100n, "purchase_10_ni", 100n),
       line("credit", cash, 1100n, "sales_out"),
     ];
-    expect(
-      convert(exportBook(original)).entries[0]?.entry.lines.map((l) => l.taxCategoryCode),
-    ).toEqual(["purchase_10", "na"]);
+    const parsed = parseJournalFile(exportBook(original));
+    expect(parsed.entries).toEqual([]);
+    expect(parsed.failures).toMatchObject([
+      { rowNumber: 1, reason: expect.stringContaining("経過措置") },
+    ]);
+    const outOfScope = exportBook([line("debit", cost, 1100n), original[1]!]);
+    expect(convert(outOfScope).entries[0]?.entry.lines[1]?.taxCategoryCode).toBe("na");
   });
 });
 describe("税額", () => {
@@ -124,6 +128,38 @@ describe("税額", () => {
     expect(
       convert(text.replace("142", "137").replace("1660", "1655"), exclusive).failures,
     ).toHaveLength(1);
+  });
+  it("別記でも、行に書かれた税額は変えない", () => {
+    const rows = (tax: string, total: string) =>
+      [
+        header,
+        `2026/4/1,1,消耗品費,1000,課対仕入別10%,99,現金,${total},,,購入`,
+        `2026/4/1,1,消耗品費,500,課対仕入別10%,51,,0,,,`,
+        `2026/4/1,1,仮払消費税,${tax},,,,0,,,`,
+      ].join("\n");
+    expect(
+      convert(rows("150", "1650"), exclusive).entries[0]?.entry.lines.map((l) => l.taxAmount),
+    ).toEqual([99n, 51n, 0n, 0n]);
+    expect(convert(rows("140", "1640"), exclusive).failures).toMatchObject([
+      { reason: expect.stringContaining("行の税額") },
+    ]);
+  });
+  it.each(["100", ""])("別記の経過措置は、控除できる額で消費税行と照合する（税額 %s）", (tax) => {
+    const rows = (body: string, paid: string) =>
+      [
+        header,
+        `2026/4/1,1,消耗品費,${body},課対仕入別10%区分80%,${tax},現金,1100,,,購入`,
+        `2026/4/1,1,仮払消費税,${paid},,,,0,,,`,
+      ].join("\n");
+    const result = convert(rows("1020", "80"), exclusive);
+    expect(result.failures).toEqual([]);
+    expect(result.entries[0]?.entry.lines).toMatchObject([
+      { amount: 1020n, taxAmount: 100n, taxCategoryCode: "purchase_10_ni" },
+      { amount: 80n, accountId: input },
+      { amount: 1100n },
+    ]);
+    // Nothing kept back in the body: not what 経過措置 books.
+    expect(convert(rows("1000", "100"), exclusive).failures).toHaveLength(1);
   });
   it("消費税だけの振替", () => {
     const result = convert(

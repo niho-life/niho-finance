@@ -9,6 +9,8 @@ interface Totals {
   opening: Money;
   closing: Money;
   inTable: boolean;
+  /** Some row of the table has a movement, even if the rows cancel out. */
+  moved: boolean;
   inJournal: boolean;
   expectedDebit: Money;
   expectedCredit: Money;
@@ -51,6 +53,7 @@ export function reconcile(
         opening: 0n,
         closing: 0n,
         inTable: false,
+        moved: false,
         inJournal: false,
         expectedDebit: 0n,
         expectedCredit: 0n,
@@ -66,6 +69,7 @@ export function reconcile(
       if (row.isTotal || !(row.opening || row.debit || row.credit || row.closing)) continue;
       const total = get(row.account);
       total.inTable = true;
+      total.moved ||= row.debit !== 0n || row.credit !== 0n;
       total.opening += row.opening;
       total.closing += row.closing;
       total.expectedDebit += row.debit;
@@ -99,8 +103,7 @@ export function reconcile(
   for (const [account, total] of totals) {
     if (!total.inTable) onlyInJournal.push(account);
     // An account that only carries its opening balance (資本金 …) has no entries to look for.
-    if (!total.inJournal && (total.expectedDebit || total.expectedCredit))
-      onlyInTable.push(account);
+    if (!total.inJournal && total.moved) onlyInTable.push(account);
     const sides = new Set(
       Array.from(total.accountIds, (id) => {
         const target = accounts.get(id);

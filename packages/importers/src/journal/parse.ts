@@ -6,7 +6,11 @@ import {
   type Money,
   type Side,
 } from "@niho-finance/ledger";
-import { YAYOI_COLUMN_COUNT, YAYOI_FLAGS as flags } from "@niho-finance/reports";
+import {
+  YAYOI_COLUMN_COUNT,
+  YAYOI_FLAGS as flags,
+  YAYOI_TRANSITIONAL_MEMO,
+} from "@niho-finance/reports";
 import { cellAt, headerKey, readAmountCell } from "../csv/cells";
 import { parseStatementDate } from "../csv/fields";
 import { rowFailure } from "../csv/rows";
@@ -85,6 +89,8 @@ const yayoiColumns: JournalColumns = {
   creditTaxAmount: 15,
   description: 16,
 };
+
+const YAYOI_MEMO_COLUMN = 21;
 
 export function guessJournalColumns(header: readonly string[]): JournalColumns {
   const keys = header.map(headerKey);
@@ -268,6 +274,11 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
         fail(row, reason);
         invalid.add(entry);
       }
+    }
+    if (yayoi && cellAt(cells, YAYOI_MEMO_COLUMN).includes(YAYOI_TRANSITIONAL_MEMO)) {
+      if (!invalid.has(entry))
+        fail(row, "経過措置の仕入を含む伝票です。どの行かを、この形式では判別できません");
+      invalid.add(entry);
     }
     if (yayoi) open = flag === flags.first || flag === flags.middle ? entry : undefined;
   }
