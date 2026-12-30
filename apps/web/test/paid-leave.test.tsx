@@ -22,23 +22,15 @@ vi.mock("@niho-finance/db", () => ({
   loadPaidLeave: mocks.load,
   todayInJapan: () => "2026-12-31",
 }));
-const person: Person = {
-  id: "worker",
+const person: Pick<Person, "name" | "grants" | "history"> = {
   name: " =1+1",
-  active: true,
-  missingHire: false,
-  proposal: null,
-  due: false,
-  attendance: null,
-  urgent: false,
-  periods: [],
   ...leaveBalance(
     (["2025-04-01", "2026-04-01"] as const).map((baseOn) => ({
       id: baseOn,
       baseOn,
       expiresOn: leaveExpiry(baseOn),
       days: 10,
-      source: "manual",
+      source: "manual" as const,
       statutoryDays: 10,
       openingUsed: 0,
       memo: null,

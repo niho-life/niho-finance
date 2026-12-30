@@ -2,9 +2,15 @@ import { duration } from "./time";
 import type { ClosingRow, Overtime } from "./month";
 import { overtimeDetail } from "./month";
 
-export function Metrics({ values }: { values: [string, string][] }) {
+export function Metrics({ values, wide }: { values: [string, string][]; wide?: boolean }) {
   return (
-    <dl className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-x-3 gap-y-2 text-sm">
+    <dl
+      className={`grid gap-x-3 gap-y-2 text-sm ${
+        wide
+          ? "grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]"
+          : "grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))]"
+      }`}
+    >
       {values.map(([label, value]) => (
         <div key={label}>
           <dt className="text-xs text-muted">{label}</dt>

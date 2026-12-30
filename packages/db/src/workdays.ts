@@ -384,19 +384,43 @@ export function saveWorkSettings(db: Db, input: WorkSettings, actor: Actor) {
   });
 }
 
+export function individualHours(terms: EmployeeTerms | null) {
+  return Boolean(
+    terms &&
+    (terms.startMinutes !== null ||
+      terms.endMinutes !== null ||
+      terms.breakMinutes !== null ||
+      terms.weekdays.length),
+  );
+}
+
 export function saveEmployeeWorkTerms(
   db: Db,
   employeeId: string,
   input: EmployeeTerms,
   actor: Actor,
+  leaveOnly = false,
 ) {
   return runInTransaction(db, async (tx) => {
     await authorize(tx, actor, "company");
+    if (leaveOnly) {
+      await lockSettings(tx, "company");
+      if ((await leaveCompany(tx)).attendanceEnabled)
+        throw new SettingsError("勤怠の設定を使用してください");
+    }
     await lockSettings(tx, "payroll");
     const employee = await lockEmployee(tx, employeeId);
+    if (leaveOnly && employee.kind !== "employee")
+      throw new SettingsError("従業員を確認してください");
     const after = {
       overtimeExempt: employee.workTerms?.overtimeExempt ?? false,
       ...termsSchema.parse(input),
+      ...(leaveOnly
+        ? {
+            recordsAttendance: records(employee),
+            overtimeExempt: employee.workTerms?.overtimeExempt ?? false,
+          }
+        : {}),
     };
     checkTerms(await settingsOf(tx), after);
     await tx.employeeWorkTerms.upsert({
@@ -480,7 +504,7 @@ export function getDay(db: Db, employeeId: string, workDate: CalendarDate) {
   });
 }
 
-async function writeDay(
+export async function writeDay(
   tx: Tx,
   employeeId: string,
   workDate: CalendarDate,
@@ -679,11 +703,11 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
   if (scope === "self" && working) throw new SettingsError("退勤してから修正を申請してください");
   const after = await validateDay(tx, employeeId, workDate, input.after, working);
   if (paidDays(after.leave ?? null)) {
-    await checkPaidDay(tx, employee, workDate);
-    if (
-      scope === "self" &&
-      (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
-    )
+    const company = await tx.company.findFirst({
+      select: { paidLeaveEnabled: true, attendanceEnabled: true },
+    });
+    if (scope === "self" || company?.attendanceEnabled) await checkPaidDay(tx, employee, workDate);
+    if (scope === "self" && company?.paidLeaveEnabled)
       await assertLeaveAvailable(tx, employeeId, {
         date: workDate,
         days: paidDays(after.leave ?? null),
@@ -1107,13 +1131,7 @@ export async function workMonths(
       month,
       terms,
       recordsAttendance,
-      individual: Boolean(
-        employee.workTerms &&
-        (employee.workTerms.startMinutes !== null ||
-          employee.workTerms.endMinutes !== null ||
-          employee.workTerms.breakMinutes !== null ||
-          employee.workTerms.weekdays.length),
-      ),
+      individual: individualHours(employee.workTerms),
       problemCount,
       days: dates,
       history,

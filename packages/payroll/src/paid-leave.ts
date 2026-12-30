@@ -46,36 +46,61 @@ function nextCommonDay(previous: CalendarDate, monthDay: string) {
   return date(year) > previous ? date(year) : date(year + 1);
 }
 
-export function proposeLeave(input: {
+interface LeaveSchedule {
   hiredOn: CalendarDate;
-  today: CalendarDate;
   monthDay: string | null;
   weekdays: number;
   weeklyMinutes: number;
-  granted: readonly CalendarDate[];
-}) {
-  const { hiredOn, today, monthDay, weekdays, weeklyMinutes, granted } = input;
-  let baseOn = addMonthsClamped(hiredOn, 6);
+  granted: readonly Pick<PaidGrant, "baseOn" | "days" | "statutoryDays" | "source">[];
+}
+
+function* leaveRounds({ hiredOn, monthDay, weekdays, weeklyMinutes, granted }: LeaveSchedule) {
+  const grants = [...granted].sort((a, b) => a.baseOn.localeCompare(b.baseOn));
+  let anchor = hiredOn;
+  let offset = 6;
   let from = hiredOn;
-  let round = 1;
-  while (true) {
-    const next = monthDay
-      ? nextCommonDay(baseOn, monthDay)
-      : addMonthsClamped(hiredOn, 6 + round * 12);
-    // A skipped year still counts towards seniority.
-    if (next > today && !granted.includes(baseOn))
+  let baseOn = addMonthsClamped(anchor, offset);
+  for (let round = 1; ; round++) {
+    const days = statutoryLeave(round, weekdays, weeklyMinutes);
+    let total = 0;
+    const completedOn = grants.find((g) => {
+      if (g.baseOn < from || (round > 1 && g.baseOn === from) || g.baseOn > baseOn) return false;
+      total += g.days;
+      return g.baseOn === baseOn || (days > 0 && total >= days);
+    })?.baseOn;
+    const actual = completedOn ?? baseOn;
+    if (actual < baseOn) {
+      anchor = actual;
+      offset = 0;
+    }
+    offset += 12;
+    const next = monthDay ? nextCommonDay(actual, monthDay) : addMonthsClamped(anchor, offset);
+    yield { baseOn, from, round, days, completedOn, next };
+    from = actual;
+    baseOn = next;
+  }
+}
+
+export function proposeLeave(input: LeaveSchedule & { today: CalendarDate }) {
+  for (const { baseOn, from, round, days, completedOn, next } of leaveRounds(input)) {
+    if (!completedOn && next > input.today)
       return {
         baseOn,
         from,
         round,
-        days: statutoryLeave(round, weekdays, weeklyMinutes),
-        weekdays,
-        weeklyMinutes,
+        days,
+        weekdays: input.weekdays,
+        weeklyMinutes: input.weeklyMinutes,
       };
-    from = baseOn;
-    baseOn = next;
-    round++;
   }
+  throw new RangeError("付与日を確認してください");
+}
+
+export function openingStatutoryDays(input: LeaveSchedule, baseOn: CalendarDate, days: number) {
+  for (const period of leaveRounds(input)) {
+    if (period.next > baseOn) return Math.min(days, period.days);
+  }
+  throw new RangeError("基準日を確認してください");
 }
 
 export interface PaidGrant {
@@ -84,7 +109,7 @@ export interface PaidGrant {
   days: number;
   statutoryDays: number | null;
   openingUsed: number;
-  source: string;
+  source: "statutory" | "manual" | "opening";
   advance?: boolean;
 }
 export interface PaidUse {
@@ -158,8 +183,12 @@ export function fiveDayPeriods(
   const periods: { start: CalendarDate; end: CalendarDate; check: boolean }[] = [];
   let partial = 0;
   let first: CalendarDate | undefined;
-  for (const grant of [...grants].sort((a, b) => a.baseOn.localeCompare(b.baseOn))) {
-    if (grant.baseOn > today) break;
+  const ordered = grants
+    .filter((g) => g.baseOn <= today)
+    .sort((a, b) => a.baseOn.localeCompare(b.baseOn));
+  const latestOpening = ordered.filter((g) => g.source === "opening").at(-1);
+  for (const grant of ordered) {
+    if (!grant.days || (grant.source === "opening" && grant !== latestOpening)) continue;
     const check = grant.source === "opening" && grant.statutoryDays === null;
     const days = check ? grant.days : (grant.statutoryDays ?? 0);
     if (grant.advance) {

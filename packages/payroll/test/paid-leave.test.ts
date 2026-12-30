@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   statutoryLeave,
+  openingStatutoryDays,
   leaveExpiry,
   leaveBalance,
   proposeLeave,
@@ -20,7 +21,7 @@ const grant = (baseOn: CalendarDate, days = 10, extra: Partial<PaidGrant> = {}):
   source: "statutory",
   ...extra,
 });
-const today = "2026-12-31";
+const today = "2026-12-31" as const;
 describe("有給休暇", () => {
   it("全列・比例付与・週 30 時間", () => {
     const rows = [
@@ -60,9 +61,59 @@ describe("有給休暇", () => {
       round: 2,
     });
     expect(
-      proposeLeave({ ...input, today: "2024-04-01", monthDay: "04-01", granted: ["2024-04-01"] })
-        .baseOn,
+      proposeLeave({
+        ...input,
+        today: "2024-04-01",
+        monthDay: "04-01",
+        granted: [grant("2024-04-01", 0)],
+      }).baseOn,
     ).toBe("2025-04-01");
+  });
+  it("前倒しと分割の到達日から次の回を数える", () => {
+    const input = {
+      hiredOn: "2026-01-01" as const,
+      today,
+      weekdays: 5,
+      weeklyMinutes: 2400,
+      monthDay: null,
+    };
+    expect(proposeLeave({ ...input, granted: [grant(input.hiredOn)] })).toMatchObject({
+      baseOn: "2027-01-01",
+      round: 2,
+      days: 11,
+    });
+    const granted = [grant("2026-03-01", 6), grant("2026-02-01", 4)];
+    expect(proposeLeave({ ...input, granted })).toMatchObject({
+      baseOn: "2027-03-01",
+      from: "2026-03-01",
+    });
+    expect(proposeLeave({ ...input, granted, monthDay: "04-01", today: "2026-03-31" }).baseOn).toBe(
+      "2026-04-01",
+    );
+    expect(proposeLeave({ ...input, granted: granted.slice(0, 1) }).baseOn).toBe("2026-07-01");
+    expect(proposeLeave({ ...input, granted: [grant("2026-07-01", 1)] }).round).toBe(2);
+  });
+  it("導入日の回数と所定労働で法定日数を決め、合計を上限にする", () => {
+    const input = {
+      hiredOn: "2024-01-01" as const,
+      monthDay: null,
+      weekdays: 4,
+      weeklyMinutes: 1440,
+      granted: [],
+    };
+    expect(openingStatutoryDays(input, "2026-07-01", 15)).toBe(9);
+    expect(openingStatutoryDays({ ...input, weeklyMinutes: 1800 }, "2026-07-01", 15)).toBe(12);
+    expect(openingStatutoryDays(input, "2026-07-01", 5.5)).toBe(5.5);
+    expect(openingStatutoryDays({ ...input, monthDay: "04-01" }, "2026-04-01", 15)).toBe(9);
+  });
+  it("導入時は最新の付与だけを対象にし、付与なしは除く", () => {
+    const grants = [
+      grant("2025-01-01", 12, { source: "opening" }),
+      grant("2026-01-01", 10, { source: "opening", statutoryDays: null }),
+      grant("2026-07-01", 0, { statutoryDays: 11 }),
+    ];
+    expect(fiveDayPeriods(grants, [], today)).toMatchObject([{ start: "2026-01-01", check: true }]);
+    expect(leaveBalance(grants, [], today).remaining).toBe(22);
   });
   it("古い付与、期限当日、半日と不足", () => {
     const older = grant("2024-01-01", 1.5);
@@ -95,7 +146,7 @@ describe("有給休暇", () => {
     expect(paidDays("special_leave")).toBe(0);
   });
   it("分割前倒しの合計と会社独自の上乗せ", () => {
-    const part = { source: "manual", advance: true };
+    const part = { source: "manual" as const, advance: true };
     const grants = [
       grant("2026-01-01", 4, part),
       grant("2026-04-01", 6, part),

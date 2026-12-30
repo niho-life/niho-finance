@@ -4,16 +4,18 @@ import {
   registerLeaveGrants,
   registerLeaveUse,
   cancelLeaveGrant,
+  cancelLeaveUse,
   saveLeaveMonthDay,
   SettingsError,
 } from "@niho-finance/db";
 import { isCalendarDate } from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
 import { attempt, parseId } from "@/lib/action-result";
+import { readHours } from "@/components/attendance/time";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
 
 export async function saveLeave(
-  kind: "grant" | "opening" | "batch" | "cancel" | "use" | "settings",
+  kind: "grant" | "opening" | "batch" | "cancel" | "cancelUse" | "use" | "settings",
   form: FormData,
 ) {
   const denied = await authorizeAction("accountant");
@@ -27,9 +29,33 @@ export async function saveLeave(
     };
     const number = (key: string) => (get(key) ? Number(get(key)) : NaN);
     switch (kind) {
-      case "settings":
-        await saveLeaveMonthDay(db, actor, get("mode") === "common" ? get("monthDay") : null);
+      case "settings": {
+        const monthDay =
+          get("mode") === "common"
+            ? [get("month"), get("day")].map((v) => v.padStart(2, "0")).join("-")
+            : null;
+        const hours = form.has("start") ? readHours(form) : null;
+        await saveLeaveMonthDay(
+          db,
+          actor,
+          monthDay,
+          hours
+            ? {
+                workStartMinutes: hours.startMinutes,
+                workEndMinutes: hours.endMinutes,
+                breakMinutes: hours.breakMinutes,
+                weekdays: hours.weekdays,
+              }
+            : undefined,
+        );
         break;
+      }
+      case "cancelUse": {
+        const date = get("date");
+        if (!isCalendarDate(date)) throw new SettingsError("取得日を確認してください");
+        await cancelLeaveUse(db, actor, parseId(get("employee")), date, get("reason"));
+        break;
+      }
       case "cancel":
         await cancelLeaveGrant(db, actor, parseId(get("id")), get("reason"));
         break;

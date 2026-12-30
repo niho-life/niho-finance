@@ -4,12 +4,12 @@ import type { WorkSettings } from "@niho-finance/db";
 import type { CalendarDate } from "@niho-finance/ledger";
 import { InfoButton } from "@/components/ui/info-button";
 import { useId, useState } from "react";
-import { fieldText } from "@/components/attendance/time";
+import { fieldText, readHours } from "@/components/attendance/time";
 import { useSave } from "@/components/attendance/use-save";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { saveSettingsAction } from "../actions";
-import { HoursFields, readHours, WeekdaySelect } from "./fields";
+import { HoursFields, WeekdaySelect } from "./fields";
 
 export function CompanySettings({
   settings,

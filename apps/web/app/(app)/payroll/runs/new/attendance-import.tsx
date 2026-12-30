@@ -3,7 +3,7 @@
 import type { previewAttendance } from "@niho-finance/db";
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { FormField, Input } from "@/components/ui/form";
+import { Checkbox, FormField, Input } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import {
   attendanceTemplateAction,
@@ -240,28 +240,32 @@ export function AttendanceImport({
             ) : (
               <>
                 {preview.rows.some((r) => r.registeredLeave > 0) && (
-                  <div className="grid gap-2">
-                    {preview.rows.map(
-                      (r) =>
-                        r.registeredLeave > 0 && (
-                          <p key={r.i}>
-                            {r.employeeName}・有給休暇 {r.registeredLeave} 日
-                          </p>
-                        ),
-                    )}
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={usePaidLeave}
-                        onChange={(e) => {
-                          const next = e.currentTarget.checked;
-                          setUsePaidLeave(next);
-                          if (file) calculate(file, { ...options, usePaidLeave: next });
-                        }}
-                      />{" "}
-                      登録済みの有休日数を使う
-                    </label>
-                  </div>
+                  <section className="grid gap-2">
+                    <h3 className="font-bold">有給休暇</h3>
+                    <ul className="divide-y divide-border rounded-card border border-border">
+                      {preview.rows
+                        .filter((r) => r.registeredLeave > 0)
+                        .map((r) => (
+                          <li
+                            key={r.i}
+                            className="flex flex-wrap justify-between gap-x-3 p-3 text-sm"
+                          >
+                            <span className="break-all font-bold">{r.employeeName}</span>
+                            <span className="num">{r.registeredLeave} 日</span>
+                          </li>
+                        ))}
+                    </ul>
+                    <Checkbox
+                      className="min-h-11"
+                      label="登録済みの有休日数を使う"
+                      checked={usePaidLeave}
+                      onChange={(e) => {
+                        const next = e.currentTarget.checked;
+                        setUsePaidLeave(next);
+                        if (file) calculate(file, { ...options, usePaidLeave: next });
+                      }}
+                    />
+                  </section>
                 )}
                 <AttendanceReview
                   preview={preview}

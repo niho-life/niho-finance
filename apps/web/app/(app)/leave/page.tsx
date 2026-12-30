@@ -1,90 +1,106 @@
 import Link from "next/link";
-import { PageHeader } from "@/components/ui/page-header";
-import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/form";
-import { leaveData, type Person } from "./data";
-import { ListActions } from "./forms";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
+import { PayrollHeader } from "../payroll/_components/payroll-header";
+import { leaveData } from "./data";
+import { Batch } from "./batch";
+import { Opening } from "./opening";
+import { ExportButton } from "./export-button";
+import { LeaveSettings } from "./settings";
+import { progress, nextGrant } from "./summary";
 
 export const metadata = { title: "有給休暇" };
+const columns = {
+  columns: "minmax(0,1.5fr) minmax(0,0.7fr) minmax(0,1fr) repeat(2,minmax(0,1.5fr))",
+  mobileColumns: "minmax(0,1fr) auto",
+};
 
-function Progress({ person }: { person: Person }) {
-  const period = person.periods.at(-1);
-  if (!period) return <>対象外</>;
-  const [, month, day] = period.through.split("-");
+export default async function LeavePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ grant?: string }>;
+}) {
+  const [data, query] = await Promise.all([leaveData(), searchParams]);
+  const active = data.rows.filter((row) => row.active);
+  const waiting = active.filter((row) => row.due);
+  const opening = active.filter((row) => !row.grants.length);
+  const empty = !data.rows.some((row) => row.grants.length);
+  const rows = data.rows.filter((row) => row.active || row.grants.length || row.history.length);
   return (
     <>
-      {period.status}・{Number(month)} 月 {Number(day)} 日まで {period.check && "確認"}
-    </>
-  );
-}
-
-export default async function LeavePage() {
-  const data = await leaveData();
-  const year = Number(data.today.slice(0, 4));
-  const years = new Set([
-    year,
-    ...data.rows.flatMap((r) => [
-      ...r.grants.map((g) => Number(g.baseOn.slice(0, 4))),
-      ...r.history.map((h) => Number(h.date.slice(0, 4))),
-    ]),
-  ]);
-  for (const row of data.rows)
-    for (const grant of row.grants) {
-      const last = Math.min(year, Number(grant.expiresOn.slice(0, 4)));
-      for (let y = Number(grant.baseOn.slice(0, 4)); y <= last; y++) years.add(y);
-    }
-  return (
-    <>
-      <PageHeader title="有給休暇" actions={<ListActions data={data} />} />
-      <div className="grid gap-3">
-        {data.rows.map((row) => (
-          <Link
-            key={row.id}
-            href={"/leave/" + row.id}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm hover:bg-surface-2 md:grid-cols-[minmax(0,1fr)_auto_1fr_1fr_1fr]"
-          >
-            <strong className="break-all">{row.name}</strong>
-            <strong>残日数 {row.remaining} 日</strong>
-            <span className="col-span-2 md:order-last md:col-span-1">
-              <span className="text-muted">年 5 日 </span>
-              <Progress person={row} />
-            </span>
-            <span className="col-span-2 md:col-span-1">
-              {row.missingHire
-                ? "入社日が未登録"
-                : row.proposal
-                  ? "次の付与 " + row.proposal.baseOn + "・" + row.proposal.days + " 日"
-                  : "—"}
-            </span>
-            <span className="col-span-2 md:col-span-1">期限 90 日以内 {row.expiring} 日</span>
-            {row.shortages.length > 0 && (
-              <span className="col-span-full text-danger">
-                前借り {row.shortages.map((s) => s.date + "・" + s.days + " 日").join("、")}
-              </span>
+      <PayrollHeader
+        title="有給休暇"
+        section="leave"
+        actions={
+          <>
+            {waiting.length > 0 && (
+              <Batch
+                key={query.grant}
+                people={waiting}
+                primary={!empty}
+                initialOpen={query.grant === "1"}
+              />
             )}
-          </Link>
-        ))}
-      </div>
-      <form className="mt-6 flex flex-wrap items-center gap-2" action="/leave/export">
-        <label className="flex items-center gap-2">
-          管理簿
-          <Select name="year" defaultValue={year}>
-            {[...years]
-              .sort((a, b) => b - a)
-              .map((y) => (
-                <option key={y} value={y}>
-                  {y} 年
-                </option>
-              ))}
-          </Select>
-        </label>
-        <Button type="submit" name="format" value="csv">
-          CSV を出力する
-        </Button>
-        <Button type="submit" name="format" value="pdf">
-          PDF を出力する
-        </Button>
-      </form>
+            {opening.length > 0 && <Opening people={opening} today={data.today} primary={empty} />}
+            {rows.length > 0 && <ExportButton data={data} />}
+            <LeaveSettings data={data} />
+          </>
+        }
+      />
+      {!active.length && <EmptyState title="在籍中の従業員がいません" />}
+      {rows.length > 0 && (
+        <Table label="有給休暇">
+          <TableHead {...columns}>
+            <Th>従業員</Th>
+            <Th align="right">残日数</Th>
+            <Th align="right">90 日以内に期限</Th>
+            <Th>年 5 日</Th>
+            <Th>次の付与</Th>
+          </TableHead>
+          {rows.map((row) => {
+            const shortage = row.shortages.reduce((sum, s) => sum + s.days, 0);
+            return (
+              <TableRow
+                key={row.id}
+                {...columns}
+                muted={!row.active}
+                className="relative min-h-11 hover:bg-surface-2"
+              >
+                <Td>
+                  <Link
+                    className="flex min-h-11 items-center break-all font-bold after:absolute after:inset-0"
+                    href={"/leave/" + row.id}
+                  >
+                    {row.name}
+                  </Link>
+                  {!row.active && <span className="block text-xs text-muted">退職</span>}
+                  {shortage > 0 && (
+                    <span className="block text-sm text-danger">前借り {shortage} 日</span>
+                  )}
+                </Td>
+                <Td align="right">{row.remaining} 日</Td>
+                <Td
+                  align="right"
+                  className={row.expiring ? "max-md:col-span-2 max-md:text-left" : "max-md:hidden"}
+                  label="90 日以内に期限"
+                >
+                  {row.expiring ? row.expiring + " 日" : "—"}
+                </Td>
+                <Td label="年 5 日" className="max-md:col-span-2">
+                  <span
+                    className={row.periods.at(-1)?.status === "期限切れで不足" ? "text-danger" : ""}
+                  >
+                    {progress(row)}
+                  </span>
+                </Td>
+                <Td label="次の付与" className="max-md:col-span-2">
+                  {nextGrant(row)}
+                </Td>
+              </TableRow>
+            );
+          })}
+        </Table>
+      )}
     </>
   );
 }

@@ -4,12 +4,12 @@ import { PdfTable, PdfCell, PdfRow } from "@/lib/pdf/table";
 import type { Person } from "../data";
 
 const header = ["従業員", "基準日", "取得日数", "取得日", "導入前取得"];
-export function registerRows(people: Person[], year: number) {
+export function registerRows(people: Pick<Person, "name" | "grants" | "history">[], year: number) {
   const from = year + "-01-01",
     through = year + "-12-31";
   return people.flatMap((person) => {
     const bases = person.grants
-      .filter((g) => g.baseOn <= through && g.expiresOn >= from)
+      .filter((g) => g.days > 0 && g.baseOn <= through && g.expiresOn >= from)
       .map((g) => g.baseOn);
     const uses = person.history.filter((u) => u.date >= from && u.date <= through);
     const opening = person.grants.reduce(

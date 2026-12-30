@@ -115,14 +115,14 @@ export async function saveDayAction(
   });
 }
 
-export async function saveTermsAction(employeeId: string, terms: EmployeeTerms) {
+export async function saveTermsAction(employeeId: string, terms: EmployeeTerms, leaveOnly = false) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () => {
-    const actor = await attendanceActor();
+    const actor = leaveOnly ? await selfServiceIdentity() : await attendanceActor();
     if (terms?.startMinutes !== null && !terms?.weekdays?.length)
       throw new SettingsError("所定の曜日を選んでください");
-    await saveEmployeeWorkTerms(getPrismaClient(), parseId(employeeId), terms, actor);
+    await saveEmployeeWorkTerms(getPrismaClient(), parseId(employeeId), terms, actor, leaveOnly);
     revalidatePath("/", "layout");
     return "保存しました";
   });

@@ -310,14 +310,18 @@ describe("使う機能 (10 §4.9)", () => {
 });
 
 it.each([
-  [true, true, "勤怠・給与", "/attendance"],
-  [false, true, "給与", "/payroll"],
-  [true, false, "勤怠", "/attendance"],
-  [false, false, undefined, undefined],
+  [true, true, false, "勤怠・給与", "/attendance"],
+  [false, true, false, "給与", "/payroll"],
+  [true, false, false, "勤怠", "/attendance"],
+  [false, false, false, undefined, undefined],
+  [true, true, true, "勤怠・給与", "/attendance"],
+  [true, false, true, "勤怠", "/attendance"],
+  [false, true, true, "給与・休暇", "/payroll"],
+  [false, false, true, "休暇", "/leave"],
 ] as const)(
-  "勤怠 %s 給与 %s の入口を PC とスマホでそろえる",
-  (attendance, payroll, label, href) => {
-    const features = { invoicing: true, attendance, payroll };
+  "勤怠 %s 給与 %s 休暇 %s の入口を PC とスマホでそろえる",
+  (attendance, payroll, paidLeave, label, href) => {
+    const features = { invoicing: true, attendance, payroll, paidLeave };
     const nav = itemsInUse(NAV_ITEMS, features).find((item) => item.key === "payroll");
     const mobile = itemsInUse(MORE_GROUPS, features).find((item) => item.key === "payroll");
     expect(nav?.label).toBe(label);
@@ -327,6 +331,9 @@ it.each([
     if (nav) {
       expect(isActiveItem("/attendance/settings", nav)).toBe(attendance);
       expect(isActiveItem("/payroll/annual", nav)).toBe(payroll);
+      expect(isActiveItem("/leave/person", nav)).toBe(paidLeave);
+      expect(mobile?.items).toHaveLength(1);
+      if (paidLeave) expect(mobile?.items[0]?.summary).toContain("休暇");
     }
   },
 );

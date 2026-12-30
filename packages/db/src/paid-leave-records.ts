@@ -1,4 +1,6 @@
 import { leaveBalance, paidDays, type PaidUse } from "@niho-finance/payroll";
+import { z } from "zod";
+import type { LeaveGrant } from "./prisma";
 import type { Db } from "./audit";
 import { fromDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
@@ -12,7 +14,24 @@ export async function leaveCompany(db: Db) {
   return company;
 }
 
-export async function leaveRecords(db: Db, employeeId: string) {
+export const leaveSource = z.enum(["manual", "statutory", "opening"]);
+
+function grantValue(g: LeaveGrant) {
+  return {
+    id: g.id,
+    baseOn: fromDbDate(g.baseOn),
+    expiresOn: fromDbDate(g.expiresOn),
+    days: g.days,
+    statutoryDays: g.statutoryDays,
+    source: leaveSource.parse(g.source),
+    openingUsed: g.openingUsed,
+    advance: g.advance,
+    memo: g.memo,
+  };
+}
+
+export async function leaveRecordsByEmployee(db: Db, ids: string[]) {
+  const employeeId = { in: ids };
   const [rows, days] = await Promise.all([
     db.leaveGrant.findMany({
       where: { employeeId, cancelledAt: null },
@@ -20,22 +39,22 @@ export async function leaveRecords(db: Db, employeeId: string) {
     }),
     db.attendanceDay.findMany({
       where: { employeeId, leave: { in: ["paid_leave", "half_paid_leave"] } },
-      select: { workDate: true, leave: true },
+      select: { employeeId: true, workDate: true, leave: true },
     }),
   ]);
-  const grants = rows.map((g) => ({
-    id: g.id,
-    baseOn: fromDbDate(g.baseOn),
-    expiresOn: fromDbDate(g.expiresOn),
-    days: g.days,
-    statutoryDays: g.statutoryDays,
-    source: g.source,
-    openingUsed: g.openingUsed,
-    advance: g.advance,
-    memo: g.memo,
-  }));
-  const uses = days.map((d) => ({ date: fromDbDate(d.workDate), days: paidDays(d.leave) }));
-  return { grants, uses };
+  const records = new Map(
+    ids.map((id) => [id, { grants: [] as ReturnType<typeof grantValue>[], uses: [] as PaidUse[] }]),
+  );
+  for (const row of rows) records.get(row.employeeId)!.grants.push(grantValue(row));
+  for (const day of days)
+    records
+      .get(day.employeeId)!
+      .uses.push({ date: fromDbDate(day.workDate), days: paidDays(day.leave) });
+  return records;
+}
+
+export async function leaveRecords(db: Db, employeeId: string) {
+  return (await leaveRecordsByEmployee(db, [employeeId])).get(employeeId)!;
 }
 
 export async function assertLeaveAvailable(db: Db, employeeId: string, use: PaidUse) {

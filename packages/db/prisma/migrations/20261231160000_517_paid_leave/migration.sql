@@ -7,7 +7,7 @@ CREATE TABLE leave_grant (
   id text PRIMARY KEY,
   employee_id text NOT NULL REFERENCES employee(id) ON UPDATE CASCADE ON DELETE RESTRICT,
   base_on date NOT NULL,
-  days double precision NOT NULL CHECK (days > 0 AND days <= 366 AND days * 2 = trunc(days * 2)),
+  days double precision NOT NULL CHECK ((days > 0 OR (days = 0 AND source = 'statutory')) AND days <= 366 AND days * 2 = trunc(days * 2)),
   statutory_days double precision CHECK (statutory_days BETWEEN 0 AND 20 AND statutory_days * 2 = trunc(statutory_days * 2)),
   expires_on date NOT NULL CHECK (expires_on >= (base_on + interval '2 years')::date - 1),
   source text NOT NULL CHECK (source IN ('statutory','manual','opening')),

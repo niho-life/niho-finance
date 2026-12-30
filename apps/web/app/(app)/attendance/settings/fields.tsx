@@ -1,21 +1,9 @@
-"use client";
-
 import { InfoButton } from "@/components/ui/info-button";
 import { useId } from "react";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
-import { fieldText, inputTime, timeMinutes, weekdays } from "@/components/attendance/time";
+import { inputTime, weekdays } from "@/components/attendance/time";
 
 type Hours = { startMinutes: number; endMinutes: number; breakMinutes: number; weekdays: number[] };
-
-export function readHours(form: FormData) {
-  const selected = form.getAll("weekday").map(Number);
-  return {
-    startMinutes: timeMinutes(fieldText(form.get("start"))),
-    endMinutes: timeMinutes(fieldText(form.get("end"))),
-    breakMinutes: Number(form.get("break")),
-    weekdays: selected,
-  };
-}
 
 export function HoursFields({ hours }: { hours: Hours }) {
   const id = useId();

@@ -154,25 +154,36 @@ export function itemsInUse<T extends NavItem | MoreGroup>(
   features: NavFeatures,
 ): readonly T[] {
   return items.flatMap((item) => {
-    if (item.feature === "payroll" && features.paidLeave) {
-      const leave = { label: "有給休暇", href: "/leave", summary: "付与・取得・残日数" };
-      const group = itemsInUse([item], { ...features, paidLeave: false })[0];
-      if ("items" in item) {
-        return [{ ...item, items: [...(group && "items" in group ? group.items : []), leave] }];
-      }
-      return [...(group ? [group] : []), { ...item, ...leave }];
-    }
-    if (item.feature === "payroll" && features.attendance) {
-      const label = features.payroll ? "勤怠・給与" : "勤怠";
-      const href = "/attendance";
-      const summary = features.payroll ? "勤務の確認、給与の記録と支払" : "勤務の確認と修正";
+    if (item.feature === "payroll") {
+      const { attendance, payroll, paidLeave } = features;
+      if (!attendance && !payroll && !paidLeave) return [];
+      const label = attendance
+        ? payroll
+          ? "勤怠・給与"
+          : "勤怠"
+        : payroll
+          ? paidLeave
+            ? "給与・休暇"
+            : "給与"
+          : "休暇";
+      const paths = [
+        attendance && "/attendance",
+        payroll && "/payroll",
+        paidLeave && "/leave",
+      ].filter((path): path is string => !!path);
+      const [href, ...match] = paths;
+      const summary = [
+        attendance && "勤務の確認",
+        paidLeave && "休暇の付与と取得",
+        payroll && "給与の記録と支払",
+      ]
+        .filter(Boolean)
+        .join("、");
       return [
         {
           ...item,
           label,
-          ...("items" in item
-            ? { items: [{ label, href, summary }] }
-            : { href, match: features.payroll ? ["/payroll"] : [] }),
+          ...("items" in item ? { items: [{ label, href, summary }] } : { href, match }),
         },
       ];
     }

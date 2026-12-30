@@ -1318,7 +1318,7 @@ export async function loadActionCenter(
         title: "有給休暇の付与",
         status: waiting + " 人",
         label: "付与を確認する",
-        href: "/leave#grants",
+        href: "/leave?grant=1",
       });
     if (urgent)
       items.push({
