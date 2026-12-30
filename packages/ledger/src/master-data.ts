@@ -220,6 +220,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "company.fiscal_year_end_month_update": "決算月の変更",
   "fixed_asset.void": "固定資産の登録の取消",
   "fixed_asset.dispose": "固定資産の除却・売却",
+  "carried_deferred_asset.save": "繰延資産の引き継ぎ",
   "setup.skip": "初期設定を後回し",
   // 初月のガイド (10 §3.1)
   "setup.guide_check": "はじめの手順を済みにする",
@@ -507,6 +508,7 @@ export function isAuditEntity(value: unknown): value is AuditEntity {
 
 export const DEPRECIATION_METHOD_LABELS: Readonly<Record<DepreciationMethod, string>> = {
   straight_line: "定額法",
+  manual_annual: "年額を入力",
   declining_balance: "定率法",
   immediate: "即時償却",
   lump_sum_3y: "一括償却（3 年）",

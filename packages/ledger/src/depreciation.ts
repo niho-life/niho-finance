@@ -84,10 +84,20 @@ export const DEPRECIATION_METHODS = [
  * `straight_line` 定額法, `declining_balance` 200% 定率法, `immediate` 即時償却 (少額 under 100,000 or
  * the 中小企業者の特例 from 100,000), `lump_sum_3y` 一括償却資産 (3 年).
  */
-export type DepreciationMethod = (typeof DEPRECIATION_METHODS)[number];
+export const ALL_DEPRECIATION_METHODS = [...DEPRECIATION_METHODS, "manual_annual"] as const;
+export type DepreciationMethod = (typeof ALL_DEPRECIATION_METHODS)[number];
+
+export function manualAnnualNotice(date: CalendarDate, method: DepreciationMethod) {
+  if (date <= "2007-03-31") return "2007 年 3 月 31 日以前に取得した資産は、年額を入力します";
+  if (date <= "2012-03-31" && method === "declining_balance")
+    return "2012 年 3 月 31 日以前に取得した資産の定率法は、年額を入力します";
+  return null;
+}
 
 export function isDepreciationMethod(value: unknown): value is DepreciationMethod {
-  return typeof value === "string" && (DEPRECIATION_METHODS as readonly string[]).includes(value);
+  return (
+    typeof value === "string" && (ALL_DEPRECIATION_METHODS as readonly string[]).includes(value)
+  );
 }
 
 export const MIN_USEFUL_LIFE = 2;
@@ -232,14 +242,17 @@ export function isSpecialSmallAsset(asset: { method: DepreciationMethod; cost: M
 export const NON_DEPRECIABLE_FIXED_ASSET_CODES: readonly string[] = ["1590", "1600", "1800"];
 /**
  * 建物, 建物附属設備 and ソフトウェア can only use the straight-line method. 1490 is 建物 only on the
- * standard chart: an earlier book may have given the code to an account of its own.
+ * standard chart: an earlier book may have given the code to an account of its own. 建物附属設備
+ * acquired through 2016-03-31 could still use 定率法, which carried assets keep (令48の2①).
  */
 export function isStraightLineOnly(account: {
   accountCode: string;
   standardChart?: boolean;
+  acquisitionDate?: CalendarDate;
 }): boolean {
   return (
-    account.accountCode === "1500" ||
+    (account.accountCode === "1500" &&
+      !(account.acquisitionDate && account.acquisitionDate <= "2016-03-31")) ||
     account.accountCode === "1520" ||
     (account.accountCode === "1490" && account.standardChart === true)
   );
@@ -254,15 +267,20 @@ export function isDepreciableAccount(account: { code: string; group: AccountGrou
   );
 }
 
-/** Methods an asset on the account may use (no 定率法 for 建物・建物附属設備・ソフトウェア). */
+/** Methods an asset on the account may use on its acquisition date (`isStraightLineOnly`). */
 export function allowedDepreciationMethods(account: {
   accountCode: string;
   standardChart?: boolean;
+  acquisitionDate?: CalendarDate;
 }): DepreciationMethod[] {
-  const straightLineOnly = isStraightLineOnly(account);
-  return DEPRECIATION_METHODS.filter(
-    (method) => !(straightLineOnly && method === "declining_balance"),
-  );
+  const date = account.acquisitionDate;
+  if (date && date <= "2007-03-31") return ["manual_annual"];
+  return ALL_DEPRECIATION_METHODS.filter((method) => {
+    if (method === "manual_annual") return !!date && date <= "2012-03-31";
+    if (method === "declining_balance")
+      return !isStraightLineOnly(account) && (!date || date > "2012-03-31");
+    return true;
+  });
 }
 
 /**
@@ -276,11 +294,13 @@ export function suggestDepreciationMethod(input: {
   accountCode: string;
   standardChart?: boolean;
 }): DepreciationMethod {
+  if (input.acquisitionDate <= "2007-03-31") return "manual_annual";
   if (input.cost < SMALL_ASSET_LIMIT) return "immediate";
   if (input.cost < LUMP_SUM_LIMIT) return "lump_sum_3y";
   const limit = specialSmallAssetLimit(input.acquisitionDate);
   if (limit !== null && input.cost < limit) return "immediate";
-  return isStraightLineOnly(input) ? "straight_line" : "declining_balance";
+  if (isStraightLineOnly(input)) return "straight_line";
+  return input.acquisitionDate <= "2012-03-31" ? "manual_annual" : "declining_balance";
 }
 
 /**
@@ -296,6 +316,7 @@ export function isDepreciableAssetTaxed(asset: {
   switch (asset.method) {
     case "straight_line":
     case "declining_balance":
+    case "manual_annual":
       return true;
     case "immediate":
       return isSpecialSmallAsset(asset);
@@ -309,6 +330,7 @@ export function isDepreciableAssetTaxed(asset: {
 // ---------------------------------------------------------------------------
 
 export interface DepreciationChoice {
+  annualAmount?: Money | null;
   method: DepreciationMethod;
   cost: Money;
   acquisitionDate: CalendarDate;
@@ -329,7 +351,7 @@ export type DepreciationProblemCode =
 /** A problem of the registration form. `message` is owner-facing Japanese, shown under `field`. */
 export interface DepreciationProblem {
   code: DepreciationProblemCode;
-  field: "method" | "usefulLifeYears" | "cost";
+  field: "method" | "usefulLifeYears" | "cost" | "annualAmount";
   message: string;
 }
 
@@ -350,9 +372,40 @@ export function checkDepreciationChoice(choice: DepreciationChoice): Depreciatio
     problems.push({ code: "INVALID_METHOD", field: "method", message: "償却方法を選んでください" });
     return problems;
   }
+  const notice = manualAnnualNotice(choice.acquisitionDate, choice.method);
+  if (notice && choice.method !== "manual_annual") {
+    problems.push({ code: "INVALID_METHOD", field: "method", message: notice });
+    return problems;
+  }
+  if (choice.method === "manual_annual") {
+    if (choice.acquisitionDate > "2012-03-31")
+      problems.push({
+        code: "INVALID_METHOD",
+        field: "method",
+        message: "年額を入力できるのは 2012 年 3 月 31 日以前に取得した資産です",
+      });
+    if (
+      choice.annualAmount === null ||
+      choice.annualAmount === undefined ||
+      choice.annualAmount < 0n
+    )
+      problems.push({
+        code: "INVALID_COST",
+        field: "annualAmount",
+        message: "年額を入力してください",
+      });
+  } else if (choice.annualAmount !== null && choice.annualAmount !== undefined) {
+    problems.push({
+      code: "INVALID_METHOD",
+      field: "annualAmount",
+      message: "年額を入力する場合は償却方法を「年額を入力」にしてください",
+    });
+  }
   // 即時・一括 do not use the life; it may still be kept for 償却資産申告 (§14.2), within the table.
   if (
-    (choice.method === "immediate" || choice.method === "lump_sum_3y") &&
+    (choice.method === "immediate" ||
+      choice.method === "lump_sum_3y" ||
+      choice.method === "manual_annual") &&
     choice.usefulLifeYears !== null &&
     !isUsefulLife(choice.usefulLifeYears)
   ) {
@@ -363,6 +416,8 @@ export function checkDepreciationChoice(choice: DepreciationChoice): Depreciatio
     });
   }
   switch (choice.method) {
+    case "manual_annual":
+      break;
     case "straight_line":
     case "declining_balance":
       if (!isUsefulLife(choice.usefulLifeYears)) {
@@ -460,6 +515,7 @@ export function depreciationWarnings(input: {
 // ---------------------------------------------------------------------------
 
 export interface DepreciableAsset {
+  annualAmount?: Money | null;
   method: DepreciationMethod;
   cost: Money;
   acquisitionDate: CalendarDate;
@@ -507,8 +563,8 @@ function minMoney(a: Money, b: Money): Money {
 }
 
 /** 定額・定率 keep 1 yen (備忘価額); the others go down to 0. */
-function bookValueFloor(method: DepreciationMethod): Money {
-  return method === "straight_line" || method === "declining_balance" ? 1n : 0n;
+export function bookValueFloor(method: DepreciationMethod): Money {
+  return method === "immediate" || method === "lump_sum_3y" ? 0n : 1n;
 }
 
 function within(
@@ -521,6 +577,7 @@ function within(
 function assertSchedulable(
   asset: DepreciableAsset,
   periods: readonly DepreciationPeriodInput[],
+  carried?: CarriedDepreciation,
 ): void {
   if (!isDepreciationMethod(asset.method)) {
     throw new RangeError(`planDepreciation: unknown method "${String(asset.method)}"`);
@@ -555,7 +612,31 @@ function assertSchedulable(
     }
   });
   const first = periods[0];
-  if (first && asset.acquisitionDate < first.startDate) {
+  if (
+    asset.method === "manual_annual" &&
+    (asset.annualAmount === null || asset.annualAmount === undefined || asset.annualAmount < 0n)
+  ) {
+    throw new RangeError("planDepreciation: invalid annual amount");
+  }
+  if (carried) {
+    if (
+      asset.acquisitionDate >= carried.before ||
+      (first && first.startDate !== carried.before) ||
+      carried.accumulated < 0n ||
+      carried.accumulated > asset.cost - bookValueFloor(asset.method) ||
+      (asset.method === "immediate" && carried.accumulated !== asset.cost) ||
+      (carried.revisedBase !== null &&
+        carried.revisedBase !== undefined &&
+        (asset.method !== "declining_balance" ||
+          carried.revisedBase < asset.cost - carried.accumulated ||
+          carried.revisedBase > asset.cost)) ||
+      (carried.monthsBefore !== undefined &&
+        (!Number.isSafeInteger(carried.monthsBefore) || carried.monthsBefore < 0))
+    ) {
+      throw new RangeError("planDepreciation: invalid carried depreciation");
+    }
+  }
+  if (!carried && first && asset.acquisitionDate < first.startDate) {
     throw new RangeError("planDepreciation: the periods must start on or before the acquisition");
   }
 }
@@ -572,11 +653,74 @@ function assertSchedulable(
 export function planDepreciation(
   asset: DepreciableAsset,
   periods: readonly DepreciationPeriodInput[],
-  options: { project?: boolean } = {},
+  options: { project?: boolean; carried?: CarriedDepreciation } = {},
 ): DepreciationRow[] {
-  assertSchedulable(asset, periods);
+  return calculateSchedule(asset, periods, options).rows;
+}
+
+export interface CarriedDepreciation {
+  before: CalendarDate;
+  accumulated: Money;
+  revisedBase?: Money | null;
+  monthsBefore?: number;
+}
+
+function priorPeriods(date: CalendarDate, before: CalendarDate) {
+  const periods: DepreciationPeriodInput[] = [];
+  const { year, month, day } = dateParts(before);
+  let endDate = addDays(before, -1);
+  for (let y = year - 1; endDate >= date; y--) {
+    const startDate = formatDate(y, month, Math.min(day, dateParts(lastDayOfMonth(y, month)).day));
+    periods.unshift({ startDate, endDate });
+    endDate = addDays(startDate, -1);
+  }
+  return periods;
+}
+
+export function previewCarriedDepreciation(asset: DepreciableAsset, before: CalendarDate) {
+  const periods = priorPeriods(asset.acquisitionDate, before);
+  const { rows, revisedBase } = calculateSchedule(asset, periods, {});
+  return {
+    accumulated: asset.cost - (rows.at(-1)?.closing ?? asset.cost),
+    revisedBase,
+    monthsBefore: periods.length * 12,
+  };
+}
+
+/**
+ * 改定取得価額 of a carried 定率法 asset when it was not entered. The years before the book are replayed
+ * only when they end in the accumulated amount that was entered: an asset depreciated by less may not
+ * have switched yet. `unclear`: it has switched, and only the old register knows at which book value.
+ */
+export function carriedRevisedBase(
+  asset: DepreciableAsset,
+  before: CalendarDate,
+  accumulated: Money,
+): { base: Money | null; unclear: boolean } {
+  const none = { base: null, unclear: false };
+  if (asset.method !== "declining_balance") return none;
+  const rates = depreciationRates(asset.usefulLifeYears ?? 0);
+  const opening = asset.cost - accumulated;
+  if (!rates || rates.guaranteePer100k === null) return none;
+  if (opening <= bookValueFloor(asset.method)) return none;
+  const guarantee = (asset.cost * BigInt(rates.guaranteePer100k)) / 100_000n;
+  if ((opening * BigInt(rates.decliningMille)) / 1000n >= guarantee) return none;
+  const preview = previewCarriedDepreciation(asset, before);
+  if (preview.revisedBase === null) return none;
+  return preview.accumulated === accumulated
+    ? { base: preview.revisedBase, unclear: false }
+    : { base: null, unclear: true };
+}
+
+function calculateSchedule(
+  asset: DepreciableAsset,
+  periods: readonly DepreciationPeriodInput[],
+  options: { project?: boolean; carried?: CarriedDepreciation },
+) {
+  const { carried } = options;
+  assertSchedulable(asset, periods, carried);
   const first = periods[0];
-  if (!first) return [];
+  if (!first) return { rows: [], revisedBase: null };
   const { method, cost, acquisitionDate } = asset;
   const rates =
     method === "straight_line" || method === "declining_balance"
@@ -586,9 +730,12 @@ export function planDepreciation(
   const disposedOn = method === "lump_sum_3y" ? null : (asset.disposedOn ?? null);
 
   const rows: DepreciationRow[] = [];
-  let opening = cost;
-  let revisedBase: Money | null = null;
-  let lumpSumMonths = 0;
+  let opening = cost - (carried?.accumulated ?? 0n);
+  let revisedBase = carried?.revisedBase ?? null;
+  let lumpSumMonths =
+    carried && method === "lump_sum_3y"
+      ? (carried.monthsBefore ?? priorPeriods(acquisitionDate, carried.before).length * 12)
+      : 0;
   let previousEnd = first.endDate;
   let skipped = 0;
 
@@ -634,6 +781,9 @@ export function planDepreciation(
         }
         break;
       }
+      case "manual_annual":
+        amount = ((asset.annualAmount ?? 0n) * BigInt(months)) / 12n;
+        break;
       case "immediate":
         amount = within(acquisitionDate, period) ? opening : 0n;
         break;
@@ -676,7 +826,7 @@ export function planDepreciation(
     opening = closing;
     if (disposedHere) break;
   }
-  return rows;
+  return { rows, revisedBase };
 }
 
 /**
@@ -740,6 +890,44 @@ export function planDeferredAmortization(
   );
   const target = (state.cost * BigInt(months)) / BigInt(DEFERRED_AMORTIZATION_MONTHS);
   return minMoney(maxMoney(target - state.amortizedBefore, 0n), remaining);
+}
+
+type DeferredState = Parameters<typeof planDeferredAmortization>[0];
+
+/**
+ * A single journal entry covers both balances. Replay its allocation to keep each start date, with
+ * what the book had spent by then (`book`: the spending in the book, by date).
+ */
+export function planCarriedDeferredAmortization(
+  carried: DeferredState,
+  book: readonly { date: CalendarDate; amount: Money }[],
+  previous: readonly { endDate: CalendarDate; amount: Money }[],
+  period: { endDate: CalendarDate },
+) {
+  const initial = { ...carried };
+  let bookAmortized = 0n;
+  const spentThrough = (endDate: CalendarDate): DeferredState | null => {
+    const spent = book.filter((line) => line.date <= endDate);
+    const cost = spent.reduce((sum, line) => sum + line.amount, 0n);
+    const startDate = spent.map((line) => line.date).sort()[0];
+    return startDate && cost > 0n ? { cost, startDate, amortizedBefore: bookAmortized } : null;
+  };
+  for (const posting of previous) {
+    const added = spentThrough(posting.endDate);
+    const due = planDeferredAmortization(initial, posting, "five_years");
+    const addedDue = added ? planDeferredAmortization(added, posting, "five_years") : 0n;
+    const applied =
+      posting.amount > due + addedDue
+        ? planDeferredAmortization(initial, posting, "full")
+        : minMoney(due, posting.amount);
+    initial.amortizedBefore += applied;
+    bookAmortized += posting.amount - applied;
+  }
+  const added = spentThrough(period.endDate);
+  const total = (mode: DeferredAmortizationMode) =>
+    planDeferredAmortization(initial, period, mode) +
+    (added ? planDeferredAmortization(added, period, mode) : 0n);
+  return { fiveYears: total("five_years"), full: total("full") };
 }
 
 export const SUPPLIES_EXPENSE_CODE = "5330";

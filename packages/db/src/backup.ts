@@ -128,6 +128,7 @@ export const BACKUP_TABLES = [
   { table: "document_mail_schedule", model: "DocumentMailSchedule" },
   { table: "document_link", model: "DocumentLink" },
   { table: "fixed_asset", model: "FixedAsset" },
+  { table: "carried_deferred_asset", model: "CarriedDeferredAsset" },
   { table: "recurring_item", model: "RecurringItem" },
   { table: "calendar_item", model: "CalendarItem" },
   { table: "fee_withholding_payment", model: "FeeWithholdingPayment" },

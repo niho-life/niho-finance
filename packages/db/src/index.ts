@@ -288,6 +288,7 @@ export {
 export {
   ACQUISITION_CANDIDATE_LIMIT,
   disposeFixedAsset,
+  loadAssetReconciliation,
   FIXED_ASSET_STATUS_LABELS,
   getFixedAssetDetail,
   listAcquisitionCandidates,
@@ -318,6 +319,11 @@ export {
   type DepreciableAssetsReturnDeadline,
 } from "./fixed-assets";
 export { ASSET_EXPENSE_KEEP_ACTION, postExpenseWithAssetDecision } from "./fixed-asset-expenses";
+export {
+  fixedAssetImportHeader,
+  previewFixedAssetImport,
+  importFixedAssets,
+} from "./fixed-asset-import";
 export { type ExpenseAssetDecision } from "./schemas";
 export { saveElectronicBooksNotice } from "./electronic-books-notice";
 export { newId } from "./ids";
@@ -444,6 +450,7 @@ export {
   voidJournalEntry,
   voidJournalEntryInTransaction,
   type ActorOptions,
+  carriedOpeningYear,
   type PostJournalEntryInput,
   type StoredJournalEntry,
   type StoredJournalLine,
@@ -770,6 +777,7 @@ export {
   postConsumptionTaxSettlement,
   postCorporateTax,
   postDeferredAmortization,
+  registerCarriedDeferredAsset,
   postDepreciation,
   setYearEndCheck,
   voidYearEndEntry,

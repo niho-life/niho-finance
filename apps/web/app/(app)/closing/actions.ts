@@ -19,6 +19,10 @@ import {
   postDeferredAmortization,
   postDepreciation,
   registerFixedAsset,
+  importFixedAssets,
+  previewFixedAssetImport,
+  registerCarriedDeferredAsset,
+  type CarriedDeferredAssetInput,
   reopenYear,
   setYearEndCheck,
   startYearEnd,
@@ -388,6 +392,31 @@ export async function voidYearEndEntryAction(
 // ---------------------------------------------------------------------------
 
 /** 固定資産の登録: from an acquisition entry, or with the 支出 posted in the same transaction. */
+export async function previewFixedAssetImportAction(text: string) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(() => previewFixedAssetImport(prisma(), z.string().parse(text)));
+}
+
+export async function importFixedAssetsAction(text: string) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => importFixedAssets(prisma(), z.string().parse(text), await by()),
+    (count) => count,
+  );
+}
+
+export async function registerCarriedDeferredAssetAction(input: unknown) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      registerCarriedDeferredAsset(prisma(), values<CarriedDeferredAssetInput>(input), await by()),
+    () => null,
+  );
+}
+
 export async function registerFixedAssetAction(
   input: unknown,
 ): Promise<ActionResult<{ id: string; name: string }>> {
