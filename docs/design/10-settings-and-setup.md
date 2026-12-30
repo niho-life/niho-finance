@@ -135,7 +135,8 @@
 - 見出しは「はじめの手順」、meta に「12 項目中 n 項目済み」（項目の数は使う機能で変わる）。済んでいない項目だけを並べ、済んだ項目は下の「済み n 件を表示」で開く（無効の行の畳み方と同じ。§2）。開いた中で、手動で済みにした項目には「未了に戻す」（ghost・sm）。自動で済みの項目は戻せない（条件を満たしているため）。
 - 全部済むとカードは出ない。設定 › 事業所 の「はじめの手順」（§4.1）の「ホームに表示する」で、全部済んだ後も出せる。そのときは全項目を済みで並べ、「閉じる」で元に戻す。
 - 畳む: 見出しの右の「畳む」/「開く」（`aria-expanded`）。通常時の既定は開く。初期状態（有効な口座が 0 件、または posted 仕訳が 0 件）では未完了手順がある間は常に開き、畳む操作を出さない。全部済んだ後は初期状態でも固定表示しない。通常時に畳んだかどうかは端末ごとに覚える（`localStorage` のキー `niho-finance:first-month-guide`。読めない環境では毎回開く）。畳んだときは見出しと meta だけ。320px で項目の文と入口が欠けない。
-- 既存の会社にも新しい手順を現在の帳簿から適用する。新しい手順が未完了ならガイドが再表示される。会社ごとのデータ移行は行わず、手動チェックと自動判定はそのまま使う。
+- 手順を足すときは、すでに使っている会社のホームにガイドを戻さない。移行で、足した手順をその会社の手動の済み（`by` は `system`）にする（#512 の `invoice-account`・`payroll-settings`）。
+- `payroll-settings` は、給与を扱える人にだけ出す（[23 §2](23-users-and-expenses.md)）。項目の数と済みの判定もその人に出す項目で数える。
 - 保存: `Company.setupGuide`（jsonb `setup_guide`）に `{ checked: { <キー>: { at, by } }, shownAt: string | null }`。書き込みは 1 トランザクション（事業所の行のロック → 読む → 変える → 監査ログ）。監査ログは事業所の行に `setup.guide_check` / `setup.guide_uncheck` / `setup.guide_show` / `setup.guide_close`（before / after は `setupGuide`）で、監査ログの画面の絞り込み「初期設定」（`setup.*`）に入る。すでにその状態なら何も書かない。知らないキーは `SettingsError`。
 - 層: `packages/db/src/first-month.ts`（`loadFirstMonthGuide(db, today)` と書き込み 4 つ）、`apps/web/app/(app)/_components/first-month-guide.tsx`（ホームのカード。Server Component と、畳むためのクライアント部品）。ホームへの差し込みは 1 行。
 

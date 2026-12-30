@@ -74,12 +74,13 @@ export function FeatureList({
                 checked={checked}
                 label={feature.label}
                 describedBy={`${id}-${feature.key}`}
-                disabled={!canEdit || pending || feature.blockedBy !== null}
-                onCheckedChange={(enabled) =>
-                  !enabled && feature.openCount > 0
-                    ? setConfirming(feature)
-                    : save(feature, enabled)
-                }
+                // Not disabled while saving: a disabled button would drop the keyboard focus.
+                disabled={!canEdit || feature.blockedBy !== null}
+                onCheckedChange={(enabled) => {
+                  if (pending) return;
+                  if (!enabled && feature.openCount > 0) setConfirming(feature);
+                  else save(feature, enabled);
+                }}
               />
             </li>
           );

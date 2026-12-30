@@ -128,6 +128,8 @@ export interface FirstMonthFacts {
   activePartnerCount: number;
   /** 使う機能 (10 §4.9): a feature that is off has no step. */
   features: { invoicing: boolean; payroll: boolean };
+  /** The viewer may open 給与 (23 §2). */
+  canHandlePayroll: boolean;
   /** 請求書に印字する振込先 is set. */
   hasInvoiceAccount: boolean;
   /** 給与の設定 was saved (健康保険の支部 is required there). */
@@ -328,7 +330,7 @@ function doneAutomatically(key: FirstMonthStepKey, facts: FirstMonthFacts): bool
 function hasStep(key: FirstMonthStepKey, facts: FirstMonthFacts): boolean {
   if (key === "filings") return facts.startsAtFounding;
   if (key === "invoice-account") return facts.features.invoicing;
-  if (key === "payroll-settings") return facts.features.payroll;
+  if (key === "payroll-settings") return facts.features.payroll && facts.canHandlePayroll;
   return true;
 }
 
@@ -414,8 +416,16 @@ export function buildFirstMonthGuide(
 // Reads
 // ---------------------------------------------------------------------------
 
+/** Who opens the guide: 給与の設定 is a step only for a person who may handle 給与. */
+export interface FirstMonthViewer {
+  payroll: boolean;
+}
+
 /** The facts from each lane's own reads (10 §3.1). The company must exist. */
-export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
+export async function loadFirstMonthFacts(
+  db: Db,
+  viewer: FirstMonthViewer = { payroll: true },
+): Promise<FirstMonthFacts> {
   const [
     importedBatches,
     wallets,
@@ -483,6 +493,7 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
     policyEffectiveOn: policy.effectiveOn,
     activePartnerCount: partners.filter((partner) => partner.isActive).length,
     features: { invoicing: features.invoicing, payroll: features.payroll },
+    canHandlePayroll: viewer.payroll,
     hasInvoiceAccount: readBankAccount(company.bankAccountForInvoice) !== null,
     hasPayrollSettings: payrollSettings > 0,
     foundingDeadlines: foundingItems
@@ -500,6 +511,7 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
 export async function loadFirstMonthGuide(
   db: Db,
   today: CalendarDate,
+  viewer?: FirstMonthViewer,
 ): Promise<FirstMonthGuide | null> {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
@@ -507,7 +519,7 @@ export async function loadFirstMonthGuide(
   });
   if (!company) return null;
   return buildFirstMonthGuide(
-    await loadFirstMonthFacts(db),
+    await loadFirstMonthFacts(db, viewer),
     readSetupGuideState(company.setupGuide),
     today,
   );

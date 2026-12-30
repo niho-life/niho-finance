@@ -6,6 +6,7 @@ import {
   correctJournalEntry,
   getCompanyFeatures,
   loadEntryFormOptions,
+  newId,
   postVoucherEntry,
   saveLaborInsuranceSettings,
   setCompanyFeature,
@@ -285,9 +286,30 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         await setCompanyFeature(tx, "expenseRequests", false, { actor });
         await setCompanyFeature(tx, "expenseRequests", true, { actor });
         expect(await getCompanyFeatures(tx)).toMatchObject({ preapproval: true });
-        expect(Object.keys(await countOpenFeatureWork(tx)).sort()).toEqual(
-          COMPANY_FEATURES.map(({ key }) => key).sort(),
-        );
+        const before = await countOpenFeatureWork(tx);
+        expect(Object.keys(before).sort()).toEqual(COMPANY_FEATURES.map(({ key }) => key).sort());
+        // A returned 事前申請 is hidden with 経費の申請 too: it counts for both.
+        const claimant = await tx.user.create({
+          data: { id: newId(), email: "claimant-features@example.com", role: "employee" },
+        });
+        await tx.preapprovalRequest.create({
+          data: {
+            id: newId(),
+            claimantId: claimant.id,
+            title: "架空の備品",
+            purpose: "架空の目的",
+            plannedOn: new Date("2026-12-20"),
+            estimatedAmount: 10_000n,
+            method: "invoice",
+            status: "returned",
+            history: [],
+          },
+        });
+        expect(await countOpenFeatureWork(tx)).toEqual({
+          ...before,
+          expenseRequests: before.expenseRequests + 1,
+          preapproval: before.preapproval + 1,
+        });
         throw rollback;
       }),
     ).rejects.toBe(rollback);

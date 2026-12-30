@@ -24,6 +24,7 @@ const NEW_BOOK: FirstMonthFacts = {
   policyEffectiveOn: null,
   activePartnerCount: 0,
   features: { invoicing: true, payroll: true },
+  canHandlePayroll: true,
   hasInvoiceAccount: false,
   hasPayrollSettings: false,
   foundingDeadlines: [],
@@ -43,6 +44,7 @@ const ALL_DONE: FirstMonthFacts = {
   policyEffectiveOn: "2026-11-10",
   activePartnerCount: 3,
   features: { invoicing: true, payroll: true },
+  canHandlePayroll: true,
   hasInvoiceAccount: true,
   hasPayrollSettings: true,
   foundingDeadlines: [
@@ -70,6 +72,13 @@ function deadline(id: string, dueDate: CalendarDate, completed = false) {
 }
 
 describe("buildFirstMonthGuide (10 §3.1)", () => {
+  it("leaves 給与の設定 out for a person who may not open 給与", () => {
+    const guide = buildFirstMonthGuide({ ...NEW_BOOK, canHandlePayroll: false }, EMPTY, today);
+    expect(guide.steps.map((item) => item.key)).toEqual(
+      FIRST_MONTH_STEP_KEYS.filter((key) => key !== "payroll-settings"),
+    );
+  });
+
   it("leaves the founding filings out for a company moving from other software", () => {
     const guide = buildFirstMonthGuide({ ...NEW_BOOK, startsAtFounding: false }, EMPTY, today);
     expect(guide.steps.map((item) => item.key)).toEqual(
