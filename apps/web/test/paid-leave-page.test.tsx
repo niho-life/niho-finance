@@ -77,6 +77,7 @@ const person: Person = {
     baseOn: "2026-10-01",
     from: "2026-04-01",
     days: 10,
+    granted: 0,
     round: 1,
     weekdays: 5,
     weeklyMinutes: 2400,

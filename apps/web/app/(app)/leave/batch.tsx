@@ -20,10 +20,11 @@ function Proposal({
   const [annual, setAnnual] = useState("");
   const statutory = (value: string) =>
     statutoryLeave(p.round, p.weekdays, p.weeklyMinutes, value ? Number(value) : undefined);
+  const required = (value: string) => Math.max(0, statutory(value) - p.granted);
   const days = statutory(annual);
   const rate = person.attendance?.complete ? person.attendance.rate : null;
   const low = rate !== null && rate < 80;
-  const [amount, setAmount] = useState(String(low ? 0 : days));
+  const [amount, setAmount] = useState(String(low ? 0 : required(annual)));
   return (
     <section className="grid min-w-0 gap-2 border-b border-border pb-4">
       <Checkbox
@@ -57,7 +58,7 @@ function Proposal({
             onChange={(e) => {
               const value = e.currentTarget.value;
               setAnnual(value);
-              setAmount(String(statutory(value)));
+              setAmount(String(low ? 0 : required(value)));
             }}
           >
             <option value="">週 {p.weekdays} 日から計算</option>

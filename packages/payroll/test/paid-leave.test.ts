@@ -222,6 +222,42 @@ it("繰越分を含めて年 5 日まで、応当日から再び数える", () =
   ).toBe(false);
 });
 
+it("追加の付与では年の起点を動かさず、付与の取消で増えた超過だけを見る", () => {
+  const extra = { ...grant("2026-10-01", 1), source: "manual" as const, statutoryDays: null };
+  const uses = [
+    ...Array.from({ length: 5 }, (_, i) => ({
+      date: ("2026-04-0" + (i + 1)) as CalendarDate,
+      days: 0,
+      minutes: 480,
+    })),
+    { date: "2026-10-02" as const, days: 0, minutes: 60 },
+  ];
+  expect(hourlyLimitExceeded([grant("2026-04-01"), extra], uses, 480)).toBe(true);
+  const grants = [grant("2026-04-01"), grant("2026-10-01")];
+  expect(hourlyLimitExceeded(grants, uses, 480)).toBe(false);
+  expect(hourlyLimitExceeded(grants.slice(0, 1), uses, 480, { grants, uses })).toBe(true);
+  const over = { grants: grants.slice(0, 1), uses };
+  const next = { date: "2027-04-01" as const, days: 0, minutes: 60 };
+  expect(hourlyLimitExceeded(over.grants, [...uses, next], 480, over)).toBe(false);
+});
+
+it("半日で割り切れない時間は切り上げ、使えない端数を残さない", () => {
+  const odd = [{ ...grant("2026-04-01", 1), dayMinutes: 420 }];
+  const half = { date: "2026-04-02" as const, days: 0.5 };
+  const hour = { date: "2026-04-03" as const, days: 0, minutes: 60, dayMinutes: 420 };
+  const day = "2026-04-30";
+  expect(leaveBalance(odd, [half, hour], day, day, 420)).toMatchObject({
+    remaining: 0,
+    remainingMinutes: 180,
+  });
+  const rest = { ...hour, date: "2026-04-04" as const, minutes: 180 };
+  expect(leaveBalance(odd, [half, hour, rest], day, day, 420)).toMatchObject({
+    remaining: 0,
+    remainingMinutes: 0,
+    shortages: [],
+  });
+});
+
 it("時間単位も古い付与から使い、期限を過ぎた分は不足にする", () => {
   const grants = [grant("2024-01-01", 1), grant("2025-01-01", 1)];
   const uses = [

@@ -15,6 +15,7 @@ import { revalidatePath } from "next/cache";
 import { attempt, parseId, formValues } from "@/lib/action-result";
 import { readHours } from "@/components/attendance/time";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
+import { advanceText } from "./summary";
 
 export async function saveLeave(
   kind: "grant" | "opening" | "batch" | "cancel" | "cancelUse" | "use" | "settings",
@@ -84,8 +85,9 @@ export async function saveLeave(
           get("advance") === "1",
         );
         revalidatePath("/", "layout");
-        const shortage = shortages.find((s) => s.date === date);
-        return shortage ? "前借り " + shortage.days + " 日を登録しました" : "取得を登録しました";
+        return shortages.length
+          ? advanceText(shortages) + "を前借りで登録しました"
+          : "休暇を登録しました";
       }
       case "grant":
       case "opening":
@@ -154,6 +156,6 @@ export async function registerCompanyLeave(employeeId: string, form: FormData) {
       true,
     );
     revalidatePath("/", "layout");
-    return "登録しました";
+    return "休暇を登録しました";
   });
 }

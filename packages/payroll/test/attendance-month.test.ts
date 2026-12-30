@@ -310,6 +310,20 @@ it("時間単位は所定だけを減らし、実労働と有給分を分ける"
   expect(result.reasons).toEqual([]);
 });
 
+it("所定を超えて切り上げた時間単位は、所定分までを有給分にする", () => {
+  const row = shift(0, 60);
+  row.scheduledMinutes = 450;
+  row.day.leaveMinutes = 480;
+  const { summary } = calculate([row]);
+  expect(summary).toMatchObject({ paidLeaveMinutes: 450, workedLeaveMinutes: 450 });
+  expect(
+    calculateWage(
+      { payType: "daily", unitPay: 15000n, dailyWorkMinutes: 450, commuteDaily: false },
+      summary,
+    ),
+  ).toMatchObject({ basePay: 0n, paidLeave: 15000n });
+});
+
 it("特別休暇の賃金区分と代休の控除を分け、休日割増を残す", () => {
   const days = [shift(0), shift(1), shift(2), shift(6)];
   days[0]!.day = { ...empty, leave: "special_leave", specialLeavePaid: true };

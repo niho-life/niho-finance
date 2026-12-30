@@ -1,7 +1,7 @@
 import {
   leaveBalance,
   leaveAmount,
-  increasedLeaveShortage,
+  increasedLeaveShortages,
   paidDays,
   proposeLeave,
   leaveExpiry,
@@ -192,6 +192,7 @@ export async function assertLeaveAvailable(
   employeeId: string,
   use: PaidUse,
   dayMinutes: number,
+  hint = "",
 ) {
   const records = await leaveRecords(db, employeeId);
   const today = todayInJapan();
@@ -201,7 +202,7 @@ export async function assertLeaveAvailable(
     today,
     dayMinutes,
   );
-  assertNoNewShortage(before, after);
+  assertNoNewShortage(before, after, hint);
 }
 
 export function shortageMessage({ date, days, minutes }: PaidUse) {
@@ -211,7 +212,8 @@ export function shortageMessage({ date, days, minutes }: PaidUse) {
 export function assertNoNewShortage(
   before: ReturnType<typeof leaveBalance>,
   after: ReturnType<typeof leaveBalance>,
+  hint = "",
 ) {
-  const missing = increasedLeaveShortage(before, after);
-  if (missing) throw new SettingsError(shortageMessage(missing));
+  const [missing] = increasedLeaveShortages(before, after);
+  if (missing) throw new SettingsError(shortageMessage(missing) + hint);
 }

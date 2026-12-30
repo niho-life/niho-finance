@@ -1,6 +1,6 @@
 import { addDays, daysBetween, displayDate, type CalendarDate } from "@niho-finance/ledger";
 import {
-  increasedLeaveShortage,
+  increasedLeaveShortages,
   leaveDayMinutes,
   hourlyLimitExceeded,
   weekBeginning,
@@ -169,7 +169,11 @@ async function check(db: Db, employee: Employee, input: Request, exclude?: strin
     }),
     specialLeaveTypeId
       ? db.specialLeaveType.findFirst({
-          where: { companyId: company.id, id: specialLeaveTypeId, active: true },
+          where: {
+            companyId: company.id,
+            id: specialLeaveTypeId,
+            ...(exclude ? {} : { active: true }),
+          },
         })
       : null,
   ]);
@@ -216,7 +220,8 @@ async function check(db: Db, employee: Employee, input: Request, exclude?: strin
     if (!error && kind === "compensatory" && day === workOn && !current?.endAt)
       error = "退勤済みの休日を選んでください";
   }
-  if (!error && special?.annualLimit) {
+  // A later change to the type does not reach a request already made.
+  if (!error && !exclude && special?.annualLimit) {
     const used = requests
       .filter((r) => r.specialLeaveTypeId === special.id)
       .flatMap((r) => r.dates.map(fromDbDate));
@@ -244,12 +249,14 @@ async function check(db: Db, employee: Employee, input: Request, exclude?: strin
       today,
       dayMinutes,
     );
-    const shortage = increasedLeaveShortage(before, balance);
+    const [shortage] = increasedLeaveShortages(before, balance);
     if (shortage)
       error = next && endsOn >= next ? "次の付与の後に申請してください" : shortageMessage(shortage);
+    const { grants } = records;
+    const uses = [...records.uses, ...pending];
     if (
       minutes &&
-      hourlyLimitExceeded(records.grants, [...records.uses, ...pending, ...proposed], dayMinutes)
+      hourlyLimitExceeded(grants, [...uses, ...proposed], dayMinutes, { grants, uses })
     )
       error = "時間単位の年 5 日分を超えています";
   }

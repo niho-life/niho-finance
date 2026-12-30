@@ -199,6 +199,41 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
       });
     }));
 
+  it("時間単位の年 5 日を超えることになる付与の取消を拒む", () =>
+    withFixture(async (tx, { employeeId, owner }) => {
+      await setCompanyFeature(tx, "paidLeave", true, { actor: owner.email });
+      await registerLeaveGrants(
+        tx,
+        owner,
+        ["2026-06-01", "2026-12-01"].map((baseOn) => ({
+          employeeId,
+          baseOn,
+          days: 10,
+          source: "opening",
+        })),
+      );
+      const hours = [
+        ...Array.from({ length: 5 }, (_, i) => ({ day: addDays("2026-06-01", i), minutes: 480 })),
+        { day: workDate, minutes: 60 },
+      ];
+      await tx.attendanceDay.createMany({
+        data: hours.map(({ day, minutes }) => ({
+          employeeId,
+          workDate: new Date(day),
+          breaks: [],
+          leaveMinutes: minutes,
+          leaveDayMinutes: 480,
+          source: "entry",
+          updatedBy: owner.id,
+        })),
+      });
+      const grants = await tx.leaveGrant.findMany({
+        where: { employeeId },
+        orderBy: { baseOn: "asc" },
+      });
+      await expect(cancelLeaveGrant(tx, owner, grants[1]!.id, "訂正")).rejects.toThrow("年 5 日");
+    }));
+
   it("特別休暇の有給・無給、年間上限、使用中の変更と休暇機能", () =>
     withFixture(async (tx, { employeeId, actor, owner, other }) => {
       await setCompanyFeature(tx, "attendance", false, { actor: owner.email });
@@ -232,12 +267,18 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
       await expect(
         saveLeaveMonthDay(tx, owner, null, undefined, false, [{ ...types[0], id, paid: false }]),
       ).rejects.toThrow("無給");
+      await saveLeaveMonthDay(tx, owner, null, undefined, false, [
+        { ...types[0], id, active: false },
+      ]);
       await reviewLeaveRequest(tx, {
         actor: owner,
         decision: "approve",
         id: row.id,
         expectedRevision: 0,
       });
+      // A change to the type applies to later requests, not to the one already waiting.
+      const waiting = await tx.leaveRequest.findUniqueOrThrow({ where: { id: row.id } });
+      expect(waiting.status).toBe("approved");
       await saveLeaveMonthDay(tx, owner, null, undefined, false, [
         { ...types[0], id, name: "慶弔休暇", annualLimit: 3, active: false },
       ]);
@@ -311,6 +352,10 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
           })
         ).map((o) => o.type);
       expect(await types()).toEqual(["workday", "legal_holiday", "workday"]);
+      for (const day of [workDate, "2026-12-02"] as const)
+        await expect(registerLeaveUse(tx, owner, employeeId, day, "paid_leave")).rejects.toThrow(
+          "振替",
+        );
       await expect(
         setDayTypes(tx, { employeeId, days: [{ workDate, type: "day_off" }] }, owner),
       ).rejects.toThrow("休暇");
@@ -727,6 +772,102 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
         registerLeaveUse(tx, owner, employeeId, "2026-12-03", "paid_leave"),
       ).rejects.toThrow("締め");
     }));
+  it("勤怠の入力では予約した残りを使わず、前借りは申請中の日に響くと拒む", () =>
+    withFixture(async (tx, { owner, actor, employeeId }) => {
+      await setCompanyFeature(tx, "paidLeave", true, { actor: owner.email });
+      await setCompanyFeature(tx, "attendance", true, { actor: owner.email });
+      await registerLeaveGrants(tx, owner, [
+        { employeeId, baseOn: "2026-11-01", days: 1, source: "manual" },
+      ]);
+      const [first, second] = [1, 2].map((n) => addDays(todayInJapan(), n));
+      await setDayTypes(
+        tx,
+        {
+          employeeId,
+          days: [workDate, first!, second!].map((day) => ({ workDate: day, type: "workday" })),
+        },
+        owner,
+      );
+      const enter = (leave: "paid_leave" | "half_paid_leave", expectedRevision = 0) =>
+        enterWorkday(tx, {
+          actor: owner,
+          employeeId,
+          workDate,
+          after: { ...noWork, leave },
+          expectedRevision,
+          reason: "有給",
+        });
+      await registerLeaveUse(tx, owner, employeeId, first!, "half_paid_leave");
+      const request = { kind: "paid", unit: "half", startsOn: second };
+      const row = await requestLeave(tx, actor, employeeId, request);
+      await expect(enter("paid_leave")).rejects.toThrow("前借りは休暇の画面");
+      await expect(registerLeaveUse(tx, owner, employeeId, workDate, "paid_leave")).rejects.toThrow(
+        "不足",
+      );
+      await reviewLeaveRequest(tx, {
+        actor,
+        decision: "withdraw",
+        id: row.id,
+        expectedRevision: 0,
+      });
+      expect(await registerLeaveUse(tx, owner, employeeId, workDate, "paid_leave")).toEqual([
+        { date: first, days: 0.5 },
+      ]);
+      await expect(requestLeave(tx, actor, employeeId, request)).rejects.toThrow("不足");
+      await cancelLeaveUse(tx, owner, employeeId, workDate, "訂正");
+      await enter("half_paid_leave", 2);
+    }));
+
+  it("有給休暇がオフなら、休日の有給と退職日の訂正を今までどおり受け付ける", () =>
+    withFixture(async (tx, { owner, employeeId }) => {
+      await setCompanyFeature(tx, "paidLeave", false, { actor: owner.email });
+      await setCompanyFeature(tx, "attendance", true, { actor: owner.email });
+      await setDayTypes(tx, { employeeId, days: [{ workDate, type: "day_off" }] }, owner);
+      await enterWorkday(tx, {
+        actor: owner,
+        employeeId,
+        workDate,
+        after: { ...noWork, leave: "paid_leave" },
+        expectedRevision: 0,
+        reason: "有給",
+      });
+      await setDayTypes(tx, { employeeId, days: [{ workDate, type: "legal_holiday" }] }, owner);
+      expect(await tx.attendanceDay.count({ where: { employeeId, leave: "paid_leave" } })).toBe(1);
+    }));
+
+  it("法定の日数を下回る付与で基準日を済ませない", () =>
+    withFixture(async (tx, { owner, employeeId }) => {
+      await setCompanyFeature(tx, "paidLeave", true, { actor: owner.email });
+      await tx.employee.update({
+        where: { id: employeeId },
+        data: { hiredOn: new Date("2026-01-01") },
+      });
+      await tx.company.updateMany({ data: { paidLeaveMonthDay: null } });
+      const base = { employeeId, baseOn: "2026-07-01", statutoryDays: 10, source: "statutory" };
+      for (const input of [
+        { ...base, days: 1 },
+        { ...base, days: 1, source: "manual", statutoryDays: null },
+      ])
+        await expect(registerLeaveGrants(tx, owner, [input])).rejects.toThrow("10 日以上");
+      await registerLeaveGrants(tx, owner, [
+        {
+          ...base,
+          baseOn: "2026-01-01",
+          days: 5,
+          statutoryDays: 5,
+          source: "manual",
+          advance: true,
+        },
+      ]);
+      const row = async () => (await loadPaidLeave(tx, owner, employeeId)).rows[0]!;
+      expect((await row()).proposal).toMatchObject({ days: 10, granted: 5 });
+      await expect(registerLeaveGrants(tx, owner, [{ ...base, days: 4 }])).rejects.toThrow(
+        "5 日以上",
+      );
+      await registerLeaveGrants(tx, owner, [{ ...base, days: 5 }]);
+      expect(await row()).toMatchObject({ due: false, periods: [{ start: "2026-07-01" }] });
+    }));
+
   it("導入時の法定日数と取消、付与なしによる要対応の解消", () =>
     withFixture(async (tx, { owner, employeeId }) => {
       await setCompanyFeature(tx, "paidLeave", true, { actor: owner.email });

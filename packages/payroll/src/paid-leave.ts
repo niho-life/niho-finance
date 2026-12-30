@@ -75,20 +75,17 @@ function* leaveRounds({ hiredOn, monthDay, weekdays, weeklyMinutes, granted }: L
     }
     offset += 12;
     const next = monthDay ? nextCommonDay(actual, monthDay) : addMonthsClamped(anchor, offset);
-    yield { baseOn, from, round, days, completedOn, next };
+    yield { baseOn, from, round, days, granted: total, completedOn, next };
     from = actual;
     baseOn = next;
   }
 }
 
 export function proposeLeave(input: LeaveSchedule & { today: CalendarDate }) {
-  for (const { baseOn, from, round, days, completedOn, next } of leaveRounds(input)) {
+  for (const { completedOn, next, ...round } of leaveRounds(input)) {
     if (!completedOn && next > input.today)
       return {
-        baseOn,
-        from,
-        round,
-        days,
+        ...round,
         weekdays: input.weekdays,
         weeklyMinutes: input.weeklyMinutes,
       };
@@ -138,11 +135,11 @@ export interface PaidUse {
 export function paidDays(leave: string | null) {
   return leave === "paid_leave" ? 1 : leave === "half_paid_leave" ? 0.5 : 0;
 }
-export function increasedLeaveShortage(
+export function increasedLeaveShortages(
   before: { shortages: PaidUse[] },
   after: { shortages: PaidUse[] },
 ) {
-  return after.shortages.find((s) => {
+  return after.shortages.filter((s) => {
     const previous = before.shortages.find((b) => b.date === s.date);
     const size = s.dayMinutes ?? previous?.dayMinutes ?? 480;
     return (
@@ -155,22 +152,19 @@ function convert(minutes: number, from: number, to: number) {
   return Math.trunc((minutes * to + from * 60 - 1) / (from * 60)) * 60;
 }
 
-export function hourlyLimitExceeded(
-  grants: readonly PaidGrant[],
-  uses: readonly PaidUse[],
-  dayMinutes: number,
-) {
+/** Minutes over the five-day limit, by the start of the year they fall in. */
+function hourlyExcess(grants: readonly PaidGrant[], uses: readonly PaidUse[], dayMinutes: number) {
+  const excess = new Map<CalendarDate, number>();
+  const given = grants.filter((g) => g.days);
+  // An extra grant on top of the statutory one does not start a new year.
+  const statutory = given.filter((g) => g.source !== "manual" || g.statutoryDays);
+  const bases = (statutory.length ? statutory : given).map((g) => g.baseOn).sort();
   const ordered = [...uses].filter((u) => u.minutes).sort((a, b) => a.date.localeCompare(b.date));
   let start: CalendarDate | undefined;
   let remaining = 0;
   let size = dayMinutes;
   for (const use of ordered) {
-    const base =
-      grants
-        .filter((g) => g.days && g.baseOn <= use.date)
-        .map((g) => g.baseOn)
-        .sort()
-        .at(-1) ?? use.date;
+    const base = bases.filter((day) => day <= use.date).at(-1) ?? use.date;
     let year = dateParts(use.date).year - dateParts(base).year;
     if (addMonthsClamped(base, year * 12) > use.date) year--;
     const anniversary = addMonthsClamped(base, year * 12);
@@ -183,9 +177,22 @@ export function hourlyLimitExceeded(
     }
     size = next;
     remaining -= use.minutes!;
-    if (remaining < 0) return true;
+    if (remaining < 0) excess.set(anniversary, -remaining);
   }
-  return false;
+  return excess;
+}
+
+/** Whether a year goes further over the limit than it did `before`. */
+export function hourlyLimitExceeded(
+  grants: readonly PaidGrant[],
+  uses: readonly PaidUse[],
+  dayMinutes: number,
+  before: { grants: readonly PaidGrant[]; uses: readonly PaidUse[] } = { grants, uses: [] },
+) {
+  const previous = hourlyExcess(before.grants, before.uses, dayMinutes);
+  return [...hourlyExcess(grants, uses, dayMinutes)].some(
+    ([start, minutes]) => minutes > (previous.get(start) ?? 0),
+  );
 }
 
 export function leaveBalance<T extends PaidGrant>(
@@ -234,7 +241,12 @@ export function leaveBalance<T extends PaidGrant>(
           : half
             ? Math.trunc((rest * 2) / size) / 2
             : Math.trunc(rest / size);
-        grant.remainingMinutes = rest - grant.remaining * size;
+        // Half of an odd-hour day leaves 30 minutes that no unit can use, so round up.
+        grant.remainingMinutes = Math.trunc((rest - grant.remaining * size + 59) / 60) * 60;
+        if (grant.remainingMinutes === size) {
+          grant.remaining++;
+          grant.remainingMinutes = 0;
+        }
         const days = use.minutes && taken % 60 === 0 ? 0 : Math.trunc((taken * 2) / size) / 2;
         const minutes = taken - days * size;
         allocations.push({ baseOn: grant.baseOn, days, ...(minutes ? { minutes } : {}) });

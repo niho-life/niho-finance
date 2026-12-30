@@ -3,7 +3,8 @@ import {
   fiveDayPeriods,
   leaveDayMinutes,
   leaveAttendance,
-  increasedLeaveShortage,
+  hourlyLimitExceeded,
+  increasedLeaveShortages,
   leaveExpiry,
   paidDays,
   proposeLeave,
@@ -285,6 +286,7 @@ export function saveLeaveMonthDay(
       }))
     )
       throw new SettingsError("時間単位の申請を確認してください");
+    const sized: { id: string; dayMinutes: number }[] = [];
     if (enabled && !company.hourlyLeaveEnabled) {
       const settings = await settingsOf(tx);
       const employees = await tx.employee.findMany({
@@ -292,10 +294,13 @@ export function saveLeaveMonthDay(
         select: employeeSelect,
       });
       for (const employee of employees) {
-        await tx.leaveGrant.updateMany({
+        const dayMinutes = leaveDayMinutes(effectiveTerms(settings, employee.workTerms));
+        const updated = await tx.leaveGrant.updateManyAndReturn({
           where: { employeeId: employee.id, dayMinutes: null },
-          data: { dayMinutes: leaveDayMinutes(effectiveTerms(settings, employee.workTerms)) },
+          data: { dayMinutes },
+          select: { id: true },
         });
+        sized.push(...updated.map(({ id }) => ({ id, dayMinutes })));
       }
     }
     for (const input of types) {
@@ -359,7 +364,11 @@ export function saveLeaveMonthDay(
         monthDay: company.paidLeaveMonthDay,
         hourlyLeaveEnabled: company.hourlyLeaveEnabled,
       },
-      after: { monthDay, hourlyLeaveEnabled: enabled },
+      after: {
+        monthDay,
+        hourlyLeaveEnabled: enabled,
+        ...(sized.length ? { grants: sized } : {}),
+      },
     });
   });
 }
@@ -435,15 +444,35 @@ export function registerLeaveGrants(db: Db, actor: Actor, input: unknown) {
               )
             : null;
         }
-        if (source === "statutory") {
-          const row = (await overview(tx, today, company.paidLeaveMonthDay, employeeId, false))
-            .rows[0];
-          const p = row?.proposal;
-          if (!p || !row.due || p.baseOn !== baseOn)
-            throw new SettingsError("付与日が変わりました。もう一度確認してください");
-          statutoryDays = statutoryLeave(p.round, p.weekdays, p.weeklyMinutes, annualDays);
-          if (statutoryDays !== entry.statutoryDays)
-            throw new SettingsError("法定日数が変わりました。もう一度確認してください");
+        if (source !== "opening") {
+          const row = (
+            await overview(
+              tx,
+              today,
+              company.paidLeaveMonthDay,
+              employeeId,
+              company.attendanceEnabled,
+            )
+          ).rows[0];
+          const p = row?.due && row.proposal?.baseOn === baseOn ? row.proposal : null;
+          if (source === "statutory") {
+            if (!p) throw new SettingsError("付与日が変わりました。もう一度確認してください");
+            statutoryDays = statutoryLeave(p.round, p.weekdays, p.weeklyMinutes, annualDays);
+            if (statutoryDays !== entry.statutoryDays)
+              throw new SettingsError("法定日数が変わりました。もう一度確認してください");
+          }
+          if (p) {
+            // Any grant on the base day settles the round, so a short one would go unnoticed.
+            const required = (source === "statutory" ? statutoryDays! : p.days) - p.granted;
+            const rate = row!.attendance?.complete ? row!.attendance.rate : null;
+            const exempt = source === "statutory" && (rate === null ? !days : rate < 80);
+            if (days < required && !exempt)
+              throw new SettingsError(
+                employee.name + " の付与日数は法定の " + required + " 日以上にしてください",
+              );
+            if (source === "statutory" && days < required)
+              statutoryDays = Math.min(statutoryDays!, p.granted + days);
+          }
         }
         if (advance && (source !== "manual" || !statutoryDays || statutoryDays >= 10))
           throw new SettingsError("前倒しの法定日数を確認してください");
@@ -489,10 +518,16 @@ export function cancelLeaveGrant(db: Db, actor: Actor, id: string, reason: strin
     if (!before) throw new SettingsError("付与は取消済みです");
     const today = todayInJapan();
     const dayMinutes = leaveDayMinutes(effectiveTerms(await settingsOf(tx), employee.workTerms));
+    const kept = grants.filter((g) => g.id !== id);
     assertNoNewShortage(
       reservedBalance(records, today, dayMinutes),
-      reservedBalance({ ...records, grants: grants.filter((g) => g.id !== id) }, today, dayMinutes),
+      reservedBalance({ ...records, grants: kept }, today, dayMinutes),
     );
+    const uses = [...records.uses, ...records.pending];
+    if (hourlyLimitExceeded(kept, uses, dayMinutes, { grants, uses }))
+      throw new SettingsError(
+        "時間単位の年 5 日分を超えます。先に時間単位の取得を取り消してください",
+      );
     const after = await tx.leaveGrant.update({
       where: { id },
       data: {
@@ -538,12 +573,20 @@ export function registerLeaveUse(
     const today = todayInJapan();
     await assertMonthOpen(tx, employeeId, workDate);
     const records = await leaveRecords(tx, employeeId);
-    if (
-      await tx.leaveRequest.findFirst({
-        where: { employeeId, dates: { has: toDbDate(workDate) }, status: "pending" },
-      })
-    )
-      throw new SettingsError("この日は休暇を申請中です");
+    const request = await tx.leaveRequest.findFirst({
+      where: {
+        employeeId,
+        dates: { has: toDbDate(workDate) },
+        status: { in: ["pending", "approved"] },
+        cancelOf: null,
+      },
+    });
+    if (request)
+      throw new SettingsError(
+        request.status === "pending"
+          ? "この日は休暇を申請中です"
+          : "この日は振替か代休の対象です。先に取り消してください",
+      );
     const terms = effectiveTerms(await settingsOf(tx), employee.workTerms);
     const dayMinutes = leaveDayMinutes(terms);
     const before = reservedBalance(records, today, dayMinutes);
@@ -552,8 +595,8 @@ export function registerLeaveUse(
       today,
       dayMinutes,
     );
-    const shortage = increasedLeaveShortage(before, after);
-    if (shortage) {
+    const shortages = increasedLeaveShortages(before, after);
+    if (shortages.length) {
       const { next, limit } = leaveLimit(
         employee,
         terms,
@@ -563,8 +606,10 @@ export function registerLeaveUse(
       );
       if (workDate > limit) throw new SettingsError("次の付与の期限までの日付を選んでください");
       if (next && workDate >= next) throw new SettingsError("次の付与の後に申請してください");
-      if (!allowAdvance || records.pending.some((p) => p.date === shortage.date))
-        throw new SettingsError(shortageMessage(shortage));
+      const blocked = allowAdvance
+        ? shortages.find((s) => records.pending.some((p) => p.date === s.date))
+        : shortages[0];
+      if (blocked) throw new SettingsError(shortageMessage(blocked));
     }
     await enterWorkday(tx, {
       actor,
@@ -573,8 +618,9 @@ export function registerLeaveUse(
       expectedRevision: current?.revision ?? 0,
       after: { ...valueOf(current), leave },
       reason: "有給休暇の取得",
+      allowAdvance,
     });
-    return after.shortages;
+    return shortages;
   });
 }
 

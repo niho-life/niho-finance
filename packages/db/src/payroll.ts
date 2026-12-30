@@ -542,7 +542,10 @@ export async function updateEmployee(
     const leftOnChanged = before.leftOn !== data.leftOn;
     // Leave after the last day as an employee is settled first; the leave taken until then stays.
     const kindChanged = next.kind !== before.kind;
-    if ((leftOnChanged && next.leftOn) || kindChanged) {
+    if (
+      ((leftOnChanged && next.leftOn) || kindChanged) &&
+      (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
+    ) {
       await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
       const last = toDbDate(next.kind === "employee" && next.leftOn ? next.leftOn : todayInJapan());
       const [requests, taken] = await Promise.all([

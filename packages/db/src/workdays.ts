@@ -223,6 +223,7 @@ export async function applyDayTypes(
       (before.find((row) => fromDbDate(row.workDate) === workDate)?.type ?? null) !== type,
   );
   if (!changed.length) return;
+  const company = await tx.company.findFirst({ select: { paidLeaveEnabled: true } });
   const boundaries = await tx.attendanceClosing.findMany({
     where: {
       employeeId,
@@ -253,10 +254,11 @@ export async function applyDayTypes(
       throw new SettingsError("休暇申請を確認してください");
     const day = await getDay(tx, employeeId, workDate);
     if (
-      paidDays(day?.leave ?? null) ||
-      day?.leaveMinutes ||
-      day?.specialLeaveTypeId ||
-      day?.leave === "compensatory_leave"
+      company?.paidLeaveEnabled &&
+      (paidDays(day?.leave ?? null) ||
+        day?.leaveMinutes ||
+        day?.specialLeaveTypeId ||
+        day?.leave === "compensatory_leave")
     )
       await checkPaidDay(tx, employee, workDate, type);
   }
@@ -735,6 +737,8 @@ interface DayInput {
   reason: string;
   actor: Actor;
   expectedRevision: number;
+  /** The caller has already confirmed the shortage (前借り). */
+  allowAdvance?: boolean;
 }
 
 async function assertLeaveChange(
@@ -826,8 +830,9 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
       );
       if (workDate > limit) throw new SettingsError("次の付与の期限までの日付を選んでください");
     }
-    if (scope === "self" || company?.attendanceEnabled) await checkPaidDay(tx, employee, workDate);
-    if (scope === "self" && company?.paidLeaveEnabled)
+    if (company?.paidLeaveEnabled && (scope === "self" || company.attendanceEnabled))
+      await checkPaidDay(tx, employee, workDate);
+    if (company?.paidLeaveEnabled && !input.allowAdvance)
       await assertLeaveAvailable(
         tx,
         employeeId,
@@ -836,6 +841,7 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
           days: paidDays(after.leave ?? null),
         },
         leaveDayMinutes(effectiveTerms(await settingsOf(tx), employee.workTerms)),
+        scope === "company" ? "。前借りは休暇の画面で登録してください" : "",
       );
   }
   return {
@@ -922,20 +928,20 @@ async function finishCorrection(
         if ((current?.revision ?? 0) !== row.dayRevision) throw stale();
         const after = await validateDay(tx, employeeId, workDate, workdaySchema.parse(row.after));
         await assertLeaveChange(tx, employeeId, workDate, current, after);
-        if (paidDays(after.leave ?? null)) {
+        if (
+          paidDays(after.leave ?? null) &&
+          (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
+        ) {
           await checkPaidDay(tx, employee, workDate);
-          if (
-            (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
-          )
-            await assertLeaveAvailable(
-              tx,
-              employeeId,
-              {
-                date: workDate,
-                days: paidDays(after.leave ?? null),
-              },
-              leaveDayMinutes(effectiveTerms(await settingsOf(tx), employee.workTerms)),
-            );
+          await assertLeaveAvailable(
+            tx,
+            employeeId,
+            {
+              date: workDate,
+              days: paidDays(after.leave ?? null),
+            },
+            leaveDayMinutes(effectiveTerms(await settingsOf(tx), employee.workTerms)),
+          );
         }
         await writeDay(tx, employeeId, workDate, after, "correction", actor);
       },

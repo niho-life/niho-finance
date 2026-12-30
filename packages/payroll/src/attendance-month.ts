@@ -88,11 +88,13 @@ function countDays(
   if (input.type !== "workday") return;
   summary.scheduledDays++;
   if (!employed) return;
-  summary.paidLeaveMinutes += day.leaveMinutes ?? 0;
+  // Hours are taken in whole hours, which can exceed the scheduled day.
+  const leaveMinutes = Math.min(day.leaveMinutes ?? 0, input.scheduledMinutes);
+  summary.paidLeaveMinutes += leaveMinutes;
   const half = day.leave === "half_paid_leave";
   if (half) summary.paidLeaveDays += 0.5;
   if (worked) {
-    summary.workedLeaveMinutes = (summary.workedLeaveMinutes ?? 0) + (day.leaveMinutes ?? 0);
+    summary.workedLeaveMinutes = (summary.workedLeaveMinutes ?? 0) + leaveMinutes;
     summary.attendedDays += half ? 0.5 : 1;
     detail.latenessMinutes = Math.max(
       0,
