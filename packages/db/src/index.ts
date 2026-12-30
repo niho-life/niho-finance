@@ -202,6 +202,7 @@ export {
   type BulkCorrectionPreview,
   ENTRY_PAGE_SIZE,
   getJournalEntryDetail,
+  isInventoryEntry,
   listJournalEntries,
   loadEntryCandidates,
   loadEntryFormOptions,

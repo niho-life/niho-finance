@@ -638,7 +638,7 @@ describe("償却方法の提案と検査 (§5.1, §5.4)", () => {
       method: "declining_balance",
       accountCode: "1500",
     });
-    expect(lineProblem?.message).toBe("建物附属設備とソフトウェアは定額法だけです");
+    expect(lineProblem?.message).toBe("建物・建物附属設備・ソフトウェアは定額法だけです");
     const [limitProblem] = checkDepreciationChoice({ ...base, method: "immediate" });
     expect(limitProblem?.message).toBe("即時償却は 400,000 円未満の資産だけです");
   });

@@ -230,8 +230,8 @@ export function isSpecialSmallAsset(asset: { method: DepreciationMethod; cost: M
 
 /** 固定資産 accounts that are not depreciated: 減価償却累計額・敷金・保証金・長期前払費用. */
 export const NON_DEPRECIABLE_FIXED_ASSET_CODES: readonly string[] = ["1590", "1600", "1800"];
-/** 建物附属設備 and ソフトウェア can only use the straight-line method. */
-export const STRAIGHT_LINE_ONLY_ACCOUNT_CODES: readonly string[] = ["1500", "1520"];
+/** 建物, 建物附属設備 and ソフトウェア can only use the straight-line method. */
+export const STRAIGHT_LINE_ONLY_ACCOUNT_CODES: readonly string[] = ["1490", "1500", "1520"];
 /** Intangible assets: not subject to 償却資産税. */
 export const INTANGIBLE_ASSET_ACCOUNT_CODES: readonly string[] = ["1520"];
 
@@ -242,7 +242,7 @@ export function isDepreciableAccount(account: { code: string; group: AccountGrou
   );
 }
 
-/** Methods an asset on the account may use (no 定率法 for 建物附属設備・ソフトウェア). */
+/** Methods an asset on the account may use (no 定率法 for 建物・建物附属設備・ソフトウェア). */
 export function allowedDepreciationMethods(accountCode: string): DepreciationMethod[] {
   const straightLineOnly = STRAIGHT_LINE_ONLY_ACCOUNT_CODES.includes(accountCode);
   return DEPRECIATION_METHODS.filter(
@@ -253,7 +253,7 @@ export function allowedDepreciationMethods(accountCode: string): DepreciationMet
 /**
  * The method the registration form proposes (§5.1): under 100,000 → 即時 (少額), under 200,000 →
  * 一括, under the special limit while the measure applies → 即時 (特例), otherwise 定率法
- * (定額法 for 建物附属設備・ソフトウェア).
+ * (定額法 for 建物・建物附属設備・ソフトウェア).
  */
 export function suggestDepreciationMethod(input: {
   cost: Money;
@@ -364,7 +364,7 @@ export function checkDepreciationChoice(choice: DepreciationChoice): Depreciatio
         problems.push({
           code: "STRAIGHT_LINE_ONLY",
           field: "method",
-          message: "建物附属設備とソフトウェアは定額法だけです",
+          message: "建物・建物附属設備・ソフトウェアは定額法だけです",
         });
       }
       break;

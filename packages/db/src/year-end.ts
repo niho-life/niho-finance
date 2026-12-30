@@ -831,7 +831,14 @@ export interface YearEndChecklist {
   wallets: YearEndWalletRow[];
   depreciation: YearEndDepreciationRow[];
   deferred: YearEndDeferredRow[];
-  inventory: { opening: Money; current: Money; posted: boolean; zeroMemo: string | null } | null;
+  inventory: {
+    opening: Money;
+    current: Money;
+    posted: boolean;
+    /** The opening or the balance no longer agrees with what was posted. */
+    changed: boolean;
+    zeroMemo: string | null;
+  } | null;
   accruals: YearEndAccruals;
   consumptionTax: YearEndConsumptionTax;
   corporateTax: CorporateTaxSummary;
@@ -1026,10 +1033,12 @@ export async function loadYearEndChecklist(
       key: "inventory",
       no: 5,
       label: YEAR_END_STEP_LABELS.inventory,
-      state: inventory.posted ? "done" : "todo",
-      summary: inventory.posted
-        ? `期末の商品 ${formatYen(inventory.current)} 円`
-        : `期首の商品 ${formatYen(inventory.opening)} 円`,
+      state: inventory.posted && !inventory.changed ? "done" : "todo",
+      summary: inventory.changed
+        ? "登録した後に商品の残高が変わりました。取り消して登録し直してください"
+        : inventory.posted
+          ? `期末の商品 ${formatYen(inventory.current)} 円`
+          : `期首の商品 ${formatYen(inventory.opening)} 円`,
     });
     steps.forEach((step, index) => {
       step.no = index + 1;
@@ -1061,6 +1070,7 @@ export async function loadYearEndChecklist(
       opening: inventory.opening,
       current: inventory.current,
       posted: inventory.posted,
+      changed: inventory.changed,
       zeroMemo: inventory.zeroMemo,
     },
     accruals,
@@ -1220,34 +1230,50 @@ async function loadInventory(db: Db, year: FiscalYear) {
     where: { code: { in: ["1270", "5000", "5010", "5020"] } },
     select: { code: true, id: true, name: true, group: true, standardChart: true, isActive: true },
   });
-  const relevant = accounts.filter((account) => {
-    const template = findTemplateAccount(account.code);
-    return (
-      (account.standardChart || template?.name === account.name) &&
-      template?.group === account.group
-    );
-  });
+  // An account of an older book may use the same code: the reports do not read it as 棚卸 either.
+  const relevant = accounts.filter(
+    (account) =>
+      account.standardChart && findTemplateAccount(account.code)?.group === account.group,
+  );
   const ids = relevant.map((account) => account.id);
   if (!ids.length) return null;
+  // A corrected 開始残高 leaves the original, its reversal and the new entry: all are the opening.
+  const openingEntry: Prisma.JournalEntryWhereInput = {
+    fiscalYearId: year.id,
+    OR: [{ kind: "opening" }, { reversalOf: { is: { kind: "opening" } } }],
+  };
   const opening = await netByAccount(db, {
     accountId: { in: ids },
-    journalEntry: {
-      OR: [{ entryDate: { lt: year.startDate } }, { fiscalYearId: year.id, kind: "opening" }],
-    },
+    journalEntry: { OR: [{ entryDate: { lt: year.startDate } }, openingEntry] },
   });
   const movement = await netByAccount(db, {
     accountId: { in: ids },
-    journalEntry: { fiscalYearId: year.id, kind: { notIn: ["opening", "closing"] } },
+    journalEntry: { fiscalYearId: year.id, kind: { not: "closing" }, NOT: openingEntry },
   });
   const goodsId = relevant.find((a) => a.code === "1270")?.id ?? "";
   const start = opening.get(goodsId) ?? 0n;
   const current = start + (movement.get(goodsId) ?? 0n);
   const memo = zeroInventory(year);
-  const posted =
-    memo !== null || !!(await liveEntry(db, year.id, yearEndSourceId("inventory", year.id)));
+  const registered = await db.journalLine.findMany({
+    where: {
+      accountId: goodsId,
+      journalEntry: {
+        fiscalYearId: year.id,
+        sourceId: yearEndSourceId("inventory", year.id),
+        kind: "adjusting",
+        status: "posted",
+      },
+    },
+    select: { side: true, amount: true },
+  });
+  const registeredAs = (side: "debit" | "credit") =>
+    registered.reduce((total, line) => total + (line.side === side ? line.amount : 0n), 0n);
+  const posted = memo !== null || registered.length > 0;
+  // The previous year was reopened and changed, or the goods account was posted to by hand.
+  const changed = posted && (registeredAs("credit") !== start || registeredAs("debit") !== current);
   if (!posted && ![...opening.values()].some((amount) => amount !== 0n) && !movement.size)
     return null;
-  return { opening: start, current, posted, zeroMemo: memo, accounts: relevant };
+  return { opening: start, current, posted, changed, zeroMemo: memo, accounts: relevant };
 }
 
 export async function postInventory(

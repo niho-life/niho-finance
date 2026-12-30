@@ -1743,7 +1743,14 @@ export async function loadInvoiceFormOptions(
   const revenueAccounts = await db.account.findMany({
     where: { kind: "revenue", ...activeOr },
     orderBy: { code: "asc" },
-    select: { id: true, code: true, name: true, defaultSegmentId: true, isActive: true },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      defaultSegmentId: true,
+      isActive: true,
+      standardChart: true,
+    },
   });
   const segments = await db.segment.findMany({
     where: activeOr,
@@ -1763,7 +1770,7 @@ export async function loadInvoiceFormOptions(
   const issuer = await loadIssuer(db);
   const { account: defaultAccount, segment: defaultSegment } = invoiceDefaults(
     revenueAccounts,
-    segments,
+    await db.segment.findMany({ select: { id: true, code: true, isActive: true } }),
   );
   return {
     partners: partners.map(({ isIndividual, ...partner }) => ({

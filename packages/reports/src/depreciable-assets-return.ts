@@ -66,6 +66,9 @@ export function effectivePropertyTaxAssetType(asset: {
 // 対象と対象外 (§14.1)
 // ---------------------------------------------------------------------------
 
+/** 建物: taxed as a house, not as a depreciable asset (地方税法 341 条 3 号・4 号). */
+const BUILDING_ACCOUNT_CODE = "1490";
+
 export interface DepreciableAssetClassification {
   taxable: boolean;
   /** Why it is not reported (owner-facing), `null` when it is. */
@@ -80,12 +83,17 @@ export interface DepreciableAssetClassification {
  */
 export function classifyDepreciableAsset(asset: {
   accountCode: string;
+  /** The account is the standard one: an older book may use 1490 for something else. */
+  standardChart?: boolean;
   method: DepreciationMethod;
   cost: Money;
   propertyTaxExcludedReason: string | null;
 }): DepreciableAssetClassification {
   if (INTANGIBLE_ASSET_ACCOUNT_CODES.includes(asset.accountCode)) {
     return { taxable: false, reason: "無形固定資産（ソフトウェア）" };
+  }
+  if (asset.accountCode === BUILDING_ACCOUNT_CODE && asset.standardChart) {
+    return { taxable: false, reason: "家屋（固定資産税の対象）" };
   }
   if (asset.method === "lump_sum_3y") {
     return { taxable: false, reason: "一括償却資産（3 年）" };
@@ -150,6 +158,7 @@ export interface DepreciableAssetsReturnAsset {
   name: string;
   accountCode: string;
   accountName: string;
+  standardChart?: boolean;
   /** 取得日 (事業供用日). */
   acquisitionDate: CalendarDate;
   /** 台帳の取得価額 (税込 in exempt / tax-inclusive years, 税抜 in tax-exclusive ones). */

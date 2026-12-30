@@ -306,7 +306,7 @@ export const FIXED_ASSET_STATUS_LABELS: Readonly<Record<FixedAssetStatus, string
 };
 
 const assetInclude = {
-  account: { select: { code: true, name: true } },
+  account: { select: { code: true, name: true, standardChart: true } },
   segment: { select: { name: true } },
   acquisitionEntry: { select: { id: true, no: true, entryDate: true, status: true } },
   disposalEntry: {
@@ -616,7 +616,11 @@ export async function getFixedAssetDetail(
     propertyTaxAssetType: asset.propertyTaxAssetType,
     propertyTaxExcludedReason: asset.propertyTaxExcludedReason,
     propertyTax: {
-      ...classifyDepreciableAsset({ ...asset, accountCode: asset.account.code }),
+      ...classifyDepreciableAsset({
+        ...asset,
+        accountCode: asset.account.code,
+        standardChart: asset.account.standardChart,
+      }),
       assetType: effectivePropertyTaxAssetType({ ...asset, accountCode: asset.account.code }),
     },
   };
@@ -1681,6 +1685,7 @@ export async function loadDepreciableAssetsReturn(
       name: asset.name,
       accountCode: asset.account.code,
       accountName: asset.account.name,
+      standardChart: asset.account.standardChart,
       acquisitionDate: fromDbDate(asset.acquisitionDate),
       cost: asset.cost,
       method: asset.method,

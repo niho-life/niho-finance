@@ -753,8 +753,8 @@ describe("receipts (領収書, 18 §15)", () => {
 });
 
 it("prefers the existing contract defaults independently of the new sales and common defaults", () => {
-  const sales = { code: "4000", isActive: true };
-  const contract = { code: "4040", isActive: true };
+  const sales = { code: "4000", isActive: true, standardChart: true };
+  const contract = { code: "4040", isActive: true, standardChart: false };
   const common = { code: "corporate", isActive: true };
   const segment = { code: "contract", isActive: true };
   expect(invoiceDefaults([sales], [common])).toEqual({ account: sales, segment: common });
@@ -762,8 +762,14 @@ it("prefers the existing contract defaults independently of the new sales and co
     account: contract,
     segment,
   });
-  expect(invoiceDefaults([sales, contract], [common])).toEqual({
-    account: contract,
-    segment: common,
-  });
+  // A book that stopped using 4040 and 受託 chooses for itself.
+  expect(
+    invoiceDefaults(
+      [
+        { ...sales, standardChart: false },
+        { ...contract, isActive: false },
+      ],
+      [common, { ...segment, isActive: false }],
+    ),
+  ).toEqual({ account: undefined, segment: undefined });
 });

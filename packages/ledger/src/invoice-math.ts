@@ -133,21 +133,27 @@ const NON_TAXABLE_LABELS: Readonly<Record<string, string>> = {
 export const RECEIVABLE_ACCOUNT_CODE = "1200";
 /** 売上高 受託開発: the default revenue account of an invoice. */
 export const CONTRACT_REVENUE_ACCOUNT_CODE = "4040";
+/** 売上高: the default of a book started from the current standard chart. */
 export const SALES_ACCOUNT_CODE = "4000";
 /** 受託: the default segment of an invoice. */
 export const CONTRACT_SEGMENT_CODE = "contract";
 
+/**
+ * The revenue account and the segment of an invoice when nothing chooses them. Pass the inactive
+ * segments too: a book that has 受託 but stopped using it is asked, not moved to 共通. The same for
+ * its own 4000 (not `standardChart`), which may be anything.
+ */
 export function invoiceDefaults<
-  A extends { code: string; isActive: boolean },
+  A extends { code: string; isActive: boolean; standardChart: boolean },
   S extends { code: string; isActive: boolean },
 >(accounts: readonly A[], segments: readonly S[]) {
   const account =
     accounts.find((a) => a.isActive && a.code === CONTRACT_REVENUE_ACCOUNT_CODE) ??
-    accounts.find((a) => a.isActive && a.code === SALES_ACCOUNT_CODE);
+    accounts.find((a) => a.isActive && a.code === SALES_ACCOUNT_CODE && a.standardChart);
   const segment =
-    segments.find((s) => s.isActive && s.code === CONTRACT_SEGMENT_CODE) ??
-    segments.find((s) => s.isActive && s.code === CORPORATE_SEGMENT_CODE);
-  return { account, segment };
+    segments.find((s) => s.code === CONTRACT_SEGMENT_CODE) ??
+    segments.find((s) => s.code === CORPORATE_SEGMENT_CODE);
+  return { account, segment: segment?.isActive ? segment : undefined };
 }
 /** 支払手数料: the transfer fee a customer deducted from a payment (02 §4.4). */
 export const PAYMENT_FEE_ACCOUNT_CODE = TRANSFER_FEE_ACCOUNT_CODE;
