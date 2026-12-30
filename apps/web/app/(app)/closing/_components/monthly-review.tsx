@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   listMonthlyReviewItems,
   loadMonthlyReview,
@@ -61,15 +62,16 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
     (key) => key === rawCheck,
   );
   const prisma = await db();
+  const visibility = await payrollVisibility();
   const [review, bookChecks] = await Promise.all([
-    loadMonthlyReview(prisma, from, to, today),
-    loadMonthlyBookChecks(prisma, from, to),
+    loadMonthlyReview(prisma, from, to, today, visibility),
+    loadMonthlyBookChecks(prisma, from, to, visibility),
   ]);
   const closeAvailability = canRecord
     ? await getMonthlyCloseAvailability(prisma, month, today)
     : null;
   const asOf = to <= today ? to : today;
-  const agingSource = await loadReportSource(prisma);
+  const agingSource = await loadReportSource(prisma, visibility);
   const aging = await Promise.all([
     loadAgingReport(prisma, agingSource, "receivable", asOf),
     loadAgingReport(prisma, agingSource, "payable", asOf),
@@ -149,9 +151,13 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
                 </li>
               ))}
             </ul>
-            <Link href="/payroll" className="mt-1 inline-block font-bold underline">
-              給与の納付予定を開く
-            </Link>
+            {visibility.payrollDetail ? (
+              <Link href="/payroll" className="mt-1 inline-block font-bold underline">
+                給与の納付予定を開く
+              </Link>
+            ) : (
+              <p>給与を扱う人が確かめます</p>
+            )}
           </div>
         ) : null}
         <ul className="divide-y divide-border border-y border-border">

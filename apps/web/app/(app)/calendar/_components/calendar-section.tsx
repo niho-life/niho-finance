@@ -80,6 +80,8 @@ function ItemRow({
           <ButtonLink href={item.laborNoticeHref} size="sm" variant="secondary">
             通知書を開く
           </ButtonLink>
+        ) : item.managedBy === "payroll_summary" ? (
+          "給与を扱う人が確かめます"
         ) : payroll ? (
           // 納付を登録 posts the entry and completes the deadline there (22 §7).
           <ButtonLink

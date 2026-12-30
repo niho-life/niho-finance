@@ -21,7 +21,7 @@ const csvCell = (value: string) =>
 const text = (value: string | bigint | number | null | undefined) => String(value ?? "要確認");
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const { id } = await params;
   const { searchParams } = new URL(request.url);

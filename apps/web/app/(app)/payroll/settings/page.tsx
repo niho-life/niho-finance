@@ -19,7 +19,7 @@ import { todayInJapan } from "@niho-finance/db";
 export const metadata = { title: "給与の設定" };
 
 export default async function PayrollSettingsPage() {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const prisma = await db();
   const [settings, allowances, employees, latestRun] = await Promise.all([
     getPayrollSettings(prisma),

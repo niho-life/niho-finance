@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import { listRecentExportsWithPackages, loadReportSource, todayInJapan } from "@niho-finance/db";
 import { fiscalYearOn } from "@niho-finance/reports";
 import type { Metadata } from "next";
@@ -43,7 +44,8 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
   const user = await currentUser();
   const viewer = user.state === "unregistered" || user.role === "viewer";
   const prisma = await db();
-  const source = await loadReportSource(prisma);
+  const visibility = await payrollVisibility();
+  const source = await loadReportSource(prisma, visibility);
   const recent = viewer ? [] : await listRecentExportsWithPackages(prisma);
   const years = [...source.fiscalYears].sort((a, b) => a.no - b.no);
   const current = fiscalYearOn(years, todayInJapan());
@@ -78,7 +80,9 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
       ? []
       : [
           { name: "証憑一式", format: "ZIP", contents: "索引 CSV・証憑のファイル" },
-          { name: "バックアップ", format: "ZIP", contents: "設定・仕訳・明細・証憑の情報" },
+          ...(visibility.payrollDetail
+            ? [{ name: "バックアップ", format: "ZIP", contents: "設定・仕訳・明細・証憑の情報" }]
+            : []),
           {
             name: "決算・申告",
             format: "PDF / CSV / HTML",
@@ -171,12 +175,16 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
           </Section>
 
           <Section id="export-backup" title="バックアップ">
-            <form method="get" action="/settings/export/download">
-              <input type="hidden" name="kind" value="backup" />
-              <Button type="submit" variant="primary">
-                今すぐ書き出す
-              </Button>
-            </form>
+            {visibility.payrollDetail ? (
+              <form method="get" action="/settings/export/download">
+                <input type="hidden" name="kind" value="backup" />
+                <Button type="submit" variant="primary">
+                  今すぐ書き出す
+                </Button>
+              </form>
+            ) : (
+              <p>全データの控えには給与を扱う権限が必要です</p>
+            )}
           </Section>
 
           <Section id="export-statements" title="決算書と申告用データ">

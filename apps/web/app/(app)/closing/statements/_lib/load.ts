@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import { loadFinancialStatementsSource, todayInJapan } from "@niho-finance/db";
 import {
   buildHot010Files,
@@ -10,7 +11,7 @@ import { db } from "@/lib/data";
 /** The book and today, read once per request. */
 export const loadStatementsBook = cache(async () => {
   const prisma = await db();
-  const source = await loadFinancialStatementsSource(prisma);
+  const source = await loadFinancialStatementsSource(prisma, await payrollVisibility());
   return { prisma, source, today: todayInJapan() };
 });
 

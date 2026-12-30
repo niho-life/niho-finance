@@ -76,7 +76,7 @@ function EntryRefLink({ label, entry }: { label: string; entry: BonusRunDetail["
 
 /** 確定した賞与 (22-payroll §10.5): read only — the settings, the results, the entries, the payslips. */
 export default async function BonusRunPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { id } = await params;
   const prisma = await db();
   const run = await getBonusRun(prisma, id);

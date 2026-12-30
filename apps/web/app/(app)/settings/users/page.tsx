@@ -72,6 +72,7 @@ export default async function UsersPage() {
         email: row.email,
         name: row.name,
         role: row.role,
+        payrollAccess: row.payrollAccess,
         isActive: row.isActive,
         invited: row.acceptedAt === null,
         employeeId: row.employeeId,

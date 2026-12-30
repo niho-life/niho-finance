@@ -14,8 +14,8 @@ const columns = { columns: "minmax(0, 1fr) minmax(0, 1.5fr) auto" };
 export default async function EmployeeLeavePage({
   params,
 }: PageProps<"/payroll/employees/[id]/leave">) {
-  await requirePageRole("accountant");
-  await authorize("accountant", { registerFirstOwner: false });
+  await requirePageRole("payroll");
+  await authorize("payroll", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();
   const employee = await prisma.employee.findUnique({

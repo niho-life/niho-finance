@@ -65,6 +65,7 @@ function registered(role: "owner" | "accountant" | "viewer" | "employee"): UserA
       email: EMAIL,
       name: null,
       role,
+      payrollAccess: false,
       isActive: true,
       employeeId: null,
       defaultSegmentId: null,
@@ -303,4 +304,28 @@ it("refuses the accounting layout and the payroll loader for a staff user", asyn
   await expect(AppLayout({ children: null })).rejects.toThrow("reason=employee");
   await expect(PayrollHistoryPage()).rejects.toThrow("reason=employee");
   expect(db.registerFirstOwner).not.toHaveBeenCalled();
+});
+
+it("denies payroll and backup before reading input for an accountant without access", async () => {
+  as(registered("accountant"));
+  const { default: history } = await import("../app/(app)/payroll/history/page");
+  const { previewAttendanceAction } =
+    await import("../app/(app)/payroll/runs/new/attendance-actions");
+  const { GET: csv } = await import("../app/(app)/payroll/runs/[id]/csv/route");
+  const { createTransferBatchAction } = await import("../app/(app)/payables/transfers/actions");
+  const error = "給与を扱う権限がありません。管理者に確認してください";
+  await expect(history()).rejects.toThrow("reason=payroll");
+  expect(await previewAttendanceAction("", new FormData(), null)).toMatchObject({
+    ok: false,
+    error,
+  });
+  expect(
+    await createTransferBatchAction({ kind: "payroll" } as Parameters<
+      typeof createTransferBatchAction
+    >[0]),
+  ).toMatchObject({ ok: false, error });
+  const request = new Request("http://localhost/settings/export/download?kind=backup");
+  expect((await downloadExport(request)).status).toBe(403);
+  expect((await csv(request, { params: Promise.resolve({ id: "run" }) })).status).toBe(403);
+  expect(db.recordExport).not.toHaveBeenCalled();
 });

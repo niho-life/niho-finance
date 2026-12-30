@@ -28,7 +28,7 @@ export async function saveStatementFieldsAction(
   employeeId: string,
   values: unknown,
 ): Promise<ActionResult<null>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   const result = await attemptPayroll(async () =>
     saveStatementFields(
@@ -51,7 +51,7 @@ export async function setPartnerIndividualAction(
   partnerId: string,
   choice: string,
 ): Promise<ActionResult<{ name: string }>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   const result = await attemptPayroll(async () =>
     setPartnerIndividual(

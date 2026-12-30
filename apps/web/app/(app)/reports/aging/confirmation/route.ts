@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   getPrismaClient,
   loadAgingReport,
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
     todayInJapan(),
   );
   const prisma = getPrismaClient();
-  const source = await loadReportSource(prisma);
+  const source = await loadReportSource(prisma, await payrollVisibility());
   const report = await loadAgingReport(prisma, source, side, asOf);
   const row = report.rows.find((item) => item.id === id);
   if (!row) return new Response("この基準日の残高が見つかりません", { status: 404 });

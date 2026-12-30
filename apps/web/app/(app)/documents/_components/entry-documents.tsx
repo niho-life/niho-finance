@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   documentSearchSchema,
   getJournalEntryDetail,
@@ -33,7 +34,7 @@ export async function EntryDocuments({
 }) {
   const prisma = await db();
   const linked = await listDocumentLinks(prisma, { kind: "journal_entry", id: entryId });
-  const entry = await getJournalEntryDetail(prisma, entryId);
+  const entry = await getJournalEntryDetail(prisma, entryId, await payrollVisibility());
   const canAdd =
     canWrite && entry !== null && entry.status === "posted" && entry.kind !== "reversal";
 

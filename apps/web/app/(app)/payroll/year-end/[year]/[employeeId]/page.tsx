@@ -34,7 +34,7 @@ export default async function YearEndEmployeePage({
 }: {
   params: Promise<{ year: string; employeeId: string }>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { year: yearText, employeeId } = await params;
   if (!/^\d{4}$/.test(yearText)) notFound();
   const year = Number(yearText);

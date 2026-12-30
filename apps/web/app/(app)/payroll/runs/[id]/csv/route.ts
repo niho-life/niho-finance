@@ -6,7 +6,7 @@ import { csvResponse } from "@/lib/pdf/download";
 import { plainResponse } from "../../../statements/_lib/route-helpers";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const { id } = await params;
   const prisma = getPrismaClient();

@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import { loadFrozenBudget } from "@niho-finance/db";
 import {
   buildBudgetComparison,
@@ -100,7 +101,7 @@ export async function BudgetPage({
     currentUser(),
   ]);
   const editable = actor.state !== "unregistered" && actor.role !== "viewer";
-  const report = buildBudgetComparison(source, period, budget);
+  const report = buildBudgetComparison(source, period, budget, await payrollVisibility());
   const labels = monthly ? report.columns.map((month) => month.label) : BUDGET_LABELS;
   const columns = `minmax(8rem,1.35fr) repeat(${labels.length}, minmax(6rem,1fr))`;
   return (

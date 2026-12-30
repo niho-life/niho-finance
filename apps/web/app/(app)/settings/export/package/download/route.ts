@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   findHandoverRequest,
   getPrismaClient,
@@ -51,6 +52,10 @@ async function stored(requestId: string): Promise<Response> {
   if (!isRequestId(requestId)) back("not-found");
   const found = await findHandoverRequest(prisma, requestId);
   if (!found) back("not-found");
+  if (found.payrollDetail) {
+    const denied = await authorizeRoute("payroll");
+    if (denied) return denied;
+  }
   if (found.state !== "ready" || !found.key) back("not-ready");
   const who = await actor();
   const fileName = handoverZipName({
@@ -65,7 +70,9 @@ async function stored(requestId: string): Promise<Response> {
 
 async function direct(conditions: PackageConditions): Promise<Response> {
   const prisma = getPrismaClient();
+  const visibility = await payrollVisibility();
   const basis = await loadPackageBasis(prisma, {
+    ...visibility,
     fiscalYearNo: conditions.fiscalYearNo,
     today: todayInJapan(),
   });

@@ -544,7 +544,7 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
   });
 
   it("lists the calendar by fiscal year: open items by due date, completed ones apart", async () => {
-    const groups = await listCalendarItems(prisma);
+    const groups = await listCalendarItems(prisma, { payrollDetail: true });
     const years = await prisma.fiscalYear.findMany({ orderBy: { no: "asc" } });
     const yearGroups = groups.filter((group) => group.fiscalYear !== null);
     expect(yearGroups.map((group) => group.fiscalYear?.id)).toEqual(years.map((year) => year.id));
@@ -601,7 +601,7 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
       "2099-02-10",
     );
 
-    const groups = await listCalendarItems(prisma);
+    const groups = await listCalendarItems(prisma, { payrollDetail: true });
     const first = groups.find((group) => group.fiscalYear?.no === 1);
     expect(first?.open.find((item) => item.id === inYear.id)).toMatchObject({
       managedBy: "payroll",

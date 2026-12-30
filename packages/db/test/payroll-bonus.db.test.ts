@@ -469,7 +469,7 @@ describe.skipIf(!hasTestDatabase)("bonus runs (賞与の計算と確定)", () =>
       ruleKey: "payroll.bonus_report.2026-07",
     });
     // A filing is completed on the calendar (a payment is completed on the payroll screen).
-    const listed = (await listCalendarItems(prisma))
+    const listed = (await listCalendarItems(prisma, { payrollDetail: true }))
       .flatMap((group) => [...group.open, ...group.completed])
       .find((item) => item.id === filing.id);
     expect(listed?.managedBy).toBe("calendar");

@@ -25,7 +25,7 @@ export async function GET(
     params: Promise<{ employeeId: string; kind: string }>;
   },
 ): Promise<Response> {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const { employeeId, kind } = await params;
   const type = EMPLOYEE_FILING_TYPES.find((value) => value === kind);

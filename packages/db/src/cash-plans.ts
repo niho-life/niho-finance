@@ -17,6 +17,7 @@ import {
 } from "@niho-finance/reports";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import type { PayrollVisibility } from "./payroll-privacy";
 import { getPayrollSettings, requireInsuranceSettings } from "./payroll-settings";
 import { cashPlanPayroll, estimateCashPlanHiringCost } from "./cash-plan-payroll";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
@@ -185,11 +186,17 @@ async function withCashPlanWrite<T>(
   });
 }
 
+/** 予定の採用 is one person's pay: whoever cannot see the line cannot write it either (23 §3). */
+function requireHireAccess(kinds: readonly (string | undefined)[], options: PayrollVisibility) {
+  if (kinds.includes("hire") && !options.payrollDetail)
+    throw new SettingsError("予定の採用は、給与を扱う権限がある人が登録してください");
+}
+
 export async function saveCashPlanLine(
   db: Db,
   id: string | null,
   input: CashPlanLineInput,
-  options: WriteOptions,
+  options: WriteOptions & PayrollVisibility,
 ) {
   return withCashPlanWrite(db, async (tx, plan) => {
     const values = await normalizedLine(tx, input, fromDbDate(plan.startedOn), options.actor);
@@ -197,6 +204,7 @@ export async function saveCashPlanLine(
       ? await tx.cashPlanLine.findFirst({ where: { id, planId: plan.id, deletedAt: null } })
       : null;
     if (id && !before) throw new SettingsError("行が見つかりません。画面を読み込み直してください");
+    requireHireAccess([values.kind, before?.kind], options);
     const after = before
       ? await tx.cashPlanLine.update({ where: { id: before.id }, data: values })
       : await tx.cashPlanLine.create({ data: { ...values, id: newId(), planId: plan.id } });
@@ -216,11 +224,12 @@ export async function setCashPlanLineDeleted(
   db: Db,
   id: string,
   deleted: boolean,
-  options: WriteOptions,
+  options: WriteOptions & PayrollVisibility,
 ) {
   return withCashPlanWrite(db, async (tx, plan) => {
     const before = await tx.cashPlanLine.findFirst({ where: { id, planId: plan.id } });
     if (!before) throw new SettingsError("行が見つかりません。画面を読み込み直してください");
+    requireHireAccess([before.kind], options);
     if ((before.deletedAt !== null) === deleted) return;
     const after = await tx.cashPlanLine.update({
       where: { id },
@@ -242,10 +251,11 @@ export async function loadCashPlan(
   today = todayInJapan(),
   existingSource?: ReportSource,
   monthCount = 12,
+  options: { payrollDetail?: boolean } = {},
 ) {
   const [settings, source, plan] = await Promise.all([
     getPayrollSettings(db),
-    existingSource ?? loadReportSource(db),
+    existingSource ?? loadReportSource(db, options),
     planRecord(db),
   ]);
   const savedStart = plan ? fromDbDate(plan.startedOn) : today;
@@ -406,8 +416,16 @@ export async function loadCashPlan(
   );
   return {
     source,
-    lines,
-    view,
+    lines: options.payrollDetail ? lines : lines.filter((line) => line.kind !== "hire"),
+    view: options.payrollDetail
+      ? view
+      : {
+          ...view,
+          movements: summarizePersonnel(
+            view.movements,
+            new Set(lines.filter((line) => line.kind === "hire").map((line) => line.id)),
+          ),
+        },
     start,
     end,
     today,
@@ -434,7 +452,7 @@ export async function captureCashPlanMonthStart(db: Db, now: Date = new Date()) 
     const plan = await planRecord(tx);
     if (!plan || plan.versions.some((version) => version.key === key)) return false;
     // Include the next month when it is just beyond the saved plan's 12-month window.
-    const forecast = await loadCashPlan(tx, today, undefined, 13);
+    const forecast = await loadCashPlan(tx, today, undefined, 13, { payrollDetail: true });
     // A forecast without the payroll would be kept as the plan of the month.
     if (forecast.insuranceSettingsMissing) return false;
     const closing = forecast.view.columns.find((column) => column.key === key)?.closing;
@@ -582,13 +600,17 @@ async function planImportChanges(
   db: Db,
   text: string,
   plan: { id: string; startedOn: Date } | null,
-  actor?: string,
+  options: { actor?: string } & PayrollVisibility,
 ) {
   const rows = await decodePlanTransfer(
     db,
     text,
     plan ? fromDbDate(plan.startedOn) : todayInJapan(),
-    actor,
+    options.actor,
+  );
+  requireHireAccess(
+    rows.map(({ kind }) => kind),
+    options,
   );
   const current = plan
     ? await db.cashPlanLine.findMany({ where: { planId: plan.id, deletedAt: null } })
@@ -605,9 +627,13 @@ async function planImportChanges(
   });
 }
 
-export async function previewCashPlanImport(db: Db, text: string, actor?: string) {
+export async function previewCashPlanImport(
+  db: Db,
+  text: string,
+  options: { actor?: string } & PayrollVisibility = {},
+) {
   const plan = await planRecord(db);
-  const changes = await planImportChanges(db, text, plan, actor);
+  const changes = await planImportChanges(db, text, plan, options);
   return {
     add: changes.filter(({ before }) => !before).length,
     update: changes.filter(({ before, same }) => before && !same).length,
@@ -622,12 +648,12 @@ export async function importCashPlanLines(
   db: Db,
   text: string,
   revision: number,
-  options: WriteOptions,
+  options: WriteOptions & PayrollVisibility,
 ) {
   return withCashPlanWrite(db, async (tx, plan) => {
     if (plan.revision !== revision)
       throw new SettingsError("計画が更新されました。取り込む内容を確認し直してください");
-    const changes = await planImportChanges(tx, text, plan, options.actor);
+    const changes = await planImportChanges(tx, text, plan, options);
     const written = [];
     for (const { row, before, same } of changes) {
       if (same) continue;
@@ -645,4 +671,40 @@ export async function importCashPlanLines(
     });
     return written.length;
   });
+}
+
+function summarizePersonnel(movements: readonly CashPlanMovement[], hires: Set<string>) {
+  const result: CashPlanMovement[] = [];
+  const totals = new Map<string, CashPlanMovement>();
+  for (const move of movements) {
+    const hire = move.assumptionId && hires.has(move.assumptionId);
+    if (!hire && !move.key.startsWith("payroll:")) {
+      result.push(move);
+      continue;
+    }
+    const key = hire ? "hire" : "payroll:summary";
+    // A reversal keeps its own row: the screen splits rows by sign, as the totals of a month do.
+    const period = JSON.stringify([
+      key,
+      move.cashMonth,
+      move.profitMonth,
+      move.amount < 0n,
+      move.profit < 0n,
+    ]);
+    const total = totals.get(period) ?? {
+      key,
+      name: hire ? "採用予定" : "給与・会社負担 合計",
+      cashMonth: move.cashMonth,
+      profitMonth: move.profitMonth,
+      amount: 0n,
+      profit: 0n,
+      accountId: null,
+      segmentId: null,
+      assumptionId: null,
+    };
+    total.amount += move.amount;
+    total.profit += move.profit;
+    totals.set(period, total);
+  }
+  return [...result, ...totals.values()];
 }

@@ -298,7 +298,7 @@ export default async function StatementsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const params = await searchParams;
   const today = todayInJapan();
   // 1〜3 月 is the season of last year's reports.

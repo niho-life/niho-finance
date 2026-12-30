@@ -1,5 +1,7 @@
 "use server";
 
+import { payrollVisibility } from "@/lib/authz";
+
 import {
   getPrismaClient,
   recordHandoverFailed,
@@ -39,7 +41,9 @@ export async function requestHandoverPackage(formData: FormData): Promise<Action
     throw error;
   }
   const prisma = getPrismaClient();
+  const visibility = await payrollVisibility();
   const basis = await loadPackageBasis(prisma, {
+    ...visibility,
     fiscalYearNo: conditions.fiscalYearNo,
     today: todayInJapan(),
   });
@@ -56,6 +60,7 @@ export async function requestHandoverPackage(formData: FormData): Promise<Action
       from: year.startDate,
       to: year.endDate,
       includeDocuments: conditions.includeDocuments,
+      ...visibility,
       estimateBytes: packageEstimate(basis, conditions.includeDocuments),
     },
     { actor: requestedBy },

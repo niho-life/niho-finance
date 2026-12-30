@@ -76,6 +76,7 @@ export async function makeStoredHandoverPackage(
   let writer: PackageWriter | null = null;
   try {
     const basis = await loadPackageBasis(prisma, {
+      payrollDetail: request.payrollDetail,
       fiscalYearId: request.fiscalYearId,
       today: todayInJapan(now),
     });
@@ -96,7 +97,13 @@ export async function makeStoredHandoverPackage(
     writer = null;
     await recordHandoverReady(
       prisma,
-      { requestId: body.requestId, key, fileCount: result.fileCount, bytes: result.bytes },
+      {
+        requestId: body.requestId,
+        key,
+        fileCount: result.fileCount,
+        bytes: result.bytes,
+        payrollDetail: request.payrollDetail,
+      },
       { actor: JOB_ACTOR },
     );
     return {

@@ -368,7 +368,9 @@ export async function loadTransferOptions(
   kind: ZenginTransferKind,
   runId?: string,
   refs?: readonly string[],
+  options: { payrollDetail?: boolean } = {},
 ) {
+  requireTransferAccess(kind, options);
   const [rows, wallets, latest] = await Promise.all([
     collectTransferCandidates(db, kind, runId, refs),
     db.wallet.findMany({
@@ -403,7 +405,8 @@ export async function loadTransferOptions(
       amount: row.amount,
       withholding: row.withholding ?? 0n,
       problem: issue(row),
-      settingsHref: row.settingsHref,
+      settingsHref:
+        !options.payrollDetail && row.settingsHref.startsWith("/payroll") ? null : row.settingsHref,
       previous: previous.get(row.ref) ?? null,
     })),
     wallets: wallets.map((row) => ({
@@ -436,14 +439,26 @@ async function lockSources(tx: Tx, refs: ReadonlySet<string>) {
     await tx.$queryRaw`SELECT id FROM expense_claim WHERE id IN (${Prisma.join(claims)}) ORDER BY id FOR UPDATE`;
 }
 
-export async function createTransferBatch(db: Db, input: TransferBatchInput, actor: string) {
+function requireTransferAccess(kind: string, options: { payrollDetail?: boolean }) {
+  if (kind !== "general" && !options.payrollDetail)
+    throw new SettingsError("給与を扱う権限がありません。管理者に確認してください");
+}
+
+export async function createTransferBatch(
+  db: Db,
+  input: TransferBatchInput,
+  actor: string,
+  options: { payrollDetail?: boolean } = {},
+) {
+  requireTransferAccess(input.kind, options);
   const data = batchInput.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "transferBatches");
     const existing = await tx.transferBatch.findUnique({
       where: { requestKey: data.requestKey },
-      select: { id: true, createdBy: true },
+      select: { id: true, createdBy: true, kind: true },
     });
+    if (existing) requireTransferAccess(existing.kind, options);
     if (existing?.createdBy === actor) return existing.id;
     if (existing) throw new SettingsError("画面を読み込み直してください");
     const wallet = await tx.wallet.findUnique({
@@ -545,10 +560,16 @@ export async function createTransferBatch(db: Db, input: TransferBatchInput, act
   });
 }
 
-export async function downloadTransferBatch(db: Db, id: string, actor: string) {
+export async function downloadTransferBatch(
+  db: Db,
+  id: string,
+  actor: string,
+  options: { payrollDetail?: boolean } = {},
+) {
   return runInTransaction(db, async (tx) => {
     const batch = await tx.transferBatch.findUnique({ where: { id } });
     if (!batch) return null;
+    requireTransferAccess(batch.kind, options);
     const prefix =
       batch.kind === "payroll" ? "kyuyo" : batch.kind === "bonus" ? "shoyo" : "furikomi";
     const fileName = `${prefix}-${fromDbDate(batch.transferDate).replaceAll("-", "")}-${batch.count}.txt`;

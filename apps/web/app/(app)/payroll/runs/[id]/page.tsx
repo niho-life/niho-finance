@@ -86,7 +86,7 @@ function EntryRefLink({ label, entry }: { label: string; entry: PayrollRunDetail
 
 /** 確定した支給 (22-payroll §6.4): read only — the settings, the results, the tables, the entries. */
 export default async function PayrollRunPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { id } = await params;
   const prisma = await db();
   const run = await getPayrollRun(prisma, id);

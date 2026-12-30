@@ -7,7 +7,7 @@ import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 
 export async function saveAbsenceAction(employeeId: string, id: string | null, form: FormData) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(async () => {
     await saveEmployeeAbsence(

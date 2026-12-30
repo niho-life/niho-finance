@@ -24,7 +24,7 @@ export default async function FeeReportCsvPage({
   params: Promise<{ year: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const year = pathYear((await params).year);
   if (year === null) notFound();
   const categories = readCategories(searchEntries(await searchParams));

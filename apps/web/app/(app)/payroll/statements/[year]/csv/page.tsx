@@ -39,7 +39,7 @@ export default async function SalaryReportCsvPage({
 }: {
   params: Promise<{ year: string }>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const year = pathYear((await params).year);
   if (year === null) notFound();
   let overview: StatementsOverview | null = null;

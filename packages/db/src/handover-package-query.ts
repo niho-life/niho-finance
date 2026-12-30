@@ -155,7 +155,7 @@ export async function recordHandoverDirectDownload(
 /** `requested`: a job was asked to make the package. Returns the new request id. */
 export async function recordHandoverRequest(
   db: Db,
-  input: HandoverPeriodInput & { estimateBytes: number },
+  input: HandoverPeriodInput & { estimateBytes: number; payrollDetail?: boolean },
   options: { actor: string; requestId?: string },
 ): Promise<string> {
   const requestId = options.requestId ?? newId();
@@ -172,6 +172,7 @@ export async function recordHandoverRequest(
       from: input.from,
       to: input.to,
       includeDocuments: input.includeDocuments,
+      payrollDetail: input.payrollDetail === true,
       estimateBytes: input.estimateBytes,
     },
   });
@@ -181,7 +182,13 @@ export async function recordHandoverRequest(
 /** `ready`: the job stored the zip under `key`. */
 export async function recordHandoverReady(
   db: Db,
-  input: { requestId: string; key: string; fileCount: number; bytes: number },
+  input: {
+    requestId: string;
+    key: string;
+    fileCount: number;
+    bytes: number;
+    payrollDetail: boolean;
+  },
   options: { actor: string },
 ): Promise<void> {
   await appendAuditLog(db, {
@@ -195,6 +202,7 @@ export async function recordHandoverReady(
       key: input.key,
       fileCount: input.fileCount,
       bytes: input.bytes,
+      payrollDetail: input.payrollDetail,
     },
   });
 }
@@ -241,6 +249,7 @@ export interface HandoverRequest {
   from: CalendarDate;
   to: CalendarDate;
   includeDocuments: boolean;
+  payrollDetail: boolean;
   estimateBytes: number;
   state: HandoverRequestState;
   /** The storage key of a made package. */
@@ -298,6 +307,10 @@ function resolveRequest(
     from,
     to,
     includeDocuments: after.includeDocuments === true,
+    // A package counts as free of the details only when its maker says so too: a job of an older
+    // release ignores the request's flag.
+    payrollDetail:
+      after.payrollDetail !== false || (!!ready && finishedAfter.payrollDetail !== false),
     estimateBytes: count(after.estimateBytes) ?? 0,
     state: ready ? "ready" : failed ? "failed" : stale ? "stale" : "pending",
     key: ready ? text(finishedAfter.key) : null,

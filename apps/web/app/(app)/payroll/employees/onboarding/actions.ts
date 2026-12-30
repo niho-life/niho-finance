@@ -14,7 +14,7 @@ import { authorizeAction } from "@/lib/authz";
 import { attemptPayroll } from "../../_lib/errors";
 
 export async function requestOnboardingAction(values: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   const by = await actor();
   const result = await attemptPayroll(() =>
@@ -25,7 +25,7 @@ export async function requestOnboardingAction(values: unknown) {
 }
 
 export async function importOnboardingAction(values: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   const by = await actor();
   const result = await attemptPayroll(() =>
@@ -36,7 +36,7 @@ export async function importOnboardingAction(values: unknown) {
 }
 
 export async function returnOnboardingAction(values: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   const by = await actor();
   const result = await attemptPayroll(() =>
@@ -47,7 +47,7 @@ export async function returnOnboardingAction(values: unknown) {
 }
 
 export async function toggleEmployeeChecklistAction(id: string, key: string, done: boolean) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   const by = await actor();
   const result = await attemptPayroll(() =>
@@ -58,7 +58,7 @@ export async function toggleEmployeeChecklistAction(id: string, key: string, don
 }
 
 export async function revealEmployeeDataAction(employeeId: string, type: "address" | "bank") {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   if (type !== "address" && type !== "bank") return { ok: false as const };
   const by = await actor();

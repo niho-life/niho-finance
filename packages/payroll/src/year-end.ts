@@ -955,7 +955,7 @@ export function buildYearEndSettlementEntry(input: {
   const refund = input.difference < 0n;
   const amount = refund ? -input.difference : input.difference;
   return {
-    description: `年末調整 ${input.year} 年分 ${input.name}（${refund ? "過納額の還付" : "不足額の徴収"}）`,
+    description: `年末調整の精算 ${input.year}年分`,
     lines: [
       { side: "debit", target: refund ? withheld : pay, amount, taxCategoryCode: "na" },
       { side: "credit", target: refund ? pay : withheld, amount, taxCategoryCode: "na" },

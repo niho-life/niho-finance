@@ -57,9 +57,14 @@ export interface PackageBasis {
 /** `fiscalYearId`, or the default year of 決算書 (17 §2) when it is `null`; `null` without years. */
 export async function loadPackageBasis(
   prisma: PrismaClient,
-  options: { fiscalYearId?: string | null; fiscalYearNo?: number | null; today: CalendarDate },
+  options: {
+    payrollDetail?: boolean;
+    fiscalYearId?: string | null;
+    fiscalYearNo?: number | null;
+    today: CalendarDate;
+  },
 ): Promise<PackageBasis | null> {
-  const source = await loadFinancialStatementsSource(prisma);
+  const source = await loadFinancialStatementsSource(prisma, options);
   const years = [...source.fiscalYears].sort((a, b) => a.no - b.no);
   const named =
     typeof options.fiscalYearId === "string"

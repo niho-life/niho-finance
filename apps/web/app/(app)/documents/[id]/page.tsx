@@ -44,7 +44,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { InfoButton } from "@/components/ui/info-button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { PageHeader } from "@/components/ui/page-header";
-import { currentUser } from "@/lib/authz";
+import { currentUser, payrollVisibility } from "@/lib/authz";
 import { CommentPanel } from "../../_comments/comment-panel";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
@@ -220,8 +220,9 @@ export default async function DocumentDetailPage({
     query.actionReturn ?? (query.origin === "actions" ? "/actions?category=record" : undefined),
   );
   const prisma = await db();
+  const visibility = await payrollVisibility();
   const [detail, split, user, threads, expenseDraft] = await Promise.all([
-    getDocumentDetail(prisma, id),
+    getDocumentDetail(prisma, id, visibility),
     getDocumentSplitContext(prisma, id),
     currentUser(),
     listBookComments(prisma, "document", id),
@@ -354,11 +355,15 @@ export default async function DocumentDetailPage({
   const originalDue = fromDbDateOrNull(email?.originalDueDate ?? null);
   const candidates = voided
     ? null
-    : await findLinkCandidates(prisma, {
-        documentId: detail.id,
-        ...(draft.date ? { suggestedDate: draft.date } : {}),
-        ...(draft.amount ? { suggestedAmount: draft.amount } : {}),
-      });
+    : await findLinkCandidates(
+        prisma,
+        {
+          documentId: detail.id,
+          ...(draft.date ? { suggestedDate: draft.date } : {}),
+          ...(draft.amount ? { suggestedAmount: draft.amount } : {}),
+        },
+        visibility,
+      );
   // 取引と証憑を取り消す (13 §4.2): only for a transaction with this one evidence.
   const recorded = voided ? null : (await checkRecordedEvidence(prisma, detail.id)).target;
   // 支払 (25 §5): a received invoice (or one still in the inbox) without a registration in force

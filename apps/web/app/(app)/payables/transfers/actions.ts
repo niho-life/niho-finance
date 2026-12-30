@@ -9,8 +9,14 @@ import { authorizeAction } from "@/lib/authz";
 export async function createTransferBatchAction(input: TransferBatchInput) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  if (input?.kind !== "general") {
+    const denied = await authorizeAction("payroll");
+    if (denied) return denied;
+  }
   return attempt(async () => {
-    const id = await createTransferBatch(getPrismaClient(), input, await actor());
+    const id = await createTransferBatch(getPrismaClient(), input, await actor(), {
+      payrollDetail: input.kind !== "general",
+    });
     revalidatePath("/", "layout");
     return id;
   });

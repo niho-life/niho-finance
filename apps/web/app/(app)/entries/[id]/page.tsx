@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   chainedEntryIds,
   checkEntryEvidence,
@@ -59,7 +60,15 @@ function EntryLink({ entry }: { entry: { id: string; no: number } }) {
 }
 
 /** The state bands of the detail (11 §5): 取消済み / 反対仕訳 / 訂正 / 締め済み. */
-function Bands({ detail, blocked }: { detail: JournalEntryDetail; blocked: boolean }) {
+function Bands({
+  detail,
+  blocked,
+  payrollDetail,
+}: {
+  detail: JournalEntryDetail;
+  blocked: boolean;
+  payrollDetail: boolean;
+}) {
   const bands: ReactNode[] = [];
   if (detail.status === "voided") {
     bands.push(
@@ -128,7 +137,7 @@ function Bands({ detail, blocked }: { detail: JournalEntryDetail; blocked: boole
             請求書を開く
           </Link>
         ) : null}
-        {detail.sourceKind === "payroll" ? (
+        {detail.sourceKind === "payroll" && payrollDetail ? (
           <Link href="/payroll" className="ml-2 font-bold underline underline-offset-4">
             給与を開く
           </Link>
@@ -167,12 +176,12 @@ export default async function EntryDetailPage({
   const query = await searchParams;
   const reportReturn = reportReturnHref(query.reportReturn);
   const prisma = await db();
-  const detail = await getJournalEntryDetail(prisma, id);
+  const detail = await getJournalEntryDetail(prisma, id, await payrollVisibility());
   if (!detail) notFound();
   const user = await currentUser();
   const viewer = user.state === "registered" && user.role === "viewer";
   const [history, threads] = await Promise.all([
-    viewer ? [] : loadEntryHistory(prisma, chainedEntryIds(detail)),
+    viewer ? [] : loadEntryHistory(prisma, chainedEntryIds(detail), await payrollVisibility()),
     listBookComments(prisma, "entry", id),
   ]);
   const replyTo = typeof query.reply === "string" ? query.reply : undefined;
@@ -249,7 +258,7 @@ export default async function EntryDetailPage({
         }
       />
       <h2 className="mb-3 text-[17px] font-bold break-words">{detail.description}</h2>
-      <Bands detail={detail} blocked={query.blocked === "correct"} />
+      <Bands {...await payrollVisibility()} detail={detail} blocked={query.blocked === "correct"} />
       <EntryLinesTable detail={detail} showSegments={(await loadCompanyFeatures()).segments} />
       <EntryDocuments entryId={detail.id} canWrite={canWrite} />
       <p className="mt-2 text-[12px] text-muted">

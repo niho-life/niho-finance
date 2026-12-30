@@ -68,10 +68,12 @@ function NavLink({
  */
 export function SideNav({
   viewer = false,
+  payrollDetail = false,
   pendingCount = 0,
   account = null,
 }: {
   viewer?: boolean;
+  payrollDetail?: boolean;
   pendingCount?: number;
   account?: AccountNavIdentity | null;
 }) {
@@ -91,7 +93,7 @@ export function SideNav({
       ) : (
         <>
           <ul className="flex grow flex-col gap-0.5">
-            {NAV_ITEMS.map((item) => (
+            {NAV_ITEMS.filter((item) => payrollDetail || item.key !== "payroll").map((item) => (
               <NavLink key={item.key} item={item} pathname={pathname} pendingCount={pendingCount} />
             ))}
           </ul>

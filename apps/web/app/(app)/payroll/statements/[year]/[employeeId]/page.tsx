@@ -45,7 +45,7 @@ export default async function WithholdingSlipPage({
 }: {
   params: Promise<{ year: string; employeeId: string }>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { year: yearText, employeeId } = await params;
   const year = pathYear(yearText);
   if (year === null) notFound();

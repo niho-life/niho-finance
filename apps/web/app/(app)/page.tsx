@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import { DEADLINE_WINDOW_DAYS, listCalendarItems, loadReportSource } from "@niho-finance/db";
 import { daysBetween } from "@niho-finance/ledger";
 import {
@@ -22,7 +23,10 @@ export default async function HomePage() {
   await requireSetupReady();
   const [prisma, shell] = await Promise.all([db(), loadShell()]);
   const { today } = shell;
-  const [source, actions] = await Promise.all([loadReportSource(prisma), loadActions(today)]);
+  const [source, actions] = await Promise.all([
+    loadReportSource(prisma, await payrollVisibility()),
+    loadActions(today),
+  ]);
   const hasActiveWallets = source.wallets.some((wallet) => wallet.isActive);
   const homeState = classifyHomeState({
     hasPostedEntries: source.entries.some((entry) => entry.status === "posted"),
@@ -54,7 +58,7 @@ export default async function HomePage() {
   const deadlines =
     homeState === "empty"
       ? []
-      : (await listCalendarItems(prisma))
+      : (await listCalendarItems(prisma, await payrollVisibility()))
           .flatMap(({ open }) => open)
           .sort(
             (a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title, "ja"),

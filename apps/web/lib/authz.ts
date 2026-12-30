@@ -1,4 +1,5 @@
 import {
+  canHandlePayroll,
   getPrismaClient,
   EMPLOYEE_CANNOT_OPEN_MESSAGE,
   OWNER_ONLY_MESSAGE,
@@ -27,12 +28,18 @@ import { logEvent } from "./log";
  * `proxy.ts` refuses the screens early with the same rules; the checks here are the real ones.
  */
 
-export type MinimumRole = UserRole;
+export async function payrollVisibility() {
+  const user = await currentUser();
+  return { payrollDetail: user.state !== "unregistered" && canHandlePayroll(user) };
+}
+
+export type MinimumRole = UserRole | "payroll";
 
 /** Why a request was refused: the viewer's role, an 管理者-only operation, or no user at all. */
-export type ForbiddenReason = "viewer" | "owner_only" | "unregistered" | "employee";
+export type ForbiddenReason = "payroll" | "viewer" | "owner_only" | "unregistered" | "employee";
 
 const FORBIDDEN_MESSAGES: Readonly<Record<ForbiddenReason, string>> = {
+  payroll: "給与を扱う権限がありません。管理者に確認してください",
   viewer: VIEWER_CANNOT_WRITE_MESSAGE,
   employee: EMPLOYEE_CANNOT_OPEN_MESSAGE,
   owner_only: OWNER_ONLY_MESSAGE,
@@ -58,6 +65,7 @@ export type CurrentUser =
       id?: string;
       employeeId?: string | null;
       managerId?: string | null;
+      payrollAccess?: boolean;
       payrollOnly?: boolean;
       /** `first_owner`: no user at all yet; 管理者 until the first write registers them. */
       state: "registered" | "first_owner";
@@ -75,6 +83,7 @@ export function toCurrentUser(email: string, access: UserAccess): CurrentUser {
         id: access.user.id,
         employeeId: access.user.employeeId,
         managerId: access.user.managerId,
+        payrollAccess: access.user.payrollAccess,
         payrollOnly: access.payrollOnly && access.user.role === "employee",
         state: "registered",
       };
@@ -113,9 +122,10 @@ export async function authorize(
   ) {
     deny(minimum, user.role, "employee");
   }
-  if (!roleAtLeast(user.role, minimum)) {
+  if (!roleAtLeast(user.role, minimum === "payroll" ? "accountant" : minimum)) {
     deny(minimum, user.role, user.role === "viewer" ? "viewer" : "owner_only");
   }
+  if (minimum === "payroll" && !canHandlePayroll(user)) deny(minimum, user.role, "payroll");
   if (user.state === "first_owner" && options.registerFirstOwner !== false) {
     try {
       await registerFirstOwner(getPrismaClient(), user.email, { actor: user.email });
@@ -158,6 +168,8 @@ export async function authorizeAction(minimum: MinimumRole): Promise<ActionError
 export function routeDenialMessage(error: ActorError): string {
   if (!(error instanceof ForbiddenError)) return error.message;
   switch (error.reason) {
+    case "payroll":
+      return error.message;
     case "viewer":
       return "閲覧の役割ではこのファイルを開けません。ブラウザの「戻る」で前の画面に戻ってください";
     case "employee":
@@ -219,7 +231,7 @@ export function viewerMayOpen(pathname: string, searchParams?: URLSearchParams):
 const VIEWER_ACTION_PATH = "/settings/export/package";
 
 /** Why the screen is refused (`/forbidden?reason=…`). */
-export type ForbiddenPageReason = "employee" | "role" | "unregistered" | "unverified";
+export type ForbiddenPageReason = "payroll" | "employee" | "role" | "unregistered" | "unverified";
 
 export type ProxyDecision =
   | { kind: "next" }
@@ -239,6 +251,16 @@ export interface ProxyRequest {
 
 /** `ActorError`'s own message (`lib/actor.ts`). */
 const UNVERIFIED_MESSAGE = new ActorError().message;
+
+/** The screens of 給与, and the one that makes the 給与振込 file (its download checks the batch). */
+function isPayrollScreen(pathname: string): boolean {
+  return (
+    pathname === "/payroll" ||
+    pathname.startsWith("/payroll/") ||
+    pathname === "/payables/transfers" ||
+    pathname === "/expenses/payables/transfers"
+  );
+}
 
 /** A request that only wants a status and a message, not a page. */
 function wantsNoPage(request: ProxyRequest): boolean {
@@ -279,6 +301,11 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
     return wantsNoPage(request)
       ? { kind: "refuse", status: 403, message: EMPLOYEE_CANNOT_OPEN_MESSAGE }
       : { kind: "forbidden_page", reason: "employee", status: 403 };
+  }
+  if (user.role === "accountant" && !canHandlePayroll(user) && isPayrollScreen(request.pathname)) {
+    return wantsNoPage(request)
+      ? { kind: "refuse", status: 403, message: FORBIDDEN_MESSAGES.payroll }
+      : { kind: "forbidden_page", reason: "payroll", status: 403 };
   }
   if (user.role !== "viewer") return { kind: "next" };
   if (request.serverAction && request.pathname !== VIEWER_ACTION_PATH) {

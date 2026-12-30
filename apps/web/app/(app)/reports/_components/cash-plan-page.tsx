@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import { loadCashPlan } from "@niho-finance/db";
 import type { CalendarDate } from "@niho-finance/ledger";
 import { type ReportPeriod, type ReportSource } from "@niho-finance/reports";
@@ -29,8 +30,9 @@ export async function CashPlanPage({
   today: CalendarDate;
   mode: CashPlanMode;
 }) {
+  const visibility = await payrollVisibility();
   const [data, user, features] = await Promise.all([
-    loadCashPlan(prisma, today, source),
+    loadCashPlan(prisma, today, source, 12, visibility),
     currentUser(),
     loadCompanyFeatures(),
   ]);
@@ -46,7 +48,7 @@ export async function CashPlanPage({
     showSegments: features.segments,
   };
   const { view } = data;
-  const rows = cashPlanViewRows(view, mode, !editable);
+  const rows = cashPlanViewRows(view, mode, !visibility.payrollDetail);
   const lines = new Map(data.lines.map((line) => [line.id, line]));
   const css = `var(--plan-label-width) repeat(${view.columns.length}, minmax(7rem,1fr))`;
   const firstPlan = view.columns.findIndex((column) => !column.actual && column.closing !== null);
@@ -62,7 +64,11 @@ export async function CashPlanPage({
       headerActions={
         editable ? (
           <>
-            <CashPlanAdd choices={choices} month={today.slice(0, 7)} />
+            <CashPlanAdd
+              choices={choices}
+              month={today.slice(0, 7)}
+              hires={Boolean(visibility.payrollDetail)}
+            />
             {mode === "profit" ? (
               <FreezeBudget
                 current={period.fiscalYear.no}
@@ -95,9 +101,13 @@ export async function CashPlanPage({
       {data.insuranceSettingsMissing ? (
         <p className="text-sm" role="alert">
           給与と採用時の会社負担保険料の予測には設定が必要です。
-          <Link className="underline" href="/payroll/settings">
-            給与の設定を開く
-          </Link>
+          {visibility.payrollDetail ? (
+            <Link className="underline" href="/payroll/settings">
+              給与の設定を開く
+            </Link>
+          ) : (
+            "給与を扱う人が確かめます"
+          )}
         </p>
       ) : null}
       {mode === "cash" ? (

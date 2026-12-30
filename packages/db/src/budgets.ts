@@ -22,7 +22,7 @@ const frozenLines = z.array(
 );
 
 async function budgetContents(db: Db, yearNo: number) {
-  const plan = await loadCashPlan(db);
+  const plan = await loadCashPlan(db, undefined, undefined, 12, { payrollDetail: true });
   if (plan.insuranceSettingsMissing)
     throw new SettingsError(`給与の設定で${INSURANCE_SETTINGS_REQUIRED}`);
   const fiscalYear = plan.source.fiscalYears.find((year) => year.no === yearNo);

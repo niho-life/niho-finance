@@ -49,8 +49,8 @@ function Downloads({ id, kind, query }: { id: string; kind: string; query: strin
 export default async function LaborRegistersPage({
   searchParams,
 }: PageProps<"/payroll/annual/labor">) {
-  await requirePageRole("accountant");
-  await authorize("accountant", { registerFirstOwner: false });
+  await requirePageRole("payroll");
+  await authorize("payroll", { registerFirstOwner: false });
   const query = await searchParams;
   const now = dateParts(todayInJapan()).year;
   const year =

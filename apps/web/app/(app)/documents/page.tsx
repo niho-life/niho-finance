@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   countDocumentFacets,
   evidenceRetention,
@@ -90,7 +91,7 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
         )
       : undefined,
     view === "table" || previewRow ? listDocumentRetentionYears(prisma) : [],
-    previewRow ? getDocumentDetail(prisma, previewRow.id) : null,
+    previewRow ? getDocumentDetail(prisma, previewRow.id, await payrollVisibility()) : null,
     mailAddress ? lastEvidenceMail(prisma) : null,
   ]);
   const clearHref = documentsHref({ tab: "all" }, view);

@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   getPartner,
   getPartnerDirectory,
@@ -86,7 +87,7 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
   if (!partner || !directory) notFound();
   if (directory.mergedIntoId) redirect(`/settings/partners/${directory.mergedIntoId}`);
   const [source, contracts, features] = await Promise.all([
-    loadReportSource(prisma),
+    loadReportSource(prisma, await payrollVisibility()),
     listServiceContracts(prisma, id),
     loadCompanyFeatures(),
   ]);

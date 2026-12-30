@@ -46,7 +46,7 @@ export default async function EmployeesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { add, employee: employeeParam } = await searchParams;
   const prisma = await db();
   const user = await currentUser();

@@ -18,8 +18,8 @@ import { RetirementEditor } from "./form";
 export default async function RetirementPage({
   params,
 }: PageProps<"/payroll/employees/[id]/retirement">) {
-  await requirePageRole("accountant");
-  await authorize("accountant", { registerFirstOwner: false });
+  await requirePageRole("payroll");
+  await authorize("payroll", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();
   const employee = await prisma.employee.findUnique({

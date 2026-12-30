@@ -76,7 +76,7 @@ async function write<T, R>(
 }
 
 export async function savePayrollSettingsAction(values: unknown): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () => savePayrollSettings(prisma(), values, await by()),
@@ -85,7 +85,7 @@ export async function savePayrollSettingsAction(values: unknown): Promise<Action
 }
 
 export async function saveAllowanceAction(values: unknown): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () => savePayrollAllowance(prisma(), values, await by()),
@@ -108,7 +108,7 @@ export async function saveEmployeeAction(
   id: string | null,
   values: unknown,
 ): Promise<ActionResult<SavedEmployee>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () => {
@@ -147,7 +147,7 @@ export async function setEmployeeActiveAction(
   id: string,
   isActive: boolean,
 ): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () =>
@@ -192,7 +192,7 @@ async function standardRemunerationOf(remuneration: unknown): Promise<StandardRe
 export async function standardRemunerationAction(
   remuneration: string,
 ): Promise<ActionResult<StandardRemunerationView>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(() => standardRemunerationOf(remuneration));
 }
@@ -203,7 +203,7 @@ export async function standardRemunerationAction(
 export async function previewPayrollRunAction(
   values: unknown,
 ): Promise<ActionResult<RunPreviewView>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(() =>
     loadRunPreview(prisma(), valuesSchema.parse(values) as PayrollRunInput),
@@ -220,7 +220,7 @@ export interface ConfirmedRun {
 export async function confirmPayrollRunAction(
   values: unknown,
 ): Promise<ActionResult<ConfirmedRun>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () => {
@@ -239,7 +239,7 @@ export async function confirmPayrollRunAction(
 export async function previewPayrollPaymentAction(
   values: unknown,
 ): Promise<ActionResult<PaymentPreviewView>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(() =>
     loadPaymentPreview(prisma(), valuesSchema.parse(values) as PayrollPaymentInput),
@@ -255,7 +255,7 @@ export interface PostedPayment {
 export async function postPayrollPaymentAction(
   values: unknown,
 ): Promise<ActionResult<PostedPayment>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () =>
@@ -268,7 +268,7 @@ export async function postPayrollPaymentAction(
 export async function markPayrollPaymentDoneAction(
   calendarItemId: string,
 ): Promise<ActionResult<{ title: string }>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () => markPayrollPaymentDone(prisma(), parseId(calendarItemId), await by()),
@@ -279,7 +279,7 @@ export async function markPayrollPaymentDoneAction(
 export async function cancelPayrollPaymentAction(
   id: string,
 ): Promise<ActionResult<{ title: string }>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () => cancelPayrollPayment(prisma(), parseId(id), await by()),
@@ -288,7 +288,7 @@ export async function cancelPayrollPaymentAction(
 }
 
 export async function saveStandardRemunerationAction(values: unknown): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () => {
@@ -312,7 +312,7 @@ export async function saveStandardRemunerationAction(values: unknown): Promise<A
 export async function previewBonusRunAction(
   values: unknown,
 ): Promise<ActionResult<BonusPreviewView>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(() =>
     loadBonusPreview(prisma(), valuesSchema.parse(values) as PayrollBonusRunInput),
@@ -329,7 +329,7 @@ export interface ConfirmedBonusRun {
 export async function confirmBonusRunAction(
   values: unknown,
 ): Promise<ActionResult<ConfirmedBonusRun>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () =>
@@ -348,7 +348,7 @@ export async function previewYearEndAction(
   employeeId: string,
   values: unknown,
 ): Promise<ActionResult<YearEndPreviewView>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(() =>
     loadYearEndPreview(
@@ -366,7 +366,7 @@ export async function saveYearEndDeclarationAction(
   employeeId: string,
   values: unknown,
 ): Promise<ActionResult<null>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () =>
@@ -396,7 +396,7 @@ export async function confirmYearEndAction(
   expected: { annualTax: string; difference: string },
   settlementLabel: string,
 ): Promise<ActionResult<ConfirmedYearEnd>> {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return write(
     async () =>
@@ -416,7 +416,7 @@ export async function confirmYearEndAction(
 }
 
 export async function savePayrollEditDraftAction(month: string, input: unknown, revision: number) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(() => savePayrollEditDraft(getPrismaClient(), month, input, revision));
 }

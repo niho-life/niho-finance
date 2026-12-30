@@ -84,7 +84,19 @@ const FIRST_OWNER_REASON = "最初の利用者を管理者として登録";
 
 type UserOrganization = Pick<User, "employeeId" | "defaultSegmentId" | "managerId">;
 
+export function canHandlePayroll(user: {
+  role?: UserRole;
+  payrollAccess?: boolean;
+  payrollOnly?: boolean;
+}): boolean {
+  return (
+    !user.payrollOnly &&
+    (user.role === "owner" || (user.role === "accountant" && user.payrollAccess === true))
+  );
+}
+
 export interface UserRecord extends UserOrganization {
+  payrollAccess: boolean;
   id: string;
   /** Lower case; matched with the actor. */
   email: string;
@@ -106,6 +118,7 @@ function toRecord(row: User): UserRecord {
     id: row.id,
     email: row.email,
     name: row.name,
+    payrollAccess: row.payrollAccess === true,
     role: row.role,
     isActive: row.isActive,
     ...organizationOf(row),
@@ -120,6 +133,7 @@ function auditSnapshot(row: User) {
   return {
     email: row.email,
     name: row.name,
+    payrollAccess: row.payrollAccess === true,
     role: row.role,
     isActive: row.isActive,
     ...organizationOf(row),
@@ -177,6 +191,7 @@ interface AccessRow extends UserOrganization {
   hasUsers: boolean;
   acceptedAt: Date | null;
   payrollOnly: boolean | null;
+  payrollAccess: boolean | null;
   id: string | null;
   email: string | null;
   name: string | null;
@@ -194,7 +209,7 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
   const normalized = normalizeUserEmail(email);
   const [row] = await db.$queryRaw<AccessRow[]>`
     SELECT EXISTS (SELECT 1 FROM "app_user") AS "hasUsers",
-           u."id", u."email", u."name", u."role"::text AS "role", u."is_active" AS "isActive",
+           u."id", u."email", u."name", u."role"::text AS "role", u."payroll_access" AS "payrollAccess", u."is_active" AS "isActive",
            u."created_at" AS "createdAt", u."updated_at" AS "updatedAt",
            u."employee_id" AS "employeeId", u."default_segment_id" AS "defaultSegmentId",
            u."manager_id" AS "managerId", u."accepted_at" AS "acceptedAt",
@@ -219,6 +234,7 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
       id: row.id,
       email: row.email,
       name: row.name,
+      payrollAccess: row.payrollAccess === true,
       role: row.role,
       isActive: true,
       ...organizationOf(row),
@@ -350,12 +366,16 @@ export async function createUser(
     }
     const id = newId();
     await validateOrganization(tx, id, organizationOf(data));
-    const row = await tx.user.create({ data: { id, ...data } }).catch((error: unknown) => {
-      if (isUniqueViolation(error)) {
-        throw new SettingsError(DUPLICATE_MESSAGE, { field: "email" });
-      }
-      throw error;
-    });
+    const row = await tx.user
+      .create({
+        data: { id, ...data, payrollAccess: data.role === "accountant" && data.payrollAccess },
+      })
+      .catch((error: unknown) => {
+        if (isUniqueViolation(error)) {
+          throw new SettingsError(DUPLICATE_MESSAGE, { field: "email" });
+        }
+        throw error;
+      });
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "user.invite",
@@ -386,7 +406,10 @@ export async function updateUser(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "users");
     const current = await requireUser(tx, data.id);
+    const payrollAccess =
+      (data.role ?? current.role) === "accountant" && (data.payrollAccess ?? current.payrollAccess);
     const changes = {
+      payrollAccess: payrollAccess === current.payrollAccess ? undefined : payrollAccess,
       name: data.name === current.name ? undefined : data.name,
       role: data.role === current.role ? undefined : data.role,
       employeeId: data.employeeId === current.employeeId ? undefined : data.employeeId,

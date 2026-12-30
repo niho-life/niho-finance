@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import { applyOutgoingMatch, loadOutgoingMatches, todayInJapan } from "@niho-finance/db";
 import { redirect } from "next/navigation";
 import { requirePageRole, authorize } from "@/lib/authz";
@@ -9,15 +10,19 @@ import { revalidatePath } from "next/cache";
 
 export default async function MatchOutgoingPage({ searchParams }: PageProps<"/payables/match">) {
   await requirePageRole("accountant");
-  const actor = await authorize("accountant");
+
   const params = await searchParams;
   const statement = typeof params.statement === "string" ? params.statement : "";
   if (!statement) redirect("/actions");
-  const choices = (await loadOutgoingMatches(await db(), todayInJapan())).get(statement);
+  const choices = (
+    await loadOutgoingMatches(await db(), todayInJapan(), await payrollVisibility())
+  ).get(statement);
   if (!choices) redirect("/actions");
   async function apply(formData: FormData) {
     "use server";
+    const actor = await authorize("accountant");
     const rawKind = formData.get("kind");
+    if (rawKind === "payroll" || rawKind === "payroll_tax") await authorize("payroll");
     const rawId = formData.get("id");
     const kind = typeof rawKind === "string" ? rawKind : "";
     const id = typeof rawId === "string" ? rawId : "";
@@ -38,7 +43,7 @@ export default async function MatchOutgoingPage({ searchParams }: PageProps<"/pa
         ...(sourceKind ? { sourceKind } : {}),
         ...(employeeIds.length ? { employeeIds } : {}),
       },
-      { actor },
+      { actor, ...(await payrollVisibility()) },
     );
     revalidatePath("/actions");
     revalidatePath("/statements");
@@ -75,23 +80,27 @@ export default async function MatchOutgoingPage({ searchParams }: PageProps<"/pa
                           : "給与・賞与"}
                 </p>
               </div>
-              <form action={apply}>
-                <input type="hidden" name="kind" value={item.kind} />
-                <input type="hidden" name="id" value={item.id} />
-                {item.sourceKind ? (
-                  <input type="hidden" name="sourceKind" value={item.sourceKind} />
-                ) : null}
-                {item.employeeIds?.map((employeeId) => (
-                  <input key={employeeId} type="hidden" name="employeeId" value={employeeId} />
-                ))}
-                <Button type="submit" size="sm">
-                  {item.kind === "payroll_tax"
-                    ? "納付に充てる"
-                    : item.kind === "payroll"
-                      ? "給与の振込に充てる"
-                      : "この支払に充てる"}
-                </Button>
-              </form>
+              {item.restricted ? (
+                <p>給与を扱う人が照合します</p>
+              ) : (
+                <form action={apply}>
+                  <input type="hidden" name="kind" value={item.kind} />
+                  <input type="hidden" name="id" value={item.id} />
+                  {item.sourceKind ? (
+                    <input type="hidden" name="sourceKind" value={item.sourceKind} />
+                  ) : null}
+                  {item.employeeIds?.map((employeeId) => (
+                    <input key={employeeId} type="hidden" name="employeeId" value={employeeId} />
+                  ))}
+                  <Button type="submit" size="sm">
+                    {item.kind === "payroll_tax"
+                      ? "納付に充てる"
+                      : item.kind === "payroll"
+                        ? "給与の振込に充てる"
+                        : "この支払に充てる"}
+                  </Button>
+                </form>
+              )}
             </li>
           ))}
         </ul>

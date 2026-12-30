@@ -53,9 +53,19 @@ export async function createUserAction(values: unknown): Promise<ActionResult<{ 
   if (denied) return denied;
   return write(
     async () => {
-      const input = valuesSchema.parse(values) as UserCreateInput;
+      const valuesRecord = valuesSchema.parse(values);
+      const input = valuesRecord as UserCreateInput;
       const role = z.enum(["accountant", "viewer"]).default("viewer").parse(input.role);
-      return createUser(prisma(), { email: input.email, name: input.name, role }, await by());
+      return createUser(
+        prisma(),
+        {
+          email: input.email,
+          name: input.name,
+          role,
+          payrollAccess: valuesRecord.payrollAccess === "on" || valuesRecord.payrollAccess === true,
+        },
+        await by(),
+      );
     },
     (user) => ({ email: user.email }),
   );
@@ -72,7 +82,16 @@ export async function updateUserAction(
     async () =>
       updateUser(
         prisma(),
-        inlinePatch(id, patch, ["name", "role", "defaultSegmentId", "managerId"]),
+        {
+          ...inlinePatch(id, patch, [
+            "name",
+            "role",
+            "payrollAccess",
+            "defaultSegmentId",
+            "managerId",
+          ]),
+          payrollAccess: z.boolean().optional().parse(patch.payrollAccess),
+        },
         await by(),
       ),
     (user) => ({

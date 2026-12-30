@@ -90,7 +90,7 @@ describe.skipIf(!hasTestDatabase)("frozen budgets", () => {
               counterparty: null,
               insured: true,
             },
-            { actor: "tester@example.com" },
+            { actor: "tester@example.com", payrollDetail: true },
           );
           expect((await loadCashPlan(tx)).insuranceSettingsMissing).toBe(true);
           await expect(previewBudget(tx, 1)).rejects.toThrow("給与の設定");

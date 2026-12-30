@@ -1,3 +1,5 @@
+import { payrollVisibility } from "@/lib/authz";
+import { authorize } from "@/lib/authz";
 import { listHandoverRequests, todayInJapan, type HandoverRequest } from "@niho-finance/db";
 import {
   handoverDelivery,
@@ -87,6 +89,7 @@ function RequestState({ request }: { request: HandoverRequest }) {
  */
 async function submitPackageRequest(formData: FormData): Promise<void> {
   "use server";
+  await authorize("viewer");
   await requestHandoverPackage(formData);
 }
 
@@ -102,7 +105,9 @@ export default async function HandoverPackagePage({
   const params = await searchParams;
   const conditions = conditionsOfParams(params);
   const prisma = await db();
+  const visibility = await payrollVisibility();
   const basis = await loadPackageBasis(prisma, {
+    ...visibility,
     fiscalYearNo: conditions.fiscalYearNo,
     today: todayInJapan(),
   });
@@ -344,7 +349,9 @@ export default async function HandoverPackagePage({
                   {request.requestedBy}
                 </Td>
                 <Td align="right">
-                  {request.state === "ready" ? (
+                  {request.payrollDetail && !visibility.payrollDetail ? (
+                    "給与の詳細を含むため開けません。新しく作成を依頼してください"
+                  ) : request.state === "ready" ? (
                     <a
                       href={`/settings/export/package/download?request=${request.requestId}`}
                       className={buttonClass({ size: "sm" })}

@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   entriesFilterSchema,
   listJournalEntries,
@@ -46,7 +47,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
     ? { from: thisYear?.from ?? null, to: thisYear?.to ?? null }
     : { from: filters.from, to: filters.to };
   const query = { ...filters, ...period };
-  const result = await listJournalEntries(prisma, query, filters.page);
+  const result = await listJournalEntries(prisma, query, filters.page, await payrollVisibility());
   const options = await loadEntryFormOptions(prisma, {
     includeIds: [
       ...[filters.account, filters.partner, filters.segment, filters.tag].flatMap((id) =>

@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   entriesFilterSchema,
   getPrismaClient,
@@ -31,7 +32,7 @@ export async function GET(request: Request): Promise<Response> {
     Object.fromEntries(new URL(request.url).searchParams),
   );
   const prisma = getPrismaClient();
-  const { rows } = await listJournalEntries(prisma, filters, page);
+  const { rows } = await listJournalEntries(prisma, filters, page, await payrollVisibility());
   const csv = encodeCsv(
     csvText([
       ["日付", "摘要", "借方", "貸方", "セグメント", "金額（円）"],

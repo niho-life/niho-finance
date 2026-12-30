@@ -23,7 +23,6 @@ import {
   type ConsumptionTaxAssessment,
   type CalendarDate,
 } from "@niho-finance/ledger";
-import { paymentCategoryOfRuleKey } from "@niho-finance/payroll";
 import type { CalendarItem, CalendarItemKind, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
@@ -35,6 +34,7 @@ import {
   syncInitialLaborFilings,
 } from "./labor-insurance";
 import { newId } from "./ids";
+import { isPayrollCalendarItem } from "./payroll-privacy";
 import {
   getCompany,
   listFiscalYears,
@@ -905,7 +905,7 @@ export interface CalendarListItem {
    * Where the completion is recorded: on the calendar screen, or on the payroll screen for the
    * payments a pay run added (22 §7: 納付を登録 posts the entry and completes the item).
    */
-  managedBy: "calendar" | "payroll" | "company" | "labor_notice" | "statements";
+  managedBy: "calendar" | "payroll_summary" | "payroll" | "company" | "labor_notice" | "statements";
   statementTask?: "approval" | "announcement";
   statementHref?: string;
   filing?: "interim" | "annual";
@@ -920,16 +920,6 @@ export interface CalendarGroup {
   open: CalendarListItem[];
   /** Completed, by due date (then title). */
   completed: CalendarListItem[];
-}
-
-/**
- * A payment deadline a pay run added (22 §7.1): no fiscal year, a `payroll.` rule key of a payment.
- * The 賞与支払届 a bonus run adds (`payroll.bonus_report.*`, §10.4) is a filing: completed here.
- */
-export function isPayrollCalendarItem(
-  row: Pick<CalendarItem, "fiscalYearId" | "ruleKey">,
-): boolean {
-  return row.fiscalYearId === null && paymentCategoryOfRuleKey(row.ruleKey ?? "") !== null;
 }
 
 /** The employee's current notice is where a fixed-term renewal is recorded. */
@@ -979,7 +969,22 @@ function toListItem(row: CalendarItem): CalendarListItem {
  * included. An item of no fiscal year (the payroll payments) goes to the year its due date falls
  * in; the ones outside every year come last, in a group of their own.
  */
-export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
+export function visibleDeadline(
+  row: Pick<CalendarItem, "ruleKey" | "fiscalYearId">,
+  payrollDetail?: boolean,
+) {
+  return (
+    payrollDetail ||
+    isPayrollCalendarItem(row) ||
+    (!row.ruleKey?.startsWith("payroll.") &&
+      !row.ruleKey?.startsWith(LABOR_INSURANCE_FILING_PREFIX))
+  );
+}
+
+export async function listCalendarItems(
+  db: Db,
+  options: { payrollDetail?: boolean } = {},
+): Promise<CalendarGroup[]> {
   const fiscalYears = (
     await db.fiscalYear.findMany({
       orderBy: { no: "asc" },
@@ -1003,6 +1008,7 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
   );
   const presentNotices = new Set<string | null>();
   for (const row of rows) {
+    if (!visibleDeadline(row, options.payrollDetail)) continue;
     if (row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY) {
       if (!company || company.electronicBooksNoticeFiledOn || company.electronicBooksNoticeOptedOut)
         continue;
@@ -1010,6 +1016,8 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
     }
     const owningYear = row.fiscalYearId ? yearById.get(row.fiscalYearId) : undefined;
     const item = toListItem({ ...row, note: feeNote(row) });
+    if (!options.payrollDetail && item.managedBy === "payroll") item.managedBy = "payroll_summary";
+    if (!options.payrollDetail) delete item.withholdingPeriod;
     if (item.statementTask && owningYear) {
       item.statementHref = `/closing/statements?fy=${owningYear.no}#settings`;
     }

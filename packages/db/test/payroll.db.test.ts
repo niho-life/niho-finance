@@ -513,7 +513,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
           externalId: `payroll-match-${newId()}`,
         },
       });
-      const salaryMatches = await loadOutgoingMatches(tx, "2026-12-01");
+      const salaryMatches = await loadOutgoingMatches(tx, "2026-12-01", { payrollDetail: true });
       expect(salaryMatches.get(salaryLine.id)).toContainEqual(
         expect.objectContaining({
           kind: "payroll",
@@ -523,7 +523,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
           amount: employee.result.netPay,
         }),
       );
-      const action = await loadActionCenter(tx, "2026-12-01");
+      const action = await loadActionCenter(tx, "2026-12-01", { payrollDetail: true });
       expect(action.items.find((item) => item.statementId === salaryLine.id)).toMatchObject({
         label: "給与の振込に充てる",
         href: `/payables/match?statement=${salaryLine.id}`,
@@ -533,7 +533,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
           tx,
           salaryLine.id,
           { kind: "payroll", id: run1.id, sourceKind: "monthly" },
-          { actor },
+          { actor, payrollDetail: true },
         ),
       );
       expect(withoutEmployee).toBeInstanceOf(SettingsError);
@@ -546,7 +546,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
           sourceKind: "monthly",
           employeeIds: [employee.employeeId],
         },
-        { actor },
+        { actor, payrollDetail: true },
       );
       const paidSalaryLine = await tx.walletTransaction.findUniqueOrThrow({
         where: { id: salaryLine.id },
@@ -597,7 +597,9 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
           externalId: `payroll-tax-match-${newId()}`,
         },
       });
-      const taxMatches = await loadOutgoingMatches(tx, withholding.dueDate);
+      const taxMatches = await loadOutgoingMatches(tx, withholding.dueDate, {
+        payrollDetail: true,
+      });
       expect(taxMatches.get(taxLine.id)).toContainEqual(
         expect.objectContaining({ kind: "payroll_tax", id: withholding.id }),
       );
@@ -605,7 +607,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
         tx,
         taxLine.id,
         { kind: "payroll_tax", id: withholding.id },
-        { actor },
+        { actor, payrollDetail: true },
       );
       const paidWithholding = (await listPayrollSchedule(tx)).find(
         (row) => row.id === withholding.id,

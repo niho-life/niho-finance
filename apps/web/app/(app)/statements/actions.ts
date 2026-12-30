@@ -36,7 +36,7 @@ import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
-import { authorizeAction } from "@/lib/authz";
+import { authorizeAction, payrollVisibility } from "@/lib/authz";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { logEvent } from "@/lib/log";
 
@@ -171,7 +171,7 @@ export async function reopenStatementAction(
         prisma(),
         parseId(id),
         valuesSchema.parse(values) as ReopenStatementInput,
-        await by(),
+        { ...(await by()), ...(await payrollVisibility()) },
       ),
     (result) => ({
       reopenedIds: result.reopenedIds,
