@@ -31,7 +31,9 @@ export function buildBusinessOverviewFiling(
       const account = accounts.get(line.accountId);
       const debit = line.side === "debit" ? line.amount : -line.amount;
       if (account?.group === "sales") amounts.sales -= debit;
-      if (account?.group === "cost_of_sales") amounts.purchases += debit;
+      const inventory =
+        account?.standardChart !== false && (account?.code === "5010" || account?.code === "5020");
+      if (account?.group === "cost_of_sales" && !inventory) amounts.purchases += debit;
       if (account?.code === "5200" || account?.code === "5210") amounts.payroll += debit;
       if (!paymentEntryIds.has(entry.id) && line.subAccountId && withholding.has(line.subAccountId))
         amounts.withheld -= debit;

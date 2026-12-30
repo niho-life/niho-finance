@@ -153,6 +153,7 @@ export async function loadReportSource(
     })),
     accounts: accounts.map((account) => ({
       id: account.id,
+      standardChart: account.standardChart,
       code: account.code,
       name: account.name,
       kind: account.kind,

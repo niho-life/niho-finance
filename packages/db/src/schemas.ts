@@ -987,9 +987,9 @@ const invoiceDraftFields = {
   paymentMethod: invoicePaymentMethodSchema,
   issuerContactName: invoiceIssuerContactNameField,
   internalMemo: invoiceInternalMemoField,
-  /** 請求書 only; empty → the default (4040 売上高 受託開発). */
+  /** 請求書 only; empty → the default (4040 or 4000). */
   revenueAccountId: optionalIdField("売上の科目"),
-  /** 請求書 only; empty → the account's, then the partner's default, then 受託. */
+  /** 請求書 only; empty → the account's, then the partner's default, then 受託 or 共通. */
   segmentId: optionalIdField("セグメント"),
   lines: z
     .array(invoiceDocumentLineSchema, { error: "行の形式が正しくありません" })
@@ -1209,9 +1209,9 @@ export const recurringInvoiceSchema = z
     title: optionalText("件名", INVOICE_TEXT_MAX.title),
     pricesIncludeTax: booleanField("単価の税"),
     note: optionalText("備考", INVOICE_TEXT_MAX.note),
-    /** Empty → the default when a draft is made (the partner's revenue account, else 4040). */
+    /** Empty → the default when a draft is made (the partner's revenue account, else 4040 or 4000). */
     revenueAccountId: optionalIdField("売上の科目"),
-    /** Empty → the default when a draft is made (the account's, the partner's, 受託). */
+    /** Empty → the default when a draft is made (the account's, the partner's, 受託 or 共通). */
     segmentId: optionalIdField("セグメント"),
     lines: z
       .array(recurringInvoiceLineSchema, { error: "行の形式が正しくありません" })
@@ -2437,6 +2437,12 @@ export const deferredAmortizationSchema = z.object({
 export type DeferredAmortizationInput = z.input<typeof deferredAmortizationSchema>;
 
 /** 決算整理仕訳の登録 (§7). The reversal into the next year defaults to on. */
+export const inventoryEntrySchema = z.object({
+  ending: nonNegativeYen("期末の商品"),
+  memo: optionalText("棚卸表の保管場所", 160),
+});
+export type InventoryEntryInput = z.input<typeof inventoryEntrySchema>;
+
 export const accrualEntrySchema = z.object({
   type: enumField("種類", ACCRUAL_TYPES),
   plAccountId: idField("科目"),

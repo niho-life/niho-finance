@@ -13,8 +13,8 @@
  *   by month: 11 −76,846 / 12 330,075 / 1 −88,440 / 2 20,350 / 3 −97,870
  */
 import {
-  CHART_TEMPLATE,
-  STANDARD_SEGMENTS,
+  LEGACY_CHART_TEMPLATE,
+  LEGACY_SEGMENTS,
   TAX_CATEGORIES,
   type CalendarDate,
   type EntryKind,
@@ -59,7 +59,7 @@ const personnelRoles: Record<string, ReportAccount["planningRole"]> = {
   "5210": "salary",
   "5220": "employer_insurance",
 };
-export const ACCOUNTS: ReportAccount[] = CHART_TEMPLATE.map((account) => ({
+export const ACCOUNTS: ReportAccount[] = LEGACY_CHART_TEMPLATE.map((account) => ({
   id: `acc:${account.code}`,
   code: account.code,
   name: account.name,
@@ -536,7 +536,7 @@ export const BOOK: ReportSource = {
   fiscalYears: [FY1, FY2],
   accounts: ACCOUNTS,
   subAccounts: SUB_ACCOUNTS,
-  segments: STANDARD_SEGMENTS.map((segment) => ({
+  segments: LEGACY_SEGMENTS.map((segment) => ({
     id: `seg:${segment.code}`,
     code: segment.code,
     name: segment.name,

@@ -1,7 +1,7 @@
 import {
   EXPENSE_ASSET_REASONS,
   isDepreciableAccount,
-  STRAIGHT_LINE_ONLY_ACCOUNT_CODES,
+  isStraightLineOnly,
   splitTaxInclusive,
   suggestsFixedAsset,
 } from "@niho-finance/ledger";
@@ -76,7 +76,7 @@ export async function postExpenseWithAssetDecision(
         ? "immediate"
         : decision.kind === "lump"
           ? "lump_sum_3y"
-          : STRAIGHT_LINE_ONLY_ACCOUNT_CODES.includes(target.code)
+          : isStraightLineOnly({ accountCode: target.code, standardChart: target.standardChart })
             ? "straight_line"
             : "declining_balance";
     await registerFixedAsset(

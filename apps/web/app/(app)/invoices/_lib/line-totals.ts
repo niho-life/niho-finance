@@ -77,7 +77,7 @@ export function draftLineTotals(
   return { parsed, totals, ruleProblems, incomplete: complete.length < amountLineCount };
 }
 
-/** 18 §8: the partner's revenue account when it is an active one, else 4040. */
+/** 18 §8: the partner's revenue account when it is an active one, else 4040 or 4000. */
 export function defaultRevenueAccountId(options: InvoiceFormOptions, partnerId: string): string {
   const preferred = options.partners.find((partner) => partner.id === partnerId)?.defaultAccountId;
   const account = preferred
@@ -86,7 +86,7 @@ export function defaultRevenueAccountId(options: InvoiceFormOptions, partnerId: 
   return account?.isActive ? account.id : (options.defaults.revenueAccountId ?? "");
 }
 
-/** 18 §8: the account's segment, else the partner's, else 受託 (active ones only). */
+/** 18 §8: the account's segment, else the partner's, else 受託 or 共通 (active ones only). */
 export function defaultSegmentId(
   options: InvoiceFormOptions,
   accountId: string,

@@ -292,7 +292,7 @@ describe.skipIf(!hasTestDatabase)("fixed assets (固定資産台帳)", () => {
     const rejected = [
       [
         purchase({ accountId: refs.account("1520"), method: "declining_balance" }),
-        { message: "建物附属設備とソフトウェアは定額法だけです", field: "method" },
+        { message: "建物・建物附属設備・ソフトウェアは定額法だけです", field: "method" },
       ],
       [
         purchase({ accountId: refs.account("1600") }),

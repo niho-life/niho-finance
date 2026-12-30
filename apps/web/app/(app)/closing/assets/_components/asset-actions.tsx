@@ -124,6 +124,7 @@ export function EditAssetSheet({
   accounts: readonly {
     id: string;
     code: string;
+    standardChart?: boolean;
     label: string;
     propertyTaxDefault: string | null;
   }[];
@@ -154,8 +155,11 @@ export function EditAssetSheet({
 
   const account = accounts.find((item) => item.id === draft.accountId) ?? null;
   const accountCode = account?.code ?? null;
+  const standardChart = account?.standardChart;
   const cost: Money | null = parseYenInput(draft.cost);
-  const allowed = accountCode ? allowedDepreciationMethods(accountCode) : [draft.method];
+  const allowed = accountCode
+    ? allowedDepreciationMethods({ accountCode, standardChart })
+    : [draft.method];
   const lifeBased = isLifeBased(draft.method);
   // 定額・定率: the life is a parameter (locked once posted); 即時・一括: free at any time.
   const lifeEditable = lifeBased ? canEditParameters : true;
@@ -171,6 +175,7 @@ export function EditAssetSheet({
           cost,
           acquisitionDate: draft.acquisitionDate,
           accountCode,
+          standardChart,
           usefulLifeYears:
             draft.usefulLifeYears.trim() === "" ? null : Number(draft.usefulLifeYears),
         })
@@ -181,6 +186,7 @@ export function EditAssetSheet({
           method: draft.method,
           cost,
           accountCode,
+          standardChart,
           fiscalYear: year ? { no: year.no, endDate: year.endDate } : null,
         })
       : [];
