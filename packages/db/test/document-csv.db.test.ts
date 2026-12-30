@@ -36,6 +36,7 @@ describe.skipIf(!hasTestDatabase)("CSV document drafts", () => {
       where: { title: { in: ["架空制作", "架空納品", "架空商品"] }, status: "draft" },
     });
     expect(drafts).toHaveLength(3);
+    expect(drafts.find((row) => row.title === "架空納品")?.dueDate).not.toBeNull();
     expect(drafts.reduce((sum, row) => sum + row.total, 0n)).toBe(32600n);
     const issued = await getInvoiceDetail(db, drafts[0]!.id, { today: "2026-12-17" });
     expect(issued?.journalEntry).toBeNull();

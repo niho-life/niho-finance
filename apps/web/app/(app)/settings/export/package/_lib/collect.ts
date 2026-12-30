@@ -3,6 +3,7 @@ import {
   loadFixedAssetLedger,
   loadFixedAssetRegister,
   loadHandoverDocuments,
+  exportInvoiceCsv,
   loadNihoAppSalesHandover,
   type HandoverDocumentRecord,
   type PrismaClient,
@@ -131,6 +132,14 @@ export async function packageBooks(
     fixedAssetRegister: await loadFixedAssetRegister(prisma, basis.year.id),
     screens: screenOutputs(basis, options),
   });
+  const invoices = await exportInvoiceCsv(prisma, { fiscalYearId: basis.year.id });
+  if (invoices.rows)
+    books.entries.push({
+      path: "books/invoice-lines.csv",
+      description: "請求明細",
+      format: HANDOVER_FORMATS.utf8Csv,
+      ...invoices,
+    });
   if (basis.nihoAppSales.length) {
     const paths = new Map(
       basis.documents.map(({ archive }) => [archive.id, handoverDocumentPath(archive)]),

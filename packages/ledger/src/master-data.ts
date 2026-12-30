@@ -264,6 +264,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "invoice.attach_pdf": "PDF の保存",
   // 定期請求 (18 §14.6): 追加 comes from the shared verb.
   "recurring_invoice.update": "編集",
+  "recurring_invoice.automation": "自動処理",
   "recurring_invoice.pause": "停止",
   "recurring_invoice.resume": "再開",
   // 領収書 (18 §15.5): mixed into the invoice's history, so they say 領収書.

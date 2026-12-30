@@ -6,6 +6,7 @@ import {
   lineAmount,
   type InvoiceLineAmountInput,
   type InvoiceTotals,
+  type InvoiceRounding,
 } from "@niho-finance/ledger";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,7 @@ export function InvoiceLinesEditor({
   onLinesChange,
   parsed,
   taxCategories,
+  rounding,
   pricesIncludeTax,
   withDate,
   compact = false,
@@ -77,6 +79,7 @@ export function InvoiceLinesEditor({
   onLinesChange: (lines: EditorLine[]) => void;
   /** The amount input of each line (`draftLineTotals`). */
   parsed: readonly (InvoiceLineAmountInput | null)[];
+  rounding?: InvoiceRounding;
   taxCategories: InvoiceFormOptions["taxCategories"];
   pricesIncludeTax: boolean;
   /** A document's lines have a date (取引年月日); a template's do not. */
@@ -205,7 +208,7 @@ export function InvoiceLinesEditor({
           const at = `${idPrefix}-line-${line.key}`;
           const row = index + 1;
           const input = parsed[index];
-          const amount = input ? lineAmount(input.quantity, input.unitPrice) : null;
+          const amount = input ? lineAmount(input.quantity, input.unitPrice, rounding) : null;
           const lineError = (name: string) => fieldError(`lines.${index}.${name}`);
           const taxProblem = lineError("taxCategoryCode") ?? ruleProblems.get(index);
           const label = (text: string, htmlFor: string) => (
@@ -334,6 +337,7 @@ export function InvoiceLinesEditor({
                     <MoneyInput
                       id={`${at}-price`}
                       allowNegative
+                      unitPrice
                       value={line.unitPrice}
                       aria-invalid={lineError("unitPrice") ? true : undefined}
                       onValueChange={(text) => changeLine(line.key, { unitPrice: text })}

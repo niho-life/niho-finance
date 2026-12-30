@@ -4,7 +4,6 @@ import {
   formatQuantity,
   invoiceRateLabel,
   isQualifiedInvoice,
-  lineAmount,
   type CalendarDate,
   type InvoiceDocType,
   type InvoiceLineAmountInput,
@@ -50,6 +49,7 @@ export function draftDocument(
   const reduced = new Set<string>(
     rates.filter((rate) => rate.reduced).map((rate) => rate.taxCategoryCode),
   );
+  let amountIndex = 0;
   const lines = input.lines.map((line) =>
     line.kind === "text"
       ? { kind: "text" as const, date: line.date, name: line.name }
@@ -62,7 +62,7 @@ export function draftDocument(
           unitPrice: line.unitPrice,
           taxCategoryCode: line.taxCategoryCode,
           reduced: reduced.has(line.taxCategoryCode),
-          amount: lineAmount(line.quantity, line.unitPrice),
+          amount: totals.lineAmounts[amountIndex++]!,
         },
   );
   return {

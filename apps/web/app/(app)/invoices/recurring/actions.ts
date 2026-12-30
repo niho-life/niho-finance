@@ -16,6 +16,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
+import { invoiceSenderReady } from "@/lib/mail";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 
@@ -27,6 +28,15 @@ import { authorizeAction } from "@/lib/authz";
 
 const prisma = () => getPrismaClient();
 const by = async () => ({ actor: await actor() });
+
+async function automationOptions(values: unknown) {
+  const { confirmedEmail } = z.object({ confirmedEmail: z.string().optional() }).parse(values);
+  return {
+    ...(await by()),
+    senderReady: invoiceSenderReady(),
+    confirmedEmail: confirmedEmail ?? "",
+  };
+}
 
 /** Values from the client: a plain object (the repository checks every field). */
 const valuesSchema = z.record(z.string(), z.unknown());
@@ -81,7 +91,7 @@ export async function createRecurringInvoiceAction(
       createRecurringInvoice(
         prisma(),
         valuesSchema.parse(values) as RecurringInvoiceInput,
-        await by(),
+        await automationOptions(values),
       ),
     saved,
   );
@@ -100,7 +110,7 @@ export async function updateRecurringInvoiceAction(
         prisma(),
         parseId(id),
         valuesSchema.parse(values) as RecurringInvoiceInput,
-        await by(),
+        await automationOptions(values),
       ),
     saved,
   );

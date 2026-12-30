@@ -7,6 +7,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
+import { invoiceSenderReady } from "@/lib/mail";
 import { RecurringInvoiceForm } from "../../_components/recurring-invoice-form";
 
 export const metadata: Metadata = { title: "定期請求の編集" };
@@ -33,6 +34,8 @@ export default async function EditRecurringInvoicePage({
       <RecurringInvoiceForm
         mode={{ kind: "edit", id }}
         options={form.options}
+        senderReady={invoiceSenderReady()}
+        approvalRequired={form.approvalRequired}
         showSegments={showSegments}
         initial={form.values}
         today={today}

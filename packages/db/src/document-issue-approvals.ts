@@ -9,6 +9,8 @@ import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approv
 import { newId } from "./ids";
 import {
   createInvoiceDraft,
+  loadBillingSettings,
+  billingTerms,
   getInvoiceDetail,
   issueInvoice,
   loadInvoiceDraftInput,
@@ -186,10 +188,20 @@ export async function approvalCreationChoices(
       mergedIntoId: null,
       kind: isSupplierDocument(type) ? { in: ["vendor", "both"] } : { not: "vendor" },
     },
-    select: { id: true, name: true },
+    select: {
+      id: true,
+      name: true,
+      billingClosingDay: true,
+      billingDueMonths: true,
+      billingDueDay: true,
+    },
     orderBy: { name: "asc" },
   });
-  return { partners, sources: [] };
+  const billing = await loadBillingSettings(db);
+  return {
+    partners: partners.map((partner) => ({ ...partner, terms: billingTerms(partner, billing) })),
+    sources: [],
+  };
 }
 
 const approvalInfo = {
@@ -392,7 +404,12 @@ async function issueRequestedDocument(tx: Tx, row: DocumentIssueApproval, actor:
   return receipt.id;
 }
 
-export async function submitDocumentIssueRequest(db: Db, id: string, applicant: Applicant) {
+export async function submitDocumentIssueRequest(
+  db: Db,
+  id: string,
+  applicant: Applicant,
+  automatic = false,
+) {
   try {
     return await runInTransaction(db, async (tx) => {
       const row = await lockRequest(tx, id);
@@ -420,6 +437,7 @@ export async function submitDocumentIssueRequest(db: Db, id: string, applicant: 
         where: { id },
         data: { status: "pending", approverId, revision, reason: null },
       });
+      if (!approverId && automatic) throw new SettingsError("発行の承認者を設定してください");
       if (!approverId) {
         const receiptId = await issueRequestedDocument(tx, row, applicant.email);
         await tx.documentIssueApproval.update({
@@ -442,7 +460,7 @@ export async function submitDocumentIssueRequest(db: Db, id: string, applicant: 
         resourceId: id,
         eventKey: `${id}:${revision}`,
       });
-      await approvalAudit(tx, row, "submit", applicant.email, {
+      await approvalAudit(tx, row, "submit", automatic ? "system" : applicant.email, {
         status: "pending",
         approverId,
         revision,

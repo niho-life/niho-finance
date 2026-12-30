@@ -3,8 +3,9 @@ import {
   computeInvoiceTotals,
   LedgerValidationError,
   parseQuantity,
-  parseYenInput,
+  parseUnitPrice,
   type CalendarDate,
+  type InvoiceRounding,
   type InvoiceLineAmountInput,
   type InvoiceTotals,
   type TaxRateRule,
@@ -40,6 +41,7 @@ export function draftLineTotals(
   lines: readonly LineValues[],
   options: {
     pricesIncludeTax: boolean;
+    rounding?: InvoiceRounding;
     date: CalendarDate | null;
     taxRules: readonly TaxRateRule[];
   },
@@ -47,7 +49,7 @@ export function draftLineTotals(
   const parsed = lines.map((line): InvoiceLineAmountInput | null => {
     if (line.kind === "text") return null;
     const quantity = parseQuantity(line.quantity);
-    const unitPrice = parseYenInput(line.unitPrice, { allowNegative: true });
+    const unitPrice = parseUnitPrice(line.unitPrice);
     return quantity === null || unitPrice === null
       ? null
       : { quantity, unitPrice, taxCategoryCode: line.taxCategoryCode };
@@ -62,6 +64,7 @@ export function draftLineTotals(
         {
           pricesIncludeTax: options.pricesIncludeTax,
           issueDate: options.date,
+          rounding: options.rounding,
           taxRules: options.taxRules,
         },
       );

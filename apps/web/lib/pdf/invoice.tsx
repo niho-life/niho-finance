@@ -9,6 +9,7 @@ import {
   invoiceNumberLabel,
   type CalendarDate,
   type InvoiceDocType,
+  formatUnitPrice,
 } from "@niho-finance/ledger";
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
@@ -429,7 +430,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
                       {line.unit ? `${line.quantity} ${line.unit}` : line.quantity}
                     </PdfCell>
                     <PdfCell width={PRICE_WIDTH} align="right">
-                      {formatYen(line.unitPrice)}
+                      {formatUnitPrice(line.unitPrice)}
                     </PdfCell>
                     <PdfCell width={RATE_WIDTH} align="right">
                       {invoice.rates.find((rate) => rate.taxCategoryCode === line.taxCategoryCode)

@@ -46,6 +46,12 @@ function smtpFailure(error: unknown): MailDeliveryFailure {
 
 type SmtpConfig = { ok: true; from: string; settings: SmtpSettings } | { ok: false; error: string };
 
+/** Whether a mail can be sent from here: 定期請求 may choose 発行・送付 (18 §14.4). */
+export function invoiceSenderReady(): boolean {
+  const env = appEnv();
+  return env.NIHO_FINANCE_MAIL === "smtp" && smtpConfig(env).ok;
+}
+
 /** The SMTP settings, or which of them are missing (names only, never values). */
 function smtpConfig(env: MailEnv): SmtpConfig {
   const from = env.NIHO_FINANCE_MAIL_FROM;

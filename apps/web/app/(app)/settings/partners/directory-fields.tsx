@@ -1,5 +1,6 @@
 "use client";
 
+import { BillingFields } from "../../invoices/settings/billing-settings-form";
 import type { getPartnerDirectory } from "@niho-finance/db";
 import { FEE_WITHHOLDING_KINDS, FEE_WITHHOLDING_LABELS } from "@niho-finance/ledger";
 import { cloneElement, useId, useState, useTransition, type ReactElement } from "react";
@@ -290,8 +291,9 @@ function PaymentFields({ id, data }: { id: string; data: Directory }) {
         支払
       </h2>
       <form onSubmit={form.onSubmit} className="grid gap-3">
+        <BillingFields initial={data} partner />
         <fieldset className="grid gap-2">
-          <legend className="mb-2 text-sm font-bold">支払条件</legend>
+          <legend className="mb-2 text-sm font-bold">仕入の支払条件</legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {(
               [
