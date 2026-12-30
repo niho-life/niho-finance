@@ -251,6 +251,13 @@ export async function describeAuditTargets(
       label("wallet_transaction", line.id, `${date} ${formatStatementAmount(line.amount)}`);
     }
   }
+  if (ids.has("entry_template")) {
+    const templates = await db.entryTemplate.findMany({
+      where: { id: of("entry_template") },
+      select: { id: true, name: true },
+    });
+    for (const item of templates) label("entry_template", item.id, item.name);
+  }
   if (ids.has("rule")) {
     const rules = await db.rule.findMany({
       where: { id: of("rule") },

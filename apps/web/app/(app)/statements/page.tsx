@@ -1,6 +1,7 @@
 import {
   listWalletTransactions,
   loadEntryFormOptions,
+  loadEntryTemplates,
   statementsFilterSchema,
   todayInJapan,
 } from "@niho-finance/db";
@@ -106,6 +107,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
         rows={rows}
         status={filters.status}
         options={{
+          entryTemplates: await loadEntryTemplates(prisma, options),
           accounts: options.accounts,
           subAccounts: options.subAccounts,
           taxCategories: options.taxCategories,

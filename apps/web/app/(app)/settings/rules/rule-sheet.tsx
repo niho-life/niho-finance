@@ -44,6 +44,7 @@ const FIELD_PATHS: Readonly<Record<string, string>> = {
   amountMax: "match.amountMax",
   sign: "match.sign",
   mode: "action.mode",
+  splitTemplateId: "action.splitTemplateId",
   accountId: "action.accountId",
   taxCategoryCode: "action.taxCategoryCode",
   partnerId: "action.partnerId",
@@ -99,6 +100,7 @@ function payload(values: RuleFormValues) {
     },
     action: {
       mode: values.mode,
+      splitTemplateId: values.mode === "suggest" ? (values.splitTemplateId ?? "") : "",
       accountId: values.accountId,
       taxCategoryCode: values.taxCategoryCode,
       partnerId: values.partnerId,
@@ -279,7 +281,8 @@ export function RuleSheet({
   }
 
   const formId = `${id}-form`;
-  const registers = values.mode === "register" || values.mode === "suggest";
+  const splitId = values.mode === "suggest" ? values.splitTemplateId : "";
+  const registers = values.mode === "register" || (values.mode === "suggest" && !splitId);
   const canAutoPost = values.mode !== "suggest";
   const count = totals?.count ?? null;
   const wallets = options.wallets.filter(
@@ -483,7 +486,14 @@ export function RuleSheet({
                   name={`${id}-mode`}
                   value={mode}
                   checked={values.mode === mode}
-                  onChange={() => set("mode", mode)}
+                  onChange={() => {
+                    setValues((current) => ({
+                      ...current,
+                      mode,
+                      splitTemplateId: mode === "suggest" ? current.splitTemplateId : "",
+                    }));
+                    setError(null);
+                  }}
                   className="size-3.5 accent-[var(--primary)]"
                 />
                 {RULE_MODE_LABELS[mode]}
@@ -501,6 +511,44 @@ export function RuleSheet({
             <p role="alert" className="text-[12px] font-bold text-danger">
               {fieldError("mode")}
             </p>
+          ) : null}
+          {values.mode === "suggest" && (options.entryTemplates?.length || splitId) ? (
+            <FormField
+              label="分割のテンプレート"
+              htmlFor={`${id}-split`}
+              error={fieldError("splitTemplateId")}
+            >
+              <Select
+                id={`${id}-split`}
+                value={splitId ?? ""}
+                onChange={(event) => {
+                  const splitTemplateId = event.currentTarget.value;
+                  setValues((current) => ({
+                    ...current,
+                    splitTemplateId,
+                    accountId: "",
+                    partnerId: "",
+                    segmentId: "",
+                    taxCategoryCode: "",
+                    descriptionTemplate: "",
+                    transferToWalletId: "",
+                    ignoredReason: "",
+                  }));
+                  setTaxTouched(false);
+                  setError(null);
+                }}
+              >
+                <option value="">科目等を指定</option>
+                {splitId && !options.entryTemplates?.some((item) => item.id === splitId) && (
+                  <option value={splitId}>テンプレートが使えません</option>
+                )}
+                {options.entryTemplates?.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
           ) : null}
           {registers ? (
             <>

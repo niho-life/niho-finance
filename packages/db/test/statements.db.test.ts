@@ -1,12 +1,26 @@
 import { createHash } from "node:crypto";
-import { assertSequence, LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
+import {
+  assertSequence,
+  LedgerValidationError,
+  type CalendarDate,
+  type JournalLineInput,
+} from "@niho-finance/ledger";
 import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   countPendingWalletTransactions,
   cancelImportBatch,
   getImportBatch,
+  createPartner,
   createRule,
+  saveEntryTemplate,
+  updateEntryTemplate,
+  listEntryTemplates,
+  loadEntryTemplates,
+  loadEntryFormOptions,
+  setAccountActive,
+  getRule,
+  applyRuleToPending,
   createWallet,
   describeAuditTargets,
   findTransferCandidates,
@@ -18,6 +32,7 @@ import {
   loadActionCenter,
   loadStatementDocuments,
   registerDocument,
+  postJournalEntry,
   postStatementWithDocument,
   newId,
   registerWalletTransaction,
@@ -29,6 +44,7 @@ import {
   toDbDate,
   transferWalletTransaction,
   updateWalletTransactionNote,
+  voidJournalEntry,
   voidJournalEntryWithOpenDate,
   type RegisterStatementInput,
   type RuleCreateInput,
@@ -131,6 +147,196 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
         ...overrides,
       },
     ],
+  });
+
+  it("帳簿と取引先の前回の仕訳を参照し、取込時には登録しない", async () => {
+    const partner = await createPartner(
+      prisma,
+      { name: "架空山間工房", kind: "vendor" },
+      { actor },
+    );
+    const expense = {
+      side: "debit" as const,
+      accountId: refs.account("5330"),
+      amount: 1000n,
+      taxCategoryCode: "purchase_10",
+      taxAmount: 90n,
+      segmentId: refs.segment("corporate"),
+    };
+    const payment = {
+      side: "credit" as const,
+      accountId: bank.accountId,
+      subAccountId: bank.subAccountId,
+      amount: 1000n,
+      taxCategoryCode: "na",
+      taxAmount: 0n,
+    };
+    const post = (
+      entryDate: CalendarDate,
+      description: string,
+      sourceKind: "import" | "manual",
+      lines: JournalLineInput[] = [expense, payment],
+    ) =>
+      postJournalEntry(
+        prisma,
+        { entryDate, description, sourceKind, kind: "normal", lines },
+        { actor },
+      );
+    await post("2063-05-01", "架空光熱費 04", "import");
+    await post("2063-05-01", "架空作業費", "manual", [
+      { ...expense, partnerId: partner.id },
+      payment,
+    ]);
+    await post("2063-05-02", "架空作業費", "manual", [
+      { ...expense, accountId: refs.account("5320"), partnerId: partner.id },
+      payment,
+    ]);
+    const cancelled = await post("2063-05-03", "架空取消分", "manual");
+    await voidJournalEntry(prisma, cancelled.id, { actor, reason: "重複" });
+    await post("2063-05-04", "架空複合分", "manual", [
+      expense,
+      { ...expense, accountId: refs.account("5420") },
+      { ...payment, amount: 2000n },
+    ]);
+    const descriptions = [
+      "架空光熱費 05",
+      "架空作業費",
+      "架空山間工房 電気",
+      "架空取消分",
+      "架空複合分",
+      "電気料金",
+    ];
+    const ids = [];
+    for (const description of descriptions) {
+      ids.push(await addLine(bank, "2063-06-01", -1000n, description));
+    }
+    const incoming = await addLine(bank, "2063-06-02", 1000n, "架空光熱費");
+    await settleImportedWalletTransactions(prisma, [...ids, incoming], { actor });
+    const rows = await prisma.walletTransaction.findMany({
+      where: { id: { in: [...ids, incoming] } },
+      orderBy: { id: "asc" },
+    });
+    expect(rows).toHaveLength(7);
+    for (const row of rows)
+      expect(row).toMatchObject({ status: "pending", autoPosted: false, journalEntryId: null });
+    expect(rows[0]?.suggestion).toMatchObject({
+      accountId: expense.accountId,
+      accountEvidence: { source: "book", sourceKind: "import", date: "2063-05-01" },
+    });
+    expect(rows[1]?.suggestion).toMatchObject({
+      accountId: refs.account("5320"),
+      accountEvidence: { source: "book", sourceKind: "manual", date: "2063-05-02" },
+    });
+    expect(rows[2]?.suggestion).toMatchObject({
+      accountId: refs.account("5320"),
+      partnerId: partner.id,
+      segmentId: expense.segmentId,
+      taxCategoryCode: "purchase_10",
+      accountEvidence: { source: "partner", date: "2063-05-02" },
+    });
+    for (const index of [3, 4, 6])
+      expect(rows[index]?.suggestion).toMatchObject({ accountId: null });
+    expect(rows[5]?.suggestion).toMatchObject({
+      accountId: refs.account("5310"),
+      source: "general",
+    });
+  });
+
+  it("分割の型を保存し、候補のルールで自動登録せず、使用停止で候補を外す", async () => {
+    const source = await addLine(bank, "2061-06-01", -3300n, "架空の分割元");
+    const lines = [
+      { ...oneLine().lines[0]!, amount: "2200" },
+      { ...oneLine().lines[0]!, accountId: refs.account("5420"), amount: "1100" },
+    ];
+    const posted = await registerWalletTransaction(prisma, source, { lines }, { actor });
+    const input = { name: "架空の分割", amounts: [false, true, false] };
+    const id = await saveEntryTemplate(prisma, posted.entry.id, input, { actor });
+    const saved = (await listEntryTemplates(prisma)).find((item) => item.id === id);
+    expect(saved?.body?.lines.map((line) => line.amount)).toEqual([null, "1100", null]);
+    await expect(saveEntryTemplate(prisma, posted.entry.id, input, { actor })).rejects.toThrow(
+      SettingsError,
+    );
+    const updatedAt = saved?.updatedAt;
+    await updateEntryTemplate(prisma, id, { name: "架空の分割変更", updatedAt }, { actor });
+    await expect(
+      updateEntryTemplate(prisma, id, { name: "古い画面の変更", updatedAt }, { actor }),
+    ).rejects.toThrow("画面を読み込み直してください");
+    const stop = async (templateId: string) => {
+      const row = (await listEntryTemplates(prisma)).find((item) => item.id === templateId);
+      await updateEntryTemplate(
+        prisma,
+        templateId,
+        { isActive: false, updatedAt: row?.updatedAt },
+        { actor },
+      );
+    };
+    const rule = await createRule(
+      prisma,
+      {
+        walletId: bank.id,
+        match: { descriptionContains: "架空の分割候補", sign: "out" },
+        action: { mode: "suggest", splitTemplateId: id },
+        autoPost: true,
+      },
+      { actor },
+    );
+    expect(rule.autoPost).toBe(false);
+    const pending = await addLine(bank, "2062-06-01", -3300n, "架空の分割候補");
+    await settleImportedWalletTransactions(prisma, [pending], { actor });
+    await applyRuleToPending(prisma, rule.id, { actor });
+    const result = await getWalletTransaction(prisma, pending);
+    expect(result).toMatchObject({
+      status: "pending",
+      autoPosted: false,
+      entry: null,
+      suggestion: {
+        accountId: null,
+        autoPost: false,
+        splitTemplate: { id, name: "架空の分割変更" },
+      },
+    });
+    const accountId = refs.account("5420");
+    await setAccountActive(prisma, { id: accountId, isActive: false }, { actor });
+    try {
+      const templates = await loadEntryTemplates(prisma, await loadEntryFormOptions(prisma));
+      expect(templates.find((item) => item.id === id)?.body.lines[1]?.accountId).toBe("");
+    } finally {
+      await setAccountActive(prisma, { id: accountId, isActive: true }, { actor });
+    }
+    const exclusive = await registerWalletTransaction(
+      prisma,
+      pending,
+      { lines, ruleId: rule.id },
+      { actor },
+    );
+    for (const entry of [posted.entry, exclusive.entry]) {
+      const rows = await linesOf(entry.id);
+      const total = rows.reduce(
+        (sum, [side, , amount]) =>
+          sum + (side === "debit" ? (amount as bigint) : -(amount as bigint)),
+        0n,
+      );
+      expect(total).toBe(0n);
+    }
+    expect(await linesOf(exclusive.entry.id)).toContainEqual(["debit", "1400", 300n, "na", 0n]);
+    await stop(id);
+    expect((await getRule(prisma, rule.id))?.actionSummary).toBe("テンプレートが使えません");
+    const next = await addLine(bank, "2062-06-02", -3300n, "架空の分割候補");
+    expect((await getWalletTransaction(prisma, next))?.suggestion?.splitTemplate).toBeUndefined();
+    expect((await listEntryTemplates(prisma)).some((item) => item.id === id)).toBe(false);
+    const audit = await auditOf(id);
+    expect(audit.map((item) => item.action)).toEqual([
+      "entry_template.create",
+      "entry_template.rename",
+      "entry_template.deactivate",
+    ]);
+    const reused = await saveEntryTemplate(
+      prisma,
+      posted.entry.id,
+      { ...input, name: "架空の分割変更" },
+      { actor },
+    );
+    await stop(reused);
   });
 
   it("科目を付けて登録する行は税込・税抜を個別に処理し、締め済みと二重登録を拒否する", async () => {

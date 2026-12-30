@@ -295,6 +295,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "wallet_transaction.ignore": "明細の無視",
   "wallet_transaction.reopen": "明細を未処理に戻す",
   "wallet_transaction.update": "明細のメモ",
+  "entry_template.create": "テンプレートに保存",
+  "entry_template.rename": "テンプレートの名前変更",
+  "entry_template.deactivate": "テンプレートの使用停止",
   "rule.apply": "ルールの適用",
   "rule.suggestion.dismiss": "ルールの提案を保留",
   "employee.create": "従業員の追加",
@@ -391,7 +394,7 @@ export function auditOperationOf(action: string): AuditOperation {
   if (/\.(?:correct|void|cancel|undo|unpay|discard|replace|unlink)(?:[._]|$)/.test(action))
     return "correction";
   if (
-    /^(?:company|account|sub_account|tax_rate_rule|wallet|partner|segment|memo_tag|rule|user|setup|standard_data|records_policy|fiscal_year)\./.test(
+    /^(?:company|account|sub_account|tax_rate_rule|wallet|partner|segment|memo_tag|rule|entry_template|user|setup|standard_data|records_policy|fiscal_year)\./.test(
       action,
     ) ||
     /^(?:document\.retention\.update|review_check\.(?:hide|show))$/.test(action)
@@ -439,6 +442,7 @@ export const AUDIT_ENTITIES = [
   "stripe_account_link",
   "wallet_transaction",
   "rule",
+  "entry_template",
   "employee",
   "payroll_run",
   "calendar_item",
@@ -483,6 +487,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   stripe_account_link: "Stripe の接続",
   wallet_transaction: "明細",
   rule: "ルール",
+  entry_template: "取引テンプレート",
   employee: "従業員",
   payroll_run: "給与の支給",
   calendar_item: "期限",

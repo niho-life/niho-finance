@@ -9,6 +9,7 @@ import {
   type BulkCorrectionPreview,
   getPrismaClient,
   getJournalEntryDetail,
+  saveEntryTemplate,
   previewVoucherCopyTax,
   SettingsError,
   postSimpleEntry,
@@ -134,6 +135,7 @@ export async function postVoucherEntryAction(
   values: unknown,
   copyFrom?: string,
   copyPreviewDate?: string,
+  templateId?: string,
 ): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -143,6 +145,7 @@ export async function postVoucherEntryAction(
         ...(await by()),
         ...(copyFrom ? { copyFrom: parseId(copyFrom) } : {}),
         ...(copyPreviewDate && isCalendarDate(copyPreviewDate) ? { copyPreviewDate } : {}),
+        ...(templateId ? { templateId: parseId(templateId) } : {}),
       }),
     (entry) => ({ id: entry.id, no: entry.no }),
   );
@@ -228,5 +231,18 @@ export async function correctEntriesAction(
   return write(
     async () => correctJournalEntries(prisma(), values, { ...(await by()), expected }),
     (result) => result.length,
+  );
+}
+
+export async function saveEntryTemplateAction(
+  entryId: string,
+  values: unknown,
+): Promise<ActionResult<string>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      saveEntryTemplate(prisma(), parseId(entryId), values, await by(), await payrollVisibility()),
+    (id) => id,
   );
 }
