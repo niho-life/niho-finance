@@ -366,6 +366,30 @@ describe("適格請求書 / 区分記載請求書 and the checklist", () => {
     expect(checklist.items.find((item) => item.key === "date")?.detail).toContain("1 行");
   });
 
+  it("blocks the issue when rounding up turns a rate's whole amount into tax", () => {
+    const amounts = (rounding: "truncate" | "up") =>
+      invoiceChecklist({
+        issuer: registered,
+        issueDate: ISSUE_DATE,
+        recipientName: "架空商事",
+        lines: [{ name: "端数の調整", date: ISSUE_DATE, taxCategoryCode: "sales_10" }],
+        totals: computeInvoiceTotals(
+          [{ quantity: 100n, unitPrice: 1n, taxCategoryCode: "sales_10" }],
+          {
+            rounding,
+            pricesIncludeTax: true,
+            issueDate: ISSUE_DATE,
+            taxRules: STANDARD_TAX_RATE_RULES,
+          },
+        ),
+      }).items.find((item) => item.key === "amounts");
+    expect(amounts("truncate")?.state).toBe("ok");
+    expect(amounts("up")).toMatchObject({
+      state: "error",
+      detail: "10% の税抜の額が 0 円になります。行の金額か端数処理を確かめてください",
+    });
+  });
+
   it("is an error when the totals cannot be computed", () => {
     const checklist = invoiceChecklist({
       issuer: registered,
