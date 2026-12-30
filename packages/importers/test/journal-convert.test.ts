@@ -66,7 +66,7 @@ describe("弥生形式の往復", () => {
     const parsed = parseJournalFile(exportBook(original));
     expect(parsed.entries).toEqual([]);
     expect(parsed.failures).toMatchObject([
-      { rowNumber: 1, reason: expect.stringContaining("経過措置") },
+      { rowNumber: 1, reason: expect.stringContaining("経過措置") as string },
     ]);
     const outOfScope = exportBook([line("debit", cost, 1100n), original[1]!]);
     expect(convert(outOfScope).entries[0]?.entry.lines[1]?.taxCategoryCode).toBe("na");
@@ -141,7 +141,7 @@ describe("税額", () => {
       convert(rows("150", "1650"), exclusive).entries[0]?.entry.lines.map((l) => l.taxAmount),
     ).toEqual([99n, 51n, 0n, 0n]);
     expect(convert(rows("140", "1640"), exclusive).failures).toMatchObject([
-      { reason: expect.stringContaining("行の税額") },
+      { reason: expect.stringContaining("行の税額") as string },
     ]);
   });
   it.each(["100", ""])("別記の経過措置は、控除できる額で消費税行と照合する（税額 %s）", (tax) => {

@@ -152,7 +152,7 @@ it("補助科目の内訳がある科目を二重に数えない", () => {
     balanceHeader + "\n現金,,2000,0,1098,902,\n現金,小口,0,0,1,-1,",
   );
   expect(differs.failures).toMatchObject([
-    { rowNumber: 2, reason: expect.stringContaining("内訳の合計が違います") },
+    { rowNumber: 2, reason: expect.stringContaining("内訳の合計が違います") as string },
   ]);
 });
 it("税込の行から作る消費税行を、旧ソフトの科目名で照合する", () => {
