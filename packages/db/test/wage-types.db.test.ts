@@ -198,6 +198,7 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
         residentTaxSpecialDue: false,
       };
       const shown = await previewPayrollRun(tx, input);
+      assert(shown.kind === "complete");
       const breakdown = (id: string) =>
         shown.items.find((row) => row.employeeId === id)!.input.breakdown!;
       expect(breakdown(m.id).taxablePay).toBe(252000n);
