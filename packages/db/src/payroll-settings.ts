@@ -2,6 +2,7 @@ import {
   EMPLOYMENT_INSURANCE_BUSINESSES,
   KENPO_BRANCHES,
   INSURANCE_SETTINGS_REQUIRED,
+  MINUTES_PER_MONTH,
   type InsuranceSettings,
   PRORATION_MODES,
   type ProrationMode,
@@ -15,6 +16,7 @@ import { idField, nonNegativeYen, requiredText } from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";
 
 interface PayrollSettingsValues {
+  averageWorkMinutes: number | null;
   kenpoPrefecture: string | null;
   employmentInsuranceBusiness: InsuranceSettings["employmentInsuranceBusiness"] | null;
   proration: ProrationMode;
@@ -25,6 +27,7 @@ interface PayrollSettingsValues {
 }
 
 const INITIAL_SETTINGS: PayrollSettingsValues = {
+  averageWorkMinutes: null,
   kenpoPrefecture: null,
   employmentInsuranceBusiness: null,
   proration: "calendar",
@@ -38,6 +41,7 @@ export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues>
   const row = await db.payrollSettings.findUnique({ where: { id: 1 } });
   return row
     ? {
+        averageWorkMinutes: row.averageWorkMinutes,
         kenpoPrefecture: row.kenpoPrefecture,
         employmentInsuranceBusiness: row.employmentInsuranceBusiness,
         proration: row.proration,
@@ -77,6 +81,7 @@ export async function listPayrollAllowances(db: Db, includeInactive = false) {
 }
 
 const settingsSchema = z.object({
+  averageWorkMinutes: z.number().int().min(1).max(MINUTES_PER_MONTH).nullish(),
   kenpoPrefecture: z
     .string()
     .refine(
@@ -103,13 +108,15 @@ export async function savePayrollSettings(db: Db, input: unknown, { actor }: Act
       create: { id: 1, ...data },
       update: data,
     });
+    const { attendanceMapping, ...audited } = saved;
+    void attendanceMapping;
     await appendAuditLog(tx, {
       actor,
       action: "payroll_settings.update",
       entity: "payroll_settings",
       entityId: "1",
       before,
-      after: saved,
+      after: audited,
     });
   });
 }

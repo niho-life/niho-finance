@@ -9,6 +9,7 @@ export * from "./employment-insurance";
 export * from "./payroll";
 export * from "./components";
 export * from "./attendance";
+export * from "./attendance-mapping";
 export * from "./run";
 export * from "./bonus";
 export * from "./year-end";

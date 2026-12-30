@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  attendanceClock,
+  attendanceMinutes,
   KENPO_BRANCHES,
   EMPLOYMENT_INSURANCE_LABELS,
   EMPLOYMENT_INSURANCE_BUSINESSES,
@@ -226,6 +228,7 @@ export function PayrollSettingsForm({
     employmentInsuranceBusiness: EmploymentInsuranceBusiness | null;
     proration: ProrationMode;
     weekdays: number[];
+    averageWorkMinutes: number | null;
     retiredPaperOnly: boolean;
     residentTaxSpecialDue: boolean | null;
     withholdingSpecialDue: boolean | null;
@@ -257,6 +260,9 @@ export function PayrollSettingsForm({
         ? "。園芸サービス・牛馬の育成・酪農・養鶏・養豚・内水面養殖は一般の事業"
         : "");
   const [proration, setProration] = useState(settings.proration);
+  const [average, setAverage] = useState(
+    settings.averageWorkMinutes ? attendanceClock(settings.averageWorkMinutes) : "",
+  );
   const [weekdays, setWeekdays] = useState(settings.weekdays);
   const [retiredPaperOnly, setRetiredPaperOnly] = useState(settings.retiredPaperOnly);
   const [withholdingSpecial, setWithholdingSpecial] = useState(
@@ -268,7 +274,13 @@ export function PayrollSettingsForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     start(async () => {
+      const averageWorkMinutes = average.trim() ? attendanceMinutes(average) : null;
+      if (average.trim() && (!/^\d+:[0-5]\d$/.test(average.trim()) || !averageWorkMinutes)) {
+        setError("月平均所定労働時間は 160:00 の形で入力してください");
+        return;
+      }
       const result = await savePayrollSettingsAction({
+        averageWorkMinutes,
         kenpoPrefecture: prefecture || null,
         employmentInsuranceBusiness: business || null,
         proration,
@@ -325,6 +337,15 @@ export function PayrollSettingsForm({
             </Select>
           </FormField>
         </div>
+        <FormField label="月平均所定労働時間" htmlFor={`${id}-average`} help="例 160:00">
+          <Input
+            id={`${id}-average`}
+            value={average}
+            onChange={(event) => setAverage(event.currentTarget.value)}
+            aria-describedby={`${id}-average-help`}
+            disabled={pending}
+          />
+        </FormField>
         <FormField label="日割りの方式" htmlFor={`${id}-proration`}>
           <Select
             id={`${id}-proration`}

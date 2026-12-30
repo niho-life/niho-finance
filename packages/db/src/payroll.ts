@@ -107,7 +107,7 @@ import {
   type InsuranceAbsence,
 } from "@niho-finance/payroll";
 import type { CalendarItem, Employee, FiscalYear, PayrollRun, Prisma } from "./prisma";
-import { attendanceAdjustments } from "./attendance";
+import { attendanceAdjustments, attendanceInput } from "./attendance";
 import { appendAuditLog, type Db } from "./audit";
 import { syncInitialLaborFilings } from "./labor-insurance";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
@@ -1472,7 +1472,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       residentTaxDefaults(db, entered.payMonth),
     ]);
   const insurance = requireInsuranceSettings(settings);
-  const attendanceById = new Map(attendance.map((row) => [row.employeeId, row]));
+  const attendanceById = new Map(attendance.map((row) => [row.employeeId, attendanceInput(row)]));
   const data = { ...entered };
   const allowanceDefaults = new Map(
     allowances.flatMap((allowance) =>
@@ -1633,7 +1633,10 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       ],
       proration,
     );
-    if (computed) breakdown.attendanceNotes = computed.detail;
+    if (computed && summary) {
+      breakdown.attendanceNotes = computed.detail;
+      breakdown.attendance = summary;
+    }
     if (
       [
         breakdown.taxablePay,

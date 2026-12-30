@@ -1,3 +1,4 @@
+import { attendanceInput } from "./attendance";
 import { dateParts, lastDayOfMonth, type Money } from "@niho-finance/ledger";
 import {
   filingGrade,
@@ -38,7 +39,9 @@ export async function filingRemuneration(
     }),
     db.employee.findMany({ include: { profile: { select: { employmentType: true } } } }),
   ]);
-  const daysOf = new Map(attendance.map((row) => [`${row.payMonth}:${row.employeeId}`, row]));
+  const daysOf = new Map(
+    attendance.map((row) => [`${row.payMonth}:${row.employeeId}`, attendanceInput(row)]),
+  );
   const typeOf = new Map(employees.map(({ id, profile }) => [id, profile?.employmentType ?? null]));
   const employeeOf = new Map(employees.map((row) => [row.id, toEmployeeRecord(row)]));
   const basis: Basis[] = [];

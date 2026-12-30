@@ -12,6 +12,10 @@
 import { LedgerValidationError } from "@niho-finance/ledger";
 import {
   calculatePayroll,
+  suggestMapping,
+  calculateAttendance,
+  ATTENDANCE_COLUMNS,
+  type TimeFormat,
   parsePayrollRunItems,
   parsePayrollTableIds,
   payrollInputOf,
@@ -20,7 +24,8 @@ import {
   serializePayrollRunItems,
   type YearMonth,
 } from "@niho-finance/payroll";
-import type { FiscalYear, PrismaClient } from "../src/prisma";
+import { attendanceInput, attendanceAdjustments } from "../src/attendance";
+import { Prisma, type FiscalYear, type PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
@@ -959,23 +964,133 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     await expect(result).rejects.toBe(rollback);
   });
 
+  async function importAttendance(
+    db: Parameters<typeof previewAttendance>[0],
+    month: string,
+    bytes: Uint8Array,
+    input: object,
+  ) {
+    const { version } = await previewAttendance(db, month, bytes, input);
+    return saveAttendance(db, month, bytes, { ...input, confirmed: version }, { actor });
+  }
+
+  it("imports three monthly layouts, remembers the mapping and rolls back failures", async () => {
+    const rollback = new Error("ROLLBACK_ATTENDANCE");
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const cases: [TimeFormat, Uint8Array][] = [
+      [
+        "decimal",
+        encode(
+          "月の集計\n姓,名,出勤日数,法定内残業,残業時間,深夜残業時間,法定休日労働時間,総勤務時間\nテスト,花子,19.5,0:30,1:00,0:30,1:00,160:30\n合計,,19.5,0:30,1:00,0:30,1:00,160:30",
+        ),
+      ],
+      [
+        "decimal",
+        encode(
+          "実働時間,法定外残業,実働日数,従業員コード,深夜労働時間,法定内残業,法定休日勤務時間\n160.5,1.5,19.5,A7,0.5,0.5,1",
+        ),
+      ],
+      [
+        "clock",
+        Buffer.from(
+          "jtCI9ZTUjYYsjsCTrZP6kJQslkCS6JPgjmOLxo6eitQslkCS6IpPjmOLxo6eitQskFuW6YvOlrGOnorULJZAkuiLeJP6i86WsY6eitQsjsCTrY6eitQKQTcsMTkuNSwwLjMwLDEuMzAsMC4zMCwxLjAwLDE2MC4zMA==",
+          "base64",
+        ),
+      ],
+    ];
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.payrollSettings.update({
+          where: { id: 1 },
+          data: { averageWorkMinutes: null, attendanceMapping: Prisma.DbNull },
+        });
+        const options = {
+          choices: { "0": employeeId },
+          scheduledDays: 20,
+          averageWorkMinutes: 9600,
+        };
+        for (const [i, [format, bytes]] of cases.entries()) {
+          const month = `2027-0${i + 1}`;
+          const preview = await previewAttendance(tx, month, bytes, options);
+          const mapping = preview.mapping;
+          if (i === 0) {
+            expect(preview.open.ambiguous).toEqual(["残業時間", "深夜残業時間"]);
+            mapping.fields.overtimeMinutes = ["残業時間", "深夜残業時間"];
+            mapping.fields.nightMinutes = ["深夜残業時間"];
+          } else {
+            const fresh = await previewAttendance(tx, month, bytes, {
+              ...options,
+              mapping: suggestMapping(preview.columns.map((c) => c.name)),
+            });
+            Object.assign(mapping, fresh.mapping);
+          }
+          mapping.timeFormat = format;
+          await importAttendance(tx, month, bytes, { ...options, mapping });
+          const saved = attendanceInput(
+            await tx.attendanceSummary.findUniqueOrThrow({
+              where: { payMonth_employeeId: { payMonth: month, employeeId } },
+            }),
+          );
+          expect(saved).toMatchObject({
+            attendedDays: 19.5,
+            workedMinutes: 9630,
+            withinMinutes: 30,
+            overtimeMinutes: 90,
+            nightMinutes: 30,
+          });
+          expect(calculateAttendance("2026-12", saved, 320000n, 0n).premium).toBe(7700n);
+          expect(
+            attendanceAdjustments("2026-12", 320000n, saved, [], {
+              mode: "none",
+              days: 1,
+              total: 1,
+            }).detail,
+          ).toContain("法定内残業 0 時間 30 分（100%） 1,000 円");
+          const next = await previewAttendance(tx, `2027-0${i + 2}`, bytes, { choices: {} });
+          expect(next.step).toBe("review");
+          expect(next.rows[0]?.employeeId).toBe(employeeId);
+          expect(next.needs).toEqual({ scheduledDays: true, averageWorkMinutes: false });
+        }
+        const changed = encode(
+          "社員番号,実働日数,法定内残業時間,法定外残業時間,深夜勤務時間,法定休日勤務時間,総勤務時間\nA7,19.5,0.30,1.30,0.30,1.00,160.30",
+        );
+        const preview = await previewAttendance(tx, "2027-04", changed, options);
+        expect(preview.step).toBe("mapping");
+        expect(preview.open.missing).toEqual(["workedMinutes"]);
+        const before = await tx.payrollSettings.findUniqueOrThrow({ where: { id: 1 } });
+        expect(before.averageWorkMinutes).toBe(9600);
+        const template = encode(ATTENDANCE_COLUMNS.join(",") + "\nA7,20,20,0,0,1,0,0,0,160");
+        await importAttendance(tx, "2027-04", template, { choices: {} });
+        expect(await tx.payrollSettings.findUniqueOrThrow({ where: { id: 1 } })).toEqual(before);
+        const bad = encode(
+          ATTENDANCE_COLUMNS.join(",") +
+            "\n架空別名,20,20,0,0,1,0,0,0,160\n架空社員,20,,0,0,0,0,0,0,160",
+        );
+        await expect(saveAttendance(tx, "2027-05", bad, options, { actor })).rejects.toThrow();
+        expect(await tx.attendanceSummary.count({ where: { payMonth: "2027-05" } })).toBe(0);
+        expect(await tx.attendanceAlias.findUnique({ where: { name: "架空別名" } })).toBeNull();
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("maps a CSV employee alias, remembers it, and freezes attendance after confirmation", async () => {
     const header =
       "従業員,所定労働日数,出勤日数,欠勤日数,遅刻早退（時間）,時間外（時間）,法定休日（時間）,深夜（時間）,60時間超（時間）,月平均所定労働（時間）";
     const csv = new TextEncoder().encode(header + "\r\n勤怠テスト,20,20,0,0,6:30,0,0,0,160\r\n");
     const month = "2026-12";
-    expect((await previewAttendance(prisma, month, csv, {})).rows[0]?.errors).toContain(
-      "台帳の従業員を選んでください",
-    );
-    await saveAttendance(prisma, month, csv, { "0": employeeId }, { actor });
-    expect((await previewAttendance(prisma, month, csv, {})).rows[0]).toMatchObject({
+    expect(
+      (await previewAttendance(prisma, month, csv, { choices: {} })).rows[0]?.errors,
+    ).toContain("台帳の従業員を選んでください");
+    await importAttendance(prisma, month, csv, { choices: { "0": employeeId } });
+    expect((await previewAttendance(prisma, month, csv, { choices: {} })).rows[0]).toMatchObject({
       employeeId,
       attendance: { overtimeMinutes: 390 },
       errors: [],
     });
-    await expect(saveAttendance(prisma, run1.payMonth, csv, {}, { actor })).rejects.toThrow(
-      "確定した支給",
-    );
+    await expect(
+      saveAttendance(prisma, run1.payMonth, csv, { choices: {} }, { actor }),
+    ).rejects.toThrow("確定した支給");
   });
 
   it("switches to June's notice and reconciles the municipality with the posted resident-tax credit", async () => {
