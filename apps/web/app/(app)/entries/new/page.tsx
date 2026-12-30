@@ -6,6 +6,7 @@ import {
   expenseEvidenceDetails,
   getExpenseWaitDraft,
   isInventoryEntry,
+  isMonthlyAdjustmentEntry,
   loadExpenseFormOptions,
   loadExpenseAssetLimits,
   expenseEvidenceProblem,
@@ -203,7 +204,13 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     const id = queryText(copyParam, 64);
     if (!id) notFound();
     const source = await getJournalEntryDetail(prisma, id, await payrollVisibility());
-    if (!source || !canCopyEntry(source.kind) || isInventoryEntry(source)) notFound();
+    if (
+      !source ||
+      !canCopyEntry(source.kind) ||
+      isInventoryEntry(source) ||
+      isMonthlyAdjustmentEntry(source)
+    )
+      notFound();
     const today = todayInJapan();
     const preview = await previewVoucherCopyTax(
       prisma,
@@ -324,6 +331,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     initial.partnerNameCandidate = waitDraft.partnerName ?? undefined;
     initial.memoTagIds = waitDraft.form.memoTagIds;
     initial.detailLines = waitDraft.form.detailLines;
+    initial.schedule = waitDraft.form.schedule;
     initial.documentId = waitDraft.documentId ?? undefined;
     initial.documentName = waitDraft.documentName ?? undefined;
   }

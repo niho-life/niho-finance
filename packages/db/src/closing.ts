@@ -33,11 +33,13 @@ import type { FiscalYear } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
+import { loadExpenseSchedules } from "./expense-schedules";
 import {
   JournalEntryNotFoundError,
   postJournalEntryInTransaction,
   voidJournalEntryInTransaction,
   type ActorOptions,
+  type VoidJournalEntryOptions,
   type VoidJournalEntryResult,
 } from "./journal";
 import { toFiscalYearContext } from "./queries";
@@ -730,6 +732,9 @@ export async function closeYear(
       );
     }
 
+    const prepaid = await loadExpenseSchedules(tx, fromDbDate(year.endDate));
+    if (prepaid?.move || prepaid?.proposals.length)
+      throw new SettingsError("前払費用の計上と振替を先に登録してください");
     const rows = await profitAndLossRows(tx, year.id);
     const inactive = rows.find((row) => row.net !== 0n && !row.isActive);
     if (inactive) {
@@ -852,7 +857,7 @@ export async function reopenYear(
 export async function voidEntryInYearEnd(
   tx: Tx,
   entryId: string,
-  options: { reason: string; actor: string },
+  options: Pick<VoidJournalEntryOptions, "reason" | "actor" | "monthlyAdjustment">,
 ): Promise<VoidJournalEntryResult> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "journal_entry" WHERE "id" = ${entryId} FOR UPDATE`;
@@ -880,11 +885,7 @@ export async function voidEntryInYearEnd(
     ]);
   }
   await tx.fiscalYear.update({ where: { id: year.id }, data: { status: "open" } });
-  const result = await voidJournalEntryInTransaction(tx, entryId, {
-    reason: options.reason,
-    actor: options.actor,
-    date,
-  });
+  const result = await voidJournalEntryInTransaction(tx, entryId, { ...options, date });
   await tx.fiscalYear.update({ where: { id: year.id }, data: { status: year.status } });
   return result;
 }

@@ -17,6 +17,7 @@ export interface ConfirmDialogProps {
   pending?: boolean;
   keepFocusWhilePending?: boolean;
   confirmDisabled?: boolean;
+  buttonClassName?: string | undefined;
   /** An error from the last attempt, shown in the dialog. */
   error?: string | null;
 }
@@ -38,6 +39,7 @@ export function ConfirmDialog({
   pending = false,
   keepFocusWhilePending = false,
   confirmDisabled = false,
+  buttonClassName,
   error,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -72,10 +74,16 @@ export function ConfirmDialog({
             </p>
           ) : null}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="ghost" onClick={onCancel} disabled={pending}>
+            <Button
+              className={buttonClassName}
+              variant="ghost"
+              onClick={onCancel}
+              disabled={pending}
+            >
               キャンセル
             </Button>
             <Button
+              className={buttonClassName}
               variant={variant === "danger" ? "danger" : "primary"}
               onClick={() => {
                 if (pending) return;

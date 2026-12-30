@@ -30,3 +30,4 @@ export * from "./service-contract";
 export * from "./depreciation";
 export * from "./corporate-tax";
 export * from "./year-end";
+export * from "./expense-schedule";

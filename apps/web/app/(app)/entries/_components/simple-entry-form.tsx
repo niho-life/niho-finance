@@ -31,6 +31,7 @@ import {
   parseYenInput,
   SIMPLE_DETAIL_LIMIT,
   splitTaxInclusive,
+  prepaidPaymentDetail,
   walletAccountIdsOf,
   type CalendarDate,
   type EntryCounterpart,
@@ -73,6 +74,8 @@ import {
   saveExpenseWaitAction,
   undoExpenseWaitMatchAction,
 } from "../../expenses/waiting/actions";
+import { ExpenseScheduleFields } from "./expense-schedule-fields";
+import type { ExpenseScheduleInput } from "@niho-finance/db";
 import { defaultSimpleEntryCounterpart } from "./default-counterpart";
 import {
   ExpenseAssetFields,
@@ -117,6 +120,7 @@ type Detail = Pick<
 > & {
   key: number;
   deduction: boolean;
+  schedule?: ExpenseScheduleInput | undefined;
 };
 
 function detailValues(row: Detail) {
@@ -245,7 +249,9 @@ export interface SimpleEntryInitial {
   documentId?: string;
   documentName?: string;
   memoTagIds?: string[];
+  schedule?: ExpenseScheduleInput | undefined;
   detailLines?: {
+    schedule?: ExpenseScheduleInput | undefined;
     accountId: string;
     amount: string;
     taxCategoryCode: string;
@@ -450,6 +456,7 @@ export function SimpleEntryForm({
   );
   const later = timing === "later";
   const [dueDate, setDueDate] = useState("");
+  const [schedule, setSchedule] = useState<ExpenseScheduleInput | undefined>(initial?.schedule);
   const [assetDraft, setAssetDraft] = useState<AssetDraft>(() => {
     const decision = initialAssetDecision;
     if (!decision) return {};
@@ -479,6 +486,7 @@ export function SimpleEntryForm({
       return {
         key,
         deduction,
+        schedule: line.schedule,
         accountId: line.accountId,
         amount: amount === null ? line.amount : (deduction ? -amount : amount).toString(),
         taxCategoryCode: line.taxCategoryCode,
@@ -580,7 +588,10 @@ export function SimpleEntryForm({
     stale?: string,
     keepDescription = false,
   ) {
-    if (patch.accountId !== undefined && patch.accountId !== draft.accountId) setAssetDraft({});
+    if (patch.accountId !== undefined && patch.accountId !== draft.accountId) {
+      setAssetDraft({});
+      setSchedule(undefined);
+    }
 
     const nextEdited = by ? { ...edited.current, [by]: true } : edited.current;
     edited.current = nextEdited;
@@ -705,6 +716,7 @@ export function SimpleEntryForm({
     const form = {
       type: "expense",
       ...draft,
+      schedule,
       counterpart: `wallet:${guidedPayment.walletId}`,
       timing: "settled",
       dueDate: "",
@@ -810,6 +822,7 @@ export function SimpleEntryForm({
     }
   }
   const assetReview =
+    !schedule &&
     entryAccount &&
     assetCost !== null &&
     assetAccounts.length > 0 &&
@@ -878,7 +891,8 @@ export function SimpleEntryForm({
   // The same split the ledger makes (`splitTaxInclusive`): in tax-exclusive years the 仮受・仮払
   // line, which for a purchase without a qualified invoice is only the creditable share (経過措置).
   const taxNote = (() => {
-    if (year?.consumptionTax === "exempt") return null;
+    if (year?.consumptionTax === "exempt" || (schedule && schedule.taxTiming !== "at_payment"))
+      return null;
     const amount = parseYenInput(draft.amount);
     if (amount === null || amount <= 0n || !isCalendarDate(draft.entryDate)) return null;
     let split: ReturnType<typeof splitTaxInclusive>;
@@ -925,27 +939,37 @@ export function SimpleEntryForm({
         : { kind: "account", accountId: counterpartId };
     if (!later && !counterpart) return null;
     try {
+      const context = {
+        accountingMethod: year.accountingMethod,
+        accounts: new Map(options.accounts.map((account) => [account.id, account])),
+        wallets: new Map(options.wallets.map((wallet) => [wallet.id, wallet])),
+        corporateSegmentId:
+          options.segments.find((segment) => segment.code === CORPORATE_SEGMENT_CODE)?.id ?? null,
+        taxRules: options.taxRules,
+      };
+      const payment = prepaidPaymentDetail(
+        { ...draft, amount, schedule },
+        draft.entryDate,
+        context,
+      );
       const journal = buildDetailedSimpleEntry(
         {
-          ...draft,
+          ...payment,
           accountId:
-            assetReview && assetKind !== "keep" && assetAccount ? assetAccount.id : draft.accountId,
+            assetReview && assetKind !== "keep" && assetAccount
+              ? assetAccount.id
+              : payment.accountId,
           type,
           entryDate: draft.entryDate,
           amount,
           counterpart: later ? null : counterpart,
           segmentId: commonSegment ?? (draft.segmentId || null),
           partnerId: draft.partnerId || null,
-          detailLines: parsed,
+          detailLines: parsed.map((line) =>
+            prepaidPaymentDetail(line, draft.entryDate as CalendarDate, context),
+          ),
         },
-        {
-          accountingMethod: year.accountingMethod,
-          accounts: new Map(options.accounts.map((account) => [account.id, account])),
-          wallets: new Map(options.wallets.map((wallet) => [wallet.id, wallet])),
-          corporateSegmentId:
-            options.segments.find((segment) => segment.code === CORPORATE_SEGMENT_CODE)?.id ?? null,
-          taxRules: options.taxRules,
-        },
+        context,
       );
       return { lines: journal.lines };
     } catch (problem) {
@@ -984,6 +1008,7 @@ export function SimpleEntryForm({
     const values = {
       type,
       ...draft,
+      schedule,
       timing,
       dueDate: later ? dueDate : "",
       detailLines: bookedDetails.map(detailValues),
@@ -1056,6 +1081,7 @@ export function SimpleEntryForm({
       }
       if (keepGoing) {
         setDetails([]);
+        setSchedule(undefined);
         setAssetDraft({});
         // The type, the date and the 支払元 / 入金先 stay; the rest starts over (11 §4.5).
         const none: Edited = { accountId: false, segmentId: false };
@@ -1370,24 +1396,35 @@ export function SimpleEntryForm({
     </>
   );
 
-  const assetSection =
-    assetReview && isCalendarDate(draft.entryDate) ? (
-      <ExpenseAssetFields
-        draft={assetDraft}
-        update={(patch) => setAssetDraft((current) => ({ ...current, ...patch }))}
-        kind={assetKind}
-        accounts={assetAccounts}
-        accountId={assetFields.accountId}
-        name={assetName}
-        date={draft.entryDate}
-        inServiceDate={inServiceDate}
-        life={life}
-        specialProblem={specialProblem}
-        limit={limit}
-        lump={canLump}
-        supplies={assetSupplies}
-      />
-    ) : null;
+  const assetSection = (
+    <>
+      {type === "expense" && entryAccount?.kind === "expense" && (
+        <ExpenseScheduleFields
+          date={draft.entryDate}
+          tax={draft.taxCategoryCode}
+          value={schedule}
+          onChange={setSchedule}
+        />
+      )}
+      {assetReview && isCalendarDate(draft.entryDate) ? (
+        <ExpenseAssetFields
+          draft={assetDraft}
+          update={(patch) => setAssetDraft((current) => ({ ...current, ...patch }))}
+          kind={assetKind}
+          accounts={assetAccounts}
+          accountId={assetFields.accountId}
+          name={assetName}
+          date={draft.entryDate}
+          inServiceDate={inServiceDate}
+          life={life}
+          specialProblem={specialProblem}
+          limit={limit}
+          lump={canLump}
+          supplies={assetSupplies}
+        />
+      ) : null}
+    </>
+  );
 
   return (
     <form
@@ -1525,6 +1562,7 @@ export function SimpleEntryForm({
                       const account = lookups.choices.find((choice) => choice.id === accountId);
                       changeDetail(row.key, {
                         accountId,
+                        schedule: undefined,
                         ...(account?.defaultTaxCategoryCode
                           ? { taxCategoryCode: account.defaultTaxCategoryCode }
                           : {}),
@@ -1602,6 +1640,19 @@ export function SimpleEntryForm({
                   error={problem("memoTagIds")}
                   onChange={(memoTagIds) => changeDetail(row.key, { memoTagIds })}
                 />
+                {type === "expense" &&
+                  !row.deduction &&
+                  options.accounts.find((account) => account.id === row.accountId)?.kind ===
+                    "expense" && (
+                    <div className="min-w-0 md:col-span-2">
+                      <ExpenseScheduleFields
+                        date={draft.entryDate}
+                        tax={row.taxCategoryCode}
+                        value={row.schedule}
+                        onChange={(schedule) => changeDetail(row.key, { schedule })}
+                      />
+                    </div>
+                  )}
                 <div className="flex justify-end md:col-span-2">
                   <Button
                     size="sm"

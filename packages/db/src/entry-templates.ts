@@ -1,7 +1,12 @@
 import { resolveEntryTemplate } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
-import { getJournalEntryDetail, isInventoryEntry, type EntryFormOptions } from "./entries";
+import {
+  getJournalEntryDetail,
+  isInventoryEntry,
+  isMonthlyAdjustmentEntry,
+  type EntryFormOptions,
+} from "./entries";
 import { entryTemplateBodySchema, parseEntryTemplateBody } from "./entry-template-body";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -58,6 +63,7 @@ export async function saveEntryTemplate(
       entry.sourceKind === "payroll" ||
       !["normal", "adjusting", "transfer"].includes(entry.kind) ||
       isInventoryEntry(entry) ||
+      isMonthlyAdjustmentEntry(entry) ||
       entry.lines.length !== data.amounts.length
     ) {
       throw new SettingsError("この取引はテンプレートに保存できません");

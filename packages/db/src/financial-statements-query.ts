@@ -64,7 +64,7 @@ export async function loadFixedAssetRegister(
   db: Db,
   fiscalYearId: string,
 ): Promise<FixedAssetRegisterRow[]> {
-  const ledger = await loadFixedAssetLedger(db, fiscalYearId);
+  const ledger = await loadFixedAssetLedger(db, fiscalYearId, { actual: true });
   return ledger.rows.map((row) => ({
     accountId: row.accountId,
     indirect: row.indirect,
