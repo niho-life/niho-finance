@@ -1,3 +1,4 @@
+import { listPendingCorrections } from "./workdays";
 import { tradeOrigin } from "./trade-origin";
 import {
   expenseClosedPeriods,
@@ -1319,6 +1320,19 @@ export async function loadActionCenter(
         status: "発行の承認待ち",
         label: "申請を確認",
         href: `/me/issue-requests/${row.id}`,
+      });
+    const corrections = await listPendingCorrections(db, options.expenseApprovalActorId);
+    for (const request of corrections)
+      items.push({
+        key: `attendance-correction:${request.id}`,
+        category: "record",
+        kind: "waiting",
+        date: fromDbDate(request.workDate),
+        title: "勤怠修正",
+        partner: request.employee.name,
+        status: "勤怠修正の承認待ち",
+        label: "申請を確認",
+        href: `/me/attendance/corrections/${request.id}`,
       });
     const preapprovals = await db.preapprovalRequest.findMany({
       where: { approverId: options.expenseApprovalActorId, status: "pending" },

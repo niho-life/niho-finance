@@ -21,6 +21,7 @@ import {
   recordInvoicePayment,
   registerDocument,
   registerPayable,
+  requestCorrection,
   saveExpenseReport,
   savePayrollSettings,
   setCompanyFeature,
@@ -370,6 +371,15 @@ export async function prepareSmokeFixtures(storage: string) {
       },
     });
     await setCompanyFeature(db, "preapproval", true, { actor: actors.owner });
+    await setCompanyFeature(db, "attendance", true, options);
+    const correction = await requestCorrection(db, {
+      employeeId: employee.id,
+      actor: staffActor,
+      workDate: date,
+      expectedRevision: 0,
+      after: { start: null, end: null, breaks: [] },
+      reason: "架空の修正",
+    });
     const preapproval = await savePreapprovalRequest(
       db,
       null,
@@ -414,6 +424,7 @@ export async function prepareSmokeFixtures(storage: string) {
       batch: batch.id,
       bonus: bonus.id,
       contract,
+      correction: correction.id,
       deposit,
       document: document.id,
       editInvoice: editInvoice.id,

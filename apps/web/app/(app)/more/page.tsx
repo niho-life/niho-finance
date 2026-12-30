@@ -43,11 +43,15 @@ function MoreRow({ item }: { item: MoreItem }) {
  * the side navigation (`MORE_GROUPS`), with 設定 last.
  */
 export default async function MorePage() {
-  const [{ payrollDetail }, { invoicing, payroll }] = await Promise.all([
+  const [{ payrollDetail }, { invoicing, payroll, attendance }] = await Promise.all([
     payrollVisibility(),
     loadCompanyFeatures(),
   ]);
-  const groups = itemsInUse(MORE_GROUPS, { invoicing, payroll: payroll && payrollDetail });
+  const groups = itemsInUse(MORE_GROUPS, {
+    invoicing,
+    attendance,
+    payroll: payroll && payrollDetail,
+  });
   const account = companyAccount(await currentUser());
   return (
     <>

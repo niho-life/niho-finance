@@ -29,3 +29,4 @@ export * from "./wage-certificate";
 export * from "./retirement";
 export * from "./labor-insurance";
 export * from "./withholding-slip";
+export * from "./workday";

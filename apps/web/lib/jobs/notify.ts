@@ -22,6 +22,9 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   document_approval_requested: "承認待ちの書類",
   document_approval_returned: "差し戻された書類",
   document_approval_completed: "発行された書類",
+  attendance_correction_requested: "承認待ちの勤怠修正",
+  attendance_correction_approved: "承認された勤怠修正",
+  attendance_correction_returned: "差し戻された勤怠修正",
   preapproval_requested: "承認待ちの事前申請",
   preapproval_approved: "承認された事前申請",
   preapproval_returned: "差し戻された事前申請",
@@ -50,31 +53,37 @@ export function notificationMessage(
 ) {
   const count = resources.length;
   const onboarding = kind === "onboarding_requested" || kind === "onboarding_returned";
-  const base = onboarding
-    ? "/me/onboarding"
-    : kind === "user_invited"
-      ? "/me"
-      : paymentRequest
-        ? "/me/payment-requests"
-        : kind.startsWith("preapproval_") && count === 1
-          ? "/me/preapprovals"
-          : kind.startsWith("document_approval_")
-            ? "/me/issue-requests"
-            : kind === "payroll_published" || kind === "payroll_adjusted"
-              ? "/me/payslips"
-              : kind === "year_end_requested"
-                ? "/me/year-end"
-                : kind === "labor_notice_issued"
-                  ? "/me/payslips/terms"
-                  : kind === "employee_profile_returned"
-                    ? "/me/profile"
-                    : kind === "comment_received"
-                      ? "/actions"
-                      : "/me/expenses";
+  const attendance = kind.startsWith("attendance_correction_");
+  const base = attendance
+    ? count === 1
+      ? "/me/attendance/corrections"
+      : "/me/attendance"
+    : onboarding
+      ? "/me/onboarding"
+      : kind === "user_invited"
+        ? "/me"
+        : paymentRequest
+          ? "/me/payment-requests"
+          : kind.startsWith("preapproval_") && count === 1
+            ? "/me/preapprovals"
+            : kind.startsWith("document_approval_")
+              ? "/me/issue-requests"
+              : kind === "payroll_published" || kind === "payroll_adjusted"
+                ? "/me/payslips"
+                : kind === "year_end_requested"
+                  ? "/me/year-end"
+                  : kind === "labor_notice_issued"
+                    ? "/me/payslips/terms"
+                    : kind === "employee_profile_returned"
+                      ? "/me/profile"
+                      : kind === "comment_received"
+                        ? "/actions"
+                        : "/me/expenses";
   const single = resources[0];
   const scoped =
     (base === "/me/expenses" ||
       base === "/me/issue-requests" ||
+      base === "/me/attendance/corrections" ||
       base === "/me/preapprovals" ||
       base === "/me/payment-requests" ||
       base === "/me/payslips") &&
