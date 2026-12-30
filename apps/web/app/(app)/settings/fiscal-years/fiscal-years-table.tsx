@@ -286,7 +286,16 @@ function TaxAssessmentDetails({
       {assessment.capital !== undefined && assessment.capital >= TAXABLE_SALES_LIMIT && (
         <p>期首の資本金が 1,000 万円以上のため、課税事業者です</p>
       )}
-      {assessment.missingBefore ? null : assessment.basis ? (
+      {assessment.missingBasis ? (
+        assessment.taxable === null ? null : (
+          <p>
+            基準期間の売上が未入力です{" "}
+            <Link className="underline" href="/settings/fiscal-years/pre-book">
+              導入前の期を入力
+            </Link>
+          </p>
+        )
+      ) : assessment.basis ? (
         <div>
           <p>基準期間 · {amount(assessment.basis.sales)}</p>
           {assessment.basis.ranges.map((range) => (
@@ -304,7 +313,7 @@ function TaxAssessmentDetails({
       ) : (
         <p>基準期間なし</p>
       )}
-      {assessment.missingBefore ? null : assessment.specific ? (
+      {assessment.missingSpecific ? null : assessment.specific ? (
         <div>
           <p>
             特定期間 · {amount(assessment.specific.sales)} ·{" "}

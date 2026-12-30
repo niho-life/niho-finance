@@ -1,21 +1,30 @@
 "use client";
 
 import type { PreBookTax } from "@niho-finance/db";
-import { formatYenInput } from "@niho-finance/ledger";
+import {
+  checkFiscalYearPeriod,
+  formatYenInput,
+  isCalendarDate,
+  specificPeriodOf,
+  type FiscalYearPeriod,
+} from "@niho-finance/ledger";
 import { useState } from "react";
 import { useFormSubmit } from "@/components/settings/inline";
 import { Button } from "@/components/ui/button";
 import { FormField, Input } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
+import { formatPeriod } from "@/lib/format";
 import { savePreBookTaxAction } from "../../actions";
 
 function Period({
   prefix,
   period,
+  onChange,
 }: {
   prefix: string;
   period?: { startDate: string; endDate: string };
+  onChange?: (change: { startDate?: string; endDate?: string }) => void;
 }) {
   return (
     <>
@@ -25,6 +34,7 @@ function Period({
           name={prefix + "Start"}
           id={prefix + "Start"}
           defaultValue={period?.startDate}
+          onChange={(event) => onChange?.({ startDate: event.currentTarget.value })}
         />
       </FormField>
       <FormField label="終了日" htmlFor={prefix + "End"}>
@@ -33,6 +43,7 @@ function Period({
           name={prefix + "End"}
           id={prefix + "End"}
           defaultValue={period?.endDate}
+          onChange={(event) => onChange?.({ endDate: event.currentTarget.value })}
         />
       </FormField>
     </>
@@ -47,13 +58,62 @@ function Amount({ name, label, value }: { name: string; label: string; value?: s
   );
 }
 
+/** One year before the book: its sales, and those of the days its 特定期間 covers. */
+function PreBookYear({
+  proposal,
+  year,
+}: {
+  proposal: { no: number } & FiscalYearPeriod;
+  year?: PreBookTax["years"][number];
+}) {
+  const { no } = proposal;
+  const [period, setPeriod] = useState<{ startDate: string; endDate: string }>(year ?? proposal);
+  const { startDate, endDate } = period;
+  const half =
+    isCalendarDate(startDate) &&
+    isCalendarDate(endDate) &&
+    checkFiscalYearPeriod({ startDate, endDate }).ok
+      ? specificPeriodOf({ startDate, endDate })
+      : null;
+  const halfLabel = half ? formatPeriod(half.startDate, half.endDate) : "最初の 6 か月";
+  return (
+    <section className="rounded-card border border-border bg-surface p-5">
+      <h2 className="font-bold">第 {no} 期</h2>
+      <input type="hidden" name="year" value={no} />
+      <input
+        type="hidden"
+        name={no + "Proposed"}
+        value={`${proposal.startDate}/${proposal.endDate}`}
+      />
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <Period
+          prefix={String(no)}
+          period={period}
+          onChange={(change) => setPeriod({ ...period, ...change })}
+        />
+        <Amount name={no + "Sales"} label="課税売上高（税抜・円）" value={year?.sales} />
+        <Amount
+          name={no + "SpecificSales"}
+          label={`${halfLabel} の課税売上高（税抜・円）`}
+          value={year?.specificSales}
+        />
+        <Amount
+          name={no + "Payroll"}
+          label={`${halfLabel} の給与支払額（円・任意）`}
+          value={year?.payroll}
+        />
+      </div>
+    </section>
+  );
+}
+
 export function PreBookForm({
   initial,
-  firstNo,
+  proposals,
   readOnly,
 }: {
   initial: PreBookTax;
-  firstNo: number;
+  proposals: ({ no: number } & FiscalYearPeriod)[];
   readOnly: boolean;
 }) {
   const toast = useToast();
@@ -68,31 +128,13 @@ export function PreBookForm({
   return (
     <form onSubmit={onSubmit} className="grid gap-5">
       <fieldset disabled={readOnly || pending} className="grid gap-5">
-        {[firstNo - 1, firstNo - 2]
-          .filter((no) => no > 0)
-          .map((no) => {
-            const year = initial.years.find((value) => value.no === no);
-            return (
-              <section key={no} className="rounded-card border border-border bg-surface p-5">
-                <h2 className="font-bold">第 {no} 期</h2>
-                <input type="hidden" name="year" value={no} />
-                <div className="mt-3 grid gap-3 md:grid-cols-3">
-                  <Period prefix={String(no)} period={year} />
-                  <Amount name={no + "Sales"} label="課税売上高（税抜・円）" value={year?.sales} />
-                  <Amount
-                    name={no + "SpecificSales"}
-                    label="最初の 6 か月の課税売上高（税抜・円）"
-                    value={year?.specificSales}
-                  />
-                  <Amount
-                    name={no + "Payroll"}
-                    label="最初の 6 か月の給与支払額（円・任意）"
-                    value={year?.payroll}
-                  />
-                </div>
-              </section>
-            );
-          })}
+        {proposals.map((proposal) => (
+          <PreBookYear
+            key={proposal.no}
+            proposal={proposal}
+            year={initial.years.find((year) => year.no === proposal.no)}
+          />
+        ))}
         <section className="rounded-card border border-border bg-surface p-5">
           <h2 className="font-bold">青色申告の繰越欠損金</h2>
           {losses.map(({ key, loss }, index) => {

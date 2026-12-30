@@ -39,10 +39,9 @@ export function bookOnlyPurchase(code: string) {
 }
 
 export function allowsSmallPurchaseException(assessment: ConsumptionTaxAssessment): boolean {
-  if (assessment.missingBefore) return false;
   return (
-    assessment.basis === null ||
-    assessment.basis.annualized <= 100_000_000n ||
+    (!assessment.missingBasis &&
+      (assessment.basis === null || assessment.basis.annualized <= 100_000_000n)) ||
     (assessment.specific !== null && assessment.specific.sales <= 50_000_000n)
   );
 }

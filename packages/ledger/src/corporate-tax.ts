@@ -343,8 +343,14 @@ export function estimateCorporateTax(input: {
 // 繰越欠損金
 // ---------------------------------------------------------------------------
 
-/** Years a loss can be carried forward (法法57①: losses of years started within 10 years before). */
-export const LOSS_CARRYFORWARD_YEARS = 10;
+/**
+ * Whether the loss of the year started on `lossStart` can be used by the year starting on
+ * `yearStart` (法法57①: losses of years started within 10 years before; 9 years for a year started
+ * before 2018-04-01).
+ */
+export function isLossUsable(lossStart: CalendarDate, yearStart: CalendarDate): boolean {
+  return lossStart >= yearsBefore(yearStart, lossStart < "2018-04-01" ? 9 : 10);
+}
 
 /** The same date `years` earlier; 02-29 becomes 02-28 when the year has none. */
 export function yearsBefore(date: CalendarDate, years: number): CalendarDate {
@@ -357,17 +363,13 @@ export function yearsBefore(date: CalendarDate, years: number): CalendarDate {
 /**
  * The loss carried forward into the year starting on `currentStartDate` (§9). Walks the earlier years
  * in order: a loss is kept with its year's start date, a profit uses the oldest usable losses first.
- * A loss can be used by a year that starts within 10 years after the loss year started (法法57①:
- * 「各事業年度開始の日前十年以内に開始した事業年度において生じた欠損金額」).
+ * {@link isLossUsable} tells how long a loss lasts.
  */
 export function lossCarryforward(
   prior: readonly { startDate: CalendarDate; endDate: CalendarDate; pretaxIncome: Money }[],
   currentStartDate: CalendarDate,
 ): Money {
   const losses: { startDate: CalendarDate; remaining: Money }[] = [];
-  const usable = (loss: { startDate: CalendarDate }, yearStart: CalendarDate): boolean =>
-    loss.startDate >= yearsBefore(yearStart, LOSS_CARRYFORWARD_YEARS);
-
   const years = [...prior]
     .filter((year) => year.startDate < currentStartDate)
     .sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0));
@@ -379,14 +381,14 @@ export function lossCarryforward(
     let income = year.pretaxIncome;
     for (const loss of losses) {
       if (income <= 0n) break;
-      if (loss.remaining <= 0n || !usable(loss, year.startDate)) continue;
+      if (loss.remaining <= 0n || !isLossUsable(loss.startDate, year.startDate)) continue;
       const used = loss.remaining < income ? loss.remaining : income;
       loss.remaining -= used;
       income -= used;
     }
   }
   return losses
-    .filter((loss) => usable(loss, currentStartDate))
+    .filter((loss) => isLossUsable(loss.startDate, currentStartDate))
     .reduce((sum, loss) => sum + loss.remaining, 0n);
 }
 

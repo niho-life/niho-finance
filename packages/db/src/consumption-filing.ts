@@ -116,10 +116,6 @@ export async function loadConsumptionFiling(
   );
   const assessment = assessments.years[id];
   const basis =
-    assessment?.taxable === null
-      ? null
-      : assessment && !assessment.basis
-        ? 0n
-        : (assessment?.basis?.annualized ?? null);
+    !assessment || assessment.missingBasis ? null : (assessment.basis?.annualized ?? 0n);
   return { filing: buildConsumptionFiling(source, id, inputs, prior, basis), inputs };
 }

@@ -1,4 +1,4 @@
-import { LOSS_CARRYFORWARD_YEARS, yearsBefore } from "@niho-finance/ledger";
+import { isLossUsable } from "@niho-finance/ledger";
 import { buildTrialBalance } from "../trial-balance";
 import { buildAccountDetails } from "./account-details";
 import type { buildConsumptionFiling } from "./consumption-filing";
@@ -152,12 +152,11 @@ export function buildFilingChecks(args: {
     val("損益計算書の減価償却費", depreciation),
     val("別表十六・固定資産台帳", corporate.figures.depreciation),
   );
-  const cutoff = yearsBefore(year.startDate, LOSS_CARRYFORWARD_YEARS);
   const transferred = previousInput?.carriedLosses
-    ?.filter((row) => row.startDate >= cutoff)
+    ?.filter((row) => isLossUsable(row.startDate, year.startDate))
     .reduce((total, row) => total + BigInt(row.remaining), 0n);
   const initial = inputs.priorLosses
-    ?.filter((row) => row.startDate >= cutoff && row.endDate < year.startDate)
+    ?.filter((row) => isLossUsable(row.startDate, year.startDate) && row.endDate < year.startDate)
     .reduce((total, row) => total + BigInt(row.remaining), 0n);
   add(
     "loss",

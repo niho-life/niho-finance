@@ -152,8 +152,13 @@ export async function savePreBookTaxAction(formData: FormData): Promise<ActionRe
       specificSales: fields[no + "SpecificSales"],
       payroll: fields[no + "Payroll"]?.trim() || null,
     }))
+    // A year left as proposed without an amount is not entered.
     .filter(
-      (year) => year.startDate || year.endDate || year.sales || year.specificSales || year.payroll,
+      (year) =>
+        year.sales ||
+        year.specificSales ||
+        year.payroll ||
+        `${year.startDate ?? ""}/${year.endDate ?? ""}` !== fields[year.no + "Proposed"],
     );
   const losses = formData
     .getAll("loss")

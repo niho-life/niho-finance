@@ -4,8 +4,7 @@ import {
   type LocalTaxSetting,
   countMonths,
   estimateCorporateTax,
-  LOSS_CARRYFORWARD_YEARS,
-  yearsBefore,
+  isLossUsable,
   type CalendarDate,
   type CorporateTaxEstimate,
 } from "@niho-finance/ledger";
@@ -92,11 +91,12 @@ function filingLosses(
   isFounding: boolean,
 ) {
   const available = inputs.priorLosses ?? previous?.carriedLosses ?? (isFounding ? [] : null);
-  const cutoff = yearsBefore(period.startDate, LOSS_CARRYFORWARD_YEARS);
   let room = beforeLoss === null ? null : positive(beforeLoss);
   const losses =
     available
-      ?.filter((item) => item.startDate >= cutoff && item.endDate < period.startDate)
+      ?.filter(
+        (item) => isLossUsable(item.startDate, period.startDate) && item.endDate < period.startDate,
+      )
       .sort((a, b) => a.startDate.localeCompare(b.startDate)) ?? [];
   const used = losses.map((loss) => {
     const remaining = BigInt(loss.remaining);

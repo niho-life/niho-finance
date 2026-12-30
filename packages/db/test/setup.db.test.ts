@@ -153,11 +153,18 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
           },
         ];
         const losses = [
-          { startDate: "2016-04-01", endDate: "2017-03-31", amount: "500000" },
+          { startDate: "2017-04-01", endDate: "2018-03-31", amount: "500000" },
           { startDate: "2025-04-01", endDate: "2026-03-31", amount: "300000" },
         ];
         await savePreBookTax(tx, { years, losses }, options);
         await savePreBookTax(tx, { years, losses }, options);
+        await expect(
+          savePreBookTax(
+            tx,
+            { years, losses: [{ ...losses[1]!, startDate: "2025-10-01" }] },
+            options,
+          ),
+        ).rejects.toThrow("第 16 期の期間とそろえてください");
         expect(await small()).toMatchObject({
           bookOnlySmallEligible: true,
           bookOnlyMissingBefore: false,

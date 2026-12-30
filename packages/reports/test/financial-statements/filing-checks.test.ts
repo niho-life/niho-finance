@@ -5,9 +5,28 @@ import {
   buildFilingChecks,
   buildFinancialStatements,
   compareFilingValues,
+  filingReceipts,
+  filingTaskGroups,
   type CorporateFilingInputs,
 } from "../../src";
 import { BOOK, FY1, FY2, withSource } from "./fixture";
+
+describe("申告の手順", () => {
+  it("特別区の会社には市町村の申告と受信通知を求めない", () => {
+    const keys = (municipality: boolean) => {
+      const scope = { municipality, consumption: false };
+      return [
+        ...filingTaskGroups(scope).flatMap((group) => group.tasks.map((task) => task.key)),
+        ...filingReceipts(scope).map((receipt) => `${receipt.key} receipt`),
+      ];
+    };
+    expect(keys(false)).not.toContain("local-municipality");
+    expect(keys(false)).not.toContain("municipality receipt");
+    expect(keys(true)).toEqual(
+      expect.arrayContaining(["local-municipality", "municipality receipt"]),
+    );
+  });
+});
 
 describe("申告前の検算", () => {
   it("matches all sources in a closed-out fictional period and flags a moved amount", () => {

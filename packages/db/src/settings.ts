@@ -121,6 +121,22 @@ function hasChanges(row: object, patch: object): boolean {
   });
 }
 
+/** The periods of `preBookTax` agree with each other and with the founding date. */
+function assertPreBookPeriods({ years, losses }: PreBookTax, founded: CalendarDate): void {
+  const periods: FiscalYearPeriod[] = [...years, ...losses];
+  if (periods.some((period) => period.startDate < founded))
+    throw new SettingsError("導入前の期の開始日を設立日以後にしてください");
+  if (years.some((year) => year.no === 1 && year.startDate !== founded))
+    throw new SettingsError("第 1 期の開始日は設立日にしてください");
+  for (const loss of losses) {
+    const year = years.find(
+      (value) => value.startDate <= loss.endDate && loss.startDate <= value.endDate,
+    );
+    if (year && (year.startDate !== loss.startDate || year.endDate !== loss.endDate))
+      throw new SettingsError(`繰越欠損金の事業年度を第 ${year.no} 期の期間とそろえてください`);
+  }
+}
+
 async function audit(
   tx: Tx,
   options: WriteOptions,
@@ -284,11 +300,8 @@ export async function updateCompany(
         field: "foundedOn",
       });
     }
-    if (foundingChanged && current.preBookTax) {
-      const { years, losses } = readPreBookTax(current.preBookTax);
-      if ([...years, ...losses].some((period) => period.startDate < fromDbDate(data.foundedOn)))
-        throw new SettingsError("導入前の期の開始日を確認してください");
-    }
+    if (foundingChanged && current.preBookTax)
+      assertPreBookPeriods(readPreBookTax(current.preBookTax), fromDbDate(data.foundedOn));
     if (!hasChanges(current, data)) return toCompanySettings(current);
     const row = await tx.company.update({ where: { id: current.id }, data });
     await audit(tx, options, {
@@ -360,6 +373,7 @@ export async function savePreBookTax(db: Db, input: unknown, options: WriteOptio
     losses.sort((a, b) => a.startDate.localeCompare(b.startDate));
     if (losses.some((loss, i) => i > 0 && losses[i - 1]!.endDate >= loss.startDate))
       throw new SettingsError("繰越欠損金の事業年度が重なっています");
+    assertPreBookPeriods(preBookTax, founded);
     if (JSON.stringify(readPreBookTax(company.preBookTax)) === JSON.stringify(preBookTax)) return;
     await tx.company.update({ where: { id: company.id }, data: { preBookTax } });
     await audit(tx, options, {
