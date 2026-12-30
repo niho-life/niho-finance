@@ -127,6 +127,8 @@ function toPreviewView(preview: CsvImportPreview): CsvPreviewView {
     })),
     rowCount: preview.rowCount,
     duplicateCount: preview.duplicateCount,
+    carriedCount: preview.carriedCount,
+    carriedMessage: preview.carriedMessage,
     failures: preview.failures,
     warnings: preview.warnings,
     period: preview.period,
@@ -238,7 +240,17 @@ export async function syncStripeAction(walletId: string): Promise<ActionResult<S
         { walletId: parseId(walletId) },
         { ...(await by()), afterImport: settleAfterImport },
       ),
-    ({ batchId, importedCount, duplicateCount, failedCount, error }) => ({
+    ({
+      batchId,
+      importedCount,
+      duplicateCount,
+      failedCount,
+      error,
+      carriedCount,
+      carriedMessage,
+    }) => ({
+      carriedCount,
+      carriedMessage,
       batchId,
       importedCount,
       duplicateCount,
@@ -284,7 +296,17 @@ export async function syncNihoAppAction(walletId: string): Promise<ActionResult<
   if (denied) return denied;
   return write(
     async () => runNihoAppSync(prisma(), await actor(), parseId(walletId)),
-    ({ batchId, importedCount, duplicateCount, failedCount, error }) => ({
+    ({
+      batchId,
+      importedCount,
+      duplicateCount,
+      failedCount,
+      error,
+      carriedCount,
+      carriedMessage,
+    }) => ({
+      carriedCount,
+      carriedMessage,
       batchId,
       importedCount,
       duplicateCount,

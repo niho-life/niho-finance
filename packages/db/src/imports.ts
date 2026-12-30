@@ -30,6 +30,7 @@ import {
   type WalletTransactionDraft,
 } from "@niho-finance/importers";
 import {
+  displayDate,
   formatYen,
   WALLET_KIND_LABELS,
   type CalendarDate,
@@ -142,6 +143,8 @@ export interface CsvImportPreview {
   rowCount: number;
   /** Lines whose external ID the wallet already has. */
   duplicateCount: number;
+  carriedCount: number;
+  carriedMessage: string | null;
   failures: RowFailure[];
   warnings: string[];
   period: { from: CalendarDate; to: CalendarDate } | null;
@@ -152,6 +155,8 @@ export interface CsvImportPreview {
 }
 
 export interface ImportOutcome {
+  carriedCount?: number;
+  carriedMessage?: string | null;
   /** `null` when nothing was recorded (a sync that fetched nothing). */
   batchId: string | null;
   walletId: string;
@@ -641,7 +646,11 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
   const wallet = await loadCsvWallet(db, data.walletId);
   const reading = readCsvFile(wallet, data);
   const { statement } = reading;
-  const rows = statement?.rows ?? [];
+  const { rows, carriedCount, carriedMessage } = await filterCarriedStatements(
+    db,
+    statement?.rows ?? [],
+  );
+
   const stored = await storedExternalIds(
     db,
     wallet.id,
@@ -702,6 +711,8 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
     columnCount: reading.table.reduce((count, row) => Math.max(count, row.length), 0),
     rows: rows.slice(0, PREVIEW_ROWS).map((row) => toPreviewRow(row, stored)),
     rowCount: rows.length,
+    carriedCount,
+    carriedMessage,
     duplicateCount: rows.filter((row) => stored.has(row.externalId)).length,
     failures: statement?.failures ?? [],
     warnings,
@@ -778,14 +789,19 @@ export async function importCsv(
       if (isUniqueViolation(error)) throw new SettingsError(ALREADY_IMPORTED, { field: "bytes" });
       throw error;
     }
-    const { created, duplicateCount } = await insertWalletTransactions(tx, {
-      walletId: wallet.id,
-      importBatchId: batchId,
-      drafts: statement.rows,
-    });
+    const { created, duplicateCount, carriedCount, carriedMessage } =
+      await insertWalletTransactions(tx, {
+        walletId: wallet.id,
+        importBatchId: batchId,
+        drafts: statement.rows,
+      });
     const batch = await tx.importBatch.update({
       where: { id: batchId },
-      data: { importedCount: created.length, duplicateCount },
+      data: {
+        importedCount: created.length,
+        duplicateCount,
+        warnings: carriedMessage ? [...warnings, carriedMessage] : warnings,
+      },
       omit: { fileBytes: true },
     });
     if (data.rememberFormat) await saveWalletImporter(tx, wallet, format, config, options);
@@ -809,8 +825,9 @@ export async function importCsv(
       rowCount: batch.rowCount,
       importedCount: batch.importedCount,
       duplicateCount: batch.duplicateCount,
+      ...(carriedCount ? { carriedCount, carriedMessage } : {}),
       failedCount: batch.failedCount,
-      warnings,
+      warnings: carriedMessage ? [...warnings, carriedMessage] : warnings,
       error: null,
     };
   });
@@ -844,6 +861,47 @@ function toTransactionRow(
 }
 
 /**
+ * Writers of statement lines share this lock and the journal import takes it alone, both before the
+ * fiscal year: a line saved while the entries are registered cannot slip into the carried period.
+ */
+export async function lockCarriedPeriod(tx: Tx, mode: "shared" | "exclusive") {
+  await (mode === "shared"
+    ? tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtext('journal_import'))::text`
+    : tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('journal_import'))::text`);
+}
+
+async function carriedPeriod(db: Db) {
+  const active = await db.journalImport.findFirst({
+    where: { status: "registered" },
+    select: { throughDate: true, fiscalYear: { select: { startDate: true } } },
+  });
+  if (!active) return null;
+  const start = fromDbDate(active.fiscalYear.startDate);
+  const through = fromDbDate(active.throughDate);
+  return {
+    includes: (date: CalendarDate) => date >= start && date <= through,
+    notice: `${displayDate(through)} までは仕訳を引き継いだ期間です。明細を帳簿に入れられません`,
+    message: (count: number) =>
+      `${displayDate(through)} までは仕訳を引き継いだ期間のため、${count} 件を取り込みませんでした`,
+  };
+}
+
+export async function assertStatementDate(tx: Tx, date: Date) {
+  const day = fromDbDate(date);
+  await lockCarriedPeriod(tx, "shared");
+  const period = await carriedPeriod(tx);
+  if (period?.includes(day)) throw new SettingsError(period.notice);
+}
+
+async function filterCarriedStatements(db: Db, drafts: readonly WalletTransactionDraft[]) {
+  const period = await carriedPeriod(db);
+  const rows = drafts.filter((row) => !period?.includes(row.txnDate));
+  const carriedCount = drafts.length - rows.length;
+  const carriedMessage = period && carriedCount ? period.message(carriedCount) : null;
+  return { rows, carriedCount, carriedMessage };
+}
+
+/**
  * Stores statement lines as `pending` (12-imports §3.3). A line whose external ID the wallet
  * already has is a duplicate: counted, never changed; within `drafts` the first of an external ID
  * wins. Inserting skips conflicts, so a concurrent import of the same lines is counted as
@@ -852,8 +910,14 @@ function toTransactionRow(
 export async function insertWalletTransactions(
   tx: Tx,
   params: { walletId: string; importBatchId: string; drafts: readonly WalletTransactionDraft[] },
-): Promise<{ created: string[]; duplicateCount: number }> {
-  const { walletId, importBatchId, drafts } = params;
+) {
+  await lockCarriedPeriod(tx, "shared");
+  const {
+    rows: drafts,
+    carriedCount,
+    carriedMessage,
+  } = await filterCarriedStatements(tx, params.drafts);
+  const { walletId, importBatchId } = params;
   const firsts = new Map<string, WalletTransactionDraft>();
   for (const draft of drafts) {
     if (draft.externalId === "") {
@@ -865,7 +929,8 @@ export async function insertWalletTransactions(
   const data = [...firsts.values()]
     .filter((draft) => !stored.has(draft.externalId))
     .map((draft) => toTransactionRow(draft, walletId, importBatchId));
-  if (data.length === 0) return { created: [], duplicateCount: drafts.length };
+  if (data.length === 0)
+    return { created: [], duplicateCount: drafts.length, carriedCount, carriedMessage };
   await tx.walletTransaction.createMany({ data, skipDuplicates: true });
   const rows = await tx.walletTransaction.findMany({
     where: { id: { in: data.map((row) => row.id) } },
@@ -873,7 +938,7 @@ export async function insertWalletTransactions(
     orderBy: { id: "asc" },
   });
   const created = rows.map((row) => row.id);
-  return { created, duplicateCount: drafts.length - created.length };
+  return { created, duplicateCount: drafts.length - created.length, carriedCount, carriedMessage };
 }
 
 /**

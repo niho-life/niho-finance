@@ -5,7 +5,7 @@ import { toDbDate, todayInJapan } from "./dates";
 import { linkDocument } from "./documents";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import type { ImportOutcome } from "./imports";
+import { lockCarriedPeriod, type ImportOutcome } from "./imports";
 import type { ActorOptions } from "./journal";
 import {
   isNihoAppMatchMovement,
@@ -64,6 +64,8 @@ export async function saveNihoAppWalletLink(
   if (!input.success) throw new SettingsError("拠点 ID を確認してください", { field: "spotId" });
 
   await runInTransaction(db, async (tx) => {
+    // Shared with the journal import, which refuses a book with a connected wallet.
+    await lockCarriedPeriod(tx, "shared");
     await lockSettings(tx, "nihoApp");
     const wallet = await tx.wallet.findUnique({ where: { id: walletId } });
     const method = wallet?.isActive
@@ -74,6 +76,8 @@ export async function saveNihoAppWalletLink(
     if (!method) throw new SettingsError("有効な現金または PayPay の口座を選んでください");
     const current = await tx.nihoAppWalletLink.findUnique({ where: { walletId } });
     if (current?.spotId === input.data && current.method === method) return;
+    if (await tx.journalImport.count({ where: { status: "registered" } }))
+      throw new SettingsError("仕訳を引き継いだ帳簿は、NIHO アプリと接続できません");
     const clash = await tx.nihoAppWalletLink.findUnique({
       where: { spotId_method: { spotId: input.data, method } },
     });

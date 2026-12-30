@@ -439,6 +439,7 @@ export {
   JournalEntryNotFoundError,
   loadStoredEntry,
   postJournalEntry,
+  postJournalEntriesInTransaction,
   postJournalEntryInTransaction,
   voidJournalEntry,
   voidJournalEntryInTransaction,
@@ -1308,5 +1309,6 @@ export { postedYearEndDelta } from "./year-end-self-service";
 
 export * from "./opening-balance";
 
+export * from "./journal-import";
 export { savePreBookTax, saveLocalTax } from "./settings";
 export type { PreBookTax } from "./schemas";

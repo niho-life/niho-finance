@@ -12,6 +12,7 @@ export interface AccountMapping extends SourceAccount {
 }
 export interface JournalMapping {
   accounts: readonly AccountMapping[];
+  partners?: ReadonlyMap<string, string>;
   departments?: ReadonlyMap<string, string>;
   taxes?: ReadonlyMap<string, TaxCategoryCode>;
 }

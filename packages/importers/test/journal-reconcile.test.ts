@@ -117,6 +117,31 @@ it("補助科目だけの対応で期首を集計し、未対応は一致にし�
   expect(result.matched).toBe(false);
   expect(result.unmapped).toEqual(["現金"]);
 });
+it("補助科目の内訳があるときは、期首を補助科目ごとに比べる", () => {
+  const banks = {
+    accounts: ["A", "B"].map((name) => ({
+      account: "普通預金",
+      subAccount: name,
+      accountId: cash,
+      subAccountId: name,
+    })),
+  };
+  const table = parseTrialBalanceFile(
+    balanceHeader + "\n普通預金,A,200,0,0,200,\n普通預金,B,100,0,0,100,",
+  );
+  const book = (a: bigint, b: bigint) => [
+    { accountId: cash, subAccountId: "A", amount: a },
+    { accountId: cash, subAccountId: "B", partnerId: "bank", amount: b },
+  ];
+  expect(reconcile([], [table.rows], book(200n, 100n), banks, ctx.accounts).matched).toBe(true);
+  const result = reconcile([], [table.rows], book(100n, 200n), banks, ctx.accounts);
+  expect(result.matched).toBe(false);
+  expect(result.openingDifferences).toEqual([]);
+  expect(result.openingDetails).toEqual([
+    { accountId: cash, subAccountId: "A", partnerId: null, table: 200n, book: 100n },
+    { accountId: cash, subAccountId: "B", partnerId: null, table: 100n, book: 200n },
+  ]);
+});
 it("動きの無い科目、0円の行、段階利益の行があっても一致する", () => {
   const extra = parseTrialBalanceFile(
     [
