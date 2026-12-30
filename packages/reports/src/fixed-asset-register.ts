@@ -7,6 +7,8 @@ export interface AssetSchedulePeriod {
   startDate: CalendarDate;
   endDate: CalendarDate;
   amount: Money;
+  /** Carried assets only: the depreciation up to the start of the period (期首の償却累計額). */
+  accumulatedBefore?: Money;
 }
 
 export interface AssetSchedule {
@@ -32,11 +34,12 @@ export function summarizeAssetSchedules(assets: readonly AssetSchedule[]) {
     (a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate),
   );
   const rows = assets.map(({ id, name, periods }) => {
-    const amounts = new Map(periods.map((period) => [periodKey(period), period.amount]));
+    const own = new Map(periods.map((period) => [periodKey(period), period]));
     return {
       id,
       name,
-      amounts: years.map((year) => amounts.get(periodKey(year)) ?? null),
+      amounts: years.map((year) => own.get(periodKey(year))?.amount ?? null),
+      accumulatedBefore: years.map((year) => own.get(periodKey(year))?.accumulatedBefore ?? null),
       total: periods.reduce((sum, period) => sum + period.amount, 0n),
     };
   });
@@ -50,14 +53,31 @@ export function fixedAssetScheduleCsvRows(assets: readonly AssetSchedule[]): Csv
     slashDate(year.startDate),
     slashDate(year.endDate),
   ];
+  const includeCarry = rows.some((row) => row.accumulatedBefore.some((value) => value !== null));
   return [
-    ["資産", "会計期間", "期首日", "期末日", "償却額"],
+    [
+      "資産",
+      "会計期間",
+      "期首日",
+      "期末日",
+      "償却額",
+      ...(includeCarry ? ["期首の償却累計額"] : []),
+    ],
     ...rows.flatMap((row) =>
       years.flatMap((year, index) => {
         const amount = row.amounts[index];
-        return amount === null ? [] : [[row.name, ...cells(year), amount]];
+        return amount === null
+          ? []
+          : [
+              [
+                row.name,
+                ...cells(year),
+                amount,
+                ...(includeCarry ? [row.accumulatedBefore[index] ?? ""] : []),
+              ],
+            ];
       }),
     ),
-    ...years.map((year) => ["合計", ...cells(year), year.amount]),
+    ...years.map((year) => ["合計", ...cells(year), year.amount, ...(includeCarry ? [""] : [])]),
   ];
 }

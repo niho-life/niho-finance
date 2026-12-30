@@ -1,4 +1,9 @@
-import { listAcquisitionCandidates, loadEntryFormOptions, todayInJapan } from "@niho-finance/db";
+import {
+  carriedOpeningYear,
+  listAcquisitionCandidates,
+  loadEntryFormOptions,
+  todayInJapan,
+} from "@niho-finance/db";
 import { displayDate, formatYenInput } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -51,6 +56,7 @@ export default async function NewFixedAssetPage({
   const query = await searchParams;
   const prisma = await db();
   const rows = await listAcquisitionCandidates(prisma);
+  const first = await carriedOpeningYear(prisma);
   const options = await loadEntryFormOptions(prisma);
   const { segments: showSegments } = await loadCompanyFeatures();
   const source: AssetSource =
@@ -89,6 +95,7 @@ export default async function NewFixedAssetPage({
       <FixedAssetForm
         key={source}
         source={source}
+        before={first?.startDate ?? null}
         candidates={candidates}
         options={options}
         showSegments={showSegments}

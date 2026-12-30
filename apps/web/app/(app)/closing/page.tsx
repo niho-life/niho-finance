@@ -286,11 +286,13 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     assetId: row.assetId,
     name: row.name,
     methodLabel: DEPRECIATION_METHOD_LABELS[row.method],
+    accumulatedBefore: formatYenDisplay(row.accumulatedBefore),
     amount: formatYenDisplay(row.amount),
     entries: row.entries.map((entry) => ({ id: entry.id, no: entry.no })),
   }));
   const deferred: DeferredView[] = checklist.deferred.map((row) => ({
     accountId: row.accountId,
+    needsPaidOn: row.needsPaidOn,
     name: row.accountName,
     amounts: {
       five_years: { text: formatYenDisplay(row.fiveYears), zero: row.fiveYears <= 0n },
@@ -349,6 +351,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
               mode={mode}
               assets={assets}
               deferred={deferred}
+              assetMismatch={checklist.assetMismatch}
             />
           ),
           actions: (

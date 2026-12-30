@@ -426,6 +426,7 @@ export interface DisposalEntryInput {
   cost: Money;
   /** The asset's depreciation posted so far (台帳の償却の実績). */
   accumulated: Money;
+  direct?: boolean;
   /**
    * The balance of the asset's account. The disposal never credits more than this (a guard against
    * removing an asset whose acquisition entry was voided).
@@ -466,9 +467,11 @@ export function buildDisposalEntry(input: DisposalEntryInput): {
   }
   if (proceeds < 0n) throw new RangeError("buildDisposalEntry: the proceeds must not be negative");
 
-  const indirect = method === "straight_line" || method === "declining_balance";
+  const indirect =
+    (method === "straight_line" || method === "declining_balance" || method === "manual_annual") &&
+    !input.direct;
   const bookValue = method === "lump_sum_3y" ? 0n : cost - accumulated;
-  const assetCredit = indirect ? cost : method === "immediate" ? bookValue : 0n;
+  const assetCredit = indirect ? cost : method === "lump_sum_3y" ? 0n : bookValue;
   if (assetCredit > input.assetAccountBalance) {
     throw new RangeError(
       `buildDisposalEntry: the asset account holds ${formatYen(input.assetAccountBalance)}, less than ${formatYen(assetCredit)} to remove`,

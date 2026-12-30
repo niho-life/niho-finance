@@ -5,7 +5,8 @@ import {
   allowedDepreciationMethods,
   checkDepreciationChoice,
   CORPORATE_SEGMENT_CODE,
-  DEPRECIATION_METHODS,
+  manualAnnualNotice,
+  type CalendarDate,
   depreciationWarnings,
   getTaxCategory,
   isCalendarDate,
@@ -42,6 +43,8 @@ import {
   UsefulLifeHints,
 } from "./asset-kit";
 
+import { CarriedFields, carryPreview, type CarryDraft } from "./carried-fields";
+
 export type AssetSource = "entry" | "purchase";
 
 /** A candidate debit line (§5.1), as the page passes it (amounts as text). */
@@ -61,7 +64,8 @@ export interface CandidateView {
   remainingText: string;
 }
 
-interface Draft {
+interface Draft extends CarryDraft {
+  inServiceDate: string;
   candidate: string;
   cost: string;
   counterpart: string;
@@ -76,7 +80,18 @@ interface Draft {
   note: string;
 }
 
-const COMMON_FIELDS = ["name", "method", "usefulLifeYears", "segmentId", "note"];
+const COMMON_FIELDS = [
+  "inServiceDate",
+  "carriedAccumulated",
+  "carriedRevisedBase",
+  "annualAmount",
+  "monthsBefore",
+  "name",
+  "method",
+  "usefulLifeYears",
+  "segmentId",
+  "note",
+];
 const SOURCE_FIELDS: Readonly<Record<AssetSource, readonly string[]>> = {
   entry: ["entryId", "accountId", "cost"],
   purchase: ["counterpart", "entryDate", "amount", "taxCategoryCode", "accountId"],
@@ -111,12 +126,14 @@ function Warn({ children }: { children: ReactNode }) {
  */
 export function FixedAssetForm({
   source,
+  before,
   candidates,
   options,
   showSegments,
   today,
 }: {
   source: AssetSource;
+  before: CalendarDate | null;
   candidates: readonly CandidateView[];
   options: EntryFormOptions;
   showSegments: boolean;
@@ -147,6 +164,11 @@ export function FixedAssetForm({
   const firstCandidate = candidates[0];
 
   const [draft, setDraft] = useState<Draft>(() => ({
+    inServiceDate: "",
+    carriedAccumulated: "",
+    carriedRevisedBase: "",
+    monthsBefore: "",
+    annualAmount: "",
     candidate: firstCandidate?.key ?? "",
     cost: firstCandidate?.remainingInput ?? "",
     counterpart: wallets[0]
@@ -170,21 +192,24 @@ export function FixedAssetForm({
   const [pending, startTransition] = useTransition();
 
   const candidate = lookups.candidates.get(draft.candidate) ?? null;
-  const account =
-    source === "entry"
-      ? candidate
-        ? { code: candidate.accountCode, standardChart: candidate.standardChart }
-        : null
-      : (lookups.accounts.get(draft.accountId) ?? null);
+  const service =
+    draft.inServiceDate || (source === "entry" ? (candidate?.entryDate ?? "") : draft.entryDate);
+  const carried = !!before && isCalendarDate(service) && service < before;
+  const fromEntry = source === "entry" && !carried;
+  const account = fromEntry
+    ? candidate
+      ? { code: candidate.accountCode, standardChart: candidate.standardChart }
+      : null
+    : (lookups.accounts.get(draft.accountId) ?? null);
   const accountCode = account?.code ?? null;
   const standardChart = account?.standardChart;
-  const acquisitionDate = source === "entry" ? (candidate?.entryDate ?? "") : draft.entryDate;
+  const acquisitionDate = fromEntry ? (candidate?.entryDate ?? "") : draft.entryDate;
   const year = fiscalYearContaining(acquisitionDate, options.fiscalYears);
 
   // 取得価額: the amount from the entry, or the asset line of the 支出 (without the tax in
   // tax-exclusive years, as the ledger splits it).
   const cost: Money | null = (() => {
-    if (source === "entry") return parseYenInput(draft.cost);
+    if (fromEntry || carried) return parseYenInput(draft.cost);
     const amount = parseYenInput(draft.amount);
     if (amount === null || amount <= 0n || !isCalendarDate(draft.entryDate)) return amount;
     try {
@@ -201,20 +226,36 @@ export function FixedAssetForm({
     cost !== null && cost > 0n && accountCode && isCalendarDate(acquisitionDate)
       ? suggestDepreciationMethod({ cost, acquisitionDate, accountCode, standardChart })
       : null;
-  const allowed = accountCode
-    ? allowedDepreciationMethods({ accountCode, standardChart })
-    : [...DEPRECIATION_METHODS];
+  const allowed = allowedDepreciationMethods({
+    accountCode: accountCode ?? "",
+    standardChart,
+    acquisitionDate: isCalendarDate(acquisitionDate) ? acquisitionDate : undefined,
+  });
   const picked = methodTouched ? draft.method : (suggestion ?? "");
   // A method the account does not allow (定率法 after switching to ソフトウェア) is chosen again.
   const method: DepreciationMethod | "" = picked && allowed.includes(picked) ? picked : "";
   const lifeBased = isLifeBased(method);
   // 即時償却 may keep a life for 償却資産申告 (16 §14.2); the depreciation does not use it.
-  const lifeAllowed = lifeBased || method === "immediate";
+  const lifeAllowed = lifeBased || method === "immediate" || method === "manual_annual";
+  const preview = carryPreview(
+    carried ? before : null,
+    service,
+    method,
+    cost,
+    draft.usefulLifeYears,
+    draft.annualAmount,
+    draft.carriedAccumulated,
+  );
+  const notice =
+    isCalendarDate(acquisitionDate) && method === "manual_annual"
+      ? manualAnnualNotice(acquisitionDate, "declining_balance")
+      : null;
 
   const problems =
     method && cost !== null && cost > 0n && accountCode && isCalendarDate(acquisitionDate)
       ? checkDepreciationChoice({
           method,
+          annualAmount: method === "manual_annual" ? parseYenInput(draft.annualAmount) : null,
           cost,
           acquisitionDate,
           accountCode,
@@ -264,13 +305,25 @@ export function FixedAssetForm({
     event.preventDefault();
     const common = {
       name: draft.name,
+      inServiceDate: draft.inServiceDate,
+      annualAmount: method === "manual_annual" ? draft.annualAmount : "",
       method,
       usefulLifeYears: lifeAllowed ? draft.usefulLifeYears : "",
       segmentId: draft.segmentId,
       note: draft.note,
     };
-    const values =
-      source === "entry"
+    const values = carried
+      ? {
+          ...common,
+          source: "carried",
+          acquisitionDate,
+          accountId: draft.accountId,
+          cost: draft.cost,
+          carriedAccumulated: draft.carriedAccumulated,
+          carriedRevisedBase: method === "declining_balance" ? draft.carriedRevisedBase : "",
+          monthsBefore: method === "lump_sum_3y" ? draft.monthsBefore : "",
+        }
+      : source === "entry"
         ? {
             source,
             entryId: candidate?.entryId ?? "",
@@ -300,9 +353,17 @@ export function FixedAssetForm({
   }
 
   const fieldError = (field: string) => error?.fieldErrors[field];
-  const shown = new Set([...COMMON_FIELDS, ...SOURCE_FIELDS[source]]);
+  const shown = new Set([
+    ...COMMON_FIELDS,
+    ...(carried ? ["acquisitionDate", "cost", "accountId"] : SOURCE_FIELDS[source]),
+  ]);
   const alerts = formLevelErrors(error, (field) => shown.has(field));
-  const methodProblem = problemText(problems, "method");
+  const methodProblem =
+    problemText(problems, "method") ??
+    notice ??
+    (isCalendarDate(acquisitionDate) && picked && !method
+      ? manualAnnualNotice(acquisitionDate, picked)
+      : null);
   const lifeProblem = draft.usefulLifeYears.trim()
     ? problemText(problems, "usefulLifeYears")
     : null;
@@ -311,7 +372,81 @@ export function FixedAssetForm({
   return (
     <form onSubmit={submit} noValidate className="flex max-w-3xl flex-col gap-4">
       <FormAlerts messages={alerts} />
-      {source === "entry" ? (
+      {before && (
+        <FormField
+          label="供用日"
+          htmlFor={id + "-service"}
+          error={fieldError("inServiceDate")}
+          help="空欄の場合は取得日を使います"
+        >
+          <Input
+            type="date"
+            id={id + "-service"}
+            value={draft.inServiceDate}
+            onChange={(event) => {
+              const inServiceDate = event.currentTarget.value;
+              change({
+                inServiceDate,
+                ...(before &&
+                inServiceDate &&
+                inServiceDate < before &&
+                draft.entryDate > inServiceDate
+                  ? { entryDate: inServiceDate }
+                  : {}),
+              });
+            }}
+          />
+        </FormField>
+      )}
+      {carried ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          <FormField
+            label="取得日"
+            required
+            htmlFor={id + "-acquired"}
+            error={fieldError("acquisitionDate")}
+          >
+            <Input
+              type="date"
+              id={id + "-acquired"}
+              value={draft.entryDate}
+              max={service}
+              onChange={(event) => change({ entryDate: event.currentTarget.value })}
+            />
+          </FormField>
+          <FormField
+            label="科目"
+            required
+            htmlFor={id + "-asset-account"}
+            error={fieldError("accountId")}
+          >
+            <Select
+              id={id + "-asset-account"}
+              value={draft.accountId}
+              onChange={(event) => chooseAccount(event.currentTarget.value)}
+            >
+              <option value="">選んでください</option>
+              {lookups.assetAccounts.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {accountLabel(option, lookups.assetAccounts)}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField
+            label="取得価額（円）"
+            required
+            htmlFor={id + "-asset-cost"}
+            error={fieldError("cost")}
+          >
+            <MoneyInput
+              id={id + "-asset-cost"}
+              value={draft.cost}
+              onValueChange={(cost) => change({ cost })}
+            />
+          </FormField>
+        </div>
+      ) : source === "entry" ? (
         candidates.length === 0 ? (
           <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
             取得の仕訳の候補がありません。工具器具備品などの固定資産の科目に借方の行があり、まだ台帳に登録していない仕訳が候補になります。「仕訳も一緒に登録」から登録できます。
@@ -531,6 +666,8 @@ export function FixedAssetForm({
               <Warn>{lifeProblem}</Warn>
             ) : lifeBased ? (
               "2〜50 年"
+            ) : method === "manual_annual" ? (
+              "償却資産申告に使います"
             ) : method === "immediate" ? (
               "中小企業者の特例の資産は、償却資産申告に使うので入れます（償却の計算には使いません）"
             ) : (
@@ -550,6 +687,15 @@ export function FixedAssetForm({
             onChange={(event) => change({ usefulLifeYears: event.currentTarget.value })}
           />
         </FormField>
+        <CarriedFields
+          id={id}
+          before={carried ? before : null}
+          method={method}
+          draft={draft}
+          preview={preview}
+          change={change}
+          error={fieldError}
+        />
         <div className="md:col-span-2">
           <UsefulLifeHints />
         </div>
@@ -591,7 +737,7 @@ export function FixedAssetForm({
         <Button
           type="submit"
           variant="primary"
-          disabled={pending || (source === "entry" && candidates.length === 0)}
+          disabled={pending || (fromEntry && candidates.length === 0)}
         >
           {pending ? "登録中…" : "登録"}
         </Button>

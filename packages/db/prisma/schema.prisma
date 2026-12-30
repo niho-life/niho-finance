@@ -243,6 +243,7 @@ enum DepreciationMethod {
   declining_balance
   immediate
   lump_sum_3y
+  manual_annual
 
   @@map("depreciation_method")
 }
@@ -486,6 +487,7 @@ model Account {
   wallets            Wallet[]
   partnerDefaults    Partner[]
   fixedAssets        FixedAsset[]
+  carriedDeferredAsset CarriedDeferredAsset?
   recurringItems     RecurringItem[]
   invoices           Invoice[]
   recurringInvoices  RecurringInvoice[]
@@ -1839,7 +1841,21 @@ model ReceiptDelivery {
   @@map("receipt_delivery")
 }
 
+model CarriedDeferredAsset {
+  accountId String @id @map("account_id")
+  paidOn DateTime @map("paid_on") @db.Date
+  cost BigInt
+  amortized BigInt
+  account Account @relation(fields: [accountId], references: [id])
+
+  @@map("carried_deferred_asset")
+}
+
 model FixedAsset {
+  carriedAccumulated BigInt? @map("carried_accumulated")
+  carriedRevisedBase BigInt? @map("carried_revised_base")
+  monthsBefore Int? @map("months_before")
+  annualAmount BigInt? @map("annual_amount")
   id                        String             @id
   name                      String
   accountId                 String             @map("account_id")

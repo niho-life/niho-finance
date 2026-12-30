@@ -29,3 +29,20 @@ it("preserves asset details by fiscal year and includes projected years in the t
     250n,
   ]);
 });
+
+it("引き継いだ資産は、期ごとの期首の償却累計額を書き出す", () => {
+  const first = { startDate: "2026-04-01", endDate: "2027-03-31", fiscalYearNo: 8 } as const;
+  const second = { startDate: "2027-04-01", endDate: "2028-03-31", fiscalYearNo: null } as const;
+  const periods = [
+    { ...first, amount: 120000n, accumulatedBefore: 240000n },
+    { ...second, amount: 120000n, accumulatedBefore: 360000n },
+  ];
+  const assets: AssetSchedule[] = [{ id: "tool", name: "架空の工具", periods }];
+  expect(fixedAssetScheduleCsvRows(assets).map((row) => row.at(-1))).toEqual([
+    "期首の償却累計額",
+    240000n,
+    360000n,
+    "",
+    "",
+  ]);
+});

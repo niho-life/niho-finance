@@ -13,7 +13,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { entryNo } from "@/lib/format";
-import { postDeferredAmortizationAction, postDepreciationAction } from "../actions";
+import { Sheet } from "@/components/ui/sheet";
+import { FormField, Input } from "@/components/ui/form";
+import {
+  registerCarriedDeferredAssetAction,
+  postDeferredAmortizationAction,
+  postDepreciationAction,
+} from "../actions";
 import { VoidYearEndEntryButton } from "./void-year-end-entry-button";
 
 /** open: amounts only. closing: 計上 and 取り消す. closed: read only. */
@@ -28,12 +34,14 @@ export interface DepreciationAssetView {
   assetId: string;
   name: string;
   methodLabel: string;
+  accumulatedBefore: string;
   /** The year's amount, formatted. */
   amount: string;
   entries: EntryView[];
 }
 
 export interface DeferredView {
+  needsPaidOn: boolean;
   accountId: string;
   name: string;
   /** The amount for each choice, formatted, and whether it is 0. */
@@ -82,6 +90,7 @@ export function DepreciationTables({
   mode,
   assets,
   deferred,
+  assetMismatch,
 }: {
   fiscalYearId: string;
   /** The year's last day, formatted (the entries' date). */
@@ -89,9 +98,15 @@ export function DepreciationTables({
   mode: StepMode;
   assets: readonly DepreciationAssetView[];
   deferred: readonly DeferredView[];
+  assetMismatch: boolean;
 }) {
   return (
     <>
+      {assetMismatch && (
+        <Link href="/closing/assets" className="text-sm text-warn underline">
+          固定資産の開始残高と台帳に差額があります
+        </Link>
+      )}
       {assets.length === 0 ? (
         <p className="text-[13px] text-muted">当期に償却する固定資産はありません</p>
       ) : (
@@ -112,6 +127,9 @@ export function DepreciationTables({
                   {asset.name}
                 </Link>
                 <span className="block text-[12px] text-muted md:hidden">{asset.methodLabel}</span>
+                <span className="block text-xs text-muted">
+                  期首の償却累計額 {asset.accumulatedBefore} 円
+                </span>
               </Td>
               <Td sm="hide" className="text-[13px]">
                 {asset.methodLabel}
@@ -161,6 +179,76 @@ export function DepreciationTables({
   );
 }
 
+function DeferredCarry({ row }: { row: DeferredView }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          setError("");
+          setOpen(true);
+        }}
+      >
+        支出した日を入力
+      </Button>
+      <Sheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title="繰延資産の引き継ぎ"
+        description={row.name}
+      >
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const data = Object.fromEntries(new FormData(event.currentTarget));
+            startTransition(async () => {
+              const result = await registerCarriedDeferredAssetAction({
+                ...data,
+                accountId: row.accountId,
+              });
+              if (!result.ok) return setError(result.error);
+              setOpen(false);
+              router.refresh();
+            });
+          }}
+        >
+          {error && (
+            <p role="alert" className="text-danger">
+              {error}
+            </p>
+          )}
+          {(
+            [
+              ["paidOn", "支出した日"],
+              ["cost", "元の額"],
+              ["amortized", "期首までの償却額"],
+            ] as const
+          ).map(([field, label]) => (
+            <FormField key={field} label={label} htmlFor={row.accountId + field} required>
+              <Input
+                name={field}
+                id={row.accountId + field}
+                required
+                type={field === "paidOn" ? "date" : "text"}
+                inputMode={field === "paidOn" ? undefined : "numeric"}
+              />
+            </FormField>
+          ))}
+          <Button type="submit" disabled={pending}>
+            引き継ぎを登録
+          </Button>
+        </form>
+      </Sheet>
+    </>
+  );
+}
+
 function DeferredRow({
   row,
   mode,
@@ -201,7 +289,10 @@ function DeferredRow({
 
   return (
     <TableRow {...DEFERRED_COLUMNS}>
-      <Td className="font-semibold break-words">{row.name}</Td>
+      <Td className="font-semibold break-words">
+        {row.name}
+        {row.needsPaidOn && mode !== "closed" && <DeferredCarry row={row} />}
+      </Td>
       <Td align="right" className="font-bold">
         {shown}
       </Td>

@@ -67,7 +67,7 @@ export async function loadFixedAssetRegister(
   const ledger = await loadFixedAssetLedger(db, fiscalYearId);
   return ledger.rows.map((row) => ({
     accountId: row.accountId,
-    indirect: row.method === "straight_line" || row.method === "declining_balance",
+    indirect: row.indirect,
     openingBookValue: row.openingBookValue,
     increase: row.increase,
     decrease: row.decrease,

@@ -4,7 +4,7 @@ import { ReportDocument } from "@/lib/pdf/document";
 import { PdfCell, PdfRow, PdfTable } from "@/lib/pdf/table";
 
 const LEDGER_WIDTHS = [70, 38, 74, 50, 52, 62, 36, 50, 50, 50, 50, 50, 56, 50, 42, 35];
-const SCHEDULE_WIDTHS = [250, 125, 100, 100, 125];
+const SCHEDULE_WIDTHS = [250, 125, 100, 100, 125, 125];
 
 export function FixedAssetPdf({
   rows,

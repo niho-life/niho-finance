@@ -48,6 +48,8 @@ function form(id: string, title: string, rows: FilingSection["rows"], url = CORP
 }
 
 export interface FilingAsset {
+  carriedAccumulated?: bigint | null;
+  accumulatedBefore?: bigint;
   name: string;
   accountName: string;
   method: string;
@@ -187,6 +189,22 @@ function assetSections(assets: readonly FilingAsset[], start: CalendarDate) {
         .flatMap((row) => [
           filingRow("1・2", row.name, row.accountName, "固定資産台帳"),
           filingRow("5", `${row.name} 取得価額`, row.cost, "固定資産台帳"),
+          ...(row.carriedAccumulated === null || row.carriedAccumulated === undefined
+            ? []
+            : [
+                filingRow(
+                  "",
+                  row.name + " 期首の償却累計額",
+                  row.accumulatedBefore ?? row.carriedAccumulated,
+                  "固定資産台帳",
+                ),
+                filingRow(
+                  "",
+                  row.name + " 期首帳簿価額",
+                  row.cost - (row.accumulatedBefore ?? row.carriedAccumulated),
+                  "固定資産台帳",
+                ),
+              ]),
           filingRow("14", `${row.name} 損金に計上した当期償却額`, row.depreciation, "固定資産台帳"),
           filingRow(
             limit,
@@ -211,6 +229,9 @@ function assetSections(assets: readonly FilingAsset[], start: CalendarDate) {
     sections: [
       ordinary("schedule-16-1", "別表十六（一） 定額法", "straight_line", "34", "37"),
       ordinary("schedule-16-2", "別表十六（二） 定率法", "declining_balance", "38", "41"),
+      ...(assets.some((row) => row.method === "manual_annual")
+        ? [ordinary("schedule-16-manual", "別表十六 年額を入力", "manual_annual", "", "")]
+        : []),
       form("schedule-16-7", "別表十六（七） 少額減価償却資産", [
         ...small.flatMap((row) => [
           filingRow("2", row.name, row.acquisitionDate, "固定資産台帳"),
