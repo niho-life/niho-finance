@@ -1,3 +1,4 @@
+import { payerDirectory, rememberPayerName, statementPayerName } from "./partner-payer-names";
 import { carriedTradeCutoff } from "./carried-trades";
 import { tradeOrigin } from "./trade-origin";
 import { type CalendarDate } from "@niho-finance/ledger";
@@ -31,7 +32,7 @@ import {
 } from "./manual-trades";
 import { cancelDepositAllocation } from "./statement-deposits";
 import type { ActorOptions } from "./journal";
-import { runInTransaction } from "./transaction";
+import { lockSettings, runInTransaction } from "./transaction";
 
 const id = z.string().min(1).max(64);
 const yen = z
@@ -55,46 +56,52 @@ const reconciliationInput = z.object({
 });
 
 async function depositChoices(db: Db, through: CalendarDate, today: CalendarDate) {
-  const [invoices, manual, cutoff] = await Promise.all([
+  const [invoices, manual, cutoff, directory] = await Promise.all([
     listReceivableInvoiceTargets(db, through, today),
     listManualOpenTrades(db, "receivable"),
     carriedTradeCutoff(db),
+    payerDirectory(db),
   ]);
-  return (deposit: StatementDeposit) => [
-    ...invoices
-      .filter((invoice) => invoice.issueDate <= deposit.date)
-      .map((item) => ({
-        ...item,
-        title: item.title ?? item.number,
-        kind: "invoice" as const,
-      })),
-    ...manual
-      .filter((item) => {
-        const origin = tradeOrigin(item);
-        return (
-          origin.active &&
-          origin.date <= deposit.date &&
-          (origin.entry || (cutoff && cutoff.date < deposit.date))
-        );
-      })
-      .map((item) => ({
-        id: item.id,
-        partnerId: item.partnerId,
-        partnerName: item.partner.name,
-        partnerKana: item.partner.nameKana,
-        title: tradeOrigin(item).title,
-        balance: item.balance,
-        dueDate: fromDbDate(item.dueDate),
-        kind: "trade" as const,
-      })),
-  ];
+  return (deposit: StatementDeposit) =>
+    [
+      ...invoices
+        .filter((invoice) => invoice.issueDate <= deposit.date)
+        .map((item) => ({
+          ...item,
+          title: item.title ?? item.number,
+          kind: "invoice" as const,
+        })),
+      ...manual
+        .filter((item) => {
+          const origin = tradeOrigin(item);
+          return (
+            origin.active &&
+            origin.date <= deposit.date &&
+            (origin.entry || (cutoff && cutoff.date < deposit.date))
+          );
+        })
+        .map((item) => ({
+          id: item.id,
+          partnerId: item.partnerId,
+          partnerName: item.partner.name,
+          partnerKana: item.partner.nameKana,
+          title: tradeOrigin(item).title,
+          balance: item.balance,
+          dueDate: fromDbDate(item.dueDate),
+          kind: "trade" as const,
+        })),
+    ].map((item) => ({ ...item, payer: directory.get(item.partnerId) }));
 }
 
 function matchesChoice(
   deposit: StatementDeposit,
-  choice: { partnerName: string; partnerKana: string | null },
+  choice: {
+    partnerName: string;
+    partnerKana: string | null;
+    payer?: { names: string[] } | undefined;
+  },
 ) {
-  return [choice.partnerName, choice.partnerKana].some(
+  return (choice.payer?.names ?? [choice.partnerName, choice.partnerKana]).some(
     (name) => name !== null && matchesDepositPartner(deposit, name),
   );
 }
@@ -117,9 +124,9 @@ export async function loadDepositReview(db: Db, statementId: string, today: Cale
   return {
     deposit,
     problem,
-    choices: choices.map((row) => ({
+    choices: choices.map(({ payer, ...row }) => ({
       ...row,
-      matchesPartner: matchesChoice(deposit, row),
+      matchesPartner: matchesChoice(deposit, { ...row, payer }),
     })),
   };
 }
@@ -150,6 +157,8 @@ export async function reconcileIncomingDeposit(
     throw new SettingsError("配分する入金額が明細の未照合残額を超えています");
   }
   return runInTransaction(db, async (tx) => {
+    // Before any row: carried trades take partners, then the fiscal year this posts to.
+    await lockSettings(tx, "partners");
     type Invoice = Awaited<ReturnType<typeof lockInvoice>>;
     type Trade = NonNullable<Awaited<ReturnType<typeof getManualOpenTrade>>>;
     const locked = new Map<
@@ -226,7 +235,13 @@ export async function reconcileIncomingDeposit(
     }
     const groupId = newId();
     await recordDepositAllocations(tx, statementId, groupId, posted, options);
-    return { groupId, remaining: deposit.remaining - bankAmount };
+    const remembered = await rememberPayerName(
+      tx,
+      locked.get(ids[0]!)!.row.partnerId,
+      statementPayerName(deposit),
+      options.actor,
+    );
+    return { groupId, remaining: deposit.remaining - bankAmount, remembered };
   });
 }
 
@@ -242,9 +257,17 @@ export async function cancelIncomingDeposit(
   const { journalEntryId, reason } = cancelInput.parse(input);
   const allocation = await db.depositAllocation.findUnique({
     where: { journalEntryId },
-    include: { journal: { select: { sourceKind: true, sourceId: true } } },
+    include: {
+      statement: { select: { amount: true } },
+      journal: { select: { sourceKind: true, sourceId: true } },
+    },
   });
-  if (!allocation || allocation.statementId !== statementId || allocation.cancelledAt) {
+  if (
+    !allocation ||
+    allocation.statement.amount <= 0n ||
+    allocation.statementId !== statementId ||
+    allocation.cancelledAt
+  ) {
     throw new SettingsError("この照合は見つからないか取消済みです");
   }
   const source = allocation.journal.sourceId;

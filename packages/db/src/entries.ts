@@ -1,3 +1,4 @@
+import type { WithdrawalPayment } from "./statement-deposits";
 import {
   payrollEntrySelect,
   payrollSearchScope,
@@ -865,7 +866,7 @@ const OWNED_SOURCE_KINDS: ReadonlySet<SourceKind> = new Set(["invoice", "expense
 
 export interface VoidOwnerOptions {
   /** The module voiding its own entry (e.g. `invoice` from `invoices.ts`); screens leave it out. */
-  owner?: SourceKind | "manual_open_trade" | "payroll";
+  owner?: SourceKind | "manual_open_trade" | "payroll" | "outgoing_allocation";
 }
 
 /** Why an entry posted by the invoices cannot be voided or corrected on the transaction screen. */
@@ -892,6 +893,15 @@ async function ownedEntryProblem(
   },
   owner: VoidOwnerOptions["owner"],
 ): Promise<string | null> {
+  if (
+    entry.sourceKind === "wallet_txn" &&
+    owner !== "outgoing_allocation" &&
+    owner !== "manual_open_trade" &&
+    (await db.depositAllocation.count({
+      where: { journalEntryId: entry.id, statement: { amount: { lt: 0n } }, cancelledAt: null },
+    }))
+  )
+    return "まとめた振込です。支払の画面で取り消すか、明細を未処理に戻してください";
   if (await isCarriedOpening(db, entry, fromDbDate(entry.entryDate)))
     return CARRIED_OPENING_CORRECTION;
   if (
@@ -1026,6 +1036,21 @@ export async function voidJournalEntryWithOpenDate(
 ): Promise<VoidJournalEntryResult> {
   const data = voidEntrySchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    if (!options.owner) {
+      const allocation = await tx.depositAllocation.findFirst({
+        where: { journalEntryId: entryId, statement: { amount: { lt: 0n } } },
+      });
+      if (allocation) {
+        const { lockOutgoingAllocations, cancelOutgoingAllocations } =
+          await import("./statement-deposits");
+        const targets = await lockOutgoingAllocations(tx, allocation.statementId, entryId);
+        const reversals = await cancelOutgoingAllocations(tx, targets, data.reason, options);
+        return {
+          voided: await loadStoredEntry(tx, entryId),
+          reversal: await loadStoredEntry(tx, reversals.get(entryId)!.id),
+        };
+      }
+    }
     const { date } = await lockForReversal(tx, entryId, undefined, options.owner);
     return voidJournalEntryInTransaction(tx, entryId, {
       reason: data.reason,
@@ -1975,6 +2000,7 @@ export interface JournalEntryDetail {
   reversalDate: CalendarDate | null;
   /** Why it cannot be voided or corrected (owner-facing), `null` when it can. */
   blockedReason: string | null;
+  withdrawalPayments?: WithdrawalPayment[];
 }
 
 const detailInclude = {
@@ -2016,7 +2042,17 @@ export async function getJournalEntryDetail(
   const label = (await payrollRedactions(db, [row], options)).get(row.id);
   const period = toFiscalYearContext(row.fiscalYear);
   const plan = reversalPlan({ status: row.status, kind: row.kind, entryDate }, row.fiscalYear);
-  // An entry the invoices posted is voided there (decision 2026-10-29), never on this screen.
+  // A grouped withdrawal can be voided together, but its entries cannot be corrected separately.
+  const allocation =
+    row.status === "posted" && row.sourceKind === "wallet_txn"
+      ? await db.depositAllocation.findFirst({
+          where: { journalEntryId: row.id, cancelledAt: null, statement: { amount: { lt: 0n } } },
+        })
+      : null;
+  const { withdrawalPayments } = await import("./statement-deposits");
+  const payments = allocation
+    ? (await withdrawalPayments(db, [allocation.statementId])).get(allocation.statementId)
+    : undefined;
   const owned = await ownedEntryProblem(db, row, undefined);
   let debitTotal = 0n;
   let creditTotal = 0n;
@@ -2082,7 +2118,8 @@ export async function getJournalEntryDetail(
       null,
     isLocked: isLocked(entryDate, period),
     firstOpenDate: firstOpenDate(period),
-    reversalDate: owned ? null : plan.date,
+    withdrawalPayments: payments,
+    reversalDate: owned && !payments ? null : plan.date,
     blockedReason: plan.blocked?.message ?? owned,
   };
 }

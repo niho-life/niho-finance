@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
+import { mergePayerNames } from "./partner-payer-names";
 import { SettingsError } from "./errors";
 import { partnerPaymentTermsSchema } from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";
@@ -186,6 +187,7 @@ export async function getPartnerDirectory(db: Db, id: string) {
       paymentClosingDay: true,
       paymentDueMonths: true,
       paymentDueDay: true,
+      payerNames: { select: { name: true, matchKey: true }, orderBy: { lastUsedAt: "desc" } },
       aliases: { select: { id: true, name: true }, orderBy: { name: "asc" } },
       bankAccount: { select: { encrypted: true, isActive: true } },
     },
@@ -355,12 +357,13 @@ export async function listPartnerDuplicates(db: Db) {
 
 export async function partnerMergeCounts(db: Db, id: string) {
   const where = { partnerId: id };
-  const [entries, invoices, documents] = await Promise.all([
+  const [entries, invoices, documents, payerNames] = await Promise.all([
     db.journalEntry.count({ where: { lines: { some: where } } }),
     db.invoice.count({ where }),
     db.document.count({ where }),
+    db.partnerPayerName.count({ where }),
   ]);
-  return { entries, invoices, documents };
+  return { entries, invoices, documents, payerNames };
 }
 
 export async function decidePartnerDuplicate(
@@ -387,6 +390,7 @@ export async function decidePartnerDuplicate(
     if (!source.isActive || source.mergedIntoId || !duplicate(source, target)) {
       throw new SettingsError("統合の候補が変わりました。一覧を読み込み直してください");
     }
+    const payerNames = decision === "merge" ? await mergePayerNames(tx, sourceId, targetId) : [];
     if (decision === "merge") {
       await tx.partner.updateMany({
         where: { mergedIntoId: sourceId },
@@ -407,7 +411,7 @@ export async function decidePartnerDuplicate(
       action: decision === "merge" ? "partner.merge" : "partner.merge_dismiss",
       entity: "partner",
       entityId: sourceId,
-      after: { targetId },
+      after: { targetId, payerNames },
     });
   });
 }

@@ -14,6 +14,9 @@ import {
   loadReportSource,
   listPartners,
   newId,
+  addPartnerPayerName,
+  removePartnerPayerName,
+  normalizePayerName,
   partnerMergeCounts,
   previewPartnerCsv,
   readPartnerBankAccount,
@@ -129,7 +132,11 @@ describe.skipIf(!hasTestDatabase)("partner directory", () => {
           [first.id, second.id].includes(source.id) && [first.id, second.id].includes(target.id),
       ),
     ).toBe(true);
+    await addPartnerPayerName(db, source.id, "架空振込", actor);
+    await addPartnerPayerName(db, target.id, "架空・振込", actor);
+    await addPartnerPayerName(db, source.id, "架空決済", actor);
     expect(await partnerMergeCounts(db, source.id)).toEqual({
+      payerNames: 2,
       entries: 1,
       invoices: 1,
       documents: 1,
@@ -137,6 +144,14 @@ describe.skipIf(!hasTestDatabase)("partner directory", () => {
     await decidePartnerDuplicate(db, source.id, target.id, "merge", actor);
     await decidePartnerDuplicate(db, source.id, target.id, "merge", actor);
 
+    expect(await db.partnerPayerName.count({ where: { partnerId: source.id } })).toBe(0);
+    expect(await db.partnerPayerName.count({ where: { partnerId: target.id } })).toBe(2);
+    await removePartnerPayerName(db, target.id, normalizePayerName("架空振込"), actor);
+    expect(
+      await db.auditLog.count({
+        where: { entityId: target.id, action: "partner.payer_name_remove" },
+      }),
+    ).toBe(1);
     expect(await db.journalLine.findUnique({ where: { id: line.id } })).toEqual(line);
     const reportSource = await loadReportSource(db);
     expect(reportSource.subAccounts.find((row) => row.id === sub.id)?.partnerId).toBe(target.id);

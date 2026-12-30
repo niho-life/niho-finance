@@ -345,6 +345,7 @@ model Company {
   paidLeaveMonthDay String? @map("paid_leave_month_day")
   attendanceEnabled             Boolean   @default(false) @map("attendance_enabled")
   payrollEnabled                Boolean   @default(true) @map("payroll_enabled")
+  chatNotificationsEnabled      Boolean   @default(false) @map("chat_notifications_enabled")
   monthlyAdjustmentsEnabled     Boolean   @default(false) @map("monthly_adjustments_enabled")
   planningEnabled               Boolean   @default(true) @map("planning_enabled")
   preapprovalEnabled            Boolean   @default(false) @map("preapproval_enabled")
@@ -354,8 +355,9 @@ model Company {
   createdAt                     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  fiscalYears FiscalYear[]
-  cashPlan    CashPlan?
+  chatSettings ChatSettings?
+  fiscalYears  FiscalYear[]
+  cashPlan     CashPlan?
 
   @@map("company")
 }
@@ -728,6 +730,7 @@ model Partner {
   mergedInto       Partner?            @relation("PartnerAliases", fields: [mergedIntoId], references: [id], onDelete: Restrict)
   aliases          Partner[]           @relation("PartnerAliases")
   bankAccount      PartnerBankAccount?
+  payerNames       PartnerPayerName[]
   serviceContracts ServiceContract[]
 
   paymentRequests PaymentRequest[]
@@ -736,6 +739,19 @@ model Partner {
 
   @@index([mergedIntoId])
   @@map("partner")
+}
+
+model PartnerPayerName {
+  partnerId  String   @map("partner_id")
+  name       String
+  matchKey   String   @map("match_key")
+  lastUsedAt DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([partnerId, matchKey])
+  @@index([matchKey])
+  @@map("partner_payer_name")
 }
 
 model PartnerBankAccount {
@@ -3148,6 +3164,47 @@ enum NotificationStatus {
   uncertain
 
   @@map("notification_status")
+}
+
+model ChatSettings {
+  companyId           String      @id @map("company_id")
+  company             Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  destination         String?
+  categories          Json        @default("[]")
+  candidate           String?
+  candidateCategories Json        @default("[]") @map("candidate_categories")
+  candidateAttempts   Int         @default(0) @map("candidate_attempts")
+  candidateNextAt     DateTime?   @map("candidate_next_at") @db.Timestamptz(6)
+  testResult          String?     @map("test_result")
+  stoppedAt           DateTime?   @map("stopped_at") @db.Timestamptz(6)
+  lastSentAt          DateTime?   @map("last_sent_at") @db.Timestamptz(6)
+  deadlineDay         DateTime?   @map("deadline_day") @db.Date
+  events              ChatEvent[]
+
+  @@map("chat_settings")
+}
+
+model ChatEvent {
+  key           String       @id
+  companyId     String       @map("company_id")
+  settings      ChatSettings @relation(fields: [companyId], references: [companyId], onDelete: Restrict)
+  kind          String
+  status        String       @default("pending")
+  attempts      Int          @default(0)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  nextAttemptAt DateTime     @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+
+  @@index([companyId, status, kind, nextAttemptAt])
+  @@map("chat_event")
+}
+
+model ChatAttempt {
+  id     String   @id
+  scope  String
+  sentAt DateTime @map("sent_at") @db.Timestamptz(6)
+
+  @@index([sentAt])
+  @@map("chat_attempt")
 }
 
 model Notification {

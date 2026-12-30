@@ -7,6 +7,7 @@
  * the wallet, and returned, never thrown; a refused token marks the wallet 再接続が必要 and is
  * deleted with it (19-bank-api §2.4).
  */
+import { queueChatEvent, queueChatFailure } from "./chat";
 import {
   checkBalanceContinuity,
   convertGmoTransaction,
@@ -992,6 +993,7 @@ async function recordFailedSync(
       },
       select: { id: true },
     });
+    await queueChatEvent(tx, "failure", "bank:" + batchId);
     const outcome: ImportOutcome = {
       batchId,
       walletId,
@@ -1233,6 +1235,7 @@ export async function syncBankWallet(
           : { bankApiBalance: balance.amount, bankApiBalanceDate: toDbDate(balance.date) }),
       },
     });
+    if (batchId && failures.length) await queueChatEvent(tx, "failure", "bank:" + batchId);
     const outcome: ImportOutcome = {
       batchId,
       walletId: wallet.id,
@@ -1318,6 +1321,7 @@ export async function syncAllBankWallets(
         ),
       );
     } catch (error) {
+      await queueChatFailure(db, "bank:" + newId());
       outcomes.push(unsyncedOutcome(id, error));
     }
   }

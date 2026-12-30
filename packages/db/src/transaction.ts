@@ -36,6 +36,7 @@ const LOCK_KEYS = {
   cashPlan: 7_301_239,
   segmentAllocation: 7_301_197,
   notifications: 7_301_010,
+  chat: 7_301_240,
   expenseReports: 7_301_011,
   initialLaborInsurance: 7_301_012,
   partners: 7_301_210,

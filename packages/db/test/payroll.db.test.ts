@@ -26,7 +26,7 @@ import {
 } from "@niho-finance/payroll";
 import { attendanceInput, attendanceAdjustments } from "../src/attendance";
 import { Prisma, type FiscalYear, type PrismaClient } from "../src/prisma";
-import { assert, afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import {
   registerLeaveGrants,
@@ -59,6 +59,9 @@ import {
   loadPayslip,
   markPayrollPaymentDone,
   postPayrollPayment,
+  payPayrollTaxFromStatement,
+  cancelPayable,
+  reopenWalletTransaction,
   postVoucherEntry,
   previewPayrollPayment,
   previewPayrollRun,
@@ -80,6 +83,7 @@ import {
   type PayrollRunDetail,
   type PayrollRunValues,
 } from "../src";
+import { withdrawalFixture } from "./support/withdrawal";
 import { hasTestDatabase } from "./support/database";
 import { rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
@@ -502,6 +506,48 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
       expect(await postedLines(run.employerEntry?.id ?? "")).toEqual(
         previewRows(preview.entries.employer?.lines ?? []),
       );
+    }
+  });
+
+  it("serializes a mixed withholding transfer and a payroll remittance against the same statement", async () => {
+    vi.stubEnv(
+      "NIHO_FINANCE_PERSONAL_DATA_KEYS",
+      JSON.stringify({ active: "t", keys: { t: Buffer.alloc(32, 17).toString("base64url") } }),
+    );
+    try {
+      const tax = (await listPayrollSchedule(prisma)).find(
+        (row) => row.category === "withholding" && row.amount > 8979n && !row.completedAt,
+      )!;
+      const { line, choice, firstId, documentId } = await prisma.$transaction(
+        (tx) => withdrawalFixture(tx, actor, "2026-10-15", "payable", tax.amount),
+        { timeout: 15000 },
+      );
+      expect(choice.parts?.map((part) => part.ref)).toEqual([
+        "payable:" + firstId,
+        "payable:" + documentId,
+      ]);
+      const results = await Promise.allSettled([
+        applyOutgoingMatch(prisma, line.id, choice, { actor }),
+        payPayrollTaxFromStatement(
+          prisma,
+          { statementId: line.id, calendarItemId: tax.id },
+          { actor },
+        ),
+      ]);
+      expect(results.filter((row) => row.status === "fulfilled")).toHaveLength(1);
+      const rejected = results.find((row) => row.status === "rejected")!;
+      const error: unknown = rejected.reason;
+      expect(error).toBeInstanceOf(SettingsError);
+      expect((error as SettingsError).message).toMatch(/明細|支払/);
+      if (results[0]?.status === "fulfilled") {
+        await reopenWalletTransaction(prisma, line.id, { reason: "試験の取消" }, { actor });
+      } else {
+        await cancelPayrollPayment(prisma, tax.id, { actor });
+      }
+      for (const id of [firstId, documentId])
+        await cancelPayable(prisma, id, { reason: "試験の取消" }, { actor });
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 

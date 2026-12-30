@@ -53,6 +53,7 @@ export const BACKUP_TABLES = [
   { table: "segment", model: "Segment" },
   { table: "account", model: "Account" },
   { table: "partner", model: "Partner" },
+  { table: "partner_payer_name", model: "PartnerPayerName" },
   { table: "partner_bank_account", model: "PartnerBankAccount" },
   { table: "employee", model: "Employee" },
   { table: "employee_profile_change_request", model: "EmployeeProfileChangeRequest" },
@@ -159,6 +160,9 @@ export const BACKUP_TABLES = [
   { table: "employee_onboarding", model: "EmployeeOnboarding" },
   { table: "employee_onboarding_attachment", model: "EmployeeOnboardingAttachment" },
   { table: "notification", model: "Notification" },
+  { table: "chat_settings", model: "ChatSettings" },
+  { table: "chat_event", model: "ChatEvent" },
+  { table: "chat_attempt", model: "ChatAttempt" },
   { table: "expense_item", model: "ExpenseItem" },
   { table: "expense_payment", model: "ExpensePayment" },
   { table: "expense_report", model: "ExpenseReport" },
@@ -470,6 +474,14 @@ function readSnapshotTables(
             );
           }
           data[column.field] = fromBackupValue(spec.table, column, value);
+        }
+        if (spec.table === "chat_settings") {
+          data.candidate = null;
+          data.candidateCategories = [];
+          data.candidateAttempts = 0;
+          data.candidateNextAt = null;
+          data.testResult = null;
+          if (data.destination) data.stoppedAt = new Date();
         }
         return data;
       }),

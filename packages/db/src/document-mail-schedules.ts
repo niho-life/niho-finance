@@ -1,3 +1,4 @@
+import { queueChatEvent } from "./chat";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
@@ -212,6 +213,7 @@ export async function finishScheduledDocumentMail(
       where: { id: row.id, status: "processing" },
       data: { status, finishedAt: at, failure },
     });
+    if (!result.sent) await queueChatEvent(tx, "failure", "mail:" + row.id);
     if (!updated.count) return;
     await appendAuditLog(tx, {
       actor: options.actor,

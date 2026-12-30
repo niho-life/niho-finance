@@ -10,6 +10,7 @@ import { InfoButton } from "@/components/ui/info-button";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { formatDate, formatYenDisplay } from "@/lib/format";
+import { transferGroups } from "../_lib/transfer-groups";
 import { createTransferBatchAction } from "./actions";
 
 export type TransferOptions = Awaited<ReturnType<typeof loadTransferOptions>>;
@@ -198,6 +199,10 @@ function TransferSheet({
   const [date, setDate] = useState<string>(rows.map(({ dueOn }) => dueOn).sort()[0] ?? "");
   const [walletId, setWalletId] = useState(options.walletId);
   const [editSender, setEditSender] = useState(false);
+  const [combine, setCombine] = useState(true);
+  const groups = transferGroups(rows, combine);
+  const canCombine =
+    kind === "general" && transferGroups(rows, true).length < transferGroups(rows, false).length;
   const [repeat, setRepeat] = useState(false);
   const [message, setMessage] = useState("");
   const [repeatError, setRepeatError] = useState(false);
@@ -268,6 +273,8 @@ function TransferSheet({
             transferDate: date,
             expectedTotal: String(total),
             repeat,
+            combine,
+            expectedCount: groups.length,
             sender,
           };
           startTransition(async () => {
@@ -280,6 +287,37 @@ function TransferSheet({
           });
         }}
       >
+        {canCombine && (
+          <Checkbox
+            role="switch"
+            label="同じ振込先をまとめる"
+            checked={combine}
+            onChange={(event) => setCombine(event.currentTarget.checked)}
+          />
+        )}
+        {kind === "general" && (
+          <div className="grid gap-2 text-sm">
+            <b>
+              {rows.length} 件の支払 → {groups.length} 件の振込 · {formatYenDisplay(total)} 円
+            </b>
+            {groups
+              .filter((group) => group.length > 1)
+              .map((group) => (
+                <details key={group[0]!.ref} className="break-words">
+                  <summary className="cursor-pointer">
+                    {group[0]!.label} · {group.length} 件 ·{" "}
+                    {formatYenDisplay(group.reduce((sum, row) => sum + row.amount, 0n))} 円
+                  </summary>
+                  {group.map((row) => (
+                    <p key={row.ref}>
+                      {row.label} {row.title} · {formatDate(row.dueOn)} ·{" "}
+                      {formatYenDisplay(row.amount)} 円
+                    </p>
+                  ))}
+                </details>
+              ))}
+          </div>
+        )}
         <FormField label="振込元" htmlFor={`${id}-wallet`} required>
           <Select
             id={`${id}-wallet`}

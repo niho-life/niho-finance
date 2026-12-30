@@ -323,7 +323,7 @@ export function PartnerDuplicates({ pairs }: { pairs: Duplicate[] }) {
             {linked ? (
               <p className="my-2">
                 取引 {linked.entries} 件・請求書 {linked.invoices} 件・証憑 {linked.documents}{" "}
-                件から統合先を参照します。
+                件から統合先を参照します。振込名義 {linked.payerNames} 件を引き継ぎます。
               </p>
             ) : null}
             <Button

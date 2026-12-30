@@ -51,6 +51,7 @@ export async function countOpenFeatureWork(db: Db): Promise<Record<CompanyFeatur
     attendance,
     payroll,
     planning: 0,
+    chatNotifications: 0,
     monthlyAdjustments: 0,
   };
 }

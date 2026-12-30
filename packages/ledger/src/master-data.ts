@@ -216,6 +216,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "fiscal_year.reopen_year": "期末の締めを戻す",
   "fiscal_year.check": "決算の確認",
   "fiscal_year.period_update": "期間の変更",
+  "company.chat": "チャットへの通知の変更",
   "company.founded_on_update": "設立日の変更",
   "company.fiscal_year_end_month_update": "決算月の変更",
   "fixed_asset.void": "固定資産の登録の取消",

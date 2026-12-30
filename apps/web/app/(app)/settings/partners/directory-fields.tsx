@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { MaskedValue } from "@/components/ui/masked-value";
 import { useToast } from "@/components/ui/toast";
 import {
+  savePayerNameAction,
   revealPartnerBankAction,
   savePartnerContactAction,
   savePartnerPaymentAction,
@@ -385,10 +386,42 @@ function PaymentFields({ id, data }: { id: string; data: Directory }) {
   );
 }
 
+function PayerNames({ id, data }: { id: string; data: Directory }) {
+  const form = useFormSubmit((input) => savePayerNameAction(id, input));
+  return (
+    <section className="mb-7 border-t border-border pt-4">
+      <h2 className="mb-3 font-bold">振込名義</h2>
+      {data.payerNames.map((row) => (
+        <form
+          key={row.matchKey}
+          onSubmit={form.onSubmit}
+          className="flex items-center justify-between gap-3 py-2"
+        >
+          <span className="min-w-0 break-words">{row.name}</span>
+          <input type="hidden" name="remove" value={row.matchKey} />
+          <Button size="sm" className="max-md:min-h-11" type="submit" disabled={form.pending}>
+            削除
+          </Button>
+        </form>
+      ))}
+      <form onSubmit={form.onSubmit} className="flex flex-wrap items-end gap-2">
+        <Field label="名義">
+          <input name="name" required maxLength={200} className="control w-full min-w-0" />
+        </Field>
+        <Button type="submit" disabled={form.pending}>
+          名義を追加
+        </Button>
+      </form>
+      <FormError error={form.error} />
+    </section>
+  );
+}
+
 export function PartnerDirectoryFields({ id, data }: { id: string; data: Directory }) {
   return (
     <>
       <ContactFields id={id} data={data} />
+      <PayerNames id={id} data={data} />
       <PaymentFields id={id} data={data} />
     </>
   );

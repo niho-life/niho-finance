@@ -146,10 +146,14 @@ export function RecordPaymentButton({
       }
       setOpen(false);
       setError(null);
-      toast(
+      const message =
         result.data.status === "paid"
           ? `入金を登録しました。${model.name} は入金済みです`
-          : `入金を登録しました（残高 ${formatYenDisplay(BigInt(result.data.balance ?? "0"))} 円）`,
+          : `入金を登録しました（残高 ${formatYenDisplay(BigInt(result.data.balance ?? "0"))} 円）`;
+      toast(
+        result.data.remembered
+          ? `${message}。振込名義「${result.data.remembered}」を覚えました`
+          : message,
       );
       router.refresh();
     });

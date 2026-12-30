@@ -1,4 +1,5 @@
 import {
+  deliverChatNotifications,
   activePayrollNoticeIds,
   activeLaborNoticeIds,
   claimNotificationDelivery,
@@ -9,6 +10,7 @@ import {
   queueOverdueExpenseApprovals,
   queueYearEndReminders,
 } from "@niho-finance/db";
+import { chatFetch } from "./chat-fetch";
 import { appEnv } from "../env";
 import { sendMail } from "../mail";
 import type { JobContext, JobSummary } from "./run";
@@ -167,6 +169,11 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
     }
     await finishNotificationDelivery(prisma, delivery.id, new Date(), outcome);
     counts[outcome] += delivery.resourceIds.length;
+  }
+  try {
+    await deliverChatNotifications(prisma, appUrl, chatFetch);
+  } catch {
+    throw new Error("チャットへの通知を処理できませんでした");
   }
   return { ...counts, cashPlanCaptured };
 }

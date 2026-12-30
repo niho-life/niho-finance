@@ -26,7 +26,7 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
           select: {
             title: true,
             issueDate: true,
-            partner: { select: { name: true, nameKana: true } },
+            partner: { select: { name: true, nameKana: true, id: true } },
           },
         }),
         getManualOpenTrade(prisma, target),
@@ -34,6 +34,7 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
     : [null, null];
   const item = invoice
     ? {
+        partnerId: invoice.partner.id,
         name: invoice.partner.name,
         kana: invoice.partner.nameKana,
         date: fromDbDate(invoice.issueDate),
@@ -41,6 +42,7 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
       }
     : trade && tradeOrigin(trade).active
       ? {
+          partnerId: trade.partnerId,
           name: trade.partner.name,
           kana: trade.partner.nameKana,
           date: trade.journalEntryId
@@ -49,8 +51,22 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
           title: tradeOrigin(trade).title,
         }
       : null;
+  const partner = item
+    ? await prisma.partner.findUnique({
+        where: { id: item.partnerId },
+        select: { mergedIntoId: true },
+      })
+    : null;
+  const aliases = item
+    ? await prisma.partnerPayerName.findMany({
+        where: { partnerId: partner?.mergedIntoId ?? item.partnerId, partner: { isActive: true } },
+        select: { name: true },
+      })
+    : [];
   const deposits = await listStatementDeposits(prisma, {
-    partnerNames: item ? [item.name, ...(item.kana ? [item.kana] : [])] : undefined,
+    partnerNames: item
+      ? [item.name, ...aliases.map((row) => row.name), ...(item.kana ? [item.kana] : [])]
+      : undefined,
     from: item?.date,
     partialOnly: partial,
   });
