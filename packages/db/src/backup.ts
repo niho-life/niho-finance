@@ -144,6 +144,8 @@ export const BACKUP_TABLES = [
   { table: "employee_work_terms", model: "EmployeeWorkTerms" },
   { table: "attendance_punch", model: "AttendancePunch" },
   { table: "attendance_day", model: "AttendanceDay" },
+  { table: "attendance_day_override", model: "AttendanceDayOverride" },
+  { table: "attendance_closing", model: "AttendanceClosing" },
   { table: "attendance_correction", model: "AttendanceCorrection" },
   { table: "preapproval_request", model: "PreapprovalRequest" },
   { table: "preapproval_attachment", model: "PreapprovalAttachment" },

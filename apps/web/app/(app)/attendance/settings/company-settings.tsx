@@ -2,6 +2,7 @@
 
 import type { WorkSettings } from "@niho-finance/db";
 import type { CalendarDate } from "@niho-finance/ledger";
+import { InfoButton } from "@/components/ui/info-button";
 import { useId, useState } from "react";
 import { fieldText } from "@/components/attendance/time";
 import { useSave } from "@/components/attendance/use-save";
@@ -13,11 +14,14 @@ import { HoursFields, readHours, WeekdaySelect } from "./fields";
 export function CompanySettings({
   settings,
   holidays,
+  offset,
 }: {
+  offset: number;
   settings: WorkSettings;
   holidays: { date: CalendarDate; name: string }[];
 }) {
   const id = useId();
+  const [special, setSpecial] = useState(settings.overtimeSpecialClause);
   const [rows, setRows] = useState<{ id: number; date: string; name: string }[]>(
     holidays.map((item, index) => ({ ...item, id: index })),
   );
@@ -33,6 +37,13 @@ export function CompanySettings({
           const names = form.getAll("name");
           return saveSettingsAction(
             {
+              weeklyLimitMinutes: Number(form.get("weekly")) as 2400 | 2640,
+              attendancePayMonthOffset:
+                form.get("offset") === "" ? null : Number(form.get("offset")),
+              overtimeStartMonth: Number(form.get("startMonth")),
+              overtimeSpecialClause: form.has("special"),
+              overtimeMonthlyLimitMinutes: Number(form.get("monthlyLimit")),
+              overtimeYearlyLimitMinutes: Number(form.get("yearlyLimit")),
               wageClosingDay: Number(form.get("closing")),
               workStartMinutes: hours.startMinutes,
               workEndMinutes: hours.endMinutes,
@@ -50,7 +61,7 @@ export function CompanySettings({
         });
       }}
     >
-      <fieldset disabled={pending} className="grid min-w-0 gap-4">
+      <fieldset disabled={pending} className="grid min-w-0 gap-4 [&_[data-info-trigger]]:size-11">
         <FormField label="賃金の締め日" htmlFor={id + "closing"}>
           <Select
             className="min-h-11"
@@ -64,6 +75,19 @@ export function CompanySettings({
               </option>
             ))}
             <option value="31">月末</option>
+          </Select>
+        </FormField>
+        <FormField label="支給月" htmlFor={id + "offset"}>
+          <Select
+            className="min-h-11"
+            name="offset"
+            id={id + "offset"}
+            defaultValue={settings.attendancePayMonthOffset ?? ""}
+          >
+            <option value="">自動（{offset === 0 ? "当月" : "翌月"}）</option>
+            <option value="0">当月</option>
+            <option value="1">翌月</option>
+            <option value="2">翌々月</option>
           </Select>
         </FormField>
         <HoursFields
@@ -83,6 +107,83 @@ export function CompanySettings({
           name="publicHolidaysOff"
           defaultChecked={settings.publicHolidaysOff}
         />
+        <FormField
+          label="週の法定労働時間"
+          htmlFor={id + "weekly"}
+          info={
+            <InfoButton label="週の法定労働時間">
+              週の時間外を判定する基準です。44時間は特例の対象事業場で選びます。
+            </InfoButton>
+          }
+        >
+          <Select
+            name="weekly"
+            id={id + "weekly"}
+            className="min-h-11"
+            defaultValue={settings.weeklyLimitMinutes}
+          >
+            <option value="2400">40時間</option>
+            <option value="2640">44時間の特例</option>
+          </Select>
+        </FormField>
+        <h2 className="font-bold">残業の上限</h2>
+        <FormField
+          label="起算月"
+          htmlFor={id + "startMonth"}
+          info={<InfoButton label="起算月">年の時間外を数え始める月です。</InfoButton>}
+        >
+          <Select
+            name="startMonth"
+            id={id + "startMonth"}
+            className="min-h-11"
+            defaultValue={settings.overtimeStartMonth}
+          >
+            {Array.from({ length: 12 }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {i + 1}月
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            label="特別条項"
+            name="special"
+            className="min-h-11"
+            checked={special}
+            onChange={(event) => setSpecial(event.target.checked)}
+          />
+          <InfoButton label="特別条項">
+            特別条項付きの36協定がある場合に選びます。月45時間を超えた回数も確認します。
+          </InfoButton>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          {(
+            [
+              ["monthlyLimit", "月", settings.overtimeMonthlyLimitMinutes, special ? 5999 : 2700],
+              ["yearlyLimit", "年", settings.overtimeYearlyLimitMinutes, special ? 43200 : 21600],
+            ] as const
+          ).map(([key, label, value, max]) => (
+            <FormField
+              key={key}
+              label={label + "の上限（分）"}
+              htmlFor={id + key}
+              required
+              help={max % 60 ? "上限 " + max + " 分" : "上限 " + max / 60 + " 時間"}
+            >
+              <Input
+                type="number"
+                name={key}
+                id={id + key}
+                defaultValue={value}
+                className="min-h-11 min-w-0"
+                min={1}
+                max={max}
+                required
+              />
+            </FormField>
+          ))}
+        </div>
         <h2 className="font-bold">会社の休日</h2>
         {rows.map((row, index) => (
           <div

@@ -39,7 +39,7 @@ import {
   calculatePayroll,
   compareYearMonths,
   coverageByAge,
-  employedInPayMonth,
+  monthlyPayStatus,
   finalPayExtraPremiumMonth,
   findKenpoTable,
   findWithholdingTable,
@@ -111,6 +111,7 @@ import {
 } from "@niho-finance/payroll";
 import type { CalendarItem, FiscalYear, PayrollRun, Prisma } from "./prisma";
 import { attendanceInput } from "./attendance";
+import { payrollClosings } from "./attendance-closing";
 import { payForRow } from "./payroll-wage";
 import {
   calculatedAmounts,
@@ -372,8 +373,7 @@ async function ensureFiling(
 }
 
 /**
- * A 退職日 must not come before a confirmed pay run of a later month that pays the person (the run
- * would then have paid someone who had left: correct the 退職日, or the run by the next one).
+ * A confirmed payment after leaving requires attendance in the stored breakdown.
  */
 async function assertLeaveAfterRuns(
   tx: Tx,
@@ -382,10 +382,17 @@ async function assertLeaveAfterRuns(
 ): Promise<StoredRun[]> {
   const runs = await loadRuns(tx);
   if (leftOn === null) return runs;
-  const later = runs.find(
-    (run) =>
-      !employedInPayMonth(leftOn, run.payMonth) &&
-      run.items.some((item) => item.employeeId === employeeId),
+  const later = runs.find((run) =>
+    run.items.some(
+      (item) =>
+        item.employeeId === employeeId &&
+        !monthlyPayStatus(
+          leftOn,
+          run.payMonth,
+          null,
+          item.input.breakdown?.attendance ? "summary" : null,
+        ),
+    ),
   );
   if (later) {
     throw new SettingsError(
@@ -479,9 +486,8 @@ export async function createEmployee(
 
 /**
  * 従業員の変更 (every field). Nothing changes, nothing is logged, when the values are the same.
- * Setting or changing the 退職日 (§12.3) is refused before a confirmed run of a later month that
- * pays the person, and puts the 退職 filings on the calendar (returned in `leaveFilings`); clearing
- * it leaves the filings already made.
+ * Setting or changing the 退職日 (§12.3) checks later runs for attendance and puts the 退職 filings
+ * on the calendar (returned in `leaveFilings`); clearing it leaves the filings already made.
  */
 export async function updateEmployee(
   db: Db,
@@ -1403,12 +1409,72 @@ function requestedTables(
   return pinnedTables(ids);
 }
 
+async function configuredCutoff(db: Db, paymentDate: CalendarDate, previous?: PayrollRun | null) {
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { attendanceEnabled: true },
+  });
+  if (company?.attendanceEnabled) {
+    const settings = await db.payrollSettings.findUnique({
+      where: { id: 1 },
+      select: { wageClosingDay: true },
+    });
+    return wageCutoffForPayment(paymentDate, settings?.wageClosingDay ?? 31);
+  }
+  return previous
+    ? nextWageCutoffDate(
+        fromDbDateOrNull(previous.wageCutoffDate),
+        fromDbDate(previous.paymentDate),
+        paymentDate,
+      )
+    : null;
+}
+
+function isAfterLeave(employee: EmployeeRecord, month: YearMonth) {
+  return monthlyPayStatus(employee.leftOn, month, employee.hiredOn, "summary") === "after_leave";
+}
+
+function monthlyEmployees(
+  rows: EmployeeRecord[],
+  month: YearMonth,
+  summaries: Map<string, unknown>,
+) {
+  return rows.filter((employee) => {
+    const status = monthlyPayStatus(
+      employee.leftOn,
+      month,
+      employee.hiredOn,
+      employee.kind === "employee" && summaries.has(employee.id) ? "summary" : null,
+    );
+    return status === "after_leave" || (status === "employed" && employee.isActive);
+  });
+}
+
+function monthlyCoverage(
+  employee: EmployeeRecord,
+  premiumMonth: YearMonth,
+  month: YearMonth,
+  runs: StoredRun[],
+) {
+  const coverage = employeeCoverage(employee, premiumMonth);
+  const leftMonth = employee.leftOn && yearMonthOf(employee.leftOn);
+  if (
+    leftMonth &&
+    isAfterLeave(employee, month) &&
+    runs.some(
+      (run) => run.payMonth === leftMonth && run.items.some((i) => i.employeeId === employee.id),
+    )
+  )
+    return coverageAfterLeave(coverage, true);
+  return coverage;
+}
+
 async function planRun(
   db: Db,
   entered: ParsedPayrollRun | ParsedPayrollPreview,
   preview = false,
 ): Promise<RunPlan | PartialPayrollPreview> {
-  const [runs, bonusRuns, settings, allowances, officerAmounts, attendance, residentTax] =
+  const [runs, bonusRuns, settings, allowances, officerAmounts, attendance, residentTax, closings] =
     await Promise.all([
       loadRuns(db),
       loadBonusSummaries(db),
@@ -1417,10 +1483,13 @@ async function planRun(
       officerAmountsAt(db, entered.payMonth),
       db.attendanceSummary.findMany({ where: { payMonth: entered.payMonth } }),
       residentTaxDefaults(db, entered.payMonth),
+      payrollClosings(db, entered.payMonth),
     ]);
   const insurance = requireInsuranceSettings(settings);
   const attendanceById = new Map(attendance.map((row) => [row.employeeId, attendanceInput(row)]));
   const data = { ...entered };
+  if (!data.wageCutoffDate)
+    data.wageCutoffDate = closings[0]?.end ?? (await configuredCutoff(db, data.paymentDate));
   const allowanceDefaults = new Map(
     allowances.flatMap((allowance) =>
       allowance.employeeAllowances.map(
@@ -1447,13 +1516,14 @@ async function planRun(
   });
   const remuneration = new Map(remunerationRows.map((row) => [row.employeeId, row]));
 
-  const activeRows = (await db.employee.findMany({ where: { isActive: true } })).sort(
-    employeeOrder,
+  const activeRows = await db.employee.findMany({
+    where: { OR: [{ isActive: true }, { id: { in: [...attendanceById.keys()] } }] },
+  });
+  const employees = monthlyEmployees(
+    activeRows.sort(employeeOrder).map(toEmployeeRecord),
+    data.payMonth,
+    attendanceById,
   );
-  // 退職した月より後の支給には出さない (§12.3).
-  const employees = activeRows
-    .map(toEmployeeRecord)
-    .filter((employee) => employedInPayMonth(employee.leftOn, data.payMonth, employee.hiredOn));
   const absences = await absencesByEmployee(
     db,
     employees.map(({ id }) => id),
@@ -1510,13 +1580,14 @@ async function planRun(
         field: `items.${index}`,
       });
     }
+    const afterLeave = isAfterLeave(employee, data.payMonth);
     let proration;
     try {
       proration = prorationFor(
         data.payMonth,
         employee.hiredOn,
         employee.leftOn,
-        settings.proration,
+        afterLeave ? "none" : settings.proration,
         settings.weekdays,
         data.daysOff,
         data.extraWorkdays,
@@ -1525,7 +1596,14 @@ async function planRun(
       if (!(error instanceof RangeError)) throw error;
       throw new SettingsError(error.message);
     }
-    const paidAllowances = allowances.map(
+    if (
+      afterLeave &&
+      allowances.some(
+        (a) => a.fixed && (allowanceDefaults.get(`${employee.id}:${a.id}`) ?? 0n) > 0n,
+      )
+    )
+      officerWarnings.push(`${employee.name} · 登録した手当は含めていません`);
+    const registeredAllowances = allowances.map(
       ({
         id,
         name,
@@ -1547,6 +1625,9 @@ async function planRun(
         amount: entered.get(id) ?? allowanceDefaults.get(`${employee.id}:${id}`) ?? 0n,
       }),
     );
+    const paidAllowances = afterLeave
+      ? registeredAllowances.map((a) => (a.fixed ? { ...a, amount: 0n } : a))
+      : registeredAllowances;
     const summary = employee.kind === "employee" ? attendanceById.get(employee.id) : undefined;
     const breakdown = payForRow(
       employee,
@@ -1556,6 +1637,9 @@ async function planRun(
       summary,
       paidAllowances,
       proration,
+      afterLeave
+        ? registeredAllowances.filter((a) => a.attendanceTreatment !== "fixed_overtime")
+        : paidAllowances,
     );
     if (
       [
@@ -1576,7 +1660,7 @@ async function planRun(
       );
     }
     const leave = absences.get(employee.id) ?? [];
-    const normalCoverage = employeeCoverage(employee, premiumMonth);
+    const normalCoverage = monthlyCoverage(employee, premiumMonth, data.payMonth, runs);
     const exempt =
       (normalCoverage.health || normalCoverage.pension) &&
       monthlyLeaveExemption(leave, premiumMonth);
@@ -1725,6 +1809,8 @@ async function planRun(
     .update(
       JSON.stringify([
         data.paymentDate,
+        data.wageCutoffDate,
+        closings,
         data.payFromWalletId,
         data.premiumTiming,
         data.withholdingSpecialDue,
@@ -2120,6 +2206,7 @@ export interface PayrollRunValues {
 }
 
 export interface PayrollDraftEmployee {
+  afterLeave: boolean;
   employee: EmployeeRecord;
   calculatedBase: Money | null;
   calculatedCommute: Money | null;
@@ -2164,22 +2251,8 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
   const previousDay = previous ? dateParts(fromDbDate(previous.paymentDate)).day : 25;
   const day = previousDay > lastDay ? lastDay : previousDay;
   const paymentDate = dateOf(year, monthNumber, day);
-  const company = await db.company.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { attendanceEnabled: true },
-  });
-  const closing = company?.attendanceEnabled
-    ? await db.payrollSettings.findUnique({ where: { id: 1 }, select: { wageClosingDay: true } })
-    : null;
-  const wageCutoffDate = company?.attendanceEnabled
-    ? wageCutoffForPayment(paymentDate, closing?.wageClosingDay ?? 31)
-    : previous
-      ? nextWageCutoffDate(
-          fromDbDateOrNull(previous.wageCutoffDate),
-          fromDbDate(previous.paymentDate),
-          paymentDate,
-        )
-      : null;
+  const saved = await payrollClosings(db, month);
+  const wageCutoffDate = saved[0]?.end ?? (await configuredCutoff(db, paymentDate, previous));
 
   const wallets = await db.wallet.findMany({
     where: { isActive: true },
@@ -2195,15 +2268,15 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     getPayrollSettings(db),
     listPayrollAllowances(db),
     db.employee.findMany({
-      where: { isActive: true },
+      where: { OR: [{ isActive: true }, { leftOn: { not: null } }] },
       include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
     }),
     officerAmountsAt(db, month),
     residentTaxDefaults(db, month),
   ]);
-  const employees = rows
-    .sort(employeeOrder)
-    .map((row) => {
+  const summaryById = new Map(summaries.map((row) => [row.employeeId, attendanceInput(row)]));
+  const employees = monthlyEmployees(
+    rows.sort(employeeOrder).map((row) => {
       const employee = toEmployeeRecord(row);
       const transfer = row.profile;
       if (
@@ -2214,13 +2287,15 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
         employee.residentTax = transfer.residentTaxAmount;
       }
       return employee;
-    })
-    .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
+    }),
+    month,
+    summaryById,
+  );
   const absences = await absencesByEmployee(
     db,
     employees.map(({ id }) => id),
   );
-  const summaryById = new Map(summaries.map((row) => [row.employeeId, attendanceInput(row)]));
+  const confirmedRuns = employees.some((e) => isAfterLeave(e, month)) ? runs.map(toStoredRun) : [];
   return {
     payMonth: month,
     settings,
@@ -2242,17 +2317,25 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
         taxablePay:
           employee.kind === "officer"
             ? (officerAmounts.get(employee.id) ?? employee.basePay)
-            : employee.payType === "monthly"
+            : employee.payType === "monthly" && !isAfterLeave(employee, month)
               ? employee.basePay
               : null,
         allowances: allowances
           .filter(({ fixed }) => !fixed)
           .map(({ id, employeeAllowances }) => ({
             id,
-            amount: employeeAllowances.find((row) => row.employeeId === employee.id)?.amount ?? 0n,
+            amount: isAfterLeave(employee, month)
+              ? 0n
+              : (employeeAllowances.find((row) => row.employeeId === employee.id)?.amount ?? 0n),
           })),
-        commuteAllowance: employee.commuteDaily ? null : employee.commuteAllowance,
-        residentTax: residentTax.amounts.get(employee.id) ?? employee.residentTax,
+        commuteAllowance: employee.commuteDaily
+          ? null
+          : isAfterLeave(employee, month)
+            ? 0n
+            : employee.commuteAllowance,
+        residentTax: isAfterLeave(employee, month)
+          ? 0n
+          : (residentTax.amounts.get(employee.id) ?? employee.residentTax),
         incomeTaxAdjustment: 0n,
         salaryCorrection: 0n,
         socialInsuranceAdjustment: 0n,
@@ -2263,9 +2346,10 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     premiumTimingLocked: runs.length > 0,
     employees: employees.map((employee) => ({
       employee,
+      afterLeave: isAfterLeave(employee, month),
       ...calculatedAmounts(employee, summaryById.get(employee.id)),
       coverage: coverageAfterLeave(
-        employeeCoverage(employee, premiumMonth),
+        monthlyCoverage(employee, premiumMonth, month, confirmedRuns),
         monthlyLeaveExemption(absences.get(employee.id) ?? [], premiumMonth),
       ),
       extraPremiumMonth:

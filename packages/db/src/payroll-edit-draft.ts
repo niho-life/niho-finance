@@ -30,6 +30,7 @@ const payrollEditDraft = z.object({
         employeeId: field,
         allowances: z.array(z.object({ id: field, amount: field })).max(100),
         taxablePay: field,
+        afterLeave: z.boolean().optional(),
         commuteDaily: z.boolean().optional(),
         payType: z.enum(["monthly", "hourly", "daily"]).optional(),
         salaryCorrection: field.optional(),

@@ -3,6 +3,7 @@ import {
   comparableWage,
   dailyCommute,
   payrollBreakdown,
+  monthlyPayStatus,
   type YearMonth,
 } from "@niho-finance/payroll";
 import { attendanceAdjustments, type attendanceInput } from "./attendance";
@@ -18,6 +19,7 @@ export function payForRow(
   summary: ReturnType<typeof attendanceInput> | undefined,
   allowances: Parameters<typeof attendanceAdjustments>[3],
   proration: Parameters<typeof attendanceAdjustments>[4],
+  premiumBasis = allowances,
 ) {
   const terms = wageTerms(employee);
   const calculation = terms && summary ? calculateWage(terms, summary) : null;
@@ -27,9 +29,16 @@ export function payForRow(
       field,
     });
   const base = calculation?.basePay ?? row.taxablePay;
+  const afterLeave =
+    monthlyPayStatus(employee.leftOn, month, employee.hiredOn, summary ? "summary" : null) ===
+    "after_leave";
   if (base === null)
     throw new SettingsError(
-      terms ? "勤怠を取り込むか、基本給を入力してください" : "課税支給を入力してください",
+      terms
+        ? "勤怠を取り込むか、基本給を入力してください"
+        : afterLeave
+          ? "退職後の支給です。未払いの基本給を入力してください（無ければ 0）"
+          : "課税支給を入力してください",
       { field },
     );
   const corrected = base + row.salaryCorrection;
@@ -43,7 +52,7 @@ export function payForRow(
   };
   const counted =
     terms?.commuteDaily && summary
-      ? dailyCommute(employee.commuteAllowance, summary.attendedDays)
+      ? dailyCommute(employee.commuteAllowance, summary.workedDays ?? summary.attendedDays)
       : null;
   if (counted !== null && row.commuteAllowance !== null)
     throw new SettingsError("通勤手当は勤怠から計算しています。画面を読み込み直してください", {
@@ -60,12 +69,13 @@ export function payForRow(
       summary && (!terms || calculation)
         ? attendanceAdjustments(
             month,
-            corrected,
+            afterLeave ? employee.basePay : corrected,
             summary,
-            allowances,
+            premiumBasis,
             proration,
             terms,
             calculation,
+            afterLeave ? corrected : undefined,
           )
         : null;
   } catch (error) {

@@ -116,7 +116,7 @@ export function calculatedAmounts(employee: EmployeeRecord, summary?: Attendance
     calculatedBase: terms && summary ? (calculateWage(terms, summary)?.basePay ?? null) : null,
     calculatedCommute:
       terms?.commuteDaily && summary
-        ? dailyCommute(employee.commuteAllowance, summary.attendedDays)
+        ? dailyCommute(employee.commuteAllowance, summary.workedDays ?? summary.attendedDays)
         : null,
   };
 }

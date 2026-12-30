@@ -1353,7 +1353,30 @@ export {
   type CarriedTradeInput,
 } from "./carried-trades";
 
-export * from "./workdays";
+export {
+  recordsAttendanceToday,
+  getWorkSettings,
+  listCompanyHolidays,
+  saveWorkSettings,
+  saveEmployeeWorkTerms,
+  saveCompanyHolidays,
+  loadPunchClock,
+  punch,
+  enterWorkday,
+  requestCorrection,
+  withdrawCorrection,
+  decideCorrection,
+  listPendingCorrections,
+  getAttendanceCorrection,
+  listOwnMonth,
+  listAttendanceMonth,
+  loadEmployeeAttendance,
+  listAttendanceEmployees,
+  setDayTypes,
+  type WorkSettings,
+  type EmployeeTerms,
+} from "./workdays";
+export * from "./attendance-closing";
 
 export * from "./entry-templates";
 export * from "./entry-template-body";

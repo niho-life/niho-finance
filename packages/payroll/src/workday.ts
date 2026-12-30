@@ -3,7 +3,19 @@ import { shiftYearMonth, yearMonthOf, yearMonthParts, type YearMonth } from "./m
 
 export type PunchKind = "clock_in" | "break_start" | "break_end" | "clock_out";
 export type PunchState = "not_started" | "working" | "on_break" | "finished";
+export const attendanceLeaves = [
+  "absence",
+  "paid_leave",
+  "half_paid_leave",
+  "special_leave",
+  "compensatory_leave",
+] as const;
+export type AttendanceLeave = (typeof attendanceLeaves)[number];
+export const attendanceDayTypes = ["workday", "day_off", "legal_holiday"] as const;
+export type AttendanceDayType = (typeof attendanceDayTypes)[number];
+
 export interface Workday {
+  leave?: AttendanceLeave | null;
   start: string | null;
   end: string | null;
   breaks: { start: string; end: string | null }[];
@@ -46,7 +58,9 @@ export function applyPunch(day: Workday, kind: PunchKind, at: Date): Workday {
   const time = at.toISOString();
   switch (kind) {
     case "clock_in":
-      return { start: time, end: null, breaks: [] };
+      if (day.leave && day.leave !== "half_paid_leave")
+        throw new RangeError("休暇・欠勤の記録を修正してから出勤してください");
+      return { ...day, start: time, end: null, breaks: [] };
     case "clock_out":
       return { ...day, end: time };
     case "break_start":
@@ -73,7 +87,7 @@ export function workDateOf(
   return date;
 }
 
-const minuteOf = (time: string) => new Date(time).setUTCSeconds(0, 0) / 60_000;
+export const minuteOf = (time: string) => new Date(time).setUTCSeconds(0, 0) / 60_000;
 
 /** 拘束・各休憩の両端を分の境界まで切り下げてから差を取る。経過秒数の切り捨てや日別の丸めはしない。 */
 export function workedMinutes(day: Workday) {
@@ -91,13 +105,16 @@ export type DayProblem =
   | "insufficient_break"
   | "overlap"
   | "over_24_hours"
-  | "future";
+  | "future"
+  | "leave_with_work";
 
 export function dayProblems(day: Workday, context: { now: Date }): DayProblem[] {
   const problems = new Set<DayProblem>();
   const now = context.now.getTime();
   const start = day.start ? Date.parse(day.start) : null;
   const end = day.end ? Date.parse(day.end) : null;
+  if (start !== null && day.leave && day.leave !== "half_paid_leave")
+    problems.add("leave_with_work");
   if (start !== null && end === null) problems.add("missing_clock_out");
   if (start === null && (end !== null || day.breaks.length)) problems.add("overlap");
   if (start !== null && end !== null && end < start) problems.add("overlap");

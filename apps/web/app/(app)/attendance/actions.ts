@@ -2,6 +2,10 @@
 
 import {
   enterWorkday,
+  closeAttendance,
+  reopenAttendance,
+  setDayTypes,
+  getCompanyFeatures,
   getPrismaClient,
   runInTransaction,
   saveCompanyHolidays,
@@ -11,11 +15,53 @@ import {
   type EmployeeTerms,
   type WorkSettings,
 } from "@niho-finance/db";
+import { attendanceDayTypes, type AttendanceDayType, type YearMonth } from "@niho-finance/payroll";
 import { isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
 import { readChange } from "@/components/attendance/change";
 import { attempt, parseId } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
+
+async function attendanceActor() {
+  if (!(await getCompanyFeatures(getPrismaClient())).attendance)
+    throw new SettingsError("勤怠を有効にしてください");
+  return selfServiceIdentity();
+}
+
+export async function closeAction(
+  month: YearMonth,
+  employees: { id: string; version: string; replace: boolean }[],
+) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    const actor = await attendanceActor();
+    const prisma = getPrismaClient();
+    const selected = employees.map(({ id, version }) => ({ id: parseId(id), version }));
+    const replacements = employees.filter((e) => e.replace === true).map((e) => e.id);
+    await closeAttendance(
+      prisma,
+      { month, employees: selected, replaceImported: replacements.length > 0, replacements },
+      actor,
+    );
+    revalidatePath("/", "layout");
+    return selected.length + " 人の勤怠を締めました";
+  });
+}
+
+export async function reopenAction(month: YearMonth, id: string, reason: string) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    await reopenAttendance(
+      getPrismaClient(),
+      { month, employeeIds: [parseId(id)], reason },
+      await attendanceActor(),
+    );
+    revalidatePath("/", "layout");
+    return "締めを解除しました";
+  });
+}
 
 export async function saveDayAction(
   employeeId: string,
@@ -26,12 +72,26 @@ export async function saveDayAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () => {
-    const actor = await selfServiceIdentity();
-    await enterWorkday(getPrismaClient(), {
-      actor,
-      employeeId: parseId(employeeId),
-      // 退勤を空にできるのは今日の勤務中だけで、enterWorkday が確かめる。
-      ...readChange(workDate, expectedRevision, form, true),
+    const actor = await attendanceActor();
+    const id = parseId(employeeId);
+    const type = form.get("dayType");
+    if (type !== null && type !== "" && !attendanceDayTypes.includes(type as AttendanceDayType))
+      throw new SettingsError("日の区分を確認してください");
+    await runInTransaction(getPrismaClient(), async (tx) => {
+      await enterWorkday(tx, {
+        actor,
+        employeeId: id,
+        ...readChange(workDate, expectedRevision, form, true),
+      });
+      if (type !== null)
+        await setDayTypes(
+          tx,
+          {
+            employeeId: id,
+            days: [{ workDate, type: (type || null) as AttendanceDayType | null }],
+          },
+          actor,
+        );
     });
     revalidatePath("/", "layout");
     return "保存しました";
@@ -42,7 +102,7 @@ export async function saveTermsAction(employeeId: string, terms: EmployeeTerms) 
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () => {
-    const actor = await selfServiceIdentity();
+    const actor = await attendanceActor();
     if (terms?.startMinutes !== null && !terms?.weekdays?.length)
       throw new SettingsError("所定の曜日を選んでください");
     await saveEmployeeWorkTerms(getPrismaClient(), parseId(employeeId), terms, actor);
@@ -58,7 +118,7 @@ export async function saveSettingsAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () => {
-    const actor = await selfServiceIdentity();
+    const actor = await attendanceActor();
     if (!Array.isArray(holidays) || holidays.some((item) => !isCalendarDate(item?.date)))
       throw new SettingsError("会社の休日の日付を確認してください");
     await runInTransaction(getPrismaClient(), async (tx) => {

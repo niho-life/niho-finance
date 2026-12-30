@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoButton } from "@/components/ui/info-button";
 import { useState } from "react";
 import type { AttendanceMonth } from "@/components/attendance/month";
 import { duration, weekdays } from "@/components/attendance/time";
@@ -28,7 +29,7 @@ export function EmployeeSettings({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <p className="num text-sm">
           {days} {duration(terms.startMinutes)} – {duration(terms.endMinutes)}・休憩{" "}
-          {terms.breakMinutes} 分
+          {terms.breakMinutes} 分{terms.overtimeExempt && <span className="block">管理監督者</span>}
           {!recordsAttendance && <span className="block text-muted">記録対象外</span>}
         </p>
         <Button
@@ -59,19 +60,34 @@ export function EmployeeSettings({
                   ...(custom
                     ? readHours(form)
                     : { startMinutes: null, endMinutes: null, breakMinutes: null, weekdays: [] }),
+                  overtimeExempt: form.has("overtimeExempt"),
                   recordsAttendance: form.has("recordsAttendance"),
                 }),
               () => setOpen(false),
             );
           }}
         >
-          <fieldset disabled={pending} className="grid min-w-0 gap-4">
+          <fieldset
+            disabled={pending}
+            className="grid min-w-0 gap-4 [&_[data-info-trigger]]:size-11"
+          >
             <Checkbox
               label="勤怠を記録する"
               name="recordsAttendance"
               defaultChecked={recordsAttendance}
               className="min-h-11"
             />
+            <div className="flex items-center gap-2">
+              <Checkbox
+                name="overtimeExempt"
+                label="管理監督者"
+                className="min-h-11"
+                defaultChecked={terms.overtimeExempt}
+              />
+              <InfoButton label="管理監督者">
+                給与には総労働時間と深夜の時間を反映します。時間外と休日の実績は勤怠に残ります。
+              </InfoButton>
+            </div>
             <div className="flex gap-4">
               {["会社と同じ", "個別"].map((label, i) => (
                 <label key={label} className="flex min-h-11 cursor-pointer items-center gap-2">

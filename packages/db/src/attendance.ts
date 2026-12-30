@@ -28,7 +28,7 @@ import {
   attendanceMinutes,
   attendanceProblems,
   calculateAttendance,
-  employedInPayMonth,
+  monthlyPayStatus,
   isYearMonth,
   prorate,
   type AllowanceAmount,
@@ -67,6 +67,8 @@ export function attendanceInput(row: AttendanceSummary): AttendanceInput {
     averageWorkMinutes,
   } = row;
   return {
+    workedDays: row.workedDays,
+    scheduledOvertimeMinutes: row.scheduledOvertimeMinutes ?? 0,
     scheduledDays: Number(scheduledDays),
     attendedDays: Number(attendedDays),
     absentDays: Number(absentDays),
@@ -104,7 +106,7 @@ const inputSchema = z.strictObject({
 async function employeesOf(db: Db, month: YearMonth) {
   return (
     await db.employee.findMany({
-      where: { kind: "employee", isActive: true },
+      where: { kind: "employee", OR: [{ isActive: true }, { leftOn: { not: null } }] },
       orderBy: { name: "asc" },
       select: {
         id: true,
@@ -119,7 +121,7 @@ async function employeesOf(db: Db, month: YearMonth) {
       },
     })
   ).filter(({ hiredOn, leftOn }) =>
-    employedInPayMonth(fromDbDateOrNull(leftOn), month, fromDbDateOrNull(hiredOn)),
+    monthlyPayStatus(fromDbDateOrNull(leftOn), month, fromDbDateOrNull(hiredOn), "csv"),
   );
 }
 
@@ -231,6 +233,7 @@ function readRow(
     latenessMinutes: sum("latenessMinutes"),
     workedMinutes: empty("workedMinutes") ? null : sum("workedMinutes"),
     withinMinutes: sum("withinMinutes"),
+    scheduledOvertimeMinutes: 0,
     overtimeMinutes,
     over60Minutes: cells("over60Minutes").length
       ? sum("over60Minutes")
@@ -449,6 +452,17 @@ export async function saveAttendance(
       (needs.averageWorkMinutes && !options.averageWorkMinutes)
     )
       throw new SettingsError("列の対応と不足している項目を確認してください");
+    if (
+      await tx.attendanceSummary.findFirst({
+        where: {
+          payMonth: month,
+          source: "closing",
+          employeeId: { in: rows.flatMap((row) => (row.employeeId ? [row.employeeId] : [])) },
+        },
+        select: { employeeId: true },
+      })
+    )
+      throw new SettingsError("締めた勤怠があります。締めを解除してから取り込んでください");
     if (await tx.payrollRun.findUnique({ where: { payMonth: month }, select: { id: true } })) {
       throw new SettingsError("確定した支給の勤怠は変更できません");
     }
@@ -465,7 +479,7 @@ export async function saveAttendance(
       await tx.attendanceSummary.upsert({
         where: { payMonth_employeeId: { payMonth: month, employeeId } },
         create: { payMonth: month, employeeId, ...attendance },
-        update: attendance,
+        update: { ...attendance, source: "csv", workedDays: null },
       });
       if (name !== nameKey(employeeName ?? ""))
         await tx.attendanceAlias.upsert({
@@ -535,6 +549,7 @@ export function attendanceAdjustments(
   proration: Proration,
   wage?: WageTerms,
   calculation?: ReturnType<typeof calculateWage>,
+  deductionBasis?: Money,
 ) {
   const basis = allowances
     .filter(({ attendanceTreatment }) => attendanceTreatment === "basis")
@@ -542,7 +557,7 @@ export function attendanceAdjustments(
   const fixed = allowances
     .filter(({ attendanceTreatment }) => attendanceTreatment === "fixed_overtime")
     .reduce((total, { amount }) => total + prorate(amount, proration), 0n);
-  const result = calculateAttendance(month, attendance, basis, fixed, wage);
+  const result = calculateAttendance(month, attendance, basis, fixed, wage, deductionBasis);
   const line = (
     id: string,
     name: string,
