@@ -1,12 +1,26 @@
-import type { Money } from "@niho-finance/ledger";
-import type { RowFailure } from "../types";
-import { parseStatementAmount } from "./fields";
+import type { CalendarDate, Money } from "@niho-finance/ledger";
+import type { GenericCsvConfig, RowFailure } from "../types";
+import { parseStatementAmount, parseStatementDate } from "./fields";
 import { rowFailure } from "./rows";
 import { isBlankRow } from "./table";
 
 /** The cell at `index`, or `""` when the row is shorter. */
 export function cellAt(row: readonly string[], index: number): string {
   return row[index] ?? "";
+}
+
+/** The date of a 汎用 row: one column, or 年・月・日 in three. `null` for a row that is no statement line. */
+export function statementDateOf(
+  row: readonly string[],
+  columns: Pick<Partial<GenericCsvConfig["columns"]>, "date" | "month" | "day">,
+): CalendarDate | null {
+  if (columns.date === undefined) return null;
+  const date = cellAt(row, columns.date);
+  return parseStatementDate(
+    columns.month === undefined || columns.day === undefined
+      ? date
+      : [date, cellAt(row, columns.month), cellAt(row, columns.day)].join("/"),
+  );
 }
 
 /** A header cell compared without spaces and without full-width / half-width differences. */
@@ -21,8 +35,9 @@ const HEADER_SEARCH_ROWS = 5;
 export function findHeaderRow(
   table: readonly (readonly string[])[],
   matches: (keys: string[]) => boolean,
+  limit = HEADER_SEARCH_ROWS,
 ): number {
-  return table.slice(0, HEADER_SEARCH_ROWS).findIndex((row) => matches(row.map(headerKey)));
+  return table.slice(0, limit).findIndex((row) => matches(row.map(headerKey)));
 }
 
 /** The failure of a file whose header row is not in its first rows (a format chosen by hand). */

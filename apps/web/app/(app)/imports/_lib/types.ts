@@ -2,6 +2,8 @@ import type {
   CsvEncoding,
   CsvFormatKey,
   GenericCsvConfig,
+  guessGenericColumns,
+  findUnmappedDirection,
   RowFailure,
 } from "@niho-finance/importers";
 import type { CalendarDate, WalletKind } from "@niho-finance/ledger";
@@ -52,6 +54,19 @@ export interface CsvPreviewView {
   format: CsvFormatKey | null;
   detectedFormat: CsvFormatKey | null;
   config: GenericCsvConfig | null;
+  guessed: boolean;
+  suggestedColumns: ReturnType<typeof guessGenericColumns>;
+  unmappedDirection: ReturnType<typeof findUnmappedDirection>;
+  directionError: string | null;
+  directionValues: string[];
+  summary: {
+    firstRow: number;
+    depositCount: number;
+    withdrawalCount: number;
+    deposit: string;
+    withdrawal: string;
+    ignoredCount: number;
+  };
   /** The first 20 rows of the file as cells. */
   table: string[][];
   columnCount: number;

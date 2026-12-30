@@ -3,7 +3,11 @@
  * them; Server Actions pass form values (strings) or typed values straight through, and turn a
  * `ZodError` into field errors. Messages are owner-facing Japanese.
  */
-import { CSV_FORMAT_KEYS, type GenericCsvConfig } from "@niho-finance/importers";
+import {
+  CSV_FORMAT_KEYS,
+  directionMappingError,
+  type GenericCsvConfig,
+} from "@niho-finance/importers";
 import {
   ACCOUNT_CODE_PATTERN,
   ACCOUNT_GROUPS,
@@ -1428,6 +1432,9 @@ const MAX_CSV_COLUMN = 199;
 const CSV_ORDERS = ["asc", "desc", "auto"] as const;
 
 const OPTIONAL_CSV_COLUMNS = [
+  "month",
+  "day",
+  "direction",
   "amount",
   "deposit",
   "withdrawal",
@@ -1476,6 +1483,9 @@ export const genericCsvConfigSchema = z
       columns: z.object(
         {
           date: csvColumnField("日付の列"),
+          month: optionalCsvColumnField("月の列"),
+          day: optionalCsvColumnField("日の列"),
+          direction: optionalCsvColumnField("入出金の区分の列"),
           description: csvColumnField("摘要の列"),
           amount: optionalCsvColumnField("金額（符号付き）の列"),
           deposit: optionalCsvColumnField("入金の列"),
@@ -1485,7 +1495,14 @@ export const genericCsvConfigSchema = z
         },
         { error: "列の対応を指定してください" },
       ),
-      /** 「金額の正を出金として扱う」 (a card's 利用金額). */
+      ignoredDirectionColumns: z.array(csvColumnField("使わない区分の列")).optional(),
+      directionValues: z
+        .object({
+          deposit: z.array(z.string()),
+          withdrawal: z.array(z.string()),
+          ignore: z.array(z.string()),
+        })
+        .optional(),
       invertSign: booleanField("金額の正を出金として扱う").default(false),
       order: z
         .preprocess(
@@ -1497,7 +1514,25 @@ export const genericCsvConfigSchema = z
     { error: "列の対応を指定してください" },
   )
   .superRefine((value, ctx) => {
-    const { amount, deposit, withdrawal } = value.columns;
+    const { amount, deposit, withdrawal, month, day, direction } = value.columns;
+    if ((month === null) !== (day === null)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["columns", month === null ? "month" : "day"],
+        message: "月と日の列を両方選んでください",
+      });
+    }
+    if (direction !== null && (amount === null || value.invertSign)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["columns", "direction"],
+        message: "入出金の区分は金額の列と組み合わせてください",
+      });
+    }
+    if (value.directionValues) {
+      const error = directionMappingError(value.directionValues);
+      if (error) ctx.addIssue({ code: "custom", path: ["directionValues"], message: error });
+    }
     const split = deposit !== null || withdrawal !== null;
     if (amount !== null && split) {
       ctx.addIssue({
@@ -1535,6 +1570,10 @@ export const genericCsvConfigSchema = z
       if (column !== null) columns[key] = column;
     }
     return {
+      ...(value.directionValues ? { directionValues: value.directionValues } : {}),
+      ...(value.ignoredDirectionColumns?.length
+        ? { ignoredDirectionColumns: value.ignoredDirectionColumns }
+        : {}),
       headerRows: value.headerRows,
       columns,
       invertSign: value.invertSign,
