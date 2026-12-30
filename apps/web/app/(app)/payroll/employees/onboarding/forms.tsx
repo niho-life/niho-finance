@@ -57,6 +57,7 @@ export function RequestForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const data = new FormData(event.currentTarget);
     start(async () => {
       const result = await requestOnboardingAction({
@@ -93,7 +94,9 @@ export function RequestForm({
             type="submit"
             form={id}
             variant="primary"
-            disabled={pending || (mailMode === "log" && (!urlInformed || !iapAllowed))}
+            className="min-h-11"
+            aria-disabled={pending}
+            disabled={mailMode === "log" && (!urlInformed || !iapAllowed)}
           >
             {pending ? "送信中…" : mailMode === "log" ? "依頼を登録する" : "依頼を送る"}
           </Button>
@@ -202,7 +205,7 @@ export interface PayrollDefaults extends WageFieldsValue {
   healthSmr: string;
   pensionSmr: string;
   employmentInsured: boolean;
-  dependents: number;
+  withholdingCandidate: number;
 }
 
 export function ReviewActions({
@@ -231,6 +234,7 @@ export function ReviewActions({
 
   function importValues(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget);
     start(async () => {
       const result = await importOnboardingAction({
@@ -255,6 +259,7 @@ export function ReviewActions({
 
   function returnValues(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget);
     start(async () => {
       const result = await returnOnboardingAction({
@@ -300,7 +305,7 @@ export function ReviewActions({
           label="源泉徴収の扶養親族等の数"
           htmlFor={`${id}-dependents`}
           required
-          help={`本人が届けた扶養家族 ${defaults.dependents} 人`}
+          help={`候補 ${defaults.withholdingCandidate} 人 · 申告書で確認`}
         >
           <Input
             id={`${id}-dependents`}
@@ -356,8 +361,13 @@ export function ReviewActions({
             defaultChecked={defaults.employmentInsured}
           />
         ) : null}
-        <Button type="submit" variant="primary" disabled={pending} className="self-start">
-          台帳に取り込む
+        <Button
+          type="submit"
+          variant="primary"
+          aria-disabled={pending}
+          className="min-h-11 self-start"
+        >
+          {pending ? "処理中…" : "台帳に取り込む"}
         </Button>
       </form>
       <details className="border-y border-border py-3">
@@ -375,8 +385,13 @@ export function ReviewActions({
           <FormField label="理由" htmlFor={`${id}-reason`} required>
             <Input id={`${id}-reason`} name="reason" maxLength={500} required />
           </FormField>
-          <Button type="submit" variant="secondary" disabled={pending} className="self-start">
-            差し戻す
+          <Button
+            type="submit"
+            variant="secondary"
+            aria-disabled={pending}
+            className="min-h-11 self-start"
+          >
+            {pending ? "処理中…" : "差し戻す"}
           </Button>
         </form>
       </details>

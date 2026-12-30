@@ -180,6 +180,7 @@ it("restricts payroll pages and actions to authorized accountants and owners", (
   ).toEqual({ kind: "next" });
   for (const path of [
     "/payroll",
+    "/payroll/employees/person",
     "/payroll/runs/new",
     "/payroll/runs/run/csv",
     "/expenses/payables/transfers",

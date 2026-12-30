@@ -1227,6 +1227,7 @@ export {
 } from "./consumption-tax-assessment";
 
 export * from "./payroll-absences";
+export * from "./payroll-employee-detail";
 export * from "./labor-registers";
 export * from "./labor-notices";
 export * from "./retirement";

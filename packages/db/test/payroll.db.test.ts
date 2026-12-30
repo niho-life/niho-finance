@@ -45,6 +45,7 @@ import {
   createEmployee,
   getPayrollRun,
   listEmployees,
+  loadEmployeeDetail,
   listPayrollRuns,
   listPayrollSchedule,
   loadOutgoingMatches,
@@ -831,6 +832,64 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
         await expect(previewPayrollRun(tx, input)).rejects.toThrow(
           "健康保険の支部と雇用保険の業種を選んでください",
         );
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("reads only the selected employee's 12 latest payments, including inactive and retired staff", async () => {
+    const rollback = new Error("rollback");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        expect(await loadEmployeeDetail(tx, "missing", actor)).toBeNull();
+        const source = await tx.payrollRun.findUniqueOrThrow({ where: { id: run1.id } });
+        const items = parsePayrollRunItems(source.items);
+        const personal = items.find((item) => item.employeeId === employeeId)!;
+        const other = items.find((item) => item.employeeId === officerId)!;
+        const months = Array.from({ length: 13 }, (_, index) => `${2090 + index}-01`);
+        const addRun = (month: string, people: typeof items) =>
+          tx.payrollRun.create({
+            data: {
+              ...source,
+              id: `test-${month}`,
+              payMonth: month,
+              premiumMonth: month,
+              premiumTiming: "same_month",
+              paymentDate: new Date(`${month}-25T00:00:00Z`),
+              tableIds: source.tableIds as Prisma.InputJsonValue,
+              items: serializePayrollRunItems(people) as Prisma.InputJsonValue,
+            },
+          });
+        for (const month of months) await addRun(month, [other, personal]);
+        await addRun("2103-01", [other]);
+        const person = await loadEmployeeDetail(tx, employeeId, actor, "2026-12-01");
+        expect(person?.employee.kind).toBe("employee");
+        expect(person?.payments).toEqual(
+          months
+            .slice(1)
+            .reverse()
+            .map((month) => ({
+              id: `test-${month}`,
+              month,
+              grossPay: personal.result.grossPay,
+              netPay: personal.result.netPay,
+            })),
+        );
+        const officer = await loadEmployeeDetail(tx, officerId, actor);
+        expect(officer?.employee.kind).toBe("officer");
+        expect(officer?.payments[0]).toMatchObject({
+          id: "test-2103-01",
+          grossPay: other.result.grossPay,
+        });
+        await tx.employee.update({
+          where: { id: employeeId },
+          data: { leftOn: new Date("2103-01-31T00:00:00Z") },
+        });
+        expect((await loadEmployeeDetail(tx, employeeId, actor))?.employee.leftOn).toBe(
+          "2103-01-31",
+        );
+        await tx.employee.update({ where: { id: officerId }, data: { isActive: false } });
+        expect((await loadEmployeeDetail(tx, officerId, actor))?.employee.isActive).toBe(false);
         throw rollback;
       }),
     ).rejects.toBe(rollback);

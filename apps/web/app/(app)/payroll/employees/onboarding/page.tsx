@@ -22,13 +22,7 @@ import { revealEmployeeDataAction } from "./actions";
 import { Checklist, RequestForm, ReviewActions } from "./forms";
 import { appEnv } from "@/lib/env";
 
-const STATUS = {
-  requested: "依頼中",
-  draft: "入力中",
-  submitted: "提出済み",
-  returned: "差戻し",
-  imported: "取込済み",
-};
+import { STATUS } from "./status";
 
 export default async function OnboardingManagementPage({
   searchParams,
@@ -178,7 +172,7 @@ export default async function OnboardingManagementPage({
                     healthSmr: staff?.healthSmr ? formatYenInput(staff.healthSmr) : "",
                     pensionSmr: staff?.pensionSmr ? formatYenInput(staff.pensionSmr) : "",
                     employmentInsured: staff?.employmentInsured ?? false,
-                    dependents: form.dependents,
+                    withholdingCandidate: form.withholdingCandidate,
                   }}
                 />
               </>

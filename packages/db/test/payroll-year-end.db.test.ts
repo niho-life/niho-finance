@@ -705,11 +705,16 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
             id: own.id,
             revision: 0,
             step: 6,
-            declaration: employeeDeclaration,
+            declaration: { ...employeeDeclaration, dependents: [] },
             submit: true,
           },
           { actor: email },
         );
+        const overview = await loadYearEnd(tx, 2026, actor);
+        expect(overview.rows.find((row) => row.employee.id === employeeId)).toMatchObject({
+          ledgerDependents: 1,
+          declaredDependents: 0,
+        });
         expect(await reviewYearEndSubmission(tx, 2026, employeeId, actor)).toMatchObject({
           files: [expect.anything()],
           selfReview: false,
@@ -944,7 +949,7 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
             {
               ref,
               problem: null,
-              settingsHref: `/payroll/employees?employee=${officerId}`,
+              settingsHref: `/payroll/employees/${officerId}`,
             },
           ],
         });

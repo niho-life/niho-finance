@@ -24,6 +24,7 @@ export async function changeProfileAction(employeeId: string, form: FormData) {
       await actor(),
     );
     revalidatePath("/payroll/employees");
+    revalidatePath(`/payroll/employees/${employeeId}`);
   });
 }
 

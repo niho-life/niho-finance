@@ -21,7 +21,7 @@ export default async function OfficerPayPage({ params }: { params: Promise<{ id:
       <PayrollHeader
         section="employees"
         title={`${data.name}の役員報酬`}
-        back={{ href: "/payroll/employees", label: "従業員" }}
+        back={{ href: `/payroll/employees/${id}`, label: data.name }}
       />
       <div className="flex min-w-0 flex-col gap-6">
         <p className="text-sm text-muted">

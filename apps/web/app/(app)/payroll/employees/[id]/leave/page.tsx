@@ -34,7 +34,7 @@ export default async function EmployeeLeavePage({
         section="employees"
         title="休業"
         meta={employee.name}
-        back={{ href: "/payroll/employees", label: "従業員" }}
+        back={{ href: `/payroll/employees/${id}`, label: employee.name }}
         actions={
           absences.length ? (
             <AbsenceEditor employeeId={id} maternityOnly={maternityOnly} />
