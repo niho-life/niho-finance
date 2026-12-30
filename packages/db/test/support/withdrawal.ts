@@ -16,7 +16,7 @@ import { seededRefs } from "./refs";
 export async function withdrawalFixture(
   db: Db,
   actor: string,
-  date: "2026-12-20" | "2026-10-15",
+  date: "2072-12-20" | "2026-10-15",
   first: "manual" | "payable",
   total: bigint,
 ) {
@@ -56,7 +56,7 @@ export async function withdrawalFixture(
       db,
       {
         kind: "invoice_in",
-        storageKey: `documents/2026/${date.slice(5, 7)}/${newId()}.pdf`,
+        storageKey: `documents/${date.slice(0, 7).replace("-", "/")}/${newId()}.pdf`,
         mime: "application/pdf",
         byteSize: 2000,
         originalName: "架空振込.pdf",

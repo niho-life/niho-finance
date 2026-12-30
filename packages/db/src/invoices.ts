@@ -3228,6 +3228,8 @@ export async function recordInvoicePayment(
 ): Promise<InvoiceRecord> {
   const data = invoicePaymentSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    // The payer name is saved after posting; take its lock first, in the order carried trades use.
+    if (data.walletTransactionId) await lockSettings(tx, "partners");
     const current = await lockInvoice(tx, id);
     await assertInvoicePayable(tx, current);
     let { paidOn, walletId, amount } = data;

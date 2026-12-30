@@ -80,6 +80,7 @@ import { hasTestDatabase } from "./support/database";
 import { fictionalCorporateNumber, rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear, seededRefs, type SeededRefs } from "./support/refs";
+import { lockSettings } from "../src/transaction";
 
 const actor = "tester@example.com";
 const options = { actor };
@@ -1858,6 +1859,33 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       "void",
     );
   });
+  it("waits for the partners lock before it holds the invoice or the fiscal year", async () => {
+    const invoice = await issued({ issueDate: "2052-06-01", dueDate: "2052-07-31" });
+    const bank = await statementLine(invoice.total, "2052-06-25");
+    let paying: Promise<unknown> | undefined;
+    await prisma.$transaction(async (tx) => {
+      await lockSettings(tx, "partners");
+      paying = recordInvoicePayment(
+        prisma,
+        invoice.id,
+        payment({ walletTransactionId: bank.id }),
+        options,
+      );
+      await expect
+        .poll(async () => {
+          const [row] = await tx.$queryRaw<{ waiting: number }[]>`
+            SELECT count(*)::int AS waiting FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted
+              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+          return row?.waiting;
+        })
+        .toBeGreaterThan(0);
+      await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${invoice.id} FOR UPDATE NOWAIT`;
+      await tx.$queryRaw`SELECT id FROM fiscal_year WHERE no = 52 FOR UPDATE NOWAIT`;
+    });
+    await paying;
+  });
+
   it("saves only eligible payer names from a statement and applies the same limits to manual names", async () => {
     const partner = await createPartner(
       prisma,

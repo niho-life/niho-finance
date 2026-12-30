@@ -32,7 +32,7 @@ import {
 } from "./manual-trades";
 import { cancelDepositAllocation } from "./statement-deposits";
 import type { ActorOptions } from "./journal";
-import { runInTransaction } from "./transaction";
+import { lockSettings, runInTransaction } from "./transaction";
 
 const id = z.string().min(1).max(64);
 const yen = z
@@ -157,6 +157,8 @@ export async function reconcileIncomingDeposit(
     throw new SettingsError("配分する入金額が明細の未照合残額を超えています");
   }
   return runInTransaction(db, async (tx) => {
+    // Before any row: carried trades take partners, then the fiscal year this posts to.
+    await lockSettings(tx, "partners");
     type Invoice = Awaited<ReturnType<typeof lockInvoice>>;
     type Trade = NonNullable<Awaited<ReturnType<typeof getManualOpenTrade>>>;
     const locked = new Map<
