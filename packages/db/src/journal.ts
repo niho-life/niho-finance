@@ -17,7 +17,7 @@ import {
   type ValidationContext,
 } from "@niho-finance/ledger";
 import type { FiscalYear, Prisma, PrismaClient } from "./prisma";
-import { appendAuditLog } from "./audit";
+import { appendAuditLog, auditLogData, type AuditEntry } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
@@ -250,13 +250,18 @@ export async function loadStoredEntry(
   db: Tx | PrismaClient,
   entryId: string,
 ): Promise<StoredJournalEntry> {
-  const row = await db.journalEntry.findUnique({
-    where: { id: entryId },
-    include: {
-      lines: { orderBy: { lineNo: "asc" }, include: { memoTags: { select: { memoTagId: true } } } },
-    },
-  });
+  const row = await db.journalEntry.findUnique({ where: { id: entryId }, include: storedInclude });
   if (!row) throw new JournalEntryNotFoundError(entryId);
+  return toStoredEntry(row);
+}
+
+const storedInclude = {
+  lines: { orderBy: { lineNo: "asc" }, include: { memoTags: { select: { memoTagId: true } } } },
+} as const;
+
+export function toStoredEntry(
+  row: Prisma.JournalEntryGetPayload<{ include: typeof storedInclude }>,
+): StoredJournalEntry {
   return {
     id: row.id,
     fiscalYearId: row.fiscalYearId,
@@ -341,11 +346,12 @@ async function lockFiscalYear(
 async function loadValidationContext(
   tx: Tx,
   fiscalYear: FiscalYear,
-  input: JournalEntryInput,
+  inputs: readonly JournalEntryInput[],
 ): Promise<ValidationContext> {
-  const accountIds = unique(input.lines.map((line) => line.accountId));
+  const lines = inputs.flatMap((input) => input.lines);
+  const accountIds = unique(lines.map((line) => line.accountId));
   const subAccountIds = unique(
-    input.lines.flatMap((line) => (line.subAccountId ? [line.subAccountId] : [])),
+    lines.flatMap((line) => (line.subAccountId ? [line.subAccountId] : [])),
   );
   const accounts = await tx.account.findMany({
     where: { id: { in: accountIds } },
@@ -368,33 +374,48 @@ async function loadValidationContext(
 }
 
 /** Takes the next number of the fiscal year. Rolled back with the transaction, so no gaps. */
-async function allocateEntryNo(tx: Tx, fiscalYearId: string): Promise<number> {
+async function allocateEntryNo(tx: Tx, fiscalYearId: string, count: number): Promise<number> {
   const [row] = await tx.$queryRaw<{ no: number }[]>`
     UPDATE "fiscal_year"
-       SET "next_entry_no" = "next_entry_no" + 1, "updated_at" = now()
+       SET "next_entry_no" = "next_entry_no" + ${count}::int, "updated_at" = now()
      WHERE "id" = ${fiscalYearId}
-    RETURNING "next_entry_no" - 1 AS "no"`;
+    RETURNING "next_entry_no" - ${count}::int AS "no"`;
   if (!row) throw new Error(`fiscal year ${fiscalYearId} disappeared while numbering`);
   return row.no;
 }
 
-async function assertBookOnlyPurchases(tx: Tx, year: FiscalYear, input: JournalEntryInput) {
+async function loadBookOnlyContext(tx: Tx, year: FiscalYear, inputs: readonly JournalEntryInput[]) {
+  const exceptions = inputs.flatMap((input) =>
+    input.kind === "reversal"
+      ? []
+      : input.lines.flatMap((line) => bookOnlyPurchase(line.taxCategoryCode) ?? []),
+  );
+  const taxable = year.consumptionTax !== "exempt";
+  const needsAssessment = taxable && exceptions.some((category) => category.reason.key === "small");
+  const assessment = needsAssessment
+    ? (await loadConsumptionTaxAssessments(tx, await listFiscalYears(tx), null)).years[year.id]
+    : undefined;
+  return {
+    taxable,
+    smallEligible: assessment !== undefined && allowsSmallPurchaseException(assessment),
+    taxRules:
+      exceptions.length && year.accountingMethod === "tax_exclusive" ? await loadTaxRules(tx) : [],
+  };
+}
+
+function assertBookOnlyPurchases(
+  year: FiscalYear,
+  input: JournalEntryInput,
+  context: Awaited<ReturnType<typeof loadBookOnlyContext>>,
+) {
   if (input.kind === "reversal") return;
   const exceptions = input.lines.flatMap((line, lineIndex) => {
     const category = bookOnlyPurchase(line.taxCategoryCode);
     return category ? [{ line, lineIndex, category }] : [];
   });
   if (!exceptions.length) return;
-
-  const taxable = year.consumptionTax !== "exempt";
-  const needsAssessment =
-    taxable && exceptions.some(({ category }) => category.reason.key === "small");
-  const assessment = needsAssessment
-    ? (await loadConsumptionTaxAssessments(tx, await listFiscalYears(tx), null)).years[year.id]
-    : undefined;
-  const smallEligible = assessment !== undefined && allowsSmallPurchaseException(assessment);
+  const { taxable, smallEligible, taxRules } = context;
   const grossByPurchase = new Map<string, bigint>();
-  const taxRules = year.accountingMethod === "tax_exclusive" ? await loadTaxRules(tx) : [];
   const purchaseKey = (line: JournalLineInput) =>
     JSON.stringify([line.side, line.partnerId ?? null]);
   for (const line of input.lines) {
@@ -432,44 +453,130 @@ async function insertEntry(
   input: JournalEntryInput,
   actor: string,
 ): Promise<StoredJournalEntry> {
-  assertValidEntry(input, await loadValidationContext(tx, fiscalYear, input));
-  await assertBookOnlyPurchases(tx, fiscalYear, input);
-  const no = await allocateEntryNo(tx, fiscalYear.id);
-  const id = newId();
-  const memoTags: { journalLineId: string; memoTagId: string }[] = [];
-  const lines = input.lines.map((line, index) => {
-    const lineId = newId();
-    for (const memoTagId of unique(line.memoTagIds ?? []))
-      memoTags.push({ journalLineId: lineId, memoTagId });
-    return {
-      id: lineId,
-      lineNo: index + 1,
-      side: line.side,
-      accountId: line.accountId,
-      subAccountId: line.subAccountId ?? null,
-      amount: line.amount,
-      taxCategoryCode: line.taxCategoryCode,
-      taxAmount: line.taxAmount,
-      segmentId: line.segmentId ?? null,
-      partnerId: line.partnerId ?? null,
-      description: line.description ?? null,
-    };
+  const [entry] = await insertEntries(tx, fiscalYear, [input], actor);
+  return entry!;
+}
+
+export async function insertChunks<T>(rows: readonly T[], insert: (data: T[]) => Promise<unknown>) {
+  for (let start = 0; start < rows.length; start += 500) {
+    await insert(rows.slice(start, start + 500));
+  }
+}
+
+async function insertEntries(
+  tx: Tx,
+  fiscalYear: FiscalYear,
+  inputs: readonly JournalEntryInput[],
+  actor: string,
+) {
+  if (!inputs.length) return [];
+  const context = await loadValidationContext(tx, fiscalYear, inputs);
+  const bookOnly = await loadBookOnlyContext(tx, fiscalYear, inputs);
+  for (const input of inputs) {
+    assertValidEntry(input, context);
+    assertBookOnlyPurchases(fiscalYear, input, bookOnly);
+  }
+  const first = await allocateEntryNo(tx, fiscalYear.id, inputs.length);
+  const headers = inputs.map((input, index) => ({
+    id: newId(),
+    fiscalYearId: fiscalYear.id,
+    no: first + index,
+    entryDate: toDbDate(input.entryDate),
+    description: input.description,
+    kind: input.kind,
+    sourceKind: input.sourceKind,
+    sourceId: input.sourceId ?? null,
+    reversalOfId: input.reversalOfId ?? null,
+    createdBy: actor,
+  }));
+  const tags: Prisma.JournalLineMemoTagCreateManyInput[] = [];
+  await insertChunks(headers, async (data) => {
+    await tx.journalEntry.createMany({ data });
+    const lines = data.flatMap((header) =>
+      inputs[header.no - first]!.lines.map((line, index) => {
+        const id = newId();
+        for (const memoTagId of unique(line.memoTagIds ?? []))
+          tags.push({ journalLineId: id, memoTagId });
+        return {
+          id,
+          journalEntryId: header.id,
+          lineNo: index + 1,
+          side: line.side,
+          accountId: line.accountId,
+          subAccountId: line.subAccountId ?? null,
+          amount: line.amount,
+          taxCategoryCode: line.taxCategoryCode,
+          taxAmount: line.taxAmount,
+          segmentId: line.segmentId ?? null,
+          partnerId: line.partnerId ?? null,
+          description: line.description ?? null,
+        };
+      }),
+    );
+    await insertChunks(lines, (data) => tx.journalLine.createMany({ data }));
   });
-  await tx.journalEntry.create({
-    data: {
-      id,
-      fiscalYearId: fiscalYear.id,
-      no,
-      entryDate: toDbDate(input.entryDate),
-      description: input.description,
-      kind: input.kind,
-      sourceKind: input.sourceKind,
-      sourceId: input.sourceId ?? null,
-      reversalOfId: input.reversalOfId ?? null,
-      createdBy: actor,
-      lines: { create: lines },
-    },
+  await insertChunks(tags, (data) => tx.journalLineMemoTag.createMany({ data }));
+  const rows = await tx.journalEntry.findMany({
+    where: { fiscalYearId: fiscalYear.id, no: { gte: first, lt: first + inputs.length } },
+    orderBy: { no: "asc" },
+    include: storedInclude,
   });
-  if (memoTags.length > 0) await tx.journalLineMemoTag.createMany({ data: memoTags });
-  return loadStoredEntry(tx, id);
+  return rows.map(toStoredEntry);
+}
+
+export async function postJournalEntriesInTransaction(
+  tx: Tx,
+  fiscalYear: FiscalYear,
+  inputs: readonly JournalEntryInput[],
+  actor: string,
+  reason?: string,
+) {
+  const entries = await insertEntries(tx, fiscalYear, inputs, actor);
+  await appendEntryLogs(
+    tx,
+    entries.map((entry) => ({
+      actor,
+      action: "journal_entry.post",
+      entity: "journal_entry",
+      entityId: entry.id,
+      after: entry,
+      reason,
+    })),
+  );
+  return entries;
+}
+
+async function appendEntryLogs(tx: Tx, logs: AuditEntry[]) {
+  await insertChunks(logs, (data) => tx.auditLog.createMany({ data: data.map(auditLogData) }));
+}
+
+export async function voidJournalEntriesInTransaction(
+  tx: Tx,
+  year: FiscalYear,
+  originals: StoredJournalEntry[],
+  { actor, reason }: VoidJournalEntryOptions,
+) {
+  const inputs = originals.map((original) =>
+    buildReversal(original, { date: original.entryDate, reason }),
+  );
+  const reversals = await postJournalEntriesInTransaction(tx, year, inputs, actor, reason);
+  const voidedAt = new Date();
+  const change = { status: "voided" as const, voidedAt, voidReason: reason };
+  await tx.journalEntry.updateMany({
+    where: { id: { in: originals.map((entry) => entry.id) } },
+    data: change,
+  });
+  await appendEntryLogs(
+    tx,
+    originals.map((original) => ({
+      actor,
+      action: "journal_entry.void",
+      entity: "journal_entry",
+      entityId: original.id,
+      before: headerOf(original),
+      after: { ...headerOf(original), ...change },
+      reason,
+    })),
+  );
+  return reversals;
 }

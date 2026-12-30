@@ -1179,6 +1179,8 @@ export async function syncBankWallet(
     }
     let batchId: string | null = null;
     let created: string[] = [];
+    let carriedCount = 0;
+    let carriedMessage: string | null = null;
     let duplicateCount = knownDuplicates;
     if (insert.length > 0 || failures.length > 0) {
       batchId = newId();
@@ -1204,10 +1206,16 @@ export async function syncBankWallet(
         drafts: insert,
       });
       created = inserted.created;
+      carriedCount = inserted.carriedCount;
+      carriedMessage = inserted.carriedMessage;
       duplicateCount = knownDuplicates + inserted.duplicateCount;
       await tx.importBatch.update({
         where: { id: batchId },
-        data: { importedCount: created.length, duplicateCount },
+        data: {
+          importedCount: created.length,
+          duplicateCount,
+          warnings: carriedMessage ? [...warnings, carriedMessage] : undefined,
+        },
         select: { id: true },
       });
       await finishImportBatch(
@@ -1236,9 +1244,10 @@ export async function syncBankWallet(
       source: "api",
       rowCount,
       importedCount: created.length,
+      ...(carriedCount ? { carriedCount, carriedMessage } : {}),
       duplicateCount,
       failedCount: failures.length,
-      warnings,
+      warnings: carriedMessage ? [...warnings, carriedMessage] : warnings,
       error: null,
     };
     await appendAuditLog(tx, {

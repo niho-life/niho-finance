@@ -658,6 +658,7 @@ export function CsvImportForm({
             </p>
           ) : null}
           <Counts preview={preview} />
+          {preview.carriedMessage && <p>引き継ぎ済みの期間 · {preview.carriedMessage}</p>}
 
           {preview.alreadyImported ? (
             <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">

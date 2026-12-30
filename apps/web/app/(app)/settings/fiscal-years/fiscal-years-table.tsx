@@ -392,6 +392,14 @@ function FiscalYearRow({
         <span className="num block text-xs text-muted">
           {formatPeriod(year.startDate, year.endDate)}
         </span>
+        {first && (
+          <Link
+            className="mt-2 block text-sm font-bold underline underline-offset-4"
+            href="/imports/journal"
+          >
+            仕訳の引き継ぎ
+          </Link>
+        )}
         {first && !founding && (
           <Link
             className="mt-2 block text-sm font-bold underline underline-offset-4"

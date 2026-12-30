@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { Prisma, type NihoAppWalletLink, type WalletTransaction } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
-import { toDbDate, todayInJapan } from "./dates";
+import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { linkDocument } from "./documents";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import type { ImportOutcome } from "./imports";
+import { carriedPeriod, type ImportOutcome } from "./imports";
 import type { ActorOptions } from "./journal";
 import {
   isNihoAppMatchMovement,
@@ -335,6 +335,21 @@ async function syncChange(
         match !== null ||
         item.kind === "stripe" ||
         stored !== null);
+    if (changed && movement) {
+      const date = fromDbDate(nihoAppMovementData(movement).txnDate);
+      const period = await carriedPeriod(tx, [date], true);
+      if (period?.includes(date)) {
+        const carriedCount = (outcome.carriedCount ?? 0) + 1;
+        const carriedMessage = period.message(carriedCount);
+        return {
+          ...outcome,
+          carriedCount,
+          carriedMessage,
+          warnings: [carriedMessage],
+          rowCount: outcome.rowCount + 1,
+        };
+      }
+    }
     const next = {
       ...outcome,
       rowCount: outcome.rowCount + Number(visibleChange || !changed),
@@ -468,7 +483,7 @@ async function finish(
     for (const before of byWallet.values()) {
       const outcome = {
         ...before,
-        batchId: before.batchId ?? (error ? newId() : null),
+        batchId: before.batchId ?? (error || before.carriedCount ? newId() : null),
         rowCount: before.rowCount + Number(error !== null),
         failedCount: Number(error !== null),
         error,
@@ -478,6 +493,7 @@ async function finish(
           rowCount: outcome.rowCount,
           duplicateCount: outcome.duplicateCount,
           failedCount: outcome.failedCount,
+          warnings: outcome.warnings,
           error,
         };
         await tx.importBatch.upsert({
@@ -599,8 +615,12 @@ export async function syncNihoAppWallet(
   const outcomes = await syncSpot(db, link.spotId, links, options);
   const selected =
     outcomes.find((outcome) => outcome.walletId === walletId) ?? emptyOutcome(walletId);
+  const carriedCount = outcomes.reduce((sum, o) => sum + (o.carriedCount ?? 0), 0);
   return {
     ...selected,
+    ...(carriedCount
+      ? { carriedCount, carriedMessage: outcomes.map((o) => o.carriedMessage ?? "").join("") }
+      : {}),
     importedCount: outcomes.reduce((sum, outcome) => sum + outcome.importedCount, 0),
     duplicateCount: outcomes.reduce((sum, outcome) => sum + outcome.duplicateCount, 0),
   };

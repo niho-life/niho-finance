@@ -82,10 +82,42 @@ async function seed(company: string): Promise<Fixture> {
     document.id,
     { actor },
   );
+  const year = await db.fiscalYear.findFirstOrThrow();
+  const journalImport = await db.journalImport.create({
+    data: {
+      id: `journal-import-${company}`,
+      fiscalYearId: year.id,
+      throughDate: year.startDate,
+      accountingMethod: year.accountingMethod,
+      sourceFormat: "header",
+      fileName: "架空仕訳.csv",
+      fileSha256: hash(Buffer.from(company)),
+      status: "voided",
+      mapping: {},
+      reconciliation: {},
+      entryCount: 1,
+      createdBy: actor,
+      voidedAt: new Date(),
+      voidedBy: actor,
+      voidReason: "分離確認",
+      items: {
+        create: {
+          id: `journal-item-${company}`,
+          firstRow: 2,
+          lastRow: 2,
+          occurrence: 1,
+          fingerprint: hash(bytes),
+        },
+      },
+    },
+    include: { items: true },
+  });
   const upload = await storage.createUploadTarget({ key, mime, byteSize: bytes.length });
   return {
     documentId: document.id,
     entryId: entry.id,
+    journalImportId: journalImport.id,
+    journalImportItemId: journalImport.items[0]!.id,
     upload: upload.url,
     database: name,
     sha256: hash(bytes),

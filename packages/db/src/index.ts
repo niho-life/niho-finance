@@ -438,6 +438,7 @@ export {
   JournalEntryNotFoundError,
   loadStoredEntry,
   postJournalEntry,
+  postJournalEntriesInTransaction,
   postJournalEntryInTransaction,
   voidJournalEntry,
   voidJournalEntryInTransaction,
@@ -1304,3 +1305,5 @@ export { loadOutgoingMatches, applyOutgoingMatch } from "./reconcile-outgoing";
 export { postedYearEndDelta } from "./year-end-self-service";
 
 export * from "./opening-balance";
+
+export * from "./journal-import";

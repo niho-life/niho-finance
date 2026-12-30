@@ -1,3 +1,4 @@
+import { assertStatementDate } from "./imports";
 /**
  * 明細 (15-statements §1, §3, §4, §8, §11): the statement lines imported from the wallets, settled as
  * 登録 / 振替 / 無視 and reopened. Registrations and transfers are posted through
@@ -674,6 +675,7 @@ export async function applyNihoAppCorrection(
       ) {
         throw new SettingsError("訂正先の口座を接続してください");
       }
+      await assertStatementDate(tx, nihoAppMovementData(revision).txnDate);
       const revised = await tx.walletTransaction.update({
         where: { id },
         data: {
@@ -891,6 +893,7 @@ export async function registerNihoAppSalesStatement(
         data: { replacedById: posted.id },
       });
     }
+    await assertStatementDate(tx, toDbDate(date));
     const revised = await tx.walletTransaction.update({
       where: { id },
       data: { amount: projection.amount, txnDate: toDbDate(date), raw },
@@ -1293,6 +1296,7 @@ export async function reopenWalletTransaction(
         "この明細は別の操作で変わりました。画面を読み込み直してください",
       );
     }
+    if (row.status === "ignored") await assertStatementDate(tx, row.txnDate);
     const reopen = async (target: LockedRow) => {
       const updated = await tx.walletTransaction.update({
         where: { id: target.id },

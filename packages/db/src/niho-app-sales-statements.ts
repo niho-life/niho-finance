@@ -1,3 +1,4 @@
+import { assertStatementDate } from "./imports";
 import { createHash } from "node:crypto";
 import { isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import type { NihoAppSalesGroup, WalletTransaction } from "./prisma";
@@ -203,6 +204,7 @@ export async function projectNihoAppSalesStatement(
     status,
     ignoredReason: status === "ignored" ? "集計の変更が取り消されました" : null,
   } as const;
+  await assertStatementDate(tx, data.txnDate);
   await tx.walletTransaction.upsert({
     where: { id },
     update: data,

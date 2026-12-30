@@ -345,6 +345,53 @@ model Company {
   @@map("company")
 }
 
+enum JournalImportStatus {
+  registered
+  voided
+
+  @@map("journal_import_status")
+}
+
+model JournalImport {
+  id               String              @id
+  fiscalYearId     String              @map("fiscal_year_id")
+  throughDate      DateTime            @map("through_date") @db.Date
+  sourceFormat     String              @map("source_format")
+  accountingMethod AccountingMethod    @map("accounting_method")
+  fileName         String              @map("file_name")
+  fileSha256       String              @map("file_sha256")
+  status           JournalImportStatus @default(registered)
+  mapping          Json
+  reconciliation   Json
+  differenceReason String?             @map("difference_reason")
+  entryCount       Int                 @map("entry_count")
+  createdBy        String              @map("created_by")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  voidedBy         String?             @map("voided_by")
+  voidedAt         DateTime?           @map("voided_at") @db.Timestamptz(6)
+  voidReason       String?             @map("void_reason")
+  fiscalYear       FiscalYear          @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  items            JournalImportItem[]
+
+  /// Partial unique indexes on registered fiscal years and files are in SQL.
+  @@map("journal_import")
+}
+
+model JournalImportItem {
+  id            String        @id
+  importId      String        @map("import_id")
+  firstRow      Int           @map("first_row")
+  lastRow       Int           @map("last_row")
+  sourceNo      String?       @map("source_no")
+  fingerprint   String
+  occurrence    Int
+  journalImport JournalImport @relation(fields: [importId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([importId, firstRow])
+  @@unique([importId, fingerprint, occurrence])
+  @@map("journal_import_item")
+}
+
 model FiscalYear {
   id                         String               @id
   companyId                  String               @map("company_id")
@@ -373,6 +420,7 @@ model FiscalYear {
 
   company           Company            @relation(fields: [companyId], references: [id])
   journalEntries    JournalEntry[]
+  journalImports    JournalImport[]
   calendarItems     CalendarItem[]
   documentRetention DocumentRetention?
   segmentAllocation SegmentAllocation?

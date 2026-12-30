@@ -29,6 +29,7 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
   const name = databaseName(database.testUrl);
   const emptyName = databaseName(database.emptyUrl);
   const restoreName = databaseName(database.restoreUrl);
+  const journalTemplate = name + "_journal_template";
   const { host, port } = describeDatabaseUrl(database.testUrl);
 
   const admin = createPrismaClient({ databaseUrl: database.mainUrl });
@@ -44,6 +45,8 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
       stdio: "pipe",
     });
     // Nothing is connected to the migrated test database yet, so it can serve as a template.
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${journalTemplate}" WITH (FORCE)`);
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${journalTemplate}" TEMPLATE "${name}"`);
     await admin.$executeRawUnsafe(`CREATE DATABASE "${emptyName}" TEMPLATE "${name}"`);
     await admin.$executeRawUnsafe(`CREATE DATABASE "${restoreName}" TEMPLATE "${name}"`);
   } finally {
@@ -66,6 +69,7 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
   return async () => {
     const teardown = createPrismaClient({ databaseUrl: database.mainUrl });
     try {
+      await teardown.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${journalTemplate}" WITH (FORCE)`);
       await teardown.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${emptyName}" WITH (FORCE)`);
       await teardown.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${restoreName}" WITH (FORCE)`);
     } finally {

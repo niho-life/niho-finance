@@ -44,11 +44,23 @@ export async function backup(pair: Pair, folder: string) {
   );
   for (const file of files) {
     const bytes = await readFile(join(file.parentPath, file.name));
-    for (const marker of [pair.other.documentId, pair.other.entryId, pair.other.sha256]) {
+    for (const marker of [
+      pair.other.documentId,
+      pair.other.entryId,
+      pair.other.sha256,
+      pair.other.journalImportId,
+      pair.other.journalImportItemId,
+    ]) {
       assert.ok(!bytes.includes(marker), `Foreign data in ${file.name}`);
     }
   }
-  for (const field of ["documentId", "entryId", "sha256"] as const) {
+  for (const field of [
+    "documentId",
+    "entryId",
+    "sha256",
+    "journalImportId",
+    "journalImportItemId",
+  ] as const) {
     assert.ok(snapshot.includes(pair.own[field]));
   }
   const exported = await readFile(join(path, "trial-balance.json"), "utf8");

@@ -225,7 +225,9 @@ export function convertSourceEntries(
             side,
             accountId: account.accountId,
             subAccountId: account.subAccountId,
-            partnerId: account.partnerId,
+            partnerId: original.partner
+              ? (mapping.partners?.get(original.partner) ?? account.partnerId)
+              : account.partnerId,
             segmentId,
             amount: original.amount,
             taxAmount: original.taxAmount ?? 0n,

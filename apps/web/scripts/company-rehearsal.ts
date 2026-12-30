@@ -16,6 +16,8 @@ import { fileURLToPath } from "node:url";
 export interface Fixture {
   documentId: string;
   entryId: string;
+  journalImportId: string;
+  journalImportItemId: string;
   upload: string;
   database: string;
   sha256: string;
